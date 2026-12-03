@@ -137,6 +137,7 @@ export interface Health {
   duplicate_wasted_bytes: number | null;
   orphan_assets: number; // non-noise media only (Orphan.noise = false)
   naming_violations: number;
+  format_mismatches: number; // non-noise only
   bloat: SizeEntry[]; // top 3 directories by bytes
 }
 
@@ -395,6 +396,7 @@ export interface Hygiene {
   orphans: Orphan[]; // media that are not "used" (API.md §Usage): no exact ref from a non-ephemeral source
   broken: BrokenRef[]; // all broken refs, noise sources included (UI hides them by default)
   naming: NamingViolation[];
+  format_mismatches: FormatMismatch[]; // content magic bytes contradict the extension (e.g. JPEG saved as .png)
 }
 
 export interface DuplicateGroup {
@@ -418,6 +420,15 @@ export interface Orphan {
 export interface BrokenRef extends Ref {
   source_zone: string | null;
   source_noise: boolean; // source is a noise path or in an ephemeral / ignore_by_default zone
+}
+
+export interface FormatMismatch {
+  path: string;
+  ext: string; // lowercase extension as named
+  detected: string; // format detected from content: "png" | "jpg" | "webp" | "gif" | "glb" | "mp4" | …
+  size: number;
+  zone: string | null;
+  noise: boolean;
 }
 
 export interface NamingViolation {

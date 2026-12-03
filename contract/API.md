@@ -132,6 +132,8 @@ Usage (drives orphans, `Health.orphan_assets` and `ref=referenced|orphan`): a me
 
 Noise for hygiene headlines: a broken ref whose source is a noise path or sits in an `ephemeral` / `ignore_by_default` zone has `source_noise: true`; an orphan that is itself such a file has `noise: true`. Both stay in `Hygiene` lists (the UI hides them by default with a toggle), but `Health.broken_refs` and `Health.orphan_assets` count only non-noise entries, so third-party addons, task notes and build output never inflate the overview.
 
+Format mismatches: during hygiene every media file's first bytes are checked against its extension (png, jpg/jpeg, webp, gif, glb, mp4/m4v/mov, wav, ogg); a contradiction becomes a `FormatMismatch` (e.g. a JPEG named `.png`). Engines and build tools pick importers by extension, so these files break pipelines silently. `noise` follows the orphan rule; `Health.format_mismatches` counts non-noise entries.
+
 ## Catalog
 
 - Default `<repo>/.repograph/catalog.json`; `--catalog <file>` overrides. A missing file reads as empty and is created on first write (parent dirs created).
@@ -150,7 +152,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | POST | `/api/rescan` | `Meta` | |
 | GET | `/api/overview` | `Overview` | |
 | GET | `/api/tree?path=&include_noise=0` | `TreeResponse` | one level |
-| GET | `/api/file?path=` | raw bytes | mime by extension, HTTP Range, `ETag` |
+| GET | `/api/file?path=` | raw bytes | `Content-Type` from content magic bytes for media (extension only as fallback), HTTP Range, `ETag` |
 | GET | `/api/thumb?path=&w=320` | image | see Thumbnails |
 | GET | `/api/text?path=` | `TextFile` | `415` for binary files |
 | GET | `/api/refs?path=` | `RefsResponse` | file or dir |
@@ -176,7 +178,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 
 ### Thumbnails
 
-- `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate, resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size.
+- `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate using the format detected from file content, never the extension (rogue-rpg has 46 JPEGs named `.png`), resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size. A file that cannot be decoded returns `415` (as `/api/text` does for binary files), never `500`.
 - SVG and AVIF: served as-is (browsers render both; no native codec dependency in the binary). Models, audio: `404`. Video: poster frame via `ffmpeg` when it is on `PATH`, else `404`; the UI falls back to a typed placeholder.
 - Cache: `<cache_dir>/thumbs/<first 2 hex>/<sha256(path|size|mtime|w)>.<ext>`; `cache_dir` = `$XDG_CACHE_HOME/repograph/<repo-name>-<8 hex of sha256(repo_root)>` (default `~/.cache/…`). Generation runs on a bounded blocking pool (CPU count); concurrent requests for the same key share one job. Response `Cache-Control: private, max-age=31536000, immutable` because the key includes mtime/size (the UI appends `&v=<mtime>`).
 
