@@ -1,12 +1,13 @@
 import type { Cleanup, EffectiveStatus, MediaKind, PlannedItem, ZoneSummary } from '@contract';
 import type { AssetQuery } from '../../api';
+import { categoryMatches } from '../../shared/taxonomy';
 
 export const statusOptions: Record<EffectiveStatus, string> = { planned: '待生', unreviewed: '未審閱', in_review: '待審', draft: '草稿', approved: '已通過', rejected: '退修', archived: '已封存' };
 export const kindOptions: Record<MediaKind, string> = { image: '圖片', model: '3D 模型', video: '影片', audio: '音訊' };
 export const refOptions = { referenced: '已使用', orphan: '孤立素材', duplicate: '重複素材' } as const;
 export const cleanupOptions: Record<Cleanup | 'any', string> = { any: '任何整理標記', to_clean: '待清理', to_archive: '待封存' };
 export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-mtime': '最近修改', mtime: '最早修改', path: '路徑 A–Z', '-path': '路徑 Z–A', '-size': '體積大到小', size: '體積小到大', '-inbound': '引用多到少', inbound: '引用少到多' };
-export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'ref', 'cleanup', 'sort', 'orphan'] as const;
+export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'ref', 'cleanup', 'sort', 'orphan'] as const;
 export type OrphanClass = 'silent' | 'indirect';
 
 function validList<T extends string>(value: string | null, values: Record<T, string>): T[] {
@@ -19,12 +20,17 @@ export function readQuery(params: URLSearchParams): AssetQuery {
     kind: validList(params.get('kind'), kindOptions), status: validList(params.get('status'), statusOptions),
     ref: validList(params.get('ref'), refOptions), cleanup: validList(params.get('cleanup'), cleanupOptions),
     zone: (params.get('zone') ?? '').split(',').map(v => v.trim()).filter(Boolean), category: (params.get('category') ?? '').split(',').map(v => v.trim()).filter(Boolean),
+    tag: [...new Set((params.get('tag') ?? '').split(',').map(value => value.trim()).filter(Boolean))],
+    suggested: params.get('suggested') === '1' || undefined,
+    include_noise: false,
     sort: sort && Object.hasOwn(sortOptions, sort) ? sort as AssetQuery['sort'] : '-mtime',
   };
 }
 
 export function activeFilters(query: AssetQuery) {
-  return (['kind', 'zone', 'status', 'category', 'ref', 'cleanup'] as const).filter(key => !!query[key]?.length);
+  const fields: (typeof filterKeys)[number][] = (['kind', 'zone', 'status', 'category', 'tag', 'ref', 'cleanup'] as const).filter(key => !!query[key]?.length);
+  if (query.suggested) fields.push('suggested');
+  return fields;
 }
 
 const mediaExtensions: Record<MediaKind, Set<string>> = {
@@ -37,14 +43,14 @@ export function plannedKind(path: string): MediaKind | undefined {
 }
 
 export function filteredPlans(items: PlannedItem[], query: AssetQuery, zones: ZoneSummary[]) {
-  if (query.ref?.length || query.cleanup?.length) return [];
+  if (query.ref?.length || query.cleanup?.length || query.tag?.length || query.suggested) return [];
   const needle = query.q?.toLocaleLowerCase();
   const prefixes = query.zone?.length ? zones.flatMap(zone => zone.paths.map(path => ({ path, id: zone.id })))
     .sort((a, b) => b.path.length - a.path.length) : [];
   return items.filter(item => {
     if (query.status?.length && !query.status.includes(item.status)) return false;
     if (query.kind?.length && !query.kind.some(kind => kind === plannedKind(item.target_path))) return false;
-    if (query.category?.length && !query.category.includes(item.category ?? '')) return false;
+    if (query.category?.length && !query.category.some(filter => categoryMatches(item.category, filter))) return false;
     if (query.zone?.length && !query.zone.includes(prefixes.find(p => item.target_path === p.path || item.target_path.startsWith(`${p.path}/`))?.id ?? '_unzoned')) return false;
     return !needle || [item.target_path, item.category, item.title, item.note, item.prompt_brief, item.used_in_hint].some(v => v?.toLocaleLowerCase().includes(needle));
   }).sort((a, b) => {

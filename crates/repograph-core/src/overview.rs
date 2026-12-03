@@ -30,7 +30,7 @@ pub fn build<'a>(
             agent_policy: z.agent_policy,
             description: &z.description,
             paths: &z.paths,
-            inferred: repo.settings.source == ConfigSource::Inferred,
+            inferred: repo.settings.infer_zones,
             files: 0,
             bytes: 0,
             kinds: histogram(&kinds),

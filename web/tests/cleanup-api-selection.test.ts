@@ -10,7 +10,7 @@ const items: AssetItem[] = Array.from({ length: 623 }, (_, i) => {
   const size = 623 - i, path = `草稿/第 ${size} 張.png`;
   return { path, name: path, kind: 'image', ext: 'png', size, mtime: '2026-12-03T12:00:00Z', zone: 'art',
     width: 1, height: 1, status: 'unreviewed', category: null, tags: [], cleanup: null, inbound: 0,
-    dup_group: null, has_provenance: false, protect: [] };
+    dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null };
 });
 const query: AssetQuery = { kind: ['image'], zone: ['art', 'archive'], q: '草稿', ref: ['orphan'],
   include_noise: false, sort: '-size', limit: 120, offset: 120 };
@@ -81,4 +81,23 @@ test('empty, overlapping or shifted pages do not silently produce a partial sele
     });
     await assert.rejects(state.api.collectAssetPaths({}, new AbortController().signal), /篩選結果已變更/);
   }
+});
+
+test('suggestion preview is just a revision-pinned read across all pages of the active filters', async () => {
+  const suggestion = { category: 'building/tower', tags: [], maturity: null, needs_vision: true, reason: '外觀相符', confidence: 0.8, by: '分類者', at: '2026-12-03T12:00:00Z' };
+  const found = items.map(item => ({ ...item, suggestion }));
+  const filters = { ...query, category: ['building'], tag: ['equipment', 'pickable'] };
+  const reads: AssetQuery[] = [];
+  const state = createApiState({ ...http, planned: async () => ({ revision: 'current', items: [] }),
+    assets: async page => {
+      assert.ok(page);
+      reads.push(page);
+      return { total: found.length, offset: page.offset!, items: found.slice(page.offset, page.offset! + page.limit!) };
+    },
+    acceptSuggestions: async () => assert.fail('preview must not write'),
+  });
+  const preview = await state.api.collectAssetSuggestions(filters, new AbortController().signal);
+  assert.equal(preview.revision, 'current');
+  assert.deepEqual(preview.items, found.map(({ path }) => ({ path, suggestion })));
+  assert.deepEqual(reads, [0, 500].map(offset => ({ ...filters, suggested: true, limit: 500, offset })));
 });

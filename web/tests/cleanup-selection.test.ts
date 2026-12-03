@@ -114,7 +114,7 @@ test('one intentional mixed PATCH pins the selection revision, submits locked pa
   s.observeRevision(null); s.observeRevision('r2'); // PATCH invalidates observers before returning
   assert.deepEqual(writes, [[{ paths: files.map(row => row.path), patch: { cleanup: 'to_clean' } }, 'r1']]);
   const item: BulkAssetResult = { updated: ['draft.png'], rejected: [
-    { path: 'protected.png', reasons: ['used', 'approved'] }, { path: 'also-protected.png', reasons: ['steam_disclosed', 'protected_zone'] },
+    { path: 'protected.png', reasons: ['used', 'approved'] }, { path: 'also-protected.png', reasons: ['field:keep', 'protected_zone'] },
   ] };
   response.resolve({ revision: 'r2', item }); await first;
   s.observeRevision('r2');

@@ -248,7 +248,7 @@ export interface RefsResponse {
 export interface Taxonomy {
   assets: TaxNode[];
   docs: TaxNode[];
-  tags: { id: string; label: string }[];
+  tags: { id: string; label: string; count: number }[]; // count = media files (same population as node counts) carrying the tag
   guide: boolean; // a guide is configured and readable
   max_leaf: number | null; // configured leaf count limit; null disables the check
   counts: { assets: CoverageCounts; docs: CoverageCounts };

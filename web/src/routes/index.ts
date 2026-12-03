@@ -1,4 +1,4 @@
-export const views = ['overview', 'tree', 'assets', 'docs', 'git', 'hygiene', 'cleanup'] as const;
+export const views = ['overview', 'tree', 'assets', 'docs', 'git', 'hygiene', 'cleanup', 'units'] as const;
 export type View = (typeof views)[number];
 type Param = string | number | boolean | null | undefined;
 

@@ -30,21 +30,34 @@ pub(crate) fn reasons(
     }
     let approved = meta.is_some_and(|m| m.status == EffectiveStatus::Status(AssetStatus::Approved))
         || patch.is_some_and(|p| matches!(p.status, Change::Set(AssetStatus::Approved)));
-    let disclosed = meta
-        .and_then(|m| m.provenance.as_ref())
-        .is_some_and(|p| p.steam_ai_disclose)
-        || patch
-            .is_some_and(|p| matches!(&p.provenance, Change::Set(Some(p)) if p.steam_ai_disclose));
     use ProtectReason::*;
     let mut v = Vec::new();
-    for (active, reason) in [
-        (used, Used),
-        (approved, Approved),
-        (disclosed, SteamDisclosed),
-        (zone, ProtectedZone),
-    ] {
+    for (active, reason) in [(used, Used), (approved, Approved), (zone, ProtectedZone)] {
         if active {
             v.push(reason)
+        }
+    }
+    for field in repo
+        .settings
+        .config
+        .review
+        .fields
+        .iter()
+        .filter(|f| f.protects)
+    {
+        let active = |v: &FieldValue| match v {
+            FieldValue::Bool(b) => *b,
+            FieldValue::Text(s) => !s.is_empty(),
+        };
+        if meta
+            .and_then(|m| m.fields.get(&field.id))
+            .is_some_and(active)
+            || patch
+                .and_then(|p| p.fields.get(&field.id))
+                .and_then(Option::as_ref)
+                .is_some_and(active)
+        {
+            v.push(Field(field.id.clone()));
         }
     }
     v
@@ -52,6 +65,7 @@ pub(crate) fn reasons(
 pub(super) fn assessment(
     usage: &Usage,
     reasons: &[ProtectReason],
+    fields: &[ReviewField],
     git: Option<GitFileState>,
     outside_basket: usize,
     in_basket: usize,
@@ -62,7 +76,10 @@ pub(super) fn assessment(
             match r {
                 ProtectReason::Used => "正式內容直接引用此檔案或其附屬檔案。",
                 ProtectReason::Approved => "此資產已通過審閱。",
-                ProtectReason::SteamDisclosed => "此資產已列入 Steam AI 申報。",
+                ProtectReason::Field(id) => fields
+                    .iter()
+                    .find(|f| f.id == *id)
+                    .map_or(id.as_str(), |f| f.protect_label.as_str()),
                 ProtectReason::ProtectedZone => "此分區保存權威文件、正式素材或程式，不可清理。",
             }
             .to_string(),

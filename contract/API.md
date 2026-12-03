@@ -294,6 +294,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 
 - `kind` (MediaKind), `zone`, `status` (EffectiveStatus; `planned` matches nothing — use `/api/catalog/planned`).
 - `category=building` matches `building` and `building/…`, never `buildings`. `category=_none` matches a **null effective category**, not an unknown id. `suggested=1` independently requires a pending suggestion; suggestions do not change category matching.
+- `tag=equipment,pickable`: exact tag ids; a file must carry **every** listed tag (AND). Combines with every other filter (e.g. `category=props&tag=pickable`).
 - `ref` (`referenced` = used, `orphan` = not used, `duplicate`), `cleanup` (`to_clean` / `to_archive` / `any`), `include_noise` (HTTP default `1`; the gallery initially requests `0`).
 - `q` (case-insensitive substring over path, category, tags, review_note), `sort` (`path` / `size` / `mtime` / `inbound`, prefix `-` for desc; default `path`), `offset` (default 0), `limit` (default 120, max 500).
 

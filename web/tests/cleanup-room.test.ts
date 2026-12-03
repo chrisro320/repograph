@@ -24,7 +24,7 @@ test('the move sheet freezes what was reviewed, excludes all protection reasons 
   const first = item('lab/甲 #1.png', { sidecars: ['lab/甲 #1.png.import', 'lab/甲 #1.png.uid'] });
   const second = item('lab/乙.png', { sha256: b, risk: 'review', size: 4321, duplicates: ['art/乙.png'] });
   const plan: CleanupPlan = { items: [first, item('release/locked.png', { risk: 'protected' }), second,
-    item('release/in-use.png', { reasons: ['used', 'approved', 'steam_disclosed', 'protected_zone'] })], bytes: 5555, protected: 2 };
+    item('release/in-use.png', { reasons: ['used', 'approved', 'field:keep', 'protected_zone'] })], bytes: 5555, protected: 2 };
   const grouped = groupPlan(plan), sheet = freezeMove(grouped);
   assert.deepEqual([grouped.groups.safe.length, grouped.groups.review.length, grouped.groups.protected.length, grouped.eligible, sheet.bytes, sheet.sidecars], [1, 1, 2, 2, 5555, 2]);
   const observed = readVersion(plan, 4, 'rev1');
@@ -46,15 +46,15 @@ test('the move sheet freezes what was reviewed, excludes all protection reasons 
 test('an all-skipped apply receipt explains every path individually; restored and skipped paths both survive in a restore receipt', () => {
   const reasons: CleanupSkip['reason'][] = ['changed', 'protected', 'missing', 'not_in_basket', 'occupied', 'missing_in_trash'];
   const skipped = reasons.map((reason, i) => ({ reason, path: `art/略過-${i}.png` }));
-  const html = renderToStaticMarkup(createElement(ReceiptView, { receipt: { kind: 'apply', result: { batch: null, skipped } }, retry: unexpected }));
+  const html = renderToStaticMarkup(createElement(ReceiptView, { receipt: { kind: 'apply', result: { batch: null, skipped } }, retry: unexpected, reviewFields: [] }));
   assert.match(html, /沒有檔案移入回收區/);
   for (const { path, reason } of skipped) { assert.ok(html.includes(path), path); assert.ok(html.includes(skipReasons[reason]), reason); }
   assert.equal(new Set(Object.values(skipReasons)).size, 6);
   assert.match(html, /未覆寫/);
   const restored = ['art/還原-1.png', 'art/還原-2.png'];
-  const receipt = renderToStaticMarkup(createElement(ReceiptView, { receipt: { kind: 'restore', batch: batch().id, result: { restored, skipped } }, retry: unexpected }));
+  const receipt = renderToStaticMarkup(createElement(ReceiptView, { receipt: { kind: 'restore', batch: batch().id, result: { restored, skipped } }, retry: unexpected, reviewFields: [] }));
   for (const text of [batch().id, ...restored, ...skipped.map(item => item.path)]) assert.ok(receipt.includes(text), text);
-  const applied = renderToStaticMarkup(createElement(ReceiptView, { receipt: { kind: 'apply', result: { batch: batch(), skipped: [] } }, retry: unexpected }));
+  const applied = renderToStaticMarkup(createElement(ReceiptView, { receipt: { kind: 'apply', result: { batch: batch(), skipped: [] } }, retry: unexpected, reviewFields: [] }));
   assert.match(applied, /#\/cleanup\?tab=trash&amp;batch=tr-20300102-121314-abcd/);
 });
 

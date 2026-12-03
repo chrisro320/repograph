@@ -1,0 +1,16 @@
+[references]
+extensions = ["md", "ts", "tsx", "html", "css", "scene"]
+
+[[references.patterns]]
+id = "library"
+label = "Library reference"
+regex = '''"(lib://[^"\r\n]*)"|'(lib://[^'\r\n]*)'|(lib://[^\s`"'<>\[\]()]+)'''
+
+[[references.roots]]
+prefix = "lib://"
+base = { nearest_ancestor_with = "library.marker", fallback_single = true }
+
+[[references.roots]]
+prefix = "/"
+base = { nearest_ancestor_with = "package.json" }
+try = ["public", "."]

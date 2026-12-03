@@ -1,0 +1,66 @@
+use std::{fs, path::Path};
+
+#[test]
+fn trunk_contains_no_project_workflow_engine_or_platform_names() {
+    const TERMS: &[&str] = &[
+        "rogue",
+        "godot",
+        "steam",
+        "vite",
+        ".tasks",
+        "task.md",
+        "bledsian",
+        "art-lab",
+        "res://",
+        "project.godot",
+    ];
+    fn walk(root: &Path, dir: &Path, fail: &mut Vec<String>) {
+        for e in fs::read_dir(dir).unwrap() {
+            let e = e.unwrap();
+            let p = e.path();
+            let n = e.file_name();
+            let n = n.to_str().unwrap();
+            if p == root.join("web/src/api/mock")
+                || n == "tests"
+                || n == "tests.rs"
+                || n.ends_with("_tests.rs")
+                || n.contains(".test.")
+            {
+                continue;
+            }
+            if e.file_type().unwrap().is_dir() {
+                walk(root, &p, fail);
+            } else if e.file_type().unwrap().is_file() {
+                let bytes = fs::read(&p).unwrap();
+                let text = String::from_utf8_lossy(&bytes);
+                for (i, line) in text.lines().enumerate() {
+                    let lower = line.to_ascii_lowercase();
+                    for &term in TERMS {
+                        if lower.contains(term) {
+                            fail.push(format!(
+                                "{}:{}: {term}",
+                                p.strip_prefix(root).unwrap().display(),
+                                i + 1
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let mut fail = Vec::new();
+    for e in fs::read_dir(root.join("crates")).unwrap() {
+        let src = e.unwrap().path().join("src");
+        if src.is_dir() {
+            walk(root, &src, &mut fail);
+        }
+    }
+    walk(root, &root.join("web/src"), &mut fail);
+    fail.sort();
+    assert!(fail.is_empty(), "{}", fail.join("\n"));
+}

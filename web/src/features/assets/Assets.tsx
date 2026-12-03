@@ -1,24 +1,29 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ComponentType, CSSProperties, MouseEvent } from 'react';
-import { ArrowRight, CheckCheck, ChevronDown, FilePlus2, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
-import type { AssetItem, AssetMeta, Meta, PlannedList, ZoneSummary } from '@contract';
+import { ArrowRight, Bookmark, CheckCheck, ChevronDown, FilePlus2, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
+import type { AssetMeta, AssetPage, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { useRead } from '../../api/hooks';
+import type { Resource } from '../../api/hooks';
 import { ContactImage } from '../../shared/previews';
 import { Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
 import { zoneLabel } from '../../shared/zones';
+import { indexCategories, SUGGESTED } from '../../shared/taxonomy';
 import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText } from './GalleryFilters';
+import { CategoryBreadcrumb, categoryUrl, GalleryCategoryPicker, GalleryCategoryRail } from './GalleryTaxonomy';
+import { GallerySuggestions } from './GallerySuggestions';
 import { galleryUrl, navigateFilters } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, filterKeys, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
 import type { OrphanClass } from './galleryQuery';
 import './gallery.css';
 
 const emptyZones: ZoneSummary[] = [];
+const emptyCategories: TaxNode[] = [];
 const clearFilters = Object.fromEntries(filterKeys.map(key => [key, null]));
 
 export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; params: URLSearchParams;
@@ -31,15 +36,22 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const filterKey = filterParams.toString();
   const query = useMemo(() => readQuery(new URLSearchParams(filterKey)), [filterKey]);
   const filters = activeFilters(query);
-  const [showFilters, setShowFilters] = useState(() => filters.some(key => key !== 'status'));
+  const [showFilters, setShowFilters] = useState(() => filters.some(key => !['status', 'category', 'tag', 'suggested'].includes(key)));
   const [creating, setCreating] = useState<string | null>(null);
-  const [categories, setCategories] = useState<Set<string>>(() => new Set());
+  const [shelfOpen, setShelfOpen] = useState(false);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
   const [origin, setOrigin] = useState(100);
   const catalogResult = useRead('planned', []);
   const catalog = catalogResult.resource.state === 'ready' ? catalogResult.resource.data : null;
   const overview = useRead('overview', []);
   const zones = overview.resource.state === 'ready' ? overview.resource.data.zones : emptyZones;
+  const taxonomyResult = useRead('taxonomy', []);
+  const taxonomy = taxonomyResult.resource.state === 'ready' ? taxonomyResult.resource.data : null;
+  const nodes = taxonomy?.assets ?? emptyCategories;
+  const categories = useMemo(() => indexCategories(nodes), [nodes]);
+  const category = query.category?.length ? query.category.join(',') : query.suggested ? SUGGESTED : null;
+  const shelf = useRead('assets', [{ status: ['in_review'], include_noise: false, limit: 4 }]);
+  const emptyShelf = catalog?.items.length === 0 && shelf.resource.state === 'ready' && shelf.resource.data.total === 0;
   const showOrphans = !!query.ref?.includes('orphan');
   const hygiene = useRead('hygiene', showOrphans ? [] : null);
   const report = hygiene.resource.state === 'ready' ? hygiene.resource.data : null;
@@ -60,14 +72,8 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const selected = params.get('path') || '';
   const planId = params.get('plan') || '';
   const plan = planId ? catalog?.items.find(item => item.id === planId) : null;
-  const allCategories = useMemo(() => Array.from(new Set([...categories, ...((catalog?.items ?? []).map(p => p.category).filter((v): v is string => !!v))])).sort(), [categories, catalog]);
+  const drawer = !!(selected || planId);
   const plans = useMemo(() => filteredPlans(catalog?.items ?? [], query, zones), [catalog, query, zones]);
-  const onCategories = useCallback((items: Pick<AssetItem, 'category'>[]) => {
-    setCategories(previous => {
-      const missing = items.flatMap(item => item.category && !previous.has(item.category) ? [item.category] : []);
-      return missing.length ? new Set([...previous, ...missing]) : previous;
-    });
-  }, []);
   const assetUrl = (path: string) => galleryUrl(params, { path, plan: null });
   const planUrl = (id: string) => galleryUrl(params, { plan: id, path: null });
   const close = () => navigateFilters({ path: null, plan: null });
@@ -77,7 +83,6 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   };
   const onSaved = (path: string, result: AssetMeta, revision: string, stamped: boolean) => {
     setStamp(stamped ? { path, revision, status: result.status } : null);
-    if (result.category) onCategories([{ category: result.category }]);
   };
   const tools = <div className="asset-tools">
     {(filters.length > 0 || query.q) && <button type="button" className="clear-filters" onClick={() => navigateFilters(clearFilters)}><X size={13} />清除篩選</button>}
@@ -85,23 +90,29 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {Object.entries(sortOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select><ChevronDown size={14} aria-hidden="true" /></label>
   </div>;
-  return <div className="gallery-feature">
+  return <div className="gallery-feature" data-drawer={drawer} data-shelf={emptyShelf ? 'empty' : 'full'} data-shelf-open={shelfOpen}>
     <section className="work-main gallery-page" aria-label="資產畫廊">
-      <PageHeading index="03" name="素材圖錄" title="資產畫廊" tools={<button type="button" className="button primary add-plan-button"
-        disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined} onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} />新增待生圖片需求</button>} />
+      <PageHeading index="03" name="素材圖錄" title="資產畫廊" tools={<>
+        {!drawer && <button type="button" className="button quiet shelf-toggle" aria-expanded={shelfOpen}
+          aria-controls="gallery-bookmarks" onClick={() => setShelfOpen(open => !open)}><Bookmark size={15} aria-hidden="true" />審閱書籤</button>}
+        <button type="button" className="button primary add-plan-button"
+          disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
+          onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} />新增待生圖片需求</button>
+      </>} />
       <div className="gallery-command">
         <div className="asset-quick" aria-label="瀏覽狀態">{[['', '全部館藏'], ['in_review', '待審'], ['planned', '待生']].map(([value, label]) =>
           <button type="button" key={label} className={(query.status?.join(',') ?? '') === value ? 'active' : ''} aria-pressed={(query.status?.join(',') ?? '') === value}
             onClick={() => navigateFilters({ status: value })}>{label}</button>)}</div>
-        <div className="asset-query"><FilterText name="q" initial={query.q ?? ''} />
+        <div className="asset-query"><FilterText initial={query.q ?? ''} />
           <button type="button" className={`button filter-trigger${showFilters ? ' active' : ''}`} aria-expanded={showFilters} aria-controls="gallery-filters" onClick={() => setShowFilters(v => !v)}>
-            <SlidersHorizontal size={16} />篩選{filters.length > 0 && <span>{filters.length}</span>}</button></div>
+            <SlidersHorizontal size={16} />篩選{filters.length > 0 && <span>{filters.length}</span>}</button>
+          {taxonomy && <GalleryCategoryPicker taxonomy={taxonomy} value={category}
+            select={value => { window.location.hash = categoryUrl(params, value); }} />}</div>
       </div>
       {showFilters && <div className="gallery-filters" id="gallery-filters">
         <FilterSelect name="status" label="審閱狀態" all="所有狀態" value={query.status?.join(',') ?? ''} choices={statusOptions} />
         <FilterSelect name="kind" label="媒體種類" all="所有種類" value={query.kind?.join(',') ?? ''} choices={kindOptions} />
         <FilterSelect name="zone" label="分區" all="所有分區" value={query.zone?.join(',') ?? ''} choices={Object.fromEntries(zones.map(zone => [zone.id, zoneLabel(zone)]))} />
-        <FilterText name="category" initial={query.category?.join(',') ?? ''} options={allCategories} />
         <FilterSelect name="ref" label="使用情況" all="所有引用" value={query.ref?.join(',') ?? ''} choices={refOptions} />
         <FilterSelect name="cleanup" label="整理標記" all="所有標記" value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
       </div>}
@@ -111,20 +122,38 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
             <button type="button" key={label} aria-pressed={(orphanClass ?? '') === key} onClick={() => navigateFilters({ orphan: key })}>{label} <span>{number.format(count)}</span></button>)}</div>}
       </section>}
       {catalogResult.resource.state === 'error' && !catalog && <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />}
+      {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
-      {orphanClass && !orphans ? (hygiene.resource.state === 'loading' && <Loading>讀取孤立素材分類…</Loading>) :
-        <GalleryWall key={filterKey} tools={tools} query={query} plans={plans} orphanClass={orphanClass} orphanGroups={orphans?.paths ?? null} stamp={stamp}
-          revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法加入清理籃。` : null}
-          selected={selected || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin} onCategories={onCategories} />}
+      <div className="gallery-categorized">
+        {taxonomy && <GalleryCategoryRail taxonomy={taxonomy} categories={categories} params={params} value={category} />}
+        <div className="gallery-grid">
+          <CategoryBreadcrumb value={category} categories={categories} params={params} />
+          {!!taxonomy?.tags.length && <nav className="gallery-tag-shortcuts" aria-label="標籤篩選（多選取交集）">
+            <span>標籤</span>{taxonomy.tags.map(tag => {
+              const tags = query.tag ?? [];
+              const active = tags.includes(tag.id);
+              const next = active ? tags.filter(id => id !== tag.id) : [...tags, tag.id];
+              return <a key={tag.id} href={galleryUrl(params, { tag: next.join(',') })} aria-current={active ? 'true' : undefined}
+                title={`${active ? '移除' : '篩選'}標籤：${tag.label}（全倉 ${number.format(tag.count)} 件）`}>{tag.label} <small>{number.format(tag.count)}</small></a>;
+            })}
+          </nav>}
+          {orphanClass && !orphans ? (hygiene.resource.state === 'loading' && <Loading>讀取孤立素材分類…</Loading>) :
+            <GalleryWall key={filterKey} tools={tools} query={query} plans={plans} orphanClass={orphanClass} orphanGroups={orphans?.paths ?? null} stamp={stamp}
+              categories={categories} reviewFields={meta.review_fields}
+              suggestionTools={<GallerySuggestions query={query} groups={orphans?.paths ?? null} orphan={orphanClass} categories={categories} revision={catalog?.revision ?? null} writable={writable} />}
+              revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法加入清理籃。` : null}
+              selected={selected || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin} />}
+        </div>
+      </div>
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
-    <div className="asset-aside" style={{ '--review-origin-y': `${origin}px` } as CSSProperties}>
+    <div id="gallery-bookmarks" className="asset-aside" style={{ '--review-origin-y': `${origin}px` } as CSSProperties}>
       {selected ? <ReviewDrawer key={selected} path={selected} writable={writable} onClose={close} onSaved={onSaved} />
-        : plan ? <PlanPanel plan={plan} assetUrl={assetUrl} onClose={close} />
+        : plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
           : planId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading>{catalog ? <Empty title="找不到這筆需求" /> : <Loading />}</Panel>
-            : <ReviewShelf catalog={catalog} assetUrl={assetUrl} planUrl={planUrl} filters={params} />}
+            : <ReviewShelf shelf={shelf} catalog={catalog} assetUrl={assetUrl} planUrl={planUrl} filters={params} onClose={shelfOpen ? () => setShelfOpen(false) : undefined} />}
     </div>
-    {creating !== null && <CreatePlan revision={creating} writable={writable} categories={allCategories}
+    {creating !== null && <CreatePlan revision={creating} writable={writable} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
       onClose={() => setCreating(null)} onSaved={item => {
         setCreating(null);
         navigateFilters({ ...clearFilters, status: 'planned', path: null, plan: item.id });
@@ -132,10 +161,12 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   </div>;
 }
 
-function ReviewShelf({ catalog, assetUrl, planUrl, filters }: { catalog: PlannedList | null; assetUrl: (path: string) => string; planUrl: (id: string) => string; filters: URLSearchParams }) {
-  const { resource, retry } = useRead('assets', [{ status: ['in_review'], limit: 4 }]);
+function ReviewShelf({ shelf: { resource, retry }, catalog, assetUrl, planUrl, filters, onClose }: {
+  shelf: { resource: Resource<AssetPage>; retry: () => void };
+  catalog: PlannedList | null; assetUrl: (path: string) => string; planUrl: (id: string) => string; filters: URLSearchParams; onClose?: () => void;
+}) {
   return <Panel label="審閱工作台" className="review-shelf">
-    <PanelHeading>審閱書籤</PanelHeading>
+    <PanelHeading onClose={onClose}>審閱書籤</PanelHeading>
     <section className="shelf-section"><div className="shelf-label"><h3><CheckCheck size={17} />等待審閱</h3>
       {resource.state === 'ready' && <a href={galleryUrl(filters, { ...clearFilters, status: 'in_review' })} aria-label="瀏覽全部待審素材">{number.format(resource.data.total)} 件 <ArrowRight size={14} /></a>}</div>
       {resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : resource.data.total === 0 ? <p className="muted">目前沒有等待審閱的素材。</p> :

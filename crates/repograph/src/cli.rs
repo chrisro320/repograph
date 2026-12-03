@@ -10,6 +10,7 @@ use crate::outline;
 use anyhow::{Context, Result};
 use clap::Parser;
 mod args;
+mod classify;
 mod cleanup;
 use args::{CatalogCommand, Cli, Command};
 use serde::Serialize;
@@ -213,6 +214,9 @@ pub fn run() -> Result<ExitCode> {
             code = cleanup::run(action, config, catalog.as_deref(), &mut out)?;
         }
         Command::Trash { action } => cleanup::trash(action, config, catalog.as_deref(), &mut out)?,
+        Command::Classify { action } => {
+            code = classify::run(action, config, catalog.as_deref(), &mut out)?
+        }
         Command::Catalog { action } => {
             let path = match &action {
                 CatalogCommand::List { path, .. } | CatalogCommand::Add { path, .. } => path,
@@ -251,6 +255,10 @@ pub fn run() -> Result<ExitCode> {
                         for (p, a) in listing.assets {
                             writeln!(out, "  [{}] {p}", a.status)?;
                         }
+                        writeln!(out, "\nCatalogued docs · {}", listing.docs.len())?;
+                        for path in listing.docs.keys() {
+                            writeln!(out, "  {path}")?;
+                        }
                     }
                 }
                 CatalogCommand::Add {
@@ -265,7 +273,7 @@ pub fn run() -> Result<ExitCode> {
                     let (_, id) = store.update(None, |c| {
                         Ok(c.add(
                             &root,
-                            rules,
+                            &settings.config,
                             PlannedInput {
                                 title,
                                 category,
@@ -299,7 +307,17 @@ pub fn run() -> Result<ExitCode> {
             }
             let settings = Settings::inferred(&root)?.with_catalog(&root, catalog.as_deref())?;
             let repo = Repo::scan(root, settings)?;
-            let text = toml::to_string_pretty(&repo.settings.config)?;
+            let packs = repograph_core::config::suggested_packs(&repo)?;
+            let names: Vec<_> = packs.iter().map(|p| p.name.as_str()).collect();
+            let mut text = format!("# use = {}\n", serde_json::to_string(&names)?);
+            for pack in &packs {
+                text.push_str(&format!(
+                    "# {}: {}\n",
+                    pack.name,
+                    pack.label.lines().collect::<Vec<_>>().join(" ")
+                ));
+            }
+            text.push_str(&toml::to_string_pretty(&repo.settings.config)?);
             if print {
                 write!(out, "{text}")?;
             } else {

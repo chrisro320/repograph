@@ -2,11 +2,12 @@ import type { CleanupCandidate, CleanupSkip, RestoreResult, TrashBatch, TrashIte
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { candidate } from './assetFacts';
+import { cleanupSample as sample } from '../../../mock/scenarios';
 import { entries } from './catalog';
 import { missing, nodes, originalNodes, setFileSource, sourceOf } from './files';
 import { requireWritable, waitForScan } from './jobs';
 import { comparePath } from './order';
-import { cleanupRace, cleanupSample as sample, scenario } from './scenario';
+import { cleanupRace, scenario } from './scenario';
 
 interface Batch {
   id: string;
@@ -43,9 +44,9 @@ if (scenario === 'cleanup') {
   const batch = move(held, '回收前一輪地圖標註與建築草圖', '2026-12-02T09:35:00Z', 'tr-20261202-093500-4a2f');
   if (cleanupRace === 'occupied') {
     setFileSource(sample.oldBeacon, sample.study);
-    setFileSource(`${sample.oldMap}.import`, `${sample.map}.import`);
+    setFileSource(held[0].sidecars[0], candidate(sample.map, entries.get(sample.map)!).sidecars[0]);
   }
-  if (cleanupRace === 'missing-in-trash') batch.files.delete(`${sample.oldMap}.import`);
+  if (cleanupRace === 'missing-in-trash') batch.files.delete(held[0].sidecars[0]);
 }
 let externalEditPending = cleanupRace === 'changed';
 

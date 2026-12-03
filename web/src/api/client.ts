@@ -1,9 +1,9 @@
 import type {
   ApiError, AssetDetail, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
-  CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, EffectiveStatus,
+  CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   FileDiff, GitLog, GitStatus, GitSummary, Hygiene, MediaKind, Meta, Overview, PlannedInput, PlannedItem,
-  PlannedList, PlannedPatch, PurgeInput, RefsResponse, RestoreInput, RestoreResult, TextFile, TrashList,
-  TreeResponse, WriteResult,
+  PlannedList, PlannedPatch, PurgeInput, RefsResponse, RestoreInput, RestoreResult, Suggestion, SuggestionAcceptResult, SuggestionDismissResult,
+  Taxonomy, TextFile, TrashList, TreeResponse, UnitDetail, UnitList, WriteResult,
 } from '@contract';
 
 export interface AssetQuery {
@@ -11,6 +11,8 @@ export interface AssetQuery {
   zone?: string[];
   status?: EffectiveStatus[];
   category?: string[];
+  suggested?: boolean;
+  tag?: string[];
   ref?: Array<'referenced' | 'orphan' | 'duplicate'>;
   cleanup?: Array<Cleanup | 'any'>;
   include_noise?: boolean;
@@ -18,6 +20,11 @@ export interface AssetQuery {
   sort?: 'path' | 'size' | 'mtime' | 'inbound' | '-path' | '-size' | '-mtime' | '-inbound';
   offset?: number;
   limit?: number;
+}
+
+export interface AssetSuggestionPreview {
+  items: { path: string; suggestion: Suggestion | null }[];
+  revision: string;
 }
 
 export interface LogQuery { limit?: number; skip?: number; path?: string }
@@ -29,11 +36,14 @@ interface ReadEndpoints {
   refs(path: string): Promise<RefsResponse>;
   assets(query?: AssetQuery): Promise<AssetPage>;
   asset(path: string): Promise<AssetDetail>;
+  taxonomy(): Promise<Taxonomy>;
   planned(): Promise<PlannedList>;
   cleanupPlan(): Promise<CleanupPlan>;
   trash(): Promise<TrashList>;
   docs(): Promise<DocList>;
   doc(path: string): Promise<DocDetail>;
+  units(): Promise<UnitList>;
+  unit(type: string, id: string): Promise<UnitDetail>;
   hygiene(): Promise<Hygiene>;
   gitSummary(): Promise<GitSummary>;
   gitStatus(): Promise<GitStatus>;
@@ -58,6 +68,9 @@ export interface Client extends ReadTransport {
   deletePlan(id: string, revision?: string): Promise<{ revision: string }>;
   patchAsset(path: string, patch: AssetMetaPatch, revision?: string): Promise<WriteResult<AssetMeta>>;
   patchAssets(input: BulkAssetPatch, revision?: string): Promise<WriteResult<BulkAssetResult>>;
+  patchDoc(path: string, patch: DocMetaPatch, revision?: string): Promise<WriteResult<DocMeta>>;
+  acceptSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionAcceptResult>>;
+  dismissSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionDismissResult>>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;

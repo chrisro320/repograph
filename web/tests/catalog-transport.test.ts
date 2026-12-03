@@ -28,3 +28,21 @@ test('server conflict is exposed without replaying a catalog write against a new
   await assert.rejects(api.addPlan({title:'渡口概念圖', target_path:'art/ford.jpg'}, 'OLD'), err => err instanceof RequestError && err.status === 409 && err.code === 'conflict');
   assert.equal(http.mock.callCount(), 1);
 });
+
+test('classification requests preserve exact tag filters, unit ids, and revisioned suggestion paths', async t => {
+  const calls: Array<{ url: URL; init: RequestInit }> = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push({ url: new URL(url, 'http://localhost'), init });
+    return Response.json({});
+  });
+  await api.assets({ tag: ['equipment', 'pickable'], category: ['props'], suggested: true });
+  await api.unit('work', 'project/進行中 #4');
+  await api.patchDoc('docs/phase.md', { maturity: 'discussing' }, 'r1');
+  await api.acceptSuggestions(['art/1.png', 'docs/phase.md'], 'r2');
+  await api.dismissSuggestions(['art/1.png'], 'r3');
+  assert.deepEqual(calls.map(({ url }) => url.pathname), ['/api/assets', '/api/unit', '/api/catalog/doc', '/api/suggestions/accept', '/api/suggestions/dismiss']);
+  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { tag: 'equipment,pickable', category: 'props', suggested: '1' });
+  assert.deepEqual(Object.fromEntries(calls[1].url.searchParams), { type: 'work', id: 'project/進行中 #4' });
+  assert.deepEqual(calls.slice(2).map(({ init }) => [init.method, new Headers(init.headers).get('If-Match'), JSON.parse(String(init.body))]),
+    [['PATCH', 'r1', { maturity: 'discussing' }], ['POST', 'r2', { paths: ['art/1.png', 'docs/phase.md'] }], ['POST', 'r3', { paths: ['art/1.png'] }]]);
+});

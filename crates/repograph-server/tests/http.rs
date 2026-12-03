@@ -6,6 +6,11 @@ use std::{fs, net::SocketAddr};
 fn catalog_roundtrip_stale_revision_media_ranges_and_semantic_errors() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
+    fs::write(
+        root.join("repograph.toml"),
+        "[[taxonomy.assets]]\nid='icon'\nlabel='Icons'\n",
+    )
+    .unwrap();
     fs::write(root.join("tile.png"), b"some bytes").unwrap();
     fs::write(
         root.join("README.md"),

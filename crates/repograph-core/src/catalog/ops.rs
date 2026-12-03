@@ -1,5 +1,10 @@
 use super::Edit;
-use crate::{access::checked, api::*, config::ScanRules, paths::normalize};
+use crate::{
+    access::checked,
+    api::*,
+    config::{Config, ScanRules},
+    paths::normalize,
+};
 use anyhow::Result;
 use std::{borrow::Cow, collections::btree_map::Entry, path::Path, time::SystemTime};
 pub fn fulfilled(root: &Path, rules: &ScanRules, path: &str) -> Result<bool> {
@@ -80,16 +85,26 @@ impl CatalogFile {
                 .filter(|(_, v)| include(v.status.as_str()))
                 .map(|(p, v)| (p.as_str(), v))
                 .collect(),
+            docs: if status.is_none() {
+                &self.docs
+            } else {
+                static EMPTY: std::collections::BTreeMap<String, DocMeta> =
+                    std::collections::BTreeMap::new();
+                &EMPTY
+            },
         })
     }
     pub fn add(
         &mut self,
         root: &Path,
-        rules: &ScanRules,
+        config: &Config,
         input: PlannedInput,
     ) -> Result<&PlannedEntry> {
         title(&input.title)?;
-        let target_path = target(root, rules, &input.target_path)?.into_owned();
+        config
+            .taxonomy
+            .check_category(Scope::Assets, input.category.as_deref())?;
+        let target_path = target(root, &config.scan, &input.target_path)?.into_owned();
         let id = loop {
             let id = format!("pl-{}", hex::encode(&uuid::Uuid::new_v4().as_bytes()[..4]));
             if !self.planned.iter().any(|p| p.id == id) {
@@ -115,7 +130,7 @@ impl CatalogFile {
     pub fn patch_planned(
         &mut self,
         root: &Path,
-        rules: &ScanRules,
+        config: &Config,
         id: &str,
         patch: &PlannedPatch,
     ) -> Result<Edit<&PlannedEntry>> {
@@ -124,12 +139,17 @@ impl CatalogFile {
             .iter_mut()
             .find(|p| p.id == id)
             .ok_or_else(|| crate::error::missing(id))?;
+        if let Change::Set(id) = &patch.category {
+            config
+                .taxonomy
+                .check_category(Scope::Assets, id.as_deref())?;
+        }
         if let Change::Set(t) = &patch.title {
             title(t)?;
         }
         let mut changed = false;
         if let Change::Set(p) = &patch.target_path {
-            let p = target(root, rules, p)?;
+            let p = target(root, &config.scan, p)?;
             if p != entry.target_path {
                 entry.target_path = p.into_owned();
                 changed = true;
@@ -159,7 +179,7 @@ impl CatalogFile {
         self.planned.remove(pos);
         Ok(())
     }
-    fn asset_entry(
+    pub(super) fn asset_entry(
         &mut self,
         root: &Path,
         rules: &ScanRules,
@@ -176,21 +196,18 @@ impl CatalogFile {
     }
     pub(crate) fn patch_asset(
         &mut self,
-        root: &Path,
-        rules: &ScanRules,
+        repo: &crate::scan::Repo,
         path: &str,
         patch: &AssetMetaPatch,
     ) -> Result<Edit<&AssetMeta>> {
-        let (m, created) = self.asset_entry(root, rules, path)?;
+        let cfg = &repo.settings.config;
+        super::metadata::validate_asset(cfg, patch)?;
+        let (m, created) = self.asset_entry(&repo.root, &cfg.scan, path)?;
         let mut changed = match patch.status {
             Change::Set(s) => set_asset_status(&mut m.status, s)?,
             Change::Keep => false,
         };
-        changed |= patch.category.apply(&mut m.category);
-        changed |= patch.cleanup.apply(&mut m.cleanup);
-        changed |= patch.review_note.apply(&mut m.review_note);
-        changed |= patch.tags.apply(&mut m.tags);
-        changed |= patch.provenance.apply(&mut m.provenance);
+        changed |= super::metadata::apply_asset(m, patch);
         if changed && !created {
             m.updated_at = timestamp(SystemTime::now());
         }

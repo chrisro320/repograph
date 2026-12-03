@@ -3,7 +3,7 @@ use common::send;
 use serde_json::{Value, json};
 use std::{fs, net::SocketAddr, path::Path};
 fn fixture(root: &Path) {
-    fs::write(root.join("repograph.toml"),"[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.official]\npaths=['official']\nrole='production'\n[zones.guide]\npaths=['guide']\nrole='canonical'\n[zones.src]\npaths=['src']\nrole='code'\n").unwrap();
+    fs::write(root.join("repograph.toml"),"use=['steam-ai']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.official]\npaths=['official']\nrole='production'\n[zones.guide]\npaths=['guide']\nrole='canonical'\n[zones.src]\npaths=['src']\nrole='code'\n").unwrap();
     for p in [
         "lab/used.png",
         "lab/approved.png",
@@ -50,12 +50,18 @@ async fn protected_flow(root: &Path) {
     )
     .await;
     assert_eq!(s, 200);
-    let (s,_)=json_req(addr,"PATCH",&format!("{by_path}lab/steam.png"),json!({"provenance":{"tool":"","model":"","prompt":"","seed":"","ref_ids":"","human_edit_note":"","steam_ai_disclose":true}})).await;
+    let (s, _) = json_req(
+        addr,
+        "PATCH",
+        &format!("{by_path}lab/steam.png"),
+        json!({"fields":{"steam_ai_disclose":true}}),
+    )
+    .await;
     assert_eq!(s, 200);
     let pairs = [
         ("lab/used.png", "used"),
         ("lab/approved.png", "approved"),
-        ("lab/steam.png", "steam_disclosed"),
+        ("lab/steam.png", "field:steam_ai_disclose"),
         ("official/tile.png", "protected_zone"),
         ("guide/tile.png", "protected_zone"),
         ("src/tile.png", "protected_zone"),

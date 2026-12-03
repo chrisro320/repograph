@@ -13,6 +13,8 @@ pub struct AssetQuery<'a> {
     pub zone: Option<&'a str>,
     pub status: Option<&'a str>,
     pub category: Option<&'a str>,
+    pub suggested: bool,
+    pub tag: Option<&'a str>,
     pub reference: Option<&'a str>,
     pub cleanup: Option<&'a str>,
     pub text: Option<&'a str>,
@@ -28,6 +30,8 @@ impl Default for AssetQuery<'_> {
             zone: None,
             status: None,
             category: None,
+            suggested: false,
+            tag: None,
             reference: None,
             cleanup: None,
             text: None,
@@ -44,7 +48,7 @@ fn matches(csv: Option<&str>, value: Option<&str>) -> bool {
 struct Row<'a> {
     file: &'a FileEntry,
     meta: Option<&'a AssetMeta>,
-    category: Option<&'a str>,
+    classification: Classification<'a>,
     zone: Option<&'a str>,
     status: &'static str,
     used: bool,
@@ -64,9 +68,7 @@ impl<'a> Row<'a> {
         Self {
             file: f,
             meta,
-            category: meta
-                .and_then(|m| m.category.as_deref())
-                .or_else(|| i.repo.settings.config.category(&f.path)),
+            classification: i.classification(c, f, Scope::Assets),
             zone: i.repo.zone(f.zone).map(|(id, _)| id),
             status: meta.map_or("unreviewed", |m| m.status.as_str()),
             used: use_.used,
@@ -87,7 +89,14 @@ impl<'a> Row<'a> {
             width: f.width,
             height: f.height,
             status: self.status,
-            category: self.category,
+            classification: self.classification,
+            fields: self.meta.map_or_else(
+                || {
+                    static EMPTY: Fields = Fields::new();
+                    &EMPTY
+                },
+                |m| &m.fields,
+            ),
             tags: self.meta.map_or(&[], |m| &m.tags),
             cleanup: self.meta.and_then(|m| m.cleanup),
             inbound: self.inbound,
@@ -120,7 +129,17 @@ pub fn page<'a>(
         if !matches(q.zone, Some(r.zone.unwrap_or("_unzoned")))
             || !matches(q.status, Some(r.status))
             || q.status.is_some() && r.status == "planned"
-            || !matches(q.category, r.category)
+            || q.suggested && r.classification.suggestion.is_none()
+            || q.tag.is_some_and(|csv| {
+                !csv.split(',')
+                    .all(|id| r.meta.is_some_and(|m| m.tags.iter().any(|t| t == id)))
+            })
+            || q.category.is_some_and(|csv| {
+                !csv.split(',').any(|s| match r.classification.category {
+                    None => s == "_none",
+                    Some(id) => s != "_none" && crate::paths::below(id, s),
+                })
+            })
         {
             continue;
         }
@@ -144,7 +163,7 @@ pub fn page<'a>(
         if let Some(n) = &needle {
             let contains = |s: &str| s.to_lowercase().contains(n);
             if !contains(&f.path)
-                && !r.category.is_some_and(contains)
+                && !r.classification.category.is_some_and(contains)
                 && !r
                     .meta
                     .is_some_and(|m| contains(&m.review_note) || m.tags.iter().any(|t| contains(t)))
@@ -180,6 +199,14 @@ pub fn page<'a>(
             .map(|r| r.item(i))
             .collect(),
     })
+}
+pub(crate) fn item<'a>(
+    i: &'a Index,
+    h: &'a crate::hygiene::HygieneView,
+    c: &'a CatalogFile,
+    f: &'a FileEntry,
+) -> AssetItem<'a> {
+    Row::new(i, h, c, f).item(i)
 }
 pub fn detail<'a>(
     i: &'a Index,

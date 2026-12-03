@@ -12,7 +12,7 @@ use axum::{
 };
 use repograph_core::{api::*, catalog::fulfilled, index::Index};
 use serde::{Serialize, de::DeserializeOwned};
-fn expected(h: &HeaderMap) -> Result<Option<&str>> {
+pub(super) fn expected(h: &HeaderMap) -> Result<Option<&str>> {
     h.get(header::IF_MATCH)
         .map(|h| {
             h.to_str()
@@ -50,8 +50,7 @@ pub(crate) async fn add(State(app): State<App>, h: HeaderMap, b: Bytes) -> Respo
     run(app, move |app, i| {
         let input = body(&b)?;
         let (revision, e) = app.catalog(i)?.update(expected(&h)?, |c| {
-            c.add(&i.repo.root, &i.repo.settings.config.scan, input)
-                .cloned()
+            c.add(&i.repo.root, &i.repo.settings.config, input).cloned()
         })?;
         Ok(json_response(
             StatusCode::CREATED,
@@ -72,7 +71,7 @@ pub(crate) async fn edit(
     run(app, move |app, i| {
         let patch = body(&b)?;
         let (revision, e) = app.catalog(i)?.patch(expected(&h)?, |c| {
-            c.patch_planned(&i.repo.root, &i.repo.settings.config.scan, &id, &patch)
+            c.patch_planned(&i.repo.root, &i.repo.settings.config, &id, &patch)
                 .map(|e| e.map(Clone::clone))
         })?;
         Ok(ok(&WriteResult {

@@ -15,7 +15,6 @@ pub fn preview<'a>(repo: &Repo, path: &'a str) -> Result<TextFile<'a>> {
         "md" | "markdown" => "markdown",
         "ts" | "tsx" | "mts" => "typescript",
         "js" | "jsx" | "mjs" | "cjs" => "javascript",
-        "gd" => "gdscript",
         "rs" => "rust",
         "py" => "python",
         "cs" => "csharp",
@@ -26,7 +25,7 @@ pub fn preview<'a>(repo: &Repo, path: &'a str) -> Result<TextFile<'a>> {
         "yaml" | "yml" => "yaml",
         "json" | "gltf" => "json",
         "sh" => "shell",
-        "tscn" | "tres" | "cfg" => "ini",
+        "cfg" => "ini",
         _ => "plaintext",
     };
     Ok(TextFile {

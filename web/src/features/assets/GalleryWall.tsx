@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ListChecks, LoaderCircle, X } from 'lucide-react';
-import type { AssetItem, PlannedItem } from '@contract';
+import type { AssetItem, PlannedItem, ReviewField } from '@contract';
 import { useAssetPages, useMeta } from '../../api/hooks';
 import { api } from '../../api';
 import type { AssetQuery } from '../../api';
@@ -10,6 +10,7 @@ import { Empty, Loading } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
+import type { CategoryIndex } from '../../shared/taxonomy';
 import { plannedKind } from './galleryQuery';
 import type { OrphanClass } from './galleryQuery';
 
@@ -21,11 +22,11 @@ import { SelectionBar } from './SelectionBar';
 
 const empty = { items: [] as AssetItem[], total: 0 };
 
-export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin, onCategories, tools }: {
-  tools: ReactNode; revision: string | null; readonlyReason: string | null;
+export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin, categories, reviewFields, tools, suggestionTools }: {
+  tools: ReactNode; suggestionTools: ReactNode; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   query: AssetQuery; plans: PlannedItem[]; orphanClass: OrphanClass | null; orphanGroups: OrphanGroups;
   stamp: CardStamp | null; selected: string; assetUrl: (path: string) => string; planUrl: (id: string) => string;
-  rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void; onCategories: (items: AssetItem[]) => void;
+  rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const plannedOnly = onlyPlans(query);
   const { resource, hasNext, loadingNext, errorNext, more, retry } = useAssetPages(plannedOnly ? null : query);
@@ -42,9 +43,8 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   const gap = 16;
   const columns = Math.max(1, Math.min(6, Math.floor((width + gap) / ((width < 480 ? 142 : 191) + gap))));
   const height = Math.max(88, ((width - (columns - 1) * gap) / columns) * 0.67);
-  const rowHeight = height + 75;
+  const rowHeight = height + 115;
 
-  useEffect(() => { if (page) onCategories(page.items); }, [page, onCategories]);
 
   useLayoutEffect(() => {
     const host = scroller.current;
@@ -81,7 +81,8 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         onClick={() => state.draft ? selection.reset() : selection.enter(revision)}>
         {state.draft ? <><X size={15} />取消選取</> : <><ListChecks size={16} />選取素材</>}</button>
     </div>
-    <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total}
+    <div className="gallery-suggestion-tools">{suggestionTools}</div>
+    <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} reviewFields={reviewFields}
       collect={() => void selection.collect(query, orphanClass, orphanGroups)} clear={() => selection.clear()}
       submit={() => void selection.submit(readonlyReason === null, revision)} dismiss={selection.reset} />
     <div className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版，捲動以載入更多">
@@ -93,12 +94,12 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
             Array.from({ length: Math.min(columns, plates - row.index * columns) }, (_, cell) => {
               const i = row.index * columns + cell;
               const asset = shown[i];
-              if (asset) return <AssetPlate key={asset.path} asset={asset} stamp={stamp}
+              if (asset) return <AssetPlate key={asset.path} asset={asset} stamp={stamp} categories={categories} reviewFields={reviewFields}
                 navigation={{ href: assetUrl(asset.path), current: selected === asset.path, rememberOrigin }}
                 choice={state.draft ? { picked: state.draft.paths.has(asset.path), disabled: !!state.working,
                   toggle: range => selection.toggle(shown, i, range) } : null} />;
               const plan = plans[i - shown.length];
-              return <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} navigation={{ rememberOrigin,
+              return <PlannedPlate key={plan.id} plan={plan} categories={categories} selecting={!!state.draft} navigation={{ rememberOrigin,
                 href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
                 current: selected === (plan.fulfilled ? plan.target_path : plan.id) }} />;
             })}

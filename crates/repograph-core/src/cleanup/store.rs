@@ -58,19 +58,18 @@ pub(super) fn read_batch(dir: &Dir, id: &str) -> Result<TrashBatch> {
     let mut paths = HashSet::new();
     for item in &batch.items {
         disk::original(&item.path)?;
-        let main = FileKind::of(&item.path).media();
-        let detached_side = item.sidecars.is_empty()
-            && super::sidecars::primary(&item.path).is_some_and(|p| FileKind::of(p).media());
+        // Sidecar templates may have changed since apply. The persisted batch
+        // records exact names, never patterns; validate every original path.
         ensure!(
-            (main || detached_side)
-                && paths.insert(item.path.as_str())
+            paths.insert(item.path.as_str())
                 && item.sha256.len() == 64
                 && item.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
             "invalid trash item"
         );
         for p in &item.sidecars {
+            disk::original(p)?;
             ensure!(
-                super::sidecars::primary(p) == Some(&item.path) && paths.insert(p.as_str()),
+                p.contains(item.path.as_str()) && paths.insert(p.as_str()),
                 "invalid trash sidecar"
             );
         }

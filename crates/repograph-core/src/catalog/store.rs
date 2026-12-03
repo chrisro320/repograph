@@ -85,13 +85,20 @@ impl CatalogStore {
         ensure!(file.metadata()?.is_file(), "catalog must be a regular file");
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
-        let catalog: CatalogFile = serde_json::from_slice(&bytes)
+        // The version check precedes payload decoding, even for incompatible old entries.
+        #[derive(serde::Deserialize)]
+        struct Version {
+            version: u64,
+        }
+        let Version { version } = serde_json::from_slice(&bytes)
             .with_context(|| format!("parse catalog {}", self.path.display()))?;
         ensure!(
-            catalog.version == 1,
-            "unsupported catalog version {}",
-            catalog.version
+            version == 2,
+            "{}: unsupported catalog version {version}; expected 2",
+            self.path.display()
         );
+        let catalog = serde_json::from_slice(&bytes)
+            .with_context(|| format!("parse catalog {}", self.path.display()))?;
         Ok((revision(&bytes), catalog))
     }
     pub fn read(&self) -> Result<(String, CatalogFile)> {
@@ -214,11 +221,11 @@ mod tests {
                 for key in ["z.png", "a.png"] {
                     c.assets.insert(key.into(), AssetMeta::default());
                 }
-                let rules = ScanRules::default();
+                let config = crate::config::Config::default();
                 for title in ["later", "earlier"] {
                     c.add(
                         temp.path(),
-                        &rules,
+                        &config,
                         PlannedInput {
                             title: title.into(),
                             category: None,

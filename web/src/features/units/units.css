@@ -1,0 +1,34 @@
+.units-page { min-inline-size: 0; grid-column: 1 / -1; }
+.units-page .unit-directory, .units-page .unit-members { display: grid; gap: var(--space-6); margin-block-start: var(--space-5); }
+.units-page .unit-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding-block-end: var(--space-2); border-block-end: 1px solid var(--line-strong); }
+.units-page .unit-section-heading h2 { font: 400 var(--section)/1.3 var(--font-display); overflow-wrap: anywhere; }
+.units-page small, .units-page .unit-card-bottom, .units-page .unit-empty { color: var(--muted); font-size: var(--xs); }
+.units-page .unit-section-heading small { flex: none; font-family: var(--font-code); }
+.units-page .unit-empty { margin-block-start: var(--space-2); }
+.units-page :is(.unit-cards, .unit-media, .unit-files) { list-style: none; margin: 0; padding: 0; }
+.units-page .unit-cards, .units-page .unit-media { display: grid; gap: var(--space-3); padding-block-start: var(--space-3); }
+.units-page .unit-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
+.units-page .unit-cards a { display: flex; flex-direction: column; min-block-size: 100%; padding: var(--space-4); border: 1px solid var(--line); background: var(--surface); }
+.units-page .unit-cards a:hover { border-color: var(--accent); }
+.units-page .unit-card-top, .units-page .unit-card-bottom, .units-page .unit-files a { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.units-page .unit-card-top svg, .units-page .unit-files a svg { color: var(--accent); }
+.units-page .unit-cards h3 { margin-block-start: var(--space-3); font: 400 1.27rem/1.4 var(--font-display); overflow-wrap: anywhere; }
+.units-page .unit-cards code, .units-page .unit-manifest code { display: block; color: var(--muted); font-size: var(--xs); overflow-wrap: anywhere; }
+.units-page .unit-card-bottom { flex-wrap: wrap; margin-block-start: auto; padding-block-start: var(--space-4); }
+.units-page .unit-status { display: inline-flex; width: fit-content; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--xs); overflow-wrap: anywhere; }
+.units-page .unit-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); margin-block: var(--space-3) var(--space-5); color: var(--muted); font-size: var(--sm); }
+.units-page .unit-manifest { display: flex; align-items: center; gap: var(--space-3); width: fit-content; max-width: 100%; padding: var(--space-3) var(--space-4); color: var(--accent); background: var(--accent-wash); border-inline-start: 2px solid var(--accent); }
+.units-page .unit-manifest:hover strong, .units-page .unit-types a:hover, .units-page .unit-back:hover { text-decoration: underline; text-underline-offset: .2em; }
+.units-page .unit-back, .units-page .unit-types a { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--sm); }
+.units-page .unit-back { margin-block-end: var(--space-3); }
+.units-page .unit-types { display: flex; gap: var(--space-4); flex-wrap: wrap; }
+.units-page .unit-media { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); }
+.units-page .unit-thumbnail { display: grid; place-items: center; aspect-ratio: 4 / 3; margin-block-end: var(--space-1); overflow: hidden; background: var(--wash); color: var(--muted); border: 1px solid var(--line); }
+.units-page .unit-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.units-page .unit-media a { display: block; }
+.units-page .unit-media a:hover .unit-thumbnail { border-color: var(--accent); }
+.units-page .unit-media strong { display: block; font-size: var(--sm); overflow-wrap: anywhere; }
+.units-page .unit-files a { padding-block: var(--space-2); border-block-end: 1px solid var(--line); }
+.units-page .unit-files a:hover { background: var(--accent-wash); }
+.units-page .unit-files code { font-size: var(--sm); overflow-wrap: anywhere; }
+.units-page .unit-files small { flex: none; margin-inline-start: auto; }

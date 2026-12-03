@@ -110,6 +110,8 @@ pub(super) fn walk(
                 width: None,
                 height: None,
                 zone: None,
+                rule: None,
+                unit: None,
                 noise: false,
                 git: None,
             });

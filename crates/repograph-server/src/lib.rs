@@ -42,6 +42,18 @@ pub fn router(
         )
         .route("/api/catalog/asset", patch(routes::catalog::asset))
         .route("/api/catalog/assets", patch(routes::catalog::bulk))
+        .route("/api/catalog/doc", patch(routes::classification::doc))
+        .route("/api/taxonomy", get(routes::classification::taxonomy))
+        .route("/api/units", get(routes::classification::units))
+        .route("/api/unit", get(routes::classification::unit))
+        .route(
+            "/api/suggestions/accept",
+            post(routes::classification::accept),
+        )
+        .route(
+            "/api/suggestions/dismiss",
+            post(routes::classification::dismiss),
+        )
         .route("/api/cleanup/plan", get(routes::cleanup::plan))
         .route("/api/cleanup/apply", post(routes::cleanup::apply))
         .route("/api/trash", get(routes::trash::list))

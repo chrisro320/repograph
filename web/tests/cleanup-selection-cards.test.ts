@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { AssetItem, BulkAssetResult, PlannedItem } from '@contract';
+import type { AssetItem, BulkAssetResult, PlannedItem, ReviewField } from '@contract';
 import { SelectionBar } from '../src/features/assets/SelectionBar';
 import type { SelectionState } from '../src/features/assets/gallerySelection';
 import { protectionText } from '../src/shared/protection';
@@ -15,27 +15,31 @@ const css = registerHooks({ load(url, context, next) {
 const { AssetPlate, PlannedPlate } = await import('../src/features/assets/GalleryPlates');
 css.deregister();
 
+const reviewFields: ReviewField[] = [{ id: 'keep', label: '保留', protects: true, type: 'bool', protect_label: '已確認保留' }];
+const categories = new Map();
+
 const asset: AssetItem = { path: 'art/hero.png', name: 'hero.png', kind: 'image', ext: 'png', size: 1542, mtime: '2026-12-03',
   zone: null, width: 100, height: 200, status: 'approved', category: null, tags: [], cleanup: null, inbound: 4,
-  dup_group: null, has_provenance: true, protect: ['approved', 'used', 'steam_disclosed', 'protected_zone'] };
+  fields: { keep: true }, unit: null, suggestion: null, category_unknown: false, category_source: null,
+  dup_group: null, has_provenance: true, protect: ['approved', 'used', 'field:keep', 'protected_zone'] };
 const plan: PlannedItem = { id: 'pl-10203040', title: '夜間渡口', status: 'planned', target_path: 'art/ford.png', category: null,
   fulfilled: true, used_in_hint: '', prompt_brief: '', priority: 'normal', note: '', created_at: '2026-12-03', updated_at: '2026-12-03' };
 const unexpected = () => assert.fail('rendering must not write or navigate');
 const navigation = { href: '#/assets?path=art%2Fhero.png', current: false, rememberOrigin: unexpected };
 
 function bar(state: SelectionState, readonlyReason: string | null = null) {
-  return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true,
+  return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, reviewFields,
     collect: unexpected, clear: unexpected, submit: unexpected, dismiss: unexpected }));
 }
 
 test('protected media always expose every reason and keep review links only in browsing mode', () => {
-  const make = (picked: boolean | null) => renderToStaticMarkup(createElement(AssetPlate, { asset, navigation, stamp: null,
+  const make = (picked: boolean | null) => renderToStaticMarkup(createElement(AssetPlate, { asset, navigation, stamp: null, categories, reviewFields,
     choice: picked === null ? null : { picked, disabled: false, toggle: unexpected } }));
   for (const html of [make(null), make(false), make(true)]) {
     assert.match(html, /data-selection="lock"/);
-    assert.ok(html.includes(`aria-label="受保護：${protectionText(asset.protect)}"`));
+    assert.ok(html.includes(`aria-label="受保護：${protectionText(asset.protect, reviewFields)}"`));
     const description = html.match(/aria-describedby="([^"]+)"/)?.[1];
-    assert.ok(description && html.includes(`id="${description}" class="plate-lock-note">受保護：${protectionText(asset.protect)}`));
+    assert.ok(description && html.includes(`id="${description}" class="plate-lock-note">受保護：${protectionText(asset.protect, reviewFields)}`));
     assert.match(html, /<img\b/);
   }
   assert.match(make(null), /<a [^>]*href="#\/assets\?path=/);
@@ -43,14 +47,14 @@ test('protected media always expose every reason and keep review links only in b
   assert.match(make(true), /<button [^>]*data-select-path="art\/hero.png"[^>]*aria-pressed="true"/);
   assert.match(make(false), /aria-pressed="false"/);
   assert.doesNotMatch(make(false), /<a\b/);
-  assert.doesNotMatch(renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, protect: [] }, navigation, choice: null, stamp: null })), /data-selection="lock"/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, protect: [] }, navigation, choice: null, stamp: null, categories, reviewFields })), /data-selection="lock"/);
 });
 
 test('even a fulfilled demand remains a disabled, non-navigating demand card during selection', () => {
-  const html = renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: true }));
+  const html = renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: true, categories }));
   assert.match(html, /<button [^>]*disabled=""[^>]*aria-label="待生需求「夜間渡口」不列入選取"/);
   assert.doesNotMatch(html, /<a\b|data-select-path=/);
-  assert.match(renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: false })), /<a [^>]*href=/);
+  assert.match(renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: false, categories })), /<a [^>]*href=/);
 });
 
 test('read-only and unwritable keep selection available but disable and explain the basket write', () => {
@@ -67,13 +71,13 @@ test('read-only and unwritable keep selection available but disable and explain 
 
 test('partial receipt reports both counts and every rejected path with all its server reasons, plus a basket deep link', () => {
   const result: BulkAssetResult = { updated: ['art/draft.png'], rejected: [
-    { path: 'art/hero.png', reasons: ['used', 'approved'] }, { path: 'steam/key.png', reasons: ['protected_zone', 'steam_disclosed'] },
+    { path: 'art/hero.png', reasons: ['used', 'approved'] }, { path: 'release/key.png', reasons: ['protected_zone', 'field:keep'] },
   ] };
   const html = bar({ draft: null, working: null, notice: { kind: 'result', result } });
   assert.match(html, /data-selection="outcome"/);
   assert.match(html, /已列入清理籃 1 件；未加入 2 件/);
   for (const { path, reasons } of result.rejected) {
-    assert.ok(html.includes(`data-selection-rejected="${path}"><code>${path}</code><span>${protectionText(reasons)}</span>`));
+    assert.ok(html.includes(`data-selection-rejected="${path}"><code>${path}</code><span>${protectionText(reasons, reviewFields)}</span>`));
   }
   assert.match(html, /href="#\/cleanup"/);
   assert.doesNotMatch(html, /data-selection="submit"/);

@@ -182,7 +182,7 @@ mod tests {
     fn exact_stable_source_required_for_usage() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        for d in ["images", ".tasks", "dist", "old"] {
+        for d in ["images", "tmp", "dist", "old"] {
             fs::create_dir(root.join(d)).unwrap();
         }
         for n in ["folder", "task", "built", "real", "archived"] {
@@ -193,11 +193,7 @@ mod tests {
             "[folder](images/) and [real](images/real.png)",
         )
         .unwrap();
-        fs::write(
-            root.join(".tasks/research.md"),
-            "![task](../images/task.png)",
-        )
-        .unwrap();
+        fs::write(root.join("tmp/research.md"), "![task](../images/task.png)").unwrap();
         fs::write(
             root.join("dist/app.js"),
             "const pic = '../images/built.png'",

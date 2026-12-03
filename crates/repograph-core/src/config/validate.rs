@@ -1,0 +1,166 @@
+use super::*;
+use crate::paths::normalize;
+use anyhow::{Context, Result, ensure};
+use std::collections::HashSet;
+pub(super) fn slug(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+}
+fn ids<'a>(key: &str, values: impl Iterator<Item = &'a str>, tree: bool) -> Result<()> {
+    let mut seen = HashSet::new();
+    for id in values {
+        ensure!(
+            if tree {
+                id != "_none" && id.split('/').all(slug)
+            } else {
+                slug(id)
+            },
+            "{key}: invalid id {id:?}"
+        );
+        ensure!(seen.insert(id), "{key}: duplicate id {id:?}");
+    }
+    Ok(())
+}
+fn component(s: &str) -> bool {
+    !s.is_empty() && !s.contains(['/', '\\', '\0']) && !matches!(s, "." | "..")
+}
+impl Config {
+    pub(super) fn validate_layer(&self) -> Result<()> {
+        ids("zones", self.zones.keys().map(String::as_str), false)?;
+        ensure!(
+            !self.zones.contains_key("_unzoned"),
+            "zones._unzoned is reserved"
+        );
+        for scope in [Scope::Assets, Scope::Docs] {
+            ids(
+                &format!("taxonomy.{scope}"),
+                self.taxonomy.nodes(scope).iter().map(|n| n.id.as_str()),
+                true,
+            )?;
+        }
+        ids(
+            "taxonomy.tags",
+            self.taxonomy.tags.iter().map(|n| n.id.as_str()),
+            false,
+        )?;
+        ids("units", self.units.iter().map(|u| u.id.as_str()), false)?;
+        ids(
+            "references.patterns",
+            self.references.patterns.iter().map(|p| p.id.as_ref()),
+            false,
+        )?;
+        ids(
+            "review.fields",
+            self.review.fields.iter().map(|f| f.id.as_str()),
+            false,
+        )?;
+        for p in &self.scan.noise_files {
+            globset::Glob::new(p).with_context(|| format!("scan.noise_files: {p}"))?;
+        }
+        for s in &self.cleanup.sidecars {
+            ensure!(
+                s.matches("{path}").count() == 1
+                    && s != "{path}"
+                    && normalize(s).context("cleanup.sidecars")?.as_ref() == s,
+                "cleanup.sidecars: invalid template {s:?}"
+            );
+        }
+        if let Some(p) = &self.taxonomy.guide {
+            normalize(p).context("taxonomy.guide")?;
+        }
+        for r in &self.references.roots {
+            ensure!(
+                !r.prefix.is_empty(),
+                "references.roots.prefix cannot be empty"
+            );
+            ensure!(
+                component(&r.base.nearest_ancestor_with),
+                "references.roots.base.nearest_ancestor_with must be a file name"
+            );
+            for p in &r.probes {
+                normalize(p).context("references.roots.try")?;
+            }
+        }
+        for u in &self.units {
+            ensure!(
+                component(&u.manifest),
+                "units.{}.manifest must be a filename",
+                u.id
+            );
+            for (key, v) in [("title", Some(&u.title)), ("status", u.status.as_ref())] {
+                if let Some(v) = v {
+                    ensure!(
+                        v == "h1"
+                            || v.strip_prefix("frontmatter:")
+                                .is_some_and(|s| !s.trim().is_empty()),
+                        "units.{}.{key}: invalid selector {v:?}",
+                        u.id
+                    );
+                }
+            }
+            ids(
+                "units.groups",
+                u.groups.iter().map(|g| g.id.as_str()),
+                false,
+            )?;
+            for g in &u.groups {
+                ensure!(g.id != "other", "units.groups: other is reserved");
+                ensure!(
+                    g.under.is_some() || !g.status.is_empty(),
+                    "units.groups.{}: expected under or status",
+                    g.id
+                );
+                if let Some(p) = &g.under {
+                    normalize(p).context("units.groups.under")?;
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn validate_links(&self) -> Result<()> {
+        for scope in [Scope::Assets, Scope::Docs] {
+            let mut seen = HashSet::new();
+            for node in self.taxonomy.nodes(scope) {
+                if let Some((p, _)) = node.id.rsplit_once('/') {
+                    ensure!(
+                        seen.contains(p),
+                        "taxonomy.{scope}: missing parent {p:?} before {:?}",
+                        node.id
+                    );
+                }
+                seen.insert(node.id.as_str());
+            }
+        }
+        for r in &self.taxonomy.rules {
+            ensure!(
+                self.taxonomy.known(r.scope, &r.category),
+                "taxonomy.rules.category: unknown {} node {:?}",
+                r.scope,
+                r.category
+            );
+        }
+        Ok(())
+    }
+    pub(super) fn validate(&mut self) -> Result<()> {
+        for f in &mut self.review.fields {
+            if f.protect_label.is_empty() {
+                f.protect_label.clone_from(&f.label);
+            }
+        }
+        for u in &mut self.units {
+            for g in &mut u.groups {
+                if let Some(p) = &mut g.under
+                    && let std::borrow::Cow::Owned(n) = normalize(p)?
+                {
+                    *p = n;
+                }
+            }
+        }
+        self.taxonomy
+            .rules
+            .sort_by_key(|r| std::cmp::Reverse(r.glob.0.glob().glob().len()));
+        Ok(())
+    }
+}

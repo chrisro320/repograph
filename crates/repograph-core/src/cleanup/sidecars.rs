@@ -5,25 +5,40 @@ use crate::{
 };
 use anyhow::Result;
 
-const SUFFIXES: [&str; 2] = [".import", ".uid"];
-
-pub(super) fn primary(path: &str) -> Option<&str> {
-    SUFFIXES.iter().find_map(|s| path.strip_suffix(s))
-}
-
-/// The inventory is sorted. Only inspect the adjacent names sharing the primary's prefix.
-pub(super) fn indexed<'a>(repo: &'a Repo, path: &'a str) -> impl Iterator<Item = &'a FileEntry> {
-    let start = repo.files.partition_point(|f| f.path.as_ref() <= path);
-    repo.files[start..]
+fn names<'a>(repo: &'a Repo, path: &'a str) -> impl Iterator<Item = String> + 'a {
+    repo.settings
+        .config
+        .cleanup
+        .sidecars
         .iter()
-        .take_while(move |f| f.path.starts_with(path))
-        .filter(move |f| primary(&f.path) == Some(path))
+        .map(move |s| s.replace("{path}", path))
+}
+pub(super) fn indexed<'a>(repo: &'a Repo, path: &'a str) -> impl Iterator<Item = &'a FileEntry> {
+    repo.settings
+        .config
+        .cleanup
+        .sidecars
+        .iter()
+        .filter_map(move |template| {
+            let (prefix, suffix) = template.split_once("{path}")?;
+            // Compare against the virtual concatenation; listing the gallery must
+            // not construct a path string for every absent companion of every file.
+            let pos = repo
+                .files
+                .binary_search_by(|f| {
+                    f.path
+                        .bytes()
+                        .cmp(prefix.bytes().chain(path.bytes()).chain(suffix.bytes()))
+                })
+                .ok()?;
+            Some(&repo.files[pos])
+        })
 }
 
 pub(super) fn on_disk(repo: &Repo, path: &str) -> Result<Vec<(String, Identity, u64)>> {
     let mut out = Vec::new();
-    for suffix in SUFFIXES {
-        let name = format!("{path}{suffix}");
+    for name in names(repo, path) {
+        disk::original(&name)?;
         match std::fs::symlink_metadata(repo.root.join(&name)) {
             Ok(_) => (),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,

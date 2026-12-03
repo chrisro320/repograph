@@ -19,7 +19,7 @@ test('a canceled scan wait consumes no fault; a timed-out read gets 503 and can 
   assert.equal((await api.meta()).scan.state, 'running');
   const retry = api.assets();
   t.mock.timers.tick(1000);
-  assert.equal((await retry).total, 62);
+  assert.equal((await retry).total, 66);
   assert.equal((await api.meta()).scan.state, 'ready');
 
   await api.rescan();
@@ -27,6 +27,7 @@ test('a canceled scan wait consumes no fault; a timed-out read gets 503 and can 
   const s = ctrl.signal;
   const pending = [api.overview(s), api.tree('', undefined, s), api.text('DECISIONS.md', s), api.refs('', s),
     api.assets(undefined, s), api.asset('example', s), api.planned(s), api.docs(s), api.doc('DECISIONS.md', s),
+    api.taxonomy(s), api.units(s), api.unit('missing', 'missing', s),
     api.hygiene(s), api.gitSummary(s), api.gitStatus(s), api.gitLog(undefined, s), api.gitCommit('missing', s),
     api.gitDiff('missing', undefined, s)];
   ctrl.abort();

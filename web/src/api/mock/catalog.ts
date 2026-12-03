@@ -1,43 +1,24 @@
-import type { AssetMeta, AssetMetaPatch, BulkAssetResult, PlannedEntry, PlannedItem } from '@contract';
+import type { AssetMeta, AssetMetaPatch, BulkAssetResult, ClassifyScope, DocMeta, PlannedEntry, PlannedItem, Suggestion } from '@contract';
+import { assetMeta, docMeta, sampleCatalog } from '../../../mock/catalog';
+import { cleanupSample } from '../../../mock/scenarios';
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { protection } from './assetFacts';
+import { equal, patchAssetMeta, patchDocMeta, validateCategory } from './catalogEdits';
 import { assets, missing, nodes } from './files';
 import { delay, requireWritable, waitForScan } from './jobs';
-import { cleanupSample, scenario } from './scenario';
+import { scenario } from './scenario';
+import { knownCategory } from './taxonomy';
 
-const stampTime = '2026-12-02T09:35:00Z';
-const keyArt = 'docs/art/review-batch/key-art/';
 const date = () => new Date().toISOString();
-const metaFor = (status: AssetMeta['status'], review_note = ''): AssetMeta => ({ status, category: null, review_note,
-  tags: [], cleanup: null, provenance: null, updated_at: stampTime });
-export const entries = new Map<string, AssetMeta>(Object.entries({
-  [`${keyArt}candidate-A-last-stand.jpg`]: { ...metaFor('in_review', '保留前景輪廓與火點；留意標題區的對比。'), tags: ['主視覺', '第一章'], provenance: {
-    tool: 'Google Gemini', model: 'Nano Banana Pro', prompt: 'A last stand at a medieval river ford. Low torchlight, cool blue night fill, and visible silhouettes.',
-    seed: '', ref_ids: '01、07', human_edit_note: '以人工方式檢查安全裁切範圍。', steam_ai_disclose: true,
-  } },
-  [`${keyArt}candidate-B-lone-fire.jpg`]: metaFor('in_review', '比較單一暖光源能否帶出視線落點。'),
-  [`${keyArt}candidate-C-standoff.jpg`]: metaFor('rejected', '角色與城牆剪影重疊，縮小後難以辨識。'),
-  [`${keyArt}final-with-logo.jpg`]: metaFor('approved'),
-  'docs/art/review-batch/portraits/portrait-architect.png': metaFor('in_review'),
-  'docs/art/review-batch/portraits/portrait-roland.png': metaFor('in_review'),
-  'docs/art/review-batch/prologue/prologue-01-blight-seep.jpg': metaFor('draft'),
-  'docs/art/style-reference/07-night-ford-golden-frame.jpg': metaFor('approved'),
-  'prototype/dist/ui/base/build-barricade.png': { ...metaFor('archived'), cleanup: 'to_clean' },
-} satisfies Record<string, AssetMeta>));
+export const entries = new Map(Object.entries(sampleCatalog.assets));
+export const docEntries = new Map(Object.entries(sampleCatalog.docs));
 if (scenario === 'cleanup') {
   for (const path of Object.values(cleanupSample)) {
-    entries.set(path, { ...(entries.get(path) ?? metaFor('archived')), cleanup: 'to_clean' });
+    entries.set(path, { ...(entries.get(path) ?? assetMeta({ status: 'archived' })), cleanup: 'to_clean' });
   }
 }
-export let plans: PlannedEntry[] = [
-  { id: 'pl-08e4bf21', title: '第一章・霧中的渡口哨站', category: 'environment', target_path: 'docs/art/review-batch/prologue/prologue-12-ford-outpost.jpg',
-    used_in_hint: '第一章開場過場', prompt_brief: '冷藍月光，近景只留一支火把。', priority: 'high', status: 'planned', note: '', created_at: stampTime, updated_at: stampTime },
-  { id: 'pl-83e2f1aa', title: '建築師 Edmund 立繪', category: 'portrait', target_path: 'docs/art/review-batch/portraits/portrait-architect.png',
-    used_in_hint: '建造模式與劇情對白', prompt_brief: '', priority: 'normal', status: 'planned', note: '已找到目標路徑，下輪審閱。', created_at: stampTime, updated_at: stampTime },
-  { id: 'pl-b1a2047a', title: '夜晚渡口煙霧循環', category: 'vfx', target_path: 'bledsian-godot/art/vfx/ford-night-fog.png',
-    used_in_hint: '第一章夜間防守', prompt_brief: '', priority: 'low', status: 'planned', note: '', created_at: stampTime, updated_at: stampTime },
-] satisfies PlannedEntry[];
+export let plans: PlannedEntry[] = sampleCatalog.planned;
 let serial = 1;
 const revision = () => serial.toString(16).padStart(16, '0');
 const changed = () => { serial++; return revision(); };
@@ -48,7 +29,7 @@ function authorize(match?: string, reviewPath?: string): Promise<never> | undefi
   if (writeFault === 'conflict' && match === revision()) {
     writeFault = null;
     if (reviewPath) {
-      const previous = entries.get(reviewPath) ?? metaFor('in_review');
+      const previous = entries.get(reviewPath) ?? assetMeta({ status: 'in_review' });
       entries.set(reviewPath, { ...previous, review_note: '另一位審稿者已更新這份素材的審閱備註。', updated_at: date() });
     }
     changed();
@@ -68,20 +49,40 @@ function assetEdit(path: string, patch: AssetMetaPatch) {
   const asset = assets.get(path);
   if (!asset || !nodes.has(path)) return missing(path);
   const current = entries.get(path);
-  const proposed = { ...(current ?? metaFor('unreviewed')), ...patch };
-  // A combined patch cannot clear an existing protection to sneak the path into the basket,
-  // nor introduce approval/disclosure and mark it for cleanup in the same write.
+  const proposed = patchAssetMeta(current ?? assetMeta(), patch);
+  // Neither removing an existing protection nor introducing a new one may bypass the basket guard.
   const reasons = patch.cleanup === 'to_clean' ? protection(asset, current, proposed) : [];
-  const unchanged = current && Object.entries(patch).every(([key, value]) =>
-    JSON.stringify(current[key as keyof AssetMetaPatch]) === JSON.stringify(value));
+  const unchanged = current && equal(current, proposed);
   return { path, reasons, changed: !unchanged, item: unchanged ? current : { ...proposed, updated_at: date() } };
 }
-export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 'deletePlan' | 'patchAsset' | 'patchAssets'> = {
+
+function resolveSuggestions<R extends 'unknown_category'>(paths: string[],
+  apply: (scope: ClassifyScope, next: AssetMeta | DocMeta, proposal: Suggestion) => R | undefined) {
+  const updated: string[] = [];
+  const skipped: { path: string; reason: 'not_found' | 'no_suggestion' | R }[] = [];
+  const now = date();
+  for (const path of new Set(paths)) {
+    const scope = assets.has(path) ? 'assets' : nodes.get(path)?.kind === 'doc' ? 'docs' : null;
+    if (!scope || !nodes.has(path)) { skipped.push({ path, reason: 'not_found' }); continue; }
+    const current = scope === 'assets' ? entries.get(path) : docEntries.get(path);
+    if (!current?.suggestion) { skipped.push({ path, reason: 'no_suggestion' }); continue; }
+    const next = { ...current, suggestion: null, updated_at: now };
+    const reason = apply(scope, next, current.suggestion);
+    if (reason) { skipped.push({ path, reason }); continue; }
+    if ('tags' in next) entries.set(path, next);
+    else docEntries.set(path, next);
+    updated.push(path);
+  }
+  return { updated, skipped, revision: updated.length ? changed() : revision() };
+}
+
+export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 'deletePlan' | 'patchAsset' | 'patchAssets' | 'patchDoc' | 'acceptSuggestions' | 'dismissSuggestions'> = {
   planned: async signal => { await waitForScan(signal); return { revision: revision(), items: plans.map(planItem) }; },
   addPlan: async (input, match) => {
     const failure = authorize(match);
     if (failure) return failure;
     validatePlan(input);
+    validateCategory('assets', input.category);
     const plan = { category: null, used_in_hint: '', prompt_brief: '', priority: 'normal', note: '', ...input,
       id: `pl-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`,
       status: 'planned', created_at: date(), updated_at: date() } satisfies PlannedEntry;
@@ -92,8 +93,11 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     const failure = authorize(match);
     if (failure) return failure;
     const found = plans.find(plan => plan.id === id) ?? missing(id);
-    const plan = { ...found, ...patch, updated_at: date() };
+    const plan = { ...found, ...patch };
     validatePlan(plan);
+    validateCategory('assets', patch.category);
+    if (equal(plan, found)) return { revision: revision(), item: planItem(found) };
+    plan.updated_at = date();
     plans = plans.map(item => item.id === id ? plan : item);
     return { revision: changed(), item: planItem(plan) };
   },
@@ -129,5 +133,36 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
       }
     }
     return { revision: mutated ? changed() : revision(), item };
+  },
+  patchDoc: async (path, patch, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    if (nodes.get(path)?.kind !== 'doc') return missing(path);
+    const current = docEntries.get(path);
+    const item = patchDocMeta(current ?? docMeta(), patch);
+    if (current && equal(current, item)) return { revision: revision(), item: structuredClone(current) };
+    item.updated_at = date();
+    docEntries.set(path, item);
+    return { revision: changed(), item: structuredClone(item) };
+  },
+  acceptSuggestions: async (paths, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const { revision, updated: accepted, skipped } = resolveSuggestions<'unknown_category'>(paths, (scope, next, s) => {
+      if (s.category !== null) {
+        if (!knownCategory(scope, s.category)) return 'unknown_category';
+        next.category = s.category;
+        next.category_source = 'agent';
+      }
+      if ('maturity' in next && s.maturity !== null) { next.maturity = s.maturity; next.maturity_source = 'agent'; }
+      if ('tags' in next && s.tags.length) next.tags = s.tags;
+    });
+    return { revision, item: { accepted, skipped } };
+  },
+  dismissSuggestions: async (paths, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const { revision, updated: dismissed, skipped } = resolveSuggestions<never>(paths, () => undefined);
+    return { revision, item: { dismissed, skipped } };
   },
 };

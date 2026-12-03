@@ -31,7 +31,7 @@ fn cleanup_dry_run_requires_yes_then_trash_cli_restores_and_purges() {
         "[zones.lab]\nrole='experiment'\npaths=['lab']\n",
     )
     .unwrap();
-    fs::write(&cat,json!({"version":1,"planned":[],"assets":{"lab/tile.png":{"status":"draft","category":null,"review_note":"","tags":[],"cleanup":"to_clean","provenance":null,"updated_at":"2026-01-01T00:00:00Z"}}}).to_string()).unwrap();
+    fs::write(&cat,json!({"version":2,"planned":[],"docs":{},"assets":{"lab/tile.png":{"status":"draft","category":null,"category_source":null,"suggestion":null,"fields":{},"review_note":"","tags":[],"cleanup":"to_clean","provenance":null,"updated_at":"2026-01-01T00:00:00Z"}}}).to_string()).unwrap();
     let plan = ok(root, &cat, &["cleanup", "plan", "--json"]);
     assert_eq!(plan["items"][0]["risk"], "review");
     let dry = run(root, &cat, &["cleanup", "apply", "--json"]);

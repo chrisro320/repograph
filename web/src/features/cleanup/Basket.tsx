@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Archive, ArrowRight, File, LockKeyhole, ShieldCheck, TriangleAlert } from 'lucide-react';
-import type { CleanupCandidate, CleanupRisk } from '@contract';
+import type { CleanupCandidate, CleanupRisk, ReviewField } from '@contract';
 import { api } from '../../api';
-import { useRead } from '../../api/hooks';
+import { useMeta, useRead } from '../../api/hooks';
 import { ArrowLink, Button, Empty, Loading, Panel, PanelHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, kinds, number, roles } from '../../shared/format';
@@ -18,7 +18,9 @@ import type { RoomControls } from './RoomFrame';
 import { readVersion } from './session';
 
 const icons = { safe: ShieldCheck, review: TriangleAlert, protected: LockKeyhole };
-function RiskGroup({ risk, items, enabled, remove }: { risk: CleanupRisk; items: CleanupCandidate[]; enabled: boolean; remove: (path: string) => void }) {
+function RiskGroup({ risk, items, enabled, remove, reviewFields }: {
+  risk: CleanupRisk; items: CleanupCandidate[]; enabled: boolean; remove: (path: string) => void; reviewFields: ReviewField[];
+}) {
   const Icon = icons[risk];
   const size = useMemo(() => items.reduce((sum, item) => sum + item.size, 0), [items]);
   return <section className="cleanup-group" data-cleanup-risk={risk} aria-label={risks[risk]}>
@@ -33,9 +35,9 @@ function RiskGroup({ risk, items, enabled, remove }: { risk: CleanupRisk; items:
           <div><a className="cleanup-name" href={href(['image', 'video', 'audio', 'model'].includes(item.kind) ? 'assets' : 'tree', { path: item.path })}>
             {item.path.split('/').at(-1)}</a><code className="cleanup-path">{item.path}</code>
             <p className="cleanup-meta">{kinds[item.kind]} · {item.role ? roles[item.role] : item.zone || '未分區'} · {item.git ? gitStates[item.git] : '無 Git 紀錄'}</p>
-            {item.reasons.length > 0 && <p className="cleanup-protection">{protectionText(item.reasons)}</p>}
+            {item.reasons.length > 0 && <p className="cleanup-protection">{protectionText(item.reasons, reviewFields)}</p>}
             {item.notes.map((note, i) => <p className="cleanup-note" key={i}>{note}</p>)}
-            <Paths title="相同內容" paths={item.duplicates} /><Paths title="Godot 附屬檔" paths={item.sidecars} />
+            <Paths title="相同內容" paths={item.duplicates} /><Paths title="附屬檔" paths={item.sidecars} />
           </div></div></td><td><Size value={item.size} /></td><td>
           <Button className="quiet cleanup-row-action" data-cleanup="remove" disabled={!enabled} aria-label={`從清理籃移出 ${item.path}，只取消標記`}
             onClick={() => remove(item.path)}>移出籃子</Button></td></tr>)}</tbody>
@@ -44,6 +46,7 @@ function RiskGroup({ risk, items, enabled, remove }: { risk: CleanupRisk; items:
 }
 
 export function Basket({ session, state, lock, generation }: RoomControls) {
+  const { meta } = useMeta();
   const basket = useRead('cleanupPlan', []);
   const catalog = useRead('planned', lock ? null : []);
   const plan = basket.resource.state === 'ready' ? basket.resource.data : null;
@@ -69,7 +72,7 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
   const panel = <Panel label="移入摘要" className="cleanup-panel"><PanelHeading kicker="執行前核對 / 07">移入摘要</PanelHeading>
     {grouped ? <><div className="cleanup-total"><span>可移入回收區</span><strong>{bytes(grouped.bytes)}</strong>
       {grouped.bytes >= 1024 && <small>{number.format(grouped.bytes)} B</small>}
-      <small>{number.format(grouped.eligible)} 件素材，含 {number.format(grouped.sidecars)} 個 Godot 附屬檔</small></div>
+      <small>{number.format(grouped.eligible)} 件素材，含 {number.format(grouped.sidecars)} 個附屬檔</small></div>
       <dl className="cleanup-counts">{riskOrder.map(risk => <div key={risk}><dt>{risks[risk]}</dt><dd>{number.format(grouped.groups[risk].length)} 件</dd></div>)}</dl>
       <Button className="primary cleanup-apply-open" data-cleanup="open-apply" disabled={!enabled || !grouped.eligible} onClick={() => {
         if (version !== null && enabled && grouped.eligible) confirm({ version, sheet: freezeMove(grouped) });
@@ -85,7 +88,7 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
   return <RoomFrame tab="basket" lock={lock} state={state} retry={retry} panel={panel}>
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       <p className="cleanup-list-caption">清理籃內共 {number.format(plan.items.length)} 件 · 依風險分組</p>
-      {riskOrder.map(risk => <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]} enabled={enabled} remove={remove} />)}</> :
+      {riskOrder.map(risk => <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]} enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} />)}</> :
       <Empty title="清理籃是空的">在資產畫廊勾選素材並加入清理籃，這裡就會列出移動前要核對的檔案。<br /><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></Empty>}</> :
       basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Loading>讀取清理籃…</Loading>}
     {confirmation && <MoveConfirm sheet={confirmation.sheet} blocked={blocked} close={() => confirm(null)} submit={apply}

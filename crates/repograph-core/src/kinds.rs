@@ -23,11 +23,9 @@ impl FileKind {
             "mp4" | "webm" | "mov" | "m4v" => Self::Video,
             "wav" | "mp3" | "ogg" | "flac" | "m4a" => Self::Audio,
             "md" | "markdown" => Self::Doc,
-            "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "gd" | "rs" | "py" | "cs"
-            | "html" | "css" | "scss" | "sh" => Self::Code,
-            "json" | "toml" | "yaml" | "yml" | "csv" | "tscn" | "tres" | "cfg" | "txt" | "po" => {
-                Self::Data
-            }
+            "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "rs" | "py" | "cs" | "html"
+            | "css" | "scss" | "sh" => Self::Code,
+            "json" | "toml" | "yaml" | "yml" | "csv" | "cfg" | "txt" | "po" => Self::Data,
             _ => Self::Other,
         }
     }

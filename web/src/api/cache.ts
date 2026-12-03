@@ -1,6 +1,6 @@
 import { InfiniteQueryObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
 import type { InfiniteData, QueryFunctionContext, QueryKey } from '@tanstack/query-core';
-import type { AssetPage } from '@contract';
+import type { AssetItem, AssetPage } from '@contract';
 import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
@@ -11,6 +11,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   cleanupPlan: { catalog: true, hygiene: true }, trash: { trash: true },
   overview: { catalog: true, hygiene: true }, asset: { catalog: true, hygiene: true },
   assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
+  taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
@@ -75,6 +76,7 @@ export function createApiState(transport: Client) {
     refs: ([path], signal) => transport.refs(path, signal),
     assets: ([query], signal) => transport.assets(query, signal),
     asset: ([path], signal) => transport.asset(path, signal),
+    taxonomy: (_, signal) => transport.taxonomy(signal),
     planned: async (_, signal) => {
       const list = await transport.planned(signal);
       signal.throwIfAborted();
@@ -88,6 +90,8 @@ export function createApiState(transport: Client) {
     trash: (_, signal) => transport.trash(signal),
     docs: (_, signal) => transport.docs(signal),
     doc: ([path], signal) => transport.doc(path, signal),
+    units: (_, signal) => transport.units(signal),
+    unit: ([type, id], signal) => transport.unit(type, id, signal),
     hygiene: (_, signal) => transport.hygiene(signal),
     gitSummary: (_, signal) => transport.gitSummary(signal),
     gitStatus: (_, signal) => transport.gitStatus(signal),
@@ -157,7 +161,7 @@ export function createApiState(transport: Client) {
     };
   }
 
-  async function collectAssetPaths(query: AssetQuery, caller: AbortSignal): Promise<string[]> {
+  async function collectAssets<T>(query: AssetQuery, caller: AbortSignal, select: (item: AssetItem) => T) {
     const signal = AbortSignal.any([caller, detailEpoch.signal]);
     const filters = { ...query, limit: 500 };
     function checkScan() {
@@ -176,27 +180,29 @@ export function createApiState(transport: Client) {
         invalidate('catalog');
         throw new Error('圖錄已變更，請重新選取。');
       }
+      return list.revision;
     }
     checkScan();
     if (scan.moveMeta) { await scan.moveMeta; checkScan(); }
     await sampleRevision();
     const paths = new Set<string>();
+    const items: T[] = [];
     let total: number | undefined;
     do {
       checkScan();
       const offset = paths.size;
       const page = await transport.assets({ ...filters, offset }, signal);
       checkScan();
-      for (const item of page.items) paths.add(item.path);
+      for (const item of page.items) { paths.add(item.path); items.push(select(item)); }
       if (page.offset !== offset || (total !== undefined && total !== page.total) || paths.size > page.total ||
         paths.size !== offset + page.items.length || (!page.items.length && offset < page.total)) {
         throw new Error('篩選結果已變更，請重新選取。');
       }
       total = page.total;
     } while (paths.size < total);
-    await sampleRevision();
+    const token = await sampleRevision();
     checkScan();
-    return [...paths];
+    return { items, revision: token };
   }
 
   return {
@@ -214,7 +220,10 @@ export function createApiState(transport: Client) {
     }),
     api: {
       planned,
-      collectAssetPaths,
+      collectAssetPaths: async (query: AssetQuery, signal: AbortSignal) =>
+        (await collectAssets(query, signal, item => item.path)).items,
+      collectAssetSuggestions: (query: AssetQuery, signal: AbortSignal) =>
+        collectAssets({ ...query, suggested: true }, signal, ({ path, suggestion }) => ({ path, suggestion })),
       asset: async (path: string, signal?: AbortSignal) => {
         const current = signal ? AbortSignal.any([signal, detailEpoch.signal]) : detailEpoch.signal;
         current.throwIfAborted();
@@ -225,6 +234,8 @@ export function createApiState(transport: Client) {
       addPlan: write(transport.addPlan), patchPlan: write(transport.patchPlan),
       deletePlan: write(transport.deletePlan), patchAsset: write(transport.patchAsset),
       patchAssets: write(transport.patchAssets),
+      patchDoc: write(transport.patchDoc),
+      acceptSuggestions: write(transport.acceptSuggestions), dismissSuggestions: write(transport.dismissSuggestions),
       applyCleanup: async (input: Parameters<Client['applyCleanup']>[0]) => {
         const result = await transport.applyCleanup(input);
         scan.filesChanged();

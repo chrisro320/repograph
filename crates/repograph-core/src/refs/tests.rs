@@ -8,7 +8,7 @@ fn put(root: &Path, path: &str, text: &str) {
     fs::write(p, text).unwrap();
 }
 fn scan(root: &Path) -> (Repo, RefIndex) {
-    let mut settings = Settings::inferred(root).unwrap();
+    let mut settings = Settings::load(root, None).unwrap();
     settings
         .config
         .references
@@ -119,12 +119,17 @@ fn markdown_mentions_resolution_positions_and_fences() {
     );
 }
 #[test]
-fn imports_css_html_and_nearest_godot_project() {
+fn imports_css_html_and_nearest_configured_project_root() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    put(
+        root,
+        "repograph.toml",
+        include_str!("../../tests/fixtures/references.toml"),
+    );
     for p in [
-        "project.godot",
-        "nested/project.godot",
+        "library.marker",
+        "nested/library.marker",
         "nested/sprite.png",
         "sprite.png",
         "assets/demo.mp4",
@@ -137,8 +142,8 @@ fn imports_css_html_and_nearest_godot_project() {
     }
     put(
         root,
-        "nested/scripts/ui/scene.tscn",
-        "[ext_resource path=\"res://sprite.png\"]\n[ext_resource path=\"res://unmade.tscn\"]",
+        "nested/scripts/ui/tile.scene",
+        "path=\"lib://sprite.png\"\npath=\"lib://unmade.scene\"",
     );
     put(
         root,
@@ -202,15 +207,15 @@ fn imports_css_html_and_nearest_godot_project() {
         "package-name" | "computed" | "not-an-html-attribute"
     )));
     check(
-        RefKind::GodotRes,
-        "res://sprite.png",
+        RefKind::Pattern("library".into()),
+        "lib://sprite.png",
         Some("nested/sprite.png"),
         TargetType::File,
     );
     check(
-        RefKind::GodotRes,
-        "res://unmade.tscn",
-        Some("nested/unmade.tscn"),
+        RefKind::Pattern("library".into()),
+        "lib://unmade.scene",
+        Some("nested/unmade.scene"),
         TargetType::Missing,
     );
     check(
@@ -289,7 +294,7 @@ fn punctuation_fragments_are_not_mentions() {
     let dir = tempfile::tempdir().unwrap();
     put(
         dir.path(),
-        "lib/source.gd",
+        "lib/source.js",
         "var fragments = [\"/./\", \"/.\", \"/..\", \"/../\", \"./\", \"..\", \"/\"]",
     );
     let (_, refs) = scan(dir.path());
@@ -324,6 +329,11 @@ fn explicit_root_targets_never_mark_descendants_referenced() {
 fn package_public_then_package_then_root_and_template_directory_prefix() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    put(
+        root,
+        "repograph.toml",
+        include_str!("../../tests/fixtures/references.toml"),
+    );
     for p in [
         "package.json",
         "pkg/package.json",

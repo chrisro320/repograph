@@ -1,23 +1,24 @@
-use crate::{config::Settings, docs::Docs, hygiene::HygieneJob, refs::index::RefIndex, scan::Repo};
+use crate::{config::Settings, docs::Docs, refs::index::RefIndex, scan::Repo};
 use anyhow::Result;
 use std::{path::PathBuf, sync::Arc};
 pub struct Index {
     pub repo: Arc<Repo>,
     pub refs: Arc<RefIndex>,
     pub docs: Docs,
-    pub hygiene: HygieneJob,
+    pub units: crate::units::Units,
 }
 impl Index {
     pub fn build(root: PathBuf, cfg: Settings) -> Result<Self> {
-        let repo = Arc::new(Repo::scan(root, cfg)?);
+        let mut repo = Repo::scan(root, cfg)?;
         let docs = Docs::scan(&repo)?;
+        let units = crate::units::Units::scan(&mut repo, &docs)?;
+        let repo = Arc::new(repo);
         let refs = Arc::new(RefIndex::scan_with(&repo, |p| docs.source(p))?);
-        let hygiene = HygieneJob::start(repo.clone(), refs.clone())?;
         Ok(Self {
             repo,
             refs,
             docs,
-            hygiene,
+            units,
         })
     }
 }

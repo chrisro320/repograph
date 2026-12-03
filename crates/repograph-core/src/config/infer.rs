@@ -20,7 +20,9 @@ impl Config {
             },
         );
         for (p, media, total) in dirs.filter(|(p, _, _)| !p.is_empty() && !p.contains('/')) {
-            let marker = ["package.json", "Cargo.toml", "project.godot"]
+            let marker = self
+                .infer
+                .code_markers
                 .iter()
                 .any(|n| contains(&format!("{p}/{n}")));
             self.infer_dir(p, marker, media > total / 2);
@@ -33,7 +35,12 @@ impl Config {
             "docs" | "doc" => (Canonical, ReadFirst),
             "old" => (Archive, IgnoreByDefault),
             n if n.starts_with("archive") => (Archive, IgnoreByDefault),
-            ".tasks" | "tmp" | "temp" | ".cache" | "dist" | "build" | "out" => {
+            n if self
+                .infer
+                .ephemeral_dirs
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(n)) =>
+            {
                 (Ephemeral, IgnoreByDefault)
             }
             "tools" | "scripts" | "bin" => (Tool, ReadOnDemand),
@@ -42,11 +49,13 @@ impl Config {
             _ if media_majority => (Production, ReadOnDemand),
             _ => (Experiment, ReadOnDemand),
         };
-        let id = if matches!(path, "root" | "_unzoned") || path.contains('/') {
-            format!("dir/{path}")
-        } else {
-            path.to_owned()
-        };
+        let mut id = path.to_ascii_lowercase();
+        if !super::validate::slug(&id) || id == "_unzoned" {
+            id = format!("dir-{}", hex::encode(path));
+        }
+        while self.zones.contains_key(&id) {
+            id.push('-');
+        }
         self.zones.insert(
             id,
             Zone {

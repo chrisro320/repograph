@@ -1,4 +1,5 @@
 mod catalog;
+mod classification;
 mod cleanup;
 mod git;
 mod hygiene;
@@ -6,6 +7,7 @@ mod kinds;
 mod refs;
 mod views;
 pub use catalog::*;
+pub use classification::*;
 pub use cleanup::*;
 pub use git::*;
 pub use hygiene::*;

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { ArrowDownRight, ArrowRight, CircleAlert, FileWarning, FoldHorizontal, Layers3, RefreshCw } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ChevronRight, CircleAlert, FileWarning, FoldHorizontal, Layers3, RefreshCw } from 'lucide-react';
 import type { Meta, Overview as OverviewData } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { ContactImage } from '../../shared/previews';
@@ -14,6 +14,7 @@ import './overview.css';
 export default function Overview({ meta }: { meta: Meta }) {
   const { rescan, rescanning } = useRescan();
   const { resource, retry } = useRead('overview', []);
+  const { resource: taxonomy } = useRead('taxonomy', []);
   if (resource.state !== 'ready') return <><section className="work-main"><PageHeading index="01" name="專案總覽" title="分區目次" />
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading />}</section></>;
   const { project, totals, zones, catalog } = resource.data;
@@ -32,6 +33,14 @@ export default function Overview({ meta }: { meta: Meta }) {
         <div><dt>總體積</dt><dd>{bytes(totals.bytes)}</dd></div>
         <div><dt>待審閱</dt><dd><a href={href('assets', { status: 'in_review' })}>{number.format(inReview)} <ArrowDownRight size={14} aria-hidden="true" /></a></dd></div>
       </dl>
+      {taxonomy.state === 'ready' && taxonomy.data.assets.length > 0 && <section className="overview-classification" aria-labelledby="overview-taxonomy">
+        <div className="overview-classification-heading"><h2 id="overview-taxonomy">素材分類索引</h2><ArrowLink to={href('assets')}>開啟圖錄</ArrowLink></div>
+        <div className="overview-category-list">{taxonomy.data.assets.map(node => node.children.length ?
+          <details key={node.id}><summary><ChevronRight size={14} aria-hidden="true" />{node.label}</summary>
+            <ul><li><a href={href('assets', { category: node.id })}>全部{node.label}</a></li>
+              {node.children.map(child => <li key={child.id}><a href={href('assets', { category: child.id })}>{child.label}</a></li>)}</ul>
+          </details> : <a key={node.id} href={href('assets', { category: node.id })}>{node.label}</a>)}</div>
+      </section>}
       {zones.length ? <div className="toc" aria-label="分區目次">
         <div className="toc-label" aria-hidden="true"><span>編號 / 分區名稱</span><span>用途</span><span>相對體積</span><span>待辦</span><span /></div>
         {zones.map((zone, index) => {

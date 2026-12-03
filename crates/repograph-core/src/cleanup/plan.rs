@@ -47,6 +47,13 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
         return Ok(CleanupPlan::default());
     }
     let sizes: HashSet<_> = selected.iter().map(|(f, _)| f.size).collect();
+    let moving: HashSet<_> = selected
+        .iter()
+        .flat_map(|(f, _)| {
+            std::iter::once(f.path.as_ref())
+                .chain(super::sidecars::indexed(repo, &f.path).map(|s| s.path.as_ref()))
+        })
+        .collect();
     // Only hash peers with a basket size. This also works during initial/background hygiene and never trusts an old duplicate group.
     let hashes: Vec<_> = repo
         .files
@@ -76,13 +83,7 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
             let copies = by_hash.entry(hash).or_default();
             copies.paths.push(path);
             // A basket item's sidecars leave with it; they are not surviving copies either.
-            let primary = super::sidecars::primary(path).unwrap_or(path);
-            let moves_with_basket = c
-                .assets
-                .get(primary)
-                .is_some_and(|m| m.cleanup == Some(Cleanup::ToClean))
-                && repo.file(primary).is_some_and(|f| f.kind.media());
-            if !moves_with_basket {
+            if !moving.contains(path) {
                 copies.outside_basket += 1;
             }
         }
@@ -108,8 +109,14 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
         let role = z.map(|(_, z)| z.role);
         let usage = refs.usage(&f.path);
         let reasons = protection::reasons(repo, refs, f, usage.used, Some(m), None);
-        let (risk, notes) =
-            protection::assessment(&usage, &reasons, f.git, outside, duplicates.len() - outside);
+        let (risk, notes) = protection::assessment(
+            &usage,
+            &reasons,
+            &repo.settings.config.review.fields,
+            f.git,
+            outside,
+            duplicates.len() - outside,
+        );
         if reasons.is_empty() {
             result.bytes += size;
         } else {

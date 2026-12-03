@@ -101,7 +101,7 @@ fn referenced_or_protected_zone_sidecar_guards_asset_basket_plan_and_apply() {
     fs::create_dir(root.join("lab")).unwrap();
     fs::create_dir(root.join("docs")).unwrap();
     // The .uid itself, but not its primary, has longest-prefix ownership in a protected zone.
-    fs::write(root.join("repograph.toml"), "[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.spec]\npaths=['docs','lab/y.png.uid']\nrole='canonical'\n[references]\nextensions=['md']\n").unwrap();
+    fs::write(root.join("repograph.toml"), "[cleanup]\nsidecars=['{path}.import','{path}.uid']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.spec]\npaths=['docs','lab/y.png.uid']\nrole='canonical'\n[references]\nextensions=['md']\n").unwrap();
     for p in [
         "lab/x.png",
         "lab/x.png.import",

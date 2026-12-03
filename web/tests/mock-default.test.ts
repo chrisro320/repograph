@@ -7,8 +7,8 @@ test('default transport retains the curated wall and does not leak paging-only f
   await api.rescan();
   t.mock.timers.tick(3000);
   const page = await api.assets();
-  assert.equal(page.total, 62);
-  assert.equal(page.items.filter(row => row.kind === 'image').length, 60);
+  assert.equal(page.total, 66);
+  assert.equal(page.items.filter(row => row.kind === 'image').length, 64);
   assert.equal(page.items.filter(row => row.kind === 'model').length, 1);
   assert.equal(page.items.filter(row => row.kind === 'video').length, 1);
   assert.equal((await api.hygiene()).state, 'ready');

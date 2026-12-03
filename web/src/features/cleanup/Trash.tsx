@@ -24,7 +24,7 @@ function BatchFiles({ batch, enabled, restore, requestPurge }: { batch: TrashBat
     <div className="cleanup-batch-actions"><Button className="primary" data-cleanup="restore-batch" disabled={!enabled || !remaining} onClick={() => restore()}>
       <RotateCcw size={16} aria-hidden="true" />整批還原</Button>
       <Button className="quiet cleanup-danger" data-cleanup="open-purge" disabled={!enabled} onClick={requestPurge}><Trash2 size={15} aria-hidden="true" />永久清除…</Button></div>
-    <p className="cleanup-fine">還原會將素材與 Godot 附屬檔放回原路徑，保留清理籃標記；不會覆寫現有檔案。</p>
+    <p className="cleanup-fine">還原會將素材與附屬檔放回原路徑，保留清理籃標記；不會覆寫現有檔案。</p>
     <div className="cleanup-files-heading"><h3>批次檔案</h3><span>{number.format(remaining)} 件待還原 · {number.format(batch.items.length - remaining)} 件已還原 · 尚存 {bytes(batch.bytes)}</span></div>
     {batch.items.length === 0 ? <Empty title="批次沒有檔案" /> : <Pages items={batch.items} label="批次檔案">{page =>
       <ul className="cleanup-trash-files">{page.map(item => <li key={item.path} data-cleanup-path={item.path}>
@@ -33,7 +33,7 @@ function BatchFiles({ batch, enabled, restore, requestPurge }: { batch: TrashBat
             {' · '}{item.git ? gitStates[item.git] : '無 Git 紀錄'}</p></div>
           <Size value={item.size} />{!restored.has(item.path) && <Button className="quiet cleanup-row-action" data-cleanup="restore-file" disabled={!enabled}
             aria-label={`還原 ${item.path}`} onClick={() => restore(item.path)}><ArrowUpLeft size={14} aria-hidden="true" />還原</Button>}</div>
-        <Digest hash={item.sha256} /><Paths title="Godot 附屬檔" paths={item.sidecars} />
+        <Digest hash={item.sha256} /><Paths title="附屬檔" paths={item.sidecars} />
       </li>)}</ul>}</Pages>}
   </article>;
 }

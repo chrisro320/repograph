@@ -1,4 +1,10 @@
-use crate::{api::*, error::missing, paths::name, refs::index::RefIndex, scan::Repo};
+use crate::{
+    api::*,
+    error::missing,
+    index::Index,
+    paths::name,
+    scan::{FileEntry, Repo},
+};
 use anyhow::Result;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use rayon::prelude::*;
@@ -9,11 +15,10 @@ use std::{
 pub struct Doc {
     markdown: String,
     pub title: String,
-    pub group: DocGroup,
     pub headings: Vec<Heading>,
 }
 pub struct Docs(BTreeMap<Arc<str>, Doc>);
-fn headings(md: &str) -> Vec<Heading> {
+pub(crate) fn headings(md: &str) -> Vec<Heading> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let mut active = None;
@@ -87,7 +92,6 @@ impl Docs {
                         title,
                         markdown,
                         headings,
-                        group: repo.settings.config.doc_group(&f.path),
                     },
                 )))
             })
@@ -100,38 +104,53 @@ impl Docs {
     pub fn title(&self, path: &str) -> Option<&str> {
         self.0.get(path).map(|d| d.title.as_str())
     }
-    pub fn summaries<'a>(&'a self, repo: &'a Repo, refs: &RefIndex) -> Vec<DocSummary<'a>> {
-        self.0
-            .iter()
-            .map(|(path, d)| {
-                let f = repo.file(path).expect("indexed doc");
-                let links = refs.outbound_file(path);
-                DocSummary {
-                    path,
-                    title: &d.title,
-                    group: d.group,
-                    zone: repo.zone(f.zone).map(|(id, _)| id),
-                    size: f.size,
-                    mtime: timestamp(f.mtime),
-                    headings: d.headings.len(),
-                    outbound: links.len(),
-                    broken: links.iter().filter(|r| r.broken).count(),
-                }
-            })
+    pub(crate) fn get(&self, path: &str) -> Option<&Doc> {
+        self.0.get(path)
+    }
+}
+impl Index {
+    fn doc_classification<'a>(&'a self, c: &'a CatalogFile, f: &FileEntry) -> ClassifiedDoc<'a> {
+        let meta = c.docs.get(f.path.as_ref());
+        ClassifiedDoc {
+            classification: self.classification(c, f, Scope::Docs),
+            maturity: meta.and_then(|m| m.maturity),
+            maturity_source: meta.and_then(|m| m.maturity_source),
+        }
+    }
+    pub(crate) fn doc_summary<'a>(
+        &'a self,
+        c: &'a CatalogFile,
+        f: &'a FileEntry,
+    ) -> Option<DocSummary<'a>> {
+        let d = self.docs.get(&f.path)?;
+        let links = self.refs.outbound_file(&f.path);
+        Some(DocSummary {
+            path: &f.path,
+            title: &d.title,
+            classification: self.doc_classification(c, f),
+            zone: self.repo.zone(f.zone).map(|(id, _)| id),
+            size: f.size,
+            mtime: timestamp(f.mtime),
+            headings: d.headings.len(),
+            outbound: links.len(),
+            broken: links.iter().filter(|r| r.broken).count(),
+        })
+    }
+    pub fn doc_summaries<'a>(&'a self, c: &'a CatalogFile) -> Vec<DocSummary<'a>> {
+        self.docs
+            .0
+            .keys()
+            .filter_map(|p| self.doc_summary(c, self.repo.file(p)?))
             .collect()
     }
-    pub fn detail<'a>(
-        &'a self,
-        repo: &Repo,
-        refs: &'a RefIndex,
-        path: &'a str,
-    ) -> Result<DocDetail<'a>> {
-        let d = self.0.get(path).ok_or_else(|| missing(path))?;
-        let r = refs.query(repo, path);
+    pub fn doc_detail<'a>(&'a self, c: &'a CatalogFile, path: &'a str) -> Result<DocDetail<'a>> {
+        let d = self.docs.get(path).ok_or_else(|| missing(path))?;
+        let f = self.repo.file(path).ok_or_else(|| missing(path))?;
+        let r = self.refs.query(&self.repo, path);
         Ok(DocDetail {
             path,
             title: &d.title,
-            group: d.group,
+            classification: self.doc_classification(c, f),
             markdown: &d.markdown,
             headings: &d.headings,
             links: r.outbound,

@@ -37,8 +37,41 @@ fn known(repo: &Repo, path: &str) -> bool {
             .iter()
             .any(|e| e.eq_ignore_ascii_case(extension(path)))
 }
-pub(super) fn nearest_project<'a>(repo: &Repo, from: &'a str, marker: &str) -> Option<&'a str> {
-    parents(from).find(|p| repo.file(&join(p, marker)).is_some())
+use crate::config::RefRoot;
+use std::collections::HashSet;
+pub(super) struct Roots<'a>(Vec<(&'a RefRoot, HashSet<&'a str>)>);
+impl<'a> Roots<'a> {
+    pub fn new(repo: &'a Repo) -> Self {
+        Self(
+            repo.settings
+                .config
+                .references
+                .roots
+                .iter()
+                .map(|r| {
+                    let dirs = repo
+                        .files
+                        .iter()
+                        .filter(|f| crate::paths::name(&f.path) == r.base.nearest_ancestor_with)
+                        .map(|f| parent(&f.path))
+                        .collect();
+                    (r, dirs)
+                })
+                .collect(),
+        )
+    }
+    pub fn for_source<'s>(&'s self, from: &'s str) -> Vec<(&'s RefRoot, Option<&'s str>)> {
+        self.0
+            .iter()
+            .map(|(r, dirs)| {
+                let nearest = parents(from).find(|p| dirs.contains(p)).or_else(|| {
+                    (r.base.fallback_single && dirs.len() == 1)
+                        .then(|| *dirs.iter().next().unwrap())
+                });
+                (*r, nearest)
+            })
+            .collect()
+    }
 }
 fn join(base: &str, p: &str) -> String {
     if base.is_empty() {
@@ -67,13 +100,18 @@ pub(super) fn resolve(
     repo: &Repo,
     from: &Arc<str>,
     raw: &str,
-    kind: RefKind,
-    package: Option<&str>,
-    godot_project: Option<&str>,
+    kind: &RefKind,
+    bases: &[(&RefRoot, Option<&str>)],
 ) -> Option<Resolution> {
-    let mention = kind == RefKind::Mention;
-    let godot = raw.starts_with("res://");
-    let raw = if mention || godot {
+    let mention = *kind == RefKind::Mention;
+    let mapping = bases
+        .iter()
+        .rev()
+        .filter(|(r, _)| raw.starts_with(&r.prefix))
+        .max_by_key(|(r, _)| r.prefix.len());
+    let mapped = mapping.is_some_and(|(r, _)| r.prefix != "/");
+    let pattern = matches!(kind, RefKind::Pattern(_));
+    let raw = if mention || pattern || mapped {
         raw.trim_end_matches([
             '.', ',', ';', ':', '!', '?', ')', ']', '\'', '"', '。', '，', '、', '；', '：', '！',
             '？', '）', '」', '』',
@@ -81,15 +119,17 @@ pub(super) fn resolve(
     } else {
         raw
     };
-    if godot
-        && (raw == "res://"
-            || raw
-                .strip_prefix("res://")
-                .is_some_and(|p| p.is_empty() || p.chars().all(|c| matches!(c, '.' | '/' | '…'))))
+    if mapping.is_some_and(|(r, _)| scheme(&r.prefix))
+        && mapping.is_some_and(|(r, _)| {
+            raw.strip_prefix(&r.prefix)
+                .is_some_and(|p| p.chars().all(|c| matches!(c, '.' | '/' | '…')))
+        })
     {
         return None;
     }
-    if mention && !godot && (!TOKEN.is_match(raw) || raw.bytes().all(|b| b == b'/' || b == b'.')) {
+    // Mentions are conservative plain path tokens, not arbitrary URL strings.
+    // Explicit references (links, attributes, configured patterns) accept URLs.
+    if mention && !mapped && (!TOKEN.is_match(raw) || raw.bytes().all(|b| b == b'/' || b == b'.')) {
         return None;
     }
     let (base, anchor) = raw
@@ -98,11 +138,13 @@ pub(super) fn resolve(
     let anchor = || anchor.map(str::to_owned);
     let base = base.split_once('?').map_or(base, |(s, _)| s);
     let decoded = percent_decode_str(base).decode_utf8_lossy();
-    if !godot && (scheme(&decoded) || decoded.starts_with("//")) {
+    if (!mapped && scheme(&decoded)) || decoded.starts_with("//") {
         return (!mention).then(|| (None, TargetType::External, anchor(), false));
     }
-    let unprefixed = decoded.strip_prefix("res://").unwrap_or(&decoded);
-    let marker = if mention || godot {
+    let unprefixed = mapping
+        .and_then(|(r, _)| decoded.strip_prefix(&r.prefix))
+        .unwrap_or(&decoded);
+    let marker = if mention || mapped || pattern {
         [
             unprefixed.find(['<', '>', '{', '}', '*']),
             PRINTF.find(unprefixed).map(|m| m.start()),
@@ -116,17 +158,17 @@ pub(super) fn resolve(
     let path = if let Some(m) = marker {
         let prefix = &unprefixed[..m];
         let end = prefix.rfind('/').map_or(0, |x| x + 1);
-        if end == 0 && !godot {
+        if end == 0 && !mapped && !decoded.starts_with('/') {
             return None;
         }
         &prefix[..end]
     } else {
         unprefixed
     };
-    if mention && !godot && marker.is_none() && !path.contains('/') && !known(repo, path) {
+    if mention && !mapped && marker.is_none() && !decoded.contains('/') && !known(repo, path) {
         return None;
     }
-    if path.is_empty() && !godot {
+    if path.is_empty() && !mapped && !decoded.starts_with('/') {
         return Some((Some(from.clone()), TargetType::File, anchor(), false));
     }
     let lookup = |candidate: &str| -> Option<Resolution> {
@@ -146,30 +188,63 @@ pub(super) fn resolve(
         }
         None
     };
-    let rooted = !godot && path.starts_with('/');
-    let rel = if rooted { &path[1..] } else { path };
-    let base = if godot {
-        match godot_project {
-            Some(p) => p,
-            None => return Some((None, TargetType::Missing, anchor(), false)),
-        }
-    } else if rooted {
-        ""
+    let rooted = decoded.starts_with('/');
+    let rel = if rooted {
+        path.trim_start_matches('/')
     } else {
-        parent(from)
+        path
     };
+    // Multiple mappings for one prefix are alternatives in effective list order.
+    // Only slash-rooted paths also fall back to the repository root.
+    if let Some((selected, _)) = mapping {
+        let mut first_missing = None;
+        let mut has_base = false;
+        for (r, dir) in bases.iter().filter(|(r, _)| r.prefix == selected.prefix) {
+            let Some(dir) = dir else {
+                continue;
+            };
+            has_base = true;
+            for probe in &r.probes {
+                let base = if probe == "." {
+                    Cow::Borrowed(*dir)
+                } else {
+                    Cow::Owned(join(dir, probe))
+                };
+                if let Some(p) = clean(&base, rel) {
+                    if let Some(hit) = lookup(&p) {
+                        return Some(hit);
+                    }
+                    if !rooted && first_missing.is_none() {
+                        first_missing = Some(p);
+                    }
+                }
+            }
+        }
+        if !rooted {
+            let broken = first_missing
+                .as_ref()
+                .map_or(has_base, |p| !repo.settings.config.scan.excluded(p));
+            return Some((
+                first_missing.map(Into::into),
+                TargetType::Missing,
+                anchor(),
+                broken,
+            ));
+        }
+    }
+    // A slash prefix may consume more than "/". Put the prefix back for the
+    // repository-root fallback, retaining only the static part of a template.
+    let rel = if rooted && mapped {
+        decoded[..decoded.len() - unprefixed.len() + path.len()].trim_start_matches('/')
+    } else {
+        rel
+    };
+    let base = if rooted { "" } else { parent(from) };
     let Some(mut candidate) = clean(base, rel) else {
         return Some((None, TargetType::Missing, anchor(), true));
     };
-    if rooted && let Some(pkg) = package {
-        for base in [join(pkg, "public"), pkg.to_owned()] {
-            if let Some(result) = lookup(&join(&base, &candidate)) {
-                return Some(result);
-            }
-        }
-    }
     let literal = lookup(&candidate);
-    if kind == RefKind::Import
+    if *kind == RefKind::Import
         && literal
             .as_ref()
             .is_none_or(|(_, t, _, _)| *t == TargetType::Dir)
@@ -191,7 +266,7 @@ pub(super) fn resolve(
     if literal.is_some() {
         return literal;
     }
-    if mention && !rooted && !godot {
+    if mention && !rooted && !mapped {
         for p in parents(base) {
             if let Some(alt) = clean(p, rel) {
                 if let Some(found) = lookup(&alt) {
@@ -203,7 +278,7 @@ pub(super) fn resolve(
             }
         }
     }
-    if mention && !godot {
+    if mention && !mapped {
         let first = rel.split('/').next().unwrap_or("");
         if !(rel.ends_with('/') || known(repo, rel))
             || !(matches!(first, "." | "..")

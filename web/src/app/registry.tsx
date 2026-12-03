@@ -1,11 +1,12 @@
 import { lazy } from 'react';
 import type { ComponentType } from 'react';
-import { Activity, ArchiveRestore, BookOpen, FolderTree, GitCommitHorizontal, Images, Library } from 'lucide-react';
+import { Activity, ArchiveRestore, BookOpen, Folders, FolderTree, GitCommitHorizontal, Images, Library } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { Meta } from '@contract';
+import type { Meta, UnitType } from '@contract';
+import { views } from '../routes';
 import type { View } from '../routes';
 
-interface ScreenProps { params: URLSearchParams; meta: Meta }
+interface ScreenProps { params: URLSearchParams; meta: Meta; index: string }
 interface Section { ordinal: string; label: string; icon: LucideIcon; screen: ComponentType<ScreenProps> }
 
 // Composition belongs here: the gallery accepts a drawer, but never imports the review feature.
@@ -21,7 +22,16 @@ export const sections = {
   git: { ordinal: '05', label: 'Git 變更', icon: GitCommitHorizontal, screen: lazy(() => import('../features/git/Git')) },
   hygiene: { ordinal: '06', label: '健檢雷達', icon: Activity, screen: lazy(() => import('../features/hygiene/Hygiene')) },
   cleanup: { ordinal: '07', label: '清理與回收', icon: ArchiveRestore, screen: lazy(() => import('../features/cleanup/Cleanup')) },
+  units: { ordinal: '08', label: '專案單元', icon: Folders, screen: lazy(() => import('../features/units/Units')) },
 } satisfies Record<View, Section>;
 
-export const navigation = Object.entries(sections) as [View, Section][];
-export const sectionFor = (view: View): Section => sections[view];
+interface NavEntry { view: View; type?: string; section: Section }
+const fixed: NavEntry[] = views.filter(view => view !== 'units').map(view => ({ view, section: sections[view] }));
+
+export function navigation(types: UnitType[]): NavEntry[] {
+  if (!types.length) return fixed;
+  return [...fixed, ...types.map((type, i) => ({
+    view: 'units' as const, type: type.id,
+    section: { ...sections.units, label: type.label, ordinal: String(fixed.length + i + 1).padStart(2, '0') },
+  }))];
+}

@@ -25,7 +25,10 @@ macro_rules! wire_enum {
 wire_enum!(FileKind { Image => "image", Model => "model", Video => "video", Audio => "audio", Doc => "doc", Code => "code", Data => "data", Other => "other" });
 wire_enum!(ZoneRole { Canonical => "canonical", Production => "production", Experiment => "experiment", Code => "code", Tool => "tool", Ephemeral => "ephemeral", Archive => "archive" });
 wire_enum!(AgentPolicy { ReadFirst => "read_first", ReadOnDemand => "read_on_demand", WriteHere => "write_here", IgnoreByDefault => "ignore_by_default" });
-wire_enum!(DocGroup { Canonical => "canonical", Spec => "spec", Proposal => "proposal", Archive => "archive", Other => "other" });
+wire_enum!(Scope { Assets => "assets", Docs => "docs" });
+wire_enum!(Maturity { Discussing => "discussing", Settled => "settled", Archived => "archived" });
+wire_enum!(CatalogSource { Human => "human", Agent => "agent" });
+wire_enum!(FieldType { Bool => "bool", Text => "text" });
 wire_enum!(ConfigSource { Repo => "repo", External => "external", Inferred => "inferred" });
 wire_enum!(GitFileState { Tracked => "tracked", Untracked => "untracked", Ignored => "ignored" });
 wire_enum!(AssetStatus { Planned => "planned", Draft => "draft", InReview => "in_review", Approved => "approved", Rejected => "rejected", Archived => "archived" });
@@ -57,6 +60,27 @@ wire_enum!(JobState { Pending => "pending", Running => "running", Ready => "read
 pub fn timestamp(t: std::time::SystemTime) -> String {
     chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
-wire_enum!(ProtectReason{Used=>"used",Approved=>"approved",SteamDisclosed=>"steam_disclosed",ProtectedZone=>"protected_zone"});
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProtectReason {
+    Used,
+    Approved,
+    ProtectedZone,
+    Field(String),
+}
+impl fmt::Display for ProtectReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Used => f.write_str("used"),
+            Self::Approved => f.write_str("approved"),
+            Self::ProtectedZone => f.write_str("protected_zone"),
+            Self::Field(id) => write!(f, "field:{id}"),
+        }
+    }
+}
+impl Serialize for ProtectReason {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
 wire_enum!(CleanupRisk{Safe=>"safe",Review=>"review",Protected=>"protected"});
 wire_enum!(SkipReason{Changed=>"changed",Protected=>"protected",Missing=>"missing",NotInBasket=>"not_in_basket",Occupied=>"occupied",MissingInTrash=>"missing_in_trash"});

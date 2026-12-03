@@ -12,7 +12,7 @@ fn fixture(files: &[(&str, &str)]) -> RefIndex {
         fs::create_dir_all(dest.parent().unwrap()).unwrap();
         fs::write(dest, t).unwrap();
     }
-    let repo = Repo::scan(d.path().into(), Settings::inferred(d.path()).unwrap()).unwrap();
+    let repo = Repo::scan(d.path().into(), Settings::load(d.path(), None).unwrap()).unwrap();
     RefIndex::scan(&repo).unwrap()
 }
 #[test]
@@ -29,7 +29,7 @@ fn mentions_try_ancestors_nearest_first() {
     );
 }
 #[test]
-fn import_probes_append_to_dotted_stem_after_vite_query() {
+fn import_probes_append_to_dotted_stem_after_query() {
     let r = fixture(&[
         (
             "src/main.ts",
@@ -44,28 +44,36 @@ fn import_probes_append_to_dotted_stem_after_vite_query() {
     );
 }
 #[test]
-fn godot_punctuation_project_fallback_and_printf_directory() {
+fn pattern_punctuation_project_fallback_and_printf_directory() {
     let r = fixture(&[
-        ("godot/project.godot", ""),
-        ("godot/addons/x/plugin.cfg", ""),
-        ("godot/assets/a.png", ""),
+        (
+            "repograph.toml",
+            include_str!("../../tests/fixtures/references.toml"),
+        ),
+        ("library/library.marker", ""),
+        ("library/addons/x/plugin.cfg", ""),
+        ("library/assets/a.png", ""),
         (
             "docs/levels.md",
-            "`res://project.godot.` `res://assets/,` `res://...` `res://,` `res://addons/%s/plugin.cfg`",
+            "`lib://library.marker.` `lib://assets/,` `lib://...` `lib://,` `lib://addons/%s/plugin.cfg`",
         ),
     ]);
     assert_eq!(r.records().len(), 3, "{:?}", r.records());
     assert_eq!(
         r.records()[0].target.as_deref(),
-        Some("godot/project.godot")
+        Some("library/library.marker")
     );
-    assert_eq!(r.records()[1].target.as_deref(), Some("godot/assets"));
-    assert_eq!(r.records()[2].target.as_deref(), Some("godot/addons"));
+    assert_eq!(r.records()[1].target.as_deref(), Some("library/assets"));
+    assert_eq!(r.records()[2].target.as_deref(), Some("library/addons"));
     assert_eq!(r.records()[2].target_type, TargetType::Dir);
     let none = fixture(&[
-        ("a/project.godot", ""),
-        ("b/project.godot", ""),
-        ("docs/readme.md", "`res://foo.png`"),
+        (
+            "repograph.toml",
+            include_str!("../../tests/fixtures/references.toml"),
+        ),
+        ("a/library.marker", ""),
+        ("b/library.marker", ""),
+        ("docs/readme.md", "`lib://foo.png`"),
     ]);
     assert!(!none.records()[0].broken && none.records()[0].target.is_none());
 }
@@ -91,4 +99,52 @@ fn excluded_but_existing_dependency_is_external() {
     assert_eq!(r.records().len(), 1);
     assert_eq!(r.records()[0].target_type, TargetType::External);
     assert!(r.records()[0].target.is_none() && !r.records()[0].broken);
+}
+#[test]
+fn configured_patterns_resolve_queries_percent_encoding_and_fragments() {
+    let index = fixture(&[
+        (
+            "repograph.toml",
+            "[[references.patterns]]\nid='asset'\nlabel='Asset'\nregex='asset://[^` ]+'\n[[references.roots]]\nprefix='asset://'\nbase={nearest_ancestor_with='marker'}",
+        ),
+        ("marker", ""),
+        ("images/two words.png", ""),
+        (
+            "guide.md",
+            "`asset://images/two%20words.png?size=1#caption`",
+        ),
+    ]);
+    let hit = &index.records()[0];
+    assert_eq!(hit.target.as_deref(), Some("images/two words.png"));
+    assert_eq!(hit.anchor.as_deref(), Some("caption"));
+}
+
+#[test]
+fn slash_subprefix_falls_back_to_full_repo_path_and_relative_prefix_can_target_base() {
+    let index = fixture(&[
+        (
+            "repograph.toml",
+            "[references]\nextensions=['md']\n[[references.roots]]\nprefix='/static/'\nbase={nearest_ancestor_with='marker'}\ntry=['public']\n[[references.roots]]\nprefix='local/'\nbase={nearest_ancestor_with='marker'}",
+        ),
+        ("pkg/marker", ""),
+        ("pkg/public/first.png", ""),
+        ("static/second.png", ""),
+        (
+            "pkg/guide.md",
+            "[first](/static/first.png) [second](/static/second.png) [dir](local/)",
+        ),
+    ]);
+    let targets: Vec<_> = index
+        .outbound_file("pkg/guide.md")
+        .iter()
+        .map(|r| r.target.as_deref())
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            Some("pkg/public/first.png"),
+            Some("static/second.png"),
+            Some("pkg")
+        ]
+    );
 }

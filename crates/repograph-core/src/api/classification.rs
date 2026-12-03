@@ -1,0 +1,133 @@
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+impl Scope {
+    pub fn of(kind: FileKind) -> Option<Self> {
+        if kind.media() {
+            Some(Self::Assets)
+        } else if kind == FileKind::Doc {
+            Some(Self::Docs)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct PackInfo {
+    pub name: String,
+    pub label: String,
+    pub description: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Label {
+    pub id: String,
+    pub label: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ReviewField {
+    pub id: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub ty: FieldType,
+    #[serde(default)]
+    pub protects: bool,
+    #[serde(default)]
+    pub protect_label: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FieldValue {
+    Bool(bool),
+    Text(String),
+}
+pub type Fields = BTreeMap<String, FieldValue>;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Node {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub note: String,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Suggestion {
+    pub category: Option<String>,
+    pub maturity: Option<Maturity>,
+    pub tags: Vec<String>,
+    pub needs_vision: bool,
+    pub reason: String,
+    pub confidence: f64,
+    pub by: String,
+    pub at: String,
+}
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Classification<'a> {
+    pub category: Option<&'a str>,
+    pub category_source: Option<&'static str>,
+    pub category_unknown: bool,
+    pub suggestion: Option<&'a Suggestion>,
+    pub unit: Option<&'a UnitRef>,
+}
+#[derive(Serialize)]
+pub struct ClassifiedDoc<'a> {
+    #[serde(flatten)]
+    pub classification: Classification<'a>,
+    pub maturity: Option<Maturity>,
+    pub maturity_source: Option<CatalogSource>,
+}
+#[derive(Debug, Default, Serialize)]
+pub struct Coverage {
+    pub total: usize,
+    pub human: usize,
+    pub agent: usize,
+    pub rule: usize,
+    pub none: usize,
+    pub suggested: usize,
+    pub needs_vision: usize,
+}
+#[derive(Debug, Default, Serialize)]
+pub struct Counts {
+    pub assets: Coverage,
+    pub docs: Coverage,
+}
+#[derive(Debug, Serialize)]
+pub struct TaxNode<'a> {
+    #[serde(flatten)]
+    pub node: &'a Node,
+    pub children: Vec<TaxNode<'a>>,
+    pub count: usize,
+    pub suggested: usize,
+    pub oversized: bool,
+}
+#[derive(Debug, Serialize)]
+pub struct TagCount<'a> {
+    #[serde(flatten)]
+    pub tag: &'a Label,
+    pub count: usize,
+}
+#[derive(Debug, Serialize)]
+pub struct Taxonomy<'a> {
+    pub assets: Vec<TaxNode<'a>>,
+    pub docs: Vec<TaxNode<'a>>,
+    pub tags: Vec<TagCount<'a>>,
+    pub guide: bool,
+    pub max_leaf: Option<usize>,
+    pub counts: Counts,
+}
+#[derive(Debug, Serialize)]
+pub struct UnitRef {
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub id: String,
+    pub title: String,
+}
+#[derive(Debug, Serialize)]
+pub struct UnitIdentity {
+    #[serde(flatten)]
+    pub unit: UnitRef,
+    pub status: Option<String>,
+    pub status_label: Option<String>,
+    pub group: String,
+}

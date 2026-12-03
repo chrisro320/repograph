@@ -45,3 +45,12 @@ test('bad enum values neither filter the data nor light up a filter indicator', 
   assert.deepEqual(activeFilters(query), ['status']);
   assert.equal(query.sort, '-mtime');
 });
+
+test('URL taxonomy filters retain exact tags, category and suggested mode as separate filters', () => {
+  const query = readQuery(parseHash('#/assets?category=character%2Fhero&tag=portrait,pickable,portrait&suggested=1').params);
+  assert.deepEqual(query.category, ['character/hero']);
+  assert.deepEqual(query.tag, ['portrait', 'pickable']);
+  assert.equal(query.suggested, true);
+  assert.equal(query.include_noise, false);
+  assert.deepEqual(activeFilters(query), ['category', 'tag', 'suggested']);
+});

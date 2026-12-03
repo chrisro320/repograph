@@ -4,10 +4,12 @@ import { defineConfig, loadEnv } from 'vite';
 
 const backend = 'http://127.0.0.1:7878';
 export default defineConfig(({ mode }) => {
-  const mock = (process.env.VITE_MOCK ?? loadEnv(mode, process.cwd()).VITE_MOCK) === '1';
+  const env = loadEnv(mode, process.cwd());
+  const mock = (process.env.VITE_MOCK ?? env.VITE_MOCK) === '1';
   return {
     base: './',
     plugins: [react()],
+    define: { __MOCK_READ_ONLY__: JSON.stringify((process.env.VITE_MOCK_READ_ONLY ?? env.VITE_MOCK_READ_ONLY) === '1') },
     publicDir: mock ? 'mock/media' : false,
     resolve: { alias: {
       '@contract': fileURLToPath(new URL('../contract/api.ts', import.meta.url)),

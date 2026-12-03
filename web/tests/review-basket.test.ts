@@ -8,9 +8,10 @@ import { href, parseHash } from '../src/routes';
 
 const base = { inBasket: false, disabled: false, readOnly: false, reason: null, add: assert.fail };
 test('review explains all protections and never offers a bypass', () => {
-  const reason = protectionText(['used', 'approved', 'steam_disclosed', 'protected_zone']);
+  const reason = protectionText(['used', 'approved', 'field:retained', 'protected_zone'],
+    [{ id: 'retained', label: '內部副本', type: 'bool', protects: true, protect_label: '內部副本必須保留' }]);
   const html = renderToStaticMarkup(createElement(ReviewBasket, { ...base, reason }));
-  for (const words of ['直接引用', '審閱已通過', 'Steam AI', '分區']) assert.ok(html.includes(words));
+  for (const words of ['直接引用', '審閱已通過', '內部副本必須保留', '正式文件區']) assert.ok(html.includes(words));
   assert.match(html, /<button[^>]*data-review="basket"[^>]*disabled=""/);
   assert.match(html, /加入清理籃/);
 });

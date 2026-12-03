@@ -9,7 +9,7 @@ export function FilterSelect({ name, label, all, value, choices }: { name: strin
   </select></label>;
 }
 
-export function FilterText({ name, initial, options }: { name: 'q' | 'category'; initial: string; options?: string[] }) {
+export function FilterText({ initial }: { initial: string }) {
   const [value, setValue] = useState(initial);
   const cancel = useRef<(() => void) | null>(null);
   const composing = useRef(false);
@@ -20,18 +20,16 @@ export function FilterText({ name, initial, options }: { name: 'q' | 'category';
   }, [initial, snapshot]);
   const commit = (text: string, immediate = false) => {
     cancel.current?.();
-    const apply = () => navigateFilters({ [name]: text.trim() }, true, snapshot);
+    const apply = () => navigateFilters({ q: text.trim() }, true, snapshot);
     if (immediate) apply();
     else cancel.current = deferFilterEdit(snapshot, () => window.location.hash, window, apply);
   };
-  return <label className={name === 'q' ? 'gallery-search' : 'gallery-field'}>{name === 'q' ? <Search size={16} aria-hidden="true" /> : '分類'}
-    <input type={name === 'q' ? 'search' : 'text'} aria-label={name === 'q' ? '搜尋資產關鍵字' : '資產分類'} placeholder={name === 'q' ? '搜尋資產' : '所有分類'}
-      list={options ? 'gallery-categories' : undefined} value={value} onChange={event => {
+  return <label className="gallery-search"><Search size={16} aria-hidden="true" />
+    <input type="search" aria-label="搜尋資產關鍵字" placeholder="搜尋資產" value={value} onChange={event => {
         const text = event.target.value;
         setValue(text);
         if (!composing.current) commit(text);
       }} onCompositionStart={() => { composing.current = true; cancel.current?.(); }} onCompositionEnd={event => { composing.current = false; commit(event.currentTarget.value); }}
       onKeyDown={event => { if (event.key === 'Enter' && !composing.current) commit(value, true); }} />
-    {options && <datalist id="gallery-categories">{options.map(value => <option key={value} value={value} />)}</datalist>}
   </label>;
 }

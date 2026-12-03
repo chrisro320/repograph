@@ -41,7 +41,7 @@ test('two-stage cleanup on the captured project', async t => {
     assert.deepEqual((await api.asset(used)).protect, ['used']); // experiment zone, not formally approved
     assert.ok((await api.asset(used)).refs.some(ref => ref.match === 'exact' && ref.from === 'art-lab/buildings-v1/README.md'));
     assert.deepEqual(initial.items.find(i => i.path === approved)?.reasons, ['used', 'approved', 'protected_zone']);
-    assert.deepEqual((await api.asset(disclosed)).protect, ['steam_disclosed', 'protected_zone']);
+    assert.deepEqual((await api.asset(disclosed)).protect, ['protected_zone', 'field:steam_ai_disclose']);
     assert.equal(initial.protected, initial.items.filter(i => i.risk === 'protected').length);
     assert.equal(initial.bytes, initial.items.reduce((sum, i) => sum + (i.reasons.length ? 0 : i.size), 0));
     assert.equal(trash.batches[0].id, previousBatch);
@@ -51,6 +51,7 @@ test('two-stage cleanup on the captured project', async t => {
     const readonly = { status: 403, code: 'read_only' };
     const writes = [api.patchAsset(a, { cleanup: 'to_clean' }), api.patchAssets({ paths: [a], patch: { cleanup: 'to_clean' } }, 'stale'),
       api.addPlan({ title: '讀取', target_path: a }), api.patchPlan(plan.items[0].id, { title: '不應儲存' }), api.deletePlan(plan.items[0].id),
+      api.patchDoc('DECISIONS.md', { maturity: null }), api.acceptSuggestions([]), api.dismissSuggestions(['missing']),
       api.applyCleanup({ items: initial.items, reason: '' }), api.restoreTrash({ batch_id: previousBatch }),
       api.purgeTrash({ batch_id: previousBatch, confirm: previousBatch })];
     await Promise.all(writes.map(write => assert.rejects(write, readonly)));
@@ -71,16 +72,15 @@ test('two-stage cleanup on the captured project', async t => {
     await assert.rejects(api.patchAssets({ paths: [a, 'not-a-file.png'], patch }, revision), notFound);
     assert.equal((await api.asset(a)).cleanup, null);
     const mixed = await api.patchAssets({ paths: [a, used, b, a, disclosed], patch }, revision);
-    assert.deepEqual(mixed.item, { updated: [a, b], rejected: [{ path: used, reasons: ['used'] }, { path: disclosed, reasons: ['steam_disclosed', 'protected_zone'] }] });
+    assert.deepEqual(mixed.item, { updated: [a, b], rejected: [{ path: used, reasons: ['used'] }, { path: disclosed, reasons: ['protected_zone', 'field:steam_ai_disclose'] }] });
     assert.equal(BigInt(`0x${mixed.revision}`), BigInt(`0x${revision}`) + 1n);
     await assert.rejects(api.patchAssets({ paths: [a, b], patch: { cleanup: null } }, revision), { status: 409, code: 'conflict', message: new RegExp(mixed.revision) });
     assert.equal((await api.asset(a)).cleanup, 'to_clean');
     const unchanged = await api.patchAssets({ paths: [used, a, b], patch }, mixed.revision);
     assert.deepEqual(unchanged, { revision: mixed.revision, item: { updated: [a, b], rejected: [{ path: used, reasons: ['used'] }] } });
     assert.equal(unchanged.item.updated.length + unchanged.item.rejected.length, new Set([used, a, b]).size);
-    const secret = await api.asset(disclosed);
-    await api.patchAsset(b, { provenance: secret.meta!.provenance });
-    assert.deepEqual((await api.asset(b)).protect, ['steam_disclosed']);
+    await api.patchAsset(b, { fields: { steam_ai_disclose: true } });
+    assert.deepEqual((await api.asset(b)).protect, ['field:steam_ai_disclose']);
     assert.equal((await api.cleanupPlan()).items.find(i => i.path === b)?.risk, 'protected');
   });
 

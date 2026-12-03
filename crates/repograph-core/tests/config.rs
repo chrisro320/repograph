@@ -1,0 +1,196 @@
+use repograph_core::{
+    api::{Scope, ZoneRole},
+    config::Settings,
+    refs::index::RefIndex,
+    scan::Repo,
+};
+use std::{fs, path::Path};
+fn put(dir: &Path, p: &str, s: &str) {
+    let p = dir.join(p);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, s).unwrap();
+}
+fn pack(id: &str, body: &str) -> String {
+    format!("[pack]\nname='{id}'\nlabel='{id}'\ndescription=''\ndetect=[]\n{body}")
+}
+#[test]
+fn layers_use_project_base_lists_and_whole_keyed_replacement_in_original_slot() {
+    let repo = tempfile::tempdir().unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let r = repo.path();
+    let p = ext.path();
+    put(
+        r,
+        ".repograph/packs/alpha.toml",
+        &pack("alpha", "[scan]\nnoise_dirs=['shadowed']"),
+    );
+    put(
+        p,
+        "packs/alpha.toml",
+        &pack(
+            "alpha",
+            r#"
+[scan]
+noise_dirs=['first','shared']
+[zones.lab]
+paths=['hidden']
+role='code'
+[[taxonomy.assets]]
+id='a'
+label='A'
+note='from pack'
+[taxonomy]
+max_leaf=8
+[[review.fields]]
+id='lock'
+label='A'
+type='bool'
+protects=true
+"#,
+        ),
+    );
+    put(
+        r,
+        ".repograph/packs/beta.toml",
+        &pack(
+            "beta",
+            r#"
+[scan]
+noise_dirs=['second','shared']
+[taxonomy]
+max_leaf=4
+[[taxonomy.assets]]
+id='b'
+label='B'
+"#,
+        ),
+    );
+    put(p, "guide.md", "classification notes");
+    put(
+        p,
+        "external.toml",
+        r#"use=['alpha','beta']
+[scan]
+noise_dirs=['project','shared','project']
+exclude=[]
+[zones.lab]
+paths=['work']
+[taxonomy]
+guide='guide.md'
+max_leaf=1
+[[taxonomy.assets]]
+id='a'
+label='New A'
+[[taxonomy.assets]]
+id='a/c'
+label='Child'
+[[review.fields]]
+id='lock'
+label='New'
+type='text'
+"#,
+    );
+    let s = Settings::load(r, Some(&p.join("external.toml"))).unwrap();
+    let c = &s.config;
+    assert_eq!(
+        s.packs.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+        ["alpha", "beta"]
+    );
+    assert_eq!(s.guide.as_deref(), Some("classification notes"));
+    assert_eq!(c.taxonomy.max_leaf, Some(1));
+    assert_eq!(c.scan.noise_dirs, ["project", "shared", "first", "second"]);
+    assert!(c.scan.exclude.is_empty());
+    assert!(c.scan.noise_files.contains(&"*.pyc".into()));
+    assert_eq!(c.zones["lab"].role, ZoneRole::Experiment);
+    assert_eq!(c.zones["lab"].paths, ["work"]);
+    let nodes = c.taxonomy.nodes(Scope::Assets);
+    assert_eq!(
+        nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["a", "b", "a/c"]
+    );
+    assert_eq!((&*nodes[0].label, &*nodes[0].note), ("New A", ""));
+    assert!(!c.review.fields[0].protects);
+    assert_eq!(c.review.fields[0].protect_label, "New");
+}
+#[test]
+fn invalid_categories_rules_identifiers_and_pack_schemas_name_the_offending_key() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    for (text, key) in [
+        ("use=['absent']", "absent"),
+        ("use=['../escape']", "use"),
+        ("[taxonomy]\nassets=[{id='a/b',label='B'}]", "parent"),
+        (
+            "[taxonomy]\ndocs=[{id='a',label='A'},{id='a',label='Again'}]",
+            "duplicate",
+        ),
+        (
+            "[taxonomy]\nassets=[{id='_none',label='Reserved'}]",
+            "taxonomy.assets",
+        ),
+        (
+            "[taxonomy]\nassets=[{id='A',label='Upper'}]",
+            "taxonomy.assets",
+        ),
+        (
+            "[taxonomy]\ndocs=[{id='x',label='X'}]\nrules=[{scope='assets',glob='**',category='x'}]",
+            "taxonomy.rules.category",
+        ),
+        (
+            "[taxonomy]\nrules=[{scope='docs',glob='[',category='x'}]",
+            "glob",
+        ),
+        (
+            "[[references.patterns]]\nid='p'\nlabel='P'\nregex='['",
+            "regex",
+        ),
+    ] {
+        put(r, "repograph.toml", text);
+        let err = format!("{:#}", Settings::load(r, None).unwrap_err());
+        assert!(err.contains("repograph.toml") && err.contains(key), "{err}");
+    }
+    put(r, "packs/a.toml", &pack("a", "[project]\nname='no'"));
+    put(r, "repograph.toml", "use=['a']");
+    let err = format!("{:#}", Settings::load(r, None).unwrap_err());
+    assert!(err.contains("a.toml") && err.contains("project"), "{err}");
+}
+#[test]
+fn pattern_only_extensions_do_not_enable_builtin_extractors_and_slash_defaults_to_repo() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    let cfg = tempfile::tempdir().unwrap();
+    put(
+        cfg.path(),
+        "custom.toml",
+        r#"[references]
+extensions=['md']
+[[references.patterns]]
+id='x'
+label='X'
+regex='x://[^ ]+'
+extensions=['notes']
+[[references.roots]]
+prefix='x://'
+base={nearest_ancestor_with='marker',fallback_single=true}
+"#,
+    );
+    put(r, "pkg/marker", "");
+    put(r, "pkg/library.png", "");
+    put(r, "pkg/public/p.png", "");
+    put(r, "p.png", "");
+    put(r, "pkg/msg.notes", "[bad](missing.png) x://library.png");
+    put(r, "pkg/README.md", "[ok](/p.png)");
+    let repo = Repo::scan(
+        r.into(),
+        Settings::load(r, Some(&cfg.path().join("custom.toml"))).unwrap(),
+    )
+    .unwrap();
+    let refs = RefIndex::scan(&repo).unwrap();
+    let p = refs.outbound_file("pkg/msg.notes");
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].target.as_deref(), Some("pkg/library.png"));
+    assert_eq!(
+        refs.outbound_file("pkg/README.md")[0].target.as_deref(),
+        Some("p.png")
+    );
+}

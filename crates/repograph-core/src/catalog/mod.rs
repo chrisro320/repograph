@@ -1,5 +1,7 @@
+mod metadata;
 mod ops;
 mod store;
+pub mod suggestions;
 pub use ops::fulfilled;
 pub use store::CatalogStore;
 

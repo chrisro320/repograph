@@ -11,17 +11,17 @@ struct DocList<'a> {
     docs: Vec<DocSummary<'a>>,
 }
 pub(crate) async fn list(State(app): State<App>) -> Response {
-    run(app, |_, i| {
+    run(app, |app, i| {
         Ok(ok(&DocList {
-            docs: i.docs.summaries(&i.repo, &i.refs),
+            docs: i.doc_summaries(&app.catalog(i)?.read()?.1),
         }))
     })
     .await
 }
 pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> Response {
-    run(app, move |_, i| {
+    run(app, move |app, i| {
         let p = q.path(&i.repo)?;
-        Ok(ok(&i.docs.detail(&i.repo, &i.refs, &p)?))
+        Ok(ok(&i.doc_detail(&app.catalog(i)?.read()?.1, &p)?))
     })
     .await
 }

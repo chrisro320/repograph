@@ -5,6 +5,7 @@ use repograph_core::{
     api::{ConfigSource, Hygiene, JobState},
     catalog::CatalogStore,
     config::Settings,
+    hygiene::HygieneJob,
     index::Index,
     thumbs::{Thumbnails, cache},
 };
@@ -24,10 +25,21 @@ struct ScanStatus {
     duration_ms: Option<u128>,
     error: Option<String>,
 }
+pub(crate) struct Generation {
+    pub index: Index,
+    pub hygiene: HygieneJob,
+    customization: Customization,
+}
+impl std::ops::Deref for Generation {
+    type Target = Index;
+    fn deref(&self) -> &Index {
+        &self.index
+    }
+}
 #[derive(Clone)]
 struct Phase {
     status: ScanStatus,
-    index: Option<Arc<Index>>,
+    index: Option<Arc<Generation>>,
     pending: bool,
     completed: u64,
 }
@@ -39,6 +51,7 @@ pub(crate) struct Inner {
     external: Option<PathBuf>,
     config_source: ConfigSource,
     config_path: Option<PathBuf>,
+    initial_customization: Customization,
     catalog_override: Option<PathBuf>,
     catalog_path: PathBuf,
     pub(crate) thumbs: Thumbnails,
@@ -46,6 +59,30 @@ pub(crate) struct Inner {
     pub(crate) port: u16,
     pub(crate) read_only: bool,
     scan: watch::Sender<Phase>,
+}
+#[derive(Serialize)]
+struct Customization {
+    packs: Vec<repograph_core::api::PackInfo>,
+    review_fields: Vec<repograph_core::api::ReviewField>,
+    reference_patterns: Vec<repograph_core::api::Label>,
+}
+impl Customization {
+    fn from_settings(s: &Settings) -> Self {
+        Self {
+            packs: s.packs.clone(),
+            review_fields: s.config.review.fields.clone(),
+            reference_patterns: s
+                .config
+                .references
+                .patterns
+                .iter()
+                .map(|p| repograph_core::api::Label {
+                    id: p.id.to_string(),
+                    label: p.label.clone(),
+                })
+                .collect(),
+        }
+    }
 }
 impl App {
     pub(crate) fn new(
@@ -84,6 +121,7 @@ impl App {
             external: config.map(Path::to_owned),
             config_source: settings.source,
             config_path: settings.path.clone(),
+            initial_customization: Customization::from_settings(settings),
             catalog_override,
             catalog_path,
             thumbs: Thumbnails::new()?,
@@ -142,12 +180,19 @@ impl App {
                 let started = Instant::now();
                 let worker = app.clone();
                 let cfg = initial.take();
-                let result = tokio::task::spawn_blocking(move || -> Result<Index> {
+                let result = tokio::task::spawn_blocking(move || -> Result<Generation> {
                     let cfg = match cfg {
                         Some(s) => s,
                         None => worker.cleanup_settings_for_scan()?,
                     };
-                    Index::build(worker.0.root.clone(), cfg)
+                    let index = Index::build(worker.0.root.clone(), cfg)?;
+                    let hygiene = HygieneJob::start(index.repo.clone(), index.refs.clone())?;
+                    let customization = Customization::from_settings(&index.repo.settings);
+                    Ok(Generation {
+                        index,
+                        hygiene,
+                        customization,
+                    })
                 })
                 .await
                 .map_err(anyhow::Error::from)
@@ -186,7 +231,7 @@ impl App {
         });
         generation
     }
-    pub(crate) async fn index(&self) -> Result<Arc<Index>> {
+    pub(crate) async fn index(&self) -> Result<Arc<Generation>> {
         let mut rx = self.0.scan.subscribe();
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
@@ -223,6 +268,7 @@ impl App {
     }
     fn meta_for(&self, phase: Phase) -> Response {
         let idx = phase.index.as_deref();
+        let customization = idx.map_or(&self.0.initial_customization, |i| &i.customization);
         let hygiene = idx
             .map(|x| x.hygiene.snapshot().progress)
             .unwrap_or_else(|| Hygiene::default().progress);
@@ -232,6 +278,7 @@ impl App {
         ok(
             &json!({"version":env!("CARGO_PKG_VERSION"),"repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
+          "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"hygiene":hygiene,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )
     }

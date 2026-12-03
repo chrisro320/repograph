@@ -1,5 +1,5 @@
 import type { AssetItem, ChangeEntry, CommitBrief, FileDiff, GitSummary, Hygiene, Overview, StatusCounts } from '@contract';
-import { docs, headings, texts } from '../../mock/snapshot/documents';
+import { texts } from '../../mock/snapshot/documents';
 import { commits as history, diffs, worktreeDiff } from '../../mock/snapshot/git';
 import { base } from '../../mock/snapshot/project';
 import { assetItem, duplicateIndex, inboundIndex } from './mock/assetFacts';
@@ -8,6 +8,7 @@ import { scan } from './mock/hygieneData';
 import { catalogMethods, entries, planItem, plans } from './mock/catalog';
 import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, textFile, treeChildren } from './mock/files';
 import { hygieneState, meta, progress, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
+import { libraryMethods } from './mock/library';
 import { comparePath } from './mock/order';
 import { scenario } from './mock/scenario';
 import type { Client } from './client';
@@ -128,7 +129,9 @@ export const api: Client = {
       return (!query.kind?.length || query.kind.includes(asset.kind))
         && (!query.zone?.length || query.zone.includes(asset.zone ?? '_unzoned'))
         && (!query.status?.length || (asset.status !== 'planned' && query.status.includes(asset.status)))
-        && (!query.category?.length || asset.category !== null && query.category.includes(asset.category))
+        && (!query.category?.length || query.category.some(id => id === '_none' ? asset.category === null : asset.category !== null && isUnder(asset.category, id)))
+        && (!query.tag?.length || query.tag.every(tag => asset.tags.includes(tag)))
+        && (!query.suggested || asset.suggestion !== null)
         && (!query.ref?.length || query.ref.some(ref => ref === 'duplicate' ? asset.dup_group !== null : ref === 'referenced' ? asset.protect.includes('used') : !asset.protect.includes('used')))
         && (!query.cleanup?.length || asset.cleanup !== null && (query.cleanup.includes('any') || query.cleanup.includes(asset.cleanup)))
         && (query.include_noise !== false || !nodes.get(asset.path)?.noise)
@@ -150,14 +153,7 @@ export const api: Client = {
   },
   ...catalogMethods,
   ...cleanupMethods,
-  docs: async signal => { await waitForScan(signal); return { docs }; },
-  doc: async (path, signal) => {
-    await waitForScan(signal);
-    const doc = docs.find(doc => doc.path === path) ?? missing(path);
-    const ref = pathRefs(path);
-    return { path, title: doc.title, group: doc.group, markdown: texts[path].content,
-      headings: headings[path], links: ref.outbound, inbound: ref.inbound };
-  },
+  ...libraryMethods,
   hygiene: async signal => { await waitForScan(signal); return hygiene(); },
   gitSummary: async signal => { await waitForScan(signal); return gitSummary(); },
   gitStatus: async signal => { await waitForScan(signal); return { changes: workingChanges() }; },

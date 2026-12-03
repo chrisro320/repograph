@@ -1,6 +1,6 @@
 use super::*;
 use crate::paths::{name, normalize};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use std::{
     fs,
@@ -12,6 +12,9 @@ pub struct Settings {
     pub config: Config,
     pub source: ConfigSource,
     pub path: Option<PathBuf>,
+    pub packs: Vec<PackInfo>,
+    pub guide: Option<String>,
+    pub infer_zones: bool,
     noise_files: GlobSet,
     metadata_files: Vec<PathBuf>,
 }
@@ -28,26 +31,26 @@ impl Settings {
             }
             Err(e) => return Err(e).with_context(|| format!("read config {}", path.display())),
         };
-        let config: Config =
-            serde_ignored::deserialize(toml::de::Deserializer::new(&text), |key| {
-                eprintln!("repograph: {}: unknown key {key} (ignored)", path.display());
-            })
-            .with_context(|| format!("parse config {}", path.display()))?;
-        if config.zones.contains_key("_unzoned") {
-            bail!("{}: zones._unzoned is reserved", path.display());
-        }
+        let (config, packs) = layers::load(root, &path, &text)
+            .with_context(|| format!("config {}", path.display()))?;
         let source = if external.is_some() {
             ConfigSource::External
         } else {
             ConfigSource::Repo
         };
         let real = path.canonicalize()?;
-        Self::finish(root, config, source, Some(real))
+        Self::finish(root, config, source, Some(real), packs)
             .with_context(|| format!("config {}", path.display()))
     }
 
     pub fn inferred(root: &Path) -> Result<Self> {
-        Self::finish(root, Config::default(), ConfigSource::Inferred, None)
+        Self::finish(
+            root,
+            Config::default(),
+            ConfigSource::Inferred,
+            None,
+            Vec::new(),
+        )
     }
 
     fn finish(
@@ -55,6 +58,7 @@ impl Settings {
         mut config: Config,
         source: ConfigSource,
         path: Option<PathBuf>,
+        packs: Vec<PackInfo>,
     ) -> Result<Self> {
         if config.project.name.is_empty() {
             config.project.name = root
@@ -80,22 +84,14 @@ impl Settings {
             }
             clean(&mut zone.paths, &format!("zones.{id}.paths"))?;
         }
-        for rule in &mut config.assets.category_rules {
-            clean(
-                std::slice::from_mut(&mut rule.prefix),
-                "assets.category_rules.prefix",
-            )?;
-        }
-        if let Some(docs) = &mut config.docs {
-            for group in [
-                &mut docs.canonical,
-                &mut docs.spec,
-                &mut docs.archive,
-                &mut docs.proposal,
-            ] {
-                clean(group, "docs")?;
-            }
-        }
+        config.validate()?;
+        let guide = config.taxonomy.guide.as_deref().and_then(|guide| {
+            let dir = path.as_ref()?.parent()?;
+            let file = dir.join(guide).canonicalize().ok()?;
+            file.starts_with(dir)
+                .then(|| fs::read_to_string(file).ok())
+                .flatten()
+        });
         for ext in &mut config.references.extensions {
             ext.make_ascii_lowercase();
         }
@@ -104,9 +100,12 @@ impl Settings {
             globs.add(Glob::new(pattern).with_context(|| format!("scan.noise_files: {pattern}"))?);
         }
         Ok(Self {
+            infer_zones: config.zones.is_empty(),
             config,
             source,
             path,
+            packs,
+            guide,
             noise_files: globs.build()?,
             metadata_files: Vec::new(),
         })

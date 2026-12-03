@@ -1,6 +1,6 @@
 import type { AgentPolicy, EffectiveStatus, FileKind, RefMatch, ZoneRole } from '@contract';
 
-export const roles = { canonical: '權威規範', production: '正式素材', experiment: '探索實驗', code: '程式工程', tool: '開發工具',
+export const roles = { canonical: '正式文件區', production: '正式素材', experiment: '探索實驗', code: '程式工程', tool: '開發工具',
   ephemeral: '暫存產物', archive: '封存歸檔' } satisfies Record<ZoneRole, string>;
 export const policies = { read_first: '優先閱讀', read_on_demand: '按需閱讀', write_here: '主要工作區', ignore_by_default: '預設隱藏' } satisfies Record<AgentPolicy, string>;
 export const kinds = { image: '圖片', model: '模型', video: '影片', audio: '音訊', doc: '文件', code: '程式', data: '資料', other: '其他' } satisfies Record<FileKind, string>;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AssetMeta, EffectiveStatus } from '@contract';
+import type { AssetMeta, EffectiveStatus, ReviewField } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { protectionText } from '../../shared/protection';
@@ -42,7 +42,7 @@ export interface ReviewEditor {
   confirm: () => void;
 }
 
-export function useReviewEditor(path: string, observed: Snapshot | null, writable: boolean,
+export function useReviewEditor(path: string, observed: Snapshot | null, writable: boolean, reviewFields: ReviewField[],
   onSaved: (path: string, meta: AssetMeta, revision: string, stamped: boolean) => void): ReviewEditor {
   const [local, setLocal] = useState<WorkingCopy | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -69,9 +69,13 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
   const pending = notice?.kind === 'saving' || !!(notice?.kind === 'conflict' && notice.refreshing);
   const readOnly = !writable || notice?.kind === 'readonly';
   const locked = readOnly || pending || !!conflict || observed === null;
-  const basketReason = !observed ? '正在核對檔案保護狀態。' : observed.asset.protect.length ? `受保護：${protectionText(observed.asset.protect)}。`
+  const draftProtection = reviewFields.filter(field => {
+    const value = copy?.draft.fields[field.id];
+    return field.protects && (value === true || (typeof value === 'string' && value.trim() !== ''));
+  });
+  const basketReason = !observed ? '正在核對檔案保護狀態。' : observed.asset.protect.length ? `受保護：${protectionText(observed.asset.protect, reviewFields)}。`
     : copy?.status === 'approved' ? '受保護：審閱已通過。'
-    : copy?.draft.provenance?.steam_ai_disclose ? '編輯中的資料已勾選 Steam AI 內容申報。' : null;
+    : draftProtection.length ? `編輯中的資料啟用了保護：${draftProtection.map(field => field.protect_label || field.label).join('；')}。` : null;
 
   // Keep a baseline while a draft/operation needs it, never a shadow AssetDetail cache.
   // Release the post-write baseline once the observable delivers a fresh result.

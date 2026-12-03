@@ -1,15 +1,15 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { Boxes, CircleAlert, Database, Lock, LockOpen, Moon, ScanLine, Search as SearchIcon, Sun } from 'lucide-react';
 import type { Meta } from '@contract';
 import { mockControls } from '../api';
-import { useMeta, useRescan } from '../api/hooks';
+import { useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
 import { Loading, PageHeading } from '../design/ui';
 import { Failure } from '../shared/ui';
 import { bytes, number } from '../shared/format';
 import { href } from '../routes';
 import { useRoute } from './useRoute';
-import { navigation, sectionFor } from './registry';
+import { navigation, sections } from './registry';
 import { themeNames, useTheme } from '../design/theme';
 import './shell.css';
 
@@ -30,7 +30,11 @@ export function App() {
   const [search, setSearch] = useState(false);
   const scanReady = meta?.scan.state === 'ready';
   const repo = meta?.repo_name ?? '本機專案';
-  const section = sectionFor(view);
+  const directory = useRead('units', scanReady ? [] : null);
+  const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
+  const entries = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
+  const active = entries.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
+  const section = active?.section ?? sections[view];
   const Screen = section.screen;
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -71,8 +75,10 @@ export function App() {
       <aside className="sidebar" aria-label="圖錄導覽">
         <div className="nav-caption kicker">專案典藏</div>
         <nav aria-label="主要導覽" className="nav-list">
-          {navigation.map(([id, { icon: Icon, label, ordinal }]) => {
-            return <a href={href(id)} key={id} aria-current={view === id ? 'page' : undefined}>
+          {entries.map(entry => {
+            const { label, icon: Icon, ordinal } = entry.section;
+            const url = href(entry.view, { type: entry.type });
+            return <a href={url} key={url} aria-current={entry === active ? 'page' : undefined} title={label}>
               <Icon size={17} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span><small>{ordinal}</small>
             </a>;
           })}
@@ -94,7 +100,7 @@ export function App() {
             : <div className="scan-progress" role="status"><Loading>正在建立專案索引…</Loading><progress aria-label="掃描進度" />
               {meta && <span>{number.format(meta.scan.files)} 個檔案已掃描 · {bytes(meta.scan.bytes)}</span>}</div>}
         </section> : <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
-          <Screen key={view} params={params} meta={meta} /></Suspense>}
+          <Screen key={view} params={params} meta={meta} index={section.ordinal} /></Suspense>}
       </main>
     </div>
     <Search open={search} onClose={() => setSearch(false)} />

@@ -1,5 +1,7 @@
 import type { JobState, Meta, Progress } from '@contract';
+import { paths } from '../../../mock/scenarios';
 import { base } from '../../../mock/snapshot/project';
+import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
 import { nodes } from './files';
 import { scan } from './hygieneData';
@@ -14,9 +16,9 @@ let timeoutPending = scenario === 'scanning';
 let failHygiene = scenario === 'hygiene-error';
 let since = Date.now() - (timeoutPending ? hygieneMs : 0);
 const elapsed = () => Math.max(0, Date.now() - since);
-export let readOnly = readOnlyFlag === null
-  ? (globalThis.localStorage?.getItem('repograph.mockReadOnly') ?? import.meta.env?.VITE_MOCK_READ_ONLY) === '1'
-  : readOnlyFlag === '1';
+declare const __MOCK_READ_ONLY__: boolean;
+const defaultReadOnly = typeof __MOCK_READ_ONLY__ === 'boolean' && __MOCK_READ_ONLY__;
+export let readOnly = (readOnlyFlag ?? globalThis.localStorage?.getItem('repograph.mockReadOnly') ?? (defaultReadOnly ? '1' : '0')) === '1';
 export function toggleMockReadOnly() {
   readOnly = !readOnly;
   globalThis.localStorage?.setItem('repograph.mockReadOnly', readOnly ? '1' : '0');
@@ -42,10 +44,8 @@ export function meta(signal?: AbortSignal): Meta {
   const ready = elapsed() >= scanMs;
   const root = nodes.get('')!;
   return {
-    version: '0.1.0', repo_root: '/mnt/data/Projects/game/rogue-rpg', repo_name: project.name, read_only: readOnly,
-    config_source: 'external', config_path: '/mnt/data/Projects/repogarph/presets/rogue-rpg.toml',
-    catalog_path: '/home/chris/.local/share/repograph/rogue-rpg/catalog.json', catalog_writable: !readOnly,
-    cache_dir: '/home/chris/.cache/repograph/rogue-rpg',
+    ...paths, ...configuredMeta, version: '0.1.0', repo_name: project.name, read_only: readOnly,
+    config_source: 'external', catalog_writable: !readOnly,
     scan: { state: ready ? 'ready' : 'running', files: Math.floor(Math.min(1, elapsed() / scanMs) * root.files!),
       bytes: Math.floor(Math.min(1, elapsed() / scanMs) * root.size), duration_ms: ready ? scanMs : null, error: null },
     hygiene: progress(), git_available: true,

@@ -32,10 +32,10 @@ test('overlapping edits require a choice; equivalent changes do not', () => {
   assert.deepEqual(changes(latest, { ...draft, review_note: latest.review_note }), { tags: ['甲'] });
 });
 
-test('whole-record provenance preserves independent edits including seed and disclosure', () => {
+test('whole-record provenance preserves independent edits including exact seed', () => {
   const existing = { ...base, provenance: { ...emptyProvenance, tool: '繪圖板' } };
   const mine = { ...existing, provenance: { ...existing.provenance, prompt: '  第一行\n第二行', seed: '000123456789876543210' } };
-  const latest = { ...existing, provenance: { ...existing.provenance, tool: '新工具', steam_ai_disclose: true } };
+  const latest = { ...existing, provenance: { ...existing.provenance, tool: '新工具', human_edit_note: '更新' } };
   const { conflicts, draft } = reconcile(existing, mine, latest);
   assert.deepEqual(conflicts, []);
   assert.deepEqual(changes(latest, draft), { provenance: { ...latest.provenance, prompt: mine.provenance.prompt, seed: mine.provenance.seed } });
@@ -55,4 +55,15 @@ test('input adds tags without modifying existing tags containing punctuation', (
   const fields = { ...base, tags: ['A, B'] };
   assert.deepEqual(withPendingTags(fields, '背景， 圖片, 背景\n').tags, ['A, B', '背景', '圖片']);
   assert.deepEqual(withPendingTags(fields, '   ').tags, ['A, B']);
+});
+
+test('custom fields PATCH only changed keys and use null for deletion', () => {
+  const before = { ...base, fields: { hold: true, owner: '原值', untouched: false } };
+  const after = { ...base, fields: { owner: '新值', untouched: false } };
+  assert.deepEqual(reviewPatch('fields', before, after), { fields: { hold: null, owner: '新值' } });
+  const remote = { ...before, fields: { ...before.fields, untouched: true } };
+  const { conflicts, draft } = reconcile(before, after, remote);
+  assert.deepEqual(conflicts, []);
+  assert.deepEqual(draft.fields, { owner: '新值', untouched: true });
+  assert.deepEqual(reconcile(before, after, { ...remote, fields: { ...remote.fields, owner: '他人修改' } }).conflicts, ['fields']);
 });

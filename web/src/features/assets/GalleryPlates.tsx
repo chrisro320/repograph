@@ -1,22 +1,26 @@
 import { useId } from 'react';
 import type { MouseEventHandler } from 'react';
 import { AudioLines, Box, Check, FileImage, FilePlus2, Film, Layers3, Link2, Lock } from 'lucide-react';
-import type { AssetItem, EffectiveStatus, PlannedItem } from '@contract';
+import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@contract';
 import { Stamp } from '../../design/ui';
 import { bytes } from '../../shared/format';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
+import { categoryPath } from '../../shared/taxonomy';
+import type { CategoryIndex } from '../../shared/taxonomy';
 import { kindOptions, statusOptions } from './galleryQuery';
 
 export interface CardStamp { path: string; revision: string; status: EffectiveStatus }
 interface Navigation { href: string; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement> }
 interface Choice { picked: boolean; disabled: boolean; toggle: (range: boolean) => void }
 
-export function AssetPlate({ asset, stamp, navigation, choice }: {
-  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; choice: Choice | null;
+export function AssetPlate({ asset, stamp, navigation, choice, categories, reviewFields }: {
+  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; choice: Choice | null; categories: CategoryIndex; reviewFields: ReviewField[];
 }) {
   const id = useId();
-  const reason = asset.protect.length ? `受保護：${protectionText(asset.protect)}` : null;
+  const reason = asset.protect.length ? `受保護：${protectionText(asset.protect, reviewFields)}` : null;
+  const category = categoryPath(categories, asset.category);
+  const proposal = asset.suggestion?.category ? `建議：${categoryPath(categories, asset.suggestion.category)}` : null;
   const body = <>
     <span className="plate-image">
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} />
@@ -32,6 +36,13 @@ export function AssetPlate({ asset, stamp, navigation, choice }: {
     {choice && reason ? <span className="plate-details plate-protected" title={reason}>{reason}</span>
       : <span className="plate-details"><span className={`plate-status status-${asset.status}`}><i />{statusOptions[asset.status]}</span><span>{asset.ext.toUpperCase()} · {bytes(asset.size)}</span>
         {asset.dup_group ? <Layers3 size={13} aria-label="重複素材" /> : asset.inbound > 0 ? <Link2 size={13} aria-label={`${asset.inbound} 筆引用`} /> : null}</span>}
+    <span className="plate-classification">
+      <span className="plate-category" title={asset.category_unknown ? '這個類別已不在目前的類別樹' : category}>{asset.category_unknown ? '⚠ ' : ''}{category}</span>
+      {(proposal || asset.suggestion?.needs_vision) && <span className="plate-proposal">
+        {proposal && <span className="plate-category plate-suggested" title={proposal}>{proposal}</span>}
+        {asset.suggestion?.needs_vision && <span className="plate-vision">需看圖</span>}
+      </span>}
+    </span>
   </>;
   return <article role="listitem" className="plate">
     {choice ? <button type="button" className="plate-link" data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
@@ -45,10 +56,11 @@ export function AssetPlate({ asset, stamp, navigation, choice }: {
   </article>;
 }
 
-export function PlannedPlate({ plan, navigation, selecting }: { plan: PlannedItem; navigation: Navigation; selecting: boolean }) {
+export function PlannedPlate({ plan, navigation, selecting, categories }: { plan: PlannedItem; navigation: Navigation; selecting: boolean; categories: CategoryIndex }) {
   const body = <><span className="plate-image planned-image"><FilePlus2 size={27} strokeWidth={1.3} /><b>待生</b><code>{plan.id}</code></span>
     <span className="plate-name" title={plan.title}>{plan.title}</span>
-    <span className="plate-details"><span>{selecting ? '需求單不列入選取' : plan.fulfilled ? '已產出檔案' : '尚未產出'}</span><FileImage size={13} aria-hidden="true" /></span></>;
+    <span className="plate-details"><span>{selecting ? '需求單不列入選取' : plan.fulfilled ? '已產出檔案' : '尚未產出'}</span><FileImage size={13} aria-hidden="true" /></span>
+    <span className="plate-classification"><span className="plate-category">{categoryPath(categories, plan.category)}</span></span></>;
   return <article role="listitem" className="plate planned-plate">
     {selecting ? <button type="button" className="plate-link" disabled aria-label={`待生需求「${plan.title}」不列入選取`}>{body}</button>
       : <a className="plate-link" href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}>{body}</a>}

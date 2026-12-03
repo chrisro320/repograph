@@ -1,10 +1,9 @@
 mod css;
-mod godot;
 mod html;
 mod imports;
 mod markdown;
 mod mention;
-use super::resolve::{nearest_project, resolve};
+use super::resolve::{Roots, resolve};
 use crate::{
     api::{Ref, RefKind},
     kinds::extension,
@@ -25,10 +24,14 @@ fn re(pattern: &str) -> Regex {
 }
 fn capture_hits(text: &str, offset: usize, regex: &Regex, kind: RefKind, hits: &mut Vec<Hit>) {
     for cap in regex.captures_iter(text) {
-        if let Some(m) = cap.iter().skip(1).flatten().next() {
+        if let Some(m) = if cap.len() == 1 {
+            cap.get(0)
+        } else {
+            cap.iter().skip(1).flatten().next()
+        } {
             hits.push(Hit {
                 span: offset + m.start()..offset + m.end(),
-                kind,
+                kind: kind.clone(),
                 decoded: None,
             });
         }
@@ -58,40 +61,74 @@ pub(super) fn extract(
     repo: &Repo,
     from: &Arc<str>,
     text: &str,
-    sole_project: Option<&str>,
+    builtin: bool,
+    roots: &Roots<'_>,
 ) -> Vec<Ref> {
     let ext = extension(from).to_ascii_lowercase();
     let mut hits = Vec::new();
     let mut fences = Vec::new();
     let mut masks = Vec::new();
-    let md = matches!(ext.as_str(), "md" | "markdown");
+    let md = builtin && matches!(ext.as_str(), "md" | "markdown");
     if md {
         markdown::collect(text, &mut hits, &mut masks, &mut fences);
     }
-    if md || matches!(ext.as_str(), "html" | "tsx" | "jsx") {
+    if md || builtin && matches!(ext.as_str(), "html" | "tsx" | "jsx") {
         html::collect(text, &mut hits);
         css::collect(text, true, &mut hits);
         imports::collect(text, true, &mut hits);
     }
-    if matches!(ext.as_str(), "css" | "scss") {
+    if builtin && matches!(ext.as_str(), "css" | "scss") {
         css::collect(text, false, &mut hits);
     }
-    if matches!(
-        ext.as_str(),
-        "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts"
-    ) {
+    if builtin
+        && matches!(
+            ext.as_str(),
+            "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts"
+        )
+    {
         imports::collect(text, false, &mut hits);
     }
-    godot::collect(text, &mut hits);
-    mention::templates(text, &mut hits, &mut masks);
+    // Prefer a link/attribute/import over a pattern matching the same token.
+    let explicit = if repo.settings.config.references.patterns.is_empty() {
+        Vec::new()
+    } else {
+        merge(hits.iter().map(|h| h.span.clone()).collect())
+    };
+    for pattern in &repo.settings.config.references.patterns {
+        if pattern.scans(&ext, builtin) {
+            for captures in pattern.regex.0.captures_iter(text) {
+                let token = if captures.len() == 1 {
+                    captures.get(0)
+                } else {
+                    captures.iter().skip(1).flatten().next()
+                };
+                if let Some(m) = token
+                    && !m.is_empty()
+                    && explicit
+                        .get(explicit.partition_point(|e| e.end <= m.start()))
+                        .is_none_or(|e| e.start >= m.end())
+                {
+                    hits.push(Hit {
+                        span: m.range(),
+                        kind: RefKind::Pattern(pattern.id.clone()),
+                        decoded: None,
+                    });
+                }
+            }
+        }
+    }
+    if builtin {
+        mention::templates(text, &mut hits, &mut masks);
+    }
     let fences = merge(fences);
     hits.retain(|h| !covered(&fences, h.span.start));
     masks.extend(fences);
     masks.extend(hits.iter().map(|h| h.span.clone()));
-    mention::collect(text, &mut hits, masks);
+    if builtin {
+        mention::collect(text, &mut hits, masks);
+    }
     hits.sort_by_key(|h| h.span.start);
-    let package = nearest_project(repo, from, "package.json");
-    let godot_project = nearest_project(repo, from, "project.godot").or(sole_project);
+    let bases = roots.for_source(from);
     let mut out = Vec::new();
     let mut cursor = 0;
     let mut line = 1;
@@ -111,9 +148,8 @@ pub(super) fn extract(
             repo,
             from,
             h.decoded.as_deref().unwrap_or(raw),
-            kind,
-            package,
-            godot_project,
+            &kind,
+            &bases,
         ) else {
             continue;
         };

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { CircleAlert, RefreshCw } from 'lucide-react';
+import type { ReviewField } from '@contract';
 import { Button } from '../../design/ui';
 import { statuses } from '../../shared/format';
 import { actions, cleanupLabels, fieldLabels, isStamp, provenanceKeys, provenanceLabels } from './catalog';
@@ -7,19 +8,23 @@ import type { Field, Fields } from './catalog';
 import { actionName } from './useReviewEditor';
 import type { ReviewEditor } from './useReviewEditor';
 
-function FieldValue({ field, fields }: { field: Field; fields: Fields }) {
+function FieldValue({ field, fields, reviewFields }: { field: Field; fields: Fields; reviewFields: ReviewField[] }) {
   if (field === 'provenance') {
     const value = fields.provenance;
     return value ? <dl className="review-compare-record">{provenanceKeys.map(key => <div key={key}>
-      <dt>{provenanceLabels[key]}</dt><dd>{key === 'steam_ai_disclose' ? (value[key] ? '是' : '否') : value[key] || '未填寫'}</dd>
+      <dt>{provenanceLabels[key]}</dt><dd>{value[key] || '未填寫'}</dd>
     </div>)}</dl> : <>沒有溯源紀錄</>;
   }
   if (field === 'tags') return fields.tags.length ? <ul>{fields.tags.map((tag, i) => <li key={i}>{tag}</li>)}</ul> : <>沒有標籤</>;
   if (field === 'cleanup') return <>{fields.cleanup ? cleanupLabels[fields.cleanup] : '不標記'}</>;
+  if (field === 'fields') return <dl className="review-compare-record">{reviewFields.map(({ id, label }) => {
+    const value = fields.fields[id];
+    return <div key={id}><dt>{label}</dt><dd>{typeof value === 'boolean' ? (value ? '是' : '否') : value || '未填寫'}</dd></div>;
+  })}</dl>;
   return <>{fields[field] || '未填寫'}</>;
 }
 
-export function ReviewFeedback({ editor }: { editor: ReviewEditor }) {
+export function ReviewFeedback({ editor, reviewFields }: { editor: ReviewEditor; reviewFields: ReviewField[] }) {
   const { notice, conflict, copy } = editor;
   const box = useRef<HTMLDivElement>(null);
   const kind = conflict?.kind ?? notice?.kind;
@@ -47,9 +52,9 @@ export function ReviewFeedback({ editor }: { editor: ReviewEditor }) {
         {latest.conflicts.length ? <><p>以下欄位有不同修改。請逐項決定要保留的內容。</p>
           {latest.conflicts.map(key => <section className="review-compare" key={key} data-review={`compare-${key}`}>
             <h4>{fieldLabels[key]}</h4>
-            <div><b>最新圖錄</b><div className="review-value"><FieldValue fields={latest.fields} field={key} /></div>
+            <div><b>最新圖錄</b><div className="review-value"><FieldValue fields={latest.fields} field={key} reviewFields={reviewFields} /></div>
               <Button disabled={editor.readOnly} onClick={() => editor.resolve(key, true)}>採用圖錄</Button></div>
-            <div><b>我的草稿</b><div className="review-value"><FieldValue fields={copy.draft} field={key} /></div>
+            <div><b>我的草稿</b><div className="review-value"><FieldValue fields={copy.draft} field={key} reviewFields={reviewFields} /></div>
               <Button disabled={editor.readOnly} onClick={() => editor.resolve(key, false)}>保留草稿</Button></div>
           </section>)}
         </> : <p>已保留未衝突的修改。確認後可繼續編輯；不會自動送出。</p>}

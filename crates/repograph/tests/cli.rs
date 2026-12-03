@@ -33,6 +33,11 @@ fn external_catalog_lifecycle_with_optional_repo_argument() {
     let catalog = other.path().join("state/catalog.json");
     let catalog = catalog.to_str().unwrap();
     let root = repo.path();
+    fs::write(
+        root.join("repograph.toml"),
+        "[[taxonomy.assets]]\nid='ui'\nlabel='UI'\n",
+    )
+    .unwrap();
     let path = root.to_str().unwrap();
     let empty = json(run(
         root,
@@ -40,7 +45,7 @@ fn external_catalog_lifecycle_with_optional_repo_argument() {
     ));
     assert_eq!(
         empty,
-        serde_json::json!({"version":1, "planned":[], "assets":{}})
+        serde_json::json!({"version":2, "planned":[], "assets":{}, "docs":{}})
     );
     assert!(!Path::new(catalog).exists());
     let id = success(run(
@@ -156,6 +161,7 @@ fn init_zone_outline_and_missing_reference_exit_codes() {
     fs::write(root.join("custom/package.json"), "{}").unwrap();
     let preview = success(run(root, &["init", "--print"]));
     assert!(preview.contains("[zones.pics]") && !root.join("repograph.toml").exists());
+    assert!(preview.contains("# use = [\"web-public\"]"));
     let tree = json(run(root, &["tree", "--json"]));
     assert_eq!(tree["files"], 4);
     let z = |id: &str| {

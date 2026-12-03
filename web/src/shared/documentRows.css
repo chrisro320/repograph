@@ -1,0 +1,24 @@
+.document-maturity { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border: 1px solid transparent; border-radius: var(--radius); color: var(--muted); font: 500 var(--xs)/1.65 var(--font-ui); white-space: nowrap; }
+.document-maturity[data-maturity='discussing'] { color: var(--pending); background: color-mix(in srgb, var(--pending) 12%, transparent); }
+.document-maturity[data-maturity='settled'] { color: var(--ok); background: var(--ok-wash); }
+.document-maturity[data-maturity='archived'] { background: var(--wash); }
+.document-maturity[data-maturity='none'] { border-color: var(--line-strong); background: transparent; }
+.document-rows { list-style: none; margin: 0; padding: 0; }
+.document-rows a { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-1); border-block-end: 1px solid var(--line); }
+.document-rows a:hover, .document-rows a[aria-current] { background: var(--accent-wash); }
+.document-rows a[aria-current] { box-shadow: inset 2px 0 var(--accent); }
+.document-rows .document-name { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.document-rows strong { font: 400 1.14rem/1.45 var(--font-display); }
+.document-rows code { color: var(--muted); font-size: var(--xs); }
+.document-rows .document-location { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--space-3); }
+.document-rows .document-location small { color: var(--subtle); font-size: var(--xs); }
+.document-rows .document-warning { display: flex; align-items: baseline; gap: 4px; color: var(--accent); font-size: var(--xs); }
+.document-rows .document-arrow { color: var(--accent); }
+.document-rows.compact a { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); padding: var(--space-2); }
+.document-rows.compact strong { font: 500 var(--sm)/1.45 var(--font-ui); }
+.document-rows.compact .document-arrow { display: none; }
+@media (max-width: 540px) {
+  .document-rows a { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+  .document-rows .document-arrow { display: none; }
+  .document-rows .document-location small { display: none; }
+}

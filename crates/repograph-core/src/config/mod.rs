@@ -1,5 +1,11 @@
 mod infer;
+mod layers;
 mod load;
+mod packs;
+mod schema;
+mod validate;
+pub use packs::suggested_packs;
+pub use schema::*;
 mod zones;
 use crate::{api::*, paths::below};
 use indexmap::IndexMap;
@@ -29,10 +35,8 @@ impl Default for ScanRules {
     fn default() -> Self {
         Self {
             exclude: strings(&[".git", "node_modules", "target", "__pycache__", ".venv"]),
-            noise_dirs: strings(&[
-                "dist", "build", ".godot", ".import", ".next", ".cache", ".turbo", "coverage",
-            ]),
-            noise_files: strings(&["*.import", "*.uid", "*.pyc", "*.md5", ".DS_Store"]),
+            noise_dirs: strings(&["dist", "build", ".next", ".cache", ".turbo", "coverage"]),
+            noise_files: strings(&["*.pyc", "*.md5", ".DS_Store"]),
         }
     }
 }
@@ -93,67 +97,16 @@ impl Zone {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-pub struct CategoryRule {
-    pub prefix: String,
-    pub category: String,
-}
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(default)]
-pub struct AssetRules {
-    pub categories: Vec<String>,
-    pub category_rules: Vec<CategoryRule>,
-}
-impl Default for AssetRules {
-    fn default() -> Self {
-        Self {
-            categories: strings(&[
-                "concept",
-                "ui",
-                "icon",
-                "character",
-                "building",
-                "monster",
-                "vfx",
-                "environment",
-                "model_3d",
-                "video",
-                "audio",
-            ]),
-            category_rules: Vec::new(),
-        }
-    }
-}
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(default)]
-pub struct ReferenceRules {
-    pub extensions: Vec<String>,
-}
-impl Default for ReferenceRules {
-    fn default() -> Self {
-        Self {
-            extensions: strings(&[
-                "md", "ts", "tsx", "js", "mjs", "html", "css", "json", "toml", "gd", "tscn", "tres",
-            ]),
-        }
-    }
-}
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(default)]
-pub struct DocRules {
-    pub canonical: Vec<String>,
-    pub spec: Vec<String>,
-    pub proposal: Vec<String>,
-    pub archive: Vec<String>,
-}
-
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
     pub project: Project,
     pub scan: ScanRules,
     pub zones: IndexMap<String, Zone>,
-    pub assets: AssetRules,
+    pub taxonomy: TaxonomyConfig,
+    pub units: Vec<UnitConfig>,
     pub references: ReferenceRules,
-    pub docs: Option<DocRules>,
+    pub cleanup: CleanupRules,
+    pub infer: Inference,
+    pub review: Review,
 }

@@ -1,0 +1,171 @@
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
+import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
+import type { TaxNode } from '@contract';
+import { number } from './format';
+import { ALL_CATEGORIES, categoryPath, categoryRows, indexCategories, matchingText, pickerChange, pickerKey, SUGGESTED, UNCATEGORIZED } from './taxonomy';
+import type { CategoryRow } from './taxonomy';
+
+const all: CategoryRow = { id: ALL_CATEGORIES, label: '所有類別', depth: 0, parent: null };
+interface Props {
+  label: string;
+  nodes: TaxNode[];
+  maxLeaf: number | null;
+  value: string | null;
+  onChange: (value: string | null) => void;
+  disabled?: boolean;
+  filter?: { none: number; suggested: number };
+  placeholder?: string;
+}
+
+function Highlight({ text, needle }: { text: string; needle: string }) {
+  const [before, match, after] = matchingText(text, needle);
+  return <>{before}{match && <mark>{match}</mark>}{after}</>;
+}
+
+export function CategoryCounts({ node, count, maxLeaf, parenthesized }: { node?: TaxNode; count?: number; maxLeaf: number | null; parenthesized?: boolean }) {
+  const total = node?.count ?? count;
+  if (total === undefined) return null;
+  return <span className="category-counts">
+    <span className={node?.oversized ? 'category-overflow' : undefined}
+      title={node?.oversized && maxLeaf !== null ? `這一類超過 ${number.format(maxLeaf)} 件，建議再細分` : undefined}>
+      {parenthesized ? `（${number.format(total)}）` : number.format(total)}</span>
+    {!!node?.suggested && <span className="category-suggested">+{number.format(node.suggested)} 建議</span>}
+  </span>;
+}
+
+export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, filter, placeholder = all.label }: Props) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [term, setTerm] = useState('');
+  const [active, setActive] = useState(ALL_CATEGORIES);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const index = useMemo(() => indexCategories(nodes), [nodes]);
+  const needle = term.trim().toLocaleLowerCase();
+  const branch = categoryRows(nodes, needle, expanded, collapsed);
+  const rows: CategoryRow[] = [all, ...branch];
+  if (filter) rows.push({ id: UNCATEGORIZED, label: '未分類', count: filter.none, depth: 0, parent: null },
+    { id: SUGGESTED, label: '待確認建議', count: filter.suggested, depth: 0, parent: null });
+  const firstMatch = needle ? branch.find(row => row.label.toLocaleLowerCase().includes(needle) || row.id.includes(needle)) : null;
+  const activeId = rows.some(row => row.id === active) ? active : firstMatch?.id ?? branch[0]?.id ?? ALL_CATEGORIES;
+  const rowId = (row: string) => `${id}-${encodeURIComponent(row)}`;
+  const selection = value === SUGGESTED ? '待確認建議' : value ? categoryPath(index, value) : placeholder;
+
+  function show() {
+    setTerm('');
+    setCollapsed(new Set());
+    setActive(value ?? ALL_CATEGORIES);
+    setExpanded(previous => new Set([...previous, ...(index.get(value ?? '') ?? []).slice(0, -1).map(crumb => crumb.id)]));
+    setOpen(true);
+  }
+  function close(restoreFocus: boolean) {
+    setOpen(false);
+    if (restoreFocus) trigger.current?.focus();
+  }
+  function select(row: string, restoreFocus = true) {
+    close(restoreFocus);
+    onChange(pickerChange(row));
+  }
+  function expand(row: string, next: boolean) {
+    const change = (previous: Set<string>, add: boolean) => {
+      const result = new Set(previous);
+      if (add) result.add(row); else result.delete(row);
+      return result;
+    };
+    if (needle) setCollapsed(previous => change(previous, !next));
+    else setExpanded(previous => change(previous, next));
+  }
+
+  useLayoutEffect(() => {
+    if (!open || disabled) return;
+    const popup = popover.current!;
+    const anchor = root.current!;
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      const margin = 10;
+      const width = Math.min(Math.max(rect.width, 300), window.innerWidth - 2 * margin);
+      const above = rect.top - margin, below = window.innerHeight - rect.bottom - margin;
+      const flip = below < 260 && above > below;
+      Object.assign(popup.style, { width: `${width}px`, left: `${Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))}px`,
+        maxHeight: `${Math.max(88, flip ? above : below)}px`, top: flip ? 'auto' : `${rect.bottom + 5}px`,
+        bottom: flip ? `${window.innerHeight - rect.top + 5}px` : 'auto' });
+    };
+    place();
+    popup.showPopover();
+    input.current?.focus();
+    const outside = (event: PointerEvent) => { if (event.target instanceof Node && !anchor.contains(event.target)) setOpen(false); };
+    document.addEventListener('pointerdown', outside, true);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      if (popup.matches(':popover-open')) popup.hidePopover();
+      document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, disabled]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    document.getElementById(`${id}-${encodeURIComponent(activeId)}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [id, activeId, open]);
+
+  function useKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    const action = pickerKey(event.key, rows, activeId);
+    if (!action && !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!action) return;
+    switch (action.kind) {
+      case 'close': close(true); break;
+      case 'select': select(action.id); break;
+      case 'move': setActive(action.id); break;
+      case 'expand': case 'collapse': expand(action.id, action.kind === 'expand'); break;
+    }
+  }
+
+  const renderRow = (row: CategoryRow) => <div role="treeitem" className="taxonomy-picker-row" key={row.id} id={rowId(row.id)}
+    aria-level={row.depth + 1} aria-selected={(value ?? ALL_CATEGORIES) === row.id}
+    aria-expanded={row.expandable ? row.expanded : undefined} data-active={activeId === row.id || undefined} data-node={!!row.node}
+    title={row.node?.note || undefined} style={{ '--category-depth': row.depth } as CSSProperties}
+    onPointerDown={event => event.preventDefault()} onClick={() => select(row.id)}>
+    {row.node && (row.expandable ? <span className="taxonomy-picker-chevron" aria-hidden="true" onClick={event => {
+      event.stopPropagation(); setActive(row.id); expand(row.id, !row.expanded);
+    }}>{row.expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span> : <span className="taxonomy-picker-chevron" />)}
+    <span className="taxonomy-picker-label"><Highlight text={row.label} needle={needle} />
+      {row.node && needle && !row.label.toLocaleLowerCase().includes(needle) && row.id.includes(needle) && <small><Highlight text={row.id} needle={needle} /></small>}</span>
+    <CategoryCounts node={row.node} count={row.count} maxLeaf={maxLeaf} parenthesized={!row.node} />
+  </div>;
+  return <div className="taxonomy-picker" ref={root} onBlur={event => {
+    if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) setOpen(false);
+  }}>
+    <div className="taxonomy-picker-controls">
+      <button type="button" ref={trigger} disabled={disabled} className="taxonomy-picker-trigger" aria-label={`${label}：${selection}`} title={selection}
+        aria-haspopup="tree" aria-expanded={open && !disabled} aria-controls={`${id}-tree`} onClick={() => open ? close(true) : show()}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (value !== null && ['Backspace', 'Delete'].includes(event.key)) { event.preventDefault(); select(ALL_CATEGORIES); }
+          else if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); show(); }
+        }}><span>{selection}</span><ChevronDown size={14} aria-hidden="true" /></button>
+      {value !== null && <button type="button" disabled={disabled} className="taxonomy-picker-clear" aria-label={`清除${label}`} title={`清除${label}`}
+        onClick={() => select(ALL_CATEGORIES)}><X size={15} aria-hidden="true" /></button>}
+    </div>
+    {open && !disabled && <div className="taxonomy-picker-popup" ref={popover} popover="manual">
+      <label className="taxonomy-picker-search"><Search size={16} aria-hidden="true" />
+        <input ref={input} role="combobox" aria-label={`搜尋${label}`} aria-expanded="true" aria-controls={`${id}-tree`} aria-haspopup="tree"
+          aria-activedescendant={rowId(activeId)} placeholder="搜尋名稱或類別 ID" value={term} onKeyDown={useKey}
+          onChange={event => { setTerm(event.target.value); setCollapsed(new Set()); setActive('@search'); }} />
+      </label>
+      <div role="tree" id={`${id}-tree`} aria-label={label} className="taxonomy-picker-tree">
+        <div className="taxonomy-picker-fixed">{renderRow(rows[0])}</div>
+        <div className="taxonomy-picker-branch">{branch.length ? branch.map(renderRow) : <p role="status">{needle ? '沒有符合搜尋的類別。' : '此專案尚未設定類別。'}</p>}</div>
+        {filter && <div className="taxonomy-picker-fixed taxonomy-picker-bottom">{rows.slice(-2).map(renderRow)}</div>}
+      </div>
+    </div>}
+  </div>;
+}

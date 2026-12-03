@@ -28,7 +28,7 @@ test('paging switch lists real, addressable images past 120, in backend order', 
   const second = await api.assets({ offset: 120 });
   assert.equal(first.offset, 0);
   assert.equal(first.items.length, 120);
-  assert.equal(first.total, 142);
+  assert.equal(first.total, 146);
   assert.equal(second.total, first.total);
   assert.equal(second.offset, 120);
   assert.equal(second.items.length, second.total - 120);

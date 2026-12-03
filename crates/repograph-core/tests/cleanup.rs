@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-const CONFIG: &str = "[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.tasks]\npaths=['.tasks']\nrole='ephemeral'\n[references]\nextensions=['md','json','jsonl']\n";
+const CONFIG: &str = "[cleanup]\nsidecars=['{path}.import','{path}.uid']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.tasks]\npaths=['.tasks']\nrole='ephemeral'\n[references]\nextensions=['md','json','jsonl']\n";
 struct Fixture {
     root: tempfile::TempDir,
     catalog: Option<PathBuf>,

@@ -20,14 +20,14 @@ function requests<T>() {
 
 function meta(scan: JobState, hygiene: JobState): Meta {
   return { version: '1', repo_root: '/project', repo_name: 'project', read_only: false, config_source: 'inferred',
-    config_path: null, catalog_path: '/catalog', catalog_writable: true, cache_dir: '/cache', git_available: false,
+    config_path: null, catalog_path: '/catalog', catalog_writable: true, cache_dir: '/cache', git_available: false, packs: [], review_fields: [], reference_patterns: [],
     scan: { state: scan, files: 0, bytes: 0, duration_ms: null, error: null },
     hygiene: { state: hygiene, done: 0, total: 1, error: hygiene === 'error' ? '無法雜湊' : null } };
 }
 function item(path: string): AssetItem {
   return { path, name: path, kind: 'image', ext: 'png', size: 1, mtime: '2026-01-01T00:00:00Z', zone: null,
     width: 1, height: 1, status: 'unreviewed', category: null, tags: [], cleanup: null, inbound: 0,
-    dup_group: null, has_provenance: false, protect: [] };
+    dup_group: null, has_provenance: false, protect: [], category_source: null, category_unknown: false, fields: {}, suggestion: null, unit: null };
 }
 function detail(path: string, revision: string): AssetDetail {
   return { ...item(path), tags: [revision], meta: null, refs: [], duplicates: [], git_last: null };
@@ -44,14 +44,19 @@ function overview(name: string): Overview {
       rejected: 0, archived: 0, unreviewed: 0 } } };
 }
 const metadata: AssetMeta = { status: 'approved', category: null, review_note: '', tags: [], cleanup: null,
-  provenance: null, updated_at: '2026-01-01T00:00:00Z' };
+  provenance: null, category_source: null, fields: {}, suggestion: null, updated_at: '2026-01-01T00:00:00Z' };
 
-test('writes, 409s and externally observed revisions update mounted catalog readers, but not snapshots', async t => {
+test('writes, 409s and externally observed revisions update mounted classification readers', async t => {
   let version = 1, planGets = 0, docGets = 0;
   const state = createApiState({ ...http,
     planned: async () => { planGets++; return { revision: String(version), items: [] }; },
     asset: async path => detail(path, String(version)), assets: async () => page(0, String(version)),
-    overview: async () => overview(String(version)), docs: async () => { docGets++; return { docs: [] }; },
+    overview: async () => overview(String(version)), docs: async () => {
+      docGets++;
+      return { docs: [{ path: 'guide.md', title: String(version), category: null, category_source: null,
+        category_unknown: false, maturity: null, maturity_source: null, suggestion: null, unit: null, zone: null,
+        size: 1, mtime: '2026-01-01T00:00:00Z', headings: 0, outbound: 0, broken: 0 }] };
+    },
     patchAsset: async (_path, _patch, base) => {
       if (base !== String(version)) throw new RequestError(409, 'conflict', '衝突');
       return { revision: String(++version), item: metadata };
@@ -68,6 +73,7 @@ test('writes, 409s and externally observed revisions update mounted catalog read
     assert.deepEqual(asset.getCurrentResult().data?.tags, [String(version)]);
     assert.equal(review.getCurrentResult().data?.revision, String(version));
     assert.deepEqual(review.getCurrentResult().data?.asset.tags, [String(version)]);
+    assert.equal(docs.getCurrentResult().data?.docs[0].title, String(version));
   };
   await settle(); check();
   await state.api.patchAsset('a', { status: 'approved' }, '1');
@@ -79,11 +85,11 @@ test('writes, 409s and externally observed revisions update mounted catalog read
   await state.api.planned();
   await settle(); check();
   assert.equal(planGets, 4, 'each planned GET is shared and does not refetch itself');
-  assert.equal(docGets, 1);
+  const refreshedDocGets = docGets;
   const another = state.read('docs', []);
   t.after(another.subscribe(() => {}));
   assert.equal(another.getCurrentResult().data, docs.getCurrentResult().data);
-  assert.equal(docGets, 1, 'immutable reads survive a new mount in the same scan');
+  assert.equal(docGets, refreshedDocGets, 'fresh document classifications are shared on a new mount');
 });
 
 for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'rescan'] as const) {

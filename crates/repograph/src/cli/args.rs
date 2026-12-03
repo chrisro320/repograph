@@ -67,6 +67,11 @@ pub(super) enum Command {
         #[command(subcommand)]
         action: CatalogCommand,
     },
+    /// Prepare classification work orders and review suggestions.
+    Classify {
+        #[command(subcommand)]
+        action: super::classify::Action,
+    },
     /// Inspect the cleanup basket or move confirmed items into reversible trash.
     Cleanup {
         #[command(subcommand)]

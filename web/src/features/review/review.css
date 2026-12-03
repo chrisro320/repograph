@@ -111,3 +111,12 @@
   color: var(--muted);
   font-size: var(--sm);
 }
+.asset-review .review-classification { margin-block-start: var(--space-2); color: var(--muted); font-size: var(--sm); overflow-wrap: anywhere; }
+.asset-review .review-classification span { color: var(--pending); }
+.asset-review .review-suggestion { display: grid; gap: var(--space-2); margin-block-start: var(--space-3); padding: var(--space-3); border: 1px dashed var(--line-strong); background: var(--wash); font-size: var(--sm); }
+.asset-review .review-suggestion header, .asset-review .suggestion-byline, .asset-review .suggestion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.asset-review .suggestion-byline { font-size: var(--xs); color: var(--muted); overflow-wrap: anywhere; }
+.asset-review .suggestion-byline span:last-child { border-inline-start: 1px solid var(--line-strong); padding-inline-start: var(--space-2); }
+.asset-review .review-vision { color: var(--pending); border: 1px solid currentColor; border-radius: var(--radius); padding-inline: 5px; font-size: var(--xs); }
+.asset-review .review-suggestion > small { color: var(--muted); font-size: var(--xs); }
+.asset-review .review-suggestion .review-warning { color: var(--accent); }

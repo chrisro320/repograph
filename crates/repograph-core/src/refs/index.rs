@@ -1,4 +1,7 @@
-use super::{extract::extract, resolve::existing};
+use super::{
+    extract::extract,
+    resolve::{Roots, existing},
+};
 use crate::{api::*, kinds::extension, paths::parents, scan::Repo};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
@@ -33,6 +36,12 @@ impl RefIndex {
         let n = self.all[from..].partition_point(|r| r.from.as_ref() == path);
         &self.all[from..from + n]
     }
+    pub(crate) fn inbound_file<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a Ref> {
+        std::iter::once(path)
+            .chain(parents(path).filter(|p| !p.is_empty()))
+            .filter_map(|p| self.by_target.get(p))
+            .flat_map(|t| t.rows.iter().map(|&i| &self.all[i]))
+    }
     pub fn scan(repo: &Repo) -> Result<Self> {
         Self::scan_with(repo, |_| None)
     }
@@ -40,33 +49,23 @@ impl RefIndex {
         repo: &Repo,
         cached: impl Fn(&str) -> Option<&'a str> + Sync,
     ) -> Result<Self> {
-        let mut projects = repo
-            .files
-            .iter()
-            .filter(|f| crate::paths::name(&f.path) == "project.godot");
-        let sole = projects
-            .next()
-            .map(|f| crate::paths::parent(&f.path))
-            .filter(|_| projects.next().is_none());
+        let roots = Roots::new(repo);
         let batches: Result<Vec<Vec<Ref>>> = repo
             .files
             .par_iter()
             .map(|f| {
+                let ext = extension(&f.path);
+                let rules = &repo.settings.config.references;
+                let builtin = rules.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext));
                 if repo.settings.is_metadata(&f.path)
                     || f.size > LIMIT
-                    || !repo
-                        .settings
-                        .config
-                        .references
-                        .extensions
-                        .iter()
-                        .any(|e| e.eq_ignore_ascii_case(extension(&f.path)))
+                    || !builtin && !rules.patterns.iter().any(|p| p.scans(ext, false))
                 {
                     return Ok(Vec::new());
                 }
                 if let Some(md) = cached(&f.path) {
                     return Ok(if md.len() <= LIMIT as usize {
-                        extract(repo, &f.path, md, sole)
+                        extract(repo, &f.path, md, builtin, &roots)
                     } else {
                         Vec::new()
                     });
@@ -82,7 +81,8 @@ impl RefIndex {
                     repo,
                     &f.path,
                     &String::from_utf8_lossy(&bytes),
-                    sole,
+                    builtin,
+                    &roots,
                 ))
             })
             .collect();
@@ -170,7 +170,7 @@ impl RefIndex {
                 }
             }
         }
-        // Formal sources first: process files and third-party code would otherwise bury them (`.tasks` sorts early).
+        // Formal sources first so temporary files do not bury them.
         inbound.sort_by_cached_key(|hit| {
             let r = hit.reference;
             let noise = repo.file(&r.from).is_some_and(|f| f.noise);

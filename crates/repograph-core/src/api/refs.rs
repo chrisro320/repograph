@@ -1,15 +1,28 @@
 use serde::Serialize;
 use std::sync::Arc;
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RefKind {
     MdLink,
     MdImage,
     HtmlAttr,
     CssUrl,
     Import,
-    GodotRes,
+    Pattern(Arc<str>),
     Mention,
+}
+impl Serialize for RefKind {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let kind = match self {
+            Self::MdLink => "md_link",
+            Self::MdImage => "md_image",
+            Self::HtmlAttr => "html_attr",
+            Self::CssUrl => "css_url",
+            Self::Import => "import",
+            Self::Mention => "mention",
+            Self::Pattern(id) => return s.collect_str(&format_args!("pattern:{id}")),
+        };
+        s.serialize_str(kind)
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

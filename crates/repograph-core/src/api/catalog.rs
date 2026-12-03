@@ -1,4 +1,4 @@
-use super::{AssetStatus, Cleanup, EffectiveStatus, Priority, timestamp};
+use super::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::SystemTime};
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -9,12 +9,14 @@ pub struct Provenance {
     pub seed: String,
     pub ref_ids: String,
     pub human_edit_note: String,
-    pub steam_ai_disclose: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AssetMeta {
     pub status: EffectiveStatus,
     pub category: Option<String>,
+    pub category_source: Option<CatalogSource>,
+    pub fields: Fields,
+    pub suggestion: Option<Suggestion>,
     pub review_note: String,
     pub tags: Vec<String>,
     pub cleanup: Option<Cleanup>,
@@ -26,6 +28,9 @@ impl Default for AssetMeta {
         Self {
             status: EffectiveStatus::Unreviewed,
             category: None,
+            category_source: None,
+            fields: Fields::new(),
+            suggestion: None,
             review_note: String::new(),
             tags: Vec::new(),
             cleanup: None,
@@ -33,6 +38,16 @@ impl Default for AssetMeta {
             updated_at: timestamp(SystemTime::now()),
         }
     }
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct DocMeta {
+    pub category: Option<String>,
+    pub category_source: Option<CatalogSource>,
+    pub maturity: Option<Maturity>,
+    pub maturity_source: Option<CatalogSource>,
+    pub note: String,
+    pub suggestion: Option<Suggestion>,
+    pub updated_at: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct PlannedEntry {
@@ -70,13 +85,15 @@ pub struct CatalogFile {
     pub version: u8,
     pub planned: Vec<PlannedEntry>,
     pub assets: BTreeMap<String, AssetMeta>,
+    pub docs: BTreeMap<String, DocMeta>,
 }
 impl Default for CatalogFile {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             planned: Vec::new(),
             assets: BTreeMap::new(),
+            docs: BTreeMap::new(),
         }
     }
 }
@@ -92,6 +109,7 @@ pub struct CatalogListing<'a> {
     pub version: u8,
     pub planned: Vec<PlannedItem<'a>>,
     pub assets: BTreeMap<&'a str, &'a AssetMeta>,
+    pub docs: &'a BTreeMap<String, DocMeta>,
 }
 /// Distinguish an omitted PATCH field from a present (possibly null) value.
 #[derive(Debug, Default)]
@@ -137,6 +155,14 @@ pub struct AssetMetaPatch {
     pub tags: Change<Vec<String>>,
     pub cleanup: Change<Option<Cleanup>>,
     pub provenance: Change<Option<Provenance>>,
+    pub fields: BTreeMap<String, Option<FieldValue>>,
+}
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct DocMetaPatch {
+    pub category: Change<Option<String>>,
+    pub maturity: Change<Option<Maturity>>,
+    pub note: Change<String>,
 }
 #[derive(Serialize)]
 pub struct WriteResult<T> {

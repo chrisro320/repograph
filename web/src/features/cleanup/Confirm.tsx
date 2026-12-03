@@ -32,7 +32,7 @@ export function MoveConfirm({ sheet, blocked, close, refresh, submit }: Actions 
           <div><dt>安全</dt><dd>{number.format(safe)} 件 · 預設移入</dd></div>
           <div><dt>受保護</dt><dd>{number.format(sheet.protectedCount)} 件 · 不會移動</dd></div>
         </dl>
-        <p>含 {number.format(sheet.sidecars)} 個 Godot 附屬檔。移入回收區後隨時可還原；只有「永久清除」會刪除檔案，未經 Git 保存的檔案清除後無法取回。</p>
+        <p>含 {number.format(sheet.sidecars)} 個附屬檔。移入回收區後隨時可還原；只有「永久清除」會刪除檔案，未經 Git 保存的檔案清除後無法取回。</p>
         <div className="cleanup-confirm-picked" aria-live="polite"><strong>本次移入 {number.format(picked.length)} 件</strong>
           {picked.length ? <ul>{picked.map(item => <li key={item.path}><code>{item.path}</code><span>{bytes(item.size)}</span></li>)}</ul>
             : <span>尚未勾選；下方逐項勾選後才會移入。</span>}</div></div>
@@ -42,7 +42,7 @@ export function MoveConfirm({ sheet, blocked, close, refresh, submit }: Actions 
             onChange={event => toggle(item.path, event.target.checked)} /><strong><code>{item.path}</code></strong></label><Size value={item.size} /></header>
           <p className={`cleanup-meta risk-${item.risk}`}>{risks[item.risk]} · {item.git ? gitStates[item.git] : '無 Git 紀錄'}</p>
           {item.notes.map((note, i) => <p key={i} className="cleanup-note">{note}</p>)}
-          <Paths title="一併移入的 Godot 附屬檔" paths={item.sidecars} />
+          <Paths title="一併移入的附屬檔" paths={item.sidecars} />
           <Paths title="相同內容" paths={item.duplicates} /><Digest hash={item.sha256} />
         </li>)}</ol>
         <label className="cleanup-field">批次備註<input value={reason} onChange={event => setReason(event.target.value)} placeholder="清理籃整理" /></label>
@@ -64,7 +64,7 @@ export function PurgeConfirm({ sheet, blocked, close, refresh, submit }: Actions
         <p className="cleanup-caution"><ShieldAlert size={18} aria-hidden="true" />此動作無法撤銷。已還原的檔案不受影響；仍在回收區的檔案與附屬檔將永久刪除。</p>
         <p className="cleanup-confirm-total">尚存 {number.format(sheet.held.length)} 件 · <Size value={sheet.bytes} /></p>
         {sheet.held.length > 0 && <ul className="cleanup-manifest">{sheet.held.map(item => <li key={item.path}><code>{item.path}</code>
-          <Paths title="一併清除的 Godot 附屬檔" paths={item.sidecars} />
+          <Paths title="一併清除的附屬檔" paths={item.sidecars} />
           {item.git !== 'tracked' && <p className="cleanup-note">無可確認的 Git 副本，請先核對其他備份。</p>}</li>)}</ul>}
       </div>
       {blocked ? <Stale reason={blocked} refresh={refresh} /> : <label className="cleanup-field">輸入完整批次編號以確認：

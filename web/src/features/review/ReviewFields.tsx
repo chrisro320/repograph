@@ -1,6 +1,8 @@
 import { ChevronDown, Plus, X } from 'lucide-react';
-import type { Cleanup, Provenance } from '@contract';
+import type { Cleanup, Provenance, ReviewField, TaxNode } from '@contract';
 import { Button } from '../../design/ui';
+import { TreePicker } from '../../shared/TreePicker';
+import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { cleanupLabels, emptyProvenance, fieldLabels, provenanceLabels, withPendingTags } from './catalog';
 import type { Fields } from './catalog';
 
@@ -8,6 +10,9 @@ interface Props {
   fields: Fields;
   tagInput: string;
   inferredCategory: string | null;
+  categories: TaxNode[];
+  maxLeaf: number | null;
+  reviewFields: ReviewField[];
   disabled: boolean;
   inBasket: boolean;
   dirty: boolean;
@@ -27,14 +32,17 @@ function ProvenanceInputs({ value, change }: { value: Provenance | null; change:
           onChange={e => change({ ...value, [key]: e.target.value })} />
           : <input data-review={key} type="text" value={value[key]} onChange={e => change({ ...value, [key]: e.target.value })} />}
       </label>)}
-      <label className="review-check"><input data-review="steam_ai_disclose" type="checkbox" checked={value.steam_ai_disclose}
-        onChange={e => change({ ...value, steam_ai_disclose: e.target.checked })} />{provenanceLabels.steam_ai_disclose}</label>
     </div>}
   </details>;
 }
 
-export function ReviewFields({ fields, tagInput, inferredCategory, disabled, dirty, inBasket, edit, save }: Props) {
+export function ReviewFields({ fields, tagInput, inferredCategory, categories, maxLeaf, reviewFields, disabled, dirty, inBasket, edit, save }: Props) {
   const addTags = () => edit(withPendingTags(fields, tagInput), '');
+  const changeReviewField = (id: string, value: boolean | string) => {
+    const next = { ...fields.fields };
+    if (value === '') delete next[id]; else next[id] = value;
+    edit({ ...fields, fields: next }, tagInput);
+  };
   return <form className="review-form" onSubmit={event => { event.preventDefault(); if (dirty && !disabled) save(); }}>
     <fieldset disabled={disabled}>
       <legend>審閱資料</legend>
@@ -43,11 +51,11 @@ export function ReviewFields({ fields, tagInput, inferredCategory, disabled, dir
           onChange={e => edit({ ...fields, review_note: e.target.value }, tagInput)} />
       </label>
       <div className="review-field-row">
-        <label className="review-field">{fieldLabels.category}
-          <input type="text" data-review="category" value={fields.category ?? ''} placeholder={inferredCategory ?? '未分類'}
-            onChange={e => edit({ ...fields, category: e.target.value || null }, tagInput)} />
-          {!fields.category && inferredCategory && <small>規則推斷：{inferredCategory}</small>}
-        </label>
+        <div className="review-field"><span>{fieldLabels.category}</span>
+          <TreePicker label="審閱類別" nodes={categories} maxLeaf={maxLeaf} value={fields.category ?? inferredCategory} disabled={disabled}
+            onChange={category => edit({ ...fields, category }, tagInput)} />
+          {fields.category === null && inferredCategory && <small>規則推斷：{categoryPath(indexCategories(categories), inferredCategory)}</small>}
+        </div>
         <label className="review-field">{fieldLabels.cleanup}
           <select data-review="cleanup" value={fields.cleanup ?? ''} onChange={e => edit({ ...fields, cleanup: (e.target.value || null) as Cleanup | null }, tagInput)}>
             <option value="">不標記</option>
@@ -63,6 +71,12 @@ export function ReviewFields({ fields, tagInput, inferredCategory, disabled, dir
         onClick={() => edit({ ...fields, tags: fields.tags.filter((_, n) => n !== i) }, tagInput)}>{tag}<X size={12} aria-hidden="true" /></button>)}
         {tagInput.trim() && <Button className="review-add-tag" onClick={addTags}><Plus size={13} aria-hidden="true" />加入標籤</Button>}
       </div>
+      {reviewFields.map(spec => spec.type === 'bool' ? <label className="review-check" key={spec.id}>
+        <input type="checkbox" data-review={`field-${spec.id}`} checked={fields.fields[spec.id] === true}
+          onChange={event => changeReviewField(spec.id, event.target.checked)} />{spec.label}</label>
+        : <label className="review-field" key={spec.id}>{spec.label}<input type="text" data-review={`field-${spec.id}`}
+          value={typeof fields.fields[spec.id] === 'string' ? String(fields.fields[spec.id]) : ''}
+          onChange={event => changeReviewField(spec.id, event.target.value)} /></label>)}
       <ProvenanceInputs value={fields.provenance} change={provenance => edit({ ...fields, provenance }, tagInput)} />
       <div className="review-save-row"><small>{dirty ? '有尚未儲存的修改' : '沒有待儲存的修改'}</small>
         <Button type="submit" className="primary" data-review="save" disabled={!dirty || disabled}>儲存資料</Button>

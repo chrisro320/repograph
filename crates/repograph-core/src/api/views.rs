@@ -12,7 +12,8 @@ pub struct Heading {
 pub struct DocSummary<'a> {
     pub path: &'a str,
     pub title: &'a str,
-    pub group: DocGroup,
+    #[serde(flatten)]
+    pub classification: ClassifiedDoc<'a>,
     pub zone: Option<&'a str>,
     pub size: u64,
     pub mtime: String,
@@ -24,7 +25,8 @@ pub struct DocSummary<'a> {
 pub struct DocDetail<'a> {
     pub path: &'a str,
     pub title: &'a str,
-    pub group: DocGroup,
+    #[serde(flatten)]
+    pub classification: ClassifiedDoc<'a>,
     pub markdown: &'a str,
     pub headings: &'a [Heading],
     pub links: Vec<&'a Ref>,
@@ -70,7 +72,9 @@ pub struct AssetItem<'a> {
     pub width: Option<usize>,
     pub height: Option<usize>,
     pub status: &'static str,
-    pub category: Option<&'a str>,
+    #[serde(flatten)]
+    pub classification: Classification<'a>,
+    pub fields: &'a Fields,
     pub tags: &'a [String],
     pub cleanup: Option<Cleanup>,
     pub inbound: usize,

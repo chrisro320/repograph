@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import type { AssetMeta } from '@contract';
+import type { AssetMeta, TaxNode } from '@contract';
 import { Archive, Check, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
-import { useReview } from '../../api/hooks';
+import { useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { statuses } from '../../shared/format';
+import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { RefSection } from '../../shared/RefSection';
 import { Failure } from '../../shared/ui';
 import { actions } from './catalog';
@@ -14,6 +15,7 @@ import { ReviewBasket } from './ReviewBasket';
 import { ReviewFeedback } from './ReviewFeedback';
 import { ReviewFields } from './ReviewFields';
 import { ReviewMedia } from './ReviewMedia';
+import { ReviewSuggestion } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
 
@@ -27,13 +29,21 @@ interface ReviewDrawerProps {
 const stampIcons = { approved: Check, rejected: RotateCcw, archived: Archive, in_review: ListChecks, draft: FilePenLine };
 const stampActions = Object.keys(actions) as StampAction[];
 const tabs = ['review', 'refs'] as const;
+const emptyTaxonomy: TaxNode[] = [];
 
 export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerProps) {
   const { resource, retry } = useReview(path);
+  const { meta } = useMeta();
+  const { resource: taxonomy, retry: retryTaxonomy } = useRead('taxonomy', []);
+  const categories = taxonomy.state === 'ready' ? taxonomy.data.assets : emptyTaxonomy;
+  const maxLeaf = taxonomy.state === 'ready' ? taxonomy.data.max_leaf : null;
+  const reviewFields = meta?.review_fields ?? [];
   const observed = resource.state === 'ready' ? resource.data : null;
   const asset = observed?.asset;
-  const editor = useReviewEditor(path, observed, writable, onSaved);
+  const editor = useReviewEditor(path, observed, writable, reviewFields, onSaved);
   const { copy } = editor;
+  const [suggestionWriting, setSuggestionWriting] = useState(false);
+  const locked = editor.locked || suggestionWriting;
   const [tab, setTab] = useState<(typeof tabs)[number]>('review');
   const [question, setQuestion] = useState<'close' | 'busy' | null>(null);
   const closeTarget = useRef<HTMLElement | null>(null);
@@ -44,9 +54,9 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [path]);
   function requestClose() {
-    if (editor.pending || editor.dirty) {
+    if (editor.pending || suggestionWriting || editor.dirty) {
       closeTarget.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setQuestion(editor.pending ? 'busy' : 'close');
+      setQuestion(editor.pending || suggestionWriting ? 'busy' : 'close');
     } else onClose();
   }
   function keepOpen() {
@@ -65,18 +75,23 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
     <div onKeyDown={handleKeys}>
       <div ref={heading} tabIndex={-1}><PanelHeading kicker="工作台 / 素材審閱" onClose={requestClose}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
       <code className="panel-path">{path}</code>
+      {asset && <p className="review-classification">類別 · {categoryPath(indexCategories(categories), asset.category)}
+        {asset.category_unknown && <span role="note"> · 已不在目前的類別樹</span>}</p>}
       {editor.readOnly && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
       {resource.state === 'loading' && <Loading>讀取素材…</Loading>}
       {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
+      {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
       {copy && <>
         {asset && <ReviewMedia asset={asset} stamp={stamped} />}
+        {asset?.suggestion && <ReviewSuggestion path={path} revision={copy.revision} suggestion={asset.suggestion} nodes={categories} maxLeaf={maxLeaf}
+          disabled={editor.locked} dirty={editor.dirty} writing={suggestionWriting} setWriting={setSuggestionWriting} />}
         {/* Cleanup sits above the tabs: it is reachable while checking 使用位置, not only from the review form. */}
-        <ReviewBasket reason={editor.basketReason} disabled={editor.locked} inBasket={copy.base.cleanup === 'to_clean'} readOnly={editor.readOnly} add={() => void editor.save('basket')} />
+        <ReviewBasket reason={editor.basketReason} disabled={locked} inBasket={copy.base.cleanup === 'to_clean'} readOnly={editor.readOnly} add={() => void editor.save('basket')} />
         <div className="panel-tabs" role="group" aria-label="素材檢視方式">
           {tabs.map(id => <button type="button" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id}
             onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
         </div>
-        <ReviewFeedback editor={editor} />
+        <ReviewFeedback editor={editor} reviewFields={reviewFields} />
         {tab === 'review' ? <div className="review-sheet" data-review="sheet">
           <section className="review-states" aria-label="審閱狀態">
             <div className="review-section-head"><h3>審閱狀態</h3>
@@ -84,12 +99,13 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
             </div>
             <div className="review-status-actions">{stampActions.map(action => {
               const Icon = stampIcons[action];
-              return <Button data-review={action} key={action} className={`review-action action-${action}`} disabled={editor.locked}
+              return <Button data-review={action} key={action} className={`review-action action-${action}`} disabled={locked}
                 aria-pressed={copy.status === action} onClick={() => void editor.save(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
             })}</div>
           </section>
-          <ReviewFields fields={copy.draft} tagInput={copy.tagInput} inferredCategory={asset?.meta?.category == null ? asset?.category ?? null : null} inBasket={copy.base.cleanup === 'to_clean'}
-            disabled={editor.locked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
+          <ReviewFields fields={copy.draft} tagInput={copy.tagInput} inferredCategory={asset?.category_source === 'rule' ? asset.category : null}
+            categories={categories} maxLeaf={maxLeaf} reviewFields={reviewFields} inBasket={copy.base.cleanup === 'to_clean'}
+            disabled={locked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
         </div> : asset && <div className="panel-section" data-review="refs">
           <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
         </div>}

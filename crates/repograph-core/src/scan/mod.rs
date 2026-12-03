@@ -38,6 +38,8 @@ pub struct FileEntry {
     pub width: Option<usize>,
     pub height: Option<usize>,
     pub zone: Option<usize>,
+    pub rule: Option<usize>,
+    pub(crate) unit: Option<usize>,
     pub noise: bool,
     pub git: Option<GitFileState>,
 }
@@ -78,7 +80,7 @@ impl Repo {
                 dir.media += usize::from(f.kind.media());
             }
         }
-        if settings.source == ConfigSource::Inferred {
+        if settings.infer_zones {
             settings.config.infer_zones(
                 files.iter().map(|f| f.path.as_ref()),
                 dirs.iter().map(|(p, d)| (p.as_ref(), d.media, d.files)),
@@ -87,6 +89,14 @@ impl Repo {
         }
         files.par_iter_mut().for_each(|f| {
             f.zone = settings.config.owner(&f.path).map(|(i, _)| i);
+            f.rule = Scope::of(f.kind).and_then(|scope| {
+                settings
+                    .config
+                    .taxonomy
+                    .rules
+                    .iter()
+                    .position(|r| r.scope == scope && r.glob.0.is_match(f.path.as_ref()))
+            });
             f.noise = settings.noise(&f.path, false, f.zone);
             if let Some(git) = &git {
                 let state = git

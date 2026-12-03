@@ -10,13 +10,13 @@ const ASSET: &str = "/api/catalog/asset?path=lab/a.png";
 const BULK: &str = "/api/catalog/assets";
 
 fn provenance() -> Value {
-    json!({"tool":"tool","model":"m","prompt":"p","seed":"7","ref_ids":"r","human_edit_note":"e","steam_ai_disclose":false})
+    json!({"tool":"tool","model":"m","prompt":"p","seed":"7","ref_ids":"r","human_edit_note":"e"})
 }
 fn asset(cleanup: Value) -> Value {
-    json!({"status":"in_review","category":null,"review_note":"read","tags":["tag"],"cleanup":cleanup,"provenance":provenance(),"updated_at":OLD})
+    json!({"status":"in_review","category":null,"category_source":null,"fields":{},"suggestion":null,"review_note":"read","tags":["tag"],"cleanup":cleanup,"provenance":provenance(),"updated_at":OLD})
 }
 fn seed() -> Value {
-    json!({"version":1,"assets":{"lab/a.png":asset(json!("to_clean")),"lab/b.png":asset(Value::Null)},"planned":[{
+    json!({"version":2,"docs":{},"assets":{"lab/a.png":asset(json!("to_clean")),"lab/b.png":asset(Value::Null)},"planned":[{
         "id":"pl-12345678","title":"tile","category":null,"target_path":"lab/a.png","used_in_hint":"hint","prompt_brief":"brief","priority":"high","status":"planned","note":"note","created_at":OLD,"updated_at":OLD
     }]})
 }

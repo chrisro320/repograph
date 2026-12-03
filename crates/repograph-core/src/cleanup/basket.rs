@@ -30,7 +30,7 @@ pub fn patch_one<'a>(
         }
         super::disk::ordinary(&repo.root, &repo.settings, &path)?;
     }
-    c.patch_asset(&repo.root, &repo.settings.config.scan, &path, patch)
+    c.patch_asset(repo, &path, patch)
 }
 pub fn patch_many(
     repo: &Repo,

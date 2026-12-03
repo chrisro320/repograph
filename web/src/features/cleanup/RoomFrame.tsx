@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import type { CleanupSkip } from '@contract';
+import type { CleanupSkip, ReviewField } from '@contract';
 import { ArchiveRestore, ArrowRight, ListChecks, LockKeyhole, RefreshCw } from 'lucide-react';
-import { errorMessage } from '../../api/hooks';
+import { errorMessage, useMeta } from '../../api/hooks';
 import { Button, Loading, PageHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
@@ -17,7 +17,7 @@ function Skips({ items }: { items: CleanupSkip[] }) {
     <li key={item.path}><code>{item.path}</code><span>{skipReasons[item.reason]}</span></li>)}</ul></>;
 }
 
-export function ReceiptView({ receipt, retry }: { receipt: Receipt; retry: () => void }) {
+export function ReceiptView({ receipt, retry, reviewFields }: { receipt: Receipt; retry: () => void; reviewFields: ReviewField[] }) {
   if (receipt.kind === 'failure') return <section className="cleanup-receipt failure" data-cleanup="receipt" role="alert">
     <h3>無法確認「{actions[receipt.action]}」的結果</h3><p>{errorMessage(receipt.error)}</p>
     <p>請重新讀取清單，再核對要操作的檔案。不會自動重送。</p>
@@ -48,7 +48,7 @@ export function ReceiptView({ receipt, retry }: { receipt: Receipt; retry: () =>
       body = <>{updated.length > 0 && <><p>只取消清理標記，檔案仍在原處。</p>
         <ul>{updated.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
         {rejected.length > 0 && <><h4>未變更 · {number.format(rejected.length)} 件</h4><ul>{rejected.map(item =>
-          <li key={item.path}><code>{item.path}</code><span>{protectionText(item.reasons)}</span></li>)}</ul></>}</>;
+          <li key={item.path}><code>{item.path}</code><span>{protectionText(item.reasons, reviewFields)}</span></li>)}</ul></>}</>;
       break;
     }
     case 'purge': title = '已永久清除批次'; body = <code>{receipt.batch}</code>; break;
@@ -60,6 +60,7 @@ export function ReceiptView({ receipt, retry }: { receipt: Receipt; retry: () =>
 export function RoomFrame({ tab, lock, state, retry, children, panel }: {
   tab: 'basket' | 'trash'; lock: string | null; state: OperationState; retry: () => void; children: ReactNode; panel: ReactNode;
 }) {
+  const { meta } = useMeta();
   return <div className="cleanup-room" data-cleanup={tab}>
     <section className="work-main cleanup-page" aria-label="清理與回收">
       <PageHeading index="07" name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
@@ -69,7 +70,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel }: {
         <a href={href('cleanup', { tab: 'trash' })} aria-current={tab === 'trash' ? 'page' : undefined}><ArchiveRestore size={16} aria-hidden="true" />回收區</a>
       </nav>
       {lock && <p className="cleanup-lock" data-cleanup="read-only"><LockKeyhole size={16} aria-hidden="true" />{lock}</p>}
-      {state.pending ? <Loading>正在{actions[state.pending]}，請稍候…</Loading> : state.receipt && <ReceiptView receipt={state.receipt} retry={retry} />}
+      {state.pending ? <Loading>正在{actions[state.pending]}，請稍候…</Loading> : state.receipt && <ReceiptView receipt={state.receipt} retry={retry} reviewFields={meta?.review_fields ?? []} />}
       {children}
     </section>{panel}
   </div>;
