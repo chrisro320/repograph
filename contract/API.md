@@ -1,18 +1,47 @@
 # Repograph V1 contract
 
-Shared by the Rust backend (`src/`, crate `repograph`) and the web UI (`web/`). JSON shapes live in [`api.ts`](api.ts); this file holds endpoints, semantics and rules. Product choices: [`../DECISIONS.md`](../DECISIONS.md).
+Shared by the Rust backend (`crates/`, Cargo workspace) and the web UI (`web/`). JSON shapes live in [`api.ts`](api.ts); this file holds endpoints, semantics and rules. Product choices: [`../DECISIONS.md`](../DECISIONS.md).
 
 ## Layout
 
 | Path | Owner | Contents |
 |---|---|---|
-| `Cargo.toml`, `src/` | backend | single binary crate `repograph` (Axum server + CLI) |
+| `Cargo.toml` (workspace), `crates/*` | backend | see Module boundaries |
 | `web/` | UI | React + Vite + TypeScript app; `web/dist/` is the build output embedded into the binary |
 | `contract/` | main | this file and `api.ts` (UI imports types via the `@contract` alias) |
 | `presets/` | main | external configs, e.g. `presets/rogue-rpg.toml` |
 
 - The binary embeds `web/dist/` (rust-embed, `allow_missing`); without a UI build it serves a plain page saying the UI is not built.
 - Dev: backend on `127.0.0.1:7878`; `cd web && npm run dev` serves on 5173 and proxies `/api` to 7878. `VITE_MOCK=1` makes the UI use local fixtures instead.
+
+## Module boundaries
+
+Low coupling is a product requirement: each part must be changeable without touching the others. Boundaries are enforced by the compiler (crates) and by lint (web), not by convention.
+
+Rust workspace — dependencies point down only:
+
+| Crate | Owns | May depend on | Must not depend on |
+|---|---|---|---|
+| `crates/repograph` (bin) | CLI parsing and command output, `serve` startup | core, server | — |
+| `crates/repograph-server` | Axum router, one module per endpoint group (meta, tree, files, thumbs, assets, catalog, docs, hygiene, git), security layer (host check, path guard, CSP, read-only), embedded UI | core | clap |
+| `crates/repograph-core` | engine, one module per concern: `config` (load, infer, zones), `scan` (walk, kinds, git file state), `refs` (`extract/` one file per RefKind, `resolve`, `index`), `hygiene` (hotspots, duplicates, usage/orphans, broken, naming, job), `catalog` (store, ops), `git` (runner, parsers), `thumbs` (cache, encode, single-flight), `api` (serde DTOs mirroring `api.ts`) | std + data crates | axum, tokio runtime setup, clap, anything HTTP |
+
+- Core modules talk through `pub` functions and DTOs, not each other's internals; `refs` does not know about `hygiene`, `hygiene` consumes `refs::index` through its public API.
+- One concern per file; a file growing past ~400 lines is split. Tests sit next to the module they cover; HTTP behaviour is tested in `repograph-server/tests`.
+
+Web (`web/src/`):
+
+| Folder | Owns | May import |
+|---|---|---|
+| `app/` | shell, routing, route/URL helpers, providers | everything below |
+| `api/` | the only code that knows endpoints: client interface, fetch + mock implementations, query hooks | `@contract` |
+| `design/` | tokens, themes, fonts, primitives (buttons, tags, size bars, stamp) | nothing app-specific |
+| `shared/` | cross-feature building blocks (file preview, media viewer, refs list, path link) | `api`, `design` |
+| `features/<name>/` | one folder per view or panel (overview, tree, assets, review, docs, git, hygiene), with its own components, hooks and styles | `api`, `design`, `shared`; never another feature |
+
+- Features reach each other only by navigating to a URL built with `app` route helpers.
+- Styles: tokens in `design/`, every feature imports its own stylesheet; no feature rules in a global stylesheet.
+- `npm run lint` enforces the import rules (ESLint `no-restricted-imports` / `import/no-restricted-paths` zones) and runs with `typecheck`.
 
 ## Scan model
 
