@@ -20,6 +20,10 @@
 - 決定：`repograph.toml`（project / zones / assets / references）定義規範；`.repograph/catalog.json` 記錄待生需求與既有資產的狀態、備註、溯源（含 Steam AI 申報欄位），以 repo 相對路徑為 key，可 git diff。
 - 理由：人與 Agent 讀同一份結構化來源，避免兩套清冊。
 
+## 引用與孤兒判定
+- 決定：資料夾指向（via_dir）與過程檔（`.tasks`、`dist` 等 ephemeral 來源）的引用一律列出供重構追蹤，但只有「非過程檔來源的精確引用」才算資產被使用；孤兒另標是否僅被資料夾或過程檔提到。
+- 否決：任何引用都算使用。理由：rogue-rpg 實測中一句提到 `prototype/` 的任務筆記就會讓整個子樹看起來都有人用，孤兒清單失去意義。
+
 ## 視覺風格
 - 決定：編輯部／工作室圖錄感（Editorial / Studio Workbench），暖紙與深石雙主題、高留白、圖錄級縮圖格線；介面文案以繁體中文為主。
 - 否決：制式後台表格、霓虹科技風。

@@ -90,11 +90,13 @@ Scanned in files whose extension is in `references.extensions` (size ≤ 2 MiB, 
 - `css_url`: `url(...)` in css and `<style>` blocks.
 - `import`: `import … from`, `import(…)`, `require(…)`, `export … from` specifiers starting with `./` or `../`. Extensionless specifiers resolve by trying `.ts .tsx .js .jsx .mjs .json` then `/index.*`.
 - `godot_res`: `res://…` resolved against the nearest ancestor directory of the source file containing `project.godot`.
-- `mention`: path-like tokens in backticks, quotes or plain text — no whitespace, contains `/` or ends with a known extension, not a URL. Kept only when it resolves; an unresolved mention is `broken` only if it ends with `/` or a known extension AND its first segment is an existing top-level entry or `.`/`..`.
+- `mention`: path-like tokens in backticks, quotes or plain text — no whitespace, contains `/` or ends with a known extension, not a URL, and not made only of `/` and `.` (e.g. `/`, `./`, `/./`, `..`). Kept only when it resolves; an unresolved mention is `broken` only if it ends with `/` or a known extension AND its first segment is an existing top-level entry or `.`/`..`. Pattern tokens (containing `<`, `>`, `{`, `}` or `*`, e.g. `art-lab/equipment-v1/keyed/<id>.png`) resolve as a mention of their longest static directory prefix (`art-lab/equipment-v1/keyed/`), keeping `raw` as written.
 
-Resolution: strip `#anchor` and `?query`; URL-decode; `scheme:` URLs (http, https, mailto, data) → `external`. Paths starting with `/` resolve against the repo root; others try the source file's directory first, then the repo root (mention only). Normalise `.`/`..`; anything escaping the root is `missing` and `broken`. A target that exists as a directory gets `target_type: "dir"`. Pure `#anchor` links target the source file itself (`target = from`). Anchor validity is not checked in V1.
+Resolution: strip `#anchor` and `?query`; URL-decode; `scheme:` URLs (http, https, mailto, data) → `external`. Paths starting with `/` (web-root absolute): when the source file sits under a directory containing `package.json` (nearest ancestor), try `<pkg>/public/<path>` then `<pkg>/<path>` (Vite/CRA public-dir convention, e.g. `prototype/src/ui/growthWeb.ts` → `'/ui/growth/vein-awake.png'` = `prototype/public/ui/growth/vein-awake.png`), then the repo root; otherwise resolve against the repo root. Other paths try the source file's directory first, then the repo root (mention only). Normalise `.`/`..`; anything escaping the root is `missing` and `broken`. A target that exists as a directory gets `target_type: "dir"`. Pure `#anchor` links target the source file itself (`target = from`). Template strings with `${…}` are pattern tokens (static directory prefix, as for mentions). Anchor validity is not checked in V1.
 
-Inbound lookup for path P (`RefHit.match`): `exact` when target == P; `via_dir` when target is an ancestor dir of P; `inside` when P is a dir and target is below P. A dir query returns all three kinds, so a whole folder can be checked before it moves.
+Inbound lookup for path P (`RefHit.match`): `exact` when target == P; `via_dir` when target is an ancestor dir of P other than the repo root (a ref to the root never makes everything "referenced"); `inside` when P is a dir and target is below P. A dir query returns all three kinds, so a whole folder can be checked before it moves.
+
+Usage (drives orphans, `Health.orphan_assets` and `ref=referenced|orphan`): a media file is **used** when it has at least one `exact` inbound ref whose source file is non-ephemeral — not a noise dir/file and not in a zone with role `ephemeral`. Folder pointers (`via_dir`) and refs from ephemeral sources (task notes, `dist/` bundles) stay visible in every refs list and in `AssetItem.inbound`, but do not make a file used: a mention of `prototype/` in a task note must not hide 3,000 unused files. `Orphan.via_dir` / `Orphan.ephemeral_refs` let the UI separate "完全無引用" from "只被資料夾或過程檔提到".
 
 ## Catalog
 
@@ -136,7 +138,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/git/blob?rev=&path=` | raw bytes | `git show rev:path`; same headers as `/api/file` |
 | GET | anything else | embedded UI | unknown non-`/api` paths serve `index.html` |
 
-`/api/assets` query (all optional, comma lists allowed): `kind` (MediaKind), `zone`, `status` (EffectiveStatus; `planned` matches nothing here — planned items come from `/api/catalog/planned`), `category`, `ref` (`referenced` | `orphan` | `duplicate`), `cleanup` (`to_clean` | `to_archive` | `any`), `include_noise` (default `1` for assets), `q` (case-insensitive substring over path, category, tags, review_note), `sort` (`path` | `size` | `mtime` | `inbound`, prefix `-` for desc; default `path`), `offset` (default 0), `limit` (default 120, max 500).
+`/api/assets` query (all optional, comma lists allowed): `kind` (MediaKind), `zone`, `status` (EffectiveStatus; `planned` matches nothing here — planned items come from `/api/catalog/planned`), `category`, `ref` (`referenced` = used, `orphan` = not used, per §Usage; `duplicate`), `cleanup` (`to_clean` | `to_archive` | `any`), `include_noise` (default `1` for assets), `q` (case-insensitive substring over path, category, tags, review_note), `sort` (`path` | `size` | `mtime` | `inbound`, prefix `-` for desc; default `path`), `offset` (default 0), `limit` (default 120, max 500).
 
 ### Thumbnails
 
@@ -167,7 +169,7 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 | `repograph tree [PATH] [--zone ID] [--depth N] [--include-noise] [--json]` | Low-noise outline for agents (below). `--json`: `CliTree`. |
 | `repograph refs TARGET [--repo PATH] [--json]` | Inbound and outbound refs for a file or dir (`RefsResponse`). Human output groups inbound by match kind, `from:line  raw`. Exit 1 when TARGET does not exist and has no inbound refs. |
 | `repograph hygiene [PATH] [--json] [--top N]` | Waits for hashing; prints hotspots, duplicate groups, orphans, broken refs, naming. `--json`: `Hygiene`. |
-| `repograph catalog list [PATH] [--status S] [--json]` | Planned items and catalogued assets. |
+| `repograph catalog list [PATH] [--status S] [--json]` | Planned items and catalogued assets. `--json`: `CatalogListing`. |
 | `repograph catalog add [PATH] --title T --target P [--category C] [--priority high\|normal\|low] [--prompt TEXT] [--used-in TEXT]` | Adds a planned item; prints its id. |
 | `repograph catalog set-status [PATH] <asset-path\|planned-id> <status> [--note TEXT]` | Updates status (and review note). |
 | `repograph init [PATH] [--print]` | Writes the inferred config to `<PATH>/repograph.toml` (refuses to overwrite), or prints it with `--print`. |

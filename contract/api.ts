@@ -198,7 +198,7 @@ export interface Ref {
   col: number; // 1-based, UTF-16 code units
   raw: string; // exactly as written (for md links: the href, anchor included)
   kind: RefKind;
-  target: string | null; // resolved repo-relative path (anchor/query stripped); null for external
+  target: string | null; // resolved repo-relative path (anchor/query stripped); null for external or when it escapes the repo root
   anchor: string | null; // "#..." part without "#"
   target_type: "file" | "dir" | "missing" | "external";
   broken: boolean; // missing AND explicit link/import/res, or a path-like mention (see API.md §References)
@@ -305,6 +305,13 @@ export interface PlannedItem extends PlannedEntry {
   fulfilled: boolean; // a file now exists at target_path
 }
 
+/** `repograph catalog list --json`: CatalogFile shape, filtered by --status, planned items carry `fulfilled`. */
+export interface CatalogListing {
+  version: 1;
+  planned: PlannedItem[];
+  assets: Record<string, AssetMeta>;
+}
+
 /** GET /api/catalog/planned */
 export interface PlannedList {
   revision: string;
@@ -383,9 +390,9 @@ export interface Hygiene {
   state: JobState;
   progress: Progress;
   hotspots: SizeEntry[]; // top 30 directories by bytes, any depth, nested dirs allowed
-  duplicates: DuplicateGroup[]; // sorted by wasted desc
+  duplicates: DuplicateGroup[]; // sorted by wasted desc; empty (0-byte) files are never duplicate candidates
   duplicate_wasted_bytes: number;
-  orphans: Orphan[]; // media with zero inbound refs (exact or via_dir)
+  orphans: Orphan[]; // media that are not "used" (API.md §Usage): no exact ref from a non-ephemeral source
   broken: Ref[]; // broken refs
   naming: NamingViolation[];
 }
@@ -403,6 +410,8 @@ export interface Orphan {
   kind: MediaKind;
   zone: string | null;
   role: ZoneRole | null;
+  via_dir: number; // folder-pointer refs covering it (target is an ancestor dir)
+  ephemeral_refs: number; // exact refs from ephemeral sources only (task notes, build output)
 }
 
 export interface NamingViolation {
