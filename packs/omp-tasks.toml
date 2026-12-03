@@ -38,7 +38,7 @@ status = ["paused"]
 
 [[units.groups]]
 id = "review"
-label = "待驗收"
+label = "待結案"
 status = ["review", "halted", "dropped"]
 
 [units.status_labels]

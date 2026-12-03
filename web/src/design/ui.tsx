@@ -53,8 +53,15 @@ export function Dialog({ title, open, onClose, children }: { title: string; open
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
-    if (open && !ref.current?.open) ref.current?.showModal();
-    if (!open && ref.current?.open) ref.current.close();
+    const dialog = ref.current;
+    if (!open || !dialog) return;
+    // Callers usually unmount the dialog instead of closing it, which skips the browser's own focus return.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (opener?.isConnected) opener.focus();
+    };
   }, [open]);
   return <dialog className="dialog" ref={ref} aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => {
     if (event.target === event.currentTarget) onClose();

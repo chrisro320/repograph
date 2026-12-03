@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, FileText } from 'lucide-react';
 import type { UnitDetail, UnitType } from '@contract';
 import { useRead } from '../../api/hooks';
-import { Empty, Loading, PageHeading } from '../../design/ui';
+import { Empty, Loading, PageHeading, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { DocumentRows } from '../../shared/DocumentRows';
 import { bytes, fullDate, kinds, number, shortDate } from '../../shared/format';
@@ -9,13 +9,18 @@ import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
 import './units.css';
 
+function UnitTitle({ title }: { title: string }) {
+  // Keep short clauses together where they fit; larger clauses can still wrap inside the card.
+  return title.split(/(?<=[：，、；。！？])|(?=[（(])/u).map((clause, i) => <span key={i}>{clause}</span>);
+}
+
 function Directory({ type }: { type: UnitType }) {
   if (!type.groups.some(group => group.units.length)) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
   return <div className="unit-directory">{type.groups.map(group => <section key={group.id} aria-label={group.label}>
     <header className="unit-section-heading"><h2>{group.label}</h2><small>{number.format(group.units.length)} 組</small></header>
     {group.units.length ? <ul className="unit-cards">{group.units.map(unit => <li key={unit.id}><a href={href('units', { type: type.id, id: unit.id })}>
-      <div className="unit-card-top"><span className="unit-status">{unit.status_label ?? unit.status ?? '未設定狀態'}</span><ArrowRight size={15} aria-hidden="true" /></div>
-      <h3>{unit.title}</h3><code>{unit.id}</code>
+      <div className="unit-card-top"><Tag className="tag-square unit-status">{unit.status_label ?? unit.status ?? '未設定狀態'}</Tag><ArrowRight size={15} aria-hidden="true" /></div>
+      <h3><UnitTitle title={unit.title} /></h3><code>{unit.id}</code>
       <div className="unit-card-bottom"><span>文件 {number.format(unit.docs)} · 媒體 {number.format(unit.media)}</span>
         <time dateTime={unit.mtime} title={fullDate.format(new Date(unit.mtime))}>更新 {shortDate.format(new Date(unit.mtime))}</time></div>
     </a></li>)}</ul> : <p className="unit-empty">這一組尚無單元。</p>}
@@ -24,10 +29,11 @@ function Directory({ type }: { type: UnitType }) {
 
 function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
   const group = type.groups.find(item => item.id === unit.group);
-  const status = unit.status_label ?? unit.status;
+  const status = unit.status_label ?? unit.status ?? '未設定狀態';
   const manifestView = unit.docs.some(doc => doc.path === unit.manifest) ? 'docs' : 'tree';
   return <>
-    <div className="unit-facts"><span className="unit-status">{status ?? '未設定狀態'}</span>{group && group.label !== status && <span>{group.label}</span>}
+    <div className="unit-facts"><Tag className="tag-square unit-status">{status}</Tag>
+      {group && group.label !== status && <span>分組：{group.label}</span>}
       <span>{number.format(unit.files)} 個檔案 · {bytes(unit.bytes)}</span><time dateTime={unit.mtime}>更新 {fullDate.format(new Date(unit.mtime))}</time></div>
     <a className="unit-manifest" href={href(manifestView, { path: unit.manifest })}><FileText size={18} aria-hidden="true" /><span><strong>開啟單元主檔</strong><code>{unit.manifest}</code></span><ArrowUpRight size={16} aria-hidden="true" /></a>
     <div className="unit-members">
@@ -55,7 +61,7 @@ export default function Units({ params, index }: { params: URLSearchParams; inde
   const unit = detail.resource.state === 'ready' ? detail.resource.data : null;
   return <section className="work-main units-page">
     {id && type && <a className="unit-back" href={href('units', { type: type.id })}><ArrowLeft size={15} aria-hidden="true" />{type.label}目錄</a>}
-    <PageHeading index={index} name={id && type ? type.label : '單元目錄'} title={id && type ? unit?.title ?? id : type?.label ?? '專案單元'} />
+    <PageHeading index={index} name={id && type ? type.label : '單元目錄'} title={unit ? <UnitTitle title={unit.title} /> : id && type ? id : type?.label ?? '專案單元'} />
     {list.resource.state === 'error' ? <Failure error={list.resource.error} retry={list.retry} /> : !types ? <Loading>讀取單元目錄…</Loading>
       : !type ? <><Empty title={typeId ? '找不到這個單元類型' : types.length ? '請選擇單元類型' : '尚未設定單元類型'} />
         {types.length > 0 && <nav className="unit-types" aria-label="單元類型">{types.map(item => <a key={item.id} href={href('units', { type: item.id })}>{item.label}<ArrowRight size={14} aria-hidden="true" /></a>)}</nav>}</>

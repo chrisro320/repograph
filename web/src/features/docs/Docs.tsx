@@ -7,12 +7,12 @@ import { href } from '../../routes';
 import { Button, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { number } from '../../shared/format';
 import { MaturityBadge } from '../../shared/DocumentRows';
-import { maturityLabels } from '../../shared/documentMaturity';
+import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { Failure } from '../../shared/ui';
 import { docAnnotations } from './annotations';
-import { DocControls, MaturityChoices } from './DocControls';
+import { DocControls } from './DocControls';
 import type { DocControlsProps } from './DocControls';
 import { DocJumps, DocShelf } from './DocShelf';
 import { groupDocuments, readMaturity } from './groups';
@@ -84,7 +84,9 @@ export default function Docs({ params, meta }: { params: URLSearchParams; meta: 
         <PageHeading index="04" name="專案書架" title="文件閱覽" />
         {index ? <>
           <p className="doc-intro">{maturity ? `${maturityLabels[maturity]} · ${number.format(index.visible)} 份文件` : `依類別與單元編排的 ${number.format(index.visible)} 份專案文件。`}</p>
-          <MaturityChoices label="依成熟度篩選" selected={maturity} counts={index.counts} onSelect={next => { window.location.hash = href('docs', { maturity: next === maturity ? null : next }); }} />
+          <div className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
+            <button type="button" key={key} aria-pressed={maturity === key} data-empty={index.counts[key] === 0 ? '' : undefined}
+              onClick={() => { window.location.hash = href('docs', { maturity: maturity === key ? null : key }); }}>{maturityLabels[key]} <small>{number.format(index.counts[key])}</small></button>)}</div>
           {!index.visible && <Empty title={maturity ? '沒有符合此成熟度的文件' : '沒有收錄的文件'}>{maturity ? <a href={href('docs')}>清除成熟度篩選</a> : '目前的專案索引沒有 Markdown 文件。'}</Empty>}
           <DocShelf key={maturity ?? 'all'} sections={index.sections} maturity={maturity} />
         </> : indexStatus}

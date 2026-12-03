@@ -83,8 +83,8 @@ function CategoryIndex({ nodes }: { nodes: TaxNode[] }) {
       }
     }}>
       {open && <><h3>{open.label}</h3><ul>
-        <li><a href={href('assets', { category: open.id })}>全部{open.label}</a></li>
-        {open.children.map(child => <li key={child.id}><a href={href('assets', { category: child.id })}>{child.label}</a></li>)}
+        <li><ArrowLink to={href('assets', { category: open.id })}>全部{open.label}</ArrowLink></li>
+        {open.children.map(child => <li key={child.id}><ArrowLink to={href('assets', { category: child.id })}>{child.label}</ArrowLink></li>)}
       </ul></>}
     </div>
   </section>;

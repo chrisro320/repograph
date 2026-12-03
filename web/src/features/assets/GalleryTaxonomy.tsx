@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Taxonomy } from '@contract';
@@ -22,15 +22,17 @@ interface Props {
   suggestion: string | undefined;
 }
 
-export function GalleryCategoryPicker({ taxonomy, value, suggestion, params }: Omit<Props, 'categories'>) {
+export function GalleryCategoryPicker({ taxonomy, value, suggestion, params, inRail }: Omit<Props, 'categories'> & { inRail?: boolean }) {
   const bySuggestion = !!suggestion || value === SUGGESTED;
   const counts = taxonomy.counts.assets;
   return <div className="gallery-category-picker"><TreePicker label={bySuggestion ? '建議類別' : '資產類別'} nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
+    inlineSearch={inRail}
     value={suggestion ?? value} filter={bySuggestion ? { bySuggestion, suggested: counts.suggested } : counts}
     onChange={id => { window.location.hash = bySuggestion && id && id !== SUGGESTED ? suggestionUrl(params, id) : categoryUrl(params, id); }} /></div>;
 }
 
 export function GalleryCategoryRail({ taxonomy, categories, params, value, suggestion }: Props) {
+  const title = useId();
   const [expanded, setExpanded] = useState(savedExpansion);
   useEffect(() => {
     const path = categories.get(suggestion ?? value ?? '');
@@ -41,26 +43,32 @@ export function GalleryCategoryRail({ taxonomy, categories, params, value, sugge
   const rows = categoryRows(taxonomy.assets, '', expanded);
   const option = (id: string | null, label: string, count: number) => <a className="category-rail-choice"
     href={categoryUrl(params, id)} aria-current={!suggestion && value === id ? 'true' : undefined}>
-    <span>{label}</span><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></a>;
-  return <nav className="category-rail" aria-label="資產類別樹">
-    <p className="kicker">分類索引</p>
-    {option(null, '全部', counts.total)}
-    {rows.map(row => <div key={row.id} className="category-rail-row" style={{ '--category-depth': row.depth } as CSSProperties}>
-      {row.expandable ? <button type="button" aria-label={`${row.expanded ? '收合' : '展開'} ${row.label}`} aria-expanded={row.expanded}
-        onClick={() => setExpanded(previous => {
-          const next = new Set(previous);
-          if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
-          return next;
-        })}>{row.expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}</button>
-        : <span aria-hidden="true" />}
-      <a href={categoryUrl(params, !suggestion && value === row.id ? null : row.id)} aria-current={!suggestion && value === row.id ? 'true' : undefined}
-        title={row.node?.note || undefined}><span>{row.label}</span><CategoryCounts node={row.node} maxLeaf={taxonomy.max_leaf} showSuggested={false} /></a>
-      {!!row.node?.suggested && <a className="category-rail-suggestion" href={suggestionUrl(params, row.id)} aria-current={suggestion === row.id ? 'page' : undefined}
-        aria-label={`${row.label}：${number.format(row.node.suggested)} 筆待確認建議`}>+{number.format(row.node.suggested)} 建議</a>}
-    </div>)}
-    {!rows.length && <p className="category-rail-empty">此專案尚未設定類別。</p>}
-    <div className="category-rail-footer">
-      {option(UNCATEGORIZED, '未分類', counts.none)}{option(SUGGESTED, '待確認建議', counts.suggested)}
+    <span className="category-rail-label" title={label}>{label}</span>
+    <span className={id === SUGGESTED ? 'category-rail-pending' : 'category-rail-confirmed'}><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span></a>;
+  return <nav className="category-rail" aria-labelledby={title}>
+    <h2 id={title}>依類別瀏覽</h2>
+    {taxonomy.assets.length > 0 && <GalleryCategoryPicker taxonomy={taxonomy} params={params} value={value} suggestion={suggestion} inRail />}
+    <div className="category-rail-tree">
+      {option(null, '全部', counts.total)}
+      {rows.length > 0 && <div className="category-rail-columns"><span>已分類</span><span>待確認</span></div>}
+      {rows.map(row => <div key={row.id} className="category-rail-row" style={{ '--category-depth': row.depth } as CSSProperties}>
+        {row.expandable && <button type="button" aria-label={`${row.expanded ? '收合' : '展開'} ${row.label}`} aria-expanded={row.expanded}
+          onClick={() => setExpanded(previous => {
+            const next = new Set(previous);
+            if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
+            return next;
+          })}>{row.expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}</button>}
+        <a className="category-rail-name" href={categoryUrl(params, !suggestion && value === row.id ? null : row.id)}
+          aria-current={!suggestion && value === row.id ? 'true' : undefined} title={row.node?.note ? `${row.label} — ${row.node.note}` : row.label}>
+          <span className="category-rail-label">{row.label}</span><CategoryCounts node={row.node} maxLeaf={taxonomy.max_leaf} showSuggested={false} /></a>
+        {!!row.node?.suggested && <a className="category-rail-suggestion" href={suggestionUrl(params, row.id)} aria-current={suggestion === row.id ? 'page' : undefined}
+          aria-label={`${row.label}：${number.format(row.node.suggested)} 件待確認建議`}>+{number.format(row.node.suggested)}</a>}
+      </div>)}
+      {!rows.length && <p className="category-rail-empty">此專案尚未設定類別。</p>}
+      <div className="category-rail-footer">
+        {option(UNCATEGORIZED, '未分類', counts.none)}
+        {taxonomy.assets.length > 0 && counts.suggested > 0 && option(SUGGESTED, '待確認建議', counts.suggested)}
+      </div>
     </div>
   </nav>;
 }

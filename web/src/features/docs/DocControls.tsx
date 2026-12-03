@@ -8,16 +8,15 @@ import { Button, Loading } from '../../design/ui';
 import { TreePicker } from '../../shared/TreePicker';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
-import { number } from '../../shared/format';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 
-export function MaturityChoices({ label, selected, counts, disabled, onSelect }: {
-  label: string; selected: MaturityKey | null; counts?: Record<MaturityKey, number>; disabled?: boolean; onSelect: (value: MaturityKey) => void;
+function MaturityChoices({ label, selected, disabled, onSelect }: {
+  label: string; selected: MaturityKey; disabled: boolean; onSelect: (value: MaturityKey) => void;
 }) {
   return <div role="group" aria-label={label} className="doc-maturity-options">{maturityKeys.map(key =>
     <button type="button" key={key} data-maturity={key} aria-pressed={selected === key} disabled={disabled} onClick={() => onSelect(key)}>
-      <i aria-hidden="true" />{maturityLabels[key]}{counts && <small>{number.format(counts[key])}</small>}
+      <i aria-hidden="true" />{maturityLabels[key]}
     </button>)}</div>;
 }
 

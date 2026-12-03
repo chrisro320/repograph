@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import type { TaxNode } from '@contract';
 import { number } from './format';
-import { ALL_CATEGORIES, categoryPath, categoryRows, indexCategories, matchingText, pickerChange, pickerKey, SUGGESTED, UNCATEGORIZED } from './taxonomy';
+import { ALL_CATEGORIES, categoryPath, categoryRows, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, SUGGESTED, UNCATEGORIZED } from './taxonomy';
 import type { CategoryRow } from './taxonomy';
 
 const all: CategoryRow = { id: ALL_CATEGORIES, label: '所有類別', depth: 0, parent: null };
@@ -17,6 +17,7 @@ interface Props {
   clearable?: boolean;
   filter?: { none?: number; suggested: number; bySuggestion?: boolean };
   placeholder?: string;
+  inlineSearch?: boolean;
 }
 
 function Highlight({ text, needle }: { text: string; needle: string }) {
@@ -37,7 +38,7 @@ export function CategoryCounts({ node, count, maxLeaf, parenthesized, showSugges
   </span>;
 }
 
-export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, filter, placeholder = all.label }: Props) {
+export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, filter, placeholder = all.label, inlineSearch }: Props) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -51,28 +52,28 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   const index = useMemo(() => indexCategories(nodes), [nodes]);
   const needle = term.trim().toLocaleLowerCase();
   const branch = categoryRows(nodes, needle, expanded, collapsed);
-  const fixed: CategoryRow[] = filter ? [
+  const shortcuts: CategoryRow[] = !needle && filter ? [
     { id: UNCATEGORIZED, label: filter.bySuggestion ? '未提出類別變更' : '未分類', count: filter.none, depth: 0, parent: null },
     { id: SUGGESTED, label: '待確認建議', count: filter.suggested, depth: 0, parent: null },
   ] : [];
-  const rows = [...(clearable ? [all] : []), ...branch, ...fixed];
-  const firstMatch = needle ? branch.find(row => row.label.toLocaleLowerCase().includes(needle) || row.id.includes(needle)) : null;
+  const { head, tail, rows } = pickerOptions(branch, needle, clearable ? all : null, shortcuts);
+  const firstMatch = needle ? branch.find(row => row.label.toLocaleLowerCase().includes(needle) || row.id.toLocaleLowerCase().includes(needle)) : null;
   const activeId = rows.some(row => row.id === active) ? active : firstMatch?.id ?? rows[0]?.id;
   const rowId = (row: string) => `${id}-${encodeURIComponent(row)}`;
   const selection = value === SUGGESTED ? '待確認建議'
     : value === UNCATEGORIZED && filter?.bySuggestion ? '未提出類別變更' : value ? categoryPath(index, value) : placeholder;
 
-  function show() {
+  function show(text = '') {
     if (disabled) return;
-    setTerm('');
+    setTerm(text);
     setCollapsed(new Set());
-    setActive(value ?? ALL_CATEGORIES);
+    setActive(text ? '@search' : value ?? ALL_CATEGORIES);
     setExpanded(previous => new Set([...previous, ...(index.get(value ?? '') ?? []).slice(0, -1).map(crumb => crumb.id)]));
     setOpen(true);
   }
   function close(restoreFocus: boolean) {
     setOpen(false);
-    if (restoreFocus) trigger.current?.focus();
+    if (restoreFocus) (inlineSearch ? input : trigger).current?.focus();
   }
   function select(row: string) {
     if (disabled || (!clearable && row === ALL_CATEGORIES)) return;
@@ -124,6 +125,10 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
 
   function useKey(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) { event.preventDefault(); show(); }
+      return;
+    }
     const action = activeId === undefined ? event.key === 'Escape' ? { kind: 'close' as const } : null : pickerKey(event.key, rows, activeId);
     if (!action && !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
@@ -137,44 +142,51 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     }
   }
 
-  const renderRow = (row: CategoryRow) => <div role="treeitem" className="taxonomy-picker-row" key={row.id} id={rowId(row.id)}
-    aria-level={row.depth + 1} aria-selected={(value ?? ALL_CATEGORIES) === row.id}
-    aria-expanded={row.expandable ? row.expanded : undefined} data-active={activeId === row.id || undefined} data-node={!!row.node}
-    title={row.node?.note || undefined} style={{ '--category-depth': row.depth } as CSSProperties}
-    onPointerDown={event => event.preventDefault()} onClick={() => select(row.id)}>
-    {row.node && (row.expandable ? <span className="taxonomy-picker-chevron" aria-hidden="true" onClick={event => {
-      event.stopPropagation(); setActive(row.id); expand(row.id, !row.expanded);
-    }}>{row.expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span> : <span className="taxonomy-picker-chevron" />)}
-    <span className="taxonomy-picker-label"><Highlight text={row.label} needle={needle} />
-      {row.node && needle && !row.label.toLocaleLowerCase().includes(needle) && row.id.includes(needle) && <small><Highlight text={row.id} needle={needle} /></small>}</span>
-    <CategoryCounts node={filter?.bySuggestion ? undefined : row.node} count={filter?.bySuggestion ? row.node?.suggested ?? row.count : row.count}
-      maxLeaf={maxLeaf} parenthesized={!row.node} />
-  </div>;
+  const renderRow = (row: CategoryRow) => {
+    const rowLabel = inlineSearch && needle && row.node ? categoryPath(index, row.id) : row.label;
+    return <div role="treeitem" className="taxonomy-picker-row" key={row.id} id={rowId(row.id)}
+      aria-level={row.depth + 1} aria-selected={(value ?? ALL_CATEGORIES) === row.id}
+      aria-expanded={row.expandable ? row.expanded : undefined} data-active={activeId === row.id || undefined} data-node={!!row.node}
+      title={row.node?.note || undefined} style={{ '--category-depth': row.depth } as CSSProperties}
+      onPointerDown={event => event.preventDefault()} onClick={() => select(row.id)}>
+      {row.node && (row.expandable ? <span className="taxonomy-picker-chevron" aria-hidden="true" onClick={event => {
+        event.stopPropagation(); setActive(row.id); expand(row.id, !row.expanded);
+      }}>{row.expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span> : <span className="taxonomy-picker-chevron" />)}
+      <span className="taxonomy-picker-label"><Highlight text={rowLabel} needle={needle} />
+        {row.node && needle && !rowLabel.toLocaleLowerCase().includes(needle) && row.id.includes(needle) && <small><Highlight text={row.id} needle={needle} /></small>}</span>
+      <CategoryCounts node={filter?.bySuggestion ? undefined : row.node} count={filter?.bySuggestion ? row.node?.suggested ?? row.count : row.count}
+        maxLeaf={maxLeaf} parenthesized={!row.node} />
+    </div>;
+  };
+  const search = <input ref={input} role="combobox" aria-label={`搜尋${label}`} aria-expanded={open && !disabled} aria-controls={open ? `${id}-tree` : undefined}
+    aria-haspopup="tree" disabled={disabled} aria-activedescendant={open && activeId !== undefined ? rowId(activeId) : undefined}
+    placeholder={inlineSearch ? '搜尋類別…' : '搜尋名稱或類別 ID'} value={open ? term : ''} onKeyDown={useKey}
+    onClick={inlineSearch && !open ? () => show() : undefined} onChange={event => {
+      if (!open) { show(event.target.value); return; }
+      setTerm(event.target.value); setCollapsed(new Set()); setActive('@search');
+    }} />;
   return <div className="taxonomy-picker" ref={root} onBlur={event => {
     if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) setOpen(false);
   }}>
     <div className="taxonomy-picker-controls">
-      <button type="button" ref={trigger} aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined}
-        className="taxonomy-picker-trigger" aria-label={`${label}：${selection}`} title={selection}
-        aria-haspopup="tree" aria-expanded={open && !disabled} aria-controls={`${id}-tree`} onClick={() => { if (!disabled) open ? close(true) : show(); }}
-        onKeyDown={event => {
-          if (disabled || event.nativeEvent.isComposing) return;
-          if (clearable && value !== null && ['Backspace', 'Delete'].includes(event.key)) { event.preventDefault(); select(ALL_CATEGORIES); }
-          else if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); show(); }
-        }}><span>{selection}</span><ChevronDown size={14} aria-hidden="true" /></button>
+      {inlineSearch ? <label className="taxonomy-picker-inline"><Search size={16} aria-hidden="true" />{search}</label>
+        : <button type="button" ref={trigger} aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined}
+          className="taxonomy-picker-trigger" aria-label={`${label}：${selection}`} title={selection}
+          aria-haspopup="tree" aria-expanded={open && !disabled} aria-controls={`${id}-tree`} onClick={() => { if (!disabled) open ? close(true) : show(); }}
+          onKeyDown={event => {
+            if (disabled || event.nativeEvent.isComposing) return;
+            if (clearable && value !== null && ['Backspace', 'Delete'].includes(event.key)) { event.preventDefault(); select(ALL_CATEGORIES); }
+            else if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); show(); }
+          }}><span>{selection}</span><ChevronDown size={14} aria-hidden="true" /></button>}
       {clearable && value !== null && <button type="button" disabled={disabled} className="taxonomy-picker-clear" aria-label={`清除${label}`} title={`清除${label}`}
         onClick={() => select(ALL_CATEGORIES)}><X size={15} aria-hidden="true" /></button>}
     </div>
     {open && !disabled && <div className="taxonomy-picker-popup" ref={popover} popover="manual">
-      <label className="taxonomy-picker-search"><Search size={16} aria-hidden="true" />
-        <input ref={input} role="combobox" aria-label={`搜尋${label}`} aria-expanded="true" aria-controls={`${id}-tree`} aria-haspopup="tree"
-          aria-activedescendant={activeId === undefined ? undefined : rowId(activeId)} placeholder="搜尋名稱或類別 ID" value={term} onKeyDown={useKey}
-          onChange={event => { setTerm(event.target.value); setCollapsed(new Set()); setActive('@search'); }} />
-      </label>
+      {!inlineSearch && <label className="taxonomy-picker-search"><Search size={16} aria-hidden="true" />{search}</label>}
       <div role="tree" id={`${id}-tree`} aria-label={label} className="taxonomy-picker-tree">
-        {clearable && <div className="taxonomy-picker-fixed">{renderRow(all)}</div>}
+        {head && <div className="taxonomy-picker-fixed">{renderRow(head)}</div>}
         <div className="taxonomy-picker-branch">{branch.length ? branch.map(renderRow) : <p role="status">{needle ? '沒有符合搜尋的類別。' : '此專案尚未設定類別。'}</p>}</div>
-        {!!fixed.length && <div className="taxonomy-picker-fixed taxonomy-picker-bottom">{fixed.map(renderRow)}</div>}
+        {!!tail.length && <div className="taxonomy-picker-fixed taxonomy-picker-bottom">{tail.map(renderRow)}</div>}
       </div>
     </div>}
   </div>;

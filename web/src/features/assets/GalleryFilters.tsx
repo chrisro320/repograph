@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
-import { deferFilterEdit, navigateFilters } from './galleryRoutes';
+import type { Taxonomy } from '@contract';
+import { number } from '../../shared/format';
+import { deferFilterEdit, galleryUrl, navigateFilters } from './galleryRoutes';
 
 export function FilterSelect({ name, label, all, value, choices }: { name: string; label: string; all: string; value: string; choices: Record<string, string> }) {
   return <label className="gallery-field">{label}<select aria-label={label} value={value} onChange={e => navigateFilters(name === 'ref' ? { ref: e.target.value, orphan: null } : { [name]: e.target.value })}>
@@ -32,4 +34,17 @@ export function FilterText({ initial }: { initial: string }) {
       }} onCompositionStart={() => { composing.current = true; cancel.current?.(); }} onCompositionEnd={event => { composing.current = false; commit(event.currentTarget.value); }}
       onKeyDown={event => { if (event.key === 'Enter' && !composing.current) commit(value, true); }} />
   </label>;
+}
+
+export function GalleryTags({ tags, selected = [], params }: { tags: Taxonomy['tags']; selected?: string[]; params: URLSearchParams }) {
+  const available = tags.filter(tag => tag.count > 0);
+  if (!available.length) return null;
+  return <nav className="gallery-tag-shortcuts" aria-label="標籤篩選（多選取交集）">
+    <span>標籤</span>{available.map(tag => {
+      const active = selected.includes(tag.id);
+      const next = active ? selected.filter(id => id !== tag.id) : [...selected, tag.id];
+      return <a key={tag.id} href={galleryUrl(params, { tag: next.join(',') })} aria-current={active ? 'true' : undefined}
+        title={`${active ? '移除' : '篩選'}標籤：${tag.label}`}>{tag.label} <small>全倉 {number.format(tag.count)}</small></a>;
+    })}
+  </nav>;
 }

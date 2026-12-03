@@ -5,7 +5,7 @@ import type { AssetMeta, AssetPage, Meta, PlannedList, TaxNode, ZoneSummary } fr
 import { useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { ContactImage } from '../../shared/previews';
-import { Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
@@ -14,7 +14,7 @@ import { indexCategories, SUGGESTED } from '../../shared/taxonomy';
 import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
-import { FilterSelect, FilterText } from './GalleryFilters';
+import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { CategoryBreadcrumb, GalleryCategoryPicker, GalleryCategoryRail, suggestionUrl } from './GalleryTaxonomy';
 import { GallerySuggestions } from './GallerySuggestions';
 import { galleryUrl, navigateFilters } from './galleryRoutes';
@@ -25,6 +25,7 @@ import './gallery.css';
 const emptyZones: ZoneSummary[] = [];
 const emptyCategories: TaxNode[] = [];
 const clearFilters = Object.fromEntries(filterKeys.map(key => [key, null]));
+const wholeGallery = new URLSearchParams();
 
 export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; params: URLSearchParams;
   review: ComponentType<{ path: string; writable: boolean; onClose: () => void; onSaved: (path: string, value: AssetMeta, revision: string, stamped: boolean) => void }>;
@@ -49,15 +50,16 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const taxonomy = taxonomyResult.resource.state === 'ready' ? taxonomyResult.resource.data : null;
   const nodes = taxonomy?.assets ?? emptyCategories;
   const categories = useMemo(() => indexCategories(nodes), [nodes]);
-  const category = query.category?.length ? query.category.join(',') : query.suggested ? SUGGESTED : null;
-  const categoryCrumbs = query.category?.length === 1 && !query.suggested && !query.suggestion ? categories.get(query.category[0]) : undefined;
+  const suggestionMode = !!(query.suggestion || query.suggested);
+  const pendingSuggestions = taxonomy?.counts.assets.suggested ?? 0;
+  const category = query.suggested ? SUGGESTED : query.category?.length ? query.category.join(',') : null;
+  const categoryCrumbs = query.category?.length === 1 && !suggestionMode ? categories.get(query.category[0]) : undefined;
   let branch: TaxNode | undefined;
   let children = nodes;
   for (const crumb of categoryCrumbs ?? []) {
     branch = children.find(node => node.id === crumb.id);
     children = branch?.children ?? emptyCategories;
   }
-  const alternative = branch?.count === 0 && branch.suggested > 0 && query.status?.join(',') !== 'planned' ? branch : undefined;
   const shelf = useRead('assets', [{ status: ['in_review'], include_noise: false, limit: 4 }]);
   const emptyShelf = catalog?.items.length === 0 && shelf.resource.state === 'ready' && shelf.resource.data.total === 0;
   const showOrphans = !!query.ref?.includes('orphan');
@@ -77,10 +79,6 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   }, [orphanEntries]);
   const group = params.get('orphan');
   const orphanClass = showOrphans && (group === 'silent' || group === 'indirect') ? group : null;
-  const proposal = useRead('assets', alternative && !orphanClass && (filters.length > 1 || query.q)
-    ? [{ ...query, category: undefined, suggestion: alternative.id, limit: 1 }] : null);
-  const suggestionCount = !alternative || orphanClass ? 0 : filters.length === 1 && !query.q ? alternative.suggested
-    : proposal.resource.state === 'ready' ? proposal.resource.data.total : 0;
   const selected = params.get('path') || '';
   const planId = params.get('plan') || '';
   const plan = planId ? catalog?.items.find(item => item.id === planId) : null;
@@ -107,14 +105,18 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       <PageHeading index="03" name="素材圖錄" title="資產畫廊" tools={<>
         {!drawer && <button type="button" className="button quiet shelf-toggle" aria-expanded={shelfOpen}
           aria-controls="gallery-bookmarks" onClick={() => setShelfOpen(open => !open)}><Bookmark size={15} aria-hidden="true" />審閱書籤</button>}
-        <button type="button" className="button primary add-plan-button"
+        <button type="button" className="button add-plan-button"
           disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
           onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} />新增待生圖片需求</button>
       </>} />
       <div className="gallery-command">
-        <div className="asset-quick" aria-label="瀏覽狀態">{[['', '全部館藏'], ['in_review', '待審'], ['planned', '待生']].map(([value, label]) =>
-          <button type="button" key={label} className={(query.status?.join(',') ?? '') === value ? 'active' : ''} aria-pressed={(query.status?.join(',') ?? '') === value}
-            onClick={() => navigateFilters({ status: value })}>{label}</button>)}</div>
+        <nav className="filter-options" aria-label="瀏覽狀態">{[['', '全部館藏'], ['in_review', '待審'], ['planned', '待生']].map(([value, label]) =>
+          <a key={label} href={galleryUrl(params, { status: value, suggested: null, suggestion: null })}
+            aria-current={!suggestionMode && (query.status?.join(',') ?? '') === value ? 'page' : undefined}>{label}</a>)}
+          {nodes.length > 0 && pendingSuggestions > 0 &&
+            <a href={galleryUrl(params, { status: null, category: null, suggestion: null, suggested: '1' })}
+              aria-current={suggestionMode ? 'page' : undefined}>待確認建議 <small>{number.format(pendingSuggestions)}</small></a>}
+        </nav>
         <div className="asset-query"><FilterText initial={query.q ?? ''} />
           <button type="button" className={`button filter-trigger${showFilters ? ' active' : ''}`} aria-expanded={showFilters} aria-controls="gallery-filters" onClick={() => setShowFilters(v => !v)}>
             <SlidersHorizontal size={16} />篩選{filters.length > 0 && <span>{filters.length}</span>}</button>
@@ -139,21 +141,16 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
         {taxonomy && <GalleryCategoryRail taxonomy={taxonomy} categories={categories} params={params} value={category} suggestion={query.suggestion} />}
         <div className="gallery-grid">
           <CategoryBreadcrumb value={category} suggestion={query.suggestion} categories={categories} params={params} />
-          {!!taxonomy?.tags.length && <nav className="gallery-tag-shortcuts" aria-label="標籤篩選（多選取交集）">
-            <span>標籤</span>{taxonomy.tags.map(tag => {
-              const tags = query.tag ?? [];
-              const active = tags.includes(tag.id);
-              const next = active ? tags.filter(id => id !== tag.id) : [...tags, tag.id];
-              return <a key={tag.id} href={galleryUrl(params, { tag: next.join(',') })} aria-current={active ? 'true' : undefined}
-                title={`${active ? '移除' : '篩選'}標籤：${tag.label}`}>{tag.label} <small>全倉 {number.format(tag.count)}</small></a>;
-            })}
-          </nav>}
+          {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
           {orphanClass && !orphans ? (hygiene.resource.state === 'loading' && <Loading>讀取孤立素材分類…</Loading>) :
             <GalleryWall key={filterKey} tools={tools} query={query} plans={plans} orphanClass={orphanClass} orphanGroups={orphans?.paths ?? null} stamp={stamp}
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null}
-              suggestedAlternative={alternative && suggestionCount > 0 ? { count: suggestionCount, href: suggestionUrl(params, alternative.id) } : null}
-              suggestionTools={<GallerySuggestions query={query} groups={orphans?.paths ?? null} orphan={orphanClass} categories={categories} revision={catalog?.revision ?? null} writable={writable} />}
+              suggestionTools={suggestionMode
+                ? <GallerySuggestions query={query} groups={orphans?.paths ?? null} orphan={orphanClass} categories={categories} revision={catalog?.revision ?? null} writable={writable} />
+                : branch && branch.suggested > 0 ? <ArrowLink to={suggestionUrl(wholeGallery, branch.id)}>
+                  另有 {number.format(branch.suggested)} 件建議歸入{branch.label}，前往審閱
+                </ArrowLink> : null}
               revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法加入清理籃。` : null}
               selected={selected || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin} />}
         </div>

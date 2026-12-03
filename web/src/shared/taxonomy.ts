@@ -74,6 +74,11 @@ export function categoryRows(nodes: readonly TaxNode[], needle: string, expanded
   return rows;
 }
 
+export function pickerOptions(branch: CategoryRow[], needle: string, all: CategoryRow | null, shortcuts: CategoryRow[]) {
+  if (needle) return { head: null, tail: [], rows: branch };
+  return { head: all, tail: shortcuts, rows: [...(all ? [all] : []), ...branch, ...shortcuts] };
+}
+
 export function pickerChange(id: string): string | null { return id || null; }
 
 export type PickerAction = { kind: 'move' | 'select' | 'expand' | 'collapse'; id: string } | { kind: 'close' };

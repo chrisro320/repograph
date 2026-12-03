@@ -14,17 +14,30 @@ export interface CardStamp { path: string; revision: string; status: EffectiveSt
 interface Navigation { href: string; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement> }
 interface Choice { picked: boolean; disabled: boolean; toggle: (range: boolean) => void }
 
+function CategoryBadge({ categories, category, suggested, unknown }: {
+  categories: CategoryIndex; category: string | null | undefined; suggested?: boolean; unknown?: boolean;
+}) {
+  const path = category === undefined ? '待確認建議' : categoryPath(categories, category);
+  const leaf = category ? categories.get(category)?.at(-1)?.label ?? path : path;
+  const prefix = suggested && category ? '建議：' : '';
+  const full = `${prefix}${path}${unknown ? '（已不在目前的類別樹）' : ''}`;
+  return <span className={`plate-category${suggested ? ' plate-suggested' : ''}`} title={full}>
+    <span aria-hidden="true">{unknown ? '⚠ ' : ''}{prefix}{leaf}</span><span className="visually-hidden">{full}</span>
+  </span>;
+}
+
 export function AssetPlate({ asset, stamp, navigation, choice, categories, reviewFields }: {
   asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; choice: Choice | null; categories: CategoryIndex; reviewFields: ReviewField[];
 }) {
   const id = useId();
   const reason = asset.protect.length ? `受保護：${protectionText(asset.protect, reviewFields)}` : null;
-  const category = categoryPath(categories, asset.category);
+  const classification = `${id}-classification`;
+  const description = reason ? `${id} ${classification}` : classification;
   const proposed = asset.suggestion?.category;
-  const proposal = proposed ? proposed !== asset.category && `建議：${categoryPath(categories, proposed)}` : asset.suggestion && '待確認建議';
+  const showProposal = !!asset.suggestion && (!proposed || proposed !== asset.category);
   const rule = asset.category_source === 'rule';
   const body = <>
-    <span className="plate-image">
+    <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`}>
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} />
         : <span className="media-token">{asset.kind === 'model' ? <Box size={35} strokeWidth={1.3} /> : <AudioLines size={35} strokeWidth={1.3} />}<span>{kindOptions[asset.kind]}</span></span>}
       {asset.kind === 'video' && <span className="plate-film"><Film size={15} />影片</span>}
@@ -38,26 +51,26 @@ export function AssetPlate({ asset, stamp, navigation, choice, categories, revie
     {choice && reason ? <span className="plate-details plate-protected" title={reason}>{reason}</span>
       : <span className="plate-details"><span className={`plate-status status-${asset.status}`}><i />{statusOptions[asset.status]}</span><span>{asset.ext.toUpperCase()} · {bytes(asset.size)}</span>
         {asset.dup_group ? <Layers3 size={13} aria-label="重複素材" /> : asset.inbound > 0 ? <Link2 size={13} aria-label={`${asset.inbound} 筆引用`} /> : null}</span>}
-    <span className="plate-classification">
-      {(asset.category !== null || !proposal) && <span className="plate-category-row">
-        <span className="plate-category" title={asset.category_unknown ? '這個類別已不在目前的類別樹' : category}>{asset.category_unknown ? '⚠ ' : ''}{category}</span>
+    <span className="plate-classification" id={classification}>
+      {(asset.category !== null || !showProposal) && <span className="plate-category-row">
+        <CategoryBadge categories={categories} category={asset.category} unknown={asset.category_unknown} />
         {rule && <span className="plate-category-source">依規則判定</span>}
       </span>}
-      {(proposal || asset.suggestion?.needs_vision) && <span className="plate-category-row">
-        {proposal && <span className="plate-category plate-suggested" title={proposal}>{proposal}</span>}
+      {(showProposal || asset.suggestion?.needs_vision) && <span className="plate-category-row">
+        {showProposal && <CategoryBadge categories={categories} category={proposed ?? undefined} suggested />}
         {asset.suggestion?.needs_vision && <span className="plate-vision">需看圖</span>}
       </span>}
     </span>
   </>;
   return <article role="listitem" className="plate">
     {choice ? <button type="button" className="plate-link" data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
-      aria-describedby={reason ? id : undefined} disabled={choice.disabled} onClick={event => choice.toggle(event.shiftKey)} onKeyDown={event => {
+      aria-describedby={description} disabled={choice.disabled} onClick={event => choice.toggle(event.shiftKey)} onKeyDown={event => {
         if (event.shiftKey && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           if (!event.repeat) choice.toggle(true);
         }
       }}>{body}</button> : <a className="plate-link" href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}
-        aria-label={`審閱 ${asset.name}`} aria-describedby={reason ? id : undefined}>{body}</a>}
+        aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
   </article>;
 }
 
@@ -65,7 +78,7 @@ export function PlannedPlate({ plan, navigation, selecting, categories }: { plan
   const body = <><span className="plate-image planned-image"><FilePlus2 size={27} strokeWidth={1.3} /><b>待生</b><code>{plan.id}</code></span>
     <span className="plate-name" title={plan.title}>{plan.title}</span>
     <span className="plate-details"><span>{selecting ? '需求單不列入選取' : plan.fulfilled ? '已產出檔案' : '尚未產出'}</span><FileImage size={13} aria-hidden="true" /></span>
-    <span className="plate-classification"><span className="plate-category">{categoryPath(categories, plan.category)}</span></span></>;
+    <span className="plate-classification"><CategoryBadge categories={categories} category={plan.category} /></span></>;
   return <article role="listitem" className="plate planned-plate">
     {selecting ? <button type="button" className="plate-link" disabled aria-label={`待生需求「${plan.title}」不列入選取`}>{body}</button>
       : <a className="plate-link" href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}>{body}</a>}

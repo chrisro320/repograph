@@ -1,18 +1,19 @@
 import { deepEqual, equal } from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TaxNode } from '@contract';
-import { ALL_CATEGORIES, categoryMatches, categoryPath, categoryRows, indexCategories, matchingText, pickerChange, pickerKey, SUGGESTED, UNCATEGORIZED } from '../src/shared/taxonomy';
+import { ALL_CATEGORIES, categoryMatches, categoryPath, categoryRows, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, SUGGESTED, UNCATEGORIZED } from '../src/shared/taxonomy';
 
 function node(id: string, label: string, children: TaxNode[] = []): TaxNode {
   return { id, label, children, count: 2, suggested: 1, note: '', oversized: false };
 }
 const nodes = [node('building', '建築', [node('building/tower', '塔樓'), node('building/home', '民宅')]), node('props', '道具')];
-const rows = (open: string[] = [], needle = '', collapsed: string[] = []) => [
-  { id: ALL_CATEGORIES, label: '所有類別', parent: null, depth: 0 },
-  ...categoryRows(nodes, needle, new Set(open), new Set(collapsed)),
+const all = { id: ALL_CATEGORIES, label: '所有類別', parent: null, depth: 0 };
+const shortcuts = [
   { id: UNCATEGORIZED, label: '未分類', parent: null, depth: 0 },
   { id: SUGGESTED, label: '待確認建議', parent: null, depth: 0 },
 ];
+const rows = (open: string[] = [], needle = '', collapsed: string[] = []) =>
+  pickerOptions(categoryRows(nodes, needle, new Set(open), new Set(collapsed)), needle, all, shortcuts).rows;
 
 test('label or full ID matches keep their ancestors and highlight the matching portion', () => {
   for (const needle of ['塔', 'tower']) {
@@ -31,11 +32,20 @@ test('arrow traversal, expand/collapse, Home/End, Enter and Escape work over vis
   deepEqual(pickerKey('ArrowRight', rows(['building']), 'building'), { kind: 'move', id: 'building/tower' });
   deepEqual(pickerKey('ArrowLeft', rows(['building']), 'building/tower'), { kind: 'move', id: 'building' });
   deepEqual(pickerKey('ArrowLeft', rows([], '塔'), 'building'), { kind: 'collapse', id: 'building' });
-  deepEqual(rows([], '塔', ['building']).map(row => row.id), ['', 'building', '_none', SUGGESTED]);
+  deepEqual(rows([], '塔', ['building']).map(row => row.id), ['building']);
   deepEqual(pickerKey('Home', rows(), 'building'), { kind: 'move', id: ALL_CATEGORIES });
   deepEqual(pickerKey('End', rows(), 'building'), { kind: 'move', id: SUGGESTED });
   deepEqual(pickerKey('Enter', rows(), 'building'), { kind: 'select', id: 'building' });
   deepEqual(pickerKey('Escape', rows(), 'building'), { kind: 'close' });
+});
+
+test('search arrow traversal never falls through to global shortcuts, which return when cleared', () => {
+  const matches = rows([], '塔樓');
+  deepEqual(matches.map(row => row.id), ['building', 'building/tower']);
+  deepEqual(pickerKey('ArrowDown', matches, 'building/tower'), { kind: 'move', id: 'building/tower' });
+  deepEqual(pickerKey('Enter', matches, 'building/tower'), { kind: 'select', id: 'building/tower' });
+  deepEqual(rows([], '無符合項目'), []);
+  deepEqual(rows().map(row => row.id), [ALL_CATEGORIES, 'building', 'props', UNCATEGORIZED, SUGGESTED]);
 });
 
 test('clear emits null while selecting a parent filters only its subtree', () => {

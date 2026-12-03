@@ -23,9 +23,9 @@ import { SelectionBar } from './SelectionBar';
 const empty = { items: [] as AssetItem[], total: 0 };
 
 export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
-  categories, reviewFields, tools, suggestionTools, tagClearHref, suggestedAlternative }: {
+  categories, reviewFields, tools, suggestionTools, tagClearHref }: {
   tools: ReactNode; suggestionTools: ReactNode; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
-  tagClearHref: string | null; suggestedAlternative: { count: number; href: string } | null;
+  tagClearHref: string | null;
   query: AssetQuery; plans: PlannedItem[]; orphanClass: OrphanClass | null; orphanGroups: OrphanGroups;
   stamp: CardStamp | null; selected: string; assetUrl: (path: string) => string; planUrl: (id: string) => string;
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
@@ -73,9 +73,15 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     if (hasNext && !loadingNext && errorNext == null && lastRow >= rows - 2) more();
   }, [hasNext, loadingNext, errorNext, lastRow, rows, more]);
 
+  const suggestionMode = !!(query.suggested || query.suggestion);
+  const suggestions = suggestionTools && <div className="gallery-suggestion-tools">{suggestionTools}</div>;
+
   return <div className="wall-host">
-    <div className="wall-caption"><span>圖版索引</span>
+    {suggestionMode && suggestions}
+    <div className="wall-caption">{!suggestionMode && <>
+      <span className="wall-title">圖版索引</span>
       <span aria-live="polite">{page ? `${number.format(orphanClass ? shown.length : page.total)} 件媒體${orphanClass && hasNext ? '已載入' : ''}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '正在編目…'}</span>
+    </>}
       {tools}
       <button type="button" className="selection-toggle" data-selection={state.draft ? 'cancel' : 'enter'}
         aria-expanded={!!state.draft} aria-controls={state.draft ? 'gallery-selection' : undefined}
@@ -83,15 +89,13 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         onClick={() => state.draft ? selection.reset() : selection.enter(revision)}>
         {state.draft ? <><X size={15} />取消選取</> : <><ListChecks size={16} />選取素材</>}</button>
     </div>
-    <div className="gallery-suggestion-tools">{suggestionTools}</div>
+    {!suggestionMode && suggestions}
     <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} reviewFields={reviewFields}
       collect={() => void selection.collect(query, orphanClass, orphanGroups)} clear={() => selection.clear()}
       submit={() => void selection.submit(readonlyReason === null, revision)} dismiss={selection.reset} />
     <div className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版，捲動以載入更多">
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資產…</Loading>)}
-      {page?.total === 0 && suggestedAlternative && <Empty title={`這一類還沒有已確認的素材，有 ${number.format(suggestedAlternative.count)} 筆建議等你確認`}>
-        <a className="gallery-empty-link" href={suggestedAlternative.href}>查看這一類的待確認建議</a></Empty>}
-      {page && !plates && !hasNext && (page.total !== 0 || !suggestedAlternative) && (tagClearHref
+      {page && !plates && !hasNext && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
       <div className="plate-wall" role="list" style={{ height: grid.getTotalSize(), '--cols': columns, '--plate-gap': `${gap}px`, '--plate-height': `${height}px` } as CSSProperties}>

@@ -38,8 +38,9 @@ test('protected media always expose every reason and keep review links only in b
   for (const html of [make(null), make(false), make(true)]) {
     assert.match(html, /data-selection="lock"/);
     assert.ok(html.includes(`aria-label="受保護：${protectionText(asset.protect, reviewFields)}"`));
-    const description = html.match(/aria-describedby="([^"]+)"/)?.[1];
+    const [description, category] = html.match(/aria-describedby="([^"]+)"/)?.[1].split(' ') ?? [];
     assert.ok(description && html.includes(`id="${description}" class="plate-lock-note">受保護：${protectionText(asset.protect, reviewFields)}`));
+    assert.ok(category && html.includes(`class="plate-classification" id="${category}"`));
     assert.match(html, /<img\b/);
   }
   assert.match(make(null), /<a [^>]*href="#\/assets\?path=/);
@@ -65,17 +66,18 @@ test('media cards distinguish rule results, different proposals, missing categor
   assert.doesNotMatch(proposedOnly, /未分類/);
   const both = render({ ...asset, category: 'building', category_source: 'rule', suggestion });
   assert.equal((both.match(/class="plate-category(?:[" ])/g) ?? []).length, 2);
-  assert.match(both, /class="plate-category"[^>]*>建築</);
+  assert.match(both, /class="plate-category"[^>]*><span aria-hidden="true">建築</);
   assert.match(both, /依規則判定/);
-  assert.match(both, /class="plate-category plate-suggested"[^>]*>建議：建築 › 塔樓/);
+  assert.match(both, /class="plate-category plate-suggested" title="建議：建築 › 塔樓"><span aria-hidden="true">建議：塔樓<\/span><span class="visually-hidden">建議：建築 › 塔樓<\/span>/);
   assert.match(both, /class="plate-vision">需看圖/);
   const unchanged = render({ ...asset, category: suggestion.category, suggestion });
   assert.doesNotMatch(unchanged, /plate-suggested/);
+  assert.match(unchanged, /class="plate-category" title="建築 › 塔樓"><span aria-hidden="true">塔樓<\/span><span class="visually-hidden">建築 › 塔樓<\/span>/);
   assert.match(unchanged, /需看圖/);
   assert.match(render({ ...asset, category: 'removed', category_unknown: true, suggestion }), /⚠ removed/);
   assert.match(render({ ...asset, suggestion: { ...suggestion, category: null } }), />待確認建議</);
-  assert.match(render({ ...asset, category: 'building' }), /class="plate-category"[^>]*>建築</);
-  assert.match(render(asset), /class="plate-category"[^>]*>未分類</);
+  assert.match(render({ ...asset, category: 'building' }), /class="plate-category"[^>]*><span aria-hidden="true">建築</);
+  assert.match(render(asset), /class="plate-category"[^>]*><span aria-hidden="true">未分類</);
 });
 
 test('even a fulfilled demand remains a disabled, non-navigating demand card during selection', () => {

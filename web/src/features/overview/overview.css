@@ -51,12 +51,11 @@
 :where(.overview-feature) .overview-category-list button svg { flex: none; }
 :where(.overview-feature) .overview-category-list button[aria-expanded='true'] { color: var(--accent); background: var(--accent-wash); font-weight: 650; }
 :where(.overview-feature) .overview-category-list button[aria-expanded='true'] svg { transform: rotate(90deg); }
-:where(.overview-feature) .overview-category-list > :hover, :where(.overview-feature) .overview-category-panel a:hover { color: var(--accent); }
+:where(.overview-feature) .overview-category-list > :hover { color: var(--accent); }
 :where(.overview-feature) .overview-category-panel { margin-block-start: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--panel); border-inline-start: 2px solid var(--accent); }
 :where(.overview-feature) .overview-category-panel h3 { margin-block-end: 3px; font-size: var(--sm); font-weight: 650; color: var(--accent); }
-:where(.overview-feature) .overview-category-panel ul { display: flex; flex-wrap: wrap; gap: 2px var(--space-3); list-style: none; margin: 0; padding: 0; font-size: var(--sm); }
-:where(.overview-feature) .overview-category-panel a { display: block; padding-block: 4px; overflow-wrap: anywhere; }
-:where(.overview-feature) .overview-category-panel a:hover { text-decoration: underline; text-underline-offset: .2em; }
+:where(.overview-feature) .overview-category-panel ul { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); list-style: none; margin: 0; padding: 0; }
+:where(.overview-feature) .overview-category-panel .arrow-link { min-block-size: 30px; overflow-wrap: anywhere; }
 @media (max-width: 1180px) {
   :where(.overview-feature) .toc { --toc-columns: minmax(0, 1fr) 76px 72px 30px 16px; --toc-gap: 8px; }
   :where(.overview-feature) .toc-primary { gap: 6px; }

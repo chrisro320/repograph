@@ -41,7 +41,7 @@
 .docs-page .doc-maturity-options button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px var(--space-2); background: transparent; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--sm); }
 .docs-page .doc-maturity-options button:hover:not(:disabled) { border-color: var(--line-strong); }
 .docs-page .doc-maturity-options button[aria-pressed='true'] { background: var(--wash); border-color: var(--subtle); font-weight: 600; }
-.docs-page .doc-maturity-options small, .docs-page .doc-source { color: var(--muted); font-size: var(--xs); }
+.docs-page .doc-source { color: var(--muted); font-size: var(--xs); }
 .docs-page .doc-maturity-options i { width: 7px; height: 7px; background: var(--subtle); border-radius: 50%; }
 .docs-page .doc-maturity-options [data-maturity='discussing'] i { background: var(--torch); }
 .docs-page .doc-maturity-options [data-maturity='settled'] i { background: var(--ok); }
