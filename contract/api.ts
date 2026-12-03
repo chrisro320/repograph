@@ -1,0 +1,509 @@
+// Repograph HTTP/CLI JSON contract — single source of truth for every JSON shape.
+// Rust serde structs mirror these types field-for-field (snake_case, same names).
+// Conventions:
+//   - Paths are repo-relative POSIX strings without leading "./" or "/" ("" = repo root).
+//   - Dates are ISO 8601 strings in UTC ("2026-12-03T08:00:00Z").
+//   - Sizes are bytes (number). Optional fields are `null`, never omitted.
+// Semantics, endpoints and errors: see ./API.md.
+
+// ───────────────────────── shared enums ─────────────────────────
+
+export type ZoneRole =
+  | "canonical"
+  | "production"
+  | "experiment"
+  | "code"
+  | "tool"
+  | "ephemeral"
+  | "archive";
+
+export type AgentPolicy = "read_first" | "read_on_demand" | "write_here" | "ignore_by_default";
+
+/** Media/file kind derived from extension (see API.md §Kinds). */
+export type FileKind =
+  | "image"
+  | "model"
+  | "video"
+  | "audio"
+  | "doc"
+  | "code"
+  | "data"
+  | "other";
+
+export type MediaKind = "image" | "model" | "video" | "audio";
+
+/** Status stored in the catalog. */
+export type AssetStatus = "planned" | "draft" | "in_review" | "approved" | "rejected" | "archived";
+
+/** Status shown for a real file: catalog status, or "unreviewed" when it has no catalog entry. */
+export type EffectiveStatus = AssetStatus | "unreviewed";
+
+export type Cleanup = "to_clean" | "to_archive";
+
+export type Priority = "high" | "normal" | "low";
+
+export type DocGroup = "canonical" | "spec" | "proposal" | "archive" | "other";
+
+export type ConfigSource = "repo" | "external" | "inferred";
+
+export type JobState = "pending" | "running" | "ready" | "error";
+
+// ───────────────────────── meta ─────────────────────────
+
+/** GET /api/meta — never waits for the scan. */
+export interface Meta {
+  version: string;
+  repo_root: string; // absolute path on disk
+  repo_name: string;
+  read_only: boolean;
+  config_source: ConfigSource;
+  config_path: string | null; // absolute; null when inferred
+  catalog_path: string; // absolute
+  catalog_writable: boolean; // false when read_only or the file/dir is not writable
+  cache_dir: string; // absolute
+  scan: ScanStatus;
+  hygiene: Progress;
+  git_available: boolean;
+}
+
+export interface ScanStatus {
+  state: JobState;
+  files: number;
+  bytes: number;
+  duration_ms: number | null;
+  error: string | null;
+}
+
+export interface Progress {
+  state: JobState;
+  done: number;
+  total: number;
+  error: string | null;
+}
+
+// ───────────────────────── overview ─────────────────────────
+
+export type KindCounts = Record<FileKind, number>;
+
+/** Counts by effective status; "planned" counts planned catalog items. */
+export type StatusCounts = Record<EffectiveStatus, number>;
+
+/** GET /api/overview */
+export interface Overview {
+  project: {
+    name: string;
+    description: string;
+    key_docs: KeyDoc[];
+  };
+  totals: {
+    files: number;
+    bytes: number;
+    kinds: KindCounts;
+  };
+  zones: ZoneSummary[]; // config order; unzoned files are reported under id "_unzoned"
+  health: Health;
+  catalog: {
+    planned: number;
+    planned_fulfilled: number;
+    by_status: StatusCounts; // over media files + planned items
+  };
+  git: GitSummary | null;
+}
+
+export interface KeyDoc {
+  path: string;
+  title: string; // first markdown H1, else file name
+  exists: boolean;
+}
+
+export interface ZoneSummary {
+  id: string;
+  label: string;
+  role: ZoneRole;
+  agent_policy: AgentPolicy;
+  description: string;
+  paths: string[]; // prefixes
+  inferred: boolean;
+  files: number;
+  bytes: number;
+  kinds: KindCounts;
+  review_todo: number; // media in zone with status in_review + planned items targeting the zone
+}
+
+export interface Health {
+  hygiene_state: JobState; // fields below are null until "ready"
+  broken_refs: number;
+  duplicate_groups: number | null;
+  duplicate_wasted_bytes: number | null;
+  orphan_assets: number;
+  naming_violations: number;
+  bloat: SizeEntry[]; // top 3 directories by bytes
+}
+
+export interface SizeEntry {
+  path: string;
+  bytes: number;
+  files: number;
+  zone: string | null;
+  role: ZoneRole | null;
+}
+
+// ───────────────────────── tree ─────────────────────────
+
+/** GET /api/tree?path=&include_noise= — one directory level, dirs first then by name. */
+export interface TreeResponse {
+  path: string;
+  children: TreeNode[];
+}
+
+export interface TreeNode {
+  name: string;
+  path: string;
+  type: "dir" | "file";
+  size: number; // aggregated for dirs
+  files: number | null; // dirs: recursive file count
+  kind: FileKind | null; // files only
+  zone: string | null;
+  role: ZoneRole | null;
+  noise: boolean; // noise dir/file or ephemeral / ignore_by_default zone
+  git: GitFileState | null;
+  has_children: boolean;
+}
+
+export type GitFileState = "tracked" | "untracked" | "ignored";
+
+// ───────────────────────── files & refs ─────────────────────────
+
+/** GET /api/text?path= — text preview, capped at 512 KiB. */
+export interface TextFile {
+  path: string;
+  content: string;
+  truncated: boolean;
+  language: string; // "markdown" | "typescript" | "gdscript" | "json" | ... | "plaintext"
+  size: number;
+}
+
+export type RefKind =
+  | "md_link" // [text](target)
+  | "md_image" // ![alt](target)
+  | "html_attr" // src= / href=
+  | "css_url" // url(...)
+  | "import" // import/require/export-from specifier starting with ./ or ../
+  | "godot_res" // res://path resolved against the nearest project.godot dir
+  | "mention"; // path-like string in backticks/quotes/plain text
+
+export interface Ref {
+  from: string; // source file path
+  line: number; // 1-based
+  col: number; // 1-based, UTF-16 code units
+  raw: string; // exactly as written (for md links: the href, anchor included)
+  kind: RefKind;
+  target: string | null; // resolved repo-relative path (anchor/query stripped); null for external
+  anchor: string | null; // "#..." part without "#"
+  target_type: "file" | "dir" | "missing" | "external";
+  broken: boolean; // missing AND explicit link/import/res, or a path-like mention (see API.md §References)
+}
+
+export type RefMatch =
+  | "exact" // ref targets the queried path
+  | "via_dir" // ref targets an ancestor directory of the queried path
+  | "inside"; // queried path is a dir; ref targets something inside it
+
+export interface RefHit extends Ref {
+  match: RefMatch;
+}
+
+/** GET /api/refs?path= and `repograph refs --json` */
+export interface RefsResponse {
+  path: string;
+  type: "file" | "dir" | "missing";
+  inbound: RefHit[]; // sorted by from, line
+  outbound: Ref[]; // refs written in the file (dir: in any file inside it)
+}
+
+// ───────────────────────── assets & catalog ─────────────────────────
+
+/** GET /api/assets — paged media list. */
+export interface AssetPage {
+  total: number;
+  offset: number;
+  items: AssetItem[];
+}
+
+export interface AssetItem {
+  path: string;
+  name: string;
+  kind: MediaKind;
+  ext: string; // lowercase, no dot
+  size: number;
+  mtime: string;
+  zone: string | null;
+  width: number | null; // images only, from header
+  height: number | null;
+  status: EffectiveStatus;
+  category: string | null; // catalog value, else category_rules inference
+  tags: string[];
+  cleanup: Cleanup | null;
+  inbound: number; // inbound ref count incl. via_dir
+  dup_group: string | null; // sha256 hex of the duplicate group once hygiene is ready
+  has_provenance: boolean;
+}
+
+/** GET /api/asset?path= */
+export interface AssetDetail extends AssetItem {
+  meta: AssetMeta | null;
+  refs: RefHit[]; // inbound
+  duplicates: string[]; // other paths with identical content
+  git_last: CommitBrief | null; // last commit touching the file
+}
+
+export interface Provenance {
+  tool: string; // 生成工具
+  model: string; // 模型與版本
+  prompt: string; // 完整 Prompt
+  seed: string; // string to keep large/opaque seeds exact
+  ref_ids: string; // 參考圖編號
+  human_edit_note: string; // 人工校修說明
+  steam_ai_disclose: boolean; // 是否進正式版申報
+}
+
+/** Catalog entry for an existing file (key = repo-relative path). */
+export interface AssetMeta {
+  status: AssetStatus;
+  category: string | null;
+  review_note: string;
+  tags: string[];
+  cleanup: Cleanup | null;
+  provenance: Provenance | null;
+  updated_at: string;
+}
+
+/** Planned (not yet produced) asset. */
+export interface PlannedEntry {
+  id: string; // "pl-" + 8 lowercase hex, server-generated
+  title: string;
+  category: string | null;
+  target_path: string; // where the file is expected to land
+  used_in_hint: string;
+  prompt_brief: string;
+  priority: Priority;
+  status: AssetStatus; // "planned" until produced; may move like any asset
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** On-disk `.repograph/catalog.json` (pretty JSON, 2-space indent, keys sorted, trailing newline). */
+export interface CatalogFile {
+  version: 1;
+  planned: PlannedEntry[]; // ordered by created_at
+  assets: Record<string, AssetMeta>;
+}
+
+/** API view of a planned item. */
+export interface PlannedItem extends PlannedEntry {
+  fulfilled: boolean; // a file now exists at target_path
+}
+
+/** GET /api/catalog/planned */
+export interface PlannedList {
+  revision: string;
+  items: PlannedItem[];
+}
+
+export interface PlannedInput {
+  title: string;
+  category?: string | null;
+  target_path: string;
+  used_in_hint?: string;
+  prompt_brief?: string;
+  priority?: Priority;
+  note?: string;
+}
+
+/** PATCH /api/catalog/planned/:id — any subset of PlannedInput plus status. */
+export type PlannedPatch = Partial<PlannedInput> & { status?: AssetStatus };
+
+/** PATCH /api/catalog/asset?path= — fields present are replaced; provenance replaces as a whole. */
+export interface AssetMetaPatch {
+  status?: AssetStatus;
+  category?: string | null;
+  review_note?: string;
+  tags?: string[];
+  cleanup?: Cleanup | null;
+  provenance?: Provenance | null;
+}
+
+export interface WriteResult<T> {
+  revision: string; // new catalog revision
+  item: T;
+}
+
+// ───────────────────────── docs ─────────────────────────
+
+/** GET /api/docs */
+export interface DocList {
+  docs: DocSummary[];
+}
+
+export interface DocSummary {
+  path: string;
+  title: string;
+  group: DocGroup;
+  zone: string | null;
+  size: number;
+  mtime: string;
+  headings: number;
+  outbound: number;
+  broken: number;
+}
+
+/** GET /api/doc?path= */
+export interface DocDetail {
+  path: string;
+  title: string;
+  group: DocGroup;
+  markdown: string;
+  headings: Heading[];
+  links: Ref[]; // outbound refs of this file, all kinds
+  inbound: RefHit[];
+}
+
+export interface Heading {
+  level: number; // 1-6
+  text: string;
+  slug: string; // GitHub-style slug (keeps CJK)
+  line: number;
+}
+
+// ───────────────────────── hygiene ─────────────────────────
+
+/** GET /api/hygiene and `repograph hygiene --json`. Lists are complete (UI pages client-side). */
+export interface Hygiene {
+  state: JobState;
+  progress: Progress;
+  hotspots: SizeEntry[]; // top 30 directories by bytes, any depth, nested dirs allowed
+  duplicates: DuplicateGroup[]; // sorted by wasted desc
+  duplicate_wasted_bytes: number;
+  orphans: Orphan[]; // media with zero inbound refs (exact or via_dir)
+  broken: Ref[]; // broken refs
+  naming: NamingViolation[];
+}
+
+export interface DuplicateGroup {
+  hash: string; // sha256 hex
+  size: number; // per copy
+  paths: string[]; // sorted
+  wasted: number; // size * (paths.length - 1)
+}
+
+export interface Orphan {
+  path: string;
+  size: number;
+  kind: MediaKind;
+  zone: string | null;
+  role: ZoneRole | null;
+}
+
+export interface NamingViolation {
+  path: string;
+  zone: string;
+  rule: string;
+}
+
+// ───────────────────────── git ─────────────────────────
+
+export interface CommitBrief {
+  sha: string;
+  short: string;
+  author: string;
+  date: string;
+  subject: string;
+}
+
+/** GET /api/git/summary */
+export interface GitSummary {
+  branch: string | null; // null when detached
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  head: CommitBrief | null; // null in an empty repo
+  changed: number; // tracked files with changes
+  untracked: number;
+}
+
+/** GET /api/git/status */
+export interface GitStatus {
+  changes: ChangeEntry[];
+}
+
+export interface ChangeEntry {
+  path: string;
+  old_path: string | null;
+  status: "added" | "modified" | "deleted" | "renamed" | "untracked" | "conflicted" | "typechange";
+  staged: boolean; // change present in the index
+  kind: FileKind;
+}
+
+/** GET /api/git/log?limit=&skip=&path= */
+export interface GitLog {
+  commits: LogEntry[];
+  has_more: boolean;
+}
+
+export interface LogEntry extends CommitBrief {
+  files_changed: number;
+  insertions: number;
+  deletions: number;
+}
+
+/** GET /api/git/commit?sha= */
+export interface CommitDetail extends LogEntry {
+  body: string;
+  parents: string[];
+  files: CommitFile[];
+}
+
+export interface CommitFile {
+  path: string;
+  old_path: string | null;
+  status: "added" | "modified" | "deleted" | "renamed" | "copied" | "typechange";
+  additions: number | null; // null for binary
+  deletions: number | null;
+  binary: boolean;
+  kind: FileKind;
+}
+
+/** Revision side of a diff; rev "WORKTREE" means the working tree (read via /api/file). */
+export interface DiffSide {
+  rev: string;
+  path: string;
+}
+
+/** GET /api/git/diff?path=&rev= (rev = "WORKTREE" or a commit sha) */
+export interface FileDiff {
+  path: string;
+  rev: string;
+  kind: FileKind;
+  binary: boolean;
+  before: DiffSide | null; // null when added
+  after: DiffSide | null; // null when deleted
+  diff: string; // unified diff text; "" when binary
+  truncated: boolean; // diff capped at 1 MiB
+}
+
+// ───────────────────────── errors ─────────────────────────
+
+export type ErrorCode =
+  | "bad_request"
+  | "bad_path"
+  | "not_found"
+  | "read_only"
+  | "conflict"
+  | "scanning"
+  | "git_unavailable"
+  | "internal";
+
+export interface ApiError {
+  error: { code: ErrorCode; message: string };
+}

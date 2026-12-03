@@ -1,0 +1,189 @@
+# Repograph V1 contract
+
+Shared by the Rust backend (`src/`, crate `repograph`) and the web UI (`web/`). JSON shapes live in [`api.ts`](api.ts); this file holds endpoints, semantics and rules. Product choices: [`../DECISIONS.md`](../DECISIONS.md).
+
+## Layout
+
+| Path | Owner | Contents |
+|---|---|---|
+| `Cargo.toml`, `src/` | backend | single binary crate `repograph` (Axum server + CLI) |
+| `web/` | UI | React + Vite + TypeScript app; `web/dist/` is the build output embedded into the binary |
+| `contract/` | main | this file and `api.ts` (UI imports types via the `@contract` alias) |
+| `presets/` | main | external configs, e.g. `presets/rogue-rpg.toml` |
+
+- The binary embeds `web/dist/` (rust-embed, `allow_missing`); without a UI build it serves a plain page saying the UI is not built.
+- Dev: backend on `127.0.0.1:7878`; `cd web && npm run dev` serves on 5173 and proxies `/api` to 7878. `VITE_MOCK=1` makes the UI use local fixtures instead.
+
+## Scan model
+
+- Walk the repo once at startup (parallel), in the background; the server listens immediately. `.gitignore` is NOT honoured — ignored trees such as `.tasks/` must be visible; every file gets `git: tracked | untracked | ignored` from `git ls-files`.
+- `scan.exclude`: names or repo-relative prefixes skipped entirely (default `.git`, `node_modules`, `target`, `__pycache__`, `.venv`).
+- Noise: dirs named in `scan.noise_dirs` (default `dist`, `build`, `.godot`, `.import`, `.next`, `.cache`, `.turbo`, `coverage`) and files matching `scan.noise_files` globs (default `*.import`, `*.uid`, `*.pyc`, `*.md5`, `.DS_Store`) plus anything in an `ephemeral` or `ignore_by_default` zone have `noise: true`. Noise stays in every count and hygiene list; only tree views hide it by default.
+- Data endpoints wait for the initial scan (up to 30 s, then `503 scanning`). `/api/meta` never waits. `POST /api/rescan` re-walks the repo and restarts hygiene; allowed in read-only mode because it writes nothing to the repo.
+- Hygiene (hashing, orphans, naming) runs after the scan as a background job with `Progress`; endpoints return partial data with `state != "ready"` instead of blocking.
+
+## Kinds
+
+| Kind | Extensions |
+|---|---|
+| image | png jpg jpeg webp gif bmp tga svg avif |
+| model | glb gltf fbx obj blend |
+| video | mp4 webm mov m4v |
+| audio | wav mp3 ogg flac m4a |
+| doc | md markdown |
+| code | ts tsx js jsx mjs cjs mts gd rs py cs html css scss sh |
+| data | json toml yaml yml csv tscn tres cfg txt po |
+| other | everything else |
+
+Media = image, model, video, audio.
+
+## Zones
+
+- A zone owns repo-relative path prefixes (`"docs/art"` owns `docs/art` and everything below; `"DECISIONS.md"` owns one file). The longest matching prefix wins, so nested zones carve out of parents. Files matching no zone get zone `null` and are summarised under id `_unzoned`.
+- Without a config file, zones are inferred: each top-level directory becomes a zone (`inferred: true`). Role by name: `docs`/`doc` → canonical + read_first; `archive*`/`old` → archive + ignore_by_default; `.tasks`/`tmp`/`temp`/`.cache`/`dist`/`build`/`out` → ephemeral + ignore_by_default; `tools`/`scripts`/`bin` → tool + read_on_demand; `src`/`app`/`lib`/`packages`/a dir containing `package.json`, `Cargo.toml` or `project.godot` → code + write_here; dirs where media is the majority of files → production + read_on_demand; anything else → experiment + read_on_demand. Root-level files form zone `root` (canonical, read_first).
+
+## `repograph.toml`
+
+Looked up at `<repo>/repograph.toml`; `--config <file>` overrides (source `external`). All tables optional.
+
+```toml
+[project]
+name = "My game"                 # default: repo dir name
+description = ""
+key_docs = ["DECISIONS.md", "docs/art/art-bible.md"]
+
+[scan]
+exclude = [".git", "node_modules"]          # replaces the default list when present
+noise_dirs = ["dist", ".godot"]             # replaces the default list when present
+noise_files = ["*.import", "*.uid"]         # replaces the default list when present
+
+[zones.docs]                                # table order = display order
+label = "設計文件"
+paths = ["docs"]
+role = "canonical"                           # ZoneRole
+agent_policy = "read_first"                  # AgentPolicy
+description = "權威規格與決策"
+naming_rule = '^([a-z0-9][a-z0-9._-]*|README\.md)$'   # optional regex on file names directly owned by the zone
+
+[assets]
+categories = ["concept", "ui", "icon", "character", "building", "monster", "vfx", "environment", "model_3d", "video", "audio"]
+category_rules = [ { prefix = "docs/art/ui-kit", category = "ui" } ]   # longest prefix wins; catalog value overrides
+
+[references]
+extensions = ["md", "ts", "tsx", "js", "mjs", "html", "css", "json", "toml", "gd", "tscn", "tres"]
+
+[docs]                                       # DocGroup by prefix, longest prefix wins; default "other"
+canonical = ["DECISIONS.md", "docs/gdd"]
+spec = ["docs/levels"]
+proposal = ["docs/proposals"]
+archive = ["docs/archive"]
+```
+
+Inferred doc groups when `[docs]` is absent: `key_docs` and root-level `*.md` → canonical; path segment `archive` → archive; `proposal(s)`/`brief(s)`/`rfc` → proposal; `spec(s)`/`gdd`/`design` → spec; else other. Unknown keys are ignored with a warning on stderr; invalid regex or enum values fail startup with the file and key named.
+
+## References
+
+Scanned in files whose extension is in `references.extensions` (size ≤ 2 MiB, UTF-8 lossy). Extraction per `RefKind`:
+
+- `md_link` / `md_image`: inline links and images, plus reference-style definitions; skipped inside fenced code blocks.
+- `html_attr`: `src`, `href`, `poster`, `data-src` attribute values in html/md/tsx/jsx.
+- `css_url`: `url(...)` in css and `<style>` blocks.
+- `import`: `import … from`, `import(…)`, `require(…)`, `export … from` specifiers starting with `./` or `../`. Extensionless specifiers resolve by trying `.ts .tsx .js .jsx .mjs .json` then `/index.*`.
+- `godot_res`: `res://…` resolved against the nearest ancestor directory of the source file containing `project.godot`.
+- `mention`: path-like tokens in backticks, quotes or plain text — no whitespace, contains `/` or ends with a known extension, not a URL. Kept only when it resolves; an unresolved mention is `broken` only if it ends with `/` or a known extension AND its first segment is an existing top-level entry or `.`/`..`.
+
+Resolution: strip `#anchor` and `?query`; URL-decode; `scheme:` URLs (http, https, mailto, data) → `external`. Paths starting with `/` resolve against the repo root; others try the source file's directory first, then the repo root (mention only). Normalise `.`/`..`; anything escaping the root is `missing` and `broken`. A target that exists as a directory gets `target_type: "dir"`. Pure `#anchor` links target the source file itself (`target = from`). Anchor validity is not checked in V1.
+
+Inbound lookup for path P (`RefHit.match`): `exact` when target == P; `via_dir` when target is an ancestor dir of P; `inside` when P is a dir and target is below P. A dir query returns all three kinds, so a whole folder can be checked before it moves.
+
+## Catalog
+
+- Default `<repo>/.repograph/catalog.json`; `--catalog <file>` overrides. A missing file reads as empty and is created on first write (parent dirs created).
+- `revision` = first 16 hex chars of sha256 of the file bytes (`"empty"` when absent). Write requests MAY send `If-Match: <revision>`; mismatch → `409 conflict` with the current revision in the message.
+- Writes: lock, re-read, apply, write to a temp file in the same dir, fsync, rename. Output is pretty JSON (2-space indent), object keys sorted, trailing newline; `planned` ordered by `created_at`.
+- Effective status of a media file: its `assets[path].status`, else `"unreviewed"`. Category: catalog value, else `category_rules`, else `null`.
+- A planned item is `fulfilled` when a file exists at `target_path`; its card links to that file. Producing the file does not move the planned entry automatically.
+
+## HTTP API
+
+Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/json`. Query `path` values are repo-relative.
+
+| Method | Path | Returns | Notes |
+|---|---|---|---|
+| GET | `/api/meta` | `Meta` | never waits |
+| POST | `/api/rescan` | `Meta` | |
+| GET | `/api/overview` | `Overview` | |
+| GET | `/api/tree?path=&include_noise=0` | `TreeResponse` | one level |
+| GET | `/api/file?path=` | raw bytes | mime by extension, HTTP Range, `ETag` |
+| GET | `/api/thumb?path=&w=320` | image | see Thumbnails |
+| GET | `/api/text?path=` | `TextFile` | `415` for binary files |
+| GET | `/api/refs?path=` | `RefsResponse` | file or dir |
+| GET | `/api/assets?…` | `AssetPage` | see filters |
+| GET | `/api/asset?path=` | `AssetDetail` | |
+| GET | `/api/catalog/planned` | `PlannedList` | |
+| POST | `/api/catalog/planned` | `WriteResult<PlannedItem>` | body `PlannedInput`, `201` |
+| PATCH | `/api/catalog/planned/:id` | `WriteResult<PlannedItem>` | body `PlannedPatch` |
+| DELETE | `/api/catalog/planned/:id` | `{ "revision": string }` | |
+| PATCH | `/api/catalog/asset?path=` | `WriteResult<AssetMeta>` | body `AssetMetaPatch`; creates the entry (status default `in_review`) |
+| GET | `/api/docs` | `DocList` | |
+| GET | `/api/doc?path=` | `DocDetail` | |
+| GET | `/api/hygiene` | `Hygiene` | |
+| GET | `/api/git/summary` | `GitSummary` | `501 git_unavailable` when not a git repo |
+| GET | `/api/git/status` | `GitStatus` | |
+| GET | `/api/git/log?limit=50&skip=0&path=` | `GitLog` | limit ≤ 200; `path` limits to a file or dir |
+| GET | `/api/git/commit?sha=` | `CommitDetail` | |
+| GET | `/api/git/diff?path=&rev=WORKTREE` | `FileDiff` | `rev` = `WORKTREE` (vs HEAD) or a sha (vs first parent) |
+| GET | `/api/git/blob?rev=&path=` | raw bytes | `git show rev:path`; same headers as `/api/file` |
+| GET | anything else | embedded UI | unknown non-`/api` paths serve `index.html` |
+
+`/api/assets` query (all optional, comma lists allowed): `kind` (MediaKind), `zone`, `status` (EffectiveStatus; `planned` matches nothing here — planned items come from `/api/catalog/planned`), `category`, `ref` (`referenced` | `orphan` | `duplicate`), `cleanup` (`to_clean` | `to_archive` | `any`), `include_noise` (default `1` for assets), `q` (case-insensitive substring over path, category, tags, review_note), `sort` (`path` | `size` | `mtime` | `inbound`, prefix `-` for desc; default `path`), `offset` (default 0), `limit` (default 120, max 500).
+
+### Thumbnails
+
+- `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate, resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size.
+- SVG: served as-is. Models, audio: `404`. Video: poster frame via `ffmpeg` when it is on `PATH`, else `404`; the UI falls back to a typed placeholder.
+- Cache: `<cache_dir>/thumbs/<first 2 hex>/<sha256(path|size|mtime|w)>.<ext>`; `cache_dir` = `$XDG_CACHE_HOME/repograph/<repo-name>-<8 hex of sha256(repo_root)>` (default `~/.cache/…`). Generation runs on a bounded blocking pool (CPU count); concurrent requests for the same key share one job. Response `Cache-Control: private, max-age=31536000, immutable` because the key includes mtime/size (the UI appends `&v=<mtime>`).
+
+### Errors
+
+`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `503 scanning`, `501 git_unavailable`, `500 internal`.
+
+### Security
+
+- Bind `127.0.0.1` only (flag `--host` exists but warns on non-loopback).
+- Every `path`: reject absolute paths, backslashes, NUL, and `..` segments that leave the root (`400 bad_path`); resolve under the root, canonicalise, and reject if the canonical path is outside the canonical root (symlink escape → `400 bad_path`). Excluded paths (`scan.exclude`) and `.git/` are `404`.
+- Raw responses (`/api/file`, `/api/git/blob`, SVG thumbs) send `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`, so repo HTML/SVG can never run script in the app origin.
+- Requests whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` get `403` (DNS rebinding). Write methods additionally require `Content-Type: application/json` and, when an `Origin` header is present, that it matches the host (CSRF).
+- `--read-only`: every POST/PATCH/DELETE except `/api/rescan` → `403 read_only`; the catalog file is never opened for writing. Nothing ever writes inside the repo except the catalog at its configured path; thumbnails and caches live in `cache_dir`.
+- Git runs as `git -C <root> …` with fixed argument vectors (`--` before paths, revs validated as `WORKTREE`, 4–40 hex chars, or `HEAD`), `GIT_OPTIONAL_LOCKS=0`, and never with a shell.
+
+## CLI
+
+Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` defaults to the current directory. `--json` prints the matching `api.ts` type; human output is plain text without color when stdout is not a TTY.
+
+| Command | Behaviour |
+|---|---|
+| `repograph serve [PATH] [--port 7878] [--host 127.0.0.1] [--read-only] [--no-open]` | Starts the server (next free port if taken), prints the URL, opens the browser unless `--no-open`. |
+| `repograph tree [PATH] [--zone ID] [--depth N] [--include-noise] [--json]` | Low-noise outline for agents (below). `--json`: `CliTree`. |
+| `repograph refs TARGET [--repo PATH] [--json]` | Inbound and outbound refs for a file or dir (`RefsResponse`). Human output groups inbound by match kind, `from:line  raw`. Exit 1 when TARGET does not exist and has no inbound refs. |
+| `repograph hygiene [PATH] [--json] [--top N]` | Waits for hashing; prints hotspots, duplicate groups, orphans, broken refs, naming. `--json`: `Hygiene`. |
+| `repograph catalog list [PATH] [--status S] [--json]` | Planned items and catalogued assets. |
+| `repograph catalog add [PATH] --title T --target P [--category C] [--priority high\|normal\|low] [--prompt TEXT] [--used-in TEXT]` | Adds a planned item; prints its id. |
+| `repograph catalog set-status [PATH] <asset-path\|planned-id> <status> [--note TEXT]` | Updates status (and review note). |
+| `repograph init [PATH] [--print]` | Writes the inferred config to `<PATH>/repograph.toml` (refuses to overwrite), or prints it with `--print`. |
+
+`repograph tree` output rules (target: ≤ 500 lines on a repo of ~8k files):
+
+- Header line: repo name, total size, file count. One block per zone in config order with `role · agent_policy`, size, file count and description.
+- Zones with role `ephemeral` or policy `ignore_by_default`, and noise dirs, print one summary line (`… hidden: 1.7 GB · 2,699 files`) unless `--include-noise`.
+- Inside a directory: subdirectories first; a directory whose files are mostly media collapses to one line with counts by extension and size (`ui-kit/  143 files · 96 MB · 120 png, 23 jpg`); docs and code files list by name up to 12 per directory, then `… +N more (ext counts)`.
+- `--depth` defaults to 3 below each zone root.
+
+```ts
+// `repograph tree --json`
+interface CliTree { repo: string; bytes: number; files: number; zones: CliZone[] }
+interface CliZone { id: string; label: string; role: ZoneRole; agent_policy: AgentPolicy; description: string;
+                    paths: string[]; bytes: number; files: number; hidden: boolean; root: CliDir[] }
+interface CliDir  { path: string; bytes: number; files: number; collapsed: boolean;
+                    ext_counts: Record<string, number>; listed_files: string[]; more_files: number; dirs: CliDir[] }
+```

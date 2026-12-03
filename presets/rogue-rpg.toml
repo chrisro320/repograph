@@ -1,0 +1,185 @@
+# External Repograph config for /mnt/data/Projects/game/rogue-rpg (V1: read-only inspection).
+# Usage: repograph serve /mnt/data/Projects/game/rogue-rpg --config presets/rogue-rpg.toml \
+#          --catalog ~/.local/share/repograph/rogue-rpg/catalog.json --read-only
+
+[project]
+name = "血蝕症 rogue-rpg"
+description = "Godot 塔防 Roguelike：設計文件、美術實驗、TS 原型與 Godot 主工程"
+key_docs = ["DECISIONS.md", "docs/art/art-bible.md", "docs/gdd/README.md", "docs/gdd/06-chapter1-spec.md"]
+
+[scan]
+exclude = [".git", "node_modules", "__pycache__"]
+noise_dirs = ["dist", ".godot", ".import"]
+noise_files = ["*.import", "*.uid", "*.pyc", "*.md5", "*.ctex"]
+
+[zones.root]
+label = "根目錄決策"
+paths = ["DECISIONS.md", ".gitignore"]
+role = "canonical"
+agent_policy = "read_first"
+description = "全專案決策紀錄，任何改動前先讀"
+
+[zones.gdd]
+label = "遊戲設計文件"
+paths = ["docs/gdd"]
+role = "canonical"
+agent_policy = "read_first"
+description = "GDD 子集 01–06 與建築、英雄裝備目錄"
+naming_rule = '^([a-z0-9][a-z0-9._-]*|README\.md)$'
+
+[zones.art-docs]
+label = "美術規範"
+paths = ["docs/art"]
+role = "canonical"
+agent_policy = "read_first"
+description = "art-bible 與特效手冊：視覺資產唯一一致性規範"
+
+[zones.style-reference]
+label = "風格參考"
+paths = ["docs/art/style-reference"]
+role = "canonical"
+agent_policy = "read_on_demand"
+description = "art-bible 指向的定調參考圖"
+
+[zones.ui-kit]
+label = "UI 套件"
+paths = ["docs/art/ui-kit", "docs/art/icon"]
+role = "production"
+agent_policy = "read_on_demand"
+description = "UI 元件、圖示與生成腳本"
+
+[zones.review-batch]
+label = "美術審稿批次"
+paths = ["docs/art/review-batch"]
+role = "production"
+agent_policy = "read_on_demand"
+description = "主視覺、立繪、劇情靜幀等待審批次"
+
+[zones.story-levels]
+label = "劇情與關卡"
+paths = ["docs/story", "docs/levels"]
+role = "canonical"
+agent_policy = "read_on_demand"
+description = "劇情設定與關卡文件"
+
+[zones.proposals]
+label = "提案與簡報"
+paths = ["docs/proposals", "docs/briefs"]
+role = "experiment"
+agent_policy = "read_on_demand"
+description = "尚未併入 GDD 的提案與外包簡報"
+
+[zones.docs-archive]
+label = "文件封存"
+paths = ["docs/archive"]
+role = "archive"
+agent_policy = "ignore_by_default"
+description = "已被取代的舊版文件"
+
+[zones.art-lab]
+label = "美術實驗室"
+paths = ["art-lab"]
+role = "experiment"
+agent_policy = "read_on_demand"
+description = "建築、怪物、風車與模型清單的生成實驗（git 忽略）"
+
+[zones.godot]
+label = "Godot 主工程"
+paths = ["bledsian-godot"]
+role = "code"
+agent_policy = "write_here"
+description = "正式遊戲工程"
+
+[zones.godot-addons]
+label = "Godot 外掛"
+paths = ["bledsian-godot/addons"]
+role = "tool"
+agent_policy = "ignore_by_default"
+description = "第三方 Godot 外掛"
+
+[zones.godot-cache]
+label = "Godot 快取"
+paths = ["bledsian-godot/.godot"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "編輯器匯入快取，可再生"
+
+[zones.prototype]
+label = "TS 原型"
+paths = ["prototype"]
+role = "code"
+agent_policy = "write_here"
+description = "瀏覽器原型：src、測試與關卡資料"
+
+[zones.prototype-public]
+label = "原型素材"
+paths = ["prototype/public"]
+role = "production"
+agent_policy = "read_on_demand"
+description = "原型使用的 UI 與遊戲素材"
+
+[zones.prototype-dist]
+label = "原型建置產物"
+paths = ["prototype/dist"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "vite build 輸出，與 public 大量重複"
+
+[zones.tools]
+label = "工具"
+paths = ["tools", "WC3-Converter-v2", "prototype/tools", "bledsian-godot/tools"]
+role = "tool"
+agent_policy = "read_on_demand"
+description = "地圖轉換、圖集與輔助腳本"
+
+[zones.ref]
+label = "外部參考"
+paths = ["ref"]
+role = "archive"
+agent_policy = "read_on_demand"
+description = "WC3 殭屍島等外部參考素材"
+
+[zones.tasks]
+label = "任務工作區"
+paths = [".tasks"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "進行中任務的過程檔"
+
+[zones.tasks-stage]
+label = "待驗收任務產物"
+paths = [".tasks/stage"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "等待驗收的任務截圖與產物，全倉最大膨脹熱區"
+
+[zones.agent-meta]
+label = "Agent 設定與報告"
+paths = [".omp", ".oil-diff"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "omp 設定與 oil-diff 變更報告"
+
+[assets]
+categories = ["concept", "key_art", "portrait", "ui", "icon", "character", "building", "monster", "environment", "vfx", "model_3d", "video", "audio"]
+category_rules = [
+  { prefix = "docs/art/style-reference", category = "concept" },
+  { prefix = "docs/art/ui-kit", category = "ui" },
+  { prefix = "docs/art/icon", category = "icon" },
+  { prefix = "docs/art/review-batch/key-art", category = "key_art" },
+  { prefix = "docs/art/review-batch/portraits", category = "portrait" },
+  { prefix = "art-lab/buildings-v1", category = "building" },
+  { prefix = "art-lab/windmill-nrftw", category = "building" },
+  { prefix = "art-lab/oakford-windmill", category = "building" },
+  { prefix = "art-lab/non-humanoid-monsters", category = "monster" },
+  { prefix = "prototype/public/ui", category = "ui" },
+]
+
+[references]
+extensions = ["md", "ts", "tsx", "js", "mjs", "cjs", "mts", "html", "css", "json", "toml", "gd", "tscn", "tres", "py"]
+
+[docs]
+canonical = ["DECISIONS.md", "docs/gdd", "docs/art/art-bible.md"]
+spec = ["docs/art", "docs/levels", "docs/story"]
+proposal = ["docs/proposals", "docs/briefs"]
+archive = ["docs/archive"]
