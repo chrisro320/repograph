@@ -21,7 +21,7 @@ fn doc_bytes_headings_and_links_are_one_generation() {
     )
     .unwrap();
     let catalog = crate::api::CatalogFile::default();
-    let d = i.doc_detail(&catalog, "a.md").unwrap();
+    let d = i.doc_detail(&catalog, "empty", "a.md").unwrap();
     assert!(d.markdown.contains("old.png"));
     assert_eq!(d.headings[0].slug, "甲-方");
     assert_eq!(d.links[0].raw, "old.png");

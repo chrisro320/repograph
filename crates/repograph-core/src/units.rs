@@ -10,7 +10,7 @@ use crate::{
 };
 use anyhow::Result;
 use serde::Serialize;
-use std::{borrow::Cow, collections::HashMap, time::SystemTime};
+use std::{collections::HashMap, time::SystemTime};
 
 pub struct Units(Vec<Unit>);
 struct Unit {
@@ -66,24 +66,34 @@ fn manifest(
     docs: &Docs,
     ty: &UnitConfig,
     f: &FileEntry,
-    dir: &str,
-) -> Result<(String, Option<String>)> {
-    let raw = match docs.source(&f.path) {
-        Some(s) => Cow::Borrowed(s),
+) -> Option<(Option<String>, Option<String>)> {
+    const LIMIT: usize = 64 * 1024;
+    let cached = docs.get(&f.path);
+    let bytes;
+    let raw = match cached {
+        Some(doc) => doc.text_prefix(LIMIT)?,
         None => {
-            let bytes = repo.read_limited(f, u64::MAX)?;
-            Cow::Owned(
-                String::from_utf8(bytes)
-                    .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
-            )
+            bytes = repo.read_limited(f, LIMIT as u64).ok()?;
+            match std::str::from_utf8(&bytes) {
+                Ok(s) => s,
+                Err(e)
+                    if e.error_len().is_none() && bytes.len() == LIMIT && f.size > LIMIT as u64 =>
+                {
+                    std::str::from_utf8(&bytes[..e.valid_up_to()]).ok()?
+                }
+                Err(_) => return None,
+            }
         }
     };
+    if raw.as_bytes().contains(&0) {
+        return None;
+    }
     let computed;
     let h1 = if ty.title == "h1" || ty.status.as_deref() == Some("h1") {
-        let hs = match docs.get(&f.path) {
+        let hs = match cached.filter(|_| f.size == raw.len() as u64) {
             Some(d) => &d.headings,
             None => {
-                computed = headings(&raw);
+                computed = headings(raw);
                 &computed
             }
         };
@@ -91,22 +101,21 @@ fn manifest(
     } else {
         None
     };
-    let title = selector(&raw, &ty.title, h1).unwrap_or_else(|| name(dir).into());
-    Ok((
-        title,
-        ty.status.as_deref().and_then(|s| selector(&raw, s, h1)),
+    Some((
+        selector(raw, &ty.title, h1),
+        ty.status.as_deref().and_then(|s| selector(raw, s, h1)),
     ))
 }
 impl Units {
-    pub(crate) fn scan(repo: &mut Repo, docs: &Docs) -> Result<Self> {
+    pub(crate) fn scan(repo: &mut Repo, docs: &Docs) -> Self {
         let mut units = Vec::new();
         let mut owners = HashMap::new();
         if repo.settings.config.units.is_empty() {
-            return Ok(Self(units));
+            return Self(units);
         }
         for dir in repo.dirs.keys() {
             for (i, ty) in repo.settings.config.units.iter().enumerate() {
-                if !ty.roots.iter().any(|g| g.0.is_match(dir.as_ref())) {
+                if !ty.roots.iter().any(|g| g.is_match(dir)) {
                     continue;
                 }
                 let path = if dir.is_empty() {
@@ -115,10 +124,7 @@ impl Units {
                     format!("{dir}/{}", ty.manifest)
                 };
                 let Some(f) = repo.file(&path) else { continue };
-                let (title, status) = match manifest(repo, docs, ty, f, dir) {
-                    Err(e) if crate::error::vanished(&e) => continue,
-                    r => r?,
-                };
+                let (title, status) = manifest(repo, docs, ty, f).unwrap_or_default();
                 let status_label = status
                     .as_ref()
                     .map(|s| ty.status_labels.get(s).unwrap_or(s).clone());
@@ -134,7 +140,7 @@ impl Units {
                     unit: UnitRef {
                         ty: ty.id.clone(),
                         id: dir.to_string(),
-                        title,
+                        title: title.unwrap_or_else(|| name(dir).into()),
                     },
                     status,
                     status_label,
@@ -166,7 +172,7 @@ impl Units {
                 u.media += usize::from(f.kind.media());
             }
         }
-        Ok(Self(units))
+        Self(units)
     }
     pub(crate) fn owner(&self, f: &FileEntry) -> Option<&UnitRef> {
         f.unit.map(|id| &self.0[id].identity.unit)

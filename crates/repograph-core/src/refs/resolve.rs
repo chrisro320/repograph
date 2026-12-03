@@ -104,10 +104,12 @@ pub(super) fn resolve(
     bases: &[(&RefRoot, Option<&str>)],
 ) -> Option<Resolution> {
     let mention = *kind == RefKind::Mention;
+    let base = raw.split(['?', '#']).next().unwrap();
+    let decoded = percent_decode_str(base).decode_utf8_lossy();
     let mapping = bases
         .iter()
         .rev()
-        .filter(|(r, _)| raw.starts_with(&r.prefix))
+        .filter(|(r, _)| decoded.starts_with(&r.prefix))
         .max_by_key(|(r, _)| r.prefix.len());
     let mapped = mapping.is_some_and(|(r, _)| r.prefix != "/");
     let pattern = matches!(kind, RefKind::Pattern(_));
@@ -119,9 +121,13 @@ pub(super) fn resolve(
     } else {
         raw
     };
+    // If punctuation was trimmed from the path (rather than its query/anchor),
+    // those literal trailing bytes also occur verbatim in the decoded path.
+    let decoded = &decoded[..decoded.len() - base.len().saturating_sub(raw.len())];
     if mapping.is_some_and(|(r, _)| scheme(&r.prefix))
         && mapping.is_some_and(|(r, _)| {
-            raw.strip_prefix(&r.prefix)
+            decoded
+                .strip_prefix(&r.prefix)
                 .is_some_and(|p| p.chars().all(|c| matches!(c, '.' | '/' | '…')))
         })
     {
@@ -129,21 +135,24 @@ pub(super) fn resolve(
     }
     // Mentions are conservative plain path tokens, not arbitrary URL strings.
     // Explicit references (links, attributes, configured patterns) accept URLs.
-    if mention && !mapped && (!TOKEN.is_match(raw) || raw.bytes().all(|b| b == b'/' || b == b'.')) {
+    let token = if mapping.is_some() && !raw.contains(['?', '#']) {
+        decoded
+    } else {
+        raw
+    };
+    if mention
+        && !mapped
+        && (!TOKEN.is_match(token) || token.bytes().all(|b| b == b'/' || b == b'.'))
+    {
         return None;
     }
-    let (base, anchor) = raw
-        .split_once('#')
-        .map_or((raw, None), |(s, a)| (s, Some(a)));
-    let anchor = || anchor.map(str::to_owned);
-    let base = base.split_once('?').map_or(base, |(s, _)| s);
-    let decoded = percent_decode_str(base).decode_utf8_lossy();
-    if (!mapped && scheme(&decoded)) || decoded.starts_with("//") {
+    let anchor = || raw.split_once('#').map(|(_, a)| a.to_owned());
+    if (!mapped && scheme(decoded)) || decoded.starts_with("//") {
         return (!mention).then(|| (None, TargetType::External, anchor(), false));
     }
     let unprefixed = mapping
         .and_then(|(r, _)| decoded.strip_prefix(&r.prefix))
-        .unwrap_or(&decoded);
+        .unwrap_or(decoded);
     let marker = if mention || mapped || pattern {
         [
             unprefixed.find(['<', '>', '{', '}', '*']),

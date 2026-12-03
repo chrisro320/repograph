@@ -4,7 +4,7 @@ import { settings } from '../../../mock/snapshot/taxonomy';
 import { unitSeeds, unitTypes } from '../../../mock/snapshot/units';
 import type { Client } from '../client';
 import { assetItem } from './assetFacts';
-import { docEntries, entries } from './catalog';
+import { docEntries, entries, revision } from './catalog';
 import { assets, missing, nodes, pathRefs, sourceOf, textFile } from './files';
 import { hygieneState, waitForScan } from './jobs';
 import { classified, coverage } from './taxonomy';
@@ -50,7 +50,7 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'doc' | 'units' 
     await waitForScan(signal);
     const doc = docIndex.get(path) ?? missing(path);
     const { inbound, outbound: links } = pathRefs(path);
-    return { path, title: doc.title, ...docFields(doc), markdown: textFile(path).content, headings: headings[path], links, inbound };
+    return { path, title: doc.title, revision: revision(), ...docFields(doc), markdown: textFile(path).content, headings: headings[path], links, inbound };
   },
   units: async signal => {
     await waitForScan(signal);

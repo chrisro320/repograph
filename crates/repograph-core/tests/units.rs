@@ -94,3 +94,51 @@ status='frontmatter:status'
     );
     assert!(i.unit_detail(&c, &h, "bundle", "work/one").is_err());
 }
+
+#[test]
+fn manifest_metadata_uses_only_the_first_64_kib_of_text() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    let mut config = String::new();
+    for (id, file) in [("cached", "index.md"), ("plain", "index.txt")] {
+        config.push_str(&format!("[[units]]\nid='{id}'\nlabel='{id}'\nroots=['{id}/*']\nmanifest='{file}'\ntitle='h1'\nstatus='frontmatter:status'\n"));
+        for (name, bytes) in [
+            (
+                "binary",
+                b"---\nstatus: active\n---\n# Not text\n\xff".to_vec(),
+            ),
+            ("nul", b"---\nstatus: active\n---\n# Not text\n\0".to_vec()),
+            (
+                "late",
+                format!(
+                    "---\nstatus: active\n{}\n---\n# Beyond the limit",
+                    "x".repeat(65536)
+                )
+                .into_bytes(),
+            ),
+            (
+                "valid",
+                format!(
+                    "# Early heading\n{}文",
+                    "x".repeat(65535 - "# Early heading\n".len())
+                )
+                .into_bytes(),
+            ),
+        ] {
+            let dir = r.join(id).join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(file), bytes).unwrap();
+        }
+    }
+    fs::write(r.join("repograph.toml"), config).unwrap();
+    let i = Index::build(r.into(), Settings::load(r, None).unwrap()).unwrap();
+    let list = serde_json::to_value(i.unit_list()).unwrap();
+    for ty in list["types"].as_array().unwrap() {
+        let units = ty["groups"][0]["units"].as_array().unwrap();
+        assert_eq!(units.len(), 4);
+        for (u, title) in units.iter().zip(["binary", "late", "nul", "Early heading"]) {
+            assert_eq!(u["title"], title);
+            assert_eq!(u["status"], Value::Null);
+        }
+    }
+}

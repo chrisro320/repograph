@@ -15,7 +15,7 @@ import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText } from './GalleryFilters';
-import { CategoryBreadcrumb, categoryUrl, GalleryCategoryPicker, GalleryCategoryRail } from './GalleryTaxonomy';
+import { CategoryBreadcrumb, GalleryCategoryPicker, GalleryCategoryRail, suggestionUrl } from './GalleryTaxonomy';
 import { GallerySuggestions } from './GallerySuggestions';
 import { galleryUrl, navigateFilters } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, filterKeys, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
@@ -36,7 +36,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const filterKey = filterParams.toString();
   const query = useMemo(() => readQuery(new URLSearchParams(filterKey)), [filterKey]);
   const filters = activeFilters(query);
-  const [showFilters, setShowFilters] = useState(() => filters.some(key => !['status', 'category', 'tag', 'suggested'].includes(key)));
+  const [showFilters, setShowFilters] = useState(() => filters.some(key => !['status', 'category', 'tag', 'suggested', 'suggestion'].includes(key)));
   const [creating, setCreating] = useState<string | null>(null);
   const [shelfOpen, setShelfOpen] = useState(false);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
@@ -50,6 +50,14 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const nodes = taxonomy?.assets ?? emptyCategories;
   const categories = useMemo(() => indexCategories(nodes), [nodes]);
   const category = query.category?.length ? query.category.join(',') : query.suggested ? SUGGESTED : null;
+  const categoryCrumbs = query.category?.length === 1 && !query.suggested && !query.suggestion ? categories.get(query.category[0]) : undefined;
+  let branch: TaxNode | undefined;
+  let children = nodes;
+  for (const crumb of categoryCrumbs ?? []) {
+    branch = children.find(node => node.id === crumb.id);
+    children = branch?.children ?? emptyCategories;
+  }
+  const alternative = branch?.count === 0 && branch.suggested > 0 && query.status?.join(',') !== 'planned' ? branch : undefined;
   const shelf = useRead('assets', [{ status: ['in_review'], include_noise: false, limit: 4 }]);
   const emptyShelf = catalog?.items.length === 0 && shelf.resource.state === 'ready' && shelf.resource.data.total === 0;
   const showOrphans = !!query.ref?.includes('orphan');
@@ -69,6 +77,10 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   }, [orphanEntries]);
   const group = params.get('orphan');
   const orphanClass = showOrphans && (group === 'silent' || group === 'indirect') ? group : null;
+  const proposal = useRead('assets', alternative && !orphanClass && (filters.length > 1 || query.q)
+    ? [{ ...query, category: undefined, suggestion: alternative.id, limit: 1 }] : null);
+  const suggestionCount = !alternative || orphanClass ? 0 : filters.length === 1 && !query.q ? alternative.suggested
+    : proposal.resource.state === 'ready' ? proposal.resource.data.total : 0;
   const selected = params.get('path') || '';
   const planId = params.get('plan') || '';
   const plan = planId ? catalog?.items.find(item => item.id === planId) : null;
@@ -106,8 +118,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
         <div className="asset-query"><FilterText initial={query.q ?? ''} />
           <button type="button" className={`button filter-trigger${showFilters ? ' active' : ''}`} aria-expanded={showFilters} aria-controls="gallery-filters" onClick={() => setShowFilters(v => !v)}>
             <SlidersHorizontal size={16} />篩選{filters.length > 0 && <span>{filters.length}</span>}</button>
-          {taxonomy && <GalleryCategoryPicker taxonomy={taxonomy} value={category}
-            select={value => { window.location.hash = categoryUrl(params, value); }} />}</div>
+          {taxonomy && <GalleryCategoryPicker taxonomy={taxonomy} params={params} value={category} suggestion={query.suggestion} />}</div>
       </div>
       {showFilters && <div className="gallery-filters" id="gallery-filters">
         <FilterSelect name="status" label="審閱狀態" all="所有狀態" value={query.status?.join(',') ?? ''} choices={statusOptions} />
@@ -125,21 +136,23 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
       <div className="gallery-categorized">
-        {taxonomy && <GalleryCategoryRail taxonomy={taxonomy} categories={categories} params={params} value={category} />}
+        {taxonomy && <GalleryCategoryRail taxonomy={taxonomy} categories={categories} params={params} value={category} suggestion={query.suggestion} />}
         <div className="gallery-grid">
-          <CategoryBreadcrumb value={category} categories={categories} params={params} />
+          <CategoryBreadcrumb value={category} suggestion={query.suggestion} categories={categories} params={params} />
           {!!taxonomy?.tags.length && <nav className="gallery-tag-shortcuts" aria-label="標籤篩選（多選取交集）">
             <span>標籤</span>{taxonomy.tags.map(tag => {
               const tags = query.tag ?? [];
               const active = tags.includes(tag.id);
               const next = active ? tags.filter(id => id !== tag.id) : [...tags, tag.id];
               return <a key={tag.id} href={galleryUrl(params, { tag: next.join(',') })} aria-current={active ? 'true' : undefined}
-                title={`${active ? '移除' : '篩選'}標籤：${tag.label}（全倉 ${number.format(tag.count)} 件）`}>{tag.label} <small>{number.format(tag.count)}</small></a>;
+                title={`${active ? '移除' : '篩選'}標籤：${tag.label}`}>{tag.label} <small>全倉 {number.format(tag.count)}</small></a>;
             })}
           </nav>}
           {orphanClass && !orphans ? (hygiene.resource.state === 'loading' && <Loading>讀取孤立素材分類…</Loading>) :
             <GalleryWall key={filterKey} tools={tools} query={query} plans={plans} orphanClass={orphanClass} orphanGroups={orphans?.paths ?? null} stamp={stamp}
               categories={categories} reviewFields={meta.review_fields}
+              tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null}
+              suggestedAlternative={alternative && suggestionCount > 0 ? { count: suggestionCount, href: suggestionUrl(params, alternative.id) } : null}
               suggestionTools={<GallerySuggestions query={query} groups={orphans?.paths ?? null} orphan={orphanClass} categories={categories} revision={catalog?.revision ?? null} writable={writable} />}
               revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法加入清理籃。` : null}
               selected={selected || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin} />}

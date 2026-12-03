@@ -51,7 +51,7 @@ test('two-stage cleanup on the captured project', async t => {
     const readonly = { status: 403, code: 'read_only' };
     const writes = [api.patchAsset(a, { cleanup: 'to_clean' }), api.patchAssets({ paths: [a], patch: { cleanup: 'to_clean' } }, 'stale'),
       api.addPlan({ title: '讀取', target_path: a }), api.patchPlan(plan.items[0].id, { title: '不應儲存' }), api.deletePlan(plan.items[0].id),
-      api.patchDoc('DECISIONS.md', { maturity: null }), api.acceptSuggestions([]), api.dismissSuggestions(['missing']),
+      api.patchDoc('DECISIONS.md', { maturity: null }, plan.revision), api.acceptSuggestions([]), api.dismissSuggestions(['missing']),
       api.applyCleanup({ items: initial.items, reason: '' }), api.restoreTrash({ batch_id: previousBatch }),
       api.purgeTrash({ batch_id: previousBatch, confirm: previousBatch })];
     await Promise.all(writes.map(write => assert.rejects(write, readonly)));

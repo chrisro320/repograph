@@ -86,7 +86,7 @@ test('empty, overlapping or shifted pages do not silently produce a partial sele
 test('suggestion preview is just a revision-pinned read across all pages of the active filters', async () => {
   const suggestion = { category: 'building/tower', tags: [], maturity: null, needs_vision: true, reason: '外觀相符', confidence: 0.8, by: '分類者', at: '2026-12-03T12:00:00Z' };
   const found = items.map(item => ({ ...item, suggestion }));
-  const filters = { ...query, category: ['building'], tag: ['equipment', 'pickable'] };
+  const filters = { ...query, category: ['building'], suggestion: 'building/tower', tag: ['equipment', 'pickable'] };
   const reads: AssetQuery[] = [];
   const state = createApiState({ ...http, planned: async () => ({ revision: 'current', items: [] }),
     assets: async page => {

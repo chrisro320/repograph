@@ -95,7 +95,7 @@ impl Repo {
                     .taxonomy
                     .rules
                     .iter()
-                    .position(|r| r.scope == scope && r.glob.0.is_match(f.path.as_ref()))
+                    .position(|r| r.scope == scope && r.glob.is_match(&f.path))
             });
             f.noise = settings.noise(&f.path, false, f.zone);
             if let Some(git) = &git {

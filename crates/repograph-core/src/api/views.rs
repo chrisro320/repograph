@@ -27,6 +27,7 @@ pub struct DocDetail<'a> {
     pub title: &'a str,
     #[serde(flatten)]
     pub classification: ClassifiedDoc<'a>,
+    pub revision: &'a str,
     pub markdown: &'a str,
     pub headings: &'a [Heading],
     pub links: Vec<&'a Ref>,

@@ -132,6 +132,8 @@ export const api: Client = {
         && (!query.category?.length || query.category.some(id => id === '_none' ? asset.category === null : asset.category !== null && isUnder(asset.category, id)))
         && (!query.tag?.length || query.tag.every(tag => asset.tags.includes(tag)))
         && (!query.suggested || asset.suggestion !== null)
+        && (!query.suggestion || asset.suggestion !== null && (query.suggestion === '_none'
+          ? asset.suggestion.category === null : asset.suggestion.category !== null && isUnder(asset.suggestion.category, query.suggestion)))
         && (!query.ref?.length || query.ref.some(ref => ref === 'duplicate' ? asset.dup_group !== null : ref === 'referenced' ? asset.protect.includes('used') : !asset.protect.includes('used')))
         && (!query.cleanup?.length || asset.cleanup !== null && (query.cleanup.includes('any') || query.cleanup.includes(asset.cleanup)))
         && (query.include_noise !== false || !nodes.get(asset.path)?.noise)

@@ -92,6 +92,35 @@ test('writes, 409s and externally observed revisions update mounted classificati
   assert.equal(docGets, refreshedDocGets, 'fresh document classifications are shared on a new mount');
 });
 
+test('doc conflict reloads the displayed revision and suggestion without replaying the decision', async t => {
+  let revision = 'viewed';
+  let docGets = 0;
+  const submitted: (string | undefined)[] = [];
+  const state = createApiState({ ...http, doc: async path => {
+    docGets++;
+    return { path, revision, title: '交付說明', markdown: '', headings: [], links: [], inbound: [], unit: null,
+      category: null, category_unknown: false, category_source: null, maturity: null, maturity_source: null,
+      suggestion: { category: revision, tags: [], maturity: null, needs_vision: false, reason: '', confidence: 1, by: '編輯', at: '' } };
+  }, acceptSuggestions: async (_paths, base) => {
+    submitted.push(base);
+    if (base !== revision) throw new RequestError(409, 'conflict', '衝突');
+    return { revision, item: { accepted: [], skipped: [] } };
+  } });
+  const reader = state.read('doc', ['guide.md']);
+  t.after(reader.subscribe(() => {}));
+  await settle();
+  const viewed = reader.getCurrentResult().data!;
+  assert.equal(viewed.suggestion?.category, 'viewed');
+  revision = 'changed';
+  await assert.rejects(state.api.acceptSuggestions([viewed.path], viewed.revision), { status: 409 });
+  await settle();
+  const refreshed = reader.getCurrentResult().data!;
+  assert.equal(refreshed.revision, 'changed');
+  assert.equal(refreshed.suggestion?.category, 'changed');
+  assert.equal(docGets, 2);
+  assert.deepEqual(submitted, ['viewed']);
+});
+
 for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'rescan'] as const) {
   test(`${change} discards the page chain and ignores late offsets`, async t => {
     let revision = 'old', job: JobState = 'running';

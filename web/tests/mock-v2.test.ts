@@ -51,6 +51,15 @@ test('v2 catalog workbench', async t => {
     assert.equal(old.category_unknown, true);
     assert.ok(old.category && old.suggestion && !(await api.assets({ category: ['_none'] })).items.some(i => i.path === old.path));
     assert.deepEqual((await api.assets({ category: [old.category], suggested: true })).items.map(i => i.path), [old.path]);
+    for (const node of flatten(tax.assets)) {
+      const proposed = await api.assets({ suggestion: node.id, include_noise: false });
+      assert.equal(proposed.total, node.suggested, node.id);
+      assert.ok(proposed.items.every(i => i.suggestion && below(i.suggestion.category, node.id)));
+    }
+    const noProposal = await api.assets({ suggestion: '_none', include_noise: false });
+    assert.deepEqual(noProposal.items.map(i => i.name), ['candidate-C-standoff.jpg']);
+    assert.equal((await api.assets({ suggestion: 'building/fun' })).total, 0, 'paths only match on segment boundaries');
+    assert.equal((await api.assets({ suggestion: 'building/functional', category: ['_none'], tag: ['portrait'] })).total, 0, 'filters intersect');
     assert.ok(docs.some(doc => below(doc.category, 'design') && doc.maturity === 'discussing' && !doc.unit));
     const { review_fields, reference_patterns, packs, config_path } = await api.meta();
     assert.ok(config_path?.endsWith('/presets/rogue-rpg/repograph.toml'));
@@ -84,7 +93,8 @@ test('v2 catalog workbench', async t => {
   });
 
   await t.test('human patches retain differing proposals, clear matching ones and fall back to rules without editing source', async () => {
-    const before = await api.doc(notes), revision = (await api.planned()).revision;
+    const before = await api.doc(notes), revision = before.revision;
+    assert.equal(revision, (await api.planned()).revision);
     assert.equal(before.suggestion?.maturity, 'settled');
     assert.equal(before.maturity, null);
     await assert.rejects(api.patchDoc(notes, { category: 'character/hero' }, revision), invalid);
@@ -92,6 +102,7 @@ test('v2 catalog workbench', async t => {
     await assert.rejects(api.addPlan({ title: '需求', category: 'gone', target_path: 'a.png' }, revision), invalid);
     const patched = await api.patchDoc(notes, { note: '已讀交付說明', maturity: 'discussing' }, revision);
     assert.equal(patched.item.maturity_source, 'human');
+    assert.equal((await api.doc(notes)).revision, patched.revision);
     assert.deepEqual(patched.item.suggestion, before.suggestion);
     assert.deepEqual(await api.patchDoc(notes, { maturity: 'discussing' }, patched.revision), patched);
     await assert.rejects(api.patchDoc(notes, { maturity: 'settled' }, revision), conflict);
@@ -104,18 +115,20 @@ test('v2 catalog workbench', async t => {
     const accepted = await api.patchAsset(keyArt, { category: 'illustration/key-art' }, cleared.revision);
     assert.equal(accepted.item.category_source, 'human');
     assert.equal(accepted.item.suggestion, null);
-    await api.patchAsset(keyArt, { category: null }, accepted.revision);
+    const released = await api.patchAsset(keyArt, { category: null }, accepted.revision);
     assert.equal((await api.asset(keyArt)).category_source, 'rule');
     const rule = 'docs/levels/level-format.md';
-    assert.equal((await api.doc(rule)).category_source, 'rule');
-    await api.patchDoc(rule, { category: 'story' });
-    await api.patchDoc(rule, { category: null });
+    const inferred = await api.doc(rule);
+    assert.equal(inferred.category_source, 'rule');
+    assert.equal(inferred.revision, released.revision);
+    const override = await api.patchDoc(rule, { category: 'story' }, inferred.revision);
+    await api.patchDoc(rule, { category: null }, override.revision);
     assert.equal((await api.doc(rule)).category, 'level');
   });
 
   await t.test('batch decisions share the catalog revision, deduplicate paths, skip stale suggestions and preserve unproposed values', async () => {
     const doc = 'docs/gdd/05-enemies-and-wave-director.md';
-    const initial = await api.patchDoc(doc, { maturity: 'discussing' });
+    const initial = await api.patchDoc(doc, { maturity: 'discussing' }, (await api.doc(doc)).revision);
     assert.ok(initial.item.suggestion);
     const revised = await api.acceptSuggestions([barracks, doc, stale, 'absent', keyArt, doc, barracks], initial.revision);
     assert.equal(BigInt('0x' + revised.revision), BigInt('0x' + initial.revision) + 1n);

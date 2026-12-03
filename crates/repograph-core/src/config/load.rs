@@ -3,7 +3,7 @@ use crate::paths::{name, normalize};
 use anyhow::{Context, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use std::{
-    fs,
+    ffi::OsStr,
     io::ErrorKind,
     path::{Path, PathBuf},
 };
@@ -21,26 +21,46 @@ pub struct Settings {
 
 impl Settings {
     pub fn load(root: &Path, external: Option<&Path>) -> Result<Self> {
-        let path = external
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| root.join("repograph.toml"));
-        let text = match fs::read_to_string(&path) {
-            Ok(s) => s,
-            Err(e) if external.is_none() && e.kind() == ErrorKind::NotFound => {
+        let files = files::Files::new(root, external).context("config roots")?;
+        let file_name = match external {
+            Some(p) => p.file_name().context("config: expected a filename")?,
+            None => OsStr::new("repograph.toml"),
+        };
+        let path = files.config_dir().join(file_name);
+        let context = || format!("config {}", path.display());
+        let Some(file) = files.file(&path).with_context(context)? else {
+            if external.is_none() {
                 return Self::inferred(root);
             }
-            Err(e) => return Err(e).with_context(|| format!("read config {}", path.display())),
+            anyhow::bail!("config {} not found", path.display());
         };
-        let (config, packs) = layers::load(root, &path, &text)
-            .with_context(|| format!("config {}", path.display()))?;
+        let text = std::io::read_to_string(file).with_context(context)?;
+        let (config, packs) = layers::load(&files, &path, &text).with_context(context)?;
+        let guide = if let Some(p) = &config.taxonomy.guide {
+            match files.file(&files.config_dir().join(p)) {
+                Ok(file) => file.and_then(|f| std::io::read_to_string(f).ok()),
+                Err(e)
+                    if e.downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == ErrorKind::PermissionDenied) =>
+                {
+                    None
+                }
+                Err(e) => {
+                    return Err(e)
+                        .with_context(|| format!("taxonomy.guide: {p}"))
+                        .with_context(context);
+                }
+            }
+        } else {
+            None
+        };
         let source = if external.is_some() {
             ConfigSource::External
         } else {
             ConfigSource::Repo
         };
-        let real = path.canonicalize()?;
-        Self::finish(root, config, source, Some(real), packs)
-            .with_context(|| format!("config {}", path.display()))
+        Self::finish(root, config, source, Some(path), packs, guide)
+            .with_context(|| format!("config {}", files.config_dir().join(file_name).display()))
     }
 
     pub fn inferred(root: &Path) -> Result<Self> {
@@ -50,7 +70,17 @@ impl Settings {
             ConfigSource::Inferred,
             None,
             Vec::new(),
+            None,
         )
+    }
+
+    pub(crate) fn is_unit_manifest(&self, path: &str) -> bool {
+        self.config.units.iter().any(|u| {
+            u.manifest == name(path)
+                && u.roots
+                    .iter()
+                    .any(|g| g.is_match(crate::paths::parent(path)))
+        })
     }
 
     fn finish(
@@ -59,6 +89,7 @@ impl Settings {
         source: ConfigSource,
         path: Option<PathBuf>,
         packs: Vec<PackInfo>,
+        guide: Option<String>,
     ) -> Result<Self> {
         if config.project.name.is_empty() {
             config.project.name = root
@@ -85,13 +116,6 @@ impl Settings {
             clean(&mut zone.paths, &format!("zones.{id}.paths"))?;
         }
         config.validate()?;
-        let guide = config.taxonomy.guide.as_deref().and_then(|guide| {
-            let dir = path.as_ref()?.parent()?;
-            let file = dir.join(guide).canonicalize().ok()?;
-            file.starts_with(dir)
-                .then(|| fs::read_to_string(file).ok())
-                .flatten()
-        });
         for ext in &mut config.references.extensions {
             ext.make_ascii_lowercase();
         }
@@ -106,7 +130,7 @@ impl Settings {
             path,
             packs,
             guide,
-            noise_files: globs.build()?,
+            noise_files: globs.build().context("scan.noise_files")?,
             metadata_files: Vec::new(),
         })
     }

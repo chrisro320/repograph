@@ -14,6 +14,7 @@ pub struct AssetQuery<'a> {
     pub status: Option<&'a str>,
     pub category: Option<&'a str>,
     pub suggested: bool,
+    pub suggestion: Option<&'a str>,
     pub tag: Option<&'a str>,
     pub reference: Option<&'a str>,
     pub cleanup: Option<&'a str>,
@@ -31,6 +32,7 @@ impl Default for AssetQuery<'_> {
             status: None,
             category: None,
             suggested: false,
+            suggestion: None,
             tag: None,
             reference: None,
             cleanup: None,
@@ -44,6 +46,12 @@ impl Default for AssetQuery<'_> {
 }
 fn matches(csv: Option<&str>, value: Option<&str>) -> bool {
     csv.is_none_or(|csv| value.is_some_and(|v| csv.split(',').any(|s| s == v)))
+}
+fn category_matches(filter: &str, category: Option<&str>) -> bool {
+    match category {
+        None => filter == "_none",
+        Some(id) => filter != "_none" && crate::paths::below(id, filter),
+    }
 }
 struct Row<'a> {
     file: &'a FileEntry,
@@ -121,7 +129,9 @@ pub fn page<'a>(
     let needle = q.text.filter(|s| !s.is_empty()).map(str::to_lowercase);
     let mut rows = Vec::new();
     for f in &i.repo.files {
-        if !f.kind.media() || !q.include_noise && f.noise || !matches(q.kind, Some(f.kind.as_str()))
+        if !f.kind.media()
+            || f.noise && (!q.include_noise || q.suggestion.is_some())
+            || !matches(q.kind, Some(f.kind.as_str()))
         {
             continue;
         }
@@ -130,15 +140,18 @@ pub fn page<'a>(
             || !matches(q.status, Some(r.status))
             || q.status.is_some() && r.status == "planned"
             || q.suggested && r.classification.suggestion.is_none()
+            || q.suggestion.is_some_and(|id| {
+                !r.classification
+                    .suggestion
+                    .is_some_and(|s| category_matches(id, s.category.as_deref()))
+            })
             || q.tag.is_some_and(|csv| {
                 !csv.split(',')
                     .all(|id| r.meta.is_some_and(|m| m.tags.iter().any(|t| t == id)))
             })
             || q.category.is_some_and(|csv| {
-                !csv.split(',').any(|s| match r.classification.category {
-                    None => s == "_none",
-                    Some(id) => s != "_none" && crate::paths::below(id, s),
-                })
+                !csv.split(',')
+                    .any(|s| category_matches(s, r.classification.category))
             })
         {
             continue;

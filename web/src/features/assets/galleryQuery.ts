@@ -7,7 +7,7 @@ export const kindOptions: Record<MediaKind, string> = { image: '圖片', model: 
 export const refOptions = { referenced: '已使用', orphan: '孤立素材', duplicate: '重複素材' } as const;
 export const cleanupOptions: Record<Cleanup | 'any', string> = { any: '任何整理標記', to_clean: '待清理', to_archive: '待封存' };
 export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-mtime': '最近修改', mtime: '最早修改', path: '路徑 A–Z', '-path': '路徑 Z–A', '-size': '體積大到小', size: '體積小到大', '-inbound': '引用多到少', inbound: '引用少到多' };
-export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'ref', 'cleanup', 'sort', 'orphan'] as const;
+export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan'] as const;
 export type OrphanClass = 'silent' | 'indirect';
 
 function validList<T extends string>(value: string | null, values: Record<T, string>): T[] {
@@ -22,6 +22,7 @@ export function readQuery(params: URLSearchParams): AssetQuery {
     zone: (params.get('zone') ?? '').split(',').map(v => v.trim()).filter(Boolean), category: (params.get('category') ?? '').split(',').map(v => v.trim()).filter(Boolean),
     tag: [...new Set((params.get('tag') ?? '').split(',').map(value => value.trim()).filter(Boolean))],
     suggested: params.get('suggested') === '1' || undefined,
+    suggestion: params.get('suggestion')?.trim() || undefined,
     include_noise: false,
     sort: sort && Object.hasOwn(sortOptions, sort) ? sort as AssetQuery['sort'] : '-mtime',
   };
@@ -30,6 +31,7 @@ export function readQuery(params: URLSearchParams): AssetQuery {
 export function activeFilters(query: AssetQuery) {
   const fields: (typeof filterKeys)[number][] = (['kind', 'zone', 'status', 'category', 'tag', 'ref', 'cleanup'] as const).filter(key => !!query[key]?.length);
   if (query.suggested) fields.push('suggested');
+  if (query.suggestion) fields.push('suggestion');
   return fields;
 }
 
@@ -43,7 +45,7 @@ export function plannedKind(path: string): MediaKind | undefined {
 }
 
 export function filteredPlans(items: PlannedItem[], query: AssetQuery, zones: ZoneSummary[]) {
-  if (query.ref?.length || query.cleanup?.length || query.tag?.length || query.suggested) return [];
+  if (query.ref?.length || query.cleanup?.length || query.tag?.length || query.suggested || query.suggestion) return [];
   const needle = query.q?.toLocaleLowerCase();
   const prefixes = query.zone?.length ? zones.flatMap(zone => zone.paths.map(path => ({ path, id: zone.id })))
     .sort((a, b) => b.path.length - a.path.length) : [];

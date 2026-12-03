@@ -1,12 +1,11 @@
-use super::{PackInfo, validate::slug};
+use super::{ConfigSource, PackInfo, files::Files, validate::slug};
 use crate::{paths::name, scan::Repo};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::{
     borrow::Cow,
     collections::BTreeSet,
-    fs,
-    io::ErrorKind,
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 const BUILTINS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/packs.rs"));
@@ -18,18 +17,15 @@ pub(super) struct Header {
     #[serde(default)]
     pub detect: Vec<String>,
 }
-fn locations(root: &Path, dir: &Path) -> [PathBuf; 2] {
-    [dir.join("packs"), root.join(".repograph/packs")]
-}
-pub(super) fn open(root: &Path, dir: &Path, id: &str) -> Result<(PathBuf, Cow<'static, str>)> {
+pub(super) fn open(files: &Files, id: &str) -> Result<(PathBuf, Cow<'static, str>)> {
     ensure!(slug(id), "use: invalid pack name {id:?}");
     let filename = format!("{id}.toml");
-    for parent in locations(root, dir) {
+    for parent in files.pack_dirs() {
         let path = parent.join(&filename);
-        match fs::read_to_string(&path) {
-            Ok(text) => return Ok((path, Cow::Owned(text))),
-            Err(e) if e.kind() == ErrorKind::NotFound => (),
-            Err(e) => return Err(e).with_context(|| path.display().to_string()),
+        let key = || format!("use: pack {id:?} at {}", path.display());
+        if let Some(file) = files.file(&path).with_context(key)? {
+            let text = std::io::read_to_string(file).with_context(key)?;
+            return Ok((path, Cow::Owned(text)));
         }
     }
     if let Some((_, text)) = BUILTINS.iter().find(|(n, _)| *n == id) {
@@ -41,15 +37,21 @@ pub(super) fn open(root: &Path, dir: &Path, id: &str) -> Result<(PathBuf, Cow<'s
     bail!("use: unknown pack {id:?}")
 }
 pub fn suggested_packs(repo: &Repo) -> Result<Vec<PackInfo>> {
+    let external = repo
+        .settings
+        .path
+        .as_deref()
+        .filter(|_| repo.settings.source == ConfigSource::External);
+    let files = Files::new(&repo.root, external).context("pack.detect")?;
     let mut names: BTreeSet<String> = BUILTINS.iter().map(|(n, _)| n.to_string()).collect();
-    for dir in locations(&repo.root, &repo.root) {
-        let entries = match fs::read_dir(&dir) {
-            Ok(v) => v,
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
+    for dir in files.pack_dirs() {
+        let key = || format!("pack.detect: {}", dir.display());
+        let Some(entries) = files.directory(&dir).with_context(key)? else {
+            continue;
         };
         for e in entries {
-            let p = e?.path();
+            let e = e.with_context(key)?;
+            let p = Path::new(std::ffi::OsStr::from_bytes(e.file_name().to_bytes()));
             if p.extension().is_some_and(|e| e == "toml")
                 && let Some(n) = p.file_stem().and_then(|s| s.to_str())
             {
@@ -59,7 +61,7 @@ pub fn suggested_packs(repo: &Repo) -> Result<Vec<PackInfo>> {
     }
     let mut result = Vec::new();
     for n in names {
-        let (p, text) = open(&repo.root, &repo.root, &n)?;
+        let (p, text) = open(&files, &n).context("pack.detect")?;
         #[derive(Deserialize)]
         struct File {
             pack: Header,

@@ -20,7 +20,7 @@ if (scenario === 'cleanup') {
 }
 export let plans: PlannedEntry[] = sampleCatalog.planned;
 let serial = 1;
-const revision = () => serial.toString(16).padStart(16, '0');
+export const revision = () => serial.toString(16).padStart(16, '0');
 const changed = () => { serial++; return revision(); };
 export const planItem = (plan: PlannedEntry): PlannedItem => ({ ...plan, fulfilled: nodes.get(plan.target_path)?.type === 'file' });
 let writeFault = scenario === 'write-error' || scenario === 'conflict' ? scenario : null;

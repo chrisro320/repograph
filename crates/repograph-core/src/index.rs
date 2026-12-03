@@ -11,7 +11,7 @@ impl Index {
     pub fn build(root: PathBuf, cfg: Settings) -> Result<Self> {
         let mut repo = Repo::scan(root, cfg)?;
         let docs = Docs::scan(&repo)?;
-        let units = crate::units::Units::scan(&mut repo, &docs)?;
+        let units = crate::units::Units::scan(&mut repo, &docs);
         let repo = Arc::new(repo);
         let refs = Arc::new(RefIndex::scan_with(&repo, |p| docs.source(p))?);
         Ok(Self {

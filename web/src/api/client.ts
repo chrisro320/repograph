@@ -12,6 +12,7 @@ export interface AssetQuery {
   status?: EffectiveStatus[];
   category?: string[];
   suggested?: boolean;
+  suggestion?: string;
   tag?: string[];
   ref?: Array<'referenced' | 'orphan' | 'duplicate'>;
   cleanup?: Array<Cleanup | 'any'>;
@@ -68,7 +69,7 @@ export interface Client extends ReadTransport {
   deletePlan(id: string, revision?: string): Promise<{ revision: string }>;
   patchAsset(path: string, patch: AssetMetaPatch, revision?: string): Promise<WriteResult<AssetMeta>>;
   patchAssets(input: BulkAssetPatch, revision?: string): Promise<WriteResult<BulkAssetResult>>;
-  patchDoc(path: string, patch: DocMetaPatch, revision?: string): Promise<WriteResult<DocMeta>>;
+  patchDoc(path: string, patch: DocMetaPatch, revision: string): Promise<WriteResult<DocMeta>>;
   acceptSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionAcceptResult>>;
   dismissSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionDismissResult>>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;

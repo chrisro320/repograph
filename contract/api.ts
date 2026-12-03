@@ -483,6 +483,7 @@ export interface DocDetail extends ClassifiedDoc {
   headings: Heading[];
   links: Ref[]; // outbound refs of this file, all kinds
   inbound: RefHit[];
+  revision: string; // catalog revision this document's category/maturity/suggestion were read from; send as If-Match on doc writes
 }
 
 export interface Heading {

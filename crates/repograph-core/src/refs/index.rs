@@ -71,7 +71,12 @@ impl RefIndex {
                     });
                 }
                 let bytes = match repo.read_limited(f, LIMIT + 1) {
-                    Err(e) if crate::error::vanished(&e) => return Ok(Vec::new()),
+                    Err(e)
+                        if crate::error::vanished(&e)
+                            || repo.settings.is_unit_manifest(&f.path) =>
+                    {
+                        return Ok(Vec::new());
+                    }
                     r => r.with_context(|| format!("read reference source {}", f.path))?,
                 };
                 if bytes.len() as u64 > LIMIT {

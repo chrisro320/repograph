@@ -14,8 +14,18 @@ use std::{
 };
 pub struct Doc {
     markdown: String,
+    first_invalid_utf8: Option<usize>,
     pub title: String,
     pub headings: Vec<Heading>,
+}
+impl Doc {
+    /// Return original UTF-8, never a lossy replacement, up to the byte limit.
+    pub(crate) fn text_prefix(&self, limit: usize) -> Option<&str> {
+        if self.first_invalid_utf8.is_some_and(|pos| pos < limit) {
+            return None;
+        }
+        Some(&self.markdown[..self.markdown.floor_char_boundary(limit)])
+    }
 }
 pub struct Docs(BTreeMap<Arc<str>, Doc>);
 pub(crate) fn headings(md: &str) -> Vec<Heading> {
@@ -76,11 +86,21 @@ impl Docs {
             .filter(|f| f.kind == FileKind::Doc)
             .map(|f| {
                 let bytes = match repo.read_limited(f, u64::MAX) {
-                    Err(e) if crate::error::vanished(&e) => return Ok(None),
+                    Err(e)
+                        if crate::error::vanished(&e)
+                            || repo.settings.is_unit_manifest(&f.path) =>
+                    {
+                        return Ok(None);
+                    }
                     r => r?,
                 };
-                let markdown = String::from_utf8(bytes)
-                    .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+                let (markdown, first_invalid_utf8) = match String::from_utf8(bytes) {
+                    Ok(s) => (s, None),
+                    Err(e) => (
+                        String::from_utf8_lossy(e.as_bytes()).into_owned(),
+                        Some(e.utf8_error().valid_up_to()),
+                    ),
+                };
                 let headings = headings(&markdown);
                 let title = headings
                     .iter()
@@ -91,6 +111,7 @@ impl Docs {
                     Doc {
                         title,
                         markdown,
+                        first_invalid_utf8,
                         headings,
                     },
                 )))
@@ -143,7 +164,12 @@ impl Index {
             .filter_map(|p| self.doc_summary(c, self.repo.file(p)?))
             .collect()
     }
-    pub fn doc_detail<'a>(&'a self, c: &'a CatalogFile, path: &'a str) -> Result<DocDetail<'a>> {
+    pub fn doc_detail<'a>(
+        &'a self,
+        c: &'a CatalogFile,
+        revision: &'a str,
+        path: &'a str,
+    ) -> Result<DocDetail<'a>> {
         let d = self.docs.get(path).ok_or_else(|| missing(path))?;
         let f = self.repo.file(path).ok_or_else(|| missing(path))?;
         let r = self.refs.query(&self.repo, path);
@@ -151,6 +177,7 @@ impl Index {
             path,
             title: &d.title,
             classification: self.doc_classification(c, f),
+            revision,
             markdown: &d.markdown,
             headings: &d.headings,
             links: r.outbound,

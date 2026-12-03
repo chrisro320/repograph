@@ -1,5 +1,8 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { CategoryBreadcrumb, categoryUrl, suggestionUrl } from '../src/features/assets/GalleryTaxonomy';
 import { parseHash } from '../src/routes/index';
 import { activeFilters, readQuery } from '../src/features/assets/galleryQuery';
 import { deferFilterEdit, galleryUrl } from '../src/features/assets/galleryRoutes';
@@ -53,4 +56,18 @@ test('URL taxonomy filters retain exact tags, category and suggested mode as sep
   assert.equal(query.suggested, true);
   assert.equal(query.include_noise, false);
   assert.deepEqual(activeFilters(query), ['category', 'tag', 'suggested']);
+});
+
+test('suggestion breadcrumbs retain unrelated filters while switching to the parent, all proposals, or all categories', () => {
+  const params = parseHash('#/assets?tag=equipment&category=props&suggestion=building%2Ftower').params;
+  const query = readQuery(params);
+  assert.equal(query.suggestion, 'building/tower');
+  assert.deepEqual(activeFilters(query), ['category', 'tag', 'suggestion']);
+  assert.deepEqual(Object.fromEntries(parseHash(suggestionUrl(params, 'building')).params), { tag: 'equipment', suggestion: 'building' });
+  assert.deepEqual(Object.fromEntries(parseHash(categoryUrl(params, null)).params), { tag: 'equipment' });
+  const categories = new Map([['building/tower', [{ id: 'building', label: '建築' }, { id: 'building/tower', label: '塔樓' }]]]);
+  const html = renderToStaticMarkup(createElement(CategoryBreadcrumb, { categories, params, value: null, suggestion: query.suggestion }));
+  assert.match(html, /href="#\/assets\?tag=equipment&amp;suggested=1">待確認建議/);
+  assert.match(html, /href="#\/assets\?tag=equipment&amp;suggestion=building">建築/);
+  assert.match(html, /aria-current="page" href="#\/assets\?tag=equipment&amp;suggestion=building%2Ftower">塔樓/);
 });

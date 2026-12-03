@@ -5,7 +5,8 @@
 .taxonomy-picker-trigger svg, .taxonomy-picker-clear svg { flex: none; }
 .taxonomy-picker-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .taxonomy-picker-controls .taxonomy-picker-clear { border-inline-start: 1px solid var(--line); padding: 0 7px; color: var(--muted); }
-.taxonomy-picker-controls > button:hover:not(:disabled) { color: var(--accent); background: var(--accent-wash); }
+.taxonomy-picker-controls > button:hover:not(:disabled, [aria-disabled='true']) { color: var(--accent); background: var(--accent-wash); }
+.taxonomy-picker-controls > button[aria-disabled='true'] { cursor: default; opacity: .6; }
 .taxonomy-picker-controls > button:focus-visible { z-index: 1; }
 .taxonomy-picker-popup { position: fixed; inset: auto; margin: 0; padding: 0; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 8px 26px var(--shadow); }
 .taxonomy-picker-popup:popover-open { display: flex; flex-direction: column; }

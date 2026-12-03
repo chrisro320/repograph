@@ -1,5 +1,5 @@
 //! Merge on the declaration representation: omitted and explicitly empty lists differ.
-use super::{Config, PackInfo, packs};
+use super::{Config, PackInfo, files::Files, packs, schema::check_glob_budget};
 use anyhow::{Context, Result, ensure};
 use indexmap::{IndexMap, IndexSet};
 use std::path::Path;
@@ -97,6 +97,7 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
 }
 fn layer(table: Table, path: &Path) -> Result<Value> {
     // Validate declarations before merging: an override must not mask an invalid pack.
+    check_glob_budget(&table)?;
     let text = toml::to_string(&table)?;
     let c: Config = serde_ignored::deserialize(toml::de::Deserializer::new(&text), |key| {
         eprintln!("repograph: {}: unknown key {key} (ignored)", path.display())
@@ -120,8 +121,7 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
     });
     Ok(Value::Table(table))
 }
-pub(super) fn load(root: &Path, path: &Path, text: &str) -> Result<(Config, Vec<PackInfo>)> {
-    let dir = path.parent().unwrap_or(Path::new("."));
+pub(super) fn load(files: &Files, path: &Path, text: &str) -> Result<(Config, Vec<PackInfo>)> {
     let mut project = text.parse::<Table>()?;
     let names: Vec<String> = project
         .remove("use")
@@ -133,7 +133,7 @@ pub(super) fn load(root: &Path, path: &Path, text: &str) -> Result<(Config, Vec<
     let mut infos = Vec::new();
     let mut sources = Vec::new();
     for name in names.into_iter().collect::<IndexSet<_>>() {
-        let (p, text) = packs::open(root, dir, &name)?;
+        let (p, text) = packs::open(files, &name)?;
         let parse = || -> Result<_> {
             let mut t = text.parse::<Table>()?;
             ensure!(
@@ -169,7 +169,8 @@ pub(super) fn load(root: &Path, path: &Path, text: &str) -> Result<(Config, Vec<
         &packs.iter().collect::<Vec<_>>(),
         Some(&project),
     );
-    let cfg: Config = merged.try_into()?;
+    check_glob_budget(merged.as_table().expect("merged config table"))?;
+    let mut cfg: Config = merged.try_into()?;
     cfg.validate_links().with_context(|| {
         format!(
             "taxonomy in {}",

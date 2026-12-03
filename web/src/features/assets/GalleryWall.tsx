@@ -22,8 +22,10 @@ import { SelectionBar } from './SelectionBar';
 
 const empty = { items: [] as AssetItem[], total: 0 };
 
-export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin, categories, reviewFields, tools, suggestionTools }: {
+export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
+  categories, reviewFields, tools, suggestionTools, tagClearHref, suggestedAlternative }: {
   tools: ReactNode; suggestionTools: ReactNode; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
+  tagClearHref: string | null; suggestedAlternative: { count: number; href: string } | null;
   query: AssetQuery; plans: PlannedItem[]; orphanClass: OrphanClass | null; orphanGroups: OrphanGroups;
   stamp: CardStamp | null; selected: string; assetUrl: (path: string) => string; planUrl: (id: string) => string;
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
@@ -87,7 +89,11 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
       submit={() => void selection.submit(readonlyReason === null, revision)} dismiss={selection.reset} />
     <div className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版，捲動以載入更多">
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資產…</Loading>)}
-      {page && !plates && !hasNext && <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>}
+      {page?.total === 0 && suggestedAlternative && <Empty title={`這一類還沒有已確認的素材，有 ${number.format(suggestedAlternative.count)} 筆建議等你確認`}>
+        <a className="gallery-empty-link" href={suggestedAlternative.href}>查看這一類的待確認建議</a></Empty>}
+      {page && !plates && !hasNext && (page.total !== 0 || !suggestedAlternative) && (tagClearHref
+        ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
+        : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
       <div className="plate-wall" role="list" style={{ height: grid.getTotalSize(), '--cols': columns, '--plate-gap': `${gap}px`, '--plate-height': `${height}px` } as CSSProperties}>
         {visible.map(row => <div key={row.key} className="plate-row" style={{ transform: `translateY(${row.start}px)` }} role="presentation">
           {row.index === rows ? <div className="wall-next">{errorNext != null ? <Failure error={errorNext} retry={retry} /> : <span role="status"><LoaderCircle size={16} className="spinning" /> 載入下一頁…</span>}</div> :

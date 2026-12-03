@@ -30,6 +30,7 @@ const stampIcons = { approved: Check, rejected: RotateCcw, archived: Archive, in
 const stampActions = Object.keys(actions) as StampAction[];
 const tabs = ['review', 'refs'] as const;
 const emptyTaxonomy: TaxNode[] = [];
+const categorySources = { rule: '依規則判定', agent: 'Agent 建議已接受', human: '人工設定' };
 
 export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerProps) {
   const { resource, retry } = useReview(path);
@@ -76,6 +77,7 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
       <div ref={heading} tabIndex={-1}><PanelHeading kicker="工作台 / 素材審閱" onClose={requestClose}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
       <code className="panel-path">{path}</code>
       {asset && <p className="review-classification">類別 · {categoryPath(indexCategories(categories), asset.category)}
+        {asset.category_source && <span> · {categorySources[asset.category_source]}</span>}
         {asset.category_unknown && <span role="note"> · 已不在目前的類別樹</span>}</p>}
       {editor.readOnly && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
       {resource.state === 'loading' && <Loading>讀取素材…</Loading>}
@@ -104,6 +106,7 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
             })}</div>
           </section>
           <ReviewFields fields={copy.draft} tagInput={copy.tagInput} inferredCategory={asset?.category_source === 'rule' ? asset.category : null}
+            storedCategory={copy.base.category}
             categories={categories} maxLeaf={maxLeaf} reviewFields={reviewFields} inBasket={copy.base.cleanup === 'to_clean'}
             disabled={locked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
         </div> : asset && <div className="panel-section" data-review="refs">

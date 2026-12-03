@@ -17,6 +17,7 @@ pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Res
             status: q.get("status"),
             category: q.get("category"),
             suggested: q.flag("suggested", false)?,
+            suggestion: q.get("suggestion"),
             tag: q.get("tag"),
             reference: q.get("ref"),
             cleanup: q.get("cleanup"),

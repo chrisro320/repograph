@@ -127,7 +127,10 @@ fn project_zones_lead_and_overridden_zones_take_their_project_position() {
     put(
         r,
         "packs/beta.toml",
-        &pack("beta", "[zones]\nzulu={paths=['new-z']}\nextra={paths=['e']}"),
+        &pack(
+            "beta",
+            "[zones]\nzulu={paths=['new-z']}\nextra={paths=['e']}",
+        ),
     );
     put(
         r,
@@ -223,4 +226,127 @@ base={nearest_ancestor_with='marker',fallback_single=true}
         refs.outbound_file("pkg/README.md")[0].target.as_deref(),
         Some("p.png")
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn packs_detection_and_guide_reject_symlink_escapes_but_allow_both_trusted_roots() {
+    use std::os::unix::fs::symlink;
+    let repo = tempfile::tempdir().unwrap();
+    let external = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let (r, e, x) = (repo.path(), external.path(), outside.path());
+    let config = e.join("external.toml");
+    let rejected = |key: &str| {
+        let err = format!("{:#}", Settings::load(r, Some(&config)).unwrap_err());
+        assert!(
+            err.contains(key) && err.contains("outside the allowed roots"),
+            "{err}"
+        );
+    };
+    put(x, "packs/local.toml", &pack("local", ""));
+    put(e, "external.toml", "use=['local']");
+    symlink(x.join("packs"), r.join("packs")).unwrap();
+    let scanned = Repo::scan(r.into(), Settings::inferred(r).unwrap()).unwrap();
+    let err = format!(
+        "{:#}",
+        repograph_core::config::suggested_packs(&scanned).unwrap_err()
+    );
+    assert!(
+        err.contains("pack.detect") && err.contains("outside the allowed roots"),
+        "{err}"
+    );
+    fs::create_dir(e.join("packs")).unwrap();
+    symlink(x.join("packs/local.toml"), e.join("packs/local.toml")).unwrap();
+    rejected("use");
+    fs::remove_file(e.join("packs/local.toml")).unwrap();
+    put(r, "local.toml", &pack("local", ""));
+    symlink(r.join("local.toml"), e.join("packs/local.toml")).unwrap();
+    put(
+        e,
+        "external.toml",
+        "use=['local']\n[taxonomy]\nguide='notes'",
+    );
+    put(x, "secret", "not a guide");
+    symlink(x.join("secret"), e.join("notes")).unwrap();
+    rejected("taxonomy.guide");
+    fs::remove_file(e.join("notes")).unwrap();
+    fs::create_dir(e.join("notes")).unwrap();
+    let err = format!("{:#}", Settings::load(r, Some(&config)).unwrap_err());
+    assert!(
+        err.contains("taxonomy.guide") && err.contains("regular file"),
+        "{err}"
+    );
+    fs::remove_dir(e.join("notes")).unwrap();
+    put(r, "guide", "allowed");
+    symlink(r.join("guide"), e.join("notes")).unwrap();
+    let settings = Settings::load(r, Some(&config)).unwrap();
+    assert_eq!(settings.guide.as_deref(), Some("allowed"));
+    assert_eq!(settings.packs[0].name, "local");
+    symlink(&config, r.join("repograph.toml")).unwrap();
+    let err = format!("{:#}", Settings::load(r, None).unwrap_err());
+    assert!(
+        err.contains("config") && err.contains("outside the allowed roots"),
+        "{err}"
+    );
+}
+
+#[test]
+fn glob_length_and_count_limits_fail_with_the_declaring_key() {
+    let d = tempfile::tempdir().unwrap();
+    for (config, key) in [
+        (
+            format!(
+                "[taxonomy]\nrules=[{{scope='assets',category='x',glob='{}'}}]",
+                "?".repeat(4097)
+            ),
+            "taxonomy.rules.glob",
+        ),
+        (
+            format!(
+                "[[units]]\nid='x'\nlabel='X'\nmanifest='index'\nroots=[{}]",
+                "'*',".repeat(1025)
+            ),
+            "units.roots",
+        ),
+    ] {
+        put(d.path(), "repograph.toml", &config);
+        let err = format!("{:#}", Settings::load(d.path(), None).unwrap_err());
+        assert!(err.contains(key) && err.contains("glob"), "{err}");
+    }
+}
+
+#[test]
+fn project_child_override_can_precede_its_pack_parent_and_leads_its_siblings() {
+    use repograph_core::{api::CatalogFile, classify, index::Index};
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    put(
+        r,
+        "packs/tree.toml",
+        &pack(
+            "tree",
+            "[taxonomy]\nassets=[{id='art',label='Art'},{id='art/other',label='Other'},{id='art/lead',label='Old'}]",
+        ),
+    );
+    put(
+        r,
+        "repograph.toml",
+        "use=['tree']\n[taxonomy]\nassets=[{id='art/lead',label='Leading'},{id='local',label='Local'}]",
+    );
+    let i = Index::build(r.into(), Settings::load(r, None).unwrap()).unwrap();
+    let c = CatalogFile::default();
+    let batch = classify::pending(&i, &c, Scope::Assets, &[], 0, 1).unwrap();
+    assert_eq!(
+        batch
+            .taxonomy
+            .iter()
+            .map(|n| n.id.as_str())
+            .collect::<Vec<_>>(),
+        ["local", "art", "art/lead", "art/other"]
+    );
+    let tree = i.taxonomy(&c);
+    assert_eq!(tree.assets[0].node.id, "local");
+    assert_eq!(tree.assets[1].children[0].node.label, "Leading");
+    assert_eq!(tree.assets[1].children[1].node.id, "art/other");
 }

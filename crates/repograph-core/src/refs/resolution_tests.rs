@@ -148,3 +148,32 @@ fn slash_subprefix_falls_back_to_full_repo_path_and_relative_prefix_can_target_b
         ]
     );
 }
+
+#[test]
+fn root_prefix_is_selected_after_decoding_but_encoded_delimiters_stay_in_the_path() {
+    let refs = fixture(&[
+        (
+            "repograph.toml",
+            "[references]\nextensions=['md']\n[[references.roots]]\nprefix='/'\nbase={nearest_ancestor_with='marker'}\ntry=['public']\n[[references.roots]]\nprefix='asset://'\nbase={nearest_ancestor_with='marker'}\ntry=['public']",
+        ),
+        ("pkg/marker", ""),
+        ("icon.png", ""),
+        ("pkg/public/icon.png", ""),
+        ("pkg/public/a#.png", ""),
+        (
+            "pkg/note.md",
+            "[literal](/icon.png)\n[encoded](%2Ficon.png?size=1#image)\n[scheme](asset%3A%2F%2Fa%23.png)\n`%2Ficon.png`",
+        ),
+    ]);
+    let hits = refs.outbound_file("pkg/note.md");
+    assert_eq!(
+        hits.iter().map(|r| r.target.as_deref()).collect::<Vec<_>>(),
+        [
+            Some("pkg/public/icon.png"),
+            Some("pkg/public/icon.png"),
+            Some("pkg/public/a#.png"),
+            Some("pkg/public/icon.png")
+        ]
+    );
+    assert_eq!(hits[1].anchor.as_deref(), Some("image"));
+}

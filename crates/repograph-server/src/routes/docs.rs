@@ -21,7 +21,8 @@ pub(crate) async fn list(State(app): State<App>) -> Response {
 pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
         let p = q.path(&i.repo)?;
-        Ok(ok(&i.doc_detail(&app.catalog(i)?.read()?.1, &p)?))
+        let (revision, catalog) = app.catalog(i)?.read()?;
+        Ok(ok(&i.doc_detail(&catalog, &revision, &p)?))
     })
     .await
 }

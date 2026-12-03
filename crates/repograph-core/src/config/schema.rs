@@ -1,21 +1,81 @@
 use super::*;
-use globset::{GlobBuilder, GlobMatcher};
+use globset::GlobBuilder;
+use regex::bytes::{Regex, RegexBuilder};
 use std::{collections::BTreeMap, sync::Arc};
+use toml::{Table, Value};
+
+/// Check both individual layers and their merge, before compiling any of their globs.
+pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
+    const MAX_GLOBS: usize = 1024;
+    const MAX_BYTES: usize = 4096;
+    let mut count = 0;
+    let mut list = |key: &str, list: Option<&Value>, field: Option<&str>| -> anyhow::Result<()> {
+        if let Some(items) = list.and_then(Value::as_array) {
+            count += items.len();
+            anyhow::ensure!(
+                count <= MAX_GLOBS,
+                "{key}: at most {MAX_GLOBS} globs per configuration"
+            );
+            for item in items {
+                if let Some(s) = field
+                    .map_or(Some(item), |f| item.get(f))
+                    .and_then(Value::as_str)
+                {
+                    anyhow::ensure!(
+                        s.len() <= MAX_BYTES,
+                        "{key}: glob exceeds {MAX_BYTES} bytes"
+                    );
+                }
+            }
+        }
+        Ok(())
+    };
+    list(
+        "scan.noise_files",
+        table.get("scan").and_then(|v| v.get("noise_files")),
+        None,
+    )?;
+    list(
+        "taxonomy.rules.glob",
+        table.get("taxonomy").and_then(|v| v.get("rules")),
+        Some("glob"),
+    )?;
+    if let Some(units) = table.get("units").and_then(Value::as_array) {
+        for unit in units {
+            list("units.roots", unit.get("roots"), None)?;
+        }
+    }
+    Ok(())
+}
 
 #[derive(Debug)]
-pub struct PathGlob(pub GlobMatcher);
+pub struct PathGlob {
+    pub(super) pattern: String,
+    matcher: Regex,
+}
+impl PathGlob {
+    pub(crate) fn is_match(&self, path: &str) -> bool {
+        self.matcher.is_match(path.as_bytes())
+    }
+}
 impl Serialize for PathGlob {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(self.0.glob().glob())
+        s.serialize_str(&self.pattern)
     }
 }
 impl<'de> Deserialize<'de> for PathGlob {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        GlobBuilder::new(&String::deserialize(d)?)
+        let pattern = String::deserialize(d)?;
+        let glob = GlobBuilder::new(&pattern)
             .literal_separator(true)
             .build()
-            .map(|g| Self(g.compile_matcher()))
-            .map_err(serde::de::Error::custom)
+            .map_err(serde::de::Error::custom)?;
+        // Glob::compile_matcher panics on regex compiler limits.
+        let matcher = RegexBuilder::new(glob.regex())
+            .dot_matches_new_line(true)
+            .build()
+            .map_err(serde::de::Error::custom)?;
+        Ok(Self { pattern, matcher })
     }
 }
 #[derive(Debug, Deserialize, Serialize)]

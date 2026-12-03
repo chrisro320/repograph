@@ -50,7 +50,7 @@ test('protected media always expose every reason and keep review links only in b
   assert.doesNotMatch(renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, protect: [] }, navigation, choice: null, stamp: null, categories, reviewFields })), /data-selection="lock"/);
 });
 
-test('one category chip per media card: pending suggestion, effective category, or unclassified', () => {
+test('media cards distinguish rule results, different proposals, missing categories, and vision review', () => {
   const labels = new Map([
     ['building', [{ id: 'building', label: '建築' }]],
     ['building/tower', [{ id: 'building', label: '建築' }, { id: 'building/tower', label: '塔樓' }]],
@@ -60,13 +60,19 @@ test('one category chip per media card: pending suggestion, effective category, 
   const render = (value: AssetItem) => renderToStaticMarkup(createElement(AssetPlate, {
     asset: value, navigation, stamp: null, choice: null, categories: labels, reviewFields,
   }));
-  for (const category of [null, 'building']) {
-    const html = render({ ...asset, category, suggestion });
-    assert.equal((html.match(/class="plate-category/g) ?? []).length, 1);
-    assert.match(html, /class="plate-category plate-suggested"[^>]*>建議：建築 › 塔樓/);
-    assert.match(html, /class="plate-vision">需看圖/);
-    assert.doesNotMatch(html, /未分類/);
-  }
+  const proposedOnly = render({ ...asset, suggestion });
+  assert.equal((proposedOnly.match(/class="plate-category(?:[" ])/g) ?? []).length, 1);
+  assert.doesNotMatch(proposedOnly, /未分類/);
+  const both = render({ ...asset, category: 'building', category_source: 'rule', suggestion });
+  assert.equal((both.match(/class="plate-category(?:[" ])/g) ?? []).length, 2);
+  assert.match(both, /class="plate-category"[^>]*>建築</);
+  assert.match(both, /依規則判定/);
+  assert.match(both, /class="plate-category plate-suggested"[^>]*>建議：建築 › 塔樓/);
+  assert.match(both, /class="plate-vision">需看圖/);
+  const unchanged = render({ ...asset, category: suggestion.category, suggestion });
+  assert.doesNotMatch(unchanged, /plate-suggested/);
+  assert.match(unchanged, /需看圖/);
+  assert.match(render({ ...asset, category: 'removed', category_unknown: true, suggestion }), /⚠ removed/);
   assert.match(render({ ...asset, suggestion: { ...suggestion, category: null } }), />待確認建議</);
   assert.match(render({ ...asset, category: 'building' }), /class="plate-category"[^>]*>建築</);
   assert.match(render(asset), /class="plate-category"[^>]*>未分類</);

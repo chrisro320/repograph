@@ -1,7 +1,7 @@
 use super::*;
 use crate::paths::normalize;
 use anyhow::{Context, Result, ensure};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 pub(super) fn slug(id: &str) -> bool {
     !id.is_empty()
         && id
@@ -119,18 +119,32 @@ impl Config {
         }
         Ok(())
     }
-    pub(super) fn validate_links(&self) -> Result<()> {
-        for scope in [Scope::Assets, Scope::Docs] {
-            let mut seen = HashSet::new();
-            for node in self.taxonomy.nodes(scope) {
-                if let Some((p, _)) = node.id.rsplit_once('/') {
-                    ensure!(
-                        seen.contains(p),
-                        "taxonomy.{scope}: missing parent {p:?} before {:?}",
-                        node.id
-                    );
+    pub(super) fn validate_links(&mut self) -> Result<()> {
+        for (scope, nodes) in [
+            (Scope::Assets, &mut self.taxonomy.assets),
+            (Scope::Docs, &mut self.taxonomy.docs),
+        ] {
+            let positions: HashMap<_, _> = nodes
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.id.as_str(), i))
+                .collect();
+            let mut needs_order = false;
+            for (i, node) in nodes.iter().enumerate() {
+                if let Some((parent, _)) = node.id.rsplit_once('/') {
+                    let parent_pos = positions.get(parent).with_context(|| {
+                        format!(
+                            "taxonomy.{scope}: missing parent {parent:?} of {:?}",
+                            node.id
+                        )
+                    })?;
+                    needs_order |= *parent_pos > i;
                 }
-                seen.insert(node.id.as_str());
+            }
+            if needs_order {
+                // A project override may put a child before its pack-only parent. Stable
+                // depth order restores parent-first traversal without reordering siblings.
+                nodes.sort_by_cached_key(|n| n.id.bytes().filter(|&b| b == b'/').count());
             }
         }
         for r in &self.taxonomy.rules {
@@ -160,7 +174,7 @@ impl Config {
         }
         self.taxonomy
             .rules
-            .sort_by_key(|r| std::cmp::Reverse(r.glob.0.glob().glob().len()));
+            .sort_by_key(|r| std::cmp::Reverse(r.glob.pattern.len()));
         Ok(())
     }
 }

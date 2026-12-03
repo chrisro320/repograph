@@ -89,3 +89,63 @@ fn http_annotations_coverage_and_bulk_review_share_revision_and_readonly_rules()
     assert_eq!(fs::read_to_string(r.join("docs/a.md")).unwrap(), "# A\n");
     assert!(!r.join(".repograph").exists());
 }
+
+#[test]
+fn gallery_suggestion_subtree_matches_taxonomy_counts_and_combines_with_filters() {
+    use repograph_core::api::{AssetMeta, CatalogFile};
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fs::create_dir(r.join("build")).unwrap();
+    fs::write(r.join("repograph.toml"), "[taxonomy]\nassets=[{id='art',label='Art'},{id='art/icon',label='Icons'},{id='artist',label='Artist'}]").unwrap();
+    let mut c = CatalogFile::default();
+    for (file, category) in [
+        ("leaf.png", Some("art/icon")),
+        ("node.png", Some("art")),
+        ("other.png", Some("artist")),
+        ("visual.png", None),
+        ("build/noise.png", Some("art/icon")),
+    ] {
+        fs::write(r.join(file), "").unwrap();
+        let mut m = AssetMeta {
+            suggestion: Some(serde_json::from_value(json!({"category":category,"maturity":null,"tags":[],"needs_vision":category.is_none(),"reason":"review","confidence":0.8,"by":"bot","at":"now"})).unwrap()),
+            ..Default::default()
+        };
+        if file == "leaf.png" {
+            m.tags.push("round".into());
+        }
+        c.assets.insert(file.into(), m);
+    }
+    fs::write(r.join("absent.png"), "").unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let catalog = ext.path().join("catalog.json");
+    fs::write(&catalog, serde_json::to_vec(&c).unwrap()).unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let router =
+                repograph_server::router(r.into(), None, Some(&catalog), addr.port(), false)
+                    .unwrap();
+            let server = tokio::spawn(repograph_server::listen(listener, router));
+            let get = |url| async move { send(addr, "GET", url, "", "").await.json() };
+            let art = get("/api/assets?suggestion=art").await;
+            assert_eq!(art["total"], 2);
+            assert_eq!(art["items"][0]["path"], "leaf.png");
+            assert_eq!(art["items"][1]["path"], "node.png");
+            assert_eq!(
+                art["total"],
+                get("/api/taxonomy").await["assets"][0]["suggested"]
+            );
+            let filtered =
+                get("/api/assets?suggestion=art&category=_none&tag=round&suggested=1").await;
+            assert_eq!(filtered["total"], 1);
+            assert_eq!(filtered["items"][0]["path"], "leaf.png");
+            let visual = get("/api/assets?suggestion=_none").await;
+            assert_eq!(visual["total"], 1);
+            assert_eq!(visual["items"][0]["path"], "visual.png");
+            server.abort();
+        });
+}

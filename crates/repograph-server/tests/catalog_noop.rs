@@ -105,6 +105,59 @@ fn run(f: impl Future<Output = ()>) {
 }
 
 #[test]
+fn empty_document_patch_does_not_register_a_document_or_advance_the_revision() {
+    run(async {
+        let url = "/api/catalog/doc?path=doc.md";
+        let f = Fixture::new(false).await;
+        let unchanged = f.patch(url, "empty", json!({}), 200).await;
+        assert_eq!(unchanged["revision"], "empty");
+        assert_eq!(unchanged["item"]["note"], "");
+        assert!(!f.catalog.parent().unwrap().exists());
+
+        let f = Fixture::new(true).await;
+        let rev = f.revision().await;
+        let before = f.snapshot();
+        let unchanged = f.patch(url, &rev, json!({}), 200).await;
+        assert_eq!(unchanged["revision"], rev);
+        assert_eq!(f.snapshot(), before);
+        assert_eq!(f.disk()["docs"], json!({}));
+    });
+}
+
+#[test]
+fn document_revision_matches_the_annotations_snapshot_and_guards_the_next_write() {
+    run(async {
+        let f = Fixture::new(false).await;
+        let detail = || async {
+            send(f.addr, "GET", "/api/doc?path=doc.md", "", "")
+                .await
+                .json()
+        };
+        let before = detail().await;
+        assert_eq!(before["revision"], "empty");
+        assert!(before["maturity"].is_null());
+        let patch = "/api/catalog/doc?path=doc.md";
+        let rev = before["revision"].as_str().unwrap();
+        let changed = f
+            .patch(patch, rev, json!({"maturity":"settled"}), 200)
+            .await;
+        let after = detail().await;
+        assert_eq!(after["revision"], changed["revision"]);
+        assert_eq!(after["maturity"], "settled");
+        assert_eq!(after["maturity_source"], "human");
+        f.patch(patch, rev, json!({"maturity":"discussing"}), 409)
+            .await;
+        f.patch(
+            patch,
+            after["revision"].as_str().unwrap(),
+            json!({"maturity":"discussing"}),
+            200,
+        )
+        .await;
+    });
+}
+
+#[test]
 fn no_op_asset_and_planned_patches_keep_revision_timestamp_inode_and_original_bytes() {
     run(async {
         let f = Fixture::new(true).await;

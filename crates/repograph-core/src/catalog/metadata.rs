@@ -88,6 +88,16 @@ impl CatalogFile {
                 .taxonomy
                 .check_category(Scope::Docs, id.as_deref())?;
         }
+        if matches!(
+            (&p.category, &p.maturity, &p.note),
+            (Change::Keep, Change::Keep, Change::Keep)
+        ) {
+            static EMPTY: std::sync::LazyLock<DocMeta> = std::sync::LazyLock::new(DocMeta::default);
+            return Ok(Edit {
+                item: self.docs.get(path.as_ref()).unwrap_or(&EMPTY),
+                changed: false,
+            });
+        }
         let m = self.docs.entry(path.into_owned()).or_default();
         let mut changed = m.updated_at.is_empty();
         changed |= human(&p.category, &mut m.category, &mut m.category_source);
