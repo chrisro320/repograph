@@ -1,0 +1,581 @@
+# External Repograph config for /mnt/data/Projects/game/rogue-rpg.
+# Usage: repograph serve /mnt/data/Projects/game/rogue-rpg --config presets/rogue-rpg/repograph.toml \
+#          --catalog ~/.local/share/repograph/rogue-rpg/catalog.json --read-only
+
+use = ["godot", "web-public", "steam-ai", "omp-tasks"]
+
+[project]
+name = "血蝕症 rogue-rpg"
+description = "Godot 塔防 Roguelike：設計文件、美術實驗、TS 原型與 Godot 主工程"
+key_docs = ["DECISIONS.md", "docs/art/art-bible.md", "docs/gdd/README.md", "docs/gdd/06-chapter1-spec.md"]
+
+[scan]
+exclude = [".git", "node_modules", "__pycache__"]
+noise_dirs = ["dist", ".godot", ".import"]
+noise_files = ["*.import", "*.uid", "*.pyc", "*.md5", "*.ctex"]
+
+[zones.root]
+label = "根目錄決策"
+paths = ["DECISIONS.md", ".gitignore"]
+role = "canonical"
+agent_policy = "read_first"
+description = "全專案決策紀錄，任何改動前先讀"
+
+[zones.gdd]
+label = "遊戲設計文件"
+paths = ["docs/gdd"]
+role = "canonical"
+agent_policy = "read_first"
+description = "GDD 子集 01–06 與建築、英雄裝備目錄"
+naming_rule = '^([a-z0-9][a-z0-9._-]*|README\.md)$'
+
+[zones.art-docs]
+label = "美術規範"
+paths = ["docs/art"]
+role = "canonical"
+agent_policy = "read_first"
+description = "art-bible 與特效手冊：視覺資產唯一一致性規範"
+
+[zones.style-reference]
+label = "風格參考"
+paths = ["docs/art/style-reference"]
+role = "canonical"
+agent_policy = "read_on_demand"
+description = "art-bible 指向的定調參考圖"
+
+[zones.ui-kit]
+label = "UI 套件"
+paths = ["docs/art/ui-kit", "docs/art/icon"]
+role = "production"
+agent_policy = "read_on_demand"
+description = "UI 元件、圖示與生成腳本"
+
+[zones.review-batch]
+label = "美術審稿批次"
+paths = ["docs/art/review-batch"]
+role = "production"
+agent_policy = "read_on_demand"
+description = "主視覺、立繪、劇情靜幀等待審批次"
+
+[zones.story-levels]
+label = "劇情與關卡"
+paths = ["docs/story", "docs/levels"]
+role = "canonical"
+agent_policy = "read_on_demand"
+description = "劇情設定與關卡文件"
+
+[zones.proposals]
+label = "提案與簡報"
+paths = ["docs/proposals", "docs/briefs"]
+role = "experiment"
+agent_policy = "read_on_demand"
+description = "尚未併入 GDD 的提案與外包簡報"
+
+[zones.docs-archive]
+label = "文件封存"
+paths = ["docs/archive"]
+role = "archive"
+agent_policy = "ignore_by_default"
+description = "已被取代的舊版文件"
+
+[zones.art-lab]
+label = "美術實驗室"
+paths = ["art-lab"]
+role = "experiment"
+agent_policy = "read_on_demand"
+description = "建築、怪物、風車與模型清單的生成實驗（git 忽略）"
+
+[zones.godot]
+label = "Godot 主工程"
+paths = ["bledsian-godot"]
+role = "code"
+agent_policy = "write_here"
+description = "正式遊戲工程"
+
+[zones.godot-addons]
+label = "Godot 外掛"
+paths = ["bledsian-godot/addons"]
+role = "tool"
+agent_policy = "ignore_by_default"
+description = "第三方 Godot 外掛"
+
+[zones.godot-cache]
+label = "Godot 快取"
+paths = ["bledsian-godot/.godot"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "編輯器匯入快取，可再生"
+
+[zones.prototype]
+label = "TS 原型"
+paths = ["prototype"]
+role = "code"
+agent_policy = "write_here"
+description = "瀏覽器原型：src、測試與關卡資料"
+
+[zones.prototype-public]
+label = "原型素材"
+paths = ["prototype/public"]
+role = "production"
+agent_policy = "read_on_demand"
+description = "原型使用的 UI 與遊戲素材"
+
+[zones.prototype-dist]
+label = "原型建置產物"
+paths = ["prototype/dist"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "vite build 輸出，與 public 大量重複"
+
+[zones.tools]
+label = "工具"
+paths = ["tools", "WC3-Converter-v2", "prototype/tools", "bledsian-godot/tools"]
+role = "tool"
+agent_policy = "read_on_demand"
+description = "地圖轉換、圖集與輔助腳本"
+
+[zones.ref]
+label = "外部參考"
+paths = ["ref"]
+role = "archive"
+agent_policy = "read_on_demand"
+description = "WC3 殭屍島等外部參考素材"
+
+[zones.tasks]
+label = "任務工作區"
+paths = [".tasks"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "進行中任務的過程檔"
+
+[zones.tasks-stage]
+label = "待驗收任務產物"
+paths = [".tasks/stage"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "等待驗收的任務截圖與產物，全倉最大膨脹熱區"
+
+[zones.agent-meta]
+label = "Agent 設定與報告"
+paths = [".omp", ".oil-diff"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "omp 設定與 oil-diff 變更報告"
+
+[references]
+extensions = ["md", "ts", "tsx", "js", "mjs", "cjs", "mts", "html", "css", "json", "toml", "gd", "tscn", "tres", "py"]
+
+[taxonomy]
+guide = "GUIDE.md"
+max_leaf = 60
+
+[[taxonomy.assets]]
+id = "building"
+label = "建築"
+note = "以關卡中的固定建物或工事本體為主；同圖跨多種建築或子類未明時選本層。"
+
+[[taxonomy.assets]]
+id = "building/home"
+label = "一般民宅"
+note = "以人居為主的簡易民居、石屋、農舍或長屋；民居即使加人口仍屬此類。"
+
+[[taxonomy.assets]]
+id = "building/tower"
+label = "塔樓"
+note = "只收玩家可建造的防禦塔本體及其造型或動作展示；敵方或地標塔不因塔形而入類。"
+
+[[taxonomy.assets]]
+id = "building/tower/projectile"
+label = "箭塔與火砲"
+note = "箭矢、火銃或迫擊砲等實體彈道的防禦塔；依主攻擊系統而非等級區分。"
+
+[[taxonomy.assets]]
+id = "building/tower/elemental"
+label = "聖火與霜寒塔"
+note = "以聖火灼燒或霜寒控場為系列本體的防禦塔；沿用專精前的系列歸類。"
+
+[[taxonomy.assets]]
+id = "building/tower/support"
+label = "戰術輔助塔"
+note = "GDD 另列的戰術輔助塔系列，如戰鼓指揮塔或吸血祭壇塔；不含英雄祭壇。"
+
+[[taxonomy.assets]]
+id = "building/functional"
+label = "功能建築"
+note = "非民宅、非敵用且不是可建造防禦塔的固定建物或工事；按主要用途細分。"
+
+[[taxonomy.assets]]
+id = "building/functional/command"
+label = "基地指揮與領地"
+note = "提供基地管理、造兵、領地或撤離訊號的固定建物，如主城、兵營與烽火台。"
+
+[[taxonomy.assets]]
+id = "building/functional/service"
+label = "召喚與療癒"
+note = "專供英雄召喚、歸隊、覺醒或我方療癒的據點，如英雄祭壇、醫療營火。"
+
+[[taxonomy.assets]]
+id = "building/functional/resource"
+label = "採集與倉儲"
+note = "採集、儲放或供給原料的設施，如伐木場、採石場、糧倉、水井；不用來分類風車地標。"
+
+[[taxonomy.assets]]
+id = "building/functional/crafting"
+label = "工藝與鍛造"
+note = "提供加工、工藝科技、鍛造或淬鍊的場所，如鐵匠鋪、工坊、血蝕淬鍊爐。"
+
+[[taxonomy.assets]]
+id = "building/functional/walls"
+label = "連接城牆"
+note = "以牆體或拼接牆段為主、沿防線連續配置的構件；不含門樓及獨立拒馬。"
+
+[[taxonomy.assets]]
+id = "building/functional/gates-obstacles"
+label = "門樓與拒馬"
+note = "以通口控管或獨立阻路為目的的工事，如門樓舊稿、尖刺拒馬；不因舊稿而改類別。"
+
+[[taxonomy.assets]]
+id = "building/functional/landmark"
+label = "地標與場景設施"
+note = "以關卡定位、探索或場景服務為主的非敵方固定設施，如霧鎖舊燈塔、橡木渡口風車。"
+
+[[taxonomy.assets]]
+id = "building/enemy"
+label = "敵方建築"
+note = "在設計或實作中供敵方使用的固定建物，如出怪大教堂或附屬鐘樓；外觀陰森或有血晶並不足以判定。"
+
+[[taxonomy.assets]]
+id = "icon"
+label = "圖示"
+note = "辨識實體、技能、狀態或指令的小圖符；同表混多類圖符或用途未明時選本層。"
+
+[[taxonomy.assets]]
+id = "icon/building"
+label = "建造與建築圖示"
+note = "建造選單或基地面板上代表一種建物的圖符，不是建物本體或其建模參考圖。"
+
+[[taxonomy.assets]]
+id = "icon/equipment"
+label = "裝備與物品圖示"
+note = "代表一件裝備、聖物、消耗品或技能書的圖符；主動聖物即使配置在技能列也屬此類。"
+
+[[taxonomy.assets]]
+id = "icon/skill"
+label = "技能與成長圖示"
+note = "代表英雄招式或惡化網能力節點的圖符；已生效的增益、異常或警報不屬此類。"
+
+[[taxonomy.assets]]
+id = "icon/status"
+label = "狀態與效果圖示"
+note = "代表正在生效的增益、異常、詛咒或運作狀態；藉效果描述流派聖物而非代表可裝備物件時也屬此類。"
+
+[[taxonomy.assets]]
+id = "icon/resource"
+label = "資源與人口圖示"
+note = "代表 HUD 中木材、石料、金幣、血蝕晶核或人口上限的圖符，不是場景中的實物。"
+
+[[taxonomy.assets]]
+id = "icon/command"
+label = "操作指令圖示"
+note = "代表開背包、集結、召回、拆除或啟用工具等操作的圖符，不是承載圖符的按鈕。"
+
+[[taxonomy.assets]]
+id = "icon/marker"
+label = "地圖標記與警示圖示"
+note = "代表位置、方向、目標或危險預兆的圖符，不是實體道具或場景特效。"
+
+[[taxonomy.assets]]
+id = "texture"
+label = "材質貼圖"
+note = "供模型或地表材質取樣的原始紋理、貼花或貼圖通道，不含成品預覽和 UI 面板底紋。"
+
+[[taxonomy.assets]]
+id = "props"
+label = "道具"
+note = "關卡中獨立的小件物體或其單件建模參考；互動尚不明時留在本層。"
+
+[[taxonomy.assets]]
+id = "props/interactive"
+label = "互動道具"
+note = "有開啟、使用、放置、觸發、裝備或拾取機制的物件；依證據另加裝備、可拾取標籤。"
+
+[[taxonomy.assets]]
+id = "props/passive"
+label = "非互動道具"
+note = "僅提供佈景或靜態阻擋、沒有物件專屬玩法的獨立小物，如墓碑、屍骨和贓物堆。"
+
+[[taxonomy.assets]]
+id = "character"
+label = "角色"
+note = "非敵方人物或友軍的本體、人設、立繪或動作展示；多種角色合圖留在本層。"
+
+[[taxonomy.assets]]
+id = "character/hero"
+label = "英雄"
+note = "可召喚英雄本人的模型、動作、人設或立繪，如聖火聖騎士羅蘭。"
+
+[[taxonomy.assets]]
+id = "character/architect"
+label = "建築師"
+note = "玩家操縱但不屬召喚英雄陣容的建築師；外觀與名字可自訂。"
+
+[[taxonomy.assets]]
+id = "character/npc"
+label = "劇情與服務角色"
+note = "提供劇情、對話、交易或其他服務的非敵方人物，如斷臂老鐵匠與商人沃爾夫。"
+
+[[taxonomy.assets]]
+id = "character/allied-unit"
+label = "友方單位"
+note = "泛用友軍兵種與勞動單位，如自動採集的農民；不含具名劇情角色或可召喚英雄。"
+
+[[taxonomy.assets]]
+id = "monster"
+label = "怪物"
+note = "以敵對生物本體為主的模型、動作、設計圖或圖鑑圖；不含敵方建物或預兆圖符。"
+
+[[taxonomy.assets]]
+id = "monster/humanoid"
+label = "人形怪物"
+note = "以人形輪廓為主且未指定為領主的敵人，如腐朽農奴、破林斧屍與喪鐘祭司。"
+
+[[taxonomy.assets]]
+id = "monster/non-humanoid"
+label = "非人形怪物"
+note = "以獸形、多肢或扭曲聚合體為主且未指定為領主的敵人，如肢體蜈蚣。"
+
+[[taxonomy.assets]]
+id = "monster/boss"
+label = "首領"
+note = "GDD 或實作指定為章節領主或首領的敵人；優先於外形分類，不將所有四階巨物算作首領。"
+
+[[taxonomy.assets]]
+id = "ui"
+label = "介面元件"
+note = "承載內容或控制狀態的框、槽、按鈕、游標、面板、底紋與版面稿；有獨立語意的圖符另分。"
+
+[[taxonomy.assets]]
+id = "ui/panel"
+label = "面板與底紋"
+note = "版面區塊的容器與底材，如對話框、事件面板、九宮格、頁首及承載內容的底紋。"
+
+[[taxonomy.assets]]
+id = "ui/display"
+label = "讀值框與格槽"
+note = "承載數值、填色、頭像、地圖或物件圖符的視覺框體，如血量條、稀有度框、裝備槽。"
+
+[[taxonomy.assets]]
+id = "ui/control"
+label = "操作元件"
+note = "提供操作或操作狀態的實際元件外觀，如按鈕、頁籤、旋鈕和游標；語意小圖另歸圖示。"
+
+[[taxonomy.assets]]
+id = "ui/layout"
+label = "畫面版型"
+note = "表達多個介面區塊在完整畫面內的配置；單一面板或未排成使用畫面的切片表不算。"
+
+[[taxonomy.assets]]
+id = "illustration"
+label = "概念與插畫"
+note = "以整體構圖表現作品或劇情、而非單件量產資產的插畫；主視覺與劇情靜幀分入子類。"
+
+[[taxonomy.assets]]
+id = "illustration/key-art"
+label = "主視覺"
+note = "作為遊戲標題或宣傳門面的主圖、候選構圖、裁切驗樣或獨立遊戲字標。"
+
+[[taxonomy.assets]]
+id = "illustration/story"
+label = "劇情靜幀"
+note = "在序幕、過場或結局中作為一個敘事鏡頭的畫面，不是人物立繪或關卡製作用地圖。"
+
+[[taxonomy.assets]]
+id = "environment"
+label = "環境與地形"
+note = "關卡的地貌、水體、植被、天然屏障、場景組合或地圖構形；不含可分離的單體建築或小道具。"
+
+[[taxonomy.assets]]
+id = "reference"
+label = "參考與比對"
+note = "只用來比對方向的外部素材、整體風格參考、跨類審圖聯絡表或勘誤對照，不是無法辨識時的兜底類。"
+
+[[taxonomy.docs]]
+id = "design"
+label = "遊戲設計（GDD）"
+note = "以全作或多系統玩法為主題的企劃、附冊與方案；依主題選子類，與成熟度無關。"
+
+[[taxonomy.docs]]
+id = "design/overview"
+label = "遊戲設計總綱"
+note = "統整產品定位、主循環、共通鐵則及系統導航的總綱。"
+
+[[taxonomy.docs]]
+id = "design/world"
+label = "世界觀與戰役"
+note = "定義題材背景、世界地貌、多章戰役結構與跨章推進，不是逐句劇本或單關地圖。"
+
+[[taxonomy.docs]]
+id = "design/base-economy"
+label = "基地防守與經濟"
+note = "定義建造、防禦塔、城牆、兵營、人口、採集、資源收支與基地設施的運作。"
+
+[[taxonomy.docs]]
+id = "design/heroes-combat"
+label = "英雄、技能與戰鬥"
+note = "定義英雄陣容、技能架構、戰鬥手感與通用戰鬥規則。"
+
+[[taxonomy.docs]]
+id = "design/equipment-builds"
+label = "流派、裝備與肉鴿"
+note = "定義裝備圖鑑、紙娃娃、道具、戰利品、惡化網或局內外構築規則。"
+
+[[taxonomy.docs]]
+id = "design/enemies-waves"
+label = "怪物與波次導演"
+note = "定義怪物能力、階級、索敵、預兆及通用的出怪波次規則。"
+
+[[taxonomy.docs]]
+id = "design/chapter-spec"
+label = "章節整合規格"
+note = "整合單一章節的戰役配方、勝負、教學、介面與交付範圍，不是單純關卡資料規格。"
+
+[[taxonomy.docs]]
+id = "art"
+label = "美術規範與製作"
+note = "以視覺或聲音規範、素材製作、技術表現、提示詞或驗收為主題的文件，不論是否已採納。"
+
+[[taxonomy.docs]]
+id = "story"
+label = "劇情與敘事"
+note = "直接承載劇本、台詞、角色敘事、分鏡等內容，不含記錄取捨的決策文件。"
+
+[[taxonomy.docs]]
+id = "level"
+label = "關卡與地圖"
+note = "以地圖本體、地形配置、地標或關卡資料格式為主的規格和交接文件。"
+
+[[taxonomy.docs]]
+id = "decision"
+label = "決策紀錄"
+note = "以記錄選擇、排除、理由或寫作共識為主的紀錄；不保證每項內容仍有效。"
+
+[[taxonomy.tags]]
+id = "equipment"
+label = "裝備"
+
+[[taxonomy.tags]]
+id = "pickable"
+label = "可拾取"
+
+[[taxonomy.tags]]
+id = "portrait"
+label = "立繪／頭像"
+
+[[taxonomy.tags]]
+id = "model-reference"
+label = "建模參考"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "docs/art/icon/**"
+category = "icon"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "docs/art/style-reference/**"
+category = "reference"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "ref/wc3-zombie-island/**"
+category = "reference"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "docs/art/review-batch/key-art/**"
+category = "illustration/key-art"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "docs/art/review-batch/endings/**"
+category = "illustration/story"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "art-lab/buildings-v1/slices/tower-{arrow,mortar}/**"
+category = "building/tower/projectile"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "art-lab/buildings-v1/slices/tower-{holyfire,frost}/**"
+category = "building/tower/elemental"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "art-lab/buildings-v1/slices/tower-support/**"
+category = "building/tower/support"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "art-lab/buildings-v1/slices/wall-levels/**"
+category = "building/functional/walls"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "art-lab/windmill-nrftw/textures/**"
+category = "texture"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "art-lab/non-humanoid-monsters/**"
+category = "monster/non-humanoid"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "docs/art/ui-kit/c-kit/{bars,slots}/**"
+category = "ui/display"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "docs/art/ui-kit/c-kit/buttons/**"
+category = "ui/control"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "docs/art/ui-kit/c-kit/panels/**"
+category = "ui/panel"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "prototype/public/ui/{bars,slots}/**"
+category = "ui/display"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "prototype/public/ui/buttons/**"
+category = "ui/control"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "docs/art/ui-kit/c-kit/buffs/**"
+category = "icon/status"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "prototype/public/ui/buffs/**"
+category = "icon/status"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "prototype/public/ui/equip/**"
+category = "icon/equipment"
+
+[[taxonomy.rules]]
+scope = "docs"
+glob = "docs/gdd/buildings/**"
+category = "design/base-economy"
+
+[[taxonomy.rules]]
+scope = "docs"
+glob = "docs/levels/**"
+category = "level"

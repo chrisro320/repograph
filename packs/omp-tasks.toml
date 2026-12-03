@@ -1,0 +1,50 @@
+[pack]
+name = "omp-tasks"
+label = "OMP 任務"
+description = "將任務目錄中的文件與素材歸為單元，按任務狀態分組。"
+detect = [".tasks/lessons.md"]
+
+[infer]
+ephemeral_dirs = [".tasks"]
+
+[zones.tasks]
+label = "任務工作區"
+paths = [".tasks"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+
+[[units]]
+id = "task"
+label = "任務"
+roots = [".tasks/*", ".tasks/stage/*", ".tasks/archive/*"]
+manifest = "TASK.md"
+title = "frontmatter:title"
+status = "frontmatter:status"
+
+[[units.groups]]
+id = "archived"
+label = "封存"
+under = ".tasks/archive"
+
+[[units.groups]]
+id = "active"
+label = "進行中"
+status = ["active", "planning"]
+
+[[units.groups]]
+id = "paused"
+label = "暫停"
+status = ["paused"]
+
+[[units.groups]]
+id = "review"
+label = "待驗收"
+status = ["review", "halted", "dropped"]
+
+[units.status_labels]
+planning = "規劃中"
+active = "進行中"
+paused = "暫停"
+review = "待驗收"
+halted = "告一段落"
+dropped = "已放棄"

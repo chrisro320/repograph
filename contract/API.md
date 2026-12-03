@@ -1,4 +1,4 @@
-# Repograph V1 contract
+# Repograph contract
 
 Shared by the Rust backend (`crates/`, Cargo workspace) and the web UI (`web/`). JSON shapes live in [`api.ts`](api.ts); this file holds endpoints, semantics and rules. Product choices: [`../DECISIONS.md`](../DECISIONS.md).
 
@@ -7,12 +7,13 @@ Shared by the Rust backend (`crates/`, Cargo workspace) and the web UI (`web/`).
 | Path | Owner | Contents |
 |---|---|---|
 | `Cargo.toml` (workspace), `crates/*` | backend | see Module boundaries |
-| `web/` | UI | React + Vite + TypeScript app; `web/dist/` is the build output embedded into the binary |
+| `web/` | UI | React + TypeScript app; `web/dist/` is the build output embedded into the binary |
 | `contract/` | main | this file and `api.ts` (UI imports types via the `@contract` alias) |
-| `presets/` | main | external configs, e.g. `presets/rogue-rpg.toml` |
+| `packs/` | backend | built-in, opt-in TOML packs embedded as data |
+| `presets/` | main | external project configs and guides, e.g. `presets/rogue-rpg/repograph.toml` and `presets/rogue-rpg/GUIDE.md` |
 
 - The binary embeds `web/dist/` (rust-embed, `allow_missing`); without a UI build it serves a plain page saying the UI is not built.
-- Dev: backend on `127.0.0.1:7878`; `cd web && npm run dev` serves on 5173 and proxies `/api` to 7878. `VITE_MOCK=1` makes the UI use local fixtures instead.
+- Dev: backend on `127.0.0.1:7878`; `cd web && npm run dev` serves on 5173 and proxies `/api` to 7878.
 
 ## Module boundaries
 
@@ -23,8 +24,8 @@ Rust workspace — dependencies point down only:
 | Crate | Owns | May depend on | Must not depend on |
 |---|---|---|---|
 | `crates/repograph` (bin) | CLI parsing and command output, `serve` startup | core, server | — |
-| `crates/repograph-server` | Axum router, one module per endpoint group (meta, tree, files, thumbs, assets, catalog, docs, hygiene, git), security layer (host check, path guard, CSP, read-only), embedded UI | core | clap |
-| `crates/repograph-core` | engine, one module per concern: `config` (load, infer, zones), `scan` (walk, kinds, git file state), `refs` (`extract/` one file per RefKind, `resolve`, `index`), `hygiene` (hotspots, duplicates, usage/orphans, broken, naming, job), `catalog` (store, ops), `git` (runner, parsers), `thumbs` (cache, encode, single-flight), `api` (serde DTOs mirroring `api.ts`) | std + data crates | axum, tokio runtime setup, clap, anything HTTP |
+| `crates/repograph-server` | Axum router, one module per endpoint group, security layer (host check, path guard, CSP, read-only), embedded UI | core | clap |
+| `crates/repograph-core` | engine: config and inference, scan, reference extraction/resolution/index, hygiene, taxonomy and classification, units, catalog, git, thumbnails, serde DTOs mirroring `api.ts` | std + data crates | axum, tokio runtime setup, clap, anything HTTP |
 
 - Core modules talk through `pub` functions and DTOs, not each other's internals; `refs` does not know about `hygiene`, `hygiene` consumes `refs::index` through its public API.
 - One concern per file; a file growing past ~400 lines is split. Tests sit next to the module they cover; HTTP behaviour is tested in `repograph-server/tests`.
@@ -43,13 +44,13 @@ Web (`web/src/`):
 - Dependencies point down only: nothing imports `app`; `routes` sits below features so navigation never creates an `app ↔ features` cycle. Adding a view = one feature folder + one registry line + one route name.
 - `@contract` type-only imports are allowed in every layer; runtime calls to the backend live only in `api`.
 - Styles: tokens in `design/`, every feature imports its own stylesheet and scopes its selectors under its root; no feature rules in a global or shared stylesheet.
-- `npm run lint` enforces these rules for every import form Vite accepts — static, `import type`, re-exports, dynamic `import()`, `import.meta.glob`, CSS `@import` — after resolving aliases, with allow/deny fixtures that keep the gate from silently weakening; it runs with `typecheck`.
+- `npm run lint` enforces these rules for static imports, `import type`, re-exports, dynamic `import()`, `import.meta.glob` and CSS `@import` after resolving aliases, with allow/deny fixtures; it runs with `typecheck`.
 
 ## Scan model
 
-- Walk the repo once at startup (parallel), in the background; the server listens immediately. `.gitignore` is NOT honoured — ignored trees such as `.tasks/` must be visible; every file gets `git: tracked | untracked | ignored` from `git ls-files`.
+- Walk the repo once at startup (parallel), in the background; the server listens immediately. `.gitignore` is NOT honoured: ignored files must be visible; every file gets `git: tracked | untracked | ignored` from `git ls-files`.
 - `scan.exclude`: names or repo-relative prefixes skipped entirely (default `.git`, `node_modules`, `target`, `__pycache__`, `.venv`).
-- Noise: dirs named in `scan.noise_dirs` (default `dist`, `build`, `.godot`, `.import`, `.next`, `.cache`, `.turbo`, `coverage`) and files matching `scan.noise_files` globs (default `*.import`, `*.uid`, `*.pyc`, `*.md5`, `.DS_Store`) plus anything in an `ephemeral` or `ignore_by_default` zone have `noise: true`. Noise stays in every count and hygiene list; only tree views hide it by default.
+- Noise: dirs named in `scan.noise_dirs` (default `dist`, `build`, `.next`, `.cache`, `.turbo`, `coverage`), files matching `scan.noise_files` globs (default `*.pyc`, `*.md5`, `.DS_Store`), and anything in an `ephemeral` or `ignore_by_default` zone have `noise: true`. Noise stays indexed; tree and gallery hide it by default. See References for hygiene headline counts.
 - Data endpoints wait for the initial scan (up to 30 s, then `503 scanning`). `/api/meta` never waits. `POST /api/rescan` re-walks the repo and restarts hygiene; allowed in read-only mode because it writes nothing to the repo.
 - Hygiene (hashing, orphans, naming) runs after the scan as a background job with `Progress`; endpoints return partial data with `state != "ready"` instead of blocking.
 
@@ -62,8 +63,8 @@ Web (`web/src/`):
 | video | mp4 webm mov m4v |
 | audio | wav mp3 ogg flac m4a |
 | doc | md markdown |
-| code | ts tsx js jsx mjs cjs mts gd rs py cs html css scss sh |
-| data | json toml yaml yml csv tscn tres cfg txt po |
+| code | ts tsx js jsx mjs cjs mts rs py cs html css scss sh |
+| data | json toml yaml yml csv cfg txt po |
 | other | everything else |
 
 Media = image, model, video, audio.
@@ -71,84 +72,173 @@ Media = image, model, video, audio.
 ## Zones
 
 - A zone owns repo-relative path prefixes (`"docs/art"` owns `docs/art` and everything below; `"DECISIONS.md"` owns one file). The longest matching prefix wins, so nested zones carve out of parents. Files matching no zone get zone `null` and are summarised under id `_unzoned`.
-- Without a config file, zones are inferred: each top-level directory becomes a zone (`inferred: true`). Role by name: `docs`/`doc` → canonical + read_first; `archive*`/`old` → archive + ignore_by_default; `.tasks`/`tmp`/`temp`/`.cache`/`dist`/`build`/`out` → ephemeral + ignore_by_default; `tools`/`scripts`/`bin` → tool + read_on_demand; `src`/`app`/`lib`/`packages`/a dir containing `package.json`, `Cargo.toml` or `project.godot` → code + write_here; dirs where media is the majority of files → production + read_on_demand; anything else → experiment + read_on_demand. Root-level files form zone `root` (canonical, read_first).
+- Inference makes each top-level directory a zone (`inferred: true`). Role by name: `docs`/`doc` → canonical + read_first; `archive*`/`old` → archive + ignore_by_default; names in `infer.ephemeral_dirs` (default `tmp`, `temp`, `.cache`, `dist`, `build`, `out`) → ephemeral + ignore_by_default; `tools`/`scripts`/`bin` → tool + read_on_demand; `src`/`app`/`lib`/`packages` or a dir containing an `infer.code_markers` file (default `package.json`, `Cargo.toml`) → code + write_here; media-majority dirs → production + read_on_demand; everything else → experiment + read_on_demand. Root-level files form zone `root` (canonical, read_first).
+- A zone describes **where** a file lives; `canonical` means 「正式文件區」, not that the document is settled or ready to use.
 
-## `repograph.toml`
+## Config layering and packs
 
-Looked up at `<repo>/repograph.toml`; `--config <file>` overrides (source `external`). All tables optional.
+`<repo>/repograph.toml` or `--config <file>` (source `external`) configures the project. With neither, infer zones and enable **no packs**. The trunk has no project-, engine-, platform- or workflow-specific rules; customisation is TOML data, never commands or executable plugins.
+
+1. Apply trunk defaults, the packs in top-level `use = [...]` order, then the project file. Later scalar values win.
+2. For an ordinary list, start with the project list **if present** (even `[]`), otherwise the trunk default. Append contributions from each enabled pack, in order, keeping the first occurrence of each distinct entry.
+3. Merge id-keyed entries (zones, nodes within each taxonomy scope, tags, unit types, reference patterns, review fields) by id: packs first, then project. A later layer replaces the **whole entry** in its original slot. Duplicate ids within one declaration layer/scope are errors, not overrides.
+4. Resolve pack name `N` in `<config directory>/packs/N.toml`, then `<repo>/.repograph/packs/N.toml`, then embedded `packs/N.toml`; first found wins. An unknown pack fails startup with its name. Names and ids are lowercase ASCII slugs (category paths below).
+
+A pack accepts the project schema **except** `[project]` and `use`. Its `[pack]` table has `name`, `label`, `description`, `detect` (list of file markers). Markers are alternatives: a basename matches anywhere, a marker containing `/` is a repo-relative path. Only `init` uses them; it prints suggestions as comments, including the **commented** `# use = [...]` line. Opening a repo or generating a config never activates a detected pack. `Meta.packs` lists only enabled packs (`name`, `label`, `description`).
+
+**Built-in pack examples (opt-in only):** [Godot references and sidecars](../packs/godot.toml), [web public directories](../packs/web-public.toml), [Steam disclosure field](../packs/steam-ai.toml), [OMP work units](../packs/omp-tasks.toml). The same mechanisms are available in a project file without a pack.
 
 ```toml
+use = []
+
 [project]
-name = "My game"                 # default: repo dir name
+name = "示例專案"                      # default: repo dir name
 description = ""
-key_docs = ["DECISIONS.md", "docs/art/art-bible.md"]
+key_docs = ["DECISIONS.md", "docs/design.md"]
 
 [scan]
-exclude = [".git", "node_modules"]          # replaces the default list when present
-noise_dirs = ["dist", ".godot"]             # replaces the default list when present
-noise_files = ["*.import", "*.uid"]         # replaces the default list when present
+exclude = [".git", "node_modules"]
+noise_dirs = ["dist"]
+noise_files = ["*.log"]
 
-[zones.docs]                                # table order = display order
+[zones.docs]                           # table order = display order
 label = "設計文件"
 paths = ["docs"]
-role = "canonical"                           # ZoneRole
-agent_policy = "read_first"                  # AgentPolicy
-description = "權威規格與決策"
-naming_rule = '^([a-z0-9][a-z0-9._-]*|README\.md)$'   # optional regex on file names directly owned by the zone
-
-[assets]
-categories = ["concept", "ui", "icon", "character", "building", "monster", "vfx", "environment", "model_3d", "video", "audio"]
-category_rules = [ { prefix = "docs/art/ui-kit", category = "ui" } ]   # longest prefix wins; catalog value overrides
-
-[references]
-extensions = ["md", "ts", "tsx", "js", "mjs", "html", "css", "json", "toml", "gd", "tscn", "tres"]
-
-[docs]                                       # DocGroup by prefix, longest prefix wins; default "other"
-canonical = ["DECISIONS.md", "docs/gdd"]
-spec = ["docs/levels"]
-proposal = ["docs/proposals"]
-archive = ["docs/archive"]
+role = "canonical"
+agent_policy = "read_first"
+description = "設計與決策文件"
+naming_rule = '^([a-z0-9][a-z0-9._-]*|README\.md)$' # optional filename regex
 ```
 
-Inferred doc groups when `[docs]` is absent: `key_docs` and root-level `*.md` → canonical; path segment `archive` → archive; `proposal(s)`/`brief(s)`/`rfc` → proposal; `spec(s)`/`gdd`/`design` → spec; else other. Unknown keys are ignored with a warning on stderr; invalid regex or enum values fail startup with the file and key named.
+Unknown config keys warn on stderr and are ignored; invalid regexes, globs, enum values or taxonomy references fail startup with the file and key named.
+
+## Taxonomy and document maturity
+
+Zones, category, maturity and unit membership are independent. There is one primary category per file, chosen from separate project-defined asset and document trees; neither tree is prepopulated.
+
+```toml
+[taxonomy]
+guide = "GUIDE.md"                     # relative to the config file, not the repo root
+max_leaf = 60                          # optional integer; omit to disable the leaf-size check
+
+[[taxonomy.assets]]
+id = "building"
+label = "建築"
+note = "可放進關卡的建築物"              # picker tooltip and agent work order
+[[taxonomy.assets]]
+id = "building/tower"
+label = "塔樓"
+
+[[taxonomy.docs]]
+id = "design"
+label = "遊戲設計"
+
+[[taxonomy.tags]]                      # optional controlled vocabulary
+id = "pickable"
+label = "可拾取"
+
+[[taxonomy.rules]]
+scope = "assets"                       # assets | docs
+glob = "assets/towers/**"               # repo-relative
+category = "building/tower"
+```
+
+- Declare nodes in a flat list, parent before child. Full ids match `[a-z0-9_-]+(/[a-z0-9_-]+)*`; `_none` is reserved for filtering. Missing parent, duplicate id within a scope/layer or a rule pointing outside its scope's tree → startup error naming the key. An omitted `note` reads as `""`.
+- Effective category: non-null stored category with source `human` or `agent` (accepted), else the matching rule with the longest glob (UTF-8 length; first effective rule on a tie), else `null`. A pending suggestion never wins. A stored id removed from the tree remains effective with `category_unknown: true`; display a warning, never silently drop or reclassify it. New non-null category assignments must name an existing node in the appropriate tree.
+- `GET /api/taxonomy` returns nested roots, tags, whether the guide is readable, and coverage by scope. `TaxNode.count` counts effective categories at that node **or below**; `suggested` counts pending suggestions pointing there or below. Asset counts cover non-noise media (the default gallery); doc counts cover all indexed docs. `human + agent + rule + none = total`; `suggested` overlaps those buckets and `needs_vision` counts pending suggestions flagged for visual inspection.
+- `Taxonomy.max_leaf` is the configured integer or `null`. A node is `oversized` **only** if it has no children, a limit is set and `count > max_leaf`; suggestions do not count toward the limit. This is a prompt to subdivide, not a validation error.
+- Document maturity is `discussing` (討論中), `settled` (定案), `archived` (封存) or `null` (未判定). Only `docs[path].maturity` in the catalog decides it; no inference from path, zone or unit status, and no edits to the source document.
+
+## Units
+
+Unit types are opt-in data. Each `roots` glob matches repo-relative **directories**; a match becomes a unit only when its `manifest` file exists directly inside it.
+
+```toml
+[[units]]
+id = "collection"
+label = "合集"
+roots = ["collections/*", "collections/archive/*"]
+manifest = "README.md"
+title = "frontmatter:title"            # or "h1"; fallback = directory name
+status = "frontmatter:status"          # absent value = null
+
+[[units.groups]]
+id = "archived"
+label = "封存"
+under = "collections/archive"
+[[units.groups]]
+id = "active"
+label = "進行中"
+status = ["open", "editing"]
+
+[units.status_labels]
+open = "進行中"
+editing = "編修中"
+```
+
+Every member (including the manifest) gets one `UnitRef { type, id, title }`; `id` is the unit directory path. Unit ownership does not nest: deepest matching unit wins, declared type order breaks a tie. Groups match **in declaration order**, first `under` path-prefix or `status` list match wins; unmatched → `other` (其他). For display, status groups come first, then location-only groups, each in configured order, then `other`. `status_label` uses the configured translation, falling back to the raw status.
+
+`/api/units` returns configured types, groups and unit summaries (doc/media counts, total files, bytes and newest member `mtime`). `/api/unit?type=&id=` returns the same identity, status, group and totals, but replaces the doc/media counts with member arrays; `other` holds remaining files and `manifest` links to the manifest path.
 
 ## References
 
-Scanned in files whose extension is in `references.extensions` (size ≤ 2 MiB, UTF-8 lossy). Repograph's own metadata is never a reference source — everything under `.repograph/`, plus the active catalog file and its sibling `cleanup-log.jsonl` wherever `--catalog` puts them — otherwise marking a file would itself protect it. Those files still count as scanned files and are noise. Extraction per `RefKind`:
+Built-in extractors scan files in `references.extensions` (default `md`, `ts`, `tsx`, `js`, `mjs`, `html`, `css`, `json`, `toml`); each configured pattern scans its own `extensions`. Both use the same 2 MiB cap and UTF-8 lossy decoding. Repograph's own metadata is never a reference source: everything under `.repograph/`, plus the active catalog and its sibling `cleanup-log.jsonl` wherever `--catalog` puts them. These files are noise; marking a file cannot itself protect it. Extraction per `RefKind`:
 
 - `md_link` / `md_image`: inline links and images, plus reference-style definitions; skipped inside fenced code blocks.
 - `html_attr`: `src`, `href`, `poster`, `data-src` attribute values in html/md/tsx/jsx.
 - `css_url`: `url(...)` in css and `<style>` blocks.
-- `import`: `import … from`, `import(…)`, `require(…)`, `export … from` specifiers starting with `./` or `../`. Vite query suffixes (`?worker`, `?url`, `?raw`, …) are stripped. Specifiers that do not exist as written resolve by appending (never replacing) `.ts .tsx .js .jsx .mjs .json` — `./terrain.worker` → `terrain.worker.ts` — then `/index.*`.
-- `godot_res`: `res://…` resolved against the nearest ancestor directory of the source file containing `project.godot`; when there is none and the repo has exactly one `project.godot`, against that one; otherwise unresolved and not broken. `res://` with an empty path, only dots, or an ellipsis is skipped.
-- `mention`: path-like tokens in backticks, quotes or plain text — no whitespace, contains `/` or ends with a known extension, not a URL, and not made only of `/` and `.` (e.g. `/`, `./`, `/./`, `..`). Allowed characters: letters and digits of any script, `- _ . ~ / @ +`, and the pattern characters below; a token with anything else (`[ ] \ $1 = ; :` …) is not a mention. Kept only when it resolves; an unresolved mention is `broken` only if it ends with `/` or a known extension AND its first segment is an existing top-level entry or `.`/`..`. Pattern tokens (containing `<`, `>`, `{`, `}`, `*`, `${…}` or a printf specifier like `%s`/`%d`, e.g. `art-lab/equipment-v1/keyed/<id>.png`) resolve as a mention of their longest static directory prefix (`art-lab/equipment-v1/keyed/`), keeping `raw` as written.
-- Mention and `res://` tokens lose trailing punctuation before resolving: `. , ; : ! ? ) ] ' "` and CJK `。，、；：！？）」』`.
+- `import`: `import … from`, `import(…)`, `require(…)`, `export … from` specifiers starting with `./` or `../`. A missing literal resolves by appending (never replacing) `.ts .tsx .js .jsx .mjs .json` — `./terrain.worker` → `terrain.worker.ts` — then `/index.*`.
+- `pattern:<id>`: a `[[references.patterns]]` regex. It scans the pattern's `extensions`, or every `references.extensions` entry when `extensions` is omitted. When the regex has capture groups, the target token is the first group that participated in the match (so quoted forms may contain spaces); otherwise the whole match. `Meta.reference_patterns` maps ids to their configured UI labels. Do not double-count a token already extracted as a link, attribute or import.
+- `mention`: path-like tokens in backticks, quotes or plain text — no whitespace, contains `/` or ends with a known extension, not a URL, not solely `/` and `.`. Allowed characters: letters and digits of any script, `- _ . ~ / @ +`, and pattern characters. An unresolved mention is `broken` only if it ends with `/` or a known extension AND its first segment is an existing top-level entry or `.`/`..`. Tokens with `<`, `>`, `{`, `}`, `*`, `${…}` or `%s`/`%d` resolve to their longest static directory prefix (`assets/icons/<id>.png` → `assets/icons/`), keeping `raw` as written.
+- Mention and configured pattern tokens lose trailing punctuation before resolution: `. , ; : ! ? ) ] ' "` and CJK `。，、；：！？）」』`. For scheme-rooted tokens skip an empty suffix or one made only of dots, slashes or ellipses.
 
-Resolution: strip `#anchor` and `?query`; URL-decode; `scheme:` URLs (http, https, mailto, data) → `external`. Paths starting with `/` (web-root absolute): when the source file sits under a directory containing `package.json` (nearest ancestor), try `<pkg>/public/<path>` then `<pkg>/<path>` (Vite/CRA public-dir convention, e.g. `prototype/src/ui/growthWeb.ts` → `'/ui/growth/vein-awake.png'` = `prototype/public/ui/growth/vein-awake.png`), then the repo root; otherwise resolve against the repo root. Links, html attrs, css urls and imports resolve against the source file's directory only. Mentions try the source file's directory, then each ancestor directory up to the root, nearest first (`art-lab/buildings-v1/tools/run_sheets.py` mentioning `tools/run_sheets.py` → `art-lab/buildings-v1/tools/run_sheets.py`). Normalise `.`/`..`; anything escaping the root is `missing` and `broken`. A target that exists as a directory gets `target_type: "dir"`. Targets inside `scan.exclude` paths (e.g. `prototype/node_modules/three/…`) are `external` when they exist on disk and never broken. Pure `#anchor` links target the source file itself (`target = from`). Template strings with `${…}` are pattern tokens (static directory prefix, as for mentions). Anchor validity is not checked in V1.
+```toml
+[[references.patterns]]
+id = "library"
+label = "素材庫引用"
+extensions = ["md", "cfg"]
+regex = '''library://[^\s"'<>)\]]+'''
+
+[[references.roots]]
+prefix = "library://"
+base = { nearest_ancestor_with = "library.toml", fallback_single = true }
+
+[[references.roots]]
+prefix = "/"
+base = { nearest_ancestor_with = "site.toml" }
+try = ["static", "."]
+```
+
+Resolution: strip `#anchor` and `?query` for **all** references; URL-decode. A configured prefix consumes that prefix and resolves the remainder under the source's nearest ancestor containing the marker. If none and `fallback_single = true`, use the marker's directory only if exactly one exists in the repo. Probe `try` subdirectories in order (`["."]` by default). A `/` path finally tries the repo root, also when no mapping exists; a mapped scheme with no base is unresolved but not broken. Unmapped `scheme:` URLs and `//host` URLs are external.
+
+Other links, attributes, CSS URLs and imports resolve relative to the source file's directory. Mentions try it then each ancestor to the repo root, nearest first. Normalise `.`/`..`; escaping the root is `missing` and `broken`. Existing directories get `target_type: "dir"`; existing targets inside an excluded path are `external`, never broken. A pure `#anchor` targets the source file itself; anchor validity is not checked. Template strings with `${…}` use the static directory prefix as for mentions.
 
 Inbound lookup for path P (`RefHit.match`): `exact` when target == P; `via_dir` when target is an ancestor dir of P other than the repo root (a ref to the root never makes everything "referenced"); `inside` when P is a dir and target is below P. A dir query returns all three kinds, so a whole folder can be checked before it moves.
 
-Usage (drives orphans, `Health.orphan_assets` and `ref=referenced|orphan`): a media file is **used** when it has at least one `exact` inbound ref whose source file is non-ephemeral — not a noise dir/file and not in a zone with role `ephemeral`. Folder pointers (`via_dir`) and refs from ephemeral sources (task notes, `dist/` bundles) stay visible in every refs list and in `AssetItem.inbound`, but do not make a file used: a mention of `prototype/` in a task note must not hide 3,000 unused files. `Orphan.via_dir` / `Orphan.ephemeral_refs` let the UI separate "完全無引用" from "只被資料夾或過程檔提到".
+Usage (drives orphans, `Health.orphan_assets` and `ref=referenced|orphan`): a media file is **used** when it has at least one `exact` inbound ref whose source is not a noise dir/file and not in an `ephemeral` zone. Folder pointers (`via_dir`) and refs from ephemeral sources stay visible in refs lists and `AssetItem.inbound`, but do not make a file used. `Orphan.via_dir` / `Orphan.ephemeral_refs` separate 「完全無引用」 from 「只被資料夾或過程檔提到」.
 
 Noise for hygiene headlines: a broken ref whose source is a noise path or sits in an `ephemeral` / `ignore_by_default` zone has `source_noise: true`; an orphan that is itself such a file has `noise: true`. Both stay in `Hygiene` lists (the UI hides them by default with a toggle), but `Health.broken_refs` and `Health.orphan_assets` count only non-noise entries, so third-party addons, task notes and build output never inflate the overview.
 
 Format mismatches: during hygiene every media file's first bytes are checked against its extension (png, jpg/jpeg, webp, gif, glb, mp4/m4v/mov, wav, ogg); a contradiction becomes a `FormatMismatch` (e.g. a JPEG named `.png`). Engines and build tools pick importers by extension, so these files break pipelines silently. `noise` follows the orphan rule; `Health.format_mismatches` counts non-noise entries.
 
-## Catalog
+## Catalog v2
 
-- Default `<repo>/.repograph/catalog.json`; `--catalog <file>` overrides. A missing file reads as empty and is created on first write (parent dirs created).
+- Default `<repo>/.repograph/catalog.json`; `--catalog <file>` overrides. A missing file reads as `{ "version": 2, "planned": [], "assets": {}, "docs": {} }` and is created on first write. Refuse version 1 with an error naming the unsupported version; do not migrate or overwrite it.
 - `revision` = first 16 hex chars of sha256 of the file bytes (`"empty"` when absent). Write requests MAY send `If-Match: <revision>`; mismatch → `409 conflict` with the current revision in the message.
 - Writes: lock, re-read, apply, write to a temp file in the same dir, fsync, rename. Output is pretty JSON (2-space indent), object keys sorted, trailing newline; `planned` ordered by `created_at`. A patch that changes nothing (every field already equal, for every path) does not write: `updated_at` and `revision` stay the same, so repeated clicks never cause `409`s for other clients.
-- Effective status of a media file: its `assets[path].status`, else `"unreviewed"`. A patch changes status only when it sets `status`; an entry created by any other patch (notes, provenance, cleanup mark) starts as `"unreviewed"`. Category: catalog value, else `category_rules`, else `null`.
+- `assets` and `docs` are keyed by repo-relative file path. An unstamped media file is `unreviewed`; creating an entry to set notes, fields, provenance, suggestion or cleanup never stamps it. `AssetMeta` stores category and its source, tags, review note, cleanup, provenance, custom `fields`, suggestion and timestamp. `DocMeta` stores category and maturity with their respective sources, note, suggestion and timestamp. Only `human` and `agent` are stored sources; `rule` is computed, not written.
 - A planned item is `fulfilled` when a file exists at `target_path`; its card links to that file. Producing the file does not move the planned entry automatically.
+- `[[review.fields]]` configures the drawer. Each entry has `id`, `label`, `type` (`bool` or `text`), `protects` (default false) and `protect_label` (defaults to `label`). `Meta.review_fields` describes the active fields; `AssetMeta.fields` and `AssetItem.fields` hold values by id. `AssetMetaPatch.fields` changes only its supplied keys; values must match the configured type, `null` deletes the key. Unmentioned values survive a patch; provenance still replaces as a whole.
+- A human patch of `category` or `maturity` sets that field's source to `human`; `null` clears the stored value. Keep a pending suggestion only if it still proposes a difference. Accept copies its non-null category/maturity, setting the corresponding sources to `agent`, copies proposed asset tags, and clears the suggestion; it never erases an unproposed value. Dismiss only clears `suggestion`. A `needs_vision` flag, reason, confidence, submitter label and timestamp belong to the pending suggestion, not to an effective category.
+- Accept/dismiss deduplicate paths and use at most **one catalog write** per request, with the same `If-Match`, no-op and read-only rules as patches. Accept skips absent paths, missing suggestions and categories no longer in the tree; dismissal can discard even a stale category. See HTTP API for result shapes.
 
 ## Cleanup
 
 Two steps: the catalog's `cleanup: "to_clean"` marks the **basket**; applying moves basket files into the repo's **trash**, from which they can be restored or purged. Product rules: DECISIONS.md「清理與保護」.
 
-- **Protection** (`ProtectReason`), evaluated on the current index: `used` (API.md §Usage), `approved` (catalog status), `steam_disclosed` (`provenance.steam_ai_disclose`), `protected_zone` (zone role `canonical`, `production` or `code`). A protected file can never enter the basket: `PATCH /api/catalog/asset` setting `cleanup: "to_clean"` returns `422 protected` listing the reasons; the bulk endpoint rejects it per path. A file that becomes protected while in the basket shows `risk: "protected"` and is skipped on apply.
+- **Protection** (`ProtectReason`), evaluated on the current index: `used` (see References), `approved` (catalog status), `protected_zone` (role `canonical`, `production` or `code`), or `field:<id>` (an active `protects = true` review field is `true` or nonempty text; show its `protect_label`). `PATCH /api/catalog/asset` setting `cleanup: "to_clean"` on a protected file returns `422 protected` listing reasons; the bulk endpoint rejects it per path. A basket file that becomes protected shows `risk: "protected"` and is skipped on apply.
 - **Risk** of a non-protected basket file is `review` when any holds: it has a `via_dir` or ephemeral-source inbound ref; it has duplicates and every one of them is also in the basket (applying would remove all copies, tracked or not); it is not tracked by git and has no duplicate outside the basket (purge is irreversible). Otherwise `safe` — e.g. a tracked file with no duplicates and no refs. `duplicates` still lists every peer, in the basket or not. `notes` explain the risk in user words, and always say whether git history keeps a copy.
-- **Sidecars**: `<path>.import` and `<path>.uid` move, restore and purge with their file. A sidecar that is itself `used` or lies in a `canonical`/`production`/`code` zone protects its whole group (reasons reported on the primary path).
+- **Sidecars**: `[cleanup] sidecars = ["{path}.meta"]` declares templates (`[]` by default). Substitute the primary file's repo-relative path for `{path}`; existing sidecars move, restore and purge with it under the same path guard. A sidecar that is itself `used` or lies in a `canonical`/`production`/`code` zone protects its whole group (reasons reported on the primary path).
 - **Apply** (`POST /api/cleanup/apply`): rescan first; for each item require: exists, sha256 equals the confirmed value, still in the basket, not protected — else `skipped` with the reason. Write `<batch-id>/manifest.json` (`TrashBatch`) before the first move, then move survivors with `rename` into `<repo>/.repograph/trash/<batch-id>/files/<original path>`; if any move fails, move the batch's already-moved files back and return `500` — files that cannot go back stay listed in the rewritten manifest (a stranded sidecar becomes its own restorable item) and an emptied batch directory is removed. Then rescan. Catalog entries stay untouched, so a restored file comes back still in the basket.
 - **Trash** lives inside the repo on the same filesystem, so moves are atomic and instant. `.repograph/trash/.gitignore` contains `*`; the scan always excludes `.repograph/trash/`. Nothing else under the repo is written.
 - **Restore** (`POST /api/trash/restore`): move files (and sidecars) back; skip `occupied` when the original path exists again, `missing_in_trash` when gone; rescan. `GET /api/trash` skips a batch directory whose manifest cannot be read (diagnostic on stderr) instead of failing the listing.
@@ -172,12 +262,16 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/refs?path=` | `RefsResponse` | file or dir |
 | GET | `/api/assets?…` | `AssetPage` | see filters |
 | GET | `/api/asset?path=` | `AssetDetail` | |
+| GET | `/api/taxonomy` | `Taxonomy` | nested asset/doc trees, tags, guide availability and coverage |
 | GET | `/api/catalog/planned` | `PlannedList` | |
 | POST | `/api/catalog/planned` | `WriteResult<PlannedItem>` | body `PlannedInput`, `201` |
 | PATCH | `/api/catalog/planned/:id` | `WriteResult<PlannedItem>` | body `PlannedPatch` |
 | DELETE | `/api/catalog/planned/:id` | `{ "revision": string }` | |
 | PATCH | `/api/catalog/asset?path=` | `WriteResult<AssetMeta>` | body `AssetMetaPatch`; creates the entry (status `unreviewed` unless the patch sets one) |
 | PATCH | `/api/catalog/assets` | `WriteResult<BulkAssetResult>` | body `BulkAssetPatch`; one catalog write for many paths |
+| PATCH | `/api/catalog/doc?path=` | `WriteResult<DocMeta>` | body `DocMetaPatch`; catalog only |
+| POST | `/api/suggestions/accept` | `WriteResult<SuggestionAcceptResult>` | body `SuggestionPaths` (`{ paths: string[] }`); accepted paths and per-path skip reasons |
+| POST | `/api/suggestions/dismiss` | `WriteResult<SuggestionDismissResult>` | same input; dismissed paths and per-path skip reasons |
 | GET | `/api/cleanup/plan` | `CleanupPlan` | |
 | POST | `/api/cleanup/apply` | `CleanupApplyResult` | body `CleanupApplyInput` |
 | GET | `/api/trash` | `TrashList` | |
@@ -185,6 +279,8 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | POST | `/api/trash/purge` | `{ "purged": string }` | body `PurgeInput` |
 | GET | `/api/docs` | `DocList` | |
 | GET | `/api/doc?path=` | `DocDetail` | |
+| GET | `/api/units` | `UnitList` | configured types and groups; no types → `types: []` |
+| GET | `/api/unit?type=&id=` | `UnitDetail` | unit type id and repo-relative directory path |
 | GET | `/api/hygiene` | `Hygiene` | |
 | GET | `/api/git/summary` | `GitSummary` | `501 git_unavailable` when not a git repo, or when the served root is not exactly the git worktree root |
 | GET | `/api/git/status` | `GitStatus` | |
@@ -194,11 +290,16 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/git/blob?rev=&path=` | raw bytes | `git show rev:path`; same headers as `/api/file` |
 | GET | anything else | embedded UI | unknown non-`/api` paths serve `index.html` |
 
-`/api/assets` query (all optional, comma lists allowed): `kind` (MediaKind), `zone`, `status` (EffectiveStatus; `planned` matches nothing here — planned items come from `/api/catalog/planned`), `category`, `ref` (`referenced` = used, `orphan` = not used, per §Usage; `duplicate`), `cleanup` (`to_clean` | `to_archive` | `any`), `include_noise` (default `1` for assets), `q` (case-insensitive substring over path, category, tags, review_note), `sort` (`path` | `size` | `mtime` | `inbound`, prefix `-` for desc; default `path`), `offset` (default 0), `limit` (default 120, max 500).
+`/api/assets` query (all optional; comma lists on `kind`, `zone`, `status`, `category`, `ref`, `cleanup`):
+
+- `kind` (MediaKind), `zone`, `status` (EffectiveStatus; `planned` matches nothing — use `/api/catalog/planned`).
+- `category=building` matches `building` and `building/…`, never `buildings`. `category=_none` matches a **null effective category**, not an unknown id. `suggested=1` independently requires a pending suggestion; suggestions do not change category matching.
+- `ref` (`referenced` = used, `orphan` = not used, `duplicate`), `cleanup` (`to_clean` / `to_archive` / `any`), `include_noise` (HTTP default `1`; the gallery initially requests `0`).
+- `q` (case-insensitive substring over path, category, tags, review_note), `sort` (`path` / `size` / `mtime` / `inbound`, prefix `-` for desc; default `path`), `offset` (default 0), `limit` (default 120, max 500).
 
 ### Thumbnails
 
-- `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate using the format detected from file content, never the extension (rogue-rpg has 46 JPEGs named `.png`), resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size. A file that cannot be decoded, or exceeds 20,000 px on either axis or a 512 MiB decode budget, returns `415` (as `/api/text` does for binary files), never `500`.
+- `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate using the format detected from content, never the extension, resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size. A file that cannot be decoded, or exceeds 20,000 px on either axis or a 512 MiB decode budget, returns `415` (as `/api/text` does for binary files), never `500`.
 - SVG and AVIF: served as-is (browsers render both; no native codec dependency in the binary). Models, audio: `404`. Video: poster frame via `ffmpeg` when it is on `PATH` (killed after 10 s, output capped at 16 MiB → `415`), else `404`; the UI falls back to a typed placeholder.
 - Cache: `<cache_dir>/thumbs/<first 2 hex>/<sha256(path|size|mtime|w)>.<ext>`; `cache_dir` = `$XDG_CACHE_HOME/repograph/<repo-name>-<8 hex of sha256(repo_root)>` (default `~/.cache/…`). Generation runs on a bounded blocking pool (CPU count); concurrent requests for the same key share one job. Response `Cache-Control: private, max-age=31536000, immutable`. The `v` query parameter is an opaque browser-cache version the server ignores: the UI must pass a value that changes whenever the file does — its `mtime`, or its content `sha256` where that is what it has (e.g. `CleanupCandidate`).
 
@@ -225,13 +326,23 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 | `repograph tree [PATH] [--zone ID] [--depth N] [--include-noise] [--json]` | Low-noise outline for agents (below). `--json`: `CliTree`. |
 | `repograph refs TARGET [--repo PATH] [--json]` | Inbound and outbound refs for a file or dir (`RefsResponse`). Human output groups inbound by match kind, `from:line  raw`. Exit 1 when TARGET does not exist and has no inbound refs. |
 | `repograph hygiene [PATH] [--json] [--top N]` | Waits for hashing; prints hotspots, duplicate groups, orphans, broken refs, naming. `--json`: `Hygiene`. |
-| `repograph catalog list [PATH] [--status S] [--json]` | Planned items and catalogued assets. `--json`: `CatalogListing`. |
+| `repograph catalog list [PATH] [--status S] [--json]` | Planned items, catalogued assets and docs (`CatalogListing`). With a status filter, the docs map is empty. |
 | `repograph catalog add [PATH] --title T --target P [--category C] [--priority high\|normal\|low] [--prompt TEXT] [--used-in TEXT]` | Adds a planned item; prints its id. |
 | `repograph catalog set-status [PATH] <asset-path\|planned-id> <status> [--note TEXT]` | Updates status (and review note). |
-| `repograph init [PATH] [--print]` | Writes the inferred config to `<PATH>/repograph.toml` (refuses to overwrite), or prints it with `--print`. |
+| `repograph init [PATH] [--print]` | Writes the inferred config (refuses to overwrite), or prints it. Detected pack names are commented suggestions, not an active `use` list. |
 | `repograph cleanup plan [PATH] [--json]` | Prints the basket with risk, reasons and notes (`CleanupPlan`). |
 | `repograph cleanup apply [PATH] [--reason TEXT] [--yes]` | Without `--yes` prints what would move and exits 2 (dry run); with it, applies the current plan's non-protected items (`CleanupApplyResult`). |
 | `repograph trash list [PATH] [--json]` / `trash restore [PATH] <batch-id> [paths…]` / `trash purge [PATH] <batch-id> --confirm <batch-id>` | Trash management with the same rules as HTTP. |
+| `repograph classify pending [PATH] --scope assets\|docs [--roles ROLE,…] [--limit 40] [--offset 0] --json` | One `ClassifyBatch`: scoped flat tree, tag vocabulary, guide text, remaining count and paged file clues. |
+| `repograph classify submit [PATH] --by LABEL < ClassifySubmission.json` | Validates stdin, records pending suggestions, prints `ClassifySubmitResult`. Exit 0 if ≥ 1 written, 2 if none. |
+| `repograph classify accept [PATH] (--all \| PATHS…) [--scope assets\|docs] [--min-confidence F]` | Human-run bulk accept: same per-path rules and one catalog transaction as HTTP, restricted to named/all paths and optional scope/confidence floor. |
+| `repograph classify status [PATH] --json` | `ClassifyStatus`: `assets` and `docs` coverage as in `Taxonomy.counts`, plus `oversized: string[]` (distinct oversized leaf ids across both scopes; empty when disabled). No write. |
+
+Classification work orders are CLI-only. Repograph neither invokes a model nor binds to an agent provider.
+
+- `pending` excludes files with a pending suggestion. Assets lack an accepted category; docs lack an accepted category **or** maturity. A rule is a clue, not an accepted category. Asset roles default to `production,experiment`; docs to all non-ephemeral roles (including unzoned docs). Sort by path before offset/limit; `remaining` is the matching count after this page.
+- The batch gives the scoped taxonomy in parent-before-child order (`id`, `label`, `note`), tags and plain guide text (`""` if unavailable). Each item gives path, kind, ext, zone/role, size, dimensions, unit, rule category, ≤ 8 sibling names and ≤ 5 inbound source lines (`from`, `line`, `text`). The doc `excerpt` contains title, headings and the first ~1,500 characters; media have `null`.
+- `submit` validates each item: indexed media/doc path; any non-null category exists in that file's tree; tags belong to the vocabulary if declared; maturity is a doc value; nonblank reason and finite confidence in `[0,1]`. Docs have no stored tags, so nonempty tag proposals apply to assets only. Materialise omitted category/maturity as `null`, tags as `[]` (no tag proposal), `needs_vision` as false, `by` from `--by`, `at` from the clock. In one catalog write replace only the valid files' pending suggestions; never apply classifications on submission. Return `{ revision, written, rejected: [{ path, error }] }`, also when none were written.
 
 `repograph tree` output rules (target: ≤ 500 lines on a repo of ~8k files):
 
@@ -248,3 +359,21 @@ interface CliZone { id: string; label: string; role: ZoneRole; agent_policy: Age
 interface CliDir  { path: string; bytes: number; files: number; collapsed: boolean;
                     ext_counts: Record<string, number>; listed_files: string[]; more_files: number; dirs: CliDir[] }
 ```
+
+## UI interaction spec
+
+**TreePicker.** One component in `design/` or `shared/` replaces every `<datalist>`: gallery category filter, review drawer category, planned-item dialog, doc category. Trigger = selection breadcrumb (`建築 › 塔樓`) or 「所有類別」; an inline × clears in one click, as do `Backspace`/`Delete` on the focused trigger. Open → focus search; typing matches label or id live, keeps ancestors and highlights matches. Right-align each node's `count` and `+N 建議` when `suggested > 0`; show the node note in its tooltip.
+
+- ↑/↓ move, → expands or goes to first child, ← collapses or goes to parent, `Home`/`End` move to first/last, `Enter` selects, `Esc` closes and returns focus to the trigger. Chevron toggles; row selects. A parent selection filters its subtree.
+- Fixed 「所有類別」 at the top; 「未分類（N）」 and 「待確認建議（N）」 at the bottom in filter mode only. No free-text category entry; add ids in config, never in the picker.
+- In both the picker and the gallery category rail, style an `oversized` node's **count** as a warning. Its tooltip says 「這一類超過 N 件，建議再細分」, with `N` = `Taxonomy.max_leaf`.
+
+**Gallery category rail.** Left column (≈ 220 px) shows the asset tree and counts; remember expansion per session. Click a node to filter (URL `category=`); click it again or 「全部」 to clear. Above the grid, each crumb in `全部 › 建築 › 塔樓` is clickable. Below 1100 px the rail becomes the filter-bar TreePicker. When empty, the right 審閱書籤 shelf collapses to a slim header button to preserve grid width.
+
+**Suggestions.** Cards show the effective category path as a small chip and any proposed category as a dashed 「建議：建築 › 塔樓」 chip. Drawer: reason, confidence (高／中／低 with number in tooltip), `by`, 接受／忽略／改成… (TreePicker). With pending suggestions in the current filter, toolbar 「待確認建議 N 件 · 全部接受」 opens a confirmation with counts per category **before writing**, covering the filter, not just the visible page. `needs_vision` shows 「需看圖」.
+
+**Docs index.** Group non-unit docs by top-level doc category (expandable to children), then one section per configured unit type (its label), by unit group → unit title → its docs. Each row has a maturity badge: 討論中 amber, 定案 ok-green, 封存 muted, 未判定 hollow outline. Top maturity chips filter in one click; click again to clear. Doc header: category path, maturity with one-click setter, pending suggestion with 接受／忽略.
+
+**Units view.** One nav entry per configured unit type, with its label; none if unconfigured. Groups (進行中 first in the work-unit example) → cards with title, status label, docs/media counts and mtime. The unit page lists docs with maturity, media as a thumbnail grid, other files, and a link to the manifest doc.
+
+**Five lookup walkthrough (preset acceptance, not trunk defaults).** From overview, ≤ 3 clicks each, no typing: 塔樓類建築素材；可拾取的裝備道具；英雄角色圖；任務 `11-26-ch1-map-feedback-r2` 的全部檔案；仍在討論中的 GDD 文件。

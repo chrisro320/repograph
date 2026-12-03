@@ -1,0 +1,12 @@
+[pack]
+name = "steam-ai"
+label = "Steam AI 內容申報"
+description = "在素材審閱時記錄申報狀態，保護已列入申報的素材。"
+detect = []
+
+[[review.fields]]
+id = "steam_ai_disclose"
+label = "列入 Steam AI 內容申報"
+type = "bool"
+protects = true
+protect_label = "已列入 Steam AI 內容申報"

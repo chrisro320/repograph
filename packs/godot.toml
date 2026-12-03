@@ -1,0 +1,29 @@
+[pack]
+name = "godot"
+label = "Godot 引擎"
+description = "解析 res:// 引用，辨認引擎專案、匯入快取與附屬檔案。"
+detect = ["project.godot"]
+
+[references]
+extensions = ["gd", "tscn", "tres"]
+
+# No `extensions`: scans every references.extensions entry, as the former built-in extractor did.
+# Quoted forms may contain spaces; the first participating group is the target.
+[[references.patterns]]
+id = "res"
+label = "res:// 引用"
+regex = '''"(res://[^"\r\n]*)"|'(res://[^'\r\n]*)'|(res://[^\s"'`<>\[\](){}，。；、｜）]+)'''
+
+[[references.roots]]
+prefix = "res://"
+base = { nearest_ancestor_with = "project.godot", fallback_single = true }
+
+[cleanup]
+sidecars = ["{path}.import", "{path}.uid"]
+
+[scan]
+noise_files = ["*.import", "*.uid"]
+noise_dirs = [".godot", ".import"]
+
+[infer]
+code_markers = ["project.godot"]

@@ -3,7 +3,7 @@
 // Conventions:
 //   - Paths are repo-relative POSIX strings without leading "./" or "/" ("" = repo root).
 //   - Dates are ISO 8601 strings in UTC ("2026-12-03T08:00:00Z").
-//   - Sizes are bytes (number). Optional fields are `null`, never omitted.
+//   - Sizes are bytes (number). Absent response values are `null`; inputs may omit optional keys.
 // Semantics, endpoints and errors: see ./API.md.
 
 // ───────────────────────── shared enums ─────────────────────────
@@ -42,7 +42,10 @@ export type Cleanup = "to_clean" | "to_archive";
 
 export type Priority = "high" | "normal" | "low";
 
-export type DocGroup = "canonical" | "spec" | "proposal" | "archive" | "other";
+export type ClassifyScope = "assets" | "docs";
+export type CatalogSource = "human" | "agent";
+export type CategorySource = CatalogSource | "rule";
+export type Maturity = "discussing" | "settled" | "archived";
 
 export type ConfigSource = "repo" | "external" | "inferred";
 
@@ -58,12 +61,29 @@ export interface Meta {
   read_only: boolean;
   config_source: ConfigSource;
   config_path: string | null; // absolute; null when inferred
+  packs: PackInfo[]; // enabled packs, in use order
+  review_fields: ReviewField[];
+  reference_patterns: { id: string; label: string }[]; // labels for pattern:<id> refs
   catalog_path: string; // absolute
   catalog_writable: boolean; // false when read_only or the file/dir is not writable
   cache_dir: string; // absolute
   scan: ScanStatus;
   hygiene: Progress;
   git_available: boolean;
+}
+
+export interface PackInfo {
+  name: string;
+  label: string;
+  description: string;
+}
+
+export interface ReviewField {
+  id: string;
+  label: string;
+  type: "bool" | "text";
+  protects: boolean;
+  protect_label: string; // display text for field:<id>
 }
 
 export interface ScanStatus {
@@ -180,7 +200,7 @@ export interface TextFile {
   path: string;
   content: string;
   truncated: boolean;
-  language: string; // "markdown" | "typescript" | "gdscript" | "json" | ... | "plaintext"
+  language: string; // "markdown" | "typescript" | "json" | ... | "plaintext"
   size: number;
 }
 
@@ -190,8 +210,8 @@ export type RefKind =
   | "html_attr" // src= / href=
   | "css_url" // url(...)
   | "import" // import/require/export-from specifier starting with ./ or ../
-  | "godot_res" // res://path resolved against the nearest project.godot dir
-  | "mention"; // path-like string in backticks/quotes/plain text
+  | "mention" // path-like string in backticks/quotes/plain text
+  | `pattern:${string}`; // whole match of a configured reference pattern
 
 export interface Ref {
   from: string; // source file path
@@ -202,7 +222,7 @@ export interface Ref {
   target: string | null; // resolved repo-relative path (anchor/query stripped); null for external or when it escapes the repo root
   anchor: string | null; // "#..." part without "#"
   target_type: "file" | "dir" | "missing" | "external";
-  broken: boolean; // missing AND explicit link/import/res, or a path-like mention (see API.md §References)
+  broken: boolean; // unresolved internal target under the rules in API.md §References
 }
 
 export type RefMatch =
@@ -222,6 +242,57 @@ export interface RefsResponse {
   outbound: Ref[]; // refs written in the file (dir: in any file inside it)
 }
 
+// ───────────────────────── taxonomy ─────────────────────────
+
+/** GET /api/taxonomy */
+export interface Taxonomy {
+  assets: TaxNode[];
+  docs: TaxNode[];
+  tags: { id: string; label: string }[];
+  guide: boolean; // a guide is configured and readable
+  max_leaf: number | null; // configured leaf count limit; null disables the check
+  counts: { assets: CoverageCounts; docs: CoverageCounts };
+}
+
+export interface TaxNode {
+  id: string; // full slash-separated id
+  label: string;
+  note: string;
+  children: TaxNode[];
+  count: number; // effective categories at or below this node
+  suggested: number; // pending categories at or below this node
+  oversized: boolean; // leaf only, count > max_leaf when a limit is configured
+}
+
+export interface CoverageCounts {
+  total: number;
+  human: number;
+  agent: number;
+  rule: number;
+  none: number;
+  suggested: number; // overlaps the effective-category counts above
+  needs_vision: number; // subset of suggested
+}
+
+export interface Suggestion {
+  category: string | null;
+  tags: string[];
+  maturity: Maturity | null;
+  needs_vision: boolean;
+  reason: string;
+  confidence: number; // 0..1 inclusive
+  by: string; // submitter label
+  at: string;
+}
+
+interface FileClassification {
+  category: string | null; // accepted catalog value, else matching rule, else null
+  category_source: CategorySource | null;
+  category_unknown: boolean; // stored id is no longer in this scope's tree
+  suggestion: Suggestion | null; // pending; not an effective classification
+  unit: UnitRef | null;
+}
+
 // ───────────────────────── assets & catalog ─────────────────────────
 
 /** GET /api/assets — paged media list. */
@@ -231,7 +302,7 @@ export interface AssetPage {
   items: AssetItem[];
 }
 
-export interface AssetItem {
+export interface AssetItem extends FileClassification {
   path: string;
   name: string;
   kind: MediaKind;
@@ -242,7 +313,7 @@ export interface AssetItem {
   width: number | null; // images only, from header
   height: number | null;
   status: EffectiveStatus;
-  category: string | null; // catalog value, else category_rules inference
+  fields: Record<string, boolean | string>;
   tags: string[];
   cleanup: Cleanup | null;
   inbound: number; // inbound ref count incl. via_dir
@@ -266,17 +337,30 @@ export interface Provenance {
   seed: string; // string to keep large/opaque seeds exact
   ref_ids: string; // 參考圖編號
   human_edit_note: string; // 人工校修說明
-  steam_ai_disclose: boolean; // 是否進正式版申報
 }
 
 /** Catalog entry for an existing file (key = repo-relative path). */
 export interface AssetMeta {
   status: EffectiveStatus; // never "planned"; "unreviewed" until a patch sets a status
   category: string | null;
+  category_source: CatalogSource | null;
   review_note: string;
   tags: string[];
   cleanup: Cleanup | null;
   provenance: Provenance | null;
+  fields: Record<string, boolean | string>;
+  suggestion: Suggestion | null;
+  updated_at: string;
+}
+
+/** Document metadata lives only in the catalog; never written to the document. */
+export interface DocMeta {
+  category: string | null;
+  category_source: CatalogSource | null;
+  maturity: Maturity | null;
+  maturity_source: CatalogSource | null;
+  note: string;
+  suggestion: Suggestion | null;
   updated_at: string;
 }
 
@@ -297,9 +381,10 @@ export interface PlannedEntry {
 
 /** On-disk `.repograph/catalog.json` (pretty JSON, 2-space indent, keys sorted, trailing newline). */
 export interface CatalogFile {
-  version: 1;
+  version: 2;
   planned: PlannedEntry[]; // ordered by created_at
   assets: Record<string, AssetMeta>;
+  docs: Record<string, DocMeta>;
 }
 
 /** API view of a planned item. */
@@ -307,11 +392,9 @@ export interface PlannedItem extends PlannedEntry {
   fulfilled: boolean; // a file now exists at target_path
 }
 
-/** `repograph catalog list --json`: CatalogFile shape, filtered by --status, planned items carry `fulfilled`. */
-export interface CatalogListing {
-  version: 1;
+/** `repograph catalog list --json`; with a status filter, docs (which have no status) are omitted from the map. */
+export interface CatalogListing extends CatalogFile {
   planned: PlannedItem[];
-  assets: Record<string, AssetMeta>;
 }
 
 /** GET /api/catalog/planned */
@@ -333,7 +416,7 @@ export interface PlannedInput {
 /** PATCH /api/catalog/planned/:id — any subset of PlannedInput plus status. */
 export type PlannedPatch = Partial<PlannedInput> & { status?: AssetStatus };
 
-/** PATCH /api/catalog/asset?path= — fields present are replaced; provenance replaces as a whole. */
+/** PATCH /api/catalog/asset?path= — provenance replaces as a whole; fields are patched by key. */
 export interface AssetMetaPatch {
   status?: AssetStatus;
   category?: string | null;
@@ -341,6 +424,29 @@ export interface AssetMetaPatch {
   tags?: string[];
   cleanup?: Cleanup | null;
   provenance?: Provenance | null;
+  fields?: Record<string, boolean | string | null>; // null removes that key
+}
+
+/** PATCH /api/catalog/doc?path= */
+export interface DocMetaPatch {
+  category?: string | null;
+  maturity?: Maturity | null;
+  note?: string;
+}
+
+/** POST /api/suggestions/accept or /api/suggestions/dismiss. */
+export interface SuggestionPaths {
+  paths: string[];
+}
+
+export interface SuggestionAcceptResult {
+  accepted: string[];
+  skipped: { path: string; reason: "no_suggestion" | "unknown_category" | "not_found" }[];
+}
+
+export interface SuggestionDismissResult {
+  dismissed: string[];
+  skipped: { path: string; reason: "no_suggestion" | "not_found" }[];
 }
 
 export interface WriteResult<T> {
@@ -355,10 +461,14 @@ export interface DocList {
   docs: DocSummary[];
 }
 
-export interface DocSummary {
+interface ClassifiedDoc extends FileClassification {
   path: string;
   title: string;
-  group: DocGroup;
+  maturity: Maturity | null; // null = 未判定
+  maturity_source: CatalogSource | null;
+}
+
+export interface DocSummary extends ClassifiedDoc {
   zone: string | null;
   size: number;
   mtime: string;
@@ -368,10 +478,7 @@ export interface DocSummary {
 }
 
 /** GET /api/doc?path= */
-export interface DocDetail {
-  path: string;
-  title: string;
-  group: DocGroup;
+export interface DocDetail extends ClassifiedDoc {
   markdown: string;
   headings: Heading[];
   links: Ref[]; // outbound refs of this file, all kinds
@@ -384,6 +491,94 @@ export interface Heading {
   slug: string; // GitHub-style slug (keeps CJK)
   line: number;
 }
+
+// ───────────────────────── units ─────────────────────────
+
+export interface UnitRef {
+  type: string; // configured unit type id
+  id: string; // repo-relative unit directory path
+  title: string;
+}
+
+/** GET /api/units */
+export interface UnitList {
+  types: UnitType[];
+}
+
+export interface UnitType {
+  id: string;
+  label: string;
+  groups: { id: string; label: string; units: UnitSummary[] }[];
+}
+
+export interface UnitSummary extends UnitRef {
+  status: string | null;
+  status_label: string | null;
+  group: string; // group id
+  docs: number;
+  media: number;
+  files: number;
+  bytes: number;
+  mtime: string;
+}
+
+/** GET /api/unit?type=&id= — member arrays replace the summary's docs/media counts. */
+export interface UnitDetail extends Omit<UnitSummary, "docs" | "media"> {
+  manifest: string; // repo-relative file path
+  docs: DocSummary[];
+  media: AssetItem[];
+  other: { path: string; size: number }[];
+}
+
+// ───────────────────────── classify CLI ─────────────────────────
+
+/** `repograph classify pending --json` */
+export interface ClassifyBatch {
+  scope: ClassifyScope;
+  taxonomy: Pick<TaxNode, "id" | "label" | "note">[]; // flattened, this scope only
+  tags: Taxonomy["tags"];
+  guide: string; // guide text, empty when unavailable
+  remaining: number; // matching items after this page
+  items: ClassifyItem[];
+}
+
+export interface ClassifyItem {
+  path: string;
+  kind: MediaKind | "doc";
+  ext: string;
+  zone: string | null;
+  zone_role: ZoneRole | null;
+  size: number;
+  width: number | null;
+  height: number | null;
+  unit: UnitRef | null;
+  rule_category: string | null;
+  siblings: string[]; // up to 8 other file names in the directory
+  inbound: { from: string; line: number; text: string }[]; // up to 5 source lines
+  excerpt: string | null; // docs: title, headings and first ~1,500 characters; assets: null
+}
+
+/** stdin for `repograph classify submit --by LABEL`. */
+export interface ClassifySubmission {
+  items: {
+    path: string;
+    category?: string | null;
+    tags?: string[];
+    maturity?: Maturity | null;
+    needs_vision?: boolean;
+    reason: string;
+    confidence: number;
+  }[];
+}
+
+export interface ClassifySubmitResult {
+  revision: string;
+  written: number;
+  rejected: { path: string; error: string }[];
+}
+
+/** `repograph classify status --json` — per-scope counts and distinct oversized leaf ids. */
+export type ClassifyStatus = Taxonomy["counts"] & { oversized: string[] };
 
 // ───────────────────────── hygiene ─────────────────────────
 
@@ -441,7 +636,7 @@ export interface NamingViolation {
 // ───────────────────────── cleanup ─────────────────────────
 
 /** Why a file may not enter the cleanup basket (API.md §Cleanup). */
-export type ProtectReason = "used" | "approved" | "steam_disclosed" | "protected_zone";
+export type ProtectReason = "used" | "approved" | "protected_zone" | `field:${string}`;
 
 export type CleanupRisk = "safe" | "review" | "protected";
 
@@ -456,7 +651,7 @@ export interface CleanupCandidate {
   risk: CleanupRisk;
   reasons: ProtectReason[]; // non-empty iff risk = "protected"
   notes: string[]; // user-facing zh-TW lines, e.g. 「另有 2 份相同內容」「只被過程檔提到」「不在 git 中，永久清除後無法救回」
-  sidecars: string[]; // Godot `.import` / `.uid` files that move with it
+  sidecars: string[]; // existing files matched by the configured sidecar templates
   duplicates: string[]; // other paths with identical content
 }
 

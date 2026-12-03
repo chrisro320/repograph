@@ -1,0 +1,10 @@
+[pack]
+name = "web-public"
+label = "網頁公開資源"
+description = "將站內絕對路徑依序對應到最近套件的 public 目錄、套件根目錄與倉庫根目錄。"
+detect = ["package.json"]
+
+[[references.roots]]
+prefix = "/"
+base = { nearest_ancestor_with = "package.json" }
+try = ["public", "."]
