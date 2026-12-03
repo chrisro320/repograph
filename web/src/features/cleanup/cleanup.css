@@ -101,6 +101,11 @@
 .cleanup-room .cleanup-confirm-risks dt { font-weight: 600; }
 .cleanup-room .cleanup-confirm-risks dd { color: var(--muted); }
 .cleanup-room .cleanup-confirm-risks .risk-review dt { color: var(--pending); }
+.cleanup-room .cleanup-confirm-picked { margin-block-start: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--wash); font-size: var(--sm); }
+.cleanup-room .cleanup-confirm-picked > span { display: block; color: var(--muted); }
+.cleanup-room .cleanup-confirm-picked ul { list-style: none; margin: var(--space-1) 0 0; padding: 0; max-block-size: 6.6em; overflow: auto; scrollbar-width: thin; }
+.cleanup-room .cleanup-confirm-picked li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); font-size: var(--xs); }
+.cleanup-room .cleanup-confirm-picked li span { color: var(--muted); font-family: var(--font-code); }
 .cleanup-room .cleanup-manifest .cleanup-size small { display: block; margin: 0; }
 .cleanup-room .cleanup-confirm-total { margin-block-start: var(--space-3); }
 .cleanup-room .cleanup-confirm footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }

@@ -62,6 +62,7 @@
 :where(.gallery-feature) .plate-lock { inset-inline-end: 5px; inset-block-end: 5px; padding: 3px; }
 :where(.gallery-feature) .plate-lock-note { display: none; position: absolute; inset: 4px 4px auto; z-index: 1; padding: var(--space-2); pointer-events: none; background: var(--panel); color: var(--ink); font: var(--xs)/1.5 var(--font-ui); }
 :where(.gallery-feature) .plate-link:focus-visible .plate-lock-note, :where(.gallery-feature) .plate-link:has(.plate-lock:hover) .plate-lock-note { display: block; }
+:where(.gallery-feature) .plate-details.plate-protected { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :where(.gallery-feature) .plate-check { inset: 5px auto auto 5px; width: 18px; height: 18px; border: 1px solid var(--muted); }
 :where(.gallery-feature) [aria-pressed='true'] .plate-check { color: var(--accent-contrast); border-color: var(--accent); background: var(--accent); }
 :where(.gallery-feature) .planned-image { border-block-start: 2px dashed var(--line-strong); background: var(--wash); }

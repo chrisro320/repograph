@@ -135,7 +135,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
 function ReviewShelf({ catalog, assetUrl, planUrl, filters }: { catalog: PlannedList | null; assetUrl: (path: string) => string; planUrl: (id: string) => string; filters: URLSearchParams }) {
   const { resource, retry } = useRead('assets', [{ status: ['in_review'], limit: 4 }]);
   return <Panel label="審閱工作台" className="review-shelf">
-    <PanelHeading kicker="工作台 / 03">審閱書籤</PanelHeading>
+    <PanelHeading>審閱書籤</PanelHeading>
     <section className="shelf-section"><div className="shelf-label"><h3><CheckCheck size={17} />等待審閱</h3>
       {resource.state === 'ready' && <a href={galleryUrl(filters, { ...clearFilters, status: 'in_review' })} aria-label="瀏覽全部待審素材">{number.format(resource.data.total)} 件 <ArrowRight size={14} /></a>}</div>
       {resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : resource.data.total === 0 ? <p className="muted">目前沒有等待審閱的素材。</p> :

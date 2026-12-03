@@ -28,8 +28,10 @@ export function AssetPlate({ asset, stamp, navigation, choice }: {
     </span>
     {reason && <span id={id} className="plate-lock-note">{reason}</span>}
     <span className="plate-name" title={asset.path}>{asset.name}</span>
-    <span className="plate-details"><span className={`plate-status status-${asset.status}`}><i />{statusOptions[asset.status]}</span><span>{asset.ext.toUpperCase()} · {bytes(asset.size)}</span>
-      {asset.dup_group ? <Layers3 size={13} aria-label="重複素材" /> : asset.inbound > 0 ? <Link2 size={13} aria-label={`${asset.inbound} 筆引用`} /> : null}</span>
+    {/* While selecting, why a plate cannot enter the basket replaces its details line (same height, no hover needed). */}
+    {choice && reason ? <span className="plate-details plate-protected" title={reason}>{reason}</span>
+      : <span className="plate-details"><span className={`plate-status status-${asset.status}`}><i />{statusOptions[asset.status]}</span><span>{asset.ext.toUpperCase()} · {bytes(asset.size)}</span>
+        {asset.dup_group ? <Layers3 size={13} aria-label="重複素材" /> : asset.inbound > 0 ? <Link2 size={13} aria-label={`${asset.inbound} 筆引用`} /> : null}</span>}
   </>;
   return <article role="listitem" className="plate">
     {choice ? <button type="button" className="plate-link" data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}

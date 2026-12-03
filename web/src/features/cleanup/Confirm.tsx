@@ -32,7 +32,10 @@ export function MoveConfirm({ sheet, blocked, close, refresh, submit }: Actions 
           <div><dt>安全</dt><dd>{number.format(safe)} 件 · 預設移入</dd></div>
           <div><dt>受保護</dt><dd>{number.format(sheet.protectedCount)} 件 · 不會移動</dd></div>
         </dl>
-        <p>含 {number.format(sheet.sidecars)} 個 Godot 附屬檔。移入回收區後隨時可還原；只有「永久清除」會刪除檔案，未經 Git 保存的檔案清除後無法取回。</p></div>
+        <p>含 {number.format(sheet.sidecars)} 個 Godot 附屬檔。移入回收區後隨時可還原；只有「永久清除」會刪除檔案，未經 Git 保存的檔案清除後無法取回。</p>
+        <div className="cleanup-confirm-picked" aria-live="polite"><strong>本次移入 {number.format(picked.length)} 件</strong>
+          {picked.length ? <ul>{picked.map(item => <li key={item.path}><code>{item.path}</code><span>{bytes(item.size)}</span></li>)}</ul>
+            : <span>尚未勾選；下方逐項勾選後才會移入。</span>}</div></div>
       <div className="cleanup-confirm-scroll" tabIndex={0} aria-label="移入路徑與完整指紋">
         <ol className="cleanup-manifest">{ordered.map(item => <li key={item.path}>
           <header><label className="cleanup-pick"><input type="checkbox" data-cleanup-pick={item.path} checked={chosen.has(item.path)} disabled={!!blocked}

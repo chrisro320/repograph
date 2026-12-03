@@ -63,7 +63,7 @@
 .git-view .git-patch td { padding-block: 1px; vertical-align: baseline; color: var(--muted); }
 .git-view .git-patch :is(td, th):last-child { inline-size: 100%; text-align: start; }
 .git-view .git-patch :is(td, th):first-child, .git-view .git-patch :is(td, th):nth-child(2) { min-inline-size: 3.5ch; user-select: none; }
-.git-view .git-patch code { white-space: pre; tab-size: 4; font: inherit; color: var(--ink); }
+.git-view .git-patch code { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font: inherit; color: var(--ink); }
 .git-view .git-patch [data-line='meta'] code { color: var(--muted); }
 .git-view .git-patch [data-line='hunk'] { background: var(--wash); }
 .git-view .git-patch [data-line='hunk'] code { color: var(--muted); }
