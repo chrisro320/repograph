@@ -1,0 +1,198 @@
+mod dimensions;
+mod git_state;
+
+mod walk;
+use crate::kinds::extension;
+use crate::{
+    access::checked,
+    api::*,
+    config::{Settings, Zone},
+    paths::parents,
+};
+use anyhow::{Context, Result, ensure};
+use dimensions::dimensions;
+use git_state::git_states;
+use rayon::prelude::*;
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::SystemTime,
+};
+use walk::{Inventory, walk};
+pub fn root(path: &Path) -> Result<PathBuf> {
+    let root = path
+        .canonicalize()
+        .with_context(|| format!("open repository {}", path.display()))?;
+    ensure!(root.is_dir(), "not a directory: {}", root.display());
+    Ok(root)
+}
+pub struct FileEntry {
+    pub path: Arc<str>,
+    pub size: u64,
+    pub(crate) identity: crate::identity::Identity,
+    pub kind: FileKind,
+    pub mtime: SystemTime,
+    pub width: Option<usize>,
+    pub height: Option<usize>,
+    pub zone: Option<usize>,
+    pub noise: bool,
+    pub git: Option<GitFileState>,
+}
+
+#[derive(Default)]
+pub struct DirInfo {
+    pub files: usize,
+    pub bytes: u64,
+    pub media: usize,
+}
+pub struct Repo {
+    pub root: PathBuf,
+    pub settings: Settings,
+    pub files: Vec<FileEntry>, // lexical order; stable indices for the lifetime of a scan
+    pub dirs: BTreeMap<Arc<str>, DirInfo>,
+    pub git_available: bool,
+}
+
+impl Repo {
+    pub fn scan(root: PathBuf, mut settings: Settings) -> Result<Self> {
+        let inventory = Mutex::new(Inventory::default());
+        let (walked, git) = rayon::join(
+            || walk(&root, &root, "", &settings, None, &inventory),
+            || git_states(&root),
+        );
+        walked?;
+        let git = git?;
+        let Inventory {
+            mut files,
+            mut dirs,
+        } = inventory.into_inner().expect("inventory lock");
+        files.par_sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        for f in &files {
+            for p in parents(&f.path) {
+                let dir = dirs.get_mut(p).expect("walked parent");
+                dir.files += 1;
+                dir.bytes += f.size;
+                dir.media += usize::from(f.kind.media());
+            }
+        }
+        if settings.source == ConfigSource::Inferred {
+            settings.config.infer_zones(
+                files.iter().map(|f| f.path.as_ref()),
+                dirs.iter().map(|(p, d)| (p.as_ref(), d.media, d.files)),
+                |p| files.binary_search_by(|f| f.path.as_ref().cmp(p)).is_ok(),
+            );
+        }
+        files.par_iter_mut().for_each(|f| {
+            f.zone = settings.config.owner(&f.path).map(|(i, _)| i);
+            f.noise = settings.noise(&f.path, false, f.zone);
+            if let Some(git) = &git {
+                let state = git
+                    .get(f.path.as_ref())
+                    .copied()
+                    .or_else(|| {
+                        parents(&f.path).find_map(|p| git.get(p).map(|_| GitFileState::Untracked))
+                    })
+                    .unwrap_or(GitFileState::Ignored);
+                f.git = Some(state);
+            }
+            if f.kind == FileKind::Image
+                && let Ok(path) = checked(&root, &settings.config.scan, &f.path)
+                && let Some((width, height)) = dimensions(&path, extension(&f.path))
+            {
+                f.width = Some(width);
+                f.height = Some(height);
+            }
+        });
+        Ok(Self {
+            root,
+            settings,
+            files,
+            dirs,
+            git_available: git.is_some(),
+        })
+    }
+
+    pub fn file(&self, path: &str) -> Option<&FileEntry> {
+        self.files
+            .binary_search_by(|f| f.path.as_ref().cmp(path))
+            .ok()
+            .map(|i| &self.files[i])
+    }
+    pub fn zone(&self, idx: Option<usize>) -> Option<(&str, &Zone)> {
+        idx.and_then(|i| self.settings.config.zones.get_index(i))
+            .map(|(id, z)| (id.as_str(), z))
+    }
+    pub fn disk(&self, rel: &str) -> Result<PathBuf> {
+        checked(&self.root, &self.settings.config.scan, rel)
+    }
+    pub fn open(&self, path: &str) -> Result<fs::File> {
+        crate::access::open(&self.root, &self.settings.config.scan, path)
+    }
+    pub fn read_limited(&self, file: &FileEntry, limit: u64) -> Result<Vec<u8>> {
+        let mut bytes = Vec::with_capacity(file.size.min(limit) as usize);
+        self.open(&file.path)?.take(limit).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scan_includes_ignored_files_and_reads_image_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["init", "-q"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::write(root.join(".gitignore"), "cache/\n").unwrap();
+        fs::create_dir(root.join("cache")).unwrap();
+        fs::write(
+            root.join("cache/pic.png"),
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x01\x40\0\0\0\xa0\x08\x06\0\0\0",
+        )
+        .unwrap();
+        fs::write(root.join("new.md"), "").unwrap();
+        fs::create_dir(root.join("node_modules")).unwrap();
+        fs::write(root.join("node_modules/a.js"), "").unwrap();
+        assert!(
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["add", "--", ".gitignore"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let repo = Repo::scan(root.into(), Settings::inferred(root).unwrap()).unwrap();
+        assert!(repo.git_available);
+        assert_eq!(repo.files.len(), 3);
+        assert_eq!(
+            repo.file(".gitignore").unwrap().git,
+            Some(GitFileState::Tracked)
+        );
+        assert_eq!(
+            repo.file("new.md").unwrap().git,
+            Some(GitFileState::Untracked)
+        );
+        let f = repo.file("cache/pic.png").unwrap();
+        assert_eq!(f.git, Some(GitFileState::Ignored));
+        assert_eq!((f.width, f.height), (Some(320), Some(160)));
+        assert_eq!(repo.zone(f.zone).unwrap().1.role, ZoneRole::Production);
+    }
+    #[test]
+    fn svg_viewbox_supplies_intrinsic_aspect_ratio() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("icon.svg");
+        fs::write(&p, "<?xml version='1.0'?>\n<!-- icon --><svg width='60px' viewBox='0 0 30 15'><path/></svg>").unwrap();
+        assert_eq!(dimensions(&p, "svg"), Some((60, 30)));
+    }
+}

@@ -1,0 +1,210 @@
+use crate::{
+    api::*,
+    error::{invalid, missing},
+    index::Index,
+    kinds::extension,
+    paths::name,
+    scan::FileEntry,
+};
+use anyhow::Result;
+
+pub struct AssetQuery<'a> {
+    pub kind: Option<&'a str>,
+    pub zone: Option<&'a str>,
+    pub status: Option<&'a str>,
+    pub category: Option<&'a str>,
+    pub reference: Option<&'a str>,
+    pub cleanup: Option<&'a str>,
+    pub text: Option<&'a str>,
+    pub sort: Option<&'a str>,
+    pub include_noise: bool,
+    pub offset: usize,
+    pub limit: usize,
+}
+impl Default for AssetQuery<'_> {
+    fn default() -> Self {
+        Self {
+            kind: None,
+            zone: None,
+            status: None,
+            category: None,
+            reference: None,
+            cleanup: None,
+            text: None,
+            sort: None,
+            include_noise: true,
+            offset: 0,
+            limit: 120,
+        }
+    }
+}
+fn matches(csv: Option<&str>, value: Option<&str>) -> bool {
+    csv.is_none_or(|csv| value.is_some_and(|v| csv.split(',').any(|s| s == v)))
+}
+struct Row<'a> {
+    file: &'a FileEntry,
+    meta: Option<&'a AssetMeta>,
+    category: Option<&'a str>,
+    zone: Option<&'a str>,
+    status: &'static str,
+    used: bool,
+    inbound: usize,
+    group: Option<&'a DuplicateGroup>,
+}
+impl<'a> Row<'a> {
+    fn new(
+        i: &'a Index,
+        h: &'a crate::hygiene::HygieneView,
+        c: &'a CatalogFile,
+        f: &'a FileEntry,
+    ) -> Self {
+        let meta = c.assets.get(f.path.as_ref());
+        let use_ = i.refs.usage(&f.path);
+        let group = h.duplicate(&f.path);
+        Self {
+            file: f,
+            meta,
+            category: meta
+                .and_then(|m| m.category.as_deref())
+                .or_else(|| i.repo.settings.config.category(&f.path)),
+            zone: i.repo.zone(f.zone).map(|(id, _)| id),
+            status: meta.map_or("unreviewed", |m| m.status.as_str()),
+            used: use_.used,
+            inbound: use_.inbound,
+            group,
+        }
+    }
+    fn item(&self) -> AssetItem<'a> {
+        let f = self.file;
+        AssetItem {
+            path: &f.path,
+            name: name(&f.path),
+            kind: f.kind,
+            ext: extension(&f.path).to_ascii_lowercase(),
+            size: f.size,
+            mtime: timestamp(f.mtime),
+            zone: self.zone,
+            width: f.width,
+            height: f.height,
+            status: self.status,
+            category: self.category,
+            tags: self.meta.map_or(&[], |m| &m.tags),
+            cleanup: self.meta.and_then(|m| m.cleanup),
+            inbound: self.inbound,
+            dup_group: self.group.map(|g| g.hash.as_str()),
+            has_provenance: self.meta.is_some_and(|m| m.provenance.is_some()),
+        }
+    }
+}
+pub fn page<'a>(
+    i: &'a Index,
+    h: &'a crate::hygiene::HygieneView,
+    c: &'a CatalogFile,
+    q: &AssetQuery<'_>,
+) -> Result<AssetPage<'a>> {
+    let sort = q.sort.unwrap_or("path");
+    let desc = sort.starts_with('-');
+    let key = sort.strip_prefix('-').unwrap_or(sort);
+    if !matches!(key, "path" | "size" | "mtime" | "inbound") {
+        return Err(invalid("invalid asset sort"));
+    }
+    let needle = q.text.filter(|s| !s.is_empty()).map(str::to_lowercase);
+    let mut rows = Vec::new();
+    for f in &i.repo.files {
+        if !f.kind.media() || !q.include_noise && f.noise || !matches(q.kind, Some(f.kind.as_str()))
+        {
+            continue;
+        }
+        let r = Row::new(i, h, c, f);
+        if !matches(q.zone, Some(r.zone.unwrap_or("_unzoned")))
+            || !matches(q.status, Some(r.status))
+            || q.status.is_some() && r.status == "planned"
+            || !matches(q.category, r.category)
+        {
+            continue;
+        }
+        if q.reference.is_some_and(|s| {
+            !s.split(',').any(|p| match p {
+                "referenced" => r.used,
+                "orphan" => !r.used,
+                "duplicate" => r.group.is_some(),
+                _ => false,
+            })
+        }) {
+            continue;
+        }
+        let cleanup = r.meta.and_then(|m| m.cleanup);
+        if q.cleanup.is_some_and(|s| {
+            !s.split(',')
+                .any(|p| cleanup.is_some_and(|c| p == "any" || p == c.as_str()))
+        }) {
+            continue;
+        }
+        if let Some(n) = &needle {
+            let contains = |s: &str| s.to_lowercase().contains(n);
+            if !contains(&f.path)
+                && !r.category.is_some_and(contains)
+                && !r
+                    .meta
+                    .is_some_and(|m| contains(&m.review_note) || m.tags.iter().any(|t| contains(t)))
+            {
+                continue;
+            }
+        }
+        rows.push(r);
+    }
+    if key == "path" {
+        if desc {
+            rows.reverse();
+        }
+    } else {
+        rows.sort_unstable_by(|a, b| {
+            let ord = match key {
+                "size" => a.file.size.cmp(&b.file.size),
+                "mtime" => a.file.mtime.cmp(&b.file.mtime),
+                _ => a.inbound.cmp(&b.inbound),
+            };
+            let ord = if desc { ord.reverse() } else { ord };
+            ord.then_with(|| a.file.path.cmp(&b.file.path))
+        });
+    }
+    let total = rows.len();
+    Ok(AssetPage {
+        total,
+        offset: q.offset,
+        items: rows
+            .into_iter()
+            .skip(q.offset)
+            .take(q.limit.min(500))
+            .map(|r| r.item())
+            .collect(),
+    })
+}
+pub fn detail<'a>(
+    i: &'a Index,
+    h: &'a crate::hygiene::HygieneView,
+    c: &'a CatalogFile,
+    path: &'a str,
+    last: Option<CommitBrief>,
+) -> Result<AssetDetail<'a>> {
+    let f = i
+        .repo
+        .file(path)
+        .filter(|f| f.kind.media())
+        .ok_or_else(|| missing(path))?;
+    let r = Row::new(i, h, c, f);
+    let duplicates = r
+        .group
+        .into_iter()
+        .flat_map(|g| &g.paths)
+        .filter(|p| p.as_ref() != path)
+        .map(AsRef::as_ref)
+        .collect();
+    Ok(AssetDetail {
+        item: r.item(),
+        meta: r.meta,
+        refs: i.refs.query(&i.repo, path).inbound,
+        duplicates,
+        git_last: last,
+    })
+}

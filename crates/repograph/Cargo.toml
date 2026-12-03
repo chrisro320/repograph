@@ -1,0 +1,17 @@
+[package]
+name = "repograph"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+repograph-core.workspace = true
+repograph-server.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,247 @@
+use crate::{access::checked, api::CatalogFile, config::ScanRules, error::DomainError};
+use anyhow::{Context, Result, ensure};
+use rustix::fs::{AtFlags, Mode, OFlags, mkdirat, openat, renameat, unlinkat};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::{ErrorKind, Read, Write},
+    path::{Path, PathBuf},
+};
+
+pub struct CatalogStore {
+    pub path: PathBuf,
+    root: Option<PathBuf>,
+}
+fn revision(bytes: &[u8]) -> String {
+    hex::encode(&Sha256::digest(bytes)[..8])
+}
+fn io(e: rustix::io::Errno) -> std::io::Error {
+    e.into()
+}
+impl CatalogStore {
+    pub fn new(root: &Path, rules: &ScanRules, override_path: Option<&Path>) -> Result<Self> {
+        Ok(match override_path {
+            Some(p) => Self {
+                path: std::path::absolute(p)?,
+                root: None,
+            },
+            None => Self {
+                path: checked(root, rules, ".repograph/catalog.json")?,
+                root: Some(root.to_owned()),
+            },
+        })
+    }
+    fn parent(&self, create: bool) -> Result<File> {
+        let parent = self
+            .path
+            .parent()
+            .context("catalog must have a parent directory")?;
+        let Some(root) = &self.root else {
+            if create {
+                fs::create_dir_all(parent)?;
+            }
+            return Ok(File::open(parent)?);
+        };
+        let mut dir = File::open(root)?;
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::DIRECTORY;
+        for name in parent.strip_prefix(root)?.iter() {
+            let next = match openat(&dir, name, flags, Mode::empty()) {
+                Err(rustix::io::Errno::NOENT) if create => {
+                    match mkdirat(&dir, name, Mode::from_raw_mode(0o755)) {
+                        Ok(()) | Err(rustix::io::Errno::EXIST) => (),
+                        Err(e) => return Err(io(e).into()),
+                    };
+                    openat(&dir, name, flags, Mode::empty())
+                }
+                r => r,
+            };
+            dir = File::from(next.map_err(io)?);
+        }
+        Ok(dir)
+    }
+    fn read_at(&self, dir: &File) -> Result<(String, CatalogFile)> {
+        let name = self.path.file_name().context("missing catalog filename")?;
+        let fd = match openat(
+            dir,
+            name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            Mode::empty(),
+        ) {
+            Err(rustix::io::Errno::NOENT) => return Ok(("empty".into(), CatalogFile::default())),
+            r => r.map_err(io).context("open catalog")?,
+        };
+        let mut file = File::from(fd);
+        ensure!(file.metadata()?.is_file(), "catalog must be a regular file");
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let catalog: CatalogFile = serde_json::from_slice(&bytes)
+            .with_context(|| format!("parse catalog {}", self.path.display()))?;
+        ensure!(
+            catalog.version == 1,
+            "unsupported catalog version {}",
+            catalog.version
+        );
+        Ok((revision(&bytes), catalog))
+    }
+    pub fn read(&self) -> Result<(String, CatalogFile)> {
+        match self.parent(false) {
+            Ok(dir) => self.read_at(&dir),
+            Err(e)
+                if e.downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == ErrorKind::NotFound) =>
+            {
+                Ok(("empty".into(), CatalogFile::default()))
+            }
+            Err(e) => Err(e),
+        }
+    }
+    pub fn update<T>(
+        &self,
+        expected: Option<&str>,
+        apply: impl FnOnce(&mut CatalogFile) -> Result<T>,
+    ) -> Result<(String, T)> {
+        let dir = self.parent(true)?;
+        dir.lock().context("lock catalog directory")?;
+        let (current, mut catalog) = self.read_at(&dir)?;
+        if expected.is_some_and(|r| r != current) {
+            return Err(DomainError::Conflict(current).into());
+        }
+        let item = apply(&mut catalog)?;
+        catalog
+            .planned
+            .sort_by_cached_key(|p| chrono::DateTime::parse_from_rfc3339(&p.created_at).ok());
+        let mut value = serde_json::to_value(catalog)?;
+        value.sort_all_objects();
+        let mut bytes = serde_json::to_vec_pretty(&value)?;
+        bytes.push(b'\n');
+        let name = format!(".repograph-{}.tmp", uuid::Uuid::new_v4().simple());
+        let mut tmp = File::from(
+            openat(
+                &dir,
+                &name,
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+                Mode::from_raw_mode(0o600),
+            )
+            .map_err(io)?,
+        );
+        let mut install = || -> Result<()> {
+            tmp.write_all(&bytes)?;
+            tmp.sync_all()?;
+            renameat(
+                &dir,
+                &name,
+                &dir,
+                self.path.file_name().context("missing catalog filename")?,
+            )
+            .map_err(io)?;
+            dir.sync_all()?;
+            Ok(())
+        };
+        if let Err(e) = install() {
+            let _ = unlinkat(&dir, &name, AtFlags::empty());
+            return Err(e);
+        }
+        Ok((revision(&bytes), item))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{AssetMeta, PlannedInput, Priority};
+    #[test]
+    fn sorted_atomic_roundtrip_and_revision_conflict() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = CatalogStore {
+            root: None,
+            path: temp.path().join("nested/catalog.json"),
+        };
+        assert_eq!(store.read().unwrap().0, "empty");
+        assert!(!store.path.exists());
+        let (rev, ()) = store
+            .update(Some("empty"), |c| {
+                for key in ["z.png", "a.png"] {
+                    c.assets.insert(key.into(), AssetMeta::default());
+                }
+                let rules = ScanRules::default();
+                for title in ["later", "earlier"] {
+                    c.add(
+                        temp.path(),
+                        &rules,
+                        PlannedInput {
+                            title: title.into(),
+                            category: None,
+                            target_path: "x/new.png".into(),
+                            used_in_hint: "".into(),
+                            prompt_brief: "".into(),
+                            priority: Priority::Normal,
+                            note: String::new(),
+                        },
+                    )?;
+                }
+                c.planned[0].created_at = "2026-01-02T00:00:00Z".into();
+                c.planned[1].created_at = "2026-01-01T00:00:00Z".into();
+                Ok(())
+            })
+            .unwrap();
+        let bytes = fs::read_to_string(&store.path).unwrap();
+        assert!(
+            bytes.starts_with("{\n  \"assets\": {\n    \"a.png\": {\n      \"category\": null,")
+        );
+        assert!(bytes.ends_with("\n"));
+        assert_eq!(rev.len(), 16);
+        assert_eq!(rev, revision(bytes.as_bytes()));
+        let (again, c) = store.read().unwrap();
+        assert_eq!(again, rev);
+        assert_eq!(c.planned[0].title, "earlier");
+        let err = store.update(Some("empty"), |_| Ok(())).unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<DomainError>(),
+            Some(&DomainError::Conflict(rev.clone()))
+        );
+        assert_eq!(fs::read_to_string(&store.path).unwrap(), bytes);
+    }
+    #[test]
+    fn concurrent_writers_reread_under_the_same_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = CatalogStore {
+            root: None,
+            path: temp.path().join("catalog.json"),
+        };
+        std::thread::scope(|scope| {
+            for i in 0..12 {
+                let store = &store;
+                scope.spawn(move || {
+                    store
+                        .update(None, |c| {
+                            c.assets.insert(format!("{i}.png"), AssetMeta::default());
+                            Ok(())
+                        })
+                        .unwrap()
+                });
+            }
+        });
+        assert_eq!(store.read().unwrap().1.assets.len(), 12);
+    }
+}
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+    #[test]
+    fn replacement_parent_does_not_redirect_catalog_transaction() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("catalog");
+        fs::create_dir(&p).unwrap();
+        let store =
+            CatalogStore::new(d.path(), &ScanRules::default(), Some(&p.join("file.json"))).unwrap();
+        store
+            .update(None, |_| {
+                fs::rename(&p, d.path().join("original"))?;
+                fs::create_dir(&p)?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(d.path().join("original/file.json").is_file());
+        assert!(!p.join("file.json").exists());
+    }
+}

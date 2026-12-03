@@ -1,0 +1,38 @@
+use crate::api::FileKind;
+pub fn extension(path: &str) -> &str {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+}
+
+impl FileKind {
+    pub fn of(path: &str) -> Self {
+        let ext = extension(path);
+        if ext.bytes().any(|c| c.is_ascii_uppercase()) {
+            Self::of_ext(&ext.to_ascii_lowercase())
+        } else {
+            Self::of_ext(ext)
+        }
+    }
+
+    pub fn of_ext(ext: &str) -> Self {
+        match ext {
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tga" | "svg" | "avif" => Self::Image,
+            "glb" | "gltf" | "fbx" | "obj" | "blend" => Self::Model,
+            "mp4" | "webm" | "mov" | "m4v" => Self::Video,
+            "wav" | "mp3" | "ogg" | "flac" | "m4a" => Self::Audio,
+            "md" | "markdown" => Self::Doc,
+            "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "gd" | "rs" | "py" | "cs"
+            | "html" | "css" | "scss" | "sh" => Self::Code,
+            "json" | "toml" | "yaml" | "yml" | "csv" | "tscn" | "tres" | "cfg" | "txt" | "po" => {
+                Self::Data
+            }
+            _ => Self::Other,
+        }
+    }
+
+    pub fn media(self) -> bool {
+        matches!(self, Self::Image | Self::Model | Self::Video | Self::Audio)
+    }
+}

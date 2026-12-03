@@ -1,0 +1,38 @@
+use std::{fmt, str::FromStr};
+
+use serde::{Deserialize, Serialize};
+
+// A single wire spelling serves the config, CLI arguments, text output and JSON.
+macro_rules! wire_enum {
+    ($name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+        pub enum $name { $(#[serde(rename = $text)] $variant),+ }
+        impl $name { pub fn as_str(self)->&'static str {match self {$(Self::$variant=>$text),+}} }
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+        impl FromStr for $name {
+            type Err = String;
+            fn from_str(s: &str) -> Result<Self, String> {
+                match s { $($text => Ok(Self::$variant),)+ _ => Err(format!("invalid {} {s:?}; expected one of {}", stringify!($name), [$($text),+].join(", "))) }
+            }
+        }
+    }
+}
+
+wire_enum!(FileKind { Image => "image", Model => "model", Video => "video", Audio => "audio", Doc => "doc", Code => "code", Data => "data", Other => "other" });
+wire_enum!(ZoneRole { Canonical => "canonical", Production => "production", Experiment => "experiment", Code => "code", Tool => "tool", Ephemeral => "ephemeral", Archive => "archive" });
+wire_enum!(AgentPolicy { ReadFirst => "read_first", ReadOnDemand => "read_on_demand", WriteHere => "write_here", IgnoreByDefault => "ignore_by_default" });
+wire_enum!(DocGroup { Canonical => "canonical", Spec => "spec", Proposal => "proposal", Archive => "archive", Other => "other" });
+wire_enum!(ConfigSource { Repo => "repo", External => "external", Inferred => "inferred" });
+wire_enum!(GitFileState { Tracked => "tracked", Untracked => "untracked", Ignored => "ignored" });
+wire_enum!(AssetStatus { Planned => "planned", Draft => "draft", InReview => "in_review", Approved => "approved", Rejected => "rejected", Archived => "archived" });
+wire_enum!(Cleanup { ToClean => "to_clean", ToArchive => "to_archive" });
+wire_enum!(Priority { High => "high", Normal => "normal", Low => "low" });
+wire_enum!(JobState { Pending => "pending", Running => "running", Ready => "ready", Error => "error" });
+
+pub fn timestamp(t: std::time::SystemTime) -> String {
+    chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}

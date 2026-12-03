@@ -1,0 +1,216 @@
+use crate::error::{Fault, ok};
+use anyhow::Result;
+use axum::{http::StatusCode, response::Response};
+use repograph_core::{
+    api::{ConfigSource, Hygiene, JobState},
+    catalog::CatalogStore,
+    config::Settings,
+    index::Index,
+    thumbs::{Thumbnails, cache},
+};
+use serde::Serialize;
+use serde_json::json;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::watch;
+#[derive(Clone, Serialize)]
+struct ScanStatus {
+    state: JobState,
+    files: usize,
+    bytes: u64,
+    duration_ms: Option<u128>,
+    error: Option<String>,
+}
+#[derive(Clone)]
+struct Phase {
+    status: ScanStatus,
+    index: Option<Arc<Index>>,
+    pending: bool,
+}
+#[derive(Clone)]
+pub(crate) struct App(pub(crate) Arc<Inner>);
+pub(crate) struct Inner {
+    root: PathBuf,
+    name: String,
+    external: Option<PathBuf>,
+    config_source: ConfigSource,
+    config_path: Option<PathBuf>,
+    catalog_override: Option<PathBuf>,
+    catalog_path: PathBuf,
+    pub(crate) thumbs: Thumbnails,
+    pub(crate) cache_dir: PathBuf,
+    pub(crate) port: u16,
+    pub(crate) read_only: bool,
+    scan: watch::Sender<Phase>,
+}
+impl App {
+    pub(crate) fn new(
+        root: PathBuf,
+        config: Option<&Path>,
+        catalog: Option<&Path>,
+        port: u16,
+        read_only: bool,
+        settings: &Settings,
+    ) -> Result<Self> {
+        let name = root
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("repo")
+            .to_string();
+        let cache_dir = cache::location(&root)?;
+        let (scan, _) = watch::channel(Phase {
+            index: None,
+            pending: false,
+            status: ScanStatus {
+                state: JobState::Pending,
+                files: 0,
+                bytes: 0,
+                duration_ms: None,
+                error: None,
+            },
+        });
+        let catalog_override = catalog.map(std::path::absolute).transpose()?;
+        let catalog_path = catalog_override
+            .clone()
+            .unwrap_or_else(|| root.join(".repograph/catalog.json"));
+        Ok(Self(Arc::new(Inner {
+            root,
+            name,
+            external: config.map(Path::to_owned),
+            config_source: settings.source,
+            config_path: settings.path.clone(),
+            catalog_override,
+            catalog_path,
+            thumbs: Thumbnails::new()?,
+            cache_dir,
+            port,
+            read_only,
+            scan,
+        })))
+    }
+
+    pub(crate) fn catalog(&self, i: &Index) -> Result<CatalogStore> {
+        CatalogStore::new(
+            &self.0.root,
+            &i.repo.settings.config.scan,
+            self.0.catalog_override.as_deref(),
+        )
+    }
+    pub(crate) fn start_scan(&self, initial: Option<Settings>) {
+        let mut launch = false;
+        self.0.scan.send_modify(|phase| {
+            if phase.status.state == JobState::Running {
+                phase.pending = true;
+            } else {
+                phase.status.state = JobState::Running;
+                phase.status.error = None;
+                launch = true;
+            }
+        });
+        if !launch {
+            return;
+        }
+        let app = self.clone();
+        tokio::spawn(async move {
+            let mut initial = initial;
+            loop {
+                let started = Instant::now();
+                let worker = app.clone();
+                let cfg = initial.take();
+                let result = tokio::task::spawn_blocking(move || -> Result<Index> {
+                    let cfg = match cfg {
+                        Some(s) => s,
+                        None => Settings::load(&worker.0.root, worker.0.external.as_deref())?,
+                    };
+                    Index::build(worker.0.root.clone(), cfg)
+                })
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|r| r);
+                let mut retired = None;
+                let mut again = false;
+                app.0.scan.send_modify(|p| {
+                    p.status.duration_ms = Some(started.elapsed().as_millis());
+                    match result {
+                        Ok(idx) => {
+                            p.status.files = idx.repo.files.len();
+                            p.status.bytes = idx.repo.dirs[""].bytes;
+                            p.status.error = None;
+                            p.status.state = JobState::Ready;
+                            retired = p.index.replace(Arc::new(idx));
+                        }
+                        Err(e) => {
+                            p.status.error = Some(format!("{e:#}"));
+                            p.status.state = JobState::Error;
+                        }
+                    }
+                    again = std::mem::take(&mut p.pending);
+                    if again {
+                        p.status.state = JobState::Running;
+                        p.status.error = None;
+                    }
+                });
+                if let Some(old) = retired {
+                    old.hygiene.cancel();
+                }
+                if !again {
+                    break;
+                }
+            }
+        });
+    }
+    pub(crate) async fn index(&self) -> Result<Arc<Index>> {
+        let mut rx = self.0.scan.subscribe();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                {
+                    let phase = rx.borrow_and_update();
+                    if let Some(i) = &phase.index {
+                        return Ok(i.clone());
+                    }
+                    if let Some(e) = &phase.status.error {
+                        return Err(anyhow::anyhow!("scan failed: {e}"));
+                    }
+                }
+                rx.changed().await?;
+            }
+        })
+        .await
+        .map_err(|_| {
+            Fault(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "scanning",
+                "initial scan still running".into(),
+            )
+        })?
+    }
+    fn phase(&self) -> Phase {
+        self.0.scan.borrow().clone()
+    }
+    pub(crate) async fn meta(&self) -> Response {
+        let phase = self.phase();
+        let app = self.clone();
+        tokio::task::spawn_blocking(move || app.meta_for(phase))
+            .await
+            .expect("meta worker")
+    }
+    fn meta_for(&self, phase: Phase) -> Response {
+        let idx = phase.index.as_deref();
+        let hygiene = idx
+            .map(|x| x.hygiene.snapshot().progress)
+            .unwrap_or_else(|| Hygiene::default().progress);
+        let writable = !self.0.read_only
+            && idx.is_none_or(|i| self.catalog(i).is_ok())
+            && crate::security::access::catalog_writable(&self.0.catalog_path);
+        ok(
+            &json!({"version":env!("CARGO_PKG_VERSION"),"repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,
+          "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
+          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"hygiene":hygiene,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
+        )
+    }
+}
+#[cfg(test)]
+mod tests;

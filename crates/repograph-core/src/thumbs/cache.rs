@@ -1,0 +1,47 @@
+use anyhow::{Context, Result, ensure};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+pub fn ensure_outside(root: &Path, path: &Path) -> Result<()> {
+    let mut p = path;
+    while !p.try_exists()? {
+        p = p.parent().context("cache path has no existing ancestor")?;
+    }
+    ensure!(
+        !p.canonicalize()?.starts_with(root) && !path.starts_with(root),
+        "thumbnail cache must be outside the repository"
+    );
+    Ok(())
+}
+pub fn location(root: &Path) -> Result<PathBuf> {
+    let home = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
+        .context("HOME or XDG_CACHE_HOME required")?;
+    let hash = Sha256::digest(root.as_os_str().as_encoded_bytes());
+    let dir = home.join("repograph").join(format!(
+        "{}-{}",
+        root.file_name().and_then(|s| s.to_str()).unwrap_or("repo"),
+        hex::encode(&hash[..4])
+    ));
+    ensure_outside(root, &dir)?;
+    Ok(dir)
+}
+pub(super) fn stem(cache: &Path, path: &str, size: u64, mtime: SystemTime, w: usize) -> PathBuf {
+    let stamp = mtime
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let key = hex::encode(Sha256::digest(format!("{path}|{size}|{stamp}|{w}")));
+    cache.join("thumbs").join(&key[..2]).join(key)
+}
+pub(super) fn hit(stem: &Path, extensions: &[&str]) -> Option<PathBuf> {
+    extensions
+        .iter()
+        .map(|e| stem.with_extension(e))
+        .find(|p| fs::symlink_metadata(p).is_ok_and(|s| s.is_file()))
+}

@@ -1,0 +1,146 @@
+use super::{AssetStatus, Cleanup, Priority, timestamp};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, time::SystemTime};
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Provenance {
+    pub tool: String,
+    pub model: String,
+    pub prompt: String,
+    pub seed: String,
+    pub ref_ids: String,
+    pub human_edit_note: String,
+    pub steam_ai_disclose: bool,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct AssetMeta {
+    pub status: AssetStatus,
+    pub category: Option<String>,
+    pub review_note: String,
+    pub tags: Vec<String>,
+    pub cleanup: Option<Cleanup>,
+    pub provenance: Option<Provenance>,
+    pub updated_at: String,
+}
+impl Default for AssetMeta {
+    fn default() -> Self {
+        Self {
+            status: AssetStatus::InReview,
+            category: None,
+            review_note: String::new(),
+            tags: Vec::new(),
+            cleanup: None,
+            provenance: None,
+            updated_at: timestamp(SystemTime::now()),
+        }
+    }
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct PlannedEntry {
+    pub id: String,
+    pub title: String,
+    pub category: Option<String>,
+    pub target_path: String,
+    pub used_in_hint: String,
+    pub prompt_brief: String,
+    pub priority: Priority,
+    pub status: AssetStatus,
+    pub note: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+#[derive(Debug, Deserialize)]
+pub struct PlannedInput {
+    pub title: String,
+    pub category: Option<String>,
+    pub target_path: String,
+    #[serde(default)]
+    pub used_in_hint: String,
+    #[serde(default)]
+    pub prompt_brief: String,
+    #[serde(default = "normal")]
+    pub priority: Priority,
+    #[serde(default)]
+    pub note: String,
+}
+fn normal() -> Priority {
+    Priority::Normal
+}
+#[derive(Debug, Deserialize, Serialize)]
+pub struct CatalogFile {
+    pub version: u8,
+    pub planned: Vec<PlannedEntry>,
+    pub assets: BTreeMap<String, AssetMeta>,
+}
+impl Default for CatalogFile {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            planned: Vec::new(),
+            assets: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct PlannedItem<'a> {
+    #[serde(flatten)]
+    pub entry: &'a PlannedEntry,
+    pub fulfilled: bool,
+}
+#[derive(Serialize)]
+pub struct CatalogListing<'a> {
+    pub version: u8,
+    pub planned: Vec<PlannedItem<'a>>,
+    pub assets: BTreeMap<&'a str, &'a AssetMeta>,
+}
+/// Distinguish an omitted PATCH field from a present (possibly null) value.
+#[derive(Debug, Default)]
+pub enum Change<T> {
+    #[default]
+    Keep,
+    Set(T),
+}
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Change<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        T::deserialize(d).map(Self::Set)
+    }
+}
+impl<T> Change<T> {
+    pub(crate) fn apply(self, to: &mut T) {
+        if let Self::Set(v) = self {
+            *to = v;
+        }
+    }
+}
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct PlannedPatch {
+    pub title: Change<String>,
+    pub category: Change<Option<String>>,
+    pub target_path: Change<String>,
+    pub used_in_hint: Change<String>,
+    pub prompt_brief: Change<String>,
+    pub priority: Change<Priority>,
+    pub status: Change<AssetStatus>,
+    pub note: Change<String>,
+}
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct AssetMetaPatch {
+    pub status: Change<AssetStatus>,
+    pub category: Change<Option<String>>,
+    pub review_note: Change<String>,
+    pub tags: Change<Vec<String>>,
+    pub cleanup: Change<Option<Cleanup>>,
+    pub provenance: Change<Option<Provenance>>,
+}
+#[derive(Serialize)]
+pub struct WriteResult<T> {
+    pub revision: String,
+    pub item: T,
+}
+#[derive(Serialize)]
+pub struct PlannedList<'a> {
+    pub revision: String,
+    pub items: Vec<PlannedItem<'a>>,
+}

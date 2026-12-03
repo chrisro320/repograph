@@ -1,0 +1,253 @@
+use super::{
+    broken::broken,
+    duplicates::{candidates, duplicates},
+    hotspots::hotspots,
+    naming::naming,
+    usage::orphans,
+};
+use crate::{
+    api::{DuplicateGroup, Hygiene, JobState},
+    refs::index::RefIndex,
+    scan::Repo,
+};
+use anyhow::{Result, bail};
+use std::{
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread::{self, JoinHandle},
+};
+#[derive(Default, Clone)]
+pub struct HygieneView {
+    report: Hygiene,
+    by_path: Arc<std::collections::HashMap<Arc<str>, usize>>,
+}
+impl HygieneView {
+    pub fn report(&self) -> &Hygiene {
+        &self.report
+    }
+    pub fn duplicate(&self, p: &str) -> Option<&DuplicateGroup> {
+        self.by_path.get(p).map(|&n| &self.report.duplicates[n])
+    }
+}
+struct Shared {
+    report: RwLock<HygieneView>,
+    cancelled: AtomicBool,
+    done: AtomicUsize,
+}
+pub struct HygieneJob {
+    shared: Arc<Shared>,
+    worker: JoinHandle<()>,
+}
+impl HygieneJob {
+    pub fn start(repo: Arc<Repo>, refs: Arc<RefIndex>) -> Result<Self> {
+        let shared = Arc::new(Shared {
+            report: RwLock::new(HygieneView::default()),
+            cancelled: AtomicBool::new(false),
+            done: AtomicUsize::new(0),
+        });
+        let s = shared.clone();
+        let worker = thread::Builder::new()
+            .name("repograph-hygiene".into())
+            .spawn(move || {
+                let candidates = candidates(&repo);
+                {
+                    let mut guard = s.report.write().unwrap();
+                    let r = &mut guard.report;
+                    r.state = JobState::Running;
+                    r.progress.state = r.state;
+                    r.progress.total = candidates.len();
+                }
+                let orphans = orphans(&repo, &refs);
+                let naming = naming(&repo);
+                let broken = broken(&repo, &refs);
+                let hotspots = hotspots(&repo);
+                {
+                    let mut guard = s.report.write().unwrap();
+                    let r = &mut guard.report;
+                    r.orphans = Arc::new(orphans);
+                    r.naming = Arc::new(naming);
+                    r.broken = Arc::new(broken);
+                    r.hotspots = Arc::new(hotspots);
+                }
+                let (hashes, formats) = rayon::join(
+                    || duplicates(&repo, &candidates, &s.done, &s.cancelled),
+                    || super::formats::mismatches(&repo, &s.cancelled),
+                );
+                let lookup = hashes
+                    .as_ref()
+                    .map(|groups| {
+                        groups
+                            .iter()
+                            .enumerate()
+                            .flat_map(|(n, g)| g.paths.iter().map(move |p| (p.clone(), n)))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let mut guard = s.report.write().unwrap();
+                guard.by_path = Arc::new(lookup);
+                let r = &mut guard.report;
+                match (hashes, formats) {
+                    (Ok(groups), Ok(formats)) => {
+                        r.format_mismatches = Arc::new(formats);
+                        r.duplicate_wasted_bytes = groups.iter().map(|g| g.wasted).sum();
+                        r.duplicates = Arc::new(groups);
+                        r.state = JobState::Ready;
+                    }
+                    (Err(e), _) | (_, Err(e)) => {
+                        r.state = JobState::Error;
+                        r.progress.error = Some(format!("{e:#}"));
+                    }
+                }
+                r.progress.done = s.done.load(Ordering::Relaxed);
+                r.progress.state = r.state;
+            })?;
+        Ok(Self { shared, worker })
+    }
+    pub fn cancel(&self) {
+        self.shared.cancelled.store(true, Ordering::Relaxed);
+    }
+    pub fn snapshot(&self) -> Hygiene {
+        self.view().report
+    }
+    pub fn view(&self) -> HygieneView {
+        let mut report = self.shared.report.read().unwrap().clone();
+        report.report.progress.done = self
+            .shared
+            .done
+            .load(Ordering::Relaxed)
+            .min(report.report.progress.total);
+        report
+    }
+    pub fn wait(self) -> Result<Hygiene> {
+        self.worker
+            .join()
+            .map_err(|_| anyhow::anyhow!("hygiene worker panicked"))?;
+        let report = self.shared.report.read().unwrap().report.clone();
+        if let Some(error) = &report.progress.error {
+            bail!("{error}");
+        }
+        Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Settings;
+    use std::fs;
+    #[test]
+    fn groups_by_content_not_just_size_and_counts_all_wasted_copies() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        fs::create_dir(root.join("dist")).unwrap();
+        for (p, data) in [
+            ("a.png", "abc"),
+            ("dist/copy.png", "abc"),
+            ("z.png", "abc"),
+            ("different.png", "xyz"),
+            ("large.png", "only copy"),
+            ("a.txt", ""),
+            ("b.txt", ""),
+        ] {
+            fs::write(root.join(p), data).unwrap();
+        }
+        let repo = Arc::new(Repo::scan(root.into(), Settings::inferred(root).unwrap()).unwrap());
+        let refs = Arc::new(RefIndex::scan(&repo).unwrap());
+        let job = HygieneJob::start(repo, refs).unwrap();
+        let snapshot = job.snapshot();
+        assert!(snapshot.progress.done <= snapshot.progress.total);
+        let h = job.wait().unwrap();
+        assert_eq!(h.state, JobState::Ready);
+        assert_eq!((h.progress.done, h.progress.total), (4, 4));
+        assert_eq!(h.duplicates.len(), 1);
+        assert_eq!(
+            h.duplicates[0].hash,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            h.duplicates[0]
+                .paths
+                .iter()
+                .map(AsRef::as_ref)
+                .collect::<Vec<&str>>(),
+            ["a.png", "dist/copy.png", "z.png"]
+        );
+        assert_eq!(h.duplicate_wasted_bytes, 6);
+        assert_eq!(h.orphans.len(), 5);
+        assert_eq!(h.hotspots[0].path.as_ref(), "dist");
+    }
+    #[test]
+    fn exact_stable_source_required_for_usage() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for d in ["images", ".tasks", "dist", "old"] {
+            fs::create_dir(root.join(d)).unwrap();
+        }
+        for n in ["folder", "task", "built", "real", "archived"] {
+            fs::write(root.join(format!("images/{n}.png")), n).unwrap();
+        }
+        fs::write(
+            root.join("guide.md"),
+            "[folder](images/) and [real](images/real.png)",
+        )
+        .unwrap();
+        fs::write(
+            root.join(".tasks/research.md"),
+            "![task](../images/task.png)",
+        )
+        .unwrap();
+        fs::write(
+            root.join("dist/app.js"),
+            "const pic = '../images/built.png'",
+        )
+        .unwrap();
+        fs::write(root.join("old/guide.md"), "![old](../images/archived.png)").unwrap();
+        let repo = Arc::new(Repo::scan(root.into(), Settings::inferred(root).unwrap()).unwrap());
+        let refs = Arc::new(RefIndex::scan(&repo).unwrap());
+        assert_eq!(refs.usage("images/task.png").inbound, 2);
+        let h = HygieneJob::start(repo, refs).unwrap().wait().unwrap();
+        let evidence: Vec<_> = h
+            .orphans
+            .iter()
+            .map(|o| (o.path.as_ref(), o.via_dir, o.ephemeral_refs))
+            .collect();
+        assert_eq!(
+            evidence,
+            [
+                ("images/built.png", 1, 1),
+                ("images/folder.png", 1, 0),
+                ("images/task.png", 1, 1)
+            ]
+        );
+    }
+}
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+    #[test]
+    fn duplicate_lookup_is_published_with_its_report() {
+        let d = tempfile::tempdir().unwrap();
+        for p in ["a", "b"] {
+            std::fs::write(d.path().join(p), "identical").unwrap();
+        }
+        let repo = Arc::new(
+            Repo::scan(
+                d.path().into(),
+                crate::config::Settings::inferred(d.path()).unwrap(),
+            )
+            .unwrap(),
+        );
+        let job =
+            HygieneJob::start(repo.clone(), Arc::new(RefIndex::scan(&repo).unwrap())).unwrap();
+        let HygieneJob { shared, worker } = job;
+        worker.join().unwrap();
+        let view = shared.report.read().unwrap();
+        assert!(std::ptr::eq(
+            view.duplicate("a").unwrap(),
+            &view.report().duplicates[0]
+        ));
+        assert!(view.duplicate("absent").is_none());
+    }
+}

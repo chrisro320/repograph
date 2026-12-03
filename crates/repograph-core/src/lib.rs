@@ -1,0 +1,23 @@
+pub mod access;
+pub mod api;
+pub mod assets;
+pub mod catalog;
+pub mod config;
+pub mod docs;
+pub mod error;
+pub mod git;
+pub mod hygiene;
+mod identity;
+pub mod index;
+#[cfg(test)]
+mod index_tests;
+pub mod kinds;
+pub mod media;
+pub mod outline;
+pub mod overview;
+pub mod paths;
+pub mod refs;
+pub mod scan;
+pub mod text;
+pub mod thumbs;
+pub mod tree;

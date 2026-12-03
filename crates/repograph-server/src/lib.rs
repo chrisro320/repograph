@@ -1,0 +1,66 @@
+mod embed;
+mod error;
+mod routes;
+mod security;
+mod state;
+use anyhow::Result;
+use axum::{
+    Router, middleware,
+    routing::{get, patch, post},
+};
+use repograph_core::config::Settings;
+use state::App;
+use std::path::{Path, PathBuf};
+pub fn router(
+    root: PathBuf,
+    config: Option<&Path>,
+    catalog: Option<&Path>,
+    port: u16,
+    read_only: bool,
+) -> Result<Router> {
+    let settings = Settings::load(&root, config)?;
+    let app = App::new(root, config, catalog, port, read_only, &settings)?;
+    app.start_scan(Some(settings));
+    Ok(Router::new()
+        .route("/api/meta", get(routes::meta::get))
+        .route("/api/rescan", post(routes::meta::rescan))
+        .route("/api/overview", get(routes::overview::get))
+        .route("/api/tree", get(routes::tree::get))
+        .route("/api/file", get(routes::files::file))
+        .route("/api/thumb", get(routes::thumbs::get))
+        .route("/api/text", get(routes::files::text))
+        .route("/api/refs", get(routes::refs::get))
+        .route("/api/assets", get(routes::assets::list))
+        .route("/api/asset", get(routes::assets::detail))
+        .route(
+            "/api/catalog/planned",
+            get(routes::catalog::list).post(routes::catalog::add),
+        )
+        .route(
+            "/api/catalog/planned/{id}",
+            patch(routes::catalog::edit).delete(routes::catalog::remove),
+        )
+        .route("/api/catalog/asset", patch(routes::catalog::asset))
+        .route("/api/docs", get(routes::docs::list))
+        .route("/api/doc", get(routes::docs::detail))
+        .route("/api/hygiene", get(routes::hygiene::get))
+        .route("/api/git/summary", get(routes::git::summary))
+        .route("/api/git/status", get(routes::git::status))
+        .route("/api/git/log", get(routes::git::log))
+        .route("/api/git/commit", get(routes::git::commit))
+        .route("/api/git/diff", get(routes::git::diff))
+        .route("/api/git/blob", get(routes::git::blob))
+        .fallback(embed::frontend)
+        .layer(middleware::from_fn_with_state(app.clone(), security::guard))
+        .with_state(app))
+}
+pub async fn listen(listener: tokio::net::TcpListener, router: Router) -> std::io::Result<()> {
+    use axum::serve::ListenerExt;
+    // Headers and streamed file bytes may be separate writes. Avoid a delayed ACK per small thumbnail on reused loopback connections.
+    let listener = listener.tap_io(|socket| {
+        if let Err(e) = socket.set_nodelay(true) {
+            eprintln!("repograph: TCP_NODELAY: {e}");
+        }
+    });
+    axum::serve(listener, router).await
+}
