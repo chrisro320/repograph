@@ -183,15 +183,47 @@ fn empty_and_fully_rejected_bulk_do_not_create_a_missing_catalog() {
             assert!(!f.catalog.parent().unwrap().exists());
         }
         // An accepted upsert for a new asset is a real change even if every supplied field equals the defaults.
+        let r = f.patch(ASSET, "empty", json!({"category":null}), 200).await;
+        assert_ne!(r["revision"], "empty");
+        assert_eq!(f.disk()["assets"]["lab/a.png"], r["item"]);
+    });
+}
+
+#[test]
+fn bulk_basket_marks_leave_assets_unreviewed_until_an_explicit_status_patch() {
+    run(async {
+        let f = Fixture::new(false).await;
+        let overview = || async { send(f.addr, "GET", "/api/overview", "", "").await.json() };
+        let baseline = overview().await;
         let r = f
             .patch(
-                ASSET,
+                BULK,
                 "empty",
-                json!({"category":null,"status":"in_review"}),
+                json!({"paths":["lab/a.png","lab/b.png"],"patch":{"cleanup":"to_clean"}}),
                 200,
             )
             .await;
-        assert_ne!(r["revision"], "empty");
-        assert_eq!(f.disk()["assets"]["lab/a.png"], r["item"]);
+        for path in ["lab/a.png", "lab/b.png"] {
+            assert_eq!(f.disk()["assets"][path]["status"], "unreviewed");
+        }
+        let marked = overview().await;
+        assert_eq!(
+            marked["catalog"]["by_status"],
+            baseline["catalog"]["by_status"]
+        );
+        assert_eq!(
+            marked["zones"][0]["review_todo"],
+            baseline["zones"][0]["review_todo"]
+        );
+        let changed = f
+            .patch(
+                ASSET,
+                r["revision"].as_str().unwrap(),
+                json!({"status":"in_review"}),
+                200,
+            )
+            .await;
+        assert_eq!(changed["item"]["status"], "in_review");
+        assert_eq!(overview().await["zones"][0]["review_todo"], 1);
     });
 }

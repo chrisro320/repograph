@@ -1,32 +1,47 @@
-use crate::{api::*, refs::index::Usage};
-pub fn reasons(used: bool, role: Option<ZoneRole>, meta: Option<&AssetMeta>) -> Vec<ProtectReason> {
-    evaluate(
-        used,
+use crate::{
+    api::*,
+    refs::index::{RefIndex, Usage},
+    scan::{FileEntry, Repo},
+};
+
+fn protected_role(role: ZoneRole) -> bool {
+    matches!(
         role,
-        meta.is_some_and(|m| m.status == AssetStatus::Approved),
-        meta.and_then(|m| m.provenance.as_ref())
-            .is_some_and(|p| p.steam_ai_disclose),
+        ZoneRole::Canonical | ZoneRole::Production | ZoneRole::Code
     )
 }
-pub(super) fn evaluate(
-    used: bool,
-    role: Option<ZoneRole>,
-    approved: bool,
-    disclosed: bool,
+
+pub(crate) fn reasons(
+    repo: &Repo,
+    refs: &RefIndex,
+    file: &FileEntry,
+    mut used: bool,
+    meta: Option<&AssetMeta>,
+    patch: Option<&AssetMetaPatch>,
 ) -> Vec<ProtectReason> {
+    let protected_zone = |f: &FileEntry| {
+        repo.zone(f.zone)
+            .is_some_and(|(_, z)| protected_role(z.role))
+    };
+    let mut zone = protected_zone(file);
+    for side in super::sidecars::indexed(repo, &file.path) {
+        used |= refs.used(&side.path);
+        zone |= protected_zone(side);
+    }
+    let approved = meta.is_some_and(|m| m.status == EffectiveStatus::Status(AssetStatus::Approved))
+        || patch.is_some_and(|p| matches!(p.status, Change::Set(AssetStatus::Approved)));
+    let disclosed = meta
+        .and_then(|m| m.provenance.as_ref())
+        .is_some_and(|p| p.steam_ai_disclose)
+        || patch
+            .is_some_and(|p| matches!(&p.provenance, Change::Set(Some(p)) if p.steam_ai_disclose));
     use ProtectReason::*;
     let mut v = Vec::new();
     for (active, reason) in [
         (used, Used),
         (approved, Approved),
         (disclosed, SteamDisclosed),
-        (
-            matches!(
-                role,
-                Some(ZoneRole::Canonical | ZoneRole::Production | ZoneRole::Code)
-            ),
-            ProtectedZone,
-        ),
+        (zone, ProtectedZone),
     ] {
         if active {
             v.push(reason)
@@ -45,7 +60,7 @@ pub(super) fn assessment(
     for r in reasons {
         notes.push(
             match r {
-                ProtectReason::Used => "正式內容直接引用此檔案。",
+                ProtectReason::Used => "正式內容直接引用此檔案或其附屬檔案。",
                 ProtectReason::Approved => "此資產已通過審閱。",
                 ProtectReason::SteamDisclosed => "此資產已列入 Steam AI 申報。",
                 ProtectReason::ProtectedZone => "此分區保存權威文件、正式素材或程式，不可清理。",

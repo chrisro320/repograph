@@ -1,8 +1,4 @@
-use crate::{
-    api::FileKind,
-    error::{DomainError, missing},
-    media::Format,
-};
+use crate::{api::FileKind, error::DomainError, media::Format};
 use anyhow::Result;
 use image::{
     DynamicImage, ImageEncoder,
@@ -10,51 +6,19 @@ use image::{
 };
 use std::{
     fs::File,
-    io::{BufReader, BufWriter, Write},
-    process::{Command, Stdio},
+    io::{BufRead, BufReader, BufWriter, Seek, Write},
 };
 const JPEG: &str = "jpg";
 const WEBP: &str = "webp";
 pub(super) const OUTPUTS: &[&str] = &[JPEG, WEBP];
-fn poster(input: &File, webm: bool, w: u32) -> Result<DynamicImage> {
-    let format = if webm { "matroska" } else { "mov" };
-    let out = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "file,pipe",
-            "-threads",
-            "1",
-            "-filter_threads",
-            "1",
-            "-f",
-            format,
-            "-i",
-        ])
-        .arg("/proc/self/fd/0")
-        .args([
-            "-an",
-            "-sn",
-            "-dn",
-            "-frames:v",
-            "1",
-            "-vf",
-            &format!("scale='min({w},iw)':-1"),
-            "-f",
-            "image2pipe",
-            "-c:v",
-            "png",
-            "pipe:1",
-        ])
-        .stdin(Stdio::from(input.try_clone()?))
-        .output()
-        .map_err(|e| missing(format!("video poster unavailable: {e}")))?;
-    if !out.status.success() {
-        return Err(DomainError::Undecodable("no decodable video frame".into()).into());
-    }
-    image::load_from_memory_with_format(&out.stdout, image::ImageFormat::Png)
+pub(super) fn decode<R: BufRead + Seek>(mut reader: image::ImageReader<R>) -> Result<DynamicImage> {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(20_000);
+    limits.max_image_height = Some(20_000);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    reader.limits(limits);
+    reader
+        .decode()
         .map_err(|e| DomainError::Undecodable(e.to_string()).into())
 }
 pub(super) fn generate(
@@ -67,7 +31,7 @@ pub(super) fn generate(
     let video = matches!(format, Some(Format::Mp4 | Format::Mov | Format::Webm))
         || format.is_none() && kind == FileKind::Video;
     let img = if video {
-        poster(input, format == Some(Format::Webm), w)?
+        super::poster::frame(input, format == Some(Format::Webm), w)?
     } else {
         let reader = image::ImageReader::new(BufReader::new(input));
         // TGA has no universal magic; media::Format checks its required header fields.
@@ -76,9 +40,7 @@ pub(super) fn generate(
         } else {
             reader.with_guessed_format()?
         };
-        reader
-            .decode()
-            .map_err(|e| DomainError::Undecodable(e.to_string()))?
+        decode(reader)?
     };
     let alpha = img.color().has_alpha() && !video;
     let img = if img.width() > w {

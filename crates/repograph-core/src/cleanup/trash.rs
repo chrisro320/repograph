@@ -17,14 +17,28 @@ pub fn list(root: &Path) -> Result<TrashList> {
     dir.0.lock_shared()?;
     let mut out = TrashList::default();
     for child in fs::read_dir(dir.proc_path())? {
-        let child = child?;
+        let child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("repograph: skipping unreadable trash entry: {e}");
+                continue;
+            }
+        };
         let name = child.file_name();
         let Some(id) = name.to_str().filter(|n| store::id_ok(n)) else {
             continue;
         };
-        let b = store::read_batch(&dir, id)?;
-        out.bytes += b.bytes;
-        out.batches.push(b);
+        match store::read_batch(&dir, id) {
+            Ok(b) => {
+                if let Some(bytes) = out.bytes.checked_add(b.bytes) {
+                    out.bytes = bytes;
+                    out.batches.push(b);
+                } else {
+                    eprintln!("repograph: skipping trash batch {id}: byte count overflow");
+                }
+            }
+            Err(e) => eprintln!("repograph: skipping unreadable trash batch {id}: {e:#}"),
+        }
     }
     out.batches.sort_unstable_by(|a, b| {
         b.created_at
@@ -43,6 +57,10 @@ pub fn restore(
     store::write(root, catalog, |trash, _, audit| {
         let mut batch = store::read_batch(trash, &input.batch_id)?;
         let dir = trash.child(&batch.id, false)?;
+        // A killed writer may leave an intent journal. Freeze its reconciled inventory before restoring it.
+        if super::recovery::pending(&dir)? {
+            super::journal::seal(&dir, &batch)?;
+        }
         let files = match dir.child("files", false) {
             Ok(files) => Some(files),
             Err(e) if disk::missing(&e) => None,

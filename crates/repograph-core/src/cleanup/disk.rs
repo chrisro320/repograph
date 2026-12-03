@@ -119,6 +119,11 @@ impl Dir {
         }
         Ok(())
     }
+    pub(super) fn unlink(&self, name: &str) -> Result<()> {
+        component(name)?;
+        unlinkat(&self.0, name, AtFlags::empty()).map_err(io::Error::from)?;
+        Ok(())
+    }
     pub(super) fn remove_batch(&self, id: &str) -> Result<()> {
         component(id)?;
         fs::remove_dir_all(self.proc_path().join(id))?;

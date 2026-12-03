@@ -48,7 +48,6 @@ struct Row<'a> {
     zone: Option<&'a str>,
     status: &'static str,
     used: bool,
-    role: Option<ZoneRole>,
     inbound: usize,
     group: Option<&'a DuplicateGroup>,
 }
@@ -71,12 +70,11 @@ impl<'a> Row<'a> {
             zone: i.repo.zone(f.zone).map(|(id, _)| id),
             status: meta.map_or("unreviewed", |m| m.status.as_str()),
             used: use_.used,
-            role: i.repo.zone(f.zone).map(|(_, z)| z.role),
             inbound: use_.inbound,
             group,
         }
     }
-    fn item(&self) -> AssetItem<'a> {
+    fn item(&self, i: &Index) -> AssetItem<'a> {
         let f = self.file;
         AssetItem {
             path: &f.path,
@@ -94,7 +92,7 @@ impl<'a> Row<'a> {
             cleanup: self.meta.and_then(|m| m.cleanup),
             inbound: self.inbound,
             dup_group: self.group.map(|g| g.hash.as_str()),
-            protect: crate::cleanup::reasons(self.used, self.role, self.meta),
+            protect: crate::cleanup::reasons(&i.repo, &i.refs, f, self.used, self.meta, None),
             has_provenance: self.meta.is_some_and(|m| m.provenance.is_some()),
         }
     }
@@ -179,7 +177,7 @@ pub fn page<'a>(
             .into_iter()
             .skip(q.offset)
             .take(q.limit.min(500))
-            .map(|r| r.item())
+            .map(|r| r.item(i))
             .collect(),
     })
 }
@@ -204,7 +202,7 @@ pub fn detail<'a>(
         .map(AsRef::as_ref)
         .collect();
     Ok(AssetDetail {
-        item: r.item(),
+        item: r.item(i),
         meta: r.meta,
         refs: i.refs.query(&i.repo, path).inbound,
         duplicates,

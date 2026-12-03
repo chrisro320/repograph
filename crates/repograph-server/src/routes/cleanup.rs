@@ -1,6 +1,6 @@
 use super::{catalog::body, run};
 use crate::{error::ok, state::App};
-use axum::{body::Bytes, extract::State, response::Response};
+use axum::{body::Bytes, extract::State, http::StatusCode, response::Response};
 use repograph_core::cleanup;
 pub(crate) async fn plan(State(app): State<App>) -> Response {
     run(app, |app, i| {
@@ -19,7 +19,8 @@ pub(crate) async fn apply(State(app): State<App>, b: Bytes) -> Response {
         Ok(ok(&cleanup::apply(&i.repo.root, settings, &store, input)?))
     })
     .await;
-    if response.status().is_success() {
+    // A failed rollback may have retained items in trash; publish the actual worktree in that case too.
+    if response.status().is_success() || response.status() == StatusCode::INTERNAL_SERVER_ERROR {
         app.refresh_after_move().await;
     }
     response

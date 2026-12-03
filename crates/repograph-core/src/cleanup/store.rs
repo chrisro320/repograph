@@ -47,35 +47,43 @@ pub(super) fn trash_dir(root: &Path, create: bool) -> Result<Dir> {
 }
 pub(super) fn read_batch(dir: &Dir, id: &str) -> Result<TrashBatch> {
     check_id(id)?;
-    let batch = match dir.child(id, false) {
+    let dir = match dir.child(id, false) {
         Err(e) if disk::missing(&e) => return Err(missing(id)),
         r => r?,
     };
-    let file = batch.end("manifest.json", false)?.open()?;
+    let file = dir.end("manifest.json", false)?.open()?;
     let batch: TrashBatch =
         serde_json::from_reader(std::io::BufReader::new(file)).context("read trash manifest")?;
     ensure!(batch.id == id, "trash manifest ID mismatch");
     let mut paths = HashSet::new();
     for item in &batch.items {
         disk::original(&item.path)?;
+        let main = FileKind::of(&item.path).media();
+        let detached_side = item.sidecars.is_empty()
+            && super::sidecars::primary(&item.path).is_some_and(|p| FileKind::of(p).media());
         ensure!(
-            FileKind::of(&item.path).media()
+            (main || detached_side)
                 && paths.insert(item.path.as_str())
                 && item.sha256.len() == 64
                 && item.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
             "invalid trash item"
         );
-        let mut side = HashSet::new();
         for p in &item.sidecars {
             ensure!(
-                matches!(p.strip_prefix(&item.path), Some(".import" | ".uid")) && side.insert(p),
+                super::sidecars::primary(p) == Some(&item.path) && paths.insert(p.as_str()),
                 "invalid trash sidecar"
             );
         }
     }
     let restored: HashSet<_> = batch.restored.iter().map(String::as_str).collect();
     ensure!(
-        restored.len() == batch.restored.len() && restored.iter().all(|p| paths.contains(p)),
+        restored.len() == batch.restored.len()
+            && batch
+                .items
+                .iter()
+                .filter(|i| restored.contains(i.path.as_str()))
+                .count()
+                == restored.len(),
         "invalid restore records"
     );
     let remaining = batch
@@ -89,7 +97,11 @@ pub(super) fn read_batch(dir: &Dir, id: &str) -> Result<TrashBatch> {
         remaining == batch.bytes,
         "trash manifest byte count mismatch"
     );
-    Ok(batch)
+    if super::recovery::pending(&dir)? {
+        super::recovery::remaining(&dir, batch)
+    } else {
+        Ok(batch)
+    }
 }
 pub(super) fn save(dir: &Dir, batch: &TrashBatch) -> Result<()> {
     let mut bytes = serde_json::to_vec_pretty(batch)?;
@@ -156,8 +168,13 @@ impl Audit {
             bytes,
         })?;
         line.push(b'\n');
-        self.0.write_all(&line)?;
-        self.0.sync_data()?;
+        let size = self.0.metadata()?.len();
+        if let Err(e) = self.0.write_all(&line).and_then(|()| self.0.sync_data()) {
+            self.0
+                .set_len(size)
+                .context("could not revert partial cleanup log entry")?;
+            return Err(e.into());
+        }
         Ok(())
     }
 }

@@ -1,5 +1,6 @@
 pub mod cache;
 mod encode;
+mod poster;
 mod single_flight;
 use crate::{api::FileKind, error::missing, media::Format, scan::Repo};
 use anyhow::Result;

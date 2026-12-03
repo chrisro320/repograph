@@ -112,7 +112,7 @@ async fn exercise_http(addr: SocketAddr, root: &std::path::Path, cat: &std::path
     .await;
     assert_eq!(response.status, 200);
     let meta = response.json();
-    assert_eq!(meta["item"]["status"], "in_review");
+    assert_eq!(meta["item"]["status"], "unreviewed");
     let stale = send(
         addr,
         "PATCH",
@@ -131,7 +131,7 @@ async fn exercise_http(addr: SocketAddr, root: &std::path::Path, cat: &std::path
     let p = send(
         addr,
         "GET",
-        "/api/assets?kind=image&status=in_review&ref=referenced&category=icon&q=clear&sort=-size",
+        "/api/assets?kind=image&status=unreviewed&ref=referenced&category=icon&q=clear&sort=-size",
         "",
         "",
     )
@@ -177,7 +177,7 @@ async fn exercise_http(addr: SocketAddr, root: &std::path::Path, cat: &std::path
             .is_empty()
     );
     let d: Value = serde_json::from_slice(&fs::read(cat).unwrap()).unwrap();
-    assert_eq!(d["assets"]["tile.png"]["status"], "in_review");
+    assert_eq!(d["assets"]["tile.png"]["status"], "unreviewed");
     assert!(!root.join(".repograph").exists());
 }
 

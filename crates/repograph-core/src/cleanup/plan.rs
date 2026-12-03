@@ -30,24 +30,6 @@ pub(super) fn fingerprint(mut f: &File, buf: &mut [u8]) -> Result<([u8; 32], Ide
     }
     Ok((hash.finalize().into(), id, m.len()))
 }
-const SIDECAR_SUFFIXES: [&str; 2] = [".import", ".uid"];
-
-pub(super) fn sidecars(repo: &Repo, p: &str) -> Result<Vec<(String, Identity, u64)>> {
-    let mut out = Vec::new();
-    for suffix in SIDECAR_SUFFIXES {
-        let name = format!("{p}{suffix}");
-        let disk = repo.root.join(&name);
-        match std::fs::symlink_metadata(&disk) {
-            Ok(_) => (),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-        }
-        disk::ordinary(&repo.root, &repo.settings, &name)?;
-        let m = repo.open(&name)?.metadata()?;
-        out.push((name, Identity::of(&m), m.len()));
-    }
-    Ok(out)
-}
 #[derive(Default)]
 struct Copies<'a> {
     paths: Vec<&'a str>,
@@ -94,10 +76,7 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
             let copies = by_hash.entry(hash).or_default();
             copies.paths.push(path);
             // A basket item's sidecars leave with it; they are not surviving copies either.
-            let primary = SIDECAR_SUFFIXES
-                .iter()
-                .find_map(|s| path.strip_suffix(s))
-                .unwrap_or(path);
+            let primary = super::sidecars::primary(path).unwrap_or(path);
             let moves_with_basket = c
                 .assets
                 .get(primary)
@@ -114,7 +93,7 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
             continue;
         };
         disk::ordinary(&repo.root, &repo.settings, &f.path)?;
-        let sides = sidecars(repo, &f.path)?;
+        let sides = super::sidecars::on_disk(repo, &f.path)?;
         size += sides.iter().map(|s| s.2).sum::<u64>();
         let copies = by_hash.get(&hash);
         let outside = copies.map_or(0, |g| g.outside_basket);
@@ -128,7 +107,7 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
         let z = repo.zone(f.zone);
         let role = z.map(|(_, z)| z.role);
         let usage = refs.usage(&f.path);
-        let reasons = protection::reasons(usage.used, role, Some(m));
+        let reasons = protection::reasons(repo, refs, f, usage.used, Some(m), None);
         let (risk, notes) =
             protection::assessment(&usage, &reasons, f.git, outside, duplicates.len() - outside);
         if reasons.is_empty() {

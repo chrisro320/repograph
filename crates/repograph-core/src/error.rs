@@ -31,7 +31,7 @@ impl std::fmt::Display for DomainError {
                 }
                 Ok(())
             }
-            Self::NoGit => f.write_str("not a Git repository"),
+            Self::NoGit => f.write_str("the served directory is not a Git worktree root"),
         }
     }
 }

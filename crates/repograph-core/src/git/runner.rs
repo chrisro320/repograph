@@ -1,7 +1,7 @@
 //! Build only read-only Git invocations. All options are supplied by core; request paths are separate arguments after --.
 use crate::error::{DomainError, invalid, missing};
 use anyhow::{Context, Result, bail};
-use std::{path::Path, process::Command};
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path, process::Command};
 pub(super) fn git_cmd(root: &Path, args: &[&str]) -> Result<Command> {
     let Some((&subcommand, _)) = args.split_first() else {
         return Err(invalid("missing Git subcommand"));
@@ -40,14 +40,19 @@ pub(crate) fn command(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(r.stdout)
 }
 pub fn available(root: &Path) -> Result<bool> {
-    let r = git_cmd(root, &["rev-parse", "--is-inside-work-tree"])?
+    let r = git_cmd(root, &["rev-parse", "--show-toplevel"])?
         .output()
         .context("launch git")?;
     if r.status.success() {
-        return Ok(r.stdout == b"true\n");
+        // Git prints the OS path followed by one delimiter; whitespace/newlines may belong to the path.
+        let path = r
+            .stdout
+            .strip_suffix(b"\n")
+            .context("missing Git worktree path")?;
+        return Ok(Path::new(OsStr::from_bytes(path)).canonicalize()? == root.canonicalize()?);
     }
     let msg = String::from_utf8_lossy(&r.stderr);
-    if msg.contains("not a git repository") {
+    if msg.contains("not a git repository") || msg.contains("must be run in a work tree") {
         Ok(false)
     } else {
         bail!("git rev-parse: {}", msg.trim())

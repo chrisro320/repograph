@@ -44,6 +44,14 @@ fn target<'a>(root: &Path, rules: &ScanRules, p: &'a str) -> Result<Cow<'a, str>
     }
     Ok(p)
 }
+fn set_asset_status(to: &mut EffectiveStatus, status: AssetStatus) -> Result<bool> {
+    if status == AssetStatus::Planned {
+        return Err(crate::error::invalid(
+            "planned status is reserved for planned items",
+        ));
+    }
+    Ok(Change::Set(EffectiveStatus::Status(status)).apply(to))
+}
 impl CatalogFile {
     pub fn listing(
         &self,
@@ -51,11 +59,11 @@ impl CatalogFile {
         rules: &ScanRules,
         status: Option<AssetStatus>,
     ) -> Result<CatalogListing<'_>> {
-        let include = |s| status.is_none_or(|wanted| wanted == s);
+        let include = |s: &str| status.is_none_or(|wanted| wanted.as_str() == s);
         let planned = self
             .planned
             .iter()
-            .filter(|p| include(p.status))
+            .filter(|p| include(p.status.as_str()))
             .map(|p| {
                 Ok(PlannedItem {
                     entry: p,
@@ -69,7 +77,7 @@ impl CatalogFile {
             assets: self
                 .assets
                 .iter()
-                .filter(|(_, v)| include(v.status))
+                .filter(|(_, v)| include(v.status.as_str()))
                 .map(|(p, v)| (p.as_str(), v))
                 .collect(),
         })
@@ -174,7 +182,10 @@ impl CatalogFile {
         patch: &AssetMetaPatch,
     ) -> Result<Edit<&AssetMeta>> {
         let (m, created) = self.asset_entry(root, rules, path)?;
-        let mut changed = patch.status.apply(&mut m.status);
+        let mut changed = match patch.status {
+            Change::Set(s) => set_asset_status(&mut m.status, s)?,
+            Change::Keep => false,
+        };
         changed |= patch.category.apply(&mut m.category);
         changed |= patch.cleanup.apply(&mut m.cleanup);
         changed |= patch.review_note.apply(&mut m.review_note);
@@ -196,19 +207,23 @@ impl CatalogFile {
         status: AssetStatus,
         note: &Change<String>,
     ) -> Result<Edit<()>> {
-        let (state, text, stamp, created) =
+        let (mut changed, text, stamp, created) =
             if let Some(p) = self.planned.iter_mut().find(|p| p.id == target) {
-                (&mut p.status, &mut p.note, &mut p.updated_at, false)
+                (
+                    Change::Set(status).apply(&mut p.status),
+                    &mut p.note,
+                    &mut p.updated_at,
+                    false,
+                )
             } else {
                 let (m, created) = self.asset_entry(root, rules, target)?;
                 (
-                    &mut m.status,
+                    set_asset_status(&mut m.status, status)?,
                     &mut m.review_note,
                     &mut m.updated_at,
                     created,
                 )
             };
-        let mut changed = Change::Set(status).apply(state);
         changed |= note.apply(text);
         if changed && !created {
             *stamp = timestamp(SystemTime::now());

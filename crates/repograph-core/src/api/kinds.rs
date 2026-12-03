@@ -29,6 +29,27 @@ wire_enum!(DocGroup { Canonical => "canonical", Spec => "spec", Proposal => "pro
 wire_enum!(ConfigSource { Repo => "repo", External => "external", Inferred => "inferred" });
 wire_enum!(GitFileState { Tracked => "tracked", Untracked => "untracked", Ignored => "ignored" });
 wire_enum!(AssetStatus { Planned => "planned", Draft => "draft", InReview => "in_review", Approved => "approved", Rejected => "rejected", Archived => "archived" });
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum EffectiveStatus {
+    #[serde(rename = "unreviewed")]
+    Unreviewed,
+    #[serde(untagged)]
+    Status(AssetStatus),
+}
+impl EffectiveStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unreviewed => "unreviewed",
+            Self::Status(s) => s.as_str(),
+        }
+    }
+}
+impl fmt::Display for EffectiveStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 wire_enum!(Cleanup { ToClean => "to_clean", ToArchive => "to_archive" });
 wire_enum!(Priority { High => "high", Normal => "normal", Low => "low" });
 wire_enum!(JobState { Pending => "pending", Running => "running", Ready => "ready", Error => "error" });

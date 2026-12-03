@@ -1,8 +1,8 @@
 use super::{
     disk::{self, Dir},
-    plan::{fingerprint, sidecars},
+    journal,
+    plan::fingerprint,
     store,
-    transaction::Moves,
 };
 use crate::{
     api::*, catalog::CatalogStore, config::Settings, identity::Identity, paths::normalize,
@@ -36,13 +36,7 @@ fn prepare(
     if !meta.is_some_and(|m| m.cleanup == Some(Cleanup::ToClean)) {
         return skip(SkipReason::NotInBasket);
     }
-    if !super::reasons(
-        refs.usage(&path).used,
-        repo.zone(f.zone).map(|(_, z)| z.role),
-        meta,
-    )
-    .is_empty()
-    {
+    if !super::reasons(repo, refs, f, refs.used(&path), meta, None).is_empty() {
         return skip(SkipReason::Protected);
     }
     let file = match repo.open(&path) {
@@ -64,7 +58,11 @@ fn prepare(
     if sha256 != hash {
         return skip(SkipReason::Changed);
     }
-    let sides = sidecars(repo, &path)?;
+    let sides = super::sidecars::on_disk(repo, &path)?;
+    // A new sidecar has not had its references/zone evaluated in this generation.
+    if sides.iter().any(|(p, _, _)| repo.file(p).is_none()) {
+        return skip(SkipReason::Changed);
+    }
     let mut ids = vec![id];
     let mut names = vec![];
     for (p, id, len) in sides {
@@ -114,51 +112,35 @@ pub fn apply(
             audit.append("apply", None, &[], 0)?;
             return Ok(out);
         }
-        let id = store::new_id();
-        let dir = trash.create_new(&id)?;
-        let files = dir.child("files", true)?;
+        let (items, versions): (Vec<_>, Vec<_>) =
+            prep.into_iter().map(|p| (p.item, p.identities)).unzip();
         let originals = Dir::at(root)?;
-        let mut batch = TrashBatch {
-            id,
+        let batch = TrashBatch {
+            id: store::new_id(),
             created_at: timestamp(SystemTime::now()),
             reason: input.reason,
-            items: vec![],
+            bytes: items.iter().map(|i| i.size).sum(),
+            items,
             restored: vec![],
-            bytes: 0,
         };
-        let moved = Moves::transaction(|tx| {
-            for Prepared { item, identities } in prep {
-                for (p, version) in std::iter::once(&item.path)
-                    .chain(&item.sidecars)
-                    .zip(identities)
-                {
-                    let src = originals.end(p, false)?;
-                    let dst = files.end(p, true)?;
-                    tx.move_one(src, dst, version)?;
+        out.batch = Some(journal::execute(
+            trash,
+            batch,
+            audit,
+            |tx, files, batch| {
+                for (item, identities) in batch.items.iter().zip(versions) {
+                    for (p, version) in std::iter::once(&item.path)
+                        .chain(&item.sidecars)
+                        .zip(identities)
+                    {
+                        let src = originals.end(p, false)?;
+                        let dst = files.end(p, true)?;
+                        tx.move_one(src, dst, version)?;
+                    }
                 }
-                batch.bytes += item.size;
-                batch.items.push(item);
-            }
-            store::save(&dir, &batch)?;
-            audit.append(
-                "apply",
-                Some(&batch.id),
-                &batch
-                    .items
-                    .iter()
-                    .map(|i| i.path.as_str())
-                    .collect::<Vec<_>>(),
-                batch.bytes,
-            )?;
-            Ok(())
-        });
-        if let Err(e) = moved {
-            if store::empty_tree(&files.proc_path()).unwrap_or(false) {
-                trash.remove_batch(&batch.id)?;
-            }
-            return Err(anyhow::anyhow!("cleanup batch failed: {e:#}"));
-        }
-        out.batch = Some(batch);
+                Ok(())
+            },
+        )?);
         Ok(out)
     })
 }

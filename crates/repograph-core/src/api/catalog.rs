@@ -1,4 +1,4 @@
-use super::{AssetStatus, Cleanup, Priority, timestamp};
+use super::{AssetStatus, Cleanup, EffectiveStatus, Priority, timestamp};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::SystemTime};
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -13,7 +13,7 @@ pub struct Provenance {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AssetMeta {
-    pub status: AssetStatus,
+    pub status: EffectiveStatus,
     pub category: Option<String>,
     pub review_note: String,
     pub tags: Vec<String>,
@@ -24,7 +24,7 @@ pub struct AssetMeta {
 impl Default for AssetMeta {
     fn default() -> Self {
         Self {
-            status: AssetStatus::InReview,
+            status: EffectiveStatus::Unreviewed,
             category: None,
             review_note: String::new(),
             tags: Vec::new(),

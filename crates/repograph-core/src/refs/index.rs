@@ -109,6 +109,12 @@ impl RefIndex {
         Ok(Self { all, by_target })
     }
 
+    pub(crate) fn used(&self, path: &str) -> bool {
+        self.by_target
+            .get(path)
+            .is_some_and(|r| r.rows.len() > r.ephemeral)
+    }
+
     pub fn usage(&self, path: &str) -> Usage {
         let exact = self.by_target.get(path);
         let via_dir = parents(path)
