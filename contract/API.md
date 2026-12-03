@@ -142,6 +142,20 @@ Format mismatches: during hygiene every media file's first bytes are checked aga
 - Effective status of a media file: its `assets[path].status`, else `"unreviewed"`. Category: catalog value, else `category_rules`, else `null`.
 - A planned item is `fulfilled` when a file exists at `target_path`; its card links to that file. Producing the file does not move the planned entry automatically.
 
+## Cleanup
+
+Two steps: the catalog's `cleanup: "to_clean"` marks the **basket**; applying moves basket files into the repo's **trash**, from which they can be restored or purged. Product rules: DECISIONS.md「清理與保護」.
+
+- **Protection** (`ProtectReason`), evaluated on the current index: `used` (API.md §Usage), `approved` (catalog status), `steam_disclosed` (`provenance.steam_ai_disclose`), `protected_zone` (zone role `canonical`, `production` or `code`). A protected file can never enter the basket: `PATCH /api/catalog/asset` setting `cleanup: "to_clean"` returns `422 protected` listing the reasons; the bulk endpoint rejects it per path. A file that becomes protected while in the basket shows `risk: "protected"` and is skipped on apply.
+- **Risk** of a non-protected basket file: `review` when it has any `via_dir` or ephemeral-source inbound ref, or when it is not tracked by git and has no duplicate (purge is irreversible); otherwise `safe`. `notes` explain the risk in user words, and always say whether git history keeps a copy.
+- **Sidecars**: `<path>.import` and `<path>.uid` move, restore and purge with their file.
+- **Apply** (`POST /api/cleanup/apply`): rescan first; for each item require: exists, sha256 equals the confirmed value, still in the basket, not protected — else `skipped` with the reason. Move survivors with `rename` into `<repo>/.repograph/trash/<batch-id>/files/<original path>`; if any move fails, move the batch's already-moved files back and return `500`. Write `<batch-id>/manifest.json` (`TrashBatch`), then rescan. Catalog entries stay untouched, so a restored file comes back still in the basket.
+- **Trash** lives inside the repo on the same filesystem, so moves are atomic and instant. `.repograph/trash/.gitignore` contains `*`; the scan always excludes `.repograph/trash/`. Nothing else under the repo is written.
+- **Restore** (`POST /api/trash/restore`): move files (and sidecars) back; skip `occupied` when the original path exists again, `missing_in_trash` when gone; rescan.
+- **Purge** (`POST /api/trash/purge`): requires `confirm == batch_id`; deletes the batch directory permanently.
+- **Log**: every apply/restore/purge appends `{"ts","action","batch_id","paths","bytes"}` to `cleanup-log.jsonl` beside the catalog file.
+- Read-only mode refuses every cleanup and trash write (`403 read_only`); plan and trash listing stay readable.
+
 ## HTTP API
 
 Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/json`. Query `path` values are repo-relative.
@@ -163,6 +177,12 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | PATCH | `/api/catalog/planned/:id` | `WriteResult<PlannedItem>` | body `PlannedPatch` |
 | DELETE | `/api/catalog/planned/:id` | `{ "revision": string }` | |
 | PATCH | `/api/catalog/asset?path=` | `WriteResult<AssetMeta>` | body `AssetMetaPatch`; creates the entry (status default `in_review`) |
+| PATCH | `/api/catalog/assets` | `WriteResult<BulkAssetResult>` | body `BulkAssetPatch`; one catalog write for many paths |
+| GET | `/api/cleanup/plan` | `CleanupPlan` | |
+| POST | `/api/cleanup/apply` | `CleanupApplyResult` | body `CleanupApplyInput` |
+| GET | `/api/trash` | `TrashList` | |
+| POST | `/api/trash/restore` | `RestoreResult` | body `RestoreInput` |
+| POST | `/api/trash/purge` | `{ "purged": string }` | body `PurgeInput` |
 | GET | `/api/docs` | `DocList` | |
 | GET | `/api/doc?path=` | `DocDetail` | |
 | GET | `/api/hygiene` | `Hygiene` | |
@@ -184,7 +204,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 
 ### Errors
 
-`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `503 scanning`, `501 git_unavailable`, `500 internal`.
+`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `422 protected`, `503 scanning`, `501 git_unavailable`, `500 internal`.
 
 ### Security
 
@@ -192,7 +212,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 - Every `path`: reject absolute paths, backslashes, NUL, and `..` segments that leave the root (`400 bad_path`); resolve under the root, canonicalise, and reject if the canonical path is outside the canonical root (symlink escape → `400 bad_path`). Excluded paths (`scan.exclude`) and `.git/` are `404`.
 - Raw responses (`/api/file`, `/api/git/blob`, SVG thumbs) send `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`, so repo HTML/SVG can never run script in the app origin.
 - Requests whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` get `403` (DNS rebinding). Write methods additionally require `Content-Type: application/json` and, when an `Origin` header is present, that it matches the host (CSRF).
-- `--read-only`: every POST/PATCH/DELETE except `/api/rescan` → `403 read_only`; the catalog file is never opened for writing. Nothing ever writes inside the repo except the catalog at its configured path; thumbnails and caches live in `cache_dir`.
+- `--read-only`: every POST/PATCH/DELETE except `/api/rescan` → `403 read_only`; the catalog file is never opened for writing. Outside read-only mode the only writes inside the repo are the catalog at its configured path and the cleanup moves into/out of `.repograph/trash/` (§Cleanup); thumbnails and caches live in `cache_dir`.
 - Git runs as `git -C <root> …` with fixed argument vectors (`--` before paths, revs validated as `WORKTREE`, 4–40 hex chars, or `HEAD`), `GIT_OPTIONAL_LOCKS=0`, and never with a shell.
 
 ## CLI
@@ -209,6 +229,9 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 | `repograph catalog add [PATH] --title T --target P [--category C] [--priority high\|normal\|low] [--prompt TEXT] [--used-in TEXT]` | Adds a planned item; prints its id. |
 | `repograph catalog set-status [PATH] <asset-path\|planned-id> <status> [--note TEXT]` | Updates status (and review note). |
 | `repograph init [PATH] [--print]` | Writes the inferred config to `<PATH>/repograph.toml` (refuses to overwrite), or prints it with `--print`. |
+| `repograph cleanup plan [PATH] [--json]` | Prints the basket with risk, reasons and notes (`CleanupPlan`). |
+| `repograph cleanup apply [PATH] [--reason TEXT] [--yes]` | Without `--yes` prints what would move and exits 2 (dry run); with it, applies the current plan's non-protected items (`CleanupApplyResult`). |
+| `repograph trash list [PATH] [--json]` / `trash restore [PATH] <batch-id> [paths…]` / `trash purge [PATH] <batch-id> --confirm <batch-id>` | Trash management with the same rules as HTTP. |
 
 `repograph tree` output rules (target: ≤ 500 lines on a repo of ~8k files):
 

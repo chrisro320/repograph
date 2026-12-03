@@ -248,6 +248,7 @@ export interface AssetItem {
   inbound: number; // inbound ref count incl. via_dir
   dup_group: string | null; // sha256 hex of the duplicate group once hygiene is ready
   has_provenance: boolean;
+  protect: ProtectReason[]; // empty = may enter the cleanup basket (API.md §Cleanup)
 }
 
 /** GET /api/asset?path= */
@@ -437,6 +438,102 @@ export interface NamingViolation {
   rule: string;
 }
 
+// ───────────────────────── cleanup ─────────────────────────
+
+/** Why a file may not enter the cleanup basket (API.md §Cleanup). */
+export type ProtectReason = "used" | "approved" | "steam_disclosed" | "protected_zone";
+
+export type CleanupRisk = "safe" | "review" | "protected";
+
+export interface CleanupCandidate {
+  path: string;
+  size: number; // including sidecars
+  kind: FileKind;
+  zone: string | null;
+  role: ZoneRole | null;
+  git: GitFileState | null;
+  sha256: string;
+  risk: CleanupRisk;
+  reasons: ProtectReason[]; // non-empty iff risk = "protected"
+  notes: string[]; // user-facing zh-TW lines, e.g. 「另有 2 份相同內容」「只被過程檔提到」「不在 git 中，永久清除後無法救回」
+  sidecars: string[]; // Godot `.import` / `.uid` files that move with it
+  duplicates: string[]; // other paths with identical content
+}
+
+/** GET /api/cleanup/plan — every existing file whose catalog entry has cleanup = "to_clean". */
+export interface CleanupPlan {
+  items: CleanupCandidate[];
+  bytes: number; // sum over non-protected items
+  protected: number;
+}
+
+/** POST /api/cleanup/apply — sha256 values come from the plan the user confirmed. */
+export interface CleanupApplyInput {
+  items: { path: string; sha256: string }[];
+  reason: string;
+}
+
+export interface TrashItem {
+  path: string; // original repo-relative path
+  size: number;
+  sha256: string;
+  sidecars: string[];
+  git: GitFileState | null;
+}
+
+export interface TrashBatch {
+  id: string; // "tr-YYYYMMDD-HHMMSS-xxxx"
+  created_at: string;
+  reason: string;
+  items: TrashItem[];
+  restored: string[]; // paths already restored from this batch
+  bytes: number; // still held in the trash
+}
+
+export interface CleanupSkip {
+  path: string;
+  reason: "changed" | "protected" | "missing" | "not_in_basket" | "occupied" | "missing_in_trash";
+}
+
+export interface CleanupApplyResult {
+  batch: TrashBatch | null; // null when every item was skipped
+  skipped: CleanupSkip[];
+}
+
+/** GET /api/trash */
+export interface TrashList {
+  batches: TrashBatch[]; // newest first
+  bytes: number;
+}
+
+/** POST /api/trash/restore — omit `paths` to restore the whole batch. */
+export interface RestoreInput {
+  batch_id: string;
+  paths?: string[];
+}
+
+export interface RestoreResult {
+  restored: string[];
+  skipped: CleanupSkip[];
+}
+
+/** POST /api/trash/purge — permanent; `confirm` must equal `batch_id`. */
+export interface PurgeInput {
+  batch_id: string;
+  confirm: string;
+}
+
+/** PATCH /api/catalog/assets — one write for many files (e.g. add a selection to the basket). */
+export interface BulkAssetPatch {
+  paths: string[];
+  patch: AssetMetaPatch;
+}
+
+export interface BulkAssetResult {
+  updated: string[];
+  rejected: { path: string; reasons: ProtectReason[] }[]; // protected files refused for cleanup = "to_clean"
+}
+
 // ───────────────────────── git ─────────────────────────
 
 export interface CommitBrief {
@@ -528,6 +625,7 @@ export type ErrorCode =
   | "conflict"
   | "scanning"
   | "git_unavailable"
+  | "protected"
   | "internal";
 
 export interface ApiError {
