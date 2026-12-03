@@ -114,7 +114,7 @@ Inferred doc groups when `[docs]` is absent: `key_docs` and root-level `*.md` �
 
 ## References
 
-Scanned in files whose extension is in `references.extensions` (size ≤ 2 MiB, UTF-8 lossy). Extraction per `RefKind`:
+Scanned in files whose extension is in `references.extensions` (size ≤ 2 MiB, UTF-8 lossy). Repograph's own metadata is never a reference source — everything under `.repograph/`, plus the active catalog file and its sibling `cleanup-log.jsonl` wherever `--catalog` puts them — otherwise marking a file would itself protect it. Those files still count as scanned files and are noise. Extraction per `RefKind`:
 
 - `md_link` / `md_image`: inline links and images, plus reference-style definitions; skipped inside fenced code blocks.
 - `html_attr`: `src`, `href`, `poster`, `data-src` attribute values in html/md/tsx/jsx.
