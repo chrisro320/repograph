@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
+import type { AssetDetail, AssetItem, AssetMeta, AssetPage, DocList, Hygiene, JobState, Meta, Overview, PlannedList } from '@contract';
+import { createApiState } from '../src/api/cache';
+import { RequestError } from '../src/api/client';
+import { api as http } from '../src/api/fetch';
+
+// These transports deliberately finish even after abort: cancellation must protect both the
+// network connection and the published state when a response was already on the way.
+function requests<T>() {
+  const calls: Array<PromiseWithResolvers<T> & { signal: AbortSignal }> = [];
+  return { calls, send: (signal?: AbortSignal) => {
+    assert.ok(signal instanceof AbortSignal);
+    const pending = Promise.withResolvers<T>();
+    calls.push({ ...pending, signal });
+    return pending.promise;
+  } };
+}
+
+function meta(scan: JobState, hygiene: JobState): Meta {
+  return { version: '1', repo_root: '/project', repo_name: 'project', read_only: false, config_source: 'inferred',
+    config_path: null, catalog_path: '/catalog', catalog_writable: true, cache_dir: '/cache', git_available: false,
+    scan: { state: scan, files: 0, bytes: 0, duration_ms: null, error: null },
+    hygiene: { state: hygiene, done: 0, total: 1, error: hygiene === 'error' ? '無法雜湊' : null } };
+}
+function item(path: string): AssetItem {
+  return { path, name: path, kind: 'image', ext: 'png', size: 1, mtime: '2026-01-01T00:00:00Z', zone: null,
+    width: 1, height: 1, status: 'unreviewed', category: null, tags: [], cleanup: null, inbound: 0,
+    dup_group: null, has_provenance: false, protect: [] };
+}
+function detail(path: string, revision: string): AssetDetail {
+  return { ...item(path), tags: [revision], meta: null, refs: [], duplicates: [], git_last: null };
+}
+function page(offset: number, path: string, total = 1): AssetPage {
+  return { offset, total, items: [item(path)] };
+}
+function overview(name: string): Overview {
+  return { project: { name, description: '', key_docs: [] },
+    totals: { files: 0, bytes: 0, kinds: { image: 0, model: 0, video: 0, audio: 0, doc: 0, code: 0, data: 0, other: 0 } },
+    zones: [], health: { hygiene_state: 'ready', broken_refs: 0, duplicate_groups: 0, duplicate_wasted_bytes: 0,
+      orphan_assets: 0, naming_violations: 0, format_mismatches: 0, bloat: [] }, git: null,
+    catalog: { planned: 0, planned_fulfilled: 0, by_status: { planned: 0, draft: 0, in_review: 0, approved: 0,
+      rejected: 0, archived: 0, unreviewed: 0 } } };
+}
+const metadata: AssetMeta = { status: 'approved', category: null, review_note: '', tags: [], cleanup: null,
+  provenance: null, updated_at: '2026-01-01T00:00:00Z' };
+
+test('writes, 409s and externally observed revisions update mounted catalog readers, but not snapshots', async t => {
+  let version = 1, planGets = 0, docGets = 0;
+  const state = createApiState({ ...http,
+    planned: async () => { planGets++; return { revision: String(version), items: [] }; },
+    asset: async path => detail(path, String(version)), assets: async () => page(0, String(version)),
+    overview: async () => overview(String(version)), docs: async () => { docGets++; return { docs: [] }; },
+    patchAsset: async (_path, _patch, base) => {
+      if (base !== String(version)) throw new RequestError(409, 'conflict', '衝突');
+      return { revision: String(++version), item: metadata };
+    },
+  });
+  const plans = state.read('planned', []), search = state.read('assets', [{ q: 'flag', limit: 8 }]);
+  const screen = state.read('overview', []), asset = state.read('asset', ['a']), review = state.review('a');
+  const docs = state.read('docs', []);
+  for (const observer of [plans, search, screen, asset, review, docs]) t.after(observer.subscribe(() => {}));
+  const check = () => {
+    assert.equal(plans.getCurrentResult().data?.revision, String(version));
+    assert.equal(search.getCurrentResult().data?.items[0].path, String(version));
+    assert.equal(screen.getCurrentResult().data?.project.name, String(version));
+    assert.deepEqual(asset.getCurrentResult().data?.tags, [String(version)]);
+    assert.equal(review.getCurrentResult().data?.revision, String(version));
+    assert.deepEqual(review.getCurrentResult().data?.asset.tags, [String(version)]);
+  };
+  await settle(); check();
+  await state.api.patchAsset('a', { status: 'approved' }, '1');
+  await settle(); check();
+  version = 3;
+  await assert.rejects(state.api.patchAsset('a', {}, '2'), { status: 409 });
+  await settle(); check();
+  version = 4;
+  await state.api.planned();
+  await settle(); check();
+  assert.equal(planGets, 4, 'each planned GET is shared and does not refetch itself');
+  assert.equal(docGets, 1);
+  const another = state.read('docs', []);
+  t.after(another.subscribe(() => {}));
+  assert.equal(another.getCurrentResult().data, docs.getCurrentResult().data);
+  assert.equal(docGets, 1, 'immutable reads survive a new mount in the same scan');
+});
+
+for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'rescan'] as const) {
+  test(`${change} discards the page chain and ignores late offsets`, async t => {
+    let revision = 'old', job: JobState = 'running';
+    const pages = requests<AssetPage>(), offsets: number[] = [];
+    const state = createApiState({ ...http,
+      assets: (query, signal) => { offsets.push(query?.offset ?? 0); return pages.send(signal); },
+      planned: async () => ({ revision, items: [] }), deletePlan: async () => {
+        if (change === 'conflict') throw new RequestError(409, 'conflict', '衝突');
+        return { revision };
+      }, meta: async () => meta('ready', job), rescan: async () => meta('running', 'pending'),
+    });
+    t.after(state.scan.subscribe(() => {}));
+    await settle(); await state.api.planned();
+    const wall = state.pages({ limit: 1 }), other = state.pages({ limit: 1 });
+    t.after(wall.subscribe(() => {})); t.after(other.subscribe(() => {}));
+    assert.deepEqual(offsets, [0]);
+    pages.calls[0].resolve(page(0, 'old A', 3)); await settle();
+    void wall.fetchNextPage({ cancelRefetch: false }); void other.fetchNextPage({ cancelRefetch: false });
+    assert.deepEqual(offsets, [0, 1]);
+    pages.calls[1].resolve(page(1, 'old B', 3)); await settle();
+    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['old A', 'old B']);
+    void wall.fetchNextPage({ cancelRefetch: false });
+    assert.ok(other.getCurrentResult().isFetchingNextPage);
+    revision = 'new';
+    switch (change) {
+      case 'write': await state.api.deletePlan('p', 'old'); break;
+      case 'conflict': await assert.rejects(state.api.deletePlan('p', 'old'), { status: 409 }); break;
+      case 'external revision': await state.api.planned(); break;
+      case 'hygiene': job = 'ready'; state.scan.refresh(); break;
+      case 'rescan': state.scan.rescan(); break;
+    }
+    await settle();
+    assert.ok(pages.calls[2].signal.aborted);
+    assert.equal(wall.getCurrentResult().data, undefined);
+    assert.deepEqual(offsets, [0, 1, 2, 0]);
+    pages.calls[3].resolve(page(0, 'new A', 2)); await settle();
+    pages.calls[2].resolve(page(2, 'late old C', 3)); await settle();
+    assert.deepEqual(other.getCurrentResult().data?.items.map(a => a.path), ['new A']);
+    void other.fetchNextPage({ cancelRefetch: false });
+    pages.calls[4].reject(new Error('未能載入下一頁')); await settle();
+    assert.ok(wall.getCurrentResult().isFetchNextPageError);
+    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['new A']);
+    void wall.fetchNextPage({ cancelRefetch: false });
+    pages.calls[5].resolve(page(1, 'new B', 2)); await settle();
+    assert.deepEqual(offsets, [0, 1, 2, 0, 1, 1]);
+    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['new A', 'new B']);
+    assert.equal(wall.getCurrentResult().hasNextPage, false);
+  });
+}
+
+test('a review samples revision before starting fresh detail; a stale draft never gets a newer If-Match', async t => {
+  const plans = requests<PlannedList>(), assets = requests<AssetDetail>();
+  let sent: string | undefined;
+  const state = createApiState({ ...http, planned: plans.send, asset: (_path, signal) => assets.send(signal),
+    patchAsset: async (_path, _patch, base) => { sent = base; throw new RequestError(409, 'conflict', '衝突'); } });
+  const raw = state.read('asset', ['a']);
+  const unmountRaw = raw.subscribe(() => {});
+  const prime = state.api.planned(); plans.calls[0].resolve({ revision: 'one', items: [] }); await prime;
+  const oldDetail = assets.calls.at(-1)!;
+  const review = state.review('a'); t.after(review.subscribe(() => {}));
+  assert.equal(assets.calls.at(-1), oldDetail, 'detail must not start before the fresh planned GET');
+  plans.calls[1].resolve({ revision: 'one', items: [] }); await settle();
+  const fresh = assets.calls.at(-1)!;
+  assert.notEqual(fresh, oldDetail, 'do not join a detail read that predates the revision');
+  oldDetail.resolve(detail('a', 'old cache')); await settle();
+  assert.ok(review.getCurrentResult().isPending);
+  unmountRaw();
+  fresh.resolve(detail('a', 'one')); await settle();
+  const draftBase = review.getCurrentResult().data!;
+  // Another writer changes the evidence while a review refresh is between its two GETs.
+  void review.refetch(); plans.calls[2].resolve({ revision: 'one', items: [] }); await settle();
+  const stale = assets.calls.at(-1)!;
+  const observed = state.api.planned(); plans.calls[3].resolve({ revision: 'two', items: [] }); await observed;
+  await settle();
+  assert.ok(stale.signal.aborted);
+  assert.equal(review.getCurrentResult().data, draftBase, 'keep the entire old pair until the new detail exists');
+  assets.calls.at(-1)!.resolve(detail('a', 'two')); await settle();
+  stale.resolve(detail('a', 'one')); await settle();
+  assert.deepEqual(review.getCurrentResult().data, { revision: 'two', asset: detail('a', 'two') });
+  await assert.rejects(state.api.patchAsset('a', { review_note: '舊草稿' }, draftBase.revision), { status: 409 });
+  assert.equal(sent, 'one');
+  assert.equal(plans.calls.length, 5, '409 starts a new revision sample, without rebasing the draft');
+  plans.calls[4].resolve({ revision: 'two', items: [] }); await settle();
+  assets.calls.at(-1)!.resolve(detail('a', 'two')); await settle();
+  const forced = state.api.asset('a');
+  assets.calls.at(-1)!.resolve(detail('a', 'discovered during conflict reconciliation'));
+  assert.deepEqual((await forced).tags, ['discovered during conflict reconciliation']);
+});
+
+test('only the last reader aborts an overlapping GET, including the planned GET nested in review', async () => {
+  const plans = requests<PlannedList>(), docs = requests<DocList>();
+  const state = createApiState({ ...http, docs: docs.send, planned: plans.send });
+  const first = state.read('docs', []).subscribe(() => {}), second = state.read('docs', []).subscribe(() => {});
+  first(); assert.equal(docs.calls.length, 1); assert.equal(docs.calls[0].signal.aborted, false);
+  second(); assert.ok(docs.calls[0].signal.aborted);
+  const review = state.review('a').subscribe(() => {}), planned = state.read('planned', []).subscribe(() => {});
+  review(); assert.equal(plans.calls.length, 1); assert.equal(plans.calls[0].signal.aborted, false);
+  planned(); assert.ok(plans.calls[0].signal.aborted);
+  docs.calls[0].resolve({ docs: [] }); plans.calls[0].resolve({ revision: 'obsolete', items: [] }); await settle();
+  assert.equal(state.read('planned', []).getCurrentResult().data, undefined);
+});
+
+test('one one-second meta poll is shared, does not overlap, retries failures and stops on settlement or last leave', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const polls = requests<Meta>();
+  const { scan } = createApiState({ ...http, meta: polls.send });
+  const first = scan.subscribe(() => {}), second = scan.subscribe(() => {});
+  assert.equal(polls.calls.length, 1);
+  polls.calls[0].resolve(meta('running', 'pending')); await settle();
+  t.mock.timers.tick(999); assert.equal(polls.calls.length, 1);
+  t.mock.timers.tick(1); assert.equal(polls.calls.length, 2);
+  t.mock.timers.tick(5000); scan.refresh(); assert.equal(polls.calls.length, 2);
+  polls.calls[1].reject(new Error('離線')); await settle(); assert.ok(scan.getSnapshot().error);
+  t.mock.timers.tick(1000); polls.calls[2].resolve(meta('ready', 'running')); await settle();
+  assert.equal(scan.getSnapshot().error, null);
+  t.mock.timers.tick(1000); polls.calls[3].resolve(meta('ready', 'error')); await settle();
+  t.mock.timers.tick(5000); assert.equal(polls.calls.length, 4);
+  scan.refresh(); first(); assert.equal(polls.calls[4].signal.aborted, false);
+  second(); assert.ok(polls.calls[4].signal.aborted);
+  polls.calls[4].resolve(meta('running', 'pending')); await settle();
+  t.mock.timers.tick(5000); assert.equal(polls.calls.length, 5);
+  assert.equal(scan.getSnapshot().meta?.hygiene.state, 'error');
+});
+
+test('rescan atomically publishes the returned meta and generation, cancels overlapping Search reads and recovers 503s', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const polls = requests<Meta>(), docs = requests<DocList>(), assets = requests<AssetPage>();
+  const post = Promise.withResolvers<Meta>(); let posts = 0;
+  const state = createApiState({ ...http, meta: polls.send, rescan: () => { posts++; return post.promise; },
+    docs: docs.send, assets: (_query, signal) => assets.send(signal) });
+  const publications: Array<[number, Meta | null]> = [];
+  t.after(state.scan.subscribe(() => {
+    const { generation, meta } = state.scan.getSnapshot(); publications.push([generation, meta]);
+  }));
+  polls.calls[0].resolve(meta('ready', 'ready')); await settle();
+  const searchDocs = state.read('docs', []), searchAssets = state.read('assets', [{ q: 'ui', limit: 8 }]);
+  t.after(searchDocs.subscribe(() => {})); t.after(searchAssets.subscribe(() => {}));
+  t.after(state.read('assets', [{ limit: 8, q: 'ui' }]).subscribe(() => {}));
+  docs.calls[0].resolve({ docs: [] }); assets.calls[0].resolve(page(0, 'old')); await settle();
+  void searchDocs.refetch(); void searchAssets.refetch(); state.scan.refresh();
+  state.scan.rescan(); state.scan.rescan();
+  assert.equal(posts, 1); assert.ok(state.scan.getSnapshot().rescanning); assert.ok(polls.calls[1].signal.aborted);
+  const returned = meta('running', 'pending'); post.resolve(returned); await settle();
+  assert.deepEqual(publications.filter(([generation]) => generation === 1), [[1, returned]]);
+  assert.equal(state.scan.getSnapshot().rescanning, false);
+  assert.ok(docs.calls[1].signal.aborted); assert.ok(assets.calls[1].signal.aborted);
+  assert.equal(searchDocs.getCurrentResult().data, undefined); assert.equal(searchAssets.getCurrentResult().data, undefined);
+  polls.calls[1].resolve(meta('ready', 'ready')); assets.calls[1].resolve(page(0, 'late')); docs.calls[1].resolve({ docs: [] });
+  await settle(); assert.equal(state.scan.getSnapshot().meta, returned); assert.equal(searchAssets.getCurrentResult().data, undefined);
+  for (const call of [docs.calls[2], assets.calls[2]]) call.reject(new RequestError(503, 'scanning', '掃描中'));
+  await settle(); assert.ok(searchAssets.getCurrentResult().isError);
+  t.mock.timers.tick(1000); polls.calls[2].resolve(meta('ready', 'ready')); await settle();
+  docs.calls[3].resolve({ docs: [] }); assets.calls[3].resolve(page(0, 'new')); await settle();
+  assert.ok(searchDocs.getCurrentResult().isSuccess); assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'new');
+  assert.equal(state.scan.getSnapshot().generation, 1);
+});
+
+test('hygiene transitions retain partial findings, refresh ordinary assets, and publish a terminal job error', async t => {
+  const reports = requests<Hygiene>(); let job: JobState = 'running', assetGets = 0;
+  const state = createApiState({ ...http, meta: async () => meta('ready', job), hygiene: reports.send,
+    assets: async () => { assetGets++; return page(0, job); } });
+  t.after(state.scan.subscribe(() => {})); await settle();
+  const health = state.read('hygiene', []), assets = state.read('assets', []);
+  t.after(health.subscribe(() => {})); t.after(assets.subscribe(() => {}));
+  const partial: Hygiene = { state: 'running', progress: meta('ready', job).hygiene, hotspots: [], duplicates: [],
+    duplicate_wasted_bytes: 0, orphans: [{ path: 'unused.png', size: 50, kind: 'image', zone: null, role: null,
+      via_dir: 0, ephemeral_refs: 0, noise: false }], broken: [], naming: [], format_mismatches: [] };
+  reports.calls[0].resolve(partial); await settle();
+  job = 'error'; state.scan.refresh(); await settle();
+  assert.ok(health.getCurrentResult().isFetching); assert.equal(health.getCurrentResult().data, partial);
+  reports.calls[1].resolve({ ...partial, state: job, progress: meta('ready', job).hygiene }); await settle();
+  assert.equal(health.getCurrentResult().data?.progress.error, '無法雜湊');
+  assert.equal(assets.getCurrentResult().data?.items[0].path, 'error'); assert.equal(assetGets, 2);
+});
+
+test('a failed rescan exposes its own error without committing a generation; retry clears it', async t => {
+  const error = new Error('無法重新掃描'); let fail = true;
+  const state = createApiState({ ...http, meta: async () => meta('ready', 'ready'), rescan: async () => {
+    if (fail) throw error;
+    return meta('running', 'pending');
+  } });
+  t.after(state.scan.subscribe(() => {})); await settle();
+  const previous = state.scan.getSnapshot().meta;
+  state.scan.rescan(); await settle();
+  assert.deepEqual(state.scan.getSnapshot(), { meta: previous, generation: 0, rescanning: false, error: null, rescanError: error });
+  fail = false; state.scan.rescan(); assert.equal(state.scan.getSnapshot().rescanError, null); await settle();
+  assert.equal(state.scan.getSnapshot().generation, 1);
+});
+
+test('HTTP reads carry AbortSignal after omitted optional arguments, not in the URL', async t => {
+  const urls: string[] = [], signals: Array<AbortSignal | null | undefined> = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    urls.push(url); signals.push(init.signal); return Response.json({});
+  });
+  const state = createApiState(http);
+  const reads = [state.read('tree', ['art']), state.read('gitDiff', ['model']), state.read('assets', []), state.read('gitLog', [])];
+  for (const read of reads) t.after(read.subscribe(() => {}));
+  await settle();
+  assert.deepEqual(urls, ['/api/tree?path=art&include_noise=0', '/api/git/diff?path=model&rev=WORKTREE', '/api/assets', '/api/git/log']);
+  assert.ok(signals.every(s => s instanceof AbortSignal));
+});
+
+test('a fulfilled old GET queued for cache publication cannot win a concurrent write', async t => {
+  const assets = requests<AssetPage>(), write = Promise.withResolvers<{ revision: string }>();
+  const state = createApiState({ ...http, assets: (_query, signal) => assets.send(signal), deletePlan: () => write.promise });
+  const reader = state.read('assets', []);
+  const published: string[] = [];
+  t.after(reader.subscribe(result => { if (result.data) published.push(result.data.items[0].path); }));
+  const mutation = state.api.deletePlan('p');
+  // The transport is fulfilled, but query-core has not notified its observers yet.
+  assets.calls[0].resolve(page(0, 'obsolete'));
+  write.resolve({ revision: 'new' });
+  await mutation; await settle();
+  assert.deepEqual(published, []);
+  assert.equal(assets.calls.length, 2);
+  assets.calls[1].resolve(page(0, 'current')); await settle();
+  assert.deepEqual(published, ['current']);
+});

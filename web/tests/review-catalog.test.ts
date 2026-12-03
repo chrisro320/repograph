@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { changes, emptyProvenance, fieldsOf, reconcile, reviewPatch, withPendingTags } from '../src/features/review/catalog';
+import type { StampAction } from '../src/features/review/catalog';
+
+const base = fieldsOf(null);
+
+test('each stamp only writes status, even when notes and tags are dirty', () => {
+  const draft = { ...base, review_note: '保留草稿', tags: ['背景'] };
+  for (const action of ['approved', 'rejected', 'archived', 'in_review', 'draft'] satisfies StampAction[]) {
+    assert.deepEqual(reviewPatch(action, base, draft), { status: action });
+  }
+  assert.deepEqual(reviewPatch('fields', base, draft), { tags: ['背景'], review_note: '保留草稿' });
+  assert.deepEqual(reviewPatch('basket', base, draft), { cleanup: 'to_clean' });
+});
+
+test('rebasing retains the latest unrelated fields, never PATCHing them back', () => {
+  const mine = { ...base, review_note: '校修', category: '介面' };
+  const latest = { ...base, cleanup: 'to_clean' as const, tags: ['icon', 'A, B'] };
+  const result = reconcile(base, mine, latest);
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(result.draft, { ...latest, review_note: '校修', category: '介面' });
+  assert.deepEqual(changes(latest, result.draft), { review_note: '校修', category: '介面' });
+});
+
+test('overlapping edits require a choice; equivalent changes do not', () => {
+  const mine = { ...base, review_note: '保留', category: '新', tags: ['甲'] };
+  const latest = { ...base, review_note: '重製', category: '新', tags: ['乙'] };
+  const { conflicts, draft } = reconcile(base, mine, latest);
+  assert.deepEqual(conflicts, ['review_note', 'tags']);
+  assert.deepEqual(draft, mine);
+  assert.deepEqual(changes(latest, { ...draft, review_note: latest.review_note }), { tags: ['甲'] });
+});
+
+test('whole-record provenance preserves independent edits including seed and disclosure', () => {
+  const existing = { ...base, provenance: { ...emptyProvenance, tool: '繪圖板' } };
+  const mine = { ...existing, provenance: { ...existing.provenance, prompt: '  第一行\n第二行', seed: '000123456789876543210' } };
+  const latest = { ...existing, provenance: { ...existing.provenance, tool: '新工具', steam_ai_disclose: true } };
+  const { conflicts, draft } = reconcile(existing, mine, latest);
+  assert.deepEqual(conflicts, []);
+  assert.deepEqual(changes(latest, draft), { provenance: { ...latest.provenance, prompt: mine.provenance.prompt, seed: mine.provenance.seed } });
+  assert.deepEqual(reconcile(existing, { ...mine, provenance: null }, latest).conflicts, ['provenance']);
+});
+
+test('concurrent creation of provenance preserves non-overlapping subfields', () => {
+  const mine = { ...base, provenance: { ...emptyProvenance, prompt: '待審' } };
+  const latest = { ...base, provenance: { ...emptyProvenance, model: 'v2' } };
+  const merged = reconcile(base, mine, latest);
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(merged.draft.provenance, { ...mine.provenance, model: 'v2' });
+  assert.deepEqual(reconcile(base, mine, { ...latest, provenance: { ...latest.provenance, prompt: '已有提示詞' } }).conflicts, ['provenance']);
+});
+
+test('input adds tags without modifying existing tags containing punctuation', () => {
+  const fields = { ...base, tags: ['A, B'] };
+  assert.deepEqual(withPendingTags(fields, '背景， 圖片, 背景\n').tags, ['A, B', '背景', '圖片']);
+  assert.deepEqual(withPendingTags(fields, '   ').tags, ['A, B']);
+});

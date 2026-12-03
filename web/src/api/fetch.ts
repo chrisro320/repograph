@@ -1,0 +1,65 @@
+import type { ApiError } from '@contract';
+import { RequestError } from './client';
+import type { Client } from './client';
+
+function url(endpoint: string, query = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || (Array.isArray(value) && !value.length)) continue;
+    params.set(key, typeof value === 'boolean' ? (value ? '1' : '0') : String(value));
+  }
+  return `/api/${endpoint}${params.size ? `?${params}` : ''}`;
+}
+
+async function request<T>(endpoint: string, query?: object, init?: RequestInit): Promise<T> {
+  const response = await fetch(url(endpoint, query), init);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as ApiError | null;
+    throw new RequestError(response.status, body?.error?.code ?? 'internal', body?.error?.message ?? `${response.status} ${response.statusText}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+function read<T>(endpoint: string, query: object | undefined, signal?: AbortSignal): Promise<T> {
+  return request(endpoint, query, { signal });
+}
+
+function write(method: string, body?: object, revision?: string): RequestInit {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (revision !== undefined) headers.set('If-Match', revision);
+  return { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
+}
+
+export const mockControls: { toggleReadOnly: () => void } | null = null;
+export const api: Client = {
+  meta: signal => read('meta', undefined, signal),
+  rescan: () => request('rescan', undefined, write('POST')),
+  overview: signal => read('overview', undefined, signal),
+  tree: (path, include_noise = false, signal) => read('tree', { path, include_noise }, signal),
+  text: (path, signal) => read('text', { path }, signal),
+  refs: (path, signal) => read('refs', { path }, signal),
+  assets: (query, signal) => read('assets', query, signal),
+  asset: (path, signal) => read('asset', { path }, signal),
+  planned: signal => read('catalog/planned', undefined, signal),
+  addPlan: (input, revision) => request('catalog/planned', undefined, write('POST', input, revision)),
+  patchPlan: (id, patch, revision) => request(`catalog/planned/${encodeURIComponent(id)}`, undefined, write('PATCH', patch, revision)),
+  deletePlan: (id, revision) => request(`catalog/planned/${encodeURIComponent(id)}`, undefined, write('DELETE', undefined, revision)),
+  patchAsset: (path, patch, revision) => request('catalog/asset', { path }, write('PATCH', patch, revision)),
+  patchAssets: (input, revision) => request('catalog/assets', undefined, write('PATCH', input, revision)),
+  cleanupPlan: signal => read('cleanup/plan', undefined, signal),
+  applyCleanup: input => request('cleanup/apply', undefined, write('POST', input)),
+  trash: signal => read('trash', undefined, signal),
+  restoreTrash: input => request('trash/restore', undefined, write('POST', input)),
+  purgeTrash: input => request('trash/purge', undefined, write('POST', input)),
+  docs: signal => read('docs', undefined, signal),
+  doc: (path, signal) => read('doc', { path }, signal),
+  hygiene: signal => read('hygiene', undefined, signal),
+  gitSummary: signal => read('git/summary', undefined, signal),
+  gitStatus: signal => read('git/status', undefined, signal),
+  gitLog: (query, signal) => read('git/log', query, signal),
+  gitCommit: (sha, signal) => read('git/commit', { sha }, signal),
+  gitDiff: (path, rev = 'WORKTREE', signal) => read('git/diff', { path, rev }, signal),
+  fileUrl: path => url('file', { path }),
+  thumbUrl: (path, w, v) => url('thumb', { path, w, v }),
+  blobUrl: (rev, path) => rev === 'WORKTREE' ? url('file', { path }) : url('git/blob', { rev, path }),
+};

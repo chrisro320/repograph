@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { BrokenRef, FormatMismatch, Hygiene, JobState, Orphan } from '@contract';
+import { parseHash } from '../src/routes/index';
+import { Broken, Formats, Naming } from '../src/features/hygiene/IssueSections';
+import { Orphans } from '../src/features/hygiene/Orphans';
+import { Duplicates, Hotspots } from '../src/features/hygiene/StorageSections';
+import { DETAIL_SIZE, eligibleFormats, groupBroken, jobProgress, LIST_SIZE, paginate, partitionOrphans, selectPage } from '../src/features/hygiene/model';
+import { radarHref, readRoute } from '../src/features/hygiene/route';
+
+const real: Hygiene = JSON.parse(readFileSync(new URL('../mock/hygiene.json', import.meta.url), 'utf8'));
+const route = (hash: string) => readRoute(parseHash(hash).params);
+const broken = (from: string, line: number, raw: string, noise = false): BrokenRef => ({
+  from, line, col: 1, raw, kind: 'md_link', target: raw, anchor: null, target_type: 'missing', broken: true, source_zone: null, source_noise: noise,
+});
+const orphan = (path: string, via_dir: number, ephemeral_refs: number, noise = false): Orphan => ({
+  path, via_dir, ephemeral_refs, noise, size: 12, kind: 'image', zone: null, role: null,
+});
+const format = (path: string, noise: boolean): FormatMismatch => ({ path, noise, size: 2049, ext: 'png', detected: 'jpg', zone: 'art' });
+const empty = (state: JobState): Hygiene => ({
+  state, progress: { state, total: 100, done: state === 'ready' ? 100 : 42, error: state === 'error' ? '比對中止' : null },
+  hotspots: [], duplicates: [], duplicate_wasted_bytes: 0, orphans: [], broken: [], naming: [], format_mismatches: [],
+});
+
+// Rendering just the section keeps this check independent of the transport, scan timers and shell.
+function render(screen: typeof Broken, report: Hygiene, hash: string) {
+  return renderToStaticMarkup(createElement(screen, { report, route: route(hash), header: null }));
+}
+
+test('the real scan keeps the same byte totals, group membership and diagnostic headline eligibility', t => {
+  assert.equal(real.hotspots.length, 30);
+  assert.equal(real.duplicates.length, 241);
+  assert.equal(real.duplicate_wasted_bytes, 187439520);
+  let copies = 0, occupied = 0;
+  for (const group of real.duplicates) {
+    assert.ok(group.size > 0);
+    assert.equal(group.wasted, group.size * (group.paths.length - 1));
+    occupied += group.wasted; copies += group.paths.length;
+  }
+  assert.equal(occupied, real.duplicate_wasted_bytes);
+  assert.equal(copies, 611);
+  const quiet = partitionOrphans(real.orphans, false), all = partitionOrphans(real.orphans, true);
+  assert.deepEqual([quiet.silent.length, quiet.indirect.length, quiet.noise], [4, 645, 2750]);
+  assert.deepEqual([all.silent.length, all.indirect.length], [37, 3362]);
+  const clean = groupBroken(real.broken, false), full = groupBroken(real.broken, true);
+  assert.deepEqual([clean.total, clean.groups.length, clean.noise], [21, 10, 226]);
+  assert.deepEqual([full.total, full.groups.length], [247, 47]);
+  assert.equal(clean.groups[0].refs.length, 9);
+  assert.equal(real.naming.length, 0);
+  const formats = eligibleFormats(real.format_mismatches, false);
+  assert.deepEqual([formats.items.length, formats.noise, real.format_mismatches.length], [7, 39, 46]);
+  t.diagnostic(`${real.hotspots.length} hotspots; ${real.duplicates.length} groups / ${copies} files / ${occupied} B; ` +
+    `orphans ${quiet.silent.length} + ${quiet.indirect.length} (${quiet.noise} hidden); broken ${clean.total} in ${clean.groups.length} sources (${clean.noise} hidden); ` +
+    `format mismatches ${formats.items.length} (${formats.noise} hidden); naming ${real.naming.length}`);
+});
+
+test('folder-only and ephemeral-only mentions are both indirect, with counts within the current noise scope', () => {
+  const data = [orphan('unused', 0, 0), orphan('task-only', 0, 2), orphan('dir-only', 4, 0), orphan('both', 3, 1), orphan('dist/unused', 0, 0, true)];
+  const quiet = partitionOrphans(data, false);
+  assert.deepEqual(quiet.silent, [data[0]]);
+  assert.deepEqual(quiet.indirect, data.slice(1, 4));
+  assert.equal(quiet.noise, 1);
+  const all = partitionOrphans(data, true);
+  assert.deepEqual(all.silent, [data[0], data[4]]);
+  assert.deepEqual(all.indirect, quiet.indirect);
+  assert.equal(all.noise, 1);
+});
+
+test('groups by source before paging; raw targets and same-line positions are not coalesced', () => {
+  const data = [broken('docs/a.md', 7, '../duplicate#one'), broken('b.md', 1, 'missing.png'), broken('docs/a.md', 2, 'a?b'),
+    { ...broken('docs/a.md', 7, '../duplicate#two'), col: 8 }, broken('.tasks/n.md', 9, 'noise', true)];
+  const result = groupBroken(data, false);
+  assert.equal(result.total, 4);
+  assert.equal(result.noise, 1);
+  assert.deepEqual(result.groups.map(s => s.path), ['docs/a.md', 'b.md']);
+  assert.deepEqual(result.groups[0].refs, [data[2], data[0], data[3]]);
+  assert.equal(groupBroken(data, true).groups.length, 3);
+  const refs = Array.from({ length: DETAIL_SIZE + 3 }, (_, i) => broken('同一份 & note.md', i + 4, `../assets/target#${i}`));
+  const html = render(Broken, { ...empty('running'), broken: refs }, radarHref(route('#/hygiene?section=broken&detailPage=2'), { detailPage: 2 }));
+  assert.equal((html.match(/data-radar-row=/g) ?? []).length, 1);
+  assert.match(html, /href="#\/tree\?path=%E5%90%8C%E4%B8%80%E4%BB%BD\+%26\+note.md&amp;line=10"/);
+  assert.match(html, /同一份 &amp; note.md:10/);
+  assert.match(html, /\.\.\/assets\/target#8/);
+  assert.doesNotMatch(html, /\.\.\/assets\/target#0/);
+});
+
+test('format mismatches retain exact named/detected formats, zone, size, path and independent hidden count', () => {
+  const data = [format('art/hero.png', false), format('dist/a.png', true)];
+  assert.deepEqual(eligibleFormats(data, false), { items: [data[0]], noise: 1 });
+  assert.deepEqual(eligibleFormats(data, true), { items: data, noise: 1 });
+  const report = { ...empty('ready'), format_mismatches: data };
+  const html = render(Formats, report, '#/hygiene?section=formats');
+  for (const text of ['副檔名與內容不符', 'art/hero.png', '.png', 'jpg', 'art', '2,049 位元組', '含過程檔與第三方（1 檔）']) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /dist\/a.png/);
+  assert.match(render(Formats, report, '#/hygiene?section=formats&noise=1&selected=dist%2Fa.png'), /data-radar-inspect="dist\/a.png"/);
+});
+
+test('selection and both page levels round-trip; section/filter changes reset incompatible state', () => {
+  const all = Array.from({ length: 2 * LIST_SIZE + 1 }, (_, i) => `製作/part & ${i}.png`);
+  const base = route('#/hygiene?section=orphans&noise=1&orphan=indirect');
+  const picked = radarHref(base, { selected: all.at(-1)! });
+  const detail = radarHref(route(picked), { detailPage: 3 });
+  const active = selectPage(all, name => name, route(detail));
+  assert.deepEqual([active.page, active.items.length, active.selection], [3, 1, all.at(-1)]);
+  const pageBack = radarHref(route(detail), { page: 2 });
+  assert.deepEqual(route(pageBack), { ...base, page: 2 });
+  assert.equal(selectPage(all, name => name, route(pageBack)).selection, all[LIST_SIZE]);
+  assert.deepEqual(route(detail), { ...base, selected: all.at(-1), detailPage: 3 });
+  assert.deepEqual(route(radarHref(route(detail), { orphan: 'silent' })), { ...base, orphan: 'silent' });
+  assert.deepEqual(route(radarHref(route(detail), { noise: false })), { ...base, noise: false });
+  assert.deepEqual(route(radarHref(route(detail), { section: 'duplicates' })), route('#/hygiene?section=duplicates'));
+  assert.equal(selectPage(all, name => name, { ...base, selected: 'gone' }).selection, undefined);
+  assert.equal(paginate(all, 999, LIST_SIZE).page, 3);
+  assert.equal(route('#/hygiene?section=toString&page=-2&detailPage=NaN').section, 'hotspots');
+  assert.equal(route('#/hygiene?page=-2&detailPage=NaN').detailPage, 1);
+});
+
+test('duplicates have bounded group and copy pages, exact byte counts and a non-deletion warning', () => {
+  const copies = Array.from({ length: 2 * DETAIL_SIZE + 1 }, (_, i) => `prototype/copy-${i}.png`);
+  const head = { hash: 'a'.repeat(64), size: 2049, paths: copies, wasted: 2049 * (copies.length - 1) };
+  const report = { ...real, duplicates: [head, ...real.duplicates], duplicate_wasted_bytes: real.duplicate_wasted_bytes + head.wasted };
+  const html = render(Duplicates, report, `#/hygiene?section=duplicates&selected=${head.hash}&detailPage=3`);
+  assert.equal((html.match(/data-radar-row=/g) ?? []).length, LIST_SIZE);
+  assert.match(html, /prototype\/copy-12.png/);
+  assert.doesNotMatch(html, /prototype\/copy-11.png/);
+  assert.match(html, /2,049 位元組/);
+  assert.match(html, /24,588 位元組/);
+  assert.match(html, /不等於可刪除/);
+  assert.match(html, /重複路徑分頁：上一頁/);
+});
+
+test('pending, running and failed jobs pass through usable sections and never call an unfinished empty result clean', () => {
+  for (const state of ['pending', 'running', 'error'] as const) {
+    const partial = { ...empty(state), hotspots: real.hotspots, broken: real.broken, duplicates: real.duplicates.slice(0, 1),
+      naming: [{ path: 'Bad NAME.md', rule: '^[a-z]+$', zone: 'docs' }] };
+    assert.match(render(Hotspots, partial, '#/hygiene'), /data-radar-inspect="\.tasks"/);
+    assert.match(render(Broken, partial, '#/hygiene?section=broken'), /docs\/gdd\/hero-equipment-catalog.md/);
+    assert.match(render(Duplicates, partial, '#/hygiene?section=duplicates'), /20,843,170 位元組/);
+    assert.match(render(Naming, partial, '#/hygiene?section=naming'), /\^\[a-z\]\+\$/);
+    const noGroups = render(Duplicates, empty(state), '#/hygiene?section=duplicates');
+    assert.match(noGroups, /尚無檢查結果/);
+    assert.doesNotMatch(noGroups, /沒有內容相同/);
+    assert.match(noGroups, state === 'error' ? /健檢已中止/ : /健檢仍在進行/);
+  }
+  assert.match(render(Duplicates, empty('ready'), '#/hygiene?section=duplicates'), /沒有內容相同/);
+  assert.match(render(Naming, real, '#/hygiene?section=naming'), /沒有違反分區命名規則/);
+});
+
+test('large orphan and naming lists stay bounded with full paths, measures and rule evidence on the selected page', () => {
+  const orphans = Array.from({ length: 2 * LIST_SIZE + 1 }, (_, i) => orphan(`art/unused-${i}.png`, 0, 0));
+  const naming = orphans.map(item => ({ path: item.path, zone: 'art', rule: '^IMG_[0-9]+$' }));
+  const report = { ...empty('ready'), orphans: [...orphans, orphan('dist/b.png', 1, 1, true)], naming };
+  const html = render(Orphans, report, '#/hygiene?section=orphans&page=2');
+  assert.equal((html.match(/data-radar-row=/g) ?? []).length, LIST_SIZE);
+  assert.match(html, /data-radar-inspect="art\/unused-8.png"/);
+  assert.match(html, /17 件/);
+  assert.match(html, /僅被資料夾或過程檔提到/);
+  assert.match(html, /含過程檔與第三方（1 件）/);
+  assert.match(html, /href="#\/assets\?path=art%2Funused-8.png"/);
+  assert.match(html, /href="#\/tree\?path=art%2Funused-8.png"/);
+  const end = render(Naming, report, '#/hygiene?section=naming&selected=art%2Funused-16.png');
+  assert.equal((end.match(/data-radar-row=/g) ?? []).length, 1);
+  assert.match(end, /data-radar-inspect="art\/unused-16.png"/);
+  assert.match(end, /\^IMG_\[0-9\]\+\$/);
+});
+
+test('progress follows live counters while checking, preserving terminal job and transport distinctions', () => {
+  const { progress: pending } = empty('pending'), { progress: running } = empty('running'), { progress: error } = empty('error');
+  const later = { ...running, done: 75 };
+  assert.equal(jobProgress(pending, later), later);
+  assert.equal(jobProgress(running, later), later);
+  assert.equal(jobProgress(later, running), later);
+  assert.equal(jobProgress(error, pending), error);
+  assert.equal(jobProgress(running, error), error);
+  assert.equal(jobProgress(undefined, error), error);
+});

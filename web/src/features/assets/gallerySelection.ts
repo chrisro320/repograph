@@ -1,0 +1,128 @@
+import type { AssetItem, BulkAssetResult } from '@contract';
+import { RequestError } from '../../api';
+import type { api, AssetQuery } from '../../api';
+import { errorMessage } from '../../api/hooks';
+import type { OrphanClass } from './galleryQuery';
+
+export type OrphanGroups = ReadonlyMap<string, OrphanClass> | null;
+export const matchesGroup = (path: string, group: OrphanClass | null, groups: OrphanGroups) =>
+  group === null || groups?.get(path) === group;
+export const onlyPlans = (query: AssetQuery) => query.status?.length === 1 && query.status[0] === 'planned';
+
+interface Draft {
+  route: string; revision: string; paths: ReadonlySet<string>; anchor: string | null;
+}
+type Operation = 'collect' | 'submit';
+type Notice = { kind: 'result'; result: BulkAssetResult } | { kind: 'stale' | 'denied'; text: string }
+  | { kind: 'error'; operation: Operation; text: string };
+export interface SelectionState { draft: Draft | null; working: Operation | null; notice: Notice | null }
+const idle: SelectionState = { draft: null, working: null, notice: null };
+const stale: Notice = { kind: 'stale', text: '素材索引或圖錄已更新，已清除選取。請重新檢視後再選取。' };
+
+/** One wall owns one session. Only an explicit submit writes; a retired request cannot publish into a new session. */
+export class GallerySelection {
+  private state = idle;
+  private listeners = new Set<() => void>();
+  private collection: AbortController | null = null;
+  constructor(private client: Pick<typeof api, 'collectAssetPaths' | 'patchAssets'>, private route: () => string) {}
+
+  snapshot = () => this.state;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  private set(next: SelectionState) {
+    if (this.state === next) return;
+    this.state = next;
+    this.listeners.forEach(listener => listener());
+  }
+  private end(notice: Notice | null = null) {
+    this.collection?.abort();
+    this.collection = null;
+    this.set(notice ? { ...idle, notice } : idle);
+  }
+  reset = () => this.end();
+  private currentDraft() {
+    // location.hash changes before the navigation event is delivered.
+    if (this.state.draft && this.state.draft.route !== this.route()) this.reset();
+    return this.state.draft;
+  }
+  enter(revision: string | null) {
+    if (revision === null || this.state.draft) return;
+    this.set({ ...idle, draft: { route: this.route(), revision, paths: new Set(), anchor: null } });
+  }
+  observeRevision(revision: string | null) {
+    const { draft, working } = this.state;
+    // Our own PATCH invalidates the catalogue before its result is delivered.
+    if (draft && working !== 'submit' && revision !== draft.revision) this.end(stale);
+  }
+  clear() {
+    const draft = this.currentDraft();
+    if (!draft || this.state.working === 'submit') return;
+    this.collection?.abort();
+    this.collection = null;
+    this.set({ ...idle, draft: { ...draft, paths: new Set(), anchor: null } });
+  }
+  toggle(ordered: readonly Pick<AssetItem, 'path'>[], index: number, range: boolean) {
+    const draft = this.currentDraft();
+    if (!draft || this.state.working) return;
+    const { path } = ordered[index];
+    const paths = new Set(draft.paths);
+    const from = range && draft.anchor !== null ? ordered.findIndex(item => item.path === draft.anchor) : -1;
+    if (from >= 0) {
+      for (let i = Math.min(from, index); i <= Math.max(from, index); i++) paths.add(ordered[i].path);
+    } else if (!paths.delete(path)) paths.add(path);
+    this.set({ ...idle, draft: { ...draft, paths, anchor: from < 0 ? path : draft.anchor } });
+  }
+  private failed(error: unknown, operation: Operation, draft: Draft) {
+    if (error instanceof RequestError && error.status === 409 || error instanceof Error && error.name === 'AbortError') {
+      this.end(stale);
+    } else if (error instanceof RequestError && error.code === 'read_only') {
+      this.end({ kind: 'denied', text: '伺服器不允許寫入圖錄，未加入清理籃。' });
+    } else {
+      this.set({ draft, working: null, notice: { kind: 'error', operation, text: errorMessage(error) } });
+    }
+  }
+  async collect(query: AssetQuery, group: OrphanClass | null, groups: OrphanGroups) {
+    const draft = this.currentDraft();
+    if (!draft || this.state.working || onlyPlans(query) || (group && !groups)) return;
+    const controller = this.collection = new AbortController();
+    const pending: SelectionState = { draft, working: 'collect', notice: null };
+    this.set(pending);
+    try {
+      const all = await this.client.collectAssetPaths(query, controller.signal);
+      if (this.state !== pending || !this.currentDraft()) return;
+      // Iterate server matches in server order, never the (wider) repository-wide orphan map or planned records.
+      const paths = new Set<string>();
+      for (const path of all) if (matchesGroup(path, group, groups)) paths.add(path);
+      this.set({ ...idle, draft: { ...draft, paths, anchor: null } });
+    } catch (error) {
+      if (this.state === pending && this.currentDraft()) this.failed(error, 'collect', draft);
+    } finally {
+      if (this.collection === controller) this.collection = null;
+    }
+  }
+  async submit(writable: boolean, revision: string | null) {
+    this.observeRevision(revision);
+    const draft = this.currentDraft();
+    if (!writable || !draft?.paths.size || this.state.working) return;
+    const pending: SelectionState = { draft, working: 'submit', notice: null };
+    this.set(pending);
+    try {
+      const { item } = await this.client.patchAssets({ paths: [...draft.paths], patch: { cleanup: 'to_clean' } }, draft.revision);
+      if (this.state === pending && this.currentDraft()) this.end({ kind: 'result', result: item });
+    } catch (error) {
+      if (this.state === pending && this.currentDraft()) this.failed(error, 'submit', draft);
+    }
+  }
+}
+
+export function watchSelectionScope(selection: GallerySelection, navigation: EventTarget) {
+  navigation.addEventListener('hashchange', selection.reset);
+  navigation.addEventListener('popstate', selection.reset);
+  return () => {
+    navigation.removeEventListener('hashchange', selection.reset);
+    navigation.removeEventListener('popstate', selection.reset);
+    selection.reset();
+  };
+}

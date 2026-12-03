@@ -1,0 +1,127 @@
+import type { CleanupCandidate, CleanupSkip, RestoreResult, TrashBatch, TrashItem } from '@contract';
+import { RequestError } from '../client';
+import type { Client } from '../client';
+import { candidate } from './assetFacts';
+import { entries } from './catalog';
+import { missing, nodes, originalNodes, setFileSource, sourceOf } from './files';
+import { requireWritable, waitForScan } from './jobs';
+import { comparePath } from './order';
+import { cleanupRace, cleanupSample as sample, scenario } from './scenario';
+
+interface Batch {
+  id: string;
+  created_at: string;
+  reason: string;
+  items: TrashItem[];
+  restored: Set<string>;
+  files: Map<string, string>; // original destination → immutable source bytes in this batch
+}
+const batches = new Map<string, Batch>();
+
+function manifest(batch: Batch): TrashBatch {
+  let bytes = 0;
+  for (const source of batch.files.values()) bytes += originalNodes.get(source)!.size;
+  return { id: batch.id, created_at: batch.created_at, reason: batch.reason, bytes,
+    items: structuredClone(batch.items), restored: [...batch.restored] };
+}
+
+function move(items: CleanupCandidate[], reason: string, created_at: string, id: string) {
+  const files = new Map<string, string>();
+  const records = items.map(({ path, size, sha256, sidecars, git }) => {
+    for (const file of [path, ...sidecars]) files.set(file, sourceOf(file) ?? missing(file));
+    return { path, size, sha256, sidecars, git };
+  });
+  // All members are present before any mutation; moves within the overlay require no I/O.
+  for (const path of files.keys()) setFileSource(path, null);
+  const batch: Batch = { id, created_at, reason, items: records, files, restored: new Set() };
+  batches.set(id, batch);
+  return batch;
+}
+
+if (scenario === 'cleanup') {
+  const held = [sample.oldMap, sample.oldBeacon, sample.oldStudy].map(path => candidate(path, entries.get(path)!));
+  const batch = move(held, '回收前一輪地圖標註與建築草圖', '2026-12-02T09:35:00Z', 'tr-20261202-093500-4a2f');
+  if (cleanupRace === 'occupied') {
+    setFileSource(sample.oldBeacon, sample.study);
+    setFileSource(`${sample.oldMap}.import`, `${sample.map}.import`);
+  }
+  if (cleanupRace === 'missing-in-trash') batch.files.delete(`${sample.oldMap}.import`);
+}
+let externalEditPending = cleanupRace === 'changed';
+
+export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'trash' | 'restoreTrash' | 'purgeTrash'> = {
+  cleanupPlan: async signal => {
+    await waitForScan(signal);
+    const items: CleanupCandidate[] = [];
+    let bytes = 0, protectedCount = 0;
+    for (const [path, entry] of entries) {
+      if (entry.cleanup !== 'to_clean' || !nodes.has(path)) continue;
+      const item = candidate(path, entry);
+      items.push(item);
+      if (item.risk === 'protected') protectedCount++;
+      else bytes += item.size;
+    }
+    return { items: items.sort((a, b) => comparePath(a.path, b.path)), bytes, protected: protectedCount };
+  },
+  applyCleanup: async ({ items, reason }) => {
+    requireWritable();
+    if (externalEditPending && nodes.has(sample.map) && items.some(item => item.path === sample.map)) {
+      externalEditPending = false;
+      setFileSource(sample.map, sample.oldMap);
+    }
+    const accepted: CleanupCandidate[] = [], skipped: CleanupSkip[] = [];
+    const seen = new Set<string>();
+    for (const { path, sha256 } of items) {
+      if (seen.has(path)) continue;
+      seen.add(path);
+      const entry = entries.get(path);
+      if (nodes.get(path)?.type !== 'file') skipped.push({ path, reason: 'missing' });
+      else if (entry?.cleanup !== 'to_clean') skipped.push({ path, reason: 'not_in_basket' });
+      else {
+        const current = candidate(path, entry);
+        if (current.reasons.length) skipped.push({ path, reason: 'protected' });
+        else if (current.sha256 !== sha256) skipped.push({ path, reason: 'changed' });
+        else accepted.push(current);
+      }
+    }
+    if (!accepted.length) return { batch: null, skipped };
+    const now = new Date().toISOString();
+    const prefix = `tr-${now.slice(0, 10).replaceAll('-', '')}-${now.slice(11, 19).replaceAll(':', '')}-`;
+    let id: string;
+    do { id = prefix + crypto.getRandomValues(new Uint16Array(1))[0].toString(16).padStart(4, '0'); } while (batches.has(id));
+    return { batch: manifest(move(accepted, reason, now, id)), skipped };
+  },
+  trash: async signal => {
+    await waitForScan(signal);
+    const list = Array.from(batches.values(), manifest).reverse().sort((a, b) => comparePath(b.created_at, a.created_at));
+    return { batches: list, bytes: list.reduce((bytes, batch) => bytes + batch.bytes, 0) };
+  },
+  restoreTrash: async ({ batch_id, paths }) => {
+    requireWritable();
+    const batch = batches.get(batch_id) ?? missing(batch_id);
+    const result: RestoreResult = { restored: [], skipped: [] };
+    const items = new Map(batch.items.map(item => [item.path, item]));
+    const requested = paths ?? batch.items.map(item => item.path).filter(path => !batch.restored.has(path));
+    for (const path of new Set(requested)) {
+      const item = items.get(path);
+      const group = [path, ...(item?.sidecars ?? [])];
+      if (group.some(file => nodes.has(file))) result.skipped.push({ path, reason: 'occupied' });
+      else if (!item || group.some(file => !batch.files.has(file))) result.skipped.push({ path, reason: 'missing_in_trash' });
+      else {
+        for (const file of group) {
+          setFileSource(file, batch.files.get(file)!);
+          batch.files.delete(file);
+        }
+        batch.restored.add(path);
+        result.restored.push(path);
+      }
+    }
+    return result;
+  },
+  purgeTrash: async ({ batch_id, confirm }) => {
+    requireWritable();
+    if (batch_id !== confirm) throw new RequestError(400, 'bad_request', '請輸入完整且相同的批次編號。');
+    if (!batches.delete(batch_id)) return missing(batch_id);
+    return { purged: batch_id };
+  },
+};

@@ -1,0 +1,112 @@
+.asset-review .review-plate {
+  margin: var(--space-4) 0 0;
+}
+.asset-review .review-plate figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--xs);
+}
+.asset-review .review-plate figcaption code { font-size: inherit; }
+.asset-review .review-media-actions { display: flex; align-items: center; gap: var(--space-1); }
+.asset-review .review-stage {
+  position: relative; display: grid; align-content: center; gap: var(--space-3);
+  aspect-ratio: 4 / 3; overflow: hidden; color: var(--muted); background: var(--wash);
+  border: 1px solid var(--line);
+}
+.asset-review .review-stage .media-preview, .asset-review .review-stage .model-preview {
+  inline-size: 100%; block-size: 100%; max-block-size: none;
+}
+.asset-review .review-stage:not(.review-stage-audio) { align-content: stretch; }
+.asset-review .review-stage > svg { justify-self: center; }
+.asset-review .review-stage-audio { padding: var(--space-3); }
+.asset-review .review-stage .message { margin: 0; align-self: center; }
+.asset-review .review-stage .review-stamp { pointer-events: none; }
+.asset-review .review-media-error { font-size: var(--xs); color: var(--accent); }
+.asset-review .panel-tabs { margin-block-start: var(--space-4); }
+.asset-review .review-sheet { display: grid; gap: var(--space-5); margin-block-start: var(--space-4); }
+.asset-review .review-section-head, .asset-review .review-save-row, .asset-review .review-provenance summary {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2);
+}
+.asset-review .review-section-head h3, .asset-review .review-form legend, .asset-review .review-feedback h3 {
+  color: var(--ink); font-size: var(--body); font-weight: 650;
+}
+.asset-review .review-status-actions { display: flex; align-items: stretch; flex-wrap: wrap; gap: 6px; margin-block-start: var(--space-2); }
+.asset-review .review-action { min-inline-size: 58px; gap: var(--space-1); padding: var(--space-1) var(--space-2); font-size: var(--sm); }
+.asset-review .action-approved { color: var(--ok); border-color: currentColor; }
+.asset-review .action-rejected { color: var(--accent); }
+.asset-review .review-action[aria-pressed='true'] { background: var(--wash); border-color: var(--ink); }
+.asset-review .action-approved[aria-pressed='true'] { background: var(--ok-wash); border-color: var(--ok); }
+.asset-review .action-rejected[aria-pressed='true'] { background: var(--accent-wash); border-color: var(--accent); }
+.asset-review .review-form { padding-block-start: var(--space-4); border-top: 1px solid var(--line); }
+.asset-review .review-form fieldset { display: grid; gap: var(--space-3); min-inline-size: 0; padding: 0; border: 0; margin: 0; }
+.asset-review .review-form legend { padding: 0; margin-block-end: var(--space-2); }
+.asset-review .review-field { display: grid; gap: var(--space-1); min-inline-size: 0; color: var(--muted); font-size: var(--sm); }
+.asset-review .review-field :is(input, textarea, select) {
+  inline-size: 100%; min-inline-size: 0; min-block-size: 34px;
+  padding: 6px var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius);
+  color: var(--ink); background: var(--surface); font-size: var(--body);
+}
+.asset-review .review-field textarea { resize: vertical; }
+.asset-review .review-field :is(input, textarea)::placeholder { color: var(--subtle); font-size: var(--sm); }
+.asset-review .review-form :is(input, textarea, select):disabled { color: var(--muted); background: var(--wash); cursor: not-allowed; }
+.asset-review .review-field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); gap: var(--space-2); align-items: start; }
+.asset-review .review-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.asset-review .review-tags:empty { display: none; }
+.asset-review .review-tag { display: inline-flex; align-items: center; gap: var(--space-1); max-inline-size: 100%;
+  padding: 3px 7px; background: var(--wash); color: var(--muted); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; font-size: var(--xs); }
+.asset-review .review-add-tag { min-block-size: 28px; font-size: var(--xs); }
+.asset-review .review-provenance { border-block: 1px solid var(--line); }
+.asset-review .review-provenance summary { align-items: center; cursor: pointer; padding-block: var(--space-2); list-style: none; }
+.asset-review .review-provenance summary::-webkit-details-marker { display: none; }
+.asset-review .review-provenance summary span { display: flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--xs); }
+.asset-review .review-provenance[open] summary svg { transform: rotate(180deg); }
+.asset-review .review-provenance-fields { display: grid; gap: var(--space-2); }
+.asset-review .review-check { display: flex; align-items: baseline; gap: var(--space-2); padding-block: var(--space-2); font-size: var(--sm); }
+.asset-review .review-check input { accent-color: var(--accent); }
+.asset-review .review-save-row { align-items: center; }
+.asset-review .review-save-row small, .asset-review .review-field small { color: var(--subtle); font-size: var(--xs); }
+.asset-review .review-basket { display: grid; justify-items: start; gap: var(--space-2); border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
+.asset-review .review-basket h3 { font-size: var(--body); }
+.asset-review .review-basket p { color: var(--muted); font-size: var(--sm); }
+.asset-review .review-basket .arrow-link { font-size: var(--sm); }
+.asset-review .review-feedback { padding: var(--space-3); margin-block-start: var(--space-3); border-inline-start: 2px solid var(--line-strong); background: var(--wash); font-size: var(--sm); overflow-wrap: anywhere; }
+.asset-review .review-feedback h3 { display: flex; align-items: center; gap: var(--space-2); }
+.asset-review .review-feedback :is(p, .button, .review-compare) { margin-block-start: var(--space-2); }
+.asset-review .review-warning { border-color: var(--accent); }
+.asset-review .review-warning h3 { color: var(--accent); }
+.asset-review .review-success { background: var(--ok-wash); color: var(--ok); border-color: var(--ok); }
+.asset-review .review-compare { padding: var(--space-2); border: 1px solid var(--line-strong); background: var(--panel); }
+.asset-review .review-compare h4 { margin: 0; }
+.asset-review .review-compare > div { border-block-start: 1px solid var(--line); margin-block-start: var(--space-2); padding-block: var(--space-2); }
+.asset-review .review-compare b, .asset-review .review-compare-record dt { font-size: var(--xs); color: var(--muted); }
+.asset-review .review-value { white-space: pre-wrap; max-block-size: 12rem; overflow-y: auto; }
+.asset-review .review-compare-record dd { margin-block-end: var(--space-1); }
+.asset-review .review-value ul { padding-inline-start: var(--space-4); }
+.asset-review .review-close-question > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-4); }
+.asset-review .dialog:has(.review-lightbox) { inline-size: min(1180px, calc(100% - 28px)); max-block-size: 92dvh; }
+.asset-review .review-lightbox { display: grid; min-inline-size: 0; gap: var(--space-3); }
+.asset-review .review-lightbox :is(.review-original, video, .model-preview) {
+  display: block; inline-size: 100%; block-size: min(66dvh, 780px); max-block-size: none;
+  object-fit: contain; background: var(--wash);
+}
+.asset-review .review-lightbox footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.asset-review .review-lightbox footer code { overflow-wrap: anywhere; color: var(--muted); font-size: var(--xs); }
+.asset-review .review-lightbox footer a { font-size: var(--sm); }
+.asset-review .review-lightbox footer svg { flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .asset-review .review-stamp { animation: none; transform: none; }
+}
+.asset-review .review-access {
+  margin-block-start: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 2px solid var(--line-strong);
+  background: var(--wash);
+  color: var(--muted);
+  font-size: var(--sm);
+}

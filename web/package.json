@@ -1,0 +1,40 @@
+{
+  "name": "repograph-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "eslint src && node --test tests/layers.test.mjs",
+    "typecheck": "npm run lint && tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.2.8",
+    "@fontsource/jetbrains-mono": "^5.2.8",
+    "@google/model-viewer": "^4.4.0",
+    "@tanstack/query-core": "^5.108.4",
+    "@tanstack/react-virtual": "^3.14.31",
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "three": "~0.183.0"
+  },
+  "devDependencies": {
+    "@eslint/css": "^2.0.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "~0.183.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "@vitejs/plugin-react": "^5.1.1",
+    "eslint": "^10.16.0",
+    "tinyglobby": "^0.2.17",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2"
+  }
+}

@@ -1,0 +1,185 @@
+import type { AssetItem, ChangeEntry, CommitBrief, FileDiff, GitSummary, Hygiene, Overview, StatusCounts } from '@contract';
+import { docs, headings, texts } from '../../mock/snapshot/documents';
+import { commits as history, diffs, worktreeDiff } from '../../mock/snapshot/git';
+import { base } from '../../mock/snapshot/project';
+import { assetItem, duplicateIndex, inboundIndex } from './mock/assetFacts';
+import { cleanupMethods } from './mock/cleanup';
+import { scan } from './mock/hygieneData';
+import { catalogMethods, entries, planItem, plans } from './mock/catalog';
+import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, textFile, treeChildren } from './mock/files';
+import { hygieneState, meta, progress, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
+import { comparePath } from './mock/order';
+import { scenario } from './mock/scenario';
+import type { Client } from './client';
+
+const prefixes = base.zones.flatMap(zone => zone.paths.map(path => ({ path, id: zone.id }))).sort((a, b) => b.path.length - a.path.length);
+const zoneOf = (path: string) => prefixes.find(prefix => isUnder(path, prefix.path))?.id ?? null;
+function assetItems(): AssetItem[] {
+  const ready = hygieneState() === 'ready';
+  const result: AssetItem[] = [];
+  for (const [path, asset] of assets) if (nodes.has(path)) result.push(assetItem(asset, entries.get(path), ready));
+  return result;
+}
+const head = history[0];
+function workingChanges(): ChangeEntry[] {
+  const changes: ChangeEntry[] = [];
+  for (const [path, source] of fileEdits) {
+    const node = originalNodes.get(path)!;
+    if (node.git === 'tracked') changes.push({ path, old_path: null, status: source === null ? 'deleted' : 'modified', staged: false, kind: node.kind! });
+  }
+  return changes.sort((a, b) => comparePath(a.path, b.path));
+}
+const brief = ({ sha, short, date, author, subject }: CommitBrief): CommitBrief => ({ sha, short, date, author, subject });
+const gitSummary = (): GitSummary => ({
+  branch: scenario === 'git-worktree' ? 'fixture/git-worktree' : 'master', upstream: scenario === 'git-worktree' ? null : 'origin/master',
+  ahead: scenario === 'git-worktree' ? 0 : 10, behind: 0, head: brief(head), changed: workingChanges().length, untracked: 0,
+});
+
+function workingDiff(path: string): FileDiff | undefined {
+  if (!fileEdits.has(path) || originalNodes.get(path)?.git !== 'tracked') return;
+  const node = originalNodes.get(path)!;
+  const after = nodes.has(path) ? { rev: 'WORKTREE', path } : null;
+  const binary = assets.has(path);
+  const beforeLines = texts[path]?.content.trimEnd().split('\n') ?? [];
+  const afterLines = !binary && after ? textFile(path).content.trimEnd().split('\n') : [];
+  const diff = binary ? '' : [`--- a/${path}`, after ? `+++ b/${path}` : '+++ /dev/null',
+    `@@ -1,${beforeLines.length} +${after ? 1 : 0},${afterLines.length} @@`, ...beforeLines.map(l => `-${l}`), ...afterLines.map(l => `+${l}`)].join('\n');
+  return { path, rev: 'WORKTREE', kind: node.kind!, binary, before: { rev: 'HEAD', path }, after, diff, truncated: false };
+}
+
+function hygiene(): Hygiene {
+  const job = progress();
+  const state = job.state;
+  const duplicates = state === 'ready' ? duplicateIndex().groups : [];
+  const live = ({ path }: { path: string }) => fileEdits.get(path) !== null;
+  const broken: Hygiene['broken'] = scan.broken.slice();
+  for (const [path, source] of fileEdits) {
+    if (source !== null) continue;
+    for (const { match, ...ref } of inboundIndex.get(path) ?? []) {
+      if (match === 'exact') broken.push({ ...ref, target_type: 'missing', broken: true, source_zone: zoneOf(ref.from), source_noise: true });
+    }
+  }
+  return { ...scan, state, progress: job, duplicates, duplicate_wasted_bytes: duplicates.reduce((sum, g) => sum + g.wasted, 0),
+    broken, orphans: fileEdits.size ? scan.orphans.filter(live).map(o => fileEdits.has(o.path) ? { ...o, size: nodes.get(o.path)!.size } : o) : scan.orphans,
+    naming: fileEdits.size ? scan.naming.filter(live) : scan.naming,
+    format_mismatches: fileEdits.size ? scan.format_mismatches.filter(live) : scan.format_mismatches,
+    hotspots: fileEdits.size ? scan.hotspots.map(h => {
+      const dir = nodes.get(h.path);
+      return dir ? { ...h, bytes: dir.size, files: dir.files! } : h;
+    }).sort((a, b) => b.bytes - a.bytes || comparePath(a.path, b.path)) : scan.hotspots,
+  };
+}
+
+function overview(): Overview {
+  const health = hygiene();
+  const totals = { ...base.totals, kinds: { ...base.totals.kinds } };
+  const zones = base.zones.map(zone => ({ ...zone, kinds: { ...zone.kinds } }));
+  for (const [path] of fileEdits) {
+    const original = originalNodes.get(path)!, current = nodes.get(path);
+    const zone = zones.find(zone => zone.id === (original.zone ?? '_unzoned'))!;
+    for (const summary of [totals, zone]) {
+      summary.bytes += (current?.size ?? 0) - original.size;
+      if (!current) { summary.files--; summary.kinds[original.kind!]--; }
+    }
+  }
+  const by_status: StatusCounts = { planned: 0, unreviewed: totals.kinds.image + totals.kinds.video + totals.kinds.audio + totals.kinds.model,
+    draft: 0, in_review: 0, approved: 0, rejected: 0, archived: 0 };
+  const reviewByZone = new Map<string | null, number>();
+  const count = (id: string | null) => reviewByZone.set(id, 1 + (reviewByZone.get(id) ?? 0));
+  for (const [path, entry] of entries) {
+    if (!nodes.has(path)) continue;
+    by_status.unreviewed--;
+    by_status[entry.status]++;
+    if (entry.status === 'in_review') count(nodes.get(path)?.zone ?? null);
+  }
+  for (const plan of plans) {
+    by_status[plan.status]++;
+    count(zoneOf(plan.target_path));
+  }
+  return {
+    project: base.project, totals,
+    zones: zones.map(zone => ({ ...zone, review_todo: reviewByZone.get(zone.id === '_unzoned' ? null : zone.id) ?? 0 })),
+    catalog: { planned: plans.length, planned_fulfilled: plans.filter(plan => planItem(plan).fulfilled).length, by_status },
+    health: { hygiene_state: health.state, broken_refs: health.broken.filter(ref => !ref.source_noise).length,
+      duplicate_groups: health.state === 'ready' ? health.duplicates.length : null,
+      duplicate_wasted_bytes: health.state === 'ready' ? health.duplicate_wasted_bytes : null,
+      orphan_assets: health.orphans.filter(file => !file.noise).length, naming_violations: health.naming.length,
+      format_mismatches: health.format_mismatches.filter(file => !file.noise).length,
+      bloat: health.hotspots.slice(0, 3) },
+    git: gitSummary(),
+  };
+}
+
+export const mockControls = { toggleReadOnly: toggleMockReadOnly };
+export const api: Client = {
+  meta: async signal => meta(signal),
+  rescan,
+  overview: async signal => { await waitForScan(signal); return overview(); },
+  tree: async (path, includeNoise = false, signal) => {
+    await waitForScan(signal);
+    return { path, children: treeChildren(path, includeNoise) };
+  },
+  text: async (path, signal) => { await waitForScan(signal); return textFile(path); },
+  refs: async (path, signal) => { await waitForScan(signal); return pathRefs(path); },
+  assets: async (query = {}, signal) => {
+    await waitForScan(signal);
+    const needle = query.q?.trim().toLowerCase();
+    const items = assetItems().filter(asset => {
+      return (!query.kind?.length || query.kind.includes(asset.kind))
+        && (!query.zone?.length || query.zone.includes(asset.zone ?? '_unzoned'))
+        && (!query.status?.length || (asset.status !== 'planned' && query.status.includes(asset.status)))
+        && (!query.category?.length || asset.category !== null && query.category.includes(asset.category))
+        && (!query.ref?.length || query.ref.some(ref => ref === 'duplicate' ? asset.dup_group !== null : ref === 'referenced' ? asset.protect.includes('used') : !asset.protect.includes('used')))
+        && (!query.cleanup?.length || asset.cleanup !== null && (query.cleanup.includes('any') || query.cleanup.includes(asset.cleanup)))
+        && (query.include_noise !== false || !nodes.get(asset.path)?.noise)
+        && (!needle || [asset.path, asset.category, ...asset.tags, entries.get(asset.path)?.review_note].some(value => value?.toLowerCase().includes(needle)));
+    });
+    const sort = query.sort ?? 'path';
+    const key = sort.replace(/^-/, '') as 'path' | 'size' | 'mtime' | 'inbound';
+    const dir = sort.startsWith('-') ? -1 : 1;
+    items.sort((a, b) => dir * (key === 'size' || key === 'inbound' ? a[key] - b[key] : comparePath(a[key], b[key])) || comparePath(a.path, b.path));
+    const offset = query.offset ?? 0;
+    return { total: items.length, offset, items: items.slice(offset, offset + Math.min(500, query.limit ?? 120)) };
+  },
+  asset: async (path, signal) => {
+    await waitForScan(signal);
+    const item = assetItem(assets.get(path) ?? missing(path), entries.get(path), hygieneState() === 'ready');
+    const commit = history.find(commit => commit.files.some(file => file.path === path));
+    return { ...item, meta: structuredClone(entries.get(path) ?? null), refs: inboundIndex.get(path) ?? [],
+      duplicates: item.dup_group ? duplicateIndex().byPath.get(path)!.paths.filter(p => p !== path) : [], git_last: commit ? brief(commit) : null };
+  },
+  ...catalogMethods,
+  ...cleanupMethods,
+  docs: async signal => { await waitForScan(signal); return { docs }; },
+  doc: async (path, signal) => {
+    await waitForScan(signal);
+    const doc = docs.find(doc => doc.path === path) ?? missing(path);
+    const ref = pathRefs(path);
+    return { path, title: doc.title, group: doc.group, markdown: texts[path].content,
+      headings: headings[path], links: ref.outbound, inbound: ref.inbound };
+  },
+  hygiene: async signal => { await waitForScan(signal); return hygiene(); },
+  gitSummary: async signal => { await waitForScan(signal); return gitSummary(); },
+  gitStatus: async signal => { await waitForScan(signal); return { changes: workingChanges() }; },
+  gitLog: async ({ limit = 50, skip = 0, path } = {}, signal) => {
+    await waitForScan(signal);
+    const commits = history.filter(commit => !path || commit.files.some(file => isUnder(file.path, path)));
+    return { commits: commits.slice(skip, skip + limit).map(commit => ({ ...brief(commit), files_changed: commit.files_changed,
+      insertions: commit.insertions, deletions: commit.deletions })), has_more: skip + limit < commits.length };
+  },
+  gitCommit: async (sha, signal) => {
+    await waitForScan(signal);
+    return history.find(commit => commit.sha.startsWith(sha)) ?? missing(sha);
+  },
+  gitDiff: async (path, rev = 'WORKTREE', signal) => {
+    await waitForScan(signal);
+    if (scenario === 'git-worktree' && rev === 'WORKTREE' && path === worktreeDiff.path) return worktreeDiff;
+    if (rev === 'WORKTREE') return workingDiff(path) ?? missing(`${rev}:${path}`);
+    return diffs.find(diff => diff.path === path && diff.rev.startsWith(rev)) ?? missing(`${rev}:${path}`);
+  },
+  fileUrl,
+  thumbUrl: (path, _w, mtime) => `${mediaUrl(path, '.webp')}?v=${encodeURIComponent(mtime)}`,
+  blobUrl: (rev, path) => rev === 'WORKTREE' ? fileUrl(path)
+    : (rev === 'HEAD' || rev === head.sha) && scenario !== 'git-worktree' && fileEdits.has(path) ? capturedUrl(path)
+    : localUrl(`blob/${rev === 'HEAD' ? head.sha : rev}/${path}.webp`),
+};

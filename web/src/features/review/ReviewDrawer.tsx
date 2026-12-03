@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import type { AssetMeta } from '@contract';
+import { Archive, Check, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
+import { useReview } from '../../api/hooks';
+import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
+import { href } from '../../routes';
+import { statuses } from '../../shared/format';
+import { RefSection } from '../../shared/RefSection';
+import { Failure } from '../../shared/ui';
+import { actions } from './catalog';
+import type { StampAction } from './catalog';
+import { ReviewBasket } from './ReviewBasket';
+import { ReviewFeedback } from './ReviewFeedback';
+import { ReviewFields } from './ReviewFields';
+import { ReviewMedia } from './ReviewMedia';
+import { useReviewEditor } from './useReviewEditor';
+import './review.css';
+
+interface ReviewDrawerProps {
+  path: string;
+  writable: boolean;
+  onClose: () => void;
+  onSaved: (path: string, meta: AssetMeta, revision: string, stamped: boolean) => void;
+}
+
+const stampIcons = { approved: Check, rejected: RotateCcw, archived: Archive, in_review: ListChecks, draft: FilePenLine };
+const stampActions = Object.keys(actions) as StampAction[];
+const tabs = ['review', 'refs'] as const;
+
+export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerProps) {
+  const { resource, retry } = useReview(path);
+  const observed = resource.state === 'ready' ? resource.data : null;
+  const asset = observed?.asset;
+  const editor = useReviewEditor(path, observed, writable, onSaved);
+  const { copy } = editor;
+  const [tab, setTab] = useState<(typeof tabs)[number]>('review');
+  const [question, setQuestion] = useState<'close' | 'busy' | null>(null);
+  const closeTarget = useRef<HTMLElement | null>(null);
+  const heading = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const origin = document.activeElement;
+    heading.current?.focus();
+    return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
+  }, [path]);
+  function requestClose() {
+    if (editor.pending || editor.dirty) {
+      closeTarget.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setQuestion(editor.pending ? 'busy' : 'close');
+    } else onClose();
+  }
+  function keepOpen() {
+    setQuestion(null);
+    requestAnimationFrame(() => closeTarget.current?.focus({ preventScroll: true }));
+  }
+  function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing && !(event.target as HTMLElement).closest('dialog')) {
+      event.preventDefault();
+      requestClose();
+    }
+  }
+  const status = copy?.status ?? asset?.status;
+  const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
+  return <Panel className="asset-review" label="素材審閱">
+    <div onKeyDown={handleKeys}>
+      <div ref={heading} tabIndex={-1}><PanelHeading kicker="工作台 / 素材審閱" onClose={requestClose}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
+      <code className="panel-path">{path}</code>
+      {editor.readOnly && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
+      {resource.state === 'loading' && <Loading>讀取素材…</Loading>}
+      {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
+      {copy && <>
+        {asset && <ReviewMedia asset={asset} stamp={stamped} />}
+        <div className="panel-tabs" role="group" aria-label="素材檢視方式">
+          {tabs.map(id => <button type="button" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id}
+            onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
+        </div>
+        <ReviewFeedback editor={editor} />
+        {tab === 'review' ? <div className="review-sheet" data-review="sheet">
+          <section className="review-states" aria-label="審閱狀態">
+            <div className="review-section-head"><h3>審閱狀態</h3>
+              <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{statuses[copy.status]}</Tag>
+            </div>
+            <div className="review-status-actions">{stampActions.map(action => {
+              const Icon = stampIcons[action];
+              return <Button data-review={action} key={action} className={`review-action action-${action}`} disabled={editor.locked}
+                aria-pressed={copy.status === action} onClick={() => void editor.save(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
+            })}</div>
+          </section>
+          <ReviewFields fields={copy.draft} tagInput={copy.tagInput} inferredCategory={asset?.meta?.category == null ? asset?.category ?? null : null} inBasket={copy.base.cleanup === 'to_clean'}
+            disabled={editor.locked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
+          <ReviewBasket reason={editor.basketReason} disabled={editor.locked} inBasket={copy.base.cleanup === 'to_clean'} readOnly={editor.readOnly} add={() => void editor.save('basket')} />
+        </div> : asset && <div className="panel-section" data-review="refs">
+          <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
+        </div>}
+      </>}
+      {question && <Dialog title={question === 'busy' ? '操作尚在進行' : '放棄未儲存的修改？'} open onClose={keepOpen}>
+        <div className="review-close-question"><p>{question === 'busy' ? '請先確認操作結果，再關閉審閱面板。' : '關閉後，不會將這份草稿寫入圖錄。'}</p>
+          <div><Button onClick={keepOpen}>{question === 'busy' ? '返回審閱' : '繼續編輯'}</Button>
+            {question === 'close' && <Button onClick={onClose}>放棄並關閉</Button>}</div>
+        </div>
+      </Dialog>}
+    </div>
+  </Panel>;
+}

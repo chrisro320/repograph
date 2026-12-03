@@ -1,0 +1,250 @@
+import { InfiniteQueryObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
+import type { InfiniteData, QueryFunctionContext, QueryKey } from '@tanstack/query-core';
+import type { AssetPage } from '@contract';
+import { RequestError } from './client';
+import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
+import { ScanStore } from './scan';
+
+type Scope = 'catalog' | 'hygiene' | 'trash';
+const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
+  planned: { catalog: true }, hygiene: { hygiene: true },
+  cleanupPlan: { catalog: true, hygiene: true }, trash: { trash: true },
+  overview: { catalog: true, hygiene: true }, asset: { catalog: true, hygiene: true },
+  assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
+};
+type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
+
+function flattenPages({ pages }: InfiniteData<AssetPage>) {
+  return { items: pages.length === 1 ? pages[0].items : pages.flatMap(page => page.items), total: pages.at(-1)!.total };
+}
+
+export function createApiState(transport: Client) {
+  const queries = new QueryCache();
+  const cache = new QueryClient({ queryCache: queries, defaultOptions: { queries: {
+    retry: false, networkMode: 'always', structuralSharing: false, staleTime: Infinity,
+    // React may create an observer just before a generation changes, then subscribe after it.
+    refetchOnMount: query => queries.get(query.queryHash) === query ? true : 'always',
+  } } });
+  let revision: string | null = null;
+  let plannedEpoch = new AbortController();
+  let detailEpoch = new AbortController();
+  const samplingRevision = new Map<QueryKey, AbortSignal>();
+
+  function invalidate(scope: Scope | 'scan', observedPlan = false) {
+    if (scope !== 'trash') {
+      detailEpoch.abort();
+      detailEpoch = new AbortController();
+      if (scope === 'scan' || (scope === 'catalog' && !observedPlan)) {
+        plannedEpoch.abort();
+        plannedEpoch = new AbortController();
+      }
+    }
+    notifyManager.batch(() => {
+      const affected = queries.findAll({ predicate: ({ queryKey }) => {
+        const name = String(queryKey[0]);
+        // The planned GET is already fresh, as are reviews about to use *that same* GET.
+        if (observedPlan && (name === 'planned' || samplingRevision.has(queryKey))) return false;
+        return scope === 'scan' || !!dependencies[name]?.[scope];
+      } });
+      // A transport promise can already be fulfilled with its cache notification still queued.
+      // Replace the Query itself: even that final microtask can only write to the retired object.
+      const observers = affected.flatMap(query => query.observers);
+      for (const query of affected) {
+        const name = query.queryKey[0];
+        const keep = query.getObserversCount() && scope !== 'scan' && name !== 'assetPages' && name !== 'planned' &&
+          name !== 'cleanupPlan' && name !== 'trash';
+        const { data, dataUpdatedAt } = query.state;
+        queries.remove(query);
+        if (keep && data !== undefined) {
+          // Retain partial hygiene and complete review/revision pairs during same-scan refresh,
+          // never old offsets. Mark the seed stale even for normally immutable reads.
+          cache.setQueryData(query.queryKey, data, { updatedAt: dataUpdatedAt });
+          void cache.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' });
+        }
+      }
+      // All retired requests are detached before any dependent read (e.g. review → planned) starts.
+      for (const observer of observers) observer.setOptions(observer.options);
+    });
+  }
+
+  const scan = new ScanStore(transport, invalidate);
+  const readers: Readers = {
+    overview: (_, signal) => transport.overview(signal),
+    tree: ([path, noise], signal) => transport.tree(path, noise, signal),
+    text: ([path], signal) => transport.text(path, signal),
+    refs: ([path], signal) => transport.refs(path, signal),
+    assets: ([query], signal) => transport.assets(query, signal),
+    asset: ([path], signal) => transport.asset(path, signal),
+    planned: async (_, signal) => {
+      const list = await transport.planned(signal);
+      signal.throwIfAborted();
+      if (revision !== list.revision) {
+        revision = list.revision;
+        invalidate('catalog', true);
+      }
+      return list;
+    },
+    cleanupPlan: (_, signal) => transport.cleanupPlan(signal),
+    trash: (_, signal) => transport.trash(signal),
+    docs: (_, signal) => transport.docs(signal),
+    doc: ([path], signal) => transport.doc(path, signal),
+    hygiene: (_, signal) => transport.hygiene(signal),
+    gitSummary: (_, signal) => transport.gitSummary(signal),
+    gitStatus: (_, signal) => transport.gitStatus(signal),
+    gitLog: ([query], signal) => transport.gitLog(query, signal),
+    gitCommit: ([sha], signal) => transport.gitCommit(sha, signal),
+    gitDiff: ([path, rev], signal) => transport.gitDiff(path, rev, signal),
+  };
+
+  function readSnapshot<M extends ReadMethod>(name: M, args: ReadArgs<M>, signal: AbortSignal) {
+    if (!scan.moveMeta) return readers[name](args, signal);
+    return scan.moveMeta.then(() => { signal.throwIfAborted(); return readers[name](args, signal); });
+  }
+
+  function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
+    const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
+      name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE'));
+    return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readSnapshot(name, args, signal),
+      staleTime: live ? 0 : dependencies[name]?.catalog ? 15_000 : Infinity };
+  }
+
+  // A promise consumer is also a reader. Pin the shared GET until it finishes or this reader
+  // leaves; another planned panel or review may still need it. staleTime: 0 forces a fresh sample.
+  async function planned(caller?: AbortSignal) {
+    const signal = caller ? AbortSignal.any([caller, plannedEpoch.signal]) : plannedEpoch.signal;
+    signal.throwIfAborted();
+    const request = options('planned', []);
+    const pin = new QueryObserver(cache, { ...request, enabled: false });
+    const release = pin.subscribe(() => {});
+    signal.addEventListener('abort', release, { once: true });
+    try {
+      const list = await cache.query(request);
+      signal.throwIfAborted();
+      return list;
+    } finally {
+      signal.removeEventListener('abort', release);
+      release();
+    }
+  }
+
+  function review(path: string) {
+    return new QueryObserver(cache, { queryKey: ['review', path], staleTime: 0, queryFn: async ({ signal, queryKey }) => {
+      samplingRevision.set(queryKey, signal);
+      let base: string;
+      try {
+        base = (await planned(signal)).revision;
+      } finally {
+        if (samplingRevision.get(queryKey) === signal) samplingRevision.delete(queryKey);
+      }
+      signal.throwIfAborted();
+      // Do not join a detail request begun before this revision, or attach a later revision to
+      // this detail. An unobserved intervening write can now only cause an If-Match conflict.
+      return { revision: base, asset: await transport.asset(path, signal) };
+    } });
+  }
+
+  function write<A extends unknown[], T extends { revision: string }>(operation: (...args: A) => Promise<T>) {
+    return async (...args: A) => {
+      try {
+        const result = await operation(...args);
+        revision = result.revision;
+        invalidate('catalog');
+        return result;
+      } catch (error) {
+        if (error instanceof RequestError && (error.status === 409 || error.code === 'protected')) invalidate('catalog');
+        throw error;
+      }
+    };
+  }
+
+  async function collectAssetPaths(query: AssetQuery, caller: AbortSignal): Promise<string[]> {
+    const signal = AbortSignal.any([caller, detailEpoch.signal]);
+    const filters = { ...query, limit: 500 };
+    function checkScan() {
+      signal.throwIfAborted();
+      const { meta, rescanning } = scan.getSnapshot();
+      if (rescanning || (meta && meta.scan.state !== 'ready')) throw new Error('專案正在重新建立索引，請稍後重新選取。');
+    }
+    // AssetPage has no revision. Bracket *these* pages with fresh samples, not a
+    // cached or already-in-flight GET that could predate the last page.
+    async function sampleRevision() {
+      const list = await transport.planned(signal);
+      checkScan();
+      const changed = revision !== null && revision !== list.revision;
+      revision = list.revision;
+      if (changed) {
+        invalidate('catalog');
+        throw new Error('圖錄已變更，請重新選取。');
+      }
+    }
+    checkScan();
+    if (scan.moveMeta) { await scan.moveMeta; checkScan(); }
+    await sampleRevision();
+    const paths = new Set<string>();
+    let total: number | undefined;
+    do {
+      checkScan();
+      const offset = paths.size;
+      const page = await transport.assets({ ...filters, offset }, signal);
+      checkScan();
+      for (const item of page.items) paths.add(item.path);
+      if (page.offset !== offset || (total !== undefined && total !== page.total) || paths.size > page.total ||
+        paths.size !== offset + page.items.length || (!page.items.length && offset < page.total)) {
+        throw new Error('篩選結果已變更，請重新選取。');
+      }
+      total = page.total;
+    } while (paths.size < total);
+    await sampleRevision();
+    checkScan();
+    return [...paths];
+  }
+
+  return {
+    scan,
+    read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
+    review,
+    pages: (query: AssetQuery) => new InfiniteQueryObserver(cache, {
+      queryKey: ['assetPages', query], initialPageParam: query.offset ?? 0,
+      queryFn: ({ pageParam, signal }) => readSnapshot('assets', [{ ...query, offset: pageParam }], signal),
+      getNextPageParam: (last: AssetPage) => {
+        const next = last.offset + last.items.length;
+        return last.items.length && next < last.total ? next : undefined;
+      },
+      select: flattenPages,
+    }),
+    api: {
+      planned,
+      collectAssetPaths,
+      asset: async (path: string, signal?: AbortSignal) => {
+        const current = signal ? AbortSignal.any([signal, detailEpoch.signal]) : detailEpoch.signal;
+        current.throwIfAborted();
+        const asset = await readSnapshot('asset', [path], current);
+        current.throwIfAborted();
+        return asset;
+      },
+      addPlan: write(transport.addPlan), patchPlan: write(transport.patchPlan),
+      deletePlan: write(transport.deletePlan), patchAsset: write(transport.patchAsset),
+      patchAssets: write(transport.patchAssets),
+      applyCleanup: async (input: Parameters<Client['applyCleanup']>[0]) => {
+        const result = await transport.applyCleanup(input);
+        scan.filesChanged();
+        return result;
+      },
+      restoreTrash: async (input: Parameters<Client['restoreTrash']>[0]) => {
+        const result = await transport.restoreTrash(input);
+        scan.filesChanged();
+        return result;
+      },
+      purgeTrash: async (input: Parameters<Client['purgeTrash']>[0]) => {
+        const result = await transport.purgeTrash(input);
+        invalidate('trash');
+        return result;
+      },
+      fileUrl: transport.fileUrl, blobUrl: transport.blobUrl,
+      thumbUrl: (path: string, width: number, mtime: string) => {
+        if (!mtime) throw new TypeError('縮圖缺少檔案版本。');
+        return transport.thumbUrl(path, width, mtime);
+      },
+    },
+  };
+}

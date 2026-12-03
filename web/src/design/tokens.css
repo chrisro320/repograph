@@ -1,0 +1,79 @@
+:root {
+  color-scheme: light;
+  --paper: #f3eee4;
+  --side: #ebe4d7;
+  --panel: #f8f3ea;
+  --surface: #fdf8ef;
+  --ink: #1e1a16;
+  --muted: #62584e;
+  --subtle: #6e6257;
+  --line: #d6cbb9;
+  --line-strong: #b9aa96;
+  --accent: #8a2e22;
+  --accent-wash: #eadbd0;
+  --accent-contrast: #fff8f1;
+  --torch: #c4742c;
+  --pending: #914710;
+  --ok: #456249;
+  --ok-wash: #e4eadc;
+  --wash: #e9e1d2;
+  --shadow: #23190e29;
+  --backdrop: #22181155;
+  --font-display: 'Instrument Serif', 'Noto Serif TC', 'Noto Serif CJK TC', 'Noto Serif CJK SC', Georgia, serif;
+  --font-ui: 'Inter', 'Noto Sans TC', 'Noto Sans CJK TC', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --font-code: 'JetBrains Mono', 'Noto Sans TC', 'Noto Sans CJK TC', ui-monospace, monospace;
+  --xs: .75rem;
+  --sm: .8125rem;
+  --body: .875rem;
+  --lead: 1rem;
+  --section: 1.5rem;
+  --title: clamp(2.5rem, 3.45vw, 3.375rem);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 40px;
+  --radius: 3px;
+  --header-height: 62px;
+  --navigation: 196px;
+  --drawer: clamp(300px, 25.7vw, 404px);
+  --gutter: clamp(22px, 3.25vw, 54px);
+  --ease: cubic-bezier(.2,.85,.28,1);
+  --quick: 120ms;
+  --enter: 245ms;
+  --stamp: 160ms;
+}
+
+:root[data-theme='stone'] {
+  color-scheme: dark;
+  --paper: #15171a;
+  --side: #191c21;
+  --panel: #1c1f24;
+  --surface: #24272d;
+  --ink: #f0e7da;
+  --muted: #b8ada3;
+  --subtle: #afa599;
+  --line: #393d43;
+  --line-strong: #60626a;
+  --accent: #e09988;
+  --accent-wash: #382a2b;
+  --accent-contrast: #231717;
+  --torch: #c4742c;
+  --pending: #e9a363;
+  --ok: #a5c5a3;
+  --ok-wash: #27332c;
+  --wash: #282b32;
+  --shadow: #08090b70;
+  --backdrop: #07080bc4;
+}
+@media (max-width: 1180px) {
+  :root { --navigation: 162px; --drawer: 310px; }
+}
+@media (max-width: 1010px) {
+  :root { --navigation: 61px; --drawer: 285px; }
+}
+@media (max-width: 540px) {
+  :root { --navigation: 43px; --gutter: var(--space-3); --header-height: 52px; --title: 2.25rem; }
+}

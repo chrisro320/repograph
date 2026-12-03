@@ -1,0 +1,75 @@
+import type { AssetItem, AssetMeta, CleanupCandidate, DuplicateGroup, ProtectReason } from '@contract';
+import { fingerprints } from '../../../mock/snapshot/cleanup';
+import { assets, fileEdits, fileGeneration, missing, nodes, pathRefs, sourceOf } from './files';
+import { scan } from './hygieneData';
+import { comparePath } from './order';
+
+export const inboundIndex = new Map(Array.from(assets.keys(), path => [path, pathRefs(path).inbound]));
+let duplicateGeneration = -1;
+let groups: DuplicateGroup[] = [];
+let byPath = new Map<string, DuplicateGroup>();
+
+// Retain duplicate peers in the full scan even if they have no thumbnail in this gallery cohort.
+export function duplicateIndex() {
+  if (duplicateGeneration !== fileGeneration) {
+    groups = scan.duplicates;
+    if (fileEdits.size) {
+      const copies = new Map(groups.map(group => [group.hash, { size: group.size, paths: new Set(group.paths) }]));
+      for (const [path, asset] of assets) {
+        const hash = fingerprints[path];
+        if (!copies.has(hash)) copies.set(hash, { size: asset.size, paths: new Set([path]) });
+      }
+      for (const [path, source] of fileEdits) {
+        copies.get(fingerprints[path])?.paths.delete(path);
+        if (source !== null) copies.get(fingerprints[source])?.paths.add(path);
+      }
+      groups = [];
+      for (const [hash, { size, paths }] of copies) {
+        if (paths.size > 1) groups.push({ hash, size, paths: [...paths].sort(comparePath), wasted: size * (paths.size - 1) });
+      }
+      groups.sort((a, b) => b.wasted - a.wasted || comparePath(a.hash, b.hash));
+    }
+    byPath = new Map(groups.flatMap(group => group.paths.map(path => [path, group] as const)));
+    duplicateGeneration = fileGeneration;
+  }
+  return { groups, byPath };
+}
+
+/** Source-derived zone and §Usage facts stay at the path; review and Steam disclosure live in the catalog. */
+export function protection(asset: AssetItem, meta?: AssetMeta, proposed?: AssetMeta): ProtectReason[] {
+  const reasons: ProtectReason[] = [];
+  if (asset.protect.includes('used')) reasons.push('used');
+  if (meta?.status === 'approved' || proposed?.status === 'approved') reasons.push('approved');
+  if (meta?.provenance?.steam_ai_disclose || proposed?.provenance?.steam_ai_disclose) reasons.push('steam_disclosed');
+  if (asset.protect.includes('protected_zone')) reasons.push('protected_zone');
+  return reasons;
+}
+
+export function assetItem(asset: AssetItem, entry: AssetMeta | undefined, ready: boolean): AssetItem {
+  const source = sourceOf(asset.path) ?? missing(asset.path);
+  const content = assets.get(source)!;
+  return { ...asset, size: content.size, width: content.width, height: content.height, mtime: content.mtime,
+    status: entry?.status ?? 'unreviewed', category: entry?.category ?? asset.category, tags: entry?.tags ?? [],
+    cleanup: entry?.cleanup ?? null, has_provenance: entry?.provenance != null, protect: protection(asset, entry),
+    dup_group: ready ? duplicateIndex().byPath.get(asset.path)?.hash ?? null : null, inbound: inboundIndex.get(asset.path)!.length };
+}
+
+export function candidate(path: string, entry: AssetMeta): CleanupCandidate {
+  const node = nodes.get(path) ?? missing(path);
+  const asset = assets.get(path) ?? missing(path);
+  const reasons = protection(asset, entry);
+  const sidecars = ['.import', '.uid'].map(suffix => path + suffix).filter(p => nodes.get(p)?.type === 'file');
+  const duplicates = duplicateIndex().byPath.get(path)?.paths.filter(p => p !== path) ?? [];
+  const inbound = inboundIndex.get(path)!;
+  const viaDir = inbound.some(hit => hit.match === 'via_dir');
+  const ephemeralOnly = !reasons.includes('used') && inbound.some(hit => hit.match === 'exact');
+  const tracked = node.git === 'tracked';
+  const notes: string[] = [];
+  if (duplicates.length) notes.push(`另有 ${duplicates.length} 份相同內容。`);
+  if (viaDir) notes.push('有引用指向上層資料夾。');
+  if (ephemeralOnly) notes.push('只有過程檔直接提到這份素材。');
+  notes.push(tracked ? 'Git 歷史保留一份副本。' : '不在 Git 中，永久清除後無法從版本紀錄救回。');
+  return { path, size: sidecars.reduce((size, p) => size + nodes.get(p)!.size, node.size), kind: asset.kind,
+    zone: node.zone, role: node.role, git: node.git, sha256: fingerprints[sourceOf(path)!], sidecars, duplicates,
+    risk: reasons.length ? 'protected' : viaDir || ephemeralOnly || (!tracked && !duplicates.length) ? 'review' : 'safe', reasons, notes };
+}

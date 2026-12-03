@@ -1,0 +1,51 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { FileImage, FileVideo } from 'lucide-react';
+import type { FileKind, TextFile } from '@contract';
+import { fileUrl, thumbUrl } from '../api';
+import { Empty, Loading } from '../design/ui';
+import './previews.css';
+
+const ModelPreview = lazy(() => import('./ModelPreview'));
+
+export function CodePreview({ text, line }: { text: TextFile; line: number | null }) {
+  const marked = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    marked.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [line, text.path]);
+  return <pre className="code-preview"><code>{text.content.split('\n').map((content, i) => <span key={i} className="code-line"
+    ref={i + 1 === line ? marked : undefined} data-marked={i + 1 === line || undefined}>
+    <span className="line-number" aria-hidden="true">{i + 1}</span><span>{content}</span>
+  </span>)}</code></pre>;
+}
+
+type MediaProps = { path: string; w?: number } & (
+  { kind: FileKind; mtime: string } | { kind: Exclude<FileKind, 'image'>; mtime?: never }
+);
+
+export function MediaPreview({ path, kind, w = 640, mtime }: MediaProps) {
+  if (kind === 'image') {
+    const src = thumbUrl(path, w, mtime);
+    return <PreviewImage key={src} path={path} src={src} />;
+  }
+  if (kind === 'video') return <video className="media-preview" key={path} controls preload="metadata" src={fileUrl(path)} aria-label={path} />;
+  if (kind === 'audio') return <audio className="audio-preview" key={path} controls preload="metadata" src={fileUrl(path)} aria-label={path} />;
+  if (kind === 'model' && /\.(glb|gltf)$/i.test(path)) {
+    const url = fileUrl(path);
+    return <Suspense fallback={<Loading>載入模型檢視器…</Loading>}><ModelPreview key={url} src={url} /></Suspense>;
+  }
+  return <Empty title="沒有適用的預覽" />;
+}
+
+function PreviewImage({ path, src }: { path: string; src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <div className="media-missing"><FileImage size={24} aria-hidden="true" />無法載入圖片</div>;
+  return <img className="media-preview" src={src} alt={path.split('/').at(-1) ?? path} onError={() => setFailed(true)} />;
+}
+
+export function ContactImage({ path, kind, mtime, w = 320 }: { path: string; kind: 'image' | 'video'; mtime: string; w?: number }) {
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const src = thumbUrl(path, w, mtime);
+  const Icon = kind === 'video' ? FileVideo : FileImage;
+  return failedSrc === src ? <span className="contact-missing"><Icon size={24} aria-hidden="true" /></span>
+    : <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(src)} />;
+}

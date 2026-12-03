@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { assets } from '../mock/snapshot/files';
+import { api, thumbUrl } from '../src/api';
+
+// A static import would load the CSS before this Node-only renderer hook is registered.
+const css = registerHooks({ load(url, context, next) {
+  return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
+} });
+const { TreeImagePreview } = await import('../src/features/tree/TreeImagePreview');
+css.deregister();
+
+const image = assets.find(asset => asset.kind === 'image')!;
+
+test('Tree image previews use the selected asset version in the immutable thumbnail URL', () => {
+  const afterRescan = new Date(Date.parse(image.mtime) + 1000).toISOString();
+  const urls = [image.mtime, afterRescan].map(mtime => {
+    const html = renderToStaticMarkup(createElement(TreeImagePreview, {
+      resource: { state: 'ready', data: { path: image.path, mtime } }, retry: assert.fail,
+    }));
+    const match = html.match(/<img\b[^>]*\bsrc="([^"]+)"/);
+    assert.ok(match, 'expected the image preview to render');
+    const url = new URL(match[1].replaceAll('&amp;', '&'), 'http://localhost');
+    assert.equal(url.searchParams.get('path'), image.path);
+    assert.equal(url.searchParams.get('w'), '640');
+    assert.equal(url.searchParams.get('v'), mtime);
+    return url.href;
+  });
+  assert.notEqual(urls[0], urls[1]);
+});
+
+test('Tree does not emit an image URL while the asset version is loading', () => {
+  const html = renderToStaticMarkup(createElement(TreeImagePreview, { resource: { state: 'loading' }, retry: assert.fail }));
+  assert.doesNotMatch(html, /<img\b/);
+});
+
+test('neither public thumbnail entry point can emit an unversioned URL', () => {
+  for (const build of [api.thumbUrl, thumbUrl]) {
+    // Reflect supplies a real JavaScript caller without weakening the TypeScript client.
+    assert.throws(() => Reflect.apply(build, undefined, [image.path, 640]));
+    assert.throws(() => build(image.path, 640, ''));
+  }
+});

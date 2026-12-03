@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { BulkAssetPatch, BulkAssetResult, WriteResult } from '@contract';
+import { RequestError } from '../src/api';
+import { readQuery } from '../src/features/assets/galleryQuery';
+import { GallerySelection, watchSelectionScope } from '../src/features/assets/gallerySelection';
+
+type Client = ConstructorParameters<typeof GallerySelection>[0];
+const unexpected = () => assert.fail('selection must not perform implicit I/O');
+function session(methods: Partial<Client> = {}, route = () => '#/assets') {
+  const selection = new GallerySelection({ collectAssetPaths: unexpected, patchAssets: unexpected, ...methods }, route);
+  selection.enter('r1');
+  return selection;
+}
+const picked = (selection: GallerySelection) => [...(selection.snapshot().draft?.paths ?? [])];
+const rows = (...paths: string[]) => paths.map(path => ({ path }));
+
+test('click toggles; Shift adds the inclusive range in wall order across appended pages in either direction', () => {
+  const order = Array.from({ length: 372 }, (_, i) => ({ path: `art/frame-${372 - i}.png` }));
+  const s = session();
+  s.toggle(order.slice(0, 120), 4, false);
+  s.toggle(order, 364, true);
+  assert.deepEqual(picked(s), order.slice(4, 365).map(item => item.path));
+  s.toggle(order, 364, true);
+  assert.equal(picked(s).length, 361, 'overlapping ranges never duplicate paths');
+  s.toggle(order, 180, false);
+  assert.ok(!s.snapshot().draft?.paths.has(order[180].path));
+  s.clear();
+  s.toggle(order, 300, false);
+  s.toggle(order, 110, true);
+  assert.deepEqual(s.snapshot().draft?.paths, new Set(order.slice(110, 301).map(item => item.path)));
+  s.clear();
+  s.toggle(order, 115, true);
+  assert.deepEqual(picked(s), [order[115].path], 'clear removes the old range anchor');
+  s.reset();
+  assert.equal(s.snapshot().draft, null);
+});
+
+test('all 3,672 upstream paths stay in sort order; local orphan membership can narrow but never widen the query', async () => {
+  const query = readQuery(new URLSearchParams('kind=image&zone=lab&status=draft,planned&category=霧&ref=orphan&q=study&sort=-size'));
+  const upstream = Array.from({ length: 3672 }, (_, i) => `lab/study-${3672 - i}.png`);
+  const groups = new Map(upstream.map((path, i) => [path, i % 3 ? 'indirect' as const : 'silent' as const]));
+  groups.set('outside-query/other-zone.png', 'silent');
+  groups.set('lab/planned-demand-only.png', 'silent');
+  let calls = 0;
+  const s = session({ collectAssetPaths: async (actual, signal) => {
+    calls++;
+    assert.deepEqual(actual, query);
+    assert.ok(!signal.aborted);
+    return [...upstream, upstream[0]];
+  } });
+  await s.collect(query, null, groups);
+  assert.deepEqual(picked(s), upstream);
+  await s.collect(query, 'silent', groups);
+  assert.deepEqual(picked(s), upstream.filter(path => groups.get(path) === 'silent'));
+  await s.collect(query, 'indirect', groups);
+  assert.deepEqual(picked(s), upstream.filter(path => groups.get(path) === 'indirect'));
+  s.clear();
+  await s.collect(query, 'silent', null);
+  await s.collect({ status: ['planned'] }, null, null);
+  assert.deepEqual(picked(s), []);
+  assert.equal(calls, 3, 'unresolved orphan membership and demand-only views collect nothing');
+});
+
+test('history, filter/scan teardown, revision change and clear abort collection; late responses cannot repopulate a new selection', async () => {
+  for (const boundary of ['hashchange', 'popstate', 'teardown', 'catalog', 'clear'] as const) {
+    const nav = new EventTarget();
+    const answer = Promise.withResolvers<string[]>();
+    let signal!: AbortSignal;
+    const s = session({ collectAssetPaths: (_, current) => { signal = current; return answer.promise; } });
+    const leave = watchSelectionScope(s, nav);
+    const pending = s.collect({}, null, null);
+    if (boundary === 'teardown') leave();
+    else if (boundary === 'catalog') s.observeRevision('r2');
+    else if (boundary === 'clear') s.clear();
+    else nav.dispatchEvent(new Event(boundary)); // Back/Forward can return to exactly the old hash.
+    assert.ok(signal.aborted, boundary);
+    s.enter('r2');
+    s.toggle(rows('new.png'), 0, false);
+    answer.resolve(['old-scan.png']);
+    await pending;
+    assert.deepEqual(picked(s), ['new.png'], boundary);
+    leave();
+  }
+});
+
+test('no write on read-only, stale revision, or a changed href before hashchange delivery', async () => {
+  let route = '#/assets?sort=path';
+  const s = session({}, () => route);
+  s.toggle(rows('art/a.png'), 0, false);
+  await s.submit(false, 'r1');
+  assert.deepEqual(picked(s), ['art/a.png']);
+  await s.submit(true, 'r2');
+  assert.equal(s.snapshot().draft, null);
+  assert.equal(s.snapshot().notice?.kind, 'stale');
+  s.enter('r2'); s.toggle(rows('art/b.png'), 0, false);
+  route = '#/assets?sort=-path';
+  await s.submit(true, 'r2');
+  assert.equal(s.snapshot().draft, null);
+});
+
+test('one intentional mixed PATCH pins the selection revision, submits locked paths, and keeps the full server receipt across refresh', async () => {
+  const writes: Array<[BulkAssetPatch, string | undefined]> = [];
+  const response = Promise.withResolvers<WriteResult<BulkAssetResult>>();
+  const s = session({ patchAssets: (payload, revision) => {
+    writes.push([payload, revision]);
+    return response.promise;
+  } });
+  const files = rows('draft.png', 'protected.png', 'also-protected.png');
+  s.toggle(files, 0, false); s.toggle(files, 2, true);
+  const first = s.submit(true, 'r1');
+  await s.submit(true, 'r1'); // a double press must not produce two PATCHes
+  s.clear(); // can't cancel a dispatched write
+  s.observeRevision(null); s.observeRevision('r2'); // PATCH invalidates observers before returning
+  assert.deepEqual(writes, [[{ paths: files.map(row => row.path), patch: { cleanup: 'to_clean' } }, 'r1']]);
+  const item: BulkAssetResult = { updated: ['draft.png'], rejected: [
+    { path: 'protected.png', reasons: ['used', 'approved'] }, { path: 'also-protected.png', reasons: ['steam_disclosed', 'protected_zone'] },
+  ] };
+  response.resolve({ revision: 'r2', item }); await first;
+  s.observeRevision('r2');
+  assert.equal(s.snapshot().draft, null);
+  assert.deepEqual(s.snapshot().notice, { kind: 'result', result: item });
+});
+
+test('409 discards the selection and its anchor; refreshing the revision never replays the write', async () => {
+  let calls = 0;
+  const s = session({ patchAssets: async () => { calls++; throw new RequestError(409, 'conflict', 'revision changed'); } });
+  s.toggle(rows('old.png'), 0, false);
+  await s.submit(true, 'r1');
+  assert.equal(s.snapshot().draft, null);
+  assert.equal(s.snapshot().notice?.kind, 'stale');
+  s.observeRevision('r2'); await s.submit(true, 'r2');
+  s.enter('r2'); await s.submit(true, 'r2');
+  assert.deepEqual(picked(s), []);
+  assert.equal(calls, 1);
+});
