@@ -132,10 +132,10 @@ export interface ZoneSummary {
 
 export interface Health {
   hygiene_state: JobState; // fields below are null until "ready"
-  broken_refs: number;
+  broken_refs: number; // non-noise sources only (BrokenRef.source_noise = false)
   duplicate_groups: number | null;
   duplicate_wasted_bytes: number | null;
-  orphan_assets: number;
+  orphan_assets: number; // non-noise media only (Orphan.noise = false)
   naming_violations: number;
   bloat: SizeEntry[]; // top 3 directories by bytes
 }
@@ -393,7 +393,7 @@ export interface Hygiene {
   duplicates: DuplicateGroup[]; // sorted by wasted desc; empty (0-byte) files are never duplicate candidates
   duplicate_wasted_bytes: number;
   orphans: Orphan[]; // media that are not "used" (API.md §Usage): no exact ref from a non-ephemeral source
-  broken: Ref[]; // broken refs
+  broken: BrokenRef[]; // all broken refs, noise sources included (UI hides them by default)
   naming: NamingViolation[];
 }
 
@@ -412,6 +412,12 @@ export interface Orphan {
   role: ZoneRole | null;
   via_dir: number; // folder-pointer refs covering it (target is an ancestor dir)
   ephemeral_refs: number; // exact refs from ephemeral sources only (task notes, build output)
+  noise: boolean; // the file is a noise path or in an ephemeral / ignore_by_default zone
+}
+
+export interface BrokenRef extends Ref {
+  source_zone: string | null;
+  source_noise: boolean; // source is a noise path or in an ephemeral / ignore_by_default zone
 }
 
 export interface NamingViolation {
