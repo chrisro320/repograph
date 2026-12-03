@@ -17,7 +17,7 @@
 - 理由：先產出內嵌路徑引用清單與健檢結果，日後由本地 Agent 憑清單分批重構。
 
 ## 模組邊界
-- 決定：Rust 拆成 Cargo workspace：`repograph-core`（設定、掃描、引用、健檢、清冊、Git、縮圖；不碰 HTTP／CLI）、`repograph-server`（路由與安全層）、`repograph`（CLI 執行檔），依賴只能往下；前端分 `app`／`api`／`design`／`shared`／`features/*`，功能之間只靠網址導覽與 `shared` 元件，只有 `api` 知道端點，由 lint 強制。細則見 `contract/API.md` 的 Module boundaries。
+- 決定：Rust 拆成 Cargo workspace：`repograph-core`（設定、掃描、引用、健檢、清冊、Git、縮圖；不碰 HTTP／CLI）、`repograph-server`（路由與安全層）、`repograph`（CLI 執行檔），依賴只能往下；前端分 `app`／`routes`／`api`／`design`／`shared`／`features/*`，沒有人能匯入 `app`，功能之間只靠 `routes` 網址導覽與 `shared` 元件，只有 `api` 知道端點，由 lint 涵蓋所有匯入形式強制。細則見 `contract/API.md` 的 Module boundaries。
 - 否決：單一 crate 靠慣例分模組、前端全域樣式與視圖互相 import。理由：使用者要求低耦合以利長期維護，邊界交給編譯器與 lint 守，而不是靠人記得。
 
 ## 資料契約

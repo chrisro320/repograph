@@ -33,15 +33,17 @@ Web (`web/src/`):
 
 | Folder | Owns | May import |
 |---|---|---|
-| `app/` | shell, routing, route/URL helpers, providers | everything below |
-| `api/` | the only code that knows endpoints: client interface, fetch + mock implementations, query hooks | `@contract` |
-| `design/` | tokens, themes, fonts, primitives (buttons, tags, size bars, stamp) | nothing app-specific |
-| `shared/` | cross-feature building blocks (file preview, media viewer, refs list, path link) | `api`, `design` |
-| `features/<name>/` | one folder per view or panel (overview, tree, assets, review, docs, git, hygiene), with its own components, hooks and styles | `api`, `design`, `shared`; never another feature |
+| `app/` | shell, view registry (lazy feature screens), providers, composition (e.g. review drawer into assets) | everything below |
+| `routes/` | view names, typed URL builders and the hash parser — no components | `@contract` types only |
+| `api/` | the only code that knows endpoints: client interface, fetch + mock implementations, observable query state and hooks, scan generation | `@contract` |
+| `design/` | tokens, themes, fonts, primitives (buttons, tags, size bars, stamp, dialog) | nothing project-specific |
+| `shared/` | cross-feature building blocks (file preview, media viewer, refs list, markdown) that take link/annotation policy from their caller | `api`, `design`, `routes` |
+| `features/<name>/` | one folder per view or panel (overview, tree, assets, review, docs, git, hygiene), with its own components, hooks, URL-state helpers and styles | `api`, `design`, `shared`, `routes`; never another feature, never `app` |
 
-- Features reach each other only by navigating to a URL built with `app` route helpers.
-- Styles: tokens in `design/`, every feature imports its own stylesheet; no feature rules in a global stylesheet.
-- `npm run lint` enforces the import rules (ESLint `no-restricted-imports` / `import/no-restricted-paths` zones) and runs with `typecheck`.
+- Dependencies point down only: nothing imports `app`; `routes` sits below features so navigation never creates an `app ↔ features` cycle. Adding a view = one feature folder + one registry line + one route name.
+- `@contract` type-only imports are allowed in every layer; runtime calls to the backend live only in `api`.
+- Styles: tokens in `design/`, every feature imports its own stylesheet and scopes its selectors under its root; no feature rules in a global or shared stylesheet.
+- `npm run lint` enforces these rules for every import form Vite accepts — static, `import type`, re-exports, dynamic `import()`, `import.meta.glob`, CSS `@import` — after resolving aliases, with allow/deny fixtures that keep the gate from silently weakening; it runs with `typecheck`.
 
 ## Scan model
 
