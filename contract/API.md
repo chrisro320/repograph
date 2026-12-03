@@ -175,7 +175,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 ### Thumbnails
 
 - `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate, resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size.
-- SVG: served as-is. Models, audio: `404`. Video: poster frame via `ffmpeg` when it is on `PATH`, else `404`; the UI falls back to a typed placeholder.
+- SVG and AVIF: served as-is (browsers render both; no native codec dependency in the binary). Models, audio: `404`. Video: poster frame via `ffmpeg` when it is on `PATH`, else `404`; the UI falls back to a typed placeholder.
 - Cache: `<cache_dir>/thumbs/<first 2 hex>/<sha256(path|size|mtime|w)>.<ext>`; `cache_dir` = `$XDG_CACHE_HOME/repograph/<repo-name>-<8 hex of sha256(repo_root)>` (default `~/.cache/…`). Generation runs on a bounded blocking pool (CPU count); concurrent requests for the same key share one job. Response `Cache-Control: private, max-age=31536000, immutable` because the key includes mtime/size (the UI appends `&v=<mtime>`).
 
 ### Errors
