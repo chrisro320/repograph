@@ -138,7 +138,7 @@ Format mismatches: during hygiene every media file's first bytes are checked aga
 
 - Default `<repo>/.repograph/catalog.json`; `--catalog <file>` overrides. A missing file reads as empty and is created on first write (parent dirs created).
 - `revision` = first 16 hex chars of sha256 of the file bytes (`"empty"` when absent). Write requests MAY send `If-Match: <revision>`; mismatch → `409 conflict` with the current revision in the message.
-- Writes: lock, re-read, apply, write to a temp file in the same dir, fsync, rename. Output is pretty JSON (2-space indent), object keys sorted, trailing newline; `planned` ordered by `created_at`.
+- Writes: lock, re-read, apply, write to a temp file in the same dir, fsync, rename. Output is pretty JSON (2-space indent), object keys sorted, trailing newline; `planned` ordered by `created_at`. A patch that changes nothing (every field already equal, for every path) does not write: `updated_at` and `revision` stay the same, so repeated clicks never cause `409`s for other clients.
 - Effective status of a media file: its `assets[path].status`, else `"unreviewed"`. Category: catalog value, else `category_rules`, else `null`.
 - A planned item is `fulfilled` when a file exists at `target_path`; its card links to that file. Producing the file does not move the planned entry automatically.
 

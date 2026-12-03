@@ -530,7 +530,7 @@ export interface BulkAssetPatch {
 }
 
 export interface BulkAssetResult {
-  updated: string[];
+  updated: string[]; // every accepted unique path, including ones that already had the patched values
   rejected: { path: string; reasons: ProtectReason[] }[]; // protected files refused for cleanup = "to_clean"
 }
 
