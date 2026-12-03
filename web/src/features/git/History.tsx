@@ -2,11 +2,11 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, FolderGit2, Gi
 import type { GitLog, GitSummary } from '@contract';
 import { useRead } from '../../api/hooks';
 import { Empty, PageHeading, Panel, PanelHeading } from '../../design/ui';
-import { fullDate, number, shortDate } from '../../shared/format';
+import { dayKey, fullDate, number, shortDate } from '../../shared/format';
 import { Delta, Pending, Unavailable, unavailable } from './GitState';
 import { gitHref, HISTORY_LIMIT, WORKTREE } from './gitRoutes';
 
-const clock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+const clock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 function Timeline({ data, skip, head }: { data: GitLog; skip: number; head?: string }) {
   return <><header className="git-section-title"><h2>提交時間軸</h2>{data.commits.length > 0 &&
@@ -14,11 +14,11 @@ function Timeline({ data, skip, head }: { data: GitLog; skip: number; head?: str
     {data.commits.length === 0 ? <Empty title={skip ? '這一頁沒有提交' : '尚未建立提交'}>
       {skip ? <a className="arrow-link" href={gitHref()}>回到最新提交</a> : '建立首次提交後，就能在這裡追溯檔案的變更。'}</Empty> :
       <ol className="git-timeline">{data.commits.map((c, i) => {
-        const day = c.date.slice(0, 10), time = new Date(c.date);
+        const day = dayKey(c.date), time = new Date(c.date);
         return <li key={c.sha}>
-          {day !== data.commits[i - 1]?.date.slice(0, 10) && <h3 className="git-day"><time dateTime={day}>{shortDate.format(time)}</time></h3>}
+          {(i === 0 || day !== dayKey(data.commits[i - 1].date)) && <h3 className="git-day"><time dateTime={day}>{shortDate.format(time)}</time></h3>}
           <a data-git="commit" data-sha={c.sha} href={gitHref({ rev: c.sha, skip })} className="git-entry">
-            <time className="git-time" dateTime={c.date} title={`${fullDate.format(time)} UTC`}>{clock.format(time)}</time>
+            <time className="git-time" dateTime={c.date} title={fullDate.format(time)}>{clock.format(time)}</time>
             <span className="git-entry-body"><strong>{c.subject || '（沒有提交標題）'}</strong><span className="git-entry-meta">
               <code>{c.short}</code>{c.sha === head && <span className="git-head-tag">HEAD</span>}<span>{c.author}</span>
               <span>{number.format(c.files_changed)} 個檔案</span><Delta added={c.insertions} deleted={c.deletions} /></span></span>
@@ -42,7 +42,7 @@ function BranchInfo({ summary, skip }: { summary: GitSummary; skip: number }) {
     <section className="git-tip"><div className="kicker">目前版本 / HEAD</div>{head ? <>
       <a className="git-tip-link" href={gitHref({ rev: head.sha, skip })}><GitCommitHorizontal size={16} aria-hidden="true" /><code title={head.sha}>{head.short}</code>
         <ArrowRight size={15} aria-hidden="true" /></a><h3>{head.subject || '（沒有提交標題）'}</h3>
-      <p className="git-notes">{head.author} · <time dateTime={head.date}>{fullDate.format(new Date(head.date))} UTC</time></p>
+      <p className="git-notes">{head.author} · <time dateTime={head.date}>{fullDate.format(new Date(head.date))}</time></p>
     </> : <p className="git-notes">儲存庫尚無提交，HEAD 未指向任何版本。</p>}</section>
   </>;
 }

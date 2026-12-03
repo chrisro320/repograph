@@ -16,7 +16,7 @@ import { TextDiff } from './TextDiff';
 function CommitNotes({ commit, skip }: { commit: CommitDetail; skip: number }) {
   return <><PanelHeading kicker="提交詳情">{commit.subject || '（沒有提交標題）'}</PanelHeading>
     <p className="git-commit-id"><GitCommitHorizontal size={17} aria-hidden="true" /><code title={commit.sha}>{commit.short}</code></p>
-    <p className="git-notes">{commit.author} · <time dateTime={commit.date}>{fullDate.format(new Date(commit.date))} UTC</time></p>
+    <p className="git-notes">{commit.author} · <time dateTime={commit.date}>{fullDate.format(new Date(commit.date))}</time></p>
     <div className="git-totals"><span>{number.format(commit.files_changed)} 個變更檔案
       {commit.files.length < commit.files_changed && `（清單列出 ${number.format(commit.files.length)} 個）`}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
     <details className="git-details"><summary>提交紀錄</summary><code className="git-full-sha">{commit.sha}</code>

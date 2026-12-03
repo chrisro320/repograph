@@ -16,7 +16,8 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
   }, [text]);
   const enabled = !!(open && query);
   const docResult = useRead('docs', enabled ? [] : null);
-  const assetResult = useRead('assets', enabled ? [{ q: query, limit: 8 }] : null);
+  // Quick results skip process files and third-party code; the gallery link below searches everything.
+  const assetResult = useRead('assets', enabled ? [{ q: query, include_noise: false, limit: 8 }] : null);
   const needle = query.toLocaleLowerCase();
   const docs = docResult.resource.state === 'ready' ? docResult.resource.data.docs.filter(doc =>
     `${doc.title} ${doc.path}`.toLocaleLowerCase().includes(needle)).slice(0, 6) : [];
@@ -41,6 +42,9 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
           {assets.map(asset => <a className="search-result" key={asset.path} onClick={onClose} href={href('assets', { path: asset.path })}>
             <FileImage size={17} aria-hidden="true" /><span>{asset.name}<code>{asset.path}</code></span><ArrowRight size={15} aria-hidden="true" />
           </a>)}
+          {assets.length > 0 && <a className="search-result" onClick={onClose} href={href('assets', { q: query })}>
+            <FileImage size={17} aria-hidden="true" /><span>在資產畫廊查看全部結果<code>含過程檔與第三方</code></span><ArrowRight size={15} aria-hidden="true" />
+          </a>}
         </>}
       {typed && (looksLikePath || noMatches) && <a className="search-result" href={href('tree', { path: typed.replace(/^\.\//, '').replace(/\/$/, '') })} onClick={onClose}>
         <FolderTree size={18} aria-hidden="true" /><span>前往完整路徑<code>{typed}</code></span><ArrowRight size={16} aria-hidden="true" />

@@ -10,6 +10,7 @@ import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, VolumeBar 
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
 import { bytes, kinds, number } from '../../shared/format';
+import { zoneLabel } from '../../shared/zones';
 import { href } from '../../routes';
 import { TreeImagePreview } from './TreeImagePreview';
 import './tree.css';
@@ -39,9 +40,10 @@ export default function Tree({ params }: { params: URLSearchParams }) {
   const { labels, nestedZones } = useMemo(() => {
     const labels = new Map<string, string>();
     const nestedZones = new Map<string, Set<string>>();
-    for (const { id, label, paths } of zones ?? []) {
-      labels.set(id, label);
-      for (const path of paths) {
+    for (const zone of zones ?? []) {
+      const label = zoneLabel(zone);
+      labels.set(zone.id, label);
+      for (const path of zone.paths) {
         for (let ancestor = parentPath(path); ancestor; ancestor = parentPath(ancestor)) {
           const names = nestedZones.get(ancestor) ?? new Set<string>();
           names.add(label);
@@ -71,7 +73,7 @@ export default function Tree({ params }: { params: URLSearchParams }) {
           <a href={link(location.slice(0, i + 1).join('/'))} aria-current={i === location.length - 1 ? 'page' : undefined}>{part}</a></span>)}
       </nav>
       {zoneMeta && <div className="tree-zone">
-        <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneMeta.label}</strong><span>{number.format(zoneMeta.files)} 個檔案 / {bytes(zoneMeta.bytes)}</span></div>
+        <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneLabel(zoneMeta)}</strong><span>{number.format(zoneMeta.files)} 個檔案 / {bytes(zoneMeta.bytes)}</span></div>
         {zoneMeta.files > 0 && zoneMeta.paths.length > 1 && <nav className="zone-prefixes" aria-label="分區路徑">
           {zoneMeta.paths.map(path => <a key={path} href={href('tree', { path, zone, noise: includeNoise ? 1 : null })}
             aria-current={isUnder(selected, path) ? 'location' : undefined}>{path}</a>)}

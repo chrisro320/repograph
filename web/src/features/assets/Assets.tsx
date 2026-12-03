@@ -8,6 +8,7 @@ import { Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/u
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
+import { zoneLabel } from '../../shared/zones';
 import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
@@ -99,7 +100,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {showFilters && <div className="gallery-filters" id="gallery-filters">
         <FilterSelect name="status" label="審閱狀態" all="所有狀態" value={query.status?.join(',') ?? ''} choices={statusOptions} />
         <FilterSelect name="kind" label="媒體種類" all="所有種類" value={query.kind?.join(',') ?? ''} choices={kindOptions} />
-        <FilterSelect name="zone" label="分區" all="所有分區" value={query.zone?.join(',') ?? ''} choices={Object.fromEntries(zones.map(zone => [zone.id, zone.label]))} />
+        <FilterSelect name="zone" label="分區" all="所有分區" value={query.zone?.join(',') ?? ''} choices={Object.fromEntries(zones.map(zone => [zone.id, zoneLabel(zone)]))} />
         <FilterText name="category" initial={query.category?.join(',') ?? ''} options={allCategories} />
         <FilterSelect name="ref" label="使用情況" all="所有引用" value={query.ref?.join(',') ?? ''} choices={refOptions} />
         <FilterSelect name="cleanup" label="整理標記" all="所有標記" value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />

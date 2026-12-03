@@ -164,7 +164,12 @@ impl RefIndex {
                 }
             }
         }
-        inbound.sort_unstable_by_key(|r| (&r.reference.from, r.reference.line, r.reference.col));
+        // Formal sources first: process files and third-party code would otherwise bury them (`.tasks` sorts early).
+        inbound.sort_by_cached_key(|hit| {
+            let r = hit.reference;
+            let noise = repo.file(&r.from).is_some_and(|f| f.noise);
+            (noise, &r.from, r.line, r.col)
+        });
         let outbound = if ty == TargetType::Dir && !path.is_empty() {
             let prefix = format!("{path}/");
             let i = self

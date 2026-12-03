@@ -27,7 +27,7 @@ const empty = (state: JobState): Hygiene => ({
 
 // Rendering just the section keeps this check independent of the transport, scan timers and shell.
 function render(screen: typeof Broken, report: Hygiene, hash: string) {
-  return renderToStaticMarkup(createElement(screen, { report, route: route(hash), header: null }));
+  return renderToStaticMarkup(createElement(screen, { report, route: route(hash), header: null, zones: new Map() }));
 }
 
 test('the real scan keeps the same byte totals, group membership and diagnostic headline eligibility', t => {

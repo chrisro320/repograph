@@ -19,7 +19,7 @@ function BatchFiles({ batch, enabled, restore, requestPurge }: { batch: TrashBat
   const restored = useMemo(() => new Set(batch.restored), [batch]);
   const remaining = batch.items.length - restored.size;
   return <article className="cleanup-batch" data-cleanup-batch={batch.id}>
-    <div className="kicker">批次明細 / <time dateTime={batch.created_at}>{fullDate.format(new Date(batch.created_at))} UTC</time></div>
+    <div className="kicker">批次明細 / <time dateTime={batch.created_at}>{fullDate.format(new Date(batch.created_at))}</time></div>
     <h2>{batch.reason || '未填寫批次備註'}</h2><code className="cleanup-batch-id">{batch.id}</code>
     <div className="cleanup-batch-actions"><Button className="primary" data-cleanup="restore-batch" disabled={!enabled || !remaining} onClick={() => restore()}>
       <RotateCcw size={16} aria-hidden="true" />整批還原</Button>
@@ -66,7 +66,7 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
       <small>{number.format(batches.length)} 個批次 · 最新在前</small></div>
       {batches.length > 0 && <nav aria-label="選擇回收批次"><Pages items={batches} label="回收批次">{page => <ol className="cleanup-batch-index">
         {page.map(entry => <li key={entry.id}><a data-cleanup-select={entry.id} aria-current={entry.id === batch?.id ? 'page' : undefined}
-          href={href('cleanup', { tab: 'trash', batch: entry.id })}><time dateTime={entry.created_at}>{fullDate.format(new Date(entry.created_at))} UTC</time>
+          href={href('cleanup', { tab: 'trash', batch: entry.id })}><time dateTime={entry.created_at}>{fullDate.format(new Date(entry.created_at))}</time>
           <b>{entry.reason || '未填寫批次備註'}</b><code>{entry.id}</code><span>共 {number.format(entry.items.length)} 件 · 尚存 {bytes(entry.bytes)}</span></a></li>)}
       </ol>}</Pages></nav>}
       <p className="cleanup-fine">回收區保留原路徑與檔案指紋。永久清除前必須輸入完整批次編號。</p></> :

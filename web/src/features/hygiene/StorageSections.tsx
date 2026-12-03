@@ -4,6 +4,7 @@ import { Empty, PanelHeading, VolumeBar } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, number } from '../../shared/format';
 import { RoleLabel } from '../../shared/ui';
+import { zoneName } from '../../shared/zones';
 import { DetailHeading, exactBytes, Facts, PathHeading, PathLabel, PathLinks } from './evidence';
 import { DETAIL_SIZE, paginate } from './model';
 import { Pager, RadarSection } from './RadarSection';
@@ -12,7 +13,7 @@ import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
 export function Hotspots(props: SectionProps) {
-  const { hotspots } = props.report;
+  const { report: { hotspots }, zones } = props;
   const ranked = useMemo(() => [...hotspots].sort((a, b) => b.bytes - a.bytes), [hotspots]);
   return <RadarSection {...props} items={ranked} identify={item => item.path} title="目錄體積排行" count={`${number.format(ranked.length)} 個目錄`}
     columns={['目錄路徑', '檔案數', '相對體積']} empty="沒有體積熱區"
@@ -21,7 +22,7 @@ export function Hotspots(props: SectionProps) {
     detail={item => <><PathHeading label="體積熱區" path={item.path} />
       <Facts entries={[
         ['目錄體積', <><strong>{bytes(item.bytes)}</strong><small>{exactBytes(item.bytes)}</small></>], ['包含檔案', `${number.format(item.files)} 個檔案`],
-        ['所屬分區', item.zone ? <code>{item.zone}</code> : '未分區'], ['角色', item.role ? <RoleLabel role={item.role} /> : '未指定'],
+        ['所屬分區', zoneName(zones, item.zone)], ['角色', item.role ? <RoleLabel role={item.role} /> : '未指定'],
       ]} />
       <PathLinks path={item.path} noise={item.role === 'ephemeral'} />
       <DetailHeading>如何閱讀體積條</DetailHeading><p className="radar-panel-note">以最大目錄為基準，使用平方根刻度比較大小。目錄體積已包含子目錄，父層與子層不可相加。</p>

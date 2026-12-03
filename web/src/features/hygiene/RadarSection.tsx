@@ -8,7 +8,7 @@ import { selectPage } from './model';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
-export interface SectionProps { header: ReactNode; report: Hygiene; route: RadarRoute }
+export interface SectionProps { header: ReactNode; report: Hygiene; route: RadarRoute; zones: ReadonlyMap<string, string> }
 
 interface PagerProps { page: number; pages: number; label: string; link: (page: number) => string }
 export function Pager({ page, pages, label, link }: PagerProps) {

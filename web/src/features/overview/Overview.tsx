@@ -7,6 +7,7 @@ import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, VolumeBar 
 import { Failure, RoleLabel } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { bytes, number } from '../../shared/format';
+import { UNZONED, zoneLabel } from '../../shared/zones';
 import { href } from '../../routes';
 import './overview.css';
 
@@ -37,9 +38,8 @@ export default function Overview({ meta }: { meta: Meta }) {
           const to = href('tree', { path: zone.files ? zone.paths[0] : undefined, zone: zone.id, noise: zone.role === 'ephemeral' || zone.agent_policy === 'ignore_by_default' ? 1 : undefined });
           return <a key={zone.id} href={to} className="toc-row" style={{ '--row-delay': `${Math.min(index, 9) * 23}ms` } as CSSProperties}>
             <span className="toc-primary"><span className="toc-number">{`${index + 1}`.padStart(2, '0')}</span><span>
-              <span className="toc-name">{zone.label}</span>
-              {zone.description && <span className="toc-desc">{zone.description}</span>}
-              {!zone.paths.length && !zone.description && <span className="toc-desc">不屬於其他分區的檔案</span>}
+              <span className="toc-name">{zoneLabel(zone)}</span>
+              {zone.id === UNZONED ? <span className="toc-desc">不屬於其他分區的檔案</span> : zone.description && <span className="toc-desc">{zone.description}</span>}
             </span></span>
             <RoleLabel role={zone.role} />
             <span className="toc-size"><span>{bytes(zone.bytes)}</span><VolumeBar size={zone.bytes} max={max} /></span>

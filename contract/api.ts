@@ -218,7 +218,7 @@ export interface RefHit extends Ref {
 export interface RefsResponse {
   path: string;
   type: "file" | "dir" | "missing";
-  inbound: RefHit[]; // sorted by from, line
+  inbound: RefHit[]; // sources outside noise first, then by from, line
   outbound: Ref[]; // refs written in the file (dir: in any file inside it)
 }
 

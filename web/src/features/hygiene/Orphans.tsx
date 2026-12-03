@@ -5,6 +5,7 @@ import { Empty, Loading } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, kinds, number, refMatches } from '../../shared/format';
 import { Failure, RoleLabel } from '../../shared/ui';
+import { zoneName } from '../../shared/zones';
 import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
 import { DETAIL_SIZE, paginate, partitionOrphans } from './model';
 import { Pager, RadarSection } from './RadarSection';
@@ -15,7 +16,7 @@ import type { RadarRoute } from './route';
 const labels = { silent: '完全無引用', indirect: '僅被資料夾或過程檔提到' } as const;
 
 export function Orphans(props: SectionProps) {
-  const { report, route } = props;
+  const { report, route, zones } = props;
   const groups = useMemo(() => partitionOrphans(report.orphans, route.noise), [report.orphans, route.noise]);
   return <RadarSection {...props} items={groups[route.orphan]} identify={item => item.path} title="孤立素材"
     count={`${number.format(groups.silent.length + groups.indirect.length)} 件素材`} columns={['素材路徑', '引用線索', '檔案大小']} empty={`目前範圍沒有「${labels[route.orphan]}」的素材`}
@@ -27,16 +28,16 @@ export function Orphans(props: SectionProps) {
     row={item => <><PathLabel path={item.path} noise={item.noise} />
       <span className="radar-meta radar-mentions">資料夾 {number.format(item.via_dir)} 筆<small>過程檔 {number.format(item.ephemeral_refs)} 筆</small></span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}
-    detail={(item, current) => <OrphanEvidence item={item} route={current} />} />;
+    detail={(item, current) => <OrphanEvidence item={item} route={current} zones={zones} />} />;
 }
 
-function OrphanEvidence({ item, route }: { item: Orphan; route: RadarRoute }) {
+function OrphanEvidence({ item, route, zones }: { item: Orphan; route: RadarRoute; zones: ReadonlyMap<string, string> }) {
   const indirect = item.via_dir > 0 || item.ephemeral_refs > 0;
   return <><PathHeading label="孤立素材" path={item.path} />
     <Facts entries={[
       ['使用情況', labels[indirect ? 'indirect' : 'silent']], ['資料夾指向', `${number.format(item.via_dir)} 筆`], ['過程檔直接引用', `${number.format(item.ephemeral_refs)} 筆`],
       ['素材類型', kinds[item.kind]], ['檔案大小', <><strong>{bytes(item.size)}</strong><small>{exactBytes(item.size)}</small></>],
-      ['所屬分區', <code>{item.zone ?? '未分區'}</code>], ['角色', item.role ? <RoleLabel role={item.role} /> : '未指定'],
+      ['所屬分區', zoneName(zones, item.zone)], ['角色', item.role ? <RoleLabel role={item.role} /> : '未指定'],
       ['檔案範圍', item.noise ? '過程檔、第三方或預設隱藏' : '一般素材'],
     ]} />
     <PathLinks path={item.path} noise={item.noise} asset />

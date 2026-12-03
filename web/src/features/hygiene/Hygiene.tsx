@@ -1,9 +1,11 @@
+import { useMemo } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { Meta } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { Button, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { Failure } from '../../shared/ui';
+import { zoneLabels } from '../../shared/zones';
 import { Broken, Formats, Naming } from './IssueSections';
 import { jobProgress } from './model';
 import { Orphans } from './Orphans';
@@ -17,6 +19,9 @@ const sectionKeys = Object.keys(sections) as Section[];
 
 export default function Hygiene({ params, meta }: { params: URLSearchParams; meta: Meta }) {
   const { resource, retry } = useRead('hygiene', []);
+  const overview = useRead('overview', []);
+  const zoneList = overview.resource.state === 'ready' ? overview.resource.data.zones : undefined;
+  const zones = useMemo(() => zoneLabels(zoneList ?? []), [zoneList]);
   const { rescan, rescanning } = useRescan();
   const route = readRoute(params);
   const progress = jobProgress(resource.state === 'ready' ? resource.data.progress : undefined, meta.hygiene);
@@ -31,7 +36,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}
   </>;
   return <div className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
-    {resource.state === 'ready' ? <Screen report={resource.data} route={route} header={header} /> : <>
+    {resource.state === 'ready' ? <Screen report={resource.data} route={route} header={header} zones={zones} /> : <>
       <section className="work-main radar-page" aria-label="健檢雷達">{header}
         {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取健檢報告…</Loading>}
       </section>

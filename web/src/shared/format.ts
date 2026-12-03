@@ -7,8 +7,10 @@ export const kinds = { image: '圖片', model: '模型', video: '影片', audio:
 export const statuses = { planned: '待製作', unreviewed: '未審閱', draft: '草稿', in_review: '審閱中', approved: '已通過', rejected: '退修', archived: '已封存' } satisfies Record<EffectiveStatus, string>;
 export const refMatches = { exact: '直接引用', via_dir: '經資料夾', inside: '指向子項' } satisfies Record<RefMatch, string>;
 export const number = new Intl.NumberFormat('zh-TW');
-export const shortDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeZone: 'UTC' });
-export const fullDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+export const shortDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium' });
+export const fullDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
+/** Local calendar day (YYYY-MM-DD) of an ISO timestamp, for grouping by the day the reader sees. */
+export const dayKey = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
 
 const units = ['B', 'KB', 'MB', 'GB', 'TB'];
 export function bytes(value: number) {
