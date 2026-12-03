@@ -33,8 +33,10 @@ export function freezeMove(plan: GroupedPlan): MoveSheet {
   return { items, bytes: plan.bytes, sidecars: plan.sidecars, protectedCount: plan.groups.protected.length };
 }
 
-export function moveInput(sheet: MoveSheet, reason: string): CleanupApplyInput {
-  return { items: sheet.items.map(({ path, sha256 }) => ({ path, sha256 })), reason: reason.trim() || '清理籃整理' };
+/** `chosen` limits the batch to the paths ticked in the confirmation; unticked items stay in the basket. */
+export function moveInput(sheet: MoveSheet, reason: string, chosen?: ReadonlySet<string>): CleanupApplyInput {
+  const items = chosen ? sheet.items.filter(item => chosen.has(item.path)) : sheet.items;
+  return { items: items.map(({ path, sha256 }) => ({ path, sha256 })), reason: reason.trim() || '清理籃整理' };
 }
 
 export function newestFirst(batches: TrashBatch[]) {

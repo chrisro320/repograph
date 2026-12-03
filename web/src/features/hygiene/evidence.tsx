@@ -15,10 +15,15 @@ export function PathLabel({ path, noise }: { path: string; noise?: boolean }) {
   </span>;
 }
 
+/** Long file names wrap at `_ - . /` instead of mid-word. */
+function breakable(text: string) {
+  return text.split(/(?<=[_\-./])/).flatMap((part, i) => i ? [<wbr key={i} />, part] : [part]);
+}
+
 export function PathHeading({ path, label }: { path: string; label: string }) {
-  const i = path.lastIndexOf('/');
-  return <><PanelHeading kicker={`檢視筆記 / ${label}`}><code>{path.slice(i + 1) || '專案根目錄'}</code></PanelHeading>
-    {i >= 0 ? <code className="radar-full-path">{path}</code> : <span className="radar-full-path">專案根目錄</span>}</>;
+  const i = path.lastIndexOf('/'), name = path.slice(i + 1);
+  return <><PanelHeading kicker={`檢視筆記 / ${label}`}><code>{name ? breakable(name) : '專案根目錄'}</code></PanelHeading>
+    {i >= 0 ? <code className="radar-full-path">{breakable(path)}</code> : <span className="radar-full-path">專案根目錄</span>}</>;
 }
 
 export function Facts({ entries }: { entries: [string, ReactNode][] }) {

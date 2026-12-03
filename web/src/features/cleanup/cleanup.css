@@ -92,7 +92,15 @@
 .cleanup-room .cleanup-confirm-scroll { min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px var(--space-2) 2px 2px; }
 .cleanup-room .cleanup-manifest > li { padding-block: var(--space-3); border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-block-size: auto 7em; }
 .cleanup-room .cleanup-manifest header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); }
-.cleanup-room .cleanup-manifest header > strong { min-inline-size: 0; }
+.cleanup-room .cleanup-manifest header > :is(strong, .cleanup-pick) { min-inline-size: 0; }
+.cleanup-room .cleanup-pick { display: flex; align-items: baseline; gap: var(--space-2); cursor: pointer; }
+.cleanup-room .cleanup-pick input { flex: none; accent-color: var(--accent); }
+.cleanup-room .cleanup-manifest .risk-review { color: var(--pending); }
+.cleanup-room .cleanup-confirm-risks { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-block: var(--space-2); font-size: var(--sm); }
+.cleanup-room .cleanup-confirm-risks > div { display: flex; gap: var(--space-1); }
+.cleanup-room .cleanup-confirm-risks dt { font-weight: 600; }
+.cleanup-room .cleanup-confirm-risks dd { color: var(--muted); }
+.cleanup-room .cleanup-confirm-risks .risk-review dt { color: var(--pending); }
 .cleanup-room .cleanup-manifest .cleanup-size small { display: block; margin: 0; }
 .cleanup-room .cleanup-confirm-total { margin-block-start: var(--space-3); }
 .cleanup-room .cleanup-confirm footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }

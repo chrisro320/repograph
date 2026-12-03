@@ -80,7 +80,7 @@
 :where(.gallery-feature) .selection-actions .button { min-block-size: 30px; padding: 3px var(--space-2); font-size: var(--sm); }
 :where(.gallery-feature) .selection-outcome summary { width: fit-content; cursor: pointer; color: var(--accent); font-size: var(--sm); }
 :where(.gallery-feature) .selection-rejections { list-style: none; margin: var(--space-1) 0; padding: 0; max-block-size: clamp(66px, 12vh, 124px); overflow: auto; }
-:where(.gallery-feature) .selection-rejections li { display: grid; padding-block: var(--space-1); font-size: var(--xs); overflow-wrap: anywhere; }
+:where(.gallery-feature) .selection-rejections li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); padding-block: 2px; font-size: var(--xs); overflow-wrap: anywhere; }
 :where(.gallery-feature) .selection-rejections li span, :where(.gallery-feature) .rejection-pages { color: var(--muted); }
 :where(.gallery-feature) .rejection-pages { justify-content: flex-end; font-size: var(--xs); }
 :where(.gallery-feature) .selection-notice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-block-end: var(--space-2); font-size: var(--sm); color: var(--accent); }

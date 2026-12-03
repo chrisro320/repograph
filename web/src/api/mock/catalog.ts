@@ -1,4 +1,4 @@
-import type { AssetMeta, AssetMetaPatch, AssetStatus, BulkAssetResult, PlannedEntry, PlannedItem } from '@contract';
+import type { AssetMeta, AssetMetaPatch, BulkAssetResult, PlannedEntry, PlannedItem } from '@contract';
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { protection } from './assetFacts';
@@ -9,7 +9,7 @@ import { cleanupSample, scenario } from './scenario';
 const stampTime = '2026-12-02T09:35:00Z';
 const keyArt = 'docs/art/review-batch/key-art/';
 const date = () => new Date().toISOString();
-const metaFor = (status: AssetStatus, review_note = ''): AssetMeta => ({ status, category: null, review_note,
+const metaFor = (status: AssetMeta['status'], review_note = ''): AssetMeta => ({ status, category: null, review_note,
   tags: [], cleanup: null, provenance: null, updated_at: stampTime });
 export const entries = new Map<string, AssetMeta>(Object.entries({
   [`${keyArt}candidate-A-last-stand.jpg`]: { ...metaFor('in_review', '保留前景輪廓與火點；留意標題區的對比。'), tags: ['主視覺', '第一章'], provenance: {
@@ -68,7 +68,7 @@ function assetEdit(path: string, patch: AssetMetaPatch) {
   const asset = assets.get(path);
   if (!asset || !nodes.has(path)) return missing(path);
   const current = entries.get(path);
-  const proposed = { ...(current ?? metaFor('in_review')), ...patch };
+  const proposed = { ...(current ?? metaFor('unreviewed')), ...patch };
   // A combined patch cannot clear an existing protection to sneak the path into the basket,
   // nor introduce approval/disclosure and mark it for cleanup in the same write.
   const reasons = patch.cleanup === 'to_clean' ? protection(asset, current, proposed) : [];

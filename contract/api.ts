@@ -35,7 +35,7 @@ export type MediaKind = "image" | "model" | "video" | "audio";
 /** Status stored in the catalog. */
 export type AssetStatus = "planned" | "draft" | "in_review" | "approved" | "rejected" | "archived";
 
-/** Status shown for a real file: catalog status, or "unreviewed" when it has no catalog entry. */
+/** Status shown for a real file: catalog status, or "unreviewed" when it has no catalog entry or was never stamped. */
 export type EffectiveStatus = AssetStatus | "unreviewed";
 
 export type Cleanup = "to_clean" | "to_archive";
@@ -271,7 +271,7 @@ export interface Provenance {
 
 /** Catalog entry for an existing file (key = repo-relative path). */
 export interface AssetMeta {
-  status: AssetStatus;
+  status: EffectiveStatus; // never "planned"; "unreviewed" until a patch sets a status
   category: string | null;
   review_note: string;
   tags: string[];

@@ -71,7 +71,8 @@
 .asset-review .review-check input { accent-color: var(--accent); }
 .asset-review .review-save-row { align-items: center; }
 .asset-review .review-save-row small, .asset-review .review-field small { color: var(--subtle); font-size: var(--xs); }
-.asset-review .review-basket { display: grid; justify-items: start; gap: var(--space-2); border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
+.asset-review .review-basket { display: grid; justify-items: start; gap: var(--space-2); margin-block-start: var(--space-4); border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
+.asset-review .review-action:disabled { color: var(--muted); border-color: var(--line); }
 .asset-review .review-basket h3 { font-size: var(--body); }
 .asset-review .review-basket p { color: var(--muted); font-size: var(--sm); }
 .asset-review .review-basket .arrow-link { font-size: var(--sm); }

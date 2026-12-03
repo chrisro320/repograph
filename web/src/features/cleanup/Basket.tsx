@@ -59,9 +59,10 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
     if (!enabled || version === null || revision === null) return;
     void session.run('remove', version, async () => ({ kind: 'remove', result: (await api.patchAssets({ paths: [path], patch: { cleanup: null } }, revision)).item }));
   }
-  function apply(reason: string) {
+  function apply(reason: string, chosen: ReadonlySet<string>) {
     if (!confirmation || blocked || !session.canStart(confirmation.version)) return;
-    const input = moveInput(confirmation.sheet, reason);
+    const input = moveInput(confirmation.sheet, reason, chosen);
+    if (!input.items.length) return;
     confirm(null);
     void session.run('apply', confirmation.version, async () => ({ kind: 'apply', result: await api.applyCleanup(input) }));
   }

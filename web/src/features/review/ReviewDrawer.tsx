@@ -70,6 +70,8 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
       {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
       {copy && <>
         {asset && <ReviewMedia asset={asset} stamp={stamped} />}
+        {/* Cleanup sits above the tabs: it is reachable while checking 使用位置, not only from the review form. */}
+        <ReviewBasket reason={editor.basketReason} disabled={editor.locked} inBasket={copy.base.cleanup === 'to_clean'} readOnly={editor.readOnly} add={() => void editor.save('basket')} />
         <div className="panel-tabs" role="group" aria-label="素材檢視方式">
           {tabs.map(id => <button type="button" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id}
             onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
@@ -88,7 +90,6 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
           </section>
           <ReviewFields fields={copy.draft} tagInput={copy.tagInput} inferredCategory={asset?.meta?.category == null ? asset?.category ?? null : null} inBasket={copy.base.cleanup === 'to_clean'}
             disabled={editor.locked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
-          <ReviewBasket reason={editor.basketReason} disabled={editor.locked} inBasket={copy.base.cleanup === 'to_clean'} readOnly={editor.readOnly} add={() => void editor.save('basket')} />
         </div> : asset && <div className="panel-section" data-review="refs">
           <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
         </div>}

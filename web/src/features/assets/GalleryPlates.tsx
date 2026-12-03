@@ -1,14 +1,14 @@
 import { useId } from 'react';
 import type { MouseEventHandler } from 'react';
 import { AudioLines, Box, Check, FileImage, FilePlus2, Film, Layers3, Link2, Lock } from 'lucide-react';
-import type { AssetItem, AssetStatus, PlannedItem } from '@contract';
+import type { AssetItem, EffectiveStatus, PlannedItem } from '@contract';
 import { Stamp } from '../../design/ui';
 import { bytes } from '../../shared/format';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
 import { kindOptions, statusOptions } from './galleryQuery';
 
-export interface CardStamp { path: string; revision: string; status: AssetStatus }
+export interface CardStamp { path: string; revision: string; status: EffectiveStatus }
 interface Navigation { href: string; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement> }
 interface Choice { picked: boolean; disabled: boolean; toggle: (range: boolean) => void }
 
@@ -46,7 +46,7 @@ export function AssetPlate({ asset, stamp, navigation, choice }: {
 export function PlannedPlate({ plan, navigation, selecting }: { plan: PlannedItem; navigation: Navigation; selecting: boolean }) {
   const body = <><span className="plate-image planned-image"><FilePlus2 size={27} strokeWidth={1.3} /><b>待生</b><code>{plan.id}</code></span>
     <span className="plate-name" title={plan.title}>{plan.title}</span>
-    <span className="plate-details"><span>{selecting ? '需求單不列入選取' : plan.fulfilled ? '已產出檔案' : '待製作'}</span><FileImage size={13} aria-hidden="true" /></span></>;
+    <span className="plate-details"><span>{selecting ? '需求單不列入選取' : plan.fulfilled ? '已產出檔案' : '尚未產出'}</span><FileImage size={13} aria-hidden="true" /></span></>;
   return <article role="listitem" className="plate planned-plate">
     {selecting ? <button type="button" className="plate-link" disabled aria-label={`待生需求「${plan.title}」不列入選取`}>{body}</button>
       : <a className="plate-link" href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}>{body}</a>}

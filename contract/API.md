@@ -139,7 +139,7 @@ Format mismatches: during hygiene every media file's first bytes are checked aga
 - Default `<repo>/.repograph/catalog.json`; `--catalog <file>` overrides. A missing file reads as empty and is created on first write (parent dirs created).
 - `revision` = first 16 hex chars of sha256 of the file bytes (`"empty"` when absent). Write requests MAY send `If-Match: <revision>`; mismatch → `409 conflict` with the current revision in the message.
 - Writes: lock, re-read, apply, write to a temp file in the same dir, fsync, rename. Output is pretty JSON (2-space indent), object keys sorted, trailing newline; `planned` ordered by `created_at`. A patch that changes nothing (every field already equal, for every path) does not write: `updated_at` and `revision` stay the same, so repeated clicks never cause `409`s for other clients.
-- Effective status of a media file: its `assets[path].status`, else `"unreviewed"`. Category: catalog value, else `category_rules`, else `null`.
+- Effective status of a media file: its `assets[path].status`, else `"unreviewed"`. A patch changes status only when it sets `status`; an entry created by any other patch (notes, provenance, cleanup mark) starts as `"unreviewed"`. Category: catalog value, else `category_rules`, else `null`.
 - A planned item is `fulfilled` when a file exists at `target_path`; its card links to that file. Producing the file does not move the planned entry automatically.
 
 ## Cleanup
@@ -148,10 +148,10 @@ Two steps: the catalog's `cleanup: "to_clean"` marks the **basket**; applying mo
 
 - **Protection** (`ProtectReason`), evaluated on the current index: `used` (API.md §Usage), `approved` (catalog status), `steam_disclosed` (`provenance.steam_ai_disclose`), `protected_zone` (zone role `canonical`, `production` or `code`). A protected file can never enter the basket: `PATCH /api/catalog/asset` setting `cleanup: "to_clean"` returns `422 protected` listing the reasons; the bulk endpoint rejects it per path. A file that becomes protected while in the basket shows `risk: "protected"` and is skipped on apply.
 - **Risk** of a non-protected basket file is `review` when any holds: it has a `via_dir` or ephemeral-source inbound ref; it has duplicates and every one of them is also in the basket (applying would remove all copies, tracked or not); it is not tracked by git and has no duplicate outside the basket (purge is irreversible). Otherwise `safe` — e.g. a tracked file with no duplicates and no refs. `duplicates` still lists every peer, in the basket or not. `notes` explain the risk in user words, and always say whether git history keeps a copy.
-- **Sidecars**: `<path>.import` and `<path>.uid` move, restore and purge with their file.
-- **Apply** (`POST /api/cleanup/apply`): rescan first; for each item require: exists, sha256 equals the confirmed value, still in the basket, not protected — else `skipped` with the reason. Move survivors with `rename` into `<repo>/.repograph/trash/<batch-id>/files/<original path>`; if any move fails, move the batch's already-moved files back and return `500`. Write `<batch-id>/manifest.json` (`TrashBatch`), then rescan. Catalog entries stay untouched, so a restored file comes back still in the basket.
+- **Sidecars**: `<path>.import` and `<path>.uid` move, restore and purge with their file. A sidecar that is itself `used` or lies in a `canonical`/`production`/`code` zone protects its whole group (reasons reported on the primary path).
+- **Apply** (`POST /api/cleanup/apply`): rescan first; for each item require: exists, sha256 equals the confirmed value, still in the basket, not protected — else `skipped` with the reason. Write `<batch-id>/manifest.json` (`TrashBatch`) before the first move, then move survivors with `rename` into `<repo>/.repograph/trash/<batch-id>/files/<original path>`; if any move fails, move the batch's already-moved files back and return `500` — files that cannot go back stay listed in the rewritten manifest (a stranded sidecar becomes its own restorable item) and an emptied batch directory is removed. Then rescan. Catalog entries stay untouched, so a restored file comes back still in the basket.
 - **Trash** lives inside the repo on the same filesystem, so moves are atomic and instant. `.repograph/trash/.gitignore` contains `*`; the scan always excludes `.repograph/trash/`. Nothing else under the repo is written.
-- **Restore** (`POST /api/trash/restore`): move files (and sidecars) back; skip `occupied` when the original path exists again, `missing_in_trash` when gone; rescan.
+- **Restore** (`POST /api/trash/restore`): move files (and sidecars) back; skip `occupied` when the original path exists again, `missing_in_trash` when gone; rescan. `GET /api/trash` skips a batch directory whose manifest cannot be read (diagnostic on stderr) instead of failing the listing.
 - **Purge** (`POST /api/trash/purge`): requires `confirm == batch_id`; deletes the batch directory permanently.
 - **Log**: every apply/restore/purge appends `{"ts","action","batch_id","paths","bytes"}` to `cleanup-log.jsonl` beside the catalog file.
 - Read-only mode refuses every cleanup and trash write (`403 read_only`); plan and trash listing stay readable.
@@ -176,7 +176,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | POST | `/api/catalog/planned` | `WriteResult<PlannedItem>` | body `PlannedInput`, `201` |
 | PATCH | `/api/catalog/planned/:id` | `WriteResult<PlannedItem>` | body `PlannedPatch` |
 | DELETE | `/api/catalog/planned/:id` | `{ "revision": string }` | |
-| PATCH | `/api/catalog/asset?path=` | `WriteResult<AssetMeta>` | body `AssetMetaPatch`; creates the entry (status default `in_review`) |
+| PATCH | `/api/catalog/asset?path=` | `WriteResult<AssetMeta>` | body `AssetMetaPatch`; creates the entry (status `unreviewed` unless the patch sets one) |
 | PATCH | `/api/catalog/assets` | `WriteResult<BulkAssetResult>` | body `BulkAssetPatch`; one catalog write for many paths |
 | GET | `/api/cleanup/plan` | `CleanupPlan` | |
 | POST | `/api/cleanup/apply` | `CleanupApplyResult` | body `CleanupApplyInput` |
@@ -186,7 +186,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/docs` | `DocList` | |
 | GET | `/api/doc?path=` | `DocDetail` | |
 | GET | `/api/hygiene` | `Hygiene` | |
-| GET | `/api/git/summary` | `GitSummary` | `501 git_unavailable` when not a git repo |
+| GET | `/api/git/summary` | `GitSummary` | `501 git_unavailable` when not a git repo, or when the served root is not exactly the git worktree root |
 | GET | `/api/git/status` | `GitStatus` | |
 | GET | `/api/git/log?limit=50&skip=0&path=` | `GitLog` | limit ≤ 200; `path` limits to a file or dir |
 | GET | `/api/git/commit?sha=` | `CommitDetail` | |
@@ -198,8 +198,8 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 
 ### Thumbnails
 
-- `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate using the format detected from file content, never the extension (rogue-rpg has 46 JPEGs named `.png`), resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size. A file that cannot be decoded returns `415` (as `/api/text` does for binary files), never `500`.
-- SVG and AVIF: served as-is (browsers render both; no native codec dependency in the binary). Models, audio: `404`. Video: poster frame via `ffmpeg` when it is on `PATH`, else `404`; the UI falls back to a typed placeholder.
+- `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate using the format detected from file content, never the extension (rogue-rpg has 46 JPEGs named `.png`), resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size. A file that cannot be decoded, or exceeds 20,000 px on either axis or a 512 MiB decode budget, returns `415` (as `/api/text` does for binary files), never `500`.
+- SVG and AVIF: served as-is (browsers render both; no native codec dependency in the binary). Models, audio: `404`. Video: poster frame via `ffmpeg` when it is on `PATH` (killed after 10 s, output capped at 16 MiB → `415`), else `404`; the UI falls back to a typed placeholder.
 - Cache: `<cache_dir>/thumbs/<first 2 hex>/<sha256(path|size|mtime|w)>.<ext>`; `cache_dir` = `$XDG_CACHE_HOME/repograph/<repo-name>-<8 hex of sha256(repo_root)>` (default `~/.cache/…`). Generation runs on a bounded blocking pool (CPU count); concurrent requests for the same key share one job. Response `Cache-Control: private, max-age=31536000, immutable`. The `v` query parameter is an opaque browser-cache version the server ignores: the UI must pass a value that changes whenever the file does — its `mtime`, or its content `sha256` where that is what it has (e.g. `CleanupCandidate`).
 
 ### Errors
@@ -213,7 +213,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 - Raw responses (`/api/file`, `/api/git/blob`, SVG thumbs) send `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`, so repo HTML/SVG can never run script in the app origin.
 - Requests whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` get `403` (DNS rebinding). Write methods additionally require `Content-Type: application/json` and, when an `Origin` header is present, that it matches the host (CSRF).
 - `--read-only`: every POST/PATCH/DELETE except `/api/rescan` → `403 read_only`; the catalog file is never opened for writing. Outside read-only mode the only writes inside the repo are the catalog at its configured path and the cleanup moves into/out of `.repograph/trash/` (§Cleanup); thumbnails and caches live in `cache_dir`.
-- Git runs as `git -C <root> …` with fixed argument vectors (`--` before paths, revs validated as `WORKTREE`, 4–40 hex chars, or `HEAD`), `GIT_OPTIONAL_LOCKS=0`, and never with a shell.
+- Git runs as `git -C <root> …` with fixed argument vectors (`--` before paths, revs validated as `WORKTREE`, 4–40 hex chars, or `HEAD`), `GIT_OPTIONAL_LOCKS=0`, and never with a shell. Git endpoints are enabled only when `git rev-parse --show-toplevel` canonicalises to the served root, so a served subdirectory of a larger checkout never reads paths outside it.
 
 ## CLI
 
