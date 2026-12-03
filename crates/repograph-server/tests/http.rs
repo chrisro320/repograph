@@ -1,29 +1,7 @@
+mod common;
+use common::send;
 use serde_json::Value;
 use std::{fs, net::SocketAddr};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-struct Reply {
-    status: u16,
-    headers: String,
-    body: Vec<u8>,
-}
-impl Reply {
-    fn json(&self) -> Value {
-        serde_json::from_slice(&self.body).unwrap()
-    }
-}
-async fn send(addr: SocketAddr, verb: &str, url: &str, headers: &str, data: &str) -> Reply {
-    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
-    s.write_all(format!("{verb} {url} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{data}",data.len()).as_bytes()).await.unwrap();
-    let mut bytes = Vec::new();
-    s.read_to_end(&mut bytes).await.unwrap();
-    let split = bytes.windows(4).position(|v| v == b"\r\n\r\n").unwrap();
-    let headers = String::from_utf8_lossy(&bytes[..split]).to_ascii_lowercase();
-    Reply {
-        status: headers.split_whitespace().nth(1).unwrap().parse().unwrap(),
-        headers,
-        body: bytes[split + 4..].to_vec(),
-    }
-}
 #[test]
 fn catalog_roundtrip_stale_revision_media_ranges_and_semantic_errors() {
     let d = tempfile::tempdir().unwrap();

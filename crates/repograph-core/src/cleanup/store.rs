@@ -1,0 +1,197 @@
+use super::disk::{self, Dir};
+use crate::{
+    api::*,
+    catalog::CatalogStore,
+    error::{invalid, missing},
+};
+use anyhow::{Context, Result, ensure};
+use rustix::fs::{Mode, OFlags, openat};
+use serde::Serialize;
+use std::{
+    collections::HashSet,
+    fs::{self, File},
+    io::{Read, Write},
+    os::unix::fs::MetadataExt,
+    path::Path,
+    time::SystemTime,
+};
+pub(super) fn id_ok(id: &str) -> bool {
+    let b = id.as_bytes();
+    b.len() == 23
+        && id.starts_with("tr-")
+        && b[3..11].iter().all(u8::is_ascii_digit)
+        && b[11] == b'-'
+        && b[12..18].iter().all(u8::is_ascii_digit)
+        && b[18] == b'-'
+        && b[19..]
+            .iter()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+pub(super) fn check_id(id: &str) -> Result<()> {
+    if !id_ok(id) {
+        return Err(invalid("無效的回收批次編號"));
+    }
+    Ok(())
+}
+pub(super) fn new_id() -> String {
+    format!(
+        "tr-{}-{}",
+        chrono::Utc::now().format("%Y%m%d-%H%M%S"),
+        hex::encode(&uuid::Uuid::new_v4().as_bytes()[..2])
+    )
+}
+pub(super) fn trash_dir(root: &Path, create: bool) -> Result<Dir> {
+    Dir::at(root)?
+        .child(".repograph", create)?
+        .child("trash", create)
+}
+pub(super) fn read_batch(dir: &Dir, id: &str) -> Result<TrashBatch> {
+    check_id(id)?;
+    let batch = match dir.child(id, false) {
+        Err(e) if disk::missing(&e) => return Err(missing(id)),
+        r => r?,
+    };
+    let file = batch.end("manifest.json", false)?.open()?;
+    let batch: TrashBatch =
+        serde_json::from_reader(std::io::BufReader::new(file)).context("read trash manifest")?;
+    ensure!(batch.id == id, "trash manifest ID mismatch");
+    let mut paths = HashSet::new();
+    for item in &batch.items {
+        disk::original(&item.path)?;
+        ensure!(
+            FileKind::of(&item.path).media()
+                && paths.insert(item.path.as_str())
+                && item.sha256.len() == 64
+                && item.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid trash item"
+        );
+        let mut side = HashSet::new();
+        for p in &item.sidecars {
+            ensure!(
+                matches!(p.strip_prefix(&item.path), Some(".import" | ".uid")) && side.insert(p),
+                "invalid trash sidecar"
+            );
+        }
+    }
+    let restored: HashSet<_> = batch.restored.iter().map(String::as_str).collect();
+    ensure!(
+        restored.len() == batch.restored.len() && restored.iter().all(|p| paths.contains(p)),
+        "invalid restore records"
+    );
+    let remaining = batch
+        .items
+        .iter()
+        .filter(|i| !restored.contains(i.path.as_str()))
+        .try_fold(0u64, |n, i| {
+            n.checked_add(i.size).context("trash size overflow")
+        })?;
+    ensure!(
+        remaining == batch.bytes,
+        "trash manifest byte count mismatch"
+    );
+    Ok(batch)
+}
+pub(super) fn save(dir: &Dir, batch: &TrashBatch) -> Result<()> {
+    let mut bytes = serde_json::to_vec_pretty(batch)?;
+    bytes.push(b'\n');
+    dir.atomic("manifest.json", &bytes)?;
+    dir.0.sync_all()?;
+    Ok(())
+}
+fn gitignore(trash: &Dir) -> Result<()> {
+    let e = trash.end(".gitignore", false)?;
+    match e.open() {
+        Ok(f) => {
+            let mut content = Vec::with_capacity(3);
+            f.take(3).read_to_end(&mut content)?;
+            if content == b"*" || content == b"*\n" {
+                return Ok(());
+            }
+        }
+        Err(e) if disk::missing(&e) => (),
+        Err(e) => return Err(e),
+    }
+    trash.atomic(".gitignore", b"*\n")
+}
+#[derive(Serialize)]
+struct LogEntry<'a> {
+    ts: String,
+    action: &'static str,
+    batch_id: Option<&'a str>,
+    paths: &'a [&'a str],
+    bytes: u64,
+}
+pub(super) struct Audit(File);
+impl Audit {
+    fn new(parent: &File) -> Result<Self> {
+        let fd = openat(
+            parent,
+            "cleanup-log.jsonl",
+            OFlags::WRONLY
+                | OFlags::APPEND
+                | OFlags::CREATE
+                | OFlags::NOFOLLOW
+                | OFlags::NONBLOCK
+                | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o600),
+        )
+        .map_err(std::io::Error::from)?;
+        let f = File::from(fd);
+        let m = f.metadata()?;
+        ensure!(m.is_file() && m.nlink() == 1, "unsafe cleanup log");
+        Ok(Self(f))
+    }
+    pub(super) fn append(
+        &mut self,
+        action: &'static str,
+        id: Option<&str>,
+        paths: &[&str],
+        bytes: u64,
+    ) -> Result<()> {
+        let mut line = serde_json::to_vec(&LogEntry {
+            ts: timestamp(SystemTime::now()),
+            action,
+            batch_id: id,
+            paths,
+            bytes,
+        })?;
+        line.push(b'\n');
+        self.0.write_all(&line)?;
+        self.0.sync_data()?;
+        Ok(())
+    }
+}
+/// Lock order is always catalog parent, then trash directory (different catalogs may share a trash).
+pub(super) fn write<T>(
+    root: &Path,
+    store: &CatalogStore,
+    f: impl FnOnce(&Dir, &CatalogFile, &mut Audit) -> Result<T>,
+) -> Result<T> {
+    let log = store.path.with_file_name("cleanup-log.jsonl");
+    ensure!(
+        store.path != log && !store.path.starts_with(root.join(".repograph/trash")),
+        "catalog conflicts with cleanup storage"
+    );
+    store.with_locked_catalog(|c, parent| {
+        let trash = trash_dir(root, true)?;
+        let a = trash.0.metadata()?;
+        let b = parent.metadata()?;
+        ensure!(
+            (a.dev(), a.ino()) != (b.dev(), b.ino()),
+            "catalog inside trash"
+        );
+        trash.0.lock()?;
+        gitignore(&trash)?;
+        let mut audit = Audit::new(parent)?;
+        f(&trash, c, &mut audit)
+    })
+}
+pub(super) fn empty_tree(path: &Path) -> Result<bool> {
+    for child in fs::read_dir(path)? {
+        let child = child?;
+        if !child.file_type()?.is_dir() || !empty_tree(&child.path())? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

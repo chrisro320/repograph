@@ -21,7 +21,7 @@ fn expected(h: &HeaderMap) -> Result<Option<&str>> {
         })
         .transpose()
 }
-fn body<T: DeserializeOwned>(b: &Bytes) -> Result<T> {
+pub(super) fn body<T: DeserializeOwned>(b: &Bytes) -> Result<T> {
     serde_json::from_slice(b).map_err(|e| bad(format!("invalid JSON: {e}")))
 }
 #[derive(Serialize)]
@@ -71,9 +71,9 @@ pub(crate) async fn edit(
 ) -> Response {
     run(app, move |app, i| {
         let patch = body(&b)?;
-        let (revision, e) = app.catalog(i)?.update(expected(&h)?, |c| {
-            c.patch_planned(&i.repo.root, &i.repo.settings.config.scan, &id, patch)
-                .cloned()
+        let (revision, e) = app.catalog(i)?.patch(expected(&h)?, |c| {
+            c.patch_planned(&i.repo.root, &i.repo.settings.config.scan, &id, &patch)
+                .map(|e| e.map(Clone::clone))
         })?;
         Ok(ok(&WriteResult {
             revision,
@@ -104,11 +104,21 @@ pub(crate) async fn asset(
     run(app, move |app, i| {
         let p = q.path(&i.repo)?;
         let patch = body(&b)?;
-        let (revision, m) = app.catalog(i)?.update(expected(&h)?, |c| {
-            c.patch_asset(&i.repo.root, &i.repo.settings.config.scan, &p, patch)
-                .cloned()
+        let (revision, m) = app.catalog(i)?.patch(expected(&h)?, |c| {
+            repograph_core::cleanup::patch_one(&i.repo, &i.refs, c, &p, &patch)
+                .map(|e| e.map(Clone::clone))
         })?;
         Ok(ok(&WriteResult { revision, item: m }))
+    })
+    .await
+}
+pub(crate) async fn bulk(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    run(app, move |app, i| {
+        let input = body(&b)?;
+        let (revision, item) = app.catalog(i)?.patch(expected(&h)?, |c| {
+            repograph_core::cleanup::patch_many(&i.repo, &i.refs, c, &input)
+        })?;
+        Ok(ok(&WriteResult { revision, item }))
     })
     .await
 }

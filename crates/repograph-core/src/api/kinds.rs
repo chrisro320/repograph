@@ -36,3 +36,6 @@ wire_enum!(JobState { Pending => "pending", Running => "running", Ready => "read
 pub fn timestamp(t: std::time::SystemTime) -> String {
     chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
+wire_enum!(ProtectReason{Used=>"used",Approved=>"approved",SteamDisclosed=>"steam_disclosed",ProtectedZone=>"protected_zone"});
+wire_enum!(CleanupRisk{Safe=>"safe",Review=>"review",Protected=>"protected"});
+wire_enum!(SkipReason{Changed=>"changed",Protected=>"protected",Missing=>"missing",NotInBasket=>"not_in_basket",Occupied=>"occupied",MissingInTrash=>"missing_in_trash"});

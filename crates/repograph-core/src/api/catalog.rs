@@ -1,7 +1,7 @@
 use super::{AssetStatus, Cleanup, Priority, timestamp};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::SystemTime};
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Provenance {
     pub tool: String,
     pub model: String,
@@ -105,11 +105,15 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Change<T> {
         T::deserialize(d).map(Self::Set)
     }
 }
-impl<T> Change<T> {
-    pub(crate) fn apply(self, to: &mut T) {
-        if let Self::Set(v) = self {
-            *to = v;
+impl<T: PartialEq + Clone> Change<T> {
+    pub(crate) fn apply(&self, to: &mut T) -> bool {
+        if let Self::Set(v) = self
+            && to != v
+        {
+            to.clone_from(v);
+            return true;
         }
+        false
     }
 }
 #[derive(Debug, Default, Deserialize)]

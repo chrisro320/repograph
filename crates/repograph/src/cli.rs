@@ -10,13 +10,12 @@ use crate::outline;
 use anyhow::{Context, Result};
 use clap::Parser;
 mod args;
+mod cleanup;
 use args::{CatalogCommand, Cli, Command};
 use serde::Serialize;
 
 use repograph_core::{
-    api::AssetStatus,
-    api::PlannedInput,
-    api::{Hygiene, RefMatch, TargetType},
+    api::{AssetStatus, Change, Hygiene, PlannedInput, RefMatch, TargetType},
     catalog::CatalogStore,
     config::Settings,
     hygiene::HygieneJob,
@@ -30,9 +29,9 @@ fn json(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
     writeln!(out)?;
     Ok(())
 }
-fn scan(path: &Path, config: Option<&Path>) -> Result<Repo> {
+fn scan(path: &Path, config: Option<&Path>, catalog: Option<&Path>) -> Result<Repo> {
     let root = scan::root(path)?;
-    let settings = Settings::load(&root, config)?;
+    let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
     Repo::scan(root, settings)
 }
 fn print_hygiene(out: &mut impl Write, h: &Hygiene, top: usize) -> Result<()> {
@@ -134,7 +133,7 @@ pub fn run() -> Result<ExitCode> {
             include_noise,
             json: as_json,
         } => {
-            let repo = scan(&path, config)?;
+            let repo = scan(&path, config, catalog.as_deref())?;
             let tree =
                 repograph_core::outline::build(&repo, zone.as_deref(), depth, include_noise)?;
             if as_json {
@@ -149,7 +148,7 @@ pub fn run() -> Result<ExitCode> {
             json: as_json,
         } => {
             let target = normalize(&target)?;
-            let repo = scan(&path, config)?;
+            let repo = scan(&path, config, catalog.as_deref())?;
             repo.disk(&target)?;
             let index = RefIndex::scan(&repo)?;
             let refs = index.query(&repo, &target);
@@ -201,7 +200,7 @@ pub fn run() -> Result<ExitCode> {
             top,
             json: as_json,
         } => {
-            let repo = Arc::new(scan(&path, config)?);
+            let repo = Arc::new(scan(&path, config, catalog.as_deref())?);
             let refs = Arc::new(RefIndex::scan(&repo)?);
             let h = HygieneJob::start(repo, refs)?.wait()?;
             if as_json {
@@ -210,6 +209,10 @@ pub fn run() -> Result<ExitCode> {
                 print_hygiene(&mut out, &h, top)?;
             }
         }
+        Command::Cleanup { action } => {
+            code = cleanup::run(action, config, catalog.as_deref(), &mut out)?;
+        }
+        Command::Trash { action } => cleanup::trash(action, config, catalog.as_deref(), &mut out)?,
         Command::Catalog { action } => {
             let path = match &action {
                 CatalogCommand::List { path, .. } | CatalogCommand::Add { path, .. } => path,
@@ -282,7 +285,8 @@ pub fn run() -> Result<ExitCode> {
                     let target = &args[args.len() - 2];
                     let status: AssetStatus =
                         args[args.len() - 1].parse().map_err(anyhow::Error::msg)?;
-                    store.update(None, |c| c.set_status(&root, rules, target, status, note))?;
+                    let note = note.map_or(Change::Keep, Change::Set);
+                    store.patch(None, |c| c.set_status(&root, rules, target, status, &note))?;
                     writeln!(out, "{target} · {status}")?;
                 }
             }
@@ -293,7 +297,7 @@ pub fn run() -> Result<ExitCode> {
             if !print && destination.try_exists()? {
                 anyhow::bail!("refusing to overwrite {}", destination.display());
             }
-            let settings = Settings::inferred(&root)?;
+            let settings = Settings::inferred(&root)?.with_catalog(&root, catalog.as_deref())?;
             let repo = Repo::scan(root, settings)?;
             let text = toml::to_string_pretty(&repo.settings.config)?;
             if print {

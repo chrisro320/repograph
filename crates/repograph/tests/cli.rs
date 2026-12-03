@@ -120,6 +120,26 @@ fn external_catalog_lifecycle_with_optional_repo_argument() {
     ));
     assert_eq!(after["planned"][0]["fulfilled"], true);
     assert_eq!(after["assets"]["art/tile.png"]["review_note"], "Use this");
+    let saved = fs::read(catalog).unwrap();
+    for (target, status, note) in [
+        (id, "in_review", "Await a file"),
+        ("art/tile.png", "approved", "Use this"),
+    ] {
+        success(run(
+            root,
+            &[
+                "catalog",
+                "set-status",
+                target,
+                status,
+                "--note",
+                note,
+                "--catalog",
+                catalog,
+            ],
+        ));
+        assert_eq!(fs::read(catalog).unwrap(), saved);
+    }
     assert!(!root.join(".repograph").exists());
 }
 

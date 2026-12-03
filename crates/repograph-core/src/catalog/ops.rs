@@ -1,6 +1,7 @@
+use super::Edit;
 use crate::{access::checked, api::*, config::ScanRules, paths::normalize};
-use anyhow::{Result, ensure};
-use std::{path::Path, time::SystemTime};
+use anyhow::Result;
+use std::{borrow::Cow, collections::btree_map::Entry, path::Path, time::SystemTime};
 pub fn fulfilled(root: &Path, rules: &ScanRules, path: &str) -> Result<bool> {
     let path = match checked(root, rules, path) {
         Ok(p) => p,
@@ -36,12 +37,12 @@ fn title(t: &str) -> Result<()> {
         Ok(())
     }
 }
-fn target(root: &Path, rules: &ScanRules, p: &str) -> Result<String> {
+fn target<'a>(root: &Path, rules: &ScanRules, p: &'a str) -> Result<Cow<'a, str>> {
     let p = normalize(p)?;
     if p.is_empty() || checked(root, rules, &p)?.is_dir() {
         return Err(crate::error::invalid("target must be a file path"));
     }
-    Ok(p.into_owned())
+    Ok(p)
 }
 impl CatalogFile {
     pub fn listing(
@@ -80,7 +81,7 @@ impl CatalogFile {
         input: PlannedInput,
     ) -> Result<&PlannedEntry> {
         title(&input.title)?;
-        let target_path = target(root, rules, &input.target_path)?;
+        let target_path = target(root, rules, &input.target_path)?.into_owned();
         let id = loop {
             let id = format!("pl-{}", hex::encode(&uuid::Uuid::new_v4().as_bytes()[..4]));
             if !self.planned.iter().any(|p| p.id == id) {
@@ -108,28 +109,38 @@ impl CatalogFile {
         root: &Path,
         rules: &ScanRules,
         id: &str,
-        patch: PlannedPatch,
-    ) -> Result<&PlannedEntry> {
+        patch: &PlannedPatch,
+    ) -> Result<Edit<&PlannedEntry>> {
         let entry = self
             .planned
             .iter_mut()
             .find(|p| p.id == id)
             .ok_or_else(|| crate::error::missing(id))?;
-        if let Change::Set(t) = patch.title {
-            title(&t)?;
-            entry.title = t;
+        if let Change::Set(t) = &patch.title {
+            title(t)?;
         }
-        if let Change::Set(p) = patch.target_path {
-            entry.target_path = target(root, rules, &p)?;
+        let mut changed = false;
+        if let Change::Set(p) = &patch.target_path {
+            let p = target(root, rules, p)?;
+            if p != entry.target_path {
+                entry.target_path = p.into_owned();
+                changed = true;
+            }
         }
-        patch.category.apply(&mut entry.category);
-        patch.used_in_hint.apply(&mut entry.used_in_hint);
-        patch.prompt_brief.apply(&mut entry.prompt_brief);
-        patch.priority.apply(&mut entry.priority);
-        patch.status.apply(&mut entry.status);
-        patch.note.apply(&mut entry.note);
-        entry.updated_at = timestamp(SystemTime::now());
-        Ok(entry)
+        changed |= patch.title.apply(&mut entry.title);
+        changed |= patch.category.apply(&mut entry.category);
+        changed |= patch.used_in_hint.apply(&mut entry.used_in_hint);
+        changed |= patch.prompt_brief.apply(&mut entry.prompt_brief);
+        changed |= patch.priority.apply(&mut entry.priority);
+        changed |= patch.status.apply(&mut entry.status);
+        changed |= patch.note.apply(&mut entry.note);
+        if changed {
+            entry.updated_at = timestamp(SystemTime::now());
+        }
+        Ok(Edit {
+            item: entry,
+            changed,
+        })
     }
     pub fn remove_planned(&mut self, id: &str) -> Result<()> {
         let pos = self
@@ -140,26 +151,42 @@ impl CatalogFile {
         self.planned.remove(pos);
         Ok(())
     }
-    pub fn patch_asset(
+    fn asset_entry(
         &mut self,
         root: &Path,
         rules: &ScanRules,
         path: &str,
-        patch: AssetMetaPatch,
-    ) -> Result<&AssetMeta> {
+    ) -> Result<(&mut AssetMeta, bool)> {
         let p = normalize(path)?;
         if !FileKind::of(&p).media() || !checked(root, rules, &p)?.is_file() {
             return Err(crate::error::missing(path));
         }
-        let m = self.assets.entry(p.into_owned()).or_default();
-        patch.status.apply(&mut m.status);
-        patch.category.apply(&mut m.category);
-        patch.cleanup.apply(&mut m.cleanup);
-        patch.review_note.apply(&mut m.review_note);
-        patch.tags.apply(&mut m.tags);
-        patch.provenance.apply(&mut m.provenance);
-        m.updated_at = timestamp(SystemTime::now());
-        Ok(m)
+        Ok(match self.assets.entry(p.into_owned()) {
+            Entry::Occupied(e) => (e.into_mut(), false),
+            Entry::Vacant(e) => (e.insert(AssetMeta::default()), true),
+        })
+    }
+    pub(crate) fn patch_asset(
+        &mut self,
+        root: &Path,
+        rules: &ScanRules,
+        path: &str,
+        patch: &AssetMetaPatch,
+    ) -> Result<Edit<&AssetMeta>> {
+        let (m, created) = self.asset_entry(root, rules, path)?;
+        let mut changed = patch.status.apply(&mut m.status);
+        changed |= patch.category.apply(&mut m.category);
+        changed |= patch.cleanup.apply(&mut m.cleanup);
+        changed |= patch.review_note.apply(&mut m.review_note);
+        changed |= patch.tags.apply(&mut m.tags);
+        changed |= patch.provenance.apply(&mut m.provenance);
+        if changed && !created {
+            m.updated_at = timestamp(SystemTime::now());
+        }
+        Ok(Edit {
+            item: m,
+            changed: created || changed,
+        })
     }
     pub fn set_status(
         &mut self,
@@ -167,29 +194,29 @@ impl CatalogFile {
         rules: &ScanRules,
         target: &str,
         status: AssetStatus,
-        note: Option<String>,
-    ) -> Result<()> {
-        let now = timestamp(SystemTime::now());
-        if let Some(p) = self.planned.iter_mut().find(|p| p.id == target) {
-            p.updated_at = now;
-            p.status = status;
-            if let Some(note) = note {
-                p.note = note;
-            }
-        } else {
-            let path = normalize(target)?;
-            ensure!(
-                checked(root, rules, &path)?.is_file() && FileKind::of(&path).media(),
-                crate::error::missing(format!("not a media file or planned id: {target}"))
-            );
-            let asset = self.assets.entry(path.into_owned()).or_default();
-            asset.updated_at = now;
-            asset.status = status;
-            if let Some(note) = note {
-                asset.review_note = note;
-            }
+        note: &Change<String>,
+    ) -> Result<Edit<()>> {
+        let (state, text, stamp, created) =
+            if let Some(p) = self.planned.iter_mut().find(|p| p.id == target) {
+                (&mut p.status, &mut p.note, &mut p.updated_at, false)
+            } else {
+                let (m, created) = self.asset_entry(root, rules, target)?;
+                (
+                    &mut m.status,
+                    &mut m.review_note,
+                    &mut m.updated_at,
+                    created,
+                )
+            };
+        let mut changed = Change::Set(status).apply(state);
+        changed |= note.apply(text);
+        if changed && !created {
+            *stamp = timestamp(SystemTime::now());
         }
-        Ok(())
+        Ok(Edit {
+            item: (),
+            changed: created || changed,
+        })
     }
 }
 #[cfg(test)]

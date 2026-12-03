@@ -52,7 +52,8 @@ impl RefIndex {
             .files
             .par_iter()
             .map(|f| {
-                if f.size > LIMIT
+                if repo.settings.is_metadata(&f.path)
+                    || f.size > LIMIT
                     || !repo
                         .settings
                         .config

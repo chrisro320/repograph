@@ -2,6 +2,7 @@ pub mod access;
 pub mod api;
 pub mod assets;
 pub mod catalog;
+pub mod cleanup;
 pub mod config;
 pub mod docs;
 pub mod error;

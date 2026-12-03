@@ -76,6 +76,7 @@ pub struct AssetItem<'a> {
     pub inbound: usize,
     pub dup_group: Option<&'a str>,
     pub has_provenance: bool,
+    pub protect: Vec<ProtectReason>,
 }
 #[derive(Serialize)]
 pub struct AssetPage<'a> {

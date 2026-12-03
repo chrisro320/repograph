@@ -48,6 +48,7 @@ struct Row<'a> {
     zone: Option<&'a str>,
     status: &'static str,
     used: bool,
+    role: Option<ZoneRole>,
     inbound: usize,
     group: Option<&'a DuplicateGroup>,
 }
@@ -70,6 +71,7 @@ impl<'a> Row<'a> {
             zone: i.repo.zone(f.zone).map(|(id, _)| id),
             status: meta.map_or("unreviewed", |m| m.status.as_str()),
             used: use_.used,
+            role: i.repo.zone(f.zone).map(|(_, z)| z.role),
             inbound: use_.inbound,
             group,
         }
@@ -92,6 +94,7 @@ impl<'a> Row<'a> {
             cleanup: self.meta.and_then(|m| m.cleanup),
             inbound: self.inbound,
             dup_group: self.group.map(|g| g.hash.as_str()),
+            protect: crate::cleanup::reasons(self.used, self.role, self.meta),
             has_provenance: self.meta.is_some_and(|m| m.provenance.is_some()),
         }
     }

@@ -38,8 +38,10 @@ impl Default for ScanRules {
 }
 impl ScanRules {
     pub fn excluded(&self, path: &str) -> bool {
-        path.split('/')
-            .any(|p| p == ".git" || self.exclude.iter().any(|e| e == p))
+        below(path, ".repograph/trash")
+            || path
+                .split('/')
+                .any(|p| p == ".git" || self.exclude.iter().any(|e| e == p))
             || self
                 .exclude
                 .iter()

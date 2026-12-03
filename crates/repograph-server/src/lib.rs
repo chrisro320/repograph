@@ -18,7 +18,7 @@ pub fn router(
     port: u16,
     read_only: bool,
 ) -> Result<Router> {
-    let settings = Settings::load(&root, config)?;
+    let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
     let app = App::new(root, config, catalog, port, read_only, &settings)?;
     app.start_scan(Some(settings));
     Ok(Router::new()
@@ -41,6 +41,12 @@ pub fn router(
             patch(routes::catalog::edit).delete(routes::catalog::remove),
         )
         .route("/api/catalog/asset", patch(routes::catalog::asset))
+        .route("/api/catalog/assets", patch(routes::catalog::bulk))
+        .route("/api/cleanup/plan", get(routes::cleanup::plan))
+        .route("/api/cleanup/apply", post(routes::cleanup::apply))
+        .route("/api/trash", get(routes::trash::list))
+        .route("/api/trash/restore", post(routes::trash::restore))
+        .route("/api/trash/purge", post(routes::trash::purge))
         .route("/api/docs", get(routes::docs::list))
         .route("/api/doc", get(routes::docs::detail))
         .route("/api/hygiene", get(routes::hygiene::get))

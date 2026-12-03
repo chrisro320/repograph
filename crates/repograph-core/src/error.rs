@@ -9,6 +9,7 @@ pub enum DomainError {
     Binary,
     Undecodable(String),
     NoGit,
+    Protected(Vec<crate::api::ProtectReason>),
 }
 impl std::fmt::Display for DomainError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -20,6 +21,16 @@ impl std::fmt::Display for DomainError {
             Self::SourceChanged(p) => write!(f, "{p} changed during the read; retry"),
             Self::Undecodable(reason) => write!(f, "cannot decode media: {reason}"),
             Self::Binary => f.write_str("binary file has no text preview"),
+            Self::Protected(reasons) => {
+                f.write_str("受保護資產：")?;
+                for (n, r) in reasons.iter().enumerate() {
+                    if n > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{r}")?;
+                }
+                Ok(())
+            }
             Self::NoGit => f.write_str("not a Git repository"),
         }
     }

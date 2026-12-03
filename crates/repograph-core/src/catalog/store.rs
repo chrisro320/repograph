@@ -1,3 +1,4 @@
+use super::Edit;
 use crate::{access::checked, api::CatalogFile, config::ScanRules, error::DomainError};
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{AtFlags, Mode, OFlags, mkdirat, openat, renameat, unlinkat};
@@ -17,6 +18,16 @@ fn revision(bytes: &[u8]) -> String {
 }
 fn io(e: rustix::io::Errno) -> std::io::Error {
     e.into()
+}
+fn absent(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == ErrorKind::NotFound)
+}
+fn check_revision(expected: Option<&str>, current: &str) -> Result<()> {
+    if expected.is_some_and(|r| r != current) {
+        return Err(DomainError::Conflict(current.into()).into());
+    }
+    Ok(())
 }
 impl CatalogStore {
     pub fn new(root: &Path, rules: &ScanRules, override_path: Option<&Path>) -> Result<Self> {
@@ -86,27 +97,67 @@ impl CatalogStore {
     pub fn read(&self) -> Result<(String, CatalogFile)> {
         match self.parent(false) {
             Ok(dir) => self.read_at(&dir),
-            Err(e)
-                if e.downcast_ref::<std::io::Error>()
-                    .is_some_and(|e| e.kind() == ErrorKind::NotFound) =>
-            {
-                Ok(("empty".into(), CatalogFile::default()))
-            }
+            Err(e) if absent(&e) => Ok(("empty".into(), CatalogFile::default())),
             Err(e) => Err(e),
         }
+    }
+    /// Hold the same catalog-directory lock as update() while a filesystem transaction checks the basket and appends its audit entry. The catalog is never rewritten.
+    pub fn with_locked_catalog<T>(
+        &self,
+        work: impl FnOnce(&CatalogFile, &File) -> Result<T>,
+    ) -> Result<T> {
+        let dir = self.parent(true)?;
+        dir.lock()?;
+        let (_, catalog) = self.read_at(&dir)?;
+        work(&catalog, &dir)
     }
     pub fn update<T>(
         &self,
         expected: Option<&str>,
         apply: impl FnOnce(&mut CatalogFile) -> Result<T>,
     ) -> Result<(String, T)> {
-        let dir = self.parent(true)?;
+        self.transact(self.parent(true)?, expected, |c| {
+            Ok(Edit {
+                item: apply(c)?,
+                changed: true,
+            })
+        })
+    }
+    /// An unchanged proposal returns the exact on-disk revision, without serializing or replacing anything.
+    pub fn patch<T>(
+        &self,
+        expected: Option<&str>,
+        apply: impl Fn(&mut CatalogFile) -> Result<Edit<T>>,
+    ) -> Result<(String, T)> {
+        let dir = match self.parent(false) {
+            Ok(dir) => dir,
+            Err(e) if absent(&e) => {
+                // No directory to lock. An empty/rejected batch must not create one.
+                // Any actual write is re-evaluated against the locked catalog below.
+                check_revision(expected, "empty")?;
+                let edit = apply(&mut CatalogFile::default())?;
+                if !edit.changed {
+                    return Ok(("empty".into(), edit.item));
+                }
+                self.parent(true)?
+            }
+            Err(e) => return Err(e),
+        };
+        self.transact(dir, expected, apply)
+    }
+    fn transact<T>(
+        &self,
+        dir: File,
+        expected: Option<&str>,
+        apply: impl FnOnce(&mut CatalogFile) -> Result<Edit<T>>,
+    ) -> Result<(String, T)> {
         dir.lock().context("lock catalog directory")?;
         let (current, mut catalog) = self.read_at(&dir)?;
-        if expected.is_some_and(|r| r != current) {
-            return Err(DomainError::Conflict(current).into());
+        check_revision(expected, &current)?;
+        let Edit { item, changed } = apply(&mut catalog)?;
+        if !changed {
+            return Ok((current, item));
         }
-        let item = apply(&mut catalog)?;
         catalog
             .planned
             .sort_by_cached_key(|p| chrono::DateTime::parse_from_rfc3339(&p.created_at).ok());

@@ -29,6 +29,7 @@ struct Phase {
     status: ScanStatus,
     index: Option<Arc<Index>>,
     pending: bool,
+    completed: u64,
 }
 #[derive(Clone)]
 pub(crate) struct App(pub(crate) Arc<Inner>);
@@ -64,6 +65,7 @@ impl App {
         let (scan, _) = watch::channel(Phase {
             index: None,
             pending: false,
+            completed: 0,
             status: ScanStatus {
                 state: JobState::Pending,
                 files: 0,
@@ -99,9 +101,29 @@ impl App {
             self.0.catalog_override.as_deref(),
         )
     }
-    pub(crate) fn start_scan(&self, initial: Option<Settings>) {
+    fn cleanup_settings_for_scan(&self) -> Result<Settings> {
+        Settings::load(&self.0.root, self.0.external.as_deref())?
+            .with_catalog(&self.0.root, self.0.catalog_override.as_deref())
+    }
+    pub(crate) fn cleanup_settings(&self) -> Result<(Settings, CatalogStore)> {
+        let cfg = self.cleanup_settings_for_scan()?;
+        let store = CatalogStore::new(
+            &self.0.root,
+            &cfg.config.scan,
+            self.0.catalog_override.as_deref(),
+        )?;
+        Ok((cfg, store))
+    }
+    pub(crate) async fn refresh_after_move(&self) {
+        let mut rx = self.0.scan.subscribe();
+        let generation = self.start_scan(None);
+        let _ = rx.wait_for(|p| p.completed >= generation).await;
+    }
+    pub(crate) fn start_scan(&self, initial: Option<Settings>) -> u64 {
+        let mut generation = 0;
         let mut launch = false;
         self.0.scan.send_modify(|phase| {
+            generation = phase.completed + 1 + u64::from(phase.status.state == JobState::Running);
             if phase.status.state == JobState::Running {
                 phase.pending = true;
             } else {
@@ -111,7 +133,7 @@ impl App {
             }
         });
         if !launch {
-            return;
+            return generation;
         }
         let app = self.clone();
         tokio::spawn(async move {
@@ -123,7 +145,7 @@ impl App {
                 let result = tokio::task::spawn_blocking(move || -> Result<Index> {
                     let cfg = match cfg {
                         Some(s) => s,
-                        None => Settings::load(&worker.0.root, worker.0.external.as_deref())?,
+                        None => worker.cleanup_settings_for_scan()?,
                     };
                     Index::build(worker.0.root.clone(), cfg)
                 })
@@ -133,6 +155,7 @@ impl App {
                 let mut retired = None;
                 let mut again = false;
                 app.0.scan.send_modify(|p| {
+                    p.completed += 1;
                     p.status.duration_ms = Some(started.elapsed().as_millis());
                     match result {
                         Ok(idx) => {
@@ -161,6 +184,7 @@ impl App {
                 }
             }
         });
+        generation
     }
     pub(crate) async fn index(&self) -> Result<Arc<Index>> {
         let mut rx = self.0.scan.subscribe();

@@ -13,6 +13,7 @@ pub struct Settings {
     pub source: ConfigSource,
     pub path: Option<PathBuf>,
     noise_files: GlobSet,
+    metadata_files: Vec<PathBuf>,
 }
 
 impl Settings {
@@ -107,9 +108,29 @@ impl Settings {
             source,
             path,
             noise_files: globs.build()?,
+            metadata_files: Vec::new(),
         })
     }
 
+    pub fn with_catalog(mut self, root: &Path, catalog: Option<&Path>) -> Result<Self> {
+        if let Some(p) = catalog {
+            let p = std::path::absolute(p)?;
+            for path in [p.clone(), p.with_file_name("cleanup-log.jsonl")] {
+                let canonical = path.canonicalize().ok();
+                for p in std::iter::once(path.as_path()).chain(canonical.as_deref()) {
+                    if let Ok(rel) = p.strip_prefix(root)
+                        && !self.metadata_files.iter().any(|stored| stored == rel)
+                    {
+                        self.metadata_files.push(rel.to_owned());
+                    }
+                }
+            }
+        }
+        Ok(self)
+    }
+    pub fn is_metadata(&self, path: &str) -> bool {
+        below(path, ".repograph") || self.metadata_files.iter().any(|p| p == Path::new(path))
+    }
     pub fn noise(&self, path: &str, dir: bool, zone: Option<usize>) -> bool {
         zone.is_some_and(|i| self.config.zones[i].hidden()) || self.noisy_path(path, dir)
     }
@@ -119,8 +140,10 @@ impl Settings {
         } else {
             crate::paths::parent(path)
         };
-        dirs.split('/')
-            .any(|p| self.config.scan.noise_dirs.iter().any(|n| n == p))
+        self.is_metadata(path)
+            || dirs
+                .split('/')
+                .any(|p| self.config.scan.noise_dirs.iter().any(|n| n == p))
             || (!dir && (self.noise_files.is_match(name(path)) || self.noise_files.is_match(path)))
     }
 }

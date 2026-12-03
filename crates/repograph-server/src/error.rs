@@ -44,6 +44,7 @@ pub(crate) fn classify(e: anyhow::Error) -> Fault {
         Some(DomainError::Binary | DomainError::Undecodable(_)) => {
             (StatusCode::UNSUPPORTED_MEDIA_TYPE, "bad_request")
         }
+        Some(DomainError::Protected(_)) => (StatusCode::UNPROCESSABLE_ENTITY, "protected"),
         Some(DomainError::NoGit) => (StatusCode::NOT_IMPLEMENTED, "git_unavailable"),
         None => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
     };

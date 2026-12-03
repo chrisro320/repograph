@@ -26,3 +26,5 @@ async fn run(
     .await;
     result.unwrap_or_else(|e| classify(e).into_response())
 }
+pub(crate) mod cleanup;
+pub(crate) mod trash;

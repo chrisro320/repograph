@@ -67,6 +67,16 @@ pub(super) enum Command {
         #[command(subcommand)]
         action: CatalogCommand,
     },
+    /// Inspect the cleanup basket or move confirmed items into reversible trash.
+    Cleanup {
+        #[command(subcommand)]
+        action: super::cleanup::CleanupCommand,
+    },
+    /// List, restore or permanently purge a trash batch.
+    Trash {
+        #[command(subcommand)]
+        action: super::cleanup::TrashCommand,
+    },
     /// Infer a repograph.toml; never overwrite an existing configuration.
     Init {
         #[arg(default_value = ".")]
