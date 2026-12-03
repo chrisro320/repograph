@@ -16,20 +16,24 @@ fn keyed(path: &str) -> bool {
             | "review.fields"
     )
 }
+fn entries_by_id(layer: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    layer
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| (item["id"].as_str().expect("validated id"), item))
+}
 fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<&Value>) -> Value {
-    let layers = || {
-        default
-            .into_iter()
-            .chain(packs.iter().copied())
-            .chain(project)
-    };
+    let inherited = || default.into_iter().chain(packs.iter().copied());
     let last = project
         .or_else(|| packs.last().copied())
         .or(default)
         .unwrap();
     match last {
         Value::Table(_) => {
-            let keys: IndexSet<_> = layers()
+            let keys: IndexSet<_> = project
+                .into_iter()
+                .chain(inherited())
                 .filter_map(Value::as_table)
                 .flat_map(Table::keys)
                 .collect();
@@ -37,7 +41,12 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
                 keys.into_iter()
                     .map(|key| {
                         let value = if path == "zones" {
-                            layers().rev().find_map(|v| v.get(key)).unwrap().clone()
+                            inherited()
+                                .chain(project)
+                                .rev()
+                                .find_map(|v| v.get(key))
+                                .unwrap()
+                                .clone()
                         } else {
                             let path = if path.is_empty() {
                                 key.clone()
@@ -57,9 +66,14 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
             )
         }
         Value::Array(_) if keyed(path) => {
-            let mut entries = IndexMap::new();
-            for item in layers().filter_map(Value::as_array).flatten() {
-                entries.insert(item["id"].as_str().expect("validated id"), item);
+            let mut entries: IndexMap<_, _> = project.into_iter().flat_map(entries_by_id).collect();
+            let project_len = entries.len();
+            for (id, item) in inherited().flat_map(entries_by_id) {
+                let entry = entries.entry(id);
+                // Packs can replace earlier packs, but not the leading project entries.
+                if entry.index() >= project_len {
+                    entry.insert_entry(item);
+                }
             }
             Value::Array(entries.into_values().cloned().collect())
         }

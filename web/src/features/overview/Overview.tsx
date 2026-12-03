@@ -1,6 +1,7 @@
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ArrowDownRight, ArrowRight, ChevronRight, CircleAlert, FileWarning, FoldHorizontal, Layers3, RefreshCw } from 'lucide-react';
-import type { Meta, Overview as OverviewData } from '@contract';
+import type { Meta, Overview as OverviewData, TaxNode } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { ContactImage } from '../../shared/previews';
 import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, VolumeBar } from '../../design/ui';
@@ -33,14 +34,7 @@ export default function Overview({ meta }: { meta: Meta }) {
         <div><dt>總體積</dt><dd>{bytes(totals.bytes)}</dd></div>
         <div><dt>待審閱</dt><dd><a href={href('assets', { status: 'in_review' })}>{number.format(inReview)} <ArrowDownRight size={14} aria-hidden="true" /></a></dd></div>
       </dl>
-      {taxonomy.state === 'ready' && taxonomy.data.assets.length > 0 && <section className="overview-classification" aria-labelledby="overview-taxonomy">
-        <div className="overview-classification-heading"><h2 id="overview-taxonomy">素材分類索引</h2><ArrowLink to={href('assets')}>開啟圖錄</ArrowLink></div>
-        <div className="overview-category-list">{taxonomy.data.assets.map(node => node.children.length ?
-          <details key={node.id}><summary><ChevronRight size={14} aria-hidden="true" />{node.label}</summary>
-            <ul><li><a href={href('assets', { category: node.id })}>全部{node.label}</a></li>
-              {node.children.map(child => <li key={child.id}><a href={href('assets', { category: child.id })}>{child.label}</a></li>)}</ul>
-          </details> : <a key={node.id} href={href('assets', { category: node.id })}>{node.label}</a>)}</div>
-      </section>}
+      {taxonomy.state === 'ready' && taxonomy.data.assets.length > 0 && <CategoryIndex nodes={taxonomy.data.assets} />}
       {zones.length ? <div className="toc" aria-label="分區目次">
         <div className="toc-label" aria-hidden="true"><span>編號 / 分區名稱</span><span>用途</span><span>相對體積</span><span>待辦</span><span /></div>
         {zones.map((zone, index) => {
@@ -60,6 +54,40 @@ export default function Overview({ meta }: { meta: Meta }) {
     </section>
     <OverviewPanel data={resource.data} meta={meta} />
   </div>;
+}
+
+function CategoryIndex({ nodes }: { nodes: TaxNode[] }) {
+  const regionId = useId();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = nodes.find(node => node.id === openId);
+  const panel = useRef<HTMLDivElement>(null);
+  const activeTrigger = useRef<HTMLButtonElement>(null);
+
+  return <section className="overview-classification" aria-labelledby="overview-taxonomy">
+    <div className="overview-classification-heading"><h2 id="overview-taxonomy">素材分類索引</h2><ArrowLink to={href('assets')}>開啟圖錄</ArrowLink></div>
+    <div className="overview-category-list">{nodes.map(node => node.children.length ?
+      <button key={node.id} type="button" ref={open === node ? activeTrigger : undefined}
+        aria-controls={regionId} aria-expanded={open === node}
+        onClick={() => setOpenId(open === node ? null : node.id)}
+        onKeyDown={event => {
+          if (open === node && event.key === 'ArrowDown') {
+            event.preventDefault();
+            panel.current?.querySelector('a')?.focus();
+          } else if (open === node && event.key === 'Escape') setOpenId(null);
+        }}><ChevronRight size={14} aria-hidden="true" />{node.label}</button>
+      : <a key={node.id} href={href('assets', { category: node.id })}>{node.label}</a>)}</div>
+    <div className="overview-category-panel" id={regionId} ref={panel} hidden={!open} onKeyDown={event => {
+      if (event.key === 'Escape') {
+        activeTrigger.current?.focus();
+        setOpenId(null);
+      }
+    }}>
+      {open && <><h3>{open.label}</h3><ul>
+        <li><a href={href('assets', { category: open.id })}>全部{open.label}</a></li>
+        {open.children.map(child => <li key={child.id}><a href={href('assets', { category: child.id })}>{child.label}</a></li>)}
+      </ul></>}
+    </div>
+  </section>;
 }
 
 function OverviewPanel({ data, meta }: { data: OverviewData; meta: Meta }) {

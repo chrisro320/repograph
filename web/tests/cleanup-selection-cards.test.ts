@@ -50,6 +50,28 @@ test('protected media always expose every reason and keep review links only in b
   assert.doesNotMatch(renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, protect: [] }, navigation, choice: null, stamp: null, categories, reviewFields })), /data-selection="lock"/);
 });
 
+test('one category chip per media card: pending suggestion, effective category, or unclassified', () => {
+  const labels = new Map([
+    ['building', [{ id: 'building', label: '建築' }]],
+    ['building/tower', [{ id: 'building', label: '建築' }, { id: 'building/tower', label: '塔樓' }]],
+  ]);
+  const suggestion = { category: 'building/tower', tags: [], maturity: null, needs_vision: true, reason: '待看圖',
+    confidence: 0.6, by: '人員', at: '2026-12-03T12:00:00Z' };
+  const render = (value: AssetItem) => renderToStaticMarkup(createElement(AssetPlate, {
+    asset: value, navigation, stamp: null, choice: null, categories: labels, reviewFields,
+  }));
+  for (const category of [null, 'building']) {
+    const html = render({ ...asset, category, suggestion });
+    assert.equal((html.match(/class="plate-category/g) ?? []).length, 1);
+    assert.match(html, /class="plate-category plate-suggested"[^>]*>建議：建築 › 塔樓/);
+    assert.match(html, /class="plate-vision">需看圖/);
+    assert.doesNotMatch(html, /未分類/);
+  }
+  assert.match(render({ ...asset, suggestion: { ...suggestion, category: null } }), />待確認建議</);
+  assert.match(render({ ...asset, category: 'building' }), /class="plate-category"[^>]*>建築</);
+  assert.match(render(asset), /class="plate-category"[^>]*>未分類</);
+});
+
 test('even a fulfilled demand remains a disabled, non-navigating demand card during selection', () => {
   const html = renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: true, categories }));
   assert.match(html, /<button [^>]*disabled=""[^>]*aria-label="待生需求「夜間渡口」不列入選取"/);

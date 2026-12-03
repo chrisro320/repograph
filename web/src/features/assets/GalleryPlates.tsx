@@ -20,7 +20,7 @@ export function AssetPlate({ asset, stamp, navigation, choice, categories, revie
   const id = useId();
   const reason = asset.protect.length ? `受保護：${protectionText(asset.protect, reviewFields)}` : null;
   const category = categoryPath(categories, asset.category);
-  const proposal = asset.suggestion?.category ? `建議：${categoryPath(categories, asset.suggestion.category)}` : null;
+  const proposal = asset.suggestion && (asset.suggestion.category ? `建議：${categoryPath(categories, asset.suggestion.category)}` : '待確認建議');
   const body = <>
     <span className="plate-image">
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} />
@@ -37,11 +37,10 @@ export function AssetPlate({ asset, stamp, navigation, choice, categories, revie
       : <span className="plate-details"><span className={`plate-status status-${asset.status}`}><i />{statusOptions[asset.status]}</span><span>{asset.ext.toUpperCase()} · {bytes(asset.size)}</span>
         {asset.dup_group ? <Layers3 size={13} aria-label="重複素材" /> : asset.inbound > 0 ? <Link2 size={13} aria-label={`${asset.inbound} 筆引用`} /> : null}</span>}
     <span className="plate-classification">
-      <span className="plate-category" title={asset.category_unknown ? '這個類別已不在目前的類別樹' : category}>{asset.category_unknown ? '⚠ ' : ''}{category}</span>
-      {(proposal || asset.suggestion?.needs_vision) && <span className="plate-proposal">
-        {proposal && <span className="plate-category plate-suggested" title={proposal}>{proposal}</span>}
+      {proposal ? <span className="plate-proposal">
+        <span className="plate-category plate-suggested" title={proposal}>{proposal}</span>
         {asset.suggestion?.needs_vision && <span className="plate-vision">需看圖</span>}
-      </span>}
+      </span> : <span className="plate-category" title={asset.category_unknown ? '這個類別已不在目前的類別樹' : category}>{asset.category_unknown ? '⚠ ' : ''}{category}</span>}
     </span>
   </>;
   return <article role="listitem" className="plate">

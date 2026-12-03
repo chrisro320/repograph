@@ -14,7 +14,7 @@ fn pack(id: &str, body: &str) -> String {
     format!("[pack]\nname='{id}'\nlabel='{id}'\ndescription=''\ndetect=[]\n{body}")
 }
 #[test]
-fn layers_use_project_base_lists_and_whole_keyed_replacement_in_original_slot() {
+fn layers_use_project_base_lists_and_whole_keyed_replacement() {
     let repo = tempfile::tempdir().unwrap();
     let ext = tempfile::tempdir().unwrap();
     let r = repo.path();
@@ -106,11 +106,41 @@ type='text'
     let nodes = c.taxonomy.nodes(Scope::Assets);
     assert_eq!(
         nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
-        ["a", "b", "a/c"]
+        ["a", "a/c", "b"]
     );
     assert_eq!((&*nodes[0].label, &*nodes[0].note), ("New A", ""));
     assert!(!c.review.fields[0].protects);
     assert_eq!(c.review.fields[0].protect_label, "New");
+}
+#[test]
+fn project_zones_lead_and_overridden_zones_take_their_project_position() {
+    let repo = tempfile::tempdir().unwrap();
+    let r = repo.path();
+    put(
+        r,
+        "packs/alpha.toml",
+        &pack(
+            "alpha",
+            "[zones]\nshared={paths=['old']}\nzulu={paths=['z']}\nalpha={paths=['a']}",
+        ),
+    );
+    put(
+        r,
+        "packs/beta.toml",
+        &pack("beta", "[zones]\nzulu={paths=['new-z']}\nextra={paths=['e']}"),
+    );
+    put(
+        r,
+        "repograph.toml",
+        "use=['alpha','beta']\n[zones]\nwork={paths=['w']}\nshared={paths=['new']}\ndocs={paths=['d']}",
+    );
+    let zones = Settings::load(r, None).unwrap().config.zones;
+    assert_eq!(
+        zones.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["work", "shared", "docs", "zulu", "alpha", "extra"]
+    );
+    assert_eq!(zones["shared"].paths, ["new"]);
+    assert_eq!(zones["zulu"].paths, ["new-z"]);
 }
 #[test]
 fn invalid_categories_rules_identifiers_and_pack_schemas_name_the_offending_key() {

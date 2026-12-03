@@ -459,6 +459,11 @@ id = "decision"
 label = "決策紀錄"
 note = "以記錄選擇、排除、理由或寫作共識為主的紀錄；不保證每項內容仍有效。"
 
+[[taxonomy.docs]]
+id = "tooling"
+label = "工具與外掛說明"
+note = "開發工具、引擎外掛、轉換器與 AI 工具的安裝、使用或授權說明；不是遊戲本身的設計或美術規範。"
+
 [[taxonomy.tags]]
 id = "equipment"
 label = "裝備"
