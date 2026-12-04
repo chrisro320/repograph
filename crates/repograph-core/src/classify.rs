@@ -58,7 +58,8 @@ pub fn pending<'a>(
         let wanted = if roles.is_empty() {
             match scope {
                 Scope::Assets => matches!(role, Some(ZoneRole::Production | ZoneRole::Experiment)),
-                Scope::Docs => role != Some(ZoneRole::Ephemeral),
+                // Every indexed doc counts toward coverage, process notes included.
+                Scope::Docs => true,
             }
         } else {
             role.is_some_and(|r| roles.contains(&r))
@@ -120,6 +121,8 @@ pub fn pending<'a>(
         items,
     })
 }
+/// One inbound line is a hint, not the source: a minified or JSONL line can run to megabytes.
+const CLUE_CHARS: usize = 300;
 fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
     let mut inbound = Vec::new();
     for r in i.refs.inbound_file(&f.path) {
@@ -146,7 +149,7 @@ fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
             inbound.push(Clue {
                 from: &r.from,
                 line: r.line,
-                text: line.to_string(),
+                text: line.trim().chars().take(CLUE_CHARS).collect(),
             });
         }
         if inbound.len() == 5 {

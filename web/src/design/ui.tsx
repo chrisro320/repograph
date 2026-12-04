@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef } from 'react';
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowRight, LoaderCircle, X } from 'lucide-react';
 
 export function Button({ className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -47,6 +47,77 @@ export function VolumeBar({ size, max }: { size: number; max: number }) {
 
 export function ArrowLink({ to, children }: { to: string; children: ReactNode }) {
   return <a href={to} className="arrow-link">{children}<ArrowRight size={15} aria-hidden="true" /></a>;
+}
+
+/**
+ * Splitter after a side column: drag, arrow keys, Home/End, or double-click/Enter to reset.
+ * The width lives in `property` on the parent and in localStorage; CSS should still cap it to the room available.
+ */
+export function ResizeHandle({ label, property, storageKey, initial, min, max, reserve, className = '' }: {
+  label: string; property: `--${string}`; storageKey: string; initial: number; min: number; max: number;
+  /** Space the neighbouring content keeps while dragging. */
+  reserve: number; className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const lastTap = useRef(-Infinity);
+  const [width, setWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(storageKey));
+      if (saved >= min && saved <= max) return saved;
+    } catch { /* optional preference */ }
+    return initial;
+  });
+  useLayoutEffect(() => { ref.current?.parentElement?.style.setProperty(property, `${width}px`); }, [property, width]);
+  const clamp = (value: number) => {
+    const room = (ref.current?.parentElement?.clientWidth ?? Infinity) - reserve;
+    return Math.round(Math.max(min, Math.min(value, max, room)));
+  };
+  const commit = (value: number) => {
+    const next = clamp(value);
+    setWidth(next);
+    try { localStorage.setItem(storageKey, String(next)); } catch { /* optional preference */ }
+  };
+  const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    // Without this the native mousedown selects nearby words, and a later drag over that selection cancels pointer capture.
+    // It also suppresses native dblclick, so a double tap is detected below instead.
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const parent = handle.parentElement;
+    const start = handle.previousElementSibling?.getBoundingClientRect().width ?? width;
+    const origin = event.clientX;
+    let next: number | null = null;
+    const move = (e: PointerEvent) => {
+      if (next === null && Math.abs(e.clientX - origin) < 3) return;
+      next = clamp(start + e.clientX - origin);
+      parent?.style.setProperty(property, `${next}px`);
+    };
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('lostpointercapture', end);
+      parent?.removeAttribute('data-resizing');
+      if (next !== null) return commit(next);
+      const now = performance.now();
+      if (now - lastTap.current < 400) {
+        lastTap.current = -Infinity;
+        commit(initial);
+      } else lastTap.current = now;
+    };
+    handle.setPointerCapture(event.pointerId);
+    parent?.setAttribute('data-resizing', '');
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('lostpointercapture', end);
+  };
+  const key = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 48 : 16;
+    const next = ({ ArrowLeft: width - step, ArrowRight: width + step, Home: min, End: max, Enter: initial } as Record<string, number>)[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    commit(next);
+  };
+  return <div ref={ref} className={`resize-handle ${className}`} role="separator" aria-orientation="vertical" aria-label={label}
+    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0} title={`${label}：拖曳調整，雙擊還原`}
+    onPointerDown={drag} onKeyDown={key} />;
 }
 
 export function Dialog({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {

@@ -1,17 +1,19 @@
 import { useState } from 'react';
-import { ArrowUpRight, ChevronRight } from 'lucide-react';
+import { ArrowUpRight, CheckCheck, ChevronRight } from 'lucide-react';
 import { href } from '../../routes';
+import { Button } from '../../design/ui';
 import { DocumentRows } from '../../shared/DocumentRows';
 import type { MaturityKey } from '../../shared/documentMaturity';
 import { number } from '../../shared/format';
 import type { DocSection } from './groups';
 
-type ShelfProps = { maturity: MaturityKey | null; compact?: boolean; currentPath?: string };
+/** `onAccept` offers a bulk accept on suggestion batches; omit it when the catalog cannot be written. */
+type ShelfProps = { maturity: MaturityKey | null; compact?: boolean; currentPath?: string; onAccept?: (group: DocSection) => void };
 const headingTags = ['h2', 'h3', 'h4', 'h5', 'h6'] as const;
 const ordinal = (i: number) => String(i + 1).padStart(2, '0');
 const sectionId = (group: DocSection) => `docs-group-${group.id}`;
 
-function Branch({ group, depth, index, maturity, compact, currentPath }: ShelfProps & { group: DocSection; depth: number; index: number }) {
+function Branch({ group, depth, index, maturity, compact, currentPath, onAccept }: ShelfProps & { group: DocSection; depth: number; index: number }) {
   const [expanded, setExpanded] = useState(!compact && (depth === 0 || !!maturity));
   const Heading = headingTags[Math.min(depth + (compact ? 1 : 0), headingTags.length - 1)];
   return <section className={`doc-branch${depth === 0 ? ' root' : ''}`}>
@@ -21,8 +23,10 @@ function Branch({ group, depth, index, maturity, compact, currentPath }: ShelfPr
     </button></Heading>
     {expanded && <div className="doc-branch-body">
       {group.unit && !compact && <a className="doc-unit-link" href={href('units', group.unit)}>{group.unit.id ? '查看單元全部檔案' : `瀏覽${group.label}`}<ArrowUpRight size={13} aria-hidden="true" /></a>}
+      {group.suggestion && onAccept && !compact && <Button className="doc-batch-accept" onClick={() => onAccept(group)}>
+        <CheckCheck size={15} aria-hidden="true" />整批接受這 {number.format(group.count)} 份建議</Button>}
       {group.docs.length > 0 && <DocumentRows docs={group.docs} maturity={maturity} compact={compact} currentPath={currentPath} />}
-      {group.children.map((child, i) => <Branch key={child.id} group={child} depth={depth + 1} index={i} maturity={maturity} compact={compact} currentPath={currentPath} />)}
+      {group.children.map((child, i) => <Branch key={child.id} group={child} depth={depth + 1} index={i} maturity={maturity} compact={compact} currentPath={currentPath} onAccept={onAccept} />)}
       {!group.count && <p className="doc-group-empty">此區尚無文件。</p>}
     </div>}
   </section>;

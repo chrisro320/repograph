@@ -64,6 +64,12 @@ code, kbd, pre { font-family: var(--font-code); }
 @keyframes spin { to { transform: rotate(1turn); } }
 .arrow-link { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--accent); font-weight: 600; padding-block: var(--space-1); }
 .arrow-link:hover { text-decoration: underline; text-underline-offset: .22em; }
+.resize-handle { position: relative; flex: none; inline-size: 12px; cursor: col-resize; touch-action: none; }
+.resize-handle::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(50% - .5px); inline-size: 1px; background: var(--line); }
+.resize-handle:is(:hover, :focus-visible)::before, [data-resizing] > .resize-handle::before { inset-inline-start: calc(50% - 1px); inline-size: 2px; background: var(--accent); }
+.resize-handle:focus-visible { outline: none; }
+.resize-handle:focus-visible::after { content: ''; position: absolute; inset-block-start: 50%; inset-inline-start: 50%; inline-size: 6px; block-size: 32px; translate: -50% -50%; border-radius: 3px; background: var(--accent); }
+[data-resizing] { cursor: col-resize; user-select: none; }
 .tag { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; font-size: var(--xs); color: var(--muted); }
 .tag i { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--line-strong); }
 .tag-accent i { background: var(--accent); }

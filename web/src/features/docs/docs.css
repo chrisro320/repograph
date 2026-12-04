@@ -20,6 +20,13 @@
 :where(.docs-page, .docs-panel) .doc-branch .doc-branch { margin-inline-start: var(--space-2); border-inline-start: 1px solid var(--line); padding-inline-start: var(--space-2); }
 .docs-page .doc-unit-link { display: inline-flex; align-items: center; gap: var(--space-1); padding-block: var(--space-1); color: var(--accent); font-size: var(--xs); overflow-wrap: anywhere; }
 .docs-page .doc-unit-link:hover { text-decoration: underline; text-underline-offset: .2em; }
+.docs-page .doc-batch-accept { display: inline-flex; align-items: center; gap: var(--space-1); margin-block: var(--space-2); }
+.docs-page .doc-batch-receipt { margin-block-end: var(--space-3); border-inline-start: 2px solid var(--ok); background: var(--wash); padding: var(--space-2) var(--space-3); font-size: var(--sm); }
+.docs-page .doc-batch-dialog { display: grid; gap: var(--space-3); }
+.docs-page .doc-batch-dialog ul { list-style: none; margin: 0; padding: 0; max-block-size: 280px; overflow: auto; }
+.docs-page .doc-batch-dialog li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); padding-block: 6px; border-block-end: 1px solid var(--line); }
+.docs-page .doc-batch-dialog li small { flex: none; color: var(--muted); }
+.docs-page .doc-batch-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .docs-page .doc-group-empty { font-size: var(--sm); margin-block-start: var(--space-3); }
 .docs-panel .doc-jumps { margin-block-start: var(--space-4); border-block-start: 1px solid var(--line-strong); }
 .docs-panel .doc-jumps button { display: flex; gap: var(--space-3); align-items: center; width: 100%; border: 0; border-block-end: 1px solid var(--line); background: transparent; padding: var(--space-3) var(--space-1); text-align: start; }

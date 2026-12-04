@@ -36,7 +36,8 @@ test('non-unit docs retain actual taxonomy ancestry, uncategorized docs and remo
   const field = sections[0].children[0];
   assert.equal(field.label, '田野');
   assert.deepEqual(field.children.map(x => [x.label, ...x.docs.map(d => d.path)]), [['訪談', 'deep.md']]);
-  assert.equal(sections[2].docs[0].path, 'unassigned.md');
+  assert.deepEqual(sections[2].docs, []);
+  assert.deepEqual(sections[2].children.map(x => [x.label, x.suggestion, ...x.docs.map(d => d.path)]), [['建議歸入 研究方法 › 田野', 'methods/field', 'unassigned.md']]);
   assert.equal(sections[3].children[0].label, 'methods/old');
   assert.equal(visible, docs.length);
   assert.deepEqual(allPaths(sections).sort(), docs.map(x => x.path).sort());

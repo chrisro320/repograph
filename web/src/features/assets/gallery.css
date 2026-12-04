@@ -148,7 +148,7 @@
   :where(.gallery-feature) .gallery-page :is(input, select), :where(.gallery-feature) .plan-form :is(input, select, textarea) { font-size: 1rem; }
 }
 
-:where(.gallery-feature) .gallery-categorized { flex: 1; display: flex; gap: var(--space-4); min-block-size: 0; margin-block-start: var(--space-3); }
+:where(.gallery-feature) .gallery-categorized { flex: 1; display: flex; gap: 0; min-block-size: 0; margin-block-start: var(--space-3); }
 :where(.gallery-feature) .gallery-grid { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
 :where(.gallery-feature) .gallery-category-picker { display: none; }
 :where(.gallery-feature) .category-breadcrumb { border-bottom: 1px solid var(--line); }
@@ -161,7 +161,9 @@
 :where(.gallery-feature) .gallery-tag-shortcuts a:is(:hover, [aria-current]) { color: var(--accent); border-color: var(--accent); }
 :where(.gallery-feature) .gallery-tag-shortcuts small { font-size: inherit; opacity: .8; }
 :where(.gallery-feature) .gallery-empty-link { color: var(--accent); text-decoration: underline; text-underline-offset: .18em; }
-:where(.gallery-feature) .category-rail { flex: 0 0 248px; min-block-size: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--line); padding-inline-end: var(--space-3); }
+/* --rail-width comes from the splitter; the grid keeps at least 360px when the window narrows, without forgetting the saved width. */
+:where(.gallery-feature) .category-rail { flex: 0 0 min(var(--rail-width, 248px), calc(100% - 384px)); min-inline-size: 180px; min-block-size: 0; display: flex; flex-direction: column; padding-inline-end: var(--space-2); }
+:where(.gallery-feature) .rail-resize { margin-inline-end: var(--space-2); }
 :where(.gallery-feature) .category-rail h2 { margin-block-end: var(--space-2); color: var(--ink); font: 400 var(--section)/1.35 var(--font-display); }
 :where(.gallery-feature) .category-rail .gallery-category-picker { display: block; margin-block-end: var(--space-3); }
 :where(.gallery-feature) .category-rail-tree { display: grid; grid-template-columns: 14px minmax(0, 1fr) max-content max-content; column-gap: var(--space-2); align-content: start; align-items: center; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding-inline-end: var(--space-1); }
@@ -208,7 +210,7 @@
 /* Preview enables the button asynchronously; do not fade in its fill behind already-light text. */
 :where(.gallery-feature) .button.gallery-suggestion-confirm { transition-property: border-color; }
 @media (max-width: 1099px) {
-  :where(.gallery-feature) .category-rail { display: none; }
+  :where(.gallery-feature) :is(.category-rail, .rail-resize) { display: none; }
   :where(.gallery-feature) .gallery-category-picker { display: block; min-inline-size: 0; inline-size: clamp(115px, 18vw, 190px); }
 }
 @media (max-width: 640px) {

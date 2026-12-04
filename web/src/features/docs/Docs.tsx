@@ -1,21 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleAlert, FolderTree, List } from 'lucide-react';
 import type { Meta } from '@contract';
-import { useRead } from '../../api/hooks';
+import { api } from '../../api';
+import { errorMessage, useRead } from '../../api/hooks';
 import { href } from '../../routes';
-import { Button, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { Button, Dialog, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { number } from '../../shared/format';
 import { MaturityBadge } from '../../shared/DocumentRows';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { Failure } from '../../shared/ui';
+import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { docAnnotations } from './annotations';
 import { DocControls } from './DocControls';
 import type { DocControlsProps } from './DocControls';
 import { DocJumps, DocShelf } from './DocShelf';
 import { groupDocuments, readMaturity } from './groups';
+import type { DocSection } from './groups';
 import './docs.css';
 
 function Reader({ doc, maturity, categories, accessIssue }: DocControlsProps & { maturity: MaturityKey | null }) {
@@ -47,6 +50,23 @@ export default function Docs({ params, meta }: { params: URLSearchParams; meta: 
   const roots = categories.resource.state === 'ready' ? categories.resource.data.docs : null;
   const types = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const index = useMemo(() => docs && roots && types ? groupDocuments(docs, roots, types, maturity) : null, [docs, roots, types, maturity]);
+  const [batch, setBatch] = useState<DocSection | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [batchError, setBatchError] = useState('');
+  const [receipt, setReceipt] = useState('');
+  const batchTarget = batch?.suggestion && roots ? categoryPath(indexCategories(roots), batch.suggestion) : '';
+  async function acceptBatch() {
+    if (!batch || writing) return;
+    setWriting(true);
+    setBatchError('');
+    try {
+      const { item } = await api.acceptSuggestions(batch.docs.map(entry => entry.path));
+      setReceipt(`已將 ${number.format(item.accepted.length)} 份文件歸入「${batchTarget}」${item.skipped.length
+        ? `，跳過 ${number.format(item.skipped.length)} 份（建議已變更、類別已移除或檔案不在索引）` : ''}。`);
+      setBatch(null);
+    } catch (error) { setBatchError(errorMessage(error)); }
+    finally { setWriting(false); }
+  }
   const failed = [list, categories, directory].find(query => query.resource.state === 'error');
   const indexStatus = failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : <Loading>讀取文件索引…</Loading>;
   const broken = useMemo(() => doc?.links.filter(ref => ref.from === doc.path && ref.broken) ?? [], [doc]);
@@ -87,8 +107,20 @@ export default function Docs({ params, meta }: { params: URLSearchParams; meta: 
           <div className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
             <button type="button" key={key} aria-pressed={maturity === key} data-empty={index.counts[key] === 0 ? '' : undefined}
               onClick={() => { window.location.hash = href('docs', { maturity: maturity === key ? null : key }); }}>{maturityLabels[key]} <small>{number.format(index.counts[key])}</small></button>)}</div>
+          {receipt && <p className="doc-batch-receipt" role="status">{receipt}</p>}
           {!index.visible && <Empty title={maturity ? '沒有符合此成熟度的文件' : '沒有收錄的文件'}>{maturity ? <a href={href('docs')}>清除成熟度篩選</a> : '目前的專案索引沒有 Markdown 文件。'}</Empty>}
-          <DocShelf key={maturity ?? 'all'} sections={index.sections} maturity={maturity} />
+          <DocShelf key={maturity ?? 'all'} sections={index.sections} maturity={maturity}
+            onAccept={accessIssue ? undefined : group => { setBatchError(''); setReceipt(''); setBatch(group); }} />
+          {batch && <Dialog title={`接受建議 · ${batchTarget}`} open onClose={() => { if (!writing) setBatch(null); }}>
+            <div className="doc-batch-dialog">
+              <p>把下列 {number.format(batch.docs.length)} 份文件歸入「{batchTarget}」，成熟度採用各自的建議。之後仍可打開文件逐份修改。</p>
+              <ul>{batch.docs.map(entry => <li key={entry.path}><span>{entry.title}</span>
+                <small>{entry.suggestion?.maturity ? maturityLabels[entry.suggestion.maturity] : '成熟度未判定'}</small></li>)}</ul>
+              {batchError && <p className="doc-warning" role="alert">{batchError}</p>}
+              <div className="doc-batch-actions"><Button disabled={writing} onClick={() => setBatch(null)}>取消</Button>
+                <Button className="primary" disabled={writing} onClick={() => void acceptBatch()}>{writing ? '寫入中…' : `接受這 ${number.format(batch.docs.length)} 份`}</Button></div>
+            </div>
+          </Dialog>}
         </> : indexStatus}
       </>}
     </section>

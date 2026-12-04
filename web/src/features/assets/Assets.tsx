@@ -5,7 +5,7 @@ import type { AssetMeta, AssetPage, Meta, PlannedList, TaxNode, ZoneSummary } fr
 import { useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { ContactImage } from '../../shared/previews';
-import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, ResizeHandle } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
@@ -139,6 +139,8 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
       <div className="gallery-categorized">
         {taxonomy && <GalleryCategoryRail taxonomy={taxonomy} categories={categories} params={params} value={category} suggestion={query.suggestion} />}
+        {taxonomy && <ResizeHandle className="rail-resize" label="調整分類欄寬度" property="--rail-width" storageKey="repograph.gallery.rail-width"
+          initial={248} min={180} max={480} reserve={384} />}
         <div className="gallery-grid">
           <CategoryBreadcrumb value={category} suggestion={query.suggestion} categories={categories} params={params} />
           {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}

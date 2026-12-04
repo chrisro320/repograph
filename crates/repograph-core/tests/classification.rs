@@ -177,9 +177,9 @@ fn submit_validates_each_item_and_review_is_one_transaction_with_human_precedenc
         rows.push(p);
     }
     let input = serde_json::from_value(json!({"items":rows})).unwrap();
-    let b = classify::pending(&i, &CatalogFile::default(), Scope::Docs, &[], 0, 1).unwrap();
-    assert_eq!(b.remaining, 0);
-    assert_eq!(b.items[0].path, "world.md");
+    let b = classify::pending(&i, &CatalogFile::default(), Scope::Docs, &[], 0, 5).unwrap();
+    let paths: Vec<_> = b.items.iter().map(|item| item.path).collect();
+    assert_eq!((paths, b.remaining), (vec!["scratch/note.md", "world.md"], 0));
     let (rev, s) = store
         .patch(None, |c| suggestions::submit(&i.repo, c, &input, "agent A"))
         .unwrap();
@@ -274,7 +274,7 @@ fn submit_validates_each_item_and_review_is_one_transaction_with_human_precedenc
             .unwrap()
             .items
             .len(),
-        1
+        2
     );
     let p = serde_json::from_value(json!({"fields":{"legal":null}})).unwrap();
     store

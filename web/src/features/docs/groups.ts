@@ -1,6 +1,7 @@
 import type { DocSummary, TaxNode, UnitType } from '@contract';
 import { maturityKeys } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
+import { categoryPath, indexCategories } from '../../shared/taxonomy';
 
 export const readMaturity = (value: string | null) => maturityKeys.find(key => key === value) ?? null;
 
@@ -11,6 +12,8 @@ export interface DocSection {
   children: DocSection[];
   count: number;
   unit?: { type: string; id?: string };
+  /** Pending category id shared by every doc in a review batch of the uncategorized shelf. */
+  suggestion?: string;
 }
 
 function section(id: string, label: string, docs: DocSummary[], children: DocSection[] = [], unit?: DocSection['unit']): DocSection {
@@ -21,6 +24,21 @@ function append<K>(buckets: Map<K, DocSummary[]>, key: K, doc: DocSummary) {
   const bucket = buckets.get(key);
   if (bucket) bucket.push(doc);
   else buckets.set(key, [doc]);
+}
+
+// Pending suggestions never place a row in a category; they only sort the uncategorized shelf into review batches.
+function uncategorized(docs: DocSummary[], roots: TaxNode[]): DocSection {
+  const index = indexCategories(roots);
+  const loose: DocSummary[] = [];
+  const proposed = new Map<string, DocSummary[]>();
+  for (const doc of docs) {
+    const id = doc.suggestion?.category;
+    if (id) append(proposed, id, doc);
+    else loose.push(doc);
+  }
+  const ids = [...index.keys(), ...proposed.keys()].filter((id, i, all) => proposed.has(id) && all.indexOf(id) === i);
+  return section('uncategorized', '未分類', loose, ids.map(id =>
+    ({ ...section(`suggested:${id}`, `建議歸入 ${categoryPath(index, id)}`, proposed.get(id) ?? []), suggestion: id })));
 }
 
 export function groupDocuments(docs: DocSummary[], roots: TaxNode[], types: UnitType[], maturity: MaturityKey | null) {
@@ -47,7 +65,7 @@ export function groupDocuments(docs: DocSummary[], roots: TaxNode[], types: Unit
   }
   const sections = roots.map(category).filter(child => child.count);
   const unclassified = byCategory.get(null);
-  if (unclassified) sections.push(section('uncategorized', '未分類', unclassified));
+  if (unclassified) sections.push(uncategorized(unclassified, roots));
   byCategory.delete(null);
   if (byCategory.size) {
     const removed: DocSection[] = [];

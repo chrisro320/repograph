@@ -51,8 +51,12 @@
 | **劇情與敘事** `story` | 劇本、台詞、人物敘事或分鏡稿；以提出寫作取捨為主的 `docs/story/TEXT-DECISIONS.md` 另歸決策紀錄。 |
 | **關卡與地圖** `level` | 地圖地形、地標與關卡資料格式，例如 `docs/levels/level-format.md`；`docs/gdd/06-chapter1-spec.md` 同時規範波次、介面、教學與交付，不是單純地圖。 |
 | **決策紀錄** `decision` | 以「選擇／排除／理由」或類似方式記錄共識和取捨，例如 `DECISIONS.md`；個別結論可能已失效，需另判成熟度。 |
+| **程式與資料契約** `engineering` | 給程式實作用的資料欄位、座標與擺位表、阻擋格、模組契約、整合待辦與連結檢查結果，例如任務 `research/contract.md`、`data-contract.md`。 |
+| **工作流程與踩坑筆記** `workflow` | 專案怎麼運作：進度快照 `.omp/STATE.md`、踩坑筆記 `.tasks/lessons.md`、待審區與封存區說明。任務的 `TASK.md` 依它處理的主題歸類，不歸這裡。 |
 
 提案、簡報及規格都按主題分類，不設「提案」類。從文件開頭的狀態、現行決策或取代連結找到明確證據再填成熟度。位置是正式文件區、任務已結案、版本號大，均不是定案證據。
+
+任務工作區的過程檔同樣按主題分類：模型預算、高度量測與選圖歸 `art`，提案稽核與裁決歸 `decision`。一次性的量測、稽核或交接紀錄只反映當時，任務驗收不代表內容仍是現行基準：仍被現行規格引用才建議「定案」，已被後續版本取代建議「封存」，無法判斷就留空。持續生效的工作守則（如踩坑筆記）依現況判斷。
 
 - **討論中** `discussing`：仍在徵求採納、另有選項、等待整併、正在改寫或重要規格明確待驗證。`docs/proposals/ch1-completion-specs/03-siege-architect-skills-and-growth.md` 是待整併的 `design/heroes-combat`，成熟度建議「討論中」。依使用者判定，`docs/gdd/01-world-and-campaign.md`（世界觀、劇本待重寫）與 `docs/gdd/02-base-defense-and-economy.md`（資源體系仍在討論）也建議「討論中」，類別仍是 GDD。`docs/story/ch1-full-script.md` 自稱「完整」但文件明說為待更新的臨時劇本，也不是定案。
 - **定案** `settled`：有明確採納且是目前可依循的基準，例如 `docs/briefs/dialogue-ui-spec.md` 自述為定稿交付規格；日期、狀態與上位決策沒有矛盾才建議定案。交付格式明確不代表其中引用的劇本亦已定案。

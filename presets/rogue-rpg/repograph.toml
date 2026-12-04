@@ -464,6 +464,16 @@ id = "tooling"
 label = "工具與外掛說明"
 note = "開發工具、引擎外掛、轉換器與 AI 工具的安裝、使用或授權說明；不是遊戲本身的設計或美術規範。"
 
+[[taxonomy.docs]]
+id = "engineering"
+label = "程式與資料契約"
+note = "給程式實作用的資料欄位、座標與擺位表、模組契約、整合待辦與檢查結果；不是玩法或美術規範本身。"
+
+[[taxonomy.docs]]
+id = "workflow"
+label = "工作流程與踩坑筆記"
+note = "專案進度快照、協作與交付流程、待審區與封存區說明、踩坑教訓與工作守則；不是遊戲內容本身。"
+
 [[taxonomy.tags]]
 id = "equipment"
 label = "裝備"
