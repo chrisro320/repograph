@@ -13,6 +13,7 @@ import { number, orphanLabels } from '../../shared/format';
 import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
+import { SavedViewControls } from '../../shared/SaveViewDialog';
 import type { FileReviewProps, ReviewNavigation } from '../../shared/reviewNavigation';
 import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
@@ -428,6 +429,9 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
     <button type="button" className={`button filter-trigger${showFilters ? ' active' : ''}`} aria-expanded={showFilters} aria-controls="gallery-filters" onClick={() => setShowFilters(v => !v)}>
       <SlidersHorizontal size={15} />篩選{filters.length > 0 && <span>{filters.length}</span>}</button>
     {(filters.length > 0 || query.q) && <button type="button" className="clear-filters" title="清除篩選" aria-label="清除篩選" onClick={() => navigateFilters(clearFilters)}><X size={15} /></button>}
+    <SavedViewControls repoRoot={meta.repo_root} target="assets" params={filterParams} activeId={params.get('view')}
+      labels={{ category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }) }}
+      onNotice={message => showNotice({ message, undoable: false, durationMs: 4500 })} />
     <div className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
       <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} />套組</button>
       <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></div>

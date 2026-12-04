@@ -4,6 +4,6 @@ pub(crate) async fn get(State(app): State<App>) -> Response {
     app.meta().await
 }
 pub(crate) async fn rescan(State(app): State<App>) -> Response {
-    app.start_scan(None);
+    app.manual_rescan();
     app.meta().await
 }

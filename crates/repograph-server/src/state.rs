@@ -17,7 +17,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
@@ -29,6 +29,7 @@ struct ScanStatus {
     files: usize,
     bytes: u64,
     duration_ms: Option<u128>,
+    completed_at: Option<String>,
     error: Option<String>,
 }
 pub(crate) struct Generation {
@@ -46,10 +47,13 @@ impl std::ops::Deref for Generation {
 #[derive(Clone)]
 struct Phase {
     status: ScanStatus,
+    watch: watcher::WatchStatus,
     index: Option<Arc<Generation>>,
     pending: bool,
     started: Instant,
     completed: u64,
+    last_succeeded: u64,
+    last_failed: u64,
 }
 #[derive(Clone)]
 pub(crate) struct App(pub(crate) Arc<Inner>);
@@ -73,7 +77,7 @@ pub(crate) struct Inner {
     pub(crate) judge: crate::judge::Judge,
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
-    watcher: OnceLock<notify::RecommendedWatcher>,
+    recover_watch: watch::Sender<u64>, // manual retry count; native faults notify without bypassing backoff
 }
 #[derive(Serialize)]
 struct Customization {
@@ -120,6 +124,9 @@ impl App {
             pending: false,
             started: Instant::now(),
             completed: 0,
+            last_succeeded: 0,
+            last_failed: 0,
+            watch: Default::default(),
             status: ScanStatus {
                 state: JobState::Pending,
                 version: 0,
@@ -127,6 +134,7 @@ impl App {
                 files: 0,
                 bytes: 0,
                 duration_ms: None,
+                completed_at: None,
                 error: None,
             },
         });
@@ -155,7 +163,7 @@ impl App {
             port,
             read_only,
             scan,
-            watcher: OnceLock::new(),
+            recover_watch: watch::channel(0).0,
         })))
     }
 
@@ -289,15 +297,18 @@ impl App {
                     p.status.duration_ms = Some(started.elapsed().as_millis());
                     match result {
                         Ok((idx, carried)) => {
+                            p.last_succeeded = p.completed;
                             p.status.carried = carried;
                             p.status.version += 1;
                             p.status.files = idx.repo.files.len();
                             p.status.bytes = idx.repo.dirs[""].bytes;
                             p.status.error = None;
+                            p.status.completed_at = Some(chrono::Utc::now().to_rfc3339());
                             p.status.state = JobState::Ready;
                             retired = p.index.replace(Arc::new(idx));
                         }
                         Err(e) => {
+                            p.last_failed = p.completed;
                             p.status.error = Some(format!("{e:#}"));
                             p.status.state = JobState::Error;
                         }
@@ -402,7 +413,7 @@ impl App {
           "catalog_version":version,"catalog_revision":revision,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.enabled(),
-          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"hygiene":hygiene,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
+          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )
     }
 }

@@ -133,10 +133,21 @@ function run() {
     ipcMain.on('desktop:bootstrap', event => {
       const page = from(event, openingPage?.view) ? openingPage : from(event, active?.page.view) ? active : null;
       event.returnValue = fromLauncher(event) ? { launcher: true } :
-        page && isProject(page.server, event.senderFrame.url) ? { prefs: store.state.prefs } : null;
+        page && isProject(page.server, event.senderFrame.url) ? { prefs: store.state.prefs, views: store.getViews(page.profile.root) } : null;
     });
     ipcMain.on('project:pref', (event, key, value) => {
       if (from(event, active?.page.view) && isProject(active.server, event.senderFrame.url)) store.setPref(key, value);
+    });
+    ipcMain.handle('project:views:read', event => {
+      const page = from(event, active?.page.view) ? active : from(event, openingPage?.view) ? openingPage : null;
+      if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error('無權讀取此專案的工作清單。');
+      return store.getViews(page.profile.root);
+    });
+    ipcMain.handle('project:views:mutate', (event, op) => {
+      if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) {
+        return { ok: false, error: '目前視窗非作用中專案，無法儲存工作清單。' };
+      }
+      return store.mutateViews(active.profile.root, op);
     });
     function handle(channel, fn) {
       ipcMain.handle(`launcher:${channel}`, (event, ...args) => {
@@ -205,7 +216,7 @@ function run() {
     const view = createView(url => isProject(server, url));
     const wc = view.webContents;
     const close = () => disposeView(view);
-    openingPage = { server, view };
+    openingPage = { server, view, profile };
     signal.addEventListener('abort', close, { once: true });
     try {
       fit(view);

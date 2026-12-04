@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Inbox, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import { mockControls } from '../api';
 import { useMeta, useRead, useRescan } from '../api/hooks';
@@ -6,7 +6,7 @@ import { Search } from './Search';
 import { Loading } from '../design/ui';
 import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
-import { ScanContent, ScanIndicator } from './Scan';
+import { ScanContent, ScanIndicator, WatchDetails } from './Scan';
 import { href } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
 import { useRoute } from './useRoute';
@@ -30,10 +30,23 @@ export function App() {
   const hash = window.location.hash;
   const currentHash = navigationKey(hash) ? hash : null;
   const { meta, error, refresh } = useMeta();
-  const { rescan, error: rescanError } = useRescan();
+  const { rescan, rescanning, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
   const [search, setSearch] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(initialDirectoryOpen);
+  const projectTrigger = useRef<HTMLButtonElement>(null);
+  const projectInfo = useRef<HTMLDivElement>(null);
+  const watchFocused = useRef(false);
+  const watchDegraded = !!meta && meta.watch.state !== 'active';
+  useLayoutEffect(() => {
+    if (watchDegraded) return;
+    const openDetails = projectInfo.current?.matches(':popover-open');
+    if (!openDetails && !watchFocused.current) return;
+    // Both the alert invoker and the retry button disappear after reconciliation.
+    if (openDetails) projectInfo.current?.hidePopover();
+    watchFocused.current = false;
+    projectTrigger.current?.focus({ preventScroll: true });
+  }, [watchDegraded]);
   const hasDirectory = view === 'assets' || view === 'docs';
   function toggleDirectory() {
     const next = !directoryOpen;
@@ -86,14 +99,18 @@ export function App() {
     <header className="app-header">
       <div className="header-identity">
         <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽"><span className="brand-seal" aria-hidden="true">圖</span><span>Repograph</span></a>
-        <button type="button" className="project-trigger" popoverTarget="project-info" aria-label={`專案資訊：${repo}`} title={repo}>
-          <i className="project-signal" data-state={meta?.scan.state} /><strong>{repo}</strong><ChevronDown size={13} aria-hidden="true" />
+        <button type="button" ref={projectTrigger} className="project-trigger" popoverTarget="project-info" aria-label={`專案資訊：${repo}`} title={repo}>
+          <i className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} /><strong>{repo}</strong><ChevronDown size={13} aria-hidden="true" />
         </button>
-        <div className="header-popover project-info" id="project-info" popover="auto">
+        {watchDegraded && <button type="button" className="header-action watch-trigger" popoverTarget="project-info"
+          onFocus={() => { watchFocused.current = true; }} onBlur={() => { watchFocused.current = false; }}>
+          {meta.watch.state === 'paused' ? '自動更新暫停' : '恢復核對中…'}</button>}
+        <div className="header-popover project-info" ref={projectInfo} id="project-info" popover="auto">
           <strong>{repo}</strong>{meta && <code>{meta.repo_root}</code>}
           <div className="project-facts"><ScanIndicator meta={meta} />
             {meta && (changeMockMode ? <button type="button" className="access-tag" onClick={changeMockMode} aria-label={meta.read_only ? '切換為可寫入模式' : '切換為唯讀模式'}>
               <ModeIcon size={13} />{access}</button> : <span className="access-tag"><ModeIcon size={13} />{access}</span>)}</div>
+          {meta && <WatchDetails meta={meta} rescan={rescan} rescanning={rescanning} />}
           {meta && <small>Repograph / v{meta.version}</small>}
         </div>
         <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label="搜尋專案（Ctrl 或 Command + K）" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={17} /></button>

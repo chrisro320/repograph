@@ -27,7 +27,8 @@ function meta(scan: JobState, hygiene: JobState, version = scan === 'ready' ? 1 
   return { version: '1', repo_root: '/project', repo_name: 'project', project_name: 'project', read_only: false, config_source: 'inferred',
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: false, packs: [], review_fields: [], reference_patterns: [],
     catalog_version: 0, catalog_revision: 'empty',
-    scan: { state: scan, version, carried: 0, files: 0, bytes: 0, duration_ms: null, error: null },
+    scan: { state: scan, version, carried: 0, files: 0, bytes: 0, duration_ms: null, completed_at: version ? '2026-12-03T12:00:00Z' : null, error: null },
+    watch: { state: 'active', error: null, since: null },
     hygiene: { state: hygiene, done: 0, total: 1, error: hygiene === 'error' ? '無法雜湊' : null } };
 }
 function item(path: string): AssetItem {
@@ -327,6 +328,27 @@ test('meta polling shares one request, retries, slows down after settlement and 
   assert.equal(scan.getSnapshot().meta?.hygiene.state, 'error');
 });
 
+test('a paused or recovering watcher polls each second even with settled jobs, then returns to idle polling', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ready = meta('ready', 'ready');
+  const paused: Meta = { ...ready, watch: { state: 'paused', since: ready.scan.completed_at, error: '找不到要監看的路徑。' } };
+  const polls = requests<Meta>();
+  const { scan } = createApiState({ ...http, meta: polls.send,
+    rescan: async () => ({ ...paused, watch: { ...paused.watch, state: 'recovering' } }) });
+  t.after(scan.subscribe(() => {}));
+  polls.calls[0].resolve(paused); await settle();
+  t.mock.timers.tick(999); assert.equal(polls.calls.length, 1);
+  t.mock.timers.tick(1); assert.equal(polls.calls.length, 2);
+  scan.rescan(); await settle();
+  assert.ok(polls.calls[1].signal.aborted);
+  assert.equal(scan.getSnapshot().meta?.watch.state, 'recovering');
+  t.mock.timers.tick(999); assert.equal(polls.calls.length, 2);
+  t.mock.timers.tick(1); polls.calls[2].resolve(ready); await settle();
+  assert.deepEqual(scan.getSnapshot().meta?.watch, ready.watch);
+  t.mock.timers.tick(1999); assert.equal(polls.calls.length, 3);
+  t.mock.timers.tick(1); assert.equal(polls.calls.length, 4);
+});
+
 test('manual and unseen external scans refetch mounted readers once per published version, in place', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const polls = requests<Meta>(), docs = requests<DocList>(), assets = requests<AssetPage>();
@@ -372,7 +394,7 @@ test('the index loader is only rendered before the first published version', asy
     return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
   } });
   try {
-    const { ScanContent, ScanIndicator } = await import('../src/app/Scan');
+    const { ScanContent, ScanIndicator, WatchDetails } = await import('../src/app/Scan');
     const pane = (meta: Meta) => renderToStaticMarkup(createElement(ScanContent,
       { meta, refresh() {}, rescan() {}, error: null, title: '文件閱覽', index: '04', children: '目前閱讀中的文件' }));
     assert.match(pane(meta('running', 'pending', 0)), /正在建立專案索引/);
@@ -383,6 +405,13 @@ test('the index loader is only rendered before the first published version', asy
     const moved = meta('ready', 'ready', 2);
     moved.scan.carried = 3;
     assert.match(renderToStaticMarkup(createElement(ScanIndicator, { meta: moved })), /已延續 3 件搬移檔案的原紀錄/);
+    const details = () => renderToStaticMarkup(createElement(WatchDetails, { meta: moved, rescan() {}, rescanning: true }));
+    assert.match(details(), /最後核對.*<time[^>]+title="2026-12-03T12:00:00Z"[^>]*>\d\d:\d\d:\d\d/s);
+    assert.doesNotMatch(details(), /立即重試/);
+    moved.watch = { state: 'paused', error: '監看已中斷。', since: moved.scan.completed_at };
+    assert.match(details(), /自動更新暫停.*監看已中斷。.*自 <time.*起.*最後成功掃描.*disabled="".*立即重試/s);
+    moved.watch.state = 'recovering';
+    assert.match(details(), /正在恢復自動更新並核對…/);
   } finally { css.deregister(); }
 });
 

@@ -26,6 +26,26 @@ export function ScanIndicator({ meta }: { meta: Meta | null }) {
   return <CompletedScan key={scan.version} scan={scan} />;
 }
 
+const localClock = new Intl.DateTimeFormat('zh-TW', {
+  hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+
+export function WatchDetails({ meta: { scan, watch }, rescan, rescanning }: {
+  meta: Meta; rescan: () => void; rescanning: boolean;
+}) {
+  const degraded = watch.state !== 'active';
+  return <div className="watch-details">
+    {degraded && <><strong role="status">{watch.state === 'paused' ? '自動更新暫停' : '正在恢復自動更新並核對…'}</strong>
+      {watch.error && <p>{watch.error}</p>}
+      {watch.since && <p>自 <time dateTime={watch.since} title={watch.since}>{localClock.format(new Date(watch.since))}</time> 起</p>}</>}
+    <div className="watch-verification">
+      {scan.completed_at ? <small>{degraded ? '最後成功掃描' : '最後核對'} <time dateTime={scan.completed_at} title={scan.completed_at}>
+        {localClock.format(new Date(scan.completed_at))}</time></small> : <small>尚未完成首次掃描</small>}
+      {degraded && <button type="button" className="button" onClick={rescan} disabled={rescanning}>立即重試</button>}
+    </div>
+  </div>;
+}
+
 export function ScanContent({ meta, error, refresh, rescan, title, index, children }: {
   meta: Meta | null; error: unknown; refresh: () => void; rescan: () => void; title: string; index: string; children: ReactNode;
 }) {

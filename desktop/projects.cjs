@@ -48,13 +48,54 @@ function routeHash(hash) {
   return typeof hash === 'string' && hash.startsWith('#/') && Buffer.byteLength(hash) <= 512 && !/\p{Cc}/u.test(hash) ? hash : '';
 }
 
+const viewParams = {
+  assets: new Set('q kind zone status category tag suggested suggestion ref cleanup sort orphan sets archived'.split(' ')),
+  docs: new Set(['maturity', 'shelf']),
+};
+const maxViewProjects = 24;
+const plainObject = value => value !== null && typeof value === 'object' &&
+  [Object.prototype, null].includes(Object.getPrototypeOf(value));
+const boundedText = (value, limit) => typeof value === 'string' &&
+  value.length <= limit && value.trim() && !/\p{Cc}/u.test(value);
+
+function sanitizeViews(list) {
+  if (!Array.isArray(list) || list.length > 30) return null;
+  const views = [], ids = new Set();
+  for (const entry of list) {
+    if (!plainObject(entry)) return null;
+    const { id, name, target, params, created_at } = entry;
+    if (!boundedText(id, 128) || ids.has(id) || typeof name !== 'string' || /\p{Cc}/u.test(name) ||
+        !boundedText(name.trim(), 80) || !boundedText(created_at, 128) ||
+        (target !== 'assets' && target !== 'docs') || !plainObject(params)) return null;
+    const pairs = Object.entries(params);
+    if (pairs.some(([key, value]) => !viewParams[target].has(key) || !boundedText(value, 1024))) return null;
+    ids.add(id);
+    views.push({ id, name: name.trim(), target, params: Object.fromEntries(pairs), created_at });
+  }
+  return Buffer.byteLength(JSON.stringify(views)) <= 32 * 1024 ? views : null;
+}
+
+function touchViews(views, root, list) {
+  delete views[root];
+  if (list.length) views[root] = list;
+  const roots = Object.keys(views);
+  if (roots.length > maxViewProjects) delete views[roots[0]];
+}
+
 class ProjectStore {
   constructor(file) {
     this.file = file;
-    this.state = { version: 1, recent: [], prefs: {} };
+    this.state = { version: 1, recent: [], prefs: {}, views: {} };
     try {
       const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (Array.isArray(state.recent) && state.prefs && typeof state.prefs === 'object') this.state = state;
+      if (Array.isArray(state.recent) && state.prefs && typeof state.prefs === 'object') {
+        const views = {};
+        if (plainObject(state.views)) for (const [root, list] of Object.entries(state.views)) {
+          const clean = root.trim() ? sanitizeViews(list) : null;
+          if (clean) touchViews(views, path.resolve(root), clean);
+        }
+        this.state = { ...state, views };
+      }
     } catch (err) {
       if (err.code !== 'ENOENT') console.error('repograph-desktop: 無法讀取桌面設定：', err.message);
     }
@@ -66,9 +107,11 @@ class ProjectStore {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { mode: 0o600, flush: true });
       fs.renameSync(tmp, this.file);
+      return true;
     } catch (err) {
       fs.rmSync(tmp, { force: true });
       console.error('repograph-desktop: 無法儲存桌面設定：', err.message);
+      return false;
     }
   }
 
@@ -97,9 +140,82 @@ class ProjectStore {
     this.save();
   }
 
+  getViews(root) {
+    if (typeof root !== 'string' || !root.trim()) return [];
+    const key = path.resolve(root);
+    const list = this.state.views[key];
+    if (list) touchViews(this.state.views, key, list);
+    return list ?? [];
+  }
+
+  setViews(root, list) {
+    if (typeof root !== 'string' || !root.trim()) return false;
+    const clean = sanitizeViews(list);
+    if (!clean) return false;
+    const key = path.resolve(root);
+    if (!clean.length && !Object.hasOwn(this.state.views, key)) return true;
+    const prev = this.state.views;
+    const nextViews = { ...prev };
+    touchViews(nextViews, key, clean);
+    this.state.views = nextViews;
+    if (!this.save()) {
+      this.state.views = prev;
+      return false;
+    }
+    return true;
+  }
+
+  mutateViews(root, op) {
+    if (typeof root !== 'string' || !root.trim() || !plainObject(op)) {
+      return { ok: false, error: '工作清單操作格式無效。' };
+    }
+    const key = path.resolve(root);
+    const current = this.getViews(key);
+    let next;
+    let removed;
+    if (op.kind === 'save') {
+      const candidate = sanitizeViews([op.view]);
+      if (!candidate?.length) return { ok: false, error: '工作清單內容格式無效。' };
+      if (current.some(item => item.id === candidate[0].id)) return { ok: false, error: '工作清單識別碼重複。' };
+      if (current.length >= 30) return { ok: false, error: '最多可儲存 30 份工作清單。' };
+      next = [...current, candidate[0]];
+    } else if (op.kind === 'rename') {
+      if (!boundedText(op.id, 128) || typeof op.name !== 'string' || /\p{Cc}/u.test(op.name) || !boundedText(op.name.trim(), 80)) {
+        return { ok: false, error: '清單名稱格式無效。' };
+      }
+      const idx = current.findIndex(item => item.id === op.id);
+      if (idx === -1) return { ok: false, error: '找不到這份工作清單。' };
+      const name = op.name.trim();
+      if (current[idx].name === name) return { ok: true, views: current };
+      next = current.map((item, i) => i === idx ? { ...item, name } : item);
+    } else if (op.kind === 'delete') {
+      if (!boundedText(op.id, 128)) return { ok: false, error: '工作清單識別碼無效。' };
+      const index = current.findIndex(item => item.id === op.id);
+      if (index === -1) return { ok: true, views: current, removed: null };
+      removed = { view: current[index], index };
+      next = current.filter((_, i) => i !== index);
+    } else if (op.kind === 'restore') {
+      const candidate = sanitizeViews([op.view]);
+      if (!candidate?.length || !Number.isInteger(op.index) || op.index < 0) {
+        return { ok: false, error: '無法復原這份工作清單。' };
+      }
+      if (current.some(item => item.id === candidate[0].id)) return { ok: true, views: current };
+      if (current.length >= 30) return { ok: false, error: '最多可儲存 30 份工作清單。' };
+      next = [...current];
+      next.splice(Math.min(op.index, next.length), 0, candidate[0]);
+    } else {
+      return { ok: false, error: '不支援的工作清單操作。' };
+    }
+    const clean = sanitizeViews(next);
+    if (!clean) return { ok: false, error: '工作清單儲存空間已滿或格式無效。' };
+    if (!this.setViews(key, clean)) {
+      return { ok: false, error: '無法將工作清單寫入本機設定檔，請檢查磁碟與權限。' };
+    }
+    return { ok: true, views: clean, ...(removed !== undefined ? { removed } : {}) };
+  }
   setPref(key, value) {
-    if (typeof key !== 'string' || !key.startsWith('repograph.') || key === 'repograph.mockReadOnly' ||
-        Buffer.byteLength(key) > 128 || /\p{Cc}/u.test(key)) return;
+    if (typeof key !== 'string' || !key.startsWith('repograph.') || key.startsWith('repograph.views.v1:') ||
+        key === 'repograph.mockReadOnly' || Buffer.byteLength(key) > 128 || /\p{Cc}/u.test(key)) return;
     const { prefs } = this.state;
     if (value === null) {
       if (!Object.hasOwn(prefs, key)) return;

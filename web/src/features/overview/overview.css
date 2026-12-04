@@ -8,6 +8,22 @@
 .zone-card-index > span:first-child { color: var(--accent); font: var(--sm)/1 var(--font-code); }
 .zone-cards .atlas-card > p { color: var(--muted); font-size: var(--body); }
 .zone-cards .volume-bar { height: 2px; }
+.overview-work-lists { margin-block: var(--space-2) var(--space-5); }
+.overview-work-lists h2 { margin-block-end: var(--space-2); font: 400 var(--section)/1.2 var(--font-display); }
+.work-list-hint, .work-list-summary { color: var(--muted); }
+.work-list-hint a { color: var(--accent); text-underline-offset: .2em; text-decoration: underline; }
+.work-list-card { position: relative; }
+.work-list-link { height: 100%; border-radius: inherit; }
+.work-list-link .atlas-status { padding-inline-end: 64px; }
+.work-list-summary { overflow-wrap: anywhere; }
+.work-list-count { font-variant-numeric: tabular-nums; }
+.work-list-actions { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); display: flex; }
+.work-list-actions .icon-button { color: var(--muted); }
+.work-list-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-start: var(--space-2); color: var(--muted); }
+.work-list-undo .button { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .work-list-card:not(:hover, :focus-within) .work-list-actions { opacity: 0; }
+}
 
 :where(.overview-feature) .overview-panel { padding-block-start: var(--space-6); }
 :where(.overview-feature) .folio-cover + .folio-docs, :where(.overview-feature) .folio-docs + .folio-health { margin-block-start: var(--space-6); }

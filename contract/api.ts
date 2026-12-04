@@ -73,6 +73,7 @@ export interface Meta {
   judge: boolean; // `serve --judge <command>` configured; enables POST /api/judge/rehome
   cache_dir: string; // absolute
   scan: ScanStatus;
+  watch: WatchStatus;
   hygiene: Progress;
   git_available: boolean;
 }
@@ -91,6 +92,14 @@ export interface ReviewField {
   protect_label: string; // display text for field:<id>
 }
 
+export type WatchState = "active" | "recovering" | "paused";
+
+export interface WatchStatus {
+  state: WatchState;
+  error: string | null;
+  since: string | null; // start of the current interruption (UTC); null when active
+}
+
 /** `state` is "running" also during a background rescan, while endpoints keep serving the previous index (API.md §Scan model). */
 export interface ScanStatus {
   state: JobState;
@@ -98,6 +107,7 @@ export interface ScanStatus {
   files: number;
   bytes: number;
   duration_ms: number | null;
+  completed_at: string | null; // latest successful scan (UTC); null before the first published index
   error: string | null;
   carried: number; // catalog records moved to a renamed/moved file by the latest scan (API.md §Catalog v3 "Content fingerprints")
 }

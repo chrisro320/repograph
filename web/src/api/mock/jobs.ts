@@ -16,12 +16,19 @@ let since = Date.now() + (scenario === 'scanning' ? 120 : 0);
 let previousVersion = 0;
 let previousHygiene: Progress | null = null;
 let finished = 0, carried = 0;
+let completedAt: string | null = null;
+const activeWatch: Meta['watch'] = { state: 'active', error: null, since: null };
+let watch: Meta['watch'] = scenario === 'watch-paused'
+  ? { state: 'paused', error: '已達系統可監看檔案的數量上限。', since: new Date(since).toISOString() }
+  : activeWatch;
 let reconcile: ((writable: boolean) => number) | undefined;
 export function registerScanCatalog(fn: (writable: boolean) => number) { reconcile = fn; }
 function publish() {
   if (elapsed() >= scanMs && finished !== previousVersion + 1) {
     finished = previousVersion + 1;
     carried = reconcile?.(!readOnly) ?? 0;
+    completedAt = new Date(since + scanMs).toISOString();
+    if (watch.state === 'recovering') watch = activeWatch;
   }
 }
 let failHygiene = scenario === 'hygiene-error';
@@ -61,8 +68,8 @@ export function meta(signal?: AbortSignal): Meta {
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: true,
     catalog_version: catalogVersion(), catalog_revision: revision(),
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
-      bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, error: null },
-    hygiene: progress(), git_available: true,
+      bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, completed_at: completedAt, error: null },
+    watch, hygiene: progress(), git_available: true,
   };
 }
 function beginScan(completed: boolean) {
@@ -75,6 +82,7 @@ function beginScan(completed: boolean) {
 export function scanAfterMove() { beginScan(true); }
 export async function rescan() {
   beginScan(false);
+  if (watch.state !== 'active') watch = { ...watch, state: 'recovering' };
   return meta();
 }
 

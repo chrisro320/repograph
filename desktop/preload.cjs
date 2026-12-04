@@ -18,10 +18,16 @@ if (process.isMainFrame) {
     contextBridge.exposeInMainWorld('repographPreferences', {
       set: (key, value) => ipcRenderer.send('project:pref', key, value),
     });
+    contextBridge.exposeInMainWorld('repographProjectViews', {
+      read: () => bootstrap.views ?? [],
+      refresh: () => ipcRenderer.invoke('project:views:read'),
+      mutate: op => ipcRenderer.invoke('project:views:mutate', op),
+    });
     // The isolated world's Storage prototype is not the one React uses. Install only the
     // preference mirror in the page world; do not expose IPC, paths or launcher commands.
     contextBridge.executeInMainWorld({ args: [bootstrap.prefs], func: (prefs) => {
-      const managed = key => typeof key === 'string' && key.startsWith('repograph.') && key !== 'repograph.mockReadOnly';
+      const managed = key => typeof key === 'string' && key.startsWith('repograph.') &&
+        !key.startsWith('repograph.views.v1:') && key !== 'repograph.mockReadOnly';
       const storage = window.localStorage;
       for (const key of Object.keys(storage)) if (managed(key) && !(key in prefs)) storage.removeItem(key);
       for (const [key, value] of Object.entries(prefs)) if (managed(key)) storage.setItem(key, value);

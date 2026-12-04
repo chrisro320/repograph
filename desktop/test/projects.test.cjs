@@ -66,3 +66,81 @@ test('missing known catalogs are offline; relocating preserves identity only aft
   assert.equal(store.last().last_hash, '#/docs');
   assert.equal(store.last().catalog_existed, false);
 });
+
+const view = (id, overrides = {}) => ({ id, name: '  待審素材  ', target: 'assets', params: { status: 'in_review' },
+  created_at: '2026-01-01T00:00:00.000Z', ...overrides });
+
+test('work lists survive reload and stay local to the normalized project root in read-only mode', t => {
+  const { root, file } = fixture(t);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ version: 1, recent: [], prefs: {} }));
+  const store = new ProjectStore(file);
+  const readonly = normalizeTarget({ root, read_only: true });
+  const second = path.join(root, 'second');
+  assert.deepEqual(store.getViews(readonly.root), []);
+  assert.equal(store.setViews(`${readonly.root}/.`, [view('one')]), true);
+  assert.equal(store.setViews(second, [view('two', { target: 'docs', params: { maturity: 'discussing' } })]), true);
+  const reloaded = new ProjectStore(file);
+  assert.deepEqual(reloaded.getViews(root), [view('one', { name: '待審素材' })]);
+  assert.equal(reloaded.getViews(second)[0].id, 'two');
+  assert.equal(fs.existsSync(path.join(root, 'catalog.json')), false);
+  assert.equal(reloaded.setViews(root, []), true);
+  assert.deepEqual(Object.keys(new ProjectStore(file).state.views), [second]);
+});
+
+test('invalid work list writes leave the prior list unchanged', t => {
+  const { root, file } = fixture(t);
+  const store = new ProjectStore(file);
+  store.setViews(root, [view('original')]);
+  const invalid = [
+    {}, [view('same'), view('same')], [view('')], [view('one', { target: 'tree' })],
+    [view('one', { name: '\t待審' })], [view('one', { name: '存'.repeat(81) })],
+    [view('one', { created_at: '' })], [view('one', { params: [] })], [view('one', { params: { path: 'x' } })],
+    [view('one', { params: { q: '\0' } })], [view('one', { params: { q: ' ' } })], [view('one', { params: { q: 1 } })],
+    [view('one', { params: { q: 'x'.repeat(1025) } })],
+    Array.from({ length: 31 }, (_, i) => view(`${i}`)),
+    Array.from({ length: 12 }, (_, i) => view(`${i}`, { params: { q: '審'.repeat(1024) } })),
+  ];
+  for (const list of invalid) assert.equal(store.setViews(root, list), false);
+  assert.deepEqual(new ProjectStore(file).getViews(root), [view('original', { name: '待審素材' })]);
+});
+
+test('work list project limit evicts the least recently accessed root', t => {
+  const { root, file } = fixture(t);
+  const store = new ProjectStore(file);
+  const project = i => path.join(root, `${i}`);
+  for (let i = 0; i < 24; i++) store.setViews(project(i), [view(`${i}`)]);
+  store.getViews(project(0));
+  store.setViews(project(24), [view('24')]);
+  const reloaded = new ProjectStore(file);
+  assert.equal(Object.keys(reloaded.state.views).length, 24);
+  assert.equal(reloaded.getViews(project(0))[0].id, '0');
+  assert.deepEqual(reloaded.getViews(project(1)), []);
+});
+
+test('mutateViews applies operations to live state and rolls back when disk write fails', t => {
+  const { root, file } = fixture(t);
+  const store = new ProjectStore(file);
+  const saved1 = store.mutateViews(root, { kind: 'save', view: view('first', { name: '清單一' }) });
+  assert.equal(saved1.ok, true);
+  const saved2 = store.mutateViews(root, { kind: 'save', view: view('second', { name: '清單二' }) });
+  assert.equal(saved2.ok, true);
+  assert.deepEqual(saved2.views.map(v => v.name), ['清單一', '清單二']);
+  const renamed = store.mutateViews(root, { kind: 'rename', id: 'second', name: '清單二改名' });
+  assert.equal(renamed.ok, true);
+  assert.equal(renamed.views[1].name, '清單二改名');
+  const deleted = store.mutateViews(root, { kind: 'delete', id: 'first' });
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.removed?.index, 0);
+  const restored = store.mutateViews(root, { kind: 'restore', view: deleted.removed.view, index: deleted.removed.index });
+  assert.equal(restored.ok, true);
+  assert.deepEqual(restored.views.map(v => v.id), ['first', 'second']);
+  // Force disk write failure by replacing the state file path with a non-empty directory.
+  fs.rmSync(file, { force: true });
+  fs.mkdirSync(path.join(file, 'nested'), { recursive: true });
+  const failed = store.mutateViews(root, { kind: 'save', view: view('third', { name: '寫入失敗' }) });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /寫入/);
+  // In-memory state must roll back cleanly on disk failure.
+  assert.deepEqual(store.getViews(root).map(v => v.id), ['first', 'second']);
+});

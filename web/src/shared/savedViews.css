@@ -1,0 +1,28 @@
+.saved-view-controls { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
+.saved-view-controls .button { font-size: var(--sm); }
+.saved-view-trigger { color: var(--muted); border-color: var(--line); }
+.saved-view-trigger span { max-inline-size: clamp(9ch, 11vw, 22ch); overflow: hidden; text-overflow: ellipsis; }
+.saved-view-picker:has(:popover-open) > .button { color: var(--accent); }
+.saved-view-picker-sheet {
+  color: var(--ink);
+  inline-size: min(19rem, calc(100vw - 2rem)); background: var(--raised); border: 1px solid var(--line);
+  border-radius: var(--card-radius); box-shadow: var(--float-shadow); padding: var(--space-1);
+}
+@supports (position-area: block-end) {
+  .saved-view-picker-sheet {
+    inset: auto; margin: var(--space-1) 0; position-area: block-end span-inline-start; justify-self: end;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  }
+}
+.saved-view-picker-sheet ul { list-style: none; padding: 0; margin: 0; max-block-size: min(16rem, 45vh); overflow: auto; }
+.saved-view-picker-sheet a { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius); font-size: var(--body); overflow-wrap: anywhere; }
+.saved-view-picker-sheet a svg { flex: none; }
+.saved-view-picker-sheet a[aria-current], .saved-view-picker-sheet a:hover { background: var(--accent-wash); color: var(--accent); }
+.saved-view-picker-actions { display: flex; gap: var(--space-1); border-block-start: 1px solid var(--line); padding-block-start: var(--space-1); }
+.dialog:has(.saved-view-form) { inline-size: min(27rem, calc(100% - 28px)); border-color: var(--line); border-radius: var(--card-radius); }
+.saved-view-form { display: grid; gap: var(--space-2); }
+.saved-view-conditions { margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--body); overflow-wrap: anywhere; }
+.saved-view-form label { color: var(--ink); font-size: var(--sm); font-weight: 600; }
+.saved-view-form input { inline-size: 100%; min-block-size: 40px; padding: var(--space-2); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); font-size: max(1rem, var(--body)); }
+.saved-view-error { margin: 0; color: var(--accent); font-size: var(--sm); }
+.saved-view-form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-3); }

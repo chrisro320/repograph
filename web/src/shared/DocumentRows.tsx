@@ -10,11 +10,11 @@ export function MaturityBadge({ value }: { value: Maturity | null }) {
   return <span className="document-maturity" data-maturity={value ?? 'none'}>{maturityLabels[value ?? 'none']}</span>;
 }
 
-export function DocumentRows({ docs, maturity, shelf, currentPath, compact = false }: {
-  docs: DocSummary[]; maturity?: MaturityKey | null; shelf?: string; currentPath?: string; compact?: boolean;
+export function DocumentRows({ docs, maturity, shelf, view, currentPath, compact = false }: {
+  docs: DocSummary[]; maturity?: MaturityKey | null; shelf?: string; view?: string | null; currentPath?: string; compact?: boolean;
 }) {
   return <ul className={`document-rows${compact ? ' compact' : ''}`}>{docs.map(doc => <li key={doc.path}>
-    <a href={href('docs', { path: doc.path, maturity, shelf })} aria-current={doc.path === currentPath ? 'page' : undefined}>
+    <a href={href('docs', { path: doc.path, maturity, shelf, view })} aria-current={doc.path === currentPath ? 'page' : undefined}>
       <div className="document-name"><strong>{doc.title}</strong><div className="document-location"><code>{doc.path}</code>
         {!compact && !doc.broken && <small>{number.format(doc.headings)} 個標題</small>}</div>
         {doc.category_unknown && <span className="document-warning"><CircleAlert size={13} aria-hidden="true" />類別已移除：{doc.category}</span>}

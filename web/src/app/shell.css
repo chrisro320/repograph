@@ -19,6 +19,8 @@
 .project-signal { flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--torch); }
 .project-signal[data-state='ready'] { background: var(--ok); }
 .project-signal[data-state='error'] { background: var(--accent); }
+.project-signal:is([data-watch='paused'], [data-watch='recovering']) { background: var(--torch); }
+.header-action.watch-trigger { flex: none; min-block-size: 28px; border-color: var(--line); padding: 3px var(--space-2); font-size: var(--xs); }
 .header-search { justify-content: center; inline-size: 32px; block-size: 32px; border-radius: var(--radius); }
 .header-search:hover, .project-trigger:hover { color: var(--accent); }
 .header-search:hover { background: var(--wash); }
@@ -52,6 +54,12 @@
 .project-info > code, .project-info > small { color: var(--muted); font-size: var(--xs); }
 .project-info > code { margin-block-start: var(--space-1); }
 .project-facts { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
+.watch-details { padding-block: var(--space-2); margin-block-end: var(--space-2); border-block-start: 1px solid var(--line); font-size: var(--sm); }
+.watch-details > strong { color: var(--pending); font-weight: 600; }
+.watch-details > p { margin: var(--space-1) 0; color: var(--muted); overflow-wrap: anywhere; }
+.watch-verification { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.watch-verification small { color: var(--muted); font-size: var(--xs); font-variant-numeric: tabular-nums; }
+.watch-verification .button { min-block-size: 30px; padding: 3px var(--space-2); font-size: var(--sm); }
 .access-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border: 0; border-radius: var(--radius); background: var(--wash); color: var(--muted); font-size: var(--xs); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) var(--drawer); align-items: start; min-inline-size: 0; min-block-size: calc(100dvh - var(--header-height)); }
 .workspace > .work-main:only-child { grid-column: 1 / -1; }
@@ -75,6 +83,7 @@
 @media (max-width: 900px) {
   .app-header { flex-wrap: wrap; justify-content: space-between; align-content: start; gap: 0 var(--space-2); }
   .header-identity, .header-controls { block-size: 50px; }
+  .header-identity:has(.watch-trigger) { flex: 1; }
   .primary-nav { order: 1; inline-size: 100%; block-size: 44px; }
   .primary-nav > :is(a, button) { flex: 1; padding-inline: 3px; }
   .project-trigger strong { max-inline-size: 17ch; }
