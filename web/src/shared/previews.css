@@ -21,3 +21,7 @@
 .model-canvas, .model-canvas canvas { inline-size: 100%; block-size: 100%; display: block; }
 .model-message { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-3); }
 .model-legend { position: absolute; inset: auto var(--space-2) var(--space-2) auto; padding: 2px 5px; background: var(--panel); color: var(--muted); font-size: var(--xs); pointer-events: none; }
+.model-thumbnail { position: relative; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); inline-size: 100%; block-size: 100%; }
+.model-thumbnail > img { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; filter: drop-shadow(0 0 1px color-mix(in srgb, var(--ink), transparent 75%)); }
+.model-thumbnail-wait { position: absolute; inset-block-end: 4px; padding: 1px 4px; background: var(--wash); color: var(--muted); font-size: var(--xs); }
+.model-thumbnail-renderer { position: fixed; inset: 0 auto auto -1000px; inline-size: 336px; block-size: 240px; opacity: 0; pointer-events: none; }

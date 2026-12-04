@@ -8,6 +8,7 @@ import { Loading, PageHeading } from '../design/ui';
 import { Failure } from '../shared/ui';
 import { bytes, number } from '../shared/format';
 import { href } from '../routes';
+import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
 import { useRoute } from './useRoute';
 import { navigation, sections } from './registry';
 import { themeNames, useTheme } from '../design/theme';
@@ -24,6 +25,8 @@ function ScanIndicator({ meta }: { meta: Meta | null }) {
 
 export function App() {
   const { view, params } = useRoute();
+  const hash = window.location.hash;
+  const currentHash = navigationKey(hash) ? hash : null;
   const { meta, error, refresh } = useMeta();
   const { rescan, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
@@ -45,6 +48,13 @@ export function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
+  }, []);
+  useEffect(() => {
+    const remember = (event: HashChangeEvent) => rememberNavigation(new URL(event.newURL).hash);
+    rememberNavigation(window.location.hash);
+    // Record each hash before route subscribers render the navigation links.
+    window.addEventListener('hashchange', remember, true);
+    return () => window.removeEventListener('hashchange', remember, true);
   }, []);
   useEffect(() => { document.title = `${section.label} · ${repo} — Repograph`; }, [repo, section.label]);
 
@@ -77,8 +87,9 @@ export function App() {
         <nav aria-label="主要導覽" className="nav-list">
           {entries.map(entry => {
             const { label, icon: Icon, ordinal } = entry.section;
-            const url = href(entry.view, { type: entry.type });
-            return <a href={url} key={url} aria-current={entry === active ? 'page' : undefined} title={label}>
+            const key = href(entry.view, { type: entry.type });
+            const url = entry === active ? currentHash ?? key : rememberedHref(key);
+            return <a href={url} key={key} aria-current={entry === active ? 'page' : undefined} title={label}>
               <Icon size={17} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span><small>{ordinal}</small>
             </a>;
           })}

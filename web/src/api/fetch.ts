@@ -66,6 +66,11 @@ export const api: Client = {
   gitCommit: (sha, signal) => read('git/commit', { sha }, signal),
   gitDiff: (path, rev = 'WORKTREE', signal) => read('git/diff', { path, rev }, signal),
   fileUrl: path => url('file', { path }),
+  fileBlob: async (path, signal) => {
+    const response = await fetch(url('file', { path }), { signal, redirect: 'error' });
+    if (!response.ok) throw new RequestError(response.status, 'internal', `${response.status} ${response.statusText}`);
+    return response.blob();
+  },
   thumbUrl: (path, w, v) => url('thumb', { path, w, v }),
   blobUrl: (rev, path) => rev === 'WORKTREE' ? url('file', { path }) : url('git/blob', { rev, path }),
 };

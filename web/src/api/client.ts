@@ -76,6 +76,8 @@ export interface Client extends ReadTransport {
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;
   fileUrl(path: string): string;
+  /** Raw bytes of a repository file, for client-side rendering (e.g. model thumbnails). */
+  fileBlob(path: string, signal?: AbortSignal): Promise<Blob>;
   thumbUrl(path: string, w: number, mtime: string): string;
   blobUrl(rev: string, path: string): string;
 }

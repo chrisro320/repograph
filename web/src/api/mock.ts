@@ -176,6 +176,7 @@ export const api: Client = {
     return diffs.find(diff => diff.path === path && diff.rev.startsWith(rev)) ?? missing(`${rev}:${path}`);
   },
   fileUrl,
+  fileBlob: async (path, signal) => (await fetch(fileUrl(path), { signal })).blob(),
   thumbUrl: (path, _w, mtime) => `${mediaUrl(path, '.webp')}?v=${encodeURIComponent(mtime)}`,
   blobUrl: (rev, path) => rev === 'WORKTREE' ? fileUrl(path)
     : (rev === 'HEAD' || rev === head.sha) && scenario !== 'git-worktree' && fileEdits.has(path) ? capturedUrl(path)

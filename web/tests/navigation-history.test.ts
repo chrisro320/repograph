@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { rememberedHref, rememberNavigation } from '../src/app/navigationHistory';
+import { href } from '../src/routes';
+
+test('sidebar navigation restores the last full gallery hash after visiting docs', () => {
+  const saved = new Map<string, string>();
+  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: saved.set.bind(saved) };
+  const gallery = '#/assets?kind=model&category=props&sort=-size&q=blue%20tower&path=wall.glb';
+  const doc = '#/docs?path=guide.md';
+
+  rememberNavigation(gallery, storage);
+  assert.equal(rememberedHref(href('docs'), storage), href('docs'));
+  rememberNavigation(doc, storage);
+  assert.equal(rememberedHref(href('assets'), storage), gallery);
+  assert.equal(rememberedHref(href('docs'), storage), doc);
+
+  rememberNavigation(href('assets'), storage);
+  assert.equal(rememberedHref(href('assets'), storage), href('assets'));
+});
+
+test('each unit type remembers its own hash and never restores another panel or type', () => {
+  const saved = new Map<string, string>();
+  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: saved.set.bind(saved) };
+  const albums = href('units', { type: 'albums' });
+  const visits = href('units', { type: 'visits' });
+
+  rememberNavigation(`${albums}&id=coast`, storage);
+  rememberNavigation(`${visits}&id=summer`, storage);
+  assert.equal(rememberedHref(albums, storage), `${albums}&id=coast`);
+  assert.equal(rememberedHref(visits, storage), `${visits}&id=summer`);
+  assert.equal(rememberedHref(albums, { getItem: () => visits }), albums);
+  assert.equal(rememberedHref(albums, { getItem: () => href('docs') }), albums);
+  assert.equal(rememberedHref(href('overview'), { getItem: () => '#/not-a-view?selected=wrong' }), href('overview'));
+});
+
+test('unavailable session storage leaves the navigation usable', () => {
+  const storage = {
+    getItem() { throw new Error('storage disabled'); },
+    setItem() { throw new Error('storage disabled'); },
+  };
+  rememberNavigation('#/assets?kind=model', storage);
+  assert.equal(rememberedHref(href('assets'), storage), href('assets'));
+});

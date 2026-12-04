@@ -4,6 +4,7 @@ import { AudioLines, Box, Check, FileImage, FilePlus2, Film, Layers3, Link2, Loc
 import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@contract';
 import { Stamp } from '../../design/ui';
 import { bytes } from '../../shared/format';
+import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
 import { categoryPath } from '../../shared/taxonomy';
@@ -39,7 +40,9 @@ export function AssetPlate({ asset, stamp, navigation, choice, categories, revie
   const body = <>
     <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`}>
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} />
-        : <span className="media-token">{asset.kind === 'model' ? <Box size={35} strokeWidth={1.3} /> : <AudioLines size={35} strokeWidth={1.3} />}<span>{kindOptions[asset.kind]}</span></span>}
+        : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size}
+          fallback={<span className="media-token"><Box size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />
+          : <span className="media-token"><AudioLines size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.audio}</span></span>}
       {asset.kind === 'video' && <span className="plate-film"><Film size={15} />影片</span>}
       {reason && <span className="plate-lock" data-selection="lock" role="img" aria-label={reason} title={reason}><Lock size={13} aria-hidden="true" /></span>}
       {choice && <span className="plate-check" aria-hidden="true">{choice.picked && <Check size={13} strokeWidth={3} />}</span>}

@@ -5,6 +5,7 @@ import { Empty, Loading, PageHeading, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { DocumentRows } from '../../shared/DocumentRows';
 import { bytes, fullDate, kinds, number, shortDate } from '../../shared/format';
+import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
 import './units.css';
@@ -42,7 +43,8 @@ function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
       <section aria-label="單元媒體"><header className="unit-section-heading"><h2>媒體</h2><small>{number.format(unit.media.length)} 件</small></header>
         {unit.media.length ? <ul className="unit-media">{unit.media.map(asset => <li key={asset.path}><a href={href('assets', { path: asset.path })} title={asset.path}>
           <div className="unit-thumbnail">{asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} />
-            : asset.kind === 'model' ? <Box size={28} aria-hidden="true" /> : <AudioLines size={28} aria-hidden="true" />}</div>
+            : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} fallback={<Box size={28} aria-hidden="true" />} />
+              : <AudioLines size={28} aria-hidden="true" />}</div>
           <strong>{asset.name}</strong><small>{kinds[asset.kind]} · {bytes(asset.size)}</small></a></li>)}</ul> : <p className="unit-empty">沒有收錄的媒體。</p>}</section>
       <section aria-label="單元其他檔案"><header className="unit-section-heading"><h2>其他檔案</h2><small>{number.format(unit.other.length)} 件</small></header>
         {unit.other.length ? <ul className="unit-files">{unit.other.map(file => <li key={file.path}><a href={href('tree', { path: file.path })}>

@@ -251,7 +251,7 @@ export function createApiState(transport: Client) {
         invalidate('trash');
         return result;
       },
-      fileUrl: transport.fileUrl, blobUrl: transport.blobUrl,
+      fileUrl: transport.fileUrl, blobUrl: transport.blobUrl, fileBlob: transport.fileBlob,
       thumbUrl: (path: string, width: number, mtime: string) => {
         if (!mtime) throw new TypeError('縮圖缺少檔案版本。');
         return transport.thumbUrl(path, width, mtime);
