@@ -303,6 +303,8 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
             navigateFilters({ path: null, plan: null, set: null, preview: null }, true, snapshot);
           }
         }
+      } else if (planId && !(await api.planned()).items.some(item => item.id === planId)) {
+        navigateFilters({ plan: null }, true, snapshot);
       }
       showNotice({ message: '已復原上一步', undoable: false, durationMs: 4000 });
     } catch (error) {
@@ -312,7 +314,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       undoingRef.current = false;
       setUndoing(false);
     }
-  }, [writable, setId, showNotice]);
+  }, [writable, setId, planId, showNotice]);
 
   async function handleCreateCategory(parent: string | null, label: string, note: string) {
     const { item } = await api.createAssetCategory({ parent, label, note: note || undefined }, catalog?.revision);
@@ -432,6 +434,9 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
     <SavedViewControls repoRoot={meta.repo_root} target="assets" params={filterParams} activeId={params.get('view')}
       labels={{ category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }) }}
       onNotice={message => showNotice({ message, undoable: false, durationMs: 4500 })} />
+    {plannedOnly && <button type="button" className="button add-plan-button"
+      disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
+      onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增待生需求</button>}
     <div className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
       <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} />套組</button>
       <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></div>
@@ -463,11 +468,8 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       : <AtlasDirectory open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Loading>讀取圖鑑目錄…</Loading>}</AtlasDirectory>}
     <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label="資產畫廊">
-      <PageHeading index="03" name={page ? `${number.format(orphanClass ? shown.length : page.total)} ${query.sets ? '筆館藏' : '件媒體'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'} title={category ? categoryPath(categories, category) : plannedOnly ? '待生需求' : '資產畫廊'} tools={<>
-        <button type="button" className="button add-plan-button"
-          disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
-          onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} />新增待生需求</button>
-      </>} />
+      <PageHeading index="03" name={plannedOnly ? `${number.format(plans.length)} 筆` : page ? `${number.format(orphanClass ? shown.length : page.total)} ${query.sets ? '筆館藏' : '件媒體'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
+        title={category ? categoryPath(categories, category) : plannedOnly ? '待生需求' : '資產畫廊'} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
           <div>{([['', '全部', orphans.paths.size], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
@@ -511,6 +513,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       onClose={() => setCreating(null)} onSaved={item => {
         setCreating(null);
         navigateFilters({ ...clearFilters, status: 'planned', path: null, plan: item.id, set: null, preview: null });
+        showNotice({ message: `已新增待生需求「${item.title}」`, undoable: true });
       }} />}
     {rehome && (
       <RehomePopover

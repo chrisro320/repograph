@@ -15,16 +15,20 @@ function UnitTitle({ title }: { title: string }) {
   return title.split(/(?<=[：，、；。！？])|(?=[（(])/u).map((clause, i) => <span key={i}>{clause}</span>);
 }
 
-function Directory({ type }: { type: UnitType }) {
-  if (!type.groups.some(group => group.units.length)) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
-  return <div className="unit-directory">{type.groups.map(group => <section key={group.id} aria-label={group.label}>
+export function Directory({ type }: { type: UnitType }) {
+  const groups = type.groups.filter(group => group.units.length > 0);
+  if (!groups.length) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
+  return <div className="unit-directory">{groups.map(group => <section key={group.id} data-count={group.units.length} aria-label={group.label}>
     <header className="unit-section-heading"><h2>{group.label}</h2><small>{number.format(group.units.length)} 組</small></header>
-    {group.units.length ? <ul className="atlas-cards unit-cards">{group.units.map(unit => <li key={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}>
-      <div className="unit-card-top"><StatusDot tone={unit.status ? 'warm' : 'empty'} label={unit.status_label ?? unit.status ?? '未設定狀態'} /><ArrowRight size={15} aria-hidden="true" /></div>
-      <h3><UnitTitle title={unit.title} /></h3>
-      <div className="atlas-card-meta"><span>文件 {number.format(unit.docs)} · 媒體 {number.format(unit.media)}</span>
-        <time dateTime={unit.mtime} title={fullDate.format(new Date(unit.mtime))}>更新 {shortDate.format(new Date(unit.mtime))}</time></div>
-    </a></li>)}</ul> : <p className="unit-empty">這一組尚無單元。</p>}
+    <ul className="atlas-cards unit-cards">{group.units.map(unit => {
+      const status = unit.status_label ?? (unit.status !== group.id ? unit.status : null);
+      return <li key={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}>
+        <div className="unit-card-top"><h3><UnitTitle title={unit.title} /></h3><ArrowRight size={15} aria-hidden="true" /></div>
+        {status && status !== group.label && <StatusDot tone="warm" label={status} />}
+        <div className="atlas-card-meta"><span>文件 {number.format(unit.docs)} · 媒體 {number.format(unit.media)}</span>
+          <time dateTime={unit.mtime} title={fullDate.format(new Date(unit.mtime))}>更新 {shortDate.format(new Date(unit.mtime))}</time></div>
+      </a></li>;
+    })}</ul>
   </section>)}</div>;
 }
 
@@ -38,17 +42,18 @@ function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
       <span>{number.format(unit.files)} 個檔案 · {bytes(unit.bytes)}</span><time dateTime={unit.mtime}>更新 {fullDate.format(new Date(unit.mtime))}</time></div>
     <a className="unit-manifest" href={href(manifestView, { path: unit.manifest })}><FileText size={18} aria-hidden="true" /><span><strong>開啟單元主檔</strong><code>{unit.manifest}</code></span><ArrowUpRight size={16} aria-hidden="true" /></a>
     <div className="unit-members">
-      <section aria-label="單元文件"><header className="unit-section-heading"><h2>文件</h2><small>{number.format(unit.docs.length)} 份</small></header>
-        {unit.docs.length ? <DocumentRows docs={unit.docs} /> : <p className="unit-empty">沒有收錄的文件。</p>}</section>
-      <section aria-label="單元媒體"><header className="unit-section-heading"><h2>媒體</h2><small>{number.format(unit.media.length)} 件</small></header>
-        {unit.media.length ? <ul className="unit-media">{unit.media.map(asset => <li key={asset.path}><a href={href('assets', { path: asset.path })} title={asset.path}>
+      {unit.docs.length > 0 && <section aria-label="單元文件"><header className="unit-section-heading"><h2>文件</h2><small>{number.format(unit.docs.length)} 份</small></header>
+        <DocumentRows docs={unit.docs} /></section>}
+      {unit.media.length > 0 && <section aria-label="單元媒體"><header className="unit-section-heading"><h2>媒體</h2><small>{number.format(unit.media.length)} 件</small></header>
+        <ul className="unit-media">{unit.media.map(asset => <li key={asset.path}><a href={href('assets', { path: asset.path })} title={asset.path}>
           <div className="unit-thumbnail">{asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} />
             : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} fallback={<Box size={28} aria-hidden="true" />} />
               : <AudioLines size={28} aria-hidden="true" />}</div>
-          <strong>{asset.name}</strong><small>{kinds[asset.kind]} · {bytes(asset.size)}</small></a></li>)}</ul> : <p className="unit-empty">沒有收錄的媒體。</p>}</section>
-      <section aria-label="單元其他檔案"><header className="unit-section-heading"><h2>其他檔案</h2><small>{number.format(unit.other.length)} 件</small></header>
-        {unit.other.length ? <ul className="unit-files">{unit.other.map(file => <li key={file.path}><a href={href('tree', { path: file.path })}>
-          <code>{file.path}</code><small>{bytes(file.size)}</small><ArrowRight size={14} aria-hidden="true" /></a></li>)}</ul> : <p className="unit-empty">沒有其他檔案。</p>}</section>
+          <strong>{asset.name}</strong><small>{kinds[asset.kind]} · {bytes(asset.size)}</small></a></li>)}</ul></section>}
+      {unit.other.length > 0 && <section aria-label="單元其他檔案"><header className="unit-section-heading"><h2>其他檔案</h2><small>{number.format(unit.other.length)} 件</small></header>
+        <ul className="unit-files">{unit.other.map(file => <li key={file.path}><a href={href('tree', { path: file.path })}>
+          <code>{file.path}</code><small>{bytes(file.size)}</small><ArrowRight size={14} aria-hidden="true" /></a></li>)}</ul></section>}
+      {!unit.docs.length && !unit.media.length && !unit.other.length && <Empty title="這個單元尚未收錄檔案" />}
     </div>
   </>;
 }

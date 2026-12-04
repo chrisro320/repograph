@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -32,6 +33,27 @@ const types: UnitType[] = [
   { id: 'visits', label: '踏查場次', groups: [{ id: 'open', label: '整理中', units: [first] }, { id: 'other', label: '其他', units: [second] }] },
   { id: 'albums', label: '照片集', groups: [{ id: 'other', label: '其他', units: [] }] },
 ];
+
+test('the task directory shows only populated groups, without hiding statuses that differ from the heading', async () => {
+  const css = registerHooks({ load(url, context, next) {
+    return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
+  } });
+  try {
+    const { Directory } = await import('../src/features/units/Units');
+    const extra = { ...first, id: 'third', status: 'waiting', status_label: '等候校對' };
+    const type = { ...types[0], groups: [
+      { id: 'open', label: '整理中', units: [first, extra] }, ...types[0].groups.slice(1), { id: 'later', label: '封存', units: [] },
+    ] };
+    const html = renderToStaticMarkup(createElement(Directory, { type }));
+    assert.match(html, /data-count="2" aria-label="整理中"/);
+    assert.match(html, /<h2>整理中<\/h2>/);
+    assert.match(html, /等候校對/);
+    assert.doesNotMatch(html.split('</header>')[1], /整理中/);
+    assert.doesNotMatch(html, /封存|未設定狀態/);
+    assert.match(renderToStaticMarkup(createElement(Directory, { type: types[1] })), /尚無單元/);
+  } finally { css.deregister(); }
+});
+
 function allPaths(groups: DocSection[]): string[] {
   return groups.flatMap(group => [...group.docs.map(item => item.path), ...allPaths(group.children)]);
 }

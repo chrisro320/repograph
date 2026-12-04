@@ -25,8 +25,8 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields }: {
   const size = useMemo(() => items.reduce((sum, item) => sum + item.size, 0), [items]);
   return <section className="cleanup-group" data-cleanup-risk={risk} aria-label={risks[risk]}>
     <div className="cleanup-group-heading"><Icon size={19} strokeWidth={1.65} aria-hidden="true" /><h2>{risks[risk]}</h2>
-      <span>{number.format(items.length)} 件{items.length > 0 && <> · {bytes(size)}</>}</span></div>
-    {items.length === 0 ? <p className="cleanup-group-empty">沒有{risks[risk]}項目。</p> : <Pages items={items} label={risks[risk]}>{page =>
+      <span>{number.format(items.length)} 件 · {bytes(size)}</span></div>
+    <Pages items={items} label={risks[risk]}>{page =>
       <ul className="atlas-cards cleanup-cards">{page.map(item => <li className="atlas-card atlas-card-body cleanup-card" key={item.path} data-cleanup-path={item.path}>
         <div className="cleanup-card-head"><StatusDot label={risks[risk]} tone={risk === 'safe' ? 'good' : risk === 'review' ? 'warm' : 'alert'} />
           <span className="cleanup-size" title={`${number.format(item.size)} B`}>{bytes(item.size)}</span></div>
@@ -43,7 +43,7 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields }: {
         </div></details>
         <Button className="quiet cleanup-row-action" data-cleanup="remove" disabled={!enabled} aria-label={`從清理籃移出 ${item.path}，只取消標記`}
           onClick={() => remove(item.path)}>移出籃子</Button></li>)}
-      </ul>}</Pages>}
+      </ul>}</Pages>
   </section>;
 }
 
@@ -90,7 +90,7 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
   return <RoomFrame tab="basket" lock={lock} state={state} retry={retry} panel={panel}>
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       <p className="cleanup-list-caption">清理籃內共 {number.format(plan.items.length)} 件 · 依風險分組</p>
-      {riskOrder.map(risk => <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]} enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} />)}</> :
+      {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]} enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} />)}</> :
       <Empty title="清理籃是空的">在資產畫廊勾選素材並加入清理籃，這裡就會列出移動前要核對的檔案。<br /><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></Empty>}</> :
       basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Loading>讀取清理籃…</Loading>}
     {confirmation && <MoveConfirm sheet={confirmation.sheet} blocked={blocked} close={() => confirm(null)} submit={apply}

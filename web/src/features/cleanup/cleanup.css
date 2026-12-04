@@ -7,7 +7,7 @@
 .cleanup-room .cleanup-lock, .cleanup-room .cleanup-caution { display: flex; align-items: baseline; gap: var(--space-2); background: var(--wash); padding: var(--space-3); color: var(--muted); font-size: var(--sm); }
 .cleanup-room .cleanup-lock { margin-block-end: var(--space-4); }
 .cleanup-room .cleanup-lock svg, .cleanup-room .cleanup-caution svg { align-self: flex-start; margin-top: 2px; color: var(--pending); }
-.cleanup-room .cleanup-list-caption, .cleanup-room .cleanup-meta, .cleanup-room .cleanup-fine, .cleanup-room .cleanup-group-empty, .cleanup-room .cleanup-instructions p { color: var(--muted); font-size: var(--sm); }
+.cleanup-room .cleanup-list-caption, .cleanup-room .cleanup-meta, .cleanup-room .cleanup-fine, .cleanup-room .cleanup-instructions p { color: var(--muted); font-size: var(--sm); }
 .cleanup-room .cleanup-list-caption { margin-block-end: var(--space-4); }
 .cleanup-room .cleanup-group { margin-block: var(--space-4) var(--space-6); }
 .cleanup-room .cleanup-group-heading, .cleanup-room .cleanup-files-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
@@ -17,7 +17,6 @@
 .cleanup-room [data-cleanup-risk='protected'] .cleanup-group-heading > svg { color: var(--accent); }
 .cleanup-room .cleanup-group-heading h2, .cleanup-room .cleanup-files-heading h3, .cleanup-room .cleanup-batch > h2 { font: 400 var(--section)/1.4 var(--font-display); }
 .cleanup-room .cleanup-group-heading > span, .cleanup-room .cleanup-files-heading > span { color: var(--muted); font: var(--xs)/1.5 var(--font-code); }
-.cleanup-room .cleanup-group-empty { margin: var(--space-2) 0 0; }
 .cleanup-cards { margin-block-start: var(--space-3); align-items: start; }
 .cleanup-cards .cleanup-card { display: grid; width: 100%; min-height: 0; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(min-content, 1fr) auto; align-items: center; }
 .cleanup-cards .cleanup-card:has(> details[open]) { aspect-ratio: auto; }
