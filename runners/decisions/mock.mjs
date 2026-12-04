@@ -17,6 +17,14 @@ const scenarios = {
   [`${PREVIEWS}blight-forge-d2.jpg`]: { router: 'unclear' },
   [`${PREVIEWS}gatehouse-d1.jpg`]: { router: 'refusal', openai: 'refusal' },
 };
+const groupScenarios = {
+  'logo-keyed-preview.jpg': { router: 'illustration/key-art', subject: 'yes' },
+  'final-with-logo-720p-check.jpg': { router: 'illustration/key-art', subject: 'no' },
+  'u7-choice-card.png': { router: 'ui/display', subject: 'yes', subjectConfidence: 0.6 },
+  'keep-levels-d1.jpg': { router: BUILD_COMMAND, openai: BUILD_COMMAND, subject: 'refusal' },
+  'bar-fill-gold.png': { router: 'ui/display', subject: 'yes', retry: 429 },
+  'oakford_windmill_concept_v1.png': { router: 'building/functional/landmark', subject: 'yes', subjectConfidence: 0.6 },
+};
 const stats = { normal: { openrouter: [], openai: [] }, disable: { openrouter: [], openai: [] }, invalid: 0 };
 const port = Number(process.argv[2] ?? 7912);
 
@@ -25,49 +33,93 @@ function json(response, status, value, headers = {}) {
   response.end(JSON.stringify(value));
 }
 
-function evidence(evidenceText, dataUrl) {
-  assert.ok(evidenceText.startsWith('素材：'));
-  const { path, name } = JSON.parse(evidenceText.slice('素材：'.length));
-  assert.equal(evidenceText, `素材：${JSON.stringify({ path, name })}`);
-  assert.equal(path.split('/').at(-1), name);
+function verifyImage(dataUrl) {
   const data = /^data:image\/(jpeg|webp|png);base64,(.+)$/.exec(dataUrl);
   assert.ok(data);
   const image = Buffer.from(data[2], 'base64');
   if (data[1] === 'jpeg') assert.deepEqual([...image.subarray(0, 3)], [255, 216, 255]);
   if (data[1] === 'webp') assert.equal(image.toString('ascii', 8, 12), 'WEBP');
   if (data[1] === 'png') assert.equal(image.toString('ascii', 1, 4), 'PNG');
-  return path;
+}
+
+function evidence(text, images, questions) {
+  for (const url of images) verifyImage(url);
+  const category = questions.get('category');
+  assert.ok(category);
+  if (questions.size === 1) {
+    assert.equal(images.length, 1);
+    assert.ok(text.startsWith('素材：'));
+    const { path, name } = JSON.parse(text.slice('素材：'.length));
+    assert.equal(text, `素材：${JSON.stringify({ path, name })}`);
+    assert.equal(path.split('/').at(-1), name);
+    return { path, category };
+  }
+  assert.equal(questions.size, 2);
+  const subject = questions.get('same_subject');
+  assert.deepEqual([...subject.keys()], ['yes', 'no']);
+  const header = /^素材組成員（前 ([1-4]) 筆依序附圖）：/.exec(text);
+  assert.ok(header);
+  assert.equal(images.length, Number(header[1]));
+  const [line, more, extra] = text.slice(header[0].length).split('\n');
+  assert.equal(extra, undefined);
+  const members = JSON.parse(line);
+  assert.ok(Array.isArray(members) && members.length >= images.length && members.length <= 40);
+  if (more !== undefined) {
+    assert.equal(members.length, 40);
+    assert.match(more, /^另有 [1-9]\d* 筆$/);
+  }
+  assert.equal(new Set(members.map(member => member.path)).size, members.length);
+  for (const { path, name, role, ...other } of members) {
+    assert.deepEqual(other, {});
+    assert.equal(path.split('/').at(-1), name);
+    assert.ok(role === null || typeof role === 'string');
+  }
+  const previews = members.slice(0, images.length);
+  assert.ok(previews.every(member => /\.(?:png|jpe?g|webp)$/i.test(member.name)));
+  return { path: members[0].path, category, subject, previews, shown: members.length, more };
 }
 
 function requestParts(payload, router) {
+  const questions = new Map();
   if (router) {
     assert.equal(payload.model, 'perplexity/pplx-decider-v1.3:free');
-    assert.equal(payload.state.length, 3);
-    const [common, text, part] = payload.state;
-    assert.equal(part.type, 'image_url');
-    assert.deepEqual(Object.keys(payload.questions), ['category']);
-    const question = payload.questions.category;
-    assert.equal(question.type, 'choice');
-    assert.ok(question.instructions);
-    return { common, path: evidence(text, part.image_url.url), choices: new Map(Object.entries(question.criteria)) };
+    const [common, text, ...parts] = payload.state;
+    const images = parts.map(part => {
+      assert.equal(part.type, 'image_url');
+      return part.image_url.url;
+    });
+    for (const [name, question] of Object.entries(payload.questions)) {
+      assert.equal(question.type, 'choice');
+      assert.ok(question.instructions);
+      questions.set(name, new Map(Object.entries(question.criteria)));
+    }
+    return { common, ...evidence(text, images, questions) };
   }
   assert.match(payload.model, /^gpt-6-luna(?:-reconfigured)?$/);
   assert.deepEqual(payload.prompt_cache_options, { mode: 'explicit' });
   assert.equal(payload.input.length, 1);
-  const [{ role, content }] = payload.input;
+  const [{ role, content: [guidance, text, ...parts] }] = payload.input;
   assert.equal(role, 'user');
-  assert.equal(content.length, 3);
-  assert.equal(content[0].type, 'input_text');
-  assert.deepEqual(content[0].prompt_cache_breakpoint, { mode: 'explicit' });
-  assert.equal(content[1].type, 'input_text');
-  assert.equal(content[2].type, 'input_image');
-  assert.equal(payload.questions.length, 1);
-  const [question] = payload.questions;
-  assert.equal(question.name, 'category');
-  assert.equal(question.type, 'choice');
-  assert.ok(question.instructions);
-  return { common: content[0].text, path: evidence(content[1].text, content[2].image_url),
-    choices: new Map(question.choices.map(({ value, description }) => [value, description])) };
+  assert.equal(guidance.type, 'input_text');
+  assert.deepEqual(guidance.prompt_cache_breakpoint, { mode: 'explicit' });
+  assert.equal(text.type, 'input_text');
+  const images = parts.map(part => {
+    assert.equal(part.type, 'input_image');
+    return part.image_url;
+  });
+  for (const { name, type, instructions, choices } of payload.questions) {
+    assert.equal(type, 'choice');
+    assert.ok(instructions);
+    questions.set(name, new Map(choices.map(({ value, description }) => [value, description])));
+  }
+  return { common: guidance.text, ...evidence(text.text, images, questions) };
+}
+
+function mockAnswer(type, name, choice, confidence, probabilities, router) {
+  if (choice === 'refusal') return router ? { type: 'refusal' } : { name, type: 'refusal' };
+  return { type, choice, confidence, ...(router ? { probabilities } : {
+    name, probabilities: Object.entries(probabilities).map(([value, probability]) => ({ value, probability })),
+  }) };
 }
 
 createServer(async (request, response) => {
@@ -87,35 +139,38 @@ createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const payload = JSON.parse(Buffer.concat(chunks).toString());
-    const { common, path, choices } = requestParts(payload, router);
-    assert.match(common, /^你要獨立判斷單一素材的主類別/);
-    assert.equal(choices.size, 47);
-    assert.match(choices.get(BUILD_COMMAND), /^建築 › 功能建築 › 基地指揮與領地 — /);
-    assert.ok(choices.has('unclear'));
+    const { common, path, category, subject, ...members } = requestParts(payload, router);
+    assert.match(common, subject ? /^你要獨立判斷一組素材的主類別/ : /^你要獨立判斷單一素材的主類別/);
+    assert.equal(category.size, 47);
+    assert.match(category.get(BUILD_COMMAND), /^建築 › 功能建築 › 基地指揮與領地 — /);
+    assert.ok(category.has('unclear'));
 
     const disabled = Boolean(route[1]);
     const calls = stats[disabled ? 'disable' : 'normal'][router ? 'openrouter' : 'openai'];
-    const scenario = scenarios[path] ?? {};
+    const scenario = subject ? groupScenarios[path.split('/').at(-1)] ?? {} : scenarios[path] ?? {};
     const choice = (router ? scenario.router : scenario.openai) ?? 'unclear';
     const http = router ? disabled ? 404 : typeof choice === 'number' ? choice
       : scenario.retry && !calls.some(previous => previous.path === path) ? scenario.retry : 200 : 200;
-    calls.push({ path, http, at: received, model: payload.model });
+    calls.push({ path, http, at: received, model: payload.model, ...members });
     if (http !== 200) {
       json(response, http, { error: { code: http, message: 'mock failure' } }, http === 429 ? { 'Retry-After': '1' } : {});
       return;
     }
     const alternatives = ['props', 'ui', 'texture'];
-    const probabilities = Object.fromEntries([...choices.keys()].map(id => [id,
+    const probabilities = Object.fromEntries([...category.keys()].map(id => [id,
       id === choice ? 0.95 : id === alternatives[0] ? 0.01 : id === alternatives[1] ? 0.03 : id === alternatives[2] ? 0.01 : 0]));
     const confidence = scenario.confidence ?? 0.93;
-    const answer = choice === 'refusal' ? { type: 'refusal' } : { type: 'choice', choice, confidence };
+    const answer = mockAnswer('choice', 'category', choice, confidence, probabilities, router);
+    const subjectChoice = scenario.subject ?? 'yes';
+    const subjectAnswer = subject && mockAnswer('choice', 'same_subject', subjectChoice, scenario.subjectConfidence ?? 0.93,
+      { yes: subjectChoice === 'yes' ? 0.8 : 0.2, no: subjectChoice === 'no' ? 0.8 : 0.2 }, router);
     if (router) {
-      if (choice !== 'refusal') answer.probabilities = probabilities;
-      json(response, 200, { model: ROUTER_MODEL, provider: 'Perplexity', answers: { category: answer },
+      const answers = { category: answer, ...(subjectAnswer && { same_subject: subjectAnswer }) };
+      json(response, 200, { model: ROUTER_MODEL, provider: 'Perplexity', answers,
         usage: { input_tokens: 2396, output_tokens: 1, cost: 0 } });
     } else {
-      if (choice !== 'refusal') answer.probabilities = Object.entries(probabilities).map(([value, probability]) => ({ value, probability }));
-      json(response, 200, { model: OPENAI_MODEL, answers: [{ name: 'category', ...answer }], usage: {
+      const answers = subjectAnswer ? [subjectAnswer, answer] : [answer];
+      json(response, 200, { model: OPENAI_MODEL, answers, usage: {
         input_tokens: 2000, input_tokens_details: { cached_tokens: 1024, cache_write_tokens: 0 },
         output_tokens: 0, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 2000,
         ...(scenario.cost === undefined ? {} : { cost: scenario.cost }),

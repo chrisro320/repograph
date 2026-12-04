@@ -41,6 +41,7 @@ node runners/decisions/judge.mjs run --server http://127.0.0.1:7911 --out result
 ```
 
 - `--paths FILE` 只選清單中的相對路徑，一行一筆，不加引號。`--limit N` 限制按路徑排序後的前 N 筆，也包含非點陣圖和已有結果的項目。
+- 屬於待確認素材組的成員標為 `skipped`，進度另外顯示「略過（組提案中）」。素材組確認後，仍有個別待確認建議的例外成員可以用 `run` 複核；即使檔案時間沒變，原先因組提案跳過的成員也會重新處理。
 - 只複核 PNG、JPG、JPEG、WebP；其他格式標為 `skipped`。選項是全部素材類別（含父類）加上 `unclear`。`--guide` 選填；有「素材」章節時，工具會取該章節的判定原則，不帶入有答案的具名案例。
 - 每完成一筆就附加 JSONL，包含路徑、修改時間、原建議、判斷類別、信心、最高三項機率、狀態、供應商、回應中的模型名稱及可用的用量資料。`status` 為 `ok`、`refusal`、`skipped` 或 `error`；`unclear` 是 `ok` 的類別值。曾收到拒答或錯誤而使用其他供應商時，先前的呼叫會列在 `fallback_from`；未送出請求或未收到模型名稱時，相應欄位是 `null`。
 - 每 50 筆及結束時列出本次進度，供應商筆數以各筆最終採用的回應為準。只有兩邊都選了實際類別才納入一致率；`run --threshold` 只影響摘要。費用優先使用回應的 `usage.cost`（包括 `0`）；OpenAI 未提供此欄位時，以 `usage.input_tokens × 0.10 / 1,000,000` 估算，不扣快取折扣，也不含區域或長上下文加價。有用量資料的備援前呼叫也會納入費用。
@@ -60,6 +61,22 @@ node runners/decisions/judge.mjs apply --results results.jsonl \
 - 低信心、`unclear`、拒答、跳過、錯誤，或素材修改時間／目前建議已變更：維持原樣。
 
 `--yes` 會先建立 `<catalog>.before-judge-<時間>.json`，並在清冊同目錄留下 `judge-applied-<時間>.jsonl`，記錄每筆計畫與結果。接受與各署名的重送是獨立的寫入，套用期間請勿另行編輯清冊。要整批復原，先停止其他清冊寫入，核對紀錄，再用備份還原；整份還原也會撤銷備份之後的其他清冊變更。
+
+## 以素材組為單位複核
+
+```sh
+node runners/decisions/judge.mjs run-sets --server http://127.0.0.1:7911 \
+  --out sets-results.jsonl --guide presets/rogue-rpg/GUIDE.md
+node runners/decisions/judge.mjs apply-sets --results sets-results.jsonl \
+  --repo "$repo" --config "$config" --catalog "$catalog" --threshold 0.8
+```
+
+- `run-sets` 只看待確認的組。可用 `--ids FILE` 指定清單（一行一個組 ID），用 `--limit N` 限制組數。續跑使用相同結果檔：同一組的 `updated_at` 未變就不重判。
+- 每組最多取四張 PNG、JPG、JPEG 或 WebP：先取可用封面，再依概念圖、算圖、截圖、線框圖、一般圖片、材質、參考圖的順序各取一張。不重複送圖；沒有可用點陣圖就跳過。
+- 模型只收到共用指引、最多 40 筆成員的檔名、相對路徑、角色及選出的圖，不會收到原組名、類別與理由。每組獨立回答「是否同一主體」及「最合適的類別」；兩個結果與各自的信心均寫入 JSONL。
+- **核准**：同一主體回答「是」，且類別與提案一致；兩題信心均須達門檻（預設 `0.8`）。
+- **標記**：同一主體回答「否」且信心達門檻，或選了不同的實際類別且類別信心達門檻。保留原組名、成員、類別與角色，加入模型意見，信心設為 `0.5`，以 `provider:model` 重送到人工審閱；重送會產生新的組 ID。
+- 其他結果維持原樣。組不存在、已非待確認或 `updated_at` 變更時，會跳過並說明。`apply-sets` 預設只列出計畫；加 `--yes` 才寫入，先建立 `<catalog>.before-judge-sets-<時間>.json`，並在同目錄留下 `judge-sets-applied-<時間>.jsonl`。核准與重送分別寫入，作業期間請勿另行編輯清冊。
 
 ## 本機 mock
 
@@ -86,6 +103,17 @@ curl -fsS http://127.0.0.1:7912/stats
 ```
 
 以上樣本涵蓋 OpenRouter 正常、拒答、無效回答、429 後重試成功、502 用盡重試後改用 OpenAI。要測整次停用 OpenRouter，將暫存設定檔的兩個 `base` 改成 `http://127.0.0.1:7912/disable`，用新結果檔執行；mock 會讓 OpenRouter 回 404，後續只應呼叫 OpenAI。要試套用，先將原清冊複製到 `$work/catalog.json`，把 `--catalog` 指向副本，再用 `$work/results.jsonl` 做預覽和 `--yes`。測完請關閉兩個伺服器。
+
+要測素材組，請用有提案的清冊**副本**啟動唯讀伺服器。測試用樣本可取素材組清單的前五組及超過 40 個成員的組：
+
+```sh
+curl -fsS 'http://127.0.0.1:7911/api/sets?state=proposed' |
+  jq -r '.items | (.[0:5] + [.[] | select(.size > 40)])[].id' > "$work/ids"
+node runners/decisions/judge.mjs run-sets --server http://127.0.0.1:7911 \
+  --settings "$work/settings.json" --out "$work/sets-results.jsonl" --ids "$work/ids" --limit 6
+```
+
+素材組 mock 涵蓋同一主體且類別一致、不同主體、類別不一致、拒答，以及 429 後重試成功。測試 `apply-sets` 時，請將 `--catalog` 指向另一份清冊副本，不要套用到正式清冊；先預覽才加 `--yes`。
 
 ## 規格來源
 
