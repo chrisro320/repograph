@@ -522,7 +522,7 @@ function apply(opts) {
   const repo = resolve(opts.repo);
   const catalogPath = resolve(opts.catalog);
   const catalog = JSON.parse(readFileSync(catalogPath, 'utf8'));
-  if (catalog.version !== 2 || !catalog.assets) throw new Error('清冊不是支援的 v2 格式');
+  if (![2, 3].includes(catalog.version) || !catalog.assets) throw new Error('清冊不是支援的 v2／v3 格式');
   const plan = { accept: [], submit: [], keep: [] };
   for (const row of rows.values()) {
     const proposed = planAction(row, opts.threshold);

@@ -1,6 +1,6 @@
 import type { AssetMeta, AssetMetaPatch, BulkAssetResult, ClassifyScope, DocMeta, PlannedEntry, PlannedItem, Suggestion } from '@contract';
 import { assetMeta, docMeta, sampleCatalog } from '../../../mock/catalog';
-import { cleanupSample } from '../../../mock/scenarios';
+import { archivedSetScenarioAsset, cleanupSample } from '../../../mock/scenarios';
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { protection } from './assetFacts';
@@ -18,13 +18,14 @@ if (scenario === 'cleanup') {
     entries.set(path, { ...(entries.get(path) ?? assetMeta({ status: 'archived' })), cleanup: 'to_clean' });
   }
 }
+if (scenario === 'sets') entries.set(archivedSetScenarioAsset, assetMeta({ status: 'archived' }));
 export let plans: PlannedEntry[] = sampleCatalog.planned;
 let serial = 1;
 export const revision = () => serial.toString(16).padStart(16, '0');
-const changed = () => { serial++; return revision(); };
+export const changed = () => { serial++; return revision(); };
 export const planItem = (plan: PlannedEntry): PlannedItem => ({ ...plan, fulfilled: nodes.get(plan.target_path)?.type === 'file' });
 let writeFault = scenario === 'write-error' || scenario === 'conflict' ? scenario : null;
-function authorize(match?: string, reviewPath?: string): Promise<never> | undefined {
+export function authorize(match?: string, reviewPath?: string): Promise<never> | undefined {
   requireWritable();
   if (writeFault === 'conflict' && match === revision()) {
     writeFault = null;

@@ -86,14 +86,16 @@ pub struct CatalogFile {
     pub planned: Vec<PlannedEntry>,
     pub assets: BTreeMap<String, AssetMeta>,
     pub docs: BTreeMap<String, DocMeta>,
+    pub sets: BTreeMap<String, AssetSet>,
 }
 impl Default for CatalogFile {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: 3,
             planned: Vec::new(),
             assets: BTreeMap::new(),
             docs: BTreeMap::new(),
+            sets: BTreeMap::new(),
         }
     }
 }
@@ -110,6 +112,7 @@ pub struct CatalogListing<'a> {
     pub planned: Vec<PlannedItem<'a>>,
     pub assets: BTreeMap<&'a str, &'a AssetMeta>,
     pub docs: &'a BTreeMap<String, DocMeta>,
+    pub sets: &'a BTreeMap<String, AssetSet>,
 }
 /// Distinguish an omitted PATCH field from a present (possibly null) value.
 #[derive(Debug, Default)]
@@ -165,8 +168,8 @@ pub struct DocMetaPatch {
     pub note: Change<String>,
 }
 #[derive(Serialize)]
-pub struct WriteResult<T> {
-    pub revision: String,
+pub struct WriteResult<T, R = String> {
+    pub revision: R,
     pub item: T,
 }
 #[derive(Serialize)]

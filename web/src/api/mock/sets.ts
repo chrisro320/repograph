@@ -1,0 +1,130 @@
+import type { AssetSet, SetDetail } from '@contract';
+import { RequestError } from '../client';
+import type { Client } from '../client';
+import { assetItem } from './assetFacts';
+import { authorize, changed, entries, revision } from './catalog';
+import { equal, validateCategory } from './catalogEdits';
+import { assets, missing, nodes } from './files';
+import { hygieneState, waitForScan } from './jobs';
+import { replaceSet, roleOf, roleRank, setFacts, setOf, setSummary, sets } from './setFacts';
+
+function invalid(message: string): never { throw new RequestError(400, 'bad_request', message); }
+
+function detail(set: AssetSet, rev = revision()): SetDetail {
+  const { ordered, cover } = setFacts(set, entries);
+  const ready = hygieneState() === 'ready';
+  return { ...structuredClone(set), revision: rev, cover_path: cover,
+    missing: set.members.filter(path => !nodes.has(path)),
+    items: ordered.map(path => ({ ...assetItem(assets.get(path)!, entries.get(path), ready), role: roleOf(set, path) })) };
+}
+
+function validatePaths(paths: string[]) {
+  for (const path of paths) if (!assets.has(path) || !nodes.has(path)) missing(path);
+}
+
+function removePaths(set: AssetSet, paths: ReadonlySet<string>, now: string): AssetSet {
+  const members = set.members.filter(path => !paths.has(path));
+  const roles = Object.fromEntries(Object.entries(set.roles).filter(([path]) => !paths.has(path)));
+  return { ...set, members, roles, cover: set.cover && paths.has(set.cover) ? null : set.cover, updated_at: now };
+}
+
+function movePaths(id: string, paths: string[], now: string) {
+  const previousSets = new Map<string, Set<string>>();
+  for (const path of paths) {
+    const owner = setOf(path);
+    if (!owner || owner.id === id) continue;
+    const previous = previousSets.get(owner.id);
+    if (previous) previous.add(path);
+    else previousSets.set(owner.id, new Set([path]));
+  }
+  for (const [previousId, removals] of previousSets) {
+    const previous = removePaths(sets.get(previousId)!, removals, now);
+    replaceSet(previousId, previous.members.length >= 2 ? previous : null);
+  }
+}
+
+export const setMethods: Pick<Client, 'sets' | 'set' | 'createSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
+  sets: async ({ state, q } = {}, signal) => {
+    await waitForScan(signal);
+    const needle = q?.trim().toLowerCase();
+    const items = [...sets.values()].filter(set => (!state || set.state === state) && (!needle || set.title.toLowerCase().includes(needle)))
+      .sort((a, b) => a.title.localeCompare(b.title)).map(set => {
+        const { cover, kinds, pending } = setFacts(set, entries);
+        return setSummary(set, cover, kinds, pending);
+      });
+    return { items, revision: revision() };
+  },
+  set: async (id, signal) => { await waitForScan(signal); return detail(sets.get(id) ?? missing(id)); },
+  createSet: async ({ title, paths, category = null }, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const members = [...new Set(paths)];
+    if (!title.trim() || members.length < 2) invalid('請輸入組名並選取至少 2 件素材。');
+    validatePaths(members);
+    validateCategory('assets', category);
+    const now = new Date().toISOString();
+    const id = `set-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`;
+    const set: AssetSet = { id, title: title.trim(), category, members, cover: null, roles: {}, note: '', reason: '', confidence: null,
+      by: 'human', state: 'confirmed', created_at: now, updated_at: now };
+    movePaths(id, members, now);
+    replaceSet(id, set);
+    const rev = changed();
+    return { revision: rev, item: detail(set, rev) };
+  },
+  patchSet: async (id, patch, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const current = sets.get(id) ?? missing(id);
+    const { title = current.title, category = current.category, note = current.note, add = [], remove = [] } = patch;
+    const set = removePaths(current, new Set(remove), current.updated_at);
+    if (!title.trim()) invalid('請輸入組名。');
+    validateCategory('assets', patch.category);
+    validatePaths(add);
+    set.title = title.trim();
+    set.category = category;
+    set.note = note;
+    set.members = [...new Set([...set.members, ...add])];
+    if (patch.cover !== undefined) {
+      if (patch.cover !== null && !set.members.includes(patch.cover)) invalid('封面必須是組內成員。');
+      set.cover = patch.cover;
+    }
+    for (const [path, role] of Object.entries(patch.roles ?? {})) {
+      if (!set.members.includes(path) || (role !== null && !Object.hasOwn(roleRank, role))) invalid('角色只能設定在有效組員上。');
+      if (role === null) delete set.roles[path]; else set.roles[path] = role;
+    }
+    if (equal(set, current)) return { revision: revision(), item: detail(current) };
+    set.updated_at = new Date().toISOString();
+    movePaths(id, add, set.updated_at);
+    replaceSet(id, set.members.length >= 2 ? set : null);
+    const rev = changed();
+    return { revision: rev, item: set.members.length >= 2 ? detail(set, rev) : null };
+  },
+  confirmSet: async (id, { category }, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const current = sets.get(id) ?? missing(id);
+    validateCategory('assets', category);
+    const selected = category === undefined ? current.category : category;
+    const now = new Date().toISOString();
+    let mutated = current.state !== 'confirmed' || selected !== current.category;
+    for (const path of current.members) {
+      const entry = entries.get(path);
+      if (entry?.suggestion && entry.suggestion.category === selected) {
+        entries.set(path, { ...entry, suggestion: null, updated_at: now });
+        mutated = true;
+      }
+    }
+    if (!mutated) return { revision: revision(), item: detail(current) };
+    const set: AssetSet = { ...current, state: 'confirmed', category: selected, updated_at: now };
+    replaceSet(id, set);
+    const rev = changed();
+    return { revision: rev, item: detail(set, rev) };
+  },
+  deleteSet: async (id, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    if (!sets.has(id)) missing(id);
+    replaceSet(id, null);
+    return { revision: changed() };
+  },
+};

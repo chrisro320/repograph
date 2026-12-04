@@ -1,4 +1,4 @@
-import type { AssetItem, BulkAssetResult } from '@contract';
+import type { AssetItem, BulkAssetResult, SetDetail, WriteResult } from '@contract';
 import { RequestError } from '../../api';
 import type { api, AssetQuery } from '../../api';
 import { errorMessage } from '../../api/hooks';
@@ -113,6 +113,36 @@ export class GallerySelection {
       if (this.state === pending && this.currentDraft()) this.end({ kind: 'result', result: item });
     } catch (error) {
       if (this.state === pending && this.currentDraft()) this.failed(error, 'submit', draft);
+    }
+  }
+
+  async create(title: string, category: string | null, revision: string | null, createSet: typeof api.createSet): Promise<SetDetail | null> {
+    const name = title.trim();
+    return name ? this.writeSet(2, revision, (paths, token) => createSet({ title: name, category, paths }, token)) : null;
+  }
+
+  join(id: string, revision: string | null, patchSet: typeof api.patchSet): Promise<SetDetail | null> {
+    return this.writeSet(1, revision, (paths, token) => patchSet(id, { add: paths }, token));
+  }
+
+  private async writeSet(minimum: number, revision: string | null,
+    write: (paths: string[], revision: string) => Promise<WriteResult<SetDetail | null>>): Promise<SetDetail | null> {
+    this.observeRevision(revision);
+    const draft = this.currentDraft();
+    if (!draft || draft.paths.size < minimum || this.state.working) return null;
+    const pending: SelectionState = { draft, working: 'submit', notice: null };
+    this.set(pending);
+    try {
+      const { item } = await write([...draft.paths], draft.revision);
+      if (this.state !== pending || !this.currentDraft()) return null;
+      this.end();
+      return item;
+    } catch (error) {
+      if (this.state === pending && this.currentDraft()) {
+        if (error instanceof RequestError && error.status === 409) this.end(stale);
+        else this.set({ ...idle, draft });
+      }
+      throw error;
     }
   }
 }

@@ -27,7 +27,7 @@ function meta(scan: JobState, hygiene: JobState): Meta {
 function item(path: string): AssetItem {
   return { path, name: path, kind: 'image', ext: 'png', size: 1, mtime: '2026-01-01T00:00:00Z', zone: null,
     width: 1, height: 1, status: 'unreviewed', category: null, tags: [], cleanup: null, inbound: 0,
-    dup_group: null, has_provenance: false, protect: [], category_source: null, category_unknown: false, fields: {}, suggestion: null, unit: null };
+    dup_group: null, has_provenance: false, protect: [], category_source: null, category_unknown: false, fields: {}, suggestion: null, unit: null, set: null };
 }
 function detail(path: string, revision: string): AssetDetail {
   return { ...item(path), tags: [revision], meta: null, refs: [], duplicates: [], git_last: null };

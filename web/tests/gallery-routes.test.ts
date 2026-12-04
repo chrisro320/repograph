@@ -6,10 +6,26 @@ import type { Taxonomy } from '@contract';
 import { GalleryTags } from '../src/features/assets/GalleryFilters';
 import { CategoryBreadcrumb, categoryUrl, GalleryCategoryRail, suggestionUrl } from '../src/features/assets/GalleryTaxonomy';
 import { parseHash } from '../src/routes/index';
-import { activeFilters, readQuery } from '../src/features/assets/galleryQuery';
+import { activeFilters, galleryRequest, readQuery } from '../src/features/assets/galleryQuery';
 import { deferFilterEdit, galleryUrl } from '../src/features/assets/galleryRoutes';
 
 const route = '#/assets?q=hero&sort=-mtime';
+
+test('the gallery collapses sets and hides archived files by default without counting either as a filter', () => {
+  const initial = readQuery(new URLSearchParams());
+  assert.equal(initial.sets, 'collapse');
+  assert.deepEqual(activeFilters(initial), []);
+  assert.ok(galleryRequest(initial, false).status?.includes('unreviewed'));
+  assert.ok(!galleryRequest(initial, false).status?.includes('archived'));
+  assert.deepEqual(galleryRequest(initial, true).status, []);
+  const files = readQuery(new URLSearchParams('sets=files&status=archived'));
+  assert.equal(files.sets, undefined);
+  assert.deepEqual(galleryRequest(files, false).status, ['archived']);
+  assert.deepEqual(galleryRequest(files, true).status, ['archived']);
+  const params = new URLSearchParams('sets=files&archived=1');
+  assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(params, { set: 'set-00000001', path: null })).params),
+    { sets: 'files', archived: '1', set: 'set-00000001' });
+});
 
 test('a delayed filter does not overwrite Back, even if another Forward restores exactly the same hash', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -85,15 +101,17 @@ test('tag shortcuts omit globally unused tags and disappear if all tags are unus
 });
 
 test('the category index only offers suggestion review for a configured tree with pending suggestions', () => {
-  const counts = { total: 1, none: 1, human: 0, agent: 0, rule: 0, suggested: 0, needs_vision: 0 };
+  const counts = { total: 1, none: 1, human: 0, agent: 0, rule: 0, set: 0, suggested: 0, suggested_sets: 0, needs_vision: 0 };
   const taxonomy: Taxonomy = { assets: [], docs: [], guide: false, max_leaf: null, tags: [], counts: { assets: counts, docs: counts } };
-  const render = () => renderToStaticMarkup(createElement(GalleryCategoryRail, { taxonomy, categories: new Map(),
-    params: new URLSearchParams(), value: null, suggestion: undefined }));
+  const render = (params = new URLSearchParams()) => renderToStaticMarkup(createElement(GalleryCategoryRail, { taxonomy, categories: new Map(),
+    params, value: null, suggestion: undefined }));
   assert.match(render(), /此專案尚未設定類別。/);
   assert.doesNotMatch(render(), /待確認建議/);
   taxonomy.assets = [{ id: 'a', label: '素材', note: '', children: [], count: 0, suggested: 1, oversized: false }];
-  taxonomy.counts.assets = { ...counts, suggested: 1 };
+  taxonomy.counts.assets = { ...counts, suggested: 907, suggested_sets: 908 };
   assert.match(render(), /href="#\/assets\?suggested=1"[^>]*><span[^>]*>待確認建議/);
+  assert.match(render(), /待確認建議<\/span><span class="category-rail-pending">[^]*?>908<\/span>/);
+  assert.match(render(new URLSearchParams('sets=files')), /待確認建議<\/span><span class="category-rail-pending">[^]*?>907<\/span>/);
   assert.match(render(), /依類別瀏覽/);
   assert.match(render(), /<div class="category-rail-columns"><span>已分類<\/span><span>待確認<\/span><\/div>/);
   assert.match(render(), /aria-label="素材：1 件待確認建議">\+1<\/a>/);

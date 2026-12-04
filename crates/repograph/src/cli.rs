@@ -12,6 +12,7 @@ use clap::Parser;
 mod args;
 mod classify;
 mod cleanup;
+mod sets;
 use args::{CatalogCommand, Cli, Command};
 use serde::Serialize;
 
@@ -217,6 +218,7 @@ pub fn run() -> Result<ExitCode> {
         Command::Classify { action } => {
             code = classify::run(action, config, catalog.as_deref(), &mut out)?
         }
+        Command::Sets { action } => code = sets::run(action, config, catalog.as_deref(), &mut out)?,
         Command::Catalog { action } => {
             let path = match &action {
                 CatalogCommand::List { path, .. } | CatalogCommand::Add { path, .. } => path,

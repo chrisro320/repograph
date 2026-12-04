@@ -50,6 +50,7 @@ pub fn pending<'a>(
     limit: usize,
 ) -> Result<Batch<'a>> {
     let cfg = &i.repo.settings;
+    let owners = (scope == Scope::Assets).then(|| crate::sets::ownership(c));
     let candidates = i.repo.files.iter().filter(|f| {
         if Scope::of(f.kind) != Some(scope) {
             return false;
@@ -66,9 +67,14 @@ pub fn pending<'a>(
         };
         wanted
             && match scope {
-                Scope::Assets => c.assets.get(f.path.as_ref()).is_none_or(|m| {
-                    m.suggestion.is_none() && (m.category.is_none() || m.category_source.is_none())
-                }),
+                Scope::Assets => {
+                    let set = owners
+                        .as_ref()
+                        .and_then(|m| m.get(f.path.as_ref()).copied());
+                    let entry = i.classification(c, f, scope, set);
+                    entry.suggestion.is_none()
+                        && matches!(entry.category_source, None | Some("rule"))
+                }
                 Scope::Docs => {
                     i.docs.get(&f.path).is_some()
                         && c.docs.get(f.path.as_ref()).is_none_or(|m| {

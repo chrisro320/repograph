@@ -44,7 +44,7 @@ export type Priority = "high" | "normal" | "low";
 
 export type ClassifyScope = "assets" | "docs";
 export type CatalogSource = "human" | "agent";
-export type CategorySource = CatalogSource | "rule";
+export type CategorySource = CatalogSource | "rule" | "set"; // "set": inherited from the confirmed asset set the file belongs to
 export type Maturity = "discussing" | "settled" | "archived";
 
 export type ConfigSource = "repo" | "external" | "inferred";
@@ -260,7 +260,7 @@ export interface TaxNode {
   note: string;
   children: TaxNode[];
   count: number; // effective categories at or below this node
-  suggested: number; // pending categories at or below this node
+  suggested: number; // assets: collapsed review cards at or below this node; docs: pending documents
   oversized: boolean; // leaf only, count > max_leaf when a limit is configured
 }
 
@@ -268,9 +268,11 @@ export interface CoverageCounts {
   total: number;
   human: number;
   agent: number;
+  set: number; // inherited from a confirmed set (always 0 for docs)
   rule: number;
   none: number;
   suggested: number; // overlaps the effective-category counts above
+  suggested_sets: number; // non-noise collapsed review cards for assets; equals suggested for docs
   needs_vision: number; // subset of suggested
 }
 
@@ -286,7 +288,7 @@ export interface Suggestion {
 }
 
 interface FileClassification {
-  category: string | null; // accepted catalog value, else matching rule, else null
+  category: string | null; // accepted file category, else confirmed set category, else matching rule
   category_source: CategorySource | null;
   category_unknown: boolean; // stored id is no longer in this scope's tree
   suggestion: Suggestion | null; // pending; not an effective classification
@@ -320,6 +322,7 @@ export interface AssetItem extends FileClassification {
   dup_group: string | null; // sha256 hex of the duplicate group once hygiene is ready
   has_provenance: boolean;
   protect: ProtectReason[]; // empty = may enter the cleanup basket (API.md §Cleanup)
+  set: SetRef | null; // the asset set this file belongs to (proposed or confirmed)
 }
 
 /** GET /api/asset?path= */
@@ -379,12 +382,13 @@ export interface PlannedEntry {
   updated_at: string;
 }
 
-/** On-disk `.repograph/catalog.json` (pretty JSON, 2-space indent, keys sorted, trailing newline). */
+/** On-disk `.repograph/catalog.json` (pretty JSON, 2-space indent, keys sorted, trailing newline). v2 files load with `sets: {}` and are written back as v3. */
 export interface CatalogFile {
-  version: 2;
+  version: 3;
   planned: PlannedEntry[]; // ordered by created_at
   assets: Record<string, AssetMeta>;
   docs: Record<string, DocMeta>;
+  sets: Record<string, AssetSet>; // key = set id
 }
 
 /** API view of a planned item. */
@@ -529,6 +533,121 @@ export interface UnitDetail extends Omit<UnitSummary, "docs" | "media"> {
   docs: DocSummary[];
   media: AssetItem[];
   other: { path: string; size: number }[];
+}
+
+// ───────────────────────── asset sets ─────────────────────────
+// One subject's derived files (concept art, renders, screenshots, wireframes, comparisons, models, video, audio)
+// across any folders. A file belongs to at most one set. Effective category of a member:
+// its own catalog category, else the confirmed set's category (source "set"), else a matching rule.
+
+/** Member role inside a set. Derived from media kind and file-name words unless overridden in `AssetSet.roles`. */
+export type SetRole = "model" | "concept" | "render" | "screenshot" | "wireframe" | "reference" | "texture" | "video" | "audio" | "image";
+
+/** proposed = awaiting one confirmation for the whole set; confirmed = reviewed. */
+export type SetState = "proposed" | "confirmed";
+
+/** Catalog entry (key = id). */
+export interface AssetSet {
+  id: string; // "set-" + 8 lowercase hex, server-generated
+  title: string;
+  state: SetState;
+  category: string | null; // proposed sets: the proposed category; members inherit it once confirmed
+  members: string[]; // repo-relative paths, display order
+  cover: string | null; // member shown on the collapsed card; null = first member in role order
+  roles: Record<string, SetRole>; // overrides only, key = member path
+  note: string;
+  reason: string; // proposer's reason; empty for manual sets
+  confidence: number | null; // proposer's 0..1 confidence; null for manual sets
+  by: string; // proposer label, or "human"
+  created_at: string;
+  updated_at: string;
+}
+
+/** Set membership as seen from one file. */
+export interface SetRef {
+  id: string;
+  title: string;
+  state: SetState;
+  role: SetRole; // this file's role
+  size: number; // member count
+  previews: string[]; // up to 3 other member paths, role order
+  kinds: MediaKind[]; // distinct member kinds
+  pending_members: number; // members whose own suggestion differs from the set category
+}
+
+/** GET /api/sets?state=&q= — ordered by title. */
+export interface SetList {
+  revision: string;
+  items: SetSummary[];
+}
+
+export interface SetSummary extends Omit<AssetSet, "members" | "roles" | "cover"> {
+  cover: string; // resolved cover path
+  size: number;
+  kinds: MediaKind[];
+  pending_members: number;
+}
+
+/** GET /api/set?id= */
+export interface SetDetail extends AssetSet {
+  revision: string;
+  cover_path: string; // resolved cover
+  items: (AssetItem & { role: SetRole })[]; // members in display order; missing files omitted
+  missing: string[]; // member paths no longer on disk
+}
+
+/** POST /api/sets — manual set, created confirmed. Paths already in another set move to this one. */
+export interface SetCreateInput {
+  title: string;
+  paths: string[]; // at least 2 media paths
+  category?: string | null;
+}
+
+/** PATCH /api/set?id= → WriteResult<SetDetail | null>; null when removal dissolves the set. */
+export interface SetPatch {
+  title?: string;
+  category?: string | null;
+  cover?: string | null;
+  note?: string;
+  roles?: Record<string, SetRole | null>; // null removes an override
+  add?: string[]; // moved out of any other set
+  remove?: string[]; // a set left with fewer than 2 members is dissolved
+}
+
+/** POST /api/set/confirm?id= — confirms a proposal, optionally with another category.
+ * Member file suggestions whose category equals the set category are dismissed; differing ones stay as exceptions. */
+export interface SetConfirmInput {
+  category?: string | null;
+}
+
+/** `repograph sets candidates --json` — structural clusters for a proposer (agent or tool). */
+export interface SetCandidateBatch {
+  taxonomy: Pick<TaxNode, "id" | "label" | "note">[]; // asset scope, flattened
+  guide: string;
+  items: SetCandidate[];
+}
+
+export interface SetCandidate {
+  key: string; // stable id of the cluster for this scan
+  paths: string[]; // media not yet in any set
+  clues: string[]; // human-readable reasons, e.g. shared name word, same folder, model + renders
+}
+
+/** stdin for `repograph sets propose --by LABEL`. Writes proposed sets; paths already in a confirmed set are rejected. */
+export interface SetProposalSubmission {
+  items: {
+    title: string;
+    paths: string[];
+    category: string | null;
+    roles?: Record<string, SetRole>;
+    reason: string;
+    confidence: number;
+  }[];
+}
+
+export interface SetProposalResult {
+  written: number;
+  rejected: { index: number; error: string }[];
 }
 
 // ───────────────────────── classify CLI ─────────────────────────

@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { AssetItem, BulkAssetResult, PlannedItem, ReviewField } from '@contract';
+import type { AssetItem, BulkAssetResult, PlannedItem, ReviewField, SetRef } from '@contract';
 import { SelectionBar } from '../src/features/assets/SelectionBar';
 import type { SelectionState } from '../src/features/assets/gallerySelection';
 import { protectionText } from '../src/shared/protection';
@@ -13,6 +13,7 @@ const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
 } });
 const { AssetPlate, PlannedPlate } = await import('../src/features/assets/GalleryPlates');
+const { SetPlate } = await import('../src/features/assets/SetPlate');
 css.deregister();
 
 const reviewFields: ReviewField[] = [{ id: 'keep', label: '保留', protects: true, type: 'bool', protect_label: '已確認保留' }];
@@ -20,7 +21,7 @@ const categories = new Map();
 
 const asset: AssetItem = { path: 'art/hero.png', name: 'hero.png', kind: 'image', ext: 'png', size: 1542, mtime: '2026-12-03',
   zone: null, width: 100, height: 200, status: 'approved', category: null, tags: [], cleanup: null, inbound: 4,
-  fields: { keep: true }, unit: null, suggestion: null, category_unknown: false, category_source: null,
+  fields: { keep: true }, unit: null, suggestion: null, category_unknown: false, category_source: null, set: null,
   dup_group: null, has_provenance: true, protect: ['approved', 'used', 'field:keep', 'protected_zone'] };
 const plan: PlannedItem = { id: 'pl-10203040', title: '夜間渡口', status: 'planned', target_path: 'art/ford.png', category: null,
   fulfilled: true, used_in_hint: '', prompt_brief: '', priority: 'normal', note: '', created_at: '2026-12-03', updated_at: '2026-12-03' };
@@ -30,7 +31,7 @@ const previewHref = `${navigation.href}&preview=1`;
 
 function bar(state: SelectionState, readonlyReason: string | null = null) {
   return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, reviewFields,
-    collect: unexpected, clear: unexpected, submit: unexpected, dismiss: unexpected }));
+    collect: unexpected, clear: unexpected, submit: unexpected, dismiss: unexpected, create: unexpected, join: unexpected, expandedForSelection: false }));
 }
 
 test('protected media always expose every reason and keep review links only in browsing mode', () => {
@@ -82,6 +83,17 @@ test('media cards distinguish rule results, different proposals, missing categor
   assert.match(render(asset), /class="plate-category"[^>]*><span aria-hidden="true">未分類</);
 });
 
+test('group cards only expose the exception count once the group is confirmed', () => {
+  const set: SetRef = { id: 'set-00000001', title: '風車', size: 2, state: 'proposed', role: 'concept', previews: [], kinds: ['image'], pending_members: 1 };
+  const render = (value: SetRef) => renderToStaticMarkup(createElement(SetPlate, {
+    set: value, cover: asset, href: '#/assets?set=set-00000001', current: false, rememberOrigin: unexpected,
+  }));
+  assert.match(render(set), /建議成組/);
+  assert.doesNotMatch(render(set), /件例外/);
+  assert.match(render({ ...set, state: 'confirmed' }), /1 件例外/);
+  assert.doesNotMatch(render({ ...set, state: 'confirmed' }), /建議成組/);
+});
+
 test('even a fulfilled demand remains a disabled, non-navigating demand card during selection', () => {
   const html = renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: true, categories }));
   assert.match(html, /<button [^>]*disabled=""[^>]*aria-label="待生需求「夜間渡口」不列入選取"/);
@@ -94,11 +106,22 @@ test('read-only and unwritable keep selection available but disable and explain 
   for (const reason of ['唯讀模式，無法加入清理籃。', '型錄無法寫入，無法加入清理籃。']) {
     const html = bar(state, reason);
     assert.match(html, /data-selection="submit"[^>]*disabled=""[^>]*aria-describedby="gallery-selection-hint"/);
+    assert.match(html, /data-selection="join-set"[^>]*disabled=""/);
     assert.match(html, /加入清理籃（1）<\/button>/);
     assert.match(html, /data-selection="all"[^>]*>全選目前篩選/);
     assert.doesNotMatch(html, /data-selection="(?:all|clear)"[^>]*disabled=/);
     assert.ok(html.includes(reason));
   }
+});
+
+test('joining an existing set requires a selected file, not the minimum for creating a set', () => {
+  const draft = { route: '#/assets', revision: 'r1', paths: new Set([asset.path]), anchor: asset.path };
+  const state: SelectionState = { draft, working: null, notice: null };
+  const html = bar(state);
+  assert.match(html, /data-selection="join-set"[^>]*>.*加入素材組…<\/button>/);
+  assert.doesNotMatch(html, /data-selection="join-set"[^>]*disabled=/);
+  assert.match(html, /<button [^>]*disabled=""[^>]*aria-describedby="gallery-selection-hint"[^>]*>[^<]*(?:<svg\b.*?<\/svg>)?組成一組<\/button>/);
+  assert.match(bar({ ...state, draft: { ...draft, paths: new Set() } }), /data-selection="join-set"[^>]*disabled=""/);
 });
 
 test('partial receipt reports both counts and every rejected path with all its server reasons, plus a basket deep link', () => {

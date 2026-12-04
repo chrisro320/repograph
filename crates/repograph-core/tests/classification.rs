@@ -91,7 +91,7 @@ fn scoped_coverage_subtree_and_tag_filters_exclude_noise_and_count_only_effectiv
     let t = i.taxonomy(&c);
     assert_eq!(
         serde_json::to_value(&t.counts.assets).unwrap(),
-        json!({"total":6,"human":1,"agent":1,"rule":3,"none":1,"suggested":1,"needs_vision":1})
+        json!({"total":6,"human":1,"agent":1,"set":0,"rule":3,"none":1,"suggested":1,"suggested_sets":1,"needs_vision":1})
     );
     assert_eq!(
         (
@@ -179,7 +179,10 @@ fn submit_validates_each_item_and_review_is_one_transaction_with_human_precedenc
     let input = serde_json::from_value(json!({"items":rows})).unwrap();
     let b = classify::pending(&i, &CatalogFile::default(), Scope::Docs, &[], 0, 5).unwrap();
     let paths: Vec<_> = b.items.iter().map(|item| item.path).collect();
-    assert_eq!((paths, b.remaining), (vec!["scratch/note.md", "world.md"], 0));
+    assert_eq!(
+        (paths, b.remaining),
+        (vec!["scratch/note.md", "world.md"], 0)
+    );
     let (rev, s) = store
         .patch(None, |c| suggestions::submit(&i.repo, c, &input, "agent A"))
         .unwrap();
@@ -338,7 +341,7 @@ fn submit_validates_each_item_and_review_is_one_transaction_with_human_precedenc
     );
 }
 #[test]
-fn old_catalog_is_refused_before_decoding_entries_and_v2_keys_are_sorted() {
+fn old_catalog_is_refused_before_decoding_entries_and_catalog_keys_are_sorted() {
     let d = tempfile::tempdir().unwrap();
     let r = d.path();
     let store = CatalogStore::new(r, &Default::default(), Some(&r.join("catalog.json"))).unwrap();

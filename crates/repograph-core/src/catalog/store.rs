@@ -1,13 +1,20 @@
 use super::Edit;
 use crate::{access::checked, api::CatalogFile, config::ScanRules, error::DomainError};
 use anyhow::{Context, Result, ensure};
-use rustix::fs::{AtFlags, Mode, OFlags, mkdirat, openat, renameat, unlinkat};
+use rustix::fs::{AtFlags, Mode, OFlags, linkat, mkdirat, openat, renameat, unlinkat};
 use sha2::{Digest, Sha256};
 use std::{
+    ffi::OsStr,
     fs::{self, File},
     io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
 };
+
+pub(crate) fn backup_path(path: &Path) -> PathBuf {
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(".v2-backup.json");
+    backup.into()
+}
 
 pub struct CatalogStore {
     pub path: PathBuf,
@@ -70,7 +77,7 @@ impl CatalogStore {
         }
         Ok(dir)
     }
-    fn read_at(&self, dir: &File) -> Result<(String, CatalogFile)> {
+    fn read_at(&self, dir: &File) -> Result<(String, CatalogFile, Option<Vec<u8>>)> {
         let name = self.path.file_name().context("missing catalog filename")?;
         let fd = match openat(
             dir,
@@ -78,7 +85,9 @@ impl CatalogStore {
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
             Mode::empty(),
         ) {
-            Err(rustix::io::Errno::NOENT) => return Ok(("empty".into(), CatalogFile::default())),
+            Err(rustix::io::Errno::NOENT) => {
+                return Ok(("empty".into(), CatalogFile::default(), None));
+            }
             r => r.map_err(io).context("open catalog")?,
         };
         let mut file = File::from(fd);
@@ -93,17 +102,39 @@ impl CatalogStore {
         let Version { version } = serde_json::from_slice(&bytes)
             .with_context(|| format!("parse catalog {}", self.path.display()))?;
         ensure!(
-            version == 2,
-            "{}: unsupported catalog version {version}; expected 2",
+            matches!(version, 2 | 3),
+            "{}: unsupported catalog version {version}; expected 2 or 3",
             self.path.display()
         );
-        let catalog = serde_json::from_slice(&bytes)
-            .with_context(|| format!("parse catalog {}", self.path.display()))?;
-        Ok((revision(&bytes), catalog))
+        let catalog = if version == 2 {
+            #[derive(serde::Deserialize)]
+            struct V2 {
+                planned: Vec<crate::api::PlannedEntry>,
+                assets: std::collections::BTreeMap<String, crate::api::AssetMeta>,
+                docs: std::collections::BTreeMap<String, crate::api::DocMeta>,
+            }
+            serde_json::from_slice(&bytes).map(
+                |V2 {
+                     planned,
+                     assets,
+                     docs,
+                 }| CatalogFile {
+                    planned,
+                    assets,
+                    docs,
+                    ..CatalogFile::default()
+                },
+            )
+        } else {
+            serde_json::from_slice(&bytes)
+        }
+        .with_context(|| format!("parse catalog {}", self.path.display()))?;
+        crate::sets::validate_catalog(&catalog)?;
+        Ok((revision(&bytes), catalog, (version == 2).then_some(bytes)))
     }
     pub fn read(&self) -> Result<(String, CatalogFile)> {
         match self.parent(false) {
-            Ok(dir) => self.read_at(&dir),
+            Ok(dir) => self.read_at(&dir).map(|(rev, catalog, _)| (rev, catalog)),
             Err(e) if absent(&e) => Ok(("empty".into(), CatalogFile::default())),
             Err(e) => Err(e),
         }
@@ -115,7 +146,7 @@ impl CatalogStore {
     ) -> Result<T> {
         let dir = self.parent(true)?;
         dir.lock()?;
-        let (_, catalog) = self.read_at(&dir)?;
+        let (_, catalog, _) = self.read_at(&dir)?;
         work(&catalog, &dir)
     }
     pub fn update<T>(
@@ -129,6 +160,7 @@ impl CatalogStore {
                 changed: true,
             })
         })
+        .map(|(revision, _, item)| (revision, item))
     }
     /// An unchanged proposal returns the exact on-disk revision, without serializing or replacing anything.
     pub fn patch<T>(
@@ -136,15 +168,25 @@ impl CatalogStore {
         expected: Option<&str>,
         apply: impl Fn(&mut CatalogFile) -> Result<Edit<T>>,
     ) -> Result<(String, T)> {
+        self.patch_snapshot(expected, apply)
+            .map(|(revision, _, item)| (revision, item))
+    }
+    /// Return the exact committed snapshot when a response needs more than the edited record.
+    pub fn patch_snapshot<T>(
+        &self,
+        expected: Option<&str>,
+        apply: impl Fn(&mut CatalogFile) -> Result<Edit<T>>,
+    ) -> Result<(String, CatalogFile, T)> {
         let dir = match self.parent(false) {
             Ok(dir) => dir,
             Err(e) if absent(&e) => {
                 // No directory to lock. An empty/rejected batch must not create one.
                 // Any actual write is re-evaluated against the locked catalog below.
                 check_revision(expected, "empty")?;
-                let edit = apply(&mut CatalogFile::default())?;
+                let mut catalog = CatalogFile::default();
+                let edit = apply(&mut catalog)?;
                 if !edit.changed {
-                    return Ok(("empty".into(), edit.item));
+                    return Ok(("empty".into(), catalog, edit.item));
                 }
                 self.parent(true)?
             }
@@ -157,25 +199,36 @@ impl CatalogStore {
         dir: File,
         expected: Option<&str>,
         apply: impl FnOnce(&mut CatalogFile) -> Result<Edit<T>>,
-    ) -> Result<(String, T)> {
+    ) -> Result<(String, CatalogFile, T)> {
         dir.lock().context("lock catalog directory")?;
-        let (current, mut catalog) = self.read_at(&dir)?;
+        let (current, mut catalog, original_v2) = self.read_at(&dir)?;
         check_revision(expected, &current)?;
         let Edit { item, changed } = apply(&mut catalog)?;
         if !changed {
-            return Ok((current, item));
+            return Ok((current, catalog, item));
         }
+        ensure!(catalog.version == 3, "writes require catalog version 3");
+        crate::sets::validate_catalog(&catalog)?;
         catalog
             .planned
             .sort_by_cached_key(|p| chrono::DateTime::parse_from_rfc3339(&p.created_at).ok());
-        let mut value = serde_json::to_value(catalog)?;
+        let mut value = serde_json::to_value(&catalog)?;
         value.sort_all_objects();
         let mut bytes = serde_json::to_vec_pretty(&value)?;
         bytes.push(b'\n');
+        let filename = self.path.file_name().context("missing catalog filename")?;
+        if let Some(original) = original_v2 {
+            let backup = backup_path(Path::new(filename));
+            Self::install(&dir, backup.as_os_str(), &original, false)?;
+        }
+        Self::install(&dir, filename, &bytes, true)?;
+        Ok((revision(&bytes), catalog, item))
+    }
+    fn install(dir: &File, filename: &OsStr, bytes: &[u8], replace: bool) -> Result<()> {
         let name = format!(".repograph-{}.tmp", uuid::Uuid::new_v4().simple());
         let mut tmp = File::from(
             openat(
-                &dir,
+                dir,
                 &name,
                 OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
                 Mode::from_raw_mode(0o600),
@@ -183,23 +236,44 @@ impl CatalogStore {
             .map_err(io)?,
         );
         let mut install = || -> Result<()> {
-            tmp.write_all(&bytes)?;
+            tmp.write_all(bytes)?;
             tmp.sync_all()?;
-            renameat(
-                &dir,
-                &name,
-                &dir,
-                self.path.file_name().context("missing catalog filename")?,
-            )
-            .map_err(io)?;
+            if replace {
+                renameat(dir, &name, dir, filename).map_err(io)?;
+            } else {
+                // Publish a fully synced backup without ever replacing an existing one.
+                match linkat(dir, &name, dir, filename, AtFlags::empty()) {
+                    Ok(()) => (),
+                    Err(rustix::io::Errno::EXIST) => {
+                        let existing = File::from(
+                            openat(
+                                dir,
+                                filename,
+                                OFlags::RDONLY
+                                    | OFlags::NOFOLLOW
+                                    | OFlags::NONBLOCK
+                                    | OFlags::CLOEXEC,
+                                Mode::empty(),
+                            )
+                            .map_err(io)?,
+                        );
+                        ensure!(
+                            existing.metadata()?.is_file(),
+                            "catalog backup must be a regular file"
+                        );
+                    }
+                    Err(e) => return Err(io(e).into()),
+                }
+                unlinkat(dir, &name, AtFlags::empty()).map_err(io)?;
+            }
             dir.sync_all()?;
             Ok(())
         };
         if let Err(e) = install() {
-            let _ = unlinkat(&dir, &name, AtFlags::empty());
+            let _ = unlinkat(dir, &name, AtFlags::empty());
             return Err(e);
         }
-        Ok((revision(&bytes), item))
+        Ok(())
     }
 }
 

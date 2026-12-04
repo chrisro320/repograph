@@ -299,6 +299,8 @@ impl Index {
             media: Vec::with_capacity(u.media),
             other: Vec::new(),
         };
+        let owners = crate::sets::ownership(c);
+        let mut views = std::collections::HashMap::new();
         for &i in &u.members {
             let f = &self.repo.files[i];
             if f.kind == FileKind::Doc
@@ -306,7 +308,15 @@ impl Index {
             {
                 d.docs.push(doc);
             } else if f.kind.media() {
-                d.media.push(crate::assets::item(self, h, c, f));
+                let set = owners.get(f.path.as_ref()).copied();
+                let reference = set.map(|s| {
+                    views
+                        .entry(s.info.id.as_str())
+                        .or_insert_with(|| crate::sets::Presentation::new(&self.repo, c, s))
+                        .reference(f)
+                });
+                d.media
+                    .push(crate::assets::item(self, h, c, f, set, reference));
             } else {
                 d.other.push(Other {
                     path: &f.path,

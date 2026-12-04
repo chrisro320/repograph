@@ -1,0 +1,525 @@
+use repograph_core::{
+    api::*,
+    assets::{self, AssetQuery},
+    catalog::CatalogStore,
+    classify,
+    config::Settings,
+    hygiene::HygieneView,
+    index::Index,
+    sets,
+};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::{fs, path::Path};
+
+fn input<T: DeserializeOwned>(value: Value) -> T {
+    serde_json::from_value(value).unwrap()
+}
+fn payload(value: impl Serialize) -> Value {
+    serde_json::to_value(value).unwrap()
+}
+fn put(dir: &Path, path: &str, text: &str) {
+    let p = dir.join(path);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, text).unwrap();
+}
+fn fixture(paths: &[&str]) -> (tempfile::TempDir, Index, CatalogStore) {
+    let dir = tempfile::tempdir().unwrap();
+    put(
+        dir.path(),
+        "repograph.toml",
+        "[zones.lab]\npaths=['lab']\nrole='experiment'\n[taxonomy]\nassets=[{id='art',label='Art'},{id='art/a',label='A'},{id='art/b',label='B'},{id='misc',label='Other'}]\nrules=[{scope='assets',glob='lab/**',category='misc'}]",
+    );
+    for path in paths {
+        put(dir.path(), path, "");
+    }
+    let i = Index::build(dir.path().into(), Settings::load(dir.path(), None).unwrap()).unwrap();
+    let store = CatalogStore::new(
+        dir.path(),
+        &i.repo.settings.config.scan,
+        Some(&dir.path().join("catalog.json")),
+    )
+    .unwrap();
+    (dir, i, store)
+}
+fn proposal(paths: &[&str], category: &str) -> Value {
+    json!({"title":"One subject","paths":paths,"category":category,"reason":"same subject","confidence":0.9})
+}
+fn suggestion(category: &str) -> Suggestion {
+    input(
+        json!({"category":category,"maturity":null,"tags":[],"needs_vision":false,"reason":"subject","confidence":0.8,"by":"agent","at":"now"}),
+    )
+}
+
+#[test]
+fn migration_backs_up_v2_only_on_change_and_refuses_unknown_versions() {
+    let (dir, i, s) = fixture(&["a.png", "b.glb"]);
+    let backup = dir.path().join("catalog.json.v2-backup.json");
+    let original = "{ \"version\":2, \"assets\":{}, \"docs\":{}, \"planned\":[] }\n";
+    fs::write(&s.path, original).unwrap();
+    let (rev, c) = s.read().unwrap();
+    assert_eq!(c.version, 3);
+    assert!(c.sets.is_empty());
+    let (same, result) = s
+        .patch(Some(&rev), |c| {
+            sets::propose(
+                &i.repo,
+                c,
+                &input(json!({"items":[proposal(&["a.png","gone.png"],"art")]})),
+                "bot",
+            )
+        })
+        .unwrap();
+    assert_eq!(same, rev);
+    assert_eq!(result.written, 0);
+    assert!(!backup.exists());
+    assert_eq!(fs::read_to_string(&s.path).unwrap(), original);
+    let create = |c: &mut CatalogFile| {
+        sets::create(
+            &i.repo,
+            c,
+            &input(json!({"title":"A","paths":["a.png","b.glb"]})),
+        )
+    };
+    let (new, _) = s.patch(Some(&rev), create).unwrap();
+    assert_ne!(new, rev);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+    let disk: Value = serde_json::from_slice(&fs::read(&s.path).unwrap()).unwrap();
+    assert_eq!(disk["version"], 3);
+    assert_eq!(disk["sets"].as_object().unwrap().len(), 1);
+    fs::write(&backup, "existing backup").unwrap();
+    fs::write(&s.path, original).unwrap();
+    s.patch(None, create).unwrap();
+    assert_eq!(fs::read_to_string(&backup).unwrap(), "existing backup");
+    for v in [0, 1, 4, 256] {
+        let unknown = json!({"version":v}).to_string();
+        fs::write(&s.path, &unknown).unwrap();
+        assert!(s.patch(None, create).is_err());
+        assert_eq!(fs::read_to_string(&s.path).unwrap(), unknown);
+    }
+}
+#[test]
+fn every_catalog_writer_enforces_set_invariants() {
+    let (_dir, i, s) = fixture(&["a.png", "b.png", "c.png", "d.png"]);
+    for (title, paths) in [
+        ("first", ["a.png", "b.png"]),
+        ("second", ["c.png", "d.png"]),
+    ] {
+        s.patch(None, |c| {
+            sets::create(&i.repo, c, &input(json!({"title":title,"paths":paths})))
+        })
+        .unwrap();
+    }
+    let (rev, c) = s.read().unwrap();
+    let set = c.sets.values().find(|s| s.info.title == "first").unwrap();
+    let id = &set.info.id;
+    for n in 0..5 {
+        let r = s.update(Some(&rev), |c| {
+            let set = c.sets.get_mut(id).unwrap();
+            match n {
+                0 => {
+                    set.members.pop();
+                }
+                1 => set.members.push("a.png".into()),
+                2 => set.members.push("c.png".into()),
+                3 => set.cover = Some("d.png".into()),
+                _ => {
+                    set.roles.insert("d.png".into(), SetRole::Render);
+                }
+            };
+            Ok(())
+        });
+        assert!(r.is_err());
+        assert_eq!(s.read().unwrap().0, rev);
+    }
+}
+#[test]
+fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
+    let (_dir, i, s) = fixture(&[
+        "lab/a.glb",
+        "lab/z-concept.png",
+        "lab/m-ref.png",
+        "lab/b.png",
+        "lab/n.png",
+    ]);
+    let h = HygieneView::default();
+    let paths = ["lab/a.glb", "lab/z-concept.png", "lab/m-ref.png"];
+    let (_, result) = s
+        .patch(None, |c| {
+            sets::propose(
+                &i.repo,
+                c,
+                &input(json!({"items":[proposal(&paths,"art/a")]})),
+                "bot",
+            )
+        })
+        .unwrap();
+    assert_eq!(result.written, 1);
+    let (rev, mut c) = s.read().unwrap();
+    let id = c.sets.keys().next().unwrap().clone();
+    let page = |c: &CatalogFile, q: AssetQuery| payload(assets::page(&i, &h, c, &q).unwrap());
+    let queue = || AssetQuery {
+        collapse: true,
+        suggested: true,
+        ..Default::default()
+    };
+    assert_eq!(page(&c, queue())["items"][0]["path"], paths[1]);
+    assert_eq!(
+        page(
+            &c,
+            AssetQuery {
+                suggested: true,
+                ..Default::default()
+            }
+        )["total"],
+        0
+    );
+    let paged = page(
+        &c,
+        AssetQuery {
+            collapse: true,
+            offset: 1,
+            limit: 1,
+            ..Default::default()
+        },
+    );
+    assert_eq!(paged["total"], 3);
+    assert_eq!(paged["items"][0]["path"], "lab/n.png");
+    let filtered = page(
+        &c,
+        AssetQuery {
+            collapse: true,
+            kind: Some("model"),
+            category: Some("misc"),
+            ..Default::default()
+        },
+    );
+    assert_eq!(filtered["total"], 1);
+    assert_eq!(filtered["items"][0]["path"], paths[1]);
+    assert_eq!(
+        filtered["items"][0]["set"]["kinds"],
+        json!(["image", "model"])
+    );
+    assert_eq!(filtered["items"][0]["set"]["role"], "concept");
+    assert_eq!(filtered["items"][0]["category_source"], "rule");
+    for (path, category) in [
+        (paths[0], "art/a"),
+        (paths[1], "art/b"),
+        (paths[2], "art/b"),
+    ] {
+        c.assets.entry(path.into()).or_default().suggestion = Some(suggestion(category));
+    }
+    let m = c.assets.get_mut(paths[2]).unwrap();
+    m.category = Some("misc".into());
+    m.category_source = Some(CatalogSource::Human);
+    assert_eq!(page(&c, queue())["items"][0]["set"]["pending_members"], 2);
+    let tree = i.taxonomy(&c);
+    assert_eq!(tree.assets[0].suggested, 1);
+    assert_eq!(
+        tree.assets[0]
+            .children
+            .iter()
+            .map(|n| n.suggested)
+            .collect::<Vec<_>>(),
+        [1, 1]
+    );
+    assert_eq!(tree.counts.assets.suggested, 3);
+    s.update(Some(&rev), |disk| {
+        disk.assets = c.assets;
+        Ok(())
+    })
+    .unwrap();
+    let confirm = |c: &mut CatalogFile| {
+        sets::confirm(
+            &i.repo.settings.config,
+            c,
+            &id,
+            &input(json!({"category":"art/b"})),
+        )
+    };
+    let (rev, c, ()) = s.patch_snapshot(None, confirm).unwrap();
+    assert_eq!(s.patch(Some(&rev), confirm).unwrap().0, rev);
+    assert!(c.assets[paths[0]].suggestion.is_some());
+    assert!(c.assets[paths[1]].suggestion.is_none());
+    let detail = payload(sets::detail(&i, &h, &c, &rev, &id).unwrap());
+    assert_eq!(detail["items"][0]["category_source"], "set");
+    assert_eq!(detail["items"][0]["category"], "art/b");
+    assert_eq!(detail["items"][2]["category_source"], "human");
+    assert_eq!(detail["items"][2]["category"], "misc");
+    assert_eq!(detail["items"][0]["set"]["pending_members"], 1);
+    assert_eq!(
+        page(
+            &c,
+            AssetQuery {
+                suggestion: Some("art/a"),
+                ..queue()
+            }
+        )["total"],
+        1
+    );
+    assert_eq!(
+        page(
+            &c,
+            AssetQuery {
+                suggestion: Some("art/b"),
+                ..queue()
+            }
+        )["total"],
+        0
+    );
+    let tree = i.taxonomy(&c);
+    assert_eq!(
+        (
+            tree.counts.assets.set,
+            tree.counts.assets.human,
+            tree.counts.assets.rule
+        ),
+        (2, 1, 2)
+    );
+    assert_eq!(tree.assets[0].count, 2);
+    assert_eq!(tree.assets[0].suggested, 1);
+    let pending = classify::pending(&i, &c, Scope::Assets, &[], 0, 50).unwrap();
+    assert_eq!(
+        pending.items.iter().map(|p| p.path).collect::<Vec<_>>(),
+        ["lab/b.png", "lab/n.png"]
+    );
+}
+
+#[test]
+fn suggested_sets_matches_the_non_noise_queue_including_null_targets() {
+    let paths = [
+        "lab/proposal.png",
+        "lab/proposal.glb",
+        "lab/exception.png",
+        "lab/exception.glb",
+        "lab/quiet.png",
+        "lab/quiet.glb",
+        "lab/loose.png",
+        "build/noise.png",
+        "guide.md",
+    ];
+    let (_dir, i, store) = fixture(&paths);
+    for (title, members) in [("Exceptions", &paths[2..4]), ("Quiet", &paths[4..6])] {
+        store
+            .patch(None, |c| {
+                sets::create(
+                    &i.repo,
+                    c,
+                    &input(json!({
+                        "title":title, "paths":members, "category":"art"
+                    })),
+                )
+            })
+            .unwrap();
+    }
+    let mut proposed = proposal(&paths[..2], "art");
+    proposed["category"] = Value::Null;
+    let submission = input(json!({"items":[proposed]}));
+    let (_, mut c, _) = store
+        .patch_snapshot(None, |c| sets::propose(&i.repo, c, &submission, "agent"))
+        .unwrap();
+    let mut visual = suggestion("art");
+    visual.category = None;
+    visual.needs_vision = true;
+    for p in &paths[2..4] {
+        c.assets.entry((*p).into()).or_default().suggestion = Some(suggestion("misc"));
+    }
+    c.assets.entry(paths[4].into()).or_default().suggestion = Some(suggestion("art"));
+    for p in &paths[6..8] {
+        c.assets.entry((*p).into()).or_default().suggestion = Some(visual.clone());
+    }
+    c.docs.entry(paths[8].into()).or_default().suggestion = Some(visual);
+
+    let queue = |include_noise| {
+        assets::page(
+            &i,
+            &HygieneView::default(),
+            &c,
+            &AssetQuery {
+                suggested: true,
+                collapse: true,
+                include_noise,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .total
+    };
+    let counts = i.taxonomy(&c).counts;
+    assert_eq!(counts.assets.suggested, 4);
+    assert_eq!(counts.assets.needs_vision, 1);
+    assert_eq!(counts.assets.suggested_sets, 3); // proposal, exceptions, ungrouped visual
+    assert_eq!(counts.assets.suggested_sets, queue(false));
+    assert_eq!(queue(true), 4);
+    assert_eq!(counts.docs.suggested_sets, counts.docs.suggested);
+    assert_eq!(counts.docs.suggested_sets, 1);
+}
+#[test]
+fn proposals_move_only_valid_members_and_missing_files_survive_edits() {
+    let (dir, i, s) = fixture(&["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"]);
+    let (_, confirmed) = s
+        .patch(None, |c| {
+            sets::create(
+                &i.repo,
+                c,
+                &input(json!({"title":"Manual","paths":["a.png","b.png"]})),
+            )
+        })
+        .unwrap();
+    let submit = |items: Vec<Value>| {
+        s.patch(None, |c| {
+            sets::propose(&i.repo, c, &input(json!({"items":items})), "agent")
+        })
+    };
+    let (_, report) = submit(vec![
+        proposal(&["c.png", "d.png"], "art"),
+        proposal(&["c.png", "gone.png", "no.glb"], "bogus"),
+        proposal(&["a.png", "c.png"], "art"),
+    ])
+    .unwrap();
+    assert_eq!(report.written, 1);
+    assert_eq!(report.rejected.len(), 2);
+    let e = &report.rejected[0].error;
+    assert!(e.contains("gone.png") && e.contains("no.glb") && e.contains("bogus"));
+    let (_, c) = s.read().unwrap();
+    let donor = c.sets.keys().find(|id| **id != confirmed).unwrap().clone();
+    submit(vec![proposal(&["c.png", "e.png", "f.png"], "art")]).unwrap();
+    let (rev, c) = s.read().unwrap();
+    assert!(!c.sets.contains_key(&donor));
+    assert_eq!(c.sets.len(), 2);
+    let id = c.sets.keys().find(|id| **id != confirmed).unwrap();
+    let (rev, _) = s
+        .patch(Some(&rev), |c| {
+            sets::patch(
+                &i.repo,
+                c,
+                id,
+                &input(json!({"roles":{"e.png":"concept"},"cover":"e.png"})),
+            )
+        })
+        .unwrap();
+    fs::remove_file(dir.path().join("e.png")).unwrap();
+    let (rev, c, _) = s
+        .patch_snapshot(Some(&rev), |c| {
+            sets::patch(&i.repo, c, id, &input(json!({"note":"missing on disk"})))
+        })
+        .unwrap();
+    let detail = payload(sets::detail(&i, &HygieneView::default(), &c, &rev, id).unwrap());
+    assert_eq!(detail["missing"], json!(["e.png"]));
+    assert_eq!(detail["members"].as_array().unwrap().len(), 3);
+    assert_eq!(detail["items"].as_array().unwrap().len(), 2);
+    assert_ne!(detail["cover_path"], "e.png");
+    let (_, c, _) = s
+        .patch_snapshot(Some(&rev), |c| {
+            sets::patch(&i.repo, c, &confirmed, &input(json!({"add":["f.png"]})))
+        })
+        .unwrap();
+    assert_eq!(c.sets[id].members, ["c.png", "e.png"]);
+    let (_, c, kept) = s
+        .patch_snapshot(None, |c| {
+            sets::patch(&i.repo, c, id, &input(json!({"remove":["e.png"]})))
+        })
+        .unwrap();
+    assert!(!kept);
+    assert!(!c.sets.contains_key(id));
+}
+#[test]
+fn structural_candidates_cross_folders_without_grouping_unrelated_icons() {
+    let paths = [
+        "lab/astrolabe-study/render/front.png",
+        "lab/astrolabe-study/render/back.png",
+        "lab/astrolabe-study/models/astrolabe.glb",
+        "exports/gilded_astrolabe_concept.png",
+        "sprites/booth-v1-left.png",
+        "reviews/booth-lv2-right.png",
+        "ui/icons/bell.png",
+        "ui/icons/cloud.png",
+        "ui/icons/sun.png",
+    ];
+    let (_dir, i, s) = fixture(&paths);
+    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false);
+    let group = batch
+        .items
+        .iter()
+        .find(|g| g.paths.contains(&paths[0]))
+        .unwrap();
+    assert_eq!(group.paths.len(), 4);
+    assert!(group.paths.contains(&paths[3]));
+    assert!(group.clues.len() >= 2);
+    assert!(
+        batch
+            .items
+            .iter()
+            .any(|g| g.paths.contains(&paths[4]) && g.paths.contains(&paths[5]))
+    );
+    assert!(
+        !batch
+            .items
+            .iter()
+            .any(|g| g.paths.iter().any(|p| p.starts_with("ui/icons/")))
+    );
+    let (_, c, _) = s
+        .patch_snapshot(None, |c| {
+            sets::create(
+                &i.repo,
+                c,
+                &input(json!({"title":"Reviewed","paths":&paths[0..4]})),
+            )
+        })
+        .unwrap();
+    assert!(
+        !sets::candidates(&i.repo, &c, false)
+            .items
+            .iter()
+            .any(|g| g.paths.iter().any(|p| paths[..4].contains(p)))
+    );
+}
+
+#[test]
+fn variant_lanes_keep_distinct_subjects_without_absorbing_other_editions() {
+    let paths = [
+        "set/parts/booth/booth-lv2-glass.png",
+        "set/parts/booth/booth-lv1.png",
+        "set/previews/booth-v2.jpg",
+        "set/sheets/booth-v2-blue.png",
+        "set/parts/lighthouse/lighthouse-v2.png",
+        "set/parts/lighthouse/lighthouse-v1.png",
+        "set/previews/lighthouse.jpg",
+        "set/sheets/lighthouse-v1-blue.png",
+        "other/booth-v2.png",
+    ];
+    let (_dir, i, _) = fixture(&paths);
+    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false);
+    for edition in [&paths[..4], &paths[4..8]] {
+        let group = batch
+            .items
+            .iter()
+            .find(|g| g.paths.contains(&edition[0]))
+            .unwrap();
+        assert_eq!(group.paths.len(), edition.len());
+        assert!(edition.iter().all(|p| group.paths.contains(p)));
+    }
+}
+
+#[test]
+fn candidates_exclude_noise_before_grouping_unless_requested() {
+    let paths = [
+        "lab/lantern-front.png",
+        "lab/lantern-back.png",
+        "build/lantern-side.png",
+        "lab/compass.png",
+        "build/compass-front.png",
+    ];
+    let (_dir, i, _) = fixture(&paths);
+    let c = CatalogFile::default();
+    let visible = sets::candidates(&i.repo, &c, false);
+    assert_eq!(visible.items.len(), 1);
+    assert_eq!(visible.items[0].paths, [paths[1], paths[0]]);
+    let all = sets::candidates(&i.repo, &c, true);
+    assert_eq!(all.items.len(), 2);
+    assert!(
+        paths
+            .iter()
+            .all(|p| all.items.iter().any(|g| g.paths.contains(p)))
+    );
+}

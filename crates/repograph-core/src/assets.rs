@@ -14,6 +14,7 @@ pub struct AssetQuery<'a> {
     pub status: Option<&'a str>,
     pub category: Option<&'a str>,
     pub suggested: bool,
+    pub collapse: bool,
     pub suggestion: Option<&'a str>,
     pub tag: Option<&'a str>,
     pub reference: Option<&'a str>,
@@ -32,6 +33,7 @@ impl Default for AssetQuery<'_> {
             status: None,
             category: None,
             suggested: false,
+            collapse: false,
             suggestion: None,
             tag: None,
             reference: None,
@@ -62,6 +64,7 @@ struct Row<'a> {
     used: bool,
     inbound: usize,
     group: Option<&'a DuplicateGroup>,
+    set: Option<&'a AssetSet>,
 }
 impl<'a> Row<'a> {
     fn new(
@@ -69,6 +72,7 @@ impl<'a> Row<'a> {
         h: &'a crate::hygiene::HygieneView,
         c: &'a CatalogFile,
         f: &'a FileEntry,
+        set: Option<&'a AssetSet>,
     ) -> Self {
         let meta = c.assets.get(f.path.as_ref());
         let use_ = i.refs.usage(&f.path);
@@ -76,7 +80,8 @@ impl<'a> Row<'a> {
         Self {
             file: f,
             meta,
-            classification: i.classification(c, f, Scope::Assets),
+            set,
+            classification: i.classification(c, f, Scope::Assets, set),
             zone: i.repo.zone(f.zone).map(|(id, _)| id),
             status: meta.map_or("unreviewed", |m| m.status.as_str()),
             used: use_.used,
@@ -84,7 +89,7 @@ impl<'a> Row<'a> {
             group,
         }
     }
-    fn item(&self, i: &Index) -> AssetItem<'a> {
+    fn item(&self, i: &Index, set: Option<SetRef<'a>>) -> AssetItem<'a> {
         let f = self.file;
         AssetItem {
             path: &f.path,
@@ -111,6 +116,7 @@ impl<'a> Row<'a> {
             dup_group: self.group.map(|g| g.hash.as_str()),
             protect: crate::cleanup::reasons(&i.repo, &i.refs, f, self.used, self.meta, None),
             has_provenance: self.meta.is_some_and(|m| m.provenance.is_some()),
+            set,
         }
     }
 }
@@ -128,6 +134,8 @@ pub fn page<'a>(
     }
     let needle = q.text.filter(|s| !s.is_empty()).map(str::to_lowercase);
     let mut rows = Vec::new();
+    let owners = crate::sets::ownership(c);
+    let mut views = std::collections::HashMap::new();
     for f in &i.repo.files {
         if !f.kind.media()
             || f.noise && (!q.include_noise || q.suggestion.is_some())
@@ -135,16 +143,20 @@ pub fn page<'a>(
         {
             continue;
         }
-        let r = Row::new(i, h, c, f);
+        let set = owners.get(f.path.as_ref()).copied();
+        if q.collapse && set.is_some_and(|s| views.contains_key(s.info.id.as_str())) {
+            continue;
+        }
+        let r = Row::new(i, h, c, f, set);
         if !matches(q.zone, Some(r.zone.unwrap_or("_unzoned")))
             || !matches(q.status, Some(r.status))
             || q.status.is_some() && r.status == "planned"
-            || q.suggested && r.classification.suggestion.is_none()
-            || q.suggestion.is_some_and(|id| {
-                !r.classification
-                    .suggestion
-                    .is_some_and(|s| category_matches(id, s.category.as_deref()))
-            })
+            || (q.suggested || q.suggestion.is_some())
+                && !crate::sets::pending_targets(
+                    set.filter(|_| q.collapse),
+                    r.classification.suggestion,
+                )
+                .any(|target| q.suggestion.is_none_or(|id| category_matches(id, target)))
             || q.tag.is_some_and(|csv| {
                 !csv.split(',')
                     .all(|id| r.meta.is_some_and(|m| m.tags.iter().any(|t| t == id)))
@@ -175,18 +187,39 @@ pub fn page<'a>(
         }
         if let Some(n) = &needle {
             let contains = |s: &str| s.to_lowercase().contains(n);
-            if !contains(&f.path)
-                && !r.classification.category.is_some_and(contains)
-                && !r
-                    .meta
-                    .is_some_and(|m| contains(&m.review_note) || m.tags.iter().any(|t| contains(t)))
+            if !(contains(&f.path)
+                || r.classification.category.is_some_and(contains)
+                || q.collapse && set.is_some_and(|s| contains(&s.info.title))
+                || r.meta.is_some_and(|m| {
+                    contains(&m.review_note) || m.tags.iter().any(|t| contains(t))
+                }))
             {
+                continue;
+            }
+        }
+        if q.collapse
+            && let Some(s) = set
+        {
+            let view = views
+                .entry(s.info.id.as_str())
+                .or_insert_with(|| crate::sets::Presentation::new(&i.repo, c, s));
+            if view.cover != f.path.as_ref() {
+                rows.push(Row::new(
+                    i,
+                    h,
+                    c,
+                    i.repo.file(view.cover).expect("indexed set cover"),
+                    set,
+                ));
                 continue;
             }
         }
         rows.push(r);
     }
     if key == "path" {
+        if q.collapse && !views.is_empty() {
+            rows.sort_unstable_by(|a, b| a.file.path.cmp(&b.file.path));
+        }
         if desc {
             rows.reverse();
         }
@@ -209,7 +242,15 @@ pub fn page<'a>(
             .into_iter()
             .skip(q.offset)
             .take(q.limit.min(500))
-            .map(|r| r.item(i))
+            .map(|r| {
+                let reference = r.set.map(|s| {
+                    views
+                        .entry(s.info.id.as_str())
+                        .or_insert_with(|| crate::sets::Presentation::new(&i.repo, c, s))
+                        .reference(r.file)
+                });
+                r.item(i, reference)
+            })
             .collect(),
     })
 }
@@ -218,8 +259,10 @@ pub(crate) fn item<'a>(
     h: &'a crate::hygiene::HygieneView,
     c: &'a CatalogFile,
     f: &'a FileEntry,
+    set: Option<&'a AssetSet>,
+    reference: Option<SetRef<'a>>,
 ) -> AssetItem<'a> {
-    Row::new(i, h, c, f).item(i)
+    Row::new(i, h, c, f, set).item(i, reference)
 }
 pub fn detail<'a>(
     i: &'a Index,
@@ -233,7 +276,12 @@ pub fn detail<'a>(
         .file(path)
         .filter(|f| f.kind.media())
         .ok_or_else(|| missing(path))?;
-    let r = Row::new(i, h, c, f);
+    let set = c
+        .sets
+        .values()
+        .find(|s| s.members.iter().any(|p| p == path));
+    let reference = set.map(|s| crate::sets::Presentation::new(&i.repo, c, s).reference(f));
+    let r = Row::new(i, h, c, f, set);
     let duplicates = r
         .group
         .into_iter()
@@ -242,7 +290,7 @@ pub fn detail<'a>(
         .map(AsRef::as_ref)
         .collect();
     Ok(AssetDetail {
-        item: r.item(i),
+        item: r.item(i, reference),
         meta: r.meta,
         refs: i.refs.query(&i.repo, path).inbound,
         duplicates,

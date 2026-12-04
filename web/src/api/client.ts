@@ -1,8 +1,9 @@
 import type {
-  ApiError, AssetDetail, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
+  ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   FileDiff, GitLog, GitStatus, GitSummary, Hygiene, MediaKind, Meta, Overview, PlannedInput, PlannedItem,
-  PlannedList, PlannedPatch, PurgeInput, RefsResponse, RestoreInput, RestoreResult, Suggestion, SuggestionAcceptResult, SuggestionDismissResult,
+  PlannedList, PlannedPatch, PurgeInput, RefsResponse, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
+  SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetState,
   Taxonomy, TextFile, TrashList, TreeResponse, UnitDetail, UnitList, WriteResult,
 } from '@contract';
 
@@ -13,6 +14,7 @@ export interface AssetQuery {
   category?: string[];
   suggested?: boolean;
   suggestion?: string;
+  sets?: 'collapse';
   tag?: string[];
   ref?: Array<'referenced' | 'orphan' | 'duplicate'>;
   cleanup?: Array<Cleanup | 'any'>;
@@ -24,10 +26,11 @@ export interface AssetQuery {
 }
 
 export interface AssetSuggestionPreview {
-  items: { path: string; suggestion: Suggestion | null }[];
+  items: Pick<AssetItem, 'path' | 'suggestion' | 'set'>[];
   revision: string;
 }
 
+export interface SetQuery { state?: SetState; q?: string }
 export interface LogQuery { limit?: number; skip?: number; path?: string }
 
 interface ReadEndpoints {
@@ -37,6 +40,8 @@ interface ReadEndpoints {
   refs(path: string): Promise<RefsResponse>;
   assets(query?: AssetQuery): Promise<AssetPage>;
   asset(path: string): Promise<AssetDetail>;
+  sets(query?: SetQuery): Promise<SetList>;
+  set(id: string): Promise<SetDetail>;
   taxonomy(): Promise<Taxonomy>;
   planned(): Promise<PlannedList>;
   cleanupPlan(): Promise<CleanupPlan>;
@@ -67,6 +72,10 @@ export interface Client extends ReadTransport {
   addPlan(input: PlannedInput, revision?: string): Promise<WriteResult<PlannedItem>>;
   patchPlan(id: string, patch: PlannedPatch, revision?: string): Promise<WriteResult<PlannedItem>>;
   deletePlan(id: string, revision?: string): Promise<{ revision: string }>;
+  createSet(input: SetCreateInput, revision: string): Promise<WriteResult<SetDetail>>;
+  patchSet(id: string, patch: SetPatch, revision: string): Promise<WriteResult<SetDetail | null>>;
+  confirmSet(id: string, input: SetConfirmInput, revision: string): Promise<WriteResult<SetDetail>>;
+  deleteSet(id: string, revision: string): Promise<{ revision: string }>;
   patchAsset(path: string, patch: AssetMetaPatch, revision?: string): Promise<WriteResult<AssetMeta>>;
   patchAssets(input: BulkAssetPatch, revision?: string): Promise<WriteResult<BulkAssetResult>>;
   patchDoc(path: string, patch: DocMetaPatch, revision: string): Promise<WriteResult<DocMeta>>;

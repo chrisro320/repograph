@@ -1,0 +1,119 @@
+use super::{
+    catalog::{body, expected},
+    query::Params,
+    run,
+};
+use crate::{
+    error::{bad, json_response, ok},
+    state::{App, Generation},
+};
+use anyhow::Result;
+use axum::{
+    body::Bytes,
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
+use repograph_core::{api::*, catalog::Edit, sets};
+
+pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    run(app, move |app, i| {
+        let state = q
+            .get("state")
+            .filter(|s| !s.is_empty())
+            .map(str::parse)
+            .transpose()
+            .map_err(bad)?;
+        let (revision, c) = app.catalog(i)?.read()?;
+        Ok(ok(&sets::list(&i.repo, &c, &revision, state, q.get("q"))))
+    })
+    .await
+}
+pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    run(app, move |app, i| {
+        let (revision, c) = app.catalog(i)?.read()?;
+        Ok(ok(&sets::detail(
+            i,
+            &i.hygiene.view(),
+            &c,
+            &revision,
+            q.required("id")?,
+        )?))
+    })
+    .await
+}
+fn write_detail<I: AsRef<str>>(
+    app: &App,
+    i: &Generation,
+    h: &HeaderMap,
+    status: StatusCode,
+    edit: impl Fn(&mut CatalogFile) -> Result<Edit<Option<I>>>,
+) -> Result<Response> {
+    let (revision, c, id) = app.catalog(i)?.patch_snapshot(expected(h)?, edit)?;
+    let h = i.hygiene.view();
+    let item = id
+        .as_ref()
+        .map(|id| sets::detail(i, &h, &c, &revision, id.as_ref()))
+        .transpose()?;
+    Ok(json_response(
+        status,
+        &WriteResult {
+            revision: revision.as_str(),
+            item,
+        },
+    ))
+}
+pub(crate) async fn create(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    run(app, move |app, i| {
+        let input = body(&b)?;
+        write_detail(app, i, &h, StatusCode::CREATED, |c| {
+            sets::create(&i.repo, c, &input).map(|edit| edit.map(Some))
+        })
+    })
+    .await
+}
+pub(crate) async fn patch(
+    State(app): State<App>,
+    Query(q): Query<Params>,
+    h: HeaderMap,
+    b: Bytes,
+) -> Response {
+    run(app, move |app, i| {
+        let id = q.required("id")?;
+        let input = body(&b)?;
+        write_detail(app, i, &h, StatusCode::OK, |c| {
+            sets::patch(&i.repo, c, id, &input).map(|edit| edit.map(|kept| kept.then_some(id)))
+        })
+    })
+    .await
+}
+pub(crate) async fn confirm(
+    State(app): State<App>,
+    Query(q): Query<Params>,
+    h: HeaderMap,
+    b: Bytes,
+) -> Response {
+    run(app, move |app, i| {
+        let id = q.required("id")?;
+        let input = body(&b)?;
+        write_detail(app, i, &h, StatusCode::OK, |c| {
+            sets::confirm(&i.repo.settings.config, c, id, &input)
+                .map(|edit| edit.map(|()| Some(id)))
+        })
+    })
+    .await
+}
+pub(crate) async fn dissolve(
+    State(app): State<App>,
+    Query(q): Query<Params>,
+    h: HeaderMap,
+) -> Response {
+    run(app, move |app, i| {
+        let id = q.required("id")?;
+        let (revision, ()) = app
+            .catalog(i)?
+            .update(expected(&h)?, |c| sets::dissolve(c, id))?;
+        Ok(ok(&serde_json::json!({"revision": revision})))
+    })
+    .await
+}

@@ -4,4 +4,4 @@ export const api = state.api;
 export { mockControls } from '@implementation';
 export const { fileUrl, thumbUrl, blobUrl, fileBlob } = api;
 export { RequestError } from './client';
-export type { AssetQuery, AssetSuggestionPreview, LogQuery } from './client';
+export type { AssetQuery, AssetSuggestionPreview, LogQuery, SetQuery } from './client';

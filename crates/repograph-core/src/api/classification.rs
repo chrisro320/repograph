@@ -82,9 +82,11 @@ pub struct Coverage {
     pub total: usize,
     pub human: usize,
     pub agent: usize,
+    pub set: usize,
     pub rule: usize,
     pub none: usize,
     pub suggested: usize,
+    pub suggested_sets: usize,
     pub needs_vision: usize,
 }
 #[derive(Debug, Default, Serialize)]

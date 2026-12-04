@@ -173,8 +173,15 @@ pub(super) fn run(
                 ] {
                     writeln!(
                         out,
-                        "{s}: {} files · {} human · {} agent · {} rule · {} unclassified · {} suggested · {} need vision",
-                        n.total, n.human, n.agent, n.rule, n.none, n.suggested, n.needs_vision
+                        "{s}: {} files · {} human · {} agent · {} set · {} rule · {} unclassified · {} suggested · {} need vision",
+                        n.total,
+                        n.human,
+                        n.agent,
+                        n.set,
+                        n.rule,
+                        n.none,
+                        n.suggested,
+                        n.needs_vision
                     )?;
                 }
                 for id in status.oversized {

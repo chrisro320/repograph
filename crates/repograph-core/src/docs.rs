@@ -133,7 +133,7 @@ impl Index {
     fn doc_classification<'a>(&'a self, c: &'a CatalogFile, f: &FileEntry) -> ClassifiedDoc<'a> {
         let meta = c.docs.get(f.path.as_ref());
         ClassifiedDoc {
-            classification: self.classification(c, f, Scope::Docs),
+            classification: self.classification(c, f, Scope::Docs, None),
             maturity: meta.and_then(|m| m.maturity),
             maturity_source: meta.and_then(|m| m.maturity_source),
         }

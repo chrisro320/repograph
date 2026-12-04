@@ -20,6 +20,7 @@ pub mod overview;
 pub mod paths;
 pub mod refs;
 pub mod scan;
+pub mod sets;
 pub mod taxonomy;
 pub mod text;
 pub mod thumbs;

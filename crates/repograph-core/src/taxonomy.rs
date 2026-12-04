@@ -1,6 +1,6 @@
 use crate::{api::*, index::Index, scan::FileEntry};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 impl Index {
     pub(crate) fn rule(&self, f: &FileEntry) -> Option<&str> {
@@ -15,6 +15,7 @@ impl Index {
         c: &'a CatalogFile,
         f: &FileEntry,
         scope: Scope,
+        set: Option<&'a AssetSet>,
     ) -> Classification<'a> {
         let (stored, source, suggestion) = match scope {
             Scope::Assets => c.assets.get(f.path.as_ref()).map(|m| {
@@ -33,10 +34,14 @@ impl Index {
             }),
         }
         .unwrap_or_default();
-        let (category, category_source, category_unknown) = match stored.zip(source) {
+        let accepted = stored
+            .zip(source)
+            .map(|(id, src)| (id, src.as_str()))
+            .or_else(|| crate::sets::inherited(set).map(|id| (id, "set")));
+        let (category, category_source, category_unknown) = match accepted {
             Some((id, src)) => (
                 Some(id),
-                Some(src.as_str()),
+                Some(src),
                 !self.repo.settings.config.taxonomy.known(scope, id),
             ),
             None => {
@@ -58,6 +63,9 @@ impl Index {
         let mut counts = Counts::default();
         let mut assets = HashMap::new();
         let mut docs = HashMap::new();
+        let owners = crate::sets::ownership(c);
+        let mut counted = HashSet::new();
+        let mut queued_sets = HashSet::new();
         for f in &self.repo.files {
             let (scope, coverage, nodes) = match Scope::of(f.kind) {
                 Some(Scope::Assets) if !f.noise => (Scope::Assets, &mut counts.assets, &mut assets),
@@ -66,11 +74,13 @@ impl Index {
                 }
                 _ => continue,
             };
-            let entry = self.classification(c, f, scope);
+            let set = owners.get(f.path.as_ref()).copied();
+            let entry = self.classification(c, f, scope, set);
             coverage.total += 1;
             match entry.category_source {
                 Some("human") => coverage.human += 1,
                 Some("agent") => coverage.agent += 1,
+                Some("set") => coverage.set += 1,
                 Some("rule") => coverage.rule += 1,
                 _ => coverage.none += 1,
             }
@@ -92,8 +102,21 @@ impl Index {
             if let Some(s) = entry.suggestion {
                 coverage.suggested += 1;
                 coverage.needs_vision += usize::from(s.needs_vision);
-                if let Some(id) = s.category.as_deref().and_then(nearest) {
-                    nodes.entry(id).or_insert((0, 0)).1 += 1;
+            }
+            let mut targets = crate::sets::pending_targets(set, entry.suggestion).peekable();
+            if targets.peek().is_some()
+                && set.is_none_or(|s| queued_sets.insert(s.info.id.as_str()))
+            {
+                coverage.suggested_sets += 1;
+            }
+            for target in targets.flatten() {
+                for node in std::iter::once(target)
+                    .chain(crate::paths::parents(target))
+                    .take_while(|p| !p.is_empty())
+                {
+                    if set.is_none_or(|s| counted.insert((s.info.id.as_str(), node))) {
+                        nodes.entry(node).or_insert((0, 0)).1 += 1;
+                    }
                 }
             }
         }
@@ -137,10 +160,8 @@ fn tree<'a>(
     for n in nodes.iter().rev() {
         let mut children = descendants.remove(n.id.as_str()).unwrap_or_default();
         children.reverse();
-        let (count, suggested) = children.iter().fold(
-            direct.get(n.id.as_str()).copied().unwrap_or_default(),
-            |(a, b), child| (a + child.count, b + child.suggested),
-        );
+        let (direct_count, suggested) = direct.get(n.id.as_str()).copied().unwrap_or_default();
+        let count = direct_count + children.iter().map(|child| child.count).sum::<usize>();
         let oversized = children.is_empty() && limit.is_some_and(|max| count > max);
         let p = crate::paths::parent(&n.id);
         descendants.entry(p).or_default().push(TaxNode {

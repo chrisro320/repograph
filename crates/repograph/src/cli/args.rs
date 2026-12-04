@@ -72,6 +72,11 @@ pub(super) enum Command {
         #[command(subcommand)]
         action: super::classify::Action,
     },
+    /// Group related media across folders and review them together.
+    Sets {
+        #[command(subcommand)]
+        action: super::sets::Action,
+    },
     /// Inspect the cleanup basket or move confirmed items into reversible trash.
     Cleanup {
         #[command(subcommand)]

@@ -138,7 +138,11 @@ impl Settings {
     pub fn with_catalog(mut self, root: &Path, catalog: Option<&Path>) -> Result<Self> {
         if let Some(p) = catalog {
             let p = std::path::absolute(p)?;
-            for path in [p.clone(), p.with_file_name("cleanup-log.jsonl")] {
+            for path in [
+                crate::catalog::backup_path(&p),
+                p.with_file_name("cleanup-log.jsonl"),
+                p,
+            ] {
                 let canonical = path.canonicalize().ok();
                 for p in std::iter::once(path.as_path()).chain(canonical.as_deref()) {
                     if let Ok(rel) = p.strip_prefix(root)

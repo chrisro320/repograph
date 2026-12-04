@@ -1,0 +1,140 @@
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SetInfo {
+    pub id: String,
+    pub title: String,
+    pub state: SetState,
+    pub category: Option<String>,
+    pub note: String,
+    pub reason: String,
+    pub confidence: Option<f64>,
+    pub by: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AssetSet {
+    #[serde(flatten)]
+    pub info: SetInfo,
+    pub members: Vec<String>,
+    pub cover: Option<String>,
+    pub roles: BTreeMap<String, SetRole>,
+}
+
+// These four values are shared by every member card without allocating a list per file.
+#[derive(Clone, Copy, Default)]
+pub struct MediaKinds(u8);
+impl MediaKinds {
+    pub(crate) fn add(&mut self, kind: FileKind) {
+        self.0 |= 1 << kind as u8;
+    }
+}
+impl Serialize for MediaKinds {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(
+            [
+                FileKind::Image,
+                FileKind::Model,
+                FileKind::Video,
+                FileKind::Audio,
+            ]
+            .into_iter()
+            .filter(|k| self.0 & (1 << *k as u8) != 0),
+        )
+    }
+}
+fn previews<S: serde::Serializer>(paths: &[Option<&str>; 3], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(paths.iter().flatten())
+}
+#[derive(Serialize)]
+pub struct SetRef<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub state: SetState,
+    pub role: SetRole,
+    pub size: usize,
+    #[serde(serialize_with = "previews")]
+    pub previews: [Option<&'a str>; 3],
+    pub kinds: MediaKinds,
+    pub pending_members: usize,
+}
+#[derive(Serialize)]
+pub struct SetSummary<'a> {
+    #[serde(flatten)]
+    pub info: &'a SetInfo,
+    pub cover: &'a str,
+    pub size: usize,
+    pub kinds: MediaKinds,
+    pub pending_members: usize,
+}
+#[derive(Serialize)]
+pub struct SetList<'a> {
+    pub revision: &'a str,
+    pub items: Vec<SetSummary<'a>>,
+}
+#[derive(Serialize)]
+pub struct SetDetail<'a> {
+    #[serde(flatten)]
+    pub set: &'a AssetSet,
+    pub revision: &'a str,
+    pub cover_path: &'a str,
+    pub items: Vec<SetMember<'a>>,
+    pub missing: Vec<&'a str>,
+}
+#[derive(Serialize)]
+pub struct SetMember<'a> {
+    #[serde(flatten)]
+    pub item: AssetItem<'a>,
+    pub role: SetRole,
+}
+#[derive(Deserialize)]
+pub struct SetCreateInput {
+    pub title: String,
+    pub paths: Vec<String>,
+    pub category: Option<String>,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct SetPatch {
+    pub title: Change<String>,
+    pub category: Change<Option<String>>,
+    pub cover: Change<Option<String>>,
+    pub note: Change<String>,
+    pub roles: BTreeMap<String, Option<SetRole>>,
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct SetConfirmInput {
+    pub category: Change<Option<String>>,
+}
+#[derive(Deserialize)]
+pub struct SetProposalSubmission {
+    pub items: Vec<serde_json::Value>,
+}
+#[derive(Default, Serialize)]
+pub struct SetProposalResult {
+    pub written: usize,
+    pub rejected: Vec<SetRejection>,
+}
+#[derive(Serialize)]
+pub struct SetRejection {
+    pub index: usize,
+    pub error: String,
+}
+#[derive(Serialize)]
+pub struct SetCandidateBatch<'a> {
+    pub taxonomy: &'a [Node],
+    pub guide: &'a str,
+    pub items: Vec<SetCandidate<'a>>,
+}
+#[derive(Serialize)]
+pub struct SetCandidate<'a> {
+    pub key: String,
+    pub paths: Vec<&'a str>,
+    pub clues: Vec<String>,
+}

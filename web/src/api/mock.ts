@@ -11,6 +11,8 @@ import { hygieneState, meta, progress, rescan, toggleMockReadOnly, waitForScan }
 import { libraryMethods } from './mock/library';
 import { comparePath } from './mock/order';
 import { scenario } from './mock/scenario';
+import { setFacts, setOf } from './mock/setFacts';
+import { setMethods } from './mock/sets';
 import type { Client } from './client';
 
 const prefixes = base.zones.flatMap(zone => zone.paths.map(path => ({ path, id: zone.id }))).sort((a, b) => b.path.length - a.path.length);
@@ -125,20 +127,40 @@ export const api: Client = {
   assets: async (query = {}, signal) => {
     await waitForScan(signal);
     const needle = query.q?.trim().toLowerCase();
-    const items = assetItems().filter(asset => {
+    const inventory = assetItems();
+    const candidates = inventory.filter(asset => {
       return (!query.kind?.length || query.kind.includes(asset.kind))
         && (!query.zone?.length || query.zone.includes(asset.zone ?? '_unzoned'))
         && (!query.status?.length || (asset.status !== 'planned' && query.status.includes(asset.status)))
         && (!query.category?.length || query.category.some(id => id === '_none' ? asset.category === null : asset.category !== null && isUnder(asset.category, id)))
         && (!query.tag?.length || query.tag.every(tag => asset.tags.includes(tag)))
-        && (!query.suggested || asset.suggestion !== null)
-        && (!query.suggestion || asset.suggestion !== null && (query.suggestion === '_none'
-          ? asset.suggestion.category === null : asset.suggestion.category !== null && isUnder(asset.suggestion.category, query.suggestion)))
+        && (!query.suggested && !query.suggestion || (() => {
+          const matches = (category: string | null) => !query.suggestion || (query.suggestion === '_none'
+            ? category === null : category !== null && isUnder(category, query.suggestion));
+          const set = query.sets ? setOf(asset.path) : undefined;
+          return (set?.state === 'proposed' && matches(set.category)) ||
+            (asset.suggestion !== null && (!set || asset.suggestion.category !== set.category) && matches(asset.suggestion.category));
+        })())
         && (!query.ref?.length || query.ref.some(ref => ref === 'duplicate' ? asset.dup_group !== null : ref === 'referenced' ? asset.protect.includes('used') : !asset.protect.includes('used')))
         && (!query.cleanup?.length || asset.cleanup !== null && (query.cleanup.includes('any') || query.cleanup.includes(asset.cleanup)))
         && (query.include_noise !== false || !nodes.get(asset.path)?.noise)
-        && (!needle || [asset.path, asset.category, ...asset.tags, entries.get(asset.path)?.review_note].some(value => value?.toLowerCase().includes(needle)));
+        && (!needle || [asset.path, asset.category, query.sets ? asset.set?.title : null, ...asset.tags, entries.get(asset.path)?.review_note]
+          .some(value => value?.toLowerCase().includes(needle)));
     });
+    let items = candidates;
+    if (query.sets === 'collapse') {
+      const byPath = new Map(inventory.map(item => [item.path, item]));
+      const seen = new Set<string>();
+      items = [];
+      for (const asset of candidates) {
+        const set = setOf(asset.path);
+        if (!set) items.push(asset);
+        else if (!seen.has(set.id)) {
+          seen.add(set.id);
+          items.push(byPath.get(setFacts(set, entries).cover) ?? asset);
+        }
+      }
+    }
     const sort = query.sort ?? 'path';
     const key = sort.replace(/^-/, '') as 'path' | 'size' | 'mtime' | 'inbound';
     const dir = sort.startsWith('-') ? -1 : 1;
@@ -153,6 +175,7 @@ export const api: Client = {
     return { ...item, meta: structuredClone(entries.get(path) ?? null), refs: inboundIndex.get(path) ?? [],
       duplicates: item.dup_group ? duplicateIndex().byPath.get(path)!.paths.filter(p => p !== path) : [], git_last: commit ? brief(commit) : null };
   },
+  ...setMethods,
   ...catalogMethods,
   ...cleanupMethods,
   ...libraryMethods,

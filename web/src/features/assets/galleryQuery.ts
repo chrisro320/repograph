@@ -8,6 +8,8 @@ export const refOptions = { referenced: '已使用', orphan: '孤立素材', dup
 export const cleanupOptions: Record<Cleanup | 'any', string> = { any: '任何整理標記', to_clean: '待清理', to_archive: '待封存' };
 export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-mtime': '最近修改', mtime: '最早修改', path: '路徑 A–Z', '-path': '路徑 Z–A', '-size': '體積大到小', size: '體積小到大', '-inbound': '引用多到少', inbound: '引用少到多' };
 export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan'] as const;
+export const galleryQueryKeys = [...filterKeys, 'sets', 'archived'] as const;
+const visibleStatuses = (Object.keys(statusOptions) as EffectiveStatus[]).filter(status => status !== 'archived');
 export type OrphanClass = 'silent' | 'indirect';
 
 function validList<T extends string>(value: string | null, values: Record<T, string>): T[] {
@@ -23,9 +25,14 @@ export function readQuery(params: URLSearchParams): AssetQuery {
     tag: [...new Set((params.get('tag') ?? '').split(',').map(value => value.trim()).filter(Boolean))],
     suggested: params.get('suggested') === '1' || undefined,
     suggestion: params.get('suggestion')?.trim() || undefined,
+    sets: params.get('sets') === 'files' ? undefined : 'collapse',
     include_noise: false,
     sort: sort && Object.hasOwn(sortOptions, sort) ? sort as AssetQuery['sort'] : '-mtime',
   };
+}
+
+export function galleryRequest(query: AssetQuery, showArchived: boolean): AssetQuery {
+  return query.status?.length || showArchived ? query : { ...query, status: visibleStatuses };
 }
 
 export function activeFilters(query: AssetQuery) {

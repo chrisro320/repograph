@@ -23,12 +23,17 @@ interface Props {
   suggestion: string | undefined;
 }
 
+function suggestionCount(counts: Taxonomy['counts']['assets'], params: URLSearchParams) {
+  return params.get('sets') === 'files' ? counts.suggested : counts.suggested_sets;
+}
+
 export function GalleryCategoryPicker({ taxonomy, value, suggestion, params, inRail }: Omit<Props, 'categories'> & { inRail?: boolean }) {
   const bySuggestion = !!suggestion || value === SUGGESTED;
   const counts = taxonomy.counts.assets;
+  const suggested = suggestionCount(counts, params);
   return <div className="gallery-category-picker"><TreePicker label={bySuggestion ? '建議類別' : '資產類別'} nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
     inlineSearch={inRail}
-    value={suggestion ?? value} filter={bySuggestion ? { bySuggestion, suggested: counts.suggested } : counts}
+    value={suggestion ?? value} filter={bySuggestion ? { bySuggestion, suggested } : { none: counts.none, suggested }}
     onChange={id => { window.location.hash = bySuggestion && id && id !== SUGGESTED ? suggestionUrl(params, id) : categoryUrl(params, id); }} /></div>;
 }
 
@@ -41,6 +46,7 @@ export function GalleryCategoryRail({ taxonomy, categories, params, value, sugge
   }, [value, suggestion, categories]);
   useEffect(() => { try { sessionStorage.setItem(expansionKey, JSON.stringify([...expanded])); } catch { /* optional preference */ } }, [expanded]);
   const counts = taxonomy.counts.assets;
+  const suggested = suggestionCount(counts, params);
   const rows = categoryRows(taxonomy.assets, '', expanded);
   const option = (id: string | null, label: string, count: number) => <a className="category-rail-choice"
     href={categoryUrl(params, id)} aria-current={!suggestion && value === id ? 'true' : undefined}>
@@ -70,7 +76,7 @@ export function GalleryCategoryRail({ taxonomy, categories, params, value, sugge
       {!rows.length && <p className="category-rail-empty">此專案尚未設定類別。</p>}
       <div className="category-rail-footer">
         {option(UNCATEGORIZED, '未分類', counts.none)}
-        {taxonomy.assets.length > 0 && counts.suggested > 0 && option(SUGGESTED, '待確認建議', counts.suggested)}
+        {suggested > 0 && option(SUGGESTED, '待確認建議', suggested)}
       </div>
     </div>
   </nav>;

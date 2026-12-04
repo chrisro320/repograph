@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ListChecks, LoaderCircle, X } from 'lucide-react';
-import type { AssetItem, PlannedItem, ReviewField } from '@contract';
-import { useMeta } from '../../api/hooks';
+import type { AssetItem, PlannedItem, ReviewField, TaxNode } from '@contract';
+import { useAssetPages, useMeta } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { api } from '../../api';
 import type { AssetQuery } from '../../api';
@@ -17,28 +17,45 @@ import type { OrphanClass } from './galleryQuery';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp } from './GalleryPlates';
-import { GallerySelection, watchSelectionScope } from './gallerySelection';
+import { GallerySelection, matchesGroup, onlyPlans, watchSelectionScope } from './gallerySelection';
 import type { OrphanGroups } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
+import { CreateSet } from './CreateSet';
+import { AddToSet } from './AddToSet';
+import { SetPlate } from './SetPlate';
 
-export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
-  categories, reviewFields, tools, suggestionTools, tagClearHref, page, shown, pages }: {
+const emptyAssets: AssetItem[] = [];
+
+export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
+  categories, nodes, maxLeaf, reviewFields, tools, suggestionTools, tagClearHref, page: collapsedPage, shown: collapsedShown, pages, onOpenSet }: {
   tools: ReactNode; suggestionTools: ReactNode; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
+  nodes: TaxNode[]; maxLeaf: number | null;
   tagClearHref: string | null;
   query: AssetQuery; plans: PlannedItem[]; orphanClass: OrphanClass | null; orphanGroups: OrphanGroups;
   stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean) => string; planUrl: (id: string) => string;
+  setUrl: (id: string) => string; onOpenSet: (id: string, snapshot: string) => void;
   page: { total: number } | null; shown: AssetItem[];
   pages: { resource: Resource<unknown>; hasNext: boolean; loadingNext: boolean; errorNext: unknown; more: () => void; retry: () => void };
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const { resource, hasNext, loadingNext, errorNext, more, retry } = pages;
+  const [setDialog, setSetDialog] = useState<'create' | 'join' | null>(null);
   const { generation, meta, refresh } = useMeta();
   const [selection] = useState(() => new GallerySelection(api, () => window.location.hash));
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
+  const selectingFiles = !!state.draft && query.sets === 'collapse' && !onlyPlans(query);
+  const fileQuery = useMemo(() => query.sets ? { ...query, sets: undefined } : query, [query]);
+  const filePages = useAssetPages(selectingFiles ? fileQuery : null);
+  const { resource, hasNext, loadingNext, errorNext, more, retry } = selectingFiles ? filePages : pages;
+  const page = selectingFiles ? filePages.resource.state === 'ready' ? filePages.resource.data : null : collapsedPage;
+  const files = filePages.resource.state === 'ready' ? filePages.resource.data.items : emptyAssets;
+  const shown = useMemo(() => selectingFiles
+    ? orphanClass ? files.filter(item => matchesGroup(item.path, orphanClass, orphanGroups)) : files
+    : collapsedShown, [selectingFiles, files, orphanClass, orphanGroups, collapsedShown]);
   const hygieneState = query.ref?.length ? meta?.hygiene.state : null;
   useLayoutEffect(() => watchSelectionScope(selection, window), [selection, generation, hygieneState]);
   useLayoutEffect(() => selection.observeRevision(revision), [selection, revision, state.working]);
   useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
+  useEffect(() => { if (!state.draft) setSetDialog(null); }, [state.draft]);
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const gap = 16;
@@ -74,10 +91,10 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   const suggestions = suggestionTools && <div className="gallery-suggestion-tools">{suggestionTools}</div>;
 
   return <div className="wall-host">
-    {suggestionMode && suggestions}
+    {suggestionMode && !state.draft && suggestions}
     <div className="wall-caption">{!suggestionMode && <>
       <span className="wall-title">圖版索引</span>
-      <span aria-live="polite">{page ? `${number.format(orphanClass ? shown.length : page.total)} 件媒體${orphanClass && hasNext ? '已載入' : ''}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '正在編目…'}</span>
+      <span aria-live="polite">{page ? `${number.format(orphanClass ? shown.length : page.total)} ${query.sets && !selectingFiles ? '筆館藏' : '件媒體'}${orphanClass && hasNext ? '已載入' : ''}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '正在編目…'}</span>
     </>}
       {tools}
       <button type="button" className="selection-toggle" data-selection={state.draft ? 'cancel' : 'enter'}
@@ -86,10 +103,23 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         onClick={() => state.draft ? selection.reset() : selection.enter(revision)}>
         {state.draft ? <><X size={15} />取消選取</> : <><ListChecks size={16} />選取素材</>}</button>
     </div>
-    {!suggestionMode && suggestions}
-    <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} reviewFields={reviewFields}
-      collect={() => void selection.collect(query, orphanClass, orphanGroups)} clear={() => selection.clear()}
-      submit={() => void selection.submit(readonlyReason === null, revision)} dismiss={selection.reset} />
+    {!suggestionMode && !state.draft && suggestions}
+    <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} reviewFields={reviewFields} expandedForSelection={selectingFiles}
+      collect={() => void selection.collect(fileQuery, orphanClass, orphanGroups)} clear={() => selection.clear()}
+      submit={() => void selection.submit(readonlyReason === null, revision)} dismiss={selection.reset}
+      create={() => setSetDialog('create')} join={() => setSetDialog('join')} />
+    {setDialog === 'create' && state.draft && <CreateSet count={state.draft.paths.size} nodes={nodes} maxLeaf={maxLeaf} writable={readonlyReason === null}
+      onClose={() => setSetDialog(null)} onCreate={async (title, category) => {
+        const snapshot = window.location.hash;
+        const set = await selection.create(title, category, revision, api.createSet);
+        if (set) onOpenSet(set.id, snapshot);
+      }} />}
+    {setDialog === 'join' && state.draft && <AddToSet count={state.draft.paths.size} writable={readonlyReason === null}
+      onClose={() => setSetDialog(null)} onAdd={async id => {
+        const snapshot = window.location.hash;
+        const set = await selection.join(id, revision, api.patchSet);
+        if (set) onOpenSet(set.id, snapshot);
+      }} />}
     <div className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版，捲動以載入更多">
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資產…</Loading>)}
       {page && !plates && !hasNext && (tagClearHref
@@ -101,6 +131,8 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
             Array.from({ length: Math.min(columns, plates - row.index * columns) }, (_, cell) => {
               const i = row.index * columns + cell;
               const asset = shown[i];
+              if (asset?.set && query.sets && !selectingFiles) return <SetPlate key={asset.set.id} set={asset.set} cover={asset}
+                href={setUrl(asset.set.id)} current={selected === asset.set.id} rememberOrigin={rememberOrigin} />;
               if (asset) return <AssetPlate key={asset.path} asset={asset} stamp={stamp} categories={categories} reviewFields={reviewFields}
                 navigation={{ href: assetUrl(asset.path), current: selected === asset.path, rememberOrigin }}
                 previewHref={assetUrl(asset.path, true)}

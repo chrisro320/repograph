@@ -139,3 +139,7 @@
 .asset-review .review-vision { color: var(--pending); border: 1px solid currentColor; border-radius: var(--radius); padding-inline: 5px; font-size: var(--xs); }
 .asset-review .suggestion-actions kbd { font: var(--xs) var(--font-code); }
 .asset-review .review-classification .review-warning { color: var(--accent); }
+.asset-review .review-set-link {
+  padding: 0; border: 0; background: transparent; text-align: start; color: var(--accent);
+  text-decoration: underline; text-underline-offset: .18em;
+}

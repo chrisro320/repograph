@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Lock, ShoppingBasket, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, FolderPlus, Layers3, Lock, ShoppingBasket, X } from 'lucide-react';
 import type { BulkAssetResult, ReviewField } from '@contract';
 import { ArrowLink } from '../../design/ui';
 import { href } from '../../routes';
@@ -7,9 +7,9 @@ import { number } from '../../shared/format';
 import { protectionText } from '../../shared/protection';
 import type { SelectionState } from './gallerySelection';
 
-export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, submit, dismiss, reviewFields }: {
-  state: SelectionState; readonlyReason: string | null; hasMedia: boolean; reviewFields: ReviewField[];
-  collect: () => void; clear: () => void; submit: () => void; dismiss: () => void;
+export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, submit, dismiss, reviewFields, create, join, expandedForSelection }: {
+  state: SelectionState; readonlyReason: string | null; hasMedia: boolean; reviewFields: ReviewField[]; expandedForSelection: boolean;
+  collect: () => void; clear: () => void; submit: () => void; dismiss: () => void; create: () => void; join: () => void;
 }) {
   const { draft, working, notice } = state;
   return <>
@@ -18,11 +18,15 @@ export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, 
         <button type="button" className="button" data-selection="all" onClick={collect} disabled={working !== null || !hasMedia}>
           {working === 'collect' ? '正在讀取全部頁面…' : '全選目前篩選'}</button>
         <button type="button" className="button quiet" data-selection="clear" onClick={clear} disabled={working === 'submit' || (!draft.paths.size && !working)}>清除選取</button>
+        <button type="button" className="button" disabled={!!readonlyReason || working !== null || draft.paths.size < 2}
+          aria-describedby="gallery-selection-hint" onClick={create}><Layers3 size={15} aria-hidden="true" />組成一組</button>
+        <button type="button" className="button" data-selection="join-set" disabled={!!readonlyReason || working !== null || !draft.paths.size}
+          aria-describedby="gallery-selection-hint" onClick={join}><FolderPlus size={15} aria-hidden="true" />加入素材組…</button>
         <button type="button" className="button primary" data-selection="submit" onClick={submit} title={readonlyReason ?? undefined}
           disabled={!!readonlyReason || working !== null || !draft.paths.size} aria-describedby="gallery-selection-hint"><ShoppingBasket size={15} aria-hidden="true" />
           {working === 'submit' ? '加入中…' : notice?.kind === 'error' && notice.operation === 'submit' ? '重試加入清理籃' : '加入清理籃'}（{number.format(draft.paths.size)}）</button></div>
       <p id="gallery-selection-hint">{readonlyReason ? <><Lock size={13} aria-hidden="true" />{readonlyReason}</> : !hasMedia && !working ? '目前沒有可選取的媒體檔案。' :
-        '按住 Shift 可連續選取。待生需求不列入；受保護檔案不會加入清理籃。'}</p>
+        <>{expandedForSelection && '選取時暫時展開單檔。'}按住 Shift 可連續選取；組成一組至少需要 2 件。待生需求不列入；受保護檔案不會加入清理籃。</>}</p>
     </section>}
     {notice?.kind === 'result' ? <SelectionOutcome result={notice.result} dismiss={dismiss} reviewFields={reviewFields} /> : notice && <p className="selection-notice" role="alert" data-selection="notice">
       {notice.kind === 'error' && (notice.operation === 'collect' ? '未能全選，仍保留原選取。' : '未能確認寫入結果。')}{notice.text}

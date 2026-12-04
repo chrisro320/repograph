@@ -45,7 +45,7 @@ fn external_catalog_lifecycle_with_optional_repo_argument() {
     ));
     assert_eq!(
         empty,
-        serde_json::json!({"version":2, "planned":[], "assets":{}, "docs":{}})
+        serde_json::json!({"version":3, "planned":[], "assets":{}, "docs":{}, "sets":{}})
     );
     assert!(!Path::new(catalog).exists());
     let id = success(run(

@@ -28,6 +28,8 @@ wire_enum!(AgentPolicy { ReadFirst => "read_first", ReadOnDemand => "read_on_dem
 wire_enum!(Scope { Assets => "assets", Docs => "docs" });
 wire_enum!(Maturity { Discussing => "discussing", Settled => "settled", Archived => "archived" });
 wire_enum!(CatalogSource { Human => "human", Agent => "agent" });
+wire_enum!(SetState { Proposed => "proposed", Confirmed => "confirmed" });
+wire_enum!(SetRole { Model => "model", Concept => "concept", Render => "render", Screenshot => "screenshot", Wireframe => "wireframe", Reference => "reference", Texture => "texture", Video => "video", Audio => "audio", Image => "image" });
 wire_enum!(FieldType { Bool => "bool", Text => "text" });
 wire_enum!(ConfigSource { Repo => "repo", External => "external", Inferred => "inferred" });
 wire_enum!(GitFileState { Tracked => "tracked", Untracked => "untracked", Ignored => "ignored" });

@@ -10,7 +10,7 @@ const items: AssetItem[] = Array.from({ length: 623 }, (_, i) => {
   const size = 623 - i, path = `草稿/第 ${size} 張.png`;
   return { path, name: path, kind: 'image', ext: 'png', size, mtime: '2026-12-03T12:00:00Z', zone: 'art',
     width: 1, height: 1, status: 'unreviewed', category: null, tags: [], cleanup: null, inbound: 0,
-    dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null };
+    dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null, set: null };
 });
 const query: AssetQuery = { kind: ['image'], zone: ['art', 'archive'], q: '草稿', ref: ['orphan'],
   include_noise: false, sort: '-size', limit: 120, offset: 120 };
@@ -98,6 +98,6 @@ test('suggestion preview is just a revision-pinned read across all pages of the 
   });
   const preview = await state.api.collectAssetSuggestions(filters, new AbortController().signal);
   assert.equal(preview.revision, 'current');
-  assert.deepEqual(preview.items, found.map(({ path }) => ({ path, suggestion })));
+  assert.deepEqual(preview.items, found.map(({ path }) => ({ path, suggestion, set: null })));
   assert.deepEqual(reads, [0, 500].map(offset => ({ ...filters, suggested: true, limit: 500, offset })));
 });

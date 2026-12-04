@@ -9,6 +9,7 @@ pub(crate) mod meta;
 pub(crate) mod overview;
 mod query;
 pub(crate) mod refs;
+pub(crate) mod sets;
 pub(crate) mod thumbs;
 pub(crate) mod tree;
 use crate::state::Generation;

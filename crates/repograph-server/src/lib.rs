@@ -33,6 +33,17 @@ pub fn router(
         .route("/api/assets", get(routes::assets::list))
         .route("/api/asset", get(routes::assets::detail))
         .route(
+            "/api/sets",
+            get(routes::sets::list).post(routes::sets::create),
+        )
+        .route(
+            "/api/set",
+            get(routes::sets::detail)
+                .patch(routes::sets::patch)
+                .delete(routes::sets::dissolve),
+        )
+        .route("/api/set/confirm", post(routes::sets::confirm))
+        .route(
             "/api/catalog/planned",
             get(routes::catalog::list).post(routes::catalog::add),
         )

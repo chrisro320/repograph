@@ -79,6 +79,7 @@ impl CatalogFile {
         Ok(CatalogListing {
             version: self.version,
             planned,
+            sets: &self.sets,
             assets: self
                 .assets
                 .iter()

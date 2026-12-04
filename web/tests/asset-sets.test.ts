@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { SetRole, Suggestion } from '@contract';
+import { archivedSetScenarioAsset, setSamples } from '../mock/scenarios';
+import { createApiState } from '../src/api/cache';
+import { api as http } from '../src/api/fetch';
+import { galleryRequest } from '../src/features/assets/galleryQuery';
+import { GallerySelection } from '../src/features/assets/gallerySelection';
+import { applySuggestionBatch, splitSuggestionBatch } from '../src/features/assets/suggestionBatch';
+import { exceptionsByCategory, isSetException, membersByRole, setExceptions } from '../src/shared/assetSets';
+
+const [barracks, keyArt, beacon] = setSamples;
+
+test('role groups use display order and keep file order within one role', () => {
+  const rows: { path: string; role: SetRole }[] = [
+    { path: 'other.png', role: 'image' }, { path: 'render/side.png', role: 'render' }, { path: 'sketch.png', role: 'concept' },
+    { path: 'render/front.png', role: 'render' }, { path: 'mesh.glb', role: 'model' },
+  ];
+  assert.deepEqual(membersByRole(rows).map(({ role, members }) => [role, members.map(({ path }) => path)]), [
+    ['concept', ['sketch.png']], ['render', ['render/side.png', 'render/front.png']], ['model', ['mesh.glb']], ['image', ['other.png']],
+  ]);
+  assert.equal(isSetException(null, null), false);
+});
+
+test('exceptions are grouped by exact suggestion category, largest group first, without dropping null categories', () => {
+  const proposal: Suggestion = { category: null, tags: [], maturity: null, needs_vision: false, reason: '', confidence: 0, by: 'test', at: '' };
+  const rows = [['unclassified.png', null], ['top.png', 'building'], ['side.png', 'building'], ['tower.png', 'building/tower']] as const;
+  const exceptions = rows.map(([path, category]) => ({ path, name: path, suggestion: { ...proposal, category } }));
+  assert.deepEqual(exceptionsByCategory(exceptions).map(([category, members]) => [category, members.map(item => item.path)]), [
+    ['building', ['top.png', 'side.png']], [null, ['unclassified.png']], ['building/tower', ['tower.png']],
+  ]);
+});
+
+test('group endpoints send revisioned writes and preserve the embedded read filters', async t => {
+  const requests: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (address: string, { method, headers, body }: RequestInit) => {
+    const url = new URL(address, 'http://localhost');
+    requests.push([url.pathname, Object.fromEntries(url.searchParams), method ?? 'GET', new Headers(headers).get('If-Match'), body ? JSON.parse(String(body)) : null]);
+    return Response.json({ revision: 'r2', item: null });
+  });
+  await http.assets({ sets: 'collapse', status: ['draft', 'unreviewed'] });
+  await http.sets({ state: 'proposed', q: '渡口' });
+  await http.set(barracks.id);
+  await http.createSet({ title: '兵營外觀', paths: barracks.members }, 'r0');
+  assert.deepEqual(await http.patchSet(barracks.id, { remove: [barracks.members[0]] }, 'r1'), { revision: 'r2', item: null });
+  await http.confirmSet(barracks.id, { category: null }, 'r2');
+  await http.deleteSet(barracks.id, 'r3');
+  assert.deepEqual(requests, [
+    ['/api/assets', { sets: 'collapse', status: 'draft,unreviewed' }, 'GET', null, null],
+    ['/api/sets', { state: 'proposed', q: '渡口' }, 'GET', null, null],
+    ['/api/set', { id: barracks.id }, 'GET', null, null],
+    ['/api/sets', {}, 'POST', 'r0', { title: '兵營外觀', paths: barracks.members }],
+    ['/api/set', { id: barracks.id }, 'PATCH', 'r1', { remove: [barracks.members[0]] }],
+    ['/api/set/confirm', { id: barracks.id }, 'POST', 'r2', { category: null }],
+    ['/api/set', { id: barracks.id }, 'DELETE', 'r3', null],
+  ]);
+});
+
+test('the sets scenario returns covers for matching non-cover members and dispatches batch writes by identity', async t => {
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=sets&mockReadOnly=0') });
+  // The fixture chooses its scenario at module initialization.
+  const { api: mock, mockControls } = await import('../src/api/mock');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(3000);
+
+  const archiveQuery = { q: archivedSetScenarioAsset, sets: 'collapse' as const, include_noise: false };
+  assert.equal((await mock.assets(galleryRequest(archiveQuery, false))).total, 0);
+  assert.equal((await mock.assets(galleryRequest(archiveQuery, true))).total, 1);
+  assert.equal((await mock.assets(galleryRequest({ ...archiveQuery, status: ['archived'] }, false))).total, 1);
+
+  const page = await mock.assets({ sets: 'collapse', q: 'building-barracks.png' });
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0].path, barracks.cover);
+  assert.equal(page.items[0].set?.size, 3);
+  const confirmed = await mock.set(keyArt.id);
+  assert.equal(confirmed.items.find(item => item.path === keyArt.members[0])?.category_source, 'set');
+  assert.equal(confirmed.items.find(item => item.path === keyArt.members.at(-1))?.category_source, 'human');
+  assert.deepEqual(setExceptions(confirmed).map(({ path }) => path), [keyArt.members[2]]);
+  const taxonomy = await mock.taxonomy();
+  assert.ok(taxonomy.counts.assets.set > 0);
+  assert.equal(taxonomy.counts.assets.suggested_sets, (await mock.assets({ sets: 'collapse', suggested: true, include_noise: false })).total);
+  assert.equal(taxonomy.counts.assets.suggested, (await mock.assets({ suggested: true, include_noise: false })).total);
+  assert.equal(taxonomy.counts.docs.suggested_sets, taxonomy.counts.docs.suggested);
+  const filtered = await mock.assets({ sets: 'collapse', suggestion: 'building/functional/command' });
+  assert.deepEqual(new Set(filtered.items.flatMap(item => item.set ? [item.set.id] : [])), new Set([barracks.id, beacon.id]));
+
+  const calls: unknown[][] = [];
+  const state = createApiState({ ...mock,
+    confirmSet: async (id, input, revision) => {
+      calls.push(['confirm', id, revision]);
+      return mock.confirmSet(id, input, revision);
+    },
+    acceptSuggestions: async (paths, revision) => {
+      calls.push(['accept', paths, revision]);
+      return mock.acceptSuggestions(paths, revision);
+    },
+  });
+  const signal = new AbortController().signal;
+  const collapsed = await state.api.collectAssetSuggestions({ sets: 'collapse', include_noise: false }, signal);
+  const expanded = await state.api.collectAssetSuggestions({ include_noise: false }, signal);
+  assert.equal(collapsed.revision, expanded.revision);
+  const targets = splitSuggestionBatch(collapsed.items, true, new Set(expanded.items.map(({ path }) => path)), new Map([[keyArt.id, confirmed]]));
+  assert.deepEqual(new Set(targets.proposals.map(set => set.id)), new Set([barracks.id, beacon.id]));
+  assert.ok(targets.files.has(keyArt.members[2]));
+  assert.ok(!targets.files.has(keyArt.members[1]));
+  assert.ok(!targets.files.has(barracks.members[0]));
+  assert.ok(splitSuggestionBatch(expanded.items, false, new Set(), new Map()).files.has(barracks.members[0]));
+
+  const accepted = await applySuggestionBatch(state.api, targets, 'accept', collapsed.revision);
+  assert.equal(accepted.error, undefined);
+  assert.equal(accepted.receipt.groups, 2);
+  assert.equal(calls[0][2], collapsed.revision);
+  assert.notEqual(calls[1][2], calls[0][2]);
+  assert.notEqual(calls[2][2], calls[1][2]);
+  assert.deepEqual(calls.at(-1)?.slice(0, 2), ['accept', [...targets.files.keys()]]);
+  assert.equal((await mock.set(barracks.id)).state, 'confirmed');
+  assert.equal((await mock.asset(barracks.members[0])).suggestion, null);
+  assert.deepEqual(setExceptions(await mock.set(keyArt.id)), []);
+  assert.ok(!(await mock.assets({ sets: 'collapse', suggested: true, include_noise: false })).items.some(item => item.set?.id === keyArt.id));
+
+  const selected = [barracks.members[0], beacon.members[0]];
+  const selection = new GallerySelection(state.api, () => '#/assets');
+  const revision = (await mock.planned()).revision;
+  const ordered = selected.map(path => ({ path }));
+  selection.enter(revision);
+  selection.toggle(ordered, 0, false);
+  assert.equal(await selection.create('  重新分組  ', 'building', revision, async () => assert.fail('requires two files')), null);
+  selection.toggle(ordered, 1, false);
+  const created = await selection.create('  重新分組  ', 'building', revision, state.api.createSet);
+  assert.ok(created);
+  assert.equal(created.title, '重新分組');
+  assert.equal(created.state, 'confirmed');
+  assert.deepEqual(created.members, selected);
+  assert.equal(selection.snapshot().draft, null);
+  assert.equal((await mock.set(barracks.id)).members.length, 2);
+  assert.equal((await mock.asset(selected[0])).category_source, 'set');
+  await assert.rejects(mock.patchSet(created.id, { title: '舊版本' }, 'stale'), { status: 409 });
+  const noOp = await mock.patchSet(created.id, { title: created.title }, created.revision);
+  assert.equal(noOp.revision, created.revision);
+  mockControls.toggleReadOnly();
+  await assert.rejects(mock.deleteSet(created.id, created.revision), { status: 403 });
+  mockControls.toggleReadOnly();
+  const dissolved = await mock.patchSet(created.id, { remove: [selected[0]] }, created.revision);
+  assert.equal(dissolved.item, null);
+  assert.equal((await mock.asset(selected[0])).set, null);
+
+  const matches = await mock.sets({ q: beacon.title });
+  assert.deepEqual(matches.items.map(item => item.id), [beacon.id]);
+  const path = barracks.members[1];
+  selection.enter(matches.revision);
+  assert.equal(await selection.join(beacon.id, matches.revision, async () => assert.fail('requires a selected file')), null);
+  selection.toggle([{ path }], 0, false);
+  const joined = await selection.join(beacon.id, matches.revision, (id, patch, revision) => {
+    assert.equal(id, beacon.id);
+    assert.deepEqual(patch, { add: [path] });
+    assert.equal(revision, matches.revision);
+    return state.api.patchSet(id, patch, revision);
+  });
+  assert.equal(joined?.id, beacon.id);
+  assert.ok(joined.members.includes(path));
+  assert.equal(selection.snapshot().draft, null);
+  assert.equal((await mock.asset(path)).set?.id, beacon.id);
+  await assert.rejects(mock.set(barracks.id), { status: 404 });
+});
+
+test('bulk ignore dissolves proposed groups and only dismisses matching file suggestions', async () => {
+  const writes: unknown[] = [];
+  const files = new Map([['loose.png', { category: null, tags: [], needs_vision: false, maturity: null, reason: '', confidence: 0, by: 'test', at: '' }]]);
+  const result = await applySuggestionBatch({ ...http,
+    deleteSet: async (id, token) => { writes.push(['delete', id, token]); return { revision: 'r1' }; },
+    dismissSuggestions: async (paths, token) => { writes.push(['dismiss', paths, token]); return { item: { dismissed: paths, skipped: [] }, revision: 'r2' }; },
+    acceptSuggestions: async () => assert.fail('ignore must not accept files'),
+    confirmSet: async () => assert.fail('ignore must not confirm sets'),
+  }, {
+    proposals: [{ id: barracks.id, title: barracks.title, kinds: ['image'], previews: [], role: 'render', state: 'proposed', size: 3, pending_members: 0 }], files,
+  }, 'dismiss', 'r0');
+  assert.deepEqual(writes, [['delete', barracks.id, 'r0'], ['dismiss', ['loose.png'], 'r1']]);
+  assert.deepEqual(result.receipt, { groups: 1, files: 1, skipped: [] });
+});

@@ -4,6 +4,7 @@ mod store;
 pub mod suggestions;
 pub use ops::fulfilled;
 pub use store::CatalogStore;
+pub(crate) use store::backup_path;
 
 /// Distinguishes accepting a patch from modifying the on-disk catalog.
 pub struct Edit<T> {

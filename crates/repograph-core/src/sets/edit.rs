@@ -1,0 +1,367 @@
+use crate::{
+    api::*,
+    catalog::Edit,
+    config::Config,
+    error::{invalid, missing},
+    paths::normalize,
+    scan::Repo,
+};
+use anyhow::Result;
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    time::SystemTime,
+};
+
+pub(crate) fn validate_catalog(c: &CatalogFile) -> Result<()> {
+    let mut owners = HashMap::new();
+    for (id, set) in &c.sets {
+        if id != &set.info.id || set.members.len() < 2 {
+            return Err(invalid(format!(
+                "invalid set id or fewer than two members: {id}"
+            )));
+        }
+        for path in &set.members {
+            if normalize(path)?.as_ref() != path || !FileKind::of(path).media() {
+                return Err(invalid(format!("{id}: invalid media path {path:?}")));
+            }
+            if owners.insert(path, id).is_some() {
+                return Err(invalid(format!("duplicate set member: {path:?}")));
+            }
+        }
+        for path in set.cover.iter().chain(set.roles.keys()) {
+            if owners.get(path) != Some(&id) {
+                return Err(invalid(format!(
+                    "{id}: cover or role is not a member: {path:?}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn category(config: &Config, c: Option<&str>) -> Result<()> {
+    config.taxonomy.check_category(Scope::Assets, c)
+}
+fn require_media(repo: &Repo, path: &str) -> Result<()> {
+    if normalize(path)?.as_ref() != path
+        || !repo.file(path).is_some_and(|f| f.kind.media())
+        || !repo.disk(path)?.is_file()
+    {
+        return Err(invalid(format!(
+            "not an existing indexed media path: {path:?}"
+        )));
+    }
+    Ok(())
+}
+fn check_input(
+    repo: &Repo,
+    input: &SetCreateInput,
+    roles: &BTreeMap<String, SetRole>,
+    confirmed: &HashSet<&str>,
+) -> Result<()> {
+    let mut errors = Vec::new();
+    if input.title.trim().is_empty() {
+        errors.push("title must not be blank".into());
+    }
+    if let Err(e) = category(&repo.settings.config, input.category.as_deref()) {
+        errors.push(e.to_string());
+    }
+    let mut unique = HashSet::with_capacity(input.paths.len());
+    for path in &input.paths {
+        if !unique.insert(path) {
+            errors.push(format!("duplicate member: {path:?}"));
+        }
+        if let Err(e) = require_media(repo, path) {
+            errors.push(e.to_string());
+        }
+        if confirmed.contains(path.as_str()) {
+            errors.push(format!("already in a confirmed set: {path:?}"));
+        }
+    }
+    if unique.len() < 2 {
+        errors.push("a set needs at least two distinct members".into());
+    }
+    for p in roles.keys().filter(|p| !unique.contains(p)) {
+        errors.push(format!("role is not a member: {p:?}"));
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(invalid(errors.join("; ")))
+    }
+}
+fn new_id(c: &CatalogFile) -> String {
+    loop {
+        let id = format!("set-{}", hex::encode(&uuid::Uuid::new_v4().as_bytes()[..4]));
+        if !c.sets.contains_key(&id) {
+            return id;
+        }
+    }
+}
+fn remove_members(set: &mut AssetSet, paths: &HashSet<&str>, now: &str) -> bool {
+    let count = set.members.len();
+    set.members.retain(|p| !paths.contains(p.as_str()));
+    if set.members.len() == count {
+        return false;
+    }
+    set.roles.retain(|p, _| !paths.contains(p.as_str()));
+    if set.cover.as_deref().is_some_and(|p| paths.contains(p)) {
+        set.cover = None;
+    }
+    now.clone_into(&mut set.info.updated_at);
+    true
+}
+fn move_out(c: &mut CatalogFile, paths: &HashSet<&str>, except: Option<&str>, now: &str) {
+    if paths.is_empty() {
+        return;
+    }
+    c.sets.retain(|id, s| {
+        if Some(id.as_str()) != except {
+            remove_members(s, paths, now);
+        }
+        s.members.len() >= 2
+    });
+}
+fn dismiss_matches(assets: &mut BTreeMap<String, AssetMeta>, set: &AssetSet, now: &str) -> bool {
+    let mut changed = false;
+    for path in &set.members {
+        if let Some(m) = assets.get_mut(path)
+            && m.suggestion
+                .as_ref()
+                .is_some_and(|s| s.category == set.info.category)
+        {
+            m.suggestion = None;
+            now.clone_into(&mut m.updated_at);
+            changed = true;
+        }
+    }
+    changed
+}
+pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Result<Edit<String>> {
+    let roles = BTreeMap::new();
+    check_input(repo, input, &roles, &HashSet::new())?;
+    let now = timestamp(SystemTime::now());
+    move_out(
+        c,
+        &input.paths.iter().map(String::as_str).collect(),
+        None,
+        &now,
+    );
+    let set = AssetSet {
+        info: SetInfo {
+            id: new_id(c),
+            title: input.title.clone(),
+            state: SetState::Confirmed,
+            category: input.category.clone(),
+            note: String::new(),
+            reason: String::new(),
+            confidence: None,
+            by: "human".into(),
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        },
+        members: input.paths.clone(),
+        cover: None,
+        roles,
+    };
+    dismiss_matches(&mut c.assets, &set, &now);
+    let id = set.info.id.clone();
+    c.sets.insert(id.clone(), set);
+    Ok(Edit {
+        item: id,
+        changed: true,
+    })
+}
+pub fn confirm(
+    config: &Config,
+    c: &mut CatalogFile,
+    id: &str,
+    input: &SetConfirmInput,
+) -> Result<Edit<()>> {
+    let set = c.sets.get_mut(id).ok_or_else(|| missing(id))?;
+    match &input.category {
+        Change::Set(new) => category(config, new.as_deref())?,
+        Change::Keep if set.info.state == SetState::Proposed => {
+            category(config, set.info.category.as_deref())?
+        }
+        Change::Keep => (),
+    }
+    let mut changed =
+        input.category.apply(&mut set.info.category) || set.info.state != SetState::Confirmed;
+    set.info.state = SetState::Confirmed;
+    let now = timestamp(SystemTime::now());
+    changed |= dismiss_matches(&mut c.assets, set, &now);
+    if changed {
+        set.info.updated_at = now;
+    }
+    Ok(Edit { changed, item: () })
+}
+pub fn dissolve(c: &mut CatalogFile, id: &str) -> Result<()> {
+    c.sets.remove(id).ok_or_else(|| missing(id))?;
+    Ok(())
+}
+pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Result<Edit<bool>> {
+    let set = c.sets.get(id).ok_or_else(|| missing(id))?;
+    if let Change::Set(title) = &patch.title
+        && title.trim().is_empty()
+    {
+        return Err(invalid("title must not be blank"));
+    }
+    if let Change::Set(new) = &patch.category {
+        category(&repo.settings.config, new.as_deref())?;
+    }
+    let remove: HashSet<_> = patch.remove.iter().map(String::as_str).collect();
+    let mut members: HashSet<_> = set
+        .members
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !remove.contains(p))
+        .collect();
+    let mut add = Vec::new();
+    for path in &patch.add {
+        if remove.contains(path.as_str()) {
+            return Err(invalid(format!("cannot add and remove {path:?}")));
+        }
+        if members.insert(path) {
+            require_media(repo, path)?;
+            add.push(path.as_str());
+        }
+    }
+    for p in patch
+        .roles
+        .iter()
+        .filter(|(_, role)| role.is_some())
+        .map(|(p, _)| p.as_str())
+        .chain(match &patch.cover {
+            Change::Set(p) => p.as_deref(),
+            _ => None,
+        })
+    {
+        if !members.contains(p) {
+            return Err(invalid(format!("cover or role is not a member: {p:?}")));
+        }
+    }
+    let now = timestamp(SystemTime::now());
+    if !add.is_empty() {
+        move_out(c, &add.iter().copied().collect(), Some(id), &now);
+    }
+    let set = c.sets.get_mut(id).expect("target not moved");
+    let mut changed = remove_members(set, &remove, &now) || !add.is_empty();
+    set.members.extend(add.into_iter().map(str::to_owned));
+    if set.members.len() < 2 {
+        c.sets.remove(id);
+        return Ok(Edit {
+            item: false,
+            changed: true,
+        });
+    }
+    changed |= patch.title.apply(&mut set.info.title);
+    changed |= patch.category.apply(&mut set.info.category);
+    changed |= patch.note.apply(&mut set.info.note);
+    changed |= patch.cover.apply(&mut set.cover);
+    for (path, role) in &patch.roles {
+        if set.roles.get(path) != role.as_ref() {
+            match role {
+                Some(r) => {
+                    set.roles.insert(path.clone(), *r);
+                }
+                None => {
+                    set.roles.remove(path);
+                }
+            }
+            changed = true;
+        }
+    }
+    if changed {
+        set.info.updated_at = now;
+    }
+    Ok(Edit {
+        item: true,
+        changed,
+    })
+}
+
+#[derive(Deserialize)]
+struct Proposal {
+    #[serde(flatten)]
+    input: SetCreateInput,
+    #[serde(default)]
+    roles: BTreeMap<String, SetRole>,
+    reason: String,
+    confidence: f64,
+}
+pub fn propose(
+    repo: &Repo,
+    c: &mut CatalogFile,
+    input: &SetProposalSubmission,
+    by: &str,
+) -> Result<Edit<SetProposalResult>> {
+    if by.trim().is_empty() {
+        return Err(invalid("by must not be blank"));
+    }
+    let confirmed: HashSet<_> = c
+        .sets
+        .values()
+        .filter(|s| s.info.state == SetState::Confirmed)
+        .flat_map(|s| s.members.iter().map(String::as_str))
+        .collect();
+    let mut result = SetProposalResult::default();
+    let mut valid = Vec::new();
+    for (index, raw) in input.items.iter().enumerate() {
+        let row = Proposal::deserialize(raw)
+            .map_err(anyhow::Error::from)
+            .and_then(|p| {
+                check_input(repo, &p.input, &p.roles, &confirmed)?;
+                if p.reason.trim().is_empty() || !(0.0..=1.0).contains(&p.confidence) {
+                    return Err(invalid(
+                        "a nonblank reason and confidence in [0,1] are required",
+                    ));
+                }
+                Ok(p)
+            });
+        match row {
+            Ok(p) => valid.push(p),
+            Err(e) => result.rejected.push(SetRejection {
+                index,
+                error: e.to_string(),
+            }),
+        }
+    }
+    // A later valid proposal owns overlapping members; invalid proposals must never displace anything.
+    let now = timestamp(SystemTime::now());
+    let mut taken = HashSet::new();
+    for p in valid.iter_mut().rev() {
+        // Borrow canonical paths from the index so the proposals can be moved, not copied.
+        p.input
+            .paths
+            .retain(|path| taken.insert(repo.file(path).expect("validated member").path.as_ref()));
+        p.roles.retain(|path, _| p.input.paths.contains(path));
+    }
+    move_out(c, &taken, None, &now);
+    for p in valid.into_iter().filter(|p| p.input.paths.len() >= 2) {
+        let set = AssetSet {
+            info: SetInfo {
+                id: new_id(c),
+                title: p.input.title,
+                state: SetState::Proposed,
+                category: p.input.category,
+                note: String::new(),
+                reason: p.reason,
+                confidence: Some(p.confidence),
+                by: by.into(),
+                created_at: now.clone(),
+                updated_at: now.clone(),
+            },
+            members: p.input.paths,
+            roles: p.roles,
+            cover: None,
+        };
+        c.sets.insert(set.info.id.clone(), set);
+        result.written += 1;
+    }
+    Ok(Edit {
+        changed: result.written != 0,
+        item: result,
+    })
+}

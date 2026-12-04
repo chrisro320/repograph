@@ -15,7 +15,7 @@ const marked: CleanupPlan = { items: [{ ...batch.items[0], kind: 'image', risk: 
   role: null, reasons: [], notes: [], duplicates: [] }], bytes: 1, protected: 0 };
 const asset: AssetItem = { path, name: 'test.png', kind: 'image', ext: 'png', size: 1, mtime: batch.created_at,
   width: null, height: null, zone: null, status: 'unreviewed', category: null, tags: [], cleanup: null,
-  inbound: 0, dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null };
+  inbound: 0, dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null, set: null };
 function meta(scan: JobState, hygiene: JobState): Meta {
   return { version: '1', repo_root: '/test', repo_name: 'test', read_only: false, config_source: 'inferred',
     config_path: null, catalog_path: '/catalog', catalog_writable: true, cache_dir: '/cache', git_available: true, packs: [], review_fields: [], reference_patterns: [],

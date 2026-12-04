@@ -25,6 +25,7 @@ interface ReviewDrawerProps {
   onExpand: (expanded: boolean) => void;
   navigation: { previous: boolean; next: boolean; find: (direction: -1 | 1) => Promise<(() => void) | null>; retry: () => void };
   onClose: () => void;
+  onOpenSet: (id: string) => void;
   onSaved: (path: string, meta: AssetMeta, revision: string, stamped: boolean) => void;
 }
 
@@ -43,7 +44,7 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
   </details>;
 }
 
-export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, onClose, onSaved }: ReviewDrawerProps) {
+export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, onClose, onOpenSet, onSaved }: ReviewDrawerProps) {
   const { resource, retry } = useReview(path);
   const { meta } = useMeta();
   const { resource: taxonomy, retry: retryTaxonomy } = useRead('taxonomy', []);
@@ -64,17 +65,19 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
   const [tab, setTab] = useState<(typeof tabs)[number]>('review');
   const [question, setQuestion] = useState<'close' | 'busy' | null>(null);
   const closeTarget = useRef<HTMLElement | null>(null);
+  const leave = useRef(onClose);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const origin = document.activeElement;
     if (!heading.current?.closest('.asset-review')?.querySelector('dialog[open]')) heading.current?.focus();
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [path]);
-  function requestClose() {
+  function requestLeave(action = onClose) {
     if (editor.pending || suggestion.writing || editor.dirty) {
       closeTarget.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      leave.current = action;
       setQuestion(editor.pending || suggestion.writing ? 'busy' : 'close');
-    } else onClose();
+    } else action();
   }
   function keepOpen() {
     setQuestion(null);
@@ -83,7 +86,7 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape' && !event.nativeEvent.isComposing && !(event.target as HTMLElement).closest('dialog')) {
       event.preventDefault();
-      requestClose();
+      requestLeave();
     }
   }
   async function previewStep(direction: -1 | 1, accept = false) {
@@ -114,7 +117,7 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
   const feedback = <ReviewFeedback editor={editor} reviewFields={reviewFields} />;
   const classification = asset && copy && <ReviewClassification asset={asset}
-    category={copy.base.category ?? (asset.category_source === 'rule' ? asset.category : null)}
+    category={copy.base.category ?? asset.category} openSet={id => requestLeave(() => onOpenSet(id))}
     stored={copy.base.category !== null || copy.draft.category !== null} nodes={categories} maxLeaf={maxLeaf}
     compact={expanded} disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
     accept={accept} dismiss={() => { if (!categoryLocked && !editor.dirty) void suggestion.write('dismiss'); }}
@@ -126,7 +129,7 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
   const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
   return <Panel className="asset-review" label="素材審閱">
     <div onKeyDown={handleKeys}>
-      <div ref={heading} tabIndex={-1}><PanelHeading kicker="工作台 / 素材審閱" onClose={requestClose}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
+      <div ref={heading} tabIndex={-1}><PanelHeading kicker="工作台 / 素材審閱" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
       <code className="panel-path">{path}</code>
       {editor.readOnly && !expanded && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
       {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
@@ -176,7 +179,7 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
       {question && <Dialog title={question === 'busy' ? '操作尚在進行' : '放棄未儲存的修改？'} open onClose={keepOpen}>
         <div className="review-close-question"><p>{question === 'busy' ? '請先確認操作結果，再關閉審閱面板。' : '關閉後，不會將這份草稿寫入圖錄。'}</p>
           <div><Button onClick={keepOpen}>{question === 'busy' ? '返回審閱' : '繼續編輯'}</Button>
-            {question === 'close' && <Button onClick={onClose}>放棄並關閉</Button>}</div>
+            {question === 'close' && <Button onClick={() => leave.current()}>放棄並關閉</Button>}</div>
         </div>
       </Dialog>}
     </div>
