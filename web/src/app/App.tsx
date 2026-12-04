@@ -4,7 +4,7 @@ import type { Meta } from '@contract';
 import { mockControls } from '../api';
 import { useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
-import { Loading, PageHeading } from '../design/ui';
+import { Loading, PageHeading, ResizeHandle } from '../design/ui';
 import { Failure } from '../shared/ui';
 import { bytes, number } from '../shared/format';
 import { href } from '../routes';
@@ -83,24 +83,28 @@ export function App() {
     </header>
     <div className="app-grid">
       <aside className="sidebar" aria-label="圖錄導覽">
-        <div className="nav-caption kicker">專案典藏</div>
-        <nav aria-label="主要導覽" className="nav-list">
-          {entries.map(entry => {
-            const { label, icon: Icon, ordinal } = entry.section;
-            const key = href(entry.view, { type: entry.type });
-            const url = entry === active ? currentHash ?? key : rememberedHref(key);
-            return <a href={url} key={key} aria-current={entry === active ? 'page' : undefined} title={label}>
-              <Icon size={17} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span><small>{ordinal}</small>
-            </a>;
-          })}
-        </nav>
-        <footer className="nav-footer">
-          <div className="local-label"><Database size={15} aria-hidden="true" />本機圖錄</div>
-          <div className="local-path" title={meta?.repo_root}>
-            {meta ? meta.repo_root.split(/(?<=\/)/).map((part, i) => <span key={i}>{part}<wbr /></span>) : '尚未連線'}
-          </div>
-          {meta && <div className="local-version">Repograph / v{meta.version}</div>}
-        </footer>
+        <ResizeHandle edge="end" scope="root" property="--navigation-user" storageKey="repograph.navigation-width"
+          min={160} max={360} reserve={900} label="調整左側導覽寬度" />
+        <div className="sidebar-content">
+          <div className="nav-caption kicker">專案典藏</div>
+          <nav aria-label="主要導覽" className="nav-list">
+            {entries.map(entry => {
+              const { label, icon: Icon, ordinal } = entry.section;
+              const key = href(entry.view, { type: entry.type });
+              const url = entry === active ? currentHash ?? key : rememberedHref(key);
+              return <a href={url} key={key} aria-current={entry === active ? 'page' : undefined} title={label}>
+                <Icon size={17} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span><small>{ordinal}</small>
+              </a>;
+            })}
+          </nav>
+          <footer className="nav-footer">
+            <div className="local-label"><Database size={15} aria-hidden="true" />本機圖錄</div>
+            <div className="local-path" title={meta?.repo_root}>
+              {meta ? meta.repo_root.split(/(?<=\/)/).map((part, i) => <span key={i}>{part}<wbr /></span>) : '尚未連線'}
+            </div>
+            {meta && <div className="local-version">Repograph / v{meta.version}</div>}
+          </footer>
+        </div>
       </aside>
       <main id="main-content" className="workspace" tabIndex={-1}>
         {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}

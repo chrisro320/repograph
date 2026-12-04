@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changes, emptyProvenance, fieldsOf, reconcile, reviewPatch, withPendingTags } from '../src/features/review/catalog';
+import { changes, emptyProvenance, fieldsOf, hasReviewDetails, reconcile, reviewPatch, withPendingTags } from '../src/features/review/catalog';
 import type { StampAction } from '../src/features/review/catalog';
 
 const base = fieldsOf(null);
@@ -12,6 +12,26 @@ test('each stamp only writes status, even when notes and tags are dirty', () => 
   }
   assert.deepEqual(reviewPatch('fields', base, draft), { tags: ['背景'], review_note: '保留草稿' });
   assert.deepEqual(reviewPatch('basket', base, draft), { cleanup: 'to_clean' });
+});
+
+test('category decisions and other review edits never submit each other', () => {
+  const draft = { ...base, category: 'building', review_note: '保留草稿' };
+  assert.deepEqual(reviewPatch('category', base, draft), { category: 'building' });
+  assert.deepEqual(reviewPatch('fields', base, draft), { review_note: '保留草稿' });
+  assert.deepEqual(reviewPatch('category', draft, base), { category: null });
+  assert.deepEqual(reviewPatch('category', base, base), {});
+});
+
+test('more stays collapsed for untouched material but opens for other recorded review work', () => {
+  assert.equal(hasReviewDetails('unreviewed', base), false);
+  assert.equal(hasReviewDetails('unreviewed', { ...base, category: 'building', fields: { keep: false, owner: '' } }), false);
+  for (const status of ['planned', 'in_review', 'rejected', 'approved', 'archived', 'draft'] as const) {
+    assert.equal(hasReviewDetails(status, base), true);
+  }
+  for (const patch of [{ review_note: '等候校修' }, { tags: ['城鎮'] }, { cleanup: 'to_clean' as const },
+    { cleanup: 'to_archive' as const }, { fields: { keep: true } }, { fields: { owner: '美術' } }, { provenance: emptyProvenance }]) {
+    assert.equal(hasReviewDetails('unreviewed', { ...base, ...patch }), true);
+  }
 });
 
 test('rebasing retains the latest unrelated fields, never PATCHing them back', () => {

@@ -22,7 +22,11 @@ export function PageHeading({ index, name, title, tools }: { index: string; name
 }
 
 export function Panel({ children, className = '', label }: { children: ReactNode; className?: string; label: string }) {
-  return <aside className={`panel ${className}`} aria-label={label}>{children}</aside>;
+  return <aside className={`panel ${className}`} aria-label={label}>
+    <ResizeHandle edge="start" scope="root" property="--drawer-user" storageKey="repograph.drawer-width"
+      min={280} max={720} reserve={560} label="調整右側面板寬度" />
+    <div className="panel-content">{children}</div>
+  </aside>;
 }
 
 export function PanelHeading({ children, kicker, onClose }: { children: ReactNode; kicker?: string; onClose?: () => void }) {
@@ -50,72 +54,88 @@ export function ArrowLink({ to, children }: { to: string; children: ReactNode })
 }
 
 /**
- * Splitter after a side column: drag, arrow keys, Home/End, or double-click/Enter to reset.
- * The width lives in `property` on the parent and in localStorage; CSS should still cap it to the room available.
+ * Splitter on one inline edge of a panel (its parent element, which must be `position: relative`).
+ * `edge="end"` sits on the right edge and grows the panel to the right; `edge="start"` sits on the left edge and grows it to the left.
+ * Drag, arrow keys, Home/End, or double-click/Enter to reset. The width lives in `property` (on the panel's parent, or on the
+ * document root for layout tokens) and in localStorage; reset removes both so the stylesheet default applies again.
+ * CSS must read the property with a fallback and still cap it to the room available.
  */
-export function ResizeHandle({ label, property, storageKey, initial, min, max, reserve, className = '' }: {
-  label: string; property: `--${string}`; storageKey: string; initial: number; min: number; max: number;
-  /** Space the neighbouring content keeps while dragging. */
-  reserve: number; className?: string;
+export function ResizeHandle({ label, property, storageKey, min, max, reserve, edge = 'end', scope = 'parent', className = '' }: {
+  label: string; property: `--${string}`; storageKey: string; min: number; max: number;
+  /** Space the rest of the layout keeps while dragging. */
+  reserve: number; edge?: 'start' | 'end'; scope?: 'parent' | 'root'; className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const lastTap = useRef(-Infinity);
-  const [width, setWidth] = useState(() => {
+  const [saved, setSaved] = useState<number | null>(() => {
     try {
-      const saved = Number(localStorage.getItem(storageKey));
-      if (saved >= min && saved <= max) return saved;
+      const value = Number(localStorage.getItem(storageKey));
+      if (value >= min && value <= max) return value;
     } catch { /* optional preference */ }
-    return initial;
+    return null;
   });
-  useLayoutEffect(() => { ref.current?.parentElement?.style.setProperty(property, `${width}px`); }, [property, width]);
+  const [measured, setMeasured] = useState<number | null>(null);
+  const target = () => scope === 'root' ? document.documentElement : ref.current?.parentElement?.parentElement ?? null;
+  const panelWidth = () => Math.round(ref.current?.parentElement?.getBoundingClientRect().width ?? 0);
+  useLayoutEffect(() => {
+    const element = target();
+    if (saved === null) element?.style.removeProperty(property);
+    else element?.style.setProperty(property, `${saved}px`);
+    setMeasured(panelWidth());
+  }, [property, saved, scope]);
   const clamp = (value: number) => {
-    const room = (ref.current?.parentElement?.clientWidth ?? Infinity) - reserve;
+    const room = (scope === 'root' ? window.innerWidth : target()?.clientWidth ?? Infinity) - reserve;
     return Math.round(Math.max(min, Math.min(value, max, room)));
   };
-  const commit = (value: number) => {
-    const next = clamp(value);
-    setWidth(next);
-    try { localStorage.setItem(storageKey, String(next)); } catch { /* optional preference */ }
+  const commit = (value: number | null) => {
+    const next = value === null ? null : clamp(value);
+    setSaved(next);
+    try {
+      if (next === null) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, String(next));
+    } catch { /* optional preference */ }
   };
+  const sign = edge === 'end' ? 1 : -1;
   const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     // Without this the native mousedown selects nearby words, and a later drag over that selection cancels pointer capture.
     // It also suppresses native dblclick, so a double tap is detected below instead.
     event.preventDefault();
     const handle = event.currentTarget;
-    const parent = handle.parentElement;
-    const start = handle.previousElementSibling?.getBoundingClientRect().width ?? width;
+    const element = target();
+    const start = panelWidth();
     const origin = event.clientX;
     let next: number | null = null;
     const move = (e: PointerEvent) => {
       if (next === null && Math.abs(e.clientX - origin) < 3) return;
-      next = clamp(start + e.clientX - origin);
-      parent?.style.setProperty(property, `${next}px`);
+      next = clamp(start + sign * (e.clientX - origin));
+      element?.style.setProperty(property, `${next}px`);
     };
     const end = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('lostpointercapture', end);
-      parent?.removeAttribute('data-resizing');
+      document.documentElement.removeAttribute('data-resizing');
       if (next !== null) return commit(next);
       const now = performance.now();
       if (now - lastTap.current < 400) {
         lastTap.current = -Infinity;
-        commit(initial);
+        commit(null);
       } else lastTap.current = now;
     };
     handle.setPointerCapture(event.pointerId);
-    parent?.setAttribute('data-resizing', '');
+    document.documentElement.setAttribute('data-resizing', '');
     handle.addEventListener('pointermove', move);
     handle.addEventListener('lostpointercapture', end);
   };
+  const width = saved ?? measured ?? min;
   const key = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? 48 : 16;
-    const next = ({ ArrowLeft: width - step, ArrowRight: width + step, Home: min, End: max, Enter: initial } as Record<string, number>)[event.key];
-    if (next === undefined) return;
+    const step = (event.shiftKey ? 48 : 16) * sign;
+    const keys: Record<string, number | null> = { ArrowLeft: width - step, ArrowRight: width + step, Home: min, End: max, Enter: null };
+    if (!(event.key in keys)) return;
     event.preventDefault();
-    commit(next);
+    commit(keys[event.key]);
   };
-  return <div ref={ref} className={`resize-handle ${className}`} role="separator" aria-orientation="vertical" aria-label={label}
+  return <div ref={ref} className={`resize-handle ${className}`} data-edge={edge} role="separator" aria-orientation="vertical" aria-label={label}
     aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0} title={`${label}：拖曳調整，雙擊還原`}
     onPointerDown={drag} onKeyDown={key} />;
 }

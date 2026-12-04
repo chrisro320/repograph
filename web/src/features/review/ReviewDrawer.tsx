@@ -1,27 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import type { AssetMeta, TaxNode } from '@contract';
-import { Archive, Check, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
-import { useMeta, useRead, useReview } from '../../api/hooks';
+import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
+import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { statuses } from '../../shared/format';
-import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { RefSection } from '../../shared/RefSection';
 import { Failure } from '../../shared/ui';
-import { actions } from './catalog';
+import { actions, hasReviewDetails } from './catalog';
 import type { StampAction } from './catalog';
 import { ReviewBasket } from './ReviewBasket';
 import { ReviewFeedback } from './ReviewFeedback';
 import { ReviewFields } from './ReviewFields';
 import { ReviewMedia } from './ReviewMedia';
-import { ReviewSuggestion } from './ReviewSuggestion';
+import { ReviewClassification, useReviewSuggestion } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
 
 interface ReviewDrawerProps {
   path: string;
   writable: boolean;
+  expanded: boolean;
+  onExpand: (expanded: boolean) => void;
+  navigation: { previous: boolean; next: boolean; find: (direction: -1 | 1) => Promise<(() => void) | null>; retry: () => void };
   onClose: () => void;
   onSaved: (path: string, meta: AssetMeta, revision: string, stamped: boolean) => void;
 }
@@ -30,9 +32,18 @@ const stampIcons = { approved: Check, rejected: RotateCcw, archived: Archive, in
 const stampActions = Object.keys(actions) as StampAction[];
 const tabs = ['review', 'refs'] as const;
 const emptyTaxonomy: TaxNode[] = [];
-const categorySources = { rule: '依規則判定', agent: 'Agent 建議已接受', human: '人工設定' };
+function ReviewMore({ automatic, children }: { automatic: boolean; children: ReactNode }) {
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const open = choice ?? automatic;
+  return <details className="review-more" open={open} onToggle={event => {
+    if (event.currentTarget.open !== open) setChoice(event.currentTarget.open);
+  }}>
+    <summary>更多 <ChevronDown size={15} aria-hidden="true" /></summary>
+    {children}
+  </details>;
+}
 
-export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerProps) {
+export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, onClose, onSaved }: ReviewDrawerProps) {
   const { resource, retry } = useReview(path);
   const { meta } = useMeta();
   const { resource: taxonomy, retry: retryTaxonomy } = useRead('taxonomy', []);
@@ -43,21 +54,26 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
   const asset = observed?.asset;
   const editor = useReviewEditor(path, observed, writable, reviewFields, onSaved);
   const { copy } = editor;
-  const [suggestionWriting, setSuggestionWriting] = useState(false);
-  const locked = editor.locked || suggestionWriting;
+  const suggestion = useReviewSuggestion(path, copy?.revision);
+  const previewBusy = useRef(false);
+  const [stepping, setStepping] = useState(false);
+  const [stepError, setStepError] = useState('');
+  const locked = editor.locked || suggestion.writing || stepping;
+  const categoryLocked = locked || taxonomy.state !== 'ready';
+  const canAccept = !!asset?.suggestion && !categoryLocked && !editor.dirty;
   const [tab, setTab] = useState<(typeof tabs)[number]>('review');
   const [question, setQuestion] = useState<'close' | 'busy' | null>(null);
   const closeTarget = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const origin = document.activeElement;
-    heading.current?.focus();
+    if (!heading.current?.closest('.asset-review')?.querySelector('dialog[open]')) heading.current?.focus();
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [path]);
   function requestClose() {
-    if (editor.pending || suggestionWriting || editor.dirty) {
+    if (editor.pending || suggestion.writing || editor.dirty) {
       closeTarget.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setQuestion(editor.pending || suggestionWriting ? 'busy' : 'close');
+      setQuestion(editor.pending || suggestion.writing ? 'busy' : 'close');
     } else onClose();
   }
   function keepOpen() {
@@ -70,46 +86,90 @@ export function ReviewDrawer({ path, writable, onClose, onSaved }: ReviewDrawerP
       requestClose();
     }
   }
+  async function previewStep(direction: -1 | 1, accept = false) {
+    if (previewBusy.current || editor.pending || suggestion.writing || editor.dirty) return;
+    previewBusy.current = true;
+    setStepError('');
+    const snapshot = window.location.hash;
+    try {
+      // In a suggestion-filtered gallery a successful write removes this item and invalidates page offsets.
+      // Resolve the next matching path before writing, then navigate only after the server accepts.
+      const mayStep = direction === -1 ? navigation.previous : navigation.next;
+      if (mayStep) setStepping(true);
+      const go = mayStep ? await navigation.find(direction) : null;
+      setStepping(false);
+      if (window.location.hash === snapshot && (!accept || await suggestion.write('accept'))) go?.();
+    } catch (error) {
+      setStepError(errorMessage(error));
+    } finally {
+      previewBusy.current = false;
+      setStepping(false);
+    }
+  }
+  const accept = () => {
+    if (!canAccept) return;
+    if (expanded) void previewStep(1, true); else void suggestion.write('accept');
+  };
   const status = copy?.status ?? asset?.status;
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
+  const feedback = <ReviewFeedback editor={editor} reviewFields={reviewFields} />;
+  const classification = asset && copy && <ReviewClassification asset={asset}
+    category={copy.base.category ?? (asset.category_source === 'rule' ? asset.category : null)}
+    stored={copy.base.category !== null || copy.draft.category !== null} nodes={categories} maxLeaf={maxLeaf}
+    compact={expanded} disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
+    accept={accept} dismiss={() => { if (!categoryLocked && !editor.dirty) void suggestion.write('dismiss'); }}
+    change={category => {
+      if (categoryLocked) return;
+      if (!asset.suggestion) void editor.save('category', category);
+      else if (!editor.dirty) void suggestion.write('replace', category);
+    }} />;
+  const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
   return <Panel className="asset-review" label="素材審閱">
     <div onKeyDown={handleKeys}>
       <div ref={heading} tabIndex={-1}><PanelHeading kicker="工作台 / 素材審閱" onClose={requestClose}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
       <code className="panel-path">{path}</code>
-      {asset && <p className="review-classification">類別 · {categoryPath(indexCategories(categories), asset.category)}
-        {asset.category_source && <span> · {categorySources[asset.category_source]}</span>}
-        {asset.category_unknown && <span role="note"> · 已不在目前的類別樹</span>}</p>}
-      {editor.readOnly && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
-      {resource.state === 'loading' && <Loading>讀取素材…</Loading>}
-      {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
+      {editor.readOnly && !expanded && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
       {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
+      {asset || expanded ? <ReviewMedia path={path} asset={asset} stamp={stamped} expanded={expanded} onExpand={open => {
+        if (!open && (editor.pending || suggestion.writing)) return;
+        if (!open) setStepError('');
+        onExpand(open);
+      }} fallback={fallback} previous={navigation.previous} next={navigation.next}
+        navigationLocked={editor.pending || suggestion.writing || stepping || editor.dirty}
+        step={direction => void previewStep(direction)} accept={canAccept ? accept : undefined}
+        classification={expanded && classification} feedback={expanded && feedback}
+        readOnly={editor.readOnly} dirty={editor.dirty} stepping={stepping} stepError={stepError} retryStep={() => {
+          setStepError('');
+          navigation.retry();
+        }} /> : fallback}
+      {!expanded && classification}
       {copy && <>
-        {asset && <ReviewMedia asset={asset} stamp={stamped} />}
-        {asset?.suggestion && <ReviewSuggestion path={path} revision={copy.revision} suggestion={asset.suggestion} nodes={categories} maxLeaf={maxLeaf}
-          disabled={editor.locked} dirty={editor.dirty} writing={suggestionWriting} setWriting={setSuggestionWriting} />}
-        {/* Cleanup sits above the tabs: it is reachable while checking 使用位置, not only from the review form. */}
-        <ReviewBasket reason={editor.basketReason} disabled={locked} inBasket={copy.base.cleanup === 'to_clean'} readOnly={editor.readOnly} add={() => void editor.save('basket')} />
+        {!expanded && feedback}
         <div className="panel-tabs" role="group" aria-label="素材檢視方式">
           {tabs.map(id => <button type="button" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id}
             onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
         </div>
-        <ReviewFeedback editor={editor} reviewFields={reviewFields} />
-        {tab === 'review' ? <div className="review-sheet" data-review="sheet">
-          <section className="review-states" aria-label="審閱狀態">
-            <div className="review-section-head"><h3>審閱狀態</h3>
-              <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{statuses[copy.status]}</Tag>
-            </div>
-            <div className="review-status-actions">{stampActions.map(action => {
-              const Icon = stampIcons[action];
-              return <Button data-review={action} key={action} className={`review-action action-${action}`} disabled={locked}
-                aria-pressed={copy.status === action} onClick={() => void editor.save(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
-            })}</div>
-          </section>
-          <ReviewFields fields={copy.draft} tagInput={copy.tagInput} inferredCategory={asset?.category_source === 'rule' ? asset.category : null}
-            storedCategory={copy.base.category}
-            categories={categories} maxLeaf={maxLeaf} reviewFields={reviewFields} inBasket={copy.base.cleanup === 'to_clean'}
-            disabled={locked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
-        </div> : asset && <div className="panel-section" data-review="refs">
+        {tab === 'review' ? <ReviewMore automatic={hasReviewDetails(copy.status, copy.base)}>
+          <div className="review-sheet" data-review="sheet">
+            <section className="review-states" aria-label="審閱狀態">
+              <div className="review-section-head"><h3>審閱狀態</h3>
+                <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{statuses[copy.status]}</Tag>
+              </div>
+              <div className="review-status-actions">{stampActions.map(action => {
+                const Icon = stampIcons[action];
+                return <Button data-review={action} key={action} className={`review-action action-${action}`} disabled={locked}
+                  aria-pressed={copy.status === action} onClick={() => void editor.save(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
+              })}</div>
+            </section>
+            <ReviewBasket value={copy.draft.cleanup} reason={editor.basketReason} disabled={locked}
+              inBasket={copy.base.cleanup === 'to_clean'} readOnly={editor.readOnly} change={cleanup => {
+                if (cleanup === 'to_clean' && copy.base.cleanup !== 'to_clean') void editor.save('basket');
+                else editor.edit({ ...copy.draft, cleanup }, copy.tagInput);
+              }} />
+            <ReviewFields fields={copy.draft} tagInput={copy.tagInput} reviewFields={reviewFields}
+              disabled={locked} dirty={editor.metadataDirty} edit={editor.edit} save={() => void editor.save('fields')} />
+          </div>
+        </ReviewMore> : asset && <div className="panel-section" data-review="refs">
           <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
         </div>}
       </>}

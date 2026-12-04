@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { MouseEventHandler } from 'react';
-import { AudioLines, Box, Check, FileImage, FilePlus2, Film, Layers3, Link2, Lock } from 'lucide-react';
+import { AudioLines, Box, Check, Expand, FileImage, FilePlus2, Film, Layers3, Link2, Lock } from 'lucide-react';
 import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@contract';
 import { Stamp } from '../../design/ui';
 import { bytes } from '../../shared/format';
@@ -27,8 +27,8 @@ function CategoryBadge({ categories, category, suggested, unknown }: {
   </span>;
 }
 
-export function AssetPlate({ asset, stamp, navigation, choice, categories, reviewFields }: {
-  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; choice: Choice | null; categories: CategoryIndex; reviewFields: ReviewField[];
+export function AssetPlate({ asset, stamp, navigation, previewHref, choice, categories, reviewFields }: {
+  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; previewHref: string; choice: Choice | null; categories: CategoryIndex; reviewFields: ReviewField[];
 }) {
   const id = useId();
   const reason = asset.protect.length ? `受保護：${protectionText(asset.protect, reviewFields)}` : null;
@@ -74,6 +74,8 @@ export function AssetPlate({ asset, stamp, navigation, choice, categories, revie
         }
       }}>{body}</button> : <a className="plate-link" href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}
         aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
+    {!choice && <a className="plate-expand icon-button" href={previewHref} onClick={navigation.rememberOrigin}
+      title="放大預覽" aria-label={`放大預覽 ${asset.name}`}><Expand size={15} aria-hidden="true" /></a>}
   </article>;
 }
 

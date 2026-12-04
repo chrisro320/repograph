@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ComponentType, CSSProperties, MouseEvent } from 'react';
 import { ArrowRight, Bookmark, CheckCheck, ChevronDown, FilePlus2, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
-import type { AssetMeta, AssetPage, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
-import { useRead } from '../../api/hooks';
+import type { AssetItem, AssetMeta, AssetPage, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
+import { useAssetPages, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { ContactImage } from '../../shared/previews';
-import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, ResizeHandle } from '../../design/ui';
+import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
@@ -20,15 +20,33 @@ import { GallerySuggestions } from './GallerySuggestions';
 import { galleryUrl, navigateFilters } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, filterKeys, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
 import type { OrphanClass } from './galleryQuery';
+import { matchesGroup, onlyPlans } from './gallerySelection';
 import './gallery.css';
 
 const emptyZones: ZoneSummary[] = [];
 const emptyCategories: TaxNode[] = [];
 const clearFilters = Object.fromEntries(filterKeys.map(key => [key, null]));
 const wholeGallery = new URLSearchParams();
+const emptyAssets: AssetItem[] = [];
+const emptyPage = { items: emptyAssets, total: 0 };
+
+interface PreviewNavigation {
+  previous: boolean;
+  next: boolean;
+  find: (direction: -1 | 1) => Promise<(() => void) | null>;
+  retry: () => void;
+}
+
+interface StepRequest {
+  direction: -1 | 1;
+  snapshot: string;
+  resolve: (go: (() => void) | null) => void;
+  reject: (error: unknown) => void;
+}
 
 export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; params: URLSearchParams;
-  review: ComponentType<{ path: string; writable: boolean; onClose: () => void; onSaved: (path: string, value: AssetMeta, revision: string, stamped: boolean) => void }>;
+  review: ComponentType<{ path: string; writable: boolean; expanded: boolean; onClose: () => void; onExpand: (expanded: boolean) => void;
+    navigation: PreviewNavigation; onSaved: (path: string, value: AssetMeta, revision: string, stamped: boolean) => void }>;
 }) {
   const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '型錄無法寫入' : null;
   const writable = accessIssue === null;
@@ -80,13 +98,59 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const group = params.get('orphan');
   const orphanClass = showOrphans && (group === 'silent' || group === 'indirect') ? group : null;
   const selected = params.get('path') || '';
+  const expanded = !!selected && params.get('preview') === '1';
   const planId = params.get('plan') || '';
   const plan = planId ? catalog?.items.find(item => item.id === planId) : null;
   const drawer = !!(selected || planId);
   const plans = useMemo(() => filteredPlans(catalog?.items ?? [], query, zones), [catalog, query, zones]);
-  const assetUrl = (path: string) => galleryUrl(params, { path, plan: null });
-  const planUrl = (id: string) => galleryUrl(params, { plan: id, path: null });
-  const close = () => navigateFilters({ path: null, plan: null });
+  const assetUrl = (path: string, preview = false) => galleryUrl(params, { path, plan: null, preview: preview ? '1' : null });
+  const planUrl = (id: string) => galleryUrl(params, { plan: id, path: null, preview: null });
+  const close = () => navigateFilters({ path: null, plan: null, preview: null });
+  const plannedOnly = onlyPlans(query);
+  const pages = useAssetPages(plannedOnly || (orphanClass && !orphans) ? null : query);
+  const { resource, hasNext, loadingNext, errorNext, more, retry } = pages;
+  const page = plannedOnly ? emptyPage : resource.state === 'ready' ? resource.data : null;
+  const assets = page?.items ?? emptyAssets;
+  const shown = useMemo(() => orphanClass ? assets.filter(item => matchesGroup(item.path, orphanClass, orphans?.paths ?? null)) : assets,
+    [assets, orphanClass, orphans]);
+  const selectedIndex = useMemo(() => expanded ? shown.findIndex(item => item.path === selected) : -1, [expanded, selected, shown]);
+  const previous = selectedIndex < 1 ? undefined : shown[selectedIndex - 1]?.path;
+  const next = selectedIndex < 0 ? undefined : shown[selectedIndex + 1]?.path;
+  const pendingPages = !plannedOnly && !(orphanClass && !orphans) && (hasNext || resource.state !== 'ready');
+  const [request, setRequest] = useState<StepRequest | null>(null);
+  const navigation: PreviewNavigation = {
+    previous: !!previous || (selectedIndex < 0 && pendingPages),
+    next: !!next || pendingPages,
+    retry,
+    find(direction) {
+      const { promise, resolve, reject } = Promise.withResolvers<(() => void) | null>();
+      setRequest({ direction, snapshot: window.location.hash, resolve, reject });
+      return promise;
+    },
+  };
+  useEffect(() => {
+    if (!request) return;
+    const cancel = () => {
+      request.resolve(null);
+      setRequest(current => current === request ? null : current);
+    };
+    window.addEventListener('hashchange', cancel);
+    return () => { window.removeEventListener('hashchange', cancel); request.resolve(null); };
+  }, [request]);
+  useEffect(() => {
+    if (!request) return;
+    const target = request.direction === -1 ? previous : next;
+    if (request.snapshot !== window.location.hash) request.resolve(null);
+    else if (target) request.resolve(() => navigateFilters({ path: target, plan: null, preview: '1' }, false, request.snapshot));
+    else if (resource.state === 'error') request.reject(resource.error);
+    else if (errorNext != null) request.reject(errorNext);
+    else if (!pendingPages || (request.direction === -1 && selectedIndex >= 0)) request.resolve(null);
+    else {
+      if (hasNext && !loadingNext) more();
+      return;
+    }
+    setRequest(null);
+  }, [request, previous, next, selectedIndex, resource, errorNext, pendingPages, hasNext, loadingNext, more]);
   const rememberOrigin = (event: MouseEvent<HTMLAnchorElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     setOrigin(Math.round(rect.top + Math.min(100, rect.height / 2)));
@@ -139,13 +203,12 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
       <div className="gallery-categorized">
         {taxonomy && <GalleryCategoryRail taxonomy={taxonomy} categories={categories} params={params} value={category} suggestion={query.suggestion} />}
-        {taxonomy && <ResizeHandle className="rail-resize" label="調整分類欄寬度" property="--rail-width" storageKey="repograph.gallery.rail-width"
-          initial={248} min={180} max={480} reserve={384} />}
         <div className="gallery-grid">
           <CategoryBreadcrumb value={category} suggestion={query.suggestion} categories={categories} params={params} />
           {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
           {orphanClass && !orphans ? (hygiene.resource.state === 'loading' && <Loading>讀取孤立素材分類…</Loading>) :
-            <GalleryWall key={filterKey} tools={tools} query={query} plans={plans} orphanClass={orphanClass} orphanGroups={orphans?.paths ?? null} stamp={stamp}
+            <GalleryWall key={filterKey} tools={tools} query={query} plans={plans} orphanClass={orphanClass} orphanGroups={orphans?.paths ?? null}
+              stamp={stamp} page={page} shown={shown} pages={pages}
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null}
               suggestionTools={suggestionMode
@@ -160,7 +223,8 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     <div id="gallery-bookmarks" className="asset-aside" style={{ '--review-origin-y': `${origin}px` } as CSSProperties}>
-      {selected ? <ReviewDrawer key={selected} path={selected} writable={writable} onClose={close} onSaved={onSaved} />
+      {selected ? <ReviewDrawer key={selected} path={selected} writable={writable} expanded={expanded} onClose={close}
+        onExpand={preview => navigateFilters({ preview: preview ? '1' : null }, true)} navigation={navigation} onSaved={onSaved} />
         : plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
           : planId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading>{catalog ? <Empty title="找不到這筆需求" /> : <Loading />}</Panel>
             : <ReviewShelf shelf={shelf} catalog={catalog} assetUrl={assetUrl} planUrl={planUrl} filters={params} onClose={shelfOpen ? () => setShelfOpen(false) : undefined} />}
@@ -168,7 +232,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
     {creating !== null && <CreatePlan revision={creating} writable={writable} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
       onClose={() => setCreating(null)} onSaved={item => {
         setCreating(null);
-        navigateFilters({ ...clearFilters, status: 'planned', path: null, plan: item.id });
+        navigateFilters({ ...clearFilters, status: 'planned', path: null, plan: item.id, preview: null });
       }} />}
   </div>;
 }

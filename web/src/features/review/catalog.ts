@@ -1,10 +1,10 @@
-import type { AssetDetail, AssetMeta, AssetMetaPatch, Provenance } from '@contract';
+import type { AssetDetail, AssetMeta, AssetMetaPatch, EffectiveStatus, Provenance } from '@contract';
 
 export interface Snapshot { asset: AssetDetail; revision: string }
 
 export const actions = { approved: '通過', rejected: '退修', archived: '封存', in_review: '待審', draft: '草稿' } as const;
 export type StampAction = keyof typeof actions;
-export type SaveAction = StampAction | 'fields' | 'basket';
+export type SaveAction = StampAction | 'fields' | 'basket' | 'category';
 export const isStamp = (action: SaveAction): action is StampAction => Object.hasOwn(actions, action);
 export const fieldLabels = { review_note: '審閱備註', category: '類別', tags: '標籤', cleanup: '整理標記', provenance: 'AI 溯源', fields: '專案審閱欄位' } as const;
 export type Field = keyof typeof fieldLabels;
@@ -22,6 +22,11 @@ export const cleanupLabels = { to_clean: '待清理', to_archive: '待封存' } 
 export function fieldsOf(meta: AssetMeta | null): Fields {
   return { review_note: meta?.review_note ?? '', category: meta?.category ?? null, tags: meta?.tags ?? [],
     cleanup: meta?.cleanup ?? null, provenance: meta?.provenance ?? null, fields: meta?.fields ?? {} };
+}
+
+export function hasReviewDetails(status: EffectiveStatus, fields: Fields) {
+  return status !== 'unreviewed' || fields.review_note !== '' || fields.tags.length > 0 || fields.cleanup !== null ||
+    fields.provenance !== null || Object.values(fields.fields).some(Boolean);
 }
 
 export function withPendingTags(fields: Fields, input: string): Fields {
@@ -94,7 +99,8 @@ export function reconcile(base: Fields, mine: Fields, latest: Fields) {
 // Independent actions never submit unrelated edits from the working copy.
 export function reviewPatch(action: SaveAction, base: Fields, draft: Fields): AssetMetaPatch {
   if (action === 'basket') return { cleanup: 'to_clean' };
+  if (action === 'category') return base.category === draft.category ? {} : { category: draft.category };
   if (action !== 'fields') return { status: action };
-  const { fields, ...patch } = changes(base, draft);
+  const { category: _category, fields, ...patch } = changes(base, draft);
   return fields ? { ...patch, fields: reviewFieldChanges(base.fields, fields) } : patch;
 }

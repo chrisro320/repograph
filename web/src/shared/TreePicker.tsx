@@ -15,6 +15,7 @@ interface Props {
   onChange: (value: string | null) => void;
   disabled?: boolean;
   clearable?: boolean;
+  clearLabel?: string;
   filter?: { none?: number; suggested: number; bySuggestion?: boolean };
   placeholder?: string;
   inlineSearch?: boolean;
@@ -38,7 +39,7 @@ export function CategoryCounts({ node, count, maxLeaf, parenthesized, showSugges
   </span>;
 }
 
-export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, filter, placeholder = all.label, inlineSearch }: Props) {
+export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, clearLabel, filter, placeholder = all.label, inlineSearch }: Props) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -56,7 +57,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     { id: UNCATEGORIZED, label: filter.bySuggestion ? '未提出類別變更' : '未分類', count: filter.none, depth: 0, parent: null },
     { id: SUGGESTED, label: '待確認建議', count: filter.suggested, depth: 0, parent: null },
   ] : [];
-  const { head, tail, rows } = pickerOptions(branch, needle, clearable ? all : null, shortcuts);
+  const { head, tail, rows } = pickerOptions(branch, needle, clearable ? (clearLabel ? { ...all, label: clearLabel } : all) : null, shortcuts);
   const firstMatch = needle ? branch.find(row => row.label.toLocaleLowerCase().includes(needle) || row.id.toLocaleLowerCase().includes(needle)) : null;
   const activeId = rows.some(row => row.id === active) ? active : firstMatch?.id ?? rows[0]?.id;
   const rowId = (row: string) => `${id}-${encodeURIComponent(row)}`;

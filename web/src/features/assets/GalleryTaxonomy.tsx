@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Taxonomy } from '@contract';
+import { ResizeHandle } from '../../design/ui';
 import { CategoryCounts, TreePicker } from '../../shared/TreePicker';
 import { categoryRows, SUGGESTED, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
@@ -46,6 +47,8 @@ export function GalleryCategoryRail({ taxonomy, categories, params, value, sugge
     <span className="category-rail-label" title={label}>{label}</span>
     <span className={id === SUGGESTED ? 'category-rail-pending' : 'category-rail-confirmed'}><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span></a>;
   return <nav className="category-rail" aria-labelledby={title}>
+    <ResizeHandle edge="end" scope="parent" property="--rail-width" storageKey="repograph.gallery.rail-width"
+      min={180} max={480} reserve={384} label="調整分類欄寬度" />
     <h2 id={title}>依類別瀏覽</h2>
     {taxonomy.assets.length > 0 && <GalleryCategoryPicker taxonomy={taxonomy} params={params} value={value} suggestion={suggestion} inRail />}
     <div className="category-rail-tree">

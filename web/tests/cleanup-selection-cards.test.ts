@@ -26,6 +26,7 @@ const plan: PlannedItem = { id: 'pl-10203040', title: '夜間渡口', status: 'p
   fulfilled: true, used_in_hint: '', prompt_brief: '', priority: 'normal', note: '', created_at: '2026-12-03', updated_at: '2026-12-03' };
 const unexpected = () => assert.fail('rendering must not write or navigate');
 const navigation = { href: '#/assets?path=art%2Fhero.png', current: false, rememberOrigin: unexpected };
+const previewHref = `${navigation.href}&preview=1`;
 
 function bar(state: SelectionState, readonlyReason: string | null = null) {
   return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, reviewFields,
@@ -33,7 +34,7 @@ function bar(state: SelectionState, readonlyReason: string | null = null) {
 }
 
 test('protected media always expose every reason and keep review links only in browsing mode', () => {
-  const make = (picked: boolean | null) => renderToStaticMarkup(createElement(AssetPlate, { asset, navigation, stamp: null, categories, reviewFields,
+  const make = (picked: boolean | null) => renderToStaticMarkup(createElement(AssetPlate, { asset, navigation, previewHref, stamp: null, categories, reviewFields,
     choice: picked === null ? null : { picked, disabled: false, toggle: unexpected } }));
   for (const html of [make(null), make(false), make(true)]) {
     assert.match(html, /data-selection="lock"/);
@@ -44,11 +45,12 @@ test('protected media always expose every reason and keep review links only in b
     assert.match(html, /<img\b/);
   }
   assert.match(make(null), /<a [^>]*href="#\/assets\?path=/);
+  assert.match(make(null), /class="plate-expand icon-button" href="#\/assets\?path=art%2Fhero.png&amp;preview=1"/);
   assert.doesNotMatch(make(null), /aria-pressed=/);
   assert.match(make(true), /<button [^>]*data-select-path="art\/hero.png"[^>]*aria-pressed="true"/);
   assert.match(make(false), /aria-pressed="false"/);
   assert.doesNotMatch(make(false), /<a\b/);
-  assert.doesNotMatch(renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, protect: [] }, navigation, choice: null, stamp: null, categories, reviewFields })), /data-selection="lock"/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, protect: [] }, navigation, previewHref, choice: null, stamp: null, categories, reviewFields })), /data-selection="lock"/);
 });
 
 test('media cards distinguish rule results, different proposals, missing categories, and vision review', () => {
@@ -59,7 +61,7 @@ test('media cards distinguish rule results, different proposals, missing categor
   const suggestion = { category: 'building/tower', tags: [], maturity: null, needs_vision: true, reason: '待看圖',
     confidence: 0.6, by: '人員', at: '2026-12-03T12:00:00Z' };
   const render = (value: AssetItem) => renderToStaticMarkup(createElement(AssetPlate, {
-    asset: value, navigation, stamp: null, choice: null, categories: labels, reviewFields,
+    asset: value, navigation, previewHref, stamp: null, choice: null, categories: labels, reviewFields,
   }));
   const proposedOnly = render({ ...asset, suggestion });
   assert.equal((proposedOnly.match(/class="plate-category(?:[" ])/g) ?? []).length, 1);

@@ -37,8 +37,8 @@
   --space-7: 40px;
   --radius: 3px;
   --header-height: 62px;
-  --navigation: 196px;
-  --drawer: clamp(300px, 25.7vw, 404px);
+  --navigation: var(--navigation-user, 196px);
+  --drawer: var(--drawer-user, clamp(300px, 25.7vw, 404px));
   --gutter: clamp(22px, 3.25vw, 54px);
   --ease: cubic-bezier(.2,.85,.28,1);
   --quick: 120ms;

@@ -1,20 +1,14 @@
 import { ChevronDown, Plus, X } from 'lucide-react';
-import type { Cleanup, Provenance, ReviewField, TaxNode } from '@contract';
+import type { Provenance, ReviewField } from '@contract';
 import { Button } from '../../design/ui';
-import { TreePicker } from '../../shared/TreePicker';
-import { cleanupLabels, emptyProvenance, fieldLabels, provenanceLabels, withPendingTags } from './catalog';
+import { emptyProvenance, fieldLabels, provenanceLabels, withPendingTags } from './catalog';
 import type { Fields } from './catalog';
 
 interface Props {
   fields: Fields;
   tagInput: string;
-  inferredCategory: string | null;
-  storedCategory: string | null;
-  categories: TaxNode[];
-  maxLeaf: number | null;
   reviewFields: ReviewField[];
   disabled: boolean;
-  inBasket: boolean;
   dirty: boolean;
   edit: (fields: Fields, tagInput: string) => void;
   save: () => void;
@@ -36,7 +30,7 @@ function ProvenanceInputs({ value, change }: { value: Provenance | null; change:
   </details>;
 }
 
-export function ReviewFields({ fields, tagInput, inferredCategory, storedCategory, categories, maxLeaf, reviewFields, disabled, dirty, inBasket, edit, save }: Props) {
+export function ReviewFields({ fields, tagInput, reviewFields, disabled, dirty, edit, save }: Props) {
   const addTags = () => edit(withPendingTags(fields, tagInput), '');
   const changeReviewField = (id: string, value: boolean | string) => {
     const next = { ...fields.fields };
@@ -50,22 +44,6 @@ export function ReviewFields({ fields, tagInput, inferredCategory, storedCategor
         <textarea rows={3} data-review="review_note" placeholder="寫下判斷依據、修改方向或交付要求…" value={fields.review_note}
           onChange={e => edit({ ...fields, review_note: e.target.value }, tagInput)} />
       </label>
-      <div className="review-field-row">
-        <div className="review-field"><span>{fieldLabels.category}</span>
-          <TreePicker label="審閱類別" nodes={categories} maxLeaf={maxLeaf} value={fields.category ?? inferredCategory}
-            disabled={disabled} clearable={fields.category !== null} placeholder="未分類"
-            onChange={category => edit({ ...fields, category }, tagInput)} />
-          {storedCategory !== null && <small>{fields.category === null
-            ? '儲存後會改回依規則判定；沒有符合的規則時為未分類。'
-            : '清除已設定的類別後，會由規則接手判定。'}</small>}
-        </div>
-        <label className="review-field">{fieldLabels.cleanup}
-          <select data-review="cleanup" value={fields.cleanup ?? ''} onChange={e => edit({ ...fields, cleanup: (e.target.value || null) as Cleanup | null }, tagInput)}>
-            <option value="">不標記</option>
-            {inBasket && <option value="to_clean">已在清理籃</option>}<option value="to_archive">{cleanupLabels.to_archive}</option>
-          </select>
-        </label>
-      </div>
       <label className="review-field">{fieldLabels.tags}
         <input data-review="tags" value={tagInput} type="text" placeholder="輸入標籤，以逗號分隔" onChange={e => edit(fields, e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addTags(); } }} />

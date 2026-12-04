@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ListChecks, LoaderCircle, X } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField } from '@contract';
-import { useAssetPages, useMeta } from '../../api/hooks';
+import { useMeta } from '../../api/hooks';
+import type { Resource } from '../../api/hooks';
 import { api } from '../../api';
 import type { AssetQuery } from '../../api';
 import { Empty, Loading } from '../../design/ui';
@@ -16,23 +17,21 @@ import type { OrphanClass } from './galleryQuery';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp } from './GalleryPlates';
-import { GallerySelection, matchesGroup, onlyPlans, watchSelectionScope } from './gallerySelection';
+import { GallerySelection, watchSelectionScope } from './gallerySelection';
 import type { OrphanGroups } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
 
-const empty = { items: [] as AssetItem[], total: 0 };
-
 export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
-  categories, reviewFields, tools, suggestionTools, tagClearHref }: {
+  categories, reviewFields, tools, suggestionTools, tagClearHref, page, shown, pages }: {
   tools: ReactNode; suggestionTools: ReactNode; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   tagClearHref: string | null;
   query: AssetQuery; plans: PlannedItem[]; orphanClass: OrphanClass | null; orphanGroups: OrphanGroups;
-  stamp: CardStamp | null; selected: string; assetUrl: (path: string) => string; planUrl: (id: string) => string;
+  stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean) => string; planUrl: (id: string) => string;
+  page: { total: number } | null; shown: AssetItem[];
+  pages: { resource: Resource<unknown>; hasNext: boolean; loadingNext: boolean; errorNext: unknown; more: () => void; retry: () => void };
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const plannedOnly = onlyPlans(query);
-  const { resource, hasNext, loadingNext, errorNext, more, retry } = useAssetPages(plannedOnly ? null : query);
-  const page = plannedOnly ? empty : resource.state === 'ready' ? resource.data : null;
+  const { resource, hasNext, loadingNext, errorNext, more, retry } = pages;
   const { generation, meta, refresh } = useMeta();
   const [selection] = useState(() => new GallerySelection(api, () => window.location.hash));
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
@@ -58,8 +57,6 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     return () => observer.disconnect();
   }, []);
 
-  const assets = page?.items ?? empty.items;
-  const shown = useMemo(() => orphanClass ? assets.filter(item => matchesGroup(item.path, orphanClass, orphanGroups)) : assets, [assets, orphanClass, orphanGroups]);
   // Planned work is a separate catalogue, with no file size/inbound sort keys. Its plates follow the files.
   const showPlans = !hasNext && page !== null;
   const plates = shown.length + (showPlans ? plans.length : 0);
@@ -106,6 +103,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
               const asset = shown[i];
               if (asset) return <AssetPlate key={asset.path} asset={asset} stamp={stamp} categories={categories} reviewFields={reviewFields}
                 navigation={{ href: assetUrl(asset.path), current: selected === asset.path, rememberOrigin }}
+                previewHref={assetUrl(asset.path, true)}
                 choice={state.draft ? { picked: state.draft.paths.has(asset.path), disabled: !!state.working,
                   toggle: range => selection.toggle(shown, i, range) } : null} />;
               const plan = plans[i - shown.length];

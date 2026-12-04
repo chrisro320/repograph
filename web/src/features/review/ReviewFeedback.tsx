@@ -65,12 +65,14 @@ export function ReviewFeedback({ editor, reviewFields }: { editor: ReviewEditor;
   }
   if (notice?.kind === 'failed') return <div className="review-feedback review-warning" data-review="write-error" role="alert" ref={box} tabIndex={-1}>
     <h3>未能{actionName(notice.action)}</h3><p>{notice.error} 草稿已保留。</p>
-    <Button data-review="retry" disabled={editor.locked || (notice.action === 'fields' && !editor.dirty) || (notice.action === 'basket' && !!editor.basketReason)}
+    <Button data-review="retry" disabled={editor.locked || (notice.action === 'fields' && !editor.metadataDirty) ||
+      (notice.action === 'category' && copy?.draft.category === copy?.base.category) || (notice.action === 'basket' && !!editor.basketReason)}
       onClick={() => void editor.save(notice.action)}>重試{actionName(notice.action)}</Button>
   </div>;
   if (notice?.kind === 'reviewed') return <p className="review-feedback" role="status">已確認最新圖錄。{notice.action ? `如仍需變更，請再按「${actionName(notice.action)}」。` : '可繼續編輯或選擇新的審閱狀態。'}</p>;
   if (notice?.kind === 'saved') return <p className="review-feedback review-success" role="status" data-review="saved">
-    {notice.action && isStamp(notice.action) ? `已標記為「${actions[notice.action]}」。` : notice.action === 'basket' ? '已加入清理籃，檔案仍在原處。' : '審閱資料已儲存。'}
+    {notice.action && isStamp(notice.action) ? `已標記為「${actions[notice.action]}」。` : notice.action === 'basket' ? '已加入清理籃，檔案仍在原處。'
+      : notice.action === 'category' ? '類別已儲存。' : '審閱資料已儲存。'}
     {editor.dirty && '其他修改尚未儲存。'}
   </p>;
   return null;

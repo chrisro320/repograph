@@ -29,7 +29,14 @@
 .asset-review .review-stage .review-stamp { pointer-events: none; }
 .asset-review .review-media-error { font-size: var(--xs); color: var(--accent); }
 .asset-review .panel-tabs { margin-block-start: var(--space-4); }
-.asset-review .review-sheet { display: grid; gap: var(--space-5); margin-block-start: var(--space-4); }
+.asset-review .review-more { margin-block-start: var(--space-3); }
+.asset-review .review-more > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding-block: var(--space-2); color: var(--muted); font-size: var(--sm); font-weight: 650; list-style: none; cursor: pointer;
+}
+.asset-review .review-more > summary::-webkit-details-marker { display: none; }
+.asset-review .review-more[open] > summary svg { transform: rotate(180deg); }
+.asset-review .review-sheet { display: grid; gap: var(--space-4); padding-block: var(--space-2); }
 .asset-review .review-section-head, .asset-review .review-save-row, .asset-review .review-provenance summary {
   display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2);
 }
@@ -54,8 +61,7 @@
 }
 .asset-review .review-field textarea { resize: vertical; }
 .asset-review .review-field :is(input, textarea)::placeholder { color: var(--subtle); font-size: var(--sm); }
-.asset-review .review-form :is(input, textarea, select):disabled { color: var(--muted); background: var(--wash); cursor: not-allowed; }
-.asset-review .review-field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); gap: var(--space-2); align-items: start; }
+.asset-review .review-field :is(input, textarea, select):disabled { color: var(--muted); background: var(--wash); cursor: not-allowed; }
 .asset-review .review-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .asset-review .review-tags:empty { display: none; }
 .asset-review .review-tag { display: inline-flex; align-items: center; gap: var(--space-1); max-inline-size: 100%;
@@ -71,11 +77,10 @@
 .asset-review .review-check input { accent-color: var(--accent); }
 .asset-review .review-save-row { align-items: center; }
 .asset-review .review-save-row small, .asset-review .review-field small { color: var(--subtle); font-size: var(--xs); }
-.asset-review .review-basket { display: grid; justify-items: start; gap: var(--space-2); margin-block-start: var(--space-4); border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
+.asset-review .review-basket { display: grid; gap: var(--space-1); }
 .asset-review .review-action:disabled { color: var(--muted); border-color: var(--line); }
-.asset-review .review-basket h3 { font-size: var(--body); }
 .asset-review .review-basket p { color: var(--muted); font-size: var(--sm); }
-.asset-review .review-basket .arrow-link { font-size: var(--sm); }
+.asset-review .review-basket .arrow-link { justify-self: start; font-size: var(--sm); }
 .asset-review .review-feedback { padding: var(--space-3); margin-block-start: var(--space-3); border-inline-start: 2px solid var(--line-strong); background: var(--wash); font-size: var(--sm); overflow-wrap: anywhere; }
 .asset-review .review-feedback h3 { display: flex; align-items: center; gap: var(--space-2); }
 .asset-review .review-feedback :is(p, .button, .review-compare) { margin-block-start: var(--space-2); }
@@ -90,16 +95,28 @@
 .asset-review .review-compare-record dd { margin-block-end: var(--space-1); }
 .asset-review .review-value ul { padding-inline-start: var(--space-4); }
 .asset-review .review-close-question > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-4); }
-.asset-review .dialog:has(.review-lightbox) { inline-size: min(1180px, calc(100% - 28px)); max-block-size: 92dvh; }
-.asset-review .review-lightbox { display: grid; min-inline-size: 0; gap: var(--space-3); }
+.asset-review .dialog:has(.review-lightbox) { inline-size: min(1180px, calc(100% - 28px)); max-block-size: 94dvh; }
+.asset-review .review-lightbox { display: grid; min-inline-size: 0; gap: var(--space-2); }
+.asset-review .review-lightbox:focus { outline: none; }
+.asset-review .review-lightbox-media { display: grid; place-items: center; min-block-size: min(30dvh, 220px); background: var(--wash); }
 .asset-review .review-lightbox :is(.review-original, video, .model-preview) {
-  display: block; inline-size: 100%; block-size: min(66dvh, 780px); max-block-size: none;
-  object-fit: contain; background: var(--wash);
+  /* Reserve room for the nav row and the classification block so the judgment stays visible without scrolling. */
+  display: block; inline-size: 100%; block-size: clamp(140px, calc(94dvh - 364px), 780px);
+  max-block-size: none; object-fit: contain;
 }
-.asset-review .review-lightbox footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.asset-review .review-lightbox footer code { overflow-wrap: anywhere; color: var(--muted); font-size: var(--xs); }
-.asset-review .review-lightbox footer a { font-size: var(--sm); }
-.asset-review .review-lightbox footer svg { flex-shrink: 0; }
+.asset-review .review-lightbox-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
+.asset-review .review-lightbox-nav code { overflow-wrap: anywhere; color: var(--muted); font-size: var(--xs); text-align: center; }
+.asset-review .review-lightbox-download { justify-self: end; font-size: var(--sm); }
+.asset-review .review-lightbox > small, .asset-review .review-step-error { font-size: var(--sm); }
+.asset-review .review-step-error { color: var(--accent); }
+.asset-review .review-lightbox .review-access { margin: 0; }
+.asset-review .review-lightbox .review-classification { margin: 0; padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
+.asset-review .review-lightbox .review-suggestion p { overflow: hidden; color: var(--muted); font-size: var(--sm); text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 540px) {
+  .asset-review .dialog:has(.review-lightbox) .dialog-inner { padding: var(--space-3); }
+  .asset-review .review-lightbox-nav { grid-template-columns: 1fr 1fr; }
+  .asset-review .review-lightbox-nav code { grid-column: 1 / -1; grid-row: 2; }
+}
 @media (prefers-reduced-motion: reduce) {
   .asset-review .review-stamp { animation: none; transform: none; }
 }
@@ -111,12 +128,14 @@
   color: var(--muted);
   font-size: var(--sm);
 }
-.asset-review .review-classification { margin-block-start: var(--space-2); color: var(--muted); font-size: var(--sm); overflow-wrap: anywhere; }
-.asset-review .review-classification span { color: var(--pending); }
-.asset-review .review-suggestion { display: grid; gap: var(--space-2); margin-block-start: var(--space-3); padding: var(--space-3); border: 1px dashed var(--line-strong); background: var(--wash); font-size: var(--sm); }
+.asset-review .review-classification {
+  display: grid; gap: var(--space-2); margin-block-start: var(--space-3); color: var(--ink); font-size: var(--sm); overflow-wrap: anywhere;
+}
+.asset-review .review-classification small, .asset-review .review-suggestion { color: var(--muted); }
+.asset-review .review-suggestion { display: grid; gap: var(--space-1); }
 .asset-review .review-suggestion header, .asset-review .suggestion-byline, .asset-review .suggestion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .asset-review .suggestion-byline { font-size: var(--xs); color: var(--muted); overflow-wrap: anywhere; }
 .asset-review .suggestion-byline span:last-child { border-inline-start: 1px solid var(--line-strong); padding-inline-start: var(--space-2); }
 .asset-review .review-vision { color: var(--pending); border: 1px solid currentColor; border-radius: var(--radius); padding-inline: 5px; font-size: var(--xs); }
-.asset-review .review-suggestion > small { color: var(--muted); font-size: var(--xs); }
-.asset-review .review-suggestion .review-warning { color: var(--accent); }
+.asset-review .suggestion-actions kbd { font: var(--xs) var(--font-code); }
+.asset-review .review-classification .review-warning { color: var(--accent); }

@@ -28,6 +28,7 @@ export type Notice =
 export interface ReviewEditor {
   copy: WorkingCopy | null;
   dirty: boolean;
+  metadataDirty: boolean;
   stamp: { action: StampAction; revision: string } | null;
   notice: Notice | null;
   conflict: Conflict | null;
@@ -36,7 +37,7 @@ export interface ReviewEditor {
   locked: boolean;
   basketReason: string | null;
   edit: (fields: Fields, tagInput: string) => void;
-  save: (action: SaveAction) => Promise<void>;
+  save: (action: SaveAction, category?: Fields['category']) => Promise<void>;
   refreshConflict: () => Promise<void>;
   resolve: (field: Field, useLatest: boolean) => void;
   confirm: () => void;
@@ -62,7 +63,9 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
     revision: observed.revision, status: observed.asset.status, base: initial, draft: initial, tagInput: '',
   });
   const draft = copy && withPendingTags(copy.draft, copy.tagInput);
-  const dirty = !!copy && !!draft && Object.keys(changes(copy.base, draft)).length > 0;
+  const pendingFields = copy && draft ? Object.keys(changes(copy.base, draft)) : [];
+  const dirty = pendingFields.length > 0;
+  const metadataDirty = pendingFields.some(field => field !== 'category');
   const advanced = !!(observed && local && observed.revision !== local.revision &&
     observed.revision !== local.awaitingRevision);
   const conflict = notice?.kind === 'conflict' ? notice : advanced ? { kind: 'conflict' as const, action: null } : null;
@@ -93,14 +96,21 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
     if (notice?.kind !== 'failed') setNotice(null);
   }
 
-  async function save(action: SaveAction) {
+  async function save(action: SaveAction, category?: Fields['category']) {
     if (!copy || !draft || locked || busy.current) return;
     if (action === 'basket' && copy.base.cleanup === 'to_clean') return;
-    const patch = reviewPatch(action, copy.base, draft);
+    const working = action === 'category' && category !== undefined ? { ...copy, draft: { ...copy.draft, category } } : copy;
+    const patch = reviewPatch(action, copy.base, action === 'category' ? working.draft : draft);
     if (patch.cleanup === 'to_clean' && basketReason) { setNotice({ kind: 'protected', reason: basketReason }); return; }
-    if (!Object.keys(patch).length) return;
+    if (!Object.keys(patch).length) {
+      if (working !== copy && copy.draft.category !== working.draft.category) {
+        setLocal(working);
+        setNotice(null);
+      }
+      return;
+    }
     busy.current = true;
-    setLocal(copy);
+    setLocal(working);
     setNotice({ kind: 'saving', action });
     let result;
     try {
@@ -117,7 +127,8 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
     const { item, revision } = result;
     if (alive.current) {
       const base = fieldsOf(item);
-      const next = action === 'fields' ? base : { ...base, ...changes(copy.base, copy.draft) };
+      const next = action === 'fields' ? { ...base, category: copy.draft.category } : { ...base, ...changes(working.base, working.draft) };
+      if (action === 'category') next.category = base.category;
       if (action === 'basket') next.cleanup = base.cleanup;
       setLocal({ revision, status: item.status, base, draft: next, tagInput: action === 'fields' ? '' : copy.tagInput,
         awaitingRevision: observed?.revision ?? null });
@@ -159,6 +170,7 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
     setNotice({ kind: 'reviewed', action: notice.action });
   }
 
-  return { copy, dirty, stamp, notice, conflict, pending, readOnly, locked, basketReason, edit, save, refreshConflict, resolve, confirm };
+  return { copy, dirty, metadataDirty, stamp, notice, conflict, pending, readOnly, locked, basketReason, edit, save, refreshConflict, resolve, confirm };
 }
-export const actionName = (action: SaveAction) => action === 'fields' ? '儲存資料' : action === 'basket' ? '加入清理籃' : actions[action];
+export const actionName = (action: SaveAction) => action === 'fields' ? '儲存資料' : action === 'basket' ? '加入清理籃'
+  : action === 'category' ? '儲存類別' : actions[action];
