@@ -48,7 +48,7 @@ impl Fixture {
         }
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
-        let router = repograph_server::router(r.into(), None, None, addr.port(), false).unwrap();
+        let router = repograph_server::router(r.into(), None, None, addr.port(), false, None).unwrap();
         let server = tokio::spawn(repograph_server::listen(l, router));
         Self {
             _root: root,

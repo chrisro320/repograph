@@ -3,6 +3,7 @@ import type { TaxNode } from '@contract';
 export const ALL_CATEGORIES = '';
 export const UNCATEGORIZED = '_none';
 export const SUGGESTED = '@suggested';
+export const CREATE_CATEGORY = '@create';
 export interface CategoryCrumb { id: string; label: string }
 export type CategoryIndex = ReadonlyMap<string, CategoryCrumb[]>;
 
@@ -74,8 +75,11 @@ export function categoryRows(nodes: readonly TaxNode[], needle: string, expanded
   return rows;
 }
 
-export function pickerOptions(branch: CategoryRow[], needle: string, all: CategoryRow | null, shortcuts: CategoryRow[]) {
-  if (needle) return { head: null, tail: [], rows: branch };
+export function pickerOptions(branch: CategoryRow[], needle: string, all: CategoryRow | null, shortcuts: CategoryRow[], createRow: CategoryRow | null = null) {
+  if (needle) {
+    const tail = createRow ? [createRow] : [];
+    return { head: null, tail, rows: [...branch, ...tail] };
+  }
   return { head: all, tail: shortcuts, rows: [...(all ? [all] : []), ...branch, ...shortcuts] };
 }
 

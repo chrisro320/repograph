@@ -9,6 +9,7 @@ import { catalogMethods, entries, planItem, plans } from './mock/catalog';
 import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, textFile, treeChildren } from './mock/files';
 import { hygieneState, meta, progress, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
 import { libraryMethods } from './mock/library';
+import { manageMethods } from './mock/manage';
 import { comparePath } from './mock/order';
 import { scenario } from './mock/scenario';
 import { setFacts, setOf } from './mock/setFacts';
@@ -179,6 +180,7 @@ export const api: Client = {
   ...catalogMethods,
   ...cleanupMethods,
   ...libraryMethods,
+  ...manageMethods,
   hygiene: async signal => { await waitForScan(signal); return hygiene(); },
   gitSummary: async signal => { await waitForScan(signal); return gitSummary(); },
   gitStatus: async signal => { await waitForScan(signal); return { changes: workingChanges() }; },

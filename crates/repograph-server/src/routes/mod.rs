@@ -5,6 +5,7 @@ pub(crate) mod docs;
 pub(crate) mod files;
 pub(crate) mod git;
 pub(crate) mod hygiene;
+pub(crate) mod manage;
 pub(crate) mod meta;
 pub(crate) mod overview;
 mod query;
@@ -14,16 +15,40 @@ pub(crate) mod thumbs;
 pub(crate) mod tree;
 use crate::state::Generation;
 use crate::{error::classify, state::App};
+use anyhow::Result;
 use axum::response::{IntoResponse, Response};
-use std::sync::Arc;
 /// Get the published generation, then perform synchronous core I/O and serialization away from Tokio workers.
 async fn run(
     app: App,
     work: impl FnOnce(&App, &Generation) -> anyhow::Result<Response> + Send + 'static,
 ) -> Response {
-    let result: anyhow::Result<Response> = async {
-        let i: Arc<Generation> = app.index().await?;
-        tokio::task::spawn_blocking(move || work(&app, &i)).await?
+    access(app, false, work).await
+}
+async fn access(
+    app: App,
+    exclusive: bool,
+    work: impl FnOnce(&App, &Generation) -> Result<Response> + Send + 'static,
+) -> Response {
+    let result: Result<Response> = async {
+        app.index().await?; // Never hold the edit gate while waiting for the initial scan.
+        let gate = app.0.taxonomy_gate.clone();
+        let run = move || work(&app, &app.current_index());
+        // Keep the permit with the transaction even if the HTTP client disconnects.
+        fn worker<G: Send + 'static>(
+            guard: G,
+            run: impl FnOnce() -> Result<Response> + Send + 'static,
+        ) -> tokio::task::JoinHandle<Result<Response>> {
+            tokio::task::spawn_blocking(move || {
+                let _guard = guard;
+                run()
+            })
+        }
+        if exclusive {
+            worker(gate.write_owned().await, run)
+        } else {
+            worker(gate.read_owned().await, run)
+        }
+        .await?
     }
     .await;
     result.unwrap_or_else(|e| classify(e).into_response())

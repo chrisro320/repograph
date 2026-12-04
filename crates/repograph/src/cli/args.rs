@@ -17,21 +17,26 @@ pub(super) struct Cli {
     #[command(subcommand)]
     pub(super) command: Command,
 }
+#[derive(clap::Args)]
+pub(crate) struct ServeArgs {
+    #[arg(default_value = ".")]
+    pub path: PathBuf,
+    #[arg(long, default_value_t = 7878)]
+    pub port: u16,
+    #[arg(long, default_value = "127.0.0.1")]
+    pub host: String,
+    #[arg(long)]
+    pub read_only: bool,
+    #[arg(long)]
+    pub no_open: bool,
+    /// External re-homing command (program and whitespace-separated arguments, never a shell).
+    #[arg(long, value_name = "COMMAND")]
+    pub judge: Option<String>,
+}
 #[derive(Subcommand)]
 pub(super) enum Command {
     /// Open the local web console (loopback only).
-    Serve {
-        #[arg(default_value = ".")]
-        path: PathBuf,
-        #[arg(long, default_value_t = 7878)]
-        port: u16,
-        #[arg(long, default_value = "127.0.0.1")]
-        host: String,
-        #[arg(long)]
-        read_only: bool,
-        #[arg(long)]
-        no_open: bool,
-    },
+    Serve(ServeArgs),
     /// Low-noise semantic outline; noise still contributes to every total.
     Tree {
         #[arg(default_value = ".")]

@@ -12,6 +12,10 @@ import { Failure } from '../../shared/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
 import type { CategoryIndex } from '../../shared/taxonomy';
+import { categoryPath, UNCATEGORIZED } from '../../shared/taxonomy';
+import type { ManageNotice } from '../../shared/manageNotice';
+import { isMoveShortcut } from '../../shared/shortcuts';
+import { errorMessage } from '../../api/hooks';
 import { plannedKind } from './galleryQuery';
 import type { OrphanClass } from './galleryQuery';
 
@@ -23,11 +27,14 @@ import { SelectionBar } from './SelectionBar';
 import { CreateSet } from './CreateSet';
 import { AddToSet } from './AddToSet';
 import { SetPlate } from './SetPlate';
+import { buildMovePayload } from './taxonomyManage';
+import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 
 const emptyAssets: AssetItem[] = [];
 
 export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
-  categories, nodes, maxLeaf, reviewFields, tools, suggestionTools, tagClearHref, page: collapsedPage, shown: collapsedShown, pages, onOpenSet }: {
+  categories, nodes, maxLeaf, reviewFields, tools, suggestionTools, tagClearHref, page: collapsedPage, shown: collapsedShown, pages, onOpenSet,
+  taxonomyEditable, drag, clearSelectionSignal, onStartAssetDrag, onEndDrag, onSelectionActiveChange, onManageAction }: {
   tools: ReactNode; suggestionTools: ReactNode; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   nodes: TaxNode[]; maxLeaf: number | null;
   tagClearHref: string | null;
@@ -37,8 +44,17 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   page: { total: number } | null; shown: AssetItem[];
   pages: { resource: Resource<unknown>; hasNext: boolean; loadingNext: boolean; errorNext: unknown; more: () => void; retry: () => void };
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
+  taxonomyEditable: boolean;
+  drag: DragPayload | null;
+  clearSelectionSignal: number;
+  onStartAssetDrag: (payload: AssetDragPayload) => void;
+  onEndDrag: () => void;
+  onSelectionActiveChange: (active: boolean) => void;
+  onManageAction: (notice: ManageNotice) => void;
 }) {
   const [setDialog, setSetDialog] = useState<'create' | 'join' | null>(null);
+  const [moveOpenSignal, setMoveOpenSignal] = useState(0);
+  const [moving, setMoving] = useState(false);
   const { generation, meta, refresh } = useMeta();
   const [selection] = useState(() => new GallerySelection(api, () => window.location.hash));
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
@@ -56,6 +72,74 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   useLayoutEffect(() => selection.observeRevision(revision), [selection, revision, state.working]);
   useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
   useEffect(() => { if (!state.draft) setSetDialog(null); }, [state.draft]);
+  const lastClearSignal = useRef(clearSelectionSignal);
+  useLayoutEffect(() => {
+    if (clearSelectionSignal !== lastClearSignal.current) {
+      lastClearSignal.current = clearSelectionSignal;
+      selection.reset();
+    }
+  }, [clearSelectionSignal, selection]);
+  const hasSelectedItems = !!state.draft && state.draft.paths.size > 0;
+  useEffect(() => {
+    onSelectionActiveChange(hasSelectedItems);
+    return () => onSelectionActiveChange(false);
+  }, [hasSelectedItems, onSelectionActiveChange]);
+  useEffect(() => {
+    if (!hasSelectedItems || readonlyReason !== null || state.working !== null || moving) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isMoveShortcut(event)) return;
+      event.preventDefault();
+      setMoveOpenSignal(count => count + 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasSelectedItems, readonlyReason, state.working, moving]);
+  const shownByPath = useMemo(() => new Map(shown.map(item => [item.path, item])), [shown]);
+  const selectionPayload = () => buildMovePayload({
+    paths: state.draft ? [...state.draft.paths] : [],
+    sourceOfPath: path => shownByPath.get(path)?.category ?? UNCATEGORIZED,
+    singleLabel: state.draft?.paths.size === 1 ? shownByPath.get([...state.draft.paths][0])?.name : undefined,
+  });
+  async function handleSelectionMove(category: string | null) {
+    if (!state.draft?.paths.size || readonlyReason !== null || moving) return;
+    const payload = selectionPayload();
+    const targetLabel = category ? categoryPath(categories, category) : '未分類';
+    setMoving(true);
+    try {
+      await api.moveAssets({ category, paths: payload.paths, sets: payload.sets }, state.draft.revision);
+      selection.reset();
+      onManageAction({
+        message: payload.count === 1 && payload.singleLabel
+          ? `已將「${payload.singleLabel}」移至「${targetLabel}」`
+          : `已將 ${number.format(payload.count)} 件移至「${targetLabel}」`,
+        undoable: true,
+      });
+    } catch (error) {
+      onManageAction({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
+    } finally {
+      setMoving(false);
+    }
+  }
+  async function handleSelectionCreateAndMove(label: string) {
+    if (!state.draft?.paths.size || readonlyReason !== null || !taxonomyEditable || moving) return;
+    const payload = selectionPayload();
+    setMoving(true);
+    try {
+      const { item } = await api.createAssetCategory({ parent: null, label, paths: payload.paths, sets: payload.sets }, state.draft.revision);
+      selection.reset();
+      onManageAction({
+        message: payload.count === 1 && payload.singleLabel
+          ? `已建立「${label}」並移入「${payload.singleLabel}」`
+          : `已建立「${label}」並移入 ${number.format(payload.count)} 件`,
+        undoable: true,
+        rehomeTarget: { id: item.id, label, sources: payload.sourceCategories },
+      });
+    } catch (error) {
+      onManageAction({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
+    } finally {
+      setMoving(false);
+    }
+  }
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const gap = 16;
@@ -107,7 +191,15 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} reviewFields={reviewFields} expandedForSelection={selectingFiles}
       collect={() => void selection.collect(fileQuery, orphanClass, orphanGroups)} clear={() => selection.clear()}
       submit={() => void selection.submit(readonlyReason === null, revision)} dismiss={selection.reset}
-      create={() => setSetDialog('create')} join={() => setSetDialog('join')} />
+      create={() => setSetDialog('create')} join={() => setSetDialog('join')}
+      move={{
+        nodes,
+        maxLeaf,
+        editable: taxonomyEditable,
+        openSignal: moveOpenSignal,
+        onMove: category => void handleSelectionMove(category),
+        onCreate: label => void handleSelectionCreateAndMove(label),
+      }} />
     {setDialog === 'create' && state.draft && <CreateSet count={state.draft.paths.size} nodes={nodes} maxLeaf={maxLeaf} writable={readonlyReason === null}
       onClose={() => setSetDialog(null)} onCreate={async (title, category) => {
         const snapshot = window.location.hash;
@@ -131,13 +223,52 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
             Array.from({ length: Math.min(columns, plates - row.index * columns) }, (_, cell) => {
               const i = row.index * columns + cell;
               const asset = shown[i];
-              if (asset?.set && query.sets && !selectingFiles) return <SetPlate key={asset.set.id} set={asset.set} cover={asset}
-                href={setUrl(asset.set.id)} current={selected === asset.set.id} rememberOrigin={rememberOrigin} />;
-              if (asset) return <AssetPlate key={asset.path} asset={asset} stamp={stamp} categories={categories} reviewFields={reviewFields}
-                navigation={{ href: assetUrl(asset.path), current: selected === asset.path, rememberOrigin }}
-                previewHref={assetUrl(asset.path, true)}
-                choice={state.draft ? { picked: state.draft.paths.has(asset.path), disabled: !!state.working,
-                  toggle: range => selection.toggle(shown, i, range) } : null} />;
+              const writable = readonlyReason === null;
+              if (asset?.set && query.sets && !selectingFiles) {
+                const setRef = asset.set;
+                const draggingSet = drag?.kind === 'assets' && drag.sets.includes(setRef.id);
+                return <SetPlate key={setRef.id} set={setRef} cover={asset}
+                  href={setUrl(setRef.id)} current={selected === setRef.id} rememberOrigin={rememberOrigin}
+                  drag={writable ? {
+                    dragging: draggingSet,
+                    onStart: event => {
+                      const payload = buildMovePayload({
+                        sets: [setRef.id],
+                        singleLabel: setRef.title,
+                        sourceOfSet: () => asset.category ?? UNCATEGORIZED,
+                      });
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('application/x-repograph-assets', JSON.stringify({ paths: payload.paths, sets: payload.sets }));
+                      event.dataTransfer.setData('text/plain', setRef.title);
+                      onStartAssetDrag({ kind: 'assets', ...payload });
+                    },
+                    onEnd: onEndDrag,
+                  } : undefined} />;
+              }
+              if (asset) {
+                const draggingAsset = drag?.kind === 'assets' && drag.paths.includes(asset.path);
+                return <AssetPlate key={asset.path} asset={asset} stamp={stamp} categories={categories} reviewFields={reviewFields}
+                  navigation={{ href: assetUrl(asset.path), current: selected === asset.path, rememberOrigin }}
+                  previewHref={assetUrl(asset.path, true)}
+                  choice={state.draft ? { picked: state.draft.paths.has(asset.path), disabled: !!state.working,
+                    toggle: range => selection.toggle(shown, i, range) } : null}
+                  drag={writable ? {
+                    dragging: draggingAsset,
+                    onStart: event => {
+                      const useSelection = !!state.draft && state.draft.paths.has(asset.path);
+                      const payload = useSelection ? selectionPayload() : buildMovePayload({
+                        paths: [asset.path],
+                        singleLabel: asset.name,
+                        sourceOfPath: () => asset.category ?? UNCATEGORIZED,
+                      });
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('application/x-repograph-assets', JSON.stringify({ paths: payload.paths, sets: payload.sets }));
+                      event.dataTransfer.setData('text/plain', payload.singleLabel ?? `${payload.count} 件素材`);
+                      onStartAssetDrag({ kind: 'assets', ...payload });
+                    },
+                    onEnd: onEndDrag,
+                  } : undefined} />;
+              }
               const plan = plans[i - shown.length];
               return <PlannedPlate key={plan.id} plan={plan} categories={categories} selecting={!!state.draft} navigation={{ rememberOrigin,
                 href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),

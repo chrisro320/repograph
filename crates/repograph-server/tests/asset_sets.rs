@@ -24,7 +24,7 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = l.local_addr().unwrap();
             let app =
-                repograph_server::router(repo.path().into(), None, Some(&cat), addr.port(), false)
+                repograph_server::router(repo.path().into(), None, Some(&cat), addr.port(), false, None)
                     .unwrap();
             let server = tokio::spawn(repograph_server::listen(l, app));
             let post =
@@ -104,7 +104,7 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = l.local_addr().unwrap();
             let app =
-                repograph_server::router(repo.path().into(), None, Some(&cat), addr.port(), true)
+                repograph_server::router(repo.path().into(), None, Some(&cat), addr.port(), true, None)
                     .unwrap();
             let server = tokio::spawn(repograph_server::listen(l, app));
             for (method, url) in [
@@ -141,7 +141,7 @@ fn similar_returns_only_free_non_noise_files_with_their_closest_member() {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
-        let app = repograph_server::router(root.into(), None, Some(&cat), addr.port(), false).unwrap();
+        let app = repograph_server::router(root.into(), None, Some(&cat), addr.port(), false, None).unwrap();
         let server = tokio::spawn(repograph_server::listen(l, app));
         let set = send(addr, "POST", "/api/sets", "", r#"{"title":"Subject","paths":["member.png","second.png"]}"#).await.json();
         let url = format!("/api/set/similar?id={}", set["item"]["id"].as_str().unwrap());

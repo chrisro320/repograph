@@ -14,6 +14,7 @@ pub mod index;
 #[cfg(test)]
 mod index_tests;
 pub mod kinds;
+pub mod manage;
 pub mod media;
 pub mod outline;
 pub mod overview;

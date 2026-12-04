@@ -5,7 +5,7 @@ import { assets, fileEdits, fileGeneration, missing, nodes, pathRefs, sourceOf }
 import { scan } from './hygieneData';
 import { comparePath } from './order';
 import { setOf, setRef } from './setFacts';
-import { classified } from './taxonomy';
+import { assetRuleCategory, classified } from './taxonomy';
 
 export const inboundIndex = new Map(Array.from(assets.keys(), path => [path, pathRefs(path).inbound]));
 let duplicateGeneration = -1;
@@ -55,7 +55,7 @@ export function assetItem(asset: Omit<AssetItem, 'set'>, entry: AssetMeta | unde
   const content = assets.get(source)!;
   const set = setOf(asset.path);
   return { ...asset, size: content.size, width: content.width, height: content.height, mtime: content.mtime,
-    ...classified('assets', asset.category, entry, set?.state === 'confirmed' ? set.category : null),
+    ...classified('assets', assetRuleCategory(asset.path, asset.category), entry, set?.state === 'confirmed' ? set.category : null),
     set: set ? setRef(set, asset.path) : null, status: entry?.status ?? 'unreviewed', fields: entry?.fields ?? {}, tags: entry?.tags ?? [],
     cleanup: entry?.cleanup ?? null, has_provenance: entry?.provenance != null, protect: protection(asset, entry),
     dup_group: ready ? duplicateIndex().byPath.get(asset.path)?.hash ?? null : null, inbound: inboundIndex.get(asset.path)!.length };

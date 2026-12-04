@@ -146,7 +146,7 @@ impl Units {
                     status_label,
                     group: ty.groups.get(group).map_or("other", |g| &g.id).into(),
                 };
-                owners.insert(dir.as_ref(), units.len());
+                owners.insert(dir.clone(), units.len());
                 units.push(Unit {
                     identity,
                     ty: i,
@@ -161,7 +161,7 @@ impl Units {
                 break;
             }
         }
-        for (i, f) in repo.files.iter_mut().enumerate() {
+        for (i, f) in repo.inventory_mut().files.iter_mut().enumerate() {
             if let Some(&id) = parents(&f.path).find_map(|p| owners.get(p)) {
                 f.unit = Some(id);
                 let u = &mut units[id];

@@ -1,0 +1,126 @@
+use super::{
+    access,
+    catalog::{body, expected},
+    query::Params,
+    run,
+};
+use crate::{
+    error::{Fault, json_response, ok},
+    state::{App, Generation},
+};
+use anyhow::Result;
+use axum::{
+    body::Bytes,
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
+use repograph_core::{
+    api::WriteResult,
+    manage::{self, MoveInput, Operation},
+};
+use serde_json::json;
+
+fn edit(
+    app: &App,
+    i: &Generation,
+    headers: &HeaderMap,
+    operation: Operation<'_>,
+) -> Result<Response> {
+    if !app.catalog_writable() || !app.config_writable(i.repo.settings.path.as_deref()) {
+        return Err(Fault(
+            StatusCode::FORBIDDEN,
+            "read_only",
+            "需要可寫入的專案設定檔與清冊".into(),
+        )
+        .into());
+    }
+    let status = if matches!(operation, Operation::Create(_)) {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    let (revision, edit) = app
+        .catalog(i)?
+        .edit_project(expected(headers)?, |text, c| {
+            manage::edit(i, c, text, operation)
+        })?;
+    if let Some(index) = edit.index {
+        app.publish_taxonomy(i, index);
+    }
+    Ok(json_response(
+        status,
+        &WriteResult {
+            revision,
+            item: edit.id.map(|id| json!({ "id": id })),
+        },
+    ))
+}
+pub(crate) async fn create(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    access(app, true, move |app, i| {
+        edit(app, i, &h, Operation::Create(body(&b)?))
+    })
+    .await
+}
+pub(crate) async fn patch(
+    State(app): State<App>,
+    Query(q): Query<Params>,
+    h: HeaderMap,
+    b: Bytes,
+) -> Response {
+    access(app, true, move |app, i| {
+        edit(app, i, &h, Operation::Patch(q.required("id")?, body(&b)?))
+    })
+    .await
+}
+pub(crate) async fn delete(
+    State(app): State<App>,
+    Query(q): Query<Params>,
+    h: HeaderMap,
+) -> Response {
+    access(app, true, move |app, i| {
+        edit(app, i, &h, Operation::Delete(q.required("id")?))
+    })
+    .await
+}
+pub(crate) async fn move_assets(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    run(app, move |app, i| {
+        let input: MoveInput = body(&b)?;
+        let (revision, moved) = app.catalog(i)?.patch(expected(&h)?, |c| {
+            manage::move_selection(&i.repo, c, &input.selection, &input.category)
+        })?;
+        Ok(ok(&WriteResult {
+            revision,
+            item: json!({ "moved": moved }),
+        }))
+    })
+    .await
+}
+pub(crate) async fn undo(State(app): State<App>) -> Response {
+    access(app, true, |app, i| {
+        let (revision, taxonomy) = app
+            .catalog(i)?
+            .undo(|text| i.repo.settings.edited_taxonomy(&i.repo.root, text))?;
+        if let Some(taxonomy) = taxonomy {
+            app.publish_taxonomy(i, i.with_taxonomy(taxonomy));
+        }
+        Ok(ok(&json!({"revision": revision})))
+    })
+    .await
+}
+pub(crate) async fn judge(State(app): State<App>) -> Response {
+    ok(&app.0.judge.current())
+}
+pub(crate) async fn rehome(State(app): State<App>, b: Bytes) -> Response {
+    run(app, move |app, i| {
+        let job = app.0.judge.start(
+            i,
+            &app.catalog(i)?,
+            &body(&b)?,
+            &app.0.cache_dir,
+            app.0.port,
+        )?;
+        Ok(json_response(StatusCode::ACCEPTED, &job))
+    })
+    .await
+}

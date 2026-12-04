@@ -48,7 +48,7 @@ pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PathGlob {
     pub(super) pattern: String,
     matcher: Regex,
@@ -95,6 +95,12 @@ pub struct TaxonomyConfig {
     pub max_leaf: Option<usize>,
 }
 impl TaxonomyConfig {
+    pub(crate) fn same_matchers(&self, other: &Self) -> bool {
+        self.rules
+            .iter()
+            .map(|r| (r.scope, &r.glob.pattern))
+            .eq(other.rules.iter().map(|r| (r.scope, &r.glob.pattern)))
+    }
     pub fn nodes(&self, scope: Scope) -> &[Node] {
         match scope {
             Scope::Assets => &self.assets,
@@ -115,7 +121,7 @@ impl TaxonomyConfig {
         Ok(())
     }
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Pattern {
     pub id: Arc<str>,
     pub label: String,
@@ -129,13 +135,13 @@ impl Pattern {
             .map_or(builtin, |xs| xs.iter().any(|s| s.eq_ignore_ascii_case(ext)))
     }
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Base {
     pub nearest_ancestor_with: String,
     #[serde(default)]
     pub fallback_single: bool,
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RefRoot {
     pub prefix: String,
     pub base: Base,
@@ -145,7 +151,7 @@ pub struct RefRoot {
 fn here() -> Vec<String> {
     strings(&["."])
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ReferenceRules {
     pub extensions: Vec<String>,
@@ -163,7 +169,7 @@ impl Default for ReferenceRules {
         }
     }
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Inference {
     pub ephemeral_dirs: Vec<String>,
@@ -177,17 +183,17 @@ impl Default for Inference {
         }
     }
 }
-#[derive(Default, Debug, Deserialize, Serialize)]
+#[derive(Clone, Default, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct CleanupRules {
     pub sidecars: Vec<String>,
 }
-#[derive(Default, Debug, Deserialize, Serialize)]
+#[derive(Clone, Default, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Review {
     pub fields: Vec<ReviewField>,
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct UnitConfig {
     pub id: String,
     pub label: String,
@@ -204,7 +210,7 @@ pub struct UnitConfig {
 fn h1() -> String {
     "h1".into()
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Group {
     pub id: String,
     pub label: String,

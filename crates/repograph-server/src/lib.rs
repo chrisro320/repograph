@@ -1,5 +1,6 @@
 mod embed;
 mod error;
+mod judge;
 mod routes;
 mod security;
 mod state;
@@ -17,9 +18,10 @@ pub fn router(
     catalog: Option<&Path>,
     port: u16,
     read_only: bool,
+    judge: Option<&str>,
 ) -> Result<Router> {
     let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
-    let app = App::new(root, config, catalog, port, read_only, &settings)?;
+    let app = App::new(root, config, catalog, port, read_only, &settings, judge)?;
     app.start_scan(Some(settings));
     Ok(Router::new()
         .route("/api/meta", get(routes::meta::get))
@@ -56,6 +58,17 @@ pub fn router(
         .route("/api/catalog/assets", patch(routes::catalog::bulk))
         .route("/api/catalog/doc", patch(routes::classification::doc))
         .route("/api/taxonomy", get(routes::classification::taxonomy))
+        .route(
+            "/api/taxonomy/assets",
+            post(routes::manage::create)
+                .patch(routes::manage::patch)
+                .delete(routes::manage::delete),
+        )
+        .route("/api/assets/move", post(routes::manage::move_assets))
+        .route("/api/undo", post(routes::manage::undo))
+        .route("/api/classify/submit", post(routes::classification::submit))
+        .route("/api/judge", get(routes::manage::judge))
+        .route("/api/judge/rehome", post(routes::manage::rehome))
         .route("/api/units", get(routes::classification::units))
         .route("/api/unit", get(routes::classification::unit))
         .route(

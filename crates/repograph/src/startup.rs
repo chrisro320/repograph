@@ -5,23 +5,22 @@ use std::{
     process::{Command, Stdio},
 };
 pub fn serve(
-    path: &Path,
+    args: &crate::cli::ServeArgs,
     config: Option<&Path>,
     catalog: Option<&Path>,
-    port: u16,
-    host: &str,
-    read_only: bool,
-    no_open: bool,
 ) -> Result<()> {
-    if host != "localhost" && host != "127.0.0.1" {
-        eprintln!("repograph: ignoring --host {host}; binding to 127.0.0.1 only");
+    if args.host != "localhost" && args.host != "127.0.0.1" {
+        eprintln!(
+            "repograph: ignoring --host {}; binding to 127.0.0.1 only",
+            args.host
+        );
     }
-    let root = repograph_core::scan::root(path)?;
+    let root = repograph_core::scan::root(&args.path)?;
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
         .block_on(async move {
-            let mut p = port;
+            let mut p = args.port;
             let listener = loop {
                 match tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, p)).await {
                     Ok(l) => break l,
@@ -30,11 +29,18 @@ pub fn serve(
                 }
             };
             let p = listener.local_addr()?.port();
-            let app = repograph_server::router(root, config, catalog, p, read_only)?;
+            let app = repograph_server::router(
+                root,
+                config,
+                catalog,
+                p,
+                args.read_only,
+                args.judge.as_deref(),
+            )?;
             let url = format!("http://127.0.0.1:{p}");
             println!("{url}");
             std::io::stdout().flush()?;
-            if !no_open
+            if !args.no_open
                 && let Err(e) = Command::new("xdg-open")
                     .arg(&url)
                     .stdin(Stdio::null())
@@ -44,7 +50,13 @@ pub fn serve(
             {
                 eprintln!("repograph: open browser: {e}");
             }
-            repograph_server::listen(listener, app).await?;
+            let mut term =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+            tokio::select! {
+                r = repograph_server::listen(listener, app) => r?,
+                r = tokio::signal::ctrl_c() => r?,
+                _ = term.recv() => (),
+            }
             Ok(())
         })
 }

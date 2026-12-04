@@ -14,6 +14,7 @@ mod classify;
 mod cleanup;
 mod sets;
 use args::{CatalogCommand, Cli, Command};
+pub(crate) use args::ServeArgs;
 use serde::Serialize;
 
 use repograph_core::{
@@ -104,30 +105,15 @@ pub fn run() -> Result<ExitCode> {
         catalog,
         command,
     } = Cli::parse();
-    if let Command::Serve {
-        path,
-        port,
-        host,
-        read_only,
-        no_open,
-    } = &command
-    {
-        crate::startup::serve(
-            path,
-            config.as_deref(),
-            catalog.as_deref(),
-            *port,
-            host,
-            *read_only,
-            *no_open,
-        )?;
+    if let Command::Serve(args) = &command {
+        crate::startup::serve(args, config.as_deref(), catalog.as_deref())?;
         return Ok(ExitCode::SUCCESS);
     }
     let config = config.as_deref();
     let mut out = BufWriter::new(io::stdout().lock());
     let mut code = ExitCode::SUCCESS;
     match command {
-        Command::Serve { .. } => unreachable!("handled before locking stdout"),
+        Command::Serve(_) => unreachable!("handled before locking stdout"),
         Command::Tree {
             path,
             zone,

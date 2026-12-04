@@ -1,0 +1,197 @@
+use super::{CatalogStore, revision};
+use crate::error::conflict;
+use anyhow::{Context, Result, ensure};
+use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat, openat2};
+use std::{
+    collections::VecDeque,
+    ffi::OsString,
+    fs::File,
+    io::Read,
+    path::Path,
+    sync::{Arc, Mutex},
+};
+
+struct Step {
+    catalog: Option<Vec<u8>>,
+    config: Option<Arc<str>>,
+    after_config: Option<Arc<str>>,
+    after_revision: String,
+}
+
+/// One journal per running server. All accesses to its steps take the catalog-directory lock first.
+/// Keep the actual bytes: undo must also restore a missing catalog, or a pre-migration v2 file.
+pub struct UndoHistory {
+    dir: File,
+    name: OsString,
+    steps: Mutex<VecDeque<Step>>,
+}
+
+impl UndoHistory {
+    pub fn new(root: &Path, config: Option<&Path>) -> Result<Self> {
+        let logical = config.map_or_else(|| root.join("repograph.toml"), Path::to_path_buf);
+        let path = match logical.canonicalize() {
+            Ok(path) => {
+                ensure!(
+                    path.starts_with(root)
+                        || path.starts_with(logical.parent().context("config directory")?),
+                    "config is outside allowed roots"
+                );
+                path
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => logical,
+            Err(e) => return Err(e.into()),
+        };
+        let dir = openat2(
+            CWD,
+            path.parent().context("config directory")?,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
+            Mode::empty(),
+            ResolveFlags::NO_SYMLINKS,
+        )?;
+        Ok(Self {
+            dir: dir.into(),
+            name: path.file_name().context("config filename")?.into(),
+            steps: Mutex::default(),
+        })
+    }
+
+    fn open(&self, flags: OFlags) -> Result<Option<File>> {
+        match openat(
+            &self.dir,
+            &self.name,
+            flags | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        ) {
+            Ok(fd) => {
+                let file = File::from(fd);
+                ensure!(
+                    file.metadata()?.is_file(),
+                    "project config is not a regular file"
+                );
+                Ok(Some(file))
+            }
+            Err(rustix::io::Errno::NOENT) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub(super) fn text(&self) -> Result<Option<Arc<str>>> {
+        self.open(OFlags::RDONLY)?
+            .map(|mut f| {
+                let mut text = String::new();
+                f.read_to_string(&mut text)?;
+                Ok(Arc::from(text))
+            })
+            .transpose()
+    }
+
+    fn replace(&self, expected: &str, text: &str) -> Result<()> {
+        let file = self
+            .open(OFlags::RDWR)?
+            .ok_or_else(|| conflict("設定檔已變更，未覆寫"))?;
+        if std::io::read_to_string(&file)? != expected {
+            return Err(conflict("設定檔已變更，未覆寫"));
+        }
+        CatalogStore::install(
+            &self.dir,
+            &self.name,
+            text.as_bytes(),
+            true,
+            Some(file.metadata()?.permissions()),
+        )
+    }
+
+    /// The caller has already validated both outputs and holds the same lock as CLI writers.
+    pub(super) fn commit_pair(
+        &self,
+        config: Option<(&str, &str)>,
+        catalog: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let Some((before, after)) = config else {
+            return catalog();
+        };
+        self.replace(before, after)?;
+        if let Err(error) = catalog() {
+            self.replace(after, before).with_context(|| {
+                format!("catalog write failed ({error:#}); could not restore config")
+            })?;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(super) fn record(
+        &self,
+        catalog: Option<Vec<u8>>,
+        config: Option<Arc<str>>,
+        after_config: Option<Arc<str>>,
+        after_revision: &str,
+    ) {
+        let mut steps = self.steps.lock().expect("undo journal");
+        if steps.len() == 50 {
+            steps.pop_front();
+        }
+        steps.push_back(Step {
+            catalog,
+            config,
+            after_config,
+            after_revision: after_revision.into(),
+        });
+    }
+}
+
+impl CatalogStore {
+    /// Preflight a changed taxonomy before touching either file; ordinary catalog-only undos need no reload.
+    pub fn undo<T>(&self, prepare: impl FnOnce(&str) -> Result<T>) -> Result<(String, Option<T>)> {
+        let history = self
+            .history
+            .as_ref()
+            .context("undo journal is not enabled")?;
+        let changed = || conflict("清冊或設定檔已由其他操作變更，無法復原");
+        let dir = match self.parent(false) {
+            Ok(dir) => dir,
+            Err(e) if super::absent(&e) => {
+                return Err(if history.steps.lock().expect("undo journal").is_empty() {
+                    conflict("沒有可復原的操作")
+                } else {
+                    changed()
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        dir.lock()?;
+        let mut steps = history.steps.lock().expect("undo journal");
+        let step = steps.back().ok_or_else(|| conflict("沒有可復原的操作"))?;
+        let current = self.bytes_at(&dir)?;
+        let current_rev = current.as_deref().map_or_else(|| "empty".into(), revision);
+        if current_rev != step.after_revision
+            || history.text().map_err(|_| changed())? != step.after_config
+        {
+            return Err(changed());
+        }
+        let config = step
+            .after_config
+            .as_deref()
+            .zip(step.config.as_deref())
+            .filter(|(a, b)| a != b);
+        let prepared = config.map(|(_, text)| prepare(text)).transpose()?;
+        let restored = step
+            .catalog
+            .as_deref()
+            .map_or_else(|| "empty".into(), revision);
+        history.commit_pair(config, || {
+            if current_rev == restored {
+                return Ok(());
+            }
+            let name = self.path.file_name().context("catalog filename")?;
+            if let Some(bytes) = &step.catalog {
+                Self::install(&dir, name, bytes, true, None)
+            } else {
+                rustix::fs::unlinkat(&dir, name, rustix::fs::AtFlags::empty())?;
+                Ok(dir.sync_all()?)
+            }
+        })?;
+        steps.pop_back();
+        Ok((restored, prepared))
+    }
+}

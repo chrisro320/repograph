@@ -1,8 +1,11 @@
+mod history;
 use super::Edit;
 use crate::{access::checked, api::CatalogFile, config::ScanRules, error::DomainError};
 use anyhow::{Context, Result, ensure};
+pub use history::UndoHistory;
 use rustix::fs::{AtFlags, Mode, OFlags, linkat, mkdirat, openat, renameat, unlinkat};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use std::{
     ffi::OsStr,
     fs::{self, File},
@@ -19,6 +22,13 @@ pub(crate) fn backup_path(path: &Path) -> PathBuf {
 pub struct CatalogStore {
     pub path: PathBuf,
     root: Option<PathBuf>,
+    history: Option<Arc<UndoHistory>>,
+}
+struct Loaded {
+    revision: String,
+    catalog: CatalogFile,
+    bytes: Option<Vec<u8>>,
+    v2: bool,
 }
 fn revision(bytes: &[u8]) -> String {
     hex::encode(&Sha256::digest(bytes)[..8])
@@ -42,12 +52,18 @@ impl CatalogStore {
             Some(p) => Self {
                 path: std::path::absolute(p)?,
                 root: None,
+                history: None,
             },
             None => Self {
                 path: checked(root, rules, ".repograph/catalog.json")?,
                 root: Some(root.to_owned()),
+                history: None,
             },
         })
+    }
+    pub fn with_history(mut self, history: Arc<UndoHistory>) -> Self {
+        self.history = Some(history);
+        self
     }
     fn parent(&self, create: bool) -> Result<File> {
         let parent = self
@@ -77,7 +93,7 @@ impl CatalogStore {
         }
         Ok(dir)
     }
-    fn read_at(&self, dir: &File) -> Result<(String, CatalogFile, Option<Vec<u8>>)> {
+    fn bytes_at(&self, dir: &File) -> Result<Option<Vec<u8>>> {
         let name = self.path.file_name().context("missing catalog filename")?;
         let fd = match openat(
             dir,
@@ -86,7 +102,7 @@ impl CatalogStore {
             Mode::empty(),
         ) {
             Err(rustix::io::Errno::NOENT) => {
-                return Ok(("empty".into(), CatalogFile::default(), None));
+                return Ok(None);
             }
             r => r.map_err(io).context("open catalog")?,
         };
@@ -94,6 +110,17 @@ impl CatalogStore {
         ensure!(file.metadata()?.is_file(), "catalog must be a regular file");
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
+        Ok(Some(bytes))
+    }
+    fn read_at(&self, dir: &File) -> Result<Loaded> {
+        let Some(bytes) = self.bytes_at(dir)? else {
+            return Ok(Loaded {
+                revision: "empty".into(),
+                catalog: CatalogFile::default(),
+                bytes: None,
+                v2: false,
+            });
+        };
         // The version check precedes payload decoding, even for incompatible old entries.
         #[derive(serde::Deserialize)]
         struct Version {
@@ -130,11 +157,16 @@ impl CatalogStore {
         }
         .with_context(|| format!("parse catalog {}", self.path.display()))?;
         crate::sets::validate_catalog(&catalog)?;
-        Ok((revision(&bytes), catalog, (version == 2).then_some(bytes)))
+        Ok(Loaded {
+            revision: revision(&bytes),
+            catalog,
+            bytes: Some(bytes),
+            v2: version == 2,
+        })
     }
     pub fn read(&self) -> Result<(String, CatalogFile)> {
         match self.parent(false) {
-            Ok(dir) => self.read_at(&dir).map(|(rev, catalog, _)| (rev, catalog)),
+            Ok(dir) => self.read_at(&dir).map(|s| (s.revision, s.catalog)),
             Err(e) if absent(&e) => Ok(("empty".into(), CatalogFile::default())),
             Err(e) => Err(e),
         }
@@ -146,19 +178,21 @@ impl CatalogStore {
     ) -> Result<T> {
         let dir = self.parent(true)?;
         dir.lock()?;
-        let (_, catalog, _) = self.read_at(&dir)?;
-        work(&catalog, &dir)
+        work(&self.read_at(&dir)?.catalog, &dir)
     }
     pub fn update<T>(
         &self,
         expected: Option<&str>,
         apply: impl FnOnce(&mut CatalogFile) -> Result<T>,
     ) -> Result<(String, T)> {
-        self.transact(self.parent(true)?, expected, |c| {
-            Ok(Edit {
-                item: apply(c)?,
-                changed: true,
-            })
+        self.transact(self.parent(true)?, expected, |c, _| {
+            Ok((
+                Edit {
+                    item: apply(c)?,
+                    changed: true,
+                },
+                None,
+            ))
         })
         .map(|(revision, _, item)| (revision, item))
     }
@@ -192,39 +226,97 @@ impl CatalogStore {
             }
             Err(e) => return Err(e),
         };
-        self.transact(dir, expected, apply)
+        self.transact(dir, expected, |c, _| Ok((apply(c)?, None)))
+    }
+    /// Apply a project text edit and its catalog migration in one journaled transaction.
+    pub fn edit_project<T>(
+        &self,
+        expected: Option<&str>,
+        apply: impl FnOnce(&str, &mut CatalogFile) -> Result<(String, Edit<T>)>,
+    ) -> Result<(String, T)> {
+        self.transact(self.parent(true)?, expected, |c, text| {
+            let (next, edit) = apply(text.context("no project config file")?, c)?;
+            Ok((edit, Some(next)))
+        })
+        .map(|(rev, _, item)| (rev, item))
     }
     fn transact<T>(
         &self,
         dir: File,
         expected: Option<&str>,
-        apply: impl FnOnce(&mut CatalogFile) -> Result<Edit<T>>,
+        apply: impl FnOnce(&mut CatalogFile, Option<&str>) -> Result<(Edit<T>, Option<String>)>,
     ) -> Result<(String, CatalogFile, T)> {
         dir.lock().context("lock catalog directory")?;
-        let (current, mut catalog, original_v2) = self.read_at(&dir)?;
+        let Loaded {
+            revision: current,
+            mut catalog,
+            bytes: original,
+            v2,
+        } = self.read_at(&dir)?;
         check_revision(expected, &current)?;
-        let Edit { item, changed } = apply(&mut catalog)?;
-        if !changed {
+        let before = self
+            .history
+            .as_ref()
+            .map(|h| h.text())
+            .transpose()?
+            .flatten();
+        let (Edit { item, changed }, next) = apply(&mut catalog, before.as_deref())?;
+        let next = next.filter(|text| Some(text.as_str()) != before.as_deref());
+        if !changed && next.is_none() {
             return Ok((current, catalog, item));
         }
-        ensure!(catalog.version == 3, "writes require catalog version 3");
-        crate::sets::validate_catalog(&catalog)?;
-        catalog
-            .planned
-            .sort_by_cached_key(|p| chrono::DateTime::parse_from_rfc3339(&p.created_at).ok());
-        let mut value = serde_json::to_value(&catalog)?;
-        value.sort_all_objects();
-        let mut bytes = serde_json::to_vec_pretty(&value)?;
-        bytes.push(b'\n');
-        let filename = self.path.file_name().context("missing catalog filename")?;
-        if let Some(original) = original_v2 {
-            let backup = backup_path(Path::new(filename));
-            Self::install(&dir, backup.as_os_str(), &original, false)?;
+        let bytes = changed
+            .then(|| -> Result<_> {
+                ensure!(catalog.version == 3, "writes require catalog version 3");
+                crate::sets::validate_catalog(&catalog)?;
+                catalog.planned.sort_by_cached_key(|p| {
+                    chrono::DateTime::parse_from_rfc3339(&p.created_at).ok()
+                });
+                let mut value = serde_json::to_value(&catalog)?;
+                value.sort_all_objects();
+                let mut bytes = serde_json::to_vec_pretty(&value)?;
+                bytes.push(b'\n');
+                Ok(bytes)
+            })
+            .transpose()?
+            .filter(|bytes| original.as_ref() != Some(bytes));
+        if bytes.is_none() && next.is_none() {
+            return Ok((current, catalog, item));
         }
-        Self::install(&dir, filename, &bytes, true)?;
-        Ok((revision(&bytes), catalog, item))
+        let filename = self.path.file_name().context("missing catalog filename")?;
+        let install = || -> Result<()> {
+            if let Some(bytes) = &bytes {
+                if v2 {
+                    let backup = backup_path(Path::new(filename));
+                    Self::install(
+                        &dir,
+                        backup.as_os_str(),
+                        original.as_deref().expect("v2 bytes"),
+                        false,
+                        None,
+                    )?;
+                }
+                Self::install(&dir, filename, bytes, true, None)?;
+            }
+            Ok(())
+        };
+        let after_revision = bytes.as_deref().map_or(current, revision);
+        if let Some(history) = &self.history {
+            history.commit_pair(before.as_deref().zip(next.as_deref()), install)?;
+            let after = next.map(Arc::from).or_else(|| before.clone());
+            history.record(original, before, after, &after_revision);
+        } else {
+            install()?;
+        }
+        Ok((after_revision, catalog, item))
     }
-    fn install(dir: &File, filename: &OsStr, bytes: &[u8], replace: bool) -> Result<()> {
+    fn install(
+        dir: &File,
+        filename: &OsStr,
+        bytes: &[u8],
+        replace: bool,
+        permissions: Option<fs::Permissions>,
+    ) -> Result<()> {
         let name = format!(".repograph-{}.tmp", uuid::Uuid::new_v4().simple());
         let mut tmp = File::from(
             openat(
@@ -235,7 +327,10 @@ impl CatalogStore {
             )
             .map_err(io)?,
         );
-        let mut install = || -> Result<()> {
+        let install = || -> Result<()> {
+            if let Some(mode) = permissions {
+                tmp.set_permissions(mode)?;
+            }
             tmp.write_all(bytes)?;
             tmp.sync_all()?;
             if replace {
@@ -286,6 +381,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let store = CatalogStore {
             root: None,
+            history: None,
             path: temp.path().join("nested/catalog.json"),
         };
         assert_eq!(store.read().unwrap().0, "empty");
@@ -338,6 +434,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let store = CatalogStore {
             root: None,
+            history: None,
             path: temp.path().join("catalog.json"),
         };
         std::thread::scope(|scope| {

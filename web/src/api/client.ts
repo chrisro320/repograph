@@ -1,10 +1,10 @@
 import type {
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
-  FileDiff, GitLog, GitStatus, GitSummary, Hygiene, MediaKind, Meta, Overview, PlannedInput, PlannedItem,
-  PlannedList, PlannedPatch, PurgeInput, RefsResponse, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
+  FileDiff, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PlannedInput, PlannedItem,
+  PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetState,
-  Taxonomy, TextFile, TrashList, TreeResponse, UnitDetail, UnitList, WriteResult,
+  TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, WriteResult,
 } from '@contract';
 
 export interface AssetQuery {
@@ -82,6 +82,13 @@ export interface Client extends ReadTransport {
   patchDoc(path: string, patch: DocMetaPatch, revision: string): Promise<WriteResult<DocMeta>>;
   acceptSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionAcceptResult>>;
   dismissSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionDismissResult>>;
+  createAssetCategory(input: TaxCreateInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
+  patchAssetCategory(id: string, patch: TaxPatchInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
+  deleteAssetCategory(id: string, revision?: string): Promise<WriteResult<TaxNodeRef | null>>;
+  moveAssets(input: MoveInput, revision?: string): Promise<WriteResult<{ moved: number }>>;
+  undo(): Promise<UndoResult>;
+  startRehome(input: RehomeInput): Promise<JudgeJob>;
+  judge(signal?: AbortSignal): Promise<JudgeJob>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;

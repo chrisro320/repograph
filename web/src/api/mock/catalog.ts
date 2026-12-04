@@ -7,9 +7,12 @@ import { protection } from './assetFacts';
 import { equal, patchAssetMeta, patchDocMeta, validateCategory } from './catalogEdits';
 import { assets, missing, nodes } from './files';
 import { delay, requireWritable, waitForScan } from './jobs';
+import { changed, revision } from './revision';
 import { scenario } from './scenario';
 import { knownCategory } from './taxonomy';
+import { registerUndoSource, runUndoable } from './undo';
 
+export { changed, revision };
 const date = () => new Date().toISOString();
 export const entries = new Map(Object.entries(sampleCatalog.assets));
 export const docEntries = new Map(Object.entries(sampleCatalog.docs));
@@ -30,10 +33,20 @@ if (scenario === 'sets') {
   }
 }
 export let plans: PlannedEntry[] = sampleCatalog.planned;
-let serial = 1;
-export const revision = () => serial.toString(16).padStart(16, '0');
-export const changed = () => { serial++; return revision(); };
+export function setPlans(next: PlannedEntry[]) { plans = next; }
 export const planItem = (plan: PlannedEntry): PlannedItem => ({ ...plan, fulfilled: nodes.get(plan.target_path)?.type === 'file' });
+
+registerUndoSource({
+  capture: () => ({ entries: structuredClone(entries), docEntries: structuredClone(docEntries), plans: structuredClone(plans) }),
+  restore: snapshot => {
+    const saved = snapshot as { entries: Map<string, AssetMeta>; docEntries: Map<string, DocMeta>; plans: PlannedEntry[] };
+    entries.clear();
+    for (const [k, v] of saved.entries) entries.set(k, structuredClone(v));
+    docEntries.clear();
+    for (const [k, v] of saved.docEntries) docEntries.set(k, structuredClone(v));
+    plans = structuredClone(saved.plans);
+  },
+});
 let writeFault = scenario === 'write-error' || scenario === 'conflict' ? scenario : null;
 export function authorize(match?: string, reviewPath?: string): Promise<never> | undefined {
   requireWritable();
@@ -94,11 +107,13 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     if (failure) return failure;
     validatePlan(input);
     validateCategory('assets', input.category);
-    const plan = { category: null, used_in_hint: '', prompt_brief: '', priority: 'normal', note: '', ...input,
-      id: `pl-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`,
-      status: 'planned', created_at: date(), updated_at: date() } satisfies PlannedEntry;
-    plans = [...plans, plan];
-    return { revision: changed(), item: planItem(plan) };
+    return runUndoable(() => {
+      const plan = { category: null, used_in_hint: '', prompt_brief: '', priority: 'normal', note: '', ...input,
+        id: `pl-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`,
+        status: 'planned', created_at: date(), updated_at: date() } satisfies PlannedEntry;
+      plans = [...plans, plan];
+      return { revision: changed(), item: planItem(plan) };
+    });
   },
   patchPlan: async (id, patch, match) => {
     const failure = authorize(match);
@@ -108,42 +123,51 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     validatePlan(plan);
     validateCategory('assets', patch.category);
     if (equal(plan, found)) return { revision: revision(), item: planItem(found) };
-    plan.updated_at = date();
-    plans = plans.map(item => item.id === id ? plan : item);
-    return { revision: changed(), item: planItem(plan) };
+    return runUndoable(() => {
+      plan.updated_at = date();
+      plans = plans.map(item => item.id === id ? plan : item);
+      return { revision: changed(), item: planItem(plan) };
+    });
   },
   deletePlan: async (id, match) => {
     const failure = authorize(match);
     if (failure) return failure;
     if (!plans.some(plan => plan.id === id)) missing(id);
-    plans = plans.filter(plan => plan.id !== id);
-    return { revision: changed() };
+    return runUndoable(() => {
+      plans = plans.filter(plan => plan.id !== id);
+      return { revision: changed() };
+    });
   },
   patchAsset: async (path, patch, match) => {
     const failure = authorize(match, path);
     if (failure) return failure;
     const edit = assetEdit(path, patch);
     if (edit.reasons.length) throw new RequestError(422, 'protected', `無法加入清理籃：${edit.reasons.join(', ')}`);
-    if (edit.changed) entries.set(path, edit.item);
-    return { revision: edit.changed ? changed() : revision(), item: structuredClone(edit.item) };
+    if (!edit.changed) return { revision: revision(), item: structuredClone(edit.item) };
+    return runUndoable(() => {
+      entries.set(path, edit.item);
+      return { revision: changed(), item: structuredClone(edit.item) };
+    });
   },
   patchAssets: async ({ paths, patch }, match) => {
     const failure = authorize(match);
     if (failure) return failure;
     const edits = [...new Set(paths)].map(path => assetEdit(path, patch));
-    const item: BulkAssetResult = { updated: [], rejected: [] };
-    let mutated = false;
-    for (const edit of edits) {
-      if (edit.reasons.length) item.rejected.push({ path: edit.path, reasons: edit.reasons });
-      else {
-        if (edit.changed) {
-          entries.set(edit.path, edit.item);
-          mutated = true;
+    return runUndoable(() => {
+      const item: BulkAssetResult = { updated: [], rejected: [] };
+      let mutated = false;
+      for (const edit of edits) {
+        if (edit.reasons.length) item.rejected.push({ path: edit.path, reasons: edit.reasons });
+        else {
+          if (edit.changed) {
+            entries.set(edit.path, edit.item);
+            mutated = true;
+          }
+          item.updated.push(edit.path);
         }
-        item.updated.push(edit.path);
       }
-    }
-    return { revision: mutated ? changed() : revision(), item };
+      return { revision: mutated ? changed() : revision(), item };
+    });
   },
   patchDoc: async (path, patch, match) => {
     const failure = authorize(match);
@@ -152,28 +176,34 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     const current = docEntries.get(path);
     const item = patchDocMeta(current ?? docMeta(), patch);
     if (current && equal(current, item)) return { revision: revision(), item: structuredClone(current) };
-    item.updated_at = date();
-    docEntries.set(path, item);
-    return { revision: changed(), item: structuredClone(item) };
+    return runUndoable(() => {
+      item.updated_at = date();
+      docEntries.set(path, item);
+      return { revision: changed(), item: structuredClone(item) };
+    });
   },
   acceptSuggestions: async (paths, match) => {
     const failure = authorize(match);
     if (failure) return failure;
-    const { revision, updated: accepted, skipped } = resolveSuggestions<'unknown_category'>(paths, (scope, next, s) => {
-      if (s.category !== null) {
-        if (!knownCategory(scope, s.category)) return 'unknown_category';
-        next.category = s.category;
-        next.category_source = 'agent';
-      }
-      if ('maturity' in next && s.maturity !== null) { next.maturity = s.maturity; next.maturity_source = 'agent'; }
-      if ('tags' in next && s.tags.length) next.tags = s.tags;
+    return runUndoable(() => {
+      const { revision: rev, updated: accepted, skipped } = resolveSuggestions<'unknown_category'>(paths, (scope, next, s) => {
+        if (s.category !== null) {
+          if (!knownCategory(scope, s.category)) return 'unknown_category';
+          next.category = s.category;
+          next.category_source = 'agent';
+        }
+        if ('maturity' in next && s.maturity !== null) { next.maturity = s.maturity; next.maturity_source = 'agent'; }
+        if ('tags' in next && s.tags.length) next.tags = s.tags;
+      });
+      return { revision: rev, item: { accepted, skipped } };
     });
-    return { revision, item: { accepted, skipped } };
   },
   dismissSuggestions: async (paths, match) => {
     const failure = authorize(match);
     if (failure) return failure;
-    const { revision, updated: dismissed, skipped } = resolveSuggestions<never>(paths, () => undefined);
-    return { revision, item: { dismissed, skipped } };
+    return runUndoable(() => {
+      const { revision: rev, updated: dismissed, skipped } = resolveSuggestions<never>(paths, () => undefined);
+      return { revision: rev, item: { dismissed, skipped } };
+    });
   },
 };

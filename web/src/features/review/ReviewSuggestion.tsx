@@ -20,41 +20,52 @@ export function useReviewSuggestion(path: string, revision: string | undefined) 
     busy.current = true;
     setWriting(true);
     setError('');
-    let patched = false;
     try {
       if (action === 'accept') {
         const { item } = await api.acceptSuggestions([path], revision);
         if (item.skipped[0]) setError(skipped[item.skipped[0].reason]);
         return item.accepted.includes(path);
+      } else if (action === 'replace') {
+        await api.moveAssets({ category, paths: [path], sets: [] }, revision);
+        return true;
       } else {
-        let token = revision;
-        if (action === 'replace') {
-          const result = await api.patchAsset(path, { category }, revision);
-          if (!result.item.suggestion) return true;
-          token = result.revision;
-          patched = true;
-        }
-        const { item } = await api.dismissSuggestions([path], token);
-        if (item.skipped[0] && !patched) setError(skipped[item.skipped[0].reason]);
-        return !item.skipped.length || patched;
+        const { item } = await api.dismissSuggestions([path], revision);
+        if (item.skipped[0]) setError(skipped[item.skipped[0].reason]);
+        return !item.skipped.length;
       }
     } catch (reason) {
-      setError(`${patched ? '已儲存手動類別，尚未忽略原建議。' : ''}${errorMessage(reason)}`);
+      setError(errorMessage(reason));
       return false;
     }
     finally { busy.current = false; setWriting(false); }
   }
-  return { write, error, writing };
+  async function createAndMove(label: string): Promise<string | null> {
+    if (!revision || busy.current) return null;
+    busy.current = true;
+    setWriting(true);
+    setError('');
+    try {
+      const { item } = await api.createAssetCategory({ parent: null, label, paths: [path] }, revision);
+      return item.id;
+    } catch (reason) {
+      setError(errorMessage(reason));
+      return null;
+    }
+    finally { busy.current = false; setWriting(false); }
+  }
+  return { write, createAndMove, error, writing };
 }
 
 interface Props {
   asset: AssetDetail; category: string | null; stored: boolean; nodes: TaxNode[]; maxLeaf: number | null;
   compact: boolean; disabled: boolean; dirty: boolean; writing: boolean; error: string;
+  taxonomyEditable?: boolean; openMoveSignal?: number;
   accept: () => void; dismiss: () => void; change: (category: string | null) => void;
+  createAndMove?: (label: string) => void;
   openSet: (id: string) => void;
 }
 
-export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, compact, disabled, dirty, writing, error, accept, dismiss, change, openSet }: Props) {
+export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, compact, disabled, dirty, writing, error, taxonomyEditable, openMoveSignal, accept, dismiss, change, createAndMove, openSet }: Props) {
   const categories = useMemo(() => indexCategories(nodes), [nodes]);
   const { suggestion, category_source: source, set } = asset;
   const level = suggestion && (suggestion.confidence >= 0.8 ? '高' : suggestion.confidence >= 0.5 ? '中' : '低');
@@ -76,8 +87,9 @@ export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, 
     <div className="suggestion-actions">
       {suggestion && <Button className="primary" disabled={locked} aria-keyshortcuts={compact ? 'Enter' : undefined}
         onClick={accept}>接受建議{compact && <kbd>Enter</kbd>}</Button>}
-      <TreePicker label="改類別" placeholder="改…" nodes={nodes} maxLeaf={maxLeaf} value={null} disabled={locked}
-        clearable={stored} clearLabel={set?.state === 'confirmed' ? '沿用組類別或規則' : '交由規則判定'} onChange={change} />
+      <TreePicker label="移到類別" placeholder="移到類別…" shortcut="M" nodes={nodes} maxLeaf={maxLeaf} value={null} disabled={locked}
+        clearable={stored} clearLabel={set?.state === 'confirmed' ? '沿用組類別或規則' : '交由規則判定'} openSignal={openMoveSignal}
+        onChange={change} onCreate={taxonomyEditable ? createAndMove : undefined} />
       {suggestion && !compact && <Button disabled={locked} onClick={dismiss}>忽略建議</Button>}
     </div>
     {writing && <small role="status">正在更新圖錄…</small>}

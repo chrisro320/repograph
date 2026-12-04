@@ -74,3 +74,21 @@ pub(crate) async fn accept(State(app): State<App>, h: HeaderMap, b: Bytes) -> Re
 pub(crate) async fn dismiss(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
     review(app, h, b, Decision::Dismiss).await
 }
+
+pub(crate) async fn submit(
+    State(app): State<App>,
+    Query(q): Query<Params>,
+    h: HeaderMap,
+    b: Bytes,
+) -> Response {
+    run(app, move |app, i| {
+        Ok(ok(&suggestions::submit_batch(
+            &app.external_writer(i)?,
+            expected(&h)?,
+            &i.repo,
+            &body(&b)?,
+            q.required("by")?,
+        )?))
+    })
+    .await
+}

@@ -41,6 +41,7 @@ for (const change of ['scan', 'completed scan', 'hygiene', 'catalog write', 'ext
     const state = createApiState({ ...http,
       meta: async (): Promise<Meta> => ({ version: '1', repo_name: 'test', repo_root: '/test', read_only: false,
         catalog_path: '/catalog', config_path: null, config_source: 'inferred', cache_dir: '/cache', catalog_writable: true,
+        taxonomy_editable: false, judge: false,
         git_available: false, scan: { state: scan, files, bytes: 121, duration_ms: null, error: null },
         hygiene: { state: hygiene, done: 0, total: 121, error: null } }),
       planned: async () => ({ revision, items: [] }),

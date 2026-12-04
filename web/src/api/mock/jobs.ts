@@ -45,7 +45,7 @@ export function meta(signal?: AbortSignal): Meta {
   const root = nodes.get('')!;
   return {
     ...paths, ...configuredMeta, version: '0.1.0', repo_name: project.name, read_only: readOnly,
-    config_source: 'external', catalog_writable: !readOnly,
+    config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: true,
     scan: { state: ready ? 'ready' : 'running', files: Math.floor(Math.min(1, elapsed() / scanMs) * root.files!),
       bytes: Math.floor(Math.min(1, elapsed() / scanMs) * root.size), duration_ms: ready ? scanMs : null, error: null },
     hygiene: progress(), git_available: true,

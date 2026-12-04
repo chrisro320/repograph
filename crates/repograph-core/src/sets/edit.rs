@@ -43,7 +43,7 @@ pub(crate) fn validate_catalog(c: &CatalogFile) -> Result<()> {
 fn category(config: &Config, c: Option<&str>) -> Result<()> {
     config.taxonomy.check_category(Scope::Assets, c)
 }
-fn require_media(repo: &Repo, path: &str) -> Result<()> {
+pub(crate) fn require_media(repo: &Repo, path: &str) -> Result<()> {
     if normalize(path)?.as_ref() != path
         || !repo.file(path).is_some_and(|f| f.kind.media())
         || !repo.disk(path)?.is_file()
@@ -170,6 +170,15 @@ pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Resul
         changed: true,
     })
 }
+pub(crate) fn confirm_members(
+    assets: &mut BTreeMap<String, AssetMeta>,
+    set: &mut AssetSet,
+    now: &str,
+) -> bool {
+    let proposed = set.info.state == SetState::Proposed;
+    set.info.state = SetState::Confirmed;
+    clear_suggestions(assets, set, now) || proposed
+}
 pub fn confirm(
     config: &Config,
     c: &mut CatalogFile,
@@ -184,11 +193,9 @@ pub fn confirm(
         }
         Change::Keep => (),
     }
-    let mut changed =
-        input.category.apply(&mut set.info.category) || set.info.state != SetState::Confirmed;
-    set.info.state = SetState::Confirmed;
+    let mut changed = input.category.apply(&mut set.info.category);
     let now = timestamp(SystemTime::now());
-    changed |= clear_suggestions(&mut c.assets, set, &now);
+    changed |= confirm_members(&mut c.assets, set, &now);
     if changed {
         set.info.updated_at = now;
     }

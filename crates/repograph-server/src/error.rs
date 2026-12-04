@@ -38,9 +38,11 @@ pub(crate) fn classify(e: anyhow::Error) -> Fault {
             (StatusCode::NOT_FOUND, "not_found")
         }
         Some(DomainError::Invalid(_)) => (StatusCode::BAD_REQUEST, "bad_request"),
-        Some(DomainError::Conflict(_) | DomainError::SourceChanged(_)) => {
-            (StatusCode::CONFLICT, "conflict")
-        }
+        Some(
+            DomainError::Conflict(_)
+            | DomainError::WriteConflict(_)
+            | DomainError::SourceChanged(_),
+        ) => (StatusCode::CONFLICT, "conflict"),
         Some(DomainError::Binary | DomainError::Undecodable(_)) => {
             (StatusCode::UNSUPPORTED_MEDIA_TYPE, "bad_request")
         }

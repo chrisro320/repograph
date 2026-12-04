@@ -17,7 +17,7 @@ fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Project {
     pub name: String,
@@ -25,7 +25,7 @@ pub struct Project {
     pub key_docs: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ScanRules {
     pub exclude: Vec<String>,
@@ -54,7 +54,7 @@ impl ScanRules {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct NamingRule(pub Regex);
 impl Serialize for NamingRule {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -69,7 +69,7 @@ impl<'de> Deserialize<'de> for NamingRule {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Zone {
     pub label: String,

@@ -30,6 +30,22 @@ pub struct Submitted {
     pub written: usize,
     pub rejected: Vec<Rejection>,
 }
+#[derive(Serialize)]
+pub struct SubmitResult {
+    pub revision: String,
+    #[serde(flatten)]
+    pub report: Submitted,
+}
+pub fn submit_batch(
+    store: &super::CatalogStore,
+    expected: Option<&str>,
+    repo: &Repo,
+    submission: &Submission,
+    by: &str,
+) -> Result<SubmitResult> {
+    let (revision, report) = store.patch(expected, |c| submit(repo, c, submission, by))?;
+    Ok(SubmitResult { revision, report })
+}
 fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str) -> Result<()> {
     let path = normalize(p.path)?;
     let scope = repo
@@ -88,7 +104,9 @@ pub fn submit(
     input: &Submission,
     by: &str,
 ) -> Result<Edit<Submitted>> {
-    ensure!(!by.trim().is_empty(), "by must not be blank");
+    if by.trim().is_empty() {
+        return Err(crate::error::invalid("by must not be blank"));
+    }
     let mut out = Submitted::default();
     let now = timestamp(SystemTime::now());
     for row in &input.items {

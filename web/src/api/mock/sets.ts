@@ -8,7 +8,7 @@ import { equal, validateCategory } from './catalogEdits';
 import { assets, missing, nodes } from './files';
 import { hygieneState, waitForScan } from './jobs';
 import { replaceSet, roleOf, roleRank, setFacts, setOf, setSummary, sets } from './setFacts';
-
+import { runUndoable } from './undo';
 function invalid(message: string): never { throw new RequestError(400, 'bad_request', message); }
 
 function detail(set: AssetSet, rev = revision()): SetDetail {
@@ -79,14 +79,16 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet
     if (!title.trim() || members.length < 2) invalid('請輸入組名並選取至少 2 件素材。');
     validatePaths(members);
     validateCategory('assets', category);
-    const now = new Date().toISOString();
-    const id = `set-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`;
-    const set: AssetSet = { id, title: title.trim(), category, members, cover: null, roles: {}, note: '', reason: '', confidence: null,
-      by: 'human', state: 'confirmed', created_at: now, updated_at: now };
-    movePaths(id, members, now);
-    replaceSet(id, set);
-    const rev = changed();
-    return { revision: rev, item: detail(set, rev) };
+    return runUndoable(() => {
+      const now = new Date().toISOString();
+      const id = `set-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`;
+      const set: AssetSet = { id, title: title.trim(), category, members, cover: null, roles: {}, note: '', reason: '', confidence: null,
+        by: 'human', state: 'confirmed', created_at: now, updated_at: now };
+      movePaths(id, members, now);
+      replaceSet(id, set);
+      const rev = changed();
+      return { revision: rev, item: detail(set, rev) };
+    });
   },
   patchSet: async (id, patch, match) => {
     const failure = authorize(match);
@@ -110,11 +112,13 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet
       if (role === null) delete set.roles[path]; else set.roles[path] = role;
     }
     if (equal(set, current)) return { revision: revision(), item: detail(current) };
-    set.updated_at = new Date().toISOString();
-    movePaths(id, add, set.updated_at);
-    replaceSet(id, set.members.length >= 2 ? set : null);
-    const rev = changed();
-    return { revision: rev, item: set.members.length >= 2 ? detail(set, rev) : null };
+    return runUndoable(() => {
+      set.updated_at = new Date().toISOString();
+      movePaths(id, add, set.updated_at);
+      replaceSet(id, set.members.length >= 2 ? set : null);
+      const rev = changed();
+      return { revision: rev, item: set.members.length >= 2 ? detail(set, rev) : null };
+    });
   },
   confirmSet: async (id, { category }, match) => {
     const failure = authorize(match);
@@ -122,26 +126,30 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet
     const current = sets.get(id) ?? missing(id);
     validateCategory('assets', category);
     const selected = category === undefined ? current.category : category;
-    const now = new Date().toISOString();
-    let mutated = current.state !== 'confirmed' || selected !== current.category;
-    for (const path of current.members) {
-      const entry = entries.get(path);
-      if (entry?.suggestion) {
-        entries.set(path, { ...entry, suggestion: null, updated_at: now });
-        mutated = true;
+    return runUndoable(() => {
+      const now = new Date().toISOString();
+      let mutated = current.state !== 'confirmed' || selected !== current.category;
+      for (const path of current.members) {
+        const entry = entries.get(path);
+        if (entry?.suggestion) {
+          entries.set(path, { ...entry, suggestion: null, updated_at: now });
+          mutated = true;
+        }
       }
-    }
-    if (!mutated) return { revision: revision(), item: detail(current) };
-    const set: AssetSet = { ...current, state: 'confirmed', category: selected, updated_at: now };
-    replaceSet(id, set);
-    const rev = changed();
-    return { revision: rev, item: detail(set, rev) };
+      if (!mutated) return { revision: revision(), item: detail(current) };
+      const set: AssetSet = { ...current, state: 'confirmed', category: selected, updated_at: now };
+      replaceSet(id, set);
+      const rev = changed();
+      return { revision: rev, item: detail(set, rev) };
+    });
   },
   deleteSet: async (id, match) => {
     const failure = authorize(match);
     if (failure) return failure;
     if (!sets.has(id)) missing(id);
-    replaceSet(id, null);
-    return { revision: changed() };
+    return runUndoable(() => {
+      replaceSet(id, null);
+      return { revision: changed() };
+    });
   },
 };

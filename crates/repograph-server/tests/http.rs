@@ -27,7 +27,7 @@ fn catalog_roundtrip_stale_revision_media_ranges_and_semantic_errors() {
         .block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
-            let app = repograph_server::router(root.into(), None, Some(&cat), addr.port(), false)
+            let app = repograph_server::router(root.into(), None, Some(&cat), addr.port(), false, None)
                 .unwrap();
             let server = tokio::spawn(repograph_server::listen(listener, app));
             exercise_http(addr, root, &cat).await;
@@ -234,7 +234,7 @@ fn jpeg_named_png_has_matching_thumbnail_raw_blob_and_hygiene_evidence() {
 async fn check_formats(root: &std::path::Path) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let app = repograph_server::router(root.into(), None, None, addr.port(), true).unwrap();
+    let app = repograph_server::router(root.into(), None, None, addr.port(), true, None).unwrap();
     let service = tokio::spawn(repograph_server::listen(listener, app));
     for url in [
         "/api/file?path=art/pic.png",

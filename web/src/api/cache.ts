@@ -245,6 +245,14 @@ export function createApiState(transport: Client) {
       patchAssets: write(transport.patchAssets),
       patchDoc: write(transport.patchDoc),
       acceptSuggestions: write(transport.acceptSuggestions), dismissSuggestions: write(transport.dismissSuggestions),
+      createAssetCategory: write(transport.createAssetCategory),
+      patchAssetCategory: write(transport.patchAssetCategory),
+      deleteAssetCategory: write(transport.deleteAssetCategory),
+      moveAssets: write(transport.moveAssets),
+      undo: write(transport.undo),
+      startRehome: transport.startRehome,
+      judge: transport.judge,
+      refreshCatalog: () => invalidate('catalog'),
       applyCleanup: async (input: Parameters<Client['applyCleanup']>[0]) => {
         const result = await transport.applyCleanup(input);
         scan.filesChanged();

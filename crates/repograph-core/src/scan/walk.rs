@@ -1,9 +1,9 @@
 use super::*;
 use crate::paths::normalize;
 #[derive(Default)]
-pub(super) struct Inventory {
-    pub(super) files: Vec<FileEntry>,
-    pub(super) dirs: BTreeMap<Arc<str>, DirInfo>,
+pub struct Inventory {
+    pub files: Vec<FileEntry>,
+    pub dirs: BTreeMap<Arc<str>, DirInfo>,
 }
 
 pub(super) struct Ancestor<'a> {
@@ -110,7 +110,7 @@ pub(super) fn walk(
                 width: None,
                 height: None,
                 zone: None,
-                rule: None,
+                ordinal: 0,
                 unit: None,
                 noise: false,
                 git: None,

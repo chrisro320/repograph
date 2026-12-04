@@ -66,6 +66,8 @@ export interface Meta {
   reference_patterns: { id: string; label: string }[]; // labels for pattern:<id> refs
   catalog_path: string; // absolute
   catalog_writable: boolean; // false when read_only or the file/dir is not writable
+  taxonomy_editable: boolean; // asset tree edits allowed: catalog writable and a project config file (repo or --config) is writable
+  judge: boolean; // `serve --judge <command>` configured; enables POST /api/judge/rehome
   cache_dir: string; // absolute
   scan: ScanStatus;
   hygiene: Progress;
@@ -293,6 +295,69 @@ interface FileClassification {
   category_unknown: boolean; // stored id is no longer in this scope's tree
   suggestion: Suggestion | null; // pending; not an effective classification
   unit: UnitRef | null;
+}
+
+// ───────────────────────── taxonomy editing (asset tree) ─────────────────────────
+// Each write below is ONE undoable step (POST /api/undo). It rewrites the project config file (format-preserving) and
+// the catalog together, and the server reloads, so HTTP, CLI and work orders see the change at once. Nodes declared
+// only by a pack are not editable (`409 conflict`). No confirmation round-trips: safety is undo.
+
+/** POST /api/taxonomy/assets → 201 WriteResult<TaxNodeRef>. `paths`/`sets` move into the new node in the same step. */
+export interface TaxCreateInput {
+  parent: string | null; // null = top level
+  label: string; // nonblank; the id segment is generated (ASCII slug of the label, else a short generated slug), unique among siblings
+  note?: string;
+  paths?: string[];
+  sets?: string[];
+}
+
+/** PATCH /api/taxonomy/assets?id= → WriteResult<TaxNodeRef>. A new parent changes the id of the node and its subtree;
+ * stored file categories, set categories, pending suggestions and asset rules follow. Label/note edits keep the id. */
+export interface TaxPatchInput {
+  label?: string;
+  note?: string;
+  parent?: string | null; // null = top level; must not be the node itself or below it
+}
+
+/** DELETE /api/taxonomy/assets?id= → WriteResult<TaxNodeRef | null>. Removes the node and its subtree; everything that
+ * pointed into it (file and set categories, suggestions, rules) moves to the parent, returned as `item`
+ * (`null` for a top-level node: categories and suggestions become null, rules are dropped). Repository files are never touched. */
+export interface TaxNodeRef {
+  id: string;
+}
+
+/** POST /api/assets/move → WriteResult<{ moved: number }>: one step for a whole selection (drag or 移到…).
+ * Files get a `human` category and lose their pending suggestion; sets get the category, and a proposed set is
+ * confirmed (which clears its members' suggestions). Unknown path or set id → `400 bad_request`, nothing written. */
+export interface MoveInput {
+  category: string | null; // null = 未分類
+  paths: string[];
+  sets: string[];
+}
+
+/** POST /api/undo → { revision }. Restores config + catalog from before the latest undoable write: every HTTP write that
+ * changed the catalog or config, except `/api/classify/submit` (model runs). `409 conflict` when nothing is left to undo,
+ * or when the catalog or config changed since by another writer (CLI, model run). In memory; restart clears it. */
+export interface UndoResult {
+  revision: string;
+}
+
+/** POST /api/judge/rehome → 202 JudgeJob; GET /api/judge → JudgeJob. Needs `Meta.judge`; one job at a time (`409`).
+ * Candidates: non-noise raster media in no set whose effective category lies in `sources`. The external command
+ * writes pending suggestions for `target` through POST /api/classify/submit; they join the normal review queue. */
+export interface RehomeInput {
+  target: string; // asset category to fill
+  sources: string[]; // asset category ids (subtrees); "_none" = 未分類
+  note?: string; // boundary hint for the model; PATCH the node first to keep it
+}
+
+export interface JudgeJob {
+  state: "idle" | "running" | "done" | "error";
+  target: string | null;
+  total: number; // candidate files
+  done: number;
+  suggested: number; // suggestions written for target
+  error: string | null;
 }
 
 // ───────────────────────── assets & catalog ─────────────────────────
@@ -683,7 +748,7 @@ export interface ClassifyItem {
   excerpt: string | null; // docs: title, headings and first ~1,500 characters; assets: null
 }
 
-/** stdin for `repograph classify submit --by LABEL`. */
+/** stdin for `repograph classify submit --by LABEL`, or body of POST /api/classify/submit?by=LABEL (same rules, not undoable). */
 export interface ClassifySubmission {
   items: {
     path: string;

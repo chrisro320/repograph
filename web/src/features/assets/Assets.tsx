@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, MouseEvent } from 'react';
 import { ArrowRight, Bookmark, CheckCheck, ChevronDown, FilePlus2, Layers3, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
-import type { AssetItem, AssetMeta, AssetPage, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
-import { useAssetPages, useRead } from '../../api/hooks';
+import type { AssetItem, AssetMeta, AssetPage, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
+import { api, RequestError } from '../../api';
+import { errorMessage, useAssetPages, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { ContactImage } from '../../shared/previews';
 import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
@@ -10,7 +11,8 @@ import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
 import { zoneLabel } from '../../shared/zones';
-import { indexCategories, SUGGESTED } from '../../shared/taxonomy';
+import { categoryPath, indexCategories, SUGGESTED } from '../../shared/taxonomy';
+import type { ManageNotice } from '../../shared/manageNotice';
 import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
@@ -23,8 +25,11 @@ import type { OrphanClass } from './galleryQuery';
 import { matchesGroup, onlyPlans } from './gallerySelection';
 import { useOrphanSetIds } from './orphanSets';
 import { SetDrawer } from './SetDrawer';
+import { RehomePopover } from './RehomePopover';
+import { UndoBar } from './UndoBar';
+import { rewriteCategoryPrefix } from './taxonomyManage';
+import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import './gallery.css';
-
 const emptyZones: ZoneSummary[] = [];
 const emptyCategories: TaxNode[] = [];
 const clearFilters = Object.fromEntries(filterKeys.map(key => [key, null]));
@@ -45,13 +50,24 @@ interface StepRequest {
   reject: (error: unknown) => void;
 }
 
+function findTaxNode(nodes: readonly TaxNode[], id: string): TaxNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const found = findTaxNode(node.children, id);
+    if (found) return found;
+  }
+  return null;
+}
+
 export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; params: URLSearchParams;
   review: ComponentType<{ path: string; writable: boolean; expanded: boolean; onClose: () => void; onExpand: (expanded: boolean) => void;
-    onOpenSet: (id: string) => void;
+    onOpenSet: (id: string) => void; moveShortcutBlocked?: boolean; onManageAction?: (notice: ManageNotice) => void;
     navigation: PreviewNavigation; onSaved: (path: string, value: AssetMeta, revision: string, stamped: boolean) => void }>;
 }) {
   const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '型錄無法寫入' : null;
   const writable = accessIssue === null;
+  const taxonomyEditable = meta.taxonomy_editable;
+  const canJudge = meta.judge && writable;
   const filterParams = new URLSearchParams();
   for (const key of galleryQueryKeys) if (params.get(key)) filterParams.set(key, params.get(key)!);
   const filterKey = filterParams.toString();
@@ -64,6 +80,17 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const [shelfOpen, setShelfOpen] = useState(false);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
   const [origin, setOrigin] = useState(100);
+  const [drag, setDrag] = useState<DragPayload | null>(null);
+  const [selectionActive, setSelectionActive] = useState(false);
+  const [clearSelectionSignal, setClearSelectionSignal] = useState(0);
+  const [notice, setNotice] = useState<ManageNotice | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const undoingRef = useRef(false);
+  const [rehome, setRehome] = useState<{ node: TaxNode; movedFrom?: string[] } | null>(null);
+  const [rehomeBusy, setRehomeBusy] = useState(false);
+  const [rehomeError, setRehomeError] = useState('');
+  const [judgeJob, setJudgeJob] = useState<JudgeJob | null>(null);
+  const showNotice = useCallback((next: ManageNotice) => setNotice(next), []);
   const catalogResult = useRead('planned', []);
   const catalog = catalogResult.resource.state === 'ready' ? catalogResult.resource.data : null;
   const overview = useRead('overview', []);
@@ -177,6 +204,199 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const onSaved = (path: string, result: AssetMeta, revision: string, stamped: boolean) => {
     setStamp(stamped ? { path, revision, status: result.status } : null);
   };
+  const announceJudgeDone = useCallback((job: JudgeJob) => {
+    api.refreshCatalog();
+    if (!job.target) return;
+    const targetLabel = categoryPath(categories, job.target);
+    if (job.suggested > 0) {
+      const queueParams = new URLSearchParams([...params].filter(([key]) => key === 'sets' || key === 'archived'));
+      showNotice({
+        message: `重新歸位完成：${number.format(job.suggested)} 件建議歸入「${targetLabel}」`,
+        undoable: false,
+        queueHref: suggestionUrl(queueParams, job.target),
+        queueLabel: '前往審閱',
+        durationMs: 10000,
+      });
+    } else {
+      showNotice({
+        message: `重新歸位完成：在所選範圍中沒有找到建議歸入「${targetLabel}」的素材。`,
+        undoable: false,
+        durationMs: 6000,
+      });
+    }
+  }, [categories, params, showNotice]);
+
+  useEffect(() => {
+    if (!meta.judge) return;
+    const controller = new AbortController();
+    void api.judge(controller.signal).then(job => {
+      if (!controller.signal.aborted && job.state === 'running') setJudgeJob(job);
+    }).catch(() => { /* ignore initial probe errors */ });
+    return () => controller.abort();
+  }, [meta.judge]);
+
+  useEffect(() => {
+    if (judgeJob?.state !== 'running') return;
+    const controller = new AbortController();
+    let lastSuggested = judgeJob.suggested;
+    let timer: number | null = null;
+    const poll = () => {
+      void api.judge(controller.signal).then(next => {
+        if (controller.signal.aborted) return;
+        setJudgeJob(next);
+        if (next.suggested > lastSuggested) {
+          lastSuggested = next.suggested;
+          api.refreshCatalog();
+        }
+        if (next.state === 'running') {
+          timer = window.setTimeout(poll, 650);
+        } else if (next.state === 'done') {
+          announceJudgeDone(next);
+        } else if (next.state === 'error') {
+          showNotice({
+            message: `重新歸位失敗：${next.error ?? '判讀作業發生錯誤'}`,
+            undoable: false,
+            tone: 'error',
+            durationMs: 7000,
+          });
+        }
+      }).catch(() => {
+        if (!controller.signal.aborted) timer = window.setTimeout(poll, 1200);
+      });
+    };
+    timer = window.setTimeout(poll, 650);
+    return () => {
+      controller.abort();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [judgeJob?.state, judgeJob?.target, announceJudgeDone, showNotice]);
+
+  const handleUndo = useCallback(async () => {
+    if (!writable || undoingRef.current) return;
+    undoingRef.current = true;
+    setUndoing(true);
+    try {
+      await api.undo();
+      showNotice({ message: '已復原上一步', undoable: false, durationMs: 4000 });
+    } catch (error) {
+      const message = error instanceof RequestError && error.status === 409 ? error.message : errorMessage(error);
+      showNotice({ message, undoable: false, tone: 'error', durationMs: 5000 });
+    } finally {
+      undoingRef.current = false;
+      setUndoing(false);
+    }
+  }, [writable, showNotice]);
+
+  async function handleCreateCategory(parent: string | null, label: string, note: string) {
+    const { item } = await api.createAssetCategory({ parent, label, note: note || undefined }, catalog?.revision);
+    const sources = parent ? [parent] : query.category?.length === 1 ? [query.category[0]] : undefined;
+    showNotice({
+      message: `已建立類別「${label}」`,
+      undoable: true,
+      rehomeTarget: { id: item.id, label, sources },
+    });
+  }
+
+  async function handleRenameCategory(node: TaxNode, label: string, note: string) {
+    if (label === node.label && note === node.note) return;
+    await api.patchAssetCategory(node.id, { label, note }, catalog?.revision);
+    showNotice({
+      message: label !== node.label ? `已將「${node.label}」改名為「${label}」` : `已更新「${label}」的說明`,
+      undoable: true,
+    });
+  }
+
+  async function handleReparentCategory(id: string, label: string, parent: string | null) {
+    try {
+      const { item } = await api.patchAssetCategory(id, { parent }, catalog?.revision);
+      const nextCat = query.category?.length === 1 ? rewriteCategoryPrefix(query.category[0], id, item.id, 'reparent') : undefined;
+      const nextSug = rewriteCategoryPrefix(query.suggestion, id, item.id, 'reparent');
+      if (nextCat !== undefined && nextCat !== query.category?.[0]) navigateFilters({ category: nextCat }, true);
+      else if (nextSug !== query.suggestion) navigateFilters({ suggestion: nextSug ?? null }, true);
+      showNotice({
+        message: parent ? `已將「${label}」移至「${categoryPath(categories, parent)}」底下` : `已將「${label}」移至頂層大類`,
+        undoable: true,
+      });
+    } catch (error) {
+      showNotice({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
+    }
+  }
+
+  async function handleDeleteCategory(node: TaxNode) {
+    try {
+      const { item } = await api.deleteAssetCategory(node.id, catalog?.revision);
+      const nextCat = query.category?.length === 1 ? rewriteCategoryPrefix(query.category[0], node.id, item?.id ?? null, 'delete') : undefined;
+      const nextSug = rewriteCategoryPrefix(query.suggestion, node.id, item?.id ?? null, 'delete');
+      if (nextCat !== undefined && nextCat !== query.category?.[0]) navigateFilters({ category: nextCat }, true);
+      else if (nextSug !== query.suggestion) navigateFilters({ suggestion: nextSug ?? null }, true);
+      showNotice({
+        message: `已刪除「${node.label}」，內容已移回${item ? `「${categoryPath(categories, item.id)}」` : '未分類'}`,
+        undoable: true,
+      });
+    } catch (error) {
+      showNotice({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
+    }
+  }
+
+  async function handleDropAssets(targetCategory: string | null, payload: AssetDragPayload) {
+    try {
+      await api.moveAssets({ category: targetCategory, paths: payload.paths, sets: payload.sets }, catalog?.revision);
+      if (selectionActive) setClearSelectionSignal(count => count + 1);
+      const targetLabel = targetCategory ? categoryPath(categories, targetCategory) : '未分類';
+      showNotice({
+        message: payload.count === 1 && payload.singleLabel
+          ? `已將「${payload.singleLabel}」移至「${targetLabel}」`
+          : `已將 ${number.format(payload.count)} 件移至「${targetLabel}」`,
+        undoable: true,
+      });
+    } catch (error) {
+      showNotice({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
+    }
+  }
+
+  function openRehomeFor(target: { id: string; label: string; sources?: string[] } | TaxNode) {
+    setRehomeError('');
+    const live = findTaxNode(nodes, target.id);
+    const node: TaxNode = live ?? {
+      id: target.id,
+      label: target.label,
+      note: 'note' in target ? target.note : '',
+      children: [],
+      count: 0,
+      suggested: 0,
+      oversized: false,
+    };
+    const movedFrom = 'sources' in target ? target.sources : undefined;
+    setRehome({ node, movedFrom });
+  }
+
+  async function handleStartRehome(sources: string[], note: string, noteChanged: boolean) {
+    if (!rehome || rehomeBusy) return;
+    setRehomeBusy(true);
+    setRehomeError('');
+    try {
+      if (noteChanged && taxonomyEditable) {
+        await api.patchAssetCategory(rehome.node.id, { note }, catalog?.revision);
+      }
+      const job = await api.startRehome({ target: rehome.node.id, sources, note: note || undefined });
+      const label = rehome.node.label;
+      setRehome(null);
+      setJudgeJob(job);
+      if (job.state === 'done') {
+        announceJudgeDone(job);
+      } else {
+        showNotice({
+          message: `已開始為「${label}」重新歸位，完成後會出現在待確認建議`,
+          undoable: false,
+          durationMs: 4500,
+        });
+      }
+    } catch (error) {
+      setRehomeError(error instanceof RequestError && error.status === 409 ? error.message : errorMessage(error));
+    } finally {
+      setRehomeBusy(false);
+    }
+  }
   const tools = <div className="asset-tools">
     {(filters.length > 0 || query.q) && <button type="button" className="clear-filters" onClick={() => navigateFilters(clearFilters)}><X size={13} />清除篩選</button>}
     <div className="gallery-view-toggle" role="group" aria-label="顯示方式">
@@ -229,7 +449,16 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
       <div className="gallery-categorized">
-        {taxonomy && <GalleryCategoryRail taxonomy={taxonomy} categories={categories} params={params} value={category} suggestion={query.suggestion} />}
+        {taxonomy && <GalleryCategoryRail taxonomy={taxonomy} categories={categories} params={params} value={category} suggestion={query.suggestion}
+          editable={taxonomyEditable} writable={writable} canJudge={canJudge} drag={drag} judgeJob={judgeJob}
+          onStartCategoryDrag={(id, label) => setDrag({ kind: 'category', id, label })}
+          onEndDrag={() => setDrag(null)}
+          onCreateCategory={handleCreateCategory}
+          onRenameCategory={handleRenameCategory}
+          onReparentCategory={handleReparentCategory}
+          onDeleteCategory={handleDeleteCategory}
+          onDropAssets={handleDropAssets}
+          onOpenRehome={node => openRehomeFor(node)} />}
         <div className="gallery-grid">
           <CategoryBreadcrumb value={category} suggestion={query.suggestion} categories={categories} params={params} />
           {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
@@ -248,16 +477,20 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
                 </ArrowLink> : null}
               revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法修改圖錄。` : null}
               selected={selected || planId || setId} assetUrl={assetUrl} planUrl={planUrl} setUrl={setUrl} rememberOrigin={rememberOrigin}
-              onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)} />}
+              onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
+              taxonomyEditable={taxonomyEditable} drag={drag} clearSelectionSignal={clearSelectionSignal}
+              onStartAssetDrag={payload => setDrag(payload)} onEndDrag={() => setDrag(null)}
+              onSelectionActiveChange={setSelectionActive} onManageAction={showNotice} />}
         </div>
       </div>
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     <div id="gallery-bookmarks" className="asset-aside" style={{ '--review-origin-y': `${origin}px` } as CSSProperties}>
       {selected ? <ReviewDrawer key={selected} path={selected} writable={writable} expanded={expanded} onClose={close}
-        onOpenSet={id => navigateFilters(setChanges(id))}
+        onOpenSet={id => navigateFilters(setChanges(id))} moveShortcutBlocked={selectionActive} onManageAction={showNotice}
         onExpand={preview => navigateFilters({ preview: preview ? '1' : null }, true)} navigation={navigation} onSaved={onSaved} />
-        : setId ? <SetDrawer key={setId} id={setId} writable={writable} nodes={nodes} categories={categories}
+        : setId ? <SetDrawer key={setId} id={setId} writable={writable} taxonomyEditable={taxonomyEditable}
+          moveShortcutBlocked={selectionActive} onManageAction={showNotice} nodes={nodes} categories={categories}
           taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}
           memberUrl={path => assetUrl(path, false, setId)} findNext={suggestionMode && query.sets ? () => navigation.find(1) : undefined} />
         : plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
@@ -270,6 +503,29 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
         setCreating(null);
         navigateFilters({ ...clearFilters, status: 'planned', path: null, plan: item.id, set: null, preview: null });
       }} />}
+    {rehome && (
+      <RehomePopover
+        key={rehome.node.id}
+        target={rehome.node}
+        nodes={nodes}
+        categories={categories}
+        uncategorizedCount={taxonomy?.counts.assets.none ?? 0}
+        movedFrom={rehome.movedFrom}
+        busy={rehomeBusy}
+        error={rehomeError}
+        onClose={() => setRehome(null)}
+        onStart={handleStartRehome}
+      />
+    )}
+    <UndoBar
+      notice={notice}
+      canUndo={writable}
+      canJudge={canJudge}
+      undoing={undoing}
+      onUndo={() => void handleUndo()}
+      onDismiss={() => setNotice(null)}
+      onRehome={target => openRehomeFor(target)}
+    />
   </div>;
 }
 

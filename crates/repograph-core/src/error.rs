@@ -5,6 +5,7 @@ pub enum DomainError {
     Invalid(String),
     Missing(String),
     Conflict(String),
+    WriteConflict(String),
     SourceChanged(String),
     Binary,
     Undecodable(String),
@@ -16,7 +17,7 @@ impl std::fmt::Display for DomainError {
         match self {
             Self::BadPath(p) => write!(f, "unsafe repository path: {p:?}"),
             Self::Excluded(p) => write!(f, "excluded repository path: {p:?}"),
-            Self::Invalid(s) | Self::Missing(s) => f.write_str(s),
+            Self::Invalid(s) | Self::Missing(s) | Self::WriteConflict(s) => f.write_str(s),
             Self::Conflict(rev) => write!(f, "catalog revision conflict; current revision: {rev}"),
             Self::SourceChanged(p) => write!(f, "{p} changed during the read; retry"),
             Self::Undecodable(reason) => write!(f, "cannot decode media: {reason}"),
@@ -41,6 +42,9 @@ pub fn invalid(s: impl Into<String>) -> anyhow::Error {
 }
 pub fn missing(s: impl Into<String>) -> anyhow::Error {
     DomainError::Missing(s.into()).into()
+}
+pub fn conflict(s: impl Into<String>) -> anyhow::Error {
+    DomainError::WriteConflict(s.into()).into()
 }
 pub(crate) fn vanished(e: &anyhow::Error) -> bool {
     matches!(

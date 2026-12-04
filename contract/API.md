@@ -150,6 +150,24 @@ category = "building/tower"
 - `Taxonomy.max_leaf` is the configured integer or `null`. A node is `oversized` **only** if it has no children, a limit is set and `count > max_leaf`; suggestions do not count toward the limit. This is a prompt to subdivide, not a validation error.
 - Document maturity is `discussing` (討論中), `settled` (定案), `archived` (封存) or `null` (未判定). Only `docs[path].maturity` in the catalog decides it; no inference from path, zone or unit status, and no edits to the source document.
 
+### Taxonomy editing and undo
+
+- The asset tree is editable from the UI when `Meta.taxonomy_editable`. Each edit rewrites `[[taxonomy.assets]]` (and affected `[[taxonomy.rules]]`) in the **project config file** with a format-preserving TOML editor (comments and other tables untouched; a new node goes right after its parent's last descendant, a new top-level node at the end), then applies the catalog migration, both in one step, and reloads the taxonomy. Pack-only nodes → `409 conflict`.
+- A new id segment is the lowercase ASCII slug of the label, or `cat-` + 8 hex digits for labels without an ASCII slug. Add `-2`, `-3`, … to avoid sibling collisions. Rename/note keep the id. Reparent preserves the last segment, rewriting the prefix throughout the subtree: file, planned and set categories, pending file suggestions, and asset rule targets follow. A proposed set's category is its suggestion. Delete moves references to the parent; for a top-level node categories and file suggestions become `null` and its asset rules are dropped.
+- `POST /api/assets/move` is the one write behind drag-and-drop and 「移到…」: files get a `human` category and their suggestion is cleared; sets get the category, proposed sets are confirmed. `TaxCreateInput.paths/sets` does the same into the new node within the create step.
+- **Undo:** before every HTTP write that changes the catalog or config (except `/api/classify/submit`), the server keeps the previous config text and catalog bytes plus the revision the write produced, last 50 steps in memory. `POST /api/undo` restores the latest step atomically (config + catalog, then reload) only if the current catalog revision and config text still equal what that write produced; otherwise `409 conflict` (nothing is changed). No redo.
+
+### Model re-homing
+
+`repograph serve --judge "<program> [args…]"` names an external command (split on whitespace, never run through a shell). Repograph binds to no model provider; the command does. `POST /api/judge/rehome` writes a work order `RehomeOrder` JSON to `<cache_dir>/judge/<timestamp>.json` and spawns `<program> [args…] --server <base-url> --job <file>`:
+
+```json
+{ "target": { "id": "solo", "label": "單體", "note": "…" }, "note": "…",
+  "items": [{ "path": "art/x.png", "current": { "id": "props/static", "label": "非互動道具" } }] }
+```
+
+Items are non-noise raster media in no set whose effective category is in a `sources` subtree (`_none` = null), sorted by path. `current` is `null` for uncategorized items. The optional request note is a work-order hint, not a change to `target.note`. The command writes suggestions through `POST /api/classify/submit` and prints progress lines `{"done":N,"total":M,"suggested":K}` on stdout; the server keeps the last one in `JudgeJob`. Exit 0 → `done`, otherwise `error` with the last stderr line. The job's process is killed when the server stops.
+
 ## Units
 
 Unit types are opt-in data. Each `roots` glob matches repo-relative **directories**; a match becomes a unit only when its `manifest` file exists directly inside it.
@@ -274,6 +292,14 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | POST | `/api/set/confirm?id=` | `WriteResult<SetDetail>` | `SetConfirmInput` (`{}` keeps the category); one catalog transaction |
 | DELETE | `/api/set?id=` | `{ "revision": string }` | dissolves the set |
 | GET | `/api/taxonomy` | `Taxonomy` | nested asset/doc trees, tags, guide availability and coverage |
+| POST | `/api/taxonomy/assets` | `WriteResult<TaxNodeRef>` | `TaxCreateInput`, `201`; see Taxonomy editing |
+| PATCH | `/api/taxonomy/assets?id=` | `WriteResult<TaxNodeRef>` | `TaxPatchInput`; rename, note, new parent |
+| DELETE | `/api/taxonomy/assets?id=` | `WriteResult<TaxNodeRef \| null>` | subtree contents move to the parent |
+| POST | `/api/assets/move` | `WriteResult<{ moved: number }>` | `MoveInput`; files and sets in one step |
+| POST | `/api/undo` | `UndoResult` | undo the latest undoable write; `409` when none or changed elsewhere |
+| POST | `/api/classify/submit?by=` | `ClassifySubmitResult` | `ClassifySubmission`; same rules as the CLI; not undoable |
+| POST | `/api/judge/rehome` | `JudgeJob` | `RehomeInput`, `202`; `501` without `--judge`, `409` while running |
+| GET | `/api/judge` | `JudgeJob` | current or last job; `idle` when none |
 | GET | `/api/catalog/planned` | `PlannedList` | |
 | POST | `/api/catalog/planned` | `WriteResult<PlannedItem>` | body `PlannedInput`, `201` |
 | PATCH | `/api/catalog/planned/:id` | `WriteResult<PlannedItem>` | body `PlannedPatch` |
@@ -335,7 +361,7 @@ The fingerprint crops transparent padding or a uniform corner matte and compares
 - Every `path`: reject absolute paths, backslashes, NUL, and `..` segments that leave the root (`400 bad_path`); resolve under the root, canonicalise, and reject if the canonical path is outside the canonical root (symlink escape → `400 bad_path`). Excluded paths (`scan.exclude`) and `.git/` are `404`.
 - Raw responses (`/api/file`, `/api/git/blob`, SVG thumbs) send `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`, so repo HTML/SVG can never run script in the app origin.
 - Requests whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` get `403` (DNS rebinding). Write methods additionally require `Content-Type: application/json` and, when an `Origin` header is present, that it matches the host (CSRF).
-- `--read-only`: every POST/PATCH/DELETE except `/api/rescan` → `403 read_only`; the catalog file is never opened for writing. Outside read-only mode the only writes inside the repo are the catalog at its configured path and the cleanup moves into/out of `.repograph/trash/` (§Cleanup); thumbnails and caches live in `cache_dir`.
+- `--read-only`: every POST/PATCH/DELETE except `/api/rescan` → `403 read_only`; the catalog file is never opened for writing. Outside read-only mode the only writes inside the repo are the catalog at its configured path, the project config file when the asset tree is edited (§Taxonomy editing), and the cleanup moves into/out of `.repograph/trash/` (§Cleanup); thumbnails, caches and judge work orders live in `cache_dir`.
 - Git runs as `git -C <root> …` with fixed argument vectors (`--` before paths, revs validated as `WORKTREE`, 4–40 hex chars, or `HEAD`), `GIT_OPTIONAL_LOCKS=0`, and never with a shell. Git endpoints are enabled only when `git rev-parse --show-toplevel` canonicalises to the served root, so a served subdirectory of a larger checkout never reads paths outside it.
 
 ## CLI
@@ -344,7 +370,7 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 
 | Command | Behaviour |
 |---|---|
-| `repograph serve [PATH] [--port 7878] [--host 127.0.0.1] [--read-only] [--no-open]` | Starts the server (next free port if taken), prints the URL, opens the browser unless `--no-open`. |
+| `repograph serve [PATH] [--port 7878] [--host 127.0.0.1] [--read-only] [--no-open] [--judge COMMAND]` | Starts the server (next free port if taken), prints the URL, opens the browser unless `--no-open`. `--judge` enables model re-homing. |
 | `repograph tree [PATH] [--zone ID] [--depth N] [--include-noise] [--json]` | Low-noise outline for agents (below). `--json`: `CliTree`. |
 | `repograph refs TARGET [--repo PATH] [--json]` | Inbound and outbound refs for a file or dir (`RefsResponse`). Human output groups inbound by match kind, `from:line  raw`. Exit 1 when TARGET does not exist and has no inbound refs. |
 | `repograph hygiene [PATH] [--json] [--top N]` | Waits for hashing; prints hotspots, duplicate groups, orphans, broken refs, naming. `--json`: `Hygiene`. |
@@ -365,7 +391,7 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 | `repograph sets confirm ID [--category C] [--repo PATH]` | Same as HTTP: confirm the set and clear its members' pending suggestions in one write. |
 | `repograph sets dissolve ID [--repo PATH]` | Removes the set, not its files or their individual classifications. |
 
-Classification work orders are CLI-only. Repograph neither invokes a model nor binds to an agent provider.
+Classification work orders are CLI-only, except model re-homing, which `serve --judge` delegates to a user-supplied command. Repograph never binds to a model provider.
 
 - `pending` excludes files with a pending suggestion. Assets lack an accepted file **or inherited set** category; docs lack an accepted category **or** maturity. A rule is a clue, not an accepted category. Asset roles default to `production,experiment`; docs to every indexed doc in any role (process notes and unzoned docs included), matching the coverage counts. Sort by path before offset/limit; `remaining` is the matching count after this page.
 - The batch gives the scoped taxonomy in parent-before-child order (`id`, `label`, `note`), tags and plain guide text (`""` if unavailable). Each item gives path, kind, ext, zone/role, size, dimensions, unit, rule category, ≤ 8 sibling names and ≤ 5 inbound source lines (`from`, `line`, `text` trimmed to ≤ 300 characters). The doc `excerpt` contains title, headings and the first ~1,500 characters; media have `null`.

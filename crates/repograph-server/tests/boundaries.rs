@@ -19,7 +19,7 @@ fn run(f: impl Future<Output = ()>) {
 async fn serve(root: &Path) -> (SocketAddr, tokio::task::JoinHandle<std::io::Result<()>>) {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
-    let app = repograph_server::router(root.into(), None, None, addr.port(), false).unwrap();
+    let app = repograph_server::router(root.into(), None, None, addr.port(), false, None).unwrap();
     (addr, tokio::spawn(repograph_server::listen(l, app)))
 }
 async fn req(addr: SocketAddr, verb: &str, url: &str, input: Value, status: u16) -> Value {

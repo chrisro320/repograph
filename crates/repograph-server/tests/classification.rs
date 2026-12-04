@@ -24,7 +24,7 @@ fn http_annotations_coverage_and_bulk_review_share_revision_and_readonly_rules()
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = l.local_addr().unwrap();
             let router =
-                repograph_server::router(r.into(), None, Some(&path), addr.port(), false).unwrap();
+                repograph_server::router(r.into(), None, Some(&path), addr.port(), false, None).unwrap();
             let srv = tokio::spawn(repograph_server::listen(l, router));
             let get = |url| async move { send(addr, "GET", url, "", "").await.json() };
             let t = get("/api/taxonomy").await;
@@ -75,7 +75,7 @@ fn http_annotations_coverage_and_bulk_review_share_revision_and_readonly_rules()
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let a = l.local_addr().unwrap();
             let router =
-                repograph_server::router(r.into(), None, Some(&path), a.port(), true).unwrap();
+                repograph_server::router(r.into(), None, Some(&path), a.port(), true, None).unwrap();
             let srv = tokio::spawn(repograph_server::listen(l, router));
             for (m, u) in [
                 ("PATCH", u),
@@ -127,7 +127,7 @@ fn gallery_suggestion_subtree_matches_taxonomy_counts_and_combines_with_filters(
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let router =
-                repograph_server::router(r.into(), None, Some(&catalog), addr.port(), false)
+                repograph_server::router(r.into(), None, Some(&catalog), addr.port(), false, None)
                     .unwrap();
             let server = tokio::spawn(repograph_server::listen(listener, router));
             let get = |url| async move { send(addr, "GET", url, "", "").await.json() };

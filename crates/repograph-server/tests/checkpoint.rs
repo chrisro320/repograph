@@ -32,7 +32,7 @@ fn actual_loopback_server_enforces_access_and_exposes_directory_evidence() {
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = l.local_addr().unwrap();
             let host = addr.to_string();
-            let app = repograph_server::router(root.into(), None, None, addr.port(), true).unwrap();
+            let app = repograph_server::router(root.into(), None, None, addr.port(), true, None).unwrap();
             let job = tokio::spawn(repograph_server::listen(l, app));
             assert_eq!(
                 request(addr, "GET", "/api/meta", "untrusted.example")

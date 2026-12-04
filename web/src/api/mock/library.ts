@@ -7,7 +7,7 @@ import { assetItem } from './assetFacts';
 import { docEntries, entries, revision } from './catalog';
 import { assets, missing, nodes, pathRefs, sourceOf, textFile } from './files';
 import { hygieneState, waitForScan } from './jobs';
-import { classified, coverage } from './taxonomy';
+import { assetRuleCategory, classified, coverage } from './taxonomy';
 
 const docIndex = new Map(docs.map(doc => [doc.path, doc]));
 function docFields(doc: DocSummary) {
@@ -36,7 +36,8 @@ function summarize({ members, manifest: _manifest, ...identity }: Seed): UnitSum
 export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'doc' | 'units' | 'unit'> = {
   taxonomy: async signal => {
     await waitForScan(signal);
-    const media = coverage('assets', assets.values(), entries), documents = coverage('docs', docs, docEntries);
+    const media = coverage('assets', Array.from(assets.values(), a => ({ path: a.path, category: assetRuleCategory(a.path, a.category) })), entries);
+    const documents = coverage('docs', docs, docEntries);
     const tagCounts = new Map<string, number>();
     for (const [path, entry] of entries) {
       if (nodes.get(path)?.noise !== false) continue;

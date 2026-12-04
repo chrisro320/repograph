@@ -11,7 +11,6 @@ use repograph_core::{
     index::Index,
     scan::{self, Repo},
 };
-use serde::Serialize;
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
@@ -83,26 +82,13 @@ pub(super) fn run(
         Action::Submit { by, .. } => {
             let submission = serde_json::from_reader(io::stdin().lock())?;
             let repo = Repo::scan(root, settings)?;
-            let (revision, result) =
-                store.patch(None, |c| suggestions::submit(&repo, c, &submission, &by))?;
-            #[derive(Serialize)]
-            struct Output {
-                revision: String,
-                #[serde(flatten)]
-                report: suggestions::Submitted,
-            }
-            let code = if result.written == 0 {
+            let result = suggestions::submit_batch(&store, None, &repo, &submission, &by)?;
+            let code = if result.report.written == 0 {
                 ExitCode::from(2)
             } else {
                 ExitCode::SUCCESS
             };
-            super::json(
-                out,
-                &Output {
-                    revision,
-                    report: result,
-                },
-            )?;
+            super::json(out, &result)?;
             return Ok(code);
         }
         Action::Accept {

@@ -18,7 +18,7 @@ const asset: AssetItem = { path, name: 'test.png', kind: 'image', ext: 'png', si
   inbound: 0, dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null, set: null };
 function meta(scan: JobState, hygiene: JobState): Meta {
   return { version: '1', repo_root: '/test', repo_name: 'test', read_only: false, config_source: 'inferred',
-    config_path: null, catalog_path: '/catalog', catalog_writable: true, cache_dir: '/cache', git_available: true, packs: [], review_fields: [], reference_patterns: [],
+    config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: true, packs: [], review_fields: [], reference_patterns: [],
     scan: { state: scan, files: 1, bytes: 1, duration_ms: null, error: null }, hygiene: { state: hygiene, done: 0, total: 1, error: null } };
 }
 function deferredReads<T>() {

@@ -3,11 +3,14 @@ use anyhow::Result;
 use axum::{http::StatusCode, response::Response};
 use repograph_core::{
     api::{ConfigSource, Hygiene, JobState},
-    catalog::CatalogStore,
+    catalog::{CatalogStore, UndoHistory},
     config::Settings,
     hygiene::HygieneJob,
     index::Index,
-    thumbs::{Thumbnails, cache, fingerprints::{FingerprintJob, FingerprintWorker}},
+    thumbs::{
+        Thumbnails, cache,
+        fingerprints::{FingerprintJob, FingerprintWorker},
+    },
 };
 use serde::Serialize;
 use serde_json::json;
@@ -27,9 +30,9 @@ struct ScanStatus {
 }
 pub(crate) struct Generation {
     pub index: Index,
-    pub hygiene: HygieneJob,
-    pub fingerprints: FingerprintJob,
-    customization: Customization,
+    pub hygiene: Arc<HygieneJob>,
+    pub fingerprints: Arc<FingerprintJob>,
+    customization: Arc<Customization>,
 }
 impl std::ops::Deref for Generation {
     type Target = Index;
@@ -60,6 +63,9 @@ pub(crate) struct Inner {
     pub(crate) cache_dir: PathBuf,
     pub(crate) port: u16,
     pub(crate) read_only: bool,
+    history: Arc<UndoHistory>,
+    pub(crate) judge: crate::judge::Judge,
+    pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
 }
 #[derive(Serialize)]
@@ -94,6 +100,7 @@ impl App {
         port: u16,
         read_only: bool,
         settings: &Settings,
+        judge: Option<&str>,
     ) -> Result<Self> {
         let name = root
             .file_name()
@@ -118,6 +125,9 @@ impl App {
             .clone()
             .unwrap_or_else(|| root.join(".repograph/catalog.json"));
         Ok(Self(Arc::new(Inner {
+            history: Arc::new(UndoHistory::new(&root, settings.path.as_deref())?),
+            judge: crate::judge::Judge::new(judge)?,
+            taxonomy_gate: Default::default(),
             root,
             name,
             external: config.map(Path::to_owned),
@@ -136,6 +146,11 @@ impl App {
     }
 
     pub(crate) fn catalog(&self, i: &Index) -> Result<CatalogStore> {
+        Ok(self
+            .external_writer(i)?
+            .with_history(self.0.history.clone()))
+    }
+    pub(crate) fn external_writer(&self, i: &Index) -> Result<CatalogStore> {
         CatalogStore::new(
             &self.0.root,
             &i.repo.settings.config.scan,
@@ -153,7 +168,7 @@ impl App {
             &cfg.config.scan,
             self.0.catalog_override.as_deref(),
         )?;
-        Ok((cfg, store))
+        Ok((cfg, store.with_history(self.0.history.clone())))
     }
     pub(crate) async fn refresh_after_move(&self) {
         let mut rx = self.0.scan.subscribe();
@@ -180,6 +195,7 @@ impl App {
         tokio::spawn(async move {
             let mut initial = initial;
             loop {
+                let _gate = app.0.taxonomy_gate.read().await;
                 let started = Instant::now();
                 let worker = app.clone();
                 let cfg = initial.take();
@@ -191,12 +207,15 @@ impl App {
                     let index = Index::build(worker.0.root.clone(), cfg)?;
                     let hygiene = HygieneJob::start(index.repo.clone(), index.refs.clone())?;
                     let customization = Customization::from_settings(&index.repo.settings);
-                    let fingerprints = worker.0.fingerprinter.start(index.repo.clone(), worker.0.cache_dir.clone());
+                    let fingerprints = worker
+                        .0
+                        .fingerprinter
+                        .start(index.repo.clone(), worker.0.cache_dir.clone());
                     Ok(Generation {
                         index,
-                        hygiene,
-                        fingerprints,
-                        customization,
+                        hygiene: Arc::new(hygiene),
+                        fingerprints: Arc::new(fingerprints),
+                        customization: Arc::new(customization),
                     })
                 })
                 .await
@@ -262,6 +281,30 @@ impl App {
             )
         })?
     }
+    pub(crate) fn current_index(&self) -> Arc<Generation> {
+        self.0
+            .scan
+            .borrow()
+            .index
+            .clone()
+            .expect("initial scan ready")
+    }
+    pub(crate) fn publish_taxonomy(&self, current: &Generation, index: Index) {
+        self.0.scan.send_modify(|p| {
+            p.index = Some(Arc::new(Generation {
+                index,
+                hygiene: current.hygiene.clone(),
+                fingerprints: current.fingerprints.clone(),
+                customization: current.customization.clone(),
+            }));
+        });
+    }
+    pub(crate) fn config_writable(&self, path: Option<&Path>) -> bool {
+        path.is_some_and(|p| p.is_file() && crate::security::access::catalog_writable(p))
+    }
+    pub(crate) fn catalog_writable(&self) -> bool {
+        !self.0.read_only && crate::security::access::catalog_writable(&self.0.catalog_path)
+    }
     fn phase(&self) -> Phase {
         self.0.scan.borrow().clone()
     }
@@ -278,13 +321,12 @@ impl App {
         let hygiene = idx
             .map(|x| x.hygiene.snapshot().progress)
             .unwrap_or_else(|| Hygiene::default().progress);
-        let writable = !self.0.read_only
-            && idx.is_none_or(|i| self.catalog(i).is_ok())
-            && crate::security::access::catalog_writable(&self.0.catalog_path);
+        let writable = self.catalog_writable() && idx.is_none_or(|i| self.catalog(i).is_ok());
         ok(
             &json!({"version":env!("CARGO_PKG_VERSION"),"repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
+          "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.enabled(),
           "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"hygiene":hygiene,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )
     }

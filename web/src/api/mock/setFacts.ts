@@ -2,6 +2,7 @@ import type { AssetSet, MediaKind, SetRef, SetRole, SetSummary } from '@contract
 import { setSamples } from '../../../mock/scenarios';
 import { assets, nodes } from './files';
 import { scenario } from './scenario';
+import { registerUndoSource } from './undo';
 
 export const sets = new Map<string, AssetSet>();
 const memberships = new Map<string, string>();
@@ -17,6 +18,15 @@ export function replaceSet(id: string, set: AssetSet | null) {
 
 if (scenario === 'sets') for (const set of setSamples) replaceSet(set.id, structuredClone(set));
 
+registerUndoSource({
+  capture: () => structuredClone(sets),
+  restore: snapshot => {
+    const saved = snapshot as Map<string, AssetSet>;
+    sets.clear();
+    memberships.clear();
+    for (const [id, set] of saved) replaceSet(id, structuredClone(set));
+  },
+});
 export function setOf(path: string) {
   const id = memberships.get(path);
   return id === undefined ? undefined : sets.get(id);

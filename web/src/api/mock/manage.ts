@@ -1,0 +1,295 @@
+import type { AssetSet, JudgeJob, MoveInput, RehomeInput, TaxCreateInput, TaxPatchInput } from '@contract';
+import { assetMeta } from '../../../mock/catalog';
+import { RequestError } from '../client';
+import type { Client } from '../client';
+import { authorize, changed, entries, plans, revision, setPlans } from './catalog';
+import { assets, isUnder, missing, nodes } from './files';
+import { requireWritable, waitForScan } from './jobs';
+import { replaceSet, setOf, sets } from './setFacts';
+import { assetRuleCategory, classified, currentAssetNodes, knownCategory, replaceAssetNodes, ruleOverrides } from './taxonomy';
+import type { AssetNodeDef } from './taxonomy';
+import { applyUndo, runUndoable } from './undo';
+
+const invalid = (message: string): never => { throw new RequestError(400, 'bad_request', message); };
+const parentOf = (id: string) => id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : null;
+const underSubtree = (value: string | null | undefined, root: string): value is string =>
+  value != null && (value === root || value.startsWith(`${root}/`));
+
+function uniqueSegment(parent: string | null, desired: string, existing: ReadonlySet<string>): string {
+  const base = desired || `cat-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).slice(0, 4)}`;
+  const full = (seg: string) => parent ? `${parent}/${seg}` : seg;
+  if (!existing.has(full(base))) return base;
+  for (let i = 2; ; i++) {
+    const candidate = `${base}-${i}`;
+    if (!existing.has(full(candidate))) return candidate;
+  }
+}
+
+function slugify(label: string): string {
+  return label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-{2,}/g, '-');
+}
+
+function insertAfterSubtree(list: AssetNodeDef[], parent: string | null, items: AssetNodeDef[]): AssetNodeDef[] {
+  if (parent === null) return [...list, ...items];
+  let index = -1;
+  for (let i = 0; i < list.length; i++) {
+    if (underSubtree(list[i].id, parent)) index = i;
+  }
+  const next = [...list];
+  next.splice(index + 1, 0, ...items);
+  return next;
+}
+
+function validateMoveTargets(paths: readonly string[], setIds: readonly string[]) {
+  for (const path of paths) {
+    if (!assets.has(path) || !nodes.has(path)) invalid(`找不到素材：${path}`);
+  }
+  for (const id of setIds) {
+    if (!sets.has(id)) invalid(`找不到素材組：${id}`);
+  }
+}
+
+function applyMove(category: string | null, rawPaths: readonly string[], rawSets: readonly string[]): number {
+  const now = new Date().toISOString();
+  const uniquePaths = [...new Set(rawPaths)];
+  const uniqueSets = [...new Set(rawSets)];
+  for (const path of uniquePaths) {
+    const current = entries.get(path) ?? assetMeta();
+    entries.set(path, {
+      ...current,
+      category,
+      category_source: category === null ? null : 'human',
+      suggestion: null,
+      updated_at: now,
+    });
+  }
+  for (const id of uniqueSets) {
+    const current = sets.get(id)!;
+    for (const member of current.members) {
+      const entry = entries.get(member);
+      if (entry?.suggestion) entries.set(member, { ...entry, suggestion: null, updated_at: now });
+    }
+    const updated: AssetSet = { ...current, category, state: 'confirmed', updated_at: now };
+    replaceSet(id, updated);
+  }
+  return uniquePaths.length + uniqueSets.length;
+}
+
+function rewriteReferences(oldRoot: string, nextCategory: (oldId: string) => string | null) {
+  const now = new Date().toISOString();
+  for (const [path, entry] of entries) {
+    let touched = false;
+    const next = { ...entry };
+    if (underSubtree(next.category, oldRoot)) {
+      const mapped = nextCategory(next.category);
+      next.category = mapped;
+      if (mapped === null) next.category_source = null;
+      touched = true;
+    }
+    if (next.suggestion && underSubtree(next.suggestion.category, oldRoot)) {
+      next.suggestion = { ...next.suggestion, category: nextCategory(next.suggestion.category) };
+      touched = true;
+    }
+    if (touched) {
+      next.updated_at = now;
+      entries.set(path, next);
+    }
+  }
+  setPlans(plans.map(plan => underSubtree(plan.category, oldRoot)
+    ? { ...plan, category: nextCategory(plan.category), updated_at: now }
+    : plan));
+  for (const [id, set] of [...sets]) {
+    if (underSubtree(set.category, oldRoot)) {
+      replaceSet(id, { ...set, category: nextCategory(set.category), updated_at: now });
+    }
+  }
+  for (const [path, asset] of assets) {
+    const rule = assetRuleCategory(path, asset.category);
+    if (underSubtree(rule, oldRoot)) {
+      ruleOverrides.set(path, nextCategory(rule));
+    }
+  }
+}
+
+let judgeJob: JudgeJob = { state: 'idle', target: null, total: 0, done: 0, suggested: 0, error: null };
+let judgeTimer: NodeJS.Timeout | null = null;
+
+function stopJudgeTimer() {
+  if (judgeTimer !== null) {
+    clearTimeout(judgeTimer);
+    judgeTimer = null;
+  }
+}
+
+export const manageMethods: Pick<
+  Client,
+  'createAssetCategory' | 'patchAssetCategory' | 'deleteAssetCategory' | 'moveAssets' | 'undo' | 'startRehome' | 'judge'
+> = {
+  createAssetCategory: async (input: TaxCreateInput, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const label = input.label.trim();
+    if (!label) invalid('類別名稱不可為空白。');
+    if (input.parent !== null && !knownCategory('assets', input.parent)) invalid(`找不到上層類別：${input.parent}`);
+    const paths = input.paths ?? [];
+    const setIds = input.sets ?? [];
+    validateMoveTargets(paths, setIds);
+    return runUndoable(() => {
+      const list = [...currentAssetNodes()];
+      const existingIds = new Set(list.map(node => node.id));
+      const segment = uniqueSegment(input.parent, slugify(label), existingIds);
+      const id = input.parent ? `${input.parent}/${segment}` : segment;
+      const created: AssetNodeDef = { id, label, note: (input.note ?? '').trim() };
+      replaceAssetNodes(insertAfterSubtree(list, input.parent, [created]));
+      if (paths.length || setIds.length) applyMove(id, paths, setIds);
+      return { revision: changed(), item: { id } };
+    });
+  },
+
+  patchAssetCategory: async (id: string, patch: TaxPatchInput, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const list = [...currentAssetNodes()];
+    const target = list.find(node => node.id === id) ?? missing(id);
+    const nextLabel = patch.label !== undefined ? patch.label.trim() : target.label;
+    if (!nextLabel) invalid('類別名稱不可為空白。');
+    const nextNote = patch.note !== undefined ? patch.note.trim() : target.note;
+    const currentParent = parentOf(id);
+    const nextParent = patch.parent !== undefined ? patch.parent : currentParent;
+    if (nextParent !== null && !knownCategory('assets', nextParent)) invalid(`找不到上層類別：${nextParent}`);
+    if (nextParent !== null && underSubtree(nextParent, id)) invalid('不能將類別移到自己或子類別底下。');
+    if (nextLabel === target.label && nextNote === target.note && nextParent === currentParent) {
+      return { revision: revision(), item: { id } };
+    }
+    return runUndoable(() => {
+      let nextId = id;
+      if (nextParent !== currentParent) {
+        const remaining = list.filter(node => !underSubtree(node.id, id));
+        const existingIds = new Set(remaining.map(node => node.id));
+        const segment = uniqueSegment(nextParent, id.split('/').at(-1)!, existingIds);
+        nextId = nextParent ? `${nextParent}/${segment}` : segment;
+        const subtree = list
+          .filter(node => underSubtree(node.id, id))
+          .map(node => ({
+            ...node,
+            id: nextId + node.id.slice(id.length),
+            ...(node.id === id ? { label: nextLabel, note: nextNote } : {}),
+          }));
+        replaceAssetNodes(insertAfterSubtree(remaining, nextParent, subtree));
+        rewriteReferences(id, old => nextId + old.slice(id.length));
+      } else {
+        replaceAssetNodes(list.map(node => node.id === id ? { ...node, label: nextLabel, note: nextNote } : node));
+      }
+      return { revision: changed(), item: { id: nextId } };
+    });
+  },
+
+  deleteAssetCategory: async (id: string, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const list = [...currentAssetNodes()];
+    if (!list.some(node => node.id === id)) missing(id);
+    const parentId = parentOf(id);
+    return runUndoable(() => {
+      replaceAssetNodes(list.filter(node => !underSubtree(node.id, id)));
+      rewriteReferences(id, () => parentId);
+      return { revision: changed(), item: parentId ? { id: parentId } : null };
+    });
+  },
+
+  moveAssets: async (input: MoveInput, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    if (input.category !== null && !knownCategory('assets', input.category)) {
+      invalid(`分類樹中沒有 ${input.category}`);
+    }
+    validateMoveTargets(input.paths, input.sets);
+    return runUndoable(() => {
+      const moved = applyMove(input.category, input.paths, input.sets);
+      return { revision: moved ? changed() : revision(), item: { moved } };
+    });
+  },
+
+  undo: async () => applyUndo(),
+
+  startRehome: async (input: RehomeInput) => {
+    requireWritable();
+    const targetNode = currentAssetNodes().find(node => node.id === input.target) ?? invalid(`找不到目標類別：${input.target}`);
+    if (judgeJob.state === 'running') {
+      throw new RequestError(409, 'conflict', '已有重新歸位作業正在執行中。');
+    }
+    const sources = input.sources.filter(Boolean);
+    if (!sources.length) invalid('請至少選擇一個來源類別。');
+
+    const candidates: string[] = [];
+    for (const [path, asset] of assets) {
+      const file = nodes.get(path);
+      if (!file || file.noise || asset.kind !== 'image' || setOf(path)) continue;
+      const eff = classified('assets', assetRuleCategory(path, asset.category), entries.get(path), null).category;
+      if (underSubtree(eff, input.target)) continue;
+      const matched = sources.some(src => src === '_none' ? eff === null : eff !== null && isUnder(eff, src));
+      if (matched) candidates.push(path);
+    }
+    candidates.sort();
+
+    stopJudgeTimer();
+    const total = candidates.length;
+    if (total === 0) {
+      judgeJob = { state: 'done', target: input.target, total: 0, done: 0, suggested: 0, error: null };
+      return structuredClone(judgeJob);
+    }
+
+    const picked = candidates.slice(0, Math.min(5, Math.max(1, Math.ceil(total * 0.25))));
+    const note = input.note?.trim() || targetNode.note;
+    const reason = note
+      ? `符合「${targetNode.label}」界線說明（${note}），建議改歸此類。`
+      : `視覺特徵接近「${targetNode.label}」，建議改歸此類。`;
+
+    judgeJob = { state: 'running', target: input.target, total, done: 0, suggested: 0, error: null };
+    const steps = [Math.max(1, Math.floor(total / 3)), Math.max(1, Math.floor((total * 2) / 3)), total];
+    let stepIndex = 0;
+
+    const advance = () => {
+      const done = steps[stepIndex++];
+      if (stepIndex < steps.length) {
+        judgeJob = { ...judgeJob, done, suggested: Math.min(picked.length, Math.floor((picked.length * done) / total)) };
+        judgeTimer = setTimeout(advance, 280);
+        return;
+      }
+      const now = new Date().toISOString();
+      for (const path of picked) {
+        const current = entries.get(path) ?? assetMeta();
+        entries.set(path, {
+          ...current,
+          suggestion: {
+            category: input.target,
+            tags: [],
+            maturity: null,
+            needs_vision: false,
+            reason,
+            confidence: 0.78,
+            by: '模型歸位',
+            at: now,
+          },
+          updated_at: now,
+        });
+      }
+      // Like POST /api/classify/submit, model runs advance revision without pushing to undo stack.
+      changed();
+      judgeJob = { state: 'done', target: input.target, total, done: total, suggested: picked.length, error: null };
+      judgeTimer = null;
+    };
+    judgeTimer = setTimeout(advance, 280);
+    return structuredClone(judgeJob);
+  },
+
+  judge: async signal => {
+    await waitForScan(signal);
+    return structuredClone(judgeJob);
+  },
+};

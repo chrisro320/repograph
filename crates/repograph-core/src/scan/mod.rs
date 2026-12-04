@@ -21,7 +21,8 @@ use std::{
     sync::{Arc, Mutex},
     time::SystemTime,
 };
-use walk::{Inventory, walk};
+pub use walk::Inventory;
+use walk::walk;
 pub fn root(path: &Path) -> Result<PathBuf> {
     let root = path
         .canonicalize()
@@ -38,7 +39,7 @@ pub struct FileEntry {
     pub width: Option<usize>,
     pub height: Option<usize>,
     pub zone: Option<usize>,
-    pub rule: Option<usize>,
+    pub(crate) ordinal: usize,
     pub(crate) unit: Option<usize>,
     pub noise: bool,
     pub git: Option<GitFileState>,
@@ -53,12 +54,28 @@ pub struct DirInfo {
 pub struct Repo {
     pub root: PathBuf,
     pub settings: Settings,
-    pub files: Vec<FileEntry>, // lexical order; stable indices for the lifetime of a scan
-    pub dirs: BTreeMap<Arc<str>, DirInfo>,
+    inventory: Arc<Inventory>,
     pub git_available: bool,
+}
+impl std::ops::Deref for Repo {
+    type Target = Inventory;
+    fn deref(&self) -> &Inventory {
+        &self.inventory
+    }
 }
 
 impl Repo {
+    pub(crate) fn inventory_mut(&mut self) -> &mut Inventory {
+        Arc::get_mut(&mut self.inventory).expect("inventory not yet published")
+    }
+    pub(crate) fn with_taxonomy(&self, taxonomy: crate::config::TaxonomyConfig) -> Self {
+        Self {
+            root: self.root.clone(),
+            settings: self.settings.with_taxonomy(taxonomy),
+            inventory: self.inventory.clone(),
+            git_available: self.git_available,
+        }
+    }
     pub fn scan(root: PathBuf, mut settings: Settings) -> Result<Self> {
         let inventory = Mutex::new(Inventory::default());
         let (walked, git) = rayon::join(
@@ -87,16 +104,9 @@ impl Repo {
                 |p| files.binary_search_by(|f| f.path.as_ref().cmp(p)).is_ok(),
             );
         }
-        files.par_iter_mut().for_each(|f| {
+        files.par_iter_mut().enumerate().for_each(|(ordinal, f)| {
             f.zone = settings.config.owner(&f.path).map(|(i, _)| i);
-            f.rule = Scope::of(f.kind).and_then(|scope| {
-                settings
-                    .config
-                    .taxonomy
-                    .rules
-                    .iter()
-                    .position(|r| r.scope == scope && r.glob.is_match(&f.path))
-            });
+            f.ordinal = ordinal;
             f.noise = settings.noise(&f.path, false, f.zone);
             if let Some(git) = &git {
                 let state = git
@@ -119,8 +129,7 @@ impl Repo {
         Ok(Self {
             root,
             settings,
-            files,
-            dirs,
+            inventory: Arc::new(Inventory { files, dirs }),
             git_available: git.is_some(),
         })
     }

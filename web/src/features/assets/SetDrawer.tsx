@@ -8,6 +8,9 @@ import { Button, Dialog, Loading, Panel, PanelHeading } from '../../design/ui';
 import { membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
 import { number } from '../../shared/format';
 import { categoryPath } from '../../shared/taxonomy';
+import { UNCATEGORIZED } from '../../shared/taxonomy';
+import type { ManageNotice } from '../../shared/manageNotice';
+import { isMoveShortcut } from '../../shared/shortcuts';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { TreePicker } from '../../shared/TreePicker';
 import { Failure } from '../../shared/ui';
@@ -19,11 +22,13 @@ import { SetMemberCard, SetThumb } from './SetPlate';
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 
 type Props = {
-  id: string; writable: boolean; nodes: TaxNode[]; categories: CategoryIndex; maxLeaf: number | null; taxonomyReady: boolean;
+  id: string; writable: boolean; taxonomyEditable?: boolean; moveShortcutBlocked?: boolean;
+  nodes: TaxNode[]; categories: CategoryIndex; maxLeaf: number | null; taxonomyReady: boolean;
   reviewFields: ReviewField[]; memberUrl: (path: string) => string; onClose: () => void; findNext?: () => Promise<(() => void) | null>;
+  onManageAction?: (notice: ManageNotice) => void;
 };
 
-export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyReady, reviewFields, memberUrl, onClose, findNext }: Props) {
+export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked, nodes, categories, maxLeaf, taxonomyReady, reviewFields, memberUrl, onClose, findNext, onManageAction }: Props) {
   const { resource, retry } = useRead('set', [id]);
   const set = resource.state === 'ready' ? resource.data : null;
   const [working, setWorking] = useState(false);
@@ -34,6 +39,8 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
   const [decision, setDecision] = useState<{ remove: string[]; batch: boolean } | 'dissolve' | null>(null);
   const [draft, setDraft] = useState<(PathSelection & { revision: string }) | null>(null);
   const [receipt, setReceipt] = useState<BulkAssetResult | string | null>(null);
+  const [moveOpenSignal, setMoveOpenSignal] = useState(0);
+  const [memberMoveSignal, setMemberMoveSignal] = useState(0);
   const proposed = set?.state === 'proposed';
   const locked = !writable || working;
   const roles = set ? membersByRole(set.items) : [];
@@ -68,6 +75,17 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
     heading.current?.focus();
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [id]);
+  useEffect(() => {
+    if (moveShortcutBlocked || locked || !taxonomyReady || !set) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!isMoveShortcut(event)) return;
+      event.preventDefault();
+      if (selecting) setMemberMoveSignal(count => count + 1);
+      else setMoveOpenSignal(count => count + 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moveShortcutBlocked, locked, taxonomyReady, set, selecting]);
 
   function run(operation: (current: SetDetail, snapshot: string) => Promise<void>, batch = false) {
     if (!set || !writable || busy.current) return;
@@ -82,21 +100,23 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
     });
   }
 
-  function confirm(category?: string | null) {
+  function confirm(category?: string | null, onDone?: () => void) {
     run(async (current, snapshot) => {
       // A confirmation changes queue offsets; capture the next card while the current one still exists.
       const next = await findNext?.();
       if (window.location.hash !== snapshot) return;
       await api.confirmSet(id, category === undefined ? {} : { category }, current.revision);
+      onDone?.();
       if (findNext && window.location.hash === snapshot) (next ?? onClose)();
     });
   }
 
-  function patch(changes: SetPatch, batch = false) {
+  function patch(changes: SetPatch, batch = false, onDone?: () => void) {
     run(async (current, snapshot) => {
       const result = await api.patchSet(id, changes, current.revision);
       setDecision(null);
       if (batch) clearSelection();
+      onDone?.();
       if (!result.item && snapshot === window.location.hash) onClose();
     }, batch);
   }
@@ -124,6 +144,30 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
       if (snapshot === window.location.hash) onClose();
     });
   }
+  function createForSet(label: string) {
+    run(async current => {
+      const { item } = await api.createAssetCategory({ parent: null, label, sets: [id] }, current.revision);
+      onManageAction?.({
+        message: `已建立「${label}」並移入素材組「${current.title}」`,
+        undoable: true,
+        rehomeTarget: { id: item.id, label, sources: [current.category ?? UNCATEGORIZED] },
+      });
+    });
+  }
+
+  function createForMembers(label: string) {
+    const paths = [...selection.paths];
+    if (!paths.length) return;
+    run(async current => {
+      const { item } = await api.createAssetCategory({ parent: null, label, paths }, current.revision);
+      clearSelection();
+      onManageAction?.({
+        message: `已建立「${label}」並移入 ${number.format(paths.length)} 件`,
+        undoable: true,
+        rehomeTarget: { id: item.id, label, sources: [current.category ?? UNCATEGORIZED] },
+      });
+    }, true);
+  }
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest('dialog')) return;
@@ -148,8 +192,15 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
           <p><strong>這一組的類別</strong> · {categoryPath(categories, set.category)}</p>
           <div className="suggestion-actions">
             {proposed && <Button className="primary" disabled={locked} onClick={() => confirm()} aria-keyshortcuts="Enter">核准整組 <kbd>Enter</kbd></Button>}
-            <TreePicker label="改組類別" placeholder="改…" nodes={nodes} maxLeaf={maxLeaf} value={null} disabled={locked || !taxonomyReady}
-              clearable={set.category !== null} clearLabel="不設定組類別" onChange={category => proposed ? confirm(category) : patch({ category })} />
+            <TreePicker label="改組類別" placeholder="移到類別…" shortcut="M" nodes={nodes} maxLeaf={maxLeaf} value={null} disabled={locked || !taxonomyReady}
+              clearable={set.category !== null} clearLabel="不設定組類別" openSignal={moveOpenSignal}
+              onChange={category => {
+                const targetLabel = category ? categoryPath(categories, category) : '未分類';
+                const notify = () => onManageAction?.({ message: `已將素材組「${set.title}」移至「${targetLabel}」`, undoable: true });
+                if (proposed) confirm(category, notify);
+                else patch({ category }, false, notify);
+              }}
+              onCreate={taxonomyEditable ? createForSet : undefined} />
             {proposed && <Button className="quiet" disabled={locked} onClick={() => setDecision('dissolve')}>不是同一組（解散）</Button>}
           </div>
           {working && <small role="status">正在更新圖錄…</small>}
@@ -204,7 +255,9 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
                 <ShoppingBasket size={15} aria-hidden="true" />加入清理籃</Button>
               <Button disabled={locked} onClick={() => remove([...selection.paths], true)}>移出組</Button>
               <TreePicker label="另外歸類" placeholder="另外歸類…" nodes={nodes} maxLeaf={maxLeaf}
-                value={null} clearable={false} disabled={locked || !taxonomyReady} onChange={category => patchMembers({ category })} />
+                value={null} clearable={false} disabled={locked || !taxonomyReady} openSignal={memberMoveSignal}
+                onChange={category => patchMembers({ category })}
+                onCreate={taxonomyEditable ? createForMembers : undefined} />
             </div>
           </section>}
           {error?.batch && !decision && <p className="review-warning" role="alert">{error.message}</p>}

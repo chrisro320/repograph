@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { MouseEventHandler } from 'react';
+import type { DragEventHandler, MouseEventHandler } from 'react';
 import { AudioLines, Box, Check, Expand, FileImage, FilePlus2, Film, Layers3, Link2, Lock } from 'lucide-react';
 import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@contract';
 import { Stamp } from '../../design/ui';
@@ -14,7 +14,7 @@ import { kindOptions, statusOptions } from './galleryQuery';
 export interface CardStamp { path: string; revision: string; status: EffectiveStatus }
 interface Navigation { href: string; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement> }
 interface Choice { picked: boolean; disabled: boolean; toggle: (range: boolean) => void }
-
+export interface PlateDrag { onStart: DragEventHandler<HTMLElement>; onEnd: () => void; dragging?: boolean }
 function CategoryBadge({ categories, category, suggested, unknown }: {
   categories: CategoryIndex; category: string | null | undefined; suggested?: boolean; unknown?: boolean;
 }) {
@@ -27,8 +27,8 @@ function CategoryBadge({ categories, category, suggested, unknown }: {
   </span>;
 }
 
-export function AssetPlate({ asset, stamp, navigation, previewHref, choice, categories, reviewFields }: {
-  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; previewHref: string; choice: Choice | null; categories: CategoryIndex; reviewFields: ReviewField[];
+export function AssetPlate({ asset, stamp, navigation, previewHref, choice, categories, reviewFields, drag }: {
+  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; previewHref: string; choice: Choice | null; categories: CategoryIndex; reviewFields: ReviewField[]; drag?: PlateDrag;
 }) {
   const id = useId();
   const reason = asset.protect.length ? `受保護：${protectionText(asset.protect, reviewFields)}` : null;
@@ -65,14 +65,17 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, cate
       </span>}
     </span>
   </>;
-  return <article role="listitem" className="plate">
+  return <article role="listitem" className={`plate${drag?.dragging ? ' is-dragging' : ''}`}>
     {choice ? <button type="button" className="plate-link" data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
-      aria-describedby={description} disabled={choice.disabled} onClick={event => choice.toggle(event.shiftKey)} onKeyDown={event => {
+      aria-describedby={description} disabled={choice.disabled} draggable={!!drag && !choice.disabled}
+      onDragStart={drag?.onStart} onDragEnd={drag?.onEnd}
+      onClick={event => choice.toggle(event.shiftKey)} onKeyDown={event => {
         if (event.shiftKey && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           if (!event.repeat) choice.toggle(true);
         }
       }}>{body}</button> : <a className="plate-link" href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}
+        draggable={!!drag} onDragStart={drag?.onStart} onDragEnd={drag?.onEnd}
         aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
     {!choice && <a className="plate-expand icon-button" href={previewHref} onClick={navigation.rememberOrigin}
       title="放大預覽" aria-label={`放大預覽 ${asset.name}`}><Expand size={15} aria-hidden="true" /></a>}

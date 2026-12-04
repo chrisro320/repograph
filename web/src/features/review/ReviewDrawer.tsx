@@ -7,6 +7,9 @@ import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/
 import { href } from '../../routes';
 import { statuses } from '../../shared/format';
 import { RefSection } from '../../shared/RefSection';
+import type { ManageNotice } from '../../shared/manageNotice';
+import { isMoveShortcut } from '../../shared/shortcuts';
+import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { actions, hasReviewDetails } from './catalog';
 import type { StampAction } from './catalog';
@@ -27,8 +30,9 @@ interface ReviewDrawerProps {
   onClose: () => void;
   onOpenSet: (id: string) => void;
   onSaved: (path: string, meta: AssetMeta, revision: string, stamped: boolean) => void;
+  moveShortcutBlocked?: boolean;
+  onManageAction?: (notice: ManageNotice) => void;
 }
-
 const stampIcons = { approved: Check, rejected: RotateCcw, archived: Archive, in_review: ListChecks, draft: FilePenLine };
 const stampActions = Object.keys(actions) as StampAction[];
 const tabs = ['review', 'refs'] as const;
@@ -44,7 +48,7 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
   </details>;
 }
 
-export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, onClose, onOpenSet, onSaved }: ReviewDrawerProps) {
+export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, onClose, onOpenSet, onSaved, moveShortcutBlocked, onManageAction }: ReviewDrawerProps) {
   const { resource, retry } = useReview(path);
   const { meta } = useMeta();
   const { resource: taxonomy, retry: retryTaxonomy } = useRead('taxonomy', []);
@@ -59,9 +63,11 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
   const previewBusy = useRef(false);
   const [stepping, setStepping] = useState(false);
   const [stepError, setStepError] = useState('');
+  const [moveOpenSignal, setMoveOpenSignal] = useState(0);
   const locked = editor.locked || suggestion.writing || stepping;
   const categoryLocked = locked || taxonomy.state !== 'ready';
   const canAccept = !!asset?.suggestion && !categoryLocked && !editor.dirty;
+  const taxonomyEditable = !!meta?.taxonomy_editable;
   const [tab, setTab] = useState<(typeof tabs)[number]>('review');
   const [question, setQuestion] = useState<'close' | 'busy' | null>(null);
   const closeTarget = useRef<HTMLElement | null>(null);
@@ -72,6 +78,16 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
     if (!heading.current?.closest('.asset-review')?.querySelector('dialog[open]')) heading.current?.focus();
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [path]);
+  useEffect(() => {
+    if (moveShortcutBlocked || categoryLocked || (asset?.suggestion && editor.dirty)) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!isMoveShortcut(event)) return;
+      event.preventDefault();
+      setMoveOpenSignal(count => count + 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moveShortcutBlocked, categoryLocked, asset?.suggestion, editor.dirty]);
   function requestLeave(action = onClose) {
     if (editor.pending || suggestion.writing || editor.dirty) {
       closeTarget.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -120,11 +136,33 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
     category={copy.base.category ?? asset.category} openSet={id => requestLeave(() => onOpenSet(id))}
     stored={copy.base.category !== null || copy.draft.category !== null} nodes={categories} maxLeaf={maxLeaf}
     compact={expanded} disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
+    taxonomyEditable={taxonomyEditable} openMoveSignal={moveOpenSignal}
     accept={accept} dismiss={() => { if (!categoryLocked && !editor.dirty) void suggestion.write('dismiss'); }}
     change={category => {
       if (categoryLocked) return;
-      if (!asset.suggestion) void editor.save('category', category);
-      else if (!editor.dirty) void suggestion.write('replace', category);
+      const label = category ? categoryPath(indexCategories(categories), category) : '未分類';
+      if (!asset.suggestion) {
+        void editor.save('category', category).then(() => {
+          onManageAction?.({ message: `已將「${asset.name}」移至「${label}」`, undoable: true });
+        });
+      } else if (!editor.dirty) {
+        void suggestion.write('replace', category).then(ok => {
+          if (ok) onManageAction?.({ message: `已將「${asset.name}」移至「${label}」`, undoable: true });
+        });
+      }
+    }}
+    createAndMove={label => {
+      if (categoryLocked || (asset.suggestion && editor.dirty)) return;
+      const priorSource = asset.category ?? UNCATEGORIZED;
+      void suggestion.createAndMove(label).then(createdId => {
+        if (createdId) {
+          onManageAction?.({
+            message: `已建立「${label}」並移入「${asset.name}」`,
+            undoable: true,
+            rehomeTarget: { id: createdId, label, sources: [priorSource] },
+          });
+        }
+      });
     }} />;
   const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
   return <Panel className="asset-review" label="素材審閱">

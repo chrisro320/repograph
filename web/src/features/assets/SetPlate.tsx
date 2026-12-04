@@ -1,4 +1,4 @@
-import type { MouseEventHandler } from 'react';
+import type { DragEventHandler, MouseEventHandler } from 'react';
 import { AudioLines, Box, Check, FileImage, Film, Layers3 } from 'lucide-react';
 import type { AssetItem, MediaKind, SetRef } from '@contract';
 import { useRead } from '../../api/hooks';
@@ -47,14 +47,16 @@ export function SetMemberCard({ item, href, picked, selecting, disabled, toggle 
   </li>;
 }
 
-export function SetPlate({ set, cover, href, current, rememberOrigin }: {
+export function SetPlate({ set, cover, href, current, rememberOrigin, drag }: {
   set: SetRef; cover: AssetItem; href: string; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement>;
+  drag?: { onStart: DragEventHandler<HTMLElement>; onEnd: () => void; dragging?: boolean };
 }) {
   const paths = set.previews.slice(0, 2);
   const count = number.format(set.size);
   const remaining = set.size - 1 - paths.length;
-  return <article role="listitem" className="plate set-plate">
-    <a className="plate-link" href={href} aria-current={current ? 'true' : undefined} onClick={rememberOrigin}>
+  return <article role="listitem" className={`plate set-plate${drag?.dragging ? ' is-dragging' : ''}`}>
+    <a className="plate-link" href={href} aria-current={current ? 'true' : undefined} onClick={rememberOrigin}
+      draggable={!!drag} onDragStart={drag?.onStart} onDragEnd={drag?.onEnd}>
       <span className="plate-image set-mosaic" data-thumbs={1 + paths.length}>
         <SetThumb item={cover} kind={cover.kind} />
         {paths.length > 0 && <SetPreviews id={set.id} paths={paths} />}

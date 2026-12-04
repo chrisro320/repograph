@@ -26,7 +26,7 @@ async fn json_req(addr: SocketAddr, verb: &str, url: &str, v: Value) -> (u16, Va
 async fn app(root: &Path, ro: bool) -> (SocketAddr, tokio::task::JoinHandle<std::io::Result<()>>) {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
-    let router = repograph_server::router(root.into(), None, None, addr.port(), ro).unwrap();
+    let router = repograph_server::router(root.into(), None, None, addr.port(), ro, None).unwrap();
     (addr, tokio::spawn(repograph_server::listen(l, router)))
 }
 #[test]

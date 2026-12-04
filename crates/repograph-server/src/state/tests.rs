@@ -2,7 +2,7 @@ use super::*;
 fn fixture() -> (tempfile::TempDir, App, Settings) {
     let d = tempfile::tempdir().unwrap();
     let cfg = Settings::inferred(d.path()).unwrap();
-    let app = App::new(d.path().to_owned(), None, None, 7878, true, &cfg).unwrap();
+    let app = App::new(d.path().to_owned(), None, None, 7878, true, &cfg, None).unwrap();
     (d, app, cfg)
 }
 #[test]
@@ -78,6 +78,7 @@ fn default_catalog_uses_current_rules_and_override_is_independent() {
         7878,
         false,
         &second,
+        None,
     )
     .unwrap();
     let j = Index::build(d.path().into(), second).unwrap();

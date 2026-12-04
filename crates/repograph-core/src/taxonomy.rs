@@ -3,13 +3,6 @@ use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 impl Index {
-    pub(crate) fn rule(&self, f: &FileEntry) -> Option<&str> {
-        f.rule.map(|i| {
-            self.repo.settings.config.taxonomy.rules[i]
-                .category
-                .as_str()
-        })
-    }
     pub(crate) fn classification<'a>(
         &'a self,
         c: &'a CatalogFile,

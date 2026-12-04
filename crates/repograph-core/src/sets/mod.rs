@@ -13,7 +13,7 @@ use crate::{
 };
 use anyhow::Result;
 pub use candidates::candidates;
-pub(crate) use edit::validate_catalog;
+pub(crate) use edit::{confirm_members, require_media, validate_catalog};
 pub use edit::{confirm, create, dissolve, patch, propose};
 pub use similar::similar;
 use std::collections::HashMap;

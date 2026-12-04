@@ -2,12 +2,31 @@ import type { AssetMeta, ClassifyScope, CoverageCounts, TaxNode } from '@contrac
 import { assetNodes, docNodes, settings } from '../../../mock/snapshot/taxonomy';
 import { nodes } from './files';
 import { setOf } from './setFacts';
+import { registerUndoSource } from './undo';
 
+export type AssetNodeDef = Pick<TaxNode, 'id' | 'label' | 'note'>;
 type Classification = Pick<AssetMeta, 'category' | 'category_source' | 'suggestion'>;
-const definitions = { assets: assetNodes, docs: docNodes };
-const ids = { assets: new Set(assetNodes.map(node => node.id)), docs: new Set(docNodes.map(node => node.id)) };
+let mutableAssetNodes: AssetNodeDef[] = assetNodes.map(node => ({ ...node }));
+export const ruleOverrides = new Map<string, string | null>();
+const ids = { assets: new Set(mutableAssetNodes.map(node => node.id)), docs: new Set(docNodes.map(node => node.id)) };
+export const currentAssetNodes = (): readonly AssetNodeDef[] => mutableAssetNodes;
+export function replaceAssetNodes(next: AssetNodeDef[]) {
+  mutableAssetNodes = next;
+  ids.assets = new Set(next.map(node => node.id));
+}
+export const assetRuleCategory = (path: string, fallback: string | null) =>
+  ruleOverrides.has(path) ? ruleOverrides.get(path)! : fallback;
 export const knownCategory = (scope: ClassifyScope, id: string) => ids[scope].has(id);
 
+registerUndoSource({
+  capture: () => ({ nodes: structuredClone(mutableAssetNodes), rules: new Map(ruleOverrides) }),
+  restore: snapshot => {
+    const { nodes: savedNodes, rules } = snapshot as { nodes: AssetNodeDef[]; rules: Map<string, string | null> };
+    replaceAssetNodes(structuredClone(savedNodes));
+    ruleOverrides.clear();
+    for (const [k, v] of rules) ruleOverrides.set(k, v);
+  },
+});
 export function classified(scope: ClassifyScope, rule: string | null, meta?: Classification, inherited: string | null = null) {
   const explicit = meta?.category ?? inherited;
   return {
@@ -23,7 +42,7 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
   const tree: TaxNode[] = [], byId = new Map<string, TaxNode>();
   const suggestions = new Set<string>();
   const suggestionsByCategory = new Map<string, Set<string>>();
-  for (const data of definitions[scope]) {
+  for (const data of scope === 'assets' ? mutableAssetNodes : docNodes) {
     const node: TaxNode = { ...data, count: 0, suggested: 0, oversized: false, children: [] };
     byId.set(node.id, node);
     const slash = node.id.lastIndexOf('/');

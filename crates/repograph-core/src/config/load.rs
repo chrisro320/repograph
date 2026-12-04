@@ -63,6 +63,40 @@ impl Settings {
             .with_context(|| format!("config {}", files.config_dir().join(file_name).display()))
     }
 
+    /// Compile edited taxonomy with the same pack layering and validation as startup.
+    pub fn edited_taxonomy(&self, root: &Path, text: &str) -> Result<TaxonomyConfig> {
+        let path = self.path.as_deref().context("no project config file")?;
+        let external = self.source == ConfigSource::External;
+        let files = files::Files::new(root, external.then_some(path))?;
+        let (mut cfg, _) = layers::load(&files, path, text)?;
+        cfg.validate()?;
+        Ok(cfg.taxonomy)
+    }
+
+    pub(crate) fn with_taxonomy(&self, taxonomy: TaxonomyConfig) -> Self {
+        let c = &self.config;
+        Self {
+            config: Config {
+                taxonomy,
+                project: c.project.clone(),
+                scan: c.scan.clone(),
+                zones: c.zones.clone(),
+                units: c.units.clone(),
+                references: c.references.clone(),
+                cleanup: c.cleanup.clone(),
+                infer: c.infer.clone(),
+                review: c.review.clone(),
+            },
+            source: self.source,
+            path: self.path.clone(),
+            packs: self.packs.clone(),
+            guide: self.guide.clone(),
+            infer_zones: self.infer_zones,
+            noise_files: self.noise_files.clone(),
+            metadata_files: self.metadata_files.clone(),
+        }
+    }
+
     pub fn inferred(root: &Path) -> Result<Self> {
         Self::finish(
             root,
