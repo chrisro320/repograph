@@ -9,9 +9,32 @@ export const matchesGroup = (path: string, group: OrphanClass | null, groups: Or
   group === null || groups?.get(path) === group;
 export const onlyPlans = (query: AssetQuery) => query.status?.length === 1 && query.status[0] === 'planned';
 
-interface Draft {
-  route: string; revision: string; paths: ReadonlySet<string>; anchor: string | null;
+export interface PathSelection {
+  paths: ReadonlySet<string>;
+  anchor: string | null;
 }
+
+export const emptyPathSelection: PathSelection = { paths: new Set(), anchor: null };
+
+export function togglePathSelection(selection: PathSelection, ordered: readonly Pick<AssetItem, 'path'>[], index: number, range: boolean): PathSelection {
+  const { path } = ordered[index];
+  const paths = new Set(selection.paths);
+  const from = range && selection.anchor !== null ? ordered.findIndex(item => item.path === selection.anchor) : -1;
+  if (from >= 0) {
+    for (let i = Math.min(from, index); i <= Math.max(from, index); i++) paths.add(ordered[i].path);
+    return { paths, anchor: selection.anchor };
+  }
+  if (!paths.delete(path)) paths.add(path);
+  return { paths, anchor: path };
+}
+
+export function extendPathSelection(selection: PathSelection, members: readonly Pick<AssetItem, 'path'>[]): PathSelection {
+  const paths = new Set(selection.paths);
+  for (const { path } of members) paths.add(path);
+  return { paths, anchor: null };
+}
+
+interface Draft extends PathSelection { route: string; revision: string }
 type Operation = 'collect' | 'submit';
 type Notice = { kind: 'result'; result: BulkAssetResult } | { kind: 'stale' | 'denied'; text: string }
   | { kind: 'error'; operation: Operation; text: string };
@@ -49,7 +72,7 @@ export class GallerySelection {
   }
   enter(revision: string | null) {
     if (revision === null || this.state.draft) return;
-    this.set({ ...idle, draft: { route: this.route(), revision, paths: new Set(), anchor: null } });
+    this.set({ ...idle, draft: { route: this.route(), revision, ...emptyPathSelection } });
   }
   observeRevision(revision: string | null) {
     const { draft, working } = this.state;
@@ -61,18 +84,12 @@ export class GallerySelection {
     if (!draft || this.state.working === 'submit') return;
     this.collection?.abort();
     this.collection = null;
-    this.set({ ...idle, draft: { ...draft, paths: new Set(), anchor: null } });
+    this.set({ ...idle, draft: { ...draft, ...emptyPathSelection } });
   }
   toggle(ordered: readonly Pick<AssetItem, 'path'>[], index: number, range: boolean) {
     const draft = this.currentDraft();
     if (!draft || this.state.working) return;
-    const { path } = ordered[index];
-    const paths = new Set(draft.paths);
-    const from = range && draft.anchor !== null ? ordered.findIndex(item => item.path === draft.anchor) : -1;
-    if (from >= 0) {
-      for (let i = Math.min(from, index); i <= Math.max(from, index); i++) paths.add(ordered[i].path);
-    } else if (!paths.delete(path)) paths.add(path);
-    this.set({ ...idle, draft: { ...draft, paths, anchor: from < 0 ? path : draft.anchor } });
+    this.set({ ...idle, draft: { ...draft, ...togglePathSelection(draft, ordered, index, range) } });
   }
   private failed(error: unknown, operation: Operation, draft: Draft) {
     if (error instanceof RequestError && error.status === 409 || error instanceof Error && error.name === 'AbortError') {

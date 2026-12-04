@@ -21,6 +21,16 @@ pub(super) fn decode<R: BufRead + Seek>(mut reader: image::ImageReader<R>) -> Re
         .decode()
         .map_err(|e| DomainError::Undecodable(e.to_string()).into())
 }
+pub(super) fn raster(input: &File, format: Option<Format>) -> Result<DynamicImage> {
+    let reader = image::ImageReader::new(BufReader::new(input));
+    // TGA has no universal magic; media::Format checks its required header fields.
+    let reader = if format == Some(Format::Tga) {
+        image::ImageReader::with_format(reader.into_inner(), image::ImageFormat::Tga)
+    } else {
+        reader.with_guessed_format()?
+    };
+    decode(reader)
+}
 pub(super) fn generate(
     input: &File,
     format: Option<Format>,
@@ -33,14 +43,7 @@ pub(super) fn generate(
     let img = if video {
         super::poster::frame(input, format == Some(Format::Webm), w)?
     } else {
-        let reader = image::ImageReader::new(BufReader::new(input));
-        // TGA has no universal magic; media::Format checks its required header fields.
-        let reader = if format == Some(Format::Tga) {
-            image::ImageReader::with_format(reader.into_inner(), image::ImageFormat::Tga)
-        } else {
-            reader.with_guessed_format()?
-        };
-        decode(reader)?
+        raster(input, format)?
     };
     let alpha = img.color().has_alpha() && !video;
     let img = if img.width() > w {

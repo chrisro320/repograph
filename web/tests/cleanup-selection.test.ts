@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { BulkAssetPatch, BulkAssetResult, WriteResult } from '@contract';
 import { RequestError } from '../src/api';
 import { readQuery } from '../src/features/assets/galleryQuery';
-import { GallerySelection, watchSelectionScope } from '../src/features/assets/gallerySelection';
+import { emptyPathSelection, GallerySelection, togglePathSelection, watchSelectionScope } from '../src/features/assets/gallerySelection';
 
 type Client = ConstructorParameters<typeof GallerySelection>[0];
 const unexpected = () => assert.fail('selection must not perform implicit I/O');
@@ -34,6 +34,17 @@ test('click toggles; Shift adds the inclusive range in wall order across appende
   assert.deepEqual(picked(s), [order[115].path], 'clear removes the old range anchor');
   s.reset();
   assert.equal(s.snapshot().draft, null);
+});
+
+test('range selection uses current result order and treats an absent anchor as a single toggle', () => {
+  const original = rows('c.png', 'a.png', 'd.png', 'b.png');
+  const anchor = togglePathSelection(emptyPathSelection, original, 1, false);
+  const sorted = rows('a.png', 'b.png', 'c.png', 'd.png');
+  assert.deepEqual([...togglePathSelection(anchor, sorted, 2, true).paths], ['a.png', 'b.png', 'c.png']);
+  const filtered = rows('d.png', 'c.png', 'b.png');
+  assert.deepEqual(togglePathSelection(anchor, filtered, 1, true), {
+    paths: new Set(['a.png', 'c.png']), anchor: 'c.png',
+  });
 });
 
 test('all 3,672 upstream paths stay in sort order; local orphan membership can narrow but never widen the query', async () => {

@@ -312,7 +312,7 @@ impl Index {
                 let reference = set.map(|s| {
                     views
                         .entry(s.info.id.as_str())
-                        .or_insert_with(|| crate::sets::Presentation::new(&self.repo, c, s))
+                        .or_insert_with(|| crate::sets::Presentation::new(&self.repo, s))
                         .reference(f)
                 });
                 d.media

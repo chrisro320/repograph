@@ -13,7 +13,7 @@ const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
 } });
 const { AssetPlate, PlannedPlate } = await import('../src/features/assets/GalleryPlates');
-const { SetPlate } = await import('../src/features/assets/SetPlate');
+const { SetMemberCard, SetPlate } = await import('../src/features/assets/SetPlate');
 css.deregister();
 
 const reviewFields: ReviewField[] = [{ id: 'keep', label: '保留', protects: true, type: 'bool', protect_label: '已確認保留' }];
@@ -83,14 +83,12 @@ test('media cards distinguish rule results, different proposals, missing categor
   assert.match(render(asset), /class="plate-category"[^>]*><span aria-hidden="true">未分類</);
 });
 
-test('group cards only expose the exception count once the group is confirmed', () => {
-  const set: SetRef = { id: 'set-00000001', title: '風車', size: 2, state: 'proposed', role: 'concept', previews: [], kinds: ['image'], pending_members: 1 };
+test('group cards show the proposal label only before confirmation', () => {
+  const set: SetRef = { id: 'set-00000001', title: '風車', size: 2, state: 'proposed', role: 'concept', previews: [], kinds: ['image'] };
   const render = (value: SetRef) => renderToStaticMarkup(createElement(SetPlate, {
     set: value, cover: asset, href: '#/assets?set=set-00000001', current: false, rememberOrigin: unexpected,
   }));
   assert.match(render(set), /建議成組/);
-  assert.doesNotMatch(render(set), /件例外/);
-  assert.match(render({ ...set, state: 'confirmed' }), /1 件例外/);
   assert.doesNotMatch(render({ ...set, state: 'confirmed' }), /建議成組/);
 });
 
@@ -122,6 +120,24 @@ test('joining an existing set requires a selected file, not the minimum for crea
   assert.doesNotMatch(html, /data-selection="join-set"[^>]*disabled=/);
   assert.match(html, /<button [^>]*disabled=""[^>]*aria-describedby="gallery-selection-hint"[^>]*>[^<]*(?:<svg\b.*?<\/svg>)?組成一組<\/button>/);
   assert.match(bar({ ...state, draft: { ...draft, paths: new Set() } }), /data-selection="join-set"[^>]*disabled=""/);
+});
+
+test('member cards retain their review link until selecting and identify files in the basket', () => {
+  const props = { item: { ...asset, cleanup: 'to_clean' as const }, href: navigation.href, picked: false, selecting: false, disabled: false, toggle: unexpected };
+  const browsing = renderToStaticMarkup(createElement(SetMemberCard, props));
+  assert.match(browsing, /<a href="#\/assets\?path=art%2Fhero\.png".+審閱 hero\.png/);
+  assert.match(browsing, /role="checkbox" aria-checked="false"/);
+  assert.match(browsing, /已在清理籃/);
+  const selected = renderToStaticMarkup(createElement(SetMemberCard, { ...props, picked: true, selecting: true }));
+  assert.match(selected, /<a role="button".+aria-pressed="true"/);
+  assert.match(selected, /role="checkbox" aria-checked="true"/);
+  assert.doesNotMatch(selected, /href=/);
+});
+
+test('cleanup rejection reasons explain protections and fall back to the field label or ID', () => {
+  assert.equal(protectionText(['used', 'protected_zone', 'approved', 'field:keep', 'field:historic', 'field:gone'], [
+    ...reviewFields, { id: 'historic', label: '典藏', protects: true, type: 'bool' },
+  ]), '有正式內容直接引用這個檔案；位於正式文件區、正式素材或程式工程分區；審閱已通過；已確認保留；典藏；欄位 gone 啟用了保護');
 });
 
 test('partial receipt reports both counts and every rejected path with all its server reasons, plus a basket deep link', () => {

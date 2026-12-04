@@ -119,3 +119,52 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
         });
     assert!(!repo.path().join(".repograph").exists());
 }
+
+#[test]
+fn similar_returns_only_free_non_noise_files_with_their_closest_member() {
+    let repo = tempfile::tempdir().unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let cat = ext.path().join("catalog.json");
+    let root = repo.path();
+    fs::create_dir(root.join("build")).unwrap();
+    let pic = image::RgbImage::from_fn(48, 48, |x, y| {
+        if (x + 2 * y) % 17 < 8 {
+            image::Rgb([190, 110, 12])
+        } else {
+            image::Rgb([30, 20, 2])
+        }
+    });
+    for p in ["member.png", "second.png", "a.png", "b.png", "other.png", "build/noise.png"] {
+        pic.save(root.join(p)).unwrap();
+    }
+    fs::write(root.join("part.glb"), "no cached preview").unwrap();
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let app = repograph_server::router(root.into(), None, Some(&cat), addr.port(), false).unwrap();
+        let server = tokio::spawn(repograph_server::listen(l, app));
+        let set = send(addr, "POST", "/api/sets", "", r#"{"title":"Subject","paths":["member.png","second.png"]}"#).await.json();
+        let url = format!("/api/set/similar?id={}", set["item"]["id"].as_str().unwrap());
+        let ready = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let v = send(addr, "GET", &url, "", "").await.json();
+                if v["ready"] == true { break v; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+        let paths = |v: &Value| v["items"].as_array().unwrap().iter()
+            .map(|i| i["path"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(paths(&ready), ["a.png", "b.png", "other.png"]);
+        for hit in ready["items"].as_array().unwrap() {
+            assert_eq!(hit["distance"], 0);
+            assert_eq!(hit["match"], "member.png");
+            assert_eq!(hit["kind"], "image");
+            assert!(hit["set"].is_null());
+        }
+        let other = send(addr, "POST", "/api/sets", "", r#"{"title":"Other","paths":["a.png","part.glb"]}"#).await;
+        assert_eq!(other.status, 201);
+        let limited = send(addr, "GET", &format!("{url}&limit=1"), "", "").await.json();
+        assert_eq!(paths(&limited), ["b.png"]);
+        server.abort();
+    });
+}

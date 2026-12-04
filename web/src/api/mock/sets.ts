@@ -1,4 +1,5 @@
 import type { AssetSet, SetDetail } from '@contract';
+import { similarSetSamples } from '../../../mock/scenarios';
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { assetItem } from './assetFacts';
@@ -11,7 +12,7 @@ import { replaceSet, roleOf, roleRank, setFacts, setOf, setSummary, sets } from 
 function invalid(message: string): never { throw new RequestError(400, 'bad_request', message); }
 
 function detail(set: AssetSet, rev = revision()): SetDetail {
-  const { ordered, cover } = setFacts(set, entries);
+  const { ordered, cover } = setFacts(set);
   const ready = hygieneState() === 'ready';
   return { ...structuredClone(set), revision: rev, cover_path: cover,
     missing: set.members.filter(path => !nodes.has(path)),
@@ -43,18 +44,34 @@ function movePaths(id: string, paths: string[], now: string) {
   }
 }
 
-export const setMethods: Pick<Client, 'sets' | 'set' | 'createSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
+const warmedSimilar = new Set<string>();
+export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
   sets: async ({ state, q } = {}, signal) => {
     await waitForScan(signal);
     const needle = q?.trim().toLowerCase();
     const items = [...sets.values()].filter(set => (!state || set.state === state) && (!needle || set.title.toLowerCase().includes(needle)))
       .sort((a, b) => a.title.localeCompare(b.title)).map(set => {
-        const { cover, kinds, pending } = setFacts(set, entries);
-        return setSummary(set, cover, kinds, pending);
+        const { cover, kinds } = setFacts(set);
+        return setSummary(set, cover, kinds);
       });
     return { items, revision: revision() };
   },
   set: async (id, signal) => { await waitForScan(signal); return detail(sets.get(id) ?? missing(id)); },
+  setSimilar: async (id, limit = 24, signal) => {
+    await waitForScan(signal);
+    const current = sets.get(id) ?? missing(id);
+    const ready = hygieneState() === 'ready';
+    const matches = similarSetSamples.flatMap(({ path, match, distance }) => {
+      const asset = assets.get(path);
+      return asset && nodes.has(path) && nodes.has(match) && !setOf(path) && current.members.includes(match)
+        ? [{ ...assetItem(asset, entries.get(path), ready), match, distance }] : [];
+    });
+    if (matches.length && !warmedSimilar.has(id)) {
+      warmedSimilar.add(id);
+      return { ready: false, items: [] };
+    }
+    return { ready: true, items: matches.slice(0, limit) };
+  },
   createSet: async ({ title, paths, category = null }, match) => {
     const failure = authorize(match);
     if (failure) return failure;
@@ -109,7 +126,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'createSet' | 'patchSet' 
     let mutated = current.state !== 'confirmed' || selected !== current.category;
     for (const path of current.members) {
       const entry = entries.get(path);
-      if (entry?.suggestion && entry.suggestion.category === selected) {
+      if (entry?.suggestion) {
         entries.set(path, { ...entry, suggestion: null, updated_at: now });
         mutated = true;
       }

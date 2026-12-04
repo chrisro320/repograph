@@ -59,7 +59,6 @@ pub struct SetRef<'a> {
     #[serde(serialize_with = "previews")]
     pub previews: [Option<&'a str>; 3],
     pub kinds: MediaKinds,
-    pub pending_members: usize,
 }
 #[derive(Serialize)]
 pub struct SetSummary<'a> {
@@ -68,7 +67,6 @@ pub struct SetSummary<'a> {
     pub cover: &'a str,
     pub size: usize,
     pub kinds: MediaKinds,
-    pub pending_members: usize,
 }
 #[derive(Serialize)]
 pub struct SetList<'a> {
@@ -89,6 +87,19 @@ pub struct SetMember<'a> {
     #[serde(flatten)]
     pub item: AssetItem<'a>,
     pub role: SetRole,
+}
+#[derive(Serialize)]
+pub struct SetSimilar<'a> {
+    pub ready: bool,
+    pub items: Vec<SimilarItem<'a>>,
+}
+#[derive(Serialize)]
+pub struct SimilarItem<'a> {
+    #[serde(flatten)]
+    pub item: AssetItem<'a>,
+    pub distance: u32,
+    #[serde(rename = "match")]
+    pub member: &'a str,
 }
 #[derive(Deserialize)]
 pub struct SetCreateInput {

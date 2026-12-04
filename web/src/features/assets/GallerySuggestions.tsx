@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SetDetail } from '@contract';
 import { api } from '../../api';
 import type { AssetQuery, AssetSuggestionPreview } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
@@ -61,21 +60,8 @@ export function GallerySuggestions({ query, groups, orphan, orphanSetIds, catego
     try {
       const result = await api.collectAssetSuggestions(query, signal);
       const candidates = matchingItems(result.items);
-      const setIds = new Set(candidates.flatMap(({ set }) => query.sets && set?.state === 'confirmed' ? [set.id] : []));
-      let matchingFiles = new Set<string>();
-      const confirmedSets = new Map<string, SetDetail>();
-      if (setIds.size) {
-        const files = await api.collectAssetSuggestions({ ...query, sets: undefined }, signal);
-        if (files.revision !== result.revision) throw new Error('圖錄已變更，請重新核對。');
-        matchingFiles = new Set(files.items.filter(({ path }) => matchesGroup(path, orphan, groups)).map(({ path }) => path));
-        for (const id of setIds) {
-          const detail = await api.set(id, signal);
-          if (detail.revision !== result.revision) throw new Error('圖錄已變更，請重新核對。');
-          confirmedSets.set(id, detail);
-        }
-      }
       signal.throwIfAborted();
-      setPreview({ revision: result.revision, batch: splitSuggestionBatch(candidates, query.sets === 'collapse', matchingFiles, confirmedSets) });
+      setPreview({ revision: result.revision, batch: splitSuggestionBatch(candidates, query.sets === 'collapse') });
     } catch (reason) { if (!signal.aborted) setError(errorMessage(reason)); }
   }
 
@@ -122,7 +108,7 @@ export function GallerySuggestions({ query, groups, orphan, orphanSetIds, catego
           {proposed.length + fileCount > 0 ? <>
             <p>將處理{scopeDescription}{proposed.length > 0 ? ` ${number.format(proposed.length)} 組提案` : ''}
               {proposed.length > 0 && fileCount > 0 ? '與' : ''}{fileCount > 0 ? ` ${number.format(fileCount)} 件單檔建議` : ''}（含尚未載入畫面的項目）。</p>
-            {proposed.length > 0 && <p>{dialog === 'accept' ? '核准整組後，成員的例外建議仍保留。' : '忽略組提案會解散這些組，成員原有的單檔建議仍保留。'}</p>}
+            {proposed.length > 0 && dialog === 'dismiss' && <p>忽略組提案會解散這些組，成員原有的單檔建議仍保留。</p>}
             <ul>{proposed.map(set => <li key={set.id}><span>{set.title}</span><strong>{dialog === 'accept' ? '核准整組' : '解散'}</strong></li>)}
               {[...counts].map(([category, n]) => <li key={category ?? ''}>
                 <span>{category ? categoryPath(categories, category) : '未提出類別變更'}</span><strong>{number.format(n)} 件</strong>

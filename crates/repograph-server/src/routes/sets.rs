@@ -42,6 +42,20 @@ pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> R
     })
     .await
 }
+pub(crate) async fn similar(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    run(app, move |app, i| {
+        let (_, c) = app.catalog(i)?.read()?;
+        Ok(ok(&sets::similar(
+            i,
+            &i.hygiene.view(),
+            &c,
+            &i.fingerprints.view(),
+            q.required("id")?,
+            q.number("limit", 24)?,
+        )?))
+    })
+    .await
+}
 fn write_detail<I: AsRef<str>>(
     app: &App,
     i: &Generation,

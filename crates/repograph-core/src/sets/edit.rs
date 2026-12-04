@@ -123,15 +123,12 @@ fn move_out(c: &mut CatalogFile, paths: &HashSet<&str>, except: Option<&str>, no
         s.members.len() >= 2
     });
 }
-fn dismiss_matches(assets: &mut BTreeMap<String, AssetMeta>, set: &AssetSet, now: &str) -> bool {
+fn clear_suggestions(assets: &mut BTreeMap<String, AssetMeta>, set: &AssetSet, now: &str) -> bool {
     let mut changed = false;
     for path in &set.members {
         if let Some(m) = assets.get_mut(path)
-            && m.suggestion
-                .as_ref()
-                .is_some_and(|s| s.category == set.info.category)
+            && m.suggestion.take().is_some()
         {
-            m.suggestion = None;
             now.clone_into(&mut m.updated_at);
             changed = true;
         }
@@ -165,7 +162,7 @@ pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Resul
         cover: None,
         roles,
     };
-    dismiss_matches(&mut c.assets, &set, &now);
+    clear_suggestions(&mut c.assets, &set, &now);
     let id = set.info.id.clone();
     c.sets.insert(id.clone(), set);
     Ok(Edit {
@@ -191,7 +188,7 @@ pub fn confirm(
         input.category.apply(&mut set.info.category) || set.info.state != SetState::Confirmed;
     set.info.state = SetState::Confirmed;
     let now = timestamp(SystemTime::now());
-    changed |= dismiss_matches(&mut c.assets, set, &now);
+    changed |= clear_suggestions(&mut c.assets, set, &now);
     if changed {
         set.info.updated_at = now;
     }

@@ -258,7 +258,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
         onOpenSet={id => navigateFilters(setChanges(id))}
         onExpand={preview => navigateFilters({ preview: preview ? '1' : null }, true)} navigation={navigation} onSaved={onSaved} />
         : setId ? <SetDrawer key={setId} id={setId} writable={writable} nodes={nodes} categories={categories}
-          taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} onClose={close}
+          taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}
           memberUrl={path => assetUrl(path, false, setId)} findNext={suggestionMode && query.sets ? () => navigation.find(1) : undefined} />
         : plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
           : planId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading>{catalog ? <Empty title="找不到這筆需求" /> : <Loading />}</Panel>

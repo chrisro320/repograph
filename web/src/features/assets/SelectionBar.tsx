@@ -36,7 +36,7 @@ export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, 
 }
 
 const pageSize = 12;
-function SelectionOutcome({ result, dismiss, reviewFields }: { result: BulkAssetResult; dismiss: () => void; reviewFields: ReviewField[] }) {
+export function SelectionOutcome({ result, dismiss, reviewFields }: { result: BulkAssetResult; dismiss: () => void; reviewFields: ReviewField[] }) {
   const [page, setPage] = useState(0);
   const { updated, rejected } = result;
   const pages = Math.ceil(rejected.length / pageSize);

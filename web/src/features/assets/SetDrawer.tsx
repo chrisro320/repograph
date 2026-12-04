@@ -1,37 +1,67 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Check, ChevronDown, Layers3 } from 'lucide-react';
-import type { SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
+import { Check, ChevronDown, Layers3, ShoppingBasket } from 'lucide-react';
+import type { AssetMetaPatch, BulkAssetResult, ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading } from '../../design/ui';
-import { exceptionsByCategory, membersByRole, roleLabels, roleOrder, setExceptions } from '../../shared/assetSets';
-import type { SetException } from '../../shared/assetSets';
+import { membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
 import { number } from '../../shared/format';
 import { categoryPath } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { TreePicker } from '../../shared/TreePicker';
 import { Failure } from '../../shared/ui';
-import { SetThumb } from './SetPlate';
+import { emptyPathSelection, extendPathSelection, togglePathSelection } from './gallerySelection';
+import type { PathSelection } from './gallerySelection';
+import { SelectionOutcome } from './SelectionBar';
+import { SetMemberCard, SetThumb } from './SetPlate';
 
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 
 type Props = {
   id: string; writable: boolean; nodes: TaxNode[]; categories: CategoryIndex; maxLeaf: number | null; taxonomyReady: boolean;
-  memberUrl: (path: string) => string; onClose: () => void; findNext?: () => Promise<(() => void) | null>;
+  reviewFields: ReviewField[]; memberUrl: (path: string) => string; onClose: () => void; findNext?: () => Promise<(() => void) | null>;
 };
 
-export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyReady, memberUrl, onClose, findNext }: Props) {
+export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyReady, reviewFields, memberUrl, onClose, findNext }: Props) {
   const { resource, retry } = useRead('set', [id]);
   const set = resource.state === 'ready' ? resource.data : null;
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState('');
-  const [decision, setDecision] = useState<{ remove: string } | 'dissolve' | null>(null);
+  const footer = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<{ message: string; batch: boolean } | null>(null);
+  const [decision, setDecision] = useState<{ remove: string[]; batch: boolean } | 'dissolve' | null>(null);
+  const [draft, setDraft] = useState<(PathSelection & { revision: string }) | null>(null);
+  const [receipt, setReceipt] = useState<BulkAssetResult | string | null>(null);
   const proposed = set?.state === 'proposed';
   const locked = !writable || working;
-  const exceptions = set?.state === 'confirmed' ? setExceptions(set) : [];
+  const roles = set ? membersByRole(set.items) : [];
+  const ordered = roles.flatMap(group => group.members);
+  const selection = draft && draft.revision === set?.revision ? draft : emptyPathSelection;
+  const selecting = selection.paths.size > 0;
+
+  function clearSelection() {
+    if (document.activeElement === document.body || footer.current?.contains(document.activeElement)) {
+      heading.current?.focus({ preventScroll: true });
+    }
+    setDraft(null);
+  }
+
+  function selectMembers(members: readonly Pick<SetDetail['items'][number], 'path'>[]) {
+    if (set && !busy.current) {
+      if (!selecting) setReceipt(null);
+      setDraft({ ...extendPathSelection(selection, members), revision: set.revision });
+    }
+  }
+
+  function toggleMember(path: string, range: boolean) {
+    if (set && !busy.current) {
+      if (!selecting) setReceipt(null);
+      const index = ordered.findIndex(item => item.path === path);
+      setDraft({ ...togglePathSelection(selection, ordered, index, range), revision: set.revision });
+    }
+  }
 
   useEffect(() => {
     const origin = document.activeElement;
@@ -39,13 +69,14 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [id]);
 
-  function run(operation: (current: SetDetail, snapshot: string) => Promise<void>) {
+  function run(operation: (current: SetDetail, snapshot: string) => Promise<void>, batch = false) {
     if (!set || !writable || busy.current) return;
     busy.current = true;
     setWorking(true);
-    setError('');
+    setError(null);
+    setReceipt(null);
     const snapshot = window.location.hash;
-    void operation(set, snapshot).catch(reason => setError(errorMessage(reason))).finally(() => {
+    void operation(set, snapshot).catch(reason => setError({ message: errorMessage(reason), batch })).finally(() => {
       busy.current = false;
       setWorking(false);
     });
@@ -57,16 +88,34 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
       const next = await findNext?.();
       if (window.location.hash !== snapshot) return;
       await api.confirmSet(id, category === undefined ? {} : { category }, current.revision);
-      next?.();
+      if (findNext && window.location.hash === snapshot) (next ?? onClose)();
     });
   }
 
-  function patch(changes: SetPatch) {
+  function patch(changes: SetPatch, batch = false) {
     run(async (current, snapshot) => {
       const result = await api.patchSet(id, changes, current.revision);
       setDecision(null);
+      if (batch) clearSelection();
       if (!result.item && snapshot === window.location.hash) onClose();
-    });
+    }, batch);
+  }
+
+  function remove(paths: string[], batch = false) {
+    if (!set) return;
+    if (set.members.length - paths.length < 2) {
+      setError(null);
+      setDecision({ remove: paths, batch });
+    } else patch({ remove: paths }, batch);
+  }
+
+  function patchMembers(changes: AssetMetaPatch) {
+    const paths = [...selection.paths];
+    run(async current => {
+      const { item } = await api.patchAssets({ paths, patch: changes }, current.revision);
+      clearSelection();
+      setReceipt(changes.cleanup === 'to_clean' ? item : `已更新 ${number.format(item.updated.length)} 件素材的類別。`);
+    }, true);
   }
 
   function dissolve() {
@@ -76,25 +125,11 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
     });
   }
 
-  function resolveExceptions(action: 'accept' | 'dismiss', targets: SetException[]) {
-    run(async (current, snapshot) => {
-      const mayFinishQueueItem = !!findNext && targets.length === exceptions.length;
-      // The final batch can remove this card and reset the paged queue.
-      const next = mayFinishQueueItem ? await findNext() : null;
-      if (window.location.hash !== snapshot) return;
-      const paths = targets.map(item => item.path);
-      const { item } = await (action === 'accept' ? api.acceptSuggestions : api.dismissSuggestions)(paths, current.revision);
-      const unresolved = item.skipped.filter(entry => entry.reason === 'unknown_category').length;
-      if (unresolved) setError(`有 ${number.format(unresolved)} 件例外的建議類別已不在類別樹中，可改類別或忽略。`);
-      else if (mayFinishQueueItem && window.location.hash === snapshot) (next ?? onClose)();
-    });
-  }
-
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest('dialog, .taxonomy-picker')) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest('dialog')) return;
     if (event.key === 'Escape' && !working) {
       event.preventDefault();
-      onClose();
+      if (selecting) clearSelection(); else onClose();
     }
     if (event.key === 'Enter' && !event.repeat && !locked && proposed && !decision &&
         !(event.target as HTMLElement).closest('a, button, input, select, textarea, summary, [contenteditable]')) {
@@ -104,7 +139,7 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
   }
 
   return <Panel label="素材組審閱" className="asset-review set-drawer">
-    <div onKeyDown={handleKeys}>
+    <div tabIndex={-1} onKeyDown={handleKeys}>
       <div tabIndex={-1} ref={heading}><PanelHeading kicker="工作台 / 素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading></div>
       {!set ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材組…</Loading> : <>
         <p className="set-drawer-meta"><Layers3 size={15} aria-hidden="true" /> {number.format(set.members.length)} 件{proposed && <span>建議成組</span>}</p>
@@ -118,37 +153,24 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
             {proposed && <Button className="quiet" disabled={locked} onClick={() => setDecision('dissolve')}>不是同一組（解散）</Button>}
           </div>
           {working && <small role="status">正在更新圖錄…</small>}
-          {error && <p className="review-warning" role="alert">{error}</p>}
+          {error && !error.batch && <p className="review-warning" role="alert">{error.message}</p>}
         </section>
-        {exceptions.length > 0 && <section className="set-exceptions" aria-label="成員的例外建議">
-          <div className="set-exceptions-head">
-            <h3>例外建議 <small>{number.format(exceptions.length)} 件</small></h3>
-            <div className="suggestion-actions"><Button disabled={locked} onClick={() => resolveExceptions('accept', exceptions)}>全部接受</Button>
-              <Button className="quiet" disabled={locked} onClick={() => resolveExceptions('dismiss', exceptions)}>全部忽略</Button></div>
-          </div>
-          {exceptionsByCategory(exceptions).map(([category, members]) => {
-            const fullPath = category ? categoryPath(categories, category) : '未提出類別變更';
-            const label = category ? categories.get(category)?.at(-1)?.label ?? fullPath : fullPath;
-            return <div className="set-exception-category" key={category ?? ''}>
-              <details>
-                <summary title={fullPath}>{label} <small>{number.format(members.length)} 件</small></summary>
-                <ul>{members.map(({ path, name }) => <li key={path}><a href={memberUrl(path)} title={path}>{name}</a></li>)}</ul>
-              </details>
-              <div className="suggestion-actions" role="group" aria-label={`${label}的例外建議`}>
-                <Button disabled={locked} onClick={() => resolveExceptions('accept', members)}>接受</Button>
-                <Button className="quiet" disabled={locked} onClick={() => resolveExceptions('dismiss', members)}>忽略</Button>
-              </div>
-            </div>;
-          })}
-        </section>}
-        <div className="set-roles" aria-label="組內素材">
-          {membersByRole(set.items).map(({ role, members }) => <section key={role} className="set-role">
-            <h3>{roleLabels[role]} <small>{number.format(members.length)}</small></h3>
-            <ul>{members.map(item => <li key={item.path}>
-              <a href={memberUrl(item.path)} title={item.path} aria-label={`審閱 ${item.name}`}><SetThumb item={item} kind={item.kind} /><span>{item.name}</span></a>
-            </li>)}</ul>
+        <div className="set-roles" aria-label="組內素材" data-selecting={selecting || undefined}>
+          {roles.length > 0 && <div className="set-role-head">
+            <h3>組內素材</h3><Button className="quiet set-quick-select" disabled={working}
+              onClick={() => selectMembers(ordered)}>全選</Button>
+          </div>}
+          {roles.map(({ role, members }) => <section key={role} className="set-role">
+            <div className="set-role-head">
+              <h3>{roleLabels[role]} <small>{number.format(members.length)}</small></h3>
+              <Button className="quiet set-quick-select" disabled={working}
+                aria-label={`選這類：${roleLabels[role]}`} onClick={() => selectMembers(members)}>選這類</Button>
+            </div>
+            <ul>{members.map(item => <SetMemberCard key={item.path} item={item} href={memberUrl(item.path)} selecting={selecting}
+              picked={selection.paths.has(item.path)} disabled={working} toggle={range => toggleMember(item.path, range)} />)}</ul>
           </section>)}
         </div>
+        <SimilarMembers id={id} locked={locked} onAdd={paths => patch({ add: paths })} />
         <details className="review-more set-edit"><summary>更多 <ChevronDown size={15} aria-hidden="true" /></summary>
           <SetName key={set.title} title={set.title} disabled={locked} save={title => patch({ title })} />
           {(set.reason || set.confidence !== null) && <div className="set-reason">
@@ -167,28 +189,68 @@ export function SetDrawer({ id, writable, nodes, categories, maxLeaf, taxonomyRe
               </select>
               {item.path === set.cover_path ? <span className="set-cover-label"><Check size={13} aria-hidden="true" />封面</span>
                 : <Button disabled={locked} aria-label={`設為封面：${item.name}`} onClick={() => patch({ cover: item.path })}>設為封面</Button>}
-              <Button className="quiet" disabled={locked} aria-label={`移出成員：${item.name}`} onClick={() => {
-                if (set.members.length <= 2) setDecision({ remove: item.path });
-                else patch({ remove: [item.path] });
-              }}>移出</Button>
             </div>
           </li>)}</ul>
           {set.missing.length > 0 && <ul className="set-missing-list">{set.missing.map(path => <li key={path}>
-            <code>{path}</code> · 檔案不存在 <Button className="quiet" disabled={locked} onClick={() => {
-              if (set.members.length <= 2) setDecision({ remove: path }); else patch({ remove: [path] });
-            }}>移出</Button>
+            <code>{path}</code> · 檔案不存在 <Button className="quiet" disabled={locked} onClick={() => remove([path])}>移出</Button>
           </li>)}</ul>}
           <Button className="quiet" disabled={locked} onClick={() => setDecision('dissolve')}>解散素材組</Button>
         </details>
+        {(selecting || error?.batch || receipt) && <div className="set-drawer-footer" ref={footer}>
+          {selecting && <section className="selection-bar" aria-label="批次選取組內素材">
+            <div className="selection-actions"><strong role="status">已選 {number.format(selection.paths.size)} 件</strong>
+              <Button className="quiet" aria-keyshortcuts="Escape" disabled={working} onClick={clearSelection}>清除選取</Button>
+              <Button className="primary" disabled={locked} onClick={() => patchMembers({ cleanup: 'to_clean' })}>
+                <ShoppingBasket size={15} aria-hidden="true" />加入清理籃</Button>
+              <Button disabled={locked} onClick={() => remove([...selection.paths], true)}>移出組</Button>
+              <TreePicker label="另外歸類" placeholder="另外歸類…" nodes={nodes} maxLeaf={maxLeaf}
+                value={null} clearable={false} disabled={locked || !taxonomyReady} onChange={category => patchMembers({ category })} />
+            </div>
+          </section>}
+          {error?.batch && !decision && <p className="review-warning" role="alert">{error.message}</p>}
+          {typeof receipt === 'string' ? <p className="selection-outcome" role="status">{receipt}</p> :
+            receipt && <SelectionOutcome result={receipt} dismiss={() => setReceipt(null)} reviewFields={reviewFields} />}
+        </div>}
         {decision && <Dialog open title="解散素材組？" onClose={() => { if (!working) setDecision(null); }}>
-          <p>{decision === 'dissolve' ? '解散後，成員各自保留原有的檔案資料。' : '移出後剩不到兩件素材，因此會一併解散這一組。'}不會刪除任何檔案。</p>
-          {error && <p className="review-warning" role="alert">{error}</p>}
+          <p>{decision === 'dissolve' ? '不會刪除任何檔案。' : '移出後剩不到兩件，這一組會解散，但不會刪除檔案。'}</p>
+          {error && <p className="review-warning" role="alert">{error.message}</p>}
           <div className="plan-actions"><Button disabled={working} onClick={() => setDecision(null)}>取消</Button>
-            <Button className="primary" disabled={locked} onClick={() => decision === 'dissolve' ? dissolve() : patch({ remove: [decision.remove] })}>解散素材組</Button></div>
+            <Button className="primary" disabled={locked} onClick={() => decision === 'dissolve' ? dissolve() : patch({ remove: decision.remove }, decision.batch)}>解散素材組</Button></div>
         </Dialog>}
       </>}
     </div>
   </Panel>;
+}
+
+function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; onAdd: (paths: string[]) => void }) {
+  const { resource, retry } = useRead('setSimilar', [id, 24]);
+  const retried = useRef(false);
+  const pending = resource.state === 'ready' && !resource.data.ready;
+  useEffect(() => {
+    if (!pending || retried.current) return;
+    const timer = window.setTimeout(() => {
+      retried.current = true;
+      retry();
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [pending, retry]);
+
+  const items = resource.state === 'ready' ? resource.data.items : [];
+  if (!items.length && !pending) return null;
+  return <section className="set-similar" aria-label={items.length ? '可能也屬於這一組' : undefined}>
+    {items.length > 0 && <>
+      <div className="set-role-head"><h3>可能也屬於這一組</h3>
+        <Button disabled={locked} onClick={() => onAdd(items.map(item => item.path))}>全部加入</Button>
+      </div>
+      <ul>{items.map(item => <li key={item.path}>
+        <SetThumb item={item} kind={item.kind} />
+        <span className="set-similar-name" title={item.path}>{item.name}
+          <small title={item.match}>像：{item.match.split('/').at(-1)}</small></span>
+        <Button disabled={locked} aria-label={`加入 ${item.name}`} onClick={() => onAdd([item.path])}>加入</Button>
+      </li>)}</ul>
+    </>}
+    {pending && <p className="muted" role="status">正在比對圖片…</p>}
+  </section>;
 }
 
 function SetName({ title, disabled, save }: { title: string; disabled: boolean; save: (title: string) => void }) {

@@ -6,6 +6,7 @@ use repograph_core::{
     config::Settings,
     scan::{self, Repo},
     sets,
+    thumbs::{cache, fingerprints::FingerprintIndex},
 };
 use std::{
     io::{self, Write},
@@ -15,7 +16,7 @@ use std::{
 
 #[derive(Subcommand)]
 pub(super) enum Action {
-    /// Find structural clues for subjects spanning media and folders; never writes.
+    /// Find structural and visual clues for subjects spanning media and folders; never edits the catalog.
     Candidates {
         #[arg(default_value = ".")]
         path: PathBuf,
@@ -74,7 +75,8 @@ pub(super) fn run(
         } => {
             let c = store.read()?.1;
             let repo = Repo::scan(root, settings)?;
-            let batch = sets::candidates(&repo, &c, include_noise);
+            let prints = FingerprintIndex::build(&repo, &cache::location(&repo.root)?);
+            let batch = sets::candidates(&repo, &c, include_noise, &prints);
             if json {
                 super::json(out, &batch)?;
             } else {

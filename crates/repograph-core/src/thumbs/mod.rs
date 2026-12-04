@@ -1,5 +1,6 @@
 pub mod cache;
 mod encode;
+pub mod fingerprints;
 mod poster;
 mod single_flight;
 use crate::{api::FileKind, error::missing, media::Format, scan::Repo};
@@ -10,6 +11,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+const WIDTHS: [usize; 4] = [160, 320, 640, 1024];
 pub enum Thumbnail {
     Original(fs::File),
     Cached(PathBuf),
@@ -51,7 +53,7 @@ impl Thumbnails {
         if matches!(format, Some(Format::Svg | Format::Avif)) {
             return Ok(Thumbnail::Original(input));
         }
-        let w = [160, 320, 640, 1024]
+        let w = WIDTHS
             .into_iter()
             .find(|&n| n >= w)
             .unwrap_or(1024);

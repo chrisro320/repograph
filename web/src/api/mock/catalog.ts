@@ -1,6 +1,6 @@
 import type { AssetMeta, AssetMetaPatch, BulkAssetResult, ClassifyScope, DocMeta, PlannedEntry, PlannedItem, Suggestion } from '@contract';
 import { assetMeta, docMeta, sampleCatalog } from '../../../mock/catalog';
-import { archivedSetScenarioAsset, cleanupSample } from '../../../mock/scenarios';
+import { archivedSetScenarioAsset, cleanupSample, setSamples } from '../../../mock/scenarios';
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { protection } from './assetFacts';
@@ -18,7 +18,17 @@ if (scenario === 'cleanup') {
     entries.set(path, { ...(entries.get(path) ?? assetMeta({ status: 'archived' })), cleanup: 'to_clean' });
   }
 }
-if (scenario === 'sets') entries.set(archivedSetScenarioAsset, assetMeta({ status: 'archived' }));
+if (scenario === 'sets') {
+  entries.set(archivedSetScenarioAsset, assetMeta({ status: 'archived' }));
+  const [barracks, keyArt] = setSamples;
+  const [first, reference] = barracks.members;
+  const proposal = entries.get(first)?.suggestion;
+  if (proposal) entries.set(reference, assetMeta({ suggestion: { ...proposal, category: 'reference', reason: '保留作風格比對。' } }));
+  for (const path of keyArt.members) {
+    const entry = entries.get(path);
+    if (entry?.suggestion) entries.set(path, { ...entry, suggestion: null });
+  }
+}
 export let plans: PlannedEntry[] = sampleCatalog.planned;
 let serial = 1;
 export const revision = () => serial.toString(16).padStart(16, '0');

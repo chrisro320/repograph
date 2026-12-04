@@ -1,26 +1,18 @@
-import type { SetDetail, SetRef, Suggestion, SuggestionAcceptResult } from '@contract';
+import type { SetRef, Suggestion, SuggestionAcceptResult } from '@contract';
 import type { api, AssetSuggestionPreview } from '../../api';
-import { setExceptions } from '../../shared/assetSets';
 
 type Entry = AssetSuggestionPreview['items'][number];
 type BatchApi = Pick<typeof api, 'confirmSet' | 'deleteSet' | 'acceptSuggestions' | 'dismissSuggestions'>;
 
 export interface BatchTargets { proposals: SetRef[]; files: Map<string, Suggestion> }
-export function splitSuggestionBatch(entries: Entry[], collapsed: boolean, matchingFiles: ReadonlySet<string>, confirmedSets: ReadonlyMap<string, SetDetail>): BatchTargets {
+export function splitSuggestionBatch(entries: Entry[], collapsed: boolean): BatchTargets {
   const proposals = new Map<string, SetRef>();
   const files = new Map<string, Suggestion>();
-  const visited = new Set<string>();
   for (const { set, suggestion, path } of entries) {
     if (!collapsed || !set) {
       if (suggestion) files.set(path, suggestion);
     } else if (set.state === 'proposed') {
       proposals.set(set.id, set);
-    } else if (!visited.has(set.id)) {
-      visited.add(set.id);
-      const detail = confirmedSets.get(set.id);
-      if (detail) for (const exception of setExceptions(detail)) {
-        if (matchingFiles.has(exception.path)) files.set(exception.path, exception.suggestion);
-      }
     }
   }
   return { proposals: [...proposals.values()], files };

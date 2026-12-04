@@ -42,6 +42,7 @@ pub fn router(
                 .patch(routes::sets::patch)
                 .delete(routes::sets::dissolve),
         )
+        .route("/api/set/similar", get(routes::sets::similar))
         .route("/api/set/confirm", post(routes::sets::confirm))
         .route(
             "/api/catalog/planned",

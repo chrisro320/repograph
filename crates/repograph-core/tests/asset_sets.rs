@@ -212,7 +212,6 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
     let m = c.assets.get_mut(paths[2]).unwrap();
     m.category = Some("misc".into());
     m.category_source = Some(CatalogSource::Human);
-    assert_eq!(page(&c, queue())["items"][0]["set"]["pending_members"], 2);
     let tree = i.taxonomy(&c);
     assert_eq!(tree.assets[0].suggested, 1);
     assert_eq!(
@@ -221,9 +220,15 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
             .iter()
             .map(|n| n.suggested)
             .collect::<Vec<_>>(),
-        [1, 1]
+        [1, 0]
     );
     assert_eq!(tree.counts.assets.suggested, 3);
+    for (target, count) in [("art", 1), ("art/a", 1), ("art/b", 0)] {
+        assert_eq!(
+            page(&c, AssetQuery { suggestion: Some(target), ..queue() })["total"],
+            count
+        );
+    }
     s.update(Some(&rev), |disk| {
         disk.assets = c.assets;
         Ok(())
@@ -239,34 +244,13 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
     };
     let (rev, c, ()) = s.patch_snapshot(None, confirm).unwrap();
     assert_eq!(s.patch(Some(&rev), confirm).unwrap().0, rev);
-    assert!(c.assets[paths[0]].suggestion.is_some());
-    assert!(c.assets[paths[1]].suggestion.is_none());
+    assert!(paths.iter().all(|&p| c.assets[p].suggestion.is_none()));
     let detail = payload(sets::detail(&i, &h, &c, &rev, &id).unwrap());
     assert_eq!(detail["items"][0]["category_source"], "set");
     assert_eq!(detail["items"][0]["category"], "art/b");
     assert_eq!(detail["items"][2]["category_source"], "human");
     assert_eq!(detail["items"][2]["category"], "misc");
-    assert_eq!(detail["items"][0]["set"]["pending_members"], 1);
-    assert_eq!(
-        page(
-            &c,
-            AssetQuery {
-                suggestion: Some("art/a"),
-                ..queue()
-            }
-        )["total"],
-        1
-    );
-    assert_eq!(
-        page(
-            &c,
-            AssetQuery {
-                suggestion: Some("art/b"),
-                ..queue()
-            }
-        )["total"],
-        0
-    );
+    assert_eq!(page(&c, queue())["total"], 0);
     let tree = i.taxonomy(&c);
     assert_eq!(
         (
@@ -277,7 +261,9 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
         (2, 1, 2)
     );
     assert_eq!(tree.assets[0].count, 2);
-    assert_eq!(tree.assets[0].suggested, 1);
+    assert_eq!(tree.assets[0].suggested, 0);
+    assert_eq!(tree.counts.assets.suggested_sets, 0);
+    assert_eq!(tree.counts.assets.suggested, 0);
     let pending = classify::pending(&i, &c, Scope::Assets, &[], 0, 50).unwrap();
     assert_eq!(
         pending.items.iter().map(|p| p.path).collect::<Vec<_>>(),
@@ -290,8 +276,8 @@ fn suggested_sets_matches_the_non_noise_queue_including_null_targets() {
     let paths = [
         "lab/proposal.png",
         "lab/proposal.glb",
-        "lab/exception.png",
-        "lab/exception.glb",
+        "lab/reviewed.png",
+        "lab/reviewed.glb",
         "lab/quiet.png",
         "lab/quiet.glb",
         "lab/loose.png",
@@ -299,7 +285,7 @@ fn suggested_sets_matches_the_non_noise_queue_including_null_targets() {
         "guide.md",
     ];
     let (_dir, i, store) = fixture(&paths);
-    for (title, members) in [("Exceptions", &paths[2..4]), ("Quiet", &paths[4..6])] {
+    for (title, members) in [("Reviewed", &paths[2..4]), ("Quiet", &paths[4..6])] {
         store
             .patch(None, |c| {
                 sets::create(
@@ -348,9 +334,15 @@ fn suggested_sets_matches_the_non_noise_queue_including_null_targets() {
     let counts = i.taxonomy(&c).counts;
     assert_eq!(counts.assets.suggested, 4);
     assert_eq!(counts.assets.needs_vision, 1);
-    assert_eq!(counts.assets.suggested_sets, 3); // proposal, exceptions, ungrouped visual
+    assert_eq!(counts.assets.suggested_sets, 2); // null-category proposal and ungrouped visual
     assert_eq!(counts.assets.suggested_sets, queue(false));
-    assert_eq!(queue(true), 4);
+    assert_eq!(queue(true), 3);
+    let h = HygieneView::default();
+    let by_file = assets::page(&i, &h, &c, &AssetQuery {
+        suggestion: Some("misc"),
+        ..Default::default()
+    }).unwrap();
+    assert_eq!(by_file.total, 2);
     assert_eq!(counts.docs.suggested_sets, counts.docs.suggested);
     assert_eq!(counts.docs.suggested_sets, 1);
 }
@@ -437,7 +429,7 @@ fn structural_candidates_cross_folders_without_grouping_unrelated_icons() {
         "ui/icons/sun.png",
     ];
     let (_dir, i, s) = fixture(&paths);
-    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false);
+    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false, &Default::default());
     let group = batch
         .items
         .iter()
@@ -468,7 +460,7 @@ fn structural_candidates_cross_folders_without_grouping_unrelated_icons() {
         })
         .unwrap();
     assert!(
-        !sets::candidates(&i.repo, &c, false)
+        !sets::candidates(&i.repo, &c, false, &Default::default())
             .items
             .iter()
             .any(|g| g.paths.iter().any(|p| paths[..4].contains(p)))
@@ -489,7 +481,7 @@ fn variant_lanes_keep_distinct_subjects_without_absorbing_other_editions() {
         "other/booth-v2.png",
     ];
     let (_dir, i, _) = fixture(&paths);
-    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false);
+    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false, &Default::default());
     for edition in [&paths[..4], &paths[4..8]] {
         let group = batch
             .items
@@ -512,10 +504,10 @@ fn candidates_exclude_noise_before_grouping_unless_requested() {
     ];
     let (_dir, i, _) = fixture(&paths);
     let c = CatalogFile::default();
-    let visible = sets::candidates(&i.repo, &c, false);
+    let visible = sets::candidates(&i.repo, &c, false, &Default::default());
     assert_eq!(visible.items.len(), 1);
     assert_eq!(visible.items[0].paths, [paths[1], paths[0]]);
-    let all = sets::candidates(&i.repo, &c, true);
+    let all = sets::candidates(&i.repo, &c, true, &Default::default());
     assert_eq!(all.items.len(), 2);
     assert!(
         paths

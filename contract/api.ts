@@ -260,7 +260,7 @@ export interface TaxNode {
   note: string;
   children: TaxNode[];
   count: number; // effective categories at or below this node
-  suggested: number; // assets: collapsed review cards at or below this node; docs: pending documents
+  suggested: number; // assets: proposed sets (by set category) + ungrouped suggestions in the subtree; docs: pending documents
   oversized: boolean; // leaf only, count > max_leaf when a limit is configured
 }
 
@@ -272,7 +272,7 @@ export interface CoverageCounts {
   rule: number;
   none: number;
   suggested: number; // overlaps the effective-category counts above
-  suggested_sets: number; // non-noise collapsed review cards for assets; equals suggested for docs
+  suggested_sets: number; // non-noise proposed sets + ungrouped suggestions (never confirmed sets); equals suggested for docs
   needs_vision: number; // subset of suggested
 }
 
@@ -572,7 +572,6 @@ export interface SetRef {
   size: number; // member count
   previews: string[]; // up to 3 other member paths, role order
   kinds: MediaKind[]; // distinct member kinds
-  pending_members: number; // members whose own suggestion differs from the set category
 }
 
 /** GET /api/sets?state=&q= — ordered by title. */
@@ -585,7 +584,6 @@ export interface SetSummary extends Omit<AssetSet, "members" | "roles" | "cover"
   cover: string; // resolved cover path
   size: number;
   kinds: MediaKind[];
-  pending_members: number;
 }
 
 /** GET /api/set?id= */
@@ -615,12 +613,19 @@ export interface SetPatch {
 }
 
 /** POST /api/set/confirm?id= — confirms a proposal, optionally with another category.
- * Member file suggestions whose category equals the set category are dismissed; differing ones stay as exceptions. */
+ * Confirmation clears every member's pending file suggestion without changing explicit file categories. */
 export interface SetConfirmInput {
   category?: string | null;
 }
 
-/** `repograph sets candidates --json` — structural clusters for a proposer (agent or tool). */
+/** GET /api/set/similar?id=&limit=24 — media in no set whose picture looks like a member (perceptual fingerprint of the
+ * thumbnail), closest first. Fingerprints are computed in the background and cached by path + mtime. */
+export interface SetSimilar {
+  ready: boolean; // false while fingerprints are still being computed; the list may be partial, retry later
+  items: (AssetItem & { distance: number; match: string })[]; // distance 0..64, lower = closer; match = closest member path
+}
+
+/** `repograph sets candidates --json` — structural and visual clues for a proposer (agent or tool). */
 export interface SetCandidateBatch {
   taxonomy: Pick<TaxNode, "id" | "label" | "note">[]; // asset scope, flattened
   guide: string;

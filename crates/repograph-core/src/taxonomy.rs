@@ -64,7 +64,6 @@ impl Index {
         let mut assets = HashMap::new();
         let mut docs = HashMap::new();
         let owners = crate::sets::ownership(c);
-        let mut counted = HashSet::new();
         let mut queued_sets = HashSet::new();
         for f in &self.repo.files {
             let (scope, coverage, nodes) = match Scope::of(f.kind) {
@@ -103,20 +102,19 @@ impl Index {
                 coverage.suggested += 1;
                 coverage.needs_vision += usize::from(s.needs_vision);
             }
-            let mut targets = crate::sets::pending_targets(set, entry.suggestion).peekable();
-            if targets.peek().is_some()
-                && set.is_none_or(|s| queued_sets.insert(s.info.id.as_str()))
-            {
-                coverage.suggested_sets += 1;
+            let Some(target) = crate::sets::pending_target(set, entry.suggestion) else {
+                continue;
+            };
+            if set.is_some_and(|s| !queued_sets.insert(s.info.id.as_str())) {
+                continue;
             }
-            for target in targets.flatten() {
+            coverage.suggested_sets += 1;
+            if let Some(target) = target {
                 for node in std::iter::once(target)
                     .chain(crate::paths::parents(target))
                     .take_while(|p| !p.is_empty())
                 {
-                    if set.is_none_or(|s| counted.insert((s.info.id.as_str(), node))) {
-                        nodes.entry(node).or_insert((0, 0)).1 += 1;
-                    }
+                    nodes.entry(node).or_insert((0, 0)).1 += 1;
                 }
             }
         }

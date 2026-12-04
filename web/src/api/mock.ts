@@ -138,8 +138,8 @@ export const api: Client = {
           const matches = (category: string | null) => !query.suggestion || (query.suggestion === '_none'
             ? category === null : category !== null && isUnder(category, query.suggestion));
           const set = query.sets ? setOf(asset.path) : undefined;
-          return (set?.state === 'proposed' && matches(set.category)) ||
-            (asset.suggestion !== null && (!set || asset.suggestion.category !== set.category) && matches(asset.suggestion.category));
+          return set ? set.state === 'proposed' && matches(set.category)
+            : asset.suggestion !== null && matches(asset.suggestion.category);
         })())
         && (!query.ref?.length || query.ref.some(ref => ref === 'duplicate' ? asset.dup_group !== null : ref === 'referenced' ? asset.protect.includes('used') : !asset.protect.includes('used')))
         && (!query.cleanup?.length || asset.cleanup !== null && (query.cleanup.includes('any') || query.cleanup.includes(asset.cleanup)))
@@ -157,7 +157,7 @@ export const api: Client = {
         if (!set) items.push(asset);
         else if (!seen.has(set.id)) {
           seen.add(set.id);
-          items.push(byPath.get(setFacts(set, entries).cover) ?? asset);
+          items.push(byPath.get(setFacts(set).cover) ?? asset);
         }
       }
     }

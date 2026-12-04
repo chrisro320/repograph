@@ -7,7 +7,7 @@ use repograph_core::{
     config::Settings,
     hygiene::HygieneJob,
     index::Index,
-    thumbs::{Thumbnails, cache},
+    thumbs::{Thumbnails, cache, fingerprints::{FingerprintJob, FingerprintWorker}},
 };
 use serde::Serialize;
 use serde_json::json;
@@ -28,6 +28,7 @@ struct ScanStatus {
 pub(crate) struct Generation {
     pub index: Index,
     pub hygiene: HygieneJob,
+    pub fingerprints: FingerprintJob,
     customization: Customization,
 }
 impl std::ops::Deref for Generation {
@@ -55,6 +56,7 @@ pub(crate) struct Inner {
     catalog_override: Option<PathBuf>,
     catalog_path: PathBuf,
     pub(crate) thumbs: Thumbnails,
+    fingerprinter: FingerprintWorker,
     pub(crate) cache_dir: PathBuf,
     pub(crate) port: u16,
     pub(crate) read_only: bool,
@@ -125,6 +127,7 @@ impl App {
             catalog_override,
             catalog_path,
             thumbs: Thumbnails::new()?,
+            fingerprinter: FingerprintWorker::new()?,
             cache_dir,
             port,
             read_only,
@@ -188,9 +191,11 @@ impl App {
                     let index = Index::build(worker.0.root.clone(), cfg)?;
                     let hygiene = HygieneJob::start(index.repo.clone(), index.refs.clone())?;
                     let customization = Customization::from_settings(&index.repo.settings);
+                    let fingerprints = worker.0.fingerprinter.start(index.repo.clone(), worker.0.cache_dir.clone());
                     Ok(Generation {
                         index,
                         hygiene,
+                        fingerprints,
                         customization,
                     })
                 })
@@ -223,6 +228,7 @@ impl App {
                 });
                 if let Some(old) = retired {
                     old.hygiene.cancel();
+                    old.fingerprints.cancel();
                 }
                 if !again {
                     break;

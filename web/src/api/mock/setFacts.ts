@@ -1,4 +1,4 @@
-import type { AssetMeta, AssetSet, MediaKind, SetRef, SetRole, SetSummary } from '@contract';
+import type { AssetSet, MediaKind, SetRef, SetRole, SetSummary } from '@contract';
 import { setSamples } from '../../../mock/scenarios';
 import { assets, nodes } from './files';
 import { scenario } from './scenario';
@@ -36,7 +36,7 @@ export function roleOf(set: AssetSet, path: string): SetRole {
   return rolePatterns.find(([, pattern]) => pattern.test(name))?.[0] ?? 'image';
 }
 
-export function setFacts(set: AssetSet, entries: ReadonlyMap<string, AssetMeta>) {
+export function setFacts(set: AssetSet) {
   const live = set.members.filter(path => nodes.has(path));
   const ordered = live.toSorted((a, b) => roleRank[roleOf(set, a)] - roleRank[roleOf(set, b)]);
   const cover = set.cover && live.includes(set.cover) ? set.cover : ordered[0] ?? '';
@@ -44,19 +44,15 @@ export function setFacts(set: AssetSet, entries: ReadonlyMap<string, AssetMeta>)
     const asset = assets.get(path);
     return asset ? [asset.kind] : [];
   }))];
-  const pending = live.filter(path => {
-    const suggestion = entries.get(path)?.suggestion;
-    return suggestion && suggestion.category !== set.category;
-  }).length;
-  return { ordered, cover, kinds, pending };
+  return { ordered, cover, kinds };
 }
 
-export function setRef(set: AssetSet, path: string, entries: ReadonlyMap<string, AssetMeta>): SetRef {
-  const { ordered, kinds, pending } = setFacts(set, entries);
+export function setRef(set: AssetSet, path: string): SetRef {
+  const { ordered, kinds } = setFacts(set);
   return { id: set.id, title: set.title, size: set.members.length, state: set.state, role: roleOf(set, path),
-    previews: ordered.filter(member => member !== path).slice(0, 3), kinds, pending_members: pending };
+    previews: ordered.filter(member => member !== path).slice(0, 3), kinds };
 }
 
-export function setSummary({ members, roles: _roles, cover, ...rest }: AssetSet, resolved: string, kinds: MediaKind[], pending_members: number): SetSummary {
-  return { ...rest, cover: resolved, kinds, size: members.length, pending_members };
+export function setSummary({ members, roles: _roles, cover, ...rest }: AssetSet, resolved: string, kinds: MediaKind[]): SetSummary {
+  return { ...rest, cover: resolved, kinds, size: members.length };
 }

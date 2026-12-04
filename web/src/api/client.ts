@@ -3,7 +3,7 @@ import type {
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   FileDiff, GitLog, GitStatus, GitSummary, Hygiene, MediaKind, Meta, Overview, PlannedInput, PlannedItem,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
-  SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetState,
+  SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetState,
   Taxonomy, TextFile, TrashList, TreeResponse, UnitDetail, UnitList, WriteResult,
 } from '@contract';
 
@@ -42,6 +42,7 @@ interface ReadEndpoints {
   asset(path: string): Promise<AssetDetail>;
   sets(query?: SetQuery): Promise<SetList>;
   set(id: string): Promise<SetDetail>;
+  setSimilar(id: string, limit?: number): Promise<SetSimilar>;
   taxonomy(): Promise<Taxonomy>;
   planned(): Promise<PlannedList>;
   cleanupPlan(): Promise<CleanupPlan>;

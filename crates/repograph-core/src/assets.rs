@@ -152,11 +152,11 @@ pub fn page<'a>(
             || !matches(q.status, Some(r.status))
             || q.status.is_some() && r.status == "planned"
             || (q.suggested || q.suggestion.is_some())
-                && !crate::sets::pending_targets(
+                && !crate::sets::pending_target(
                     set.filter(|_| q.collapse),
                     r.classification.suggestion,
                 )
-                .any(|target| q.suggestion.is_none_or(|id| category_matches(id, target)))
+                .is_some_and(|target| q.suggestion.is_none_or(|id| category_matches(id, target)))
             || q.tag.is_some_and(|csv| {
                 !csv.split(',')
                     .all(|id| r.meta.is_some_and(|m| m.tags.iter().any(|t| t == id)))
@@ -202,7 +202,7 @@ pub fn page<'a>(
         {
             let view = views
                 .entry(s.info.id.as_str())
-                .or_insert_with(|| crate::sets::Presentation::new(&i.repo, c, s));
+                .or_insert_with(|| crate::sets::Presentation::new(&i.repo, s));
             if view.cover != f.path.as_ref() {
                 rows.push(Row::new(
                     i,
@@ -246,7 +246,7 @@ pub fn page<'a>(
                 let reference = r.set.map(|s| {
                     views
                         .entry(s.info.id.as_str())
-                        .or_insert_with(|| crate::sets::Presentation::new(&i.repo, c, s))
+                        .or_insert_with(|| crate::sets::Presentation::new(&i.repo, s))
                         .reference(r.file)
                 });
                 r.item(i, reference)
@@ -280,7 +280,7 @@ pub fn detail<'a>(
         .sets
         .values()
         .find(|s| s.members.iter().any(|p| p == path));
-    let reference = set.map(|s| crate::sets::Presentation::new(&i.repo, c, s).reference(f));
+    let reference = set.map(|s| crate::sets::Presentation::new(&i.repo, s).reference(f));
     let r = Row::new(i, h, c, f, set);
     let duplicates = r
         .group

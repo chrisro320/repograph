@@ -1,8 +1,10 @@
 use super::roles::{role_word, words};
+use super::visual::{self, Cluster};
 use crate::{
     api::*,
     paths::{below, name, parent, parents},
     scan::{FileEntry, Repo},
+    thumbs::fingerprints::FingerprintIndex,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -167,7 +169,7 @@ struct Bucket<'a> {
     // A corroborated subject folder is stronger than an exact stem; a lone shared word is weakest.
     strength: u8,
 }
-fn group(files: &[&FileEntry]) -> Vec<(String, Vec<usize>, Vec<String>)> {
+fn group(files: &[&FileEntry]) -> Vec<Cluster> {
     let stems: Vec<_> = files
         .iter()
         .map(|f| {
@@ -358,7 +360,6 @@ fn group(files: &[&FileEntry]) -> Vec<(String, Vec<usize>, Vec<String>)> {
         };
         output.push((key, b.paths, clues));
     }
-    output.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     output
 }
 
@@ -366,6 +367,7 @@ pub fn candidates<'a>(
     repo: &'a Repo,
     c: &CatalogFile,
     include_noise: bool,
+    fingerprints: &FingerprintIndex,
 ) -> SetCandidateBatch<'a> {
     let owned = super::ownership(c);
     let files: Vec<_> = repo
@@ -375,7 +377,10 @@ pub fn candidates<'a>(
             f.kind.media() && (include_noise || !f.noise) && !owned.contains_key(f.path.as_ref())
         })
         .collect();
-    let items = group(&files)
+    let mut groups = group(&files);
+    visual::extend(&files, fingerprints, &mut groups);
+    groups.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let items = groups
         .into_iter()
         .map(|(key, paths, clues)| SetCandidate {
             key,

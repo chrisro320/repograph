@@ -1,7 +1,6 @@
 import type { AssetItem, AssetMeta, CleanupCandidate, DuplicateGroup, ProtectReason } from '@contract';
 import { fingerprints } from '../../../mock/snapshot/cleanup';
 import { configuredMeta, sidecarTemplates } from '../../../mock/snapshot/taxonomy';
-import { entries } from './catalog';
 import { assets, fileEdits, fileGeneration, missing, nodes, pathRefs, sourceOf } from './files';
 import { scan } from './hygieneData';
 import { comparePath } from './order';
@@ -57,7 +56,7 @@ export function assetItem(asset: Omit<AssetItem, 'set'>, entry: AssetMeta | unde
   const set = setOf(asset.path);
   return { ...asset, size: content.size, width: content.width, height: content.height, mtime: content.mtime,
     ...classified('assets', asset.category, entry, set?.state === 'confirmed' ? set.category : null),
-    set: set ? setRef(set, asset.path, entries) : null, status: entry?.status ?? 'unreviewed', fields: entry?.fields ?? {}, tags: entry?.tags ?? [],
+    set: set ? setRef(set, asset.path) : null, status: entry?.status ?? 'unreviewed', fields: entry?.fields ?? {}, tags: entry?.tags ?? [],
     cleanup: entry?.cleanup ?? null, has_provenance: entry?.provenance != null, protect: protection(asset, entry),
     dup_group: ready ? duplicateIndex().byPath.get(asset.path)?.hash ?? null : null, inbound: inboundIndex.get(asset.path)!.length };
 }

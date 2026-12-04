@@ -11,7 +11,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   cleanupPlan: { catalog: true, hygiene: true }, trash: { trash: true },
   overview: { catalog: true, hygiene: true }, asset: { catalog: true, hygiene: true },
   assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
-  sets: { catalog: true, hygiene: true }, set: { catalog: true, hygiene: true },
+  sets: { catalog: true, hygiene: true }, set: { catalog: true, hygiene: true }, setSimilar: { catalog: true, hygiene: true },
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
@@ -54,7 +54,7 @@ export function createApiState(transport: Client) {
       for (const query of affected) {
         const name = query.queryKey[0];
         const keep = query.getObserversCount() && scope !== 'scan' && name !== 'assetPages' && name !== 'planned' &&
-          name !== 'cleanupPlan' && name !== 'trash';
+          name !== 'cleanupPlan' && name !== 'trash' && !(name === 'setSimilar' && scope === 'catalog');
         const { data, dataUpdatedAt } = query.state;
         queries.remove(query);
         if (keep && data !== undefined) {
@@ -79,6 +79,7 @@ export function createApiState(transport: Client) {
     asset: ([path], signal) => transport.asset(path, signal),
     sets: ([query], signal) => transport.sets(query, signal),
     set: ([id], signal) => transport.set(id, signal),
+    setSimilar: ([id, limit], signal) => transport.setSimilar(id, limit, signal),
     taxonomy: (_, signal) => transport.taxonomy(signal),
     planned: async (_, signal) => {
       const list = await transport.planned(signal);
@@ -110,7 +111,7 @@ export function createApiState(transport: Client) {
 
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
-      name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE'));
+      name === 'setSimilar' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE'));
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readSnapshot(name, args, signal),
       staleTime: live ? 0 : dependencies[name]?.catalog ? 15_000 : Infinity };
   }
@@ -230,13 +231,6 @@ export function createApiState(transport: Client) {
       collectAssetMemberships: async (query: AssetQuery, signal: AbortSignal) =>
         (await collectAssets({ ...query, sets: undefined, suggested: undefined, suggestion: undefined }, signal,
           ({ path, set }) => ({ path, set: set?.id ?? null }))).items,
-      set: async (id: string, signal: AbortSignal) => {
-        const current = AbortSignal.any([signal, detailEpoch.signal]);
-        current.throwIfAborted();
-        const detail = await readSnapshot('set', [id], current);
-        current.throwIfAborted();
-        return detail;
-      },
       asset: async (path: string, signal?: AbortSignal) => {
         const current = signal ? AbortSignal.any([signal, detailEpoch.signal]) : detailEpoch.signal;
         current.throwIfAborted();

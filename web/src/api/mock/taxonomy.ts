@@ -68,7 +68,7 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
       suggestions.add(key);
       increment(set.category, key);
     }
-    if (suggestion && (!set || suggestion.category !== set.category)) {
+    if (!set && suggestion) {
       suggestions.add(key);
       increment(suggestion.category, key);
     }
