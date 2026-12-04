@@ -373,8 +373,3 @@
 :where(.gallery-feature) .rehome-hint { font-size: var(--xs); color: var(--ok); }
 :where(.gallery-feature) .rehome-error { font-size: var(--sm); color: var(--accent); }
 :where(.gallery-feature) .rehome-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
-:where(.gallery-feature) .move-category-dialog { display: grid; gap: var(--space-3); }
-:where(.gallery-feature) .move-category-note { margin: 0; font-size: var(--sm); color: var(--muted); }
-:where(.gallery-feature) .move-category-picker { display: grid; }
-:where(.gallery-feature) .move-category-readonly { margin: 0; display: inline-flex; align-items: center; gap: 6px; font-size: var(--xs); color: var(--muted); }
-:where(.gallery-feature) .move-category-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

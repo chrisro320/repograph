@@ -232,6 +232,7 @@ export function createApiState(transport: Client) {
         current.throwIfAborted();
         return asset;
       },
+      set: (id: string) => cache.fetchQuery(options('set', [id])),
       addPlan: write(transport.addPlan), patchPlan: write(transport.patchPlan),
       createSet: write(transport.createSet), patchSet: write(transport.patchSet),
       confirmSet: write(transport.confirmSet), deleteSet: write(transport.deleteSet),

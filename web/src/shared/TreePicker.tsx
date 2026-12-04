@@ -24,6 +24,8 @@ interface Props {
   openSignal?: number;
   triggerClassName?: string;
   shortcut?: string;
+  anchor?: HTMLElement;
+  onDismiss?: () => void;
 }
 
 function Highlight({ text, needle }: { text: string; needle: string }) {
@@ -44,13 +46,13 @@ export function CategoryCounts({ node, count, maxLeaf, parenthesized, showSugges
   </span>;
 }
 
-export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, clearLabel, filter, placeholder = all.label, inlineSearch, onCreate, createLabel, openSignal, triggerClassName, shortcut }: Props) {
+export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, clearLabel, filter, placeholder = all.label, inlineSearch, onCreate, createLabel, openSignal, triggerClassName, shortcut, anchor, onDismiss }: Props) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(anchor !== undefined);
   const [term, setTerm] = useState('');
   const [active, setActive] = useState(ALL_CATEGORIES);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -83,7 +85,8 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   }
   function close(restoreFocus: boolean) {
     setOpen(false);
-    if (restoreFocus) (inlineSearch ? input : trigger).current?.focus();
+    if (restoreFocus) (anchor ?? (inlineSearch ? input : trigger).current)?.focus({ preventScroll: !!anchor });
+    onDismiss?.();
   }
   function select(row: string) {
     if (disabled) return;
@@ -118,9 +121,9 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   useLayoutEffect(() => {
     if (!open || disabled) return;
     const popup = popover.current!;
-    const anchor = root.current!;
+    const marker = anchor ?? root.current!;
     const place = () => {
-      const rect = anchor.getBoundingClientRect();
+      const rect = marker.getBoundingClientRect();
       const margin = 10;
       const width = Math.min(Math.max(rect.width, 300), window.innerWidth - 2 * margin);
       const above = rect.top - margin, below = window.innerHeight - rect.bottom - margin;
@@ -132,7 +135,9 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     place();
     popup.showPopover();
     input.current?.focus();
-    const outside = (event: PointerEvent) => { if (event.target instanceof Node && !anchor.contains(event.target)) setOpen(false); };
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) close(false);
+    };
     document.addEventListener('pointerdown', outside, true);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
@@ -142,7 +147,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [open, disabled]);
+  }, [open, disabled, anchor, onDismiss]);
   useLayoutEffect(() => {
     if (!open || activeId === undefined) return;
     document.getElementById(`${id}-${encodeURIComponent(activeId)}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -199,9 +204,9 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       setTerm(event.target.value); setCollapsed(new Set()); setActive('@search');
     }} />;
   return <div className="taxonomy-picker" ref={root} onBlur={event => {
-    if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) setOpen(false);
+    if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) close(false);
   }}>
-    <div className={`taxonomy-picker-controls${triggerClassName ? ' taxonomy-picker-styled' : ''}`}>
+    {!anchor && <div className={`taxonomy-picker-controls${triggerClassName ? ' taxonomy-picker-styled' : ''}`}>
       {inlineSearch ? <label className="taxonomy-picker-inline"><Search size={16} aria-hidden="true" />{search}</label>
         : <button type="button" ref={trigger} aria-disabled={disabled || undefined} disabled={disabled}
           className={triggerClassName ? `taxonomy-picker-trigger ${triggerClassName}` : 'taxonomy-picker-trigger'}
@@ -215,7 +220,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
           }}><span>{selection}</span>{shortcut && <kbd className="taxonomy-picker-kbd">{shortcut}</kbd>}<ChevronDown size={14} aria-hidden="true" /></button>}
       {clearable && value !== null && <button type="button" disabled={disabled} className="taxonomy-picker-clear" aria-label={`清除${label}`} title={`清除${label}`}
         onClick={() => select(ALL_CATEGORIES)}><X size={15} aria-hidden="true" /></button>}
-    </div>
+    </div>}
     {open && !disabled && <div className="taxonomy-picker-popup" ref={popover} popover="manual">
       {!inlineSearch && <label className="taxonomy-picker-search"><Search size={16} aria-hidden="true" />{search}</label>}
       <div role="tree" id={`${id}-tree`} aria-label={label} className="taxonomy-picker-tree">

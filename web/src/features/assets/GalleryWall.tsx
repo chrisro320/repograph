@@ -17,6 +17,7 @@ import type { ManageNotice } from '../../shared/manageNotice';
 import { isMoveShortcut } from '../../shared/shortcuts';
 import { ContextMenu } from '../../shared/ContextMenu';
 import type { ContextMenuItem } from '../../shared/ContextMenu';
+import { TreePicker } from '../../shared/TreePicker';
 import { copyRelativePaths, isContextMenuKey, resolveAssetContextTarget, shouldUseNativeContextMenu } from '../../shared/contextMenu';
 import { errorMessage } from '../../api/hooks';
 import { plannedKind } from './galleryQuery';
@@ -25,16 +26,16 @@ import type { OrphanClass } from './galleryQuery';
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp } from './GalleryPlates';
 import { GallerySelection, matchesGroup, onlyPlans, watchSelectionScope } from './gallerySelection';
-import type { OrphanGroups } from './gallerySelection';
+import type { OrphanGroups, PathSelection } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
 import { CreateSet } from './CreateSet';
 import { AddToSet } from './AddToSet';
 import { SetPlate } from './SetPlate';
-import { MoveCategoryDialog } from './MoveCategoryDialog';
 import { buildMovePayload } from './taxonomyManage';
-import type { AssetDragPayload, DragPayload, MoveTarget } from './taxonomyManage';
+import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 
 const emptyAssets: AssetItem[] = [];
+type SetMove = { set: SetRef; revision: string; trigger: HTMLElement };
 
 export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
   categories, nodes, maxLeaf, reviewFields, tools, suggestionTools, tagClearHref, page: collapsedPage, shown: collapsedShown, pages, onOpenSet,
@@ -60,15 +61,13 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   const [moveOpenSignal, setMoveOpenSignal] = useState(0);
   const [moving, setMoving] = useState(false);
   const [contextMenu, setContextMenu] = useState<
-    | { kind: 'asset'; x: number; y: number; paths: string[]; focusPath: string; trigger: HTMLElement | null }
-    | { kind: 'set'; x: number; y: number; set: SetRef; coverCategory: string | null; trigger: HTMLElement | null }
+    | { kind: 'asset'; x: number; y: number; paths: string[]; focusPath: string; trigger: HTMLElement; draft: PathSelection | null }
+    | { kind: 'set'; x: number; y: number; set: SetRef; revision: string | null; trigger: HTMLElement }
     | null
   >(null);
-  const [moveDialog, setMoveDialog] = useState<
-    | { kind: 'assets'; payload: MoveTarget }
-    | { kind: 'set'; set: SetRef; sourceCategory: string }
-    | null
-  >(null);
+  const [setMove, setSetMove] = useState<SetMove | null>(null);
+  const dismissSetMove = useCallback(() => setSetMove(null), []);
+  const openSelectionMove = useCallback(() => setMoveOpenSignal(count => count + 1), []);
   const { refresh } = useMeta();
   const [selection] = useState(() => new GallerySelection(api, () => window.location.hash));
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
@@ -83,6 +82,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     : collapsedShown, [selectingFiles, files, orphanClass, orphanGroups, collapsedShown]);
   useLayoutEffect(() => watchSelectionScope(selection, window), [selection]);
   useLayoutEffect(() => selection.observeRevision(revision), [selection, revision, state.working]);
+  useLayoutEffect(dismissSetMove, [dismissSetMove, revision, selected, clearSelectionSignal]);
   useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
   useEffect(() => { if (!state.draft) setSetDialog(null); }, [state.draft]);
   const lastClearSignal = useRef(clearSelectionSignal);
@@ -97,107 +97,70 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     onSelectionActiveChange(hasSelectedItems);
     return () => onSelectionActiveChange(false);
   }, [hasSelectedItems, onSelectionActiveChange]);
+  const canMove = readonlyReason === null && state.working === null && !moving && revision !== null;
   useEffect(() => {
-    if (!hasSelectedItems || readonlyReason !== null || state.working !== null || moving) return;
+    if (!hasSelectedItems || !canMove) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isMoveShortcut(event)) return;
       event.preventDefault();
-      setMoveOpenSignal(count => count + 1);
+      openSelectionMove();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hasSelectedItems, readonlyReason, state.working, moving]);
+  }, [hasSelectedItems, canMove, openSelectionMove]);
   const shownByPath = useMemo(() => new Map(shown.map(item => [item.path, item])), [shown]);
-  const selectionPayload = () => buildMovePayload({
-    paths: state.draft ? [...state.draft.paths] : [],
-    sourceOfPath: path => shownByPath.get(path)?.category ?? UNCATEGORIZED,
-    singleLabel: state.draft?.paths.size === 1 ? shownByPath.get([...state.draft.paths][0])?.name : undefined,
-  });
-  async function handleSelectionMove(category: string | null) {
-    if (!state.draft?.paths.size || readonlyReason !== null || moving) return;
-    const payload = selectionPayload();
-    const targetLabel = category ? categoryPath(categories, category) : '未分類';
+  const selectionPayload = ({ paths }: PathSelection) => {
+    const onlyPath = paths.size === 1 ? paths.values().next().value : undefined;
+    return buildMovePayload({
+      paths,
+      sourceOfPath: path => shownByPath.get(path)?.category ?? UNCATEGORIZED,
+      singleLabel: onlyPath === undefined ? undefined : shownByPath.get(onlyPath)?.name,
+    });
+  };
+  async function handleMove(destination: { category: string | null } | { label: string }) {
+    const target = activeSetMove ?? selection.moveDraft();
+    if (!canMove || !target || target.revision !== revision || ('label' in destination && !taxonomyEditable)) return;
     setMoving(true);
     try {
-      await api.moveAssets({ category, paths: payload.paths, sets: payload.sets }, state.draft.revision);
-      selection.reset();
-      onManageAction({
-        message: payload.count === 1 && payload.singleLabel
-          ? `已將「${payload.singleLabel}」移至「${targetLabel}」`
-          : `已將 ${number.format(payload.count)} 件移至「${targetLabel}」`,
-        undoable: true,
-      });
+      // The collapsed row describes the cover file, not the set's own category.
+      const source = 'set' in target && 'label' in destination ? (await api.set(target.set.id)).category : undefined;
+      const payload = 'set' in target ? buildMovePayload({
+        sets: [target.set.id], singleLabel: target.set.title, sourceOfSet: () => source,
+      }) : selectionPayload(target);
+      const { paths, sets, count, singleLabel, sourceCategories } = payload;
+      const subject = singleLabel ? `「${singleLabel}」` : ` ${number.format(count)} 件`;
+      let notice: ManageNotice;
+      if ('label' in destination) {
+        const { label } = destination;
+        const { item } = await api.createAssetCategory({ parent: null, label, paths, sets }, target.revision);
+        notice = {
+          message: `已建立「${label}」並移入${subject}`,
+          undoable: true,
+          rehomeTarget: { id: item.id, label, sources: sourceCategories },
+        };
+      } else {
+        const { category } = destination;
+        await api.moveAssets({ category, paths, sets }, target.revision);
+        const targetLabel = category ? categoryPath(categories, category) : '未分類';
+        notice = { message: `已將${subject}移至「${targetLabel}」`, undoable: true };
+      }
+      if (!('set' in target)) selection.reset();
+      onManageAction(notice);
     } catch (error) {
       onManageAction({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
     } finally {
       setMoving(false);
     }
   }
-  async function handleSelectionCreateAndMove(label: string) {
-    if (!state.draft?.paths.size || readonlyReason !== null || !taxonomyEditable || moving) return;
-    const payload = selectionPayload();
-    setMoving(true);
-    try {
-      const { item } = await api.createAssetCategory({ parent: null, label, paths: payload.paths, sets: payload.sets }, state.draft.revision);
-      selection.reset();
-      onManageAction({
-        message: payload.count === 1 && payload.singleLabel
-          ? `已建立「${label}」並移入「${payload.singleLabel}」`
-          : `已建立「${label}」並移入 ${number.format(payload.count)} 件`,
-        undoable: true,
-        rehomeTarget: { id: item.id, label, sources: payload.sourceCategories },
-      });
-    } catch (error) {
-      onManageAction({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
-    } finally {
-      setMoving(false);
-    }
-  }
-  async function executeMove(payload: MoveTarget, category: string | null, token: string | null, clearSel: boolean) {
-    if (readonlyReason !== null || moving || token === null) return;
-    const targetLabel = category ? categoryPath(categories, category) : '未分類';
-    setMoving(true);
-    try {
-      await api.moveAssets({ category, paths: payload.paths, sets: payload.sets }, token);
-      if (clearSel) selection.reset();
-      onManageAction({
-        message: payload.count === 1 && payload.singleLabel
-          ? `已將「${payload.singleLabel}」移至「${targetLabel}」`
-          : `已將 ${number.format(payload.count)} 件移至「${targetLabel}」`,
-        undoable: true,
-      });
-    } catch (error) {
-      onManageAction({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
-    } finally {
-      setMoving(false);
-    }
-  }
-  async function executeCreateAndMove(payload: MoveTarget, label: string, token: string | null, clearSel: boolean) {
-    if (readonlyReason !== null || !taxonomyEditable || moving || token === null) return;
-    setMoving(true);
-    try {
-      const { item } = await api.createAssetCategory({ parent: null, label, paths: payload.paths, sets: payload.sets }, token);
-      if (clearSel) selection.reset();
-      onManageAction({
-        message: payload.count === 1 && payload.singleLabel
-          ? `已建立「${label}」並移入「${payload.singleLabel}」`
-          : `已建立「${label}」並移入 ${number.format(payload.count)} 件`,
-        undoable: true,
-        rehomeTarget: { id: item.id, label, sources: payload.sourceCategories },
-      });
-    } catch (error) {
-      onManageAction({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
-    } finally {
-      setMoving(false);
-    }
-  }
-  function openAssetContextMenu(asset: AssetItem, x: number, y: number, trigger: HTMLElement | null) {
+  function openAssetContextMenu(asset: AssetItem, x: number, y: number, trigger: HTMLElement) {
     const resolved = resolveAssetContextTarget(asset.path, state.draft?.paths);
     if (!resolved.preserveSelection) selection.selectOnly(asset.path, revision);
-    setContextMenu({ kind: 'asset', x, y, paths: resolved.paths, focusPath: asset.path, trigger });
+    const draft = selection.snapshot().draft;
+    setContextMenu({ kind: 'asset', x, y, paths: resolved.paths, focusPath: asset.path, trigger,
+      draft: draft?.paths.has(asset.path) ? draft : null });
   }
-  function openSetContextMenu(setRef: SetRef, cover: AssetItem, x: number, y: number, trigger: HTMLElement | null) {
-    setContextMenu({ kind: 'set', x, y, set: setRef, coverCategory: cover.category ?? null, trigger });
+  function openSetContextMenu(set: SetRef, x: number, y: number, trigger: HTMLElement) {
+    setContextMenu({ kind: 'set', x, y, set, revision, trigger });
   }
   const closeContextMenu = useCallback((restoreFocus: boolean) => {
     setContextMenu(current => {
@@ -226,7 +189,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
     if (!contextMenu) return [];
     if (contextMenu.kind === 'set') {
-      const { set: targetSet, coverCategory } = contextMenu;
+      const { set: targetSet, revision: token, trigger } = contextMenu;
       return [
         {
           id: 'open-set',
@@ -238,29 +201,25 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
           id: 'move-set',
           label: '移到類別…',
           icon: <FolderInput size={15} aria-hidden="true" />,
-          disabled: readonlyReason !== null || moving || revision === null,
+          disabled: !canMove || token !== revision,
           title: readonlyReason ?? undefined,
-          onSelect: () => setMoveDialog({ kind: 'set', set: targetSet, sourceCategory: coverCategory ?? UNCATEGORIZED }),
+          onSelect: () => {
+            if (token !== null) setSetMove({ set: targetSet, revision: token, trigger });
+          },
         },
       ];
     }
     const { paths } = contextMenu;
     const count = paths.length;
-    const singleAsset = count === 1 ? shownByPath.get(paths[0]) : undefined;
     return [
       {
         id: 'move-assets',
         label: count > 1 ? `移動 ${number.format(count)} 件到類別…` : '移到類別…',
         icon: <FolderInput size={15} aria-hidden="true" />,
-        disabled: readonlyReason !== null || moving || (state.draft?.revision ?? revision) === null,
+        disabled: !canMove || !contextMenu.draft || contextMenu.draft !== state.draft,
         title: readonlyReason ?? undefined,
         onSelect: () => {
-          const payload = buildMovePayload({
-            paths,
-            sourceOfPath: path => shownByPath.get(path)?.category ?? UNCATEGORIZED,
-            singleLabel: singleAsset?.name,
-          });
-          setMoveDialog({ kind: 'assets', payload });
+          if (selection.moveDraft(contextMenu.draft)) openSelectionMove();
         },
       },
       {
@@ -276,21 +235,10 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         label: count > 1 ? `複製相對路徑（${number.format(count)} 筆）` : '複製相對路徑',
         icon: <Copy size={15} aria-hidden="true" />,
         separated: true,
-        onSelect: () => {
-          void copyRelativePaths(paths).then(ok => {
-            onManageAction({
-              message: ok
-                ? (count > 1 ? `已複製 ${number.format(count)} 筆相對路徑` : `已複製相對路徑：${paths[0]}`)
-                : '無法寫入剪貼簿。',
-              undoable: false,
-              tone: ok ? 'default' : 'error',
-              durationMs: 3500,
-            });
-          });
-        },
+        onSelect: () => { void copyRelativePaths(paths); },
       },
     ];
-  }, [contextMenu, moving, onManageAction, onOpenSet, readonlyReason, revision, shownByPath, state.draft, state.working]);
+  }, [contextMenu, canMove, onOpenSet, openSelectionMove, readonlyReason, revision, selection, state.draft, state.working]);
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const gap = 16;
@@ -324,6 +272,15 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
 
   const suggestionMode = !!(query.suggested || query.suggestion);
   const suggestions = suggestionTools && <div className="gallery-suggestion-tools">{suggestionTools}</div>;
+  const activeSetMove = canMove && !state.draft && setMove?.revision === revision ? setMove : null;
+  const movePicker = <TreePicker
+    label="移到類別" placeholder="移到類別…" shortcut="M" triggerClassName="button"
+    nodes={nodes} maxLeaf={maxLeaf} value={null} clearLabel="未分類"
+    disabled={!canMove || (!activeSetMove && !hasSelectedItems)} openSignal={moveOpenSignal}
+    anchor={activeSetMove?.trigger} onDismiss={activeSetMove ? dismissSetMove : undefined}
+    onChange={category => void handleMove({ category })}
+    onCreate={taxonomyEditable ? label => void handleMove({ label }) : undefined}
+  />;
 
   return <div className="wall-host">
     {suggestionMode && !state.draft && suggestions}
@@ -343,14 +300,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
       collect={() => void selection.collect(fileQuery, orphanClass, orphanGroups)} clear={() => selection.clear()}
       submit={() => void selection.submit(readonlyReason === null, revision)} dismiss={selection.reset}
       create={() => setSetDialog('create')} join={() => setSetDialog('join')}
-      move={{
-        nodes,
-        maxLeaf,
-        editable: taxonomyEditable,
-        openSignal: moveOpenSignal,
-        onMove: category => void handleSelectionMove(category),
-        onCreate: label => void handleSelectionCreateAndMove(label),
-      }} />
+      move={movePicker} />
     {setDialog === 'create' && state.draft && <CreateSet count={state.draft.paths.size} nodes={nodes} maxLeaf={maxLeaf} writable={readonlyReason === null}
       onClose={() => setSetDialog(null)} onCreate={async (title, category) => {
         const snapshot = window.location.hash;
@@ -363,46 +313,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         const set = await selection.join(id, revision, api.patchSet);
         if (set) onOpenSet(set.id, snapshot);
       }} />}
-    {moveDialog && (
-      <MoveCategoryDialog
-        title={moveDialog.kind === 'set'
-          ? `將「${moveDialog.set.title}」移到類別`
-          : moveDialog.payload.count > 1
-            ? `移動 ${number.format(moveDialog.payload.count)} 件素材到類別`
-            : '移到類別'}
-        description="只更新 Repograph 的分類，不移動磁碟上的原始檔案。"
-        nodes={nodes}
-        maxLeaf={maxLeaf}
-        editable={taxonomyEditable}
-        readonlyReason={readonlyReason}
-        busy={moving}
-        onClose={() => setMoveDialog(null)}
-        onMove={category => {
-          if (moveDialog.kind === 'set') {
-            const payload = buildMovePayload({
-              sets: [moveDialog.set.id],
-              singleLabel: moveDialog.set.title,
-              sourceOfSet: () => moveDialog.sourceCategory,
-            });
-            void executeMove(payload, category, revision, false);
-          } else {
-            void executeMove(moveDialog.payload, category, state.draft?.revision ?? revision, true);
-          }
-        }}
-        onCreate={label => {
-          if (moveDialog.kind === 'set') {
-            const payload = buildMovePayload({
-              sets: [moveDialog.set.id],
-              singleLabel: moveDialog.set.title,
-              sourceOfSet: () => moveDialog.sourceCategory,
-            });
-            void executeCreateAndMove(payload, label, revision, false);
-          } else {
-            void executeCreateAndMove(moveDialog.payload, label, state.draft?.revision ?? revision, true);
-          }
-        }}
-      />
-    )}
+    {activeSetMove && movePicker}
     {contextMenu && (
       <ContextMenu
         label={contextMenu.kind === 'set' ? `${contextMenu.set.title} 素材組操作` : '素材操作'}
@@ -433,9 +344,9 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
                   onContextMenu={event => {
                     if (shouldUseNativeContextMenu(event.target)) return;
                     event.preventDefault();
-                    openSetContextMenu(setRef, asset, event.clientX, event.clientY, event.currentTarget);
+                    openSetContextMenu(setRef, event.clientX, event.clientY, event.currentTarget);
                   }}
-                  onContextKeyDown={event => handleCardContextKey(event, (x, y, el) => openSetContextMenu(setRef, asset, x, y, el))}
+                  onContextKeyDown={event => handleCardContextKey(event, (x, y, el) => openSetContextMenu(setRef, x, y, el))}
                   drag={writable ? {
                     dragging: draggingSet,
                     onStart: event => {
@@ -468,8 +379,8 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
                   drag={writable ? {
                     dragging: draggingAsset,
                     onStart: event => {
-                      const useSelection = !!state.draft && state.draft.paths.has(asset.path);
-                      const payload = useSelection ? selectionPayload() : buildMovePayload({
+                      const picked = state.draft?.paths.has(asset.path) ? state.draft : null;
+                      const payload = picked ? selectionPayload(picked) : buildMovePayload({
                         paths: [asset.path],
                         singleLabel: asset.name,
                         sourceOfPath: () => asset.category ?? UNCATEGORIZED,

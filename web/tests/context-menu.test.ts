@@ -51,7 +51,7 @@ test('resolveAssetContextTarget preserves multi-selection when right-clicking a 
   });
 });
 
-test('GallerySelection.selectOnly selects a single card and replaces previous multi-selection cleanly', () => {
+test('the context-menu move uses the same current draft as M and cannot resume after invalidation', () => {
   const client = {
     collectAssetPaths: async () => [],
     patchAssets: async () => ({ item: { updated: [], rejected: [] }, revision: 'r2' }),
@@ -64,8 +64,22 @@ test('GallerySelection.selectOnly selects a single card and replaces previous mu
   sel.toggle(ordered, 2, true);
   assert.deepEqual([...(sel.snapshot().draft?.paths ?? [])], ['art/one.png', 'art/two.png', 'art/three.png']);
 
-  // Right-clicking an unselected item switches selection to just that item.
+  const multi = sel.snapshot().draft;
+  assert.ok(multi);
+  assert.equal(sel.moveDraft(multi), sel.moveDraft());
+
   sel.selectOnly('art/other.png', 'rev-1');
-  assert.deepEqual([...(sel.snapshot().draft?.paths ?? [])], ['art/other.png']);
-  assert.equal(sel.snapshot().draft?.anchor, 'art/other.png');
+  const single = sel.snapshot().draft;
+  assert.ok(single);
+  assert.deepEqual([...(single?.paths ?? [])], ['art/other.png']);
+  assert.equal(single?.anchor, 'art/other.png');
+  assert.equal(sel.moveDraft(multi), null);
+  assert.equal(sel.moveDraft(single), sel.moveDraft());
+
+  sel.observeRevision('rev-2');
+  assert.equal(sel.moveDraft(single), null);
+  assert.equal(sel.moveDraft(), null);
+  sel.selectOnly('art/other.png', 'rev-2');
+  assert.equal(sel.moveDraft(single), null);
+  assert.equal(sel.moveDraft()?.revision, 'rev-2');
 });

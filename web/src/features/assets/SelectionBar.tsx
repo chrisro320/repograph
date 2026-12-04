@@ -1,26 +1,17 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, FolderPlus, Layers3, Lock, ShoppingBasket, X } from 'lucide-react';
-import type { BulkAssetResult, ReviewField, TaxNode } from '@contract';
+import type { BulkAssetResult, ReviewField } from '@contract';
 import { ArrowLink } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
 import { protectionText } from '../../shared/protection';
-import { TreePicker } from '../../shared/TreePicker';
 import type { SelectionState } from './gallerySelection';
-
-export interface SelectionMoveProps {
-  nodes: TaxNode[];
-  maxLeaf: number | null;
-  editable: boolean;
-  openSignal: number;
-  onMove: (category: string | null) => void;
-  onCreate: (label: string) => void;
-}
 
 export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, submit, dismiss, reviewFields, create, join, expandedForSelection, move }: {
   state: SelectionState; readonlyReason: string | null; hasMedia: boolean; reviewFields: ReviewField[]; expandedForSelection: boolean;
   collect: () => void; clear: () => void; submit: () => void; dismiss: () => void; create: () => void; join: () => void;
-  move?: SelectionMoveProps;
+  move: ReactNode;
 }) {
   const { draft, working, notice } = state;
   return <>
@@ -29,25 +20,7 @@ export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, 
         <button type="button" className="button" data-selection="all" onClick={collect} disabled={working !== null || !hasMedia}>
           {working === 'collect' ? '正在讀取全部頁面…' : '全選目前篩選'}</button>
         <button type="button" className="button quiet" data-selection="clear" onClick={clear} disabled={working === 'submit' || (!draft.paths.size && !working)}>清除選取</button>
-        {move && (
-          <div className="selection-move-picker" data-selection="move">
-            <TreePicker
-              label="移到類別"
-              placeholder="移到類別…"
-              shortcut="M"
-              triggerClassName="button"
-              nodes={move.nodes}
-              maxLeaf={move.maxLeaf}
-              value={null}
-              clearable
-              clearLabel="未分類"
-              disabled={!!readonlyReason || working !== null || !draft.paths.size}
-              openSignal={move.openSignal}
-              onChange={move.onMove}
-              onCreate={move.editable ? move.onCreate : undefined}
-            />
-          </div>
-        )}
+        <div className="selection-move-picker" data-selection="move">{move}</div>
         <button type="button" className="button" disabled={!!readonlyReason || working !== null || draft.paths.size < 2}
           aria-describedby="gallery-selection-hint" onClick={create}><Layers3 size={15} aria-hidden="true" />組成一組</button>
         <button type="button" className="button" data-selection="join-set" disabled={!!readonlyReason || working !== null || !draft.paths.size}

@@ -98,6 +98,10 @@ export class GallerySelection {
     if (token === null) return;
     this.set({ ...idle, draft: { route: this.route(), revision: token, paths: new Set([path]), anchor: path } });
   }
+  moveDraft(expected?: PathSelection | null) {
+    const draft = this.currentDraft();
+    return draft?.paths.size && !this.state.working && (expected === undefined || expected === draft) ? draft : null;
+  }
   private failed(error: unknown, operation: Operation, draft: Draft) {
     if (error instanceof RequestError && error.status === 409 || error instanceof Error && error.name === 'AbortError') {
       this.end(stale);
