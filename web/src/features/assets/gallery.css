@@ -381,10 +381,11 @@
 :where(.gallery-feature) .folder-set-quick { display: inline-flex; gap: var(--space-1); }
 :where(.gallery-feature) .folder-set-quick button { min-block-size: 26px; padding: 2px 8px; font-size: var(--xs); }
 :where(.gallery-feature) .folder-set-list { max-block-size: 240px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-:where(.gallery-feature) .folder-set-row { display: grid; grid-template-columns: auto 44px minmax(0, 1fr); align-items: center; gap: var(--space-2); padding: 6px 10px; font-size: var(--sm); cursor: pointer; }
+:where(.gallery-feature) .folder-set-list > .folder-set-row { display: grid; grid-template-columns: auto 44px minmax(0, 1fr); align-items: center; gap: var(--space-2); padding: 6px 10px; font-size: var(--sm); cursor: pointer; }
 :where(.gallery-feature) .folder-set-row + .folder-set-row { border-block-start: 1px solid var(--line); }
 :where(.gallery-feature) .folder-set-row:hover { background: var(--wash); }
 :where(.gallery-feature) .folder-set-row:has(:checked) { background: var(--accent-wash); }
-:where(.gallery-feature) .folder-set-row input[type='checkbox'] { accent-color: var(--accent); }
+:where(.gallery-feature) .folder-set-row input[type='checkbox'] { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
 :where(.gallery-feature) .folder-set-row .set-thumb { aspect-ratio: 4 / 3; }
+:where(.gallery-feature) .folder-set-list .folder-set-row > span { margin: 0; color: var(--ink); font-size: inherit; }
 :where(.gallery-feature) .folder-set-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
