@@ -5,12 +5,17 @@ use super::{
 use crate::{api::*, kinds::extension, paths::parents, scan::Repo};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{borrow::Cow, cmp::Reverse, collections::BTreeMap, sync::Arc};
 const LIMIT: u64 = 2 * 1024 * 1024;
 #[derive(Default)]
 struct TargetRefs {
     rows: Vec<usize>,
     ephemeral: usize,
+}
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum SourceScan {
+    Analysed,
+    Skipped(RefSkipReason),
 }
 pub struct Usage {
     pub used: bool,
@@ -22,6 +27,7 @@ pub struct Usage {
 pub struct RefIndex {
     all: Vec<Ref>, // sorted by source, then source position
     by_target: BTreeMap<Arc<str>, TargetRefs>,
+    pub(crate) scope: Arc<RefScope>,
 }
 impl RefIndex {
     pub fn iter(&self) -> impl Iterator<Item = &Ref> {
@@ -49,25 +55,30 @@ impl RefIndex {
         repo: &Repo,
         cached: impl Fn(&str) -> Option<&'a str> + Sync,
     ) -> Result<Self> {
+        use RefSkipReason::{Extension, TooLarge};
+        use SourceScan::{Analysed, Skipped};
         let roots = Roots::new(repo);
-        let batches: Result<Vec<Vec<Ref>>> = repo
+        let rules = &repo.settings.config.references;
+        let batches: Result<Vec<_>> = repo
             .files
             .par_iter()
             .map(|f| {
+                if repo.settings.is_metadata(&f.path) {
+                    return Ok((Vec::new(), None));
+                }
                 let ext = extension(&f.path);
-                let rules = &repo.settings.config.references;
                 let builtin = rules.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext));
-                if repo.settings.is_metadata(&f.path)
-                    || f.size > LIMIT
-                    || !builtin && !rules.patterns.iter().any(|p| p.scans(ext, false))
-                {
-                    return Ok(Vec::new());
+                if !builtin && !rules.patterns.iter().any(|p| p.scans(ext, false)) {
+                    return Ok((Vec::new(), Some(Skipped(Extension))));
+                }
+                if f.size > LIMIT {
+                    return Ok((Vec::new(), Some(Skipped(TooLarge))));
                 }
                 if let Some(md) = cached(&f.path) {
                     return Ok(if md.len() <= LIMIT as usize {
-                        extract(repo, &f.path, md, builtin, &roots)
+                        (extract(repo, &f.path, md, builtin, &roots), Some(Analysed))
                     } else {
-                        Vec::new()
+                        (Vec::new(), Some(Skipped(TooLarge)))
                     });
                 }
                 let bytes = match repo.read_limited(f, LIMIT + 1) {
@@ -75,26 +86,42 @@ impl RefIndex {
                         if crate::error::vanished(&e)
                             || repo.settings.is_unit_manifest(&f.path) =>
                     {
-                        return Ok(Vec::new());
+                        return Ok((Vec::new(), None));
                     }
                     r => r.with_context(|| format!("read reference source {}", f.path))?,
                 };
                 if bytes.len() as u64 > LIMIT {
-                    return Ok(Vec::new());
+                    return Ok((Vec::new(), Some(Skipped(TooLarge))));
                 }
-                Ok(extract(
-                    repo,
-                    &f.path,
-                    &String::from_utf8_lossy(&bytes),
-                    builtin,
-                    &roots,
+                Ok((
+                    extract(
+                        repo,
+                        &f.path,
+                        &String::from_utf8_lossy(&bytes),
+                        builtin,
+                        &roots,
+                    ),
+                    Some(Analysed),
                 ))
             })
             .collect();
         let batches = batches?;
-        let mut all = Vec::with_capacity(batches.iter().map(Vec::len).sum());
+        let mut all = Vec::with_capacity(batches.iter().map(|(refs, _)| refs.len()).sum());
         let mut by_target: BTreeMap<Arc<str>, TargetRefs> = BTreeMap::new();
-        for (f, batch) in repo.files.iter().zip(batches) {
+        let mut counts = BTreeMap::new();
+        for (f, (batch, scan)) in repo.files.iter().zip(batches) {
+            if !f.noise
+                && let Some(scan) = scan
+                && (scan == Analysed || matches!(f.kind, FileKind::Doc | FileKind::Code | FileKind::Data))
+            {
+                let ext = extension(&f.path);
+                let ext = if ext.bytes().any(|c| c.is_ascii_uppercase()) {
+                    Cow::Owned(ext.to_ascii_lowercase())
+                } else {
+                    Cow::Borrowed(ext)
+                };
+                *counts.entry((ext, scan)).or_insert(0) += 1;
+            }
             if batch.is_empty() {
                 continue;
             }
@@ -111,7 +138,21 @@ impl RefIndex {
                 all.push(r);
             }
         }
-        Ok(Self { all, by_target })
+        let mut scope = RefScope::default();
+        for ((ext, scan), files) in counts {
+            let ext = ext.into_owned();
+            match scan {
+                Analysed => scope.analysed.push(AnalysedSource { ext, files }),
+                Skipped(reason) => scope.skipped.push(SkippedSource { ext, files, reason }),
+            }
+        }
+        scope.analysed.sort_by_key(|row| Reverse(row.files));
+        scope.skipped.sort_by_key(|row| Reverse(row.files));
+        Ok(Self {
+            all,
+            by_target,
+            scope: Arc::new(scope),
+        })
     }
 
     pub(crate) fn used(&self, path: &str) -> bool {

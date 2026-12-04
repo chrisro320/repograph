@@ -9,8 +9,8 @@ import { ContactImage } from '../../shared/previews';
 import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
-import { number } from '../../shared/format';
-import { zoneLabel } from '../../shared/zones';
+import { number, orphanLabels } from '../../shared/format';
+import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { categoryPath, indexCategories, SUGGESTED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { GalleryWall } from './GalleryWall';
@@ -436,13 +436,14 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {showFilters && <div className="gallery-filters" id="gallery-filters">
         <FilterSelect name="status" label="審閱狀態" all={showArchived ? '所有狀態' : '所有狀態（不含封存）'} value={query.status?.join(',') ?? ''} choices={statusOptions} />
         <FilterSelect name="kind" label="媒體種類" all="所有種類" value={query.kind?.join(',') ?? ''} choices={kindOptions} />
-        <FilterSelect name="zone" label="分區" all="所有分區" value={query.zone?.join(',') ?? ''} choices={Object.fromEntries(zones.map(zone => [zone.id, zoneLabel(zone)]))} />
+        <FilterSelect name="zone" label="分區" all="所有分區" value={query.zone?.join(',') ?? ''} choices={Object.fromEntries(zones.map(zone =>
+          [zone.id, zone.inferred ? `${zoneLabel(zone)}（${inferredZoneLabel}）` : zoneLabel(zone)]))} />
         <FilterSelect name="ref" label="使用情況" all="所有引用" value={query.ref?.join(',') ?? ''} choices={refOptions} />
         <FilterSelect name="cleanup" label="整理標記" all="所有標記" value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
       </div>}
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
-          <div>{([['', '全部', orphans.paths.size], ['silent', '完全無引用', orphans.silent], ['indirect', '僅被資料夾或過程檔提到', orphans.indirect]] as const).map(([key, label, count]) =>
+          <div>{([['', '全部', orphans.paths.size], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
             <button type="button" key={label} aria-pressed={(orphanClass ?? '') === key} onClick={() => navigateFilters({ orphan: key })}>{label} <span>{number.format(count)}</span></button>)}</div>}
       </section>}
       {catalogResult.resource.state === 'error' && !catalog && <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />}

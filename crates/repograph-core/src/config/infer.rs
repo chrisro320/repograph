@@ -6,20 +6,33 @@ impl Config {
         dirs: impl Iterator<Item = (&'a str, usize, usize)>,
         contains: impl Fn(&str) -> bool,
     ) {
-        self.zones.insert(
-            "root".into(),
-            Zone {
-                label: "Root files".into(),
-                paths: files
-                    .filter(|p| !p.contains('/'))
-                    .map(str::to_owned)
-                    .collect(),
-                role: ZoneRole::Canonical,
-                agent_policy: AgentPolicy::ReadFirst,
-                ..Default::default()
-            },
-        );
+        let configured = self.zones.len();
+        let root_files: Vec<_> = files
+            .filter(|p| !p.contains('/') && self.owner(p).is_none())
+            .map(str::to_owned)
+            .collect();
+        if !root_files.is_empty() {
+            self.insert_inferred(
+                "root".into(),
+                Zone {
+                    label: "Root files".into(),
+                    paths: root_files,
+                    role: ZoneRole::Canonical,
+                    agent_policy: AgentPolicy::ReadFirst,
+                    ..Default::default()
+                },
+            );
+        }
         for (p, media, total) in dirs.filter(|(p, _, _)| !p.is_empty() && !p.contains('/')) {
+            let touched = self
+                .zones
+                .values()
+                .take(configured)
+                .flat_map(|z| &z.paths)
+                .any(|path| below(p, path) || below(path, p));
+            if touched {
+                continue;
+            }
             let marker = self
                 .infer
                 .code_markers
@@ -53,10 +66,7 @@ impl Config {
         if !super::validate::slug(&id) || id == "_unzoned" {
             id = format!("dir-{}", hex::encode(path));
         }
-        while self.zones.contains_key(&id) {
-            id.push('-');
-        }
-        self.zones.insert(
+        self.insert_inferred(
             id,
             Zone {
                 label: path.into(),
@@ -66,5 +76,12 @@ impl Config {
                 ..Default::default()
             },
         );
+    }
+
+    fn insert_inferred(&mut self, mut id: String, zone: Zone) {
+        while self.zones.contains_key(&id) {
+            id.push('-');
+        }
+        self.zones.insert(id, zone);
     }
 }

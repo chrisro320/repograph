@@ -55,6 +55,7 @@ pub struct Repo {
     pub root: PathBuf,
     pub settings: Settings,
     inventory: Arc<Inventory>,
+    pub(crate) configured_zones: usize,
     pub git_available: bool,
 }
 impl std::ops::Deref for Repo {
@@ -73,6 +74,7 @@ impl Repo {
             root: self.root.clone(),
             settings: self.settings.with_taxonomy(taxonomy),
             inventory: self.inventory.clone(),
+            configured_zones: self.configured_zones,
             git_available: self.git_available,
         }
     }
@@ -97,13 +99,12 @@ impl Repo {
                 dir.media += usize::from(f.kind.media());
             }
         }
-        if settings.infer_zones {
-            settings.config.infer_zones(
-                files.iter().map(|f| f.path.as_ref()),
-                dirs.iter().map(|(p, d)| (p.as_ref(), d.media, d.files)),
-                |p| files.binary_search_by(|f| f.path.as_ref().cmp(p)).is_ok(),
-            );
-        }
+        let configured_zones = settings.config.zones.len();
+        settings.config.infer_zones(
+            files.iter().map(|f| f.path.as_ref()),
+            dirs.iter().map(|(p, d)| (p.as_ref(), d.media, d.files)),
+            |p| files.binary_search_by(|f| f.path.as_ref().cmp(p)).is_ok(),
+        );
         files.par_iter_mut().enumerate().for_each(|(ordinal, f)| {
             f.zone = settings.config.owner(&f.path).map(|(i, _)| i);
             f.ordinal = ordinal;
@@ -130,6 +131,7 @@ impl Repo {
             root,
             settings,
             inventory: Arc::new(Inventory { files, dirs }),
+            configured_zones,
             git_available: git.is_some(),
         })
     }

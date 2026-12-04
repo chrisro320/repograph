@@ -10,7 +10,7 @@ import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, VolumeBar 
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
 import { bytes, kinds, number } from '../../shared/format';
-import { zoneLabel } from '../../shared/zones';
+import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { href } from '../../routes';
 import { TreeImagePreview } from './TreeImagePreview';
 import './tree.css';
@@ -73,7 +73,8 @@ export default function Tree({ params }: { params: URLSearchParams }) {
           <a href={link(location.slice(0, i + 1).join('/'))} aria-current={i === location.length - 1 ? 'page' : undefined}>{part}</a></span>)}
       </nav>
       {zoneMeta && <div className="tree-zone">
-        <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneLabel(zoneMeta)}</strong><span>{number.format(zoneMeta.files)} 個檔案 / {bytes(zoneMeta.bytes)}</span></div>
+        <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneLabel(zoneMeta)}</strong>
+          {zoneMeta.inferred && <span>{inferredZoneLabel}</span>}<span>{number.format(zoneMeta.files)} 個檔案 / {bytes(zoneMeta.bytes)}</span></div>
         {zoneMeta.files > 0 && zoneMeta.paths.length > 1 && <nav className="zone-prefixes" aria-label="分區路徑">
           {zoneMeta.paths.map(path => <a key={path} href={href('tree', { path, zone, noise: includeNoise ? 1 : null })}
             aria-current={isUnder(selected, path) ? 'location' : undefined}>{path}</a>)}

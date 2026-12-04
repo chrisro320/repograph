@@ -23,6 +23,7 @@ pub(super) enum Action {
         path: PathBuf,
         #[arg(long)]
         scope: Scope,
+        /// Narrow to these zone roles (default: all roles, including unzoned files).
         #[arg(long, value_delimiter = ',')]
         roles: Vec<ZoneRole>,
         #[arg(long, default_value_t = 40)]

@@ -287,7 +287,8 @@ test('hygiene transitions retain partial findings, refresh ordinary assets, and 
   t.after(health.subscribe(() => {})); t.after(assets.subscribe(() => {}));
   const partial: Hygiene = { state: 'running', progress: meta('ready', job).hygiene, hotspots: [], duplicates: [],
     duplicate_wasted_bytes: 0, orphans: [{ path: 'unused.png', size: 50, kind: 'image', zone: null, role: null,
-      via_dir: 0, ephemeral_refs: 0, noise: false }], broken: [], naming: [], format_mismatches: [] };
+      via_dir: 0, ephemeral_refs: 0, noise: false }], broken: [], naming: [], format_mismatches: [],
+    ref_scope: { analysed: [], skipped: [] } };
   reports.calls[0].resolve(partial); await settle();
   job = 'error'; state.scan.refresh(); await settle();
   assert.ok(health.getCurrentResult().isFetching); assert.equal(health.getCurrentResult().data, partial);

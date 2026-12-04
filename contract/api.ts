@@ -779,10 +779,17 @@ export interface Hygiene {
   hotspots: SizeEntry[]; // top 30 directories by bytes, any depth, nested dirs allowed
   duplicates: DuplicateGroup[]; // sorted by wasted desc; empty (0-byte) files are never duplicate candidates
   duplicate_wasted_bytes: number;
-  orphans: Orphan[]; // media that are not "used" (API.md §Usage): no exact ref from a non-ephemeral source
+  orphans: Orphan[]; // media with no exact ref from an analysed, non-ephemeral source (API.md §Usage); "not found in analysed sources", not proof of non-use
   broken: BrokenRef[]; // all broken refs, noise sources included (UI hides them by default)
   naming: NamingViolation[];
   format_mismatches: FormatMismatch[]; // content magic bytes contradict the extension (e.g. JPEG saved as .png)
+  ref_scope: RefScope; // which files were read as reference sources, so an orphan's evidence can be judged
+}
+
+/** Reference sources by lowercase extension ("" = none), non-noise files only, sorted by files desc. */
+export interface RefScope {
+  analysed: { ext: string; files: number }[]; // every file actually searched for references, whatever its kind (e.g. gd/tscn configured as sources)
+  skipped: { ext: string; files: number; reason: "extension" | "too_large" }[]; // doc/code/data files not searched: extension not in references.extensions or any pattern, or over the 2 MiB cap
 }
 
 export interface DuplicateGroup {

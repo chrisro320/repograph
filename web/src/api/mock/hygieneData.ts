@@ -14,6 +14,7 @@ const media = ['image', 'model', 'video', 'audio'] as const satisfies readonly M
 const refs = ['md_link', 'md_image', 'html_attr', 'css_url', 'import', 'mention',
   ...configuredMeta.reference_patterns.map(pattern => `pattern:${pattern.id}` as const)] as const satisfies readonly RefKind[];
 const targets = ['file', 'dir', 'missing', 'external'] as const satisfies readonly Ref['target_type'][];
+const skipReasons = ['extension', 'too_large'] as const satisfies readonly Hygiene['ref_scope']['skipped'][number]['reason'][];
 const role = (value: string | null) => value === null ? null : member(value, roles);
 
 export const scan = {
@@ -21,4 +22,5 @@ export const scan = {
   hotspots: source.hotspots.map(row => ({ ...row, role: role(row.role) })),
   orphans: source.orphans.map(row => ({ ...row, role: role(row.role), kind: member(row.kind, media) })),
   broken: source.broken.map(row => ({ ...row, kind: member(row.kind, refs), target_type: member(row.target_type, targets) })),
+  ref_scope: { ...source.ref_scope, skipped: source.ref_scope.skipped.map(row => ({ ...row, reason: member(row.reason, skipReasons) })) },
 } satisfies Hygiene;

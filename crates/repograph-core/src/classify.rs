@@ -52,39 +52,35 @@ pub fn pending<'a>(
     let cfg = &i.repo.settings;
     let owners = (scope == Scope::Assets).then(|| crate::sets::ownership(c));
     let candidates = i.repo.files.iter().filter(|f| {
-        if Scope::of(f.kind) != Some(scope) {
+        if Scope::of(f.kind) != Some(scope) || scope == Scope::Assets && f.noise {
             return false;
         }
-        let role = i.repo.zone(f.zone).map(|(_, z)| z.role);
-        let wanted = if roles.is_empty() {
-            match scope {
-                Scope::Assets => matches!(role, Some(ZoneRole::Production | ZoneRole::Experiment)),
-                // Every indexed doc counts toward coverage, process notes included.
-                Scope::Docs => true,
+        if !roles.is_empty()
+            && !i
+                .repo
+                .zone(f.zone)
+                .is_some_and(|(_, z)| roles.contains(&z.role))
+        {
+            return false;
+        }
+        match scope {
+            Scope::Assets => {
+                let set = owners
+                    .as_ref()
+                    .and_then(|m| m.get(f.path.as_ref()).copied());
+                let entry = i.classification(c, f, scope, set);
+                entry.category.is_none() && entry.suggestion.is_none()
             }
-        } else {
-            role.is_some_and(|r| roles.contains(&r))
-        };
-        wanted
-            && match scope {
-                Scope::Assets => {
-                    let set = owners
-                        .as_ref()
-                        .and_then(|m| m.get(f.path.as_ref()).copied());
-                    let entry = i.classification(c, f, scope, set);
-                    entry.suggestion.is_none()
-                        && matches!(entry.category_source, None | Some("rule"))
-                }
-                Scope::Docs => {
-                    i.docs.get(&f.path).is_some()
-                        && c.docs.get(f.path.as_ref()).is_none_or(|m| {
-                            m.suggestion.is_none()
-                                && (m.category.is_none()
-                                    || m.category_source.is_none()
-                                    || m.maturity.is_none())
-                        })
-                }
+            Scope::Docs => {
+                i.docs.get(&f.path).is_some()
+                    && c.docs.get(f.path.as_ref()).is_none_or(|m| {
+                        m.suggestion.is_none()
+                            && (m.category.is_none()
+                                || m.category_source.is_none()
+                                || m.maturity.is_none())
+                    })
             }
+        }
     });
     let mut candidates = candidates.skip(offset);
     let mut items = Vec::new();

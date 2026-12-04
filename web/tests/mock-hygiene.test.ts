@@ -49,6 +49,7 @@ test('failed hashing retains partial lists and headlines; a read-only rescan rec
   assert.deepEqual(ready.broken, failed.broken);
   assert.deepEqual(ready.orphans, failed.orphans);
   assert.deepEqual(ready.format_mismatches, mismatches);
+  assert.deepEqual(ready.ref_scope, failed.ref_scope);
   assert.equal((await api.overview()).health.format_mismatches, 7);
   const orphanPaths = new Set(ready.orphans.map(o => o.path));
   const unused = await api.assets({ ref: ['orphan'] });

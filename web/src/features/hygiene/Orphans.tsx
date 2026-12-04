@@ -3,7 +3,7 @@ import type { Orphan } from '@contract';
 import { useRead } from '../../api/hooks';
 import { Empty, Loading } from '../../design/ui';
 import { href } from '../../routes';
-import { bytes, kinds, number, refMatches } from '../../shared/format';
+import { bytes, kinds, number, orphanLabels, refMatches } from '../../shared/format';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { zoneName } from '../../shared/zones';
 import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
@@ -13,17 +13,23 @@ import type { SectionProps } from './RadarSection';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
-const labels = { silent: '完全無引用', indirect: '僅被資料夾或過程檔提到' } as const;
+const scopeReasons = { extension: '副檔名未設定', too_large: '超過 2 MiB' } as const;
+const scopeCount = ({ ext, files }: { ext: string; files: number }) => `${ext || '無副檔名'} ${number.format(files)}`;
 
 export function Orphans(props: SectionProps) {
   const { report, route, zones } = props;
   const groups = useMemo(() => partitionOrphans(report.orphans, route.noise), [report.orphans, route.noise]);
+  const { analysed, skipped } = report.ref_scope;
   return <RadarSection {...props} items={groups[route.orphan]} identify={item => item.path} title="孤立素材"
-    count={`${number.format(groups.silent.length + groups.indirect.length)} 件素材`} columns={['素材路徑', '引用線索', '檔案大小']} empty={`目前範圍沒有「${labels[route.orphan]}」的素材`}
+    count={`${number.format(groups.silent.length + groups.indirect.length)} 件素材`} columns={['素材路徑', '引用線索', '檔案大小']} empty={`目前範圍沒有「${orphanLabels[route.orphan]}」的素材`}
+    note={<>
+      已分析：{analysed.map(scopeCount).join('、') || '無'}<br />
+      未分析：{skipped.map(row => `${scopeCount(row)}（${scopeReasons[row.reason]}）`).join('、') || '無'}
+    </>}
     filters={<div className="radar-orphan-filters"><NoiseToggle route={route} count={groups.noise} unit="件" />
       <nav className="radar-partition" aria-label="依孤立素材的引用情況篩選">
         {(['silent', 'indirect'] as const).map(key => <a key={key} data-radar-orphan={key} href={radarHref(route, { orphan: key })} aria-current={key === route.orphan ? 'true' : undefined}>
-          {labels[key]} <b>{number.format(groups[key].length)} 件</b></a>)}
+          {orphanLabels[key]} <b>{number.format(groups[key].length)} 件</b></a>)}
       </nav></div>}
     row={item => <><PathLabel path={item.path} noise={item.noise} />
       <span className="radar-meta radar-mentions">資料夾 {number.format(item.via_dir)} 筆<small>過程檔 {number.format(item.ephemeral_refs)} 筆</small></span>
@@ -35,14 +41,14 @@ function OrphanEvidence({ item, route, zones }: { item: Orphan; route: RadarRout
   const indirect = item.via_dir > 0 || item.ephemeral_refs > 0;
   return <><PathHeading label="孤立素材" path={item.path} />
     <Facts entries={[
-      ['使用情況', labels[indirect ? 'indirect' : 'silent']], ['資料夾指向', `${number.format(item.via_dir)} 筆`], ['過程檔直接引用', `${number.format(item.ephemeral_refs)} 筆`],
+      ['使用情況', orphanLabels[indirect ? 'indirect' : 'silent']], ['資料夾指向', `${number.format(item.via_dir)} 筆`], ['過程檔直接引用', `${number.format(item.ephemeral_refs)} 筆`],
       ['素材類型', kinds[item.kind]], ['檔案大小', <><strong>{bytes(item.size)}</strong><small>{exactBytes(item.size)}</small></>],
       ['所屬分區', zoneName(zones, item.zone)], ['角色', item.role ? <RoleLabel role={item.role} /> : '未指定'],
       ['檔案範圍', item.noise ? '過程檔、第三方或預設隱藏' : '一般素材'],
     ]} />
     <PathLinks path={item.path} noise={item.noise} asset />
     {indirect && <><DetailHeading>可追查的引用來源</DetailHeading><OrphanReferences path={item.path} route={route} /></>}
-    <DetailHeading>孤立素材如何判定</DetailHeading><p className="radar-panel-note">沒有來自非過程檔的直接引用，即列為孤立素材。資料夾指向與過程檔引用仍保留作為追查線索。</p>
+    <DetailHeading>孤立素材如何判定</DetailHeading><p className="radar-panel-note">在已分析的非過程檔中找不到直接引用，即列為孤立素材；這不代表素材沒有被使用。資料夾指向與過程檔引用仍可追查。</p>
   </>;
 }
 

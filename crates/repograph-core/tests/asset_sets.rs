@@ -265,10 +265,7 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
     assert_eq!(tree.counts.assets.suggested_sets, 0);
     assert_eq!(tree.counts.assets.suggested, 0);
     let pending = classify::pending(&i, &c, Scope::Assets, &[], 0, 50).unwrap();
-    assert_eq!(
-        pending.items.iter().map(|p| p.path).collect::<Vec<_>>(),
-        ["lab/b.png", "lab/n.png"]
-    );
+    assert!(pending.items.is_empty());
 }
 
 #[test]

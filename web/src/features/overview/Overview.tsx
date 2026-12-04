@@ -8,7 +8,7 @@ import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, VolumeBar 
 import { Failure, RoleLabel } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { bytes, number } from '../../shared/format';
-import { UNZONED, zoneLabel } from '../../shared/zones';
+import { inferredZoneLabel, UNZONED, zoneLabel } from '../../shared/zones';
 import { href } from '../../routes';
 import './overview.css';
 
@@ -42,6 +42,7 @@ export default function Overview({ meta }: { meta: Meta }) {
           return <a key={zone.id} href={to} className="toc-row" style={{ '--row-delay': `${Math.min(index, 9) * 23}ms` } as CSSProperties}>
             <span className="toc-primary"><span className="toc-number">{`${index + 1}`.padStart(2, '0')}</span><span>
               <span className="toc-name">{zoneLabel(zone)}</span>
+              {zone.inferred && <span className="toc-desc">{inferredZoneLabel}</span>}
               {zone.id === UNZONED ? <span className="toc-desc">不屬於其他分區的檔案</span> : zone.description && <span className="toc-desc">{zone.description}</span>}
             </span></span>
             <RoleLabel role={zone.role} />

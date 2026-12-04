@@ -49,6 +49,30 @@ pub struct DuplicateGroup {
     pub paths: Vec<Arc<str>>,
     pub wasted: u64,
 }
+
+#[derive(Debug, Default, Serialize)]
+pub struct RefScope {
+    pub analysed: Vec<AnalysedSource>,
+    pub skipped: Vec<SkippedSource>,
+}
+#[derive(Debug, Serialize)]
+pub struct AnalysedSource {
+    pub ext: String,
+    pub files: usize,
+}
+#[derive(Debug, Serialize)]
+pub struct SkippedSource {
+    pub ext: String,
+    pub files: usize,
+    pub reason: RefSkipReason,
+}
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefSkipReason {
+    Extension,
+    TooLarge,
+}
+
 #[derive(Clone, Serialize)]
 pub struct Hygiene {
     pub state: JobState,
@@ -60,9 +84,15 @@ pub struct Hygiene {
     pub broken: Arc<Vec<BrokenRef>>,
     pub naming: Arc<Vec<NamingViolation>>,
     pub format_mismatches: Arc<Vec<FormatMismatch>>,
+    pub ref_scope: Arc<RefScope>,
 }
 impl Default for Hygiene {
     fn default() -> Self {
+        Self::with_ref_scope(Arc::default())
+    }
+}
+impl Hygiene {
+    pub(crate) fn with_ref_scope(ref_scope: Arc<RefScope>) -> Self {
         Self {
             state: JobState::Pending,
             progress: Progress {
@@ -78,6 +108,7 @@ impl Default for Hygiene {
             broken: Arc::default(),
             naming: Arc::default(),
             format_mismatches: Arc::default(),
+            ref_scope,
         }
     }
 }

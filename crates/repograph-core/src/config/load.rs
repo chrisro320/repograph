@@ -14,7 +14,6 @@ pub struct Settings {
     pub path: Option<PathBuf>,
     pub packs: Vec<PackInfo>,
     pub guide: Option<String>,
-    pub infer_zones: bool,
     noise_files: GlobSet,
     metadata_files: Vec<PathBuf>,
 }
@@ -91,7 +90,6 @@ impl Settings {
             path: self.path.clone(),
             packs: self.packs.clone(),
             guide: self.guide.clone(),
-            infer_zones: self.infer_zones,
             noise_files: self.noise_files.clone(),
             metadata_files: self.metadata_files.clone(),
         }
@@ -158,7 +156,6 @@ impl Settings {
             globs.add(Glob::new(pattern).with_context(|| format!("scan.noise_files: {pattern}"))?);
         }
         Ok(Self {
-            infer_zones: config.zones.is_empty(),
             config,
             source,
             path,

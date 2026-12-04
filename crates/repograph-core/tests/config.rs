@@ -13,6 +13,54 @@ fn put(dir: &Path, p: &str, s: &str) {
 fn pack(id: &str, body: &str) -> String {
     format!("[pack]\nname='{id}'\nlabel='{id}'\ndescription=''\ndetect=[]\n{body}")
 }
+
+#[test]
+fn scan_infers_only_gaps_between_configured_zones() {
+    use repograph_core::{
+        api::{CatalogFile, Hygiene},
+        index::Index,
+        overview,
+    };
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    put(
+        r,
+        "repograph.toml",
+        "[zones.new]\npaths=['partial/inner']\nrole='code'\n\
+         [zones.root]\npaths=['README.md']\n",
+    );
+    for p in [
+        "New/pic.png",
+        "partial/inner/a.png",
+        "partial/b.png",
+        "README.md",
+        "notes.md",
+    ] {
+        put(r, p, "");
+    }
+    let i = Index::build(r.into(), Settings::load(r, None).unwrap()).unwrap();
+    let owner = |p| i.repo.zone(i.repo.file(p).unwrap().zone).map(|(id, _)| id);
+    assert_eq!(owner("New/pic.png"), Some("new-"));
+    assert_eq!(owner("partial/inner/a.png"), Some("new"));
+    assert_eq!(owner("partial/b.png"), None);
+    assert_eq!(owner("README.md"), Some("root"));
+    assert_eq!(owner("notes.md"), Some("root-"));
+    let h = Hygiene::default();
+    let c = CatalogFile::default();
+    let view = overview::build(&i, &h, &c, None).unwrap();
+    assert_eq!(
+        view.zones.iter().map(|z| (z.id, z.inferred)).collect::<Vec<_>>(),
+        [
+            ("new", false),
+            ("root", false),
+            ("root-", true),
+            ("new-", true),
+            ("_unzoned", false),
+        ]
+    );
+    assert_eq!(view.zones[3].role, ZoneRole::Production);
+}
+
 #[test]
 fn layers_use_project_base_lists_and_whole_keyed_replacement() {
     let repo = tempfile::tempdir().unwrap();

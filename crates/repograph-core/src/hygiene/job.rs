@@ -43,7 +43,10 @@ pub struct HygieneJob {
 impl HygieneJob {
     pub fn start(repo: Arc<Repo>, refs: Arc<RefIndex>) -> Result<Self> {
         let shared = Arc::new(Shared {
-            report: RwLock::new(HygieneView::default()),
+            report: RwLock::new(HygieneView {
+                report: Hygiene::with_ref_scope(refs.scope.clone()),
+                by_path: Arc::default(),
+            }),
             cancelled: AtomicBool::new(false),
             done: AtomicUsize::new(0),
         });

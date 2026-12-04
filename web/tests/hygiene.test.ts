@@ -23,6 +23,7 @@ const format = (path: string, noise: boolean): FormatMismatch => ({ path, noise,
 const empty = (state: JobState): Hygiene => ({
   state, progress: { state, total: 100, done: state === 'ready' ? 100 : 42, error: state === 'error' ? '比對中止' : null },
   hotspots: [], duplicates: [], duplicate_wasted_bytes: 0, orphans: [], broken: [], naming: [], format_mismatches: [],
+  ref_scope: { analysed: [], skipped: [] },
 });
 
 // Rendering just the section keeps this check independent of the transport, scan timers and shell.
@@ -152,11 +153,14 @@ test('pending, running and failed jobs pass through usable sections and never ca
 test('large orphan and naming lists stay bounded with full paths, measures and rule evidence on the selected page', () => {
   const orphans = Array.from({ length: 2 * LIST_SIZE + 1 }, (_, i) => orphan(`art/unused-${i}.png`, 0, 0));
   const naming = orphans.map(item => ({ path: item.path, zone: 'art', rule: '^IMG_[0-9]+$' }));
-  const report = { ...empty('ready'), orphans: [...orphans, orphan('dist/b.png', 1, 1, true)], naming };
+  const report = { ...empty('ready'), ref_scope: real.ref_scope, orphans: [...orphans, orphan('dist/b.png', 1, 1, true)], naming };
   const html = render(Orphans, report, '#/hygiene?section=orphans&page=2');
   assert.equal((html.match(/data-radar-row=/g) ?? []).length, LIST_SIZE);
   assert.match(html, /data-radar-inspect="art\/unused-8.png"/);
   assert.match(html, /17 件/);
+  assert.match(html, /已分析來源中未發現引用/);
+  assert.match(html, /已分析：md 312、ts 80、json 45/);
+  assert.match(html, /未分析：py 12（副檔名未設定）、json 1（超過 2 MiB）/);
   assert.match(html, /僅被資料夾或過程檔提到/);
   assert.match(html, /含過程檔與第三方（1 件）/);
   assert.match(html, /href="#\/assets\?path=art%2Funused-8.png"/);

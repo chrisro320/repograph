@@ -18,6 +18,62 @@ fn scan(root: &Path) -> (Repo, RefIndex) {
     let refs = RefIndex::scan(&repo).unwrap();
     (repo, refs)
 }
+
+#[test]
+fn scope_counts_all_non_noise_sources_and_only_text_skips() {
+    use std::sync::Arc;
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    put(
+        r,
+        ".repograph/config.toml",
+        "[references]\nextensions=['md', 'json']\n\
+         [[references.patterns]]\nid='link'\nlabel='Link'\nregex='link:([^ ]+)'\nextensions=['txt', 'svg', 'layout']\n",
+    );
+    for p in [
+        "a.md",
+        "b.MD",
+        "source.txt",
+        "skip.py",
+        "media.svg",
+        "scene.layout",
+        "skip.bin",
+        "dist/noise.md",
+        ".repograph/private.md",
+    ] {
+        put(r, p, "");
+    }
+    for p in ["big.json", "bigger.JSON"] {
+        fs::File::create(r.join(p))
+            .unwrap()
+            .set_len(2 * 1024 * 1024 + 1)
+            .unwrap();
+    }
+    let settings = Settings::load(r, Some(&r.join(".repograph/config.toml"))).unwrap();
+    let repo = Arc::new(Repo::scan(r.into(), settings).unwrap());
+    assert_eq!(repo.file("scene.layout").unwrap().kind, FileKind::Other);
+    let refs = Arc::new(RefIndex::scan(&repo).unwrap());
+    let report = crate::hygiene::HygieneJob::start(repo, refs)
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&report.ref_scope).unwrap(),
+        serde_json::json!({
+            "analysed": [
+                {"ext":"md","files":2},
+                {"ext":"layout","files":1},
+                {"ext":"svg","files":1},
+                {"ext":"txt","files":1}
+            ],
+            "skipped": [
+                {"ext":"json","files":2,"reason":"too_large"},
+                {"ext":"py","files":1,"reason":"extension"}
+            ]
+        })
+    );
+}
+
 #[test]
 fn markdown_mentions_resolution_positions_and_fences() {
     let dir = tempfile::tempdir().unwrap();

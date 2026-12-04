@@ -62,6 +62,20 @@ fn scoped_coverage_subtree_and_tag_filters_exclude_noise_and_count_only_effectiv
     }
     let i = index(r);
     let mut c = CatalogFile::default();
+    let pending = |roles: &[ZoneRole]| {
+        classify::pending(&i, &c, Scope::Assets, roles, 0, 10)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|item| item.path)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pending(&[]),
+        ["plain.png", "third.png", "unknown.png"]
+    );
+    assert!(pending(&[ZoneRole::Production]).is_empty());
+    assert!(pending(&[ZoneRole::Ephemeral]).is_empty());
     let h = HygieneView::default();
     let update = |c: &mut CatalogFile, path, v| {
         let patch = serde_json::from_value(v).unwrap();

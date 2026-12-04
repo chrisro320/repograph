@@ -23,14 +23,15 @@ pub fn build<'a>(
     let mut zones: Vec<_> = cfg
         .zones
         .iter()
-        .map(|(id, z)| ZoneSummary {
+        .enumerate()
+        .map(|(n, (id, z))| ZoneSummary {
             id,
             label: &z.label,
             role: z.role,
             agent_policy: z.agent_policy,
             description: &z.description,
             paths: &z.paths,
-            inferred: repo.settings.infer_zones,
+            inferred: n >= repo.configured_zones,
             files: 0,
             bytes: 0,
             kinds: histogram(&kinds),
