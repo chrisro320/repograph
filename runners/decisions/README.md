@@ -1,0 +1,94 @@
+# 素材分類複核
+
+這支外部工具請決策模型獨立複核 Repograph 的待確認素材建議。需要 Node.js 22 以上或 Bun，不需安裝套件。`run` 只讀 Repograph，將**縮圖、相對路徑、檔名及分類指引**送到設定的供應商，不會送出原建議。請先確認可將素材及檔名交給這些服務。`apply` 不連外，只透過 `target/release/repograph` 寫入指定清冊，不改素材原檔。
+
+## 選擇模型與備援
+
+建立 `~/.config/repograph/decisions.json`。沒有此檔時，工具會提示並使用以下內建設定；也可用 `--settings FILE` 指定另一份設定檔：
+
+```json
+{
+  "providers": [
+    { "api": "openrouter", "model": "perplexity/pplx-decider-v1.3:free", "key_file": "~/.config/repograph/openrouter.env", "rpm": 20 },
+    { "api": "openai", "model": "gpt-6-luna", "key_file": "~/.config/repograph/openai.env" }
+  ]
+}
+```
+
+- **換模型**：更改 `model`。可查詢 [OpenRouter 支援圖片輸入的決策模型](https://openrouter.ai/api/v1/models?output_modalities=decisions&input_modalities=image)。`api` 選擇請求格式，目前支援 `openrouter`（`/api/alpha/decisions`）與 `openai`（`/v1/decisions`）。
+- **換順序或關閉備援**：`providers` 第一筆優先，其餘依序備援。只留一筆就不使用備援。請求失敗、拒答或回答格式無效才換下一個供應商；`unclear`、不一致及低信心都是有效回答，不會換模型。OpenRouter 回傳 401、402、403 或 404 時，本次執行不再送出 OpenRouter 請求。
+- **調整頻率**：`rpm` 選填，限制該設定項目每分鐘送出幾個請求（含重試），不填就不節流。429 與 5xx 會各按同一次呼叫的退避進度最多重試四次，等待時間為 1、2、4、8 秒起跳；若 `Retry-After` 較長則依提示等待，最多 60 秒。
+- **金鑰**：先讀 `key_file` 中的 `OPENROUTER_API_KEY=…` 或 `OPENAI_API_KEY=…`，找不到才讀同名環境變數。用選填的 `key_env` 可以改變讀取的變數名稱。金鑰檔支援引號、`#` 註解及單行裸金鑰（OpenRouter `sk-or-…`、OpenAI `sk-…`）；建議檔案權限設為 600。`key_file` 支援 `~/`，其餘相對路徑以設定檔所在目錄為準。工具只解析文字，不執行檔案，也不列印金鑰；個別金鑰缺少會提示並跳過，所有設定都沒有金鑰才報錯。
+- **測試端點**：選填的 `base` 支援自訂 HTTP(S) API 網址。請只使用受信任的端點；工具會將該設定的金鑰及素材送給它。
+
+## 產生複核結果
+
+以下從 Repograph 專案根目錄執行。先啟動唯讀伺服器：
+
+```sh
+repo=/mnt/data/Projects/game/rogue-rpg
+config=presets/rogue-rpg/repograph.toml
+catalog="$HOME/.local/share/repograph/rogue-rpg/catalog.json"
+target/release/repograph serve "$repo" --config "$config" --catalog "$catalog" \
+  --read-only --no-open --port 7911
+```
+
+另開終端機執行：
+
+```sh
+node runners/decisions/judge.mjs run --server http://127.0.0.1:7911 --out results.jsonl \
+  --guide presets/rogue-rpg/GUIDE.md --concurrency 4 --threshold 0.8
+```
+
+- `--paths FILE` 只選清單中的相對路徑，一行一筆，不加引號。`--limit N` 限制按路徑排序後的前 N 筆，也包含非點陣圖和已有結果的項目。
+- 只複核 PNG、JPG、JPEG、WebP；其他格式標為 `skipped`。選項是全部素材類別（含父類）加上 `unclear`。`--guide` 選填；有「素材」章節時，工具會取該章節的判定原則，不帶入有答案的具名案例。
+- 每完成一筆就附加 JSONL，包含路徑、修改時間、原建議、判斷類別、信心、最高三項機率、狀態、供應商、回應中的模型名稱及可用的用量資料。`status` 為 `ok`、`refusal`、`skipped` 或 `error`；`unclear` 是 `ok` 的類別值。曾收到拒答或錯誤而使用其他供應商時，先前的呼叫會列在 `fallback_from`；未送出請求或未收到模型名稱時，相應欄位是 `null`。
+- 每 50 筆及結束時列出本次進度，供應商筆數以各筆最終採用的回應為準。只有兩邊都選了實際類別才納入一致率；`run --threshold` 只影響摘要。費用優先使用回應的 `usage.cost`（包括 `0`）；OpenAI 未提供此欄位時，以 `usage.input_tokens × 0.10 / 1,000,000` 估算，不扣快取折扣，也不含區域或長上下文加價。有用量資料的備援前呼叫也會納入費用。
+- Ctrl-C 後用同一個 `--out` 繼續。以每個路徑最後一筆結果為準，`mtime` 相同就跳過（包括錯誤）；若要換模型重判相同版本，請改用另一個結果檔。不要同時寫入同一個結果檔。
+
+## 預覽及套用
+
+```sh
+node runners/decisions/judge.mjs apply --results results.jsonl \
+  --repo "$repo" --config "$config" --catalog "$catalog" --threshold 0.8
+```
+
+不加 `--yes`，只列出計畫及各類件數。確認後再加 `--yes`：
+
+- 兩個模型類別一致、且複核信心達門檻：接受原建議。
+- 類別不同、但複核信心達門檻：保留原類別，將原建議標為待人工審閱；原未提類別則填入複核類別。理由記下複核模型的意見，建議信心降到 `0.5`，保留原提案的標籤與需看圖標記。重送按 `provider:model` 分組署名；沒有 `provider` 的舊結果以 `openai:gpt-6-luna` 署名。
+- 低信心、`unclear`、拒答、跳過、錯誤，或素材修改時間／目前建議已變更：維持原樣。
+
+`--yes` 會先建立 `<catalog>.before-judge-<時間>.json`，並在清冊同目錄留下 `judge-applied-<時間>.jsonl`，記錄每筆計畫與結果。接受與各署名的重送是獨立的寫入，套用期間請勿另行編輯清冊。要整批復原，先停止其他清冊寫入，核對紀錄，再用備份還原；整份還原也會撤銷備份之後的其他清冊變更。
+
+## 本機 mock
+
+保持前述唯讀伺服器啟動，另開終端機執行 `node runners/decisions/mock.mjs 7912`。下列設定只連本機，不用真實金鑰：
+
+```sh
+work=$(mktemp -d)
+printf '%s\n' 'sk-or-local-mock' > "$work/router.env"
+printf '%s\n' 'sk-local-mock' > "$work/openai.env"
+cat > "$work/settings.json" <<'JSON'
+{
+  "providers": [
+    { "api": "openrouter", "model": "perplexity/pplx-decider-v1.3:free", "key_file": "router.env", "base": "http://127.0.0.1:7912", "rpm": 600 },
+    { "api": "openai", "model": "gpt-6-luna", "key_file": "openai.env", "base": "http://127.0.0.1:7912" }
+  ]
+}
+JSON
+curl -fsS 'http://127.0.0.1:7911/api/assets?suggested=1&limit=500' |
+  jq -r '.items | (.[0:9] + ([.[] | select(.ext == "glb")][0:1]))[] | .path' > "$work/paths"
+node runners/decisions/judge.mjs run --server http://127.0.0.1:7911 \
+  --settings "$work/settings.json" --out "$work/results.jsonl" --limit 10 --paths "$work/paths" \
+  --guide presets/rogue-rpg/GUIDE.md
+curl -fsS http://127.0.0.1:7912/stats
+```
+
+以上樣本涵蓋 OpenRouter 正常、拒答、無效回答、429 後重試成功、502 用盡重試後改用 OpenAI。要測整次停用 OpenRouter，將暫存設定檔的兩個 `base` 改成 `http://127.0.0.1:7912/disable`，用新結果檔執行；mock 會讓 OpenRouter 回 404，後續只應呼叫 OpenAI。要試套用，先將原清冊複製到 `$work/catalog.json`，把 `--catalog` 指向副本，再用 `$work/results.jsonl` 做預覽和 `--yes`。測完請關閉兩個伺服器。
+
+## 規格來源
+
+- [OpenRouter Decisions 指南](https://openrouter.ai/docs/guides/features/decisions)：請求使用 `state` 與 `questions` 物件，機率以類別為鍵，`usage.cost` 為計費資料。
+- [OpenAI Decisions 指南](https://developers.openai.com/api/docs/guides/decisions)與[建立 Decision 的 API 參考](https://developers.openai.com/api/reference/resources/decisions/methods/create)：選擇題 2–255 個選項、圖片 data URL、回答及用量格式；共用指引置於快取界線之前，但仍須至少 1,024 個共用輸入 token 才能重用。
+- [Repograph HTTP／CLI 契約](../../contract/API.md)：待確認建議篩選、縮圖、分類指令及清冊行為。縮圖用最接近 768 的支援寬度 640，依實際 MIME 類型編碼。

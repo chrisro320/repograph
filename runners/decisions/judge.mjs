@@ -6,14 +6,24 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 
-const MODEL = 'gpt-6-luna';
+const KEY_DIR = '.config/repograph';
+const DEFAULT_OPENAI = { api: 'openai', model: 'gpt-6-luna', key_file: `~/${KEY_DIR}/openai.env` };
+const DEFAULT_PROVIDERS = [
+  { api: 'openrouter', model: 'perplexity/pplx-decider-v1.3:free', key_file: `~/${KEY_DIR}/openrouter.env`, rpm: 20 },
+  DEFAULT_OPENAI,
+];
+const APIS = {
+  openrouter: { base: 'https://openrouter.ai', endpoint: '/api/alpha', keyEnv: 'OPENROUTER_API_KEY', barePrefix: 'sk-or-' },
+  openai: { base: 'https://api.openai.com', endpoint: '/v1', keyEnv: 'OPENAI_API_KEY', barePrefix: 'sk-' },
+};
+const QUESTION = '依素材用途與主體選擇一個最合適的類別。';
 const UNCLEAR = 'unclear';
 const PRICE = 0.10 / 1_000_000;
 const RASTER = new Set(['png', 'jpg', 'jpeg', 'webp']);
 const REPOGRAPH = fileURLToPath(new URL('../../target/release/repograph', import.meta.url));
 const HELP = `用法：
   node judge.mjs run --server URL --out FILE [--limit N] [--paths FILE] [--concurrency 4]
-    [--api-base URL] [--key-file FILE] [--threshold 0.8] [--guide FILE]
+    [--settings FILE] [--threshold 0.8] [--guide FILE]
   node judge.mjs apply --results FILE --repo DIR --config FILE --catalog FILE [--threshold 0.8] [--yes]`;
 
 // Only errors constructed from known safe text can be saved in results.
@@ -24,8 +34,7 @@ function options(command, args) {
   const flags = command === 'run' ? {
     server: { type: 'string' }, out: { type: 'string' }, limit: { type: 'string' },
     paths: { type: 'string' }, concurrency: { type: 'string', default: '4' },
-    'api-base': { type: 'string', default: 'https://api.openai.com' },
-    'key-file': { type: 'string', default: join(homedir(), '.config/repograph/openai.env') },
+    settings: { type: 'string', default: join(homedir(), KEY_DIR, 'decisions.json') },
     guide: { type: 'string' },
   } : {
     results: { type: 'string' }, repo: { type: 'string' }, config: { type: 'string' },
@@ -60,18 +69,15 @@ function optionalFile(file) {
   }
 }
 
-function apiKey(file) {
-  let key;
+function apiKey(file, name, barePrefix) {
   try {
     const text = optionalFile(file) ?? '';
     const bare = text.trim();
-    key = /^sk-\S+$/.test(bare) ? bare : parseEnv(text).OPENAI_API_KEY;
+    const key = bare.startsWith(barePrefix) && !/\s/.test(bare) ? bare : parseEnv(text)[name];
+    return key?.trim() || process.env[name]?.trim();
   } catch {
-    throw new Error('無法讀取或解析金鑰檔');
+    throw new Error(`無法讀取或解析 ${name} 金鑰檔`);
   }
-  key = key?.trim() || process.env.OPENAI_API_KEY?.trim();
-  if (!key) throw new Error('找不到 OPENAI_API_KEY；請設定金鑰檔或環境變數');
-  return key;
 }
 
 function readResults(text) {
@@ -92,24 +98,85 @@ function readResults(text) {
   return rows;
 }
 
-function httpUrl(value, flag) {
+function httpUrl(value, label) {
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`--${flag} 必須是 HTTP(S) 網址`);
+    throw new Error(`${label} 必須是 HTTP(S) 網址`);
   }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-    throw new Error(`--${flag} 必須是無內嵌帳密的 HTTP(S) 網址`);
+    throw new Error(`${label} 必須是無內嵌帳密的 HTTP(S) 網址`);
   }
   return url;
 }
 
-function decisionUrl(base) {
-  const url = httpUrl(base, 'api-base');
-  const prefix = url.pathname.replace(/\/+$/, '').replace(/\/v1(?:\/decisions)?$/, '');
-  url.pathname = `${prefix}/v1/decisions`;
+function decisionUrl(base, label, prefix) {
+  const url = httpUrl(base, label);
+  const path = url.pathname.replace(/\/+$/, '');
+  if (path.endsWith(`${prefix}/decisions`)) url.pathname = path;
+  else if (path.endsWith(prefix)) url.pathname = `${path}/decisions`;
+  else url.pathname = `${path}${prefix}/decisions`;
   return url;
+}
+
+function settingsPath(file, base) {
+  return file.startsWith('~/') ? resolve(homedir(), file.slice(2)) : resolve(base, file);
+}
+
+function loadSettings(path) {
+  const file = settingsPath(path, process.cwd());
+  const text = optionalFile(file);
+  let settings;
+  if (text === null) {
+    console.error(`找不到複核設定檔 ${JSON.stringify(file)}，使用內建設定；可建立此檔調整模型與備援。`);
+    settings = { providers: DEFAULT_PROVIDERS };
+  } else {
+    try {
+      settings = JSON.parse(text);
+    } catch {
+      throw new Error('複核設定檔不是有效的 JSON');
+    }
+  }
+  if (!Array.isArray(settings?.providers) || !settings.providers.length) {
+    throw new Error('providers 必須是非空陣列');
+  }
+  return settings.providers.map((config, index) => {
+    const at = `providers[${index}]`;
+    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`${at} 必須是物件`);
+    const { api, model, key_file, key_env, base, rpm } = config;
+    if (typeof api !== 'string' || !Object.hasOwn(APIS, api)) throw new Error(`${at}.api 只支援 openrouter、openai`);
+    if (!modelName(model)) throw new Error(`${at}.model 必須是有效的模型名稱`);
+    if (typeof key_file !== 'string' || !key_file.trim() || key_file.includes('\0')) throw new Error(`${at}.key_file 必須是檔案路徑`);
+    if (key_env !== undefined && (typeof key_env !== 'string' || !/^[a-zA-Z_][\w]*$/.test(key_env))) {
+      throw new Error(`${at}.key_env 必須是有效的環境變數名稱`);
+    }
+    if (base !== undefined && typeof base !== 'string') throw new Error(`${at}.base 必須是 HTTP(S) 網址`);
+    if (rpm !== undefined && (!Number.isSafeInteger(rpm) || rpm < 1)) throw new Error(`${at}.rpm 必須是正整數`);
+    const spec = APIS[api];
+    return {
+      at, name: api, model, rpm,
+      url: decisionUrl(base ?? spec.base, `${at}.base`, spec.endpoint),
+      keyFile: settingsPath(key_file, dirname(file)), keyEnv: key_env ?? spec.keyEnv, barePrefix: spec.barePrefix,
+    };
+  });
+}
+
+function configuredProviders(settings, signal) {
+  const routerDisabled = new AbortController();
+  const routerWaiting = AbortSignal.any([signal, routerDisabled.signal]);
+  const providers = [];
+  for (const config of settings) {
+    const key = apiKey(config.keyFile, config.keyEnv, config.barePrefix);
+    if (!key) {
+      console.error(`${config.at}（${config.name}）找不到 ${config.keyEnv} 金鑰，跳過此設定。`);
+      continue;
+    }
+    const router = config.name === 'openrouter';
+    providers.push({ ...config, key, next: 0, waiting: router ? routerWaiting : signal, stop: router ? routerDisabled : null });
+  }
+  if (!providers.length) throw new Error('所有供應商都缺少金鑰');
+  return providers;
 }
 
 async function request(url, signal, init) {
@@ -190,28 +257,117 @@ function waitTime(response, attempt) {
   return Math.max(1000 * 2 ** attempt, Math.min(60_000, requested || 0));
 }
 
-async function postDecision(url, key, payload, signal) {
+async function providerSleep(provider, delay, signal) {
+  try {
+    await sleep(delay, undefined, { signal: provider.waiting });
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!provider.stop?.signal.aborted) throw error;
+  }
+}
+
+async function waitForSlot(provider, signal) {
+  while (!provider.stop?.signal.aborted) {
+    signal.throwIfAborted();
+    const now = performance.now();
+    if (now >= provider.next) {
+      if (provider.rpm) provider.next = now + 60_000 / provider.rpm;
+      return;
+    }
+    await providerSleep(provider, Math.ceil(provider.next - now), signal);
+  }
+  throw new RequestError('本次執行已停用 OpenRouter');
+}
+
+async function postDecision(provider, payload, signal, report) {
   const init = {
     method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${provider.key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   };
   for (let attempt = 0; ; attempt++) {
-    const response = await request(url, signal, init);
+    await waitForSlot(provider, signal);
+    if (provider.stop?.signal.aborted) throw new RequestError('本次執行已停用 OpenRouter');
+    report.provider = provider.name;
+    const response = await request(provider.url, signal, init);
     if (response.ok) return responseJson(response, 'Decisions');
+    if (provider.stop && !provider.stop.signal.aborted && [401, 402, 403, 404].includes(response.status)) {
+      console.error(`OpenRouter 回傳 HTTP ${response.status}，本次執行不再使用 OpenRouter。`);
+      provider.stop.abort();
+    }
     await response.body?.cancel();
     if (attempt === 4 || (response.status !== 429 && response.status < 500)) {
       throw new RequestError(`Decisions 回傳 HTTP ${response.status}`);
     }
-    await sleep(waitTime(response, attempt), undefined, { signal });
+    await providerSleep(provider, waitTime(response, attempt), signal);
+  }
+}
+
+function readUsage(usage) {
+  const result = {};
+  if (Number.isSafeInteger(usage?.input_tokens) && usage.input_tokens >= 0) {
+    result.input_tokens = usage.input_tokens;
+    const { cached_tokens = 0, cache_write_tokens = 0 } = usage.input_tokens_details ?? {};
+    result.input_tokens_details = {
+      cached_tokens: Number.isSafeInteger(cached_tokens) && cached_tokens >= 0 ? cached_tokens : 0,
+      cache_write_tokens: Number.isSafeInteger(cache_write_tokens) && cache_write_tokens >= 0 ? cache_write_tokens : 0,
+    };
+  }
+  if (Number.isFinite(usage?.cost) && usage.cost >= 0) result.cost = usage.cost;
+  return Object.keys(result).length ? result : undefined;
+}
+
+function modelName(value) {
+  return typeof value === 'string' && /^[\w./:+-]+$/.test(value);
+}
+
+async function decide(provider, context, evidence, imageUrl) {
+  const { signal, common, choices, choiceIds, criteria } = context;
+  const router = provider.name === 'openrouter';
+  const report = { provider: null, model: null, status: 'error' };
+  try {
+    const result = await postDecision(provider, router ? {
+      model: provider.model,
+      state: [common, evidence, { type: 'image_url', image_url: { url: imageUrl } }],
+      questions: { category: { type: 'choice', instructions: QUESTION, criteria } },
+    } : {
+      model: provider.model,
+      input: [{ role: 'user', content: [
+        { type: 'input_text', text: common, prompt_cache_breakpoint: { mode: 'explicit' } },
+        { type: 'input_text', text: evidence },
+        { type: 'input_image', image_url: imageUrl },
+      ] }],
+      prompt_cache_options: { mode: 'explicit' },
+      questions: [{ type: 'choice', name: 'category', instructions: QUESTION, choices }],
+    }, signal, report);
+    if (modelName(result?.model) && result.model !== provider.key) report.model = result.model;
+    report.usage = readUsage(result?.usage);
+    const answer = router ? result?.answers?.category
+      : Array.isArray(result?.answers) ? result.answers.find(answer => answer?.name === 'category') : null;
+    if (answer?.type === 'refusal') return { ...report, status: 'refusal' };
+    const raw = answer?.probabilities;
+    const entries = router && raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? Object.entries(raw).map(([value, probability]) => ({ value, probability }))
+      : !router && Array.isArray(raw) ? raw : null;
+    if (!report.model || answer?.type !== 'choice' || !choiceIds.has(answer.choice) || !probability(answer.confidence)
+      || !entries?.some(entry => entry?.value === answer.choice && probability(entry.probability))
+      || entries.some(entry => !choiceIds.has(entry?.value) || !probability(entry.probability))) {
+      throw new RequestError('Decisions 未回傳有效的類別判斷');
+    }
+    const probabilities = entries.sort((a, b) => b.probability - a.probability)
+      .slice(0, 3).map(({ value, probability }) => ({ value, probability }));
+    return { ...report, choice: answer.choice, confidence: answer.confidence, probabilities, status: 'ok' };
+  } catch (error) {
+    signal.throwIfAborted();
+    return { ...report, error: error instanceof RequestError ? error.message : '無法完成判斷' };
   }
 }
 
 async function classify(asset, context) {
-  const { server, url, key, signal, common, question, choiceIds } = context;
+  const { server, signal, providers } = context;
   const record = {
     path: asset.path, mtime: asset.mtime, suggested: asset.suggestion.category,
-    suggestion_at: asset.suggestion.at, choice: null, confidence: null, probabilities: [],
+    suggestion_at: asset.suggestion.at, provider: null, model: null, choice: null, confidence: null, probabilities: [],
   };
   if (!RASTER.has(asset.ext)) return { ...record, status: 'skipped' };
   try {
@@ -224,37 +380,19 @@ async function classify(asset, context) {
       throw new RequestError('縮圖不是 WebP、JPEG 或 PNG');
     }
     const imageUrl = `data:${mime};base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`;
-    const result = await postDecision(url, key, {
-      model: MODEL,
-      input: [{ role: 'user', content: [
-        common,
-        { type: 'input_text', text: `素材：${JSON.stringify({ path: asset.path, name: asset.name })}` },
-        { type: 'input_image', image_url: imageUrl },
-      ] }],
-      prompt_cache_options: { mode: 'explicit' },
-      questions: [question],
-    }, signal);
-    if (Number.isSafeInteger(result?.usage?.input_tokens) && result.usage.input_tokens >= 0) {
-      record.usage = {
-        input_tokens: result.usage.input_tokens,
-        input_tokens_details: {
-          cached_tokens: result.usage.input_tokens_details?.cached_tokens ?? 0,
-          cache_write_tokens: result.usage.input_tokens_details?.cache_write_tokens ?? 0,
-        },
-      };
+    const evidence = `素材：${JSON.stringify({ path: asset.path, name: asset.name })}`;
+    const attempts = [];
+    let outcome;
+    for (const provider of providers) {
+      if (provider.stop?.signal.aborted) continue;
+      const result = await decide(provider, context, evidence, imageUrl);
+      if (!result.provider) continue;
+      if (outcome) attempts.push(outcome);
+      outcome = result;
+      if (result.status === 'ok') break;
     }
-    const answer = result?.answers?.find(answer => answer?.name === question.name);
-    if (answer?.type === 'refusal') return { ...record, status: 'refusal' };
-    if (answer?.type !== 'choice' || !choiceIds.has(answer.choice) || !probability(answer.confidence)
-      || !Array.isArray(answer.probabilities)) {
-      throw new RequestError('Decisions 未回傳有效的類別判斷');
-    }
-    const probabilities = answer.probabilities
-      .filter(entry => choiceIds.has(entry?.value) && probability(entry.probability))
-      .sort((a, b) => b.probability - a.probability)
-      .slice(0, 3)
-      .map(({ value, probability }) => ({ value, probability }));
-    return { ...record, choice: answer.choice, confidence: answer.confidence, probabilities, status: 'ok' };
+    return outcome ? { ...record, ...outcome, ...(attempts.length && { fallback_from: attempts }) }
+      : { ...record, status: 'error', error: '本次執行已停用 OpenRouter，沒有可用的備援' };
   } catch (error) {
     signal.throwIfAborted();
     return { ...record, status: 'error', error: error instanceof RequestError ? error.message : '無法完成判斷' };
@@ -269,9 +407,10 @@ function planAction(row, threshold) {
 }
 
 async function run(opts) {
-  const server = httpUrl(opts.server, 'server');
+  const server = httpUrl(opts.server, '--server');
   const limit = opts.limit === undefined ? Infinity : positiveInt(opts.limit, 'limit');
   const concurrency = positiveInt(opts.concurrency, 'concurrency');
+  const settings = loadSettings(opts.settings);
   const paths = opts.paths ? new Set(readFileSync(opts.paths, 'utf8').split(/\r?\n/).filter(Boolean)) : null;
   const existing = optionalFile(opts.out) ?? '';
   const previous = readResults(existing);
@@ -280,12 +419,13 @@ async function run(opts) {
   const stop = () => controller.abort();
   process.on('SIGINT', stop);
   let fd;
-  const stats = { done: 0, ok: 0, refusal: 0, skipped: 0, error: 0, compared: 0, agreed: 0, accept: 0, tokens: 0, cached: 0 };
+  const stats = { done: 0, ok: 0, refusal: 0, skipped: 0, error: 0, compared: 0, agreed: 0, accept: 0,
+    openrouter: 0, openai: 0, cost: 0, tokens: 0, cached: 0 };
   let count = 0;
   let resumed = 0;
   function progress(label) {
     const agreement = stats.compared ? `${(100 * stats.agreed / stats.compared).toFixed(1)}%` : '—';
-    console.log(`${label} ${stats.done}/${count} 筆；成功 ${stats.ok}、拒答 ${stats.refusal}、跳過 ${stats.skipped}、錯誤 ${stats.error}；一致率 ${agreement}（${stats.agreed}/${stats.compared}），達自動接受門檻 ${stats.accept}；估計 US$${(stats.tokens * PRICE).toFixed(6)}（未折抵快取，共 ${stats.tokens} 輸入 token，命中快取 ${stats.cached}）；已略過既有結果 ${resumed} 筆`);
+    console.log(`${label} ${stats.done}/${count} 筆；成功 ${stats.ok}、拒答 ${stats.refusal}、跳過 ${stats.skipped}、錯誤 ${stats.error}；OpenRouter ${stats.openrouter} 筆、OpenAI ${stats.openai} 筆；一致率 ${agreement}（${stats.agreed}/${stats.compared}），達自動接受門檻 ${stats.accept}；費用約 US$${stats.cost.toFixed(6)}（${stats.tokens} 輸入 token，命中快取 ${stats.cached}）；已略過既有結果 ${resumed} 筆`);
   }
   try {
     const selected = await pendingAssets(server, signal, paths, limit);
@@ -294,13 +434,12 @@ async function run(opts) {
     resumed = selected.length - count;
     const context = { server, signal };
     if (assets.some(asset => RASTER.has(asset.ext))) {
-      context.url = decisionUrl(opts['api-base']);
-      context.key = apiKey(opts['key-file']);
+      context.providers = configuredProviders(settings, signal);
       const data = await responseJson(await checkedResponse(new URL('/api/taxonomy', server), signal), '素材類別');
-      const choices = choiceList(data.assets);
-      context.choiceIds = new Set(choices.map(choice => choice.value));
-      context.question = { type: 'choice', name: 'category', instructions: '依素材用途與主體選擇一個最合適的類別。', choices };
-      context.common = { type: 'input_text', text: sharedPrompt(opts.guide), prompt_cache_breakpoint: { mode: 'explicit' } };
+      context.choices = choiceList(data.assets);
+      context.choiceIds = new Set(context.choices.map(choice => choice.value));
+      context.criteria = Object.fromEntries(context.choices.map(({ value, description }) => [value, description]));
+      context.common = sharedPrompt(opts.guide);
     }
     fd = openSync(opts.out, 'a');
     if (existing && !existing.endsWith('\n') && assets.length) appendFileSync(fd, '\n');
@@ -311,8 +450,14 @@ async function run(opts) {
         appendFileSync(fd, `${JSON.stringify(row)}\n`);
         stats.done++;
         stats[row.status]++;
-        stats.tokens += row.usage?.input_tokens ?? 0;
-        stats.cached += row.usage?.input_tokens_details.cached_tokens ?? 0;
+        if (row.provider) stats[row.provider]++;
+        for (const call of [row, ...(row.fallback_from ?? [])]) {
+          if (!call?.usage) continue;
+          const tokens = call.usage.input_tokens ?? 0;
+          stats.tokens += tokens;
+          stats.cached += call.usage.input_tokens_details?.cached_tokens ?? 0;
+          stats.cost += call.usage.cost ?? (call.provider === 'openai' ? tokens * PRICE : 0);
+        }
         if (row.status === 'ok' && row.choice !== UNCLEAR && row.suggested !== null) {
           stats.compared++;
           if (row.choice === row.suggested) stats.agreed++;
@@ -364,6 +509,14 @@ function cli(args, input, allowed = [0]) {
   return JSON.parse(result.stdout);
 }
 
+function submitter(row) {
+  if (row.provider === undefined) return `${DEFAULT_OPENAI.api}:${DEFAULT_OPENAI.model}`;
+  if (!['openrouter', 'openai'].includes(row.provider) || !modelName(row.model)) {
+    throw new Error(`結果缺少有效的供應商或模型：${JSON.stringify(row.path)}`);
+  }
+  return `${row.provider}:${row.model}`;
+}
+
 function apply(opts) {
   const rows = readResults(readFileSync(opts.results, 'utf8'));
   const repo = resolve(opts.repo);
@@ -376,6 +529,13 @@ function apply(opts) {
     const reason = proposed === 'keep' ? '未達門檻、無法判斷或未成功判斷' : checkCurrent(row, catalog, repo);
     const action = reason ? 'keep' : proposed;
     plan[action].push({ ...row, action, outcome: reason ? 'unchanged' : 'not_run', ...(reason && { reason }) });
+  }
+  const submissions = new Map();
+  for (const row of plan.submit) {
+    const by = submitter(row);
+    row.by = by;
+    if (!submissions.has(by)) submissions.set(by, []);
+    submissions.get(by).push(row);
   }
   console.log(`${opts.yes ? '套用計畫' : '預覽（不寫入）'}：接受 ${plan.accept.length} 筆、重送人工審閱 ${plan.submit.length} 筆、維持原樣 ${plan.keep.length} 筆`);
   for (const row of plan.accept) console.log(`接受 ${JSON.stringify(row.path)} → ${row.choice}`);
@@ -417,11 +577,10 @@ function apply(opts) {
       const skipped = new Map(item.skipped.map(({ path, reason }) => [path, reason]));
       return new Map(plan.accept.filter(row => !accepted.has(row.path)).map(row => [row.path, skipped.get(row.path) ?? 'CLI 未回報已接受']));
     });
-    writeGroup(plan.submit, 'submitted', () => {
-      const items = plan.submit.map(row => {
+    for (const [by, rows] of submissions) writeGroup(rows, 'submitted', () => {
+      const items = rows.map(row => {
         const current = catalog.assets[row.path].suggestion;
-        // Pilot: on disagreements the judge was confidently wrong as often as right (e.g. build-menu icons read as buildings),
-        // so keep the original category and only flag it; the judge's pick fills in only when there was none.
+        // A disagreement flags the original proposal for review; it does not replace an existing category.
         const opinion = `決策模型認為是 ${row.choice}（信心 ${row.confidence}）`;
         return {
           path: row.path, category: current.category ?? row.choice, confidence: 0.5,
@@ -429,7 +588,7 @@ function apply(opts) {
           tags: current.tags, needs_vision: current.needs_vision,
         };
       });
-      const result = cli(['classify', 'submit', ...flags, '--by', `openai:${MODEL}`, '--', repo], JSON.stringify({ items }), [0, 2]);
+      const result = cli(['classify', 'submit', ...flags, '--by', by, '--', repo], JSON.stringify({ items }), [0, 2]);
       const rejected = new Map(result.rejected.map(({ path, error }) => [path, error]));
       if (result.written !== items.length - rejected.size) throw new Error('重送筆數與 CLI 回報不符');
       return rejected;
