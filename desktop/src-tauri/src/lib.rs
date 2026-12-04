@@ -25,6 +25,38 @@ use tauri_plugin_dialog::DialogExt;
 
 const MAIN_WINDOW: &str = "main";
 
+/// GTK3 has no fractional scaling on Wayland: at 125 % it paints the webview at 200 % and the compositor
+/// shrinks every frame, which measured 38 fps instead of 60 while scrolling and makes sticky areas flicker.
+/// Through XWayland the webview paints at the real pixel size; `desktop_zoom` restores the 125 % look.
+#[cfg(target_os = "linux")]
+fn prefer_xwayland() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("GDK_BACKEND").is_none() {
+        // SAFETY: called first in `run`, before any other thread exists.
+        unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+    }
+}
+
+/// Desktop scale the toolkit does not apply itself: Xft.dpi / 96 divided by GTK's integer device scale
+/// (1.25 on a 125 % KDE display). 1.0 when unknown.
+#[cfg(target_os = "linux")]
+fn desktop_zoom() -> f64 {
+    use gtk::prelude::*;
+    let dpi = gtk::Settings::default().map_or(-1, |s| s.property::<i32>("gtk-xft-dpi"));
+    let device = gtk::gdk::Display::default()
+        .and_then(|d| d.primary_monitor().or_else(|| d.monitor(0)))
+        .map_or(1, |m| m.scale_factor().max(1));
+    if dpi <= 0 {
+        return 1.0;
+    }
+    let zoom = f64::from(dpi) / 1024.0 / 96.0 / f64::from(device);
+    ((zoom * 100.0).round() / 100.0).clamp(1.0, 3.0)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn desktop_zoom() -> f64 {
+    1.0
+}
+
 #[derive(Clone, Debug, Serialize)]
 struct OfflineNotice {
     profile: ProjectProfile,
@@ -667,6 +699,8 @@ fn desktop_show_launcher(
 }
 
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    prefer_xwayland();
     let runtime = DesktopRuntime::new();
     let initial_prefs = runtime.state.lock().unwrap().prefs.clone();
     let active_port_for_nav = runtime.active_port.clone();
@@ -743,6 +777,7 @@ pub fn run() {
         .setup(move |app| {
             let init_script = build_init_script(&initial_prefs);
             let nav_port = active_port_for_nav.clone();
+            let zoom = desktop_zoom();
 
             let window = WebviewWindowBuilder::new(
                 app,
@@ -750,8 +785,8 @@ pub fn run() {
                 WebviewUrl::App("index.html".into()),
             )
             .title("Repograph — 開啟專案")
-            .inner_size(1400.0, 900.0)
-            .min_inner_size(960.0, 640.0)
+            .inner_size(1400.0 * zoom, 900.0 * zoom)
+            .min_inner_size(960.0 * zoom, 640.0 * zoom)
             .initialization_script(&init_script)
             .on_navigation(move |url| {
                 let allowed_port = nav_port.load(Ordering::Acquire);
@@ -764,6 +799,9 @@ pub fn run() {
                 false
             })
             .build()?;
+            if zoom > 1.0 {
+                window.set_zoom(zoom)?;
+            }
 
             let app_for_close = app.handle().clone();
             window.on_window_event(move |event| {

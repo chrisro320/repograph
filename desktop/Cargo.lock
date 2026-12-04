@@ -3181,6 +3181,7 @@ dependencies = [
 name = "repograph-desktop"
 version = "0.1.0"
 dependencies = [
+ "gtk",
  "repograph-desktop-core",
  "serde",
  "serde_json",
