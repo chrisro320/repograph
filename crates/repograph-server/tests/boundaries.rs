@@ -81,10 +81,9 @@ fn serving_a_worktree_subdirectory_disables_all_git_endpoints() {
             let e = req(addr, "GET", &format!("/api/git/{path}"), Value::Null, 501).await;
             assert_eq!(e["error"]["code"], "git_unavailable");
         }
-        assert_eq!(
-            req(addr, "GET", "/api/meta", Value::Null, 200).await["git_available"],
-            false
-        );
+        let meta = req(addr, "GET", "/api/meta", Value::Null, 200).await;
+        assert_eq!(meta["git_available"], false);
+        assert_eq!(meta["project_name"], meta["repo_name"]);
         assert_eq!(
             send(addr, "GET", "/api/file?path=same.txt", "", "")
                 .await

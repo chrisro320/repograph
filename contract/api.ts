@@ -57,7 +57,8 @@ export type JobState = "pending" | "running" | "ready" | "error";
 export interface Meta {
   version: string;
   repo_root: string; // absolute path on disk
-  repo_name: string;
+  repo_name: string; // directory name
+  project_name: string; // config `[project].name`, else repo_name — the name shown to people (window titles, recent list)
   read_only: boolean;
   config_source: ConfigSource;
   config_path: string | null; // absolute; null when inferred

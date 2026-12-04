@@ -22,7 +22,7 @@ function requests<T>() {
 }
 
 function meta(scan: JobState, hygiene: JobState, version = scan === 'ready' ? 1 : 0): Meta {
-  return { version: '1', repo_root: '/project', repo_name: 'project', read_only: false, config_source: 'inferred',
+  return { version: '1', repo_root: '/project', repo_name: 'project', project_name: 'project', read_only: false, config_source: 'inferred',
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: false, packs: [], review_fields: [], reference_patterns: [],
     scan: { state: scan, version, carried: 0, files: 0, bytes: 0, duration_ms: null, error: null },
     hygiene: { state: hygiene, done: 0, total: 1, error: hygiene === 'error' ? '無法雜湊' : null } };

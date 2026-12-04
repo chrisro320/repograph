@@ -56,7 +56,7 @@ export function meta(signal?: AbortSignal): Meta {
   const completed = previousVersion + Number(ready);
   const root = nodes.get('')!;
   return {
-    ...paths, ...configuredMeta, version: '0.1.0', repo_name: project.name, read_only: readOnly,
+    ...paths, ...configuredMeta, version: '0.1.0', repo_name: project.name, project_name: project.name, read_only: readOnly,
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: true,
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
       bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, error: null },

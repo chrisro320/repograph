@@ -19,6 +19,7 @@ fn actual_loopback_server_enforces_access_and_exposes_directory_evidence() {
     let dir = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     let root = dir.path();
+    fs::write(root.join("repograph.toml"), "[project]\nname = 'Art book'\n").unwrap();
     fs::create_dir(root.join("art")).unwrap();
     fs::write(root.join("art/a.png"), "tile").unwrap();
     fs::write(root.join("guide.md"), "[folder](art/)").unwrap();
@@ -42,10 +43,9 @@ fn actual_loopback_server_enforces_access_and_exposes_directory_evidence() {
             );
             let (s, b) = request(addr, "GET", "/api/meta", &host).await;
             assert_eq!(s, 200);
-            assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&b).unwrap()["read_only"],
-                true
-            );
+            let meta: serde_json::Value = serde_json::from_str(&b).unwrap();
+            assert_eq!(meta["read_only"], true);
+            assert_eq!(meta["project_name"], "Art book");
             for path in ["..%2Fother", "%2Fetc%2Fpasswd", "escape%2Ffile"] {
                 assert_eq!(
                     request(addr, "GET", &format!("/api/refs?path={path}"), &host)

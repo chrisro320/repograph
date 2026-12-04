@@ -39,7 +39,7 @@ for (const change of ['scan', 'completed scan', 'hygiene', 'catalog write', 'ext
     const controller = new AbortController(); let revision = 'before', scan: JobState = 'ready', hygiene: JobState = 'running';
     let inFlight: AbortSignal | undefined, submissions = 0, version = 1;
     const state = createApiState({ ...http,
-      meta: async (): Promise<Meta> => ({ version: '1', repo_name: 'test', repo_root: '/test', read_only: false,
+      meta: async (): Promise<Meta> => ({ version: '1', repo_name: 'test', project_name: 'test', repo_root: '/test', read_only: false,
         catalog_path: '/catalog', config_path: null, config_source: 'inferred', cache_dir: '/cache', catalog_writable: true,
         taxonomy_editable: false, judge: false,
         git_available: false, scan: { state: scan, version, carried: 0, files: 121, bytes: 121, duration_ms: null, error: null },

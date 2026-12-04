@@ -56,6 +56,7 @@ pub(crate) struct App(pub(crate) Arc<Inner>);
 pub(crate) struct Inner {
     root: PathBuf,
     name: String,
+    initial_project_name: Option<String>,
     external: Option<PathBuf>,
     config_source: ConfigSource,
     config_path: Option<PathBuf>,
@@ -137,6 +138,8 @@ impl App {
             judge: crate::judge::Judge::new(judge)?,
             taxonomy_gate: Default::default(),
             root,
+            initial_project_name: (settings.config.project.name != name)
+                .then(|| settings.config.project.name.clone()),
             name,
             external: config.map(Path::to_owned),
             config_source: settings.source,
@@ -375,6 +378,10 @@ impl App {
     }
     fn meta_for(&self, phase: Phase) -> Response {
         let idx = phase.index.as_deref();
+        let project_name = idx.map_or_else(
+            || self.0.initial_project_name.as_deref().unwrap_or(&self.0.name),
+            |i| i.repo.settings.config.project.name.as_str(),
+        );
         let customization = idx.map_or(&self.0.initial_customization, |i| &i.customization);
         let hygiene = idx
             .map(|x| x.hygiene.snapshot().progress)
@@ -382,6 +389,7 @@ impl App {
         let writable = self.catalog_writable() && idx.is_none_or(|i| self.catalog(i).is_ok());
         ok(
             &json!({"version":env!("CARGO_PKG_VERSION"),"repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,
+          "project_name":if project_name.trim().is_empty() { &self.0.name } else { project_name.trim() },
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.enabled(),

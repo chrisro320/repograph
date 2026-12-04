@@ -17,7 +17,7 @@ const asset: AssetItem = { path, name: 'test.png', kind: 'image', ext: 'png', si
   width: null, height: null, zone: null, status: 'unreviewed', content_changed: false, category: null, tags: [], cleanup: null,
   inbound: 0, dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null, set: null };
 function meta(scan: JobState, hygiene: JobState, version = 1): Meta {
-  return { version: '1', repo_root: '/test', repo_name: 'test', read_only: false, config_source: 'inferred',
+  return { version: '1', repo_root: '/test', repo_name: 'test', project_name: 'test', read_only: false, config_source: 'inferred',
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: true, packs: [], review_fields: [], reference_patterns: [],
     scan: { state: scan, version, carried: 0, files: 1, bytes: 1, duration_ms: null, error: null }, hygiene: { state: hygiene, done: 0, total: 1, error: null } };
 }

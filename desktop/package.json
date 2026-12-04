@@ -1,0 +1,41 @@
+{
+  "name": "repograph-desktop",
+  "productName": "Repograph",
+  "desktopName": "Repograph.desktop",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Repograph 本機專案素材與文件典藏圖錄",
+  "author": "Repograph contributors",
+  "homepage": "file:///opt/Repograph/resources/README.md",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "deb": "electron-builder --linux deb --publish never"
+  },
+  "devDependencies": {
+    "electron": "43.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.repograph.desktop",
+    "files": ["*.cjs", "launcher/**", "icons/icon.png"],
+    "extraResources": [
+      { "from": "../target/release/repograph", "to": "repograph" },
+      { "from": "README.md", "to": "README.md" }
+    ],
+    "linux": {
+      "target": "deb",
+      "executableName": "repograph-desktop",
+      "syncDesktopName": true,
+      "icon": "icons/icon.png",
+      "category": "Development;Graphics;Utility",
+      "desktop": { "entry": { "StartupNotify": "true" } }
+    },
+    "deb": {
+      "packageName": "repograph",
+      "maintainer": "Repograph contributors",
+      "fpm": ["--category", "devel"]
+    }
+  }
+}

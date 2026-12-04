@@ -1,4 +1,4 @@
-const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI_INTERNALS__?.invoke;
+const desktop = window.repographLauncher;
 
 const els = {
   returnActiveBtn: document.getElementById('return-active-btn'),
@@ -204,7 +204,7 @@ function renderRecent(state) {
     removeBtn.addEventListener('click', async (event) => {
       event.stopPropagation();
       if (busy) return;
-      await invoke('desktop_remove_recent', { id: profile.id });
+      await desktop.removeRecent(profile.id);
       await refreshState();
     });
 
@@ -231,9 +231,7 @@ function renderState(state) {
 }
 
 async function refreshState() {
-  if (!invoke) return;
-  const state = await invoke('desktop_get_launcher_state', {});
-  renderState(state);
+  renderState(await desktop.getState());
 }
 
 async function openRecentProfile(id) {
@@ -241,9 +239,9 @@ async function openRecentProfile(id) {
   showError('');
   setBusy(true, '正在開啟專案並啟動本機服務…');
   try {
-    const result = await invoke('desktop_open_recent', { id });
+    const result = await desktop.openRecent(id);
     if (result && result.status === 'offline') {
-      renderOffline(result);
+      await refreshState();
       setBusy(false, '');
     }
   } catch (err) {
@@ -267,22 +265,7 @@ els.openForm.addEventListener('submit', async (event) => {
   showError('');
   setBusy(true, '正在啟動專案服務，完成後會自動切換畫面…');
   try {
-    if (relocatingProfileId) {
-      await invoke('desktop_relocate_and_open', {
-        id: relocatingProfileId,
-        root,
-        config,
-        catalog,
-        readOnly,
-      });
-    } else {
-      await invoke('desktop_open_project', {
-        root,
-        config,
-        catalog,
-        readOnly,
-      });
-    }
+    await desktop.openProject({ root, config, catalog, read_only: readOnly }, relocatingProfileId);
   } catch (err) {
     showError(String(err));
     setBusy(false, '');
@@ -290,10 +273,7 @@ els.openForm.addEventListener('submit', async (event) => {
 });
 
 els.pickRootBtn.addEventListener('click', async () => {
-  const picked = await invoke('desktop_pick_folder', {
-    title: '選擇 Repograph 專案資料夾',
-    initialPath: els.rootInput.value.trim() || null,
-  });
+  const picked = await desktop.pickPath('root', els.rootInput.value.trim());
   if (picked) {
     els.rootInput.value = picked;
     showError('');
@@ -301,12 +281,7 @@ els.pickRootBtn.addEventListener('click', async () => {
 });
 
 els.pickConfigBtn.addEventListener('click', async () => {
-  const picked = await invoke('desktop_pick_file', {
-    title: '選擇外部設定檔（repograph.toml）',
-    filterName: 'TOML 設定檔',
-    extensions: ['toml'],
-    initialPath: els.configInput.value.trim() || els.rootInput.value.trim() || null,
-  });
+  const picked = await desktop.pickPath('config', els.configInput.value.trim() || els.rootInput.value.trim());
   if (picked) {
     els.configInput.value = picked;
     els.advancedSettings.open = true;
@@ -318,12 +293,7 @@ els.clearConfigBtn.addEventListener('click', () => {
 });
 
 els.pickCatalogBtn.addEventListener('click', async () => {
-  const picked = await invoke('desktop_pick_file', {
-    title: '選擇外部清冊檔（catalog.json）',
-    filterName: 'JSON 清冊檔',
-    extensions: ['json'],
-    initialPath: els.catalogInput.value.trim() || els.rootInput.value.trim() || null,
-  });
+  const picked = await desktop.pickPath('catalog', els.catalogInput.value.trim() || els.rootInput.value.trim());
   if (picked) {
     els.catalogInput.value = picked;
     els.advancedSettings.open = true;
@@ -343,7 +313,7 @@ els.relocateBtn.addEventListener('click', () => {
 els.openOtherBtn.addEventListener('click', async () => {
   exitRelocateMode();
   els.offlinePanel.classList.add('hidden');
-  await invoke('desktop_clear_offline', {});
+  await desktop.clearOffline();
   els.rootInput.focus();
 });
 
@@ -353,13 +323,13 @@ els.cancelRelocateBtn.addEventListener('click', () => {
 
 els.returnActiveBtn.addEventListener('click', async () => {
   if (busy) return;
-  await invoke('desktop_return_to_active', {});
+  await desktop.returnToActive();
 });
 
 els.themeToggleBtn.addEventListener('click', async () => {
   const next = document.documentElement.dataset.theme === 'stone' ? 'paper' : 'stone';
   applyTheme(next);
-  await invoke('desktop_set_pref', { key: 'repograph.theme', value: next });
+  await desktop.setTheme(next);
 });
 
 refreshState().catch((err) => showError(String(err)));
