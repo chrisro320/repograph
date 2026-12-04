@@ -367,6 +367,55 @@ export interface JudgeJob {
   error: string | null;
 }
 
+// ───────────────────────── 判讀工具 ─────────────────────────
+// The only executable registry is ~/.config/repograph/tools.toml. IDs are opaque, never paths or commands.
+/** GET /api/tools; IDs are local registration names, not data from the open repository. */
+export interface JudgeToolList {
+  tools: string[];
+  read_only: boolean;
+}
+
+/** GET /api/tools/{id} / CLI `describe`. Only advertise commands the tool actually implements. */
+export interface JudgeToolDescription {
+  name: string;
+  version: string;
+  capabilities: ("settings" | "list_models" | "test_connection" | "judge_set")[];
+  settings_schema: { model_order: "ordered_model_ids" } | null;
+}
+
+export interface JudgeModel {
+  id: string;
+  label: string;
+  api: string;
+  is_free: boolean;
+  modalities: string[];
+  note: string | null;
+}
+
+/** GET /api/tools/{id}/models / CLI `models`. A local-only list still includes the configured models. */
+export interface JudgeModels {
+  models: JudgeModel[];
+  catalog_status: "complete" | "local_only";
+}
+
+/** GET or PUT /api/tools/{id}/config / CLI `config get|set`. Status is for the saved primary model. */
+export interface JudgeToolConfig {
+  model_order: string[];
+  key_status: "configured" | "missing";
+}
+
+/** Only model IDs are writable. Reject a stale order rather than overwriting another save or undo. */
+export interface JudgeToolUpdate {
+  model_order: string[];
+  expected_order: string[];
+}
+
+/** POST /api/tools/{id}/test: tests only the saved primary using a built-in image, not repository assets.
+ * CLI `test --image <path>`; on failure the server translates known tool error codes, never stderr. */
+export interface JudgeConnection {
+  ok: true;
+}
+
 // ───────────────────────── assets & catalog ─────────────────────────
 
 /** GET /api/assets — paged media list. */
@@ -549,6 +598,7 @@ interface ClassifiedDoc extends FileClassification {
 }
 
 export interface DocSummary extends ClassifiedDoc {
+  excerpt: string; // first readable paragraph, shortened in the index; empty when the file has no prose
   zone: string | null;
   size: number;
   mtime: string;

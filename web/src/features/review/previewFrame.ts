@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fileUrl } from '../../api';
+import { useMeta } from '../../api/hooks';
+import { modelThumbnailKey, subscribeModelThumbnail } from '../../shared/modelThumbnailCache';
 import type { Snapshot } from './catalog';
 
 interface DecodedOriginal {
@@ -23,25 +25,35 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
   const [previous, setPrevious] = useState<PreviewFrame | null>(null);
   const [decoded, setDecoded] = useState<DecodedOriginal | null>(null);
   const asset = expanded ? snapshot?.asset : undefined;
-  const source = asset?.kind === 'image' ? fileUrl(asset.path, asset.mtime) : null;
+  const { meta } = useMeta();
+  const modelPath = asset?.kind === 'model' && asset.ext === 'glb' ? asset.path : null;
+  const source = asset?.kind === 'image' ? fileUrl(asset.path, asset.mtime)
+    : modelPath && meta && asset ? modelThumbnailKey(meta.repo_root, modelPath, asset.mtime, asset.size) : null;
   useEffect(() => {
     if (!source || source === decoded?.src) return;
     const image = new Image();
     let pending = true;
-    image.src = source;
+    // A decoded model poster holds the canvas until the interactive viewer paints its first frame.
     const finish = (image: HTMLImageElement | null) => {
       if (!pending) return;
       pending = false;
       setDecoded({ src: source, image });
     };
-    void image.decode().then(() => finish(image), () => finish(null));
+    const decode = (url: string | null) => {
+      if (!url) { finish(null); return; }
+      image.src = url;
+      void image.decode().then(() => finish(image), () => finish(null));
+    };
+    const release = modelPath ? subscribeModelThumbnail(source, modelPath, decode) : undefined;
+    if (!modelPath) decode(source);
     return () => {
+      release?.();
       if (pending) {
         pending = false;
         image.removeAttribute('src');
       }
     };
-  }, [source, decoded?.src]);
+  }, [source, modelPath, decoded?.src]);
   // Keep the old image with its own snapshot until both parts of the new frame are ready.
   const frame = expanded ? selectPreviewFrame(previous, snapshot, source, decoded) : null;
   if (frame !== previous) setPrevious(frame);

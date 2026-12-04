@@ -2,9 +2,33 @@
 
 這支外部工具請決策模型獨立複核 Repograph 的待確認素材建議。需要 Node.js 22 以上或 Bun，不需安裝套件。`run` 只讀 Repograph，將**縮圖、相對路徑、檔名及分類指引**送到設定的供應商，不會送出原建議。請先確認可將素材及檔名交給這些服務。`apply` 不連外，只透過 `target/release/repograph` 寫入指定清冊，不改素材原檔。
 
+## 在設定頁調整
+
+把工具登記在**使用者本機**的 `~/.config/repograph/tools.toml`，不是專案的 `repograph.toml` 或 pack。每個工具使用一個獨立名稱（英數、`_`、`-`），`path` 必須是可直接執行的絕對路徑；不接受 shell 指令或引數。以下的路徑請換成實際位置：
+
+```toml
+[tools.decisions]
+path = "/absolute/path/to/repograph/runners/decisions/judge.mjs"
+timeout_ms = 15000
+```
+
+開啟頂部「設定」：把主要模型排第一，其後依序備援。可拖曳或聚焦模型列後按 ↑、↓；「新增模型」可搜尋名稱、供應商與免費／付費。儲存後下一次判讀就會套用，也可按「復原」或 Ctrl／⌘ Z 回到上次順序。只有本機工具讀取金鑰；畫面只顯示**已儲存的主要模型**是否設有金鑰。「測試連線」送一張內建測試圖給該模型，不會使用專案素材、啟用備援或修改清冊。若刻意選了付費主要模型，測試也可能產生費用。
+
+### 工具協定
+
+每次執行一個子命令，stdin 一個 JSON 物件（無參數可傳 `{}`），stdout 一個 JSON 物件。成功結束碼 0；失敗輸出固定代碼，例如 `{"error":"missing_key"}`、`unauthorized`、`rate_limited`、`unreachable`、`invalid_order` 或 `conflict`，結束碼非零。伺服器不轉送工具診斷文字或金鑰。可在下列命令最後加 `--settings FILE` 隔離設定。
+
+| 子命令 | 輸入與輸出 |
+|---|---|
+| `describe` | 回傳名稱、版本、能力清單與 `settings_schema.model_order = "ordered_model_ids"`。 |
+| `models` | `models` 列出 `{id,label,api,is_free,modalities,note}`。保留本機設定與工具已知的模型，並向已設定的 OpenRouter 端點查詢可看圖的判讀模型；目錄請求不送金鑰。離線時 `catalog_status` 為 `local_only`，不影響已知模型的排序。 |
+| `config get` | 回傳 `model_order`（主要 → 備援的模型 ID）與主要模型的 `key_status`（`configured` 或 `missing`）。 |
+| `config set` | stdin 只接受 `model_order` 與選填 `expected_order`（介面必傳，避免覆蓋別人的順序）。至少保留一個模型。回傳格式同 get。儲存前保留一份 `decisions.json.before-settings`，再以原子更名取代設定檔。 |
+| `test --image FILE` | 只測已儲存的主要模型；送出提供的 PNG、JPEG 或 WebP，驗證它能回應圖片選擇題，成功回 `{"ok":true}`。 |
+
 ## 選擇模型與備援
 
-建立 `~/.config/repograph/decisions.json`。沒有此檔時，工具會提示並使用以下內建設定；也可用 `--settings FILE` 指定另一份設定檔：
+設定檔是 `~/.config/repograph/decisions.json`，也可用 `--settings FILE` 指定其他檔案。沒有設定檔時，只啟用內建的免費模型；付費模型須自行加入。以下範例是**明確啟用付費備援**的寫法：
 
 ```json
 {
@@ -16,7 +40,7 @@
 ```
 
 - **換模型**：更改 `model`。可查詢 [OpenRouter 支援圖片輸入的決策模型](https://openrouter.ai/api/v1/models?output_modalities=decisions&input_modalities=image)。`api` 選擇請求格式，目前支援 `openrouter`（`/api/alpha/decisions`）與 `openai`（`/v1/decisions`）。
-- **換順序或關閉備援**：`providers` 第一筆優先，其餘依序備援。只留一筆就不使用備援。請求失敗、拒答或回答格式無效才換下一個供應商；`unclear`、不一致及低信心都是有效回答，不會換模型。OpenRouter 回傳 401、402、403 或 404 時，本次執行不再送出 OpenRouter 請求。
+- **換順序或關閉備援**：未設定 `model_order` 時，沿用 `providers` 原順序。從設定頁儲存後以 `model_order` 為準（ID 為 `api:model`）；`providers` 保留各模型的連線資料。只選一個模型就不使用備援。請求失敗、拒答或回答格式無效才試下一個；`unclear`、不一致及低信心都是有效回答，不會換模型。OpenRouter 回傳 401、402、403 或 404 時，本次執行會停用該模型設定；同供應商的其他備援仍依順序嘗試。
 - **調整頻率**：`rpm` 選填，限制該設定項目每分鐘送出幾個請求（含重試），不填就不節流。429 與 5xx 會各按同一次呼叫的退避進度最多重試四次，等待時間為 1、2、4、8 秒起跳；若 `Retry-After` 較長則依提示等待，最多 60 秒。
 - **金鑰**：先讀 `key_file` 中的 `OPENROUTER_API_KEY=…` 或 `OPENAI_API_KEY=…`，找不到才讀同名環境變數。用選填的 `key_env` 可以改變讀取的變數名稱。金鑰檔支援引號、`#` 註解及單行裸金鑰（OpenRouter `sk-or-…`、OpenAI `sk-…`）；建議檔案權限設為 600。`key_file` 支援 `~/`，其餘相對路徑以設定檔所在目錄為準。工具只解析文字，不執行檔案，也不列印金鑰；個別金鑰缺少會提示並跳過，所有設定都沒有金鑰才報錯。
 - **測試端點**：選填的 `base` 支援自訂 HTTP(S) API 網址。請只使用受信任的端點；工具會將該設定的金鑰及素材送給它。

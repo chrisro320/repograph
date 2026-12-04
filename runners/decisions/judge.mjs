@@ -1,22 +1,14 @@
+#!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, constants, copyFileSync, createReadStream, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, parseEnv } from 'node:util';
+import { parseArgs } from 'node:util';
+import { DEFAULT_OPENAI, DEFAULT_SETTINGS, ToolError, apiKey, httpUrl, loadSettings, modelName, optionalFile } from './model-settings.mjs';
+import { toolCommand } from './tool.mjs';
 
-const KEY_DIR = '.config/repograph';
-const DEFAULT_OPENAI = { api: 'openai', model: 'gpt-6-luna', key_file: `~/${KEY_DIR}/openai.env` };
-const DEFAULT_PROVIDERS = [
-  { api: 'openrouter', model: 'perplexity/pplx-decider-v1.3:free', key_file: `~/${KEY_DIR}/openrouter.env`, rpm: 20 },
-  DEFAULT_OPENAI,
-];
-const APIS = {
-  openrouter: { base: 'https://openrouter.ai', endpoint: '/api/alpha', keyEnv: 'OPENROUTER_API_KEY', barePrefix: 'sk-or-' },
-  openai: { base: 'https://api.openai.com', endpoint: '/v1', keyEnv: 'OPENAI_API_KEY', barePrefix: 'sk-' },
-};
 const QUESTION = '依素材用途與主體選擇一個最合適的類別。';
 const SET_ROLES = ['concept', 'render', 'screenshot', 'wireframe', 'image', 'texture', 'reference'];
 const SUBJECT_CHOICES = [
@@ -34,6 +26,7 @@ const PRICE = 0.10 / 1_000_000;
 const RASTER = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tga']);
 const REPOGRAPH = process.env.REPOGRAPH_BIN || fileURLToPath(new URL('../../target/release/repograph', import.meta.url));
 const HELP = `用法：
+  node judge.mjs describe | models | config get | config set | test --image FILE [--settings FILE]
   node judge.mjs run --server URL --out FILE [--limit N] [--paths FILE] [--concurrency 4]
     [--settings FILE] [--threshold 0.8] [--guide FILE]
   node judge.mjs run-sets --server URL --out FILE [--limit N] [--ids FILE] [--concurrency 4]
@@ -53,7 +46,7 @@ class RetryableProviderError extends Error {}
 function options(command, args) {
   const shared = { threshold: { type: 'string', default: '0.8' }, help: { type: 'boolean' } };
   const reading = command === 'run' || command === 'run-sets';
-  const settings = { type: 'string', default: join(homedir(), KEY_DIR, 'decisions.json') };
+  const settings = { type: 'string', default: DEFAULT_SETTINGS };
   const flags = reading ? {
     server: { type: 'string' }, out: { type: 'string' }, limit: { type: 'string' },
     [command === 'run-sets' ? 'ids' : 'paths']: { type: 'string' },
@@ -101,26 +94,6 @@ function probability(value) {
   return Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
-function optionalFile(file) {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
-}
-
-function apiKey(file, name, barePrefix) {
-  try {
-    const text = optionalFile(file) ?? '';
-    const bare = text.trim();
-    const key = bare.startsWith(barePrefix) && !/\s/.test(bare) ? bare : parseEnv(text)[name];
-    return key?.trim() || process.env[name]?.trim();
-  } catch {
-    throw new Error(`無法讀取或解析 ${name} 金鑰檔`);
-  }
-}
-
 function readResults(text, mode = 'assets') {
   const [key, version] = mode === 'sets' || mode === true ? ['id', 'updated_at']
     : mode === 'candidates' ? ['key', 'signature']
@@ -142,85 +115,17 @@ function readResults(text, mode = 'assets') {
   return rows;
 }
 
-function httpUrl(value, label) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`${label} 必須是 HTTP(S) 網址`);
-  }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-    throw new Error(`${label} 必須是無內嵌帳密的 HTTP(S) 網址`);
-  }
-  return url;
-}
-
-function decisionUrl(base, label, prefix) {
-  const url = httpUrl(base, label);
-  const path = url.pathname.replace(/\/+$/, '');
-  if (path.endsWith(`${prefix}/decisions`)) url.pathname = path;
-  else if (path.endsWith(prefix)) url.pathname = `${path}/decisions`;
-  else url.pathname = `${path}${prefix}/decisions`;
-  return url;
-}
-
-function settingsPath(file, base) {
-  return file.startsWith('~/') ? resolve(homedir(), file.slice(2)) : resolve(base, file);
-}
-
-function loadSettings(path) {
-  const file = settingsPath(path, process.cwd());
-  const text = optionalFile(file);
-  let settings;
-  if (text === null) {
-    console.error(`找不到複核設定檔 ${JSON.stringify(file)}，使用內建設定；可建立此檔調整模型與備援。`);
-    settings = { providers: DEFAULT_PROVIDERS };
-  } else {
-    try {
-      settings = JSON.parse(text);
-    } catch {
-      throw new Error('複核設定檔不是有效的 JSON');
-    }
-  }
-  if (!Array.isArray(settings?.providers) || !settings.providers.length) {
-    throw new Error('providers 必須是非空陣列');
-  }
-  return settings.providers.map((config, index) => {
-    const at = `providers[${index}]`;
-    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`${at} 必須是物件`);
-    const { api, model, key_file, key_env, base, rpm, free } = config;
-    if (typeof api !== 'string' || !Object.hasOwn(APIS, api)) throw new Error(`${at}.api 只支援 openrouter、openai`);
-    if (!modelName(model)) throw new Error(`${at}.model 必須是有效的模型名稱`);
-    if (typeof key_file !== 'string' || !key_file.trim() || key_file.includes('\0')) throw new Error(`${at}.key_file 必須是檔案路徑`);
-    if (key_env !== undefined && (typeof key_env !== 'string' || !/^[a-zA-Z_][\w]*$/.test(key_env))) {
-      throw new Error(`${at}.key_env 必須是有效的環境變數名稱`);
-    }
-    if (base !== undefined && typeof base !== 'string') throw new Error(`${at}.base 必須是 HTTP(S) 網址`);
-    if (rpm !== undefined && (!Number.isSafeInteger(rpm) || rpm < 1)) throw new Error(`${at}.rpm 必須是正整數`);
-    if (free !== undefined && typeof free !== 'boolean') throw new Error(`${at}.free 必須是布林值`);
-    const spec = APIS[api];
-    return {
-      at, name: api, model, rpm,
-      free: typeof free === 'boolean' ? free : model.endsWith(':free'),
-      url: decisionUrl(base ?? spec.base, `${at}.base`, spec.endpoint),
-      keyFile: settingsPath(key_file, dirname(file)), keyEnv: key_env ?? spec.keyEnv, barePrefix: spec.barePrefix,
-    };
-  });
-}
-
 function configuredProviders(settings, signal, { freeOnly = false } = {}) {
   const selected = freeOnly ? settings.filter(config => config.free) : settings;
-  const routerDisabled = new AbortController();
-  const routerWaiting = AbortSignal.any([signal, routerDisabled.signal]);
   const providers = [];
   for (const config of selected) {
     const key = apiKey(config.keyFile, config.keyEnv, config.barePrefix);
     if (!key) {
-      console.error(`${config.at}（${config.name}）找不到 ${config.keyEnv} 金鑰，跳過此設定。`);
+      console.error(`${config.at}（${config.name}）找不到金鑰，跳過此設定。`);
       continue;
     }
-    const router = config.name === 'openrouter';
-    providers.push({ ...config, key, next: 0, waiting: router ? routerWaiting : signal, stop: router ? routerDisabled : null });
+    const stop = config.name === 'openrouter' ? new AbortController() : null;
+    providers.push({ ...config, key, next: 0, waiting: stop ? AbortSignal.any([signal, stop.signal]) : signal, stop });
   }
   if (!providers.length) {
     if (freeOnly) {
@@ -337,10 +242,10 @@ async function waitForSlot(provider, signal) {
     }
     await providerSleep(provider, Math.ceil(provider.next - now), signal);
   }
-  throw new RequestError('本次執行已停用 OpenRouter');
+  throw new RequestError('本次執行已停用此模型設定');
 }
 
-async function postDecision(provider, payload, signal, report) {
+async function postDecision(provider, payload, signal, report, retries) {
   const init = {
     method: 'POST',
     headers: { Authorization: `Bearer ${provider.key}`, 'Content-Type': 'application/json' },
@@ -348,16 +253,16 @@ async function postDecision(provider, payload, signal, report) {
   };
   for (let attempt = 0; ; attempt++) {
     await waitForSlot(provider, signal);
-    if (provider.stop?.signal.aborted) throw new RequestError('本次執行已停用 OpenRouter');
+    if (provider.stop?.signal.aborted) throw new RequestError('本次執行已停用此模型設定');
     report.provider = provider.name;
     const response = await request(provider.url, signal, init);
     if (response.ok) return responseJson(response, 'Decisions');
     if (provider.stop && !provider.stop.signal.aborted && [401, 402, 403, 404].includes(response.status)) {
-      console.error(`OpenRouter 回傳 HTTP ${response.status}，本次執行不再使用 OpenRouter。`);
+      console.error(`${provider.at} 回傳 HTTP ${response.status}，本次執行不再使用此模型設定。`);
       provider.stop.abort();
     }
     await response.body?.cancel();
-    if (attempt === 4 || (response.status !== 429 && response.status < 500)) {
+    if (attempt === retries || (response.status !== 429 && response.status < 500)) {
       throw new RequestError(`Decisions 回傳 HTTP ${response.status}`);
     }
     await providerSleep(provider, waitTime(response, attempt), signal);
@@ -376,10 +281,6 @@ function readUsage(usage) {
   }
   if (Number.isFinite(usage?.cost) && usage.cost >= 0) result.cost = usage.cost;
   return Object.keys(result).length ? result : undefined;
-}
-
-function modelName(value) {
-  return typeof value === 'string' && /^[\w./:+-]+$/.test(value);
 }
 
 function question(name, instructions, choices) {
@@ -424,7 +325,7 @@ async function decide(provider, context, evidence, images) {
       ] }],
       prompt_cache_options: { mode: 'explicit' },
       questions: questions.map(({ name, instructions, choices }) => ({ type: 'choice', name, instructions, choices })),
-    }, signal, report);
+    }, signal, report, context.retries ?? 4);
     if (modelName(result?.model) && result.model !== provider.key) report.model = result.model;
     report.usage = readUsage(result?.usage);
     function answerFor(name) {
@@ -448,6 +349,23 @@ async function decide(provider, context, evidence, images) {
     signal.throwIfAborted();
     return { ...report, error: error instanceof RequestError ? error.message : '無法完成判斷' };
   }
+}
+
+async function testConnection(primary, image) {
+  const key = apiKey(primary.keyFile, primary.keyEnv, primary.barePrefix);
+  if (!key) throw new ToolError('missing_key');
+  const signal = AbortSignal.timeout(10_000);
+  const provider = { ...primary, key, next: 0, waiting: signal, stop: null };
+  const context = { signal, retries: 0, common: '觀察這張測試圖。', questions: [
+    question('side', '哪一側比較明亮？', [{ value: 'left', description: '左側' }, { value: 'right', description: '右側' }]),
+  ] };
+  let result;
+  try { result = await decide(provider, context, '連線測試', [image]); }
+  catch { throw new ToolError(signal.aborted ? 'timeout' : 'unreachable'); }
+  if (result.status === 'ok') return { ok: true };
+  const http = /HTTP (\d{3})$/.exec(result.error)?.[1];
+  const codes = { 400: 'invalid_result', 401: 'unauthorized', 402: 'billing', 403: 'unauthorized', 404: 'model_unavailable', 422: 'invalid_result', 429: 'rate_limited' };
+  throw new ToolError(codes[http] ?? (http ? 'provider_error' : result.error === '連線失敗或逾時' ? 'unreachable' : 'invalid_result'));
 }
 
 async function askProviders(record, evidence, images, context) {
@@ -476,7 +394,7 @@ async function askProviders(record, evidence, images, context) {
     ...(routing.freeOnly && { retryable: true }),
     error: routing.freeOnly
       ? '免費模型目前不可用，請稍後重試（未切換至付費模型）'
-      : '本次執行已停用 OpenRouter，沒有可用的備援',
+      : '本次執行沒有可用的備援模型',
   };
 }
 
@@ -1376,6 +1294,8 @@ try {
   const [command, ...args] = process.argv.slice(2);
   if (command === undefined || command === '--help' || command === '-h') {
     console.log(HELP);
+  } else if (['describe', 'models', 'config', 'test'].includes(command)) {
+    await toolCommand(command, args, testConnection);
   } else {
     if (!['run', 'run-sets', 'run-candidates', 'apply', 'apply-sets', 'apply-candidates', 'rehome'].includes(command)) throw new Error(HELP);
     const opts = options(command, args);

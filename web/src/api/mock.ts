@@ -17,6 +17,7 @@ import { scanCatalog } from './mock/scanCatalog';
 import { setFacts, setOf } from './mock/setFacts';
 import { setMethods } from './mock/sets';
 import type { Client } from './client';
+import type { judgeTools as HttpTools } from './fetch';
 
 const prefixes = base.zones.flatMap(zone => zone.paths.map(path => ({ path, id: zone.id }))).sort((a, b) => b.path.length - a.path.length);
 const zoneOf = (path: string) => prefixes.find(prefix => isUnder(path, prefix.path))?.id ?? null;
@@ -211,4 +212,11 @@ export const api: Client = {
   blobUrl: (rev, path) => rev === 'WORKTREE' ? fileUrl(path)
     : (rev === 'HEAD' || rev === head.sha) && scenario !== 'git-worktree' && fileEdits.has(path) ? capturedUrl(path)
     : localUrl(`blob/${rev === 'HEAD' ? head.sha : rev}/${path}.webp`),
+};
+
+// The demo has no local registry; never proxy its settings page to a real user's server.
+const unregistered = async () => missing('未登記判讀工具');
+export const judgeTools: typeof HttpTools = {
+  list: async signal => ({ tools: [], read_only: meta(signal).read_only }),
+  describe: unregistered, models: unregistered, config: unregistered, save: unregistered, test: unregistered,
 };

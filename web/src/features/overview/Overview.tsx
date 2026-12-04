@@ -1,13 +1,12 @@
 import { useId, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { ArrowDownRight, ArrowRight, ChevronRight, CircleAlert, FileWarning, FoldHorizontal, Layers3, RefreshCw } from 'lucide-react';
+import { ArrowRight, ChevronRight, CircleAlert, FileWarning, FoldHorizontal, Layers3, RefreshCw } from 'lucide-react';
 import type { Meta, Overview as OverviewData, TaxNode } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { ContactImage } from '../../shared/previews';
-import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, VolumeBar } from '../../design/ui';
-import { Failure, RoleLabel } from '../../shared/ui';
+import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, StatusDot, VolumeBar } from '../../design/ui';
+import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
-import { bytes, number } from '../../shared/format';
+import { bytes, number, roles } from '../../shared/format';
 import { inferredZoneLabel, UNZONED, zoneLabel } from '../../shared/zones';
 import { href } from '../../routes';
 import './overview.css';
@@ -18,9 +17,8 @@ export default function Overview({ meta }: { meta: Meta }) {
   const { resource: taxonomy } = useRead('taxonomy', []);
   if (resource.state !== 'ready') return <><section className="work-main"><PageHeading index="01" name="專案總覽" title="分區目次" />
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading />}</section></>;
-  const { project, totals, zones, catalog } = resource.data;
+  const { project, totals, zones } = resource.data;
   const max = Math.max(0, ...zones.map(zone => zone.bytes));
-  const inReview = catalog.by_status.in_review;
   return <div className="overview-feature">
     <section className="work-main overview">
       <PageHeading index="01" name="專案總覽" title="分區目次" tools={
@@ -32,23 +30,18 @@ export default function Overview({ meta }: { meta: Meta }) {
         <div><dt>分區</dt><dd>{number.format(zones.length)}</dd></div>
         <div><dt>檔案</dt><dd>{number.format(totals.files)}</dd></div>
         <div><dt>總體積</dt><dd>{bytes(totals.bytes)}</dd></div>
-        <div><dt>待審閱</dt><dd><a href={href('assets', { status: 'in_review' })}>{number.format(inReview)} <ArrowDownRight size={14} aria-hidden="true" /></a></dd></div>
       </dl>
       {taxonomy.state === 'ready' && taxonomy.data.assets.length > 0 && <CategoryIndex nodes={taxonomy.data.assets} />}
-      {zones.length ? <div className="toc" aria-label="分區目次">
-        <div className="toc-label" aria-hidden="true"><span>編號 / 分區名稱</span><span>用途</span><span>相對體積</span><span>待辦</span><span /></div>
+      {zones.length ? <div className="atlas-cards zone-cards" aria-label="分區目次">
         {zones.map((zone, index) => {
           const to = href('tree', { path: zone.files ? zone.paths[0] : undefined, zone: zone.id, noise: zone.role === 'ephemeral' || zone.agent_policy === 'ignore_by_default' ? 1 : undefined });
-          return <a key={zone.id} href={to} className="toc-row" style={{ '--row-delay': `${Math.min(index, 9) * 23}ms` } as CSSProperties}>
-            <span className="toc-primary"><span className="toc-number">{`${index + 1}`.padStart(2, '0')}</span><span>
-              <span className="toc-name">{zoneLabel(zone)}</span>
-              {zone.inferred && <span className="toc-desc">{inferredZoneLabel}</span>}
-              {zone.id === UNZONED ? <span className="toc-desc">不屬於其他分區的檔案</span> : zone.description && <span className="toc-desc">{zone.description}</span>}
-            </span></span>
-            <RoleLabel role={zone.role} />
-            <span className="toc-size"><span>{bytes(zone.bytes)}</span><VolumeBar size={zone.bytes} max={max} /></span>
-            <span className={`toc-count ${zone.review_todo > 0 ? 'pending-ink' : ''}`}>{zone.review_todo || '—'}</span>
-            <ArrowRight size={16} className="toc-arrow" aria-hidden="true" />
+          return <a key={zone.id} href={to} className="atlas-card atlas-card-body">
+            <div className="zone-card-index"><span>{`${index + 1}`.padStart(2, '0')} /</span>
+              <StatusDot label={roles[zone.role]} tone={zone.role === 'production' ? 'good' : zone.role === 'experiment' ? 'warm' : zone.role === 'canonical' ? 'alert' : 'neutral'} /></div>
+            <h3>{zoneLabel(zone)}</h3>
+            <p>{zone.id === UNZONED ? '不屬於其他分區的檔案' : zone.description || (zone.inferred ? inferredZoneLabel : zone.paths.join('、'))}</p>
+            <div className="atlas-card-meta"><span>{number.format(zone.files)} 個檔案 · {bytes(zone.bytes)}</span><ArrowRight size={15} />
+              <VolumeBar size={zone.bytes} max={max} /></div>
           </a>;
         })}
       </div> : <Empty title="沒有可列出的分區">掃描未找到任何可瀏覽的檔案。</Empty>}

@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, FileText } from 'lucide-react';
 import type { UnitDetail, UnitType } from '@contract';
 import { useRead } from '../../api/hooks';
-import { Empty, Loading, PageHeading, Tag } from '../../design/ui';
+import { Empty, Loading, PageHeading, StatusDot, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { DocumentRows } from '../../shared/DocumentRows';
 import { bytes, fullDate, kinds, number, shortDate } from '../../shared/format';
@@ -19,10 +19,10 @@ function Directory({ type }: { type: UnitType }) {
   if (!type.groups.some(group => group.units.length)) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
   return <div className="unit-directory">{type.groups.map(group => <section key={group.id} aria-label={group.label}>
     <header className="unit-section-heading"><h2>{group.label}</h2><small>{number.format(group.units.length)} 組</small></header>
-    {group.units.length ? <ul className="unit-cards">{group.units.map(unit => <li key={unit.id}><a href={href('units', { type: type.id, id: unit.id })}>
-      <div className="unit-card-top"><Tag className="tag-square unit-status">{unit.status_label ?? unit.status ?? '未設定狀態'}</Tag><ArrowRight size={15} aria-hidden="true" /></div>
-      <h3><UnitTitle title={unit.title} /></h3><code>{unit.id}</code>
-      <div className="unit-card-bottom"><span>文件 {number.format(unit.docs)} · 媒體 {number.format(unit.media)}</span>
+    {group.units.length ? <ul className="atlas-cards unit-cards">{group.units.map(unit => <li key={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}>
+      <div className="unit-card-top"><StatusDot tone={unit.status ? 'warm' : 'empty'} label={unit.status_label ?? unit.status ?? '未設定狀態'} /><ArrowRight size={15} aria-hidden="true" /></div>
+      <h3><UnitTitle title={unit.title} /></h3>
+      <div className="atlas-card-meta"><span>文件 {number.format(unit.docs)} · 媒體 {number.format(unit.media)}</span>
         <time dateTime={unit.mtime} title={fullDate.format(new Date(unit.mtime))}>更新 {shortDate.format(new Date(unit.mtime))}</time></div>
     </a></li>)}</ul> : <p className="unit-empty">這一組尚無單元。</p>}
   </section>)}</div>;

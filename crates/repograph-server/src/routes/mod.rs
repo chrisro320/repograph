@@ -12,6 +12,7 @@ mod query;
 pub(crate) mod refs;
 pub(crate) mod sets;
 pub(crate) mod thumbs;
+pub(crate) mod tools;
 pub(crate) mod tree;
 use crate::state::Generation;
 use crate::{error::classify, state::App};

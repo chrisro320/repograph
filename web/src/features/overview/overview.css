@@ -4,22 +4,10 @@
 :where(.overview-feature) .overview-index > div { display: flex; align-items: baseline; gap: var(--space-2); }
 :where(.overview-feature) .overview-index dt { font-size: var(--sm); color: var(--muted); }
 :where(.overview-feature) .overview-index dd { font: 400 var(--lead)/1.25 var(--font-code); white-space: nowrap; }
-:where(.overview-feature) .overview-index a { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
-:where(.overview-feature) .overview-index a:hover { text-decoration: underline; text-underline-offset: .2em; }
-:where(.overview-feature) .toc { --toc-columns: minmax(0, 1fr) 91px minmax(89px, .38fr) 37px 17px; --toc-gap: clamp(10px, 1.15vw, 19px); }
-:where(.overview-feature) .toc-label, :where(.overview-feature) .toc-row { display: grid; grid-template-columns: var(--toc-columns); gap: var(--toc-gap); align-items: center; }
-:where(.overview-feature) .toc-label { padding: 0 0 var(--space-2); font-size: var(--xs); color: var(--subtle); border-bottom: 1px solid var(--line-strong); }
-:where(.overview-feature) .toc-row { min-block-size: 68px; border-bottom: 1px solid var(--line); padding: var(--space-2) 0; transition: background var(--quick) var(--ease); animation: index-enter var(--enter) var(--ease) var(--row-delay) both; }
-:where(.overview-feature) .toc-row:hover { background: var(--accent-wash); }
-:where(.overview-feature) .toc-primary { display: flex; gap: var(--space-3); align-items: baseline; min-inline-size: 0; }
-:where(.overview-feature) .toc-number { color: var(--accent); font: var(--xs)/1.1 var(--font-code); min-inline-size: 22px; }
-:where(.overview-feature) .toc-name { display: block; font: 400 1.19rem/1.4 var(--font-display); }
-:where(.overview-feature) .toc-desc { display: block; margin-block-start: 3px; color: var(--muted); font-size: var(--sm); }
-:where(.overview-feature) .toc-size { color: var(--muted); display: grid; gap: 6px; font: var(--xs)/1.2 var(--font-code); white-space: nowrap; }
-:where(.overview-feature) .toc-count { text-align: center; font: var(--sm)/1 var(--font-code); color: var(--subtle); }
-:where(.overview-feature) .toc-count.pending-ink { color: var(--pending); font-weight: 600; }
-:where(.overview-feature) .toc-arrow { color: var(--accent); }
-@keyframes index-enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.zone-card-index { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.zone-card-index > span:first-child { color: var(--accent); font: var(--sm)/1 var(--font-code); }
+.zone-cards .atlas-card > p { color: var(--muted); font-size: var(--body); }
+.zone-cards .volume-bar { height: 2px; }
 
 :where(.overview-feature) .overview-panel { padding-block-start: var(--space-6); }
 :where(.overview-feature) .folio-cover + .folio-docs, :where(.overview-feature) .folio-docs + .folio-health { margin-block-start: var(--space-6); }
@@ -56,10 +44,6 @@
 :where(.overview-feature) .overview-category-panel h3 { margin-block-end: 3px; font-size: var(--sm); font-weight: 650; color: var(--accent); }
 :where(.overview-feature) .overview-category-panel ul { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); list-style: none; margin: 0; padding: 0; }
 :where(.overview-feature) .overview-category-panel .arrow-link { min-block-size: 30px; overflow-wrap: anywhere; }
-@media (max-width: 1180px) {
-  :where(.overview-feature) .toc { --toc-columns: minmax(0, 1fr) 76px 72px 30px 16px; --toc-gap: 8px; }
-  :where(.overview-feature) .toc-primary { gap: 6px; }
-}
 @media (max-width: 780px) {
   :where(.overview-feature) .overview-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); }
   :where(.overview-feature) .folio-cover + .folio-docs, :where(.overview-feature) .folio-docs + .folio-health { margin-block-start: 0; }
@@ -67,9 +51,6 @@
 @media (max-width: 540px) {
   :where(.overview-feature) .overview-index { gap: var(--space-2) var(--space-3); }
   :where(.overview-feature) .overview-index dd { font-size: var(--body); }
-  :where(.overview-feature) .toc { --toc-columns: minmax(0, 1fr) 60px 15px; --toc-gap: 6px; }
-  :where(.overview-feature) .toc-label > :nth-child(2), :where(.overview-feature) .toc-label > :nth-child(4), :where(.overview-feature) .toc-row > .role-label, :where(.overview-feature) .toc-row > .toc-count { display: none; }
-  :where(.overview-feature) .toc-primary { gap: 4px; }
   :where(.overview-feature) .overview-panel { display: block; }
   :where(.overview-feature) .folio-cover + .folio-docs, :where(.overview-feature) .folio-docs + .folio-health { margin-block-start: var(--space-5); }
 }

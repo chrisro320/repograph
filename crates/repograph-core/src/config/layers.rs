@@ -97,6 +97,12 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
 }
 fn layer(table: Table, path: &Path) -> Result<Value> {
     // Validate declarations before merging: an override must not mask an invalid pack.
+    ensure!(
+        !["tools", "judge", "command"]
+            .iter()
+            .any(|key| table.contains_key(*key)),
+        "project configs and packs cannot register executable tools; use ~/.config/repograph/tools.toml"
+    );
     check_glob_budget(&table)?;
     let text = toml::to_string(&table)?;
     let c: Config = serde_ignored::deserialize(toml::de::Deserializer::new(&text), |key| {

@@ -3,14 +3,14 @@ import { Archive, ArrowRight, File, LockKeyhole, ShieldCheck, TriangleAlert } fr
 import type { CleanupCandidate, CleanupRisk, ReviewField } from '@contract';
 import { api } from '../../api';
 import { useMeta, useRead } from '../../api/hooks';
-import { ArrowLink, Button, Empty, Loading, Panel, PanelHeading } from '../../design/ui';
+import { ArrowLink, Button, Empty, Loading, Panel, PanelHeading, StatusDot } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, kinds, number, roles } from '../../shared/format';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
 import { Failure } from '../../shared/ui';
 import { MoveConfirm } from './Confirm';
-import { Pages, Paths, Size } from './Details';
+import { Pages, Paths } from './Details';
 import { freezeMove, gitStates, groupPlan, moveInput, riskOrder, risks } from './model';
 import type { MoveSheet } from './model';
 import { RoomFrame } from './RoomFrame';
@@ -27,21 +27,23 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields }: {
     <div className="cleanup-group-heading"><Icon size={19} strokeWidth={1.65} aria-hidden="true" /><h2>{risks[risk]}</h2>
       <span>{number.format(items.length)} 件{items.length > 0 && <> · {bytes(size)}</>}</span></div>
     {items.length === 0 ? <p className="cleanup-group-empty">沒有{risks[risk]}項目。</p> : <Pages items={items} label={risks[risk]}>{page =>
-      <table className="cleanup-table"><caption className="visually-hidden">{risks[risk]}素材</caption>
-        <thead><tr><th scope="col">素材與判定依據</th><th scope="col">含附屬檔體積</th><th scope="col"><span className="visually-hidden">清理籃操作</span></th></tr></thead>
-        <tbody>{page.map(item => <tr key={item.path} data-cleanup-path={item.path}><td><div className="cleanup-item">
+      <ul className="atlas-cards cleanup-cards">{page.map(item => <li className="atlas-card atlas-card-body cleanup-card" key={item.path} data-cleanup-path={item.path}>
+        <div className="cleanup-card-head"><StatusDot label={risks[risk]} tone={risk === 'safe' ? 'good' : risk === 'review' ? 'warm' : 'alert'} />
+          <span className="cleanup-size" title={`${number.format(item.size)} B`}>{bytes(item.size)}</span></div>
+        <a className="cleanup-card-link" href={href(['image', 'video', 'audio', 'model'].includes(item.kind) ? 'assets' : 'tree', { path: item.path })}>
           <span className="cleanup-thumb">{item.kind === 'image' || item.kind === 'video' ?
             <ContactImage path={item.path} kind={item.kind} mtime={item.sha256} w={160} /> : <File size={25} aria-hidden="true" />}</span>
-          <div><a className="cleanup-name" href={href(['image', 'video', 'audio', 'model'].includes(item.kind) ? 'assets' : 'tree', { path: item.path })}>
-            {item.path.split('/').at(-1)}</a><code className="cleanup-path">{item.path}</code>
-            <p className="cleanup-meta">{kinds[item.kind]} · {item.role ? roles[item.role] : item.zone || '未分區'} · {item.git ? gitStates[item.git] : '無 Git 紀錄'}</p>
-            {item.reasons.length > 0 && <p className="cleanup-protection">{protectionText(item.reasons, reviewFields)}</p>}
-            {item.notes.map((note, i) => <p className="cleanup-note" key={i}>{note}</p>)}
-            <Paths title="相同內容" paths={item.duplicates} /><Paths title="附屬檔" paths={item.sidecars} />
-          </div></div></td><td><Size value={item.size} /></td><td>
-          <Button className="quiet cleanup-row-action" data-cleanup="remove" disabled={!enabled} aria-label={`從清理籃移出 ${item.path}，只取消標記`}
-            onClick={() => remove(item.path)}>移出籃子</Button></td></tr>)}</tbody>
-      </table>}</Pages>}
+          <div><h3 title={item.path.split('/').at(-1)}>{item.path.split('/').at(-1)}</h3><code className="cleanup-path" title={item.path}>{item.path}</code></div></a>
+        <details className="cleanup-card-details"><summary>核對細節</summary><div className="cleanup-card-facts">
+          <code className="cleanup-path">{item.path}</code>
+          <p className="cleanup-meta">{kinds[item.kind]} · {item.role ? roles[item.role] : item.zone || '未分區'} · {item.git ? gitStates[item.git] : '無 Git 紀錄'}</p>
+          {item.reasons.length > 0 && <p className="cleanup-protection">{protectionText(item.reasons, reviewFields)}</p>}
+          {item.notes.map((note, i) => <p className="cleanup-note" key={i}>{note}</p>)}
+          <Paths title="相同內容" paths={item.duplicates} /><Paths title="附屬檔" paths={item.sidecars} />
+        </div></details>
+        <Button className="quiet cleanup-row-action" data-cleanup="remove" disabled={!enabled} aria-label={`從清理籃移出 ${item.path}，只取消標記`}
+          onClick={() => remove(item.path)}>移出籃子</Button></li>)}
+      </ul>}</Pages>}
   </section>;
 }
 

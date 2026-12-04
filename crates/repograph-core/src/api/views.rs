@@ -12,6 +12,7 @@ pub struct Heading {
 pub struct DocSummary<'a> {
     pub path: &'a str,
     pub title: &'a str,
+    pub excerpt: &'a str,
     #[serde(flatten)]
     pub classification: ClassifiedDoc<'a>,
     pub zone: Option<&'a str>,

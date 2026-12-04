@@ -22,6 +22,8 @@ import { copyRelativePaths, isContextMenuKey, resolveAssetContextTarget, shouldU
 import { errorMessage } from '../../api/hooks';
 import { plannedKind } from './galleryQuery';
 import type { OrphanClass } from './galleryQuery';
+import { captionHeight, columnCount, galleryGap, plateHeight } from './galleryLayout';
+import type { Arrangement, Density } from './galleryLayout';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp } from './GalleryPlates';
@@ -39,13 +41,13 @@ const emptyAssets: AssetItem[] = [];
 type SetMove = { set: SetRef; revision: string; trigger: HTMLElement };
 
 export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
-  categories, nodes, maxLeaf, reviewFields, tools, suggestionTools, tagClearHref, page: collapsedPage, shown: collapsedShown, pages, onOpenSet,
+  categories, nodes, maxLeaf, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, shown: collapsedShown, pages, onOpenSet,
   taxonomyEditable, drag, clearSelectionSignal, onStartAssetDrag, onEndDrag, onSelectionActiveChange, onManageAction }: {
-  tools: ReactNode; suggestionTools: ReactNode; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
+  tools: ReactNode; filterPanel: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   nodes: TaxNode[]; maxLeaf: number | null;
   tagClearHref: string | null;
   query: AssetQuery; plans: PlannedItem[]; orphanClass: OrphanClass | null; orphanGroups: OrphanGroups;
-  stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean) => string; planUrl: (id: string) => string;
+  stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string; planUrl: (id: string) => string;
   setUrl: (id: string) => string; onOpenSet: (id: string, snapshot: string) => void;
   page: { total: number; revision: string | null } | null; shown: AssetItem[];
   pages: { resource: Resource<unknown>; hasNext: boolean; loadingNext: boolean; errorNext: unknown; more: () => void; retry: () => void };
@@ -261,15 +263,24 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   }, [contextMenu, canMove, onOpenSet, openSelectionMove, readonlyReason, revision, selection, shownByPath, state.draft, state.working]);
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const gap = 16;
-  const columns = Math.max(1, Math.min(6, Math.floor((width + gap) / ((width < 480 ? 142 : 191) + gap))));
-  const height = Math.max(88, ((width - (columns - 1) * gap) / columns) * 0.67);
-  const rowHeight = height + 115;
-
-
+  const [aspect, setAspect] = useState(1.65);
+  const columns = columnCount(width, density);
+  const cellWidth = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
+  const confirming = useRef(false);
+  async function confirm(set: SetRef) {
+    if (!revision || readonlyReason || confirming.current || set.state !== 'proposed') return;
+    confirming.current = true;
+    try {
+      await api.confirmSet(set.id, {}, revision);
+      onManageAction({ message: `已核准整套「${set.title}」`, undoable: true });
+    } catch (error) {
+      onManageAction({ message: errorMessage(error), undoable: false, tone: 'error' });
+    } finally { confirming.current = false; }
+  }
   useLayoutEffect(() => {
     const host = scroller.current;
     if (!host) return;
+    setAspect(Number(getComputedStyle(host).getPropertyValue('--card-aspect')));
     const adjust = () => setWidth(host.clientWidth);
     adjust();
     const observer = new ResizeObserver(adjust);
@@ -280,18 +291,15 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   // Planned work is a separate catalogue, with no file size/inbound sort keys. Its plates follow the files.
   const showPlans = !hasNext && page !== null;
   const plates = shown.length + (showPlans ? plans.length : 0);
-  const rows = Math.ceil(plates / columns);
-  const grid = useVirtualizer({ count: rows + (hasNext ? 1 : 0), getScrollElement: () => scroller.current,
-    estimateSize: () => rowHeight, overscan: 2 });
-  useLayoutEffect(() => { grid.measure(); }, [grid, rowHeight]);
+  const grid = useVirtualizer({ count: plates, lanes: columns, gap: galleryGap, getScrollElement: () => scroller.current,
+    estimateSize: i => plateHeight(cellWidth, aspect, arrange, shown[i]), overscan: 2 });
+  useLayoutEffect(() => { grid.measure(); }, [grid, cellWidth, aspect, arrange, shown]);
   const visible = grid.getVirtualItems();
-  const lastRow = visible.at(-1)?.index ?? 0;
+  const last = visible.at(-1)?.index ?? 0;
   useEffect(() => {
-    if (hasNext && !loadingNext && errorNext == null && lastRow >= rows - 2) more();
-  }, [hasNext, loadingNext, errorNext, lastRow, rows, more]);
+    if (hasNext && !loadingNext && errorNext == null && last >= plates - columns * 2) more();
+  }, [hasNext, loadingNext, errorNext, last, plates, columns, more]);
 
-  const suggestionMode = !!(query.suggested || query.suggestion);
-  const suggestions = suggestionTools && <div className="gallery-suggestion-tools">{suggestionTools}</div>;
   const activeSetMove = canMove && !state.draft && setMove?.revision === revision ? setMove : null;
   const movePicker = <TreePicker
     label="移到類別" placeholder="移到類別…" shortcut="M" triggerClassName="button"
@@ -303,11 +311,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   />;
 
   return <div className="wall-host">
-    {suggestionMode && !state.draft && suggestions}
-    <div className="wall-caption">{!suggestionMode && <>
-      <span className="wall-title">圖版索引</span>
-      <span aria-live="polite">{page ? `${number.format(orphanClass ? shown.length : page.total)} ${query.sets && !selectingFiles ? '筆館藏' : '件媒體'}${orphanClass && hasNext ? '已載入' : ''}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '正在編目…'}</span>
-    </>}
+    <div className="wall-caption" aria-label="畫廊工具列">
       {tools}
       <button type="button" className="selection-toggle" data-selection={state.draft ? 'cancel' : 'enter'}
         aria-expanded={!!state.draft} aria-controls={state.draft ? 'gallery-selection' : undefined}
@@ -315,7 +319,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         onClick={() => state.draft ? selection.reset() : selection.enter(revision)}>
         {state.draft ? <><X size={15} />取消選取</> : <><ListChecks size={16} />選取素材</>}</button>
     </div>
-    {!suggestionMode && !state.draft && suggestions}
+    {filterPanel}
     <SelectionBar state={state} readonlyReason={readonlyReason} revalidating={revalidating} hasMedia={!!page?.total} reviewFields={reviewFields} expandedForSelection={selectingFiles}
       collect={() => void selection.collect(fileQuery, orphanClass, orphanGroups)} clear={() => selection.clear()}
       submit={() => void selection.submit(selectionWritable, revision)} dismiss={selection.reset}
@@ -364,18 +368,18 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
       {page && !plates && !hasNext && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
-      <div className="plate-wall" role="list" style={{ height: grid.getTotalSize(), '--cols': columns, '--plate-gap': `${gap}px`, '--plate-height': `${height}px` } as CSSProperties}>
-        {visible.map(row => <div key={row.key} className="plate-row" style={{ transform: `translateY(${row.start}px)` }} role="presentation">
-          {row.index === rows ? <div className="wall-next">{errorNext != null ? <Failure error={errorNext} retry={retry} /> : <span role="status"><LoaderCircle size={16} className="spinning" /> 載入下一頁…</span>}</div> :
-            Array.from({ length: Math.min(columns, plates - row.index * columns) }, (_, cell) => {
-              const i = row.index * columns + cell;
-              const asset = shown[i];
+      <div className="plate-wall" role="list" data-layout={arrange} style={{ height: grid.getTotalSize() }}>
+        {visible.map(cell => {
+          const i = cell.index;
+          const asset = shown[i];
+          const renderPlate = () => {
               const writable = readonlyReason === null;
               if (asset?.set && query.sets && !selectingFiles) {
                 const setRef = asset.set;
                 const draggingSet = drag?.kind === 'assets' && drag.sets.includes(setRef.id);
                 return <SetPlate key={setRef.id} set={setRef} cover={asset}
-                  href={setUrl(setRef.id)} current={selected === setRef.id} rememberOrigin={rememberOrigin}
+                  href={setUrl(setRef.id)} previewHref={assetUrl(asset.path, true, setRef.id)} approve={writable && revision ? () => void confirm(setRef) : undefined}
+                  current={selected === setRef.id} rememberOrigin={rememberOrigin}
                   onContextMenu={event => {
                     if (shouldUseNativeContextMenu(event.target)) return;
                     event.preventDefault();
@@ -400,7 +404,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
               }
               if (asset) {
                 const draggingAsset = drag?.kind === 'assets' && drag.paths.includes(asset.path);
-                return <AssetPlate key={asset.path} asset={asset} stamp={stamp} categories={categories} reviewFields={reviewFields}
+                return <AssetPlate key={asset.path} asset={asset} stamp={stamp} reviewFields={reviewFields}
                   navigation={{ href: assetUrl(asset.path), current: selected === asset.path, rememberOrigin }}
                   previewHref={assetUrl(asset.path, true)}
                   choice={state.draft ? { picked: state.draft.paths.has(asset.path), disabled: !!state.working,
@@ -429,12 +433,15 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
                   } : undefined} />;
               }
               const plan = plans[i - shown.length];
-              return <PlannedPlate key={plan.id} plan={plan} categories={categories} selecting={!!state.draft} navigation={{ rememberOrigin,
+              return <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} navigation={{ rememberOrigin,
                 href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
                 current: selected === (plan.fulfilled ? plan.target_path : plan.id) }} />;
-            })}
-        </div>)}
+          };
+          return <div key={asset?.path ?? plans[i - shown.length].id} role="presentation" className="plate-cell" style={{ width: cellWidth,
+            transform: `translate(${cell.lane * (cellWidth + galleryGap)}px, ${cell.start}px)`, '--plate-height': `${cell.size - captionHeight - 2}px` } as CSSProperties}>{renderPlate()}</div>;
+        })}
       </div>
+      {(loadingNext || errorNext != null) && <div className="wall-next">{errorNext != null ? <Failure error={errorNext} retry={retry} /> : <span role="status"><LoaderCircle size={16} className="spinning" /> 載入下一頁…</span>}</div>}
     </div>
   </div>;
 }

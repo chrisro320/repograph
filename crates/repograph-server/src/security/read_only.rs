@@ -5,11 +5,16 @@ use axum::{
 };
 pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fault> {
     if !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
-        if read_only && !(req.method() == Method::POST && req.uri().path() == "/api/rescan") {
+        let path = req.uri().path();
+        let tool_test = path
+            .strip_prefix("/api/tools/")
+            .and_then(|tail| tail.strip_suffix("/test"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'));
+        if read_only && !(req.method() == Method::POST && (path == "/api/rescan" || tool_test)) {
             return Err(Fault(
                 StatusCode::FORBIDDEN,
                 "read_only",
-                "catalog writes are disabled".into(),
+                "目前為唯讀模式，無法儲存變更。".into(),
             ));
         }
         if let Some(origin) = req.headers().get(header::ORIGIN)

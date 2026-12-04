@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Check, ChevronDown, Layers3, ShoppingBasket } from 'lucide-react';
+import { Check, ChevronDown, Expand, Layers3, ShoppingBasket } from 'lucide-react';
 import type { AssetMetaPatch, BulkAssetResult, ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
-import { Button, Dialog, Loading, Panel, PanelHeading } from '../../design/ui';
-import { membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
+import { Button, Dialog, Loading, Panel, PanelHeading, StatusDot } from '../../design/ui';
+import { memberCaptions, membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
 import { number } from '../../shared/format';
+import { SetIdentity } from '../../shared/SetIdentity';
+import { SetThumb } from '../../shared/SetThumb';
 import { categoryPath } from '../../shared/taxonomy';
 import { UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
@@ -17,18 +19,19 @@ import { Failure } from '../../shared/ui';
 import { emptyPathSelection, extendPathSelection, togglePathSelection } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
 import { SelectionOutcome } from './SelectionBar';
-import { SetMemberCard, SetThumb } from './SetPlate';
+import { SetMemberCard } from './SetPlate';
 
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 
 type Props = {
   id: string; writable: boolean; taxonomyEditable?: boolean; moveShortcutBlocked?: boolean;
   nodes: TaxNode[]; categories: CategoryIndex; maxLeaf: number | null; taxonomyReady: boolean;
+  openPreview: (path: string) => void;
   reviewFields: ReviewField[]; memberUrl: (path: string) => string; onClose: () => void; findNext?: () => Promise<(() => void) | null>;
   onManageAction?: (notice: ManageNotice) => void;
 };
 
-export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked, nodes, categories, maxLeaf, taxonomyReady, reviewFields, memberUrl, onClose, findNext, onManageAction }: Props) {
+export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked, nodes, categories, maxLeaf, taxonomyReady, reviewFields, memberUrl, onClose, openPreview, findNext, onManageAction }: Props) {
   const { resource, retry } = useRead('set', [id]);
   const set = resource.state === 'ready' ? resource.data : null;
   const [working, setWorking] = useState(false);
@@ -41,10 +44,14 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
   const [receipt, setReceipt] = useState<BulkAssetResult | string | null>(null);
   const [moveOpenSignal, setMoveOpenSignal] = useState(0);
   const [memberMoveSignal, setMemberMoveSignal] = useState(0);
+  const [roleTab, setRoleTab] = useState<SetRole | 'all'>('all');
   const proposed = set?.state === 'proposed';
   const locked = !writable || working;
   const roles = set ? membersByRole(set.items) : [];
+  const captions = useMemo(() => memberCaptions(set?.items ?? []), [set?.items]);
   const ordered = roles.flatMap(group => group.members);
+  const visibleRoles = roleTab === 'all' || !roles.some(group => group.role === roleTab) ? roles : roles.filter(group => group.role === roleTab);
+  const cover = set?.items.find(item => item.path === set.cover_path) ?? set?.items[0];
   const selection = draft && draft.revision === set?.revision ? draft : emptyPathSelection;
   const selecting = selection.paths.size > 0;
 
@@ -65,14 +72,15 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
   function toggleMember(path: string, range: boolean) {
     if (set && !busy.current) {
       if (!selecting) setReceipt(null);
-      const index = ordered.findIndex(item => item.path === path);
-      setDraft({ ...togglePathSelection(selection, ordered, index, range), revision: set.revision });
+      const visible = visibleRoles.flatMap(group => group.members);
+      const index = visible.findIndex(item => item.path === path);
+      setDraft({ ...togglePathSelection(selection, visible, index, range), revision: set.revision });
     }
   }
 
   useEffect(() => {
     const origin = document.activeElement;
-    heading.current?.focus();
+    if (!document.querySelector('dialog[open]')) heading.current?.focus({ preventScroll: true });
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [id]);
   useEffect(() => {
@@ -106,6 +114,7 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
       const next = await findNext?.();
       if (window.location.hash !== snapshot) return;
       await api.confirmSet(id, category === undefined ? {} : { category }, current.revision);
+      if (!onDone) onManageAction?.({ message: `已核准整套「${current.title}」`, undoable: true });
       onDone?.();
       if (findNext && window.location.hash === snapshot) (next ?? onClose)();
     });
@@ -171,6 +180,10 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest('dialog')) return;
+    if (event.key === ' ' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && cover && !working &&
+        !(event.target as HTMLElement).closest('button, a, input, textarea, select, summary, [contenteditable]')) {
+      event.preventDefault(); openPreview(cover.path);
+    }
     if (event.key === 'Escape' && !working) {
       event.preventDefault();
       if (selecting) clearSelection(); else onClose();
@@ -184,14 +197,18 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
 
   return <Panel label="素材組審閱" className="asset-review set-drawer">
     <div tabIndex={-1} onKeyDown={handleKeys}>
-      <div tabIndex={-1} ref={heading}><PanelHeading kicker="工作台 / 素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading></div>
+      <div tabIndex={-1} ref={heading}><PanelHeading kicker="館藏檔案 / 素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading></div>
       {!set ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材組…</Loading> : <>
-        <p className="set-drawer-meta"><Layers3 size={15} aria-hidden="true" /> {number.format(set.members.length)} 件{proposed && <span>建議成組</span>}</p>
+        <p className="set-drawer-meta"><Layers3 size={15} aria-hidden="true" />{set.missing.length
+          ? `${number.format(set.items.length)} 件可瀏覽 · ${number.format(set.missing.length)} 件缺檔` : `${number.format(set.members.length)} 件素材`}
+          <StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} /></p>
+        {cover && <button className="set-cover" type="button" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space" onClick={() => openPreview(cover.path)}>
+          <SetThumb item={cover} kind={cover.kind} width={640} /><span><Expand size={15} />進入審閱台 <kbd>空白鍵</kbd></span></button>}
         {!writable && <p className="review-access">圖錄無法寫入，仍可瀏覽組內素材。</p>}
         <section className="review-classification" aria-label="組類別">
-          <p><strong>這一組的類別</strong> · {categoryPath(categories, set.category)}</p>
+          <SetIdentity set={set} categories={categories} />
           <div className="suggestion-actions">
-            {proposed && <Button className="primary" disabled={locked} onClick={() => confirm()} aria-keyshortcuts="Enter">核准整組 <kbd>Enter</kbd></Button>}
+            {proposed && <Button className="primary" disabled={locked} onClick={() => confirm()} aria-keyshortcuts="Enter">整套核准 <kbd>Enter</kbd></Button>}
             <TreePicker label="改組類別" placeholder="移到類別…" shortcut="M" nodes={nodes} maxLeaf={maxLeaf} value={null} disabled={locked || !taxonomyReady}
               clearable={set.category !== null} clearLabel="不設定組類別" openSignal={moveOpenSignal}
               onChange={category => {
@@ -211,14 +228,19 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
             <h3>組內素材</h3><Button className="quiet set-quick-select" disabled={working}
               onClick={() => selectMembers(ordered)}>全選</Button>
           </div>}
-          {roles.map(({ role, members }) => <section key={role} className="set-role">
+          {roles.length > 1 && <div className="set-role-tabs" role="group" aria-label="按角色檢視成員">
+            <button type="button" aria-pressed={visibleRoles === roles} onClick={() => setRoleTab('all')}>全部 {ordered.length}</button>
+            {roles.map(group => <button key={group.role} type="button" aria-pressed={roleTab === group.role}
+              onClick={() => setRoleTab(group.role)}>{roleLabels[group.role]} {group.members.length}</button>)}
+          </div>}
+          {visibleRoles.map(({ role, members }) => <section key={role} className="set-role">
             <div className="set-role-head">
               <h3>{roleLabels[role]} <small>{number.format(members.length)}</small></h3>
               <Button className="quiet set-quick-select" disabled={working}
                 aria-label={`選這類：${roleLabels[role]}`} onClick={() => selectMembers(members)}>選這類</Button>
             </div>
-            <ul>{members.map(item => <SetMemberCard key={item.path} item={item} href={memberUrl(item.path)} selecting={selecting}
-              picked={selection.paths.has(item.path)} disabled={working} toggle={range => toggleMember(item.path, range)} />)}</ul>
+            <ul>{members.map(item => <SetMemberCard key={item.path} item={item} caption={captions.get(item.path)!} href={memberUrl(item.path)} selecting={selecting}
+              picked={selection.paths.has(item.path)} disabled={working} toggle={range => toggleMember(item.path, range)} preview={() => openPreview(item.path)} />)}</ul>
           </section>)}
         </div>
         <SimilarMembers id={id} locked={locked} onAdd={(paths, similarRevision) => patch({ add: paths }, false, undefined, similarRevision)} />

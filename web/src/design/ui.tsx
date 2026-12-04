@@ -10,14 +10,20 @@ export function Tag({ className = '', children }: { className?: string; children
   return <span className={`tag ${className}`}><i />{children}</span>;
 }
 
+export function StatusDot({ label, tone = 'neutral', quiet = false }: {
+  label: string; tone?: 'neutral' | 'good' | 'warm' | 'alert' | 'empty'; quiet?: boolean;
+}) {
+  return <span className="atlas-status" data-tone={tone} title={label}><span className={quiet ? 'visually-hidden' : undefined}>{label}</span></span>;
+}
+
 export function Stamp({ label, positive = false }: { label: string; positive?: boolean }) {
   return <span className={`review-stamp${positive ? ' positive' : ''}`} aria-hidden="true">{label}</span>;
 }
 
 export function PageHeading({ index, name, title, tools }: { index: string; name: string; title: ReactNode; tools?: ReactNode }) {
-  return <header className="page-heading"><div>
-    <div className="kicker"><span>{index} /</span> {name}</div>
-    <h1>{title}</h1>
+  return <header className="page-heading"><div className="page-heading-title">
+    <span className="page-index">{index}</span><h1>{title}</h1>
+    {name !== title && <span className="page-collection">{name}</span>}
   </div>{tools && <div className="heading-tools">{tools}</div>}</header>;
 }
 
@@ -146,7 +152,8 @@ function onDialogBackdrop(event: ReactMouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
 }
 
-export function Dialog({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, open, onClose, onKeyDown, children }: { title: string; open: boolean; onClose: () => void;
+  onKeyDown?: (event: ReactKeyboardEvent<HTMLDialogElement>) => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdropPressed = useRef(false);
   const id = useId();
@@ -161,7 +168,7 @@ export function Dialog({ title, open, onClose, children }: { title: string; open
       if (opener?.isConnected) opener.focus();
     };
   }, [open]);
-  return <dialog className="dialog" ref={ref} aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }}
+  return <dialog className="dialog" ref={ref} aria-labelledby={id} onKeyDown={onKeyDown} onCancel={event => { event.preventDefault(); onClose(); }}
     onPointerDownCapture={event => { backdropPressed.current = event.isPrimary && event.button === 0 && onDialogBackdrop(event); }}
     onClick={event => {
       const dismiss = backdropPressed.current && onDialogBackdrop(event);

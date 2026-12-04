@@ -46,8 +46,15 @@ impl Index {
         }
     }
     pub fn build(root: PathBuf, cfg: Settings) -> Result<Self> {
+        Self::build_with_previous(root, cfg, None)
+    }
+    pub fn build_with_previous(
+        root: PathBuf,
+        cfg: Settings,
+        previous: Option<&Index>,
+    ) -> Result<Self> {
         let mut repo = Repo::scan(root, cfg)?;
-        let docs = Docs::scan(&repo)?;
+        let docs = Docs::scan_with(&repo, previous.filter(|old| old.repo.root == repo.root))?;
         let units = crate::units::Units::scan(&mut repo, &docs);
         let repo = Arc::new(repo);
         let refs = Arc::new(RefIndex::scan_with(&repo, |p| docs.source(p))?);

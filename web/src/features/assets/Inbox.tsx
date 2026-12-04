@@ -1,0 +1,127 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon, Undo2 } from 'lucide-react';
+import type { Meta, TaxNode } from '@contract';
+import { api } from '../../api';
+import type { AssetQuery } from '../../api';
+import { errorMessage, useRead } from '../../api/hooks';
+import { Button, Empty, Loading, PageHeading } from '../../design/ui';
+import { href } from '../../routes';
+import { number } from '../../shared/format';
+import { useInboxCounts, reviewQuery } from '../../shared/inboxCounts';
+import { categoryMatches, categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
+import { Failure } from '../../shared/ui';
+import { assetRow, decide, decisions, docRow, queues } from './inboxItems';
+import type { Decision, InboxRow, Queue } from './inboxItems';
+import { SetThumb } from '../../shared/SetThumb';
+import { applySuggestionBatch, splitSuggestionBatch } from './suggestionBatch';
+import './inbox.css';
+
+const pageSize = 12;
+const noNodes: TaxNode[] = [];
+function scopedNodes(nodes: TaxNode[]): TaxNode[] {
+  return nodes.flatMap(node => node.suggested ? [node, ...scopedNodes(node.children)] : []);
+}
+interface Notice { text: string; revision?: string }
+
+export default function Inbox({ params, meta }: { params: URLSearchParams; meta: Meta }) {
+  const { counts, taxonomy, review } = useInboxCounts();
+  const requested = params.get('queue');
+  const queue: Queue = requested === 'assets' || requested === 'docs' || requested === 'review' ? requested
+    : counts && !counts.assets ? counts.docs ? 'docs' : counts.review ? 'review' : 'assets' : 'assets';
+  const category = queue === 'review' ? '' : params.get('category') ?? '';
+  const page = Math.max(0, Number.parseInt(params.get('page') ?? '0') || 0);
+  const url = (to: Queue, scope = '', index = 0) => href('inbox', { queue: to, category: scope, page: index || null });
+  const snapshot = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
+  const tree = snapshot ? (queue === 'docs' ? snapshot.docs : snapshot.assets) : noNodes;
+  const categories = useMemo(() => indexCategories(tree), [tree]);
+  const scopes = useMemo(() => scopedNodes(tree), [tree]);
+  const suggestions: AssetQuery = { suggested: true, sets: 'collapse', include_noise: false, suggestion: category || undefined };
+  const assets = useRead('assets', queue === 'docs' ? null : [{ ...(queue === 'review' ? reviewQuery : suggestions), limit: pageSize, offset: page * pageSize }]);
+  const proposed = useRead('sets', queue === 'assets' ? [{ state: 'proposed' }] : null);
+  const sets = useMemo(() => new Map(proposed.resource.state === 'ready' ? proposed.resource.data.items.map(set => [set.id, set]) : []), [proposed.resource.state === 'ready' && proposed.resource.data]);
+  const docs = useRead('docs', queue === 'docs' ? [] : null);
+  const pendingDocs = docs.resource.state === 'ready' ? docs.resource.data.docs.filter(doc => doc.suggestion && (!category || categoryMatches(doc.suggestion.category, category))) : [];
+  const count = queue === 'docs' ? pendingDocs.length : assets.resource.state === 'ready' ? assets.resource.data.total : 0;
+  const ready = counts && (queue === 'docs' ? docs.resource.state === 'ready' : assets.resource.state === 'ready' && (queue === 'review' || proposed.resource.state === 'ready'));
+  const last = Math.max(0, Math.ceil(count / pageSize) - 1);
+  useEffect(() => {
+    if (ready && page > last) window.location.replace(url(queue, category, last));
+  }, [ready, page, last, queue, category]);
+  const rows = (queue === 'docs' ? pendingDocs.slice(page * pageSize, (page + 1) * pageSize).map(doc => docRow(doc, categories))
+    : assets.resource.state === 'ready' ? assets.resource.data.items.map(asset => assetRow(asset, queue, categories, sets)) : []).filter((row): row is InboxRow => row !== null);
+  const catalog = useRead('planned', []);
+  const revision = catalog.resource.state === 'ready' ? catalog.resource.data.revision : null;
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [error, setError] = useState('');
+  const writable = meta.catalog_writable && !meta.read_only;
+  const disabled = !writable || !revision || busy;
+  async function run(operation: (token: string) => Promise<Notice>) {
+    if (disabled || busyRef.current || !revision) return;
+    busyRef.current = true;
+    setBusy(true); setError('');
+    try { setNotice(await operation(revision)); }
+    catch (reason) { setError(errorMessage(reason)); }
+    finally { busyRef.current = false; setBusy(false); }
+  }
+  function process(row: InboxRow, action: Decision) {
+    void run(async token => {
+      const result = await decide(api, row, action, token);
+      return { text: `已${decisions[row.kind][action === 'accept' ? 0 : 1]}：${row.title}`, revision: result.revision };
+    });
+  }
+  function batch(action: Decision) {
+    if (!category || !count || queue === 'review') return;
+    void run(async token => {
+      const verb = action === 'accept' ? '接受' : '忽略';
+      if (queue === 'docs') {
+        const result = await (action === 'accept' ? api.acceptSuggestions : api.dismissSuggestions)(pendingDocs.map(doc => doc.path), token);
+        const n = 'accepted' in result.item ? result.item.accepted.length : result.item.dismissed.length;
+        return { text: `已${verb} ${n} 份文件建議${result.item.skipped.length ? `，跳過 ${result.item.skipped.length} 份` : ''}。`, revision: n ? result.revision : undefined };
+      }
+      const all = await api.collectAssetSuggestions(suggestions, new AbortController().signal);
+      if (all.revision !== token) throw new Error('收件匣已更新，請重新核對範圍。');
+      const result = await applySuggestionBatch(api, splitSuggestionBatch(all.items, true), action, token);
+      const n = result.receipt.groups + result.receipt.files;
+      const skipped = result.receipt.skipped.length;
+      return { text: `已${verb} ${n} 筆建議${skipped ? `，跳過 ${skipped} 筆` : ''}。${result.error ? `未全部完成：${errorMessage(result.error)}` : ''}`, revision: n ? result.revision : undefined };
+    });
+  }
+  function undo() {
+    void run(async () => {
+      if (!notice?.revision || (await api.planned()).revision !== notice.revision) throw new Error('圖錄已更新，未執行復原。');
+      await api.undo();
+      return { text: '已復原上一步。' };
+    });
+  }
+  const failed = [taxonomy, review, catalog, ...(queue === 'docs' ? [docs] : queue === 'assets' ? [assets, proposed] : [assets])].find(r => r.resource.state === 'error');
+  return <section className="work-main inbox-page">
+    <PageHeading index="收件" name="待處理收件匣" title="待處理收件匣" />
+    <div className="inbox-toolbar"><nav className="inbox-queues" aria-label="待辦種類">{(Object.entries(queues) as [Queue, string][]).map(([key, label]) =>
+      <a key={key} href={url(key)} aria-current={key === queue ? 'page' : undefined}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}</nav>
+      <div className="inbox-scope-tools">
+      {queue !== 'review' && (scopes.length > 0 || category || !!counts?.[queue]) && <label className="inbox-scope">建議類別<select value={category} onChange={event => { window.location.hash = url(queue, event.target.value); }}>
+        <option value="">全部類別</option>{scopes.map(node => <option key={node.id} value={node.id}>{categoryPath(categories, node.id)}（{node.suggested}）</option>)}
+        {category && category !== UNCATEGORIZED && !scopes.some(node => node.id === category) && <option value={category}>{categoryPath(categories, category)}</option>}
+        <option value={UNCATEGORIZED}>未提出類別變更</option></select></label>}
+        {queue === 'assets' && !!snapshot?.counts.assets.none && <a href={href('assets', { category: UNCATEGORIZED })}>整理未分類素材</a>}
+        {queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
+          <a href={href('docs', { shelf: 'uncategorized' })}>整理未分類文件</a>}
+      </div>
+    </div>
+    <div className="inbox-feedback" aria-live="polite">{notice && <span>{notice.text} {notice.revision && <Button className="quiet" disabled={disabled || revision !== notice.revision} onClick={undo}><Undo2 size={14} />復原上一步</Button>}</span>}
+      {error && <span role="alert">{error}</span>}{!writable && <span>目前為唯讀，仍可開啟項目檢視。</span>}</div>
+    {category && count > 1 && <div className="inbox-batch"><span>{category === UNCATEGORIZED ? '未提出類別變更' : categoryPath(categories, category)} · {number.format(count)} 筆</span>
+      <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
+      <Button disabled={disabled} onClick={() => batch('accept')}>整批接受</Button></div>}
+    {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Loading>讀取待辦…</Loading> : rows.length ? <ul className="inbox-rows">{rows.map(row => <li key={`${row.kind}:${row.id}`}>
+      <a className="inbox-item" href={row.href} aria-label={`檢視 ${row.title}`}><span className="inbox-thumb">{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
+        <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>{row.reason && <small title={row.reason}>{row.reason}</small>}</span></a>
+      <div className="inbox-actions"><Button className="quiet" disabled={disabled} onClick={() => process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
+        <Button disabled={disabled} onClick={() => process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button></div></li>)}</ul>
+      : <div className="inbox-clear"><InboxIcon size={30} strokeWidth={1.3} /><Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{counts?.total ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty></div>}
+    {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={15} />上一頁</a>}
+      <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={15} /></a>}</nav>}
+  </section>;
+}

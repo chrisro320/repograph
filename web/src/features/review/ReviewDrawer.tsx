@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
-import type { AssetMeta, TaxNode } from '@contract';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import type { TaxNode } from '@contract';
 import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
-import { href } from '../../routes';
+import { href, parseHash } from '../../routes';
 import { changedContentLabel, statuses } from '../../shared/format';
 import { RefSection } from '../../shared/RefSection';
-import type { ManageNotice } from '../../shared/manageNotice';
+import type { FileReviewProps } from '../../shared/reviewNavigation';
+import { AssetTags } from '../../shared/SetIdentity';
 import { isMoveShortcut } from '../../shared/shortcuts';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
@@ -17,23 +19,16 @@ import { ReviewBasket } from './ReviewBasket';
 import { ReviewFeedback } from './ReviewFeedback';
 import { ReviewFields } from './ReviewFields';
 import { ReviewMedia } from './ReviewMedia';
+import { ReviewWorkbench } from './ReviewWorkbench';
 import { usePreviewFrame } from './previewFrame';
 import { ReviewClassification, useReviewSuggestion } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
 
-interface ReviewDrawerProps {
-  path: string;
-  writable: boolean;
-  expanded: boolean;
-  onExpand: (expanded: boolean) => void;
-  navigation: { previous: boolean; next: boolean; find: (direction: -1 | 1) => Promise<(() => void) | null>; retry: () => void };
-  onClose: () => void;
-  onOpenSet: (id: string) => void;
-  onSaved: (path: string, meta: AssetMeta, revision: string, stamped: boolean) => void;
-  moveShortcutBlocked?: boolean;
-  onManageAction?: (notice: ManageNotice) => void;
-}
+interface ReviewKeys { step: (direction: -1 | 1) => void; accept: () => void }
+interface EditorGate { dirty: boolean; pending: boolean }
+interface DossierNavigation extends EventTarget { traverseTo: (key: string) => unknown }
+interface DossierNavigateEvent extends Event { destination: { url: string; key: string }; navigationType: string; hashChange: boolean }
 const stampIcons = { approved: Check, rejected: RotateCcw, archived: Archive, in_review: ListChecks, draft: FilePenLine };
 const stampActions = Object.keys(actions) as StampAction[];
 const tabs = ['review', 'refs'] as const;
@@ -49,22 +44,31 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
   </details>;
 }
 
-export function ReviewDrawer(props: ReviewDrawerProps) {
+export function ReviewDrawer(props: FileReviewProps) {
   const { path, expanded } = props;
   const { resource, retry } = useReview(path);
   const snapshot = resource.state === 'ready' ? resource.data : null;
   const frame = usePreviewFrame(expanded, snapshot);
-  const observed = expanded ? frame?.snapshot ?? null : snapshot;
+  const observed = expanded ? frame?.snapshot ?? snapshot : snapshot;
   const shownPath = observed?.asset.path ?? path;
   const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
-  return <ReviewDrawerContent key={shownPath} {...props} path={shownPath} observed={observed} fallback={fallback}
-    original={frame?.original?.image} transitioning={!!frame && observed !== snapshot}
-    transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
+  const [rail, setRail] = useState<HTMLDivElement | null>(null);
+  const [gate, setGate] = useState<EditorGate>({ dirty: false, pending: false });
+  const keys = useRef<ReviewKeys | null>(null);
+  const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
+  return <><ReviewDrawerContent key={shownPath} {...props} path={shownPath} observed={observed} fallback={fallback}
+    rail={rail} keys={keys} setGate={setGate} transitioning={transitioning}
+    transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />
+    {expanded && <ReviewWorkbench asset={observed?.asset} original={frame?.original?.image} fallback={fallback} transitioning={transitioning}
+      pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
+      step={direction => keys.current?.step(direction)} accept={() => keys.current?.accept()} inspector={setRail}
+      navigation={props.navigation} onManageAction={props.onManageAction} writable={props.writable}
+      notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}</>;
 }
 
-function ReviewDrawerContent({ path, writable, expanded, onExpand, navigation, onClose, onOpenSet, onSaved, moveShortcutBlocked, onManageAction,
-  observed, fallback, original, transitioning, transitionError, retryTransition }: ReviewDrawerProps & {
-    observed: Snapshot | null; fallback: ReactNode; original?: HTMLImageElement | null;
+function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navigation, onClose, onOpenSet, onSaved, moveShortcutBlocked, onManageAction, undoing,
+  observed, fallback, rail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
+    observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
     transitioning: boolean; transitionError: string; retryTransition: () => void;
   }) {
   const { meta } = useMeta();
@@ -88,12 +92,18 @@ function ReviewDrawerContent({ path, writable, expanded, onExpand, navigation, o
   const [question, setQuestion] = useState<'close' | 'busy' | null>(null);
   const closeTarget = useRef<HTMLElement | null>(null);
   const leave = useRef(onClose);
+  const discarding = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const origin = document.activeElement;
-    if (!heading.current?.closest('.asset-review')?.querySelector('dialog[open]')) heading.current?.focus();
+    if (!document.querySelector('dialog[open]')) heading.current?.focus({ preventScroll: true });
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [path]);
+  useEffect(() => {
+    if (!expanded && !editor.pending && !suggestion.writing && !undoing && document.activeElement === document.body && !document.querySelector('dialog[open]')) {
+      heading.current?.focus({ preventScroll: true });
+    }
+  }, [expanded, editor.pending, suggestion.writing, undoing]);
   useEffect(() => {
     if (moveShortcutBlocked || categoryLocked || (asset?.suggestion && editor.dirty)) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -120,6 +130,10 @@ function ReviewDrawerContent({ path, writable, expanded, onExpand, navigation, o
       event.preventDefault();
       requestLeave();
     }
+    if (event.key === ' ' && !event.defaultPrevented && !event.repeat && !event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey &&
+        !event.altKey && !event.shiftKey && !(event.target as HTMLElement).closest('dialog, a, button, input, select, textarea, summary, [contenteditable], audio, video')) {
+      event.preventDefault(); onExpand(true);
+    }
   }
   async function previewStep(direction: -1 | 1, accept = false) {
     if (previewBusy.current || editor.pending || suggestion.writing || editor.dirty) return;
@@ -145,6 +159,48 @@ function ReviewDrawerContent({ path, writable, expanded, onExpand, navigation, o
     if (!canAccept) return;
     if (expanded) void previewStep(1, true); else void suggestion.write('accept');
   };
+  const pending = editor.pending || suggestion.writing || stepping;
+  useLayoutEffect(() => { setGate({ dirty: editor.dirty, pending }); }, [editor.dirty, pending, setGate]);
+  useLayoutEffect(() => {
+    keys.current = { step: direction => { void previewStep(direction); }, accept };
+    return () => { keys.current = null; };
+  });
+  const guardEdits = editor.dirty || editor.pending || suggestion.writing;
+  useEffect(() => {
+    if (!guardEdits) return;
+    const navigation = (window as Window & { navigation?: DossierNavigation }).navigation;
+    const leavingFile = (hash: string) => {
+      const next = parseHash(hash);
+      return next.view !== 'assets' || next.params.get('path') !== path || next.params.get('set') !== parseHash(window.location.hash).params.get('set');
+    };
+    const navigate = (event: Event) => {
+      const move = event as DossierNavigateEvent;
+      if (discarding.current || !move.hashChange || !move.cancelable) return;
+      const hash = new URL(move.destination.url).hash;
+      if (!leavingFile(hash)) return;
+      event.preventDefault();
+      requestLeave(() => {
+        if (move.navigationType === 'traverse') navigation?.traverseTo(move.destination.key);
+        else if (move.navigationType === 'replace') window.location.replace(hash);
+        else window.location.hash = hash;
+      });
+    };
+    const protectLink = (event: MouseEvent) => {
+      const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href^="#/"]') : null;
+      if (!anchor || !leavingFile(anchor.hash) || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || anchor.target === '_blank') return;
+      event.preventDefault(); event.stopPropagation();
+      requestLeave(() => { window.location.hash = anchor.hash; });
+    };
+    const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    if (navigation) navigation.addEventListener('navigate', navigate);
+    else document.addEventListener('click', protectLink, true);
+    window.addEventListener('beforeunload', unload);
+    return () => {
+      navigation?.removeEventListener('navigate', navigate);
+      document.removeEventListener('click', protectLink, true);
+      window.removeEventListener('beforeunload', unload);
+    };
+  }, [guardEdits, path, editor.pending, suggestion.writing]);
   const changed = asset?.content_changed === true;
   const status = changed ? 'in_review' : copy?.status ?? asset?.status;
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
@@ -181,27 +237,28 @@ function ReviewDrawerContent({ path, writable, expanded, onExpand, navigation, o
         }
       });
     }} />;
+  const inspector = expanded && rail && createPortal(<>
+    {asset && <AssetTags item={asset} />}{classification}{feedback}
+    {(transitionError || stepError) && <p className="review-step-error" role="alert">無法載入相鄰素材：{transitionError || stepError}
+      <Button onClick={() => { if (transitionError) retryTransition(); else { setStepError(''); navigation.retry(); } }}>重新載入</Button></p>}
+  </>, rail);
+  const questionDialog = question && <Dialog title={question === 'busy' ? '操作尚在進行' : '放棄未儲存的修改？'} open onClose={keepOpen}>
+    <div className="review-close-question"><p>{question === 'busy' ? '請先確認操作結果，再關閉審閱面板。' : '離開後，不會將這份草稿寫入圖錄。'}</p>
+      <div><Button onClick={keepOpen}>{question === 'busy' ? '返回審閱' : '繼續編輯'}</Button>
+        {question === 'close' && <Button onClick={() => { discarding.current = true; setQuestion(null); leave.current(); }}>放棄並離開</Button>}</div>
+    </div>
+  </Dialog>;
+  if (setPage) return <>{inspector}{questionDialog}</>;
   return <Panel className="asset-review" label="素材審閱">
     <div onKeyDown={handleKeys}>
-      <div ref={heading} tabIndex={-1}><PanelHeading kicker="工作台 / 素材審閱" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
+      <div ref={heading} tabIndex={-1}><PanelHeading kicker="館藏檔案 / 素材" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
       <code className="panel-path">{path}</code>
       {editor.readOnly && !expanded && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
       {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
-      {asset || expanded ? <ReviewMedia path={path} asset={asset} stamp={stamped} expanded={expanded} onExpand={open => {
-        if (!open && (editor.pending || suggestion.writing)) return;
-        if (!open) setStepError('');
-        onExpand(open);
-      }} fallback={fallback} original={original} previous={navigation.previous} next={navigation.next}
-        navigationLocked={editor.pending || suggestion.writing || stepping || editor.dirty}
-        step={direction => void previewStep(direction)} accept={canAccept ? accept : undefined}
-        classification={expanded && classification} feedback={expanded && feedback}
-        readOnly={editor.readOnly} dirty={editor.dirty} stepping={stepping || transitioning}
-        stepError={transitionError || stepError} retryStep={() => {
-          if (transitionError) return retryTransition();
-          setStepError('');
-          navigation.retry();
-        }} /> : fallback}
-      {!expanded && classification}
+      {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
+        open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}
+      {asset && !expanded && <AssetTags item={asset} />}
+      {!expanded && classification}{inspector}
       {copy && <>
         {!expanded && feedback}
         <div className="panel-tabs" role="group" aria-label="素材檢視方式">
@@ -232,12 +289,7 @@ function ReviewDrawerContent({ path, writable, expanded, onExpand, navigation, o
           <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
         </div>}
       </>}
-      {question && <Dialog title={question === 'busy' ? '操作尚在進行' : '放棄未儲存的修改？'} open onClose={keepOpen}>
-        <div className="review-close-question"><p>{question === 'busy' ? '請先確認操作結果，再關閉審閱面板。' : '關閉後，不會將這份草稿寫入圖錄。'}</p>
-          <div><Button onClick={keepOpen}>{question === 'busy' ? '返回審閱' : '繼續編輯'}</Button>
-            {question === 'close' && <Button onClick={() => leave.current()}>放棄並關閉</Button>}</div>
-        </div>
-      </Dialog>}
+      {questionDialog}
     </div>
   </Panel>;
 }

@@ -1,4 +1,4 @@
-import type { ApiError } from '@contract';
+import type { ApiError, JudgeConnection, JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList, JudgeToolUpdate } from '@contract';
 import { RequestError } from './client';
 import type { Client } from './client';
 
@@ -88,4 +88,14 @@ export const api: Client = {
   },
   thumbUrl: (path, w, v) => url('thumb', { path, w, v }),
   blobUrl: (rev, path) => rev === 'WORKTREE' ? url('file', { path }) : url('git/blob', { rev, path }),
+};
+
+const tool = (id: string) => `tools/${encodeURIComponent(id)}`;
+export const judgeTools = {
+  list: (signal?: AbortSignal) => read<JudgeToolList>('tools', undefined, signal),
+  describe: (id: string, signal?: AbortSignal) => read<JudgeToolDescription>(tool(id), undefined, signal),
+  models: (id: string, signal?: AbortSignal) => read<JudgeModels>(`${tool(id)}/models`, undefined, signal),
+  config: (id: string, signal?: AbortSignal) => read<JudgeToolConfig>(`${tool(id)}/config`, undefined, signal),
+  save: (id: string, input: JudgeToolUpdate) => request<JudgeToolConfig>(`${tool(id)}/config`, undefined, write('PUT', input)),
+  test: (id: string) => request<JudgeConnection>(`${tool(id)}/test`, undefined, write('POST', {})),
 };

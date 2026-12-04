@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { createModelViewer, localModelUrl, setModelSource } from './modelViewer';
 
-export default function ModelPreview({ src }: { src: string }) {
+export default function ModelPreview({ src, poster }: { src: string; poster?: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   useEffect(() => {
@@ -33,7 +34,8 @@ export default function ModelPreview({ src }: { src: string }) {
   }, [src]);
   return <div className="model-preview">
     <div className="model-canvas" ref={host} />
-    {state !== 'ready' && <p className="model-message" role="status">{state === 'loading' ? '載入 3D 模型…' : '無法顯示模型。請確認 WebGL 可用，且模型不依賴外部檔案。'}</p>}
+    {state === 'loading' && (poster ? <div className="model-poster">{poster}</div> : <p className="model-message" role="status">載入 3D 模型…</p>)}
+    {state === 'error' && <p className="model-message" role="alert">無法顯示模型。請確認 WebGL 可用，且模型不依賴外部檔案。</p>}
     {state === 'ready' && <p className="model-legend">拖曳旋轉 · 捲動縮放</p>}
   </div>;
 }

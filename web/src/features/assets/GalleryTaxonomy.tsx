@@ -1,10 +1,10 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowUpToLine, ChevronDown, ChevronRight, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
-import { ResizeHandle } from '../../design/ui';
+import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { CategoryCounts, TreePicker } from '../../shared/TreePicker';
-import { categoryRows, SUGGESTED, UNCATEGORIZED } from '../../shared/taxonomy';
+import { categoryRows, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { ContextMenu } from '../../shared/ContextMenu';
 import { isContextMenuKey, shouldUseNativeContextMenu } from '../../shared/contextMenu';
@@ -24,10 +24,10 @@ interface BaseProps {
   categories: CategoryIndex;
   value: string | null;
   params: URLSearchParams;
-  suggestion: string | undefined;
 }
 
 interface RailProps extends BaseProps {
+  open: boolean;
   editable: boolean;
   writable: boolean;
   canJudge: boolean;
@@ -43,19 +43,6 @@ interface RailProps extends BaseProps {
   onOpenRehome: (node: TaxNode) => void;
 }
 
-function suggestionCount(counts: Taxonomy['counts']['assets'], params: URLSearchParams) {
-  return params.get('sets') === 'files' ? counts.suggested : counts.suggested_sets;
-}
-
-export function GalleryCategoryPicker({ taxonomy, value, suggestion, params, inRail }: Omit<BaseProps, 'categories'> & { inRail?: boolean }) {
-  const bySuggestion = !!suggestion || value === SUGGESTED;
-  const counts = taxonomy.counts.assets;
-  const suggested = suggestionCount(counts, params);
-  return <div className="gallery-category-picker"><TreePicker label={bySuggestion ? '建議類別' : '資產類別'} nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
-    inlineSearch={inRail}
-    value={suggestion ?? value} filter={bySuggestion ? { bySuggestion, suggested } : { none: counts.none, suggested }}
-    onChange={id => { window.location.hash = bySuggestion && id && id !== SUGGESTED ? suggestionUrl(params, id) : categoryUrl(params, id); }} /></div>;
-}
 
 function InlineCategoryForm({
   heading,
@@ -219,11 +206,11 @@ function CategoryRowMenu({
 }
 
 export function GalleryCategoryRail({
+  open,
   taxonomy,
   categories,
   params,
   value,
-  suggestion,
   editable,
   writable,
   canJudge,
@@ -238,7 +225,6 @@ export function GalleryCategoryRail({
   onDropAssets,
   onOpenRehome,
 }: RailProps) {
-  const title = useId();
   const [expanded, setExpanded] = useState(savedExpansion);
   const [editor, setEditor] = useState<
     | { kind: 'create'; parent: string | null; parentLabel?: string; depth: number }
@@ -252,9 +238,9 @@ export function GalleryCategoryRail({
   const railRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const path = categories.get(suggestion ?? value ?? '');
+    const path = categories.get(value ?? '');
     if (path) setExpanded(previous => new Set([...previous, ...path.map(crumb => crumb.id)]));
-  }, [value, suggestion, categories]);
+  }, [value, categories]);
   useEffect(() => { try { sessionStorage.setItem(expansionKey, JSON.stringify([...expanded])); } catch { /* optional preference */ } }, [expanded]);
   useEffect(() => { if (!editable) { setEditor(null); setMenu(null); setContextMenu(null); } }, [editable]);
   useEffect(() => {
@@ -388,7 +374,6 @@ export function GalleryCategoryRail({
     void onDropAssets(null, payload);
   }
   const counts = taxonomy.counts.assets;
-  const suggested = suggestionCount(counts, params);
   const rows = categoryRows(taxonomy.assets, '', expanded);
   const canDropRoot = drag?.kind === 'category' && resolveCategoryDropParent(drag.id, 'root') !== undefined;
 
@@ -400,7 +385,7 @@ export function GalleryCategoryRail({
   }) => <a
     className="category-rail-choice"
     href={categoryUrl(params, id)}
-    aria-current={!suggestion && value === id ? 'true' : undefined}
+    aria-current={value === id ? 'true' : undefined}
     data-drop={extraProps?.dropLabel ? 'assets' : undefined}
     data-drop-label={extraProps?.dropLabel}
     onDragOver={extraProps?.onDragOver}
@@ -408,17 +393,11 @@ export function GalleryCategoryRail({
     onDrop={extraProps?.onDrop}
   >
     <span className="category-rail-label" title={label}>{label}</span>
-    <span className={id === SUGGESTED ? 'category-rail-pending' : 'category-rail-confirmed'}><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span>
+    <span className="category-rail-confirmed"><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span>
   </a>;
 
-  return <nav ref={railRef} className="category-rail" aria-labelledby={title} data-editable={editable || undefined}>
-    <ResizeHandle edge="end" scope="parent" property="--rail-width" storageKey="repograph.gallery.rail-width"
-      min={180} max={480} reserve={384} label="調整分類欄寬度" />
-    <div className="category-rail-head">
-      <h2 id={title}>依類別瀏覽</h2>
-      {editable && (
-        <button
-          type="button"
+  return <AtlasDirectory open={open} action={editable && (
+        <button type="button"
           className="button quiet category-rail-add"
           data-category-add="root"
           onClick={() => { setMenu(null); setEditor({ kind: 'create', parent: null, depth: 0 }); }}
@@ -426,9 +405,10 @@ export function GalleryCategoryRail({
           <Plus size={14} aria-hidden="true" />
           新增
         </button>
-      )}
-    </div>
-    {taxonomy.assets.length > 0 && <GalleryCategoryPicker taxonomy={taxonomy} params={params} value={value} suggestion={suggestion} inRail />}
+      )}>
+    <nav ref={railRef} className="category-rail" aria-label="資產類別" data-editable={editable || undefined}>
+    {taxonomy.assets.length > 0 && <div className="gallery-category-picker"><TreePicker label="資產類別" nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
+      inlineSearch value={value} filter={{ none: counts.none }} onChange={id => { window.location.hash = categoryUrl(params, id); }} /></div>}
     {editable && editor?.kind === 'create' && editor.parent === null && (
       <InlineCategoryForm
         heading="新增頂層大類"
@@ -458,7 +438,6 @@ export function GalleryCategoryRail({
         </div>
       )}
       {option(null, '全部', counts.total)}
-      {rows.length > 0 && <div className="category-rail-columns"><span>已分類</span><span>待確認</span></div>}
       {rows.map(row => {
         const node = row.node!;
         const isDraggingSelf = drag?.kind === 'category' && drag.id === row.id;
@@ -516,9 +495,9 @@ export function GalleryCategoryRail({
                 if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
                 return next;
               })}>{row.expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}</button>}
-            <a className="category-rail-name" draggable={false} href={categoryUrl(params, !suggestion && value === row.id ? null : row.id)}
+            <a className="category-rail-name" draggable={false} href={categoryUrl(params, value === row.id ? null : row.id)}
               onKeyDown={editable && !editingHere ? event => handleNodeContextKey(event, node, row.depth) : undefined}
-              aria-current={!suggestion && value === row.id ? 'true' : undefined} title={node.note ? `${row.label} — ${node.note}` : row.label}>
+              aria-current={value === row.id ? 'true' : undefined} title={node.note ? `${row.label} — ${node.note}` : row.label}>
               <span className="category-rail-label">
                 <span className="category-rail-text">{row.label}</span>
                 {activeJob && (
@@ -528,10 +507,8 @@ export function GalleryCategoryRail({
                   </span>
                 )}
               </span>
-              <CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} showSuggested={false} />
+              <CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} />
             </a>
-            {!!node.suggested && <a className="category-rail-suggestion" draggable={false} href={suggestionUrl(params, row.id)} aria-current={suggestion === row.id ? 'page' : undefined}
-              aria-label={`${row.label}：${number.format(node.suggested)} 件待確認建議`}>+{number.format(node.suggested)}</a>}
             {editable && (
               <button
                 type="button"
@@ -591,7 +568,6 @@ export function GalleryCategoryRail({
           onDrop: handleUncatDrop,
           dropLabel: dropTarget === UNCATEGORIZED && drag?.kind === 'assets' ? `移入（${number.format(drag.count)}）` : undefined,
         })}
-        {suggested > 0 && option(SUGGESTED, '待確認建議', suggested)}
       </div>
     </div>
     {editable && menu && (
@@ -657,26 +633,11 @@ export function GalleryCategoryRail({
         ]}
       />
     )}
-  </nav>;
+    </nav>
+  </AtlasDirectory>;
 }
 
 export function categoryUrl(params: URLSearchParams, category: string | null) {
-  return galleryUrl(params, { category: category === SUGGESTED ? null : category, suggested: category === SUGGESTED ? '1' : null, suggestion: null });
+  return galleryUrl(params, { category, suggested: null, suggestion: null, path: null, set: null, plan: null, preview: null });
 }
 
-export function suggestionUrl(params: URLSearchParams, id: string) {
-  return galleryUrl(params, { suggestion: id, category: null, suggested: null });
-}
-
-export function CategoryBreadcrumb({ value, suggestion, categories, params }: Omit<BaseProps, 'taxonomy'>) {
-  const scope = suggestion ?? value;
-  const path = scope ? categories.get(scope) ?? [{ id: scope, label: scope === UNCATEGORIZED
-    ? suggestion ? '未提出類別變更' : '未分類' : scope === SUGGESTED ? '待確認建議' : scope }] : [];
-  const crumbs = suggestion ? [{ id: SUGGESTED, label: '待確認建議' }, ...path] : path;
-  return <nav className="category-breadcrumb" aria-label="目前資產類別"><ol>
-    <li><a href={categoryUrl(params, null)} aria-current={crumbs.length ? undefined : 'page'}>全部</a></li>
-    {crumbs.map((crumb, i) => <li key={crumb.id}><ChevronRight size={13} aria-hidden="true" />
-      <a aria-current={i === crumbs.length - 1 ? 'page' : undefined}
-        href={suggestion && crumb.id !== SUGGESTED ? suggestionUrl(params, crumb.id) : categoryUrl(params, crumb.id)}>{crumb.label}</a></li>)}
-  </ol></nav>;
-}

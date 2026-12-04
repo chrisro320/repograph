@@ -1,3 +1,4 @@
+import type { AssetItem } from '@contract';
 import { href, parseHash } from '../../routes';
 
 type Changes = Record<string, string | null>;
@@ -11,6 +12,22 @@ export function galleryUrl(params: URLSearchParams, changes: Changes) {
 
 export function setChanges(id: string): Changes {
   return { set: id, path: null, plan: null, preview: null };
+}
+
+export function setPreviewChanges(id: string, member: string): Changes {
+  // No file drawer was opened. Closing the stage must reveal the set dossier, not an extra file layer.
+  return { set: id, path: null, plan: null, preview: member };
+}
+
+export function nextGallerySet(items: readonly Pick<AssetItem, 'set' | 'path'>[], current: string) {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const id = item.set?.id;
+    if (!id || seen.has(id)) continue;
+    if (seen.has(current)) return { id, path: item.path };
+    seen.add(id);
+  }
+  return null;
 }
 
 export function adjacentAssetChanges(path: string, expanded: boolean, collapsedSet?: string): Changes {

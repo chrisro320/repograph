@@ -70,6 +70,14 @@ pub fn router(
         .route("/api/classify/submit", post(routes::classification::submit))
         .route("/api/judge", get(routes::manage::judge))
         .route("/api/judge/rehome", post(routes::manage::rehome))
+        .route("/api/tools", get(routes::tools::list))
+        .route("/api/tools/{id}", get(routes::tools::describe))
+        .route("/api/tools/{id}/models", get(routes::tools::models))
+        .route(
+            "/api/tools/{id}/config",
+            get(routes::tools::config).put(routes::tools::save),
+        )
+        .route("/api/tools/{id}/test", post(routes::tools::test))
         .route("/api/units", get(routes::classification::units))
         .route("/api/unit", get(routes::classification::unit))
         .route(

@@ -71,10 +71,11 @@ export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, 
   const level = suggestion && (suggestion.confidence >= 0.8 ? '高' : suggestion.confidence >= 0.5 ? '中' : '低');
   const locked = disabled || (dirty && !!suggestion);
   return <section className="review-classification" aria-label="類別">
-    <p><strong>類別</strong> · {categoryPath(categories, category)}
-      {source && (!compact || source === 'set') && <small> · {categorySources[source]}</small>}
-      {asset.category_unknown && category === asset.category && <small> · 已不在目前的類別樹</small>}</p>
-    {set && <p className="review-membership">屬於組：<button className="review-set-link" type="button" onClick={() => openSet(set.id)}>{set.title}（{roleLabels[set.role]}）</button></p>}
+    {(!compact || !set || source !== 'set' || asset.category_unknown) && <p><strong>{compact && set ? '本檔類別' : '類別'}</strong> · {categoryPath(categories, category)}
+      {source && !compact && <small> · {categorySources[source]}</small>}
+      {asset.category_unknown && category === asset.category && <small> · 已不在目前的類別樹</small>}</p>}
+    {set && <p className="review-membership">{!compact && '屬於組：'}<button className="review-set-link" type="button" onClick={() => openSet(set.id)}>
+      {compact ? '開啟套組檔案頁' : `${set.title}（${roleLabels[set.role]}）`}</button></p>}
     {suggestion && <div className="review-suggestion">
       <header><strong>{suggestion.category ? `建議：${categoryPath(categories, suggestion.category)}` : '待確認建議（未建議變更類別）'}</strong>
         {suggestion.needs_vision && <span className="review-vision">需看圖</span>}</header>
@@ -85,8 +86,8 @@ export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, 
       </>}
     </div>}
     <div className="suggestion-actions">
-      {suggestion && <Button className="primary" disabled={locked} aria-keyshortcuts={compact ? 'Enter' : undefined}
-        onClick={accept}>接受建議{compact && <kbd>Enter</kbd>}</Button>}
+      {suggestion && <Button className={compact ? 'bench-apply' : 'primary'} disabled={locked} aria-keyshortcuts={compact ? 'Enter' : undefined}
+        onClick={accept}>{compact ? <>套用此檔分類建議 <kbd>Enter</kbd></> : '接受建議'}</Button>}
       <TreePicker label="移到類別" placeholder="移到類別…" shortcut="M" nodes={nodes} maxLeaf={maxLeaf} value={null} disabled={locked}
         clearable={stored} clearLabel={set?.state === 'confirmed' ? '沿用組類別或規則' : '交由規則判定'} openSignal={openMoveSignal}
         onChange={change} onCreate={taxonomyEditable ? createAndMove : undefined} />

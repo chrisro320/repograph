@@ -15,6 +15,20 @@ fn pack(id: &str, body: &str) -> String {
 }
 
 #[test]
+fn project_and_pack_cannot_register_executable_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let declaration = "[tools.local]\npath='/not-an-allowed-program'";
+    put(root, "repograph.toml", declaration);
+    let error = Settings::load(root, None).unwrap_err();
+    assert!(format!("{error:#}").contains("cannot register executable"));
+    put(root, "packs/local.toml", &pack("local", declaration));
+    put(root, "repograph.toml", "use=['local']");
+    let error = Settings::load(root, None).unwrap_err();
+    assert!(format!("{error:#}").contains("cannot register executable"));
+}
+
+#[test]
 fn scan_infers_only_gaps_between_configured_zones() {
     use repograph_core::{
         api::{CatalogFile, Hygiene},

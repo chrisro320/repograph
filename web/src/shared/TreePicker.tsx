@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react';
 import type { TaxNode } from '@contract';
 import { number } from './format';
-import { ALL_CATEGORIES, categoryPath, categoryRows, CREATE_CATEGORY, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, SUGGESTED, UNCATEGORIZED } from './taxonomy';
+import { ALL_CATEGORIES, categoryPath, categoryRows, CREATE_CATEGORY, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, UNCATEGORIZED } from './taxonomy';
 import type { CategoryRow } from './taxonomy';
 
 const all: CategoryRow = { id: ALL_CATEGORIES, label: '所有類別', depth: 0, parent: null };
@@ -16,7 +16,7 @@ interface Props {
   disabled?: boolean;
   clearable?: boolean;
   clearLabel?: string;
-  filter?: { none?: number; suggested: number; bySuggestion?: boolean };
+  filter?: { none: number };
   placeholder?: string;
   inlineSearch?: boolean;
   onCreate?: (label: string) => void;
@@ -33,8 +33,8 @@ function Highlight({ text, needle }: { text: string; needle: string }) {
   return <>{before}{match && <mark>{match}</mark>}{after}</>;
 }
 
-export function CategoryCounts({ node, count, maxLeaf, parenthesized, showSuggested = true }: {
-  node?: TaxNode; count?: number; maxLeaf: number | null; parenthesized?: boolean; showSuggested?: boolean;
+export function CategoryCounts({ node, count, maxLeaf, parenthesized }: {
+  node?: TaxNode; count?: number; maxLeaf: number | null; parenthesized?: boolean;
 }) {
   const total = node?.count ?? count;
   if (total === undefined) return null;
@@ -42,7 +42,6 @@ export function CategoryCounts({ node, count, maxLeaf, parenthesized, showSugges
     <span className={node?.oversized ? 'category-overflow' : undefined}
       title={node?.oversized && maxLeaf !== null ? `這一類超過 ${number.format(maxLeaf)} 件，建議再細分` : undefined}>
       {parenthesized ? `（${number.format(total)}）` : number.format(total)}</span>
-    {showSuggested && !!node?.suggested && <span className="category-suggested">+{number.format(node.suggested)} 建議</span>}
   </span>;
 }
 
@@ -62,8 +61,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   const needle = trimmed.toLocaleLowerCase();
   const branch = categoryRows(nodes, needle, expanded, collapsed);
   const shortcuts: CategoryRow[] = !needle && filter ? [
-    { id: UNCATEGORIZED, label: filter.bySuggestion ? '未提出類別變更' : '未分類', count: filter.none, depth: 0, parent: null },
-    { id: SUGGESTED, label: '待確認建議', count: filter.suggested, depth: 0, parent: null },
+    { id: UNCATEGORIZED, label: '未分類', count: filter.none, depth: 0, parent: null },
   ] : [];
   const createRow: CategoryRow | null = onCreate && trimmed
     ? { id: CREATE_CATEGORY, label: createLabel ? createLabel(trimmed) : `建立「${trimmed}」並移入`, depth: 0, parent: null }
@@ -72,8 +70,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   const firstMatch = needle ? branch.find(row => row.label.toLocaleLowerCase().includes(needle) || row.id.toLocaleLowerCase().includes(needle)) : null;
   const activeId = rows.some(row => row.id === active) ? active : firstMatch?.id ?? rows[0]?.id;
   const rowId = (row: string) => `${id}-${encodeURIComponent(row)}`;
-  const selection = value === SUGGESTED ? '待確認建議'
-    : value === UNCATEGORIZED && filter?.bySuggestion ? '未提出類別變更' : value ? categoryPath(index, value) : placeholder;
+  const selection = value ? categoryPath(index, value) : placeholder;
 
   function show(text = '') {
     if (disabled) return;
@@ -192,8 +189,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       }}>{row.expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span> : <span className="taxonomy-picker-chevron" />)}
       <span className="taxonomy-picker-label"><Highlight text={rowLabel} needle={needle} />
         {row.node && needle && !rowLabel.toLocaleLowerCase().includes(needle) && row.id.includes(needle) && <small><Highlight text={row.id} needle={needle} /></small>}</span>
-      <CategoryCounts node={filter?.bySuggestion ? undefined : row.node} count={filter?.bySuggestion ? row.node?.suggested ?? row.count : row.count}
-        maxLeaf={maxLeaf} parenthesized={!row.node} />
+      <CategoryCounts node={row.node} count={row.count} maxLeaf={maxLeaf} parenthesized={!row.node} />
     </div>;
   };
   const search = <input ref={input} role="combobox" aria-label={`搜尋${label}`} aria-expanded={open && !disabled} aria-controls={open ? `${id}-tree` : undefined}

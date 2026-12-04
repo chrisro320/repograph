@@ -1,13 +1,19 @@
 import { strict as assert } from 'node:assert';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Taxonomy } from '@contract';
+import type { SetRef, Taxonomy } from '@contract';
 import { GalleryTags } from '../src/features/assets/GalleryFilters';
-import { CategoryBreadcrumb, categoryUrl, GalleryCategoryRail, suggestionUrl } from '../src/features/assets/GalleryTaxonomy';
 import { parseHash } from '../src/routes/index';
 import { activeFilters, galleryRequest, readQuery } from '../src/features/assets/galleryQuery';
-import { adjacentAssetChanges, deferFilterEdit, galleryUrl } from '../src/features/assets/galleryRoutes';
+import { adjacentAssetChanges, deferFilterEdit, galleryUrl, nextGallerySet, setPreviewChanges } from '../src/features/assets/galleryRoutes';
+
+const css = registerHooks({ load(url, context, next) {
+  return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
+} });
+const { categoryUrl, GalleryCategoryRail } = await import('../src/features/assets/GalleryTaxonomy');
+css.deregister();
 
 const route = '#/assets?q=hero&sort=-mtime';
 
@@ -37,6 +43,25 @@ test('stepping onto a collapsed set keeps its cover in the gallery preview, with
   assert.deepEqual(Object.fromEntries(step('member.png', 'tower')), { category: 'icon', path: 'member.png', preview: '1', set: 'tower' });
   params.delete('preview'); // Stepping the review queue outside the lightbox still opens the next set.
   assert.deepEqual(Object.fromEntries(step('cover.png', 'wall')), { category: 'icon', set: 'wall' });
+});
+
+test('set workbench steps stay over the set dossier; Escape never introduces an extra file page', () => {
+  const base = new URLSearchParams('q=art&set=gallery-a');
+  const stage = parseHash(galleryUrl(base, setPreviewChanges('gallery-a', 'art/cover.png'))).params;
+  const flip = parseHash(galleryUrl(stage, { preview: 'art/side.png' })).params;
+  assert.equal(flip.get('path'), null);
+  assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(flip, { preview: null })).params), Object.fromEntries(base));
+  const file = parseHash(galleryUrl(base, { path: 'art/side.png', preview: '1' })).params;
+  assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(file, { preview: null })).params), { q: 'art', set: 'gallery-a', path: 'art/side.png' });
+});
+
+test('next set follows the filtered gallery order, skipping singles and previously visited sets without wrapping', () => {
+  const item = (path: string, id?: string) => ({ path, set: id ? { id, title: id, state: 'confirmed', role: 'image', size: 3, kinds: ['image'], previews: [] } as SetRef : null });
+  const wall = [item('b1', 'b'), item('a1', 'a'), item('solo'), item('b2', 'b'), item('a2', 'a'), item('c1', 'c')];
+  assert.deepEqual(nextGallerySet(wall, 'b'), { id: 'a', path: 'a1' });
+  assert.deepEqual(nextGallerySet(wall, 'a'), { id: 'c', path: 'c1' });
+  assert.equal(nextGallerySet(wall, 'c'), null);
+  assert.equal(nextGallerySet(wall, 'outside-filter'), null);
 });
 
 test('a delayed filter does not overwrite Back, even if another Forward restores exactly the same hash', t => {
@@ -88,18 +113,11 @@ test('URL taxonomy filters retain exact tags, category and suggested mode as sep
   assert.deepEqual(activeFilters(query), ['category', 'tag', 'suggested']);
 });
 
-test('suggestion breadcrumbs retain unrelated filters while switching to the parent, all proposals, or all categories', () => {
-  const params = parseHash('#/assets?tag=equipment&category=props&suggestion=building%2Ftower').params;
-  const query = readQuery(params);
-  assert.equal(query.suggestion, 'building/tower');
-  assert.deepEqual(activeFilters(query), ['category', 'tag', 'suggestion']);
-  assert.deepEqual(Object.fromEntries(parseHash(suggestionUrl(params, 'building')).params), { tag: 'equipment', suggestion: 'building' });
+test('returning to a gallery category clears the previous queue and inspector, not the other filters', () => {
+  const params = parseHash('#/assets?tag=equipment&category=props&suggestion=building%2Ftower&set=old&preview=1').params;
+  assert.deepEqual(Object.fromEntries(parseHash(categoryUrl(params, 'building')).params), { tag: 'equipment', category: 'building' });
   assert.deepEqual(Object.fromEntries(parseHash(categoryUrl(params, null)).params), { tag: 'equipment' });
-  const categories = new Map([['building/tower', [{ id: 'building', label: '建築' }, { id: 'building/tower', label: '塔樓' }]]]);
-  const html = renderToStaticMarkup(createElement(CategoryBreadcrumb, { categories, params, value: null, suggestion: query.suggestion }));
-  assert.match(html, /href="#\/assets\?tag=equipment&amp;suggested=1">待確認建議/);
-  assert.match(html, /href="#\/assets\?tag=equipment&amp;suggestion=building">建築/);
-  assert.match(html, /aria-current="page" href="#\/assets\?tag=equipment&amp;suggestion=building%2Ftower">塔樓/);
+  assert.equal(parseHash('#/inbox?queue=assets&category=building').view, 'inbox');
 });
 
 test('tag shortcuts omit globally unused tags and disappear if all tags are unused', () => {
@@ -112,19 +130,18 @@ test('tag shortcuts omit globally unused tags and disappear if all tags are unus
   assert.equal(renderToStaticMarkup(createElement(GalleryTags, { tags: [empty], params })), '');
 });
 
-test('the category index only offers suggestion review for a configured tree with pending suggestions', () => {
-  const counts = { total: 1, none: 1, human: 0, agent: 0, rule: 0, set: 0, suggested: 0, suggested_sets: 0, needs_vision: 0 };
+test('the directory shows the effective count, never a second proposal count or a duplicate queue', () => {
+  const counts = { total: 14, none: 3, human: 0, agent: 0, rule: 0, set: 0, suggested: 907, suggested_sets: 908, needs_vision: 0 };
   const taxonomy: Taxonomy = { assets: [], docs: [], guide: false, max_leaf: null, tags: [], counts: { assets: counts, docs: counts } };
-  const render = (params = new URLSearchParams()) => renderToStaticMarkup(createElement(GalleryCategoryRail, { taxonomy, categories: new Map(),
-    params, value: null, suggestion: undefined }));
+  const noop = () => {}, unusedWrite = async () => assert.fail('no writes during render');
+  const render = () => renderToStaticMarkup(createElement(GalleryCategoryRail, { taxonomy, categories: new Map(), open: true,
+    editable: false, writable: false, canJudge: false, drag: null, judgeJob: null, params: new URLSearchParams(), value: null,
+    onStartCategoryDrag: noop, onEndDrag: noop, onCreateCategory: unusedWrite, onRenameCategory: unusedWrite,
+    onReparentCategory: unusedWrite, onDeleteCategory: unusedWrite, onDropAssets: unusedWrite, onOpenRehome: noop }));
   assert.match(render(), /此專案尚未設定類別。/);
-  assert.doesNotMatch(render(), /待確認建議/);
-  taxonomy.assets = [{ id: 'a', label: '素材', note: '', children: [], count: 0, suggested: 1, oversized: false }];
-  taxonomy.counts.assets = { ...counts, suggested: 907, suggested_sets: 908 };
-  assert.match(render(), /href="#\/assets\?suggested=1"[^>]*><span[^>]*>待確認建議/);
-  assert.match(render(), /待確認建議<\/span><span class="category-rail-pending">[^]*?>908<\/span>/);
-  assert.match(render(new URLSearchParams('sets=files')), /待確認建議<\/span><span class="category-rail-pending">[^]*?>907<\/span>/);
-  assert.match(render(), /依類別瀏覽/);
-  assert.match(render(), /<div class="category-rail-columns"><span>已分類<\/span><span>待確認<\/span><\/div>/);
-  assert.match(render(), /aria-label="素材：1 件待確認建議">\+1<\/a>/);
+  taxonomy.assets = [{ id: 'a', label: '素材', note: '', children: [], count: 11, suggested: 57, oversized: false }];
+  const html = render();
+  assert.match(html, /href="#\/assets\?category=a"/);
+  assert.match(html, />11<\/span>/);
+  assert.doesNotMatch(html, /category-rail-pending|待確認建議|已分類<\/span>|\+57|907|908/);
 });

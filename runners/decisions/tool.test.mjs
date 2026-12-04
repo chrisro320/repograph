@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const runner = fileURLToPath(new URL('./judge.mjs', import.meta.url));
+const key = 'sk-or-local-redaction-canary';
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
+function fixture(t) {
+  const home = mkdtempSync(join(tmpdir(), 'judge-tool-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const dir = join(home, '.config/repograph'); mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'decisions.json');
+  async function run(args, input = {}, status = 0) {
+    const child = spawn(process.execPath, [runner, ...args], { env: { HOME: home, PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '', err = ''; child.stdout.on('data', c => { out += c; }); child.stderr.on('data', c => { err += c; });
+    child.stdin.end(JSON.stringify(input));
+    const [code] = await once(child, 'close');
+    assert.ok(!out.includes(key) && !err.includes(key), 'credential exposed on stdout or stderr');
+    assert.equal(code, status, `unexpected exit for ${args[0]}: ${out} ${err}`);
+    return out;
+  }
+  const call = async (...args) => JSON.parse(await run(...args));
+  return { home, dir, file, call, run };
+}
+
+test('fresh installation only enables free judgment; protocol never accepts credentials or changes files on read', async t => {
+  const { file, call } = fixture(t);
+  const desc = await call(['describe']);
+  assert.deepEqual(desc.capabilities, ['settings', 'list_models', 'test_connection']);
+  assert.equal(desc.settings_schema.model_order, 'ordered_model_ids');
+  const cfg = await call(['config', 'get']);
+  assert.equal(cfg.key_status, 'missing'); assert.equal(cfg.model_order.length, 1); assert.match(cfg.model_order[0], /:free$/);
+  assert.deepEqual(await call(['config', 'set'], { model_order: cfg.model_order, key_file: key }, 1), { error: 'invalid_request' });
+  assert.deepEqual(await call(['config', 'get'], { api_key: key }, 1), { error: 'invalid_request' });
+  assert.deepEqual(await call(['config', 'set'], { model_order: [] }, 1), { error: 'invalid_request' });
+  assert.equal(existsSync(file), false);
+});
+
+test('live catalog, persisted primary/fallback, one-model connection test, key redaction and conditional undo', async t => {
+  const { home, dir, file, call, run } = fixture(t);
+  const calls = []; let refusal = false, offline = false;
+  const answer = choice => ({ type: 'choice', choice, confidence: 1, probabilities: { [choice]: 1 } });
+  const provider = createServer(async (req, res) => {
+    if (req.url.startsWith('/api/thumb?')) return res.writeHead(200, { 'Content-Type': 'image/png' }).end(png);
+    if (req.url.startsWith('/api/v1/models?')) {
+      assert.equal(req.headers.authorization, undefined); assert.match(req.url, /output_modalities=decisions/); assert.match(req.url, /input_modalities=image/);
+      if (offline) return res.writeHead(503).end(key);
+      return res.end(JSON.stringify({ data: [
+        { id: 'new:free', name: 'Free Image', architecture: { input_modalities: ['image'], output_modalities: ['decisions'] } },
+        { id: 'metered', pricing: { prompt: '0', completion: '0', image: '0.02' } },
+        { id: 'zero', pricing: { prompt: '0', completion: '0', image: '0' } },
+        { id: 'wrong', architecture: { input_modalities: ['text'] } },
+      ] }));
+    }
+    assert.equal(req.url, '/api/alpha/decisions');
+    assert.ok(req.headers.authorization === `Bearer ${key}`, 'test should use the configured local credential');
+    const chunks = []; for await (const c of req) chunks.push(c);
+    const data = JSON.parse(Buffer.concat(chunks)); calls.push(data.model);
+    assert.ok(data.state.some(part => part?.image_url?.url.startsWith('data:image/png;base64,')));
+    if (refusal) return res.writeHead(401).end(key);
+    if (data.questions.side) return res.end(JSON.stringify({ model: data.model, answers: { side: answer('left') } }));
+    if (data.model === 'new:free') return res.writeHead(404).end(key);
+    res.end(JSON.stringify({ model: data.model, answers: { category: answer('keep'), reason: answer('subject') } }));
+  });
+  provider.listen(0, '127.0.0.1'); await once(provider, 'listening'); t.after(() => new Promise(resolve => provider.close(resolve)));
+  const base = `http://127.0.0.1:${provider.address().port}`;
+  const original = { providers: [{ api: 'openrouter', model: 'original:free', key_env: 'CUSTOM_KEY', key_file: 'key.env', base, rpm: 900 }], retained: 'keep this field' };
+  writeFileSync(file, JSON.stringify(original));
+  writeFileSync(join(dir, 'key.env'), `CUSTOM_KEY="${key}"\nNOT_RUN=$(touch ${join(home, 'executed')})\n`);
+  const saved = await call(['config', 'get']); assert.deepEqual(saved, { key_status: 'configured', model_order: ['openrouter:original:free'] });
+  const menu = await call(['models']); assert.equal(menu.catalog_status, 'complete');
+  assert.equal(menu.models.find(m => m.id === 'openrouter:new:free').label, 'Free Image');
+  assert.equal(menu.models.find(m => m.id === 'openrouter:metered').is_free, false);
+  assert.equal(menu.models.find(m => m.id === 'openrouter:zero').is_free, true);
+  assert.equal(menu.models.some(m => m.id === 'openrouter:wrong'), false);
+  const order = ['openrouter:new:free', ...saved.model_order];
+  assert.deepEqual(await call(['config', 'set'], { model_order: order, expected_order: saved.model_order }), { key_status: 'configured', model_order: order });
+  const disk = JSON.parse(readFileSync(file)); assert.equal(disk.retained, original.retained);
+  assert.equal(disk.providers[1].key_env, 'CUSTOM_KEY'); assert.equal(disk.providers[1].rpm, 900); assert.equal(disk.providers[1].base, base);
+  assert.deepEqual(JSON.parse(readFileSync(`${file}.before-settings`)), original); assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(await call(['config', 'set'], { model_order: saved.model_order, expected_order: saved.model_order }, 1), { error: 'conflict' });
+  assert.deepEqual(await call(['config', 'set'], { model_order: [key] }, 1), { error: 'invalid_order' });
+  const image = join(home, 'test.png'); writeFileSync(image, png);
+  assert.deepEqual(await call(['test', '--image', image]), { ok: true }); assert.deepEqual(calls.splice(0), ['new:free']);
+  refusal = true; assert.deepEqual(await call(['test', '--image', image], {}, 1), { error: 'unauthorized' });
+  assert.deepEqual(calls.splice(0), ['new:free'], 'a test must never fall back to another model'); refusal = false;
+  const job = join(home, 'job.json'); writeFileSync(job, JSON.stringify({ target: { id: 'art', label: 'Art' }, note: '', items: [{ path: 'piece.png', sha256: 'a'.repeat(64), current: null }] }));
+  await run(['rehome', '--server', base, '--job', job]); assert.deepEqual(calls.splice(0), ['new:free', 'original:free']);
+  offline = true; assert.equal((await call(['models'])).catalog_status, 'local_only');
+  assert.deepEqual(await call(['config', 'set'], { model_order: saved.model_order, expected_order: order }), saved);
+  await run(['rehome', '--server', base, '--job', job]); assert.deepEqual(calls, ['original:free']);
+  rmSync(join(dir, 'key.env')); assert.deepEqual(await call(['test', '--image', image], {}, 1), { error: 'missing_key' });
+  assert.equal(existsSync(join(home, 'executed')), false);
+});
+
+test('registered executable: HTTP save, primary probe, reload and undo use the same tool-owned file', { timeout: 10_000 }, async t => {
+  const { home, dir, file } = fixture(t);
+  const repo = join(home, 'repo'); mkdirSync(repo);
+  writeFileSync(join(dir, 'tools.toml'), `[tools.local]\npath=${JSON.stringify(runner)}\n`);
+  const used = [];
+  const provider = createServer(async (req, res) => {
+    assert.equal(req.url, '/v1/decisions');
+    const chunks = []; for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks));
+    used.push(body.model);
+    assert.ok(body.input[0].content.some(p => p.type === 'input_image' && p.image_url.startsWith('data:image/png;base64,')));
+    res.end(JSON.stringify({ model: body.model, answers: [{ name: 'side', type: 'choice', choice: 'left', confidence: 1, probabilities: [{ value: 'left', probability: 1 }] }] }));
+  });
+  provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
+  const base = `http://127.0.0.1:${provider.address().port}`;
+  writeFileSync(file, JSON.stringify({ providers: ['a', 'b'].map(model => ({ api: 'openai', model, key_file: 'probe.env', base })) }));
+  writeFileSync(join(dir, 'probe.env'), `OPENAI_API_KEY=${key}\n`);
+  const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
+  const child = spawn(bin, ['serve', repo, '--no-open', '--port', '0'], { env: { HOME: home, PATH: process.env.PATH, XDG_CACHE_HOME: join(home, 'cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = ''; child.stderr.on('data', chunk => { log += chunk; });
+  try {
+    const [server] = await once(createInterface({ input: child.stdout }), 'line', { signal: t.signal });
+    const request = async (path, method = 'GET', body) => {
+      const reply = await fetch(`${server}/api/tools${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      const text = await reply.text();
+      assert.ok(!text.includes(key), 'response exposed a credential'); assert.equal(reply.status, 200, text); return JSON.parse(text);
+    };
+    assert.deepEqual((await request('')).tools, ['local']); assert.equal((await request('/local')).name, '素材判讀');
+    const models = (await request('/local/models')).models; assert.equal(models.find(m => m.id === 'openai:b').is_free, false);
+    const config = '/local/config', test = '/local/test';
+    const initial = await request(config), order = [...initial.model_order].reverse();
+    const saved = await request(config, 'PUT', { model_order: order, expected_order: initial.model_order });
+    assert.deepEqual(await request(config), saved); assert.equal(saved.key_status, 'configured');
+    assert.deepEqual(await request(test, 'POST', {}), { ok: true });
+    assert.deepEqual(await request(config, 'PUT', { model_order: initial.model_order, expected_order: order }), initial);
+    await request(test, 'POST', {}); assert.deepEqual(used, ['b', 'a']);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) { const closed = once(child, 'close'); child.kill(); await closed; }
+    await new Promise(resolve => provider.close(resolve));
+  }
+  assert.ok(!log.includes(key), 'server logged a credential');
+});

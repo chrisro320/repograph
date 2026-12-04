@@ -2,7 +2,6 @@ import type { TaxNode } from '@contract';
 
 export const ALL_CATEGORIES = '';
 export const UNCATEGORIZED = '_none';
-export const SUGGESTED = '@suggested';
 export const CREATE_CATEGORY = '@create';
 export interface CategoryCrumb { id: string; label: string }
 export type CategoryIndex = ReadonlyMap<string, CategoryCrumb[]>;

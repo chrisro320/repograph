@@ -224,6 +224,7 @@ impl App {
                 let started = Instant::now();
                 let worker = app.clone();
                 let cfg = initial.take();
+                let previous = base.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     let cfg = match cfg {
                         Some(s) => {
@@ -232,7 +233,7 @@ impl App {
                         }
                         None => worker.cleanup_settings_for_scan()?,
                     };
-                    Index::build(worker.0.root.clone(), cfg)
+                    Index::build_with_previous(worker.0.root.clone(), cfg, previous.as_ref().map(|old| &old.index))
                 })
                 .await
                 .map_err(anyhow::Error::from)

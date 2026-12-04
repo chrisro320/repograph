@@ -6,7 +6,7 @@ import { number } from '../../shared/format';
 import { TreePicker } from '../../shared/TreePicker';
 import { Failure } from '../../shared/ui';
 import { initialFolderSetSelection } from './gallerySelection';
-import { SetThumb } from './SetPlate';
+import { SetThumb } from '../../shared/SetThumb';
 
 export type FolderSetSeed = {
   path: string;

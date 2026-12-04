@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { rememberedHref, rememberNavigation } from '../src/app/navigationHistory';
 import { href } from '../src/routes';
 
-test('sidebar navigation restores the last full gallery hash after visiting docs', () => {
+test('top navigation restores the last full gallery hash after visiting docs', () => {
   const saved = new Map<string, string>();
   const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: saved.set.bind(saved) };
   const gallery = '#/assets?kind=model&category=props&sort=-size&q=blue%20tower&path=wall.glb';

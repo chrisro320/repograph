@@ -7,7 +7,7 @@ import { api as http } from '../src/api/fetch';
 import { galleryRequest } from '../src/features/assets/galleryQuery';
 import { emptyPathSelection, extendPathSelection, GallerySelection, initialFolderSetSelection, togglePathSelection } from '../src/features/assets/gallerySelection';
 import { applySuggestionBatch, splitSuggestionBatch } from '../src/features/assets/suggestionBatch';
-import { membersByRole } from '../src/shared/assetSets';
+import { memberCaptions, membersByRole } from '../src/shared/assetSets';
 
 const [barracks, keyArt, beacon] = setSamples;
 
@@ -19,6 +19,18 @@ test('role groups use display order and keep file order within one role', () => 
   assert.deepEqual(membersByRole(rows).map(({ role, members }) => [role, members.map(({ path }) => path)]), [
     ['concept', ['sketch.png']], ['render', ['render/side.png', 'render/front.png']], ['model', ['mesh.glb']], ['image', ['other.png']],
   ]);
+});
+
+test('captions expose the shortest distinguishing variant within the real role, including model format', () => {
+  const images = ['study_left_v1', 'study_left_v2', 'study_right_v1'].map(name => ({
+    name: `${name}.png`, path: `${name}.png`, ext: 'png', kind: 'image' as const, role: 'concept' as const,
+  }));
+  const captions = memberCaptions([...images, { name: 'study.glb', path: 'study.glb', ext: 'glb', kind: 'model', role: 'model' }]);
+  assert.deepEqual([...captions.values()], ['概念圖 left_v1', '概念圖 v2', '概念圖 right_v1', '模型 GLB']);
+  const variants = ['scene_study_12', 'scene_text_study_12', 'scene_text_study_13'].map((name, i) => ({ ...images[i], path: name, name: `${name}.png` }));
+  assert.deepEqual([...memberCaptions(variants).values()], ['概念圖 study_12', '概念圖 text_study_12', '概念圖 13']);
+  assert.deepEqual([...memberCaptions([{ ...images[0], path: 'a/map.png', name: 'map.png' }, { ...images[0], path: 'a/map.svg', name: 'map.svg', ext: 'svg' }]).values()],
+    ['概念圖 PNG', '概念圖 SVG']);
 });
 
 test('role quick-select adds only that role, keeps other selections, and resets the range anchor', () => {

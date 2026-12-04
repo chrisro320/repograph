@@ -1,10 +1,11 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
-import { Boxes, Database, Lock, LockOpen, Moon, Search as SearchIcon, Sun } from 'lucide-react';
+import { ChevronDown, Inbox, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import { mockControls } from '../api';
 import { useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
-import { Loading, ResizeHandle } from '../design/ui';
+import { Loading } from '../design/ui';
 import { Failure } from '../shared/ui';
+import { useInboxCounts } from '../shared/inboxCounts';
 import { ScanContent, ScanIndicator } from './Scan';
 import { href } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
@@ -14,6 +15,15 @@ import { themeNames, useTheme } from '../design/theme';
 import './shell.css';
 
 const searchShortcut = /Mac|iPad|iPhone/.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K';
+const directoryKey = 'repograph.atlas.open';
+
+function initialDirectoryOpen() {
+  try {
+    const saved = localStorage.getItem(directoryKey);
+    if (saved !== null) return saved === 'true';
+  } catch { /* optional preference */ }
+  return window.matchMedia('(min-width: 961px)').matches;
+}
 
 export function App() {
   const { view, params } = useRoute();
@@ -23,12 +33,20 @@ export function App() {
   const { rescan, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
   const [search, setSearch] = useState(false);
+  const [directoryOpen, setDirectoryOpen] = useState(initialDirectoryOpen);
+  const hasDirectory = view === 'assets' || view === 'docs';
+  function toggleDirectory() {
+    const next = !directoryOpen;
+    setDirectoryOpen(next);
+    try { localStorage.setItem(directoryKey, String(next)); } catch { /* optional preference */ }
+  }
   const repo = meta?.project_name ?? '本機專案';
   const directory = useRead('units', meta?.scan.version ? [] : null);
+  const { counts } = useInboxCounts(!!meta?.scan.version);
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
-  const entries = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
-  const active = entries.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
-  const section = active?.section ?? sections[view];
+  const { primary, maintenance } = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
+  const activeTool = maintenance.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
+  const section = activeTool?.section ?? sections[view];
   const Screen = section.screen;
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -54,57 +72,59 @@ export function App() {
   const ThemeIcon = theme === 'paper' ? Sun : Moon;
   const ModeIcon = meta?.catalog_writable ? LockOpen : Lock;
   const access = meta?.read_only ? '唯讀' : meta?.catalog_writable ? '可寫入' : '無法寫入';
+  function navLink(entry: (typeof primary)[number], inMenu = false) {
+    const key = href(entry.view, { type: entry.type });
+    const active = entry.type ? activeTool === entry : entry.view === view;
+    const Icon = entry.section.icon;
+    return <a key={key} href={active ? currentHash ?? key : rememberedHref(key)} aria-current={active ? 'page' : undefined}
+      onClick={inMenu ? event => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover() : undefined}>
+      {inMenu && <Icon size={16} aria-hidden="true" />}{entry.section.label}
+    </a>;
+  }
   return <>
     <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>跳到主要內容</a>
     <header className="app-header">
-      <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽">
-        <span className="brand-icon"><Boxes size={19} strokeWidth={1.55} /></span><span>Repograph</span>
-      </a>
-      <div className="header-project"><span className="header-project-label">專案</span><strong title={repo}>{repo}</strong><ScanIndicator meta={meta} /></div>
+      <div className="header-identity">
+        <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽"><span className="brand-seal" aria-hidden="true">圖</span><span>Repograph</span></a>
+        <button type="button" className="project-trigger" popoverTarget="project-info" aria-label={`專案資訊：${repo}`} title={repo}>
+          <i className="project-signal" data-state={meta?.scan.state} /><strong>{repo}</strong><ChevronDown size={13} aria-hidden="true" />
+        </button>
+        <div className="header-popover project-info" id="project-info" popover="auto">
+          <strong>{repo}</strong>{meta && <code>{meta.repo_root}</code>}
+          <div className="project-facts"><ScanIndicator meta={meta} />
+            {meta && (changeMockMode ? <button type="button" className="access-tag" onClick={changeMockMode} aria-label={meta.read_only ? '切換為可寫入模式' : '切換為唯讀模式'}>
+              <ModeIcon size={13} />{access}</button> : <span className="access-tag"><ModeIcon size={13} />{access}</span>)}</div>
+          {meta && <small>Repograph / v{meta.version}</small>}
+        </div>
+        <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label="搜尋專案（Ctrl 或 Command + K）" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={17} /></button>
+      </div>
+      <nav aria-label="主要導覽" className="primary-nav">
+        {primary.map(entry => navLink(entry))}
+        <button type="button" className="maintenance-trigger" popoverTarget="maintenance-links" data-active={!!activeTool || view === 'units' || undefined}>
+          維護與任務<ChevronDown size={13} aria-hidden="true" /></button>
+        <div id="maintenance-links" className="header-popover maintenance-links" popover="auto">
+          {maintenance.map(entry => navLink(entry, true))}
+        </div>
+      </nav>
       <div className="header-controls">
-        {meta && (changeMockMode ? <button type="button" className="access-tag" onClick={changeMockMode} aria-label={meta.read_only ? '切換為可寫入模式' : '切換為唯讀模式'}>
-          <ModeIcon size={14} />{access}</button> : <span className="access-tag"><ModeIcon size={14} />{access}</span>)}
-        <button type="button" className="search-trigger" onClick={() => setSearch(true)} aria-label="搜尋專案（Ctrl 或 Command + K）">
-          <SearchIcon size={17} /><span>搜尋</span><kbd>{searchShortcut}</kbd>
-        </button>
-        <button type="button" className="button theme-toggle" onClick={toggle} aria-label={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}>
-          <ThemeIcon size={17} /><span>{themeNames[theme]}</span>
-        </button>
+        <a className="header-action inbox-trigger" href={href('inbox')} aria-current={view === 'inbox' ? 'page' : undefined}
+          aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
+          <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
+        <button type="button" className="header-action" disabled={!hasDirectory} aria-expanded={hasDirectory ? directoryOpen : undefined}
+          aria-label={hasDirectory && directoryOpen ? '收合目錄樹' : '展開目錄樹'} aria-controls={hasDirectory ? 'atlas-directory' : undefined}
+          title={hasDirectory ? (directoryOpen ? '收合目錄樹' : '展開目錄樹') : '畫廊與文件閱覽提供目錄樹'} onClick={toggleDirectory}><PanelLeft size={16} /><span>目錄樹</span></button>
+        <a className="header-action" href={href('settings')} aria-current={view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
+        <button type="button" className="header-action" onClick={toggle} title={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}
+          aria-label={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}><ThemeIcon size={16} /><span>{themeNames[theme]}</span></button>
       </div>
     </header>
-    <div className="app-grid">
-      <aside className="sidebar" aria-label="圖錄導覽">
-        <ResizeHandle edge="end" scope="root" property="--navigation-user" storageKey="repograph.navigation-width"
-          min={160} max={360} reserve={900} label="調整左側導覽寬度" />
-        <div className="sidebar-content">
-          <div className="nav-caption kicker">專案典藏</div>
-          <nav aria-label="主要導覽" className="nav-list">
-            {entries.map(entry => {
-              const { label, icon: Icon, ordinal } = entry.section;
-              const key = href(entry.view, { type: entry.type });
-              const url = entry === active ? currentHash ?? key : rememberedHref(key);
-              return <a href={url} key={key} aria-current={entry === active ? 'page' : undefined} title={label}>
-                <Icon size={17} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span><small>{ordinal}</small>
-              </a>;
-            })}
-          </nav>
-          <footer className="nav-footer">
-            <div className="local-label"><Database size={15} aria-hidden="true" />本機圖錄</div>
-            <div className="local-path" title={meta?.repo_root}>
-              {meta ? meta.repo_root.split(/(?<=\/)/).map((part, i) => <span key={i}>{part}<wbr /></span>) : '尚未連線'}
-            </div>
-            {meta && <div className="local-version">Repograph / v{meta.version}</div>}
-          </footer>
-        </div>
-      </aside>
-      <main id="main-content" className="workspace" tabIndex={-1}>
-        {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}
-        <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label} index={section.ordinal}>
-          {meta && <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
-            <Screen key={view} params={params} meta={meta} index={section.ordinal} /></Suspense>}
-        </ScanContent>
-      </main>
-    </div>
+    <main id="main-content" className="workspace" tabIndex={-1}>
+      {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}
+      <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label} index={section.ordinal}>
+        {meta && <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
+          <Screen key={view} params={params} meta={meta} directoryOpen={directoryOpen} index={section.ordinal} /></Suspense>}
+      </ScanContent>
+    </main>
     <Search open={search} onClose={() => setSearch(false)} />
   </>;
 }

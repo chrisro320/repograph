@@ -35,12 +35,13 @@ export async function applySuggestionBatch(client: BatchApi, batch: BatchTargets
     }
     if (batch.files.size) {
       const paths = [...batch.files.keys()];
-      const { item } = await (action === 'accept' ? client.acceptSuggestions : client.dismissSuggestions)(paths, token);
+      const { item, revision: next } = await (action === 'accept' ? client.acceptSuggestions : client.dismissSuggestions)(paths, token);
+      token = next;
       receipt.files = ('accepted' in item ? item.accepted : item.dismissed).length;
       receipt.skipped = item.skipped;
     }
-    return { receipt };
+    return { receipt, revision: token };
   } catch (error) {
-    return { receipt, error };
+    return { receipt, revision: token, error };
   }
 }

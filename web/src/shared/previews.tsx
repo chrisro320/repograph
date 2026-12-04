@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FileImage, FileVideo } from 'lucide-react';
 import type { MediaKind, TextFile } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
@@ -18,7 +19,7 @@ export function CodePreview({ text, line }: { text: TextFile; line: number | nul
   </span>)}</code></pre>;
 }
 
-export function MediaPreview({ path, kind, w = 640, mtime }: { path: string; kind: MediaKind; w?: number; mtime: string }) {
+export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path: string; kind: MediaKind; w?: number; mtime: string; modelPoster?: ReactNode }) {
   if (kind === 'image') {
     const src = thumbUrl(path, w, mtime);
     return <PreviewImage key={src} path={path} src={src} />;
@@ -27,7 +28,7 @@ export function MediaPreview({ path, kind, w = 640, mtime }: { path: string; kin
   if (kind === 'audio') return <audio className="audio-preview" key={path} controls preload="metadata" src={fileUrl(path, mtime)} aria-label={path} />;
   if (kind === 'model' && /\.(glb|gltf)$/i.test(path)) {
     const url = fileUrl(path, mtime);
-    return <Suspense fallback={<Loading>載入模型檢視器…</Loading>}><ModelPreview key={url} src={url} /></Suspense>;
+    return <Suspense fallback={modelPoster ?? <Loading>載入模型檢視器…</Loading>}><ModelPreview key={url} src={url} poster={modelPoster} /></Suspense>;
   }
   return <Empty title="沒有適用的預覽" />;
 }
