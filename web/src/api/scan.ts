@@ -19,7 +19,7 @@ export class ScanStore {
   private request: AbortController | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private transport: Pick<Client, 'meta' | 'rescan'>, private changed: (scope: 'scan' | 'hygiene') => void) {}
+  constructor(private transport: Pick<Client, 'meta' | 'rescan'>, private changed: (meta: Meta, previous: Meta | null) => void) {}
 
   getSnapshot = () => this.snapshot;
 
@@ -54,8 +54,7 @@ export class ScanStore {
     const previous = this.snapshot.meta;
     if (!this.snapshot.rescanning && this.snapshot.error === null && replaceEqualDeep(previous, meta) === previous) return;
     this.snapshot = { ...this.snapshot, meta, error: null, rescanning: false };
-    if (meta.scan.version !== (previous?.scan.version ?? 0)) this.changed('scan');
-    else if (previous && previous.hygiene.state !== meta.hygiene.state) this.changed('hygiene');
+    this.changed(meta, previous);
     this.notify();
   }
 

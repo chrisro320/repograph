@@ -4,7 +4,7 @@ use crate::{
     index::Index,
     kinds::extension,
     paths::{name, parent},
-    scan::FileEntry,
+    scan::{ContentHash, FileEntry},
     taxonomy::tag_counts,
 };
 use anyhow::Result;
@@ -22,6 +22,7 @@ pub struct Batch<'a> {
 #[derive(Serialize)]
 pub struct Item<'a> {
     pub path: &'a str,
+    pub sha256: ContentHash,
     kind: FileKind,
     ext: String,
     zone: Option<&'a str>,
@@ -158,18 +159,21 @@ fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
             break;
         }
     }
-    let excerpt = i.docs.get(&f.path).map(|d| {
+    let (sha256, excerpt) = if let Some(d) = i.docs.get(&f.path) {
         let mut s = d.title.clone();
         for h in &d.headings {
             let _ = write!(s, "\n{} {}", "#".repeat(h.level as usize), h.text);
         }
         s.push_str("\n\n");
         s.extend(i.docs.source(&f.path).unwrap_or("").chars().take(1500));
-        s
-    });
+        (d.sha256(), Some(s))
+    } else {
+        (i.repo.live_hash(&f.path)?, None)
+    };
     let zone = i.repo.zone(f.zone);
     Ok(Item {
         path: &f.path,
+        sha256,
         kind: f.kind,
         ext: extension(&f.path).to_ascii_lowercase(),
         zone: zone.map(|(id, _)| id),

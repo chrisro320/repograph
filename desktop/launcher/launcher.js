@@ -227,6 +227,7 @@ function renderState(state) {
   }
 
   renderOffline(state.offline);
+  showError(state.error);
   renderRecent(state);
 }
 
@@ -322,7 +323,6 @@ els.cancelRelocateBtn.addEventListener('click', () => {
 });
 
 els.returnActiveBtn.addEventListener('click', async () => {
-  if (busy) return;
   await desktop.returnToActive();
 });
 

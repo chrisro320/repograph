@@ -13,7 +13,20 @@ use std::{
 #[serde(transparent)]
 pub struct ContentHash(#[serde(with = "hex::serde")] pub(crate) [u8; 32]);
 
+impl std::fmt::Display for ContentHash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for byte in &self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+
 impl ContentHash {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
+        Self(Sha256::digest(bytes).into())
+    }
+
     /// Mutations check the live file, even in the debounce window before the next scan.
     pub(crate) fn live(
         root: &Path,

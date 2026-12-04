@@ -12,14 +12,16 @@ use repograph_core::{
     overview, sets,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
 fn scan(root: &Path) -> Index {
     Index::build(root.into(), Settings::load(root, None).unwrap()).unwrap()
 }
 fn submit(i: &Index, c: &mut CatalogFile, path: &str) {
+    let sha256 = hex::encode(Sha256::digest(fs::read(i.repo.root.join(path)).unwrap()));
     let input = serde_json::from_value(
-        json!({"items":[{"path":path,"category":"art","reason":"shape","confidence":1}]}),
+        json!({"items":[{"path":path,"sha256":sha256,"category":"art","reason":"shape","confidence":1}]}),
     )
     .unwrap();
     suggestions::submit(&i.repo, c, &input, "test").unwrap();
@@ -34,6 +36,108 @@ fn setup() -> (tempfile::TempDir, CatalogStore) {
     let store = CatalogStore::new(d.path(), &Default::default(), None).unwrap();
     (d, store)
 }
+
+fn claim_docs(i: &Index, c: &CatalogFile) -> Value {
+    serde_json::to_value(classify::pending(i, c, Scope::Docs, &[], 0, 40).unwrap()).unwrap()
+}
+
+#[test]
+fn replaced_doc_is_requeued_not_bound_to_the_new_contents() {
+    let (d, store) = setup();
+    let file = d.path().join("brief.md");
+    fs::write(&file, "# Art\nCharacter sketches").unwrap();
+    let i = scan(d.path());
+    let (rev, c) = store.read().unwrap();
+    let order = claim_docs(&i, &c);
+    let item = &order["items"][0];
+    assert!(item["excerpt"].as_str().unwrap().contains("sketches"));
+    fs::write(file, "# Audio\nSound cues").unwrap();
+    let input = serde_json::from_value(json!({"items":[{
+        "path":item["path"],"sha256":item["sha256"],"category":"art",
+        "reason":"Character sketches","confidence":1
+    }]}))
+    .unwrap();
+    let result = suggestions::submit_batch(&store, None, &i.repo, &input, "agent").unwrap();
+    assert_eq!(result.report.written, 0);
+    assert_eq!(
+        serde_json::to_value(result).unwrap()["requeued"],
+        json!(["brief.md"])
+    );
+    let (unchanged, c) = store.read().unwrap();
+    assert_eq!(unchanged, rev);
+    assert!(c.docs.is_empty());
+    let fresh = claim_docs(&scan(d.path()), &c);
+    assert_eq!(fresh["items"][0]["path"], item["path"]);
+    assert_ne!(fresh["items"][0]["sha256"], item["sha256"]);
+    assert!(
+        fresh["items"][0]["excerpt"]
+            .as_str()
+            .unwrap()
+            .contains("Sound cues")
+    );
+}
+
+#[test]
+fn changed_row_does_not_block_its_batch() {
+    let (d, store) = setup();
+    for n in 0..40 {
+        fs::write(d.path().join(format!("{n:02}.png")), [n]).unwrap();
+    }
+    let i = scan(d.path());
+    let (_, c) = store.read().unwrap();
+    let order = classify::pending(&i, &c, Scope::Assets, &[], 0, 40).unwrap();
+    let items: Vec<_> = order.items.iter().map(|item| {
+        json!({"path":item.path,"sha256":item.sha256,"category":"art","reason":"shape","confidence":1})
+    }).collect();
+    fs::write(d.path().join("17.png"), [99]).unwrap();
+    let input = serde_json::from_value(json!({"items":items})).unwrap();
+    let result = suggestions::submit_batch(&store, None, &i.repo, &input, "agent").unwrap();
+    assert_eq!(result.report.written, 39);
+    assert_eq!(result.report.requeued, ["17.png"]);
+    assert!(result.report.rejected.is_empty());
+    let (_, c) = store.read().unwrap();
+    assert_eq!(c.assets.len(), 39);
+    for item in order.items.iter().filter(|item| item.path != "17.png") {
+        assert_eq!(c.assets[item.path].suggestion.as_ref().unwrap().sha256, Some(item.sha256));
+    }
+    let next = scan(d.path());
+    let pending = classify::pending(&next, &c, Scope::Assets, &[], 0, 40).unwrap();
+    assert_eq!(pending.items.len(), 1);
+    assert_eq!(pending.items[0].path, "17.png");
+    assert_eq!(pending.items[0].sha256.to_string(), hex::encode(Sha256::digest([99])));
+}
+
+#[test]
+fn a_legacy_submission_is_rejected_with_instructions_not_a_live_fingerprint() {
+    let (d, store) = setup();
+    fs::write(d.path().join("brief.md"), "Audio").unwrap();
+    let (rev, _) = store.read().unwrap();
+    let input = serde_json::from_value(json!({"items":[{
+        "path":"brief.md","category":"art","reason":"Character sketches","confidence":1
+    }]})).unwrap();
+    let result = suggestions::submit_batch(&store, None, &scan(d.path()).repo, &input, "old agent").unwrap();
+    let report = serde_json::to_value(result).unwrap();
+    assert_eq!(report["written"], 0);
+    assert_eq!(report["rejected"][0]["path"], "brief.md");
+    let error = report["rejected"][0]["error"].as_str().unwrap();
+    assert!(error.contains("sha256") && error.contains("work order"));
+    assert_eq!(store.read().unwrap().0, rev);
+}
+
+#[test]
+fn a_cached_excerpt_identifies_its_original_bytes_even_after_lossy_decoding() {
+    let (d, _) = setup();
+    let file = d.path().join("brief.md");
+    let bytes = b"# Art\nSketch \xff";
+    fs::write(&file, bytes).unwrap();
+    let i = scan(d.path());
+    fs::write(file, "# Audio").unwrap();
+    let order = claim_docs(&i, &CatalogFile::default());
+    let item = &order["items"][0];
+    assert!(item["excerpt"].as_str().unwrap().contains("Sketch �"));
+    assert_eq!(item["sha256"], hex::encode(Sha256::digest(bytes)));
+}
+
 #[test]
 fn one_backfill_then_a_unique_directory_move_rekeys_records_and_set_together() {
     let (d, store) = setup();

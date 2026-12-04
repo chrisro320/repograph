@@ -4,6 +4,7 @@ use crate::{
     index::Index,
     kinds::extension,
     paths::below,
+    scan::ContentHash,
     sets,
 };
 use anyhow::Result;
@@ -26,6 +27,7 @@ pub struct RehomeOrder<'a> {
 #[derive(Serialize)]
 pub struct OrderItem<'a> {
     path: &'a str,
+    sha256: ContentHash,
     current: Option<Current<'a>>,
 }
 #[derive(Serialize)]
@@ -77,15 +79,18 @@ pub fn order<'a>(
                 .sources
                 .iter()
                 .any(|s| id.map_or(s == "_none", |id| below(id, s)))
-                .then(|| OrderItem {
-                    path: &f.path,
-                    current: id.map(|id| Current {
-                        id,
-                        label: nodes.get(id).map_or(id, |n| n.label.as_str()),
-                    }),
+                .then(|| {
+                    Ok(OrderItem {
+                        path: &f.path,
+                        sha256: index.repo.live_hash(&f.path)?,
+                        current: id.map(|id| Current {
+                            id,
+                            label: nodes.get(id).map_or(id, |n| n.label.as_str()),
+                        }),
+                    })
                 })
         })
-        .collect(); // The scan inventory is already sorted by path.
+        .collect::<Result<_>>()?; // The scan inventory is already sorted by path.
     Ok(RehomeOrder {
         target,
         note: &input.note,

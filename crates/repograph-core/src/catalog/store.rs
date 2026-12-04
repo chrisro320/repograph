@@ -1,7 +1,9 @@
+mod clock;
 mod history;
 use super::Edit;
 use crate::{access::checked, api::CatalogFile, config::ScanRules, error::DomainError};
 use anyhow::{Context, Result, ensure};
+pub use clock::CatalogClock;
 pub use history::UndoHistory;
 use rustix::fs::{AtFlags, Mode, OFlags, linkat, mkdirat, openat, renameat, unlinkat};
 use sha2::{Digest, Sha256};
@@ -31,7 +33,10 @@ struct Loaded {
     v2: bool,
 }
 fn revision(bytes: &[u8]) -> String {
-    hex::encode(&Sha256::digest(bytes)[..8])
+    digest_revision(Sha256::digest(bytes))
+}
+fn digest_revision(digest: sha2::digest::Output<Sha256>) -> String {
+    hex::encode(&digest[..8])
 }
 fn io(e: rustix::io::Errno) -> std::io::Error {
     e.into()
@@ -93,7 +98,7 @@ impl CatalogStore {
         }
         Ok(dir)
     }
-    fn bytes_at(&self, dir: &File) -> Result<Option<Vec<u8>>> {
+    fn open_at(&self, dir: &File) -> Result<Option<(File, fs::Metadata)>> {
         let name = self.path.file_name().context("missing catalog filename")?;
         let fd = match openat(
             dir,
@@ -106,8 +111,15 @@ impl CatalogStore {
             }
             r => r.map_err(io).context("open catalog")?,
         };
-        let mut file = File::from(fd);
-        ensure!(file.metadata()?.is_file(), "catalog must be a regular file");
+        let file = File::from(fd);
+        let meta = file.metadata()?;
+        ensure!(meta.is_file(), "catalog must be a regular file");
+        Ok(Some((file, meta)))
+    }
+    fn bytes_at(&self, dir: &File) -> Result<Option<Vec<u8>>> {
+        let Some((mut file, _)) = self.open_at(dir)? else {
+            return Ok(None);
+        };
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         Ok(Some(bytes))

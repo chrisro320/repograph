@@ -16,8 +16,9 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
-function flattenPages({ pages }: InfiniteData<AssetPage>) {
-  return { items: pages.length === 1 ? pages[0].items : pages.flatMap(page => page.items), total: pages.at(-1)!.total };
+type CatalogPage = AssetPage & { revision: string | null };
+function flattenPages({ pages }: InfiniteData<CatalogPage>) {
+  return { revision: pages[0].revision, items: pages.length === 1 ? pages[0].items : pages.flatMap(page => page.items), total: pages.at(-1)!.total };
 }
 
 export function createApiState(transport: Client) {
@@ -32,7 +33,7 @@ export function createApiState(transport: Client) {
   let detailEpoch = new AbortController();
   const samplingRevision = new Map<QueryKey, AbortSignal>();
 
-  function invalidate(scope: Scope | 'scan', observedPlan = false) {
+  function invalidate(scope: Scope | 'scan', { observedPlan = false, hygiene = false } = {}) {
     if (scope !== 'trash') {
       detailEpoch.abort();
       detailEpoch = new AbortController();
@@ -46,7 +47,7 @@ export function createApiState(transport: Client) {
         const name = String(queryKey[0]);
         // The planned GET is already fresh, as are reviews about to use *that same* GET.
         if (observedPlan && (name === 'planned' || samplingRevision.has(queryKey))) return false;
-        return scope === 'scan' || !!dependencies[name]?.[scope];
+        return scope === 'scan' || !!dependencies[name]?.[scope] || (hygiene && !!dependencies[name]?.hygiene);
       } });
       // A transport promise can already be fulfilled with its cache notification still queued.
       // Replace the Query itself: even that final microtask can only write to the retired object.
@@ -54,7 +55,7 @@ export function createApiState(transport: Client) {
       for (const query of affected) {
         const name = query.queryKey[0];
         const keep = query.getObserversCount() && name !== 'cleanupPlan' && name !== 'trash' &&
-          (scope !== 'catalog' || (name !== 'assetPages' && name !== 'planned' && name !== 'setSimilar'));
+          (scope !== 'catalog' || name !== 'setSimilar');
         const { data, dataUpdatedAt } = query.state;
         queries.remove(query);
         if (keep && data !== undefined) {
@@ -69,7 +70,15 @@ export function createApiState(transport: Client) {
     });
   }
 
-  const scan = new ScanStore(transport, invalidate);
+  const scan = new ScanStore(transport, (meta, previous) => {
+    const catalog = (meta.catalog_version !== previous?.catalog_version || meta.catalog_revision !== previous?.catalog_revision)
+      && meta.catalog_revision !== revision;
+    const hygiene = !!previous && previous.hygiene.state !== meta.hygiene.state;
+    if (catalog) revision = meta.catalog_revision;
+    if (meta.scan.version !== (previous?.scan.version ?? 0)) invalidate('scan');
+    else if (catalog) invalidate('catalog', { hygiene });
+    else if (hygiene) invalidate('hygiene');
+  });
   const readers: Readers = {
     overview: (_, signal) => transport.overview(signal),
     tree: ([path, noise], signal) => transport.tree(path, noise, signal),
@@ -86,7 +95,7 @@ export function createApiState(transport: Client) {
       signal.throwIfAborted();
       if (revision !== list.revision) {
         revision = list.revision;
-        invalidate('catalog', true);
+        invalidate('catalog', { observedPlan: true });
       }
       return list;
     },
@@ -146,12 +155,16 @@ export function createApiState(transport: Client) {
     } });
   }
 
-  function write<A extends unknown[], T extends { revision: string }>(operation: (...args: A) => Promise<T>) {
+  function write<A extends unknown[], T extends { revision: string }>(operation: (...args: A) => Promise<T>, editsConfig = false) {
     return async (...args: A) => {
       try {
+        const before = revision;
         const result = await operation(...args);
-        revision = result.revision;
-        invalidate('catalog');
+        // A poll can see this commit before its receipt arrives. Config-only edits have no new catalog revision.
+        if (revision !== result.revision || (editsConfig && before === revision)) {
+          revision = result.revision;
+          invalidate('catalog');
+        }
         return result;
       } catch (error) {
         if (error instanceof RequestError && (error.status === 409 || error.code === 'protected')) invalidate('catalog');
@@ -209,8 +222,11 @@ export function createApiState(transport: Client) {
     review,
     pages: (query: AssetQuery) => new InfiniteQueryObserver(cache, {
       queryKey: ['assetPages', query], initialPageParam: query.offset ?? 0,
-      queryFn: ({ pageParam, signal }) => readers.assets([{ ...query, offset: pageParam }], signal),
-      getNextPageParam: (last: AssetPage) => {
+      queryFn: async ({ pageParam, signal }) => {
+        const base = revision;
+        return { ...await readers.assets([{ ...query, offset: pageParam }], signal), revision: base };
+      },
+      getNextPageParam: (last: CatalogPage) => {
         const next = last.offset + last.items.length;
         return last.items.length && next < last.total ? next : undefined;
       },
@@ -240,11 +256,11 @@ export function createApiState(transport: Client) {
       patchAssets: write(transport.patchAssets),
       patchDoc: write(transport.patchDoc),
       acceptSuggestions: write(transport.acceptSuggestions), dismissSuggestions: write(transport.dismissSuggestions),
-      createAssetCategory: write(transport.createAssetCategory),
-      patchAssetCategory: write(transport.patchAssetCategory),
-      deleteAssetCategory: write(transport.deleteAssetCategory),
+      createAssetCategory: write(transport.createAssetCategory, true),
+      patchAssetCategory: write(transport.patchAssetCategory, true),
+      deleteAssetCategory: write(transport.deleteAssetCategory, true),
       moveAssets: write(transport.moveAssets),
-      undo: write(transport.undo),
+      undo: write(transport.undo, true),
       startRehome: transport.startRehome,
       judge: transport.judge,
       refreshCatalog: () => invalidate('catalog'),

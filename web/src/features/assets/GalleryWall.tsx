@@ -46,7 +46,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   query: AssetQuery; plans: PlannedItem[]; orphanClass: OrphanClass | null; orphanGroups: OrphanGroups;
   stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean) => string; planUrl: (id: string) => string;
   setUrl: (id: string) => string; onOpenSet: (id: string, snapshot: string) => void;
-  page: { total: number } | null; shown: AssetItem[];
+  page: { total: number; revision: string | null } | null; shown: AssetItem[];
   pages: { resource: Resource<unknown>; hasNext: boolean; loadingNext: boolean; errorNext: unknown; more: () => void; retry: () => void };
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
   taxonomyEditable: boolean;
@@ -81,7 +81,6 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     ? orphanClass ? files.filter(item => matchesGroup(item.path, orphanClass, orphanGroups)) : files
     : collapsedShown, [selectingFiles, files, orphanClass, orphanGroups, collapsedShown]);
   useLayoutEffect(() => watchSelectionScope(selection, window), [selection]);
-  useLayoutEffect(() => selection.observeRevision(revision), [selection, revision, state.working]);
   useLayoutEffect(dismissSetMove, [dismissSetMove, revision, selected, clearSelectionSignal]);
   useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
   useEffect(() => { if (!state.draft) setSetDialog(null); }, [state.draft]);
@@ -97,7 +96,9 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     onSelectionActiveChange(hasSelectedItems);
     return () => onSelectionActiveChange(false);
   }, [hasSelectedItems, onSelectionActiveChange]);
-  const canMove = readonlyReason === null && state.working === null && !moving && revision !== null;
+  const revalidating = state.draft !== null && state.draft.revision !== revision;
+  const selectionWritable = readonlyReason === null && !revalidating;
+  const canMove = selectionWritable && state.working === null && !moving && revision !== null;
   useEffect(() => {
     if (!hasSelectedItems || !canMove) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -109,6 +110,12 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hasSelectedItems, canMove, openSelectionMove]);
   const shownByPath = useMemo(() => new Map(shown.map(item => [item.path, item])), [shown]);
+  useLayoutEffect(() => {
+    if (!state.draft || state.working === 'submit' || !revision || state.draft.revision === revision || page?.revision !== revision) return;
+    const controller = new AbortController();
+    void selection.reconcile(revision, shownByPath, hasNext, fileQuery, orphanClass, orphanGroups, controller.signal);
+    return () => controller.abort();
+  }, [selection, state.draft, state.working, revision, page?.revision, shownByPath, hasNext, fileQuery, orphanClass, orphanGroups]);
   const selectionPayload = ({ paths }: PathSelection) => {
     const onlyPath = paths.size === 1 ? paths.values().next().value : undefined;
     return buildMovePayload({
@@ -226,7 +233,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         id: 'join-set',
         label: count > 1 ? `將 ${number.format(count)} 件加入素材組…` : '加入素材組…',
         icon: <FolderPlus size={15} aria-hidden="true" />,
-        disabled: readonlyReason !== null || state.working !== null || !state.draft,
+        disabled: !canMove || !state.draft,
         title: readonlyReason ?? undefined,
         onSelect: () => setSetDialog('join'),
       },
@@ -296,18 +303,18 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         {state.draft ? <><X size={15} />取消選取</> : <><ListChecks size={16} />選取素材</>}</button>
     </div>
     {!suggestionMode && !state.draft && suggestions}
-    <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} reviewFields={reviewFields} expandedForSelection={selectingFiles}
+    <SelectionBar state={state} readonlyReason={readonlyReason} revalidating={revalidating} hasMedia={!!page?.total} reviewFields={reviewFields} expandedForSelection={selectingFiles}
       collect={() => void selection.collect(fileQuery, orphanClass, orphanGroups)} clear={() => selection.clear()}
-      submit={() => void selection.submit(readonlyReason === null, revision)} dismiss={selection.reset}
+      submit={() => void selection.submit(selectionWritable, revision)} dismiss={selection.reset}
       create={() => setSetDialog('create')} join={() => setSetDialog('join')}
       move={movePicker} />
-    {setDialog === 'create' && state.draft && <CreateSet count={state.draft.paths.size} nodes={nodes} maxLeaf={maxLeaf} writable={readonlyReason === null}
+    {setDialog === 'create' && state.draft && <CreateSet count={state.draft.paths.size} nodes={nodes} maxLeaf={maxLeaf} writable={selectionWritable}
       onClose={() => setSetDialog(null)} onCreate={async (title, category) => {
         const snapshot = window.location.hash;
         const set = await selection.create(title, category, revision, api.createSet);
         if (set) onOpenSet(set.id, snapshot);
       }} />}
-    {setDialog === 'join' && state.draft && <AddToSet count={state.draft.paths.size} writable={readonlyReason === null}
+    {setDialog === 'join' && state.draft && <AddToSet count={state.draft.paths.size} writable={selectionWritable}
       onClose={() => setSetDialog(null)} onAdd={async id => {
         const snapshot = window.location.hash;
         const set = await selection.join(id, revision, api.patchSet);

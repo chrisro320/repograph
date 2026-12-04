@@ -8,12 +8,13 @@ import { number } from '../../shared/format';
 import { protectionText } from '../../shared/protection';
 import type { SelectionState } from './gallerySelection';
 
-export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, submit, dismiss, reviewFields, create, join, expandedForSelection, move }: {
-  state: SelectionState; readonlyReason: string | null; hasMedia: boolean; reviewFields: ReviewField[]; expandedForSelection: boolean;
+export function SelectionBar({ state, readonlyReason, revalidating = false, hasMedia, collect, clear, submit, dismiss, reviewFields, create, join, expandedForSelection, move }: {
+  state: SelectionState; readonlyReason: string | null; revalidating?: boolean; hasMedia: boolean; reviewFields: ReviewField[]; expandedForSelection: boolean;
   collect: () => void; clear: () => void; submit: () => void; dismiss: () => void; create: () => void; join: () => void;
   move: ReactNode;
 }) {
   const { draft, working, notice } = state;
+  const canWrite = readonlyReason === null && !revalidating && working === null;
   return <>
     {draft && <section className="selection-bar" id="gallery-selection" aria-label="批次選取素材">
       <div className="selection-actions"><strong role="status">已選 {number.format(draft.paths.size)} 件</strong>
@@ -21,12 +22,12 @@ export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, 
           {working === 'collect' ? '正在讀取全部頁面…' : '全選目前篩選'}</button>
         <button type="button" className="button quiet" data-selection="clear" onClick={clear} disabled={working === 'submit' || (!draft.paths.size && !working)}>清除選取</button>
         <div className="selection-move-picker" data-selection="move">{move}</div>
-        <button type="button" className="button" disabled={!!readonlyReason || working !== null || draft.paths.size < 2}
+        <button type="button" className="button" disabled={!canWrite || draft.paths.size < 2}
           aria-describedby="gallery-selection-hint" onClick={create}><Layers3 size={15} aria-hidden="true" />組成一組</button>
-        <button type="button" className="button" data-selection="join-set" disabled={!!readonlyReason || working !== null || !draft.paths.size}
+        <button type="button" className="button" data-selection="join-set" disabled={!canWrite || !draft.paths.size}
           aria-describedby="gallery-selection-hint" onClick={join}><FolderPlus size={15} aria-hidden="true" />加入素材組…</button>
         <button type="button" className="button primary" data-selection="submit" onClick={submit} title={readonlyReason ?? undefined}
-          disabled={!!readonlyReason || working !== null || !draft.paths.size} aria-describedby="gallery-selection-hint"><ShoppingBasket size={15} aria-hidden="true" />
+          disabled={!canWrite || !draft.paths.size} aria-describedby="gallery-selection-hint"><ShoppingBasket size={15} aria-hidden="true" />
           {working === 'submit' ? '加入中…' : notice?.kind === 'error' && notice.operation === 'submit' ? '重試加入清理籃' : '加入清理籃'}（{number.format(draft.paths.size)}）</button></div>
       <p id="gallery-selection-hint">{readonlyReason ? <><Lock size={13} aria-hidden="true" />{readonlyReason}</> : !hasMedia && !working ? '目前沒有可選取的媒體檔案。' :
         <>{expandedForSelection && '選取時暫時展開單檔。'}按住 Shift 可連續選取；拖到左欄或按 M 可移到類別。待生需求不列入；受保護檔案不會加入清理籃。</>}</p>

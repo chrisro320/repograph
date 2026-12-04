@@ -4,7 +4,7 @@ use anyhow::Result;
 use axum::{http::StatusCode, response::Response};
 use repograph_core::{
     api::{ConfigSource, Hygiene, JobState},
-    catalog::{CatalogStore, UndoHistory},
+    catalog::{CatalogClock, CatalogStore, UndoHistory},
     config::Settings,
     hygiene::HygieneJob,
     index::Index,
@@ -17,7 +17,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
@@ -63,6 +63,7 @@ pub(crate) struct Inner {
     initial_customization: Customization,
     catalog_override: Option<PathBuf>,
     catalog_path: PathBuf,
+    catalog_clock: Mutex<CatalogClock>,
     pub(crate) thumbs: Thumbnails,
     fingerprinter: FingerprintWorker,
     pub(crate) cache_dir: PathBuf,
@@ -147,6 +148,7 @@ impl App {
             initial_customization: Customization::from_settings(settings),
             catalog_override,
             catalog_path,
+            catalog_clock: Default::default(),
             thumbs: Thumbnails::new()?,
             fingerprinter: FingerprintWorker::new()?,
             cache_dir,
@@ -386,11 +388,17 @@ impl App {
         let hygiene = idx
             .map(|x| x.hygiene.snapshot().progress)
             .unwrap_or_else(|| Hygiene::default().progress);
-        let writable = self.catalog_writable() && idx.is_none_or(|i| self.catalog(i).is_ok());
+        let store = idx.and_then(|i| self.external_writer(i).ok());
+        let writable = self.catalog_writable() && (idx.is_none() || store.is_some());
+        let mut clock = self.0.catalog_clock.lock().expect("catalog clock");
+        let version = clock.version();
+        let (version, revision) = store.as_ref().and_then(|s| clock.sample(s).ok())
+            .map_or((version, None), |(v, r)| (v, Some(r)));
         ok(
             &json!({"version":env!("CARGO_PKG_VERSION"),"repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,
           "project_name":if project_name.trim().is_empty() { &self.0.name } else { project_name.trim() },
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
+          "catalog_version":version,"catalog_revision":revision,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.enabled(),
           "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"hygiene":hygiene,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),

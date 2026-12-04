@@ -5,6 +5,7 @@ import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
 import { nodes } from './files';
 import { scan } from './hygieneData';
+import { catalogVersion, revision } from './revision';
 import { readOnlyFlag, scenario } from './scenario';
 
 const { project } = base;
@@ -58,6 +59,7 @@ export function meta(signal?: AbortSignal): Meta {
   return {
     ...paths, ...configuredMeta, version: '0.1.0', repo_name: project.name, project_name: project.name, read_only: readOnly,
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: true,
+    catalog_version: catalogVersion(), catalog_revision: revision(),
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
       bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, error: null },
     hygiene: progress(), git_available: true,

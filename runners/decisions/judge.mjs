@@ -447,10 +447,11 @@ function emptyDecision() {
 async function classify(asset, context) {
   const record = {
     path: asset.path, mtime: asset.mtime, suggested: asset.suggestion.category,
-    suggestion_at: asset.suggestion.at, ...emptyDecision(),
+    suggestion_at: asset.suggestion.at, sha256: asset.suggestion.sha256, ...emptyDecision(),
   };
   if (asset.set?.state === 'proposed') return { ...record, status: 'skipped', skip_reason: 'set_proposed' };
   if (!RASTER.has(asset.ext)) return { ...record, status: 'skipped' };
+  if (!record.sha256) return { ...record, status: 'error', error: '原建議缺少 sha256，請重新領取分類工單' };
   let image;
   try {
     image = await thumbnail(asset, context);
@@ -558,7 +559,8 @@ async function run(opts, sets = false) {
     const assets = selected.filter(item => {
       if (sets) return previous.get(item.id)?.updated_at !== item.updated_at;
       const saved = previous.get(item.path);
-      return saved?.mtime !== item.mtime || (saved.skip_reason === 'set_proposed' && item.set?.state !== 'proposed');
+      return saved?.mtime !== item.mtime || saved.sha256 !== item.suggestion.sha256
+        || (saved.skip_reason === 'set_proposed' && item.set?.state !== 'proposed');
     });
     count = assets.length;
     resumed = selected.length - count;
@@ -616,15 +618,15 @@ async function checkCurrent(row, catalog, repo) {
   if (!current || current.category !== row.suggested || (row.suggestion_at && current.at !== row.suggestion_at)) {
     return '待確認建議已變更或不存在';
   }
+  if (!row.sha256) return '複核結果缺少工單的 sha256，請重新判讀';
+  if (row.sha256 !== current.sha256) return '待確認建議所依據的內容已變更';
   try {
     const path = join(repo, row.path);
     const file = statSync(path);
     if (!file.isFile() || Math.floor(file.mtimeMs) !== Date.parse(row.mtime)) return '素材已變更';
-    if (current.sha256) {
-      const hash = createHash('sha256');
-      for await (const chunk of createReadStream(path)) hash.update(chunk);
-      if (hash.digest('hex') !== current.sha256) return '建議所依據的素材內容已變更';
-    }
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(path)) hash.update(chunk);
+    if (hash.digest('hex') !== row.sha256) return '建議所依據的素材內容已變更';
   } catch (error) {
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
     return '素材已不存在';
@@ -660,6 +662,7 @@ async function apply(opts) {
   for (const row of rows.values()) {
     const proposed = planAction(row, opts.threshold);
     const reason = proposed === 'keep' ? '未達門檻、無法判斷或未成功判斷' : await checkCurrent(row, catalog, repo);
+    if (proposed !== 'keep' && reason) console.error(`略過 ${JSON.stringify(row.path)}：${reason}`);
     const action = reason ? 'keep' : proposed;
     plan[action].push({ ...row, action, outcome: reason ? 'unchanged' : 'not_run', ...(reason && { reason }) });
   }
@@ -716,13 +719,14 @@ async function apply(opts) {
         // A disagreement flags the original proposal for review; it does not replace an existing category.
         const opinion = `決策模型認為是 ${row.choice}（信心 ${row.confidence}）`;
         return {
-          path: row.path, category: current.category ?? row.choice, confidence: 0.5,
+          path: row.path, sha256: row.sha256, category: current.category ?? row.choice, confidence: 0.5,
           reason: current.category ? `兩個模型意見不同，保留原建議；${opinion}。原理由：${current.reason ?? ''}` : `原建議未給類別；${opinion}`,
           tags: current.tags, needs_vision: current.needs_vision,
         };
       });
       const result = cli(['classify', 'submit', ...flags, '--by', by, '--', repo], JSON.stringify({ items }), [0, 2]);
       const rejected = new Map(result.rejected.map(({ path, error }) => [path, error]));
+      for (const path of result.requeued) rejected.set(path, '素材內容已變更，請重新判讀');
       if (result.written !== items.length - rejected.size) throw new Error('重送筆數與 CLI 回報不符');
       return rejected;
     });
@@ -902,18 +906,20 @@ async function rehome(opts) {
   };
   const context = { server, signal, routing: () => routing };
   for (const item of items) {
+    if (!item.sha256) throw new RequestError(`工單缺少 ${item.path} 的 sha256，請重新領取工單`);
     const image = await thumbnail(item, context);
-    const result = await askProviders({}, JSON.stringify(item), [image], context);
+    const result = await askProviders({}, JSON.stringify({ path: item.path, current: item.current }), [image], context);
     if (result.status === 'error') throw new RequestError(result.error);
     if (result.status === 'ok' && result.choice === 'target' && result.confidence >= opts.threshold && item.current?.id !== target.id) {
       const reason = reasons.find(option => option.value === result.reason.choice).description;
       const url = new URL('/api/classify/submit', server);
       url.searchParams.set('by', submitter(result));
       const response = await checkedResponse(url, signal, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: [{ path: item.path, category: target.id, reason, confidence: result.confidence }] }) });
-      const { written, rejected } = await responseJson(response, '送出建議');
-      if (written !== 1) throw new RequestError(`建議未送出：${rejected?.[0]?.error ?? '清冊未更新'}`);
-      progress.suggested++;
+        body: JSON.stringify({ items: [{ path: item.path, sha256: item.sha256, category: target.id, reason, confidence: result.confidence }] }) });
+      const { written, requeued, rejected } = await responseJson(response, '送出建議');
+      if (written === 1) progress.suggested++;
+      else if (requeued.includes(item.path)) console.error(`素材內容已變更，退回待判讀：${item.path}`);
+      else throw new RequestError(`建議未送出：${rejected[0]?.error ?? '清冊未更新'}`);
     }
     progress.done++;
     report();

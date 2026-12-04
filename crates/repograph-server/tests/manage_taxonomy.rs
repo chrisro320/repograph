@@ -187,7 +187,7 @@ async fn undo_restores_exact_bytes_and_refuses_an_external_config_or_catalog_wri
     f.api(
         "POST",
         "/api/classify/submit?by=other",
-        json!({"items":[{"path":"loose.png","category":"dest","reason":"model","confidence":0.9}]}),
+        json!({"items":[{"path":"loose.png","sha256":f.disk()["assets"]["loose.png"]["sha256"],"category":"dest","reason":"model","confidence":0.9}]}),
         200,
     )
     .await;

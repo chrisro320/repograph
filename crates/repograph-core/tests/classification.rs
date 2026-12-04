@@ -11,6 +11,7 @@ use repograph_core::{
     index::Index,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 const CFG: &str = r#"
 [zones.lab]
@@ -39,6 +40,9 @@ fn put(dir: &Path, p: &str, s: &str) {
     let p = dir.join(p);
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, s).unwrap();
+}
+fn sha256(text: &str) -> String {
+    hex::encode(Sha256::digest(text))
 }
 fn index(d: &Path) -> Index {
     Index::build(d.into(), Settings::load(d, None).unwrap()).unwrap()
@@ -101,7 +105,11 @@ fn scoped_coverage_subtree_and_tag_filters_exclude_noise_and_count_only_effectiv
             ..Default::default()
         },
     );
-    suggestions::submit(&i.repo,&mut c,&serde_json::from_value(json!({"items":[{"path":"plain.png","category":"art/icon","needs_vision":true,"confidence":0.4,"reason":"shape"}]})).unwrap(),"test").unwrap();
+    let input = serde_json::from_value(json!({"items":[{
+        "path":"plain.png","sha256":sha256(""),"category":"art/icon","needs_vision":true,
+        "confidence":0.4,"reason":"shape"
+    }]})).unwrap();
+    suggestions::submit(&i.repo, &mut c, &input, "test").unwrap();
     let t = i.taxonomy(&c);
     assert_eq!(
         serde_json::to_value(&t.counts.assets).unwrap(),
@@ -169,9 +177,11 @@ fn submit_validates_each_item_and_review_is_one_transaction_with_human_precedenc
     put(r, "misc.txt", "");
     let i = index(r);
     let store = CatalogStore::new(r, &i.repo.settings.config.scan, None).unwrap();
+    let asset_hash = sha256("");
+    let doc_hash = sha256("# World\n## Setting\nmap");
     let mut rows = vec![
-        json!({"path":"lab/a.png","category":"art/icon","tags":["flat"],"reason":"UI icon","confidence":1}),
-        json!({"path":"world.md","category":"spec/world","maturity":"discussing","reason":"draft text","confidence":0.7}),
+        json!({"path":"lab/a.png","sha256":asset_hash,"category":"art/icon","tags":["flat"],"reason":"UI icon","confidence":1}),
+        json!({"path":"world.md","sha256":doc_hash,"category":"spec/world","maturity":"discussing","reason":"draft text","confidence":0.7}),
     ];
     for v in [
         json!({"path":"missing"}),
@@ -184,7 +194,8 @@ fn submit_validates_each_item_and_review_is_one_transaction_with_human_precedenc
         json!({"path":"lab/a.png","confidence":1.5}),
         json!({"path":"lab/a.png","reason":" "}),
     ] {
-        let mut p = json!({"reason":"reason","confidence":0.5});
+        let hash = if v["path"] == "world.md" { &doc_hash } else { &asset_hash };
+        let mut p = json!({"sha256":hash,"reason":"reason","confidence":0.5});
         p.as_object_mut()
             .unwrap()
             .extend(v.as_object().unwrap().clone());

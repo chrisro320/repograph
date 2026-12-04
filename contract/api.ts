@@ -66,6 +66,8 @@ export interface Meta {
   review_fields: ReviewField[];
   reference_patterns: { id: string; label: string }[]; // labels for pattern:<id> refs
   catalog_path: string; // absolute
+  catalog_version: number; // advances on observed catalog content changes, independently of scans
+  catalog_revision: string | null; // same token as PlannedList / write receipts; null until readable
   catalog_writable: boolean; // false when read_only or the file/dir is not writable
   taxonomy_editable: boolean; // asset tree edits allowed: catalog writable and a project config file (repo or --config) is writable
   judge: boolean; // `serve --judge <command>` configured; enables POST /api/judge/rehome
@@ -291,7 +293,7 @@ export interface Suggestion {
   confidence: number; // 0..1 inclusive
   by: string; // submitter label
   at: string;
-  sha256: string | null; // content when suggested; once the file's content differs the suggestion is void and served as null
+  sha256: string | null; // original work-order content, verified on submission; served as null if the suggestion is no longer current
 }
 
 interface FileClassification {
@@ -743,6 +745,7 @@ export interface ClassifyBatch {
 
 export interface ClassifyItem {
   path: string;
+  sha256: string; // SHA-256 of the file this work order describes
   kind: MediaKind | "doc";
   ext: string;
   zone: string | null;
@@ -761,6 +764,7 @@ export interface ClassifyItem {
 export interface ClassifySubmission {
   items: {
     path: string;
+    sha256: string; // copy from the work order, never compute a replacement at submission
     category?: string | null;
     tags?: string[];
     maturity?: Maturity | null;
@@ -773,6 +777,7 @@ export interface ClassifySubmission {
 export interface ClassifySubmitResult {
   revision: string;
   written: number;
+  requeued: string[]; // content changed: claim fresh evidence before judging these paths again
   rejected: { path: string; error: string }[];
 }
 

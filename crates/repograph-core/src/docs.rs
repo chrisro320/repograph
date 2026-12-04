@@ -3,7 +3,7 @@ use crate::{
     error::missing,
     index::Index,
     paths::name,
-    scan::{FileEntry, Repo},
+    scan::{ContentHash, FileEntry, Repo},
 };
 use anyhow::Result;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
@@ -14,17 +14,24 @@ use std::{
 };
 pub struct Doc {
     markdown: String,
-    first_invalid_utf8: Option<usize>,
+    // Lossy decoding discards the original bytes; retain their digest in that case.
+    invalid_utf8: Option<(usize, ContentHash)>,
     pub title: String,
     pub headings: Vec<Heading>,
 }
 impl Doc {
     /// Return original UTF-8, never a lossy replacement, up to the byte limit.
     pub(crate) fn text_prefix(&self, limit: usize) -> Option<&str> {
-        if self.first_invalid_utf8.is_some_and(|pos| pos < limit) {
+        if self.invalid_utf8.is_some_and(|(pos, _)| pos < limit) {
             return None;
         }
         Some(&self.markdown[..self.markdown.floor_char_boundary(limit)])
+    }
+    pub(crate) fn sha256(&self) -> ContentHash {
+        self.invalid_utf8.map_or_else(
+            || ContentHash::of(self.markdown.as_bytes()),
+            |(_, hash)| hash,
+        )
     }
 }
 pub struct Docs(BTreeMap<Arc<str>, Doc>);
@@ -94,11 +101,11 @@ impl Docs {
                     }
                     r => r?,
                 };
-                let (markdown, first_invalid_utf8) = match String::from_utf8(bytes) {
+                let (markdown, invalid_utf8) = match String::from_utf8(bytes) {
                     Ok(s) => (s, None),
                     Err(e) => (
                         String::from_utf8_lossy(e.as_bytes()).into_owned(),
-                        Some(e.utf8_error().valid_up_to()),
+                        Some((e.utf8_error().valid_up_to(), ContentHash::of(e.as_bytes()))),
                     ),
                 };
                 let headings = headings(&markdown);
@@ -111,7 +118,7 @@ impl Docs {
                     Doc {
                         title,
                         markdown,
-                        first_invalid_utf8,
+                        invalid_utf8,
                         headings,
                     },
                 )))

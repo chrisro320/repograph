@@ -27,6 +27,8 @@
 
 重新歸位沿用同一份 `decisions.json` 的模型順序、備援與頻率限制。模型選擇移入且信心 ≥ **0.8** 才進入「待確認建議」，不直接改分類；理由是模型為該圖選出的簡短說明。可在 `--judge` 命令末尾加上 `--threshold 0.9` 或 `--settings FILE`。
 
+每筆建議只適用於領取工單時的內容。判讀期間若原圖被更換，該筆退回待判讀，不計入寫入數，也不擋住同批其他圖片；下次重新歸位時再看新圖。
+
 ## 產生複核結果
 
 以下從 Repograph 專案根目錄執行。先啟動唯讀伺服器：
@@ -51,7 +53,7 @@ node runners/decisions/judge.mjs run --server http://127.0.0.1:7911 --out result
 - 只複核 PNG、JPG、JPEG、WebP；其他格式標為 `skipped`。選項是全部素材類別（含父類）加上 `unclear`。`--guide` 選填；有「素材」章節時，工具會取該章節的判定原則，不帶入有答案的具名案例。
 - 每完成一筆就附加 JSONL，包含路徑、修改時間、原建議、判斷類別、信心、最高三項機率、狀態、供應商、回應中的模型名稱及可用的用量資料。`status` 為 `ok`、`refusal`、`skipped` 或 `error`；`unclear` 是 `ok` 的類別值。曾收到拒答或錯誤而使用其他供應商時，先前的呼叫會列在 `fallback_from`；未送出請求或未收到模型名稱時，相應欄位是 `null`。
 - 每 50 筆及結束時列出本次進度，供應商筆數以各筆最終採用的回應為準。只有兩邊都選了實際類別才納入一致率；`run --threshold` 只影響摘要。費用優先使用回應的 `usage.cost`（包括 `0`）；OpenAI 未提供此欄位時，以 `usage.input_tokens × 0.10 / 1,000,000` 估算，不扣快取折扣，也不含區域或長上下文加價。有用量資料的備援前呼叫也會納入費用。
-- Ctrl-C 後用同一個 `--out` 繼續。以每個路徑最後一筆結果為準，`mtime` 相同就跳過（包括錯誤）；若要換模型重判相同版本，請改用另一個結果檔。不要同時寫入同一個結果檔。
+- Ctrl-C 後用同一個 `--out` 繼續。以每個路徑最後一筆結果為準，修改時間和建議所依據的 `sha256` 都相同就跳過（包括錯誤）；若要換模型重判相同版本，請改用另一個結果檔。沒有指紋的舊結果不能套用，請用 `run` 重新判讀。不要同時寫入同一個結果檔。
 
 ## 預覽及套用
 
@@ -85,6 +87,8 @@ node runners/decisions/judge.mjs apply-sets --results sets-results.jsonl \
 - 其他結果維持原樣。組不存在、已非待確認或 `updated_at` 變更時，會跳過並說明。`apply-sets` 預設只列出計畫；加 `--yes` 才寫入，先建立 `<catalog>.before-judge-sets-<時間>.json`，並在同目錄留下 `judge-sets-applied-<時間>.jsonl`。核准與重送分別寫入，作業期間請勿另行編輯清冊。
 
 ## 本機 mock
+
+只測內容版次時，不需要專案素材或真實金鑰：在專案根目錄準備好最新的 `target/debug/repograph`，執行 `node --test runners/decisions/judge.test.mjs`。也可用 `REPOGRAPH_BIN` 指定其他建好的執行檔。
 
 保持前述唯讀伺服器啟動，另開終端機執行 `node runners/decisions/mock.mjs 7912`。下列設定只連本機，不用真實金鑰：
 

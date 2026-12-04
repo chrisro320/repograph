@@ -44,7 +44,7 @@ export function useReview(path: string | null) {
 }
 
 interface AssetPages {
-  resource: Resource<{ items: AssetItem[]; total: number }>;
+  resource: Resource<{ items: AssetItem[]; total: number; revision: string | null }>;
   hasNext: boolean;
   loadingNext: boolean;
   errorNext: unknown;

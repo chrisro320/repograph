@@ -51,7 +51,7 @@ test('resolveAssetContextTarget preserves multi-selection when right-clicking a 
   });
 });
 
-test('the context-menu move uses the same current draft as M and cannot resume after invalidation', () => {
+test('the context-menu move uses the same current draft as M and cannot resume after invalidation', async () => {
   const client = {
     collectAssetPaths: async () => [],
     patchAssets: async () => ({ item: { updated: [], rejected: [] }, revision: 'r2' }),
@@ -76,7 +76,7 @@ test('the context-menu move uses the same current draft as M and cannot resume a
   assert.equal(sel.moveDraft(multi), null);
   assert.equal(sel.moveDraft(single), sel.moveDraft());
 
-  sel.observeRevision('rev-2');
+  await sel.reconcile('rev-2', new Set(), false, {}, null, null, new AbortController().signal);
   assert.equal(sel.moveDraft(single), null);
   assert.equal(sel.moveDraft(), null);
   sel.selectOnly('art/other.png', 'rev-2');

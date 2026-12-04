@@ -73,6 +73,19 @@ test('all 3,672 upstream paths stay in sort order; local orphan membership can n
   assert.equal(calls, 3, 'unresolved orphan membership and demand-only views collect nothing');
 });
 
+test('a partial refreshed page does not discard matching selections beyond the viewport', async () => {
+  const answer = Promise.withResolvers<string[]>();
+  const s = session({ collectAssetPaths: () => answer.promise });
+  const original = rows('a.png', 'b.png', 'c.png');
+  s.toggle(original, 0, false); s.toggle(original, 2, true);
+  const pending = s.reconcile('r2', new Set(['a.png']), true, {}, null, null, new AbortController().signal);
+  assert.deepEqual(picked(s), ['a.png', 'b.png', 'c.png']);
+  assert.equal(s.snapshot().draft?.revision, 'r1', 'no write rebase before the complete filter is known');
+  answer.resolve(['a.png', 'c.png', 'new.png']); await pending;
+  assert.deepEqual(picked(s), ['a.png', 'c.png']);
+  assert.equal(s.snapshot().draft?.revision, 'r2');
+});
+
 test('history, filter/scan teardown, revision change and clear abort collection; late responses cannot repopulate a new selection', async () => {
   for (const boundary of ['hashchange', 'popstate', 'teardown', 'catalog', 'clear'] as const) {
     const nav = new EventTarget();
@@ -82,7 +95,7 @@ test('history, filter/scan teardown, revision change and clear abort collection;
     const leave = watchSelectionScope(s, nav);
     const pending = s.collect({}, null, null);
     if (boundary === 'teardown') leave();
-    else if (boundary === 'catalog') s.observeRevision('r2');
+    else if (boundary === 'catalog') await s.reconcile('r2', new Set(), false, {}, null, null, new AbortController().signal);
     else if (boundary === 'clear') s.clear();
     else nav.dispatchEvent(new Event(boundary)); // Back/Forward can return to exactly the old hash.
     assert.ok(signal.aborted, boundary);
@@ -122,13 +135,13 @@ test('one intentional mixed PATCH pins the selection revision, submits locked pa
   const first = s.submit(true, 'r1');
   await s.submit(true, 'r1'); // a double press must not produce two PATCHes
   s.clear(); // can't cancel a dispatched write
-  s.observeRevision(null); s.observeRevision('r2'); // PATCH invalidates observers before returning
+  await s.reconcile('r2', new Set(), false, {}, null, null, new AbortController().signal); // response still pending
   assert.deepEqual(writes, [[{ paths: files.map(row => row.path), patch: { cleanup: 'to_clean' } }, 'r1']]);
   const item: BulkAssetResult = { updated: ['draft.png'], rejected: [
     { path: 'protected.png', reasons: ['used', 'approved'] }, { path: 'also-protected.png', reasons: ['field:keep', 'protected_zone'] },
   ] };
   response.resolve({ revision: 'r2', item }); await first;
-  s.observeRevision('r2');
+  await s.reconcile('r2', new Set(), false, {}, null, null, new AbortController().signal);
   assert.equal(s.snapshot().draft, null);
   assert.deepEqual(s.snapshot().notice, { kind: 'result', result: item });
 });
@@ -140,7 +153,7 @@ test('409 discards the selection and its anchor; refreshing the revision never r
   await s.submit(true, 'r1');
   assert.equal(s.snapshot().draft, null);
   assert.equal(s.snapshot().notice?.kind, 'stale');
-  s.observeRevision('r2'); await s.submit(true, 'r2');
+  await s.reconcile('r2', new Set(), false, {}, null, null, new AbortController().signal); await s.submit(true, 'r2');
   s.enter('r2'); await s.submit(true, 'r2');
   assert.deepEqual(picked(s), []);
   assert.equal(calls, 1);

@@ -4,7 +4,7 @@ mod ops;
 mod store;
 pub mod suggestions;
 pub use ops::fulfilled;
-pub use store::{CatalogStore, UndoHistory};
+pub use store::{CatalogClock, CatalogStore, UndoHistory};
 pub(crate) use store::backup_path;
 
 /// Distinguishes accepting a patch from modifying the on-disk catalog.

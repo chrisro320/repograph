@@ -23,7 +23,7 @@ export function App() {
   const { rescan, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
   const [search, setSearch] = useState(false);
-  const repo = meta?.repo_name ?? '本機專案';
+  const repo = meta?.project_name ?? '本機專案';
   const directory = useRead('units', meta?.scan.version ? [] : null);
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const entries = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);

@@ -34,7 +34,7 @@ const emptyZones: ZoneSummary[] = [];
 const emptyCategories: TaxNode[] = [];
 const clearFilters = Object.fromEntries(filterKeys.map(key => [key, null]));
 const emptyAssets: AssetItem[] = [];
-const emptyPage = { items: emptyAssets, total: 0 };
+const emptyPage = { items: emptyAssets, total: 0, revision: null };
 
 interface PreviewNavigation {
   previous: boolean;

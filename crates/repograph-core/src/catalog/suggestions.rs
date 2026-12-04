@@ -1,5 +1,10 @@
 use super::Edit;
-use crate::{api::*, paths::normalize, scan::Repo};
+use crate::{
+    api::*,
+    error::DomainError,
+    paths::normalize,
+    scan::{ContentHash, Repo},
+};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::HashSet, time::SystemTime};
@@ -11,6 +16,7 @@ pub struct Submission {
 #[derive(Deserialize)]
 struct Proposal<'a> {
     path: &'a str,
+    sha256: Option<ContentHash>,
     category: Option<&'a str>,
     maturity: Option<Maturity>,
     #[serde(default)]
@@ -28,6 +34,7 @@ pub struct Rejection {
 #[derive(Serialize, Default)]
 pub struct Submitted {
     pub written: usize,
+    pub requeued: Vec<String>,
     pub rejected: Vec<Rejection>,
 }
 #[derive(Serialize)]
@@ -47,12 +54,14 @@ pub fn submit_batch(
     Ok(SubmitResult { revision, report })
 }
 fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str) -> Result<()> {
+    let claimed = p
+        .sha256
+        .context("missing sha256: copy it from the work order; claim a new order if needed")?;
     let path = normalize(p.path)?;
     let scope = repo
         .file(&path)
         .and_then(|f| Scope::of(f.kind))
         .context("not an indexed asset or document")?;
-    repo.disk(&path)?;
     let tax = &repo.settings.config.taxonomy;
     tax.check_category(scope, p.category)?;
     ensure!(
@@ -74,7 +83,10 @@ fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str
         (0.0..=1.0).contains(&p.confidence),
         "confidence must be finite and in [0,1]"
     );
-    let hash = Some(repo.live_hash(&path)?);
+    if repo.live_hash(&path)? != claimed {
+        return Err(DomainError::SourceChanged(path.into_owned()).into());
+    }
+    let hash = Some(claimed);
     let s = Some(Suggestion {
         sha256: hash,
         category: p.category.map(str::to_owned),
@@ -119,14 +131,20 @@ pub fn submit(
             .and_then(|p| record(repo, c, p, by, &now))
         {
             Ok(()) => out.written += 1,
-            Err(e) => out.rejected.push(Rejection {
-                path: row
-                    .get("path")
-                    .and_then(|p| p.as_str())
-                    .unwrap_or("")
-                    .into(),
-                error: e.to_string(),
-            }),
+            Err(e) => {
+                let error = match e.downcast::<DomainError>() {
+                    Ok(DomainError::SourceChanged(path)) => {
+                        out.requeued.push(path);
+                        continue;
+                    }
+                    Ok(e) => e.to_string(),
+                    Err(e) => e.to_string(),
+                };
+                out.rejected.push(Rejection {
+                    path: row.get("path").and_then(|p| p.as_str()).unwrap_or("").into(),
+                    error,
+                });
+            }
         }
     }
     Ok(Edit {

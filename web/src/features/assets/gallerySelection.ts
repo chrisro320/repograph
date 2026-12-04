@@ -74,10 +74,38 @@ export class GallerySelection {
     if (revision === null || this.state.draft) return;
     this.set({ ...idle, draft: { route: this.route(), revision, ...emptyPathSelection } });
   }
-  observeRevision(revision: string | null) {
-    const { draft, working } = this.state;
-    // Our own PATCH invalidates the catalogue before its result is delivered.
-    if (draft && working !== 'submit' && revision !== draft.revision) this.end(stale);
+  private writeDraft(revision: string | null) {
+    const draft = this.currentDraft();
+    if (!draft || this.state.working) return null;
+    if (revision === draft.revision) return draft;
+    this.end(stale);
+    return null;
+  }
+  /** Advance the write token only after checking membership against the refreshed filter. */
+  async reconcile(revision: string, visible: Pick<ReadonlySet<string>, 'has'>, hasNext: boolean, query: AssetQuery,
+    group: OrphanClass | null, groups: OrphanGroups, signal: AbortSignal) {
+    const draft = this.currentDraft();
+    if (!draft || revision === draft.revision || this.state.working === 'submit') return;
+    if (this.collection) {
+      this.collection.abort();
+      this.collection = null;
+      this.set({ ...idle, draft });
+    }
+    let matches = visible;
+    // Full-filter selections can include unloaded pages. Do not drop those paths, or silently rebase them.
+    if (hasNext && [...draft.paths].some(path => !visible.has(path))) {
+      try {
+        const all = await this.client.collectAssetPaths(query, signal);
+        matches = new Set(all.filter(path => matchesGroup(path, group, groups)));
+      } catch (error) {
+        if (!signal.aborted && this.currentDraft() === draft) this.failed(error, 'collect', draft);
+        return;
+      }
+    }
+    if (signal.aborted || this.currentDraft() !== draft) return;
+    const paths = new Set([...draft.paths].filter(path => matches.has(path)));
+    const anchor = draft.anchor !== null && matches.has(draft.anchor) ? draft.anchor : null;
+    this.set({ ...idle, draft: { ...draft, revision, paths, anchor } });
   }
   clear() {
     const draft = this.currentDraft();
@@ -103,7 +131,10 @@ export class GallerySelection {
     return draft?.paths.size && !this.state.working && (expected === undefined || expected === draft) ? draft : null;
   }
   private failed(error: unknown, operation: Operation, draft: Draft) {
-    if (error instanceof RequestError && error.status === 409 || error instanceof Error && error.name === 'AbortError') {
+    if (operation === 'collect' && error instanceof Error && error.name === 'AbortError') {
+      // A newer catalog sample superseded the read; keep the last verified paths until it arrives.
+      this.set({ ...idle, draft });
+    } else if (error instanceof RequestError && error.status === 409 || error instanceof Error && error.name === 'AbortError') {
       this.end(stale);
     } else if (error instanceof RequestError && error.code === 'read_only') {
       this.end({ kind: 'denied', text: '伺服器不允許寫入圖錄，未加入清理籃。' });
@@ -131,9 +162,9 @@ export class GallerySelection {
     }
   }
   async submit(writable: boolean, revision: string | null) {
-    this.observeRevision(revision);
-    const draft = this.currentDraft();
-    if (!writable || !draft?.paths.size || this.state.working) return;
+    if (!writable) return;
+    const draft = this.writeDraft(revision);
+    if (!draft?.paths.size) return;
     const pending: SelectionState = { draft, working: 'submit', notice: null };
     this.set(pending);
     try {
@@ -155,9 +186,8 @@ export class GallerySelection {
 
   private async writeSet(minimum: number, revision: string | null,
     write: (paths: string[], revision: string) => Promise<WriteResult<SetDetail | null>>): Promise<SetDetail | null> {
-    this.observeRevision(revision);
-    const draft = this.currentDraft();
-    if (!draft || draft.paths.size < minimum || this.state.working) return null;
+    const draft = this.writeDraft(revision);
+    if (!draft || draft.paths.size < minimum) return null;
     const pending: SelectionState = { draft, working: 'submit', notice: null };
     this.set(pending);
     try {

@@ -8,6 +8,7 @@ import type { AssetDetail, AssetItem, AssetMeta, AssetPage, DocList, Hygiene, Jo
 import { createApiState } from '../src/api/cache';
 import { RequestError } from '../src/api/client';
 import { api as http } from '../src/api/fetch';
+import { GallerySelection } from '../src/features/assets/gallerySelection';
 
 // These transports deliberately finish even after abort: cancellation must protect both the
 // network connection and the published state when a response was already on the way.
@@ -24,6 +25,7 @@ function requests<T>() {
 function meta(scan: JobState, hygiene: JobState, version = scan === 'ready' ? 1 : 0): Meta {
   return { version: '1', repo_root: '/project', repo_name: 'project', project_name: 'project', read_only: false, config_source: 'inferred',
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: false, packs: [], review_fields: [], reference_patterns: [],
+    catalog_version: 0, catalog_revision: 'empty',
     scan: { state: scan, version, carried: 0, files: 0, bytes: 0, duration_ms: null, error: null },
     hygiene: { state: hygiene, done: 0, total: 1, error: hygiene === 'error' ? '無法雜湊' : null } };
 }
@@ -48,6 +50,58 @@ function overview(name: string): Overview {
 }
 const metadata: AssetMeta = { status: 'approved', sha256: null, status_sha256: null, category: null, review_note: '', tags: [], cleanup: null,
   provenance: null, category_source: null, fields: {}, suggestion: null, updated_at: '2026-01-01T00:00:00Z' };
+
+test('catalog polls refresh mounted gallery, review and plans once; current matching selections survive', async t => {
+  let version = 1;
+  const gets = { gallery: 0, review: 0, planned: 0, tree: 0 };
+  const receipt = Promise.withResolvers<void>();
+  const state = createApiState({ ...http,
+    meta: async () => ({ ...meta('ready', 'ready'), catalog_version: version, catalog_revision: String(version) }),
+    planned: async () => { gets.planned++; return { revision: String(version), items: [] }; },
+    asset: async path => { gets.review++; return detail(path, String(version)); },
+    assets: async () => {
+      gets.gallery++;
+      const items = (version === 1 ? ['keep.png', 'removed.png'] : ['keep.png']).map(item);
+      return { offset: 0, total: items.length, items };
+    },
+    tree: async () => { gets.tree++; return { path: '', children: [] }; },
+    patchAsset: async () => {
+      const next = ++version;
+      if (next === 3) await receipt.promise;
+      return { revision: String(next), item: metadata };
+    },
+  });
+  const poll = async () => { state.scan.refresh(); await settle(); };
+  t.after(state.scan.retain()); await settle();
+  const wall = state.pages({}), plans = state.read('planned', []), review = state.review('keep.png');
+  for (const reader of [wall, plans, review, state.read('tree', [''])]) t.after(reader.subscribe(() => {}));
+  await settle();
+  const old = wall.getCurrentResult().data!;
+  const selection = new GallerySelection(state.api, () => '#/assets');
+  selection.enter(old.revision); selection.toggle(old.items, 0, false); selection.toggle(old.items, 1, true);
+  await poll();
+  assert.deepEqual(gets, { gallery: 1, review: 1, planned: 1, tree: 1 });
+
+  version++; await poll();
+  const fresh = wall.getCurrentResult().data!;
+  assert.equal(fresh.revision, plans.getCurrentResult().data?.revision);
+  await selection.reconcile(fresh.revision!, new Set(fresh.items.map(i => i.path)), false, {}, null, null, new AbortController().signal);
+  assert.deepEqual(selection.snapshot().draft, {
+    route: '#/assets', revision: '2', anchor: 'keep.png', paths: new Set(['keep.png']),
+  });
+  assert.deepEqual(review.getCurrentResult().data?.asset.tags, ['2']);
+  await poll();
+  assert.deepEqual(gets, { gallery: 2, review: 2, planned: 2, tree: 1 });
+
+  // A poll that beats the local HTTP receipt, or acknowledges it later, must not cause a second refresh.
+  const write = state.api.patchAsset('keep.png', { status: 'approved' }, '2');
+  await poll();
+  receipt.resolve(); await write; await poll();
+  assert.deepEqual(gets, { gallery: 3, review: 3, planned: 3, tree: 1 });
+  await state.api.patchAsset('keep.png', { status: 'approved' }, '3');
+  await poll();
+  assert.deepEqual(gets, { gallery: 4, review: 4, planned: 4, tree: 1 });
+});
 
 test('writes, 409s and externally observed revisions update mounted classification readers', async t => {
   let version = 1, planGets = 0, docGets = 0;
@@ -127,7 +181,6 @@ test('doc conflict reloads the displayed revision and suggestion without replayi
 for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'rescan'] as const) {
   test(`${change} rebuilds the page chain and ignores late offsets`, async t => {
     let revision = 'old', job: JobState = 'running', version = 1;
-    const keep = change === 'rescan' || change === 'hygiene';
     const pages = requests<AssetPage>(), offsets: number[] = [];
     const state = createApiState({ ...http,
       assets: (query, signal) => { offsets.push(query?.offset ?? 0); return pages.send(signal); },
@@ -158,16 +211,14 @@ for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'resc
     }
     await settle();
     assert.ok(pages.calls[2].signal.aborted);
-    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), keep ? ['old A', 'old B'] : undefined);
+    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['old A', 'old B']);
     assert.deepEqual(offsets, [0, 1, 2, 0]);
-    const total = keep ? 3 : 2;
+    const total = 3;
     pages.calls[3].resolve(page(0, 'new A', total)); await settle();
-    if (keep) {
-      assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['old A', 'old B']);
-      pages.calls[4].resolve(page(1, 'new B', total)); await settle();
-    }
+    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['old A', 'old B']);
+    pages.calls[4].resolve(page(1, 'new B', total)); await settle();
     pages.calls[2].resolve(page(2, 'late old C', 3)); await settle();
-    const loaded = keep ? ['new A', 'new B'] : ['new A'];
+    const loaded = ['new A', 'new B'];
     assert.deepEqual(other.getCurrentResult().data?.items.map(a => a.path), loaded);
     void other.fetchNextPage({ cancelRefetch: false });
     pages.calls.at(-1)!.reject(new Error('未能載入下一頁')); await settle();
@@ -175,7 +226,7 @@ for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'resc
     assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), loaded);
     void wall.fetchNextPage({ cancelRefetch: false });
     pages.calls.at(-1)!.resolve(page(loaded.length, 'last', total)); await settle();
-    assert.deepEqual(offsets, [0, 1, 2, 0, ...(keep ? [1] : []), loaded.length, loaded.length]);
+    assert.deepEqual(offsets, [0, 1, 2, 0, 1, loaded.length, loaded.length]);
     assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), [...loaded, 'last']);
     assert.equal(wall.getCurrentResult().hasNextPage, false);
   });
