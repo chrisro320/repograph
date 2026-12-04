@@ -12,11 +12,12 @@ import { isMoveShortcut } from '../../shared/shortcuts';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { actions, hasReviewDetails } from './catalog';
-import type { StampAction } from './catalog';
+import type { Snapshot, StampAction } from './catalog';
 import { ReviewBasket } from './ReviewBasket';
 import { ReviewFeedback } from './ReviewFeedback';
 import { ReviewFields } from './ReviewFields';
 import { ReviewMedia } from './ReviewMedia';
+import { usePreviewFrame } from './previewFrame';
 import { ReviewClassification, useReviewSuggestion } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
@@ -48,14 +49,29 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
   </details>;
 }
 
-export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, onClose, onOpenSet, onSaved, moveShortcutBlocked, onManageAction }: ReviewDrawerProps) {
+export function ReviewDrawer(props: ReviewDrawerProps) {
+  const { path, expanded } = props;
   const { resource, retry } = useReview(path);
+  const snapshot = resource.state === 'ready' ? resource.data : null;
+  const frame = usePreviewFrame(expanded, snapshot);
+  const observed = expanded ? frame?.snapshot ?? null : snapshot;
+  const shownPath = observed?.asset.path ?? path;
+  const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
+  return <ReviewDrawerContent key={shownPath} {...props} path={shownPath} observed={observed} fallback={fallback}
+    original={frame?.original?.image} transitioning={!!frame && observed !== snapshot}
+    transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
+}
+
+function ReviewDrawerContent({ path, writable, expanded, onExpand, navigation, onClose, onOpenSet, onSaved, moveShortcutBlocked, onManageAction,
+  observed, fallback, original, transitioning, transitionError, retryTransition }: ReviewDrawerProps & {
+    observed: Snapshot | null; fallback: ReactNode; original?: HTMLImageElement | null;
+    transitioning: boolean; transitionError: string; retryTransition: () => void;
+  }) {
   const { meta } = useMeta();
   const { resource: taxonomy, retry: retryTaxonomy } = useRead('taxonomy', []);
   const categories = taxonomy.state === 'ready' ? taxonomy.data.assets : emptyTaxonomy;
   const maxLeaf = taxonomy.state === 'ready' ? taxonomy.data.max_leaf : null;
   const reviewFields = meta?.review_fields ?? [];
-  const observed = resource.state === 'ready' ? resource.data : null;
   const asset = observed?.asset;
   const editor = useReviewEditor(path, observed, writable, reviewFields, onSaved);
   const { copy } = editor;
@@ -64,7 +80,7 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
   const [stepping, setStepping] = useState(false);
   const [stepError, setStepError] = useState('');
   const [moveOpenSignal, setMoveOpenSignal] = useState(0);
-  const locked = editor.locked || suggestion.writing || stepping;
+  const locked = editor.locked || suggestion.writing || stepping || transitioning;
   const categoryLocked = locked || taxonomy.state !== 'ready';
   const canAccept = !!asset?.suggestion && !categoryLocked && !editor.dirty;
   const taxonomyEditable = !!meta?.taxonomy_editable;
@@ -165,7 +181,6 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
         }
       });
     }} />;
-  const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
   return <Panel className="asset-review" label="素材審閱">
     <div onKeyDown={handleKeys}>
       <div ref={heading} tabIndex={-1}><PanelHeading kicker="工作台 / 素材審閱" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
@@ -176,11 +191,13 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
         if (!open && (editor.pending || suggestion.writing)) return;
         if (!open) setStepError('');
         onExpand(open);
-      }} fallback={fallback} previous={navigation.previous} next={navigation.next}
+      }} fallback={fallback} original={original} previous={navigation.previous} next={navigation.next}
         navigationLocked={editor.pending || suggestion.writing || stepping || editor.dirty}
         step={direction => void previewStep(direction)} accept={canAccept ? accept : undefined}
         classification={expanded && classification} feedback={expanded && feedback}
-        readOnly={editor.readOnly} dirty={editor.dirty} stepping={stepping} stepError={stepError} retryStep={() => {
+        readOnly={editor.readOnly} dirty={editor.dirty} stepping={stepping || transitioning}
+        stepError={transitionError || stepError} retryStep={() => {
+          if (transitionError) return retryTransition();
           setStepError('');
           navigation.retry();
         }} /> : fallback}

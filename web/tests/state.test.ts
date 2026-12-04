@@ -9,6 +9,7 @@ import { createApiState } from '../src/api/cache';
 import { RequestError } from '../src/api/client';
 import { api as http } from '../src/api/fetch';
 import { GallerySelection } from '../src/features/assets/gallerySelection';
+import { selectPreviewFrame } from '../src/features/review/previewFrame';
 
 // These transports deliberately finish even after abort: cancellation must protect both the
 // network connection and the published state when a response was already on the way.
@@ -50,6 +51,25 @@ function overview(name: string): Overview {
 }
 const metadata: AssetMeta = { status: 'approved', sha256: null, status_sha256: null, category: null, review_note: '', tags: [], cleanup: null,
   provenance: null, category_source: null, fields: {}, suggestion: null, updated_at: '2026-01-01T00:00:00Z' };
+
+test('expanded preview retains the full previous frame until both target detail and image are ready', () => {
+  const first = { revision: '1', asset: { ...detail('first.png', '1'), category: 'illustration' } };
+  const target = { revision: '2', asset: { ...detail('target.png', '2'), category: 'icons' } };
+  const firstImage = { src: '/first.png', image: {} as HTMLImageElement };
+  const targetImage = { src: '/target.png', image: {} as HTMLImageElement };
+  const frame = selectPreviewFrame(null, first, firstImage.src, firstImage);
+  assert.deepEqual(frame, { snapshot: first, original: firstImage });
+
+  assert.equal(selectPreviewFrame(frame, null, null, firstImage), frame, 'detail request cannot blank the current preview');
+  assert.equal(selectPreviewFrame(frame, target, targetImage.src, firstImage), frame, 'new metadata cannot get ahead of the image');
+  const updated = selectPreviewFrame(frame, target, targetImage.src, targetImage);
+  assert.deepEqual(updated, { snapshot: target, original: targetImage });
+
+  const audio = { revision: '2', asset: { ...detail('sound.ogg', '2'), kind: 'audio' as const, category: 'music' } };
+  assert.deepEqual(selectPreviewFrame(updated, audio, null, targetImage), { snapshot: audio, original: null });
+  const brokenOriginal = { ...targetImage, image: null };
+  assert.deepEqual(selectPreviewFrame(updated, target, targetImage.src, brokenOriginal), { snapshot: target, original: brokenOriginal });
+});
 
 test('catalog polls refresh mounted gallery, review and plans once; current matching selections survive', async t => {
   let version = 1;

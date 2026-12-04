@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Download, Expand, Music2 } from 'lucide-react';
 import type { AssetDetail } from '@contract';
@@ -11,13 +11,13 @@ import type { StampAction } from './catalog';
 
 interface Props {
   path: string; asset: AssetDetail | undefined; stamp: { action: StampAction; revision: string } | null;
-  expanded: boolean; onExpand: (open: boolean) => void; fallback: ReactNode;
+  expanded: boolean; onExpand: (open: boolean) => void; fallback: ReactNode; original?: HTMLImageElement | null;
   previous: boolean; next: boolean; navigationLocked: boolean; step: (direction: -1 | 1) => void;
   classification: ReactNode; feedback: ReactNode; accept?: () => void;
   readOnly: boolean; dirty: boolean; stepping: boolean; stepError: string; retryStep: () => void;
 }
 
-export function ReviewMedia({ path, asset, stamp, expanded, onExpand, fallback, previous, next, navigationLocked, step,
+export function ReviewMedia({ path, asset, stamp, expanded, onExpand, fallback, original, previous, next, navigationLocked, step,
   classification, feedback, accept, readOnly, dirty, stepping, stepError, retryStep }: Props) {
   const [mediaError, setMediaError] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -25,7 +25,7 @@ export function ReviewMedia({ path, asset, stamp, expanded, onExpand, fallback, 
   const supported = asset?.kind !== 'model' || asset.ext === 'glb';
   const changeExpanded = (open: boolean) => { setMediaError(false); onExpand(open); };
   useEffect(() => {
-    if (expanded) content.current?.focus();
+    if (expanded) content.current?.focus({ preventScroll: true });
   }, [expanded]);
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (!expanded || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing ||
@@ -67,17 +67,16 @@ export function ReviewMedia({ path, asset, stamp, expanded, onExpand, fallback, 
       <div className="review-lightbox" ref={content} tabIndex={-1} data-review="lightbox-content">
         <div className="review-lightbox-media" onErrorCapture={() => setMediaError(true)}>
           {!asset ? fallback : !supported ? unsupported
-            : mediaError ? <Empty title="無法載入原檔預覽">可下載原檔，在相容的軟體中開啟。</Empty>
-              : asset.kind === 'image' ? <img src={source} alt={asset.name} className="review-original" /> : player}
+            : mediaError || (asset.kind === 'image' && !original) ? <Empty title="無法載入原檔預覽">可下載原檔，在相容的軟體中開啟。</Empty>
+              : original ? <OriginalImage image={original} name={asset.name} /> : player}
         </div>
-        <nav className="review-lightbox-nav" aria-label="依畫廊順序切換素材">
+        <nav className="review-lightbox-nav" aria-label="依畫廊順序切換素材" aria-busy={stepping}>
           <Button disabled={navigationLocked || !previous} aria-keyshortcuts="ArrowLeft" onClick={() => step(-1)}>
             <ChevronLeft size={17} aria-hidden="true" />上一張</Button>
           <code aria-live="polite">{path}</code>
           <Button disabled={navigationLocked || !next} aria-keyshortcuts="ArrowRight" onClick={() => step(1)}>
             下一張<ChevronRight size={17} aria-hidden="true" /></Button>
         </nav>
-        {stepping && <small role="status">正在尋找相鄰素材…</small>}
         {stepError && <p className="review-step-error" role="alert">無法載入相鄰素材：{stepError} <Button onClick={retryStep}>重新載入</Button></p>}
         {dirty && <small role="note">請先處理未儲存的修改，再切換素材。</small>}
         {readOnly && <small className="review-access" role="note" data-review="read-only">圖錄目前為唯讀，仍可前後瀏覽。</small>}
@@ -86,4 +85,16 @@ export function ReviewMedia({ path, asset, stamp, expanded, onExpand, fallback, 
       </div>
     </Dialog>}
   </div>;
+}
+
+function OriginalImage({ image, name }: { image: HTMLImageElement; name: string }) {
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    // Mount the decoded image itself, rather than starting another load in a new <img>.
+    image.alt = name;
+    image.className = 'review-original';
+    node.append(image);
+    return () => image.remove();
+  }, [image, name]);
+  return <div className="review-original-frame" ref={attach} />;
 }

@@ -492,7 +492,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     <div id="gallery-bookmarks" className="asset-aside" style={{ '--review-origin-y': `${origin}px` } as CSSProperties}>
-      {selected ? <ReviewDrawer key={selected} path={selected} writable={writable} expanded={expanded} onClose={close}
+      {selected ? <ReviewDrawer path={selected} writable={writable} expanded={expanded} onClose={close}
         onOpenSet={id => navigateFilters(setChanges(id))} moveShortcutBlocked={selectionActive} onManageAction={showNotice}
         onExpand={preview => navigateFilters({ preview: preview ? '1' : null }, true)} navigation={navigation} onSaved={onSaved} />
         : setId ? <SetDrawer key={setId} id={setId} writable={writable} taxonomyEditable={taxonomyEditable}
