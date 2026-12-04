@@ -1,5 +1,6 @@
 import type { AssetMeta, ClassifyScope, CoverageCounts, TaxNode } from '@contract';
 import { assetNodes, docNodes, settings } from '../../../mock/snapshot/taxonomy';
+import { pendingSuggestion } from './content';
 import { nodes } from './files';
 import { setOf } from './setFacts';
 import { registerUndoSource } from './undo';
@@ -27,13 +28,13 @@ registerUndoSource({
     for (const [k, v] of rules) ruleOverrides.set(k, v);
   },
 });
-export function classified(scope: ClassifyScope, rule: string | null, meta?: Classification, inherited: string | null = null) {
+export function classified(scope: ClassifyScope, path: string, rule: string | null, meta?: Classification, inherited: string | null = null) {
   const explicit = meta?.category ?? inherited;
   return {
     category: explicit ?? rule,
     category_source: meta?.category != null ? meta.category_source : inherited !== null ? 'set' as const : rule !== null ? 'rule' as const : null,
     category_unknown: explicit !== null && !knownCategory(scope, explicit),
-    suggestion: meta?.suggestion ?? null,
+    suggestion: pendingSuggestion(path, meta?.suggestion),
   };
 }
 
@@ -73,7 +74,7 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
     const file = nodes.get(row.path);
     if (!file || (scope === 'assets' && file.noise)) continue;
     const set = scope === 'assets' ? setOf(row.path) : undefined;
-    const { category, category_source, suggestion } = classified(scope, row.category, catalog.get(row.path),
+    const { category, category_source, suggestion } = classified(scope, row.path, row.category, catalog.get(row.path),
       set?.state === 'confirmed' ? set.category : null);
     counts.total++;
     counts[category_source ?? 'none']++;

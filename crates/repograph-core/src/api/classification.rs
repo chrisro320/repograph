@@ -53,6 +53,7 @@ pub struct Node {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Suggestion {
+    pub sha256: Option<crate::scan::ContentHash>,
     pub category: Option<String>,
     pub maturity: Option<Maturity>,
     pub tags: Vec<String>,

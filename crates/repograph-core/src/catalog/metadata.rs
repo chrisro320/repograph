@@ -98,6 +98,7 @@ impl CatalogFile {
                 changed: false,
             });
         }
+        let file = repo.file(&path).expect("validated doc");
         let m = self.docs.entry(path.into_owned()).or_default();
         let mut changed = m.updated_at.is_empty();
         changed |= human(&p.category, &mut m.category, &mut m.category_source);
@@ -113,6 +114,7 @@ impl CatalogFile {
             changed = true;
         }
         if changed {
+            m.sha256 = Some(repo.live_hash(&file.path)?);
             m.updated_at = timestamp(SystemTime::now());
         }
         Ok(Edit { item: m, changed })

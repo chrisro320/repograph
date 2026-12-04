@@ -36,9 +36,6 @@ fn prepare(
     if !meta.is_some_and(|m| m.cleanup == Some(Cleanup::ToClean)) {
         return skip(SkipReason::NotInBasket);
     }
-    if !super::reasons(repo, refs, f, refs.used(&path), meta, None).is_empty() {
-        return skip(SkipReason::Protected);
-    }
     let file = match repo.open(&path) {
         Err(e) if disk::missing(&e) => return skip(SkipReason::Missing),
         r => r?,
@@ -54,6 +51,13 @@ fn prepare(
         }
         r => r?,
     };
+    if !super::reasons(repo, refs, f, refs.used(&path), meta, None, || {
+        Some(crate::scan::ContentHash(digest))
+    })
+    .is_empty()
+    {
+        return skip(SkipReason::Protected);
+    }
     let sha256 = hex::encode(digest);
     if sha256 != hash {
         return skip(SkipReason::Changed);

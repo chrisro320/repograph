@@ -2,7 +2,8 @@ import type { AssetSet, JudgeJob, MoveInput, RehomeInput, TaxCreateInput, TaxPat
 import { assetMeta } from '../../../mock/catalog';
 import { RequestError } from '../client';
 import type { Client } from '../client';
-import { authorize, changed, entries, plans, revision, setPlans } from './catalog';
+import { authorize, changed, entries, plans, revision, setPlans, trackMember } from './catalog';
+import { contentHash } from './content';
 import { assets, isUnder, missing, nodes } from './files';
 import { requireWritable, waitForScan } from './jobs';
 import { replaceSet, setOf, sets } from './setFacts';
@@ -62,6 +63,7 @@ function applyMove(category: string | null, rawPaths: readonly string[], rawSets
     const current = entries.get(path) ?? assetMeta();
     entries.set(path, {
       ...current,
+      sha256: contentHash(path),
       category,
       category_source: category === null ? null : 'human',
       suggestion: null,
@@ -70,10 +72,7 @@ function applyMove(category: string | null, rawPaths: readonly string[], rawSets
   }
   for (const id of uniqueSets) {
     const current = sets.get(id)!;
-    for (const member of current.members) {
-      const entry = entries.get(member);
-      if (entry?.suggestion) entries.set(member, { ...entry, suggestion: null, updated_at: now });
-    }
+    if (current.state === 'proposed') for (const member of current.members) trackMember(member, true, now);
     const updated: AssetSet = { ...current, category, state: 'confirmed', updated_at: now };
     replaceSet(id, updated);
   }
@@ -96,6 +95,7 @@ function rewriteReferences(oldRoot: string, nextCategory: (oldId: string) => str
       touched = true;
     }
     if (touched) {
+      next.sha256 = contentHash(path) ?? entry.sha256;
       next.updated_at = now;
       entries.set(path, next);
     }
@@ -230,7 +230,7 @@ export const manageMethods: Pick<
     for (const [path, asset] of assets) {
       const file = nodes.get(path);
       if (!file || file.noise || asset.kind !== 'image' || setOf(path)) continue;
-      const eff = classified('assets', assetRuleCategory(path, asset.category), entries.get(path), null).category;
+      const eff = classified('assets', path, assetRuleCategory(path, asset.category), entries.get(path), null).category;
       if (underSubtree(eff, input.target)) continue;
       const matched = sources.some(src => src === '_none' ? eff === null : eff !== null && isUnder(eff, src));
       if (matched) candidates.push(path);
@@ -266,7 +266,9 @@ export const manageMethods: Pick<
         const current = entries.get(path) ?? assetMeta();
         entries.set(path, {
           ...current,
+          sha256: contentHash(path),
           suggestion: {
+            sha256: contentHash(path),
             category: input.target,
             tags: [],
             maturity: null,

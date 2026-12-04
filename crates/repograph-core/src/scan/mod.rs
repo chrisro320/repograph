@@ -1,3 +1,5 @@
+mod content;
+pub use content::ContentHash;
 mod dimensions;
 mod git_state;
 
@@ -34,6 +36,7 @@ pub struct FileEntry {
     pub path: Arc<str>,
     pub size: u64,
     pub(crate) identity: crate::identity::Identity,
+    sha256: std::sync::OnceLock<ContentHash>,
     pub kind: FileKind,
     pub mtime: SystemTime,
     pub width: Option<usize>,

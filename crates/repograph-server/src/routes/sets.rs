@@ -111,7 +111,7 @@ pub(crate) async fn confirm(
         let id = q.required("id")?;
         let input = body(&b)?;
         write_detail(app, i, &h, StatusCode::OK, |c| {
-            sets::confirm(&i.repo.settings.config, c, id, &input)
+            sets::confirm(&i.repo, c, id, &input)
                 .map(|edit| edit.map(|()| Some(id)))
         })
     })

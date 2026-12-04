@@ -42,7 +42,7 @@ for (const change of ['scan', 'completed scan', 'hygiene', 'catalog write', 'ext
       meta: async (): Promise<Meta> => ({ version: '1', repo_name: 'test', repo_root: '/test', read_only: false,
         catalog_path: '/catalog', config_path: null, config_source: 'inferred', cache_dir: '/cache', catalog_writable: true,
         taxonomy_editable: false, judge: false,
-        git_available: false, scan: { state: scan, version, files: 121, bytes: 121, duration_ms: null, error: null },
+        git_available: false, scan: { state: scan, version, carried: 0, files: 121, bytes: 121, duration_ms: null, error: null },
         hygiene: { state: hygiene, done: 0, total: 121, error: null } }),
       planned: async () => ({ revision, items: [] }),
       deletePlan: async () => ({ revision: revision = 'after' }),
@@ -86,7 +86,7 @@ test('empty, overlapping or shifted pages do not silently produce a partial sele
 });
 
 test('suggestion preview is just a revision-pinned read across all pages of the active filters', async () => {
-  const suggestion = { category: 'building/tower', tags: [], maturity: null, needs_vision: true, reason: '外觀相符', confidence: 0.8, by: '分類者', at: '2026-12-03T12:00:00Z' };
+  const suggestion = { category: 'building/tower', tags: [], maturity: null, needs_vision: true, reason: '外觀相符', confidence: 0.8, by: '分類者', at: '2026-12-03T12:00:00Z', sha256: null };
   const found = items.map(item => ({ ...item, suggestion }));
   const filters = { ...query, category: ['building'], suggestion: 'building/tower', tag: ['equipment', 'pickable'] };
   const reads: AssetQuery[] = [];

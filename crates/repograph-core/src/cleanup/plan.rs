@@ -108,7 +108,9 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
         let z = repo.zone(f.zone);
         let role = z.map(|(_, z)| z.role);
         let usage = refs.usage(&f.path);
-        let reasons = protection::reasons(repo, refs, f, usage.used, Some(m), None);
+        let reasons = protection::reasons(repo, refs, f, usage.used, Some(m), None, || {
+            Some(crate::scan::ContentHash(hash))
+        });
         let (risk, notes) = protection::assessment(
             &usage,
             &reasons,

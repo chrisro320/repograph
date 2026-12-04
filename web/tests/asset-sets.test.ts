@@ -185,7 +185,7 @@ test('the sets scenario returns covers for matching non-cover members and dispat
 
 test('bulk ignore dissolves proposed groups and only dismisses matching file suggestions', async () => {
   const writes: unknown[] = [];
-  const files = new Map([['loose.png', { category: null, tags: [], needs_vision: false, maturity: null, reason: '', confidence: 0, by: 'test', at: '' }]]);
+  const files = new Map([['loose.png', { category: null, tags: [], needs_vision: false, maturity: null, reason: '', confidence: 0, by: 'test', at: '', sha256: null }]]);
   const result = await applySuggestionBatch({ ...http,
     deleteSet: async (id, token) => { writes.push(['delete', id, token]); return { revision: 'r1' }; },
     dismissSuggestions: async (paths, token) => { writes.push(['dismiss', paths, token]); return { item: { dismissed: paths, skipped: [] }, revision: 'r2' }; },

@@ -5,6 +5,7 @@ import { RequestError } from '../client';
 import type { Client } from '../client';
 import { protection } from './assetFacts';
 import { equal, patchAssetMeta, patchDocMeta, validateCategory } from './catalogEdits';
+import { contentHash, pendingSuggestion, visibleMeta } from './content';
 import { assets, missing, nodes } from './files';
 import { delay, requireWritable, waitForScan } from './jobs';
 import { changed, revision } from './revision';
@@ -32,6 +33,24 @@ if (scenario === 'sets') {
     if (entry?.suggestion) entries.set(path, { ...entry, suggestion: null });
   }
 }
+for (const records of [entries, docEntries]) {
+  for (const [path, m] of records) {
+    const hash = contentHash(path);
+    m.sha256 = hash;
+    if ('status' in m && m.status === 'approved') m.status_sha256 = hash;
+    if (m.suggestion) m.suggestion.sha256 = hash;
+  }
+}
+
+export function trackMember(path: string, clear: boolean, now: string) {
+  const current = entries.get(path);
+  const hash = contentHash(path);
+  if ((!hash || current?.sha256 === hash) && !(clear && current?.suggestion)) return false;
+  entries.set(path, { ...(current ?? assetMeta()), sha256: hash ?? current?.sha256 ?? null,
+    suggestion: clear ? null : current?.suggestion ?? null, updated_at: now });
+  return true;
+}
+
 export let plans: PlannedEntry[] = sampleCatalog.planned;
 export function setPlans(next: PlannedEntry[]) { plans = next; }
 export const planItem = (plan: PlannedEntry): PlannedItem => ({ ...plan, fulfilled: nodes.get(plan.target_path)?.type === 'file' });
@@ -74,10 +93,12 @@ function assetEdit(path: string, patch: AssetMetaPatch) {
   if (!asset || !nodes.has(path)) return missing(path);
   const current = entries.get(path);
   const proposed = patchAssetMeta(current ?? assetMeta(), patch);
+  if (patch.status !== undefined && (patch.status === 'approved' || current?.status_sha256 != null
+    || current?.sha256 !== contentHash(path) || !equal(current, proposed))) proposed.status_sha256 = contentHash(path);
   // Neither removing an existing protection nor introducing a new one may bypass the basket guard.
   const reasons = patch.cleanup === 'to_clean' ? protection(asset, current, proposed) : [];
   const unchanged = current && equal(current, proposed);
-  return { path, reasons, changed: !unchanged, item: unchanged ? current : { ...proposed, updated_at: date() } };
+  return { path, reasons, changed: !unchanged, item: unchanged ? current : { ...proposed, sha256: contentHash(path), updated_at: date() } };
 }
 
 function resolveSuggestions<R extends 'unknown_category'>(paths: string[],
@@ -89,9 +110,10 @@ function resolveSuggestions<R extends 'unknown_category'>(paths: string[],
     const scope = assets.has(path) ? 'assets' : nodes.get(path)?.kind === 'doc' ? 'docs' : null;
     if (!scope || !nodes.has(path)) { skipped.push({ path, reason: 'not_found' }); continue; }
     const current = scope === 'assets' ? entries.get(path) : docEntries.get(path);
-    if (!current?.suggestion) { skipped.push({ path, reason: 'no_suggestion' }); continue; }
-    const next = { ...current, suggestion: null, updated_at: now };
-    const reason = apply(scope, next, current.suggestion);
+    const suggestion = pendingSuggestion(path, current?.suggestion);
+    if (!current || !suggestion) { skipped.push({ path, reason: 'no_suggestion' }); continue; }
+    const next = { ...current, sha256: contentHash(path), suggestion: null, updated_at: now };
+    const reason = apply(scope, next, suggestion);
     if (reason) { skipped.push({ path, reason }); continue; }
     if ('tags' in next) entries.set(path, next);
     else docEntries.set(path, next);
@@ -143,10 +165,10 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     if (failure) return failure;
     const edit = assetEdit(path, patch);
     if (edit.reasons.length) throw new RequestError(422, 'protected', `無法加入清理籃：${edit.reasons.join(', ')}`);
-    if (!edit.changed) return { revision: revision(), item: structuredClone(edit.item) };
+    if (!edit.changed) return { revision: revision(), item: visibleMeta(path, edit.item) };
     return runUndoable(() => {
       entries.set(path, edit.item);
-      return { revision: changed(), item: structuredClone(edit.item) };
+      return { revision: changed(), item: visibleMeta(path, edit.item) };
     });
   },
   patchAssets: async ({ paths, patch }, match) => {
@@ -175,11 +197,12 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     if (nodes.get(path)?.kind !== 'doc') return missing(path);
     const current = docEntries.get(path);
     const item = patchDocMeta(current ?? docMeta(), patch);
-    if (current && equal(current, item)) return { revision: revision(), item: structuredClone(current) };
+    if (current && equal(current, item)) return { revision: revision(), item: visibleMeta(path, current) };
     return runUndoable(() => {
       item.updated_at = date();
+      item.sha256 = contentHash(path);
       docEntries.set(path, item);
-      return { revision: changed(), item: structuredClone(item) };
+      return { revision: changed(), item: visibleMeta(path, item) };
     });
   },
   acceptSuggestions: async (paths, match) => {

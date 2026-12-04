@@ -120,8 +120,8 @@ pub(super) fn run(
             let input = SetConfirmInput {
                 category: category.map_or(Change::Keep, |c| Change::Set(Some(c))),
             };
-            let (rev, ()) =
-                store.patch(None, |c| sets::confirm(&settings.config, c, &id, &input))?;
+            let repo = Repo::scan(root, settings)?;
+            let (rev, ()) = store.patch(None, |c| sets::confirm(&repo, c, &id, &input))?;
             writeln!(out, "{id} · confirmed · {rev}")?;
         }
         Action::Dissolve { id, .. } => {

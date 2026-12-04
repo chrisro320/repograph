@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, constants, copyFileSync, openSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, closeSync, constants, copyFileSync, createReadStream, openSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -608,7 +609,7 @@ async function run(opts, sets = false) {
   }
 }
 
-function checkCurrent(row, catalog, repo) {
+async function checkCurrent(row, catalog, repo) {
   if (row.path.split('/').some(segment => !segment || segment === '.' || segment === '..')
     || row.path.includes('\\') || row.path.includes('\0')) return '路徑不是清冊使用的相對路徑';
   const current = catalog.assets?.[row.path]?.suggestion;
@@ -616,8 +617,14 @@ function checkCurrent(row, catalog, repo) {
     return '待確認建議已變更或不存在';
   }
   try {
-    const file = statSync(join(repo, row.path));
+    const path = join(repo, row.path);
+    const file = statSync(path);
     if (!file.isFile() || Math.floor(file.mtimeMs) !== Date.parse(row.mtime)) return '素材已變更';
+    if (current.sha256) {
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(path)) hash.update(chunk);
+      if (hash.digest('hex') !== current.sha256) return '建議所依據的素材內容已變更';
+    }
   } catch (error) {
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
     return '素材已不存在';
@@ -643,7 +650,7 @@ function submitter(row) {
   return `${row.provider}:${row.model}`;
 }
 
-function apply(opts) {
+async function apply(opts) {
   const rows = readResults(readFileSync(opts.results, 'utf8'));
   const repo = resolve(opts.repo);
   const catalogPath = resolve(opts.catalog);
@@ -652,7 +659,7 @@ function apply(opts) {
   const plan = { accept: [], submit: [], keep: [] };
   for (const row of rows.values()) {
     const proposed = planAction(row, opts.threshold);
-    const reason = proposed === 'keep' ? '未達門檻、無法判斷或未成功判斷' : checkCurrent(row, catalog, repo);
+    const reason = proposed === 'keep' ? '未達門檻、無法判斷或未成功判斷' : await checkCurrent(row, catalog, repo);
     const action = reason ? 'keep' : proposed;
     plan[action].push({ ...row, action, outcome: reason ? 'unchanged' : 'not_run', ...(reason && { reason }) });
   }
@@ -924,7 +931,7 @@ try {
     else if (command === 'rehome') await rehome(opts);
     else if (command === 'run' || command === 'run-sets') await run(opts, command === 'run-sets');
     else if (command === 'apply-sets') applySets(opts);
-    else apply(opts);
+    else await apply(opts);
   }
 } catch (error) {
   console.error(`錯誤：${error.message}`);

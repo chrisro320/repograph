@@ -83,7 +83,9 @@ impl<'a> Row<'a> {
             set,
             classification: i.classification(c, f, Scope::Assets, set),
             zone: i.repo.zone(f.zone).map(|(id, _)| id),
-            status: meta.map_or("unreviewed", |m| m.status.as_str()),
+            status: meta.map_or("unreviewed", |m| {
+                m.effective_status(|| i.repo.hash(f)).as_str()
+            }),
             used: use_.used,
             inbound: use_.inbound,
             group,
@@ -102,6 +104,7 @@ impl<'a> Row<'a> {
             width: f.width,
             height: f.height,
             status: self.status,
+            content_changed: self.meta.is_some_and(|m| m.status.as_str() != self.status),
             classification: self.classification,
             fields: self.meta.map_or_else(
                 || {
@@ -114,7 +117,15 @@ impl<'a> Row<'a> {
             cleanup: self.meta.and_then(|m| m.cleanup),
             inbound: self.inbound,
             dup_group: self.group.map(|g| g.hash.as_str()),
-            protect: crate::cleanup::reasons(&i.repo, &i.refs, f, self.used, self.meta, None),
+            protect: crate::cleanup::reasons(
+                &i.repo,
+                &i.refs,
+                f,
+                self.used,
+                self.meta,
+                None,
+                || i.repo.hash(f),
+            ),
             has_provenance: self.meta.is_some_and(|m| m.provenance.is_some()),
             set,
         }
@@ -291,7 +302,7 @@ pub fn detail<'a>(
         .collect();
     Ok(AssetDetail {
         item: r.item(i, reference),
-        meta: r.meta,
+        meta: r.meta.map(|m| m.visible(r.classification.suggestion)),
         refs: i.refs.query(&i.repo, path).inbound,
         duplicates,
         git_last: last,

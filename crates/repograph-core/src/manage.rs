@@ -74,6 +74,7 @@ pub fn move_selection(
         if cleared || meta.category != *dest || meta.category_source != source {
             meta.category.clone_from(dest);
             meta.category_source = source;
+            meta.sha256 = Some(repo.live_hash(path)?);
             meta.updated_at.clone_from(&now);
             moved += 1;
         }
@@ -84,8 +85,8 @@ pub fn move_selection(
             .sets
             .get_mut(id)
             .ok_or_else(|| invalid(format!("unknown set {id:?}")))?;
-        let confirmed =
-            set.info.state == SetState::Proposed && sets::confirm_members(&mut c.assets, set, &now);
+        let confirmed = set.info.state == SetState::Proposed
+            && sets::confirm_members(repo, &mut c.assets, set, &now)?;
         if set.info.category == *dest && !confirmed {
             continue;
         }
@@ -124,10 +125,10 @@ impl Migration<'_> {
             false
         }
     }
-    fn catalog(&self, c: &mut CatalogFile) -> bool {
+    fn catalog(&self, repo: &Repo, c: &mut CatalogFile) -> Result<bool> {
         let mut changed = false;
         let now = timestamp(SystemTime::now());
-        for meta in c.assets.values_mut() {
+        for (path, meta) in &mut c.assets {
             let category = self.category(&mut meta.category);
             if category && meta.category.is_none() {
                 meta.category_source = None;
@@ -140,6 +141,9 @@ impl Migration<'_> {
                 meta.suggestion = None;
             }
             if category || suggestion {
+                if repo.file(path).is_some() {
+                    meta.sha256 = Some(repo.live_hash(path)?);
+                }
                 meta.updated_at.clone_from(&now);
                 changed = true;
             }
@@ -157,7 +161,7 @@ impl Migration<'_> {
                 changed = true;
             }
         }
-        changed
+        Ok(changed)
     }
 }
 
@@ -421,7 +425,7 @@ pub fn edit(
             )?
             .changed
         }
-        _ => migration.is_some_and(|m| m.catalog(c)),
+        _ => migration.map_or(Ok(false), |m| m.catalog(repo, c))?,
     };
     Ok((
         next,

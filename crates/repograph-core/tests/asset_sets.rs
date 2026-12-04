@@ -236,7 +236,7 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
     .unwrap();
     let confirm = |c: &mut CatalogFile| {
         sets::confirm(
-            &i.repo.settings.config,
+            &i.repo,
             c,
             &id,
             &input(json!({"category":"art/b"})),

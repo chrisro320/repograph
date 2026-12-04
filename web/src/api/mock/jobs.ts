@@ -14,6 +14,15 @@ const hygieneMs = 2900;
 let since = Date.now() + (scenario === 'scanning' ? 120 : 0);
 let previousVersion = 0;
 let previousHygiene: Progress | null = null;
+let finished = 0, carried = 0;
+let reconcile: ((writable: boolean) => number) | undefined;
+export function registerScanCatalog(fn: (writable: boolean) => number) { reconcile = fn; }
+function publish() {
+  if (elapsed() >= scanMs && finished !== previousVersion + 1) {
+    finished = previousVersion + 1;
+    carried = reconcile?.(!readOnly) ?? 0;
+  }
+}
 let failHygiene = scenario === 'hygiene-error';
 const elapsed = () => Math.max(0, Date.now() - since);
 declare const __MOCK_READ_ONLY__: boolean;
@@ -42,19 +51,21 @@ export function progress(): Progress {
 }
 export function meta(signal?: AbortSignal): Meta {
   signal?.throwIfAborted();
+  publish();
   const ready = elapsed() >= scanMs;
   const completed = previousVersion + Number(ready);
   const root = nodes.get('')!;
   return {
     ...paths, ...configuredMeta, version: '0.1.0', repo_name: project.name, read_only: readOnly,
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: true,
-    scan: { state: ready ? 'ready' : 'running', version: completed, files: completed ? root.files! : 0,
+    scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
       bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, error: null },
     hygiene: progress(), git_available: true,
   };
 }
 function beginScan(completed: boolean) {
   previousHygiene = progress();
+  publish();
   if (elapsed() >= scanMs) previousVersion++;
   failHygiene = false;
   since = Date.now() - (completed ? scanMs : 0);
@@ -82,7 +93,7 @@ export function delay(ms: number, signal?: AbortSignal) {
 
 export async function waitForScan(signal?: AbortSignal) {
   signal?.throwIfAborted();
-  if (previousVersion) return;
+  if (previousVersion) { publish(); return; }
   if (Date.now() < since) {
     await delay(since - Date.now(), signal);
     throw new RequestError(503, 'scanning', '專案仍在掃描，請稍後重試。');
@@ -90,4 +101,5 @@ export async function waitForScan(signal?: AbortSignal) {
   for (let remaining = scanMs - elapsed(); remaining > 0; remaining = scanMs - elapsed()) {
     await delay(remaining, signal);
   }
+  publish();
 }

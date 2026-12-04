@@ -73,6 +73,7 @@ pub struct AssetItem<'a> {
     pub width: Option<usize>,
     pub height: Option<usize>,
     pub status: &'static str,
+    pub content_changed: bool,
     #[serde(flatten)]
     pub classification: Classification<'a>,
     pub fields: &'a Fields,
@@ -94,7 +95,7 @@ pub struct AssetPage<'a> {
 pub struct AssetDetail<'a> {
     #[serde(flatten)]
     pub item: AssetItem<'a>,
-    pub meta: Option<&'a AssetMeta>,
+    pub meta: Option<std::borrow::Cow<'a, AssetMeta>>,
     pub refs: Vec<RefHit<'a>>,
     pub duplicates: Vec<&'a str>,
     pub git_last: Option<CommitBrief>,

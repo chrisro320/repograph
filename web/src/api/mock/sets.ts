@@ -3,7 +3,7 @@ import { similarSetSamples } from '../../../mock/scenarios';
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { assetItem } from './assetFacts';
-import { authorize, changed, entries, revision } from './catalog';
+import { authorize, changed, entries, revision, trackMember } from './catalog';
 import { equal, validateCategory } from './catalogEdits';
 import { assets, missing, nodes } from './files';
 import { hygieneState, waitForScan } from './jobs';
@@ -85,6 +85,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet
       const set: AssetSet = { id, title: title.trim(), category, members, cover: null, roles: {}, note: '', reason: '', confidence: null,
         by: 'human', state: 'confirmed', created_at: now, updated_at: now };
       movePaths(id, members, now);
+      for (const path of members) trackMember(path, true, now);
       replaceSet(id, set);
       const rev = changed();
       return { revision: rev, item: detail(set, rev) };
@@ -115,6 +116,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet
     return runUndoable(() => {
       set.updated_at = new Date().toISOString();
       movePaths(id, add, set.updated_at);
+      for (const path of add) trackMember(path, false, set.updated_at);
       replaceSet(id, set.members.length >= 2 ? set : null);
       const rev = changed();
       return { revision: rev, item: set.members.length >= 2 ? detail(set, rev) : null };
@@ -130,11 +132,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet
       const now = new Date().toISOString();
       let mutated = current.state !== 'confirmed' || selected !== current.category;
       for (const path of current.members) {
-        const entry = entries.get(path);
-        if (entry?.suggestion) {
-          entries.set(path, { ...entry, suggestion: null, updated_at: now });
-          mutated = true;
-        }
+        if (trackMember(path, true, now)) mutated = true;
       }
       if (!mutated) return { revision: revision(), item: detail(current) };
       const set: AssetSet = { ...current, state: 'confirmed', category: selected, updated_at: now };

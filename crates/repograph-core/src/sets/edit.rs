@@ -123,17 +123,28 @@ fn move_out(c: &mut CatalogFile, paths: &HashSet<&str>, except: Option<&str>, no
         s.members.len() >= 2
     });
 }
-fn clear_suggestions(assets: &mut BTreeMap<String, AssetMeta>, set: &AssetSet, now: &str) -> bool {
-    let mut changed = false;
-    for path in &set.members {
-        if let Some(m) = assets.get_mut(path)
-            && m.suggestion.take().is_some()
-        {
-            now.clone_into(&mut m.updated_at);
-            changed = true;
+fn track_member(
+    repo: &Repo,
+    assets: &mut BTreeMap<String, AssetMeta>,
+    path: &str,
+    clear: bool,
+    now: &str,
+) -> Result<bool> {
+    let hash = repo.file(path).map(|_| repo.live_hash(path)).transpose()?;
+    let m = match assets.get_mut(path) {
+        Some(m) => m,
+        None if hash.is_none() => return Ok(false),
+        None => assets.entry(path.into()).or_default(),
+    };
+    let cleared = clear && m.suggestion.take().is_some();
+    if cleared || hash.is_some() && m.sha256 != hash {
+        if hash.is_some() {
+            m.sha256 = hash;
         }
+        now.clone_into(&mut m.updated_at);
+        return Ok(true);
     }
-    changed
+    Ok(false)
 }
 pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Result<Edit<String>> {
     let roles = BTreeMap::new();
@@ -162,7 +173,9 @@ pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Resul
         cover: None,
         roles,
     };
-    clear_suggestions(&mut c.assets, &set, &now);
+    for path in &set.members {
+        track_member(repo, &mut c.assets, path, true, &now)?;
+    }
     let id = set.info.id.clone();
     c.sets.insert(id.clone(), set);
     Ok(Edit {
@@ -171,20 +184,26 @@ pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Resul
     })
 }
 pub(crate) fn confirm_members(
+    repo: &Repo,
     assets: &mut BTreeMap<String, AssetMeta>,
     set: &mut AssetSet,
     now: &str,
-) -> bool {
+) -> Result<bool> {
     let proposed = set.info.state == SetState::Proposed;
     set.info.state = SetState::Confirmed;
-    clear_suggestions(assets, set, now) || proposed
+    let mut changed = proposed;
+    for path in &set.members {
+        changed |= track_member(repo, assets, path, true, now)?;
+    }
+    Ok(changed)
 }
 pub fn confirm(
-    config: &Config,
+    repo: &Repo,
     c: &mut CatalogFile,
     id: &str,
     input: &SetConfirmInput,
 ) -> Result<Edit<()>> {
+    let config = &repo.settings.config;
     let set = c.sets.get_mut(id).ok_or_else(|| missing(id))?;
     match &input.category {
         Change::Set(new) => category(config, new.as_deref())?,
@@ -195,7 +214,7 @@ pub fn confirm(
     }
     let mut changed = input.category.apply(&mut set.info.category);
     let now = timestamp(SystemTime::now());
-    changed |= confirm_members(&mut c.assets, set, &now);
+    changed |= confirm_members(repo, &mut c.assets, set, &now)?;
     if changed {
         set.info.updated_at = now;
     }
@@ -252,6 +271,9 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     }
     let set = c.sets.get_mut(id).expect("target not moved");
     let mut changed = remove_members(set, &remove, &now) || !add.is_empty();
+    for path in &add {
+        track_member(repo, &mut c.assets, path, false, &now)?;
+    }
     set.members.extend(add.into_iter().map(str::to_owned));
     if set.members.len() < 2 {
         c.sets.remove(id);
@@ -361,6 +383,9 @@ pub fn propose(
             roles: p.roles,
             cover: None,
         };
+        for path in &set.members {
+            track_member(repo, &mut c.assets, path, false, &now)?;
+        }
         c.sets.insert(set.info.id.clone(), set);
         result.written += 1;
     }

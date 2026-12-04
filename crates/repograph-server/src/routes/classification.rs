@@ -46,10 +46,11 @@ pub(crate) async fn doc(
     run(app, move |app, i| {
         let path = q.path(&i.repo)?;
         let patch = body(&b)?;
-        let (revision, item) = app.catalog(i)?.patch(expected(&h)?, |c| {
+        let (revision, mut item) = app.catalog(i)?.patch(expected(&h)?, |c| {
             c.patch_doc(&i.repo, &path, &patch)
                 .map(|e| e.map(Clone::clone))
         })?;
+        i.repo.mask_void_suggestion(&path, &mut item.suggestion);
         Ok(ok(&WriteResult { revision, item }))
     })
     .await

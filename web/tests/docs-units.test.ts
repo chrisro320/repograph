@@ -26,7 +26,7 @@ function allPaths(groups: DocSection[]): string[] {
 }
 
 test('non-unit docs retain actual taxonomy ancestry, uncategorized docs and removed ids; pending suggestions never place a row', () => {
-  const pending = { category: 'methods/field', maturity: 'settled', tags: [], needs_vision: false, reason: '待查', confidence: .8, by: 'editor', at: mtime } as const;
+  const pending = { category: 'methods/field', maturity: 'settled', tags: [], needs_vision: false, reason: '待查', confidence: .8, by: 'editor', at: mtime, sha256: null } as const;
   const docs = [doc('findings.md', { category: 'findings', category_source: 'rule' }), doc('deep.md', { category: 'methods/field/interview' }),
     doc('at-parent.md', { category: 'methods' }), doc('unassigned.md', { suggestion: { ...pending, tags: [] } }),
     doc('removed.md', { category: 'methods/old', category_unknown: true }), doc('member.md', { unit: first, category: 'methods' })];

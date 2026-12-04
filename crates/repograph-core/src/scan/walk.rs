@@ -106,6 +106,7 @@ pub(super) fn walk(
                 path: path.into(),
                 size: meta.len(),
                 identity: crate::identity::Identity::of(&meta),
+                sha256: Default::default(),
                 mtime: meta.modified()?,
                 width: None,
                 height: None,

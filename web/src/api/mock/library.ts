@@ -12,7 +12,7 @@ import { assetRuleCategory, classified, coverage } from './taxonomy';
 const docIndex = new Map(docs.map(doc => [doc.path, doc]));
 function docFields(doc: DocSummary) {
   const entry = docEntries.get(doc.path);
-  return { ...classified('docs', doc.category, entry), unit: doc.unit, maturity: entry?.maturity ?? null, maturity_source: entry?.maturity_source ?? null };
+  return { ...classified('docs', doc.path, doc.category, entry), unit: doc.unit, maturity: entry?.maturity ?? null, maturity_source: entry?.maturity_source ?? null };
 }
 const docSummary = (doc: DocSummary): DocSummary => ({ ...doc, ...docFields(doc) });
 

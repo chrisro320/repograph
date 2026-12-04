@@ -25,6 +25,7 @@ use tokio::sync::watch;
 struct ScanStatus {
     state: JobState,
     version: u64,
+    carried: usize,
     files: usize,
     bytes: u64,
     duration_ms: Option<u128>,
@@ -120,6 +121,7 @@ impl App {
             status: ScanStatus {
                 state: JobState::Pending,
                 version: 0,
+                carried: 0,
                 files: 0,
                 bytes: 0,
                 duration_ms: None,
@@ -233,30 +235,55 @@ impl App {
                 // Never hold the edit gate for the walk. If a taxonomy edit published
                 // during it, rebuild from that config rather than undoing the edit.
                 let _gate = app.0.taxonomy_gate.read().await;
-                if base.is_some_and(|old| !Arc::ptr_eq(&old, &app.current_index())) {
+                if base
+                    .as_ref()
+                    .is_some_and(|old| !Arc::ptr_eq(old, &app.current_index()))
+                {
                     continue;
                 }
-                let result = result.and_then(|index| -> Result<Generation> {
+                // Resolve the catalog at the generation boundary, not on an async runtime thread.
+                // Clients see the new version only when its matching records are ready too.
+                let worker = app.clone();
+                let result = tokio::task::spawn_blocking(move || -> Result<_> {
+                    let index = result?;
+                    let previous = base.as_ref().map(|old| old.repo.as_ref());
+                    if let Some(old) = previous {
+                        index.repo.reuse_hashes(old);
+                    }
+                    let carried = if worker.catalog_writable() {
+                        worker
+                            .external_writer(&index)?
+                            .reconcile(&index.repo, previous)?
+                    } else {
+                        0
+                    };
                     let hygiene = HygieneJob::start(index.repo.clone(), index.refs.clone())?;
                     let customization = Customization::from_settings(&index.repo.settings);
-                    let fingerprints = app
+                    let fingerprints = worker
                         .0
                         .fingerprinter
-                        .start(index.repo.clone(), app.0.cache_dir.clone());
-                    Ok(Generation {
-                        index,
-                        hygiene: Arc::new(hygiene),
-                        fingerprints: Arc::new(fingerprints),
-                        customization: Arc::new(customization),
-                    })
-                });
+                        .start(index.repo.clone(), worker.0.cache_dir.clone());
+                    Ok((
+                        Generation {
+                            index,
+                            hygiene: Arc::new(hygiene),
+                            fingerprints: Arc::new(fingerprints),
+                            customization: Arc::new(customization),
+                        },
+                        carried,
+                    ))
+                })
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|r| r);
                 let mut retired = None;
                 let mut again = false;
                 app.0.scan.send_modify(|p| {
                     p.completed += 1;
                     p.status.duration_ms = Some(started.elapsed().as_millis());
                     match result {
-                        Ok(idx) => {
+                        Ok((idx, carried)) => {
+                            p.status.carried = carried;
                             p.status.version += 1;
                             p.status.files = idx.repo.files.len();
                             p.status.bytes = idx.repo.dirs[""].bytes;

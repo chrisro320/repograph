@@ -18,6 +18,7 @@ pub(crate) fn reasons(
     mut used: bool,
     meta: Option<&AssetMeta>,
     patch: Option<&AssetMetaPatch>,
+    hash: impl FnOnce() -> Option<crate::scan::ContentHash>,
 ) -> Vec<ProtectReason> {
     let protected_zone = |f: &FileEntry| {
         repo.zone(f.zone)
@@ -28,8 +29,10 @@ pub(crate) fn reasons(
         used |= refs.used(&side.path);
         zone |= protected_zone(side);
     }
-    let approved = meta.is_some_and(|m| m.status == EffectiveStatus::Status(AssetStatus::Approved))
-        || patch.is_some_and(|p| matches!(p.status, Change::Set(AssetStatus::Approved)));
+    let approved = meta.is_some_and(|m| {
+        m.effective_status(hash) == EffectiveStatus::Status(AssetStatus::Approved)
+    }) || patch
+        .is_some_and(|p| matches!(p.status, Change::Set(AssetStatus::Approved)));
     use ProtectReason::*;
     let mut v = Vec::new();
     for (active, reason) in [(used, Used), (approved, Approved), (zone, ProtectedZone)] {

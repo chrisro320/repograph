@@ -5,7 +5,7 @@ import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
 import { href } from '../../routes';
-import { statuses } from '../../shared/format';
+import { changedContentLabel, statuses } from '../../shared/format';
 import { RefSection } from '../../shared/RefSection';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { isMoveShortcut } from '../../shared/shortcuts';
@@ -129,7 +129,8 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
     if (!canAccept) return;
     if (expanded) void previewStep(1, true); else void suggestion.write('accept');
   };
-  const status = copy?.status ?? asset?.status;
+  const changed = asset?.content_changed === true;
+  const status = changed ? 'in_review' : copy?.status ?? asset?.status;
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
   const feedback = <ReviewFeedback editor={editor} reviewFields={reviewFields} />;
   const classification = asset && copy && <ReviewClassification asset={asset}
@@ -194,12 +195,12 @@ export function ReviewDrawer({ path, writable, expanded, onExpand, navigation, o
           <div className="review-sheet" data-review="sheet">
             <section className="review-states" aria-label="審閱狀態">
               <div className="review-section-head"><h3>審閱狀態</h3>
-                <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{statuses[copy.status]}</Tag>
+                <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{changed ? changedContentLabel : statuses[copy.status]}</Tag>
               </div>
               <div className="review-status-actions">{stampActions.map(action => {
                 const Icon = stampIcons[action];
                 return <Button data-review={action} key={action} className={`review-action action-${action}`} disabled={locked}
-                  aria-pressed={copy.status === action} onClick={() => void editor.save(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
+                  aria-pressed={status === action} onClick={() => void editor.save(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
               })}</div>
             </section>
             <ReviewBasket value={copy.draft.cleanup} reason={editor.basketReason} disabled={locked}

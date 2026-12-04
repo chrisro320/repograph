@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+test('scan carries unique records and set keys; byte replacements invalidate only approval and advice', async t => {
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockReadOnly=0') });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  // The transport captures location and the scan start time at module initialization.
+  const { api } = await import('../src/api/mock');
+  const { assets, setFileSource } = await import('../src/api/mock/files');
+  const { entries } = await import('../src/api/mock/catalog');
+  const [from, second, destination, replacement] = [...assets.keys()].filter(p => !entries.has(p)).slice(0, 4);
+  setFileSource(destination, null);
+  t.mock.timers.tick(1100);
+  assert.equal((await api.meta()).scan.carried, 0);
+  await api.patchAsset(from, { status: 'approved' });
+  const { item: set } = await api.createSet({ title: '審閱組', paths: [from, second] });
+  await api.patchSet(set.id, { cover: from, roles: { [from]: 'concept' } });
+  setFileSource(from, null); setFileSource(destination, from);
+  await api.rescan(); t.mock.timers.tick(1100);
+  assert.equal((await api.meta()).scan.carried, 1);
+  const carried = await api.set(set.id);
+  assert.deepEqual(carried.members, [destination, second]);
+  assert.equal(carried.cover, destination); assert.deepEqual(carried.roles, { [destination]: 'concept' });
+  assert.equal((await api.asset(destination)).status, 'approved');
+  setFileSource(destination, replacement);
+  const changed = await api.asset(destination);
+  assert.equal(changed.status, 'in_review'); assert.equal(changed.content_changed, true); assert.ok(!changed.protect.includes('approved'));
+  await api.patchAsset(destination, { status: 'approved' });
+  assert.equal((await api.asset(destination)).content_changed, false);
+  const suggested = (await api.assets({ suggested: true })).items.find(a => a.path !== replacement)!;
+  assert.ok(suggested.suggestion?.sha256);
+  setFileSource(suggested.path, replacement);
+  assert.equal((await api.asset(suggested.path)).suggestion, null);
+  assert.equal((await api.asset(suggested.path)).meta?.suggestion, null);
+  assert.ok(!(await api.assets({ suggested: true })).items.some(a => a.path === suggested.path));
+  assert.deepEqual((await api.acceptSuggestions([suggested.path])).item, { accepted: [], skipped: [{ path: suggested.path, reason: 'no_suggestion' }] });
+  const docs = (await api.docs()).docs;
+  const doc = docs.find(d => d.suggestion?.sha256)!;
+  await api.patchDoc(doc.path, { maturity: 'discussing' });
+  setFileSource(doc.path, docs.find(d => d.path !== doc.path)!.path);
+  const edited = await api.doc(doc.path);
+  assert.equal(edited.maturity, 'discussing'); assert.equal(edited.suggestion, null);
+});

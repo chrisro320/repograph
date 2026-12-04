@@ -3,15 +3,17 @@ import { texts } from '../../mock/snapshot/documents';
 import { commits as history, diffs, worktreeDiff } from '../../mock/snapshot/git';
 import { base } from '../../mock/snapshot/project';
 import { assetItem, duplicateIndex, inboundIndex } from './mock/assetFacts';
+import { contentChanged, visibleMeta } from './mock/content';
 import { cleanupMethods } from './mock/cleanup';
 import { scan } from './mock/hygieneData';
 import { catalogMethods, entries, planItem, plans } from './mock/catalog';
 import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, textFile, treeChildren } from './mock/files';
-import { hygieneState, meta, progress, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
+import { hygieneState, meta, progress, registerScanCatalog, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
 import { comparePath } from './mock/order';
 import { scenario } from './mock/scenario';
+import { scanCatalog } from './mock/scanCatalog';
 import { setFacts, setOf } from './mock/setFacts';
 import { setMethods } from './mock/sets';
 import type { Client } from './client';
@@ -93,8 +95,9 @@ function overview(): Overview {
   for (const [path, entry] of entries) {
     if (!nodes.has(path)) continue;
     by_status.unreviewed--;
-    by_status[entry.status]++;
-    if (entry.status === 'in_review') count(nodes.get(path)?.zone ?? null);
+    const status = contentChanged(path, entry) ? 'in_review' : entry.status;
+    by_status[status]++;
+    if (status === 'in_review') count(nodes.get(path)?.zone ?? null);
   }
   for (const plan of plans) {
     by_status[plan.status]++;
@@ -114,6 +117,7 @@ function overview(): Overview {
   };
 }
 
+registerScanCatalog(scanCatalog);
 export const mockControls = { toggleReadOnly: toggleMockReadOnly };
 export const api: Client = {
   meta: async signal => meta(signal),
@@ -173,7 +177,8 @@ export const api: Client = {
     await waitForScan(signal);
     const item = assetItem(assets.get(path) ?? missing(path), entries.get(path), hygieneState() === 'ready');
     const commit = history.find(commit => commit.files.some(file => file.path === path));
-    return { ...item, meta: structuredClone(entries.get(path) ?? null), refs: inboundIndex.get(path) ?? [],
+    const entry = entries.get(path);
+    return { ...item, meta: entry ? visibleMeta(path, entry) : null, refs: inboundIndex.get(path) ?? [],
       duplicates: item.dup_group ? duplicateIndex().byPath.get(path)!.paths.filter(p => p !== path) : [], git_last: commit ? brief(commit) : null };
   },
   ...setMethods,

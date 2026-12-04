@@ -3,7 +3,7 @@ import type { DragEventHandler, MouseEventHandler } from 'react';
 import { AudioLines, Box, Check, Expand, FileImage, FilePlus2, Film, Layers3, Link2, Lock } from 'lucide-react';
 import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@contract';
 import { Stamp } from '../../design/ui';
-import { bytes } from '../../shared/format';
+import { bytes, changedContentLabel } from '../../shared/format';
 import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
@@ -52,7 +52,7 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, cate
     <span className="plate-name" title={asset.path}>{asset.name}</span>
     {/* While selecting, why a plate cannot enter the basket replaces its details line (same height, no hover needed). */}
     {choice && reason ? <span className="plate-details plate-protected" title={reason}>{reason}</span>
-      : <span className="plate-details"><span className={`plate-status status-${asset.status}`}><i />{statusOptions[asset.status]}</span><span>{asset.ext.toUpperCase()} · {bytes(asset.size)}</span>
+      : <span className="plate-details"><span className={`plate-status status-${asset.status}`}><i />{asset.content_changed ? changedContentLabel : statusOptions[asset.status]}</span><span>{asset.ext.toUpperCase()} · {bytes(asset.size)}</span>
         {asset.dup_group ? <Layers3 size={13} aria-label="重複素材" /> : asset.inbound > 0 ? <Link2 size={13} aria-label={`${asset.inbound} 筆引用`} /> : null}</span>}
     <span className="plate-classification" id={classification}>
       {(asset.category !== null || !showProposal) && <span className="plate-category-row">

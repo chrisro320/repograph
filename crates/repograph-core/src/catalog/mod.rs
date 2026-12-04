@@ -1,3 +1,4 @@
+mod content;
 mod metadata;
 mod ops;
 mod store;

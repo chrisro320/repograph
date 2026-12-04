@@ -1,6 +1,7 @@
 import type { AssetItem, AssetMeta, CleanupCandidate, DuplicateGroup, ProtectReason } from '@contract';
 import { fingerprints } from '../../../mock/snapshot/cleanup';
 import { configuredMeta, sidecarTemplates } from '../../../mock/snapshot/taxonomy';
+import { contentChanged } from './content';
 import { assets, fileEdits, fileGeneration, missing, nodes, pathRefs, sourceOf } from './files';
 import { scan } from './hygieneData';
 import { comparePath } from './order';
@@ -39,10 +40,10 @@ export function duplicateIndex() {
 }
 
 /** Usage and zone facts belong to the path; review fields and approval come from the catalog. */
-export function protection(asset: Pick<AssetItem, 'protect'>, meta?: AssetMeta, proposed?: AssetMeta): ProtectReason[] {
+export function protection(asset: Pick<AssetItem, 'path' | 'protect'>, meta?: AssetMeta, proposed?: AssetMeta): ProtectReason[] {
   const reasons: ProtectReason[] = [];
   if (asset.protect.includes('used')) reasons.push('used');
-  if (meta?.status === 'approved' || proposed?.status === 'approved') reasons.push('approved');
+  if ([meta, proposed].some(m => m?.status === 'approved' && !contentChanged(asset.path, m))) reasons.push('approved');
   if (asset.protect.includes('protected_zone')) reasons.push('protected_zone');
   for (const field of configuredMeta.review_fields) {
     if (field.protects && (meta?.fields[field.id] || proposed?.fields[field.id])) reasons.push(`field:${field.id}`);
@@ -54,9 +55,10 @@ export function assetItem(asset: Omit<AssetItem, 'set'>, entry: AssetMeta | unde
   const source = sourceOf(asset.path) ?? missing(asset.path);
   const content = assets.get(source)!;
   const set = setOf(asset.path);
+  const changed = contentChanged(asset.path, entry);
   return { ...asset, size: content.size, width: content.width, height: content.height, mtime: content.mtime,
-    ...classified('assets', assetRuleCategory(asset.path, asset.category), entry, set?.state === 'confirmed' ? set.category : null),
-    set: set ? setRef(set, asset.path) : null, status: entry?.status ?? 'unreviewed', fields: entry?.fields ?? {}, tags: entry?.tags ?? [],
+    ...classified('assets', asset.path, assetRuleCategory(asset.path, asset.category), entry, set?.state === 'confirmed' ? set.category : null),
+    set: set ? setRef(set, asset.path) : null, status: changed ? 'in_review' : entry?.status ?? 'unreviewed', content_changed: changed, fields: entry?.fields ?? {}, tags: entry?.tags ?? [],
     cleanup: entry?.cleanup ?? null, has_provenance: entry?.provenance != null, protect: protection(asset, entry),
     dup_group: ready ? duplicateIndex().byPath.get(asset.path)?.hash ?? null : null, inbound: inboundIndex.get(asset.path)!.length };
 }

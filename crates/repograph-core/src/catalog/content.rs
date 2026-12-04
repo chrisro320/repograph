@@ -1,0 +1,196 @@
+use super::{CatalogStore, Edit};
+use crate::{
+    api::{AssetMeta, AssetStatus, CatalogFile, EffectiveStatus, Scope, Suggestion},
+    scan::{ContentHash, FileEntry, Repo},
+};
+use anyhow::Result;
+use std::{borrow::Cow, collections::HashMap};
+
+impl Suggestion {
+    pub(crate) fn current(&self, hash: Option<ContentHash>) -> bool {
+        self.sha256
+            .zip(hash)
+            .is_none_or(|(saved, current)| saved == current)
+    }
+}
+impl AssetMeta {
+    pub(crate) fn effective_status(
+        &self,
+        hash: impl FnOnce() -> Option<ContentHash>,
+    ) -> EffectiveStatus {
+        if self.status == EffectiveStatus::Status(AssetStatus::Approved)
+            && self
+                .status_sha256
+                .is_some_and(|saved| hash().is_some_and(|current| saved != current))
+        {
+            EffectiveStatus::Status(AssetStatus::InReview)
+        } else {
+            self.status
+        }
+    }
+    pub(crate) fn visible(&self, suggestion: Option<&Suggestion>) -> Cow<'_, Self> {
+        if suggestion.is_none() && self.suggestion.is_some() {
+            let mut m = self.clone();
+            m.suggestion = None;
+            Cow::Owned(m)
+        } else {
+            Cow::Borrowed(self)
+        }
+    }
+}
+
+impl Repo {
+    pub(crate) fn pending_suggestion<'a>(
+        &self,
+        f: &FileEntry,
+        s: Option<&'a Suggestion>,
+    ) -> Option<&'a Suggestion> {
+        s.filter(|s| s.sha256.is_none() || s.current(self.hash(f)))
+    }
+
+    pub fn mask_void_suggestion(&self, path: &str, s: &mut Option<Suggestion>) {
+        if s.as_ref()
+            .is_some_and(|s| s.sha256.is_some() && !s.current(self.live_hash(path).ok()))
+        {
+            *s = None;
+        }
+    }
+}
+
+fn fill(slot: &mut Option<ContentHash>, hash: ContentHash) -> bool {
+    if slot.is_some() {
+        return false;
+    }
+    *slot = Some(hash);
+    true
+}
+fn backfill(c: &mut CatalogFile, repo: &Repo) -> bool {
+    let mut changed = false;
+    // Older sets may be the only record of a member. Give these paths an identity too.
+    for path in c.sets.values().flat_map(|s| &s.members) {
+        if !c.assets.contains_key(path)
+            && let Some(hash) = repo.file(path).and_then(|f| repo.hash(f))
+        {
+            c.assets.insert(
+                path.clone(),
+                AssetMeta {
+                    sha256: Some(hash),
+                    ..Default::default()
+                },
+            );
+            changed = true;
+        }
+    }
+    for (path, m) in &mut c.assets {
+        if let Some(hash) = repo.file(path).and_then(|f| repo.hash(f)) {
+            changed |= fill(&mut m.sha256, hash);
+            if m.status == EffectiveStatus::Status(AssetStatus::Approved) {
+                changed |= fill(&mut m.status_sha256, hash);
+            }
+            if let Some(s) = &mut m.suggestion {
+                changed |= fill(&mut s.sha256, hash);
+            }
+        }
+    }
+    for (path, m) in &mut c.docs {
+        if let Some(hash) = repo.file(path).and_then(|f| repo.hash(f)) {
+            changed |= fill(&mut m.sha256, hash);
+            if let Some(s) = &mut m.suggestion {
+                changed |= fill(&mut s.sha256, hash);
+            }
+        }
+    }
+    changed
+}
+
+fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> usize {
+    // Require a one-to-one match in both directions. A duplicate at either end is not a rename.
+    let mut missing = HashMap::new();
+    for (scope, path, hash) in c
+        .assets
+        .iter()
+        .map(|(p, m)| (Scope::Assets, p, m.sha256))
+        .chain(c.docs.iter().map(|(p, m)| (Scope::Docs, p, m.sha256)))
+    {
+        if let Some(hash) = hash
+            && repo.file(path).is_none()
+        {
+            missing
+                .entry((scope, hash))
+                .and_modify(|old| *old = None)
+                .or_insert(Some(path));
+        }
+    }
+    if missing.is_empty() {
+        return 0;
+    }
+    let mut destinations = HashMap::new();
+    let assets = missing.keys().any(|(s, _)| *s == Scope::Assets);
+    let docs = missing.keys().any(|(s, _)| *s == Scope::Docs);
+    for f in &repo.files {
+        let path = f.path.as_ref();
+        let scope = match Scope::of(f.kind) {
+            Some(Scope::Assets) if assets && !c.assets.contains_key(path) => Scope::Assets,
+            Some(Scope::Docs) if docs && !c.docs.contains_key(path) => Scope::Docs,
+            _ => continue,
+        };
+        if previous.is_some_and(|old| old.file(path).is_some()) {
+            continue;
+        }
+        if let Some(hash) = repo.hash(f)
+            && let Some(Some(old)) = missing.get(&(scope, hash))
+        {
+            destinations
+                .entry(*old)
+                .and_modify(|dest| *dest = None)
+                .or_insert(Some((scope, path)));
+        }
+    }
+    let moves: HashMap<_, _> = destinations
+        .into_iter()
+        .filter_map(|(old, dest)| dest.map(|d| (old.clone(), d)))
+        .collect();
+    for (old, &(scope, new)) in &moves {
+        match scope {
+            Scope::Assets => {
+                let m = c.assets.remove(old).expect("missing asset");
+                c.assets.insert(new.into(), m);
+            }
+            Scope::Docs => {
+                let m = c.docs.remove(old).expect("missing doc");
+                c.docs.insert(new.into(), m);
+            }
+        }
+    }
+    if !moves.is_empty() {
+        for set in c.sets.values_mut() {
+            for member in &mut set.members {
+                if let Some((Scope::Assets, new)) = moves.get(member) {
+                    if let Some(role) = set.roles.remove(member) {
+                        set.roles.insert((*new).into(), role);
+                    }
+                    if set.cover.as_ref() == Some(member) {
+                        set.cover = Some((*new).into());
+                    }
+                    (*new).clone_into(member);
+                }
+            }
+        }
+    }
+    moves.len()
+}
+
+impl CatalogStore {
+    /// A single non-journaled transaction: re-read under the lock, and do not replace a clean catalog.
+    pub fn reconcile(&self, repo: &Repo, previous: Option<&Repo>) -> Result<usize> {
+        self.patch(None, |c| {
+            let filled = backfill(c, repo);
+            let carried = carry(c, repo, previous);
+            Ok(Edit {
+                changed: filled || carried != 0,
+                item: carried,
+            })
+        })
+        .map(|(_, carried)| carried)
+    }
+}

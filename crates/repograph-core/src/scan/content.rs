@@ -1,0 +1,118 @@
+use super::{FileEntry, Repo};
+use crate::{access, config::ScanRules, error::DomainError, identity::Identity};
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    io::Read,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ContentHash(#[serde(with = "hex::serde")] pub(crate) [u8; 32]);
+
+impl ContentHash {
+    /// Mutations check the live file, even in the debounce window before the next scan.
+    pub(crate) fn live(
+        root: &Path,
+        rules: &ScanRules,
+        path: &str,
+        file: Option<&FileEntry>,
+    ) -> Result<Self> {
+        read(root, rules, path, file, false, &AtomicBool::new(false))?
+            .ok_or_else(|| DomainError::SourceChanged(path.into()).into())
+    }
+}
+
+fn read(
+    root: &Path,
+    rules: &ScanRules,
+    path: &str,
+    file: Option<&FileEntry>,
+    snapshot: bool,
+    cancel: &AtomicBool,
+) -> Result<Option<ContentHash>> {
+    let mut disk = access::open(root, rules, path)?;
+    let id = Identity::of(&disk.metadata()?);
+    let same = file.filter(|f| f.identity == id);
+    if snapshot && same.is_none() {
+        return Ok(None);
+    }
+    if let Some(hash) = same.and_then(|f| f.sha256.get()) {
+        return Ok(Some(*hash));
+    }
+    let mut digest = Sha256::new();
+    let mut buf = [0; 64 * 1024];
+    loop {
+        ensure!(
+            !cancel.load(Ordering::Relaxed),
+            "superseded hygiene generation"
+        );
+        let n = disk.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buf[..n]);
+    }
+    if Identity::of(&disk.metadata()?) != id
+        || !std::fs::metadata(access::checked(root, rules, path)?)
+            .is_ok_and(|m| Identity::of(&m) == id)
+    {
+        return Ok(None);
+    }
+    let hash = ContentHash(digest.finalize().into());
+    if let Some(f) = same {
+        let _ = f.sha256.set(hash);
+    }
+    Ok(Some(hash))
+}
+
+impl Repo {
+    pub(crate) fn indexed_hash(
+        &self,
+        f: &FileEntry,
+        cancel: &AtomicBool,
+    ) -> Result<Option<ContentHash>> {
+        ensure!(
+            !cancel.load(Ordering::Relaxed),
+            "superseded hygiene generation"
+        );
+        if let Some(hash) = f.sha256.get() {
+            return Ok(Some(*hash));
+        }
+        match read(
+            &self.root,
+            &self.settings.config.scan,
+            &f.path,
+            Some(f),
+            true,
+            cancel,
+        ) {
+            Err(e) if crate::error::vanished(&e) => Ok(None),
+            result => result,
+        }
+    }
+    pub(crate) fn hash(&self, f: &FileEntry) -> Option<ContentHash> {
+        self.indexed_hash(f, &AtomicBool::new(false)).ok().flatten()
+    }
+    pub(crate) fn live_hash(&self, path: &str) -> Result<ContentHash> {
+        ContentHash::live(
+            &self.root,
+            &self.settings.config.scan,
+            path,
+            self.file(path),
+        )
+    }
+    pub fn reuse_hashes(&self, previous: &Self) {
+        for old in &previous.files {
+            if let Some(hash) = old.sha256.get()
+                && let Some(f) = self.file(&old.path)
+                && f.identity == old.identity
+            {
+                let _ = f.sha256.set(*hash);
+            }
+        }
+    }
+}

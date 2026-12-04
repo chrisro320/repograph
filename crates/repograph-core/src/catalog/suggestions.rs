@@ -74,7 +74,9 @@ fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str
         (0.0..=1.0).contains(&p.confidence),
         "confidence must be finite and in [0,1]"
     );
+    let hash = Some(repo.live_hash(&path)?);
     let s = Some(Suggestion {
+        sha256: hash,
         category: p.category.map(str::to_owned),
         maturity: p.maturity,
         tags: p.tags.into_iter().map(str::to_owned).collect(),
@@ -87,10 +89,12 @@ fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str
     let (slot, stamp) = match scope {
         Scope::Assets => {
             let m = c.assets.entry(path.into_owned()).or_default();
+            m.sha256 = hash;
             (&mut m.suggestion, &mut m.updated_at)
         }
         Scope::Docs => {
             let m = c.docs.entry(path.into_owned()).or_default();
+            m.sha256 = hash;
             (&mut m.suggestion, &mut m.updated_at)
         }
     };
@@ -158,7 +162,7 @@ pub struct Filter {
     pub min_confidence: Option<f64>,
 }
 impl CatalogFile {
-    pub fn suggestion(&self, scope: Scope, path: &str) -> Option<&Suggestion> {
+    fn suggestion(&self, scope: Scope, path: &str) -> Option<&Suggestion> {
         match scope {
             Scope::Assets => self.assets.get(path)?.suggestion.as_ref(),
             Scope::Docs => self.docs.get(path)?.suggestion.as_ref(),
@@ -204,10 +208,15 @@ pub fn review(
         if scope.is_some() && filter.scope.is_some() && scope != filter.scope {
             continue;
         }
+        let hash = match scope.and_then(|scope| c.suggestion(scope, &path)) {
+            Some(_) => Some(repo.live_hash(&path)?),
+            None => None,
+        };
         let reason = match scope {
             None => Some("not_found"),
             Some(scope) => match c.suggestion(scope, &path) {
                 None => Some("no_suggestion"),
+                Some(s) if !s.current(hash) => Some("no_suggestion"),
                 Some(s) if filter.min_confidence.is_some_and(|n| s.confidence < n) => continue,
                 Some(s)
                     if decision == Decision::Accept
@@ -222,6 +231,7 @@ pub fn review(
                     let (category, source, stamp, s) = match scope {
                         Scope::Assets => {
                             let m = c.assets.get_mut(path.as_ref()).unwrap();
+                            m.sha256 = hash;
                             let s = m.suggestion.take().unwrap();
                             if accept && !s.tags.is_empty() {
                                 m.tags = s.tags;
@@ -235,6 +245,7 @@ pub fn review(
                         }
                         Scope::Docs => {
                             let m = c.docs.get_mut(path.as_ref()).unwrap();
+                            m.sha256 = hash;
                             let s = m.suggestion.take().unwrap();
                             if accept && s.maturity.is_some() {
                                 m.maturity = s.maturity;

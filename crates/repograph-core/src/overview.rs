@@ -71,7 +71,7 @@ pub fn build<'a>(
             let s = c
                 .assets
                 .get(f.path.as_ref())
-                .map_or("unreviewed", |a| a.status.as_str());
+                .map_or("unreviewed", |a| a.effective_status(|| repo.hash(f)).as_str());
             *statuses.get_mut(s).unwrap() += 1;
             z.review_todo += usize::from(s == "in_review");
         }

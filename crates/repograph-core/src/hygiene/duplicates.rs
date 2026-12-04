@@ -2,12 +2,10 @@ use crate::{
     api::DuplicateGroup,
     scan::{FileEntry, Repo},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use rayon::prelude::*;
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    io::Read,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 pub(super) fn candidates(repo: &Repo) -> Vec<&FileEntry> {
@@ -29,48 +27,13 @@ pub(super) fn duplicates(
 ) -> Result<Vec<DuplicateGroup>> {
     // Size-singletons were removed without opening them. Stream each remaining file
     // once; common copies on this target are real matches, not prefix collisions.
-    let hashes: Result<Vec<Option<[u8; 32]>>> = candidates
+    let hashes: Result<Vec<_>> = candidates
         .par_iter()
-        .map_init(
-            || vec![0u8; 64 * 1024],
-            |buf, f| {
-                ensure!(
-                    !cancelled.load(Ordering::Relaxed),
-                    "superseded hygiene generation"
-                );
-                let mut disk = match repo.open(&f.path) {
-                    Err(e) if crate::error::vanished(&e) => {
-                        done.fetch_add(1, Ordering::Relaxed);
-                        return Ok(None);
-                    }
-                    r => r.with_context(|| format!("hash {}", f.path))?,
-                };
-                if crate::identity::Identity::of(&disk.metadata()?) != f.identity {
-                    done.fetch_add(1, Ordering::Relaxed);
-                    return Ok(None);
-                }
-                let mut h = Sha256::new();
-                let mut bytes = 0;
-                loop {
-                    ensure!(
-                        !cancelled.load(Ordering::Relaxed),
-                        "superseded hygiene generation"
-                    );
-                    let n = disk.read(buf)?;
-                    if n == 0 {
-                        break;
-                    }
-                    h.update(&buf[..n]);
-                    bytes += n as u64;
-                }
-                let unchanged = bytes == f.size
-                    && crate::identity::Identity::of(&disk.metadata()?) == f.identity
-                    && std::fs::metadata(repo.disk(&f.path)?)
-                        .is_ok_and(|m| crate::identity::Identity::of(&m) == f.identity);
-                done.fetch_add(1, Ordering::Relaxed);
-                Ok(unchanged.then(|| h.finalize().into()))
-            },
-        )
+        .map(|f| {
+            let hash = repo.indexed_hash(f, cancelled)?;
+            done.fetch_add(1, Ordering::Relaxed);
+            Ok(hash)
+        })
         .collect();
     let mut groups: HashMap<_, Vec<&FileEntry>> = HashMap::new();
     for (hash, f) in hashes?.into_iter().zip(candidates) {
@@ -82,7 +45,7 @@ pub(super) fn duplicates(
         .into_iter()
         .filter(|(_, files)| files.len() > 1)
         .map(|((size, hash), fs)| DuplicateGroup {
-            hash: hex::encode(hash),
+            hash: hex::encode(hash.0),
             size,
             wasted: size * (fs.len() - 1) as u64,
             paths: fs.into_iter().map(|f| f.path.clone()).collect(), // inventory order is lexical

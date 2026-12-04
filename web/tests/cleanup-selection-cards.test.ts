@@ -20,7 +20,7 @@ const reviewFields: ReviewField[] = [{ id: 'keep', label: '保留', protects: tr
 const categories = new Map();
 
 const asset: AssetItem = { path: 'art/hero.png', name: 'hero.png', kind: 'image', ext: 'png', size: 1542, mtime: '2026-12-03',
-  zone: null, width: 100, height: 200, status: 'approved', category: null, tags: [], cleanup: null, inbound: 4,
+  zone: null, width: 100, height: 200, status: 'approved', content_changed: false, category: null, tags: [], cleanup: null, inbound: 4,
   fields: { keep: true }, unit: null, suggestion: null, category_unknown: false, category_source: null, set: null,
   dup_group: null, has_provenance: true, protect: ['approved', 'used', 'field:keep', 'protected_zone'] };
 const plan: PlannedItem = { id: 'pl-10203040', title: '夜間渡口', status: 'planned', target_path: 'art/ford.png', category: null,
@@ -33,6 +33,12 @@ function bar(state: SelectionState, readonlyReason: string | null = null) {
   return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, reviewFields,
     collect: unexpected, clear: unexpected, submit: unexpected, dismiss: unexpected, create: unexpected, join: unexpected, expandedForSelection: false }));
 }
+
+test('a replaced approval shows the reason for review on its plate', () => {
+  const html = renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, status: 'in_review', content_changed: true },
+    navigation, previewHref, stamp: null, categories, reviewFields, choice: null }));
+  assert.match(html, /內容已變，待複核/);
+});
 
 test('protected media always expose every reason and keep review links only in browsing mode', () => {
   const make = (picked: boolean | null) => renderToStaticMarkup(createElement(AssetPlate, { asset, navigation, previewHref, stamp: null, categories, reviewFields,
@@ -60,7 +66,7 @@ test('media cards distinguish rule results, different proposals, missing categor
     ['building/tower', [{ id: 'building', label: '建築' }, { id: 'building/tower', label: '塔樓' }]],
   ]);
   const suggestion = { category: 'building/tower', tags: [], maturity: null, needs_vision: true, reason: '待看圖',
-    confidence: 0.6, by: '人員', at: '2026-12-03T12:00:00Z' };
+    confidence: 0.6, by: '人員', at: '2026-12-03T12:00:00Z', sha256: null };
   const render = (value: AssetItem) => renderToStaticMarkup(createElement(AssetPlate, {
     asset: value, navigation, previewHref, stamp: null, choice: null, categories: labels, reviewFields,
   }));

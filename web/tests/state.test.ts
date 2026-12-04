@@ -24,12 +24,12 @@ function requests<T>() {
 function meta(scan: JobState, hygiene: JobState, version = scan === 'ready' ? 1 : 0): Meta {
   return { version: '1', repo_root: '/project', repo_name: 'project', read_only: false, config_source: 'inferred',
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: false, packs: [], review_fields: [], reference_patterns: [],
-    scan: { state: scan, version, files: 0, bytes: 0, duration_ms: null, error: null },
+    scan: { state: scan, version, carried: 0, files: 0, bytes: 0, duration_ms: null, error: null },
     hygiene: { state: hygiene, done: 0, total: 1, error: hygiene === 'error' ? '無法雜湊' : null } };
 }
 function item(path: string): AssetItem {
   return { path, name: path, kind: 'image', ext: 'png', size: 1, mtime: '2026-01-01T00:00:00Z', zone: null,
-    width: 1, height: 1, status: 'unreviewed', category: null, tags: [], cleanup: null, inbound: 0,
+    width: 1, height: 1, status: 'unreviewed', content_changed: false, category: null, tags: [], cleanup: null, inbound: 0,
     dup_group: null, has_provenance: false, protect: [], category_source: null, category_unknown: false, fields: {}, suggestion: null, unit: null, set: null };
 }
 function detail(path: string, revision: string): AssetDetail {
@@ -46,7 +46,7 @@ function overview(name: string): Overview {
     catalog: { planned: 0, planned_fulfilled: 0, by_status: { planned: 0, draft: 0, in_review: 0, approved: 0,
       rejected: 0, archived: 0, unreviewed: 0 } } };
 }
-const metadata: AssetMeta = { status: 'approved', category: null, review_note: '', tags: [], cleanup: null,
+const metadata: AssetMeta = { status: 'approved', sha256: null, status_sha256: null, category: null, review_note: '', tags: [], cleanup: null,
   provenance: null, category_source: null, fields: {}, suggestion: null, updated_at: '2026-01-01T00:00:00Z' };
 
 test('writes, 409s and externally observed revisions update mounted classification readers', async t => {
@@ -103,7 +103,7 @@ test('doc conflict reloads the displayed revision and suggestion without replayi
     docGets++;
     return { path, revision, title: '交付說明', markdown: '', headings: [], links: [], inbound: [], unit: null,
       category: null, category_unknown: false, category_source: null, maturity: null, maturity_source: null,
-      suggestion: { category: revision, tags: [], maturity: null, needs_vision: false, reason: '', confidence: 1, by: '編輯', at: '' } };
+      suggestion: { category: revision, tags: [], maturity: null, needs_vision: false, reason: '', confidence: 1, by: '編輯', at: '', sha256: null } };
   }, acceptSuggestions: async (_paths, base) => {
     submitted.push(base);
     if (base !== revision) throw new RequestError(409, 'conflict', '衝突');
@@ -309,6 +309,9 @@ test('the index loader is only rendered before the first published version', asy
       assert.equal(pane(meta(state, 'ready', 1)), '目前閱讀中的文件');
     }
     assert.match(renderToStaticMarkup(createElement(ScanIndicator, { meta: meta('running', 'ready', 1) })), /偵測到變更，更新中…/);
+    const moved = meta('ready', 'ready', 2);
+    moved.scan.carried = 3;
+    assert.match(renderToStaticMarkup(createElement(ScanIndicator, { meta: moved })), /已延續 3 件搬移檔案的原紀錄/);
   } finally { css.deregister(); }
 });
 

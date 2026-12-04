@@ -46,7 +46,7 @@ impl Index {
             category,
             category_source,
             category_unknown,
-            suggestion,
+            suggestion: self.repo.pending_suggestion(f, suggestion),
             unit: self.units.owner(f),
         }
     }

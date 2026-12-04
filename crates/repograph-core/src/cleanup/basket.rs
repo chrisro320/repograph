@@ -24,7 +24,9 @@ pub fn patch_one<'a>(
             .ok_or_else(|| missing(&*path))?;
         let meta = c.assets.get(path.as_ref());
         let reasons =
-            super::protection::reasons(repo, refs, f, refs.used(&path), meta, Some(patch));
+            super::protection::reasons(repo, refs, f, refs.used(&path), meta, Some(patch), || {
+                repo.live_hash(&path).ok()
+            });
         if !reasons.is_empty() {
             return Err(DomainError::Protected(reasons).into());
         }

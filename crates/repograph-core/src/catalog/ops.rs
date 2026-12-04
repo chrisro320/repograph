@@ -49,21 +49,61 @@ fn target<'a>(root: &Path, rules: &ScanRules, p: &'a str) -> Result<Cow<'a, str>
     }
     Ok(p)
 }
-fn set_asset_status(to: &mut EffectiveStatus, status: AssetStatus) -> Result<bool> {
+fn set_asset_status(
+    m: &mut AssetMeta,
+    status: AssetStatus,
+    hash: crate::scan::ContentHash,
+    other_change: bool,
+) -> Result<bool> {
     if status == AssetStatus::Planned {
         return Err(crate::error::invalid(
             "planned status is reserved for planned items",
         ));
     }
-    Ok(Change::Set(EffectiveStatus::Status(status)).apply(to))
+    // Legacy non-approved statuses have no stamp to revoke. Merely repeating one
+    // on the same content is still a no-op; its next actual edit will stamp it.
+    let changed = other_change
+        || m.status != EffectiveStatus::Status(status)
+        || m.sha256 != Some(hash)
+        || m.status_sha256
+            .map_or(status == AssetStatus::Approved, |saved| saved != hash);
+    if changed {
+        m.status = EffectiveStatus::Status(status);
+        m.sha256 = Some(hash);
+        m.status_sha256 = Some(hash);
+    }
+    Ok(changed)
 }
 impl CatalogFile {
     pub fn listing(
-        &self,
+        &mut self,
         root: &Path,
         rules: &ScanRules,
         status: Option<AssetStatus>,
     ) -> Result<CatalogListing<'_>> {
+        // The listing is a read-only projection of this loaded catalog, never written back.
+        for (path, m) in &mut self.assets {
+            if (m.status == EffectiveStatus::Status(AssetStatus::Approved)
+                && m.status_sha256.is_some())
+                || m.suggestion.as_ref().is_some_and(|s| s.sha256.is_some())
+            {
+                let hash = crate::scan::ContentHash::live(root, rules, path, None).ok();
+                m.status = m.effective_status(|| hash);
+                if m.suggestion.as_ref().is_some_and(|s| !s.current(hash)) {
+                    m.suggestion = None;
+                }
+            }
+        }
+        if status.is_none() {
+            for (path, m) in &mut self.docs {
+                if m.suggestion.as_ref().is_some_and(|s| {
+                    s.sha256.is_some()
+                        && !s.current(crate::scan::ContentHash::live(root, rules, path, None).ok())
+                }) {
+                    m.suggestion = None;
+                }
+            }
+        }
         let include = |s: &str| status.is_none_or(|wanted| wanted.as_str() == s);
         let planned = self
             .planned
@@ -204,11 +244,12 @@ impl CatalogFile {
         let cfg = &repo.settings.config;
         super::metadata::validate_asset(cfg, patch)?;
         let (m, created) = self.asset_entry(&repo.root, &cfg.scan, path)?;
-        let mut changed = match patch.status {
-            Change::Set(s) => set_asset_status(&mut m.status, s)?,
-            Change::Keep => false,
-        };
-        changed |= super::metadata::apply_asset(m, patch);
+        let mut changed = super::metadata::apply_asset(m, patch);
+        match patch.status {
+            Change::Set(s) => changed = set_asset_status(m, s, repo.live_hash(path)?, changed)?,
+            Change::Keep if created || changed => m.sha256 = Some(repo.live_hash(path)?),
+            Change::Keep => (),
+        }
         if changed && !created {
             m.updated_at = timestamp(SystemTime::now());
         }
@@ -225,24 +266,20 @@ impl CatalogFile {
         status: AssetStatus,
         note: &Change<String>,
     ) -> Result<Edit<()>> {
-        let (mut changed, text, stamp, created) =
+        let (changed, stamp, created) =
             if let Some(p) = self.planned.iter_mut().find(|p| p.id == target) {
-                (
-                    Change::Set(status).apply(&mut p.status),
-                    &mut p.note,
-                    &mut p.updated_at,
-                    false,
-                )
+                let changed = Change::Set(status).apply(&mut p.status) | note.apply(&mut p.note);
+                (changed, &mut p.updated_at, false)
             } else {
                 let (m, created) = self.asset_entry(root, rules, target)?;
+                let hash = crate::scan::ContentHash::live(root, rules, target, None)?;
+                let noted = note.apply(&mut m.review_note);
                 (
-                    set_asset_status(&mut m.status, status)?,
-                    &mut m.review_note,
+                    set_asset_status(m, status, hash, noted)?,
                     &mut m.updated_at,
                     created,
                 )
             };
-        changed |= note.apply(text);
         if changed && !created {
             *stamp = timestamp(SystemTime::now());
         }

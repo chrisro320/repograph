@@ -221,7 +221,7 @@ pub fn run() -> Result<ExitCode> {
                     json: as_json,
                     ..
                 } => {
-                    let (_, file) = store.read()?;
+                    let (_, mut file) = store.read()?;
                     let listing = file.listing(&root, rules, status)?;
                     if as_json {
                         json(&mut out, &listing)?;

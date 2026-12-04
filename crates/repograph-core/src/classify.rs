@@ -74,7 +74,7 @@ pub fn pending<'a>(
             Scope::Docs => {
                 i.docs.get(&f.path).is_some()
                     && c.docs.get(f.path.as_ref()).is_none_or(|m| {
-                        m.suggestion.is_none()
+                        i.repo.pending_suggestion(f, m.suggestion.as_ref()).is_none()
                             && (m.category.is_none()
                                 || m.category_source.is_none()
                                 || m.maturity.is_none())

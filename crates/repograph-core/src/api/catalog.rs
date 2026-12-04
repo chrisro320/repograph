@@ -12,6 +12,8 @@ pub struct Provenance {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AssetMeta {
+    pub sha256: Option<crate::scan::ContentHash>,
+    pub status_sha256: Option<crate::scan::ContentHash>,
     pub status: EffectiveStatus,
     pub category: Option<String>,
     pub category_source: Option<CatalogSource>,
@@ -26,6 +28,8 @@ pub struct AssetMeta {
 impl Default for AssetMeta {
     fn default() -> Self {
         Self {
+            sha256: None,
+            status_sha256: None,
             status: EffectiveStatus::Unreviewed,
             category: None,
             category_source: None,
@@ -41,6 +45,7 @@ impl Default for AssetMeta {
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct DocMeta {
+    pub sha256: Option<crate::scan::ContentHash>,
     pub category: Option<String>,
     pub category_source: Option<CatalogSource>,
     pub maturity: Option<Maturity>,

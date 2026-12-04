@@ -77,7 +77,7 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
     return field.protects && (value === true || (typeof value === 'string' && value.trim() !== ''));
   });
   const basketReason = !observed ? '正在核對檔案保護狀態。' : observed.asset.protect.length ? `受保護：${protectionText(observed.asset.protect, reviewFields)}。`
-    : copy?.status === 'approved' ? '受保護：審閱已通過。'
+    : copy?.status === 'approved' && !observed.asset.content_changed ? '受保護：審閱已通過。'
     : draftProtection.length ? `編輯中的資料啟用了保護：${draftProtection.map(field => field.protect_label || field.label).join('；')}。` : null;
 
   // Keep a baseline while a draft/operation needs it, never a shadow AssetDetail cache.
@@ -130,7 +130,7 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
       const next = action === 'fields' ? { ...base, category: copy.draft.category } : { ...base, ...changes(working.base, working.draft) };
       if (action === 'category') next.category = base.category;
       if (action === 'basket') next.cleanup = base.cleanup;
-      setLocal({ revision, status: item.status, base, draft: next, tagInput: action === 'fields' ? '' : copy.tagInput,
+      setLocal({ revision, status: isStamp(action) ? item.status : copy.status, base, draft: next, tagInput: action === 'fields' ? '' : copy.tagInput,
         awaitingRevision: observed?.revision ?? null });
       setNotice({ kind: 'saved', action });
       setStamp(isStamp(action) ? { action, revision } : null);

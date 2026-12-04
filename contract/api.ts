@@ -96,6 +96,7 @@ export interface ScanStatus {
   bytes: number;
   duration_ms: number | null;
   error: string | null;
+  carried: number; // catalog records moved to a renamed/moved file by the latest scan (API.md §Catalog v3 "Content fingerprints")
 }
 
 export interface Progress {
@@ -289,13 +290,14 @@ export interface Suggestion {
   confidence: number; // 0..1 inclusive
   by: string; // submitter label
   at: string;
+  sha256: string | null; // content when suggested; once the file's content differs the suggestion is void and served as null
 }
 
 interface FileClassification {
   category: string | null; // accepted file category, else confirmed set category, else matching rule
   category_source: CategorySource | null;
   category_unknown: boolean; // stored id is no longer in this scope's tree
-  suggestion: Suggestion | null; // pending; not an effective classification
+  suggestion: Suggestion | null; // pending; not an effective classification; null when void (content changed since)
   unit: UnitRef | null;
 }
 
@@ -387,6 +389,7 @@ export interface AssetItem extends FileClassification {
   cleanup: Cleanup | null;
   inbound: number; // inbound ref count incl. via_dir
   dup_group: string | null; // sha256 hex of the duplicate group once hygiene is ready
+  content_changed: boolean; // stored status is approved but the content differs from status_sha256 → effective status in_review (「內容已變，待複核」)
   has_provenance: boolean;
   protect: ProtectReason[]; // empty = may enter the cleanup basket (API.md §Cleanup)
   set: SetRef | null; // the asset set this file belongs to (proposed or confirmed)
@@ -420,6 +423,8 @@ export interface AssetMeta {
   provenance: Provenance | null;
   fields: Record<string, boolean | string>;
   suggestion: Suggestion | null;
+  sha256: string | null; // content this record describes; finds the file again after a move
+  status_sha256: string | null; // content when the status was last set
   updated_at: string;
 }
 
@@ -431,6 +436,7 @@ export interface DocMeta {
   maturity_source: CatalogSource | null;
   note: string;
   suggestion: Suggestion | null;
+  sha256: string | null; // content this record describes; finds the file again after a move
   updated_at: string;
 }
 
