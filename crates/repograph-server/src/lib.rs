@@ -98,6 +98,16 @@ pub fn router(
         .with_state(app))
 }
 pub async fn listen(listener: tokio::net::TcpListener, router: Router) -> std::io::Result<()> {
+    listen_with_shutdown(listener, router, std::future::pending()).await
+}
+pub async fn listen_with_shutdown<F>(
+    listener: tokio::net::TcpListener,
+    router: Router,
+    shutdown: F,
+) -> std::io::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     use axum::serve::ListenerExt;
     // Headers and streamed file bytes may be separate writes. Avoid a delayed ACK per small thumbnail on reused loopback connections.
     let listener = listener.tap_io(|socket| {
@@ -105,5 +115,7 @@ pub async fn listen(listener: tokio::net::TcpListener, router: Router) -> std::i
             eprintln!("repograph: TCP_NODELAY: {e}");
         }
     });
-    axum::serve(listener, router).await
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown)
+        .await
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+Comment=本機專案素材與文件典藏圖錄
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+Categories=Development;Graphics;Utility;
+Terminal=false
+StartupNotify=true
+StartupWMClass=repograph-desktop

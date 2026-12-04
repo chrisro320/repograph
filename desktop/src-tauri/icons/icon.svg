@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9e382a"/>
+      <stop offset="100%" stop-color="#6e2219"/>
+    </linearGradient>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fdf8ef"/>
+      <stop offset="100%" stop-color="#ebe4d7"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded museum monograph stamp tile -->
+  <rect x="24" y="24" width="464" height="464" rx="104" fill="url(#bg)"/>
+  <rect x="40" y="40" width="432" height="432" rx="88" fill="none" stroke="#fdf8ef" stroke-opacity="0.22" stroke-width="4"/>
+
+  <!-- Top archive cube -->
+  <g stroke="#fdf8ef" stroke-width="18" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <!-- Top cube -->
+    <polygon points="256,112 328,152 256,192 184,152" fill="#fdf8ef" fill-opacity="0.16"/>
+    <polyline points="184,152 184,224 256,264 328,224 328,152"/>
+    <line x1="256" y1="192" x2="256" y2="264"/>
+
+    <!-- Bottom-left archive cube -->
+    <polygon points="180,256 252,296 180,336 108,296" fill="url(#plate)" fill-opacity="0.24"/>
+    <polyline points="108,296 108,368 180,408 252,368 252,296"/>
+    <line x1="180" y1="336" x2="180" y2="408"/>
+
+    <!-- Bottom-right archive cube -->
+    <polygon points="332,256 404,296 332,336 260,296" fill="#c4742c" fill-opacity="0.34"/>
+    <polyline points="260,296 260,368 332,408 404,368 404,296"/>
+    <line x1="332" y1="336" x2="332" y2="408"/>
+  </g>
+</svg>

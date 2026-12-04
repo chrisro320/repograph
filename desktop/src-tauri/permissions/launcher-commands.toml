@@ -1,0 +1,14 @@
+[[permission]]
+identifier = "allow-launcher-commands"
+description = "Allows the local launcher page to read state, pick paths, manage recent profiles, and open projects."
+commands.allow = [
+  "desktop_get_launcher_state",
+  "desktop_pick_folder",
+  "desktop_pick_file",
+  "desktop_open_project",
+  "desktop_open_recent",
+  "desktop_relocate_and_open",
+  "desktop_remove_recent",
+  "desktop_clear_offline",
+  "desktop_return_to_active",
+]

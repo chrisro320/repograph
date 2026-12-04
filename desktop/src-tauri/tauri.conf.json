@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Repograph",
+  "version": "0.1.0",
+  "identifier": "io.repograph.desktop",
+  "build": {
+    "frontendDist": "../launcher"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "category": "Development",
+    "shortDescription": "Repograph 本機專案素材與文件典藏圖錄",
+    "longDescription": "Repograph 桌面版：以本機服務與圖錄畫廊瀏覽、分類、成組與審閱專案素材與文件，支援外部設定檔、外部清冊與唯讀模式。",
+    "linux": {
+      "deb": {
+        "section": "devel",
+        "priority": "optional",
+        "desktopTemplate": "repograph.desktop"
+      }
+    }
+  }
+}

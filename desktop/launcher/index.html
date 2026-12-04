@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Repograph — 開啟專案</title>
+    <link rel="stylesheet" href="./launcher.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="masthead">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/>
+              <path d="m7 16.5-4.74-2.85"/><path d="m7 16.5 5-3"/><path d="M7 16.5v5.17"/>
+              <path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/>
+              <path d="m17 16.5-5-3"/><path d="m17 16.5 4.74-2.85"/><path d="M17 16.5v5.17"/>
+              <path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/>
+              <path d="M12 8 7.26 5.15"/><path d="m12 8 4.74-2.85"/><path d="M12 13.5V8"/>
+            </svg>
+          </span>
+          <div>
+            <h1>Repograph</h1>
+            <p class="subtitle">本機專案素材與文件典藏圖錄</p>
+          </div>
+        </div>
+        <div class="masthead-actions">
+          <button id="return-active-btn" type="button" class="button ghost hidden"></button>
+          <button id="theme-toggle-btn" type="button" class="button ghost" aria-label="切換介面主題">暖紙</button>
+        </div>
+      </header>
+
+      <section id="offline-panel" class="card alert-card hidden" aria-live="polite">
+        <div class="alert-header">
+          <div>
+            <p class="eyebrow">磁碟或檔案無法存取</p>
+            <h2 id="offline-title">找不到上次開啟的專案位置</h2>
+          </div>
+        </div>
+        <p id="offline-summary" class="note"></p>
+        <ul id="offline-issues" class="issue-list"></ul>
+        <div class="actions">
+          <button id="relocate-btn" type="button" class="button primary">重新指定位置</button>
+          <button id="open-other-btn" type="button" class="button">開啟其他專案</button>
+        </div>
+      </section>
+
+      <section id="error-banner" class="error-banner hidden" role="alert"></section>
+
+      <section class="card open-card" aria-labelledby="open-heading">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">開啟專案</p>
+            <h2 id="open-heading">選擇專案資料夾</h2>
+          </div>
+          <span id="relocate-badge" class="badge warn hidden">正在重新指定位置</span>
+        </div>
+
+        <form id="open-form" class="open-form">
+          <div class="field">
+            <label for="root-input">專案資料夾</label>
+            <div class="path-row">
+              <input id="root-input" name="root" type="text" placeholder="/path/to/your/project" autocomplete="off" spellcheck="false" required />
+              <button id="pick-root-btn" type="button" class="button">選擇資料夾…</button>
+            </div>
+          </div>
+
+          <details id="advanced-settings" class="advanced">
+            <summary>開啟設定（外部設定檔、外部清冊、唯讀模式）</summary>
+            <div class="advanced-body">
+              <div class="field">
+                <label for="config-input">外部設定檔 <span class="opt">選填 · repograph.toml</span></label>
+                <div class="path-row">
+                  <input id="config-input" name="config" type="text" placeholder="未指定（使用專案內的 repograph.toml 或預設規則）" autocomplete="off" spellcheck="false" />
+                  <button id="pick-config-btn" type="button" class="button">選擇檔案…</button>
+                  <button id="clear-config-btn" type="button" class="button ghost" title="清除外部設定檔">清除</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="catalog-input">外部清冊檔 <span class="opt">選填 · catalog.json</span></label>
+                <div class="path-row">
+                  <input id="catalog-input" name="catalog" type="text" placeholder="未指定（預設存放於專案 .repograph/catalog.json）" autocomplete="off" spellcheck="false" />
+                  <button id="pick-catalog-btn" type="button" class="button">選擇檔案…</button>
+                  <button id="clear-catalog-btn" type="button" class="button ghost" title="清除外部清冊檔">清除</button>
+                </div>
+              </div>
+
+              <label class="checkbox-row">
+                <input id="readonly-input" name="read_only" type="checkbox" />
+                <span>
+                  <strong>唯讀模式</strong>
+                  <small>可瀏覽與檢索，但停用分類修改、素材組異動與清理寫入。</small>
+                </span>
+              </label>
+            </div>
+          </details>
+
+          <div class="form-footer">
+            <span id="status-text" class="status-text" aria-live="polite"></span>
+            <div class="actions">
+              <button id="cancel-relocate-btn" type="button" class="button ghost hidden">取消重新指定</button>
+              <button id="submit-open-btn" type="submit" class="button primary">開啟專案</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <section class="recent-section" aria-labelledby="recent-heading">
+        <div class="section-head">
+          <h2 id="recent-heading">最近開啟</h2>
+          <span class="hint">每筆記錄會記住原本的外部設定檔、外部清冊與讀寫模式</span>
+        </div>
+        <div id="recent-empty" class="empty-state hidden">
+          尚無最近開啟的專案。點選上方「選擇資料夾…」即可開始瀏覽圖錄。
+        </div>
+        <ul id="recent-list" class="recent-list"></ul>
+      </section>
+    </main>
+
+    <script type="module" src="./launcher.js"></script>
+  </body>
+</html>

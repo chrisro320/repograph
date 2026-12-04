@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "launcher",
+  "description": "Local launcher UI permissions including native folder/file dialogs and desktop commands",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "allow-launcher-commands",
+    "allow-workspace-bridge"
+  ]
+}

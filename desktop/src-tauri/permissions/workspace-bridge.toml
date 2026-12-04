@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-workspace-bridge"
+description = "Allows the in-process loopback UI to sync preferences, persist the last route hash, and return to the project launcher."
+commands.allow = [
+  "desktop_get_prefs",
+  "desktop_set_pref",
+  "desktop_set_last_hash",
+  "desktop_show_launcher",
+]
