@@ -1,0 +1,125 @@
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import { clampMenuPosition } from './contextMenu';
+
+export interface ContextMenuItem {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  disabled?: boolean;
+  title?: string;
+  separated?: boolean;
+  onSelect: () => void;
+}
+
+export interface ContextMenuProps {
+  label: string;
+  x: number;
+  y: number;
+  items: ContextMenuItem[];
+  onClose: (restoreFocus: boolean) => void;
+  testId?: string;
+}
+
+export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenuProps) {
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const width = el.offsetWidth || 210;
+    const height = el.offsetHeight || Math.max(44, items.length * 36 + 8);
+    const pos = clampMenuPosition(x, y, width, height, window.innerWidth, window.innerHeight);
+    el.style.left = `${pos.left}px`;
+    el.style.top = `${pos.top}px`;
+    const first = el.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)');
+    first?.focus({ preventScroll: true });
+  }, [x, y, items.length]);
+
+  useEffect(() => {
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      onClose(false);
+    };
+    const onResize = () => onClose(false);
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      onClose(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose(true);
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside, true);
+    document.addEventListener('contextmenu', closeOutside, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true);
+      document.removeEventListener('contextmenu', closeOutside, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [onClose]);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const el = menuRef.current;
+    if (!el) return;
+    const buttons = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')];
+    if (!buttons.length) return;
+    const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      buttons[(currentIndex + 1 + buttons.length) % buttons.length]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      buttons[(currentIndex - 1 + buttons.length) % buttons.length]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      buttons[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      buttons.at(-1)?.focus();
+    } else if (event.key === 'Tab') {
+      event.preventDefault();
+      onClose(true);
+    }
+  }
+
+  return (
+    <div
+      ref={menuRef}
+      className="context-menu"
+      role="menu"
+      aria-label={label}
+      data-context-menu={testId ?? 'true'}
+      onKeyDown={handleKeyDown}
+      onContextMenu={event => event.preventDefault()}
+    >
+      {items.map(item => (
+        <button
+          key={item.id}
+          type="button"
+          role="menuitem"
+          data-context-action={item.id}
+          className={`context-menu-item${item.separated ? ' is-separated' : ''}`}
+          disabled={item.disabled}
+          title={item.title}
+          onClick={() => {
+            if (item.disabled) return;
+            onClose(false);
+            item.onSelect();
+          }}
+        >
+          {item.icon}
+          <span>{item.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

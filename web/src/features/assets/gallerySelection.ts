@@ -91,6 +91,13 @@ export class GallerySelection {
     if (!draft || this.state.working) return;
     this.set({ ...idle, draft: { ...draft, ...togglePathSelection(draft, ordered, index, range) } });
   }
+  selectOnly(path: string, revision: string | null) {
+    if (this.state.working) return;
+    const draft = this.currentDraft();
+    const token = draft?.revision ?? revision;
+    if (token === null) return;
+    this.set({ ...idle, draft: { route: this.route(), revision: token, paths: new Set([path]), anchor: path } });
+  }
   private failed(error: unknown, operation: Operation, draft: Draft) {
     if (error instanceof RequestError && error.status === 409 || error instanceof Error && error.name === 'AbortError') {
       this.end(stale);

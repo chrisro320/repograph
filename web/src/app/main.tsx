@@ -4,6 +4,7 @@ import '../design/fonts.css';
 import '../design/tokens.css';
 import '../design/primitives.css';
 import '../shared/taxonomy.css';
+import '../shared/contextMenu.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
