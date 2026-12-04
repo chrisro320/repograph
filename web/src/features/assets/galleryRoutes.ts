@@ -9,6 +9,17 @@ export function galleryUrl(params: URLSearchParams, changes: Changes) {
   return href('assets', next);
 }
 
+export function setChanges(id: string): Changes {
+  return { set: id, path: null, plan: null, preview: null };
+}
+
+export function adjacentAssetChanges(path: string, expanded: boolean, collapsedSet?: string): Changes {
+  // A preview follows the current sequence (gallery covers or members of an explicitly opened set).
+  // Change the file without changing that scope or replacing the lightbox with the set drawer.
+  if (expanded) return { path, plan: null };
+  return collapsedSet ? setChanges(collapsedSet) : { path, plan: null, set: null, preview: null };
+}
+
 export function navigateFilters(changes: Changes, replace = false, snapshot = window.location.hash) {
   const { view, params } = parseHash(snapshot);
   if (view !== 'assets' || snapshot !== window.location.hash) return;

@@ -7,7 +7,7 @@ import { GalleryTags } from '../src/features/assets/GalleryFilters';
 import { CategoryBreadcrumb, categoryUrl, GalleryCategoryRail, suggestionUrl } from '../src/features/assets/GalleryTaxonomy';
 import { parseHash } from '../src/routes/index';
 import { activeFilters, galleryRequest, readQuery } from '../src/features/assets/galleryQuery';
-import { deferFilterEdit, galleryUrl } from '../src/features/assets/galleryRoutes';
+import { adjacentAssetChanges, deferFilterEdit, galleryUrl } from '../src/features/assets/galleryRoutes';
 
 const route = '#/assets?q=hero&sort=-mtime';
 
@@ -25,6 +25,18 @@ test('the gallery collapses sets and hides archived files by default without cou
   const params = new URLSearchParams('sets=files&archived=1');
   assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(params, { set: 'set-00000001', path: null })).params),
     { sets: 'files', archived: '1', set: 'set-00000001' });
+});
+
+test('stepping onto a collapsed set keeps its cover in the gallery preview, without entering the set drawer', () => {
+  const params = new URLSearchParams({ category: 'icon', path: 'first.png', preview: '1' });
+  const step = (path: string, set?: string) =>
+    parseHash(galleryUrl(params, adjacentAssetChanges(path, params.get('preview') === '1', set))).params;
+  assert.deepEqual(Object.fromEntries(step('cover.png', 'tower')), { category: 'icon', path: 'cover.png', preview: '1' });
+
+  params.set('set', 'tower'); // Opened from a set: keep browsing its members.
+  assert.deepEqual(Object.fromEntries(step('member.png', 'tower')), { category: 'icon', path: 'member.png', preview: '1', set: 'tower' });
+  params.delete('preview'); // Stepping the review queue outside the lightbox still opens the next set.
+  assert.deepEqual(Object.fromEntries(step('cover.png', 'wall')), { category: 'icon', set: 'wall' });
 });
 
 test('a delayed filter does not overwrite Back, even if another Forward restores exactly the same hash', t => {

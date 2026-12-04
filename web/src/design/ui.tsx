@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowRight, LoaderCircle, X } from 'lucide-react';
 
 export function Button({ className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -140,8 +140,15 @@ export function ResizeHandle({ label, property, storageKey, min, max, reserve, e
     onPointerDown={drag} onKeyDown={key} />;
 }
 
+function onDialogBackdrop(event: ReactMouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false;
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+
 export function Dialog({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropPressed = useRef(false);
   const id = useId();
   useEffect(() => {
     const dialog = ref.current;
@@ -154,9 +161,13 @@ export function Dialog({ title, open, onClose, children }: { title: string; open
       if (opener?.isConnected) opener.focus();
     };
   }, [open]);
-  return <dialog className="dialog" ref={ref} aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => {
-    if (event.target === event.currentTarget) onClose();
-  }}><div className="dialog-inner"><div className="dialog-title"><h2 id={id}>{title}</h2>
+  return <dialog className="dialog" ref={ref} aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }}
+    onPointerDownCapture={event => { backdropPressed.current = event.isPrimary && event.button === 0 && onDialogBackdrop(event); }}
+    onClick={event => {
+      const dismiss = backdropPressed.current && onDialogBackdrop(event);
+      backdropPressed.current = false;
+      if (dismiss) onClose();
+    }}><div className="dialog-inner"><div className="dialog-title"><h2 id={id}>{title}</h2>
     <button type="button" className="icon-button" aria-label="關閉" onClick={onClose}><X size={19} /></button>
   </div>{children}</div></dialog>;
 }

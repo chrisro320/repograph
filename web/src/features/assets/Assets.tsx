@@ -19,7 +19,7 @@ import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { CategoryBreadcrumb, GalleryCategoryPicker, GalleryCategoryRail, suggestionUrl } from './GalleryTaxonomy';
 import { GallerySuggestions } from './GallerySuggestions';
-import { galleryUrl, navigateFilters } from './galleryRoutes';
+import { adjacentAssetChanges, galleryUrl, navigateFilters, setChanges } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, filterKeys, galleryQueryKeys, galleryRequest, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
 import type { OrphanClass } from './galleryQuery';
 import { matchesGroup, onlyPlans } from './gallerySelection';
@@ -143,7 +143,6 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const drawer = !!(selected || planId || setId);
   const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
   const assetUrl = (path: string, preview = false, fromSet: string | null = null) => galleryUrl(params, { path, plan: null, set: fromSet, preview: preview ? '1' : null });
-  const setChanges = (id: string) => ({ set: id, path: null, plan: null, preview: null });
   const setUrl = (id: string) => galleryUrl(params, setChanges(id));
   const planUrl = (id: string) => galleryUrl(params, { plan: id, path: null, set: null, preview: null });
   const close = () => navigateFilters({ path: null, plan: null, set: selected && setId ? setId : null, preview: null });
@@ -188,8 +187,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
     const target = request.direction === -1 ? previous : next;
     if (request.snapshot !== window.location.hash) request.resolve(null);
     else if (target) {
-      const changes = query.sets && target.set && !inSet ? setChanges(target.set.id)
-        : { path: target.path, plan: null, set: inSet ? setId : null, preview: expanded ? '1' : null };
+      const changes = adjacentAssetChanges(target.path, expanded, query.sets && target.set?.id);
       request.resolve(() => navigateFilters(changes, false, request.snapshot));
     }
     else if (inSet) request.resolve(null);
@@ -201,7 +199,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       return;
     }
     setRequest(null);
-  }, [request, previous, next, selectedIndex, resource, errorNext, pendingPages, hasNext, loadingNext, more, query.sets, setId, inSet, expanded]);
+  }, [request, previous, next, selectedIndex, resource, errorNext, pendingPages, hasNext, loadingNext, more, query.sets, inSet, expanded]);
   const rememberOrigin = (event: MouseEvent<HTMLAnchorElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     setOrigin(Math.round(rect.top + Math.min(100, rect.height / 2)));
