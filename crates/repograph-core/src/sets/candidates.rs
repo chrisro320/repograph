@@ -127,9 +127,96 @@ fn generic(w: &str) -> bool {
                 | "glb"
                 | "gltf"
                 | "thumb"
+                | "thumbs"
                 | "thumbnail"
                 | "thumbnails"
+                | "char"
+                | "chars"
+                | "character"
+                | "characters"
+                | "portrait"
+                | "portraits"
         )
+        || tool_default(w)
+}
+fn tool_default(w: &str) -> bool {
+    matches!(
+        w,
+        "layer"
+            | "layers"
+            | "pasted"
+            | "paste"
+            | "clipboard"
+            | "untitled"
+            | "unnamed"
+            | "copy"
+            | "duplicate"
+            | "download"
+            | "downloads"
+            | "snapshot"
+            | "snapshots"
+            | "canvas"
+            | "photo"
+            | "photos"
+            | "pic"
+            | "pics"
+            | "picture"
+            | "pictures"
+    )
+}
+fn has_tool_default_word(text: &str) -> bool {
+    words(text).any(|w| tool_default(&w.to_lowercase()))
+}
+fn file_stem(path: &str) -> &str {
+    let base = name(path);
+    base.rsplit_once('.').map_or(base, |(s, _)| s)
+}
+fn parse_digits(bytes: &[u8]) -> Option<u32> {
+    let mut n = 0u32;
+    for &b in bytes {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        n = n * 10 + u32::from(b - b'0');
+    }
+    Some(n)
+}
+/// Auxiliary signal only: checks for an embedded calendar date (YYYY-MM-DD / YYYY_MM_DD / YYYY.MM.DD / YYYYMMDD).
+/// Never clears a file's subject stem on its own.
+fn has_date_stamp(stem: &str) -> bool {
+    let bytes = stem.as_bytes();
+    let valid_ymd = |y: u32, m: u32, d: u32| (2000..=2099).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d);
+    let is_sep = |b: u8| matches!(b, b'-' | b'_' | b'.' | b' ');
+    for i in 0..bytes.len() {
+        if i > 0 && bytes[i - 1].is_ascii_digit() {
+            continue;
+        }
+        if i + 10 <= bytes.len()
+            && (i + 10 == bytes.len() || !bytes[i + 10].is_ascii_digit())
+            && is_sep(bytes[i + 4])
+            && bytes[i + 7] == bytes[i + 4]
+            && let (Some(y), Some(m), Some(d)) = (
+                parse_digits(&bytes[i..i + 4]),
+                parse_digits(&bytes[i + 5..i + 7]),
+                parse_digits(&bytes[i + 8..i + 10]),
+            )
+            && valid_ymd(y, m, d)
+        {
+            return true;
+        }
+        if i + 8 <= bytes.len()
+            && (i + 8 == bytes.len() || !bytes[i + 8].is_ascii_digit())
+            && let (Some(y), Some(m), Some(d)) = (
+                parse_digits(&bytes[i..i + 4]),
+                parse_digits(&bytes[i + 4..i + 6]),
+                parse_digits(&bytes[i + 6..i + 8]),
+            )
+            && valid_ymd(y, m, d)
+        {
+            return true;
+        }
+    }
+    false
 }
 fn subject(stem: &str) -> String {
     let mut key = String::new();
@@ -151,6 +238,91 @@ fn subject(stem: &str) -> String {
     }
     key
 }
+fn untitled_leaf_evidence(untitled: usize, dated: usize, total: usize) -> bool {
+    (untitled >= 2 && untitled * 2 >= total)
+        || (untitled >= 1 && dated >= 1 && (untitled + dated) * 2 >= total)
+}
+/// True when every directory segment strictly between `dir` and each member filename is a
+/// non-numbered, non-tool-default generic structural/view folder (e.g. `render`, `views`).
+/// Prevents a parent folder like `cast/` from grouping `cast/Knight/Layer 0.png` with `cast/Mage/Pasted Image.png`
+/// or `cast/01/Layer 0.png` with `cast/02/Pasted Image.png`.
+fn all_structural_subdirs<'a>(dir: &str, paths: impl Iterator<Item = &'a str>) -> bool {
+    for p in paths {
+        let p_dir = parent(p);
+        if p_dir == dir {
+            continue;
+        }
+        let rel = p_dir
+            .strip_prefix(dir)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or("");
+        if rel.split('/').any(|seg| {
+            let seg_words: Vec<_> = words(seg).map(str::to_lowercase).collect();
+            !subject(seg).is_empty()
+                || seg_words.is_empty()
+                || seg_words.iter().any(|w| numbered(w))
+                || seg_words.iter().any(|w| tool_default(w))
+        }) {
+            return false;
+        }
+    }
+    true
+}
+/// Evaluates whether a repository directory qualifies as a single-subject folder
+/// across all non-noise media currently in that folder (owned or unowned).
+pub(super) fn is_subject_folder(repo: &Repo, dir: &str) -> bool {
+    if dir.is_empty() {
+        return false;
+    }
+    let key = subject(name(dir));
+    if key.is_empty() {
+        return false;
+    }
+    let mut members = Vec::new();
+    let mut has_sub_media = false;
+    for f in &repo.files {
+        if f.noise || !f.kind.media() || !below(&f.path, dir) {
+            continue;
+        }
+        if parent(&f.path) != dir {
+            has_sub_media = true;
+        }
+        members.push(f);
+    }
+    if members.len() < 2 {
+        return false;
+    }
+    let stems: Vec<_> = members.iter().map(|f| subject(file_stem(&f.path))).collect();
+    let dated_flags: Vec<bool> = members
+        .iter()
+        .map(|f| has_date_stamp(file_stem(&f.path)))
+        .collect();
+    let exact_hits = stems.iter().filter(|s| phrase(s, &key)).count();
+    let untitled = stems
+        .iter()
+        .zip(&dated_flags)
+        .filter(|(s, d)| s.is_empty() && !**d)
+        .count();
+    let non_empty = stems.iter().filter(|s| !s.is_empty()).count();
+    let corroborated = exact_hits != 0
+        && (exact_hits * 12 >= members.len() || non_empty <= exact_hits * 2);
+    let is_leaf = !has_sub_media;
+    let any_tool_default = members
+        .iter()
+        .any(|f| has_tool_default_word(file_stem(&f.path)));
+    let generic_views = untitled == members.len()
+        && (is_leaf
+            || (!any_tool_default
+                && all_structural_subdirs(dir, members.iter().map(|f| f.path.as_ref()))));
+    if corroborated || generic_views {
+        return true;
+    }
+    if !is_leaf {
+        return false;
+    }
+    let dated = dated_flags.iter().filter(|&&d| d).count();
+    untitled_leaf_evidence(untitled, dated, members.len())
+}
 fn phrase(stem: &str, key: &str) -> bool {
     stem.match_indices(key).any(|(i, s)| {
         (i == 0 || stem.as_bytes()[i - 1] == b' ')
@@ -166,16 +338,18 @@ struct Word<'a> {
 struct Bucket<'a> {
     paths: Vec<usize>,
     folders: BTreeSet<&'a str>,
-    // A corroborated subject folder is stronger than an exact stem; a lone shared word is weakest.
+    // A corroborated or untitled-leaf subject folder is stronger than an exact stem; a lone shared word is weakest.
     strength: u8,
+    untitled_evidence: Option<(usize, usize, usize)>,
 }
-fn group(files: &[&FileEntry]) -> Vec<Cluster> {
+fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Cluster> {
     let stems: Vec<_> = files
         .iter()
-        .map(|f| {
-            let base = name(&f.path);
-            subject(base.rsplit_once('.').map_or(base, |(s, _)| s))
-        })
+        .map(|f| subject(file_stem(&f.path)))
+        .collect();
+    let dated: Vec<bool> = files
+        .iter()
+        .map(|f| has_date_stamp(file_stem(&f.path)))
         .collect();
     let mut exact: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut tokens: HashMap<&str, Word<'_>> = HashMap::new();
@@ -238,8 +412,22 @@ fn group(files: &[&FileEntry]) -> Vec<Cluster> {
                     || members.iter().filter(|&&i| !stems[i].is_empty()).count() <= n * 2)
         };
         let exact_hits = hits(&key);
-        let generic_views = members.iter().all(|&n| stems[n].is_empty());
-        let (anchor, strength) = if corroborated(exact_hits) || generic_views {
+        let untitled = members
+            .iter()
+            .filter(|&&n| stems[n].is_empty() && !dated[n])
+            .count();
+        let dated_count = members.iter().filter(|&&n| dated[n]).count();
+        let is_leaf = !children.contains_key(dir) && !repo_children.contains_key(dir);
+        let any_tool_default = members
+            .iter()
+            .any(|&n| has_tool_default_word(file_stem(&files[n].path)));
+        let generic_views = untitled == members.len()
+            && (is_leaf
+                || (!any_tool_default
+                    && all_structural_subdirs(dir, members.iter().map(|&n| files[n].path.as_ref()))));
+        let untitled_leaf =
+            is_leaf && !generic_views && untitled_leaf_evidence(untitled, dated_count, members.len());
+        let (anchor, strength) = if corroborated(exact_hits) || generic_views || untitled_leaf {
             (key.as_str(), 4)
         } else if let Some((anchor, _)) = key
             .split_whitespace()
@@ -287,9 +475,11 @@ fn group(files: &[&FileEntry]) -> Vec<Cluster> {
         }
         let bucket = buckets.entry((anchor.to_owned(), None)).or_default();
         bucket.folders.insert(dir);
-        bucket.paths.extend(members);
+        bucket.paths.extend(&members);
         bucket.strength = bucket.strength.max(if named_model { 6 } else { strength });
-        // An uncommon name links the subject folder to its model or exported views elsewhere.
+        if untitled_leaf && !corroborated(exact_hits) {
+            bucket.untitled_evidence = Some((untitled, dated_count, members.len()));
+        }
         if let Some(first) = first_word {
             bucket
                 .paths
@@ -339,6 +529,17 @@ fn group(files: &[&FileEntry]) -> Vec<Cluster> {
                 clues.push(format!("主體資料夾：{d}"));
             }
         }
+        if let Some((untitled, dated_count, total)) = b.untitled_evidence {
+            if dated_count > 0 {
+                clues.push(format!(
+                    "資料夾內多為未命名或工具預設檔（{untitled}/{total}，另含 {dated_count} 筆日期匯出檔輔助線索）"
+                ));
+            } else {
+                clues.push(format!(
+                    "資料夾內多為未命名或工具預設檔（{untitled}/{total}）"
+                ));
+            }
+        }
         if b.paths.iter().any(|&i| files[i].kind == FileKind::Model)
             && b.paths.iter().any(|&i| files[i].kind == FileKind::Image)
         {
@@ -370,6 +571,18 @@ pub fn candidates<'a>(
     fingerprints: &FingerprintIndex,
 ) -> SetCandidateBatch<'a> {
     let owned = super::ownership(c);
+    let mut repo_dirs = HashSet::<&str>::new();
+    for f in &repo.files {
+        if f.kind.media() && (include_noise || !f.noise) {
+            for dir in parents(&f.path).take_while(|p| !p.is_empty()) {
+                repo_dirs.insert(dir);
+            }
+        }
+    }
+    let mut repo_children = HashMap::<&str, usize>::new();
+    for d in repo_dirs {
+        *repo_children.entry(parent(d)).or_default() += 1;
+    }
     let files: Vec<_> = repo
         .files
         .iter()
@@ -377,7 +590,7 @@ pub fn candidates<'a>(
             f.kind.media() && (include_noise || !f.noise) && !owned.contains_key(f.path.as_ref())
         })
         .collect();
-    let mut groups = group(&files);
+    let mut groups = group(&files, &repo_children);
     visual::extend(&files, fingerprints, &mut groups);
     groups.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let items = groups

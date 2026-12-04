@@ -43,6 +43,7 @@ export const api: Client = {
   sets: (query, signal) => read('sets', query, signal),
   set: (id, signal) => read('set', { id }, signal),
   setSimilar: (id, limit, signal) => read('set/similar', { id, limit }, signal),
+  setFolder: (path, signal) => read('sets/folder', { path }, signal),
   createSet: (input, revision) => request('sets', undefined, write('POST', input, revision)),
   patchSet: (id, patch, revision) => request('set', { id }, write('PATCH', patch, revision)),
   confirmSet: (id, input, revision) => request('set/confirm', { id }, write('POST', input, revision)),

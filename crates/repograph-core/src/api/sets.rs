@@ -90,6 +90,7 @@ pub struct SetMember<'a> {
 }
 #[derive(Serialize)]
 pub struct SetSimilar<'a> {
+    pub revision: &'a str,
     pub ready: bool,
     pub items: Vec<SimilarItem<'a>>,
 }
@@ -97,9 +98,18 @@ pub struct SetSimilar<'a> {
 pub struct SimilarItem<'a> {
     #[serde(flatten)]
     pub item: AssetItem<'a>,
-    pub distance: u32,
+    pub source: SimilarSource,
+    pub distance: Option<u32>,
     #[serde(rename = "match")]
     pub member: &'a str,
+}
+#[derive(Serialize)]
+pub struct FolderSetPreview<'a> {
+    pub revision: &'a str,
+    pub folder: &'a str,
+    pub suggested_title: String,
+    pub subject_folder: bool,
+    pub items: Vec<AssetItem<'a>>,
 }
 #[derive(Deserialize)]
 pub struct SetCreateInput {

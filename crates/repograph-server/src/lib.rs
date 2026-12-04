@@ -46,6 +46,7 @@ pub fn router(
         )
         .route("/api/set/similar", get(routes::sets::similar))
         .route("/api/set/confirm", post(routes::sets::confirm))
+        .route("/api/sets/folder", get(routes::sets::folder))
         .route(
             "/api/catalog/planned",
             get(routes::catalog::list).post(routes::catalog::add),

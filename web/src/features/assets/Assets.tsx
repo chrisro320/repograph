@@ -276,10 +276,20 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
 
   const handleUndo = useCallback(async () => {
     if (!writable || undoingRef.current) return;
+    const snapshot = window.location.hash;
     undoingRef.current = true;
     setUndoing(true);
     try {
       await api.undo();
+      if (setId) {
+        try {
+          await api.set(setId);
+        } catch (error) {
+          if (error instanceof RequestError && error.status === 404) {
+            navigateFilters({ path: null, plan: null, set: null, preview: null }, true, snapshot);
+          }
+        }
+      }
       showNotice({ message: '已復原上一步', undoable: false, durationMs: 4000 });
     } catch (error) {
       const message = error instanceof RequestError && error.status === 409 ? error.message : errorMessage(error);
@@ -288,7 +298,7 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
       undoingRef.current = false;
       setUndoing(false);
     }
-  }, [writable, showNotice]);
+  }, [writable, setId, showNotice]);
 
   async function handleCreateCategory(parent: string | null, label: string, note: string) {
     const { item } = await api.createAssetCategory({ parent, label, note: note || undefined }, catalog?.revision);

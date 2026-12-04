@@ -5,7 +5,7 @@ import { archivedSetScenarioAsset, setSamples, similarSetSamples } from '../mock
 import { createApiState } from '../src/api/cache';
 import { api as http } from '../src/api/fetch';
 import { galleryRequest } from '../src/features/assets/galleryQuery';
-import { emptyPathSelection, extendPathSelection, GallerySelection, togglePathSelection } from '../src/features/assets/gallerySelection';
+import { emptyPathSelection, extendPathSelection, GallerySelection, initialFolderSetSelection, togglePathSelection } from '../src/features/assets/gallerySelection';
 import { applySuggestionBatch, splitSuggestionBatch } from '../src/features/assets/suggestionBatch';
 import { membersByRole } from '../src/shared/assetSets';
 
@@ -47,6 +47,7 @@ test('group endpoints send revisioned writes and preserve the embedded read filt
   await http.sets({ state: 'proposed', q: '渡口' });
   await http.set(barracks.id);
   await http.setSimilar(keyArt.id, 24);
+  await http.setFolder('UserSpace/pic/char/White_OWL/Pasted Image.png');
   await http.createSet({ title: '兵營外觀', paths: barracks.members }, 'r0');
   assert.deepEqual(await http.patchSet(barracks.id, { remove: [barracks.members[0]] }, 'r1'), { revision: 'r2', item: null });
   await http.confirmSet(barracks.id, { category: null }, 'r2');
@@ -56,6 +57,7 @@ test('group endpoints send revisioned writes and preserve the embedded read filt
     ['/api/sets', { state: 'proposed', q: '渡口' }, 'GET', null, null],
     ['/api/set', { id: barracks.id }, 'GET', null, null],
     ['/api/set/similar', { id: keyArt.id, limit: '24' }, 'GET', null, null],
+    ['/api/sets/folder', { path: 'UserSpace/pic/char/White_OWL/Pasted Image.png' }, 'GET', null, null],
     ['/api/sets', {}, 'POST', 'r0', { title: '兵營外觀', paths: barracks.members }],
     ['/api/set', { id: barracks.id }, 'PATCH', 'r1', { remove: [barracks.members[0]] }],
     ['/api/set/confirm', { id: barracks.id }, 'POST', 'r2', { category: null }],
@@ -82,12 +84,19 @@ test('the sets scenario returns covers for matching non-cover members and dispat
   const confirmed = await mock.set(keyArt.id);
   assert.equal(confirmed.items.find(item => item.path === keyArt.members[0])?.category_source, 'set');
   assert.equal(confirmed.items.find(item => item.path === keyArt.members.at(-1))?.category_source, 'human');
-  assert.deepEqual(await mock.setSimilar(keyArt.id), { ready: false, items: [] });
+  const coldSimilar = await mock.setSimilar(keyArt.id);
+  assert.equal(coldSimilar.ready, false);
+  assert.deepEqual(coldSimilar.items, []);
+  assert.ok(coldSimilar.revision);
   const comparable = await mock.setSimilar(keyArt.id, 2);
   assert.equal(comparable.ready, true);
+  assert.ok(comparable.revision);
   assert.deepEqual(comparable.items.map(({ path, match, distance, set }) => ({ path, match, distance, set })),
     similarSetSamples.slice(0, 2).map(item => ({ ...item, set: null })));
-  assert.deepEqual(await mock.setSimilar(beacon.id), { ready: true, items: [] });
+  const emptySimilar = await mock.setSimilar(beacon.id);
+  assert.equal(emptySimilar.ready, true);
+  assert.deepEqual(emptySimilar.items, []);
+  assert.ok(emptySimilar.revision);
   const taxonomy = await mock.taxonomy();
   assert.ok(taxonomy.counts.assets.set > 0);
   assert.equal(taxonomy.counts.assets.suggested_sets, (await mock.assets({ sets: 'collapse', suggested: true, include_noise: false })).total);
@@ -181,6 +190,19 @@ test('the sets scenario returns covers for matching non-cover members and dispat
   const added = await mock.patchSet(keyArt.id, { add: [candidate] }, joined.revision);
   assert.ok(added.item?.members.includes(candidate));
   assert.deepEqual((await mock.setSimilar(keyArt.id)).items.map(({ path }) => path), similarSetSamples.slice(1).map(({ path }) => path));
+  const folderSeed = similarSetSamples[1].path;
+  const folderPreview = await mock.setFolder(folderSeed);
+  assert.ok(folderPreview.revision, 'setFolder preview must expose catalog revision');
+  if (folderPreview.items.length >= 2) {
+    const stalePaths = folderPreview.items.slice(0, 2).map(item => item.path);
+    const newer = await mock.createSet({ title: '先建立', paths: stalePaths }, folderPreview.revision);
+    assert.ok(newer.item.id);
+    await assert.rejects(
+      mock.createSet({ title: '舊預覽', paths: stalePaths }, folderPreview.revision),
+      { status: 409 },
+    );
+    await mock.undo();
+  }
 });
 
 test('bulk ignore dissolves proposed groups and only dismisses matching file suggestions', async () => {
@@ -196,4 +218,25 @@ test('bulk ignore dissolves proposed groups and only dismisses matching file sug
   }, 'dismiss', 'r0');
   assert.deepEqual(writes, [['delete', barracks.id, 'r0'], ['dismiss', ['loose.png'], 'r1']]);
   assert.deepEqual(result.receipt, { groups: 1, files: 1, skipped: [] });
+});
+
+test('folder set dialog preselects all members for subject folders and keeps collection folders explicit', () => {
+  const owlItems = [
+    { path: 'UserSpace/pic/char/White_OWL/Layer 0.png' },
+    { path: 'UserSpace/pic/char/White_OWL/Layer 0 2.png' },
+    { path: 'UserSpace/pic/char/White_OWL/Pasted Image.png' },
+  ];
+  assert.deepEqual(
+    [...initialFolderSetSelection({ subject_folder: true, items: owlItems }, [owlItems[2].path])],
+    owlItems.map(item => item.path),
+  );
+  const portraitItems = [
+    { path: 'docs/art/portraits/portrait-architect.png' },
+    { path: 'docs/art/portraits/portrait-blacksmith.png' },
+    { path: 'docs/art/portraits/portrait-marcus.png' },
+  ];
+  assert.deepEqual(
+    [...initialFolderSetSelection({ subject_folder: false, items: portraitItems }, [portraitItems[0].path])],
+    [portraitItems[0].path],
+  );
 });

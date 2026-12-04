@@ -1,7 +1,7 @@
 import type {
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
-  FileDiff, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PlannedInput, PlannedItem,
+  FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PlannedInput, PlannedItem,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetState,
   TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, WriteResult,
@@ -43,6 +43,7 @@ interface ReadEndpoints {
   sets(query?: SetQuery): Promise<SetList>;
   set(id: string): Promise<SetDetail>;
   setSimilar(id: string, limit?: number): Promise<SetSimilar>;
+  setFolder(path: string): Promise<FolderSetPreview>;
   taxonomy(): Promise<Taxonomy>;
   planned(): Promise<PlannedList>;
   cleanupPlan(): Promise<CleanupPlan>;

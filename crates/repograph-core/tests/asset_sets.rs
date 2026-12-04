@@ -512,3 +512,274 @@ fn candidates_exclude_noise_before_grouping_unless_requested() {
             .all(|p| all.items.iter().any(|g| g.paths.contains(p)))
     );
 }
+
+#[test]
+fn untitled_leaf_subject_folder_groups_all_members_without_cross_folder_layer_pairing() {
+    let white_owl = [
+        "UserSpace/pic/char/White_OWL/Layer 0.png",
+        "UserSpace/pic/char/White_OWL/Layer 0 2.png",
+        "UserSpace/pic/char/White_OWL/Layer 0 3.png",
+        "UserSpace/pic/char/White_OWL/Pasted Image.png",
+        "UserSpace/pic/char/White_OWL/tool-2026-11-28-4069-character-turnaround.png",
+    ];
+    let other_chars = [
+        "UserSpace/pic/char/Red_Knight/Layer 0.png",
+        "UserSpace/pic/char/Blue_Mage/Layer 0.png",
+    ];
+    let collection = [
+        "docs/art/review-batch/portraits/portrait-architect.png",
+        "docs/art/review-batch/portraits/portrait-blacksmith.png",
+        "docs/art/review-batch/portraits/portrait-marcus.png",
+        "docs/art/review-batch/portraits/portraits-ch1-core.jpg",
+        "daily/2026-11-28-tower.png",
+        "daily/2026-11-29-house.png",
+    ];
+    let all: Vec<&str> = white_owl
+        .iter()
+        .chain(&other_chars)
+        .chain(&collection)
+        .copied()
+        .collect();
+    let (_dir, i, _) = fixture(&all);
+    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false, &Default::default());
+    let owl_groups: Vec<_> = batch
+        .items
+        .iter()
+        .filter(|g| g.paths.iter().any(|p| p.contains("White_OWL")))
+        .collect();
+    assert_eq!(owl_groups.len(), 1, "expected exactly one White_OWL group");
+    assert_eq!(owl_groups[0].key, "white owl");
+    assert_eq!(owl_groups[0].paths.len(), 5);
+    for p in white_owl {
+        assert!(owl_groups[0].paths.contains(&p), "missing {p}");
+    }
+    assert!(
+        owl_groups[0]
+            .clues
+            .iter()
+            .any(|c| c.contains("主體資料夾：UserSpace/pic/char/White_OWL"))
+    );
+    // Layer 0.png in separate character folders must never pair solely by generic filename.
+    for p in other_chars {
+        assert!(
+            !batch.items.iter().any(|g| g.paths.contains(&p)),
+            "{p} should not be cross-folder paired by Layer 0"
+        );
+    }
+    // Collection folders and pure dated exports must not become whole-folder sets.
+    assert!(
+        !batch
+            .items
+            .iter()
+            .any(|g| g.paths.iter().any(|p| p.starts_with("docs/art/review-batch/portraits/")))
+    );
+    assert!(
+        !batch
+            .items
+            .iter()
+            .any(|g| g.paths.iter().any(|p| p.starts_with("daily/")))
+    );
+}
+
+#[test]
+fn subject_folder_outranks_internal_stem_subset_and_similar_surfaces_remaining_siblings() {
+    let paths = [
+        "UserSpace/pic/char/White_OWL/Layer 0.png",
+        "UserSpace/pic/char/White_OWL/Layer 0 2.png",
+        "UserSpace/pic/char/White_OWL/Layer 0 3.png",
+        "UserSpace/pic/char/White_OWL/Pasted Image.png",
+        "UserSpace/pic/char/White_OWL/tool-2026-11-28-4069-turnaround.png",
+        "UserSpace/pic/char/Crimson_Fox/Layer 0.png",
+        "UserSpace/pic/char/Crimson_Fox/Layer 0 2.png",
+        "UserSpace/pic/char/Crimson_Fox/Pasted Image.png",
+        "UserSpace/pic/char/Crimson_Fox/sword-v1.png",
+        "UserSpace/pic/char/Crimson_Fox/sword-v2.png",
+        "docs/art/portraits/portrait-alpha.png",
+        "docs/art/portraits/portrait-beta.png",
+        "docs/art/portraits/portrait-gamma.png",
+    ];
+    let (_dir, i, s) = fixture(&paths);
+    // Crimson_Fox has 3/5 untitled plus 2 exact-stem sword files: folder (strength 4) must win over sword (strength 2).
+    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false, &Default::default());
+    let fox = batch
+        .items
+        .iter()
+        .find(|g| g.key == "crimson fox")
+        .expect("crimson fox subject folder candidate");
+    assert_eq!(fox.paths.len(), 5);
+
+    // If 3 White_OWL files are already proposed, similar() must still surface the other 2 as SameFolder.
+    let mut proposed_owl = proposal(&paths[0..3], "art");
+    proposed_owl["title"] = json!("White_OWL");
+    let mut proposed_portraits = proposal(&paths[10..12], "art");
+    proposed_portraits["title"] = json!("Two Portraits");
+    let (_, c, _) = s
+        .patch_snapshot(None, |c| {
+            sets::propose(
+                &i.repo,
+                c,
+                &input(json!({"items":[proposed_owl, proposed_portraits]})),
+                "agent",
+            )
+        })
+        .unwrap();
+    let owl_id = c
+        .sets
+        .values()
+        .find(|set| set.info.title == "White_OWL")
+        .unwrap()
+        .info
+        .id
+        .clone();
+    let portraits_id = c
+        .sets
+        .values()
+        .find(|set| set.info.title == "Two Portraits")
+        .unwrap()
+        .info
+        .id
+        .clone();
+    let h = repograph_core::hygiene::HygieneView::default();
+    let sim_owl = sets::similar(&i, &h, &c, "rev-1", &Default::default(), &owl_id, 24).unwrap();
+    assert_eq!(sim_owl.revision, "rev-1");
+    let sim_paths: Vec<_> = sim_owl.items.iter().map(|it| it.item.path).collect();
+    assert_eq!(sim_paths, vec![paths[3], paths[4]]);
+    assert!(sim_owl.items.iter().all(|it| it.source == SimilarSource::SameFolder && it.distance.is_none()));
+
+    // Collection folder portraits/ must NOT auto-suggest unrelated portrait-gamma as SameFolder.
+    let sim_portraits = sets::similar(&i, &h, &c, "rev-1", &Default::default(), &portraits_id, 24).unwrap();
+    assert!(sim_portraits.items.is_empty());
+
+    // Folder preview distinguishes subject folders (preselect all) from collection folders (manual pick).
+    let preview_owl = sets::folder_preview(&i, &h, &c, "rev-1", paths[3]).unwrap();
+    assert_eq!(preview_owl.revision, "rev-1");
+    assert_eq!(preview_owl.folder, "UserSpace/pic/char/White_OWL");
+    assert_eq!(preview_owl.suggested_title, "White_OWL");
+    assert!(preview_owl.subject_folder);
+    assert_eq!(preview_owl.items.len(), 2);
+
+    let preview_portraits = sets::folder_preview(&i, &h, &c, "rev-1", paths[12]).unwrap();
+    assert_eq!(preview_portraits.revision, "rev-1");
+    assert_eq!(preview_portraits.folder, "docs/art/portraits");
+    assert_eq!(preview_portraits.suggested_title, "portraits");
+    assert!(!preview_portraits.subject_folder);
+    assert_eq!(preview_portraits.items.len(), 1);
+}
+
+#[test]
+fn tool_default_evidence_stays_leaf_scoped_and_date_only_stems_are_not_untitled() {
+    let paths = [
+        "cast/Knight/Layer 0.png",
+        "cast/Mage/Pasted Image.png",
+        "roster/01/Layer 0.png",
+        "roster/02/Pasted Image.png",
+        "slots/render-01/front.png",
+        "slots/render-02/back.png",
+        "dated/2026-11-28.png",
+        "dated/2026-11-29.png",
+        "dated/bird.png",
+        "hero/render/front.png",
+        "hero/render/back.png",
+    ];
+    let (_dir, i, _s) = fixture(&paths);
+    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false, &Default::default());
+    assert!(
+        !batch
+            .items
+            .iter()
+            .any(|g| g.paths.iter().any(|p| p.starts_with("cast/") || p.starts_with("roster/") || p.starts_with("slots/"))),
+        "non-leaf parents must not group child folders' tool-default or numbered-subfolder files: {:?}",
+        batch.items.iter().map(|g| (&g.key, &g.paths)).collect::<Vec<_>>()
+    );
+    assert!(
+        !batch
+            .items
+            .iter()
+            .any(|g| g.paths.iter().any(|p| p.starts_with("dated/"))),
+        "date-only filenames must not count as untitled primary evidence"
+    );
+    let hero = batch
+        .items
+        .iter()
+        .find(|g| g.key == "hero")
+        .expect("structural view subfolder hero/render/{front,back}.png should still group");
+    assert_eq!(hero.paths.len(), 2);
+
+    let h = repograph_core::hygiene::HygieneView::default();
+    let empty = CatalogFile::default();
+    assert!(!sets::folder_preview(&i, &h, &empty, "empty", "dated/bird.png").unwrap().subject_folder);
+}
+
+#[test]
+fn propose_unowned_protects_existing_proposed_sets_under_lock() {
+    let paths = ["a.png", "b.png", "c.png"];
+    let (_dir, i, s) = fixture(&paths);
+    let (_, c1, first) = s
+        .patch_snapshot(None, |c| {
+            sets::propose_unowned(
+                &i.repo,
+                c,
+                &input(json!({"items":[proposal(&["a.png", "b.png"], "art")]})),
+                "agent-1",
+            )
+        })
+        .unwrap();
+    assert_eq!(first.written, 1);
+    assert_eq!(c1.sets.len(), 1);
+
+    let (_, c2, overlap) = s
+        .patch_snapshot(None, |c| {
+            sets::propose_unowned(
+                &i.repo,
+                c,
+                &input(json!({"items":[proposal(&["b.png", "c.png"], "art")]})),
+                "agent-2",
+            )
+        })
+        .unwrap();
+    assert_eq!(overlap.written, 0);
+    assert_eq!(overlap.rejected.len(), 1);
+    assert!(overlap.rejected[0].error.contains("already in an existing set"));
+    assert_eq!(c2.sets.len(), 1);
+    assert_eq!(
+        c2.sets.values().next().unwrap().members,
+        vec!["a.png", "b.png"]
+    );
+}
+
+#[test]
+fn propose_unowned_rejects_stale_content_hashes_under_lock() {
+    let paths = ["a.png", "b.png"];
+    let (_dir, i, s) = fixture(&paths);
+    let (_, c0, id) = s
+        .patch_snapshot(None, |c| {
+            sets::create(&i.repo, c, &input(json!({"title":"Temp","paths":paths})))
+        })
+        .unwrap();
+    let hash_a = c0.assets["a.png"].sha256.as_ref().unwrap().to_string();
+    s.update(None, |c| sets::dissolve(c, &id)).unwrap();
+    let wrong_b = "0".repeat(64);
+    let (_, c, res) = s
+        .patch_snapshot(None, |c| {
+            sets::propose_unowned(
+                &i.repo,
+                c,
+                &input(json!({
+                    "items": [{
+                        "title": "Changed",
+                        "paths": ["a.png", "b.png"],
+                        "hashes": { "a.png": hash_a, "b.png": wrong_b },
+                        "category": "art",
+                        "reason": "reviewed",
+                        "confidence": 0.9
+                    }]
+                })),
+                "agent-1",
+            )
+        })
+        .unwrap();
+    assert_eq!(res.written, 0);
+    assert_eq!(res.rejected.len(), 1);
+    assert!(res.rejected[0].error.contains("file changed since review"));
+    assert!(c.sets.is_empty());
+}

@@ -292,7 +292,8 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/asset?path=` | `AssetDetail` | |
 | GET | `/api/sets?state=&q=` | `SetList` | state `proposed` or `confirmed`; substring of title, id, category or member path; ordered by title then id |
 | GET | `/api/set?id=` | `SetDetail` | includes resolved cover, items with roles, and missing paths |
-| GET | `/api/set/similar?id=&limit=24` | `SetSimilar` | ungrouped, non-noise visual matches; returns available results while indexing (`ready: false`) |
+| GET | `/api/set/similar?id=&limit=24` | `SetSimilar` | ungrouped, non-noise matches: qualified subject-folder siblings (`same_folder`, nullable `distance`) first, then visual matches (`visual`), with `revision` (`If-Match` token); returns available results while indexing (`ready: false`) |
+| GET | `/api/sets/folder?path=` | `FolderSetPreview` | ungrouped, non-noise media in the same folder as `path`, with `revision` (`If-Match` token) and `subject_folder` preselection hint |
 | POST | `/api/sets` | `WriteResult<SetDetail>` | `SetCreateInput`, `201`; new confirmed set |
 | PATCH | `/api/set?id=` | `WriteResult<SetDetail \| null>` | `SetPatch`; `item: null` if removing members dissolved the target |
 | POST | `/api/set/confirm?id=` | `WriteResult<SetDetail>` | `SetConfirmInput` (`{}` keeps the category); one catalog transaction |
@@ -353,7 +354,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 
 After each scan, a single background decoder indexes raster images. Models and videos participate only when a thumbnail already exists for the current source; no renderer is started. Unsupported, undecodable and blank pictures are skipped. Fingerprints are cached beside `thumbs/` in `<cache_dir>/fingerprints-v1.json` by repo-relative path, mtime and size. Gallery reads do not wait for this work.
 
-The fingerprint crops transparent padding or a uniform corner matte and compares luminance gradients on the subject and its center (two 64-bit dHashes). `distance` is the larger Hamming distance, from 0 to 64. `/api/set/similar` returns ungrouped, non-noise files within **8** of a member; `match` is the closest member path (first in member order on a tie). Results sort by distance, then path; `limit` defaults to 24 and is capped at 500. `ready: false` means the current scan's result is partial, not that the set has no matches. A resized, repadded emblem measured 1; the closest unrelated picture to the original measured 13.
+The fingerprint crops transparent padding or a uniform corner matte and compares luminance gradients on the subject and its center (two 64-bit dHashes). `distance` is the larger Hamming distance, from 0 to 64. `/api/set/similar` prioritizes ungrouped, non-noise siblings inside any qualified subject folder of the set (`source: "same_folder"`, ordered by path and available even while fingerprints index), followed by ungrouped, non-noise visual matches within **8** of a member (`source: "visual"`, ordered by distance then path); `match` is the related member path (first in member order on a tie). `limit` defaults to 24 and is capped at 500. `ready: false` means the current scan's visual result is partial, not that the set has no matches. A resized, repadded emblem measured 1; the closest unrelated picture to the original measured 13.
 
 `sets candidates` uses a stricter **3** and requires detail at the center. A visual group must be small (at most **8**) and mutually close; ubiquitous templates, chains of near matches, and pictures bridging two structural groups are not merged. Structural groups can already be larger; the visual clue never grows those.
 

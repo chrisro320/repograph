@@ -14,8 +14,8 @@ use crate::{
 use anyhow::Result;
 pub use candidates::candidates;
 pub(crate) use edit::{confirm_members, require_media, validate_catalog};
-pub use edit::{confirm, create, dissolve, patch, propose};
-pub use similar::similar;
+pub use edit::{confirm, create, dissolve, patch, propose, propose_unowned};
+pub use similar::{folder_preview, similar};
 use std::collections::HashMap;
 
 pub(crate) fn ownership(c: &CatalogFile) -> HashMap<&str, &AssetSet> {

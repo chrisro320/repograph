@@ -694,13 +694,25 @@ export interface SetConfirmInput {
   category?: string | null;
 }
 
-/** GET /api/set/similar?id=&limit=24 — media in no set whose picture looks like a member (perceptual fingerprint of the
- * thumbnail), closest first. Fingerprints are computed in the background and cached by path + mtime. */
+/** How an ungrouped asset matched an existing set in `/api/set/similar`. */
+export type SimilarSource = "same_folder" | "visual";
+
+/** GET /api/set/similar?id=&limit=24 — ungrouped non-noise media that may belong to this set:
+ * qualified subject-folder siblings first (`source: "same_folder"`), then visual fingerprint matches (`source: "visual"`). */
 export interface SetSimilar {
-  ready: boolean; // false while fingerprints are still being computed; the list may be partial, retry later
-  items: (AssetItem & { distance: number; match: string })[]; // distance 0..64, lower = closer; match = closest member path
+  revision: string; // catalog revision observed when listing suggestions; send as If-Match when adding suggested members
+  ready: boolean; // false while fingerprints are still being computed; visual matches may be partial, retry later
+  items: (AssetItem & { source: SimilarSource; distance: number | null; match: string })[]; // distance 0..64 when both fingerprints exist, else null; match = related member path
 }
 
+/** GET /api/sets/folder?path= — ungrouped non-noise media in the same folder as `path`, for creating a set from a folder. */
+export interface FolderSetPreview {
+  revision: string; // catalog revision observed when building this preview; send as If-Match on POST /api/sets
+  folder: string; // parent directory path ("" for repo root)
+  suggested_title: string; // folder basename ("" for repo root)
+  subject_folder: boolean; // true when the folder qualifies as a single-subject folder (safe to preselect all)
+  items: AssetItem[]; // ungrouped non-noise media in `folder`, ordered by path
+}
 /** `repograph sets candidates --json` — structural and visual clues for a proposer (agent or tool). */
 export interface SetCandidateBatch {
   taxonomy: Pick<TaxNode, "id" | "label" | "note">[]; // asset scope, flattened

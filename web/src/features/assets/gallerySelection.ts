@@ -1,4 +1,4 @@
-import type { AssetItem, BulkAssetResult, SetDetail, WriteResult } from '@contract';
+import type { AssetItem, BulkAssetResult, FolderSetPreview, SetDetail, WriteResult } from '@contract';
 import { RequestError } from '../../api';
 import type { api, AssetQuery } from '../../api';
 import { errorMessage } from '../../api/hooks';
@@ -32,6 +32,18 @@ export function extendPathSelection(selection: PathSelection, members: readonly 
   const paths = new Set(selection.paths);
   for (const { path } of members) paths.add(path);
   return { paths, anchor: null };
+}
+
+/** Subject folders preselect all ungrouped files; collection folders keep only the clicked/selected item(s) checked so users explicitly pick members. */
+export function initialFolderSetSelection(
+  preview: Pick<FolderSetPreview, 'subject_folder'> & { items: readonly Pick<AssetItem, 'path'>[] },
+  selectedPaths: readonly string[],
+): Set<string> {
+  if (preview.subject_folder) {
+    return new Set(preview.items.map(item => item.path));
+  }
+  const seeded = new Set(selectedPaths);
+  return new Set(preview.items.map(item => item.path).filter(path => seeded.has(path)));
 }
 
 interface Draft extends PathSelection { route: string; revision: string }

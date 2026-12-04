@@ -111,9 +111,9 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
     });
   }
 
-  function patch(changes: SetPatch, batch = false, onDone?: () => void) {
+  function patch(changes: SetPatch, batch = false, onDone?: () => void, revisionOverride?: string) {
     run(async (current, snapshot) => {
-      const result = await api.patchSet(id, changes, current.revision);
+      const result = await api.patchSet(id, changes, revisionOverride ?? current.revision);
       setDecision(null);
       if (batch) clearSelection();
       onDone?.();
@@ -221,7 +221,7 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
               picked={selection.paths.has(item.path)} disabled={working} toggle={range => toggleMember(item.path, range)} />)}</ul>
           </section>)}
         </div>
-        <SimilarMembers id={id} locked={locked} onAdd={paths => patch({ add: paths })} />
+        <SimilarMembers id={id} locked={locked} onAdd={(paths, similarRevision) => patch({ add: paths }, false, undefined, similarRevision)} />
         <details className="review-more set-edit"><summary>更多 <ChevronDown size={15} aria-hidden="true" /></summary>
           <SetName key={set.title} title={set.title} disabled={locked} save={title => patch({ title })} />
           {(set.reason || set.confidence !== null) && <div className="set-reason">
@@ -275,7 +275,7 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
   </Panel>;
 }
 
-function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; onAdd: (paths: string[]) => void }) {
+function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; onAdd: (paths: string[], revision: string) => void }) {
   const { resource, retry } = useRead('setSimilar', [id, 24]);
   const retried = useRef(false);
   const pending = resource.state === 'ready' && !resource.data.ready;
@@ -288,18 +288,22 @@ function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; on
     return () => window.clearTimeout(timer);
   }, [pending, retry]);
 
-  const items = resource.state === 'ready' ? resource.data.items : [];
+  const similar = resource.state === 'ready' ? resource.data : null;
+  const items = similar ? similar.items : [];
   if (!items.length && !pending) return null;
   return <section className="set-similar" aria-label={items.length ? '可能也屬於這一組' : undefined}>
-    {items.length > 0 && <>
+    {items.length > 0 && similar && <>
       <div className="set-role-head"><h3>可能也屬於這一組</h3>
-        <Button disabled={locked} onClick={() => onAdd(items.map(item => item.path))}>全部加入</Button>
+        <Button disabled={locked} onClick={() => onAdd(items.map(item => item.path), similar.revision)}>全部加入</Button>
       </div>
       <ul>{items.map(item => <li key={item.path}>
         <SetThumb item={item} kind={item.kind} />
         <span className="set-similar-name" title={item.path}>{item.name}
-          <small title={item.match}>像：{item.match.split('/').at(-1)}</small></span>
-        <Button disabled={locked} aria-label={`加入 ${item.name}`} onClick={() => onAdd([item.path])}>加入</Button>
+          {item.source === 'same_folder'
+            ? <small className="set-similar-folder" title={`與組內成員位於同一主題資料夾：${item.match}`}>同資料夾</small>
+            : <small title={item.match}>像：{item.match.split('/').at(-1)}</small>}
+        </span>
+        <Button disabled={locked} aria-label={`加入 ${item.name}`} onClick={() => onAdd([item.path], similar.revision)}>加入</Button>
       </li>)}</ul>
     </>}
     {pending && <p className="muted" role="status">正在比對圖片…</p>}

@@ -30,6 +30,7 @@ wire_enum!(Maturity { Discussing => "discussing", Settled => "settled", Archived
 wire_enum!(CatalogSource { Human => "human", Agent => "agent" });
 wire_enum!(SetState { Proposed => "proposed", Confirmed => "confirmed" });
 wire_enum!(SetRole { Model => "model", Concept => "concept", Render => "render", Screenshot => "screenshot", Wireframe => "wireframe", Reference => "reference", Texture => "texture", Video => "video", Audio => "audio", Image => "image" });
+wire_enum!(SimilarSource { SameFolder => "same_folder", Visual => "visual" });
 wire_enum!(FieldType { Bool => "bool", Text => "text" });
 wire_enum!(ConfigSource { Repo => "repo", External => "external", Inferred => "inferred" });
 wire_enum!(GitFileState { Tracked => "tracked", Untracked => "untracked", Ignored => "ignored" });

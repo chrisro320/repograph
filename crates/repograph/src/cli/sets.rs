@@ -32,6 +32,9 @@ pub(super) enum Action {
         path: PathBuf,
         #[arg(long)]
         by: String,
+        /// Reject proposals whose members already belong to any proposed or confirmed set.
+        #[arg(long)]
+        unowned_only: bool,
     },
     List {
         #[arg(default_value = ".")]
@@ -91,10 +94,18 @@ pub(super) fn run(
                 }
             }
         }
-        Action::Propose { by, .. } => {
+        Action::Propose {
+            by, unowned_only, ..
+        } => {
             let input = serde_json::from_reader(io::stdin().lock())?;
             let repo = Repo::scan(root, settings)?;
-            let (_, report) = store.patch(None, |c| sets::propose(&repo, c, &input, &by))?;
+            let (_, report) = store.patch(None, |c| {
+                if unowned_only {
+                    sets::propose_unowned(&repo, c, &input, &by)
+                } else {
+                    sets::propose(&repo, c, &input, &by)
+                }
+            })?;
             super::json(out, &report)?;
             if report.written == 0 {
                 return Ok(ExitCode::from(2));

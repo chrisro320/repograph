@@ -168,3 +168,139 @@ fn similar_returns_only_free_non_noise_files_with_their_closest_member() {
         server.abort();
     });
 }
+
+#[test]
+fn folder_preview_distinguishes_subject_and_collection_folders_and_supports_create_then_undo() {
+    let repo = tempfile::tempdir().unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let cat = ext.path().join("catalog.json");
+    let root = repo.path();
+    fs::create_dir_all(root.join("UserSpace/pic/char/White_OWL")).unwrap();
+    fs::create_dir_all(root.join("docs/art/portraits")).unwrap();
+    for p in [
+        "UserSpace/pic/char/White_OWL/Layer 0.png",
+        "UserSpace/pic/char/White_OWL/Layer 0 2.png",
+        "UserSpace/pic/char/White_OWL/Layer 0 3.png",
+        "UserSpace/pic/char/White_OWL/Pasted Image.png",
+        "UserSpace/pic/char/White_OWL/tool-2026-11-28-4069-turnaround.png",
+        "docs/art/portraits/portrait-alpha.png",
+        "docs/art/portraits/portrait-beta.png",
+    ] {
+        fs::write(root.join(p), p).unwrap();
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = l.local_addr().unwrap();
+            let app = repograph_server::router(
+                root.into(),
+                None,
+                Some(&cat),
+                addr.port(),
+                false,
+                None,
+            )
+            .unwrap();
+            let server = tokio::spawn(repograph_server::listen(l, app));
+
+            let owl = send(
+                addr,
+                "GET",
+                "/api/sets/folder?path=UserSpace/pic/char/White_OWL/Pasted%20Image.png",
+                "",
+                "",
+            )
+            .await;
+            assert_eq!(owl.status, 200);
+            let owl_json = owl.json();
+            let owl_rev = owl_json["revision"].as_str().unwrap().to_owned();
+            assert!(!owl_rev.is_empty());
+            assert_eq!(owl_json["folder"], "UserSpace/pic/char/White_OWL");
+            assert_eq!(owl_json["suggested_title"], "White_OWL");
+            assert_eq!(owl_json["subject_folder"], true);
+            assert_eq!(owl_json["items"].as_array().unwrap().len(), 5);
+
+            let portraits = send(
+                addr,
+                "GET",
+                "/api/sets/folder?path=docs/art/portraits/portrait-alpha.png",
+                "",
+                "",
+            )
+            .await
+            .json();
+            assert_eq!(portraits["subject_folder"], false);
+            assert_eq!(portraits["items"].as_array().unwrap().len(), 2);
+
+            let created = send(
+                addr,
+                "POST",
+                "/api/sets",
+                &format!("If-Match: {owl_rev}\r\n"),
+                &json!({
+                    "title": "White_OWL",
+                    "paths": [
+                        "UserSpace/pic/char/White_OWL/Layer 0.png",
+                        "UserSpace/pic/char/White_OWL/Layer 0 2.png",
+                        "UserSpace/pic/char/White_OWL/Layer 0 3.png"
+                    ]
+                })
+                .to_string(),
+            )
+            .await;
+            assert_eq!(created.status, 201);
+            let id = created.json()["item"]["id"].as_str().unwrap().to_owned();
+
+            // Reusing the stale preview revision must fail with 409 instead of stealing grouped members.
+            let stale = send(
+                addr,
+                "POST",
+                "/api/sets",
+                &format!("If-Match: {owl_rev}\r\n"),
+                &json!({
+                    "title": "Stale Preview",
+                    "paths": [
+                        "UserSpace/pic/char/White_OWL/Layer 0.png",
+                        "UserSpace/pic/char/White_OWL/Pasted Image.png"
+                    ]
+                })
+                .to_string(),
+            )
+            .await;
+            assert_eq!(stale.status, 409);
+            let bad_folder = send(addr, "GET", "/api/sets/folder?path=../escape.png", "", "").await;
+            assert_eq!(bad_folder.status, 400);
+
+            let sim = send(addr, "GET", &format!("/api/set/similar?id={id}"), "", "")
+                .await
+                .json();
+            assert!(sim["revision"].as_str().is_some_and(|r| !r.is_empty()));
+            let sim_items = sim["items"].as_array().unwrap();
+            assert_eq!(sim_items.len(), 2);
+            assert!(sim_items.iter().all(|it| it["source"] == "same_folder" && it["distance"].is_null()));
+
+            // One-step undo removes the created set and restores all 5 files as ungrouped.
+            let undone = send(addr, "POST", "/api/undo", "", "").await;
+            assert_eq!(undone.status, 200);
+            assert_eq!(
+                send(addr, "GET", &format!("/api/set?id={id}"), "", "")
+                    .await
+                    .status,
+                404
+            );
+            let owl_after_undo = send(
+                addr,
+                "GET",
+                "/api/sets/folder?path=UserSpace/pic/char/White_OWL/Pasted%20Image.png",
+                "",
+                "",
+            )
+            .await
+            .json();
+            assert_eq!(owl_after_undo["items"].as_array().unwrap().len(), 5);
+            server.abort();
+        });
+}

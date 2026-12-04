@@ -4,7 +4,7 @@ use crate::{
     config::Config,
     error::{invalid, missing},
     paths::normalize,
-    scan::Repo,
+    scan::{ContentHash, Repo},
 };
 use anyhow::Result;
 use serde::Deserialize;
@@ -58,7 +58,8 @@ fn check_input(
     repo: &Repo,
     input: &SetCreateInput,
     roles: &BTreeMap<String, SetRole>,
-    confirmed: &HashSet<&str>,
+    protected: &HashSet<&str>,
+    protect_proposed: bool,
 ) -> Result<()> {
     let mut errors = Vec::new();
     if input.title.trim().is_empty() {
@@ -75,8 +76,13 @@ fn check_input(
         if let Err(e) = require_media(repo, path) {
             errors.push(e.to_string());
         }
-        if confirmed.contains(path.as_str()) {
-            errors.push(format!("already in a confirmed set: {path:?}"));
+        if protected.contains(path.as_str()) {
+            let kind = if protect_proposed {
+                "an existing set"
+            } else {
+                "a confirmed set"
+            };
+            errors.push(format!("already in {kind}: {path:?}"));
         }
     }
     if unique.len() < 2 {
@@ -131,6 +137,15 @@ fn track_member(
     now: &str,
 ) -> Result<bool> {
     let hash = repo.file(path).map(|_| repo.live_hash(path)).transpose()?;
+    track_member_hash(assets, path, clear, now, hash)
+}
+fn track_member_hash(
+    assets: &mut BTreeMap<String, AssetMeta>,
+    path: &str,
+    clear: bool,
+    now: &str,
+    hash: Option<ContentHash>,
+) -> Result<bool> {
     let m = match assets.get_mut(path) {
         Some(m) => m,
         None if hash.is_none() => return Ok(false),
@@ -148,7 +163,7 @@ fn track_member(
 }
 pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Result<Edit<String>> {
     let roles = BTreeMap::new();
-    check_input(repo, input, &roles, &HashSet::new())?;
+    check_input(repo, input, &roles, &HashSet::new(), false)?;
     let now = timestamp(SystemTime::now());
     move_out(
         c,
@@ -314,6 +329,8 @@ struct Proposal {
     input: SetCreateInput,
     #[serde(default)]
     roles: BTreeMap<String, SetRole>,
+    #[serde(default)]
+    hashes: BTreeMap<String, ContentHash>,
     reason: String,
     confidence: f64,
 }
@@ -323,13 +340,33 @@ pub fn propose(
     input: &SetProposalSubmission,
     by: &str,
 ) -> Result<Edit<SetProposalResult>> {
+    propose_inner(repo, c, input, by, false)
+}
+
+/// Propose sets only when every member is unowned by any existing (confirmed or proposed) set.
+pub fn propose_unowned(
+    repo: &Repo,
+    c: &mut CatalogFile,
+    input: &SetProposalSubmission,
+    by: &str,
+) -> Result<Edit<SetProposalResult>> {
+    propose_inner(repo, c, input, by, true)
+}
+
+fn propose_inner(
+    repo: &Repo,
+    c: &mut CatalogFile,
+    input: &SetProposalSubmission,
+    by: &str,
+    protect_proposed: bool,
+) -> Result<Edit<SetProposalResult>> {
     if by.trim().is_empty() {
         return Err(invalid("by must not be blank"));
     }
-    let confirmed: HashSet<_> = c
+    let protected: HashSet<_> = c
         .sets
         .values()
-        .filter(|s| s.info.state == SetState::Confirmed)
+        .filter(|s| protect_proposed || s.info.state == SetState::Confirmed)
         .flat_map(|s| s.members.iter().map(String::as_str))
         .collect();
     let mut result = SetProposalResult::default();
@@ -338,16 +375,38 @@ pub fn propose(
         let row = Proposal::deserialize(raw)
             .map_err(anyhow::Error::from)
             .and_then(|p| {
-                check_input(repo, &p.input, &p.roles, &confirmed)?;
+                check_input(repo, &p.input, &p.roles, &protected, protect_proposed)?;
                 if p.reason.trim().is_empty() || !(0.0..=1.0).contains(&p.confidence) {
                     return Err(invalid(
                         "a nonblank reason and confidence in [0,1] are required",
                     ));
                 }
-                Ok(p)
+                let mut verified = BTreeMap::new();
+                if !p.hashes.is_empty() {
+                    for path in &p.input.paths {
+                        let Some(expected) = p.hashes.get(path) else {
+                            return Err(invalid(format!(
+                                "missing content hash for member: {path:?}"
+                            )));
+                        };
+                        let actual = repo.live_hash(path)?;
+                        if actual != *expected {
+                            return Err(invalid(format!(
+                                "file changed since review: {path:?}"
+                            )));
+                        }
+                        verified.insert(path.clone(), actual);
+                    }
+                    for path in p.hashes.keys() {
+                        if !p.input.paths.contains(path) {
+                            return Err(invalid(format!("hash path is not a member: {path:?}")));
+                        }
+                    }
+                }
+                Ok((p, verified))
             });
         match row {
-            Ok(p) => valid.push(p),
+            Ok(pair) => valid.push(pair),
             Err(e) => result.rejected.push(SetRejection {
                 index,
                 error: e.to_string(),
@@ -357,15 +416,18 @@ pub fn propose(
     // A later valid proposal owns overlapping members; invalid proposals must never displace anything.
     let now = timestamp(SystemTime::now());
     let mut taken = HashSet::new();
-    for p in valid.iter_mut().rev() {
+    for (p, verified) in valid.iter_mut().rev() {
         // Borrow canonical paths from the index so the proposals can be moved, not copied.
         p.input
             .paths
             .retain(|path| taken.insert(repo.file(path).expect("validated member").path.as_ref()));
         p.roles.retain(|path, _| p.input.paths.contains(path));
+        verified.retain(|path, _| p.input.paths.contains(path));
     }
-    move_out(c, &taken, None, &now);
-    for p in valid.into_iter().filter(|p| p.input.paths.len() >= 2) {
+    if !protect_proposed {
+        move_out(c, &taken, None, &now);
+    }
+    for (p, mut verified) in valid.into_iter().filter(|(p, _)| p.input.paths.len() >= 2) {
         let set = AssetSet {
             info: SetInfo {
                 id: new_id(c),
@@ -384,7 +446,11 @@ pub fn propose(
             cover: None,
         };
         for path in &set.members {
-            track_member(repo, &mut c.assets, path, false, &now)?;
+            if let Some(hash) = verified.remove(path) {
+                track_member_hash(&mut c.assets, path, false, &now, Some(hash))?;
+            } else {
+                track_member(repo, &mut c.assets, path, false, &now)?;
+            }
         }
         c.sets.insert(set.info.id.clone(), set);
         result.written += 1;

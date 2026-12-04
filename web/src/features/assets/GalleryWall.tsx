@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Copy, FolderInput, FolderOpen, FolderPlus, ListChecks, LoaderCircle, X } from 'lucide-react';
+import { Copy, FolderInput, FolderOpen, FolderPlus, Layers3, ListChecks, LoaderCircle, X } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
 import { useAssetPages, useMeta } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
@@ -29,6 +29,7 @@ import { GallerySelection, matchesGroup, onlyPlans, watchSelectionScope } from '
 import type { OrphanGroups, PathSelection } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
 import { CreateSet } from './CreateSet';
+import type { FolderSetSeed } from './CreateSet';
 import { AddToSet } from './AddToSet';
 import { SetPlate } from './SetPlate';
 import { buildMovePayload } from './taxonomyManage';
@@ -57,7 +58,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   onSelectionActiveChange: (active: boolean) => void;
   onManageAction: (notice: ManageNotice) => void;
 }) {
-  const [setDialog, setSetDialog] = useState<'create' | 'join' | null>(null);
+  const [setDialog, setSetDialog] = useState<'create' | 'join' | { kind: 'folder'; seed: FolderSetSeed } | null>(null);
   const [moveOpenSignal, setMoveOpenSignal] = useState(0);
   const [moving, setMoving] = useState(false);
   const [contextMenu, setContextMenu] = useState<
@@ -83,7 +84,9 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   useLayoutEffect(() => watchSelectionScope(selection, window), [selection]);
   useLayoutEffect(dismissSetMove, [dismissSetMove, revision, selected, clearSelectionSignal]);
   useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
-  useEffect(() => { if (!state.draft) setSetDialog(null); }, [state.draft]);
+  useEffect(() => {
+    if (!state.draft) setSetDialog(current => current === 'create' || current === 'join' ? null : current);
+  }, [state.draft]);
   const lastClearSignal = useRef(clearSelectionSignal);
   useLayoutEffect(() => {
     if (clearSelectionSignal !== lastClearSignal.current) {
@@ -216,8 +219,10 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         },
       ];
     }
-    const { paths } = contextMenu;
+    const { paths, focusPath } = contextMenu;
     const count = paths.length;
+    const focusedAsset = shownByPath.get(focusPath);
+    const canFolderSet = focusPath.includes('/') && !focusedAsset?.set;
     return [
       {
         id: 'move-assets',
@@ -229,6 +234,14 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
           if (selection.moveDraft(contextMenu.draft)) openSelectionMove();
         },
       },
+      ...(canFolderSet ? [{
+        id: 'create-folder-set',
+        label: '從同資料夾建立素材組…',
+        icon: <Layers3 size={15} aria-hidden="true" />,
+        disabled: !canMove,
+        title: readonlyReason ?? undefined,
+        onSelect: () => setSetDialog({ kind: 'folder', seed: { path: focusPath, selectedPaths: paths } }),
+      }] : []),
       {
         id: 'join-set',
         label: count > 1 ? `將 ${number.format(count)} 件加入素材組…` : '加入素材組…',
@@ -245,7 +258,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         onSelect: () => { void copyRelativePaths(paths); },
       },
     ];
-  }, [contextMenu, canMove, onOpenSet, openSelectionMove, readonlyReason, revision, selection, state.draft, state.working]);
+  }, [contextMenu, canMove, onOpenSet, openSelectionMove, readonlyReason, revision, selection, shownByPath, state.draft, state.working]);
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const gap = 16;
@@ -312,7 +325,22 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
       onClose={() => setSetDialog(null)} onCreate={async (title, category) => {
         const snapshot = window.location.hash;
         const set = await selection.create(title, category, revision, api.createSet);
-        if (set) onOpenSet(set.id, snapshot);
+        if (set) {
+          onManageAction({ message: `已建立素材組「${set.title}」（${number.format(set.members.length)} 件）`, undoable: true });
+          onOpenSet(set.id, snapshot);
+        }
+      }} />}
+    {setDialog && typeof setDialog === 'object' && <CreateSet key={setDialog.seed.path} count={setDialog.seed.selectedPaths.length}
+      folder={setDialog.seed} nodes={nodes} maxLeaf={maxLeaf} writable={readonlyReason === null}
+      onClose={() => setSetDialog(null)} onCreate={async (title, category, pickedPaths, previewRevision) => {
+        if (!previewRevision) throw new Error('正在讀取圖錄版本，請稍候再試。');
+        if (!pickedPaths || pickedPaths.length < 2) throw new Error('請至少勾選 2 件素材。');
+        const snapshot = window.location.hash;
+        const { item: set } = await api.createSet({ title, category, paths: pickedPaths }, previewRevision);
+        setSetDialog(null);
+        selection.reset();
+        onManageAction({ message: `已建立素材組「${set.title}」（${number.format(set.members.length)} 件）`, undoable: true });
+        onOpenSet(set.id, snapshot);
       }} />}
     {setDialog === 'join' && state.draft && <AddToSet count={state.draft.paths.size} writable={selectionWritable}
       onClose={() => setSetDialog(null)} onAdd={async id => {

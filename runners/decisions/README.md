@@ -86,6 +86,21 @@ node runners/decisions/judge.mjs apply-sets --results sets-results.jsonl \
 - **標記**：同一主體回答「否」且信心達門檻，或選了不同的實際類別且類別信心達門檻。保留原組名、成員、類別與角色，加入模型意見，信心設為 `0.5`，以 `provider:model` 重送到人工審閱；重送會產生新的組 ID。
 - 其他結果維持原樣。組不存在、已非待確認或 `updated_at` 變更時，會跳過並說明。`apply-sets` 預設只列出計畫；加 `--yes` 才寫入，先建立 `<catalog>.before-judge-sets-<時間>.json`，並在同目錄留下 `judge-sets-applied-<時間>.jsonl`。核准與重送分別寫入，作業期間請勿另行編輯清冊。
 
+## 從候選組自動看圖提案（免費模型優先）
+
+```sh
+node runners/decisions/judge.mjs run-candidates --server http://127.0.0.1:7911 \
+  --repo "$repo" --config "$config" --catalog "$catalog" \
+  --out candidates-results.jsonl --guide presets/rogue-rpg/GUIDE.md
+node runners/decisions/judge.mjs apply-candidates --results candidates-results.jsonl \
+  --repo "$repo" --config "$config" --catalog "$catalog" --threshold 0.8
+```
+
+- `run-candidates` 呼叫 `repograph sets candidates --json` 取得尚未歸組的候選群組，預設**僅使用免費模型**（`model` 以 `:free` 結尾或設定 `"free": true`）；免費模型不可用時不會切到付費模型，而是記錄待重試並以狀態碼 `2` 結束，下次續跑會自動重試。如需允許付費備援可加 `--allow-paid`。
+- 預設每組最多送 **8 張**點陣縮圖（可用 `--max-images N` 調整），像 `White_OWL`（5 張）這類小組會讓模型看到全部縮圖，並在結果 JSONL 與提案理由中明確記錄實際檢視了哪些圖與張數。
+- 「是否為同一主體」與「屬於哪個類別」分開判定：同一主體達門檻（預設 `0.8`）才提案成組，看不清或意見不一致時保留散圖供人工挑選；若類別拿不準，仍會以未分類提出成組建議。
+- `apply-candidates` 預設只預覽，加 `--yes` 才備份清冊並寫入提案；若成員已屬於既有素材組或檔案內容已變動則跳過，重跑不會產生重複提案。
+
 ## 本機 mock
 
 只測內容版次時，不需要專案素材或真實金鑰：在專案根目錄準備好最新的 `target/debug/repograph`，執行 `node --test runners/decisions/judge.test.mjs`。也可用 `REPOGRAPH_BIN` 指定其他建好的執行檔。

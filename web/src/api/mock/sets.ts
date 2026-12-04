@@ -45,7 +45,7 @@ function movePaths(id: string, paths: string[], now: string) {
 }
 
 const warmedSimilar = new Set<string>();
-export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
+export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'createSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
   sets: async ({ state, q } = {}, signal) => {
     await waitForScan(signal);
     const needle = q?.trim().toLowerCase();
@@ -64,13 +64,32 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'createSet
     const matches = similarSetSamples.flatMap(({ path, match, distance }) => {
       const asset = assets.get(path);
       return asset && nodes.has(path) && nodes.has(match) && !setOf(path) && current.members.includes(match)
-        ? [{ ...assetItem(asset, entries.get(path), ready), match, distance }] : [];
+        ? [{ ...assetItem(asset, entries.get(path), ready), source: 'visual' as const, match, distance }] : [];
     });
     if (matches.length && !warmedSimilar.has(id)) {
       warmedSimilar.add(id);
-      return { ready: false, items: [] };
+      return { revision: revision(), ready: false, items: [] };
     }
-    return { ready: true, items: matches.slice(0, limit) };
+    return { revision: revision(), ready: true, items: matches.slice(0, limit) };
+  },
+  setFolder: async (path, signal) => {
+    await waitForScan(signal);
+    if (!assets.has(path) || !nodes.has(path)) missing(path);
+    const slash = path.lastIndexOf('/');
+    const folder = slash === -1 ? '' : path.slice(0, slash);
+    const suggested_title = folder ? folder.slice(folder.lastIndexOf('/') + 1) : '';
+    const ready = hygieneState() === 'ready';
+    const items = [...assets.values()]
+      .filter(file => {
+        const node = nodes.get(file.path);
+        if (!node || node.noise || setOf(file.path)) return false;
+        const fileSlash = file.path.lastIndexOf('/');
+        return (fileSlash === -1 ? '' : file.path.slice(0, fileSlash)) === folder;
+      })
+      .sort((a, b) => a.path.localeCompare(b.path))
+      .map(file => assetItem(file, entries.get(file.path), ready));
+    const subject_folder = Boolean(folder) && items.length >= 2 && items.every(item => /\b(layer|pasted|front|back|left|right|side)\b/i.test(item.name));
+    return { revision: revision(), folder, suggested_title, subject_folder, items };
   },
   createSet: async ({ title, paths, category = null }, match) => {
     const failure = authorize(match);

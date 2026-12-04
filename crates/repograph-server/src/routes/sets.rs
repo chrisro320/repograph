@@ -44,14 +44,29 @@ pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> R
 }
 pub(crate) async fn similar(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
-        let (_, c) = app.catalog(i)?.read()?;
+        let (revision, c) = app.catalog(i)?.read()?;
         Ok(ok(&sets::similar(
             i,
             &i.hygiene.view(),
             &c,
+            &revision,
             &i.fingerprints.view(),
             q.required("id")?,
             q.number("limit", 24)?,
+        )?))
+    })
+    .await
+}
+pub(crate) async fn folder(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    run(app, move |app, i| {
+        let (revision, c) = app.catalog(i)?.read()?;
+        let path = q.path(&i.repo)?;
+        Ok(ok(&sets::folder_preview(
+            i,
+            &i.hygiene.view(),
+            &c,
+            &revision,
+            &path,
         )?))
     })
     .await
