@@ -117,6 +117,8 @@ test('two-stage cleanup on the captured project', async t => {
     assert.equal((await api.refs(map)).type, 'missing');
     assert.ok(!(await api.tree(mapDir, true)).children.some(node => node.path === map || node.path === `${map}.import`));
     assert.ok(!(await api.cleanupPlan()).items.some(item => item.path === map || item.path === dist));
+    assert.equal((await api.meta()).hygiene.state, 'running');
+    t.mock.timers.tick(2000);
     const overview = await api.overview();
     assert.equal(overview.totals.files, baseOverview.totals.files - 3);
     assert.equal(overview.totals.bytes, baseOverview.totals.bytes - size);
@@ -134,6 +136,7 @@ test('two-stage cleanup on the captured project', async t => {
     assert.deepEqual(await api.restoreTrash({ batch_id: batch.id }), { restored: [dist], skipped: [] });
     assert.deepEqual(await api.restoreTrash({ batch_id: batch.id }), { restored: [], skipped: [] });
     assert.deepEqual((await api.trash()).batches[0].restored, [map, dist]);
+    t.mock.timers.tick(2000);
     assert.deepEqual(await api.tree(mapDir, true), baseTree);
     assert.deepEqual(await api.asset(map), data);
     assert.deepEqual(await api.text(`${map}.import`), sidecar);

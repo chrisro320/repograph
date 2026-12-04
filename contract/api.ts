@@ -88,8 +88,10 @@ export interface ReviewField {
   protect_label: string; // display text for field:<id>
 }
 
+/** `state` is "running" also during a background rescan, while endpoints keep serving the previous index (API.md §Scan model). */
 export interface ScanStatus {
   state: JobState;
+  version: number; // completed scans since start; 0 = no index yet (the only time data endpoints wait). Changes → refetch in place
   files: number;
   bytes: number;
   duration_ms: number | null;

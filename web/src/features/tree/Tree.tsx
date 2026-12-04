@@ -4,7 +4,7 @@ import { ArrowRight, ChevronDown, ChevronRight, File, FileAudio, FileCode, FileI
 import type { Ref, TreeNode } from '@contract';
 import { fileUrl } from '../../api';
 import { useRead } from '../../api/hooks';
-import { CodePreview, MediaPreview } from '../../shared/previews';
+import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, VolumeBar } from '../../design/ui';
 import { Failure, RoleLabel } from '../../shared/ui';
@@ -12,7 +12,7 @@ import { RefSection } from '../../shared/RefSection';
 import { bytes, kinds, number } from '../../shared/format';
 import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { href } from '../../routes';
-import { TreeImagePreview } from './TreeImagePreview';
+import { TreeMediaPreview } from './TreeMediaPreview';
 import './tree.css';
 
 const isUnder = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
@@ -178,7 +178,7 @@ function TreeSelection({ path, labels, line, heading, referenceMode, onClose }: 
 function FilePreview({ node, line, heading, referenceMode }: { node: TreeNode; line: number | null; heading: string | null; referenceMode: boolean }) {
   const isText = node.type === 'file' && (node.kind === 'doc' || node.kind === 'code' || node.kind === 'data' || node.kind === 'other');
   const { resource, retry } = useRead('text', isText ? [node.path] : null);
-  const image = useRead('asset', node.type === 'file' && node.kind === 'image' ? [node.path] : null);
+  const media = useRead('asset', node.type === 'file' && !isText ? [node.path] : null);
   const root = useRef<HTMLDivElement>(null);
   const text = resource.state === 'ready' ? resource.data : null;
   const targetLine = line ?? (heading && text ? text.content.split('\n').findIndex(value => {
@@ -189,8 +189,7 @@ function FilePreview({ node, line, heading, referenceMode }: { node: TreeNode; l
   if (node.type === 'dir') return node.has_children ? <Empty title="資料夾內容在左側展開">使用「路徑引用」查看指向資料夾或其內部項目的引用。</Empty>
     : <Empty title="空資料夾">此處沒有檔案，仍可檢視引用。</Empty>;
   return <div ref={root} className="file-preview" tabIndex={-1}>
-    {node.kind === 'image' ? <TreeImagePreview resource={image.resource} retry={image.retry} />
-      : !isText && <MediaPreview path={node.path} kind={node.kind ?? 'other'} />}
+    {!isText && <TreeMediaPreview resource={media.resource} retry={media.retry} />}
     {isText && (resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
       {resource.data.truncated && <p className="inline-note">只顯示檔案的開頭。</p>}
       {resource.data.language === 'markdown' && !referenceMode ? <MarkdownPreview text={resource.data.content} path={node.path} linkHref={treeHref} />

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { FileImage, FileVideo } from 'lucide-react';
-import type { FileKind, TextFile } from '@contract';
+import type { MediaKind, TextFile } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
 import { Empty, Loading } from '../design/ui';
 import './previews.css';
@@ -18,19 +18,15 @@ export function CodePreview({ text, line }: { text: TextFile; line: number | nul
   </span>)}</code></pre>;
 }
 
-type MediaProps = { path: string; w?: number } & (
-  { kind: FileKind; mtime: string } | { kind: Exclude<FileKind, 'image'>; mtime?: never }
-);
-
-export function MediaPreview({ path, kind, w = 640, mtime }: MediaProps) {
+export function MediaPreview({ path, kind, w = 640, mtime }: { path: string; kind: MediaKind; w?: number; mtime: string }) {
   if (kind === 'image') {
     const src = thumbUrl(path, w, mtime);
     return <PreviewImage key={src} path={path} src={src} />;
   }
-  if (kind === 'video') return <video className="media-preview" key={path} controls preload="metadata" src={fileUrl(path)} aria-label={path} />;
-  if (kind === 'audio') return <audio className="audio-preview" key={path} controls preload="metadata" src={fileUrl(path)} aria-label={path} />;
+  if (kind === 'video') return <video className="media-preview" key={path} controls preload="metadata" src={fileUrl(path, mtime)} aria-label={path} />;
+  if (kind === 'audio') return <audio className="audio-preview" key={path} controls preload="metadata" src={fileUrl(path, mtime)} aria-label={path} />;
   if (kind === 'model' && /\.(glb|gltf)$/i.test(path)) {
-    const url = fileUrl(path);
+    const url = fileUrl(path, mtime);
     return <Suspense fallback={<Loading>載入模型檢視器…</Loading>}><ModelPreview key={url} src={url} /></Suspense>;
   }
   return <Empty title="沒有適用的預覽" />;

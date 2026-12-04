@@ -10,11 +10,11 @@ import { readOnlyFlag, scenario } from './scenario';
 const { project } = base;
 const scanMs = 1000;
 const hygieneMs = 2900;
-// A scan may start just after the UI observes a ready index. Let the first batch of
-// data reads time out together, then let a retry await the replacement index.
-let timeoutPending = scenario === 'scanning';
+// Only an initial scan can time out. The scanning scenario shortens that wait for tests.
+let since = Date.now() + (scenario === 'scanning' ? 120 : 0);
+let previousVersion = 0;
+let previousHygiene: Progress | null = null;
 let failHygiene = scenario === 'hygiene-error';
-let since = Date.now() - (timeoutPending ? hygieneMs : 0);
 const elapsed = () => Math.max(0, Date.now() - since);
 declare const __MOCK_READ_ONLY__: boolean;
 const defaultReadOnly = typeof __MOCK_READ_ONLY__ === 'boolean' && __MOCK_READ_ONLY__;
@@ -28,11 +28,12 @@ export function requireWritable() {
 }
 export function hygieneState(): JobState {
   const age = elapsed();
-  if (age < scanMs) return 'pending';
+  if (age < scanMs) return previousHygiene?.state ?? 'pending';
   if (age < hygieneMs) return 'running';
   return failHygiene ? 'error' : 'ready';
 }
 export function progress(): Progress {
+  if (elapsed() < scanMs && previousHygiene) return previousHygiene;
   const state = hygieneState();
   const total = scan.progress.total;
   const fraction = Math.min(1, Math.max(0, (elapsed() - scanMs) / (hygieneMs - scanMs)));
@@ -42,19 +43,25 @@ export function progress(): Progress {
 export function meta(signal?: AbortSignal): Meta {
   signal?.throwIfAborted();
   const ready = elapsed() >= scanMs;
+  const completed = previousVersion + Number(ready);
   const root = nodes.get('')!;
   return {
     ...paths, ...configuredMeta, version: '0.1.0', repo_name: project.name, read_only: readOnly,
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: true,
-    scan: { state: ready ? 'ready' : 'running', files: Math.floor(Math.min(1, elapsed() / scanMs) * root.files!),
-      bytes: Math.floor(Math.min(1, elapsed() / scanMs) * root.size), duration_ms: ready ? scanMs : null, error: null },
+    scan: { state: ready ? 'ready' : 'running', version: completed, files: completed ? root.files! : 0,
+      bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, error: null },
     hygiene: progress(), git_available: true,
   };
 }
-export async function rescan() {
-  timeoutPending = false;
+function beginScan(completed: boolean) {
+  previousHygiene = progress();
+  if (elapsed() >= scanMs) previousVersion++;
   failHygiene = false;
-  since = Date.now();
+  since = Date.now() - (completed ? scanMs : 0);
+}
+export function scanAfterMove() { beginScan(true); }
+export async function rescan() {
+  beginScan(false);
   return meta();
 }
 
@@ -75,12 +82,9 @@ export function delay(ms: number, signal?: AbortSignal) {
 
 export async function waitForScan(signal?: AbortSignal) {
   signal?.throwIfAborted();
-  if (timeoutPending) {
-    await delay(120, signal);
-    if (timeoutPending) {
-      timeoutPending = false;
-      since = Date.now();
-    }
+  if (previousVersion) return;
+  if (Date.now() < since) {
+    await delay(since - Date.now(), signal);
     throw new RequestError(503, 'scanning', '專案仍在掃描，請稍後重試。');
   }
   for (let remaining = scanMs - elapsed(); remaining > 0; remaining = scanMs - elapsed()) {

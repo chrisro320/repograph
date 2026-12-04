@@ -92,7 +92,7 @@ export interface Client extends ReadTransport {
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;
-  fileUrl(path: string): string;
+  fileUrl(path: string, version?: string | number): string;
   /** Raw bytes of a repository file, for client-side rendering (e.g. model thumbnails). */
   fileBlob(path: string, signal?: AbortSignal): Promise<Blob>;
   thumbUrl(path: string, w: number, mtime: string): string;

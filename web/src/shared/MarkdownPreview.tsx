@@ -4,6 +4,7 @@ import type { Root } from 'mdast';
 import remarkGfm from 'remark-gfm';
 import type { Ref } from '@contract';
 import { fileUrl } from '../api';
+import { useScanVersion } from '../api/hooks';
 import './previews.css';
 
 const externalUrl = /^(?:\/\/|[a-z][a-z0-9+.-]*:)/i;
@@ -40,6 +41,7 @@ interface MarkdownProps {
 }
 
 export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkHref, annotations }: MarkdownProps) {
+  const version = useScanVersion();
   const plugins = annotations ? [remarkGfm, annotations.plugin] : [remarkGfm];
   return <div className="markdown">
     <Markdown skipHtml remarkPlugins={plugins} remarkRehypeOptions={{ footnoteLabel: '註腳', footnoteBackLabel: '返回註記' }} components={{
@@ -55,7 +57,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkH
       img: ({ node, src, alt, title }) => {
         const ref = annotations?.referenceOf(node);
         const resolved = typeof src === 'string' && resolveRelative(src, path, ref);
-        return resolved && !resolved.directory && !ref?.broken ? <img src={fileUrl(resolved.path)} alt={alt ?? ''} title={title} loading="lazy" /> : <span>{alt}</span>;
+        return resolved && !resolved.directory && !ref?.broken ? <img src={fileUrl(resolved.path, version)} alt={alt ?? ''} title={title} loading="lazy" /> : <span>{alt}</span>;
       },
     }}>{text}</Markdown>
   </div>;

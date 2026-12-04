@@ -79,7 +79,7 @@ export const api: Client = {
   gitLog: (query, signal) => read('git/log', query, signal),
   gitCommit: (sha, signal) => read('git/commit', { sha }, signal),
   gitDiff: (path, rev = 'WORKTREE', signal) => read('git/diff', { path, rev }, signal),
-  fileUrl: path => url('file', { path }),
+  fileUrl: (path, v) => url('file', { path, v }),
   fileBlob: async (path, signal) => {
     const response = await fetch(url('file', { path }), { signal, redirect: 'error' });
     if (!response.ok) throw new RequestError(response.status, 'internal', `${response.status} ${response.statusText}`);

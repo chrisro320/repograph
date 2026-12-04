@@ -44,8 +44,7 @@ export class CleanupSession {
   }
 }
 
-// A rescan can unmount the entire view before a write resolves. Keep only this session's
-// in-flight lock and last receipt per repo, never a request to replay on remount.
+// Navigation may unmount the view during a write. Keep its lock and last receipt, never a request to replay.
 const sessions = new Map<string, CleanupSession>();
 export function sessionFor(repo: string) {
   let session = sessions.get(repo);

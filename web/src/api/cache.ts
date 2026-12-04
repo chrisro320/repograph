@@ -53,13 +53,13 @@ export function createApiState(transport: Client) {
       const observers = affected.flatMap(query => query.observers);
       for (const query of affected) {
         const name = query.queryKey[0];
-        const keep = query.getObserversCount() && scope !== 'scan' && name !== 'assetPages' && name !== 'planned' &&
-          name !== 'cleanupPlan' && name !== 'trash' && !(name === 'setSimilar' && scope === 'catalog');
+        const keep = query.getObserversCount() && name !== 'cleanupPlan' && name !== 'trash' &&
+          (scope !== 'catalog' || (name !== 'assetPages' && name !== 'planned' && name !== 'setSimilar'));
         const { data, dataUpdatedAt } = query.state;
         queries.remove(query);
         if (keep && data !== undefined) {
-          // Retain partial hygiene and complete review/revision pairs during same-scan refresh,
-          // never old offsets. Mark the seed stale even for normally immutable reads.
+          // Keep mounted views visible. Infinite queries rebuild their loaded chain
+          // from the first page; never append a new page to the retired generation.
           cache.setQueryData(query.queryKey, data, { updatedAt: dataUpdatedAt });
           void cache.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' });
         }
@@ -104,15 +104,10 @@ export function createApiState(transport: Client) {
     gitDiff: ([path, rev], signal) => transport.gitDiff(path, rev, signal),
   };
 
-  function readSnapshot<M extends ReadMethod>(name: M, args: ReadArgs<M>, signal: AbortSignal) {
-    if (!scan.moveMeta) return readers[name](args, signal);
-    return scan.moveMeta.then(() => { signal.throwIfAborted(); return readers[name](args, signal); });
-  }
-
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
       name === 'setSimilar' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE'));
-    return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readSnapshot(name, args, signal),
+    return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
       staleTime: live ? 0 : dependencies[name]?.catalog ? 15_000 : Infinity };
   }
 
@@ -187,7 +182,6 @@ export function createApiState(transport: Client) {
       return list.revision;
     }
     checkScan();
-    if (scan.moveMeta) { await scan.moveMeta; checkScan(); }
     await sampleRevision();
     const paths = new Set<string>();
     const items: T[] = [];
@@ -215,7 +209,7 @@ export function createApiState(transport: Client) {
     review,
     pages: (query: AssetQuery) => new InfiniteQueryObserver(cache, {
       queryKey: ['assetPages', query], initialPageParam: query.offset ?? 0,
-      queryFn: ({ pageParam, signal }) => readSnapshot('assets', [{ ...query, offset: pageParam }], signal),
+      queryFn: ({ pageParam, signal }) => readers.assets([{ ...query, offset: pageParam }], signal),
       getNextPageParam: (last: AssetPage) => {
         const next = last.offset + last.items.length;
         return last.items.length && next < last.total ? next : undefined;
@@ -234,7 +228,7 @@ export function createApiState(transport: Client) {
       asset: async (path: string, signal?: AbortSignal) => {
         const current = signal ? AbortSignal.any([signal, detailEpoch.signal]) : detailEpoch.signal;
         current.throwIfAborted();
-        const asset = await readSnapshot('asset', [path], current);
+        const asset = await transport.asset(path, current);
         current.throwIfAborted();
         return asset;
       },
@@ -255,12 +249,12 @@ export function createApiState(transport: Client) {
       refreshCatalog: () => invalidate('catalog'),
       applyCleanup: async (input: Parameters<Client['applyCleanup']>[0]) => {
         const result = await transport.applyCleanup(input);
-        scan.filesChanged();
+        await scan.filesChanged();
         return result;
       },
       restoreTrash: async (input: Parameters<Client['restoreTrash']>[0]) => {
         const result = await transport.restoreTrash(input);
-        scan.filesChanged();
+        await scan.filesChanged();
         return result;
       },
       purgeTrash: async (input: Parameters<Client['purgeTrash']>[0]) => {
@@ -268,7 +262,10 @@ export function createApiState(transport: Client) {
         invalidate('trash');
         return result;
       },
-      fileUrl: transport.fileUrl, blobUrl: transport.blobUrl, fileBlob: transport.fileBlob,
+      // Embedded file links without an indexed mtime (e.g. Markdown images)
+      // must also change URL when their source may have changed.
+      fileUrl: (path: string, version?: string | number) => transport.fileUrl(path, version ?? scan.getSnapshot().meta?.scan.version),
+      blobUrl: transport.blobUrl, fileBlob: transport.fileBlob,
       thumbUrl: (path: string, width: number, mtime: string) => {
         if (!mtime) throw new TypeError('縮圖缺少檔案版本。');
         return transport.thumbUrl(path, width, mtime);

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { AssetDetail, AssetItem, AssetMeta, AssetPage, DocList, Hygiene, JobState, Meta, Overview, PlannedList } from '@contract';
 import { createApiState } from '../src/api/cache';
 import { RequestError } from '../src/api/client';
@@ -18,10 +21,10 @@ function requests<T>() {
   } };
 }
 
-function meta(scan: JobState, hygiene: JobState): Meta {
+function meta(scan: JobState, hygiene: JobState, version = scan === 'ready' ? 1 : 0): Meta {
   return { version: '1', repo_root: '/project', repo_name: 'project', read_only: false, config_source: 'inferred',
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: false, packs: [], review_fields: [], reference_patterns: [],
-    scan: { state: scan, files: 0, bytes: 0, duration_ms: null, error: null },
+    scan: { state: scan, version, files: 0, bytes: 0, duration_ms: null, error: null },
     hygiene: { state: hygiene, done: 0, total: 1, error: hygiene === 'error' ? '無法雜湊' : null } };
 }
 function item(path: string): AssetItem {
@@ -122,15 +125,16 @@ test('doc conflict reloads the displayed revision and suggestion without replayi
 });
 
 for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'rescan'] as const) {
-  test(`${change} discards the page chain and ignores late offsets`, async t => {
-    let revision = 'old', job: JobState = 'running';
+  test(`${change} rebuilds the page chain and ignores late offsets`, async t => {
+    let revision = 'old', job: JobState = 'running', version = 1;
+    const keep = change === 'rescan' || change === 'hygiene';
     const pages = requests<AssetPage>(), offsets: number[] = [];
     const state = createApiState({ ...http,
       assets: (query, signal) => { offsets.push(query?.offset ?? 0); return pages.send(signal); },
       planned: async () => ({ revision, items: [] }), deletePlan: async () => {
         if (change === 'conflict') throw new RequestError(409, 'conflict', '衝突');
         return { revision };
-      }, meta: async () => meta('ready', job), rescan: async () => meta('running', 'pending'),
+      }, meta: async () => meta('ready', job, version),
     });
     t.after(state.scan.subscribe(() => {}));
     await settle(); await state.api.planned();
@@ -150,23 +154,29 @@ for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'resc
       case 'conflict': await assert.rejects(state.api.deletePlan('p', 'old'), { status: 409 }); break;
       case 'external revision': await state.api.planned(); break;
       case 'hygiene': job = 'ready'; state.scan.refresh(); break;
-      case 'rescan': state.scan.rescan(); break;
+      case 'rescan': version++; state.scan.refresh(); break;
     }
     await settle();
     assert.ok(pages.calls[2].signal.aborted);
-    assert.equal(wall.getCurrentResult().data, undefined);
+    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), keep ? ['old A', 'old B'] : undefined);
     assert.deepEqual(offsets, [0, 1, 2, 0]);
-    pages.calls[3].resolve(page(0, 'new A', 2)); await settle();
+    const total = keep ? 3 : 2;
+    pages.calls[3].resolve(page(0, 'new A', total)); await settle();
+    if (keep) {
+      assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['old A', 'old B']);
+      pages.calls[4].resolve(page(1, 'new B', total)); await settle();
+    }
     pages.calls[2].resolve(page(2, 'late old C', 3)); await settle();
-    assert.deepEqual(other.getCurrentResult().data?.items.map(a => a.path), ['new A']);
+    const loaded = keep ? ['new A', 'new B'] : ['new A'];
+    assert.deepEqual(other.getCurrentResult().data?.items.map(a => a.path), loaded);
     void other.fetchNextPage({ cancelRefetch: false });
-    pages.calls[4].reject(new Error('未能載入下一頁')); await settle();
+    pages.calls.at(-1)!.reject(new Error('未能載入下一頁')); await settle();
     assert.ok(wall.getCurrentResult().isFetchNextPageError);
-    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['new A']);
+    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), loaded);
     void wall.fetchNextPage({ cancelRefetch: false });
-    pages.calls[5].resolve(page(1, 'new B', 2)); await settle();
-    assert.deepEqual(offsets, [0, 1, 2, 0, 1, 1]);
-    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['new A', 'new B']);
+    pages.calls.at(-1)!.resolve(page(loaded.length, 'last', total)); await settle();
+    assert.deepEqual(offsets, [0, 1, 2, 0, ...(keep ? [1] : []), loaded.length, loaded.length]);
+    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), [...loaded, 'last']);
     assert.equal(wall.getCurrentResult().hasNextPage, false);
   });
 }
@@ -223,7 +233,7 @@ test('only the last reader aborts an overlapping GET, including the planned GET 
   assert.equal(state.read('planned', []).getCurrentResult().data, undefined);
 });
 
-test('one one-second meta poll is shared, does not overlap, retries failures and stops on settlement or last leave', async t => {
+test('meta polling shares one request, retries, slows down after settlement and stops on last leave', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const polls = requests<Meta>();
   const { scan } = createApiState({ ...http, meta: polls.send });
@@ -237,24 +247,22 @@ test('one one-second meta poll is shared, does not overlap, retries failures and
   t.mock.timers.tick(1000); polls.calls[2].resolve(meta('ready', 'running')); await settle();
   assert.equal(scan.getSnapshot().error, null);
   t.mock.timers.tick(1000); polls.calls[3].resolve(meta('ready', 'error')); await settle();
-  t.mock.timers.tick(5000); assert.equal(polls.calls.length, 4);
-  scan.refresh(); first(); assert.equal(polls.calls[4].signal.aborted, false);
+  t.mock.timers.tick(1999); assert.equal(polls.calls.length, 4);
+  t.mock.timers.tick(1); assert.equal(polls.calls.length, 5);
+  first(); assert.equal(polls.calls[4].signal.aborted, false);
   second(); assert.ok(polls.calls[4].signal.aborted);
   polls.calls[4].resolve(meta('running', 'pending')); await settle();
   t.mock.timers.tick(5000); assert.equal(polls.calls.length, 5);
   assert.equal(scan.getSnapshot().meta?.hygiene.state, 'error');
 });
 
-test('rescan atomically publishes the returned meta and generation, cancels overlapping Search reads and recovers 503s', async t => {
+test('manual and unseen external scans refetch mounted readers once per published version, in place', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const polls = requests<Meta>(), docs = requests<DocList>(), assets = requests<AssetPage>();
   const post = Promise.withResolvers<Meta>(); let posts = 0;
   const state = createApiState({ ...http, meta: polls.send, rescan: () => { posts++; return post.promise; },
     docs: docs.send, assets: (_query, signal) => assets.send(signal) });
-  const publications: Array<[number, Meta | null]> = [];
-  t.after(state.scan.subscribe(() => {
-    const { generation, meta } = state.scan.getSnapshot(); publications.push([generation, meta]);
-  }));
+  t.after(state.scan.subscribe(() => {}));
   polls.calls[0].resolve(meta('ready', 'ready')); await settle();
   const searchDocs = state.read('docs', []), searchAssets = state.read('assets', [{ q: 'ui', limit: 8 }]);
   t.after(searchDocs.subscribe(() => {})); t.after(searchAssets.subscribe(() => {}));
@@ -263,19 +271,45 @@ test('rescan atomically publishes the returned meta and generation, cancels over
   void searchDocs.refetch(); void searchAssets.refetch(); state.scan.refresh();
   state.scan.rescan(); state.scan.rescan();
   assert.equal(posts, 1); assert.ok(state.scan.getSnapshot().rescanning); assert.ok(polls.calls[1].signal.aborted);
-  const returned = meta('running', 'pending'); post.resolve(returned); await settle();
-  assert.deepEqual(publications.filter(([generation]) => generation === 1), [[1, returned]]);
+  const returned = meta('running', 'ready', 1); post.resolve(returned); await settle();
+  assert.equal(state.scan.getSnapshot().meta, returned);
   assert.equal(state.scan.getSnapshot().rescanning, false);
-  assert.ok(docs.calls[1].signal.aborted); assert.ok(assets.calls[1].signal.aborted);
-  assert.equal(searchDocs.getCurrentResult().data, undefined); assert.equal(searchAssets.getCurrentResult().data, undefined);
-  polls.calls[1].resolve(meta('ready', 'ready')); assets.calls[1].resolve(page(0, 'late')); docs.calls[1].resolve({ docs: [] });
-  await settle(); assert.equal(state.scan.getSnapshot().meta, returned); assert.equal(searchAssets.getCurrentResult().data, undefined);
-  for (const call of [docs.calls[2], assets.calls[2]]) call.reject(new RequestError(503, 'scanning', '掃描中'));
-  await settle(); assert.ok(searchAssets.getCurrentResult().isError);
-  t.mock.timers.tick(1000); polls.calls[2].resolve(meta('ready', 'ready')); await settle();
-  docs.calls[3].resolve({ docs: [] }); assets.calls[3].resolve(page(0, 'new')); await settle();
-  assert.ok(searchDocs.getCurrentResult().isSuccess); assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'new');
-  assert.equal(state.scan.getSnapshot().generation, 1);
+  assert.ok(!docs.calls[1].signal.aborted && !assets.calls[1].signal.aborted);
+  const old = searchAssets.getCurrentResult().data;
+  assert.equal(old?.items[0].path, 'old');
+  polls.calls[1].resolve(meta('ready', 'ready', 99)); await settle();
+  assert.equal(state.scan.getSnapshot().meta, returned, 'a late GET cannot undo the POST');
+  t.mock.timers.tick(1000); polls.calls[2].resolve(meta('ready', 'ready', 2)); await settle();
+  assert.ok(docs.calls[1].signal.aborted && assets.calls[1].signal.aborted);
+  assert.equal(searchAssets.getCurrentResult().data, old);
+  docs.calls[2].resolve({ docs: [] }); assets.calls[2].resolve(page(0, 'new'));
+  docs.calls[1].resolve({ docs: [] }); assets.calls[1].resolve(page(0, 'late')); await settle();
+  assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'new');
+  t.mock.timers.tick(2000); polls.calls[3].resolve(meta('ready', 'ready', 2)); await settle();
+  assert.equal(docs.calls.length, 3); assert.equal(assets.calls.length, 3);
+  // Complete scans between polls, with identical files, bytes, duration and state.
+  t.mock.timers.tick(2000); polls.calls[4].resolve(meta('ready', 'ready', 4)); await settle();
+  assert.equal(docs.calls.length, 4); assert.equal(assets.calls.length, 4);
+  assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'new');
+  docs.calls[3].resolve({ docs: [] }); assets.calls[3].resolve(page(0, 'external')); await settle();
+  assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'external');
+});
+
+test('the index loader is only rendered before the first published version', async () => {
+  // Register the Node CSS loader before importing the UI components.
+  const css = registerHooks({ load(url, context, next) {
+    return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
+  } });
+  try {
+    const { ScanContent, ScanIndicator } = await import('../src/app/Scan');
+    const pane = (meta: Meta) => renderToStaticMarkup(createElement(ScanContent,
+      { meta, refresh() {}, rescan() {}, error: null, title: '文件閱覽', index: '04', children: '目前閱讀中的文件' }));
+    assert.match(pane(meta('running', 'pending', 0)), /正在建立專案索引/);
+    for (const state of ['running', 'ready', 'error'] as const) {
+      assert.equal(pane(meta(state, 'ready', 1)), '目前閱讀中的文件');
+    }
+    assert.match(renderToStaticMarkup(createElement(ScanIndicator, { meta: meta('running', 'ready', 1) })), /偵測到變更，更新中…/);
+  } finally { css.deregister(); }
 });
 
 test('hygiene transitions retain partial findings, refresh ordinary assets, and publish a terminal job error', async t => {
@@ -301,14 +335,14 @@ test('a failed rescan exposes its own error without committing a generation; ret
   const error = new Error('無法重新掃描'); let fail = true;
   const state = createApiState({ ...http, meta: async () => meta('ready', 'ready'), rescan: async () => {
     if (fail) throw error;
-    return meta('running', 'pending');
+    return meta('running', 'ready', 1);
   } });
   t.after(state.scan.subscribe(() => {})); await settle();
   const previous = state.scan.getSnapshot().meta;
   state.scan.rescan(); await settle();
-  assert.deepEqual(state.scan.getSnapshot(), { meta: previous, generation: 0, rescanning: false, error: null, rescanError: error });
+  assert.deepEqual(state.scan.getSnapshot(), { meta: previous, rescanning: false, error: null, rescanError: error });
   fail = false; state.scan.rescan(); assert.equal(state.scan.getSnapshot().rescanError, null); await settle();
-  assert.equal(state.scan.getSnapshot().generation, 1);
+  assert.equal(state.scan.getSnapshot().meta?.scan.version, 1);
 });
 
 test('HTTP reads carry AbortSignal after omitted optional arguments, not in the URL', async t => {

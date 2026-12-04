@@ -1,3 +1,4 @@
+mod watcher;
 use crate::error::{Fault, ok};
 use anyhow::Result;
 use axum::{http::StatusCode, response::Response};
@@ -16,13 +17,14 @@ use serde::Serialize;
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
 #[derive(Clone, Serialize)]
 struct ScanStatus {
     state: JobState,
+    version: u64,
     files: usize,
     bytes: u64,
     duration_ms: Option<u128>,
@@ -45,6 +47,7 @@ struct Phase {
     status: ScanStatus,
     index: Option<Arc<Generation>>,
     pending: bool,
+    started: Instant,
     completed: u64,
 }
 #[derive(Clone)]
@@ -67,6 +70,7 @@ pub(crate) struct Inner {
     pub(crate) judge: crate::judge::Judge,
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
+    watcher: OnceLock<notify::RecommendedWatcher>,
 }
 #[derive(Serialize)]
 struct Customization {
@@ -111,9 +115,11 @@ impl App {
         let (scan, _) = watch::channel(Phase {
             index: None,
             pending: false,
+            started: Instant::now(),
             completed: 0,
             status: ScanStatus {
                 state: JobState::Pending,
+                version: 0,
                 files: 0,
                 bytes: 0,
                 duration_ms: None,
@@ -142,6 +148,7 @@ impl App {
             port,
             read_only,
             scan,
+            watcher: OnceLock::new(),
         })))
     }
 
@@ -176,17 +183,28 @@ impl App {
         let _ = rx.wait_for(|p| p.completed >= generation).await;
     }
     pub(crate) fn start_scan(&self, initial: Option<Settings>) -> u64 {
+        self.scan_after(Instant::now(), initial)
+    }
+
+    fn scan_after(&self, change: Instant, initial: Option<Settings>) -> u64 {
         let mut generation = 0;
         let mut launch = false;
-        self.0.scan.send_modify(|phase| {
-            generation = phase.completed + 1 + u64::from(phase.status.state == JobState::Running);
-            if phase.status.state == JobState::Running {
-                phase.pending = true;
-            } else {
-                phase.status.state = JobState::Running;
-                phase.status.error = None;
-                launch = true;
+        self.0.scan.send_if_modified(|phase| {
+            let running = phase.status.state == JobState::Running;
+            generation = phase.completed + u64::from(running);
+            // A manual scan or queued follow-up may already cover this debounced event.
+            if change < phase.started {
+                return false;
             }
+            generation += 1;
+            if running {
+                return !std::mem::replace(&mut phase.pending, true);
+            }
+            phase.started = Instant::now();
+            phase.status.state = JobState::Running;
+            phase.status.error = None;
+            launch = true;
+            true
         });
         if !launch {
             return generation;
@@ -195,32 +213,43 @@ impl App {
         tokio::spawn(async move {
             let mut initial = initial;
             loop {
-                let _gate = app.0.taxonomy_gate.read().await;
+                let base = app.0.scan.borrow().index.clone();
                 let started = Instant::now();
                 let worker = app.clone();
                 let cfg = initial.take();
-                let result = tokio::task::spawn_blocking(move || -> Result<Generation> {
+                let result = tokio::task::spawn_blocking(move || {
                     let cfg = match cfg {
-                        Some(s) => s,
+                        Some(s) => {
+                            worker.watch_files(&s.config.scan);
+                            s
+                        }
                         None => worker.cleanup_settings_for_scan()?,
                     };
-                    let index = Index::build(worker.0.root.clone(), cfg)?;
+                    Index::build(worker.0.root.clone(), cfg)
+                })
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|r| r);
+                // Never hold the edit gate for the walk. If a taxonomy edit published
+                // during it, rebuild from that config rather than undoing the edit.
+                let _gate = app.0.taxonomy_gate.read().await;
+                if base.is_some_and(|old| !Arc::ptr_eq(&old, &app.current_index())) {
+                    continue;
+                }
+                let result = result.and_then(|index| -> Result<Generation> {
                     let hygiene = HygieneJob::start(index.repo.clone(), index.refs.clone())?;
                     let customization = Customization::from_settings(&index.repo.settings);
-                    let fingerprints = worker
+                    let fingerprints = app
                         .0
                         .fingerprinter
-                        .start(index.repo.clone(), worker.0.cache_dir.clone());
+                        .start(index.repo.clone(), app.0.cache_dir.clone());
                     Ok(Generation {
                         index,
                         hygiene: Arc::new(hygiene),
                         fingerprints: Arc::new(fingerprints),
                         customization: Arc::new(customization),
                     })
-                })
-                .await
-                .map_err(anyhow::Error::from)
-                .and_then(|r| r);
+                });
                 let mut retired = None;
                 let mut again = false;
                 app.0.scan.send_modify(|p| {
@@ -228,6 +257,7 @@ impl App {
                     p.status.duration_ms = Some(started.elapsed().as_millis());
                     match result {
                         Ok(idx) => {
+                            p.status.version += 1;
                             p.status.files = idx.repo.files.len();
                             p.status.bytes = idx.repo.dirs[""].bytes;
                             p.status.error = None;
@@ -241,6 +271,7 @@ impl App {
                     }
                     again = std::mem::take(&mut p.pending);
                     if again {
+                        p.started = Instant::now();
                         p.status.state = JobState::Running;
                         p.status.error = None;
                     }

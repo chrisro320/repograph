@@ -37,12 +37,12 @@ for (const change of ['scan', 'completed scan', 'hygiene', 'catalog write', 'ext
   test(`${change} across the visible 120 boundary cannot submit a stale selection, even if the old GET completes`, async t => {
     const stale = Promise.withResolvers<AssetPage>(), offsets: number[] = [];
     const controller = new AbortController(); let revision = 'before', scan: JobState = 'ready', hygiene: JobState = 'running';
-    let inFlight: AbortSignal | undefined, submissions = 0, files = 121;
+    let inFlight: AbortSignal | undefined, submissions = 0, version = 1;
     const state = createApiState({ ...http,
       meta: async (): Promise<Meta> => ({ version: '1', repo_name: 'test', repo_root: '/test', read_only: false,
         catalog_path: '/catalog', config_path: null, config_source: 'inferred', cache_dir: '/cache', catalog_writable: true,
         taxonomy_editable: false, judge: false,
-        git_available: false, scan: { state: scan, files, bytes: 121, duration_ms: null, error: null },
+        git_available: false, scan: { state: scan, version, files: 121, bytes: 121, duration_ms: null, error: null },
         hygiene: { state: hygiene, done: 0, total: 121, error: null } }),
       planned: async () => ({ revision, items: [] }),
       deletePlan: async () => ({ revision: revision = 'after' }),
@@ -55,22 +55,23 @@ for (const change of ['scan', 'completed scan', 'hygiene', 'catalog write', 'ext
     });
     t.after(state.scan.subscribe(() => {})); await settle();
     const attempt = state.api.collectAssetPaths(query, controller.signal).then(paths => state.api.patchAssets({ paths, patch: { cleanup: 'to_clean' } }));
-    const rejected = assert.rejects(attempt, change === 'external catalog' ? /圖錄已變更/ : { name: 'AbortError' });
+    const rejected = assert.rejects(attempt, change === 'external catalog' ? /圖錄已變更/ :
+      change === 'scan' ? /正在重新建立索引/ : { name: 'AbortError' });
     await settle(); assert.deepEqual(offsets, [0, 120]);
     switch (change) {
       case 'catalog write': await state.api.deletePlan('obsolete'); break;
       case 'external catalog': revision = 'after'; break;
       case 'scan': scan = 'running'; state.scan.refresh(); break;
-      case 'completed scan': files++; state.scan.refresh(); break;
+      case 'completed scan': version++; state.scan.refresh(); break;
       case 'hygiene': hygiene = 'ready'; state.scan.refresh(); break;
       case 'caller leaves': controller.abort(); break;
     }
     await settle();
-    assert.ok(inFlight); assert.equal(inFlight.aborted, change !== 'external catalog');
+    assert.ok(inFlight); assert.equal(inFlight.aborted, change !== 'external catalog' && change !== 'scan');
     stale.resolve({ offset: 120, total: 121, items: items.slice(120, 121) });
     await rejected;
     assert.equal(submissions, 0); assert.deepEqual(offsets, [0, 120]);
-    if (change === 'scan' || change === 'completed scan') assert.equal(state.scan.getSnapshot().generation, 1);
+    assert.equal(state.scan.getSnapshot().meta?.scan.version, change === 'completed scan' ? 2 : 1);
   });
 }
 

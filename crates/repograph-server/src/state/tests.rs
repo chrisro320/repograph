@@ -23,6 +23,7 @@ fn failed_refresh_serves_last_good_generation() {
                 .await
                 .unwrap();
             assert!(Arc::ptr_eq(&original, &app.index().await.unwrap()));
+            assert_eq!(app.phase().status.version, 1);
         });
 }
 #[test]
@@ -48,6 +49,8 @@ fn rescan_burst_records_one_followup() {
             .unwrap();
             let p = app.phase();
             assert!(!p.pending && p.index.is_some());
+            assert_eq!(p.completed, 2);
+            assert_eq!(p.status.version, 1, "a failed follow-up did not publish");
         });
 }
 #[test]

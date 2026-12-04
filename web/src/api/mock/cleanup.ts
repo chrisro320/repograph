@@ -5,7 +5,7 @@ import { candidate } from './assetFacts';
 import { cleanupSample as sample } from '../../../mock/scenarios';
 import { entries } from './catalog';
 import { missing, nodes, originalNodes, setFileSource, sourceOf } from './files';
-import { requireWritable, waitForScan } from './jobs';
+import { requireWritable, scanAfterMove, waitForScan } from './jobs';
 import { comparePath } from './order';
 import { cleanupRace, scenario } from './scenario';
 
@@ -85,6 +85,7 @@ export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'tras
         else accepted.push(current);
       }
     }
+    scanAfterMove();
     if (!accepted.length) return { batch: null, skipped };
     const now = new Date().toISOString();
     const prefix = `tr-${now.slice(0, 10).replaceAll('-', '')}-${now.slice(11, 19).replaceAll(':', '')}-`;
@@ -117,6 +118,7 @@ export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'tras
         result.restored.push(path);
       }
     }
+    scanAfterMove();
     return result;
   },
   purgeTrash: async ({ batch_id, confirm }) => {

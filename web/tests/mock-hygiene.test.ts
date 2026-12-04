@@ -37,9 +37,12 @@ test('failed hashing retains partial lists and headlines; a read-only rescan rec
   const restarted = await api.rescan();
   assert.equal(restarted.read_only, true);
   assert.equal(restarted.scan.state, 'running');
-  assert.equal(restarted.hygiene.state, 'pending');
+  assert.equal(restarted.scan.version, 1);
+  assert.deepEqual(restarted.hygiene, failed.progress);
+  assert.deepEqual((await api.hygiene()).progress, failed.progress);
   t.mock.timers.tick(1100);
   assert.equal((await api.hygiene()).state, 'running');
+  assert.equal((await api.meta()).scan.version, 2);
   t.mock.timers.tick(2000);
   const ready = await api.hygiene();
   assert.deepEqual(ready.progress, { state: 'ready', done: 885, total: 885, error: null });

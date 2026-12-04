@@ -55,7 +55,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   const [setDialog, setSetDialog] = useState<'create' | 'join' | null>(null);
   const [moveOpenSignal, setMoveOpenSignal] = useState(0);
   const [moving, setMoving] = useState(false);
-  const { generation, meta, refresh } = useMeta();
+  const { refresh } = useMeta();
   const [selection] = useState(() => new GallerySelection(api, () => window.location.hash));
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
   const selectingFiles = !!state.draft && query.sets === 'collapse' && !onlyPlans(query);
@@ -67,8 +67,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   const shown = useMemo(() => selectingFiles
     ? orphanClass ? files.filter(item => matchesGroup(item.path, orphanClass, orphanGroups)) : files
     : collapsedShown, [selectingFiles, files, orphanClass, orphanGroups, collapsedShown]);
-  const hygieneState = query.ref?.length ? meta?.hygiene.state : null;
-  useLayoutEffect(() => watchSelectionScope(selection, window), [selection, generation, hygieneState]);
+  useLayoutEffect(() => watchSelectionScope(selection, window), [selection]);
   useLayoutEffect(() => selection.observeRevision(revision), [selection, revision, state.working]);
   useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
   useEffect(() => { if (!state.draft) setSetDialog(null); }, [state.draft]);

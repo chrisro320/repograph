@@ -73,8 +73,12 @@ export function useAssetPages(query: AssetQuery | null): AssetPages {
 }
 
 export function useMeta() {
-  const { meta, error, generation } = useSyncExternalStore(state.scan.subscribe, state.scan.getSnapshot);
-  return { meta, error, generation, refresh: state.scan.refresh };
+  const { meta, error } = useSyncExternalStore(state.scan.subscribe, state.scan.getSnapshot);
+  return { meta, error, refresh: state.scan.refresh };
+}
+
+export function useScanVersion() {
+  return useSyncExternalStore(state.scan.subscribe, () => state.scan.getSnapshot().meta?.scan.version ?? 0, () => 0);
 }
 
 export function useRescan() {

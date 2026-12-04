@@ -116,17 +116,22 @@ export function Assets({ meta, params, review: ReviewDrawer }: { meta: Meta; par
   const hygiene = useRead('hygiene', showOrphans ? [] : null);
   const report = hygiene.resource.state === 'ready' ? hygiene.resource.data : null;
   const orphanEntries = report?.state === 'ready' ? report.orphans : undefined;
+  const previousOrphans = useRef<typeof orphanEntries>(undefined);
+  useEffect(() => { if (orphanEntries) previousOrphans.current = orphanEntries; }, [orphanEntries]);
+  // A new hygiene job starts after every swap. Keep a mounted filtered wall
+  // until the replacement classifications are available.
+  const entries = orphanEntries ?? previousOrphans.current;
   const orphans = useMemo(() => {
-    if (!orphanEntries) return null;
+    if (!entries) return null;
     const paths = new Map<string, OrphanClass>();
     let silent = 0;
-    for (const item of orphanEntries) {
+    for (const item of entries) {
       const group = item.via_dir || item.ephemeral_refs ? 'indirect' : 'silent';
       paths.set(item.path, group);
       if (group === 'silent') silent++;
     }
-    return { paths, silent, indirect: orphanEntries.length - silent };
-  }, [orphanEntries]);
+    return { paths, silent, indirect: entries.length - silent };
+  }, [entries]);
   const group = params.get('orphan');
   const orphanClass = showOrphans && (group === 'silent' || group === 'indirect') ? group : null;
   const orphanSets = useOrphanSetIds(assetQuery, orphanClass, orphans?.paths ?? null, catalog?.revision ?? null);

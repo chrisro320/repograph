@@ -23,7 +23,8 @@ export function useOrphanSetIds(query: AssetQuery, group: OrphanClass | null, gr
     }).catch(error => { if (!control.signal.aborted) setSample({ ...key, error }); });
     return () => control.abort();
   }, [query, group, groups, revision, attempt]);
-  const current = sample?.query === query && sample.group === group && sample.groups === groups &&
-    sample.revision === revision && sample.attempt === attempt ? sample : null;
-  return { ids: current?.ids ?? null, error: current?.error, retry: () => setAttempt(value => value + 1) };
+  // Keep this filter's previous matches visible while the new index is sampled.
+  const sameFilter = sample?.query === query && sample.group === group ? sample : null;
+  const current = sameFilter?.groups === groups && sameFilter?.revision === revision && sameFilter?.attempt === attempt;
+  return { ids: sameFilter?.ids ?? null, error: current ? sample?.error : null, retry: () => setAttempt(value => value + 1) };
 }

@@ -8,6 +8,7 @@ repograph-core.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 mime_guess.workspace = true
+notify.workspace = true
 rust-embed.workspace = true
 rustix.workspace = true
 serde.workspace = true
@@ -17,4 +18,5 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 image.workspace = true
+rayon.workspace = true
 tempfile.workspace = true

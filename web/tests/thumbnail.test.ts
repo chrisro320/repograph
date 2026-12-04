@@ -10,7 +10,7 @@ import { api, thumbUrl } from '../src/api';
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
 } });
-const { TreeImagePreview } = await import('../src/features/tree/TreeImagePreview');
+const { TreeMediaPreview } = await import('../src/features/tree/TreeMediaPreview');
 css.deregister();
 
 const image = assets.find(asset => asset.kind === 'image')!;
@@ -18,8 +18,8 @@ const image = assets.find(asset => asset.kind === 'image')!;
 test('Tree image previews use the selected asset version in the immutable thumbnail URL', () => {
   const afterRescan = new Date(Date.parse(image.mtime) + 1000).toISOString();
   const urls = [image.mtime, afterRescan].map(mtime => {
-    const html = renderToStaticMarkup(createElement(TreeImagePreview, {
-      resource: { state: 'ready', data: { path: image.path, mtime } }, retry: assert.fail,
+    const html = renderToStaticMarkup(createElement(TreeMediaPreview, {
+      resource: { state: 'ready', data: { path: image.path, kind: 'image', mtime } }, retry: assert.fail,
     }));
     const match = html.match(/<img\b[^>]*\bsrc="([^"]+)"/);
     assert.ok(match, 'expected the image preview to render');
@@ -33,8 +33,18 @@ test('Tree image previews use the selected asset version in the immutable thumbn
 });
 
 test('Tree does not emit an image URL while the asset version is loading', () => {
-  const html = renderToStaticMarkup(createElement(TreeImagePreview, { resource: { state: 'loading' }, retry: assert.fail }));
+  const html = renderToStaticMarkup(createElement(TreeMediaPreview, { resource: { state: 'loading' }, retry: assert.fail }));
   assert.doesNotMatch(html, /<img\b/);
+});
+
+test('raw media previews reload changed bytes but not unrelated scans', () => {
+  const render = (mtime: string) => renderToStaticMarkup(createElement(TreeMediaPreview, {
+    resource: { state: 'ready', data: { path: 'clips/demo.mp4', kind: 'video', mtime } }, retry: assert.fail,
+  }));
+  const initial = render(image.mtime);
+  assert.ok(initial.includes(`v=${encodeURIComponent(image.mtime)}`));
+  assert.equal(render(image.mtime), initial);
+  assert.notEqual(render(new Date(Date.parse(image.mtime) + 1000).toISOString()), initial);
 });
 
 test('neither public thumbnail entry point can emit an unversioned URL', () => {

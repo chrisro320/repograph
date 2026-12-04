@@ -1,12 +1,11 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
-import { Boxes, CircleAlert, Database, Lock, LockOpen, Moon, ScanLine, Search as SearchIcon, Sun } from 'lucide-react';
-import type { Meta } from '@contract';
+import { Boxes, Database, Lock, LockOpen, Moon, Search as SearchIcon, Sun } from 'lucide-react';
 import { mockControls } from '../api';
 import { useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
-import { Loading, PageHeading, ResizeHandle } from '../design/ui';
+import { Loading, ResizeHandle } from '../design/ui';
 import { Failure } from '../shared/ui';
-import { bytes, number } from '../shared/format';
+import { ScanContent, ScanIndicator } from './Scan';
 import { href } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
 import { useRoute } from './useRoute';
@@ -16,13 +15,6 @@ import './shell.css';
 
 const searchShortcut = /Mac|iPad|iPhone/.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K';
 
-function ScanIndicator({ meta }: { meta: Meta | null }) {
-  if (!meta) return <span className="scan-tag muted" role="status"><ScanLine size={14} />連線中</span>;
-  if (meta.scan.state === 'error') return <span className="scan-tag failed" role="status" title={meta.scan.error ?? undefined}><CircleAlert size={14} />掃描失敗</span>;
-  if (meta.scan.state !== 'ready') return <span className="scan-tag" role="status"><span className="scan-dot running" />掃描中<span className="scan-files"> · {number.format(meta.scan.files)} 檔</span></span>;
-  return <span className="scan-tag" role="status" title={`${number.format(meta.scan.files)} 個檔案 · ${bytes(meta.scan.bytes)}`}><span className="scan-dot" />掃描完成</span>;
-}
-
 export function App() {
   const { view, params } = useRoute();
   const hash = window.location.hash;
@@ -31,9 +23,8 @@ export function App() {
   const { rescan, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
   const [search, setSearch] = useState(false);
-  const scanReady = meta?.scan.state === 'ready';
   const repo = meta?.repo_name ?? '本機專案';
-  const directory = useRead('units', scanReady ? [] : null);
+  const directory = useRead('units', meta?.scan.version ? [] : null);
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const entries = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
   const active = entries.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
@@ -108,14 +99,10 @@ export function App() {
       </aside>
       <main id="main-content" className="workspace" tabIndex={-1}>
         {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}
-        {!meta || !scanReady ? <section className="work-main">
-          <PageHeading index={section.ordinal} name="專案典藏" title={section.label} />
-          {error != null ? <Failure error={error} retry={refresh} /> : meta?.scan.state === 'error'
-            ? <Failure error={new Error(meta.scan.error ?? '專案掃描失敗。')} retry={() => void rescan()} />
-            : <div className="scan-progress" role="status"><Loading>正在建立專案索引…</Loading><progress aria-label="掃描進度" />
-              {meta && <span>{number.format(meta.scan.files)} 個檔案已掃描 · {bytes(meta.scan.bytes)}</span>}</div>}
-        </section> : <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
-          <Screen key={view} params={params} meta={meta} index={section.ordinal} /></Suspense>}
+        <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label} index={section.ordinal}>
+          {meta && <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
+            <Screen key={view} params={params} meta={meta} index={section.ordinal} /></Suspense>}
+        </ScanContent>
       </main>
     </div>
     <Search open={search} onClose={() => setSearch(false)} />

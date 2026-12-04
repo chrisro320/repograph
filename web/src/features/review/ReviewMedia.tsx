@@ -44,7 +44,7 @@ export function ReviewMedia({ path, asset, stamp, expanded, onExpand, fallback, 
     }
   }
   const player = asset && supported && <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={expanded ? 1024 : 640} />;
-  const source = asset ? fileUrl(asset.path) : undefined;
+  const source = asset ? fileUrl(asset.path, asset.mtime) : undefined;
   const unsupported = <Empty title="此模型格式不支援預覽">可下載原檔，在製作工具中檢視。</Empty>;
   return <div onKeyDown={handleKeys}>
     {asset && <figure className="review-plate" data-review="preview">

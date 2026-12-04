@@ -16,10 +16,10 @@ const marked: CleanupPlan = { items: [{ ...batch.items[0], kind: 'image', risk: 
 const asset: AssetItem = { path, name: 'test.png', kind: 'image', ext: 'png', size: 1, mtime: batch.created_at,
   width: null, height: null, zone: null, status: 'unreviewed', category: null, tags: [], cleanup: null,
   inbound: 0, dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null, set: null };
-function meta(scan: JobState, hygiene: JobState): Meta {
+function meta(scan: JobState, hygiene: JobState, version = 1): Meta {
   return { version: '1', repo_root: '/test', repo_name: 'test', read_only: false, config_source: 'inferred',
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: true, packs: [], review_fields: [], reference_patterns: [],
-    scan: { state: scan, files: 1, bytes: 1, duration_ms: null, error: null }, hygiene: { state: hygiene, done: 0, total: 1, error: null } };
+    scan: { state: scan, version, files: 1, bytes: 1, duration_ms: null, error: null }, hygiene: { state: hygiene, done: 0, total: 1, error: null } };
 }
 function deferredReads<T>() {
   const calls: (PromiseWithResolvers<T> & { signal: AbortSignal })[] = [];
@@ -102,25 +102,26 @@ test('apply and restore replace the scan exactly once, without posting rescan; f
   assert.equal(gallery.getCurrentResult().data?.items[0].path, path);
   blockGallery = true; void gallery.refetch(); blockGallery = false;
   state.scan.refresh();
-  assert.equal((await state.api.applyCleanup(move)).batch, batch);
-  assert.equal(state.scan.getSnapshot().generation, 1);
+  const applying = state.api.applyCleanup(move); await settle();
   assert.equal(state.scan.getSnapshot().meta, initial, 'do not synthesize pending meta or tear down the screen');
-  assert.ok(metaReads.calls[1].signal.aborted); assert.ok(oldPage.calls[0].signal.aborted);
-  assert.equal(gallery.getCurrentResult().data, undefined, 'a whole old page cannot be reused in a new scan');
+  assert.ok(metaReads.calls[1].signal.aborted);
+  assert.equal(gallery.getCurrentResult().data?.items[0].path, path);
   metaReads.calls[1].resolve(meta('error', 'error'));
-  oldPage.calls[0].resolve({ offset: 0, total: 1, items: [asset] });
-  const first = meta('ready', 'running'); metaReads.calls[2].resolve(first); await settle();
+  const first = meta('ready', 'running', 2); metaReads.calls[2].resolve(first);
+  assert.equal((await applying).batch, batch); await settle();
+  assert.ok(oldPage.calls[0].signal.aborted);
+  oldPage.calls[0].resolve({ offset: 0, total: 1, items: [asset] }); await settle();
   assert.equal(state.scan.getSnapshot().meta, first); assert.equal(assetGets, 3);
   assert.deepEqual(gallery.getCurrentResult().data?.items, []); assert.equal(plan.getCurrentResult().data, empty);
   assert.deepEqual(trash.getCurrentResult().data?.batches, [batch]);
-  t.mock.timers.tick(1000); metaReads.calls[3].resolve(meta('ready', 'ready')); await settle();
-  assert.equal(assetGets, 4); assert.equal(state.scan.getSnapshot().generation, 1);
-  t.mock.timers.tick(5000); assert.equal(metaReads.calls.length, 4);
-  assert.deepEqual(await state.api.restoreTrash({ batch_id: batch.id }), { restored: [path], skipped: [] });
-  assert.equal(state.scan.getSnapshot().generation, 2);
-  metaReads.calls[4].resolve(meta('running', 'pending')); await settle();
-  assert.equal(state.scan.getSnapshot().generation, 2, 'acknowledging this scan is not a second change');
-  t.mock.timers.tick(1000); metaReads.calls[5].resolve(meta('ready', 'ready')); await settle();
+  t.mock.timers.tick(1000); metaReads.calls[3].resolve(meta('ready', 'ready', 2)); await settle();
+  assert.equal(assetGets, 4);
+  const restoring = state.api.restoreTrash({ batch_id: batch.id }); await settle();
+  metaReads.calls[4].resolve(meta('running', 'ready', 3));
+  assert.deepEqual(await restoring, { restored: [path], skipped: [] }); await settle();
+  assert.equal(state.scan.getSnapshot().meta?.scan.version, 3);
+  t.mock.timers.tick(1000); metaReads.calls[5].resolve(meta('ready', 'ready', 3)); await settle();
+  assert.equal(assetGets, 5, 'acknowledging this scan is not a second change');
   assert.equal(gallery.getCurrentResult().data?.items[0].path, path); assert.equal(plan.getCurrentResult().data, marked);
   assert.deepEqual(trash.getCurrentResult().data?.batches, []); assert.equal(posts, 0);
 });
@@ -141,18 +142,18 @@ test('purge replaces only the trash listing; a failed move never triggers a scan
   trashGets.calls[1].resolve({ batches: [], bytes: 0 }); trashGets.calls[0].resolve({ batches: [batch], bytes: 1 });
   await settle();
   assert.deepEqual(trash.getCurrentResult().data, { batches: [], bytes: 0 });
-  assert.equal(plans, 1); assert.equal(moves, 1); assert.equal(metadata, 0); assert.equal(state.scan.getSnapshot().generation, 0);
+  assert.equal(plans, 1); assert.equal(moves, 1); assert.equal(metadata, 0); assert.equal(state.scan.getSnapshot().meta, null);
 });
 
 test('a late explicit rescan response cannot replace post-cleanup metadata', async t => {
-  const old = Promise.withResolvers<Meta>(), fresh = meta('ready', 'ready'); let posts = 0;
-  const state = createApiState({ ...http, meta: async () => fresh,
+  const old = Promise.withResolvers<Meta>(), fresh = meta('ready', 'ready', 2); let posts = 0, reads = 0;
+  const state = createApiState({ ...http, meta: async () => ++reads === 1 ? meta('ready', 'ready') : fresh,
     rescan: () => { posts++; return old.promise; }, applyCleanup: async () => ({ batch: null, skipped: [] }),
   });
   t.after(state.scan.subscribe(() => {})); await settle();
   state.scan.rescan();
   await state.api.applyCleanup(move); await settle();
   old.resolve(meta('running', 'pending')); await settle();
-  assert.equal(state.scan.getSnapshot().meta, fresh); assert.equal(state.scan.getSnapshot().generation, 1);
+  assert.equal(state.scan.getSnapshot().meta, fresh);
   assert.equal(posts, 1);
 });
