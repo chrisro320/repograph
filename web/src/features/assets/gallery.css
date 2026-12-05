@@ -39,7 +39,14 @@
 :where(.gallery-feature) .gallery-tag-shortcuts a { display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 7px; border-radius: var(--radius); background: var(--surface); }
 :where(.gallery-feature) .gallery-tag-shortcuts a:is(:hover, [aria-current]) { background: var(--accent-wash); color: var(--accent); }
 :where(.gallery-feature) .gallery-tag-shortcuts small { color: var(--subtle); font-size: var(--xs); }
-:where(.gallery-feature) .gallery-scroller { flex: 1; min-block-size: 140px; padding-block-start: 2px; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--subtle) transparent; scrollbar-gutter: stable; }
+:where(.gallery-feature) .gallery-scroll-frame { position: relative; display: flex; flex: 1; min-block-size: 140px; padding-inline-end: var(--gallery-scrollbar-gutter, 0px); }
+:where(.gallery-feature) .gallery-scroller { flex: 1; min-inline-size: 0; padding-block-start: 2px; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: none; }
+:where(.gallery-feature) .gallery-scroll-content { display: flow-root; }
+:where(.gallery-feature) .gallery-scroll-gutter { position: absolute; visibility: hidden; inline-size: 32px; block-size: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--subtle) transparent; scrollbar-gutter: stable; }
+:where(.gallery-feature) .gallery-scrollbar { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: max(8px, var(--gallery-scrollbar-gutter, 0px)); touch-action: none; user-select: none; }
+:where(.gallery-feature) .gallery-scroll-thumb { border-radius: var(--radius); background: var(--subtle); will-change: transform; }
+:where(.gallery-feature) .gallery-scroll-thumb:hover { background: var(--muted); }
+:where(.gallery-feature) .gallery-scroll-thumb[data-dragging] { background: var(--ink); }
 :where(.gallery-feature) .plate-wall { position: relative; overflow: clip; overflow-clip-margin: 2px; }
 /* Paint unloaded standard-card rows without waiting for the virtual window to commit. */
 :where(.gallery-feature) .plate-wall[data-layout='grid']::before {

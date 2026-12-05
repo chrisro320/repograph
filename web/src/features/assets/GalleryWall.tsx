@@ -25,6 +25,7 @@ import type { Arrangement, Density } from './galleryLayout';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp } from './GalleryPlates';
+import { GalleryScroller } from './GalleryScrollbar';
 import { GallerySelection, onlyPlans, watchSelectionScope } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
@@ -461,7 +462,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
         testId={contextMenu.kind === 'set' ? 'set' : 'asset'}
       />
     )}
-    <div className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版">
+    <GalleryScroller scroller={scroller}>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資產…</Loading>)}
       {page && !plates && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
@@ -497,6 +498,6 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
             transform: `translate(${cell.lane * (cellWidth + galleryGap)}px, ${cell.start}px)`, '--plate-height': `${cell.size - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
         })}
       </div>
-    </div>
+    </GalleryScroller>
   </div>;
 }

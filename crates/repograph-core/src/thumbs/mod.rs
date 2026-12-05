@@ -37,7 +37,9 @@ impl Thumbnails {
     pub fn new() -> Result<Self> {
         Ok(Self {
             pool: rayon::ThreadPoolBuilder::new()
-                .num_threads(std::thread::available_parallelism()?.get())
+                .num_threads(
+                    std::thread::available_parallelism()?.get().div_ceil(2).clamp(2, 6),
+                )
                 .thread_name(|n| format!("repograph-thumb-{n}"))
                 .build()?,
             flights: Flights::default(),
