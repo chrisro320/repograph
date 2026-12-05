@@ -20,9 +20,7 @@
 .unit-drop-target > * { pointer-events: none; }
 .unit-drop-target[data-drop='over'] { border-style: solid; border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); scale: 1.06; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
 .unit-drop-target[data-drop='over'] small { color: inherit; opacity: .8; }
-.unit-drag-chip { position: fixed; inset: 0 auto auto 0; z-index: 50; display: flex; align-items: center; gap: var(--space-2); max-inline-size: 22rem; padding: var(--space-2) var(--space-3); pointer-events: none; color: var(--ink); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--float-shadow); font-weight: 600; }
-.unit-drag-chip svg { flex: none; color: var(--subtle); }
-.unit-drag-chip span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.unit-directory .unit-drag-card { position: fixed; inset: 0 auto auto 0; z-index: 50; margin: 0; min-block-size: 0; pointer-events: none; transform-origin: 0 0; box-shadow: var(--float-shadow); border-color: var(--line-strong); }
 @keyframes unit-dock-enter { from { opacity: 0; translate: 0 -4px; } }
 .unit-directory .unit-grip, .unit-directory [draggable='true']:hover .unit-card-arrow { display: none; }
 .unit-directory [draggable='true']:hover .unit-grip { display: block; }

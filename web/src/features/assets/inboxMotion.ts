@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { reducedMotion, spring } from '../../shared/motion';
 
 export interface Shown<T> { item: T; key: string; leaving: boolean }
 interface Presence<T> { scope: string; signature: string; shown: Shown<T>[] }
@@ -38,11 +39,6 @@ export function usePresence<T>(items: T[] | null, keyOf: (item: T) => string, sc
   return current.shown;
 }
 
-function spring(name: 'snappy' | 'smooth') {
-  const style = getComputedStyle(document.documentElement);
-  return { easing: style.getPropertyValue(`--spring-${name}`).trim(), duration: parseFloat(style.getPropertyValue(`--spring-${name}-time`)) };
-}
-
 function translateY(element: HTMLElement) {
   const transform = getComputedStyle(element).transform;
   return transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
@@ -58,7 +54,7 @@ export function useListMotion(list: RefObject<HTMLElement | null>, scope: string
     const memory = tops.current;
     if (!root) { memory.positions = new Map(); return; }
     const settled = memory.scope === scope && memory.positions.size > 0;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = reducedMotion();
     const move = spring('snappy'), enter = spring('smooth');
     const positions = new Map<string, number>();
     for (const row of root.querySelectorAll<HTMLElement>(':scope > li[data-key]')) {
