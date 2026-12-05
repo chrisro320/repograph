@@ -33,7 +33,6 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
     if (!source || source === decoded?.src) return;
     const image = new Image();
     let pending = true;
-    // A decoded model poster holds the canvas until the interactive viewer paints its first frame.
     const finish = (image: HTMLImageElement | null) => {
       if (!pending) return;
       pending = false;
@@ -54,7 +53,6 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
       }
     };
   }, [source, modelPath, decoded?.src]);
-  // Keep the old image with its own snapshot until both parts of the new frame are ready.
   const frame = expanded ? selectPreviewFrame(previous, snapshot, source, decoded) : null;
   if (frame !== previous) setPrevious(frame);
   if (!expanded && decoded) setDecoded(null);

@@ -11,8 +11,6 @@ import { api as http } from '../src/api/fetch';
 import { GallerySelection } from '../src/features/assets/gallerySelection';
 import { selectPreviewFrame } from '../src/features/review/previewFrame';
 
-// These transports deliberately finish even after abort: cancellation must protect both the
-// network connection and the published state when a response was already on the way.
 function requests<T>() {
   const calls: Array<PromiseWithResolvers<T> & { signal: AbortSignal }> = [];
   return { calls, send: (signal?: AbortSignal) => {
@@ -114,7 +112,6 @@ test('catalog polls refresh mounted gallery, review and plans once; current matc
   await poll();
   assert.deepEqual(gets, { gallery: 2, review: 2, planned: 2, tree: 1 });
 
-  // A poll that beats the local HTTP receipt, or acknowledges it later, must not cause a second refresh.
   const write = state.api.patchAsset('keep.png', { status: 'approved' }, '2');
   await poll();
   receipt.resolve(); await write; await poll();
@@ -292,7 +289,6 @@ test('a review samples revision before starting fresh detail; a stale draft neve
   unmountRaw();
   fresh.resolve(detail('a', 'one')); await settle();
   const draftBase = review.getCurrentResult().data!;
-  // Another writer changes the evidence while a review refresh is between its two GETs.
   void review.refetch(); plans.calls[2].resolve({ revision: 'one', items: [] }); await settle();
   const stale = assets.calls.at(-1)!;
   const observed = state.api.planned(); plans.calls[3].resolve({ revision: 'two', items: [] }); await observed;
@@ -400,7 +396,6 @@ test('manual and unseen external scans refetch mounted readers once per publishe
   assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'new');
   t.mock.timers.tick(2000); polls.calls[3].resolve(meta('ready', 'ready', 2)); await settle();
   assert.equal(docs.calls.length, 3); assert.equal(assets.calls.length, 3);
-  // Complete scans between polls, with identical files, bytes, duration and state.
   t.mock.timers.tick(2000); polls.calls[4].resolve(meta('ready', 'ready', 4)); await settle();
   assert.equal(docs.calls.length, 4); assert.equal(assets.calls.length, 4);
   assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'new');
@@ -409,7 +404,6 @@ test('manual and unseen external scans refetch mounted readers once per publishe
 });
 
 test('the index loader is only rendered before the first published version', async () => {
-  // Register the Node CSS loader before importing the UI components.
   const css = registerHooks({ load(url, context, next) {
     return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
   } });
@@ -488,7 +482,6 @@ test('a fulfilled old GET queued for cache publication cannot win a concurrent w
   const published: string[] = [];
   t.after(reader.subscribe(result => { if (result.data) published.push(result.data.items[0].path); }));
   const mutation = state.api.deletePlan('p');
-  // The transport is fulfilled, but query-core has not notified its observers yet.
   assets.calls[0].resolve(page(0, 'obsolete'));
   write.resolve({ revision: 'new' });
   await mutation; await settle();

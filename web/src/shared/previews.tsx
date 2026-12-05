@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import type { ReactNode, SyntheticEvent } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { FileImage, FileVideo } from 'lucide-react';
 import type { MediaKind, TextFile } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
 import { Empty, Loading } from '../design/ui';
+import { imageState, prepareImage, watchImage } from './imagePreparation';
 import './previews.css';
 
 const ModelPreview = lazy(() => import('./ModelPreview'));
@@ -36,32 +37,38 @@ export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path
 function PreviewImage({ path, src }: { path: string; src: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <div className="media-missing"><FileImage size={24} aria-hidden="true" />無法載入圖片</div>;
-  return <img className="media-preview" src={src} alt={path.split('/').at(-1) ?? path} onError={() => setFailed(true)} />;
+  return <img className="media-preview" src={src} decoding={imageState(src) === 'ready' ? 'sync' : undefined}
+    alt={path.split('/').at(-1) ?? path} onError={() => setFailed(true)} />;
 }
 
-function prepareContactImage(image: HTMLImageElement | null) {
-  if (!image) return;
-  if (image.complete && image.naturalWidth > 0) {
-    // A memory hit belongs in the same paint as its card, not in a later decode.
-    image.decoding = 'sync';
-  } else {
-    image.setAttribute('data-contact-pending', '');
-  }
+function PreparedContactImage({ src, kind }: { src: string; kind: 'image' | 'video' }) {
+  const [status, setStatus] = useState(() => imageState(src));
+  useLayoutEffect(() => {
+    if (status !== 'pending') return;
+    const update = () => setStatus(imageState(src));
+    const unwatch = watchImage(src, update);
+    if (imageState(src) === 'pending') void prepareImage(src);
+    else update();
+    return unwatch;
+  }, [src, status]);
+  if (status === 'failed') return <MissingContactImage kind={kind} />;
+  const pending = status === 'pending';
+  return <>
+    <img src={pending ? undefined : src} hidden={pending} className={pending ? 'contact-pending-image' : undefined}
+      alt="" decoding="sync" onError={() => setStatus('failed')} />
+    {pending && <span className="contact-missing" aria-busy="true">讀取縮圖…</span>}
+  </>;
 }
 
-function revealContactImage({ currentTarget: image }: SyntheticEvent<HTMLImageElement>) {
-  if (!image.hasAttribute('data-contact-pending')) return;
-  const reveal = () => image.removeAttribute('data-contact-pending');
-  // Start the fade when pixels can be painted, not merely when the response arrives.
-  void image.decode().then(reveal, reveal);
+function MissingContactImage({ kind }: { kind: 'image' | 'video' }) {
+  const Icon = kind === 'video' ? FileVideo : FileImage;
+  return <span className="contact-missing" role="img" aria-label="無法載入縮圖"><Icon size={24} aria-hidden="true" /></span>;
 }
 
 export function ContactImage({ path, kind, mtime, w = 320, eager = false }: { path: string; kind: 'image' | 'video'; mtime: string; w?: number; eager?: boolean }) {
   const [failedSrc, setFailedSrc] = useState<string>();
   const src = thumbUrl(path, w, mtime);
-  const Icon = kind === 'video' ? FileVideo : FileImage;
-  return failedSrc === src ? <span className="contact-missing"><Icon size={24} aria-hidden="true" /></span>
-    : <img key={src} src={src} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async"
-      className={eager ? 'contact-image' : undefined} ref={eager ? prepareContactImage : undefined}
-      onLoad={eager ? revealContactImage : undefined} onError={() => setFailedSrc(src)} />;
+  if (eager) return <PreparedContactImage key={src} src={src} kind={kind} />;
+  return failedSrc === src ? <MissingContactImage kind={kind} />
+    : <img key={src} src={src} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(src)} />;
 }

@@ -4,7 +4,6 @@ import test from 'node:test';
 test('scan carries unique records and set keys; byte replacements invalidate only approval and advice', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockReadOnly=0') });
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
-  // The transport captures location and the scan start time at module initialization.
   const { api } = await import('../src/api/mock');
   const { assets, setFileSource } = await import('../src/api/mock/files');
   const { entries } = await import('../src/api/mock/catalog');

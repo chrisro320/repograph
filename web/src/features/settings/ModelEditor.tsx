@@ -54,7 +54,6 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
     return () => window.removeEventListener('keydown', key);
   }, [previous, dirty, locked, saved]);
   useLayoutEffect(() => { refocus.current?.focus({ preventScroll: true }); refocus.current = null; }, [draft]);
-  // This is an in-list reorder, not an OS data transfer. Pointer capture also handles a quick press/move/release in one frame.
   function targetRow(e: PointerEvent<HTMLLIElement>) {
     const from = drag.current;
     if (!from || from.pointer !== e.pointerId || Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4) return '';

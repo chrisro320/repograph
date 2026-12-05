@@ -29,7 +29,6 @@ export function extendPathSelection(selection: PathSelection, members: readonly 
   return { paths, anchor: null };
 }
 
-/** Subject folders preselect all ungrouped files; collection folders keep only the clicked/selected item(s) checked so users explicitly pick members. */
 export function initialFolderSetSelection(
   preview: Pick<FolderSetPreview, 'subject_folder'> & { items: readonly Pick<AssetItem, 'path'>[] },
   selectedPaths: readonly string[],
@@ -49,7 +48,6 @@ export interface SelectionState { draft: Draft | null; working: Operation | null
 const idle: SelectionState = { draft: null, working: null, notice: null };
 const stale: Notice = { kind: 'stale', text: '素材索引或圖錄已更新，已清除選取。請重新檢視後再選取。' };
 
-/** One wall owns one session. Only an explicit submit writes; a retired request cannot publish into a new session. */
 export class GallerySelection {
   private state = idle;
   private listeners = new Set<() => void>();
@@ -73,7 +71,6 @@ export class GallerySelection {
   }
   reset = () => this.end();
   private currentDraft() {
-    // location.hash changes before the navigation event is delivered.
     if (this.state.draft && this.state.draft.route !== this.route()) this.reset();
     return this.state.draft;
   }
@@ -88,7 +85,6 @@ export class GallerySelection {
     this.end(stale);
     return null;
   }
-  /** Advance the write token only after checking membership against the refreshed filter. */
   async reconcile(revision: string, visible: Pick<ReadonlySet<string>, 'has'>, partial: boolean, query: AssetQuery, signal: AbortSignal) {
     const draft = this.currentDraft();
     if (!draft || revision === draft.revision || this.state.working === 'submit') return;
@@ -98,7 +94,6 @@ export class GallerySelection {
       this.set({ ...idle, draft });
     }
     let matches = visible;
-    // Full-filter selections can include unloaded pages. Do not drop those paths, or silently rebase them.
     if (partial && [...draft.paths].some(path => !visible.has(path))) {
       try {
         matches = new Set(await this.client.collectAssetPaths(query, signal));
@@ -137,7 +132,6 @@ export class GallerySelection {
   }
   private failed(error: unknown, operation: Operation, draft: Draft) {
     if (operation === 'collect' && error instanceof Error && error.name === 'AbortError') {
-      // A newer catalog sample superseded the read; keep the last verified paths until it arrives.
       this.set({ ...idle, draft });
     } else if (error instanceof RequestError && error.status === 409 || error instanceof Error && error.name === 'AbortError') {
       this.end(stale);
@@ -223,12 +217,13 @@ export class GallerySelection {
   }
 }
 
-export function watchSelectionScope(selection: GallerySelection, navigation: EventTarget) {
-  navigation.addEventListener('hashchange', selection.reset);
-  navigation.addEventListener('popstate', selection.reset);
+export function watchSelectionScope(selection: GallerySelection, navigation: EventTarget, resetOnEvent = () => true) {
+  const reset = () => { if (resetOnEvent()) selection.reset(); };
+  navigation.addEventListener('hashchange', reset);
+  navigation.addEventListener('popstate', reset);
   return () => {
-    navigation.removeEventListener('hashchange', selection.reset);
-    navigation.removeEventListener('popstate', selection.reset);
+    navigation.removeEventListener('hashchange', reset);
+    navigation.removeEventListener('popstate', reset);
     selection.reset();
   };
 }

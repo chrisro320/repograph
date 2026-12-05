@@ -81,7 +81,6 @@ test('group endpoints send revisioned writes and preserve the embedded read filt
 
 test('the sets scenario returns covers for matching non-cover members and dispatches batch writes by identity', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=sets&mockReadOnly=0') });
-  // The fixture chooses its scenario at module initialization.
   const { api: mock, mockControls } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);

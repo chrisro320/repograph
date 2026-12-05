@@ -22,7 +22,6 @@ async function requireEmbeddedResources(blob: Blob) {
     if (end > blob.size) throw new Error('Invalid GLB JSON chunk');
     json = blob.slice(20, end);
   }
-  // Three.js can discard a rejected external texture and still report a loaded model.
   const { buffers = [], images = [] } = JSON.parse(await json.text()) as { buffers?: { uri?: string }[]; images?: { uri?: string }[] };
   if ([...buffers, ...images].some(resource => resource.uri !== undefined && !resource.uri.startsWith('data:'))) {
     throw new Error('Model depends on external resources');
@@ -62,20 +61,16 @@ export async function renderModelThumbnail(path: string) {
     timeout.addEventListener('abort', () => reject(timeout.reason), options);
     viewer.addEventListener('error', () => reject(new Error('Could not render model')), options);
     viewer.addEventListener('load', () => {
-      // Eager offscreen viewers draw into their own canvas, including when the drawer is open.
       frame = requestAnimationFrame(() => viewer.toBlob({ mimeType: 'image/webp', qualityArgument: 0.88 }).then(resolve, reject));
     }, options);
     document.body.append(viewer);
     setModelSource(viewer, src);
     const image = await promise;
-    // Some browsers expose WebGL2 but cannot create a context; don't cache a blank image.
     if (!(await hasVisiblePixels(image))) throw new Error('Empty model render');
     return image;
   } finally {
     events.abort();
     cancelAnimationFrame(frame);
-    // A timed-out model-viewer load can still complete asynchronously. Its events
-    // must not be reused for the next job.
     if (timeout.aborted) renderer = undefined;
     setModelSource(viewer, null);
     try {

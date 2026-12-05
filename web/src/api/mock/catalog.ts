@@ -95,7 +95,6 @@ function assetEdit(path: string, patch: AssetMetaPatch) {
   const proposed = patchAssetMeta(current ?? assetMeta(), patch);
   if (patch.status !== undefined && (patch.status === 'approved' || current?.status_sha256 != null
     || current?.sha256 !== contentHash(path) || !equal(current, proposed))) proposed.status_sha256 = contentHash(path);
-  // Neither removing an existing protection nor introducing a new one may bypass the basket guard.
   const reasons = patch.cleanup === 'to_clean' ? protection(asset, current, proposed) : [];
   const unchanged = current && equal(current, proposed);
   return { path, reasons, changed: !unchanged, item: unchanged ? current : { ...proposed, sha256: contentHash(path), updated_at: date() } };

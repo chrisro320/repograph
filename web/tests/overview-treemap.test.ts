@@ -97,12 +97,10 @@ test('caps substantial tiles, keeps readable remainders in-map and moves sub-4.5
   assert.equal(hiddenRemainder, null);
   assert.deepEqual(tiles.at(-1), { id: null, label: '其餘 2 區', role: null, files: 20, bytes: 101, weight: 101, share: 101 / 701 * 100,
     kind: 'muted', cover: null, to: '#/overview?zones=rest' });
-  // Skewed repo with tiny tail (<4.5% total): omit unreadable sliver tile and report via hiddenRemainder.
   const skewed = planOverviewSpace([zone('main', 754), zone('plugins', 193), zone('shots', 44), zone('t1', 6), zone('t2', 2), zone('t3', 1)]);
   assert.deepEqual(skewed.tiles.map(t => t.id), ['main', 'plugins', 'shots']);
   assert.equal(skewed.remainder.length, 3);
   assert.deepEqual(skewed.hiddenRemainder, { count: 3, files: 30, bytes: 9, share: 9 / 1000 * 100 });
-  // Moderate tail (>= 4.5% total): render as a readable muted tile.
   const threshold = planOverviewSpace([zone('a', 82), zone('b', 10), ...[3, 2, 1.5, 1, .5].map((w, i) => zone(String(i), w))]);
   assert.deepEqual(threshold.tiles.map(t => t.id), ['a', 'b', '0', null]);
   assert.equal(threshold.tiles.at(-1)?.kind, 'muted');

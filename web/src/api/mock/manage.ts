@@ -281,7 +281,6 @@ export const manageMethods: Pick<
           updated_at: now,
         });
       }
-      // Like POST /api/classify/submit, model runs advance revision without pushing to undo stack.
       changed();
       judgeJob = { state: 'done', target: input.target, total, done: total, suggested: picked.length, error: null };
       judgeTimer = null;

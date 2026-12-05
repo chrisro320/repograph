@@ -3,7 +3,6 @@ import test from 'node:test';
 
 test('failed hashing retains partial lists and headlines; a read-only rescan recovers all data', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=hygiene-error&mockReadOnly=1') });
-  // Mock transport reads the page query at module initialization.
   const { api } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);

@@ -120,7 +120,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
     async function add(id: string, path: string) {
       if (sets.get(id)?.members.includes(path)) invalid('該素材已在組內。');
       const result = await setMethods.patchSet(id, { add: [path] }, match);
-      return stacked(result.item!, result.revision); // adding a file never dissolves the receiver
+      return stacked(result.item!, result.revision);
     }
     if ('path' in source) {
       if ('set' in target) return add(target.set, source.path);

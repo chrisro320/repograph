@@ -23,7 +23,6 @@ interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 
   onClose: () => void; step: (direction: -1 | 1) => void; accept: () => void; inspector: (node: HTMLDivElement | null) => void;
 }
 
-/** The dialog, zoom and navigation controls stay mounted while a new file is being decoded. */
 export function ReviewWorkbench({ asset, original, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, inspector,
   onManageAction, notice, undoing, writable, onUndo }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
@@ -58,7 +57,6 @@ export function ReviewWorkbench({ asset, original, fallback, transitioning, pend
     writing.current = true; setBusy(true); setError('');
     const route = window.location.hash;
     try {
-      // The confirmation may remove the current cover from the result. Resolve its successor before writing.
       const go = await navigation.findNextSet(set.id);
       if (window.location.hash !== route) return;
       if (set.state === 'proposed') {

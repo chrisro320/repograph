@@ -8,7 +8,6 @@ export interface AssetDragPayload {
   sets: string[];
   count: number;
   singleLabel?: string;
-  /** Member count of a single dragged set; lets a card drop say which set absorbs which. */
   setSize?: number;
   sourceCategories: string[];
 }
@@ -37,10 +36,6 @@ export interface RehomeSourceOption {
   hint?: string;
 }
 
-/**
- * Compute the new parent when dropping category `dragId` onto `target` (`'root'` = top drop strip,
- * or another category id). Returns `undefined` when the drop is invalid or a no-op.
- */
 export function resolveCategoryDropParent(dragId: string, target: string | 'root'): string | null | undefined {
   const currentParent = dragId.includes('/') ? dragId.slice(0, dragId.lastIndexOf('/')) : null;
   if (target === 'root') return currentParent === null ? undefined : null;
@@ -49,9 +44,6 @@ export function resolveCategoryDropParent(dragId: string, target: string | 'root
   return target;
 }
 
-/**
- * Rewrite an active category/suggestion filter after `oldId` is reparented to `newId` or deleted (`mode: 'delete'`).
- */
 export function rewriteCategoryPrefix(
   current: string | null | undefined,
   oldId: string,
@@ -65,11 +57,6 @@ export function rewriteCategoryPrefix(
   return newId + current.slice(oldId.length);
 }
 
-/**
- * Build a deduplicated `POST /api/assets/move` payload from a mix of file paths and set ids.
- * Any file path that belongs to a set already included in `sets` is omitted so the set move
- * does not stamp redundant file-level category overrides.
- */
 export function buildMovePayload(input: {
   paths?: Iterable<string>;
   sets?: Iterable<string>;
@@ -139,7 +126,6 @@ export function rehomeSourceOptions(
   if (parentId) {
     const parentNode = findNode(nodes, parentId);
     if (parentNode) {
-      // Include parent (covers direct items & subtree) plus siblings if parent is nested deeper than root.
       options.push({
         id: parentNode.id,
         label: categoryPath(categories, parentNode.id),
@@ -197,7 +183,6 @@ export function defaultRehomeSources(
     return [...picked];
   }
 
-  // No context: misplaced items mostly sit in 未分類; guessing other categories would send hundreds of files to the model.
   if (uncategorizedCount > 0 && valid.has(UNCATEGORIZED)) picked.add(UNCATEGORIZED);
   return [...picked];
 }

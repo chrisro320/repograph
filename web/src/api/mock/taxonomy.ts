@@ -50,7 +50,6 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
     (slash < 0 ? tree : byId.get(node.id.slice(0, slash))!.children).push(node);
   }
   function increment(id: string | null, pending?: string, cover?: CoverPreview | null) {
-    // Removed ids can still belong below an existing parent; they never enter the uncategorised bucket.
     while (id) {
       const node = byId.get(id);
       if (node) {

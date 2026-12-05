@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, MouseEvent } from 'react';
 import { Columns3, ChevronDown, Grid2X2, Layers3, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
-import { assetPageSize, errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
+import { errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
 import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
@@ -22,8 +22,7 @@ import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
 import { adjacentAssetChanges, galleryCardLinks, galleryUrl, navigateFilters, setChanges, setPreviewChanges } from './galleryRoutes';
-import { activeFilters, cleanupOptions, filteredPlans, filterKeys, galleryQueryKeys, galleryRequest, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
-import type { OrphanClass } from './galleryQuery';
+import { activeFilters, cleanupOptions, filteredPlans, filterKeys, galleryFilterParams, galleryPageQuery, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 import { SetDrawer } from './SetDrawer';
 import { StackGallery, stackSession } from './StackDrag';
@@ -56,19 +55,17 @@ function findTaxNode(nodes: readonly TaxNode[], id: string): TaxNode | null {
   return null;
 }
 
-export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { meta: Meta; params: URLSearchParams; directoryOpen: boolean;
-  review: ComponentType<FileReviewProps>;
+export function Assets({ meta, params, hash, requestedHash, directoryOpen, review: ReviewDrawer }: {
+  meta: Meta; params: URLSearchParams; hash: string; requestedHash: string; directoryOpen: boolean; review: ComponentType<FileReviewProps>;
 }) {
   const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '型錄無法寫入' : null;
   const writable = accessIssue === null;
   const taxonomyEditable = meta.taxonomy_editable;
   const canJudge = meta.judge && writable;
-  const filterParams = new URLSearchParams();
-  for (const key of galleryQueryKeys) if (params.get(key)) filterParams.set(key, params.get(key)!);
+  const filterParams = useMemo(() => galleryFilterParams(params), [params]);
   const filterKey = filterParams.toString();
   const query = useMemo(() => readQuery(new URLSearchParams(filterKey)), [filterKey]);
   const showArchived = filterParams.get('archived') === '1';
-  const baseAssetQuery = useMemo(() => galleryRequest(query, showArchived), [query, showArchived]);
   const filters = activeFilters(query);
   const [showFilters, setShowFilters] = useState(false);
   const { density, arrange, setDensity, setArrange } = useGalleryLayout();
@@ -90,6 +87,11 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const lastCatalog = useRef<PlannedList | null>(null);
   const catalog = catalogResult.resource.state === 'ready' ? catalogResult.resource.data : lastCatalog.current;
   useEffect(() => { if (catalog) lastCatalog.current = catalog; }, [catalog]);
+  useLayoutEffect(() => {
+    opener.current = null;
+    setDrag(null);
+    setSelectionActive(false);
+  }, [filterKey]);
   const overview = useRead('overview', []);
   const zones = overview.resource.state === 'ready' ? overview.resource.data.zones : emptyZones;
   const taxonomyResult = useRead('taxonomy', []);
@@ -104,17 +106,13 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const orphanEntries = report?.state === 'ready' ? report.orphans : undefined;
   const previousOrphans = useRef<typeof orphanEntries>(undefined);
   useEffect(() => { if (orphanEntries) previousOrphans.current = orphanEntries; }, [orphanEntries]);
-  // A new hygiene job starts after every swap. Keep a mounted filtered wall
-  // until the replacement classifications are available.
   const entries = orphanEntries ?? previousOrphans.current;
   const orphans = useMemo(() => {
     if (!entries) return null;
     const indirect = entries.filter(item => item.via_dir || item.ephemeral_refs).length;
     return { total: entries.length, silent: entries.length - indirect, indirect };
   }, [entries]);
-  const group = params.get('orphan');
-  const orphanClass: OrphanClass | null = showOrphans && (group === 'silent' || group === 'indirect') ? group : null;
-  const assetQuery = useMemo(() => ({ ...baseAssetQuery, limit: assetPageSize, orphan_class: orphanClass ?? undefined }), [baseAssetQuery, orphanClass]);
+  const { request: assetQuery, orphanClass } = useMemo(() => galleryPageQuery(query, new URLSearchParams(filterKey)), [query, filterKey]);
   const selected = params.get('path') || '';
   const setId = params.get('set') || '';
   const preview = params.get('preview');
@@ -122,7 +120,6 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const aside = useRef<HTMLDivElement>(null);
   const wasExpanded = useRef(expanded);
   useEffect(() => {
-    // A long sequence can replace the original file and its opener while the modal is still up.
     if (wasExpanded.current && !expanded && aside.current && !aside.current.contains(document.activeElement)) {
       const target = aside.current.querySelector<HTMLElement>('.set-cover, [data-review="open-workbench"]') ?? aside.current.querySelector<HTMLElement>('.panel-heading button');
       target?.focus({ preventScroll: true });
@@ -145,7 +142,6 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const pages = useAssetPage(plannedOnly ? null : assetQuery, { layout: true });
   const { resource, retry } = pages;
   const firstPage = resource.state === 'ready' ? resource.data : null;
-  // Do not expose a partial scroll range while initial planned work is still loading.
   const plansReady = catalogResult.resource.state !== 'loading' && (!query.zone?.length || overview.resource.state !== 'loading');
   const page = plansReady ? plannedOnly ? emptyPage : firstPage : null;
   const parentSet = useRead('set', expanded && setId ? [setId] : null);
@@ -266,7 +262,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
     const controller = new AbortController();
     void api.judge(controller.signal).then(job => {
       if (!controller.signal.aborted && job.state === 'running') setJudgeJob(job);
-    }).catch(() => { /* ignore initial probe errors */ });
+    }).catch(() => {});
     return () => controller.abort();
   }, [meta.judge]);
 
@@ -446,7 +442,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
     }
   }
   const tools = <>
-    <FilterText initial={query.q ?? ''} />
+    <FilterText initial={query.q ?? ''} hash={hash} snapshot={requestedHash} />
     <button type="button" className={`button filter-trigger${showFilters ? ' active' : ''}`} aria-expanded={showFilters} aria-controls="gallery-filters" onClick={() => setShowFilters(v => !v)}>
       <SlidersHorizontal size={15} />篩選{filters.length > 0 && <span>{filters.length}</span>}</button>
     {(filters.length > 0 || query.q) && <button type="button" className="clear-filters" title="清除篩選" aria-label="清除篩選" onClick={() => navigateFilters(clearFilters)}><X size={15} /></button>}
@@ -486,7 +482,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       onStartCategoryDrag={(id, label) => setDrag({ kind: 'category', id, label })} onEndDrag={() => setDrag(null)}
       onCreateCategory={handleCreateCategory} onRenameCategory={handleRenameCategory} onReparentCategory={handleReparentCategory}
       onDeleteCategory={handleDeleteCategory} onDropAssets={handleDropAssets} onOpenRehome={openRehomeFor} />
-      : <AtlasDirectory open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Loading>讀取圖鑑目錄…</Loading>}</AtlasDirectory>}
+      : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Loading>讀取圖鑑目錄…</Loading>}</AtlasDirectory>}
     <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label="資產畫廊">
       <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆` : page ? `${number.format(page.total)} ${query.sets ? '筆館藏' : '件媒體'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
@@ -500,7 +496,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
         <StackGallery session={writable ? drag?.stack : undefined} finish={endDrag} notice={showNotice}>
-            <GalleryWall key={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
+            <GalleryWall hash={hash} filterKey={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
               stamp={stamp} page={page} pages={pages}
               categories={categories} nodes={nodes} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null}

@@ -12,7 +12,6 @@ export interface ReviewNavigation {
   retry: () => void;
 }
 
-/** The gallery owns routes, scope and undo; the file editor owns the current draft. */
 export interface FileReviewProps {
   path: string;
   writable: boolean;

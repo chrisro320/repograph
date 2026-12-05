@@ -1,4 +1,4 @@
-const { app, BaseWindow, WebContentsView, Menu, dialog, ipcMain, shell } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash } = require('./projects.cjs');
@@ -26,8 +26,11 @@ function run() {
 
   let navigation = app.whenReady().then(async () => {
     if (quitting) return;
+    const theme = store.state.prefs['repograph.theme'];
+    const dark = theme === 'stone' || (theme !== 'paper' && nativeTheme.shouldUseDarkColors);
     win = new BaseWindow({
       width: 1400, height: 900, minWidth: 960, minHeight: 640,
+      show: false, backgroundColor: dark ? '#15171a' : '#f3eee4',
       title: 'Repograph — 開啟專案', icon: path.join(__dirname, 'icons/icon.png'),
     });
     win.on('resize', () => { if (picker) fit(picker); if (active) fit(active.page.view); });
@@ -130,7 +133,7 @@ function run() {
   function installIPC() {
     ipcMain.on('desktop:bootstrap', event => {
       const page = from(event, openingPage?.view) ? openingPage : from(event, active?.page.view) ? active : null;
-      event.returnValue = fromLauncher(event) ? { launcher: true } :
+      event.returnValue = fromLauncher(event) ? { launcher: true, theme: store.state.prefs['repograph.theme'] } :
         page && isProject(page.server, event.senderFrame.url) ? {
           prefs: { ...store.state.prefs, ...store.getProjectPrefs(page.profile.root) }, views: store.getViews(page.profile.root),
         } : null;
@@ -212,6 +215,7 @@ function run() {
     }
     fit(picker);
     await picker.webContents.loadURL(launcher);
+    if (!win.isVisible()) win.show();
     picker?.webContents.focus();
   }
   async function loadProjectPage(server, profile, signal) {

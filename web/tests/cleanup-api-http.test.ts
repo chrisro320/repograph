@@ -44,7 +44,6 @@ test('cleanup speaks the HTTP contract: methods, encoded paths, exact JSON, opti
   });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const nativeFetch = globalThis.fetch, signals: (AbortSignal | null | undefined)[] = [];
-  // Supply the browser's relative-URL resolution; everything else crosses a real socket.
   t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
     if (!init.method) signals.push(init.signal);
     return nativeFetch(new URL(url, origin), init);

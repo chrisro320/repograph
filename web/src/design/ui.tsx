@@ -59,16 +59,8 @@ export function ArrowLink({ to, children }: { to: string; children: ReactNode })
   return <a href={to} className="arrow-link">{children}<ArrowRight size={15} aria-hidden="true" /></a>;
 }
 
-/**
- * Splitter on one inline edge of a panel (its parent element, which must be `position: relative`).
- * `edge="end"` sits on the right edge and grows the panel to the right; `edge="start"` sits on the left edge and grows it to the left.
- * Drag, arrow keys, Home/End, or double-click/Enter to reset. The width lives in `property` (on the panel's parent, or on the
- * document root for layout tokens) and in localStorage; reset removes both so the stylesheet default applies again.
- * CSS must read the property with a fallback and still cap it to the room available.
- */
 export function ResizeHandle({ label, property, storageKey, min, max, reserve, edge = 'end', scope = 'parent', className = '' }: {
   label: string; property: `--${string}`; storageKey: string; min: number; max: number;
-  /** Space the rest of the layout keeps while dragging. */
   reserve: number; edge?: 'start' | 'end'; scope?: 'parent' | 'root'; className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -77,7 +69,7 @@ export function ResizeHandle({ label, property, storageKey, min, max, reserve, e
     try {
       const value = Number(localStorage.getItem(storageKey));
       if (value >= min && value <= max) return value;
-    } catch { /* optional preference */ }
+    } catch {}
     return null;
   });
   const [measured, setMeasured] = useState<number | null>(null);
@@ -99,13 +91,11 @@ export function ResizeHandle({ label, property, storageKey, min, max, reserve, e
     try {
       if (next === null) localStorage.removeItem(storageKey);
       else localStorage.setItem(storageKey, String(next));
-    } catch { /* optional preference */ }
+    } catch {}
   };
   const sign = edge === 'end' ? 1 : -1;
   const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    // Without this the native mousedown selects nearby words, and a later drag over that selection cancels pointer capture.
-    // It also suppresses native dblclick, so a double tap is detected below instead.
     event.preventDefault();
     const handle = event.currentTarget;
     const element = target();
@@ -160,7 +150,6 @@ export function Dialog({ title, open, onClose, onKeyDown, children }: { title: s
   useEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
-    // Callers usually unmount the dialog instead of closing it, which skips the browser's own focus return.
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!dialog.open) dialog.showModal();
     return () => {

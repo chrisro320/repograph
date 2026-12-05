@@ -241,7 +241,7 @@ export function GalleryCategoryRail({
     const path = categories.get(value ?? '');
     if (path) setExpanded(previous => new Set([...previous, ...path.map(crumb => crumb.id)]));
   }, [value, categories]);
-  useEffect(() => { try { sessionStorage.setItem(expansionKey, JSON.stringify([...expanded])); } catch { /* optional preference */ } }, [expanded]);
+  useEffect(() => { try { sessionStorage.setItem(expansionKey, JSON.stringify([...expanded])); } catch {} }, [expanded]);
   useEffect(() => { if (!editable) { setEditor(null); setMenu(null); setContextMenu(null); } }, [editable]);
   useEffect(() => {
     if (!drag) {
@@ -396,7 +396,7 @@ export function GalleryCategoryRail({
     <span className="category-rail-confirmed"><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span>
   </a>;
 
-  return <AtlasDirectory open={open} action={editable && (
+  return <AtlasDirectory id="assets-directory" open={open} action={editable && (
         <button type="button"
           className="button quiet category-rail-add"
           data-category-add="root"

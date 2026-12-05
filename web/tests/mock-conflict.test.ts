@@ -3,7 +3,6 @@ import test from 'node:test';
 
 test('403 leaves catalog untouched; 409 exposes the concurrent edit until explicit reread/refill', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=conflict&mockReadOnly=1') });
-  // Mock transport reads the page query at module initialization.
   const { api, mockControls } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);

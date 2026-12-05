@@ -4,7 +4,6 @@ import test from 'node:test';
 test('a canceled scan wait consumes no fault; a timed-out read gets 503 and can retry', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=scanning&mockReadOnly=0') });
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
-  // Mock transport reads the page query at module initialization.
   const { api } = await import('../src/api/mock');
   assert.equal((await api.meta()).scan.version, 0);
 

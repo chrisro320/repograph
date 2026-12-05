@@ -14,7 +14,7 @@ test('occupied image and occupied sidecar are never overwritten or partially res
   const result = await api.restoreTrash({ batch_id: original.id });
   assert.deepEqual(result.skipped, [{ path: annotated, reason: 'occupied' }, { path: beacon, reason: 'occupied' }]);
   assert.deepEqual(result.restored, ['art-lab/buildings-v1/previews/barracks-d2.jpg']);
-  t.mock.timers.tick(2000); // Duplicate evidence belongs to the replacement scan's hygiene job.
+  t.mock.timers.tick(2000);
   assert.deepEqual(await api.asset(beacon), occupied);
   await assert.rejects(api.asset(annotated), { status: 404 });
   assert.deepEqual(await api.text(`${annotated}.import`), sidecar);

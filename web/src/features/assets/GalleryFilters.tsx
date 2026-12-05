@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { Taxonomy } from '@contract';
 import { number } from '../../shared/format';
@@ -11,15 +11,12 @@ export function FilterSelect({ name, label, all, value, choices }: { name: strin
   </select></label>;
 }
 
-export function FilterText({ initial }: { initial: string }) {
+export function FilterText({ initial, hash, snapshot }: { initial: string; hash: string; snapshot: string }) {
   const [value, setValue] = useState(initial);
   const cancel = useRef<(() => void) | null>(null);
   const composing = useRef(false);
-  const snapshot = window.location.hash;
-  useEffect(() => {
-    setValue(initial);
-    return () => { cancel.current?.(); };
-  }, [initial, snapshot]);
+  useLayoutEffect(() => { setValue(initial); }, [initial, hash]);
+  useEffect(() => () => cancel.current?.(), [snapshot]);
   const commit = (text: string, immediate = false) => {
     cancel.current?.();
     const apply = () => navigateFilters({ q: text.trim() }, true, snapshot);

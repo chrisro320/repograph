@@ -48,7 +48,6 @@
 :where(.gallery-feature) .gallery-scroll-thumb:hover { background: var(--muted); }
 :where(.gallery-feature) .gallery-scroll-thumb[data-dragging] { background: var(--ink); }
 :where(.gallery-feature) .plate-wall { position: relative; overflow: clip; overflow-clip-margin: 2px; }
-/* Paint unloaded standard-card rows without waiting for the virtual window to commit. */
 :where(.gallery-feature) .plate-wall[data-layout='grid']::before {
   content: ''; position: absolute; inset: 0 0 auto; height: var(--grid-rows, 0px); pointer-events: none;
   background: linear-gradient(var(--wash) var(--grid-image), var(--surface) 0 var(--grid-size), transparent 0)

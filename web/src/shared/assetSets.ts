@@ -24,7 +24,6 @@ export function membersByRole<T extends Pick<Member, 'role'>>(items: readonly T[
 
 type NamedMember = Pick<AssetItem, 'path' | 'name' | 'kind' | 'ext'> & { role?: SetRole; set?: Pick<NonNullable<AssetItem['set']>, 'role'> | null };
 
-/** The role provides context; only the shortest distinguishing filename suffix is needed below it. */
 export function memberCaptions(items: readonly NamedMember[]): Map<string, string> {
   const groups = new Map<string, NamedMember[]>();
   for (const item of items) {

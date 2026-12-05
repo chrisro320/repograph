@@ -4,6 +4,7 @@ if (process.isMainFrame) {
   const bootstrap = ipcRenderer.sendSync('desktop:bootstrap');
   if (bootstrap?.launcher) {
     contextBridge.exposeInMainWorld('repographLauncher', {
+      theme: bootstrap.theme,
       getState: () => ipcRenderer.invoke('launcher:state'),
       pickPath: (kind, initial) => ipcRenderer.invoke('launcher:pick', kind, initial),
       openProject: (target, relocateId) => ipcRenderer.invoke('launcher:open', target, relocateId),

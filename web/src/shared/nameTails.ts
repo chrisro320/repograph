@@ -1,4 +1,3 @@
-/** Keep only as many trailing components as it takes to tell sibling names apart. */
 export function distinctTails(parts: string[][], separator: string): string[] {
   const counts = new Map<string, number>();
   for (const name of parts) {

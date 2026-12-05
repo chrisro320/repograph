@@ -9,7 +9,6 @@ export function Size({ value }: { value: number }) {
     {value >= 1024 && <small>{number.format(value)} B</small>}</span>;
 }
 
-// Keep the thumbnail table and batch browser bounded without dropping access to any row.
 export function Pages<T>({ items, label, children }: { items: readonly T[]; label: string; children: (page: readonly T[]) => ReactNode }) {
   const [requested, setPage] = useState(0);
   const perPage = 16, pages = Math.ceil(items.length / perPage), page = Math.min(requested, Math.max(0, pages - 1));

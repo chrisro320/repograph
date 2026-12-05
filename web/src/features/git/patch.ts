@@ -13,8 +13,6 @@ function advance(line: string, c: Cursor): LineKind {
       return 'hunk';
     }
   }
-  // Only hunk content consumes line numbers. In particular, +++/--- can be either
-  // filename headers or actual changed lines, and a missing-newline marker consumes neither side.
   switch (line[0]) {
     case ' ': if (c.oldLeft && c.newLeft) { c.old++; c.next++; c.oldLeft--; c.newLeft--; return 'context'; } break;
     case '+': if (c.newLeft) { c.next++; c.newLeft--; return 'add'; } break;
@@ -38,7 +36,6 @@ function walkPage(patch: string, cursor: Cursor, visit: (kind: LineKind, line: s
   return n;
 }
 
-// For a 1 MiB patch, retain one cursor per page rather than a DOM row or a parsed object per line.
 export function indexPatch(patch: string): PatchIndex {
   const c: Cursor = { offset: 0, old: 0, next: 0, oldLeft: 0, newLeft: 0 };
   const index: PatchIndex = { checkpoints: [], total: 0, additions: 0, deletions: 0 };

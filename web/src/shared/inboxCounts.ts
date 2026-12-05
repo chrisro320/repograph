@@ -2,7 +2,6 @@ import type { Taxonomy } from '@contract';
 import { useRead } from '../api/hooks';
 import type { AssetQuery } from '../api';
 
-// Count reviewed files, not planned entries or members hidden behind a set cover.
 export const reviewQuery: AssetQuery = { status: ['in_review'], include_noise: false };
 export function inboxCounts(taxonomy: Taxonomy, reviews: number) {
   const assets = taxonomy.counts.assets.suggested_sets, docs = taxonomy.counts.docs.suggested;

@@ -259,7 +259,6 @@ export const api: Client = {
     : localUrl(`blob/${rev === 'HEAD' ? head.sha : rev}/${path}.webp`),
 };
 
-// The demo has no local registry; never proxy its settings page to a real user's server.
 const unregistered = async () => missing('未登記判讀工具');
 export const judgeTools: typeof HttpTools = {
   list: async signal => ({ tools: [], read_only: meta(signal).read_only }),

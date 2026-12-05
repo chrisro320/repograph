@@ -15,7 +15,7 @@ interface Batch {
   reason: string;
   items: TrashItem[];
   restored: Set<string>;
-  files: Map<string, string>; // original destination → immutable source bytes in this batch
+  files: Map<string, string>;
 }
 const batches = new Map<string, Batch>();
 
@@ -32,7 +32,6 @@ function move(items: CleanupCandidate[], reason: string, created_at: string, id:
     for (const file of [path, ...sidecars]) files.set(file, sourceOf(file) ?? missing(file));
     return { path, size, sha256, sidecars, git };
   });
-  // All members are present before any mutation; moves within the overlay require no I/O.
   for (const path of files.keys()) setFileSource(path, null);
   const batch: Batch = { id, created_at, reason, items: records, files, restored: new Set() };
   batches.set(id, batch);

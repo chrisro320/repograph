@@ -1,0 +1,83 @@
+import type { AssetItem } from '@contract';
+import { fileUrl, loadRead, loadReview, loadAssetPage, thumbUrl } from '../../api';
+import { assetPageSize } from '../../api/hooks';
+import { prepareImage } from '../../shared/imagePreparation';
+import { modelThumbnailKey, prepareModelThumbnail } from '../../shared/modelThumbnailCache';
+import { columnCount, galleryGap, galleryLayoutPreference, minCardWidth, plateHeight } from './galleryLayout';
+import { galleryPageQuery, readQuery } from './galleryQuery';
+import { onlyPlans } from './gallerySelection';
+
+export function prepareGalleryThumbnail(item: AssetItem, sets: boolean, repoRoot: string, signal?: AbortSignal): Promise<unknown> | undefined {
+  const cover = image(item, 320, repoRoot, signal);
+  const set = sets ? item.set : null;
+  if (!set?.previews.length) return cover;
+  const neighbours = loadRead('set', [set.id]).then(detail => Promise.all(set.previews.slice(0, 2).map(path => {
+    const member = detail.items.find(candidate => candidate.path === path);
+    return member && !signal?.aborted ? image(member, 160, repoRoot, signal) : undefined;
+  })), () => undefined);
+  return cover ? Promise.all([cover, neighbours]) : neighbours;
+}
+
+function image(item: AssetItem, size: number, repoRoot: string, signal?: AbortSignal) {
+  if (item.kind === 'image' || item.kind === 'video') return prepareImage(thumbUrl(item.path, size, item.mtime));
+  if (item.kind === 'model' && /\.(glb|gltf)$/i.test(item.path)) {
+    return prepareModelThumbnail(modelThumbnailKey(repoRoot, item.path, item.mtime, item.size), item.path, signal);
+  }
+}
+
+export async function prepareGallery(params: URLSearchParams, repoRoot: string, signal: AbortSignal) {
+  const query = readQuery(params);
+  const { request } = galleryPageQuery(query, params);
+  await Promise.allSettled([loadRead('planned', [])]);
+  if (signal.aborted) return;
+  const setId = params.get('set');
+  const selected = params.get('path');
+  const preview = params.get('preview');
+  const detail = setId ? loadRead('set', [setId]).then(async set => {
+    if (signal.aborted || selected) return;
+    const cover = set.items.find(item => item.path === set.cover_path) ?? set.items[0];
+    if (preview) await prepareReview(preview === '1' ? set.cover_path : preview);
+    else if (cover) await image(cover, 640, repoRoot, signal);
+  }) : undefined;
+  async function prepareReview(path: string) {
+    if (!path) return;
+    const { asset } = await loadReview(path);
+    if (signal.aborted) return;
+    if (preview && asset.kind === 'image') await prepareImage(fileUrl(asset.path, asset.mtime));
+    else if (asset.kind === 'image' || (preview && asset.kind === 'model')) await image(asset, 640, repoRoot, signal);
+  }
+  const support = Promise.allSettled([
+    loadRead('taxonomy', []), loadRead('overview', []),
+    query.ref?.includes('orphan') ? loadRead('hygiene', []) : undefined,
+    detail, selected ? prepareReview(selected) : undefined,
+  ]);
+  const thumbnails = onlyPlans(query) ? undefined : loadAssetPage(request, { layout: true }).then(async page => {
+    if (signal.aborted) return;
+    const { density, arrange } = galleryLayoutPreference();
+    const height = window.innerHeight;
+    const width = document.documentElement.clientWidth;
+    const aspect = Number(getComputedStyle(document.documentElement).getPropertyValue('--card-aspect'));
+    const maxColumns = columnCount(width, density);
+    let count = 0;
+    for (let columns = 1; columns <= maxColumns; columns++) {
+      const ends = Array<number>(columns).fill(0);
+      const cell = columns === 1 ? Math.max(1, Math.min(width - 64, minCardWidth[density])) : minCardWidth[density];
+      let i = 0;
+      for (; i < page.total; i++) {
+        let lane = 0;
+        for (let n = 1; n < columns; n++) if (ends[n] < ends[lane]) lane = n;
+        if (ends[lane] >= height) break;
+        ends[lane] += plateHeight(cell, aspect, arrange, page.layout?.[i]) + galleryGap;
+      }
+      count = Math.max(count, i);
+    }
+    const prepare = (items: AssetItem[], offset: number) => signal.aborted ? undefined :
+      Promise.all(items.slice(0, count - offset).map(item => prepareGalleryThumbnail(item, !!query.sets, repoRoot, signal)));
+    const pending: (Promise<unknown> | undefined)[] = [prepare(page.items, 0)];
+    for (let offset = assetPageSize; offset < count; offset += assetPageSize) {
+      pending.push(loadAssetPage(request, { offset }).then(next => prepare(next.items, offset)));
+    }
+    await Promise.allSettled(pending);
+  });
+  await Promise.allSettled([support, thumbnails]);
+}

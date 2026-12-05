@@ -12,7 +12,6 @@ interface WorkingCopy {
   base: Fields;
   draft: Fields;
   tagInput: string;
-  // While the observable refreshes after a write/reload, it may still show the old revision.
   awaitingRevision?: string | null;
 }
 interface Comparison { fields: Fields; conflicts: Field[]; revision: string; status: EffectiveStatus }
@@ -53,8 +52,6 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   useEffect(() => {
-    // Once the shell observes the denial it owns the gate again. A later grant
-    // must unlock this same draft rather than forcing the user to reopen it.
     if (!writable && notice?.kind === 'readonly') setNotice(null);
   }, [writable, notice?.kind]);
 
@@ -80,8 +77,6 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
     : copy?.status === 'approved' && !observed.asset.content_changed ? '受保護：審閱已通過。'
     : draftProtection.length ? `編輯中的資料啟用了保護：${draftProtection.map(field => field.protect_label || field.label).join('；')}。` : null;
 
-  // Keep a baseline while a draft/operation needs it, never a shadow AssetDetail cache.
-  // Release the post-write baseline once the observable delivers a fresh result.
   useEffect(() => {
     if (local && local.awaitingRevision !== undefined && observed &&
       (observed.revision === local.revision || observed.revision !== local.awaitingRevision) && notice?.kind !== 'conflict') {
@@ -144,7 +139,6 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
     busy.current = true;
     setNotice({ kind: 'conflict', action, refreshing: true });
     try {
-      // Read revision first: an intervening edit may make If-Match stale, never too new.
       const { revision } = await api.planned();
       const asset = await api.asset(path);
       if (!alive.current) return;

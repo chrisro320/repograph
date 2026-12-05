@@ -1,5 +1,6 @@
 import type { Cleanup, EffectiveStatus, MediaKind, PlannedItem, ZoneSummary } from '@contract';
 import type { AssetQuery } from '../../api';
+import { assetPageSize } from '../../api/hooks';
 import { categoryMatches } from '../../shared/taxonomy';
 
 export const statusOptions: Record<EffectiveStatus, string> = { planned: '待生', unreviewed: '未審閱', in_review: '待審', draft: '草稿', approved: '已通過', rejected: '退修', archived: '已封存' };
@@ -33,6 +34,22 @@ export function readQuery(params: URLSearchParams): AssetQuery {
 
 export function galleryRequest(query: AssetQuery, showArchived: boolean): AssetQuery {
   return query.status?.length || showArchived ? query : { ...query, status: visibleStatuses };
+}
+
+export function galleryFilterParams(params: URLSearchParams) {
+  const filters = new URLSearchParams();
+  for (const key of galleryQueryKeys) {
+    const value = params.get(key);
+    if (value) filters.set(key, value);
+  }
+  return filters;
+}
+
+export function galleryPageQuery(query: AssetQuery, filters: URLSearchParams) {
+  const group = filters.get('orphan');
+  const orphanClass: OrphanClass | null = query.ref?.includes('orphan') && (group === 'silent' || group === 'indirect') ? group : null;
+  const request = { ...galleryRequest(query, filters.get('archived') === '1'), limit: assetPageSize, orphan_class: orphanClass ?? undefined };
+  return { request, orphanClass };
 }
 
 export function activeFilters(query: AssetQuery) {

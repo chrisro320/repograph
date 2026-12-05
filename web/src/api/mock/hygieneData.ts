@@ -2,7 +2,6 @@ import type { Hygiene, JobState, MediaKind, Ref, RefKind, ZoneRole } from '@cont
 import source from '../../../mock/hygiene.json';
 import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 
-// JSON imports widen literal strings. Narrow the enum columns (with validation) rather than asserting the entire fixture type.
 function member<const T extends string>(value: string, choices: readonly T[]): T {
   const result = choices.find(choice => value === choice);
   if (result === undefined) throw new Error(`Invalid mock fixture value: ${value}`);

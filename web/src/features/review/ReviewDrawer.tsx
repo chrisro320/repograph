@@ -141,8 +141,6 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     setStepError('');
     const snapshot = window.location.hash;
     try {
-      // In a suggestion-filtered gallery a successful write removes this item and invalidates page offsets.
-      // Resolve the next matching path before writing, then navigate only after the server accepts.
       const mayStep = direction === -1 ? navigation.previous : navigation.next;
       if (mayStep) setStepping(true);
       const go = mayStep ? await navigation.find(direction) : null;

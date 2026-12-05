@@ -11,7 +11,6 @@ export function paginate<T>(items: readonly T[], requested: number, size: number
   return { items: items.slice(start, start + size), start, page, pages, total: items.length };
 }
 
-/** A path/hash-only deep link opens its actual page; a vanished selection never points at a different file. */
 export function selectPage<T>(items: readonly T[], key: (item: T) => string, route: RadarRoute) {
   const index = route.selected === null ? -1 : items.findIndex(item => key(item) === route.selected);
   const visible = paginate(items, index < 0 ? route.page : 1 + Math.floor(index / LIST_SIZE), LIST_SIZE);
@@ -51,7 +50,6 @@ export function eligibleFormats(entries: readonly FormatMismatch[], includeNoise
   return { items, noise };
 }
 
-/** Report reads refresh at state boundaries; metadata also carries progress between those reads. */
 export function jobProgress(report: Progress | undefined, live: Progress): Progress {
   if (!report || live.state === 'error') return live;
   if (report.state === 'error' || report.state === 'ready') return report;

@@ -27,7 +27,7 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
   const body = <>
     <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`}>
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} eager />
-        : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size}
+        : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} eager
           fallback={<span className="media-token"><Box size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />
           : <span className="media-token"><AudioLines size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.audio}</span></span>}
       {choice && reason && <span className="plate-lock" data-selection="lock" role="img" aria-label={reason} title={reason}><Lock size={13} aria-hidden="true" /></span>}

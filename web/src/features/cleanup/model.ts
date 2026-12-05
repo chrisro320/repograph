@@ -19,7 +19,6 @@ export function groupPlan(plan: CleanupPlan): GroupedPlan {
   const groups: Record<CleanupRisk, CleanupCandidate[]> = { safe: [], review: [], protected: [] };
   let bytes = 0, sidecars = 0;
   for (const item of plan.items) {
-    // A protection reason always wins, even if a server supplied an inconsistent risk label.
     const risk = item.reasons.length ? 'protected' : item.risk;
     groups[risk].push(item);
     if (risk !== 'protected') { bytes += item.size; sidecars += item.sidecars.length; }
@@ -33,7 +32,6 @@ export function freezeMove(plan: GroupedPlan): MoveSheet {
   return { items, bytes: plan.bytes, sidecars: plan.sidecars, protectedCount: plan.groups.protected.length };
 }
 
-/** `chosen` limits the batch to the paths ticked in the confirmation; unticked items stay in the basket. */
 export function moveInput(sheet: MoveSheet, reason: string, chosen?: ReadonlySet<string>): CleanupApplyInput {
   const items = chosen ? sheet.items.filter(item => chosen.has(item.path)) : sheet.items;
   return { items: items.map(({ path, sha256 }) => ({ path, sha256 })), reason: reason.trim() || '清理籃整理' };

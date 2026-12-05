@@ -113,7 +113,6 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
     const failure = authorize(match);
     if (failure) return failure;
     if (!unitSeeds.some(seed => seed.type === type && seed.id === id && nodes.has(seed.manifest))) return missing(id);
-    // The snapshot contains no group entry rules and advertises no drop targets.
     throw new RequestError(400, 'bad_request', '這一組未設定搬移規則');
   },
   unit: async (type, id, signal) => {

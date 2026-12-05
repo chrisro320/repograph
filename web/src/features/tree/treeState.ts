@@ -79,10 +79,10 @@ export function readOpenFolders(root: string, storage?: Pick<Storage, 'getItem'>
       const paths: unknown = JSON.parse(raw);
       if (Array.isArray(paths) && paths.every(path => typeof path === 'string')) return new Set<string>(paths);
     }
-  } catch { /* optional preference */ }
+  } catch {}
   return null;
 }
 
 export function saveOpenFolders(root: string, paths: ReadonlySet<string>, storage?: Pick<Storage, 'setItem'>) {
-  try { (storage ?? localStorage).setItem(storageKey(root), JSON.stringify([...paths])); } catch { /* optional preference */ }
+  try { (storage ?? localStorage).setItem(storageKey(root), JSON.stringify([...paths])); } catch {}
 }

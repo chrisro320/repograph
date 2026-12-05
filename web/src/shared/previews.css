@@ -17,10 +17,7 @@
 .media-preview { display: block; inline-size: 100%; max-block-size: 440px; object-fit: contain; background: var(--wash); }
 .audio-preview { inline-size: 100%; }
 .media-missing, .contact-missing { display: grid; place-content: center; justify-items: center; gap: var(--space-2); min-block-size: 90px; block-size: 100%; background: var(--wash); color: var(--muted); }
-.contact-image[data-contact-pending] { opacity: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .contact-image { transition: opacity 60ms ease-out; }
-}
+.contact-pending-image[hidden] { display: none; }
 .model-preview { position: relative; block-size: 315px; background: var(--wash); }
 .model-canvas, .model-canvas canvas { inline-size: 100%; block-size: 100%; display: block; }
 .model-message { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-3); }

@@ -11,7 +11,6 @@ import { readOnlyFlag, scenario } from './scenario';
 const { project } = base;
 const scanMs = 1000;
 const hygieneMs = 2900;
-// Only an initial scan can time out. The scanning scenario shortens that wait for tests.
 let since = Date.now() + (scenario === 'scanning' ? 120 : 0);
 let previousVersion = 0;
 let previousHygiene: Progress | null = null;

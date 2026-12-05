@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMeta } from '../api/hooks';
-import { modelThumbnailKey, subscribeModelThumbnail } from './modelThumbnailCache';
+import { modelThumbnailKey, preparedModelThumbnail, subscribeModelThumbnail } from './modelThumbnailCache';
 import './previews.css';
 
 const visibility = new Map<Element, (visible: boolean) => void>();
@@ -24,13 +24,17 @@ interface ThumbnailState {
   url?: string | null;
 }
 
-export function ModelThumbnail({ path, mtime, size, fallback }: { path: string; mtime: string; size: number; fallback: ReactNode }) {
+export function ModelThumbnail({ path, mtime, size, fallback, eager }: { path: string; mtime: string; size: number; fallback: ReactNode; eager?: boolean }) {
   const { meta } = useMeta();
   const host = useRef<HTMLSpanElement>(null);
   const [state, setState] = useState<ThumbnailState>();
   const key = meta && /\.(glb|gltf)$/i.test(path) ? modelThumbnailKey(meta.repo_root, path, mtime, size) : null;
+  const prepared = eager && key ? preparedModelThumbnail(key) : undefined;
+  useLayoutEffect(() => {
+    if (key && eager) return subscribeModelThumbnail(key, path, url => setState({ key, url }));
+  }, [key, path, eager]);
   useEffect(() => {
-    if (!key || !host.current || !window.IntersectionObserver) return;
+    if (eager || !key || !host.current || !window.IntersectionObserver) return;
     let release: (() => void) | undefined;
     const stop = observe(host.current, visible => {
       if (visible && !release) {
@@ -49,12 +53,12 @@ export function ModelThumbnail({ path, mtime, size, fallback }: { path: string; 
       stop();
       release?.();
     };
-  }, [key, path]);
+  }, [key, path, eager]);
 
-  const current = key === state?.key ? state : undefined;
-  const waiting = current !== undefined && current.url === undefined;
+  const url = key === state?.key ? state?.url : prepared;
+  const waiting = url === undefined && !!key && (eager || state?.key === key);
   return <span className="model-thumbnail" ref={host} aria-busy={waiting || undefined}>
-    {current?.url ? <img src={current.url} alt="" decoding="async" onError={() => setState({ key: current.key, url: null })} /> : fallback}
+    {url && key ? <img src={url} alt="" decoding={eager ? 'sync' : 'async'} onError={() => setState({ key, url: null })} /> : fallback}
     {waiting && <span className="model-thumbnail-wait">產生縮圖…</span>}
   </span>;
 }

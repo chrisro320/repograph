@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { observeElementOffset, useVirtualizer } from '@tanstack/react-virtual';
 import { Copy, FolderInput, FolderOpen, FolderPlus, Layers3, ListChecks, X } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
 import { assetPageSize, errorMessage, useAssetPage, useAssetWindow, useMeta } from '../../api/hooks';
@@ -22,6 +22,7 @@ import { copyRelativePaths, isContextMenuKey, resolveAssetContextTarget, shouldU
 import { plannedKind } from './galleryQuery';
 import { captionHeight, columnCount, galleryGap, plateHeight } from './galleryLayout';
 import type { Arrangement, Density } from './galleryLayout';
+import { prepareGalleryThumbnail } from './galleryPreparation';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp } from './GalleryPlates';
@@ -76,12 +77,11 @@ type TileActions = {
   toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
 };
 
-// Changing the visible range must not rerender the cards that stayed in it.
 const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, canApprove, dragging, index,
-  chunk, picked, disabled, postponePreviews, actions }: {
+  chunk, picked, disabled, actions }: {
   asset: AssetItem; set: SetRef | null; stamp: CardStamp | null; reviewFields: ReviewField[];
   current: boolean; writable: boolean; canApprove: boolean; dragging: boolean; index: number;
-  chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; postponePreviews: boolean; actions: TileActions;
+  chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; actions: TileActions;
 }) {
   const { assetUrl, setUrl, rememberOrigin, openAssetContextMenu, openSetContextMenu, confirm, assetDrag, onStartAssetDrag, onEndDrag, toggleAsset } = actions;
   const drag = writable ? { dragging, onEnd: onEndDrag, onStart(event: DragEvent<HTMLElement>) {
@@ -96,7 +96,7 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   if (set) {
     return <SetPlate set={set} cover={asset} href={setUrl(set.id)} previewHref={assetUrl(asset.path, true, set.id)}
       approve={canApprove ? () => void confirm(set) : undefined} current={current} rememberOrigin={rememberOrigin} drag={drag}
-      postponePreviews={postponePreviews} {...cardContext((x, y, el) => openSetContextMenu(set, x, y, el))} />;
+      {...cardContext((x, y, el) => openSetContextMenu(set, x, y, el))} />;
   }
   return <AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }}
     previewHref={assetUrl(asset.path, true)} choice={chunk ? { picked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
@@ -105,7 +105,8 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
 
 export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
   categories, nodes, maxLeaf, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, pages, onOpenSet,
-  taxonomyEditable, drag, clearSelectionSignal, onStartAssetDrag, onEndDrag, onSelectionActiveChange, onManageAction }: {
+  taxonomyEditable, drag, clearSelectionSignal, onStartAssetDrag, onEndDrag, onSelectionActiveChange, onManageAction, hash, filterKey }: {
+  hash: string; filterKey: string;
   tools: ReactNode; filterPanel: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   nodes: TaxNode[]; maxLeaf: number | null;
   tagClearHref: string | null;
@@ -134,7 +135,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const [setMove, setSetMove] = useState<SetMove | null>(null);
   const dismissSetMove = useCallback(() => setSetMove(null), []);
   const openSelectionMove = useCallback(() => setMoveOpenSignal(count => count + 1), []);
-  const { refresh } = useMeta();
+  const { meta, refresh } = useMeta();
   const [selection] = useState(() => new GallerySelection(api, () => window.location.hash));
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
   const selectingFiles = !!state.draft && query.sets === 'collapse' && !onlyPlans(query);
@@ -145,8 +146,12 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const page = filePage ?? collapsedPage;
   const selectionPage = selectingFiles ? filePage : page;
   const { resource, retry } = selectingFiles ? filePages : pages;
-  useLayoutEffect(() => watchSelectionScope(selection, window), [selection]);
+  useLayoutEffect(() => watchSelectionScope(selection, window, () => window.location.hash === hash), [selection, hash]);
   useLayoutEffect(dismissSetMove, [dismissSetMove, revision, selected, clearSelectionSignal]);
+  useLayoutEffect(() => {
+    setContextMenu(null);
+    setSetDialog(null);
+  }, [filterKey]);
   useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
   useEffect(() => {
     if (!state.draft) setSetDialog(current => current === 'create' || current === 'join' ? null : current);
@@ -202,7 +207,6 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     if (!canMove || !target || target.revision !== revision || ('label' in destination && !taxonomyEditable)) return;
     setMoving(true);
     try {
-      // The collapsed row describes the cover file, not the set's own category.
       const source = 'set' in target && 'label' in destination ? (await api.set(target.set.id)).category : undefined;
       const payload = 'set' in target ? buildMovePayload({
         sets: [target.set.id], singleLabel: target.set.title, sourceOfSet: () => source,
@@ -322,7 +326,10 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     ];
   }, [contextMenu, canMove, onOpenSet, openSelectionMove, readonlyReason, revision, selection, state.draft, state.working]);
   const scroller = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const readOffset = useRef<(offset: number, scrolling: boolean) => void>(null);
+  const lastFilter = useRef(filterKey);
+  const [initialRect] = useState(() => ({ width: document.documentElement.clientWidth, height: window.innerHeight }));
+  const [width, setWidth] = useState(initialRect.width);
   const [aspect, setAspect] = useState(1.65);
   const columns = columnCount(width, density);
   const cellWidth = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
@@ -348,15 +355,25 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     return () => observer.disconnect();
   }, []);
 
-  // Metadata fixes each slot's position before its page (and thumbnail) arrives.
-  // Planned work has no file sort keys and takes the final slots.
   const assetCount = page?.total ?? 0;
   const plates = page ? assetCount + plans.length : 0;
   const layout = arrange === 'masonry' ? page?.layout : undefined;
   const grid = useVirtualizer({ count: width ? plates : 0, lanes: columns, gap: galleryGap, laneAssignmentMode: 'estimate', getScrollElement: () => scroller.current,
+    initialRect,
     estimateSize: i => plateHeight(cellWidth, aspect, arrange, layout?.[i]),
+    observeElementOffset(instance, update) {
+      readOffset.current = update;
+      const release = observeElementOffset(instance, update);
+      return () => { release?.(); readOffset.current = null; };
+    },
     useFlushSync: false, overscan: 2 });
   useLayoutEffect(() => { grid.measure(); }, [grid, cellWidth, aspect, arrange, layout]);
+  useLayoutEffect(() => {
+    if (lastFilter.current === filterKey) return;
+    lastFilter.current = filterKey;
+    if (scroller.current) scroller.current.scrollTop = 0;
+    readOffset.current?.(0, false);
+  }, [filterKey]);
   const visible = grid.getVirtualItems();
   const rowHeight = arrange === 'grid' ? plateHeight(cellWidth, aspect, arrange) : 0;
   const gridBackdrop = arrange === 'grid' && plates >= columns ? {
@@ -366,16 +383,27 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     '--grid-image': `${rowHeight - captionHeight}px`,
     '--grid-rows': `${Math.floor(plates / columns) * (rowHeight + galleryGap) - galleryGap}px`,
   } : undefined;
+  const direction = grid.scrollDirection;
+  const first = visible[0]?.index ?? 0;
+  const last = visible.at(-1)?.index ?? -1;
+  const ahead = columns * 6;
+  const from = Math.max(0, direction === 'forward' ? first : first - ahead);
+  const to = Math.min(assetCount - 1, direction === 'backward' ? last : last + ahead);
   const indices = useMemo(() => {
-    const result = visible.map(cell => cell.index);
-    if (result.length) {
-      // Ask for the next page before its leading row reaches the scroll window.
-      result.unshift(Math.max(0, result[0] - columns * 6));
-      result.push(Math.min(assetCount - 1, result[result.length - 1] + columns * 6));
-    }
+    if (last < 0 || to < from) return [];
+    const result = [from];
+    for (let offset = from - from % assetPageSize + assetPageSize; offset <= to; offset += assetPageSize) result.push(offset);
     return result;
-  }, [visible, columns, assetCount]);
+  }, [last, from, to]);
   const assetWindow = useAssetWindow(filePage ? fileQuery : query, page, indices);
+  const { get } = assetWindow;
+  useEffect(() => {
+    if (last < 0) return;
+    for (let i = from; i <= to; i++) {
+      const item = get(i);
+      if (item && meta) void prepareGalleryThumbnail(item, !!query.sets && !selectingFiles, meta.repo_root);
+    }
+  }, [get, from, to, last, query.sets, selectingFiles, meta?.repo_root]);
   const reportedErrors = new Set<number>();
 
   const toggleAsset = useCallback((path: string, index: number, chunk: readonly AssetItem[], range: boolean) => {
@@ -479,7 +507,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
               current={selected === (set ? set.id : asset.path)} writable={writable} canApprove={writable && revision !== null}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
               index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
-              disabled={!!state.working} postponePreviews={!!set && grid.isScrolling} actions={actions} />;
+              disabled={!!state.working} actions={actions} />;
           } else if (plan) {
             plate = <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} navigation={{ rememberOrigin,
               href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
@@ -487,9 +515,11 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
           } else {
             const error = waitingFiles && resource.state === 'error' ? resource.error : assetWindow.error(i);
             const offset = waitingFiles ? 0 : Math.floor(i / assetPageSize);
-            if (error && !reportedErrors.has(offset)) {
+            if (!reportedErrors.has(offset)) {
               reportedErrors.add(offset);
-              plate = <div className="atlas-card plate plate-retry"><Failure error={error} retry={waitingFiles ? retry : () => assetWindow.retry(i)} /></div>;
+              plate = <div className="atlas-card plate plate-retry">{error
+                ? <Failure error={error} retry={waitingFiles ? retry : () => assetWindow.retry(i)} />
+                : <Loading>讀取資產…</Loading>}</div>;
             } else {
               plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><span className="plate-image" /><span className="plate-caption" /></div>;
             }

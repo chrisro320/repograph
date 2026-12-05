@@ -61,7 +61,6 @@ export async function copyRelativePaths(paths: readonly string[]): Promise<boole
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // Fallback below for non-secure or restricted clipboard contexts.
     }
   }
   if (typeof document === 'undefined') return false;

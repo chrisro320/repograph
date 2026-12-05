@@ -13,7 +13,7 @@ function resolveRelative(url: string, path: string, reference?: Ref) {
   if (!url || externalUrl.test(url)) return null;
   const [location, fragment = ''] = url.split(/#(.*)/s);
   let hash = fragment;
-  try { hash = decodeURIComponent(fragment); } catch { /* Keep a literal percent in an anchor. */ }
+  try { hash = decodeURIComponent(fragment); } catch {}
   if (reference) return reference.target === null ? null : { path: reference.target, hash, directory: reference.target_type === 'dir' };
   let destination: string;
   try { destination = decodeURIComponent(location.split('?')[0]); } catch { return null; }
@@ -46,7 +46,6 @@ export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkH
   return <div className="markdown">
     <Markdown skipHtml remarkPlugins={plugins} remarkRehypeOptions={{ footnoteLabel: '註腳', footnoteBackLabel: '返回註記' }} components={{
       a: ({ node, href: target, children, ...attrs }) => {
-        // react-markdown's default URL transform has already stripped unsafe schemes.
         if (!target) return <span>{children}</span>;
         const resolved = resolveRelative(target, path, annotations?.referenceOf(node));
         if (resolved) {

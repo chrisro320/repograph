@@ -11,7 +11,6 @@ interface ScanSnapshot {
 
 const busy = (state: JobState) => state === 'pending' || state === 'running';
 
-/** All readers share one metadata request, one timer and the result of the rescan POST. */
 export class ScanStore {
   private snapshot: ScanSnapshot = { meta: null, error: null, rescanning: false, rescanError: null };
   private listeners = new Set<() => void>();
@@ -84,8 +83,6 @@ export class ScanStore {
 
   filesChanged() {
     this.stopPolling();
-    // The move already waited for its scan. Sample its version rather than
-    // invalidating twice if a poll saw the swap before the POST returned.
     if (this.snapshot.rescanning || this.snapshot.rescanError !== null) {
       this.snapshot = { ...this.snapshot, rescanning: false, rescanError: null };
       this.notify();

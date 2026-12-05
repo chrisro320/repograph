@@ -230,24 +230,20 @@ test('mock API supports create+move, reparent, delete, undo and rejects undo aft
   const sample = (await mock.assets({ limit: 2 })).items[0];
   const originalCategory = sample.category;
 
-  // Create top-level node and move sample in one undoable step.
   const created = await mock.createAssetCategory({ parent: null, label: '單體', note: '獨立大件', paths: [sample.path] });
   const movedDetail = await mock.asset(sample.path);
   assert.equal(movedDetail.category, created.item.id);
   assert.equal(movedDetail.category_source, 'human');
   assert.equal(movedDetail.suggestion, null);
 
-  // Reparent under props, then verify asset category followed.
   const reparented = await mock.patchAssetCategory(created.item.id, { parent: 'props' });
   assert.ok(reparented.item.id.startsWith('props/'));
   assert.equal((await mock.asset(sample.path)).category, reparented.item.id);
 
-  // Delete moves content to parent ('props').
   const deleted = await mock.deleteAssetCategory(reparented.item.id);
   assert.deepEqual(deleted.item, { id: 'props' });
   assert.equal((await mock.asset(sample.path)).category, 'props');
 
-  // Undo three times restores original taxonomy and asset classification.
   await mock.undo();
   assert.equal((await mock.asset(sample.path)).category, reparented.item.id);
   await mock.undo();
@@ -256,10 +252,8 @@ test('mock API supports create+move, reparent, delete, undo and rejects undo aft
   assert.equal((await mock.asset(sample.path)).category, originalCategory);
   assert.equal((await mock.taxonomy()).assets.length, beforeTax.assets.length);
 
-  // Undo on empty stack returns 409 conflict.
   await assert.rejects(mock.undo(), { status: 409, code: 'conflict' });
 
-  // After a judge rehome completes (external writer), undo of a prior manual step returns 409.
   const temp = await mock.createAssetCategory({ parent: null, label: '暫存測試類' });
   const job = await mock.startRehome({ target: temp.item.id, sources: ['building', 'props', '_none'] });
   t.mock.timers.tick(300);
@@ -272,6 +266,5 @@ test('mock API supports create+move, reparent, delete, undo and rejects undo aft
   assert.equal(finished.state, 'done');
   await assert.rejects(mock.undo(), { status: 409, code: 'conflict' });
 
-  // Clean up the temporary node for subsequent tests in the same process.
   await mock.deleteAssetCategory(temp.item.id);
 });

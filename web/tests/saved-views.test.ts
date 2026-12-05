@@ -191,7 +191,6 @@ test('browser tabs serialize work-list writes against latest storage instead of 
   const host = { ...browser, navigator: { locks } };
   const tabA = createSavedViewsStore('/work/a', host);
   const tabB = createSavedViewsStore('/work/a', host);
-  // Neither tab has received the other's storage event yet.
   await Promise.all([
     tabA.saveView('assets', { status: 'in_review' }, '清單 A'),
     tabB.saveView('docs', { maturity: 'discussing' }, '清單 B'),
@@ -263,7 +262,6 @@ test('Electron confirms disk writes, surfaces errors, refreshes live state, and 
   assert.deepEqual(store.snapshot().map(v => v.name), ['改名', '未判定']);
   assert.deepEqual(otherDesktop.snapshot(), []);
   assert.equal(reads, 1);
-  // Disk failure rejects without mutating UI snapshot.
   failNext = true;
   await assert.rejects(() => store.saveView('assets', { status: 'draft' }, '失敗清單'), /寫入本機設定檔/);
   assert.deepEqual(store.snapshot().map(v => v.name), ['改名', '未判定']);

@@ -26,7 +26,6 @@ test('each descriptor chooses its own URL helper, revision and path; null calls 
 
 test('historical and dirty-worktree comparisons read four real images from their descriptors', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=git-worktree') });
-  // The mock transport selects its scenario at import time, from the URL set above.
   const { api } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);

@@ -67,7 +67,6 @@ function ProjectTree({ params, meta, root, overview }: {
   const annotations = useMemo(() => zoneAnnotations(overview?.zones ?? []), [overview]);
   const tree = useRef<HTMLUListElement>(null);
   const [focusPath, setFocusPath] = useState('');
-  // A filter can remove the previous tab stop while focus is outside the tree.
   useLayoutEffect(() => {
     if (focusPath && !tree.current?.querySelector('[role="treeitem"][tabindex="0"]')) setFocusPath('');
   }, [focusPath, includeNoise, layout.open, root, target, zone]);

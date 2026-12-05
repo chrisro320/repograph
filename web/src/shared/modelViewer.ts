@@ -5,8 +5,6 @@ import dracoWasm from 'three/addons/libs/draco/gltf/draco_decoder.wasm?url';
 import basisJS from 'three/addons/libs/basis/basis_transcoder.js?url';
 import basisWasm from 'three/addons/libs/basis/basis_transcoder.wasm?url';
 
-// mapURLs belongs to the shared loader, not to one <model-viewer>. Only mounted
-// previews may supply a model URL. Embedded buffers/textures need data/blob URLs.
 const sources = new Map<ModelViewerElement, string>();
 const codecPrefix = 'repograph-codec:';
 const codecs = new Map([
@@ -31,7 +29,6 @@ export function localModelUrl(src: string) {
 
 export function createModelViewer() {
   const viewer = document.createElement('model-viewer');
-  // Constructors reset decoder paths, so restore the bundled locations before assigning src.
   ModelViewerElement.dracoDecoderLocation = codecPrefix;
   ModelViewerElement.ktx2TranscoderLocation = codecPrefix;
   ModelViewerElement.mapURLs(localResource);

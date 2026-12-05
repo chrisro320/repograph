@@ -9,8 +9,6 @@ export type Action = Outcome['kind'];
 export type Receipt = Outcome | { kind: 'failure'; action: Action; error: unknown };
 export interface OperationState { pending: Action | null; consumed: string | null; receipt: Receipt | null }
 
-// A re-read requires a new confirmation, even if its content happens to be equal.
-// Assign observation IDs without retaining plan/trash GET bodies in the session store.
 const readIds = new WeakMap<object, number>();
 let nextReadId = 0;
 export function readVersion(data: object, generation: number, revision = '') {
@@ -44,7 +42,6 @@ export class CleanupSession {
   }
 }
 
-// Navigation may unmount the view during a write. Keep its lock and last receipt, never a request to replay.
 const sessions = new Map<string, CleanupSession>();
 export function sessionFor(repo: string) {
   let session = sessions.get(repo);

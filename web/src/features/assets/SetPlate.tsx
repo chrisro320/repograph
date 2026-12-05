@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import type { DragEventHandler, KeyboardEventHandler, MouseEventHandler } from 'react';
 import { Check, Eye } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
@@ -41,24 +40,16 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
 interface PlateProps {
   set: SetRef; cover: AssetItem; href: string; previewHref: string; approve?: () => void; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement>;
   drag?: { onStart: DragEventHandler<HTMLElement>; onEnd: () => void; dragging?: boolean };
-  postponePreviews?: boolean;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }
 
 export function SetPlate(props: PlateProps) {
-  // The summary contains up to three *existing* neighbours, not necessarily every catalog member.
   return props.set.previews.length ? <ResolvedSetPlate {...props} /> : <SetPlateFace {...props} previews={[]} count={1} />;
 }
 
 function ResolvedSetPlate(props: PlateProps) {
-  const { set, postponePreviews } = props;
-  // The cover is already in the list response. Keep it available while the user scrolls,
-  // without also fetching every passing set and its secondary thumbnails.
-  const [showPreviews, setShowPreviews] = useState(!postponePreviews);
-  useEffect(() => {
-    if (!postponePreviews && !showPreviews) setShowPreviews(true);
-  }, [postponePreviews, showPreviews]);
-  const { resource } = useRead('set', showPreviews ? [set.id] : null);
+  const { set } = props;
+  const { resource } = useRead('set', [set.id]);
   const items = resource.state === 'ready' ? resource.data.items : null;
   const paths = set.previews.slice(0, 2);
   return <SetPlateFace {...props} previews={paths.map(path => items?.find(item => item.path === path))}

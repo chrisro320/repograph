@@ -7,7 +7,7 @@ export interface GitLocation {
   path: string | null;
   mode: 'split' | 'wipe';
   skip: number;
-  filePage: number; // 0 opens the page containing the selected file.
+  filePage: number;
   part: number;
 }
 

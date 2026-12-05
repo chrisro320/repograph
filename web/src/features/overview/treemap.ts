@@ -4,7 +4,6 @@ import { zoneLabel } from '../../shared/zones';
 
 interface Bounds { x: number; y: number; w: number; h: number }
 
-/** Squarify along the short side. Compare shapes in physical space, return edges in percentages. */
 export function layoutTreemap<T extends { weight: number }>(items: readonly T[], aspectRatio: number): (T & Bounds)[] {
   const sorted = items.filter(item => Number.isFinite(item.weight) && item.weight > 0).sort((a, b) => b.weight - a.weight);
   const aspect = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
@@ -14,7 +13,6 @@ export function layoutTreemap<T extends { weight: number }>(items: readonly T[],
   for (let first = 0; first < sorted.length;) {
     const width = (100 - x) * aspect, height = 100 - y;
     const column = width >= height;
-    // Squared short side in weight units. The first and last weights are the row's extrema.
     const side = remaining * (column ? height / width : width / height);
     const largest = sorted[first].weight;
     const worst = (sum: number, smallest: number) => Math.max(side * largest / (sum * sum), sum * sum / (side * smallest));
@@ -85,7 +83,6 @@ export function planOverviewSpace(zones: readonly ZoneSummary[]): OverviewSpace 
   const weight = (z: ZoneSummary) => activeBytes ? z.bytes : activeFiles ? z.files : 1;
   const total = activeBytes || activeFiles || active.length;
   active.sort((a, b) => weight(b) - weight(a));
-  // Keep up to 7 substantial tiles (>= 3% share); pool tiny zones so no unreadable sliver enters the map.
   const limit = active.length <= 7 ? active.length : 6;
   let keep = 0;
   while (keep < limit && (keep === 0 || active.length <= 2 || weight(active[keep]) >= total * .03)) keep++;

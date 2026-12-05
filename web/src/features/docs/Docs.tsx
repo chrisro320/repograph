@@ -101,16 +101,14 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const scrollToLocation = useCallback(() => {
     const root = main.current;
     if (!root) return;
-    // GFM footnote links already contain their generated ID.
-    const target = path && heading ? document.getElementById(`doc-heading-${heading}`) ?? document.getElementById(heading) : null;
-    (target && root.contains(target) ? target : root).scrollIntoView({ block: 'start', inline: 'nearest' });
+    const target = path && heading ? root.querySelector(`#doc-heading-${CSS.escape(heading)}`) ?? root.querySelector(`#${CSS.escape(heading)}`) : null;
+    (target ?? root).scrollIntoView({ block: 'start', inline: 'nearest' });
   }, [path, heading]);
   useEffect(() => {
     if (path && (!heading || detail.resource.state !== 'loading')) scrollToLocation();
   }, [path, heading, detail.resource.state, scrollToLocation]);
   function followCurrent(event: MouseEvent<HTMLElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !(event.target instanceof Element)) return;
-    // Clicking the same hash again doesn't notify the router.
     if (path && event.target.closest('a')?.getAttribute('href') === href('docs', { path, heading, maturity, shelf, view: location.view, page: location.page, all: location.all })) {
       event.preventDefault();
       scrollToLocation();
@@ -118,7 +116,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   }
 
   return <div className="atlas-layout">
-    <AtlasDirectory open={directoryOpen}>{sections && index
+    <AtlasDirectory id="docs-directory" open={directoryOpen}>{sections && index
       ? <DocDirectory sections={sections} total={shelfCount(index.counts, maturity)} maturity={maturity} shelf={shelf} home={home} />
       : indexStatus}</AtlasDirectory>
     <div className="atlas-workspace docs-workspace" data-reading={!!path || undefined}>

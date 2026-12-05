@@ -11,5 +11,5 @@ export function SetThumb({ item, kind, width = 160, eager }: { item: AssetItem |
   const placeholder = <span className="set-thumb-token"><Icon size={20} aria-hidden="true" /><span className="visually-hidden">{kindLabels[kind]}</span></span>;
   return <span className="set-thumb">{!item ? placeholder : item.kind === 'image' || item.kind === 'video'
     ? <ContactImage path={item.path} kind={item.kind} mtime={item.mtime} w={width} eager={eager} />
-    : item.kind === 'model' ? <ModelThumbnail path={item.path} mtime={item.mtime} size={item.size} fallback={placeholder} /> : placeholder}</span>;
+    : item.kind === 'model' ? <ModelThumbnail path={item.path} mtime={item.mtime} size={item.size} fallback={placeholder} eager={eager} /> : placeholder}</span>;
 }

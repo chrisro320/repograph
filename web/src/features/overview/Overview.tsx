@@ -1,24 +1,46 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ArrowRight, ChevronDown, FileText, List, RefreshCw, Search } from 'lucide-react';
-import type { KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
+import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
+import { loadRead, thumbUrl } from '../../api';
 import { useRead, useRescan } from '../../api/hooks';
 import { ArrowLink, Empty, Loading } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, number, roles } from '../../shared/format';
 import { HygieneJob } from '../../shared/HygieneJob';
-import { useInboxCounts } from '../../shared/inboxCounts';
+import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
+import { prepareImage } from '../../shared/imagePreparation';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
 import { zoneLabel } from '../../shared/zones';
 import { categoryHref, OverviewSearch } from './OverviewSearch';
 import { compositionSegments, layoutTreemap, planOverviewSpace, zoneHref } from './treemap';
 import type { OverviewSpace, SpaceTile } from './treemap';
-import { WorkLists } from './WorkLists';
+import { prepareWorkLists, WorkLists } from './WorkLists';
 import './overview.css';
 
 type PendingCounts = { assets: number; docs: number; review: number; total: number };
 const percent = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
+
+export async function prepareOverview(repoRoot: string, signal: AbortSignal) {
+  const counts = loadRead('assets', [{ ...reviewQuery, limit: 1 }]);
+  const workLists = prepareWorkLists(repoRoot);
+  const coverWork = Promise.allSettled([loadRead('overview', []), loadRead('taxonomy', [])]).then(async ([overview, tax]) => {
+    if (signal.aborted) return;
+    const { active, tiles } = planOverviewSpace(overview.status === 'fulfilled' ? overview.value.zones : []);
+    const thumbnails = tiles.flatMap(({ cover }) => cover ? prepareImage(thumbUrl(cover.path, 640, cover.mtime)) : []);
+    if (tax.status === 'fulfilled') {
+      const assets = populatedAssetCategories(tax.value);
+      const documents = !assets.length && tax.value.docs.length
+        ? await loadRead('docs', []).then(data => data.docs, () => null) : null;
+      if (signal.aborted) return;
+      const { items } = overviewCatalog(tax.value, assets, documents, active);
+      for (const { cover } of items) if (cover) thumbnails.push(prepareImage(thumbUrl(cover.path, 128, cover.mtime)));
+    }
+    await Promise.all(thumbnails);
+  });
+  await Promise.allSettled([counts, workLists, coverWork]);
+}
 
 export default function Overview({ meta, params }: { meta: Meta; params: URLSearchParams }) {
   const { rescan, rescanning } = useRescan();
@@ -93,7 +115,6 @@ function ActiveSpace({ data, space, mode }: { data: OverviewData; space: Overvie
   useLayoutEffect(() => {
     const node = chart.current;
     if (!node) return;
-    // Measure before the first paint: squarified rows flip with the ratio, so a guessed ratio paints a layout that then jumps.
     const measure = () => {
       const { width, height } = node.getBoundingClientRect();
       if (width && height) setAspect(width / height);
@@ -124,7 +145,7 @@ function ActiveSpace({ data, space, mode }: { data: OverviewData; space: Overvie
         style={{ '--x': `${x}%`, '--y': `${y}%`, '--w': `${w}%`, '--h': `${h}%`, '--rel': rel } as CSSProperties}
         onPointerEnter={() => setHovered(i)} onPointerLeave={() => setHovered(null)} onFocus={() => setFocused(i)} onBlur={() => setFocused(null)}>
         <div className={`tm-face ${tile.kind === 'image' ? 'has-img' : tile.kind === 'muted' ? 'muted-tile' : tile.kind}${tile.share >= 15 ? ' big' : ''}`}>
-          {tile.cover && <ContactImage path={tile.cover.path} kind="image" mtime={tile.cover.mtime} w={640} />}
+          {tile.cover && <ContactImage path={tile.cover.path} kind="image" mtime={tile.cover.mtime} w={640} eager />}
           <div className="tm-copy"><span className="tm-badge">{tile.role ? roles[tile.role] : '合併分區'}</span>
             <strong className="tm-title">{tile.label}</strong><span className="tm-sub">{number.format(tile.files)} 檔 · {bytes(tile.bytes)}</span>
           </div>
@@ -197,23 +218,18 @@ function ZoneList({ zones, remainder }: { zones: ZoneSummary[]; remainder: boole
   </div>;
 }
 
-function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: ZoneSummary[] }) {
-  const assetPopulated = taxonomy.assets.filter(n => n.count + n.suggested > 0);
-  const wantsDocs = !assetPopulated.length && taxonomy.docs.length > 0;
-  const docs = useRead('docs', wantsDocs ? [] : null);
-  const docShelfCounts = useMemo(() => {
-    if (!wantsDocs || docs.resource.state !== 'ready') return null;
+const populatedAssetCategories = (taxonomy: Taxonomy) => taxonomy.assets.filter(n => n.count + n.suggested > 0);
+
+function overviewCatalog(taxonomy: Taxonomy, assetPopulated: Taxonomy['assets'], docs: DocSummary[] | null, active: ZoneSummary[]) {
+  const docNodes = docs ? (() => {
     const counts = new Map<string, number>();
-    for (const d of docs.resource.data.docs) {
+    for (const d of docs) {
       if (d.unit || !d.category) continue;
       const root = d.category.split('/')[0];
       counts.set(root, (counts.get(root) ?? 0) + 1);
     }
-    return counts;
-  }, [wantsDocs, docs.resource]);
-  const docNodes = wantsDocs && docShelfCounts
-    ? taxonomy.docs.map(n => ({ ...n, count: docShelfCounts.get(n.id) ?? 0 })).filter(n => n.count > 0)
-    : [];
+    return taxonomy.docs.map(n => ({ ...n, count: counts.get(n.id) ?? 0 })).filter(n => n.count > 0);
+  })() : [];
   const scope = assetPopulated.length ? 'assets' : docNodes.length ? 'docs' : null;
   const title = scope === 'assets' ? '視覺分類圖錄' : scope === 'docs' ? '文件分類圖錄' : '專案分區索引';
   const items = scope === 'assets'
@@ -222,10 +238,18 @@ function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: Zon
     : scope === 'docs'
       ? [...docNodes].sort((a, b) => b.count - a.count).slice(0, 9).map(n => ({ ...n, suggested: 0, to: categoryHref('docs', [n]) }))
       : active.slice(0, 9).map(z => ({ id: z.id, label: zoneLabel(z), count: z.files, suggested: 0, cover: z.cover, to: zoneHref(z) }));
+  return { scope, title, items };
+}
+
+function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: ZoneSummary[] }) {
+  const assets = useMemo(() => populatedAssetCategories(taxonomy), [taxonomy]);
+  const docs = useRead('docs', !assets.length && taxonomy.docs.length ? [] : null);
+  const documents = docs.resource.state === 'ready' ? docs.resource.data.docs : null;
+  const { scope, title, items } = useMemo(() => overviewCatalog(taxonomy, assets, documents, active), [taxonomy, assets, documents, active]);
   return <>
     <div className="bd2-section-head"><h2>{title}</h2>{!scope && <ArrowLink to={href('overview', { zones: 'all' })}>全部分區</ArrowLink>}</div>
     {items.length ? <div className="cat-tiles">{items.map(n => <a key={n.id} className="cat-tile" href={n.to} title={n.label}>
-      {n.cover && <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} />}
+      {n.cover && <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} eager />}
       <span><strong>{n.label}</strong><span className="cat-count">{number.format(n.count)}<span className="visually-hidden"> 檔</span>
         {n.suggested > 0 && <b className="pending-ink" aria-label={`${number.format(n.suggested)} 件待確認`}>+{number.format(n.suggested)}</b>}</span></span>
     </a>)}</div> : <p className="muted">目前沒有可瀏覽的分類或分區。</p>}

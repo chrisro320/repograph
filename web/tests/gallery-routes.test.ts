@@ -51,9 +51,9 @@ test('stepping onto a collapsed set keeps its cover in the gallery preview, with
     parseHash(galleryUrl(params, adjacentAssetChanges(path, params.get('preview') === '1', set))).params;
   assert.deepEqual(Object.fromEntries(step('cover.png', 'tower')), { category: 'icon', path: 'cover.png', preview: '1' });
 
-  params.set('set', 'tower'); // Opened from a set: keep browsing its members.
+  params.set('set', 'tower');
   assert.deepEqual(Object.fromEntries(step('member.png', 'tower')), { category: 'icon', path: 'member.png', preview: '1', set: 'tower' });
-  params.delete('preview'); // Stepping the review queue outside the lightbox still opens the next set.
+  params.delete('preview');
   assert.deepEqual(Object.fromEntries(step('cover.png', 'wall')), { category: 'icon', set: 'wall' });
 });
 

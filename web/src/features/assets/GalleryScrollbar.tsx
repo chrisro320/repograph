@@ -45,9 +45,7 @@ export function GalleryScroller({ scroller, children }: { scroller: RefObject<HT
       if (!drag) return;
       drag.y = y;
       const target = scrollTopForDrag(drag.startScrollTop, y - drag.startY, range, travel);
-      // At the end let the browser clamp to its actual maximum; DOM heights are rounded.
       viewport.scrollTop = target === range ? contentHeight : target;
-      // Paint from the pointer's unrounded target, not the browser's scroll offset.
       paint(target);
     };
     const stopDrag = () => {
@@ -56,7 +54,6 @@ export function GalleryScroller({ scroller, children }: { scroller: RefObject<HT
       syncScroll();
     };
     const measure = () => {
-      // Preserve the previous thin native gutter, including zero-width overlay scrollbars.
       const gutterWidth = probe.getBoundingClientRect().width - probeContent.getBoundingClientRect().width;
       host.style.setProperty('--gallery-scrollbar-gutter', `${gutterWidth}px`);
       const { clientHeight, scrollHeight } = viewport;
@@ -76,7 +73,6 @@ export function GalleryScroller({ scroller, children }: { scroller: RefObject<HT
         stopDrag();
         if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       } else if (drag && changed) {
-        // Rebase to the resized track without changing the point held on the thumb.
         drag.startY = top + drag.grip * thumbHeight;
         drag.startScrollTop = 0;
         moveDrag(drag.y);

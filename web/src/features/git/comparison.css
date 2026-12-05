@@ -16,7 +16,6 @@
 .git-view .git-stage[data-layout='wipe'], .git-view .git-stage[data-layout='single'] { block-size: clamp(245px, 47dvh, 500px); }
 .git-view .git-art { position: relative; display: grid; place-items: center; min-block-size: 0; min-inline-size: 0; }
 .git-view .git-art img { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; object-fit: contain; object-position: center; }
-/* Both full-sized canvases stay registered. Clip each half separately so transparent pixels never expose the other revision. */
 .git-view .git-stage[data-layout='wipe'] .git-art { position: absolute; inset: 0; }
 .git-view .git-stage[data-layout='wipe'] [data-side='before'] { clip-path: inset(0 calc(100% - var(--git-cut)) 0 0); }
 .git-view .git-stage[data-layout='wipe'] [data-side='after'] { clip-path: inset(0 0 0 var(--git-cut)); }

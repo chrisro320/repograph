@@ -9,7 +9,6 @@ export function galleryUrl(params: URLSearchParams, changes: Changes) {
   return href('assets', next);
 }
 
-/** Card links share the same non-drawer parameters for the lifetime of the wall. */
 export function galleryCardLinks(base: string) {
   const prefix = base + (base.includes('?') ? '&' : '?');
   const encode = encodeURIComponent;
@@ -31,13 +30,10 @@ export function setChanges(id: string): Changes {
 }
 
 export function setPreviewChanges(id: string, member: string): Changes {
-  // No file drawer was opened. Closing the stage must reveal the set dossier, not an extra file layer.
   return { set: id, path: null, plan: null, preview: member };
 }
 
 export function adjacentAssetChanges(path: string, expanded: boolean, collapsedSet?: string): Changes {
-  // A preview follows the current sequence (gallery covers or members of an explicitly opened set).
-  // Change the file without changing that scope or replacing the lightbox with the set drawer.
   if (expanded) return { path, plan: null };
   return collapsedSet ? setChanges(collapsedSet) : { path, plan: null, set: null, preview: null };
 }
@@ -50,7 +46,6 @@ export function navigateFilters(changes: Changes, replace = false, snapshot = wi
   if (replace) window.location.replace(next); else window.location.hash = next;
 }
 
-// Cancel on the *event*, not just a changed value: Back and Forward may return to an identical hash.
 export function deferFilterEdit(snapshot: string, current: () => string, navigation: EventTarget, commit: () => void, delay = 250) {
   let active = true;
   const cancel = () => {

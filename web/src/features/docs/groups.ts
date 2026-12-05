@@ -13,7 +13,6 @@ export function readDocLocation(params: URLSearchParams): DocLocation {
     all: params.get('all') === '1' ? 1 : undefined, page: Number.isSafeInteger(page) && page > 1 ? page : undefined };
 }
 
-// Restore only after the destination page has rows and can hold its previous scroll height.
 const listPositions = new Map<string, number>();
 export function useListPosition(repo: string, url: string, ready: boolean) {
   useLayoutEffect(() => {
@@ -25,7 +24,6 @@ export function useListPosition(repo: string, url: string, ready: boolean) {
       if (window.location.hash === hash) listPositions.set(key, window.scrollY);
     };
     window.addEventListener('scroll', remember, { passive: true });
-    // Navigation can commit before the browser delivers the most recent scroll event.
     window.addEventListener('click', remember, true);
     return () => {
       window.removeEventListener('scroll', remember);
@@ -44,7 +42,6 @@ export interface DocSection {
   unit?: { type: string; id?: string };
 }
 
-// Scope a section to its ancestry: different unit types may reuse group ids, and a taxonomy id can contain '/'.
 export function shelfKey(parent: string, id: string) {
   const part = encodeURIComponent(id);
   return parent ? `${parent}/${part}` : part;
@@ -77,8 +74,6 @@ function append(parent: DocSection, child: DocSection) {
   for (const key of maturityKeys) parent.counts[key] += child.counts[key];
 }
 
-// Build the navigation from shelf counts, never document rows. A pending group is a
-// view into "uncategorized", not another set of documents to add to its count.
 export function directorySections(summary: DocShelves, types: readonly UnitType[]): DocSection[] {
   const categories = new Map<string, DocSection>();
   const roots: DocSection[] = [];

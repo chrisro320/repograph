@@ -20,13 +20,12 @@ export function changeOrder(saved: JudgeToolConfig, order: string[]): JudgeToolU
   return { model_order: order, expected_order: saved.model_order };
 }
 
-/** One undo step survives leaving/reopening settings in this tab. Never undo a different saved order. */
 export function readUndo(tool: string, current: string[]): string[] | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(`repograph.tool-undo.${tool}`) ?? 'null');
     if (Array.isArray(value?.after) && sameOrder(value.after, current) && Array.isArray(value.before)
       && value.before.length && value.before.every((id: unknown) => typeof id === 'string')) return value.before;
-  } catch { /* Tab storage is optional. */ }
+  } catch {}
   return null;
 }
 export function rememberUndo(tool: string, before: string[] | null, after: string[]) {
@@ -34,5 +33,5 @@ export function rememberUndo(tool: string, before: string[] | null, after: strin
     const key = `repograph.tool-undo.${tool}`;
     if (before) sessionStorage.setItem(key, JSON.stringify({ before, after }));
     else sessionStorage.removeItem(key);
-  } catch { /* The current screen still keeps its in-memory undo. */ }
+  } catch {}
 }

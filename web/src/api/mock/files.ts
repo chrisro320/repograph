@@ -28,15 +28,12 @@ for (const node of originalNodes.values()) {
 }
 for (const kids of dirChildren.values()) kids.sort((a, b) => Number(a.type === 'file') - Number(b.type === 'file') || comparePath(a.name, b.name));
 
-// The writable filesystem is an overlay of immutable captured bytes. Null is a removed file.
-// Manifests keep source keys, so a second file at the same destination cannot replace held content.
 export const fileEdits = new Map<string, string | null>();
 export let fileGeneration = 0;
 export function sourceOf(path: string): string | null {
   const source = fileEdits.get(path);
   return source === undefined ? path : source;
 }
-/** Use a retained raster, including its current overlay bytes and thumbnail generation. */
 export function rasterCover(path: string): CoverPreview | null {
   const source = sourceOf(path);
   const image = source === null ? undefined : assets.get(source);
@@ -77,7 +74,6 @@ export function textFile(path: string) {
   if (!text) throw new RequestError(415, 'bad_request', '此檔案沒有文字預覽。');
   return source === path ? text : { ...text, path };
 }
-// The complete media hits supersede the small document excerpt parser at those targets.
 const refs = [...sampledRefs.filter(ref => ref.target === null || !Object.hasOwn(mediaRefs, ref.target)), ...Object.values(mediaRefs).flat()]
   .sort((a, b) => comparePath(a.from, b.from) || a.line - b.line || a.col - b.col);
 const liveRef = (ref: Ref): Ref => ref.target !== null && fileEdits.get(ref.target) === null

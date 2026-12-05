@@ -58,7 +58,6 @@ export function useAssetPage(query: AssetQuery | null, address: Pick<AssetQuery,
   const observer = useMemo(() => query === null ? null : state.assetPage(query, address), [key]);
   const result = useResult(observer);
   const retry = useCallback(() => { void observer?.refetch({ cancelRefetch: false }); }, [observer]);
-  // An error refreshing an already displayed page must not collapse its scroll range.
   const page: Resource<CatalogPage> = result?.data ? { state: 'ready', data: result.data } : resource(result);
   const cached = useCallback((generation: number) => query ? state.cachedAssetPages(query, generation) : [], [key]);
   return { resource: page, error: result?.error, retry, cached };
@@ -75,17 +74,17 @@ export function useAssetWindow(query: AssetQuery, first: CatalogPage | null, ind
   useLayoutEffect(() => {
     pages.setOffsets(offsetsKey ? offsetsKey.split(',').map(Number) : []);
   }, [pages, offsetsKey]);
-  // Results still belong to the previous subscription until the new window commits.
   const positions = useMemo(() => new Map(results?.map((_, i) => [pages.offsetAt(i), i])), [results, pages]);
-  function pageOffset(index: number) { return index - index % assetPageSize; }
-  function items(index: number) {
+  const items = useCallback((index: number) => {
     const offset = pageOffset(index);
     if (offset === 0) return first?.items;
-    const page = results?.[positions.get(offset) ?? -1]?.data;
+    const page = results?.[positions.get(offset) ?? -1]?.data ?? pages.cachedAt(offset);
     if (page?.generation === first?.generation && page?.total === first?.total) return page?.items;
-  }
+  }, [first, results, positions, pages]);
+  const get = useCallback((index: number) => index >= 0 ? items(index)?.[index % assetPageSize] : undefined, [items]);
+  function pageOffset(index: number) { return index - index % assetPageSize; }
   return {
-    get: (index: number) => index >= 0 ? items(index)?.[index % assetPageSize] : undefined,
+    get,
     items,
     error: (index: number) => results?.[positions.get(pageOffset(index)) ?? -1]?.error,
     retry: (index?: number) => {

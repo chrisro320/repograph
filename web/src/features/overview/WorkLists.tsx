@@ -1,16 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Images, Pencil, Trash2 } from 'lucide-react';
 import type { DocSummary, Meta, TaxNode, Taxonomy, UnitType, ZoneSummary } from '@contract';
-import { api } from '../../api';
+import { api, loadRead } from '../../api';
 import { useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { number } from '../../shared/format';
 import { SaveViewDialog } from '../../shared/SaveViewDialog';
-import { assetQueryFromSavedParams, countMatchingDocs, countMatchingOrphans, countMatchingPlans, includesSavedPlans, savedDocShelfLabel, savedViewHref, summarizeSavedView, useSavedViews } from '../../shared/savedViews';
+import { assetQueryFromSavedParams, countMatchingDocs, countMatchingOrphans, countMatchingPlans, includesSavedPlans, savedDocShelfLabel, savedViewHref, savedViewsSnapshot, summarizeSavedView, useSavedViews } from '../../shared/savedViews';
 import type { SavedView, SavedViewLabels } from '../../shared/savedViews';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { zoneLabel } from '../../shared/zones';
+
+export async function prepareWorkLists(repoRoot: string) {
+  const views = savedViewsSnapshot(repoRoot);
+  const requests: Promise<unknown>[] = [];
+  for (const view of views) {
+    if (view.target === 'docs') {
+      requests.push(loadRead('docs', []));
+      if (view.params.shelf) requests.push(loadRead('units', []));
+      continue;
+    }
+    const query = assetQueryFromSavedParams(view.params);
+    if (includesSavedPlans(query)) requests.push(loadRead('planned', []));
+    if (query.ref?.includes('orphan') && view.params.orphan) requests.push(loadRead('hygiene', []));
+    else if (!(query.status?.length === 1 && query.status[0] === 'planned')) requests.push(loadRead('assets', [{ ...query, limit: 1 }]));
+  }
+  await Promise.allSettled(requests);
+}
 
 export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSummary[]; taxonomy: Resource<Taxonomy> }) {
   const { views, renameView, deleteView, restoreView } = useSavedViews(meta.repo_root);

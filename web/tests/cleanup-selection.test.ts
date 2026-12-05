@@ -104,7 +104,7 @@ test('history, filter/scan teardown, revision change and clear abort collection;
     if (boundary === 'teardown') leave();
     else if (boundary === 'catalog') await s.reconcile('r2', new Set(), false, {}, new AbortController().signal);
     else if (boundary === 'clear') s.clear();
-    else nav.dispatchEvent(new Event(boundary)); // Back/Forward can return to exactly the old hash.
+    else nav.dispatchEvent(new Event(boundary));
     assert.ok(signal.aborted, boundary);
     s.enter('r2');
     s.toggle(rows('new.png'), 0, false);
@@ -140,9 +140,9 @@ test('one intentional mixed PATCH pins the selection revision, submits locked pa
   const files = rows('draft.png', 'protected.png', 'also-protected.png');
   s.toggle(files, 0, false); s.toggle(files, 2, true);
   const first = s.submit(true, 'r1');
-  await s.submit(true, 'r1'); // a double press must not produce two PATCHes
-  s.clear(); // can't cancel a dispatched write
-  await s.reconcile('r2', new Set(), false, {}, new AbortController().signal); // response still pending
+  await s.submit(true, 'r1');
+  s.clear();
+  await s.reconcile('r2', new Set(), false, {}, new AbortController().signal);
   assert.deepEqual(writes, [[{ paths: files.map(row => row.path), patch: { cleanup: 'to_clean' } }, 'r1']]);
   const item: BulkAssetResult = { updated: ['draft.png'], rejected: [
     { path: 'protected.png', reasons: ['used', 'approved'] }, { path: 'also-protected.png', reasons: ['field:keep', 'protected_zone'] },

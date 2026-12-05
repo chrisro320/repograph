@@ -8,7 +8,6 @@ import { SelectionBar } from '../src/features/assets/SelectionBar';
 import type { SelectionState } from '../src/features/assets/gallerySelection';
 import { protectionText } from '../src/shared/protection';
 
-// A static import loads the contact image's CSS before Node's rendering hook is registered.
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
 } });

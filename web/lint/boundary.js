@@ -12,7 +12,6 @@ const imports = {
 const publicApi = /^(?:index|hooks)(?:\.[cm]?[jt]sx?)?$/;
 const within = (directory, file) => file === directory || file.startsWith(directory + path.sep);
 const literal = node => node?.type === 'TemplateLiteral' && !node.expressions.length ? node.quasis[0].value.cooked : node?.value;
-// With verbatimModuleSyntax, `import { type T }` emits a side-effectful `import {}`.
 const isTypeOnly = node => node.importKind === 'type' || node.exportKind === 'type';
 
 export function isGlobCall(node) {
@@ -46,13 +45,11 @@ function inspectGlob(node, root, importer, resolve, problem) {
     const source = negative ? pattern.slice(1) : pattern;
     if (negative && source.startsWith('**')) { resolved.push(pattern); continue; }
     const dest = resolve(source, importer, { glob: true, base });
-    if (dest === null) continue; // An installed dependency is not a project layer.
+    if (dest === null) continue;
     if (typeof dest !== 'string') return `Cannot resolve glob ${source} to a project path.`;
-    // Never walk an ancestor (or the host filesystem) to find out whether an import is legal.
     if (!negative && !within(root, dest)) return problem(dest) ?? 'Globs must stay inside the web project.';
     resolved.push(negative ? `!${dest}` : dest);
   }
-  // Check Vite's actual imported files, after exclusions; a shared wildcard prefix isn't a layer.
   for (const file of globSync(resolved, { cwd: root, absolute: true, expandDirectories: false, dot: exhaustive,
     ignore: exhaustive ? [] : ['**/node_modules/**'] })) {
     if (file === importer) continue;

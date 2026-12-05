@@ -3,7 +3,7 @@ use crate::error::{Fault, ok};
 use anyhow::Result;
 use axum::{http::StatusCode, response::Response};
 use repograph_core::{
-    api::{ConfigSource, Hygiene, JobState},
+    api::{ConfigSource, FileKind, Hygiene, JobState},
     catalog::{CatalogClock, CatalogStore, UndoHistory},
     config::Settings,
     hygiene::HygieneJob,
@@ -308,6 +308,11 @@ impl App {
                             let _ = std::thread::Builder::new()
                                 .name("repograph-covers".into())
                                 .spawn(move || prewarm.index.prewarm_cover_scores());
+                            let thumbs = app.clone();
+                            let warm = generation.clone();
+                            let _ = std::thread::Builder::new()
+                                .name("repograph-thumbs".into())
+                                .spawn(move || thumbs.warm_thumbnails(&warm));
                             retired = p.index.replace(generation);
                         }
                         Err(e) => {
@@ -394,6 +399,22 @@ impl App {
             .index
             .clone()
             .expect("initial scan ready")
+    }
+    fn warm_thumbnails(&self, generation: &Generation) {
+        let repo = &generation.index.repo;
+        let mut files: Vec<_> = repo
+            .files
+            .iter()
+            .filter(|f| matches!(f.kind, FileKind::Image | FileKind::Video) && !f.noise)
+            .collect();
+        files.sort_by_key(|f| std::cmp::Reverse(f.mtime));
+        for f in files {
+            let current = self.0.scan.borrow().index.as_ref().map(|g| g.index.repo.clone());
+            if !current.is_some_and(|current| Arc::ptr_eq(&current, repo)) {
+                return;
+            }
+            let _ = self.0.thumbs.get(repo, &self.0.cache_dir, &f.path, 320);
+        }
     }
     pub(crate) fn publish_taxonomy(&self, current: &Generation, index: Index) {
         self.0.scan.send_modify(|p| {

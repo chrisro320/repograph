@@ -91,7 +91,6 @@
 }
 .tm-face.muted-tile { background: var(--side); }
 .tm-face.has-img { background: #0d0f13; color: #faf6ef; }
-/* Keep full-bleed artwork rich in the center while anchoring high-contrast corner scrims behind text. */
 .tm-face.has-img img, .tm-face.has-img .contact-missing, .tm-face.has-img::after { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
 .tm-face.has-img img { object-fit: cover; opacity: .88; transition: transform var(--enter) var(--ease), opacity var(--enter) var(--ease); }
 .tm-face.has-img .contact-missing { min-block-size: 0; color: #b7babe; background: #252a33; }

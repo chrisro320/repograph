@@ -6,4 +6,7 @@ function subscribe(update: () => void) {
   return () => window.removeEventListener('hashchange', update);
 }
 const snapshot = () => window.location.hash;
-export const useRoute = () => parseHash(useSyncExternalStore(subscribe, snapshot));
+export function useRoute() {
+  const hash = useSyncExternalStore(subscribe, snapshot);
+  return { hash, ...parseHash(hash) };
+}

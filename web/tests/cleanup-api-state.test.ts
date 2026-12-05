@@ -65,7 +65,6 @@ test('bulk success, conflict and 422 each refresh mounted basket, gallery and de
   assert.equal(detail.getCurrentResult().data?.cleanup, 'to_clean');
   assert.equal(gallery.getCurrentResult().data?.items[0].cleanup, 'to_clean');
   assert.equal(plans.getCurrentResult().data?.revision, '2');
-  // Another writer removes the mark. The conflict triggers reads, never a rebased PATCH.
   revision = '3'; inBasket = false;
   await assert.rejects(state.api.patchAssets(patch, '2'), { status: 409 });
   await settle();

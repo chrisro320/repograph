@@ -11,7 +11,6 @@ export const orphanLabels = { silent: '已分析來源中未發現引用', indir
 export const number = new Intl.NumberFormat('zh-TW');
 export const shortDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium' });
 export const fullDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
-/** Local calendar day (YYYY-MM-DD) of an ISO timestamp, for grouping by the day the reader sees. */
 export const dayKey = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
 
 const units = ['B', 'KB', 'MB', 'GB', 'TB'];

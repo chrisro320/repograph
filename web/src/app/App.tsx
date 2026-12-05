@@ -1,5 +1,5 @@
 import { Activity, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Meta } from '@contract';
+import type { ComponentType } from 'react';
 import { ChevronDown, Inbox, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import { mockControls } from '../api';
 import { useMeta, useRead, useRescan } from '../api/hooks';
@@ -13,7 +13,9 @@ import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
 import { useRoute } from './useRoute';
+import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
+import type { ScreenProps } from './registry';
 import { themeNames, useTheme } from '../design/theme';
 import './shell.css';
 
@@ -24,18 +26,17 @@ function initialDirectoryOpen() {
   try {
     const saved = localStorage.getItem(directoryKey);
     if (saved !== null) return saved === 'true';
-  } catch { /* optional preference */ }
+  } catch {}
   return window.matchMedia('(min-width: 961px)').matches;
 }
 
 export function App() {
-  const { view, params } = useRoute();
-  const hash = window.location.hash;
-  const currentHash = navigationKey(hash) ? hash : null;
-  // Visited screens stay mounted: a hidden one keeps its DOM, scroll and decoded images, so switching back repaints nothing.
-  const [visited, setVisited] = useState<Partial<Record<View, string>>>({});
-  if (visited[view] !== hash) setVisited({ ...visited, [view]: hash });
+  const destination = useRoute();
   const { meta, error, refresh } = useMeta();
+  const { active, slots, load, error: screenError, retry, shown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
+  const hash = active ? slots[active]!.hash : destination.hash;
+  const { view, params } = useMemo(() => parseHash(hash), [hash]);
+  const currentHash = navigationKey(hash) ? hash : null;
   const { rescan, rescanning, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
   const [search, setSearch] = useState(false);
@@ -48,7 +49,6 @@ export function App() {
     if (watchDegraded) return;
     const openDetails = projectInfo.current?.matches(':popover-open');
     if (!openDetails && !watchFocused.current) return;
-    // Both the alert invoker and the retry button disappear after reconciliation.
     if (openDetails) projectInfo.current?.hidePopover();
     watchFocused.current = false;
     projectTrigger.current?.focus({ preventScroll: true });
@@ -57,7 +57,7 @@ export function App() {
   function toggleDirectory() {
     const next = !directoryOpen;
     setDirectoryOpen(next);
-    try { localStorage.setItem(directoryKey, String(next)); } catch { /* optional preference */ }
+    try { localStorage.setItem(directoryKey, String(next)); } catch {}
   }
   const repo = meta?.project_name ?? '本機專案';
   const directory = useRead('units', meta?.scan.version ? [] : null);
@@ -79,7 +79,6 @@ export function App() {
   useEffect(() => {
     const remember = (event: HashChangeEvent) => rememberNavigation(new URL(event.newURL).hash);
     rememberNavigation(window.location.hash);
-    // Record each hash before route subscribers render the navigation links.
     window.addEventListener('hashchange', remember, true);
     return () => window.removeEventListener('hashchange', remember, true);
   }, []);
@@ -133,7 +132,7 @@ export function App() {
           aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
           <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
         <button type="button" className="header-action" disabled={!hasDirectory} aria-expanded={hasDirectory ? directoryOpen : undefined}
-          aria-label={hasDirectory && directoryOpen ? '收合目錄樹' : '展開目錄樹'} aria-controls={hasDirectory ? 'atlas-directory' : undefined}
+          aria-label={hasDirectory && directoryOpen ? '收合目錄樹' : '展開目錄樹'} aria-controls={hasDirectory && active ? `${view}-directory` : undefined}
           title={hasDirectory ? (directoryOpen ? '收合目錄樹' : '展開目錄樹') : '畫廊與文件閱覽提供目錄樹'} onClick={toggleDirectory}><PanelLeft size={16} /><span>目錄樹</span></button>
         <a className="header-action" href={href('settings')} aria-current={view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
         <button type="button" className="header-action" onClick={toggle} title={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}
@@ -143,23 +142,32 @@ export function App() {
     <main id="main-content" className="workspace" tabIndex={-1}>
       {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}
       <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label}>
-        {meta && (Object.entries(visited) as [View, string][]).map(([kept, keptHash]) => <KeptScreen key={kept} view={kept} hash={keptHash}
-          active={kept === view} meta={meta} directoryOpen={directoryOpen} />)}
+        {meta && (Object.entries(slots) as [View, { hash: string; screen: ComponentType<ScreenProps> }][]).map(([kept, slot]) => <KeptScreen
+          key={kept} view={kept} hash={slot.hash} requestedHash={kept === destination.view ? destination.hash : slot.hash}
+          screen={slot.screen} active={kept === active} meta={meta} directoryOpen={directoryOpen} shown={shown} />)}
+        {screenError ? <section className="work-main"><Failure error={screenError.error} retry={retry} /></section>
+          : load ? <section className="work-main"><Loading>讀取頁面…</Loading></section> : null}
       </ScanContent>
     </main>
     <Search open={search} onClose={() => setSearch(false)} />
   </>;
 }
 
-function KeptScreen({ view, hash, active, meta, directoryOpen }: { view: View; hash: string; active: boolean; meta: Meta; directoryOpen: boolean }) {
-  const params = useMemo(() => parseHash(hash).params, [hash]);
-  const Screen = sections[view].screen;
-  // Hidden screens run no effects, so their shortcuts, observers and route listeners stay off until shown again.
+function KeptScreen({ view, active, screen: Screen, shown, ...props }: Omit<ScreenProps, 'params'> & {
+  view: View; active: boolean; screen: ComponentType<ScreenProps>; shown: (view: View) => void;
+}) {
+  const params = useMemo(() => parseHash(props.hash).params, [props.hash]);
   return <Activity mode={active ? 'visible' : 'hidden'}>
     <div className="screen-slot">
       <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
-        <Screen params={params} meta={meta} directoryOpen={directoryOpen} />
+        <Screen {...props} params={params} />
+        <ScreenShown view={view} shown={shown} />
       </Suspense>
     </div>
   </Activity>;
+}
+
+function ScreenShown({ view, shown }: { view: View; shown: (view: View) => void }) {
+  useEffect(() => { shown(view); }, [shown, view]);
+  return null;
 }

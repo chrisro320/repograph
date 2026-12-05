@@ -15,7 +15,6 @@ import { UndoBar } from '../../shared/UndoBar';
 import './units.css';
 
 function UnitTitle({ title }: { title: string }) {
-  // Keep short clauses together where they fit; larger clauses can still wrap inside the card.
   return title.split(/(?<=[：，、；。！？])|(?=[（(])/u).map((clause, i) => <span key={i}>{clause}</span>);
 }
 

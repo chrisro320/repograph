@@ -26,7 +26,6 @@ const empty = (state: JobState): Hygiene => ({
   ref_scope: { analysed: [], skipped: [] },
 });
 
-// Rendering just the section keeps this check independent of the transport, scan timers and shell.
 function render(screen: typeof Broken, report: Hygiene, hash: string) {
   return renderToStaticMarkup(createElement(screen, { report, route: route(hash), header: null, zones: new Map() }));
 }

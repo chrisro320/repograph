@@ -4,7 +4,6 @@ import test from 'node:test';
 
 test('fixture branch shows one unstaged map edit, with a real HEAD blob and a different working file', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=git-worktree&mockReadOnly=1') });
-  // Scenario selection happens when the page loads the transport.
   const { api } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);

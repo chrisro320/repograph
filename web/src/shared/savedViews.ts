@@ -44,7 +44,6 @@ export function normalizeSavedParams(target: SavedViewTarget, params: Params): S
   for (const key of keys[target]) {
     const raw = params instanceof URLSearchParams ? params.get(key) : params[key];
     if (raw == null) continue;
-    // Shelf paths are encoded segments, not comma-separated category ids.
     let value = key === 'shelf' ? raw : raw.trim();
     if (Object.hasOwn(lists, key)) {
       let items = split(value);
@@ -168,7 +167,6 @@ export function countMatchingOrphans(
 
 type DocScope = { label: string; weight: (doc: DocSummary) => number };
 
-// Shelf keys contain encoded segments; a slash in a category id is not an ancestry separator.
 function docShelf(key: string, categories: readonly TaxNode[], types: readonly UnitType[]): DocScope | undefined {
   const [root, child, leaf, ...rest] = key.split('/');
   const isPart = (part: string | undefined, id: string) => encodeURIComponent(id) === part;
@@ -322,7 +320,6 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
     const storageEvent = event as StorageEvent;
     if (storageEvent.key !== null && storageEvent.key !== storage) return;
     try { if (storageEvent.storageArea !== host?.localStorage) return; } catch { return; }
-    // An older event can arrive after this tab writes. Read the current value, not its event payload.
     publish(read());
   }
   function onFocus() {
@@ -396,7 +393,6 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
         return { removed: result.removed };
       }
       const execute = () => {
-        // Re-read fresh storage inside the lock so concurrent tabs never erase each other's edits.
         const latest = read();
         const { next, removed } = applyBrowser(latest, op);
         publish(next);
@@ -437,12 +433,17 @@ const stores = new Map<string, SavedViewsStore>();
 const serverStore = createSavedViewsStore('');
 const emptySnapshot = () => empty;
 
+function savedViewsStore(repoRoot: string) {
+  if (typeof window === 'undefined') return serverStore;
+  let store = stores.get(repoRoot);
+  if (!store) stores.set(repoRoot, store = createSavedViewsStore(repoRoot, window));
+  return store;
+}
+
+export const savedViewsSnapshot = (repoRoot: string) => savedViewsStore(repoRoot).snapshot();
+
 export function useSavedViews(repoRoot: string) {
-  let store = serverStore;
-  if (typeof window !== 'undefined') {
-    store = stores.get(repoRoot) ?? createSavedViewsStore(repoRoot, window);
-    if (!stores.has(repoRoot)) stores.set(repoRoot, store);
-  }
+  const store = savedViewsStore(repoRoot);
   const views = useSyncExternalStore(store.subscribe, store.snapshot, emptySnapshot);
   return { views, saveView: store.saveView, renameView: store.renameView, deleteView: store.deleteView, restoreView: store.restoreView };
 }

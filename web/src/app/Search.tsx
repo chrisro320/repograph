@@ -16,7 +16,6 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
   }, [text]);
   const enabled = !!(open && query);
   const docResult = useRead('docs', enabled ? [] : null);
-  // Quick results skip process files and third-party code; the gallery link below searches everything.
   const assetResult = useRead('assets', enabled ? [{ q: query, include_noise: false, limit: 8 }] : null);
   const needle = query.toLocaleLowerCase();
   const docs = docResult.resource.state === 'ready' ? docResult.resource.data.docs.filter(doc =>

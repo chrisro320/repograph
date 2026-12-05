@@ -17,7 +17,6 @@ test('collation follows UTF-8 even where locale and UTF-16 disagree', () => {
 });
 
 test('paging switch lists real, addressable images past 120, in backend order', async t => {
-  // Mock transport reads the page query at module initialization.
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=paging&mockReadOnly=0') });
   const { api } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'] });
@@ -78,7 +77,6 @@ test('paging switch lists real, addressable images past 120, in backend order', 
   await api.patchAsset(path, { status: 'approved' }, revision);
   assert.equal((await api.asset(path)).meta?.status, 'approved');
 
-  // Both compared bytes must be from their own historical image, not the working tree.
   const comparison = await api.gitCommit('9f5dbb6');
   const image = comparison.files.find(file => file.binary && file.kind === 'image')!;
   const diff = await api.gitDiff(image.path, comparison.sha);

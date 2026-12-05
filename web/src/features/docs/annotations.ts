@@ -22,7 +22,6 @@ export function docAnnotations({ markdown: text, path, headings, links }: DocDet
     }
     collectDefinitions(root);
 
-    // unist offsets and the API's 1-based columns both count UTF-16 code units.
     const starts = [0];
     for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
     const byLine = new Map<number, number[]>();
@@ -58,7 +57,6 @@ export function docAnnotations({ markdown: text, path, headings, links }: DocDet
             node.data.hProperties = { ...node.data.hProperties, id: `doc-heading-${h.slug}` };
           }
         } else if (node.type === 'link' || node.type === 'image' || node.type === 'linkReference' || node.type === 'imageReference') {
-          // Reference links render at their use, but the API reports the position of their definition.
           const definition = 'identifier' in node ? definitions.get(node.identifier) : undefined;
           const source = definition ?? node;
           const kind = node.type === 'image' || node.type === 'imageReference' ? 'md_image' : 'md_link';
@@ -81,7 +79,6 @@ export function docAnnotations({ markdown: text, path, headings, links }: DocDet
               const prefix = text.slice(start, node.position!.end.offset).indexOf(node.value);
               sourceStart = prefix < 0 ? -1 : start + prefix;
             }
-            // Markdown escapes can change the visible text. Only fall back to a unique match.
             const at = sourceStart >= 0 ? offset - sourceStart : node.value.indexOf(ref.raw);
             if (at < cursor || !node.value.startsWith(ref.raw, at) || (sourceStart < 0 && at !== node.value.lastIndexOf(ref.raw))) continue;
             const end = at + ref.raw.length;

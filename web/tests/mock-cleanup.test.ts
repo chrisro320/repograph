@@ -37,8 +37,8 @@ test('two-stage cleanup on the captured project', async t => {
     const copy = initial.items.find(i => i.path === dist)!;
     assert.deepEqual(copy.duplicates, [original]);
     assert.match(copy.notes.join(' '), /1 份相同內容/);
-    assert.equal(copy.risk, 'review'); // a duplicate cannot override a folder ref
-    assert.deepEqual((await api.asset(used)).protect, ['used']); // experiment zone, not formally approved
+    assert.equal(copy.risk, 'review');
+    assert.deepEqual((await api.asset(used)).protect, ['used']);
     assert.ok((await api.asset(used)).refs.some(ref => ref.match === 'exact' && ref.from === 'art-lab/buildings-v1/README.md'));
     assert.deepEqual(initial.items.find(i => i.path === approved)?.reasons, ['used', 'approved', 'protected_zone']);
     assert.deepEqual((await api.asset(disclosed)).protect, ['protected_zone', 'field:steam_ai_disclose']);

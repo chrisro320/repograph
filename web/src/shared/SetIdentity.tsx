@@ -3,7 +3,6 @@ import type { AssetItem, SetDetail } from '@contract';
 import { categoryPath } from './taxonomy';
 import type { CategoryIndex } from './taxonomy';
 
-/** Only relationships actually present in the catalog, not proposed tags or inferred memberships. */
 export function SetIdentity({ set, categories }: { set: SetDetail; categories: CategoryIndex }) {
   const topics = useMemo(() => {
     const others = new Map<string, number>();

@@ -11,7 +11,6 @@ import './stack.css';
 type Card = { path: string; title: string } | { set: string; title: string; size: number };
 export interface StackSession { card: Card; revision: string }
 
-/** Keep the taxonomy payload intact. Multi-selection can move to a category, not onto a card. */
 export function stackSession(drag: AssetDragPayload, revision?: string): StackSession | undefined {
   if (!revision || drag.count !== 1) return;
   const id = drag.sets[0];
@@ -68,7 +67,6 @@ export function StackPlate({ card, className, children }: { card: Card; classNam
   }
   return <article role="listitem" className={className} data-stack-target={!!label || undefined} data-stack-over={hovering || undefined}
     onDragStart={event => {
-      // Native link/image drags can include a URL. Dropping our card on blank space must not navigate.
       if (event.dataTransfer.types.includes('application/x-repograph-assets')) {
         event.dataTransfer.clearData('text/uri-list');
         event.dataTransfer.clearData('text/html');

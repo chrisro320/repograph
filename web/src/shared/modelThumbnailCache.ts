@@ -1,3 +1,5 @@
+import { imageState, prepareImage } from './imagePreparation';
+
 type Listener = (url: string | null) => void;
 interface Job {
   key: string;
@@ -22,6 +24,20 @@ export function modelThumbnailKey(repo: string, path: string, mtime: string, siz
   return url.href;
 }
 
+export const preparedModelThumbnail = (key: string) => entries.get(key)?.url;
+
+export async function prepareModelThumbnail(key: string, path: string, signal?: AbortSignal) {
+  if (signal?.aborted || preparedModelThumbnail(key) !== undefined) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const done = () => resolve();
+  const release = subscribeModelThumbnail(key, path, done);
+  signal?.addEventListener('abort', done, { once: true });
+  try { await promise; } finally {
+    signal?.removeEventListener('abort', done);
+    release();
+  }
+}
+
 async function readImage(cache: Cache | undefined, key: string) {
   try {
     const response = await cache?.match(key);
@@ -39,7 +55,6 @@ async function storeImage(cache: Cache, key: string, image: Blob) {
       await Promise.all(keys.slice(0, Math.max(0, keys.length - DISK_LIMIT)).map(old => cache.delete(old)));
     }
   } catch {
-    // The in-memory thumbnail remains usable if storage is unavailable or full.
   }
 }
 
@@ -60,12 +75,22 @@ function finish(job: Job, url: string | null) {
   trimMemory();
 }
 
+async function publishImage(job: Job, image: Blob) {
+  const url = URL.createObjectURL(image);
+  await prepareImage(url);
+  if (imageState(url) === 'ready') finish(job, url);
+  else {
+    URL.revokeObjectURL(url);
+    finish(job, null);
+  }
+}
+
 async function process(job: Job) {
   try {
     const cache = await (opened ??= Promise.resolve().then(() => window.caches?.open('repograph-model-thumbnails')).catch(() => undefined));
     const cached = await readImage(cache, job.key);
     if (cached) {
-      finish(job, URL.createObjectURL(cached));
+      await publishImage(job, cached);
       return;
     }
     if (!job.listeners.size) return;
@@ -73,11 +98,10 @@ async function process(job: Job) {
       finish(job, null);
       return;
     }
-    // This browser-only renderer initializes WebGL; don't load it for cached images or ordinary media.
     const { renderModelThumbnail } = await import('./renderModelThumbnail');
     if (!job.listeners.size) return;
     const image = await renderModelThumbnail(job.path);
-    finish(job, URL.createObjectURL(image));
+    await publishImage(job, image);
     if (cache) await storeImage(cache, job.key, image);
   } catch {
     finish(job, null);

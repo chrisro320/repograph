@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { assets } from '../mock/snapshot/files';
 import { api, thumbUrl } from '../src/api';
 
-// A static import would load the CSS before this Node-only renderer hook is registered.
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
 } });
@@ -49,7 +48,6 @@ test('raw media previews reload changed bytes but not unrelated scans', () => {
 
 test('neither public thumbnail entry point can emit an unversioned URL', () => {
   for (const build of [api.thumbUrl, thumbUrl]) {
-    // Reflect supplies a real JavaScript caller without weakening the TypeScript client.
     assert.throws(() => Reflect.apply(build, undefined, [image.path, 640]));
     assert.throws(() => build(image.path, 640, ''));
   }

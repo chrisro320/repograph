@@ -3,7 +3,6 @@ import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
 import { knownCategory } from './taxonomy';
 
-// Compare JSON values, not the order in which a client supplied object keys.
 export function equal(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;

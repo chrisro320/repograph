@@ -13,7 +13,6 @@ let duplicateGeneration = -1;
 let groups: DuplicateGroup[] = [];
 let byPath = new Map<string, DuplicateGroup>();
 
-// Retain duplicate peers in the full scan even if they have no thumbnail in this gallery cohort.
 export function duplicateIndex() {
   if (duplicateGeneration !== fileGeneration) {
     groups = scan.duplicates;
@@ -39,7 +38,6 @@ export function duplicateIndex() {
   return { groups, byPath };
 }
 
-/** Usage and zone facts belong to the path; review fields and approval come from the catalog. */
 export function protection(asset: Pick<AssetItem, 'path' | 'protect'>, meta?: AssetMeta, proposed?: AssetMeta): ProtectReason[] {
   const reasons: ProtectReason[] = [];
   if (asset.protect.includes('used')) reasons.push('used');

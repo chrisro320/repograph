@@ -80,7 +80,6 @@ export function reconcile(base: Fields, mine: Fields, latest: Fields) {
   const provenanceIndex = conflicts.indexOf('provenance');
   const before = base.provenance, edited = mine.provenance, remote = latest.provenance;
   if (provenanceIndex >= 0 && edited && remote) {
-    // The API replaces the whole record. Preserve remote edits to independent subfields.
     const original = before ?? emptyProvenance;
     const merged = { ...remote };
     let overlap = false;
@@ -96,7 +95,6 @@ export function reconcile(base: Fields, mine: Fields, latest: Fields) {
   return { draft: next, conflicts };
 }
 
-// Independent actions never submit unrelated edits from the working copy.
 export function reviewPatch(action: SaveAction, base: Fields, draft: Fields): AssetMetaPatch {
   if (action === 'basket') return { cleanup: 'to_clean' };
   if (action === 'category') return base.category === draft.category ? {} : { category: draft.category };

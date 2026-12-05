@@ -21,7 +21,6 @@ export const endpointRule = { meta: { type: 'problem', schema: [] }, create(cont
       const prelude = context.sourceCode.getParent(node);
       if (prelude?.type !== 'AtrulePrelude' || context.sourceCode.getParent(prelude)?.name?.toLowerCase() !== 'import' || absoluteUrl.test(node.value)) report(node);
     },
-    // Custom properties are unparsed CSS token streams, not Url nodes.
     Raw(node) {
       for (const match of node.value.matchAll(/\burl\(\s*['"]?([^'"\s)]+)/gi)) if (isEndpoint(match[1])) { report(node); break; }
     },
@@ -34,14 +33,12 @@ export const endpointRule = { meta: { type: 'problem', schema: [] }, create(cont
     const moduleSpecifier = parent?.source === node || parent?.type === 'TSExternalModuleReference' ||
       parent?.type === 'CallExpression' && parent.callee.name === 'require' ||
       isGlobCall(argument.parent) && argument.parent.arguments[0] === argument;
-    // Relative/bare module IDs like '../api' or an 'api/hooks' alias are not HTTP requests.
     if (moduleSpecifier && !absoluteUrl.test(source)) return;
     report(node);
   }
   return {
     Literal(node) { check(node, isEndpoint(node.value)); },
     TemplateLiteral(node) {
-      // Interpolations can be a whole origin/base, the hostname within an origin, or path parameters.
       const parts = node.quasis.map(q => q.value.cooked ?? q.value.raw);
       check(node, isEndpoint(parts.join('')) || isEndpoint(parts.join('x')));
     },

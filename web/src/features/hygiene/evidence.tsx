@@ -15,7 +15,6 @@ export function PathLabel({ path, noise }: { path: string; noise?: boolean }) {
   </span>;
 }
 
-/** Long file names wrap at `_ - . /` instead of mid-word. */
 function breakable(text: string) {
   return text.split(/(?<=[_\-./])/).flatMap((part, i) => i ? [<wbr key={i} />, part] : [part]);
 }

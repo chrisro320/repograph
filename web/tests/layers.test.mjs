@@ -5,7 +5,6 @@ import { after, before, test } from 'node:test';
 import { ESLint } from 'eslint';
 import { layerConfig } from '../lint/config.js';
 
-// A miniature project isolates glob expansion and alias resolution from today's screen registry.
 const temp = await mkdtemp(path.resolve(import.meta.dirname, '../lint/.layers-'));
 const root = path.join(temp, 'web');
 let eslint;

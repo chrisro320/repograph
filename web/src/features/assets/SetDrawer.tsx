@@ -109,7 +109,6 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
 
   function confirm(category?: string | null, onDone?: () => void) {
     run(async (current, snapshot) => {
-      // A confirmation changes queue offsets; capture the next card while the current one still exists.
       const next = await findNext?.();
       if (window.location.hash !== snapshot) return;
       await api.confirmSet(id, category === undefined ? {} : { category }, current.revision);
@@ -197,7 +196,7 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
           ? `${number.format(set.items.length)} 件可瀏覽 · ${number.format(set.missing.length)} 件缺檔` : `${number.format(set.members.length)} 件素材`}
           <StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} /></p>
         {cover && <button className="set-cover" type="button" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space" onClick={() => openPreview(cover.path)}>
-          <SetThumb item={cover} kind={cover.kind} width={640} /><span><Expand size={15} />進入審閱台 <kbd>空白鍵</kbd></span></button>}
+          <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={15} />進入審閱台 <kbd>空白鍵</kbd></span></button>}
         {!writable && <p className="review-access">圖錄無法寫入，仍可瀏覽組內素材。</p>}
         <section className="review-classification" aria-label="組類別">
           <SetIdentity set={set} categories={categories} />

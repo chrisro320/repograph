@@ -6,7 +6,7 @@ test('a missing held sidecar leaves the primary in trash and leaves both origina
   const { api } = await openCleanup(t, 'mockRace=missing-in-trash&mockReadOnly=0');
   const initial = (await api.trash()).batches[0];
   const expectedSize = initial.items.reduce((sum, item) => sum + item.size, 0);
-  assert.equal(initial.bytes, expectedSize - 981); // actual byte length of map_blp_annotated.png.import
+  assert.equal(initial.bytes, expectedSize - 981);
   const result = await api.restoreTrash({ batch_id: previousBatch, paths: [annotated, 'absent.png'] });
   assert.deepEqual(result, { restored: [], skipped: [{ path: annotated, reason: 'missing_in_trash' }, { path: 'absent.png', reason: 'missing_in_trash' }] });
   assert.deepEqual((await api.trash()).batches[0], initial);

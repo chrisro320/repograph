@@ -24,7 +24,6 @@ export function createApiState(transport: Client) {
   const queries = new QueryCache();
   const cache = new QueryClient({ queryCache: queries, defaultOptions: { queries: {
     retry: false, networkMode: 'always', structuralSharing: false, staleTime: Infinity,
-    // React may create an observer just before a generation changes, then subscribe after it.
     refetchOnMount: query => queries.get(query.queryHash) === query ? true : 'always',
   } } });
   let revision: string | null = null;
@@ -46,12 +45,9 @@ export function createApiState(transport: Client) {
     notifyManager.batch(() => {
       const affected = queries.findAll({ predicate: ({ queryKey }) => {
         const name = String(queryKey[0]);
-        // The planned GET is already fresh, as are reviews about to use *that same* GET.
         if (observedPlan && (name === 'planned' || samplingRevision.has(queryKey))) return false;
         return scope === 'scan' || !!dependencies[name]?.[scope] || (hygiene && !!dependencies[name]?.hygiene);
       } });
-      // A transport promise can already be fulfilled with its cache notification still queued.
-      // Replace the Query itself: even that final microtask can only write to the retired object.
       const observers = affected.flatMap(query => query.observers);
       for (const query of affected) {
         const name = query.queryKey[0];
@@ -60,12 +56,10 @@ export function createApiState(transport: Client) {
         const { data, dataUpdatedAt } = query.state;
         queries.remove(query);
         if (keep && data !== undefined) {
-          // Keep mounted data visible while its replacement is being fetched.
           cache.setQueryData(query.queryKey, data, { updatedAt: dataUpdatedAt });
           void cache.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' });
         }
       }
-      // All retired requests are detached before any dependent read (e.g. review → planned) starts.
       for (const observer of observers) observer.setOptions(observer.options);
     });
   }
@@ -123,8 +117,6 @@ export function createApiState(transport: Client) {
       staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity };
   }
 
-  // A promise consumer is also a reader. Pin the shared GET until it finishes or this reader
-  // leaves; another planned panel or review may still need it. staleTime: 0 forces a fresh sample.
   async function planned(caller?: AbortSignal) {
     const signal = caller ? AbortSignal.any([caller, plannedEpoch.signal]) : plannedEpoch.signal;
     signal.throwIfAborted();
@@ -142,8 +134,8 @@ export function createApiState(transport: Client) {
     }
   }
 
-  function review(path: string) {
-    return new QueryObserver(cache, { queryKey: ['review', path], staleTime: 0, queryFn: async ({ signal, queryKey }) => {
+  function reviewOptions(path: string) {
+    return { queryKey: ['review', path], staleTime: 0, queryFn: async ({ signal, queryKey }: QueryFunctionContext) => {
       samplingRevision.set(queryKey, signal);
       let base: string;
       try {
@@ -152,10 +144,8 @@ export function createApiState(transport: Client) {
         if (samplingRevision.get(queryKey) === signal) samplingRevision.delete(queryKey);
       }
       signal.throwIfAborted();
-      // Do not join a detail request begun before this revision, or attach a later revision to
-      // this detail. An unobserved intervening write can now only cause an If-Match conflict.
       return { revision: base, asset: await transport.asset(path, signal) };
-    } });
+    } };
   }
 
   function write<A extends unknown[], T extends { revision: string }>(operation: (...args: A) => Promise<T>, editsConfig = false) {
@@ -163,7 +153,6 @@ export function createApiState(transport: Client) {
       try {
         const before = revision;
         const result = await operation(...args);
-        // A poll can see this commit before its receipt arrives. Config-only edits have no new catalog revision.
         if (revision !== result.revision || (editsConfig && before === revision)) {
           revision = result.revision;
           invalidate('catalog');
@@ -184,8 +173,6 @@ export function createApiState(transport: Client) {
       const { meta, rescanning } = scan.getSnapshot();
       if (rescanning || (meta && meta.scan.state !== 'ready')) throw new Error('專案正在重新建立索引，請稍後重新選取。');
     }
-    // AssetPage has no revision. Bracket *these* pages with fresh samples, not a
-    // cached or already-in-flight GET that could predate the last page.
     async function sampleRevision() {
       const list = await transport.planned(signal);
       checkScan();
@@ -232,12 +219,17 @@ export function createApiState(transport: Client) {
   return {
     scan,
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
-    review,
+    loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: Infinity }),
+    review: (path: string) => new QueryObserver(cache, reviewOptions(path)),
+    loadReview: (path: string) => cache.fetchQuery({ ...reviewOptions(path), staleTime: Infinity }),
     assetPage: (query: AssetQuery, address: PageAddress = {}) => new QueryObserver(cache, assetPageOptions(query, address)),
+    loadAssetPage: (query: AssetQuery, address: PageAddress) => cache.fetchQuery(assetPageOptions(query, address)),
     assetWindow: (query: AssetQuery) => {
       const observer = new QueriesObserver(cache, []);
+      const key = hashKey([query]);
       return { observer, setOffsets: (offsets: number[]) => observer.setQueries(offsets.map(offset => assetPageOptions(query, { offset }))),
-        offsetAt: (index: number) => (observer.getObservers()[index]?.options.queryKey[2] as PageAddress | undefined)?.offset };
+        offsetAt: (index: number) => (observer.getObservers()[index]?.options.queryKey[2] as PageAddress | undefined)?.offset,
+        cachedAt: (offset: number) => cache.getQueryData<CatalogPage>(['assetPages', key, { offset }]) };
     },
     cachedAssetPages: (query: AssetQuery, generation: number) =>
       cache.getQueriesData<CatalogPage>({ queryKey: ['assetPages', hashKey([query])] })
@@ -296,8 +288,6 @@ export function createApiState(transport: Client) {
         invalidate('trash');
         return result;
       },
-      // Embedded file links without an indexed mtime (e.g. Markdown images)
-      // must also change URL when their source may have changed.
       fileUrl: (path: string, version?: string | number) => transport.fileUrl(path, version ?? scan.getSnapshot().meta?.scan.version),
       blobUrl: transport.blobUrl, fileBlob: transport.fileBlob,
       thumbUrl: (path: string, width: number, mtime: string) => {

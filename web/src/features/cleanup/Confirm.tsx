@@ -14,7 +14,6 @@ function Stale({ reason, refresh }: { reason: string; refresh: () => void }) {
 
 export function MoveConfirm({ sheet, blocked, close, refresh, submit }: Actions & { sheet: MoveSheet; submit: (reason: string, chosen: ReadonlySet<string>) => void }) {
   const [reason, setReason] = useState('清理籃整理');
-  // Only "safe" items start ticked: a 需確認 item moves after the reviewer has read its notes and ticked it.
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(sheet.items.filter(item => item.risk === 'safe').map(item => item.path)));
   const safe = sheet.items.filter(item => item.risk === 'safe').length, review = sheet.items.length - safe;
   const picked = sheet.items.filter(item => chosen.has(item.path));
