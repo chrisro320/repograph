@@ -44,7 +44,14 @@ export const sections = {
   hygiene: { label: '健檢雷達', icon: Activity, screen: lazy(() => import('../features/hygiene/Hygiene')) },
   cleanup: { label: '清理與回收', icon: ArchiveRestore, screen: lazy(() => import('../features/cleanup/Cleanup')) },
   units: { label: '專案單元', icon: Folders, screen: lazy(() => import('../features/units/Units')) },
-  inbox: { label: '待處理收件匣', icon: Inbox, screen: lazy(() => import('../features/assets/Inbox')) },
+  inbox: { label: '待處理收件匣', icon: Inbox, screen: lazy(async () => {
+    const [{ default: InboxScreen }, { ReviewDrawer }] = await Promise.all([import('../features/assets/Inbox'), import('../features/review/ReviewDrawer')]);
+    return { default: InboxWithReview };
+
+    function InboxWithReview(props: ScreenProps) {
+      return <InboxScreen {...props} review={ReviewDrawer} />;
+    }
+  }) },
   settings: { label: '設定', icon: Settings, screen: lazy(async () => ({ default: (await import('../features/settings/Settings')).SettingsScreen })) },
 } satisfies Record<View, Section>;
 

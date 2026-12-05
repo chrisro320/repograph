@@ -18,7 +18,9 @@
 .inbox-rows { display: grid; list-style: none; padding: 0; margin: var(--space-3) 0 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); overflow: hidden; }
 .inbox-rows > li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
 .inbox-rows > li + li { border-block-start: 1px solid var(--line); }
-.inbox-rows > li:hover { background: var(--raised); }
+.inbox-rows > li:hover, .inbox-rows > li[aria-current] { background: var(--raised); }
+.inbox-rows > li[aria-current] { box-shadow: inset 3px 0 0 var(--accent); }
+.inbox-rows > li[aria-current] strong { color: var(--accent); }
 .inbox-item { display: flex; gap: var(--space-3); align-items: center; min-width: 0; flex: 1; }
 .inbox-thumb, .inbox-thumb .set-thumb { display: grid; place-items: center; overflow: hidden; background: var(--wash); color: var(--muted); border-radius: var(--radius); }
 .inbox-thumb { flex: 0 0 65px; aspect-ratio: 1.2; }
@@ -33,6 +35,13 @@
 .inbox-clear { display: grid; place-items: center; gap: 6px; padding: var(--space-6) 0; color: var(--muted); }
 .inbox-clear .message { text-align: center; }
 .inbox-pages { justify-content: flex-end; margin-block-start: var(--space-3); }
+.inbox-doc-suggestion { display: grid; gap: var(--space-2); margin-block: var(--space-3); padding: var(--space-3); background: var(--wash); border-radius: var(--radius); }
+.inbox-doc-suggestion p { margin: 0; color: var(--muted); font-size: var(--sm); }
+.inbox-doc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.inbox-doc-actions > a { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: auto; color: var(--muted); font-size: var(--sm); }
+.inbox-doc-actions > a:hover { color: var(--accent); }
+.inbox-doc-settled { color: var(--muted); font-size: var(--sm); }
+.inbox-doc-body { padding-block-end: var(--space-4); }
 @media (max-width: 540px) {
   .inbox-queues a { padding-inline: 6px; }
   .inbox-rows > li { flex-wrap: wrap; }
