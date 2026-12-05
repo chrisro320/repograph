@@ -92,7 +92,7 @@
 .tm-face.muted-tile { background: var(--side); }
 .tm-face.has-img { background: #0d0f13; color: #faf6ef; }
 .tm-face.has-img img, .tm-face.has-img .contact-missing, .tm-face.has-img::after { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
-.tm-face.has-img img { object-fit: cover; opacity: .88; transition: transform var(--enter) var(--ease), opacity var(--enter) var(--ease); }
+.tm-face.has-img img { object-fit: cover; opacity: .88; transition: transform var(--motion-smooth), opacity var(--motion-smooth); }
 .tm-face.has-img .contact-missing { min-block-size: 0; color: #b7babe; background: #252a33; }
 .tm-face.has-img::after { content: ''; background: linear-gradient(155deg, rgba(13,15,19,.86) 0%, rgba(13,15,19,.34) 48%, rgba(13,15,19,.28) 66%, rgba(13,15,19,.84) 100%); }
 .tm-cell:is(:hover, :focus-visible) .has-img img { transform: scale(1.035); opacity: .96; }
