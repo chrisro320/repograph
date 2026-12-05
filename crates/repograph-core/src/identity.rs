@@ -1,6 +1,6 @@
 use std::{fs::Metadata, os::unix::fs::MetadataExt};
 /// Identifies both an inode and its content version (including same-size rewrites).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Identity {
     dev: u64,
     ino: u64,

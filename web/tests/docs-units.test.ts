@@ -12,7 +12,7 @@ import { DocShelf } from '../src/features/docs/DocShelf';
 
 const mtime = '2026-06-01T00:00:00Z';
 function node(id: string, label: string, children: TaxNode[] = []): TaxNode {
-  return { id, label, children, count: 99, suggested: 4, oversized: false, note: '' };
+  return { id, label, children, count: 99, suggested: 4, oversized: false, note: '', cover: null };
 }
 const taxonomy = [node('methods', '研究方法', [node('methods/field', '田野', [node('methods/field/interview', '訪談')])]), node('findings', '研究發現')];
 function doc(path: string, patch: Partial<DocSummary> = {}): DocSummary {

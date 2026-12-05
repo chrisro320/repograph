@@ -4,7 +4,7 @@ import type { TaxNode } from '@contract';
 import { ALL_CATEGORIES, categoryMatches, categoryPath, categoryRows, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, UNCATEGORIZED } from '../src/shared/taxonomy';
 
 function node(id: string, label: string, children: TaxNode[] = []): TaxNode {
-  return { id, label, children, count: 2, suggested: 1, note: '', oversized: false };
+  return { id, label, children, count: 2, suggested: 1, note: '', oversized: false, cover: null };
 }
 const nodes = [node('building', '建築', [node('building/tower', '塔樓'), node('building/home', '民宅')]), node('props', '道具')];
 const all = { id: ALL_CATEGORIES, label: '所有類別', parent: null, depth: 0 };

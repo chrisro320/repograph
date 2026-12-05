@@ -48,7 +48,7 @@ test('suggested titles and summaries use calm localized filter labels', () => {
 const plan: PlannedItem = { id: 'plan', title: '海岸角色', target_path: 'art/characters/coast.png', category: 'characters/coast',
   used_in_hint: '', prompt_brief: '', priority: 'normal', status: 'planned', note: '', created_at: date, updated_at: date, fulfilled: false };
 const zone: ZoneSummary = { id: 'art', label: '美術', paths: ['art'], role: 'production', agent_policy: 'write_here', description: '', inferred: false,
-  files: 0, bytes: 0, kinds: { image: 0, model: 0, video: 0, audio: 0, doc: 0, code: 0, data: 0, other: 0 }, review_todo: 0 };
+  files: 0, bytes: 0, kinds: { image: 0, model: 0, video: 0, audio: 0, doc: 0, code: 0, data: 0, other: 0 }, review_todo: 0, cover: null };
 
 test('asset count filters track gallery defaults, archive visibility, single files and plans', () => {
   const filters = new URLSearchParams({ q: ' 海岸 ', category: 'characters', zone: 'art', kind: 'image', status: 'planned', sets: 'files' });
@@ -79,7 +79,7 @@ test('orphan count groups by evidence and uses matching members rather than the 
 });
 
 const taxNode = (id: string, label: string, children: TaxNode[] = []): TaxNode =>
-  ({ id, label, children, count: 99, suggested: 0, note: '', oversized: false });
+  ({ id, label, children, count: 99, suggested: 0, note: '', oversized: false, cover: null });
 const doc = (path: string, patch: Partial<DocSummary> = {}): DocSummary => ({ path, title: path, excerpt: '', maturity: null, maturity_source: null,
   category: null, category_source: null, category_unknown: false, unit: null, suggestion: null, zone: null, size: 4, mtime: date,
   headings: 0, outbound: 0, broken: 0, ...patch });

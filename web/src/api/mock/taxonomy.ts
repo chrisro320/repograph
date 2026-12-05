@@ -1,7 +1,7 @@
-import type { AssetMeta, ClassifyScope, CoverageCounts, TaxNode } from '@contract';
+import type { AssetMeta, ClassifyScope, CoverPreview, CoverageCounts, TaxNode } from '@contract';
 import { assetNodes, docNodes, settings } from '../../../mock/snapshot/taxonomy';
 import { pendingSuggestion } from './content';
-import { nodes } from './files';
+import { nodes, rasterCover } from './files';
 import { setOf } from './setFacts';
 import { registerUndoSource } from './undo';
 
@@ -44,18 +44,20 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
   const suggestions = new Set<string>();
   const suggestionsByCategory = new Map<string, Set<string>>();
   for (const data of scope === 'assets' ? mutableAssetNodes : docNodes) {
-    const node: TaxNode = { ...data, count: 0, suggested: 0, oversized: false, children: [] };
+    const node: TaxNode = { ...data, count: 0, suggested: 0, oversized: false, children: [], cover: null };
     byId.set(node.id, node);
     const slash = node.id.lastIndexOf('/');
     (slash < 0 ? tree : byId.get(node.id.slice(0, slash))!.children).push(node);
   }
-  function increment(id: string | null, pending?: string) {
+  function increment(id: string | null, pending?: string, cover?: CoverPreview | null) {
     // Removed ids can still belong below an existing parent; they never enter the uncategorised bucket.
     while (id) {
       const node = byId.get(id);
       if (node) {
-        if (!pending) node.count++;
-        else {
+        if (!pending) {
+          node.count++;
+          if (!node.cover && cover) node.cover = cover;
+        } else {
           const seen = suggestionsByCategory.get(id);
           if (!seen) {
             suggestionsByCategory.set(id, new Set([pending]));
@@ -78,7 +80,7 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
       set?.state === 'confirmed' ? set.category : null);
     counts.total++;
     counts[category_source ?? 'none']++;
-    increment(category);
+    increment(category, undefined, scope === 'assets' ? rasterCover(row.path) : null);
     if (suggestion) {
       counts.suggested++;
       if (suggestion.needs_vision) counts.needs_vision++;

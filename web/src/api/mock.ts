@@ -1,4 +1,4 @@
-import type { AssetItem, ChangeEntry, CommitBrief, FileDiff, GitSummary, Hygiene, Overview, StatusCounts } from '@contract';
+import type { AssetItem, ChangeEntry, CommitBrief, CoverPreview, FileDiff, GitSummary, Hygiene, Overview, SizeEntry, StatusCounts } from '@contract';
 import { texts } from '../../mock/snapshot/documents';
 import { commits as history, diffs, worktreeDiff } from '../../mock/snapshot/git';
 import { base } from '../../mock/snapshot/project';
@@ -7,7 +7,7 @@ import { contentChanged, visibleMeta } from './mock/content';
 import { cleanupMethods } from './mock/cleanup';
 import { scan } from './mock/hygieneData';
 import { catalogMethods, entries, planItem, plans } from './mock/catalog';
-import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, textFile, treeChildren } from './mock/files';
+import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, rasterCover, textFile, treeChildren } from './mock/files';
 import { hygieneState, meta, progress, registerScanCatalog, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
@@ -104,9 +104,36 @@ function overview(): Overview {
     by_status[plan.status]++;
     count(zoneOf(plan.target_path));
   }
+  const covers = new Map<string, CoverPreview>();
+  for (const asset of assets.values()) {
+    const id = asset.zone ?? '_unzoned';
+    if (covers.has(id)) continue;
+    const cover = rasterCover(asset.path);
+    if (cover) covers.set(id, cover);
+  }
+  const ephDirs = new Map<string, { path: string; bytes: number; files: number; zone: string | null; depth: number; childBytes: number }>();
+  for (const dir of [...nodes.values()].filter(n => n.type === 'dir' && n.role === 'ephemeral' && n.files && n.size && n.path)
+    .sort((a, b) => comparePath(a.path, b.path))) {
+    const parentPath = dir.path.includes('/') ? dir.path.slice(0, dir.path.lastIndexOf('/')) : '';
+    const ancestor = ephDirs.get(parentPath);
+    const depth = ancestor ? (ancestor.childBytes += dir.size, ancestor.depth + 1) : 0;
+    ephDirs.set(dir.path, { path: dir.path, bytes: dir.size, files: dir.files!, zone: dir.zone, depth, childBytes: 0 });
+  }
+  const canExpand = (d: { bytes: number; childBytes: number }) => d.childBytes * 2 >= d.bytes;
+  const ephemeral_hotspots: SizeEntry[] = [...ephDirs.values()].filter(d => {
+    if (d.depth > 2 || (d.depth < 2 && canExpand(d))) return false;
+    let cur = d.path;
+    for (let step = 0; step < d.depth; step++) {
+      cur = cur.slice(0, cur.lastIndexOf('/'));
+      const anc = ephDirs.get(cur);
+      if (!anc || !canExpand(anc)) return false;
+    }
+    return true;
+  }).sort((a, b) => b.bytes - a.bytes || comparePath(a.path, b.path)).slice(0, 6)
+    .map(d => ({ path: d.path, bytes: d.bytes, files: d.files, zone: d.zone, role: 'ephemeral' }));
   return {
-    project: base.project, totals,
-    zones: zones.map(zone => ({ ...zone, review_todo: reviewByZone.get(zone.id === '_unzoned' ? null : zone.id) ?? 0 })),
+    project: base.project, totals, ephemeral_hotspots,
+    zones: zones.map(zone => ({ ...zone, cover: covers.get(zone.id) ?? null, review_todo: reviewByZone.get(zone.id === '_unzoned' ? null : zone.id) ?? 0 })),
     catalog: { planned: plans.length, planned_fulfilled: plans.filter(plan => planItem(plan).fulfilled).length, by_status },
     health: { hygiene_state: health.state, broken_refs: health.broken.filter(ref => !ref.source_noise).length,
       duplicate_groups: health.state === 'ready' ? health.duplicates.length : null,

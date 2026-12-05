@@ -113,6 +113,11 @@ pub struct ProjectView<'a> {
     pub description: &'a str,
     pub key_docs: Vec<KeyDoc<'a>>,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CoverPreview<'a> {
+    pub path: &'a str,
+    pub mtime: String,
+}
 #[derive(Serialize)]
 pub struct ZoneSummary<'a> {
     pub id: &'a str,
@@ -126,6 +131,7 @@ pub struct ZoneSummary<'a> {
     pub bytes: u64,
     pub kinds: BTreeMap<&'static str, usize>,
     pub review_todo: usize,
+    pub cover: Option<CoverPreview<'a>>,
 }
 #[derive(Serialize)]
 pub struct Totals {
@@ -155,6 +161,7 @@ pub struct Overview<'a> {
     pub project: ProjectView<'a>,
     pub totals: Totals,
     pub zones: Vec<ZoneSummary<'a>>,
+    pub ephemeral_hotspots: Vec<SizeEntry>,
     pub health: Health<'a>,
     pub catalog: CatalogSummary,
     pub git: Option<GitSummary>,

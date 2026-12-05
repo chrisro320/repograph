@@ -305,7 +305,12 @@ impl App {
                             p.status.error = None;
                             p.status.completed_at = Some(chrono::Utc::now().to_rfc3339());
                             p.status.state = JobState::Ready;
-                            retired = p.index.replace(Arc::new(idx));
+                            let generation = Arc::new(idx);
+                            let prewarm = generation.clone();
+                            let _ = std::thread::Builder::new()
+                                .name("repograph-covers".into())
+                                .spawn(move || prewarm.index.prewarm_cover_scores());
+                            retired = p.index.replace(generation);
                         }
                         Err(e) => {
                             p.last_failed = p.completed;

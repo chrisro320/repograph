@@ -139,6 +139,7 @@ export interface Overview {
     kinds: KindCounts;
   };
   zones: ZoneSummary[]; // config order; unzoned files are reported under id "_unzoned"
+  ephemeral_hotspots: SizeEntry[]; // top non-overlapping ephemeral directories by bytes
   health: Health;
   catalog: {
     planned: number;
@@ -146,6 +147,11 @@ export interface Overview {
     by_status: StatusCounts; // over media files + planned items
   };
   git: GitSummary | null;
+}
+
+export interface CoverPreview {
+  path: string;
+  mtime: string;
 }
 
 export interface KeyDoc {
@@ -166,8 +172,8 @@ export interface ZoneSummary {
   bytes: number;
   kinds: KindCounts;
   review_todo: number; // media in zone with status in_review + planned items targeting the zone
+  cover: CoverPreview | null; // representative raster image in zone, if any
 }
-
 export interface Health {
   hygiene_state: JobState; // fields below are null until "ready"
   broken_refs: number; // non-noise sources only (BrokenRef.source_noise = false)
@@ -280,8 +286,8 @@ export interface TaxNode {
   count: number; // effective categories at or below this node
   suggested: number; // assets: proposed sets (by set category) + ungrouped suggestions in the subtree; docs: pending documents
   oversized: boolean; // leaf only, count > max_leaf when a limit is configured
+  cover: CoverPreview | null; // representative raster image in subtree (assets only)
 }
-
 export interface CoverageCounts {
   total: number;
   human: number;

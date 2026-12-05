@@ -1,5 +1,5 @@
 pub mod cache;
-mod encode;
+pub(crate) mod encode;
 pub mod fingerprints;
 mod poster;
 mod single_flight;

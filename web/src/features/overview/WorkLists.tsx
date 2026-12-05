@@ -1,0 +1,143 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Images, Pencil, Trash2 } from 'lucide-react';
+import type { DocSummary, Meta, TaxNode, Taxonomy, UnitType, ZoneSummary } from '@contract';
+import { api } from '../../api';
+import { useRead } from '../../api/hooks';
+import type { Resource } from '../../api/hooks';
+import { Button } from '../../design/ui';
+import { number } from '../../shared/format';
+import { SaveViewDialog } from '../../shared/SaveViewDialog';
+import { assetQueryFromSavedParams, countMatchingDocs, countMatchingOrphans, countMatchingPlans, includesSavedPlans, savedDocShelfLabel, savedViewHref, summarizeSavedView, useSavedViews } from '../../shared/savedViews';
+import type { SavedView, SavedViewLabels } from '../../shared/savedViews';
+import { categoryPath, indexCategories } from '../../shared/taxonomy';
+import { zoneLabel } from '../../shared/zones';
+
+export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSummary[]; taxonomy: Resource<Taxonomy> }) {
+  const { views, renameView, deleteView, restoreView } = useSavedViews(meta.repo_root);
+  const [edit, setEdit] = useState<SavedView | null>(null);
+  const [undo, setUndo] = useState<{ view: SavedView; index: number } | null>(null);
+  const [error, setError] = useState('');
+  const section = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), undoBox = useRef<HTMLDivElement>(null);
+  const timeout = useRef<number | undefined>(undefined), viewCount = useRef(views.length);
+  viewCount.current = views.length;
+  const docs = views.some(view => view.target === 'docs');
+  const { resource: documents } = useRead('docs', docs ? [] : null);
+  const shelves = views.some(view => view.target === 'docs' && !!view.params.shelf);
+  const { resource: units } = useRead('units', shelves ? [] : null);
+  const types = units.state === 'ready' ? units.data.types : null;
+  const data = taxonomy.state === 'ready' ? taxonomy.data : null;
+  const categories = useMemo(() => indexCategories(data?.assets ?? []), [data]);
+  const labels: SavedViewLabels = {
+    category: id => categoryPath(categories, id),
+    zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }),
+    shelf: key => savedDocShelfLabel(key, data?.docs ?? [], types ?? []),
+  };
+  useEffect(() => () => window.clearTimeout(timeout.current), []);
+  useEffect(() => { if (undo) heading.current?.focus(); }, [undo]);
+
+  function scheduleDismiss() {
+    window.clearTimeout(timeout.current);
+    timeout.current = window.setTimeout(() => {
+      if (undoBox.current?.contains(document.activeElement)) { scheduleDismiss(); return; }
+      if (section.current?.contains(document.activeElement) && !viewCount.current) {
+        document.querySelector<HTMLElement>('.overview-bd2 h1')?.focus();
+      }
+      setUndo(null);
+    }, 6000);
+  }
+
+  async function remove(view: SavedView) {
+    try {
+      const removed = await deleteView(view.id);
+      if (!removed) return;
+      setError('');
+      setUndo(removed);
+      scheduleDismiss();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : '無法刪除工作清單。'); }
+  }
+  if (!views.length && !undo && !error) return null;
+  return <section className="overview-work-lists" ref={section} aria-labelledby="overview-work-lists">
+    <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>工作清單</h2>
+    {views.length > 0 && <ul className="work-list-chips">{views.map(view => {
+      const asset = view.target === 'assets';
+      const summary = `${asset ? '資產畫廊' : '文件閱覽'} · ${summarizeSavedView(view, labels)}`;
+      const Icon = asset ? Images : FileText;
+      return <li className="work-list-chip" key={view.id}>
+        <a className="work-list-link" href={savedViewHref(view)} title={summary}>
+          <Icon size={14} aria-hidden="true" /><span className="work-list-name">{view.name}</span><span className="visually-hidden">{summary}</span>
+          {asset ? <SavedAssetCount view={view} meta={meta} zones={zones} /> : <SavedDocCount view={view}
+            docs={documents.state === 'ready' ? documents.data.docs : null} nodes={data?.docs ?? null} types={types}
+            failed={documents.state === 'error' || (!!view.params.shelf && (units.state === 'error' || taxonomy.state === 'error'))} />}
+        </a>
+        <div className="work-list-actions">
+          <button type="button" className="icon-button" aria-label={`重新命名「${view.name}」`} title="重新命名"
+            onClick={() => setEdit(view)}><Pencil size={13} aria-hidden="true" /></button>
+          <button type="button" className="icon-button" aria-label={`刪除「${view.name}」`} title="刪除"
+            onClick={() => remove(view)}><Trash2 size={13} aria-hidden="true" /></button>
+        </div>
+      </li>;
+    })}</ul>}
+    {undo && <div className="work-list-undo" ref={undoBox} onBlur={() => scheduleDismiss()}><span role="status">已刪除工作清單「{undo.view.name}」</span>
+      <Button className="quiet" onClick={() => {
+        void restoreView(undo).then(() => {
+          setError('');
+          window.clearTimeout(timeout.current);
+          setUndo(null);
+          heading.current?.focus();
+        }, failure => { setError(failure instanceof Error ? failure.message : '無法復原工作清單。'); });
+      }}>復原</Button>
+    </div>}
+    {error && <p className="saved-view-error" role="alert">{error}</p>}
+    {edit && <SaveViewDialog name={edit.name} summary={summarizeSavedView(edit, labels)} rename onClose={() => setEdit(null)}
+      onSave={async name => { await renameView(edit.id, name); setEdit(null); }} />}
+  </section>;
+}
+
+function WorkListCount({ count, unit, failed = false }: { count: number | null; unit: '件' | '份'; failed?: boolean }) {
+  const status = count === null ? failed ? '無法取得數量' : '正在讀取數量' : undefined;
+  return <span className="work-list-count" aria-label={status} title={status}>{count === null ? '—' : `${number.format(count)} ${unit}`}</span>;
+}
+
+function SavedDocCount({ view, docs, nodes, types, failed }: {
+  view: SavedView; docs: DocSummary[] | null; nodes: TaxNode[] | null; types: UnitType[] | null; failed: boolean;
+}) {
+  const count = docs && (!view.params.shelf || (nodes && types)) ? countMatchingDocs(docs, view.params, nodes ?? [], types ?? []) : null;
+  return <WorkListCount count={count} unit="份" failed={failed} />;
+}
+
+function SavedAssetCount({ view, meta, zones }: { view: SavedView; meta: Meta; zones: ZoneSummary[] }) {
+  const query = useMemo(() => assetQueryFromSavedParams(view.params), [view.params]);
+  const plannedOnly = query.status?.length === 1 && query.status[0] === 'planned';
+  const wantsPlans = includesSavedPlans(query);
+  const orphan = view.params.orphan;
+  const group = query.ref?.includes('orphan') && (orphan === 'silent' || orphan === 'indirect') ? orphan : null;
+  const { resource: assets } = useRead('assets', plannedOnly || group ? null : [{ ...query, limit: 1 }]);
+  const { resource: planned } = useRead('planned', wantsPlans ? [] : null);
+  const { resource: hygiene } = useRead('hygiene', group ? [] : null);
+  const orphans = hygiene.state === 'ready' && hygiene.data.state === 'ready' ? hygiene.data.orphans : null;
+  const [subclass, setSubclass] = useState<number | 'error' | null>(null);
+  useEffect(() => {
+    if (!group || !orphans || meta.scan.version === 0) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const collect = async () => {
+      const suggested = query.suggested || query.suggestion;
+      if (!query.sets && suggested) {
+        const paths = await api.collectAssetPaths(query, signal);
+        return countMatchingOrphans(paths.map(path => ({ path, set: null })), orphans, group, false);
+      }
+      const members = await api.collectAssetMemberships(query, signal);
+      const shown = query.sets && suggested
+        ? (await api.collectAssetSuggestions(query, signal)).items.map(({ path, set }) => ({ path, set: set?.id ?? null })) : undefined;
+      return countMatchingOrphans(members, orphans, group, !!query.sets, shown);
+    };
+    void collect().then(result => { if (!signal.aborted) setSubclass(result); },
+      () => { if (!signal.aborted) setSubclass('error'); });
+    return () => controller.abort();
+  }, [group, meta.scan.version, meta.catalog_version, orphans, query]);
+  const files = plannedOnly ? 0 : group ? (typeof subclass === 'number' ? subclass : null)
+    : assets.state === 'ready' ? assets.data.total : null;
+  const plans = !wantsPlans ? 0 : planned.state === 'ready' ? countMatchingPlans(planned.data.items, query, zones) : null;
+  return <WorkListCount count={files === null || plans === null ? null : files + plans} unit="件"
+    failed={assets.state === 'error' || planned.state === 'error' || hygiene.state === 'error' || subclass === 'error'} />;
+}

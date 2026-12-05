@@ -285,7 +285,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 |---|---|---|---|
 | GET | `/api/meta` | `Meta` | never waits |
 | POST | `/api/rescan` | `Meta` | |
-| GET | `/api/overview` | `Overview` | |
+| GET | `/api/overview` | `Overview` | includes per-zone `cover` preview and `ephemeral_hotspots` |
 | GET | `/api/tree?path=&include_noise=0` | `TreeResponse` | one level |
 | GET | `/api/file?path=` | raw bytes | `Content-Type` from content magic bytes for media (extension only as fallback), HTTP Range, `ETag` |
 | GET | `/api/thumb?path=&w=320` | image | see Thumbnails |

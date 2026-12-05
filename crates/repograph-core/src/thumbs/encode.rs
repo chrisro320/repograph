@@ -11,25 +11,38 @@ use std::{
 const JPEG: &str = "jpg";
 const WEBP: &str = "webp";
 pub(super) const OUTPUTS: &[&str] = &[JPEG, WEBP];
-pub(super) fn decode<R: BufRead + Seek>(mut reader: image::ImageReader<R>) -> Result<DynamicImage> {
+fn limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(20_000);
     limits.max_image_height = Some(20_000);
     limits.max_alloc = Some(512 * 1024 * 1024);
-    reader.limits(limits);
+    limits
+}
+pub(super) fn decode<R: BufRead + Seek>(mut reader: image::ImageReader<R>) -> Result<DynamicImage> {
+    reader.limits(limits());
     reader
         .decode()
         .map_err(|e| DomainError::Undecodable(e.to_string()).into())
 }
-pub(super) fn raster(input: &File, format: Option<Format>) -> Result<DynamicImage> {
+pub(crate) fn raster_image(
+    input: &File,
+    format: Option<Format>,
+) -> std::result::Result<DynamicImage, image::ImageError> {
     let reader = image::ImageReader::new(BufReader::new(input));
     // TGA has no universal magic; media::Format checks its required header fields.
-    let reader = if format == Some(Format::Tga) {
+    let mut reader = if format == Some(Format::Tga) {
         image::ImageReader::with_format(reader.into_inner(), image::ImageFormat::Tga)
     } else {
         reader.with_guessed_format()?
     };
-    decode(reader)
+    reader.limits(limits());
+    reader.decode()
+}
+pub(super) fn raster(input: &File, format: Option<Format>) -> Result<DynamicImage> {
+    raster_image(input, format).map_err(|e| match e {
+        image::ImageError::IoError(io) => io.into(),
+        other => DomainError::Undecodable(other.to_string()).into(),
+    })
 }
 pub(super) fn generate(
     input: &File,

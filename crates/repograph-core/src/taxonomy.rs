@@ -1,4 +1,4 @@
-use crate::{api::*, index::Index, scan::FileEntry};
+use crate::{api::*, index::Index, overview::CoverCandidate, scan::FileEntry};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -54,8 +54,8 @@ impl Index {
         let settings = &self.repo.settings;
         let cfg = &settings.config.taxonomy;
         let mut counts = Counts::default();
-        let mut assets = HashMap::new();
-        let mut docs = HashMap::new();
+        let mut assets: HashMap<&str, NodeStats<'_>> = HashMap::new();
+        let mut docs: HashMap<&str, NodeStats<'_>> = HashMap::new();
         let owners = crate::sets::ownership(c);
         let mut queued_sets = HashSet::new();
         for f in &self.repo.files {
@@ -89,7 +89,24 @@ impl Index {
                     Some(id)
                 }
             }) {
-                nodes.entry(id).or_insert((0, 0)).0 += 1;
+                let stat = nodes.entry(id).or_default();
+                stat.count += 1;
+                if scope == Scope::Assets && CoverCandidate::is_raster(f) {
+                    let status = c
+                        .assets
+                        .get(f.path.as_ref())
+                        .map_or("unreviewed", |a| {
+                            a.effective_status(|| self.repo.hash(f)).as_str()
+                        });
+                    let set_cover = set.is_some_and(|s| {
+                        s.info.state == SetState::Confirmed
+                            && s.cover.as_deref() == Some(f.path.as_ref())
+                    });
+                    CoverCandidate::consider(
+                        &mut stat.cover,
+                        CoverCandidate::new(f, status, set_cover),
+                    );
+                }
             }
             if let Some(s) = entry.suggestion {
                 coverage.suggested += 1;
@@ -107,7 +124,7 @@ impl Index {
                     .chain(crate::paths::parents(target))
                     .take_while(|p| !p.is_empty())
                 {
-                    nodes.entry(node).or_insert((0, 0)).1 += 1;
+                    nodes.entry(node).or_default().suggested += 1;
                 }
             }
         }
@@ -142,25 +159,37 @@ pub(crate) fn tag_counts<'a>(repo: &'a crate::scan::Repo, c: &CatalogFile) -> Ve
     }
     tags
 }
+
+#[derive(Default)]
+struct NodeStats<'a> {
+    count: usize,
+    suggested: usize,
+    cover: Option<CoverCandidate<'a>>,
+}
+
 fn tree<'a>(
     nodes: &'a [Node],
-    direct: HashMap<&str, (usize, usize)>,
+    mut direct: HashMap<&'a str, NodeStats<'a>>,
     limit: Option<usize>,
 ) -> Vec<TaxNode<'a>> {
     let mut descendants: HashMap<&str, Vec<TaxNode<'a>>> = HashMap::new();
     for n in nodes.iter().rev() {
         let mut children = descendants.remove(n.id.as_str()).unwrap_or_default();
         children.reverse();
-        let (direct_count, suggested) = direct.get(n.id.as_str()).copied().unwrap_or_default();
-        let count = direct_count + children.iter().map(|child| child.count).sum::<usize>();
+        let stat = direct.remove(n.id.as_str()).unwrap_or_default();
+        let count = stat.count + children.iter().map(|child| child.count).sum::<usize>();
         let oversized = children.is_empty() && limit.is_some_and(|max| count > max);
         let p = crate::paths::parent(&n.id);
+        if !p.is_empty() && stat.cover.is_some() {
+            CoverCandidate::consider(&mut direct.entry(p).or_default().cover, stat.cover);
+        }
         descendants.entry(p).or_default().push(TaxNode {
             node: n,
             children,
             count,
-            suggested,
+            suggested: stat.suggested,
             oversized,
+            cover: stat.cover.map(CoverCandidate::preview),
         });
     }
     let mut roots = descendants.remove("").unwrap_or_default();

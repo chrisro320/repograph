@@ -1,249 +1,255 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronRight, CircleAlert, FileWarning, FoldHorizontal, Layers3, Pencil, RefreshCw, Trash2 } from 'lucide-react';
-import type { Meta, Overview as OverviewData, TaxNode, Taxonomy, ZoneSummary } from '@contract';
-import { api } from '../../api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { ArrowRight, ChevronDown, FileText, List, RefreshCw, Search } from 'lucide-react';
+import type { KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
-import type { Resource } from '../../api/hooks';
-import { ContactImage } from '../../shared/previews';
-import { ArrowLink, Button, Empty, Loading, PageHeading, Panel, PanelHeading, StatusDot, VolumeBar } from '../../design/ui';
-import { Failure } from '../../shared/ui';
-import { HygieneJob } from '../../shared/HygieneJob';
-import { bytes, number, roles } from '../../shared/format';
-import { inferredZoneLabel, UNZONED, zoneLabel } from '../../shared/zones';
-import { SaveViewDialog } from '../../shared/SaveViewDialog';
-import { assetQueryFromSavedParams, countMatchingDocs, countMatchingOrphans, countMatchingPlans, includesSavedPlans, savedDocShelfLabel, savedViewHref, summarizeSavedView, useSavedViews } from '../../shared/savedViews';
-import type { SavedView, SavedViewLabels } from '../../shared/savedViews';
-import { categoryPath, indexCategories } from '../../shared/taxonomy';
+import { ArrowLink, Empty, Loading } from '../../design/ui';
 import { href } from '../../routes';
+import { bytes, number, roles } from '../../shared/format';
+import { HygieneJob } from '../../shared/HygieneJob';
+import { useInboxCounts } from '../../shared/inboxCounts';
+import { ContactImage } from '../../shared/previews';
+import { Failure } from '../../shared/ui';
+import { zoneLabel } from '../../shared/zones';
+import { categoryHref, OverviewSearch } from './OverviewSearch';
+import { compositionSegments, layoutTreemap, planOverviewSpace, zoneHref } from './treemap';
+import type { OverviewSpace, SpaceTile } from './treemap';
+import { WorkLists } from './WorkLists';
 import './overview.css';
 
-export default function Overview({ meta }: { meta: Meta }) {
+type PendingCounts = { assets: number; docs: number; review: number; total: number };
+const percent = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
+
+export default function Overview({ meta, params }: { meta: Meta; params: URLSearchParams }) {
   const { rescan, rescanning } = useRescan();
   const { resource, retry } = useRead('overview', []);
-  const { resource: taxonomy } = useRead('taxonomy', []);
-  if (resource.state !== 'ready') return <><section className="work-main"><PageHeading index="01" name="專案總覽" title="分區目次" />
-    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading />}</section></>;
-  const { project, totals, zones } = resource.data;
-  const max = Math.max(0, ...zones.map(zone => zone.bytes));
-  return <div className="overview-feature">
-    <section className="work-main overview">
-      <PageHeading index="01" name="專案總覽" title="分區目次" tools={
-        <button type="button" className="button quiet" onClick={rescan} disabled={rescanning}>
-          <RefreshCw size={15} className={rescanning ? 'spinning' : ''} aria-hidden="true" />重新掃描
-        </button>} />
-      {project.description && <p className="project-description">{project.description}</p>}
-      <dl className="overview-index" aria-label="專案摘要">
-        <div><dt>分區</dt><dd>{number.format(zones.length)}</dd></div>
-        <div><dt>檔案</dt><dd>{number.format(totals.files)}</dd></div>
-        <div><dt>總體積</dt><dd>{bytes(totals.bytes)}</dd></div>
-      </dl>
-      <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy} />
-      {taxonomy.state === 'ready' && taxonomy.data.assets.length > 0 && <CategoryIndex nodes={taxonomy.data.assets} />}
-      {zones.length ? <div className="atlas-cards zone-cards" aria-label="分區目次">
-        {zones.map((zone, index) => {
-          const to = href('tree', { path: zone.files ? zone.paths[0] : undefined, zone: zone.id, noise: zone.role === 'ephemeral' || zone.agent_policy === 'ignore_by_default' ? 1 : undefined });
-          return <a key={zone.id} href={to} className="atlas-card atlas-card-body">
-            <div className="zone-card-index"><span>{`${index + 1}`.padStart(2, '0')} /</span>
-              <StatusDot label={roles[zone.role]} tone={zone.role === 'production' ? 'good' : zone.role === 'experiment' ? 'warm' : zone.role === 'canonical' ? 'alert' : 'neutral'} /></div>
-            <h3>{zoneLabel(zone)}</h3>
-            <p>{zone.id === UNZONED ? '不屬於其他分區的檔案' : zone.description || (zone.inferred ? inferredZoneLabel : zone.paths.join('、'))}</p>
-            <div className="atlas-card-meta"><span>{number.format(zone.files)} 個檔案 · {bytes(zone.bytes)}</span><ArrowRight size={15} />
-              <VolumeBar size={zone.bytes} max={max} /></div>
-          </a>;
-        })}
-      </div> : <Empty title="沒有可列出的分區">掃描未找到任何可瀏覽的檔案。</Empty>}
-    </section>
-    <OverviewPanel data={resource.data} meta={meta} />
-  </div>;
-}
-
-function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSummary[]; taxonomy: Resource<Taxonomy> }) {
-  const { views, renameView, deleteView, restoreView } = useSavedViews(meta.repo_root);
-  const [edit, setEdit] = useState<SavedView | null>(null);
-  const [undo, setUndo] = useState<{ view: SavedView; index: number } | null>(null);
-  const [error, setError] = useState('');
-  const heading = useRef<HTMLHeadingElement>(null);
-  const timeout = useRef<number | undefined>(undefined);
-  const docs = views.some(view => view.target === 'docs');
-  const { resource: documents } = useRead('docs', docs ? [] : null);
-  const shelves = views.some(view => view.target === 'docs' && !!view.params.shelf);
-  const { resource: units } = useRead('units', shelves ? [] : null);
-  const types = units.state === 'ready' ? units.data.types : [];
-  const data = taxonomy.state === 'ready' ? taxonomy.data : null;
-  const categories = useMemo(() => indexCategories(data?.assets ?? []), [data]);
-  const labels: SavedViewLabels = {
-    category: id => categoryPath(categories, id),
-    zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }),
-    shelf: key => savedDocShelfLabel(key, data?.docs ?? [], types),
-  };
-  useEffect(() => () => window.clearTimeout(timeout.current), []);
-
-  async function remove(view: SavedView) {
-    try {
-      const removed = await deleteView(view.id);
-      if (!removed) return;
-      heading.current?.focus();
-      setError('');
-      window.clearTimeout(timeout.current);
-      setUndo(removed);
-      timeout.current = window.setTimeout(() => setUndo(null), 6000);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '無法刪除工作清單。'); }
-  }
-
-  return <section className="overview-work-lists" aria-labelledby="overview-work-lists">
-    <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>工作清單</h2>
-    {views.length ? <ul className="atlas-cards work-list-cards">{views.map(view => {
-      const summary = summarizeSavedView(view, labels);
-      const shelf = view.target === 'docs' && !!view.params.shelf;
-      const count = documents.state === 'ready' && view.target === 'docs' && (!shelf || (data && units.state === 'ready'))
-        ? countMatchingDocs(documents.data.docs, view.params, data?.docs ?? [], types) : null;
-      return <li className="atlas-card work-list-card" key={view.id}>
-        <a className="atlas-card-body work-list-link" href={savedViewHref(view)}>
-          <StatusDot tone={view.target === 'assets' ? 'warm' : 'neutral'} label={view.target === 'assets' ? '資產畫廊' : '文件閱覽'} />
-          <h3>{view.name}</h3><p className="work-list-summary">{summary}</p>
-          <div className="atlas-card-meta">{view.target === 'assets' ? <SavedAssetCount view={view} meta={meta} zones={zones} /> :
-            <WorkListCount count={count} unit="份" failed={documents.state === 'error' || (shelf && (units.state === 'error' || taxonomy.state === 'error'))} />}
-            <ArrowRight size={15} aria-hidden="true" /></div>
-        </a>
-        <div className="work-list-actions">
-          <button type="button" className="icon-button" aria-label={`重新命名「${view.name}」`} title="重新命名"
-            onClick={() => setEdit(view)}><Pencil size={15} aria-hidden="true" /></button>
-          <button type="button" className="icon-button" aria-label={`刪除「${view.name}」`} title="刪除"
-            onClick={() => remove(view)}><Trash2 size={15} aria-hidden="true" /></button>
+  const { counts, taxonomy, review } = useInboxCounts();
+  const data = resource.state === 'ready' ? resource.data : null;
+  const space = useMemo(() => planOverviewSpace(data?.zones ?? []), [data?.zones]);
+  if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
+    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading />}</section>;
+  const { project, totals, zones, health } = data;
+  const tax = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
+  const eligible = tax ? tax.counts.assets.total + tax.counts.docs.total : 0;
+  const classified = tax && eligible ? Math.round((eligible - tax.counts.assets.none - tax.counts.docs.none) / eligible * 100) : null;
+  const segments = compositionSegments(totals);
+  return <section className="work-main overview overview-bd2">
+    <header className="bd2-top">
+      <div>
+        <div className="bd2-title-line"><h1 tabIndex={-1}>{project.name}</h1>
+          <span className="bd2-summary">{number.format(totals.files)} 檔案 · {bytes(totals.bytes)} · {tax && !eligible ? '無可歸類檔案' : `已歸類 ${classified === null ? '—' : `${classified}%`}`}</span>
+          <button type="button" className="icon-button bd2-rescan" onClick={rescan} disabled={rescanning}
+            aria-label="重新掃描" title="重新掃描"><RefreshCw size={15} className={rescanning ? 'spinning' : ''} aria-hidden="true" /></button>
         </div>
-      </li>;
-    })}</ul> : <p className="work-list-hint">在<a href={href('assets')}>畫廊</a>或<a href={href('docs')}>文件閱覽</a>套用篩選後，即可存成工作清單。</p>}
-    {undo && <div className="work-list-undo"><span role="status">已刪除工作清單「{undo.view.name}」</span>
-      <Button className="quiet" onClick={() => {
-        void restoreView(undo).then(() => {
-          setError('');
-          window.clearTimeout(timeout.current);
-          setUndo(null);
-          heading.current?.focus();
-        }, failure => {
-          setError(failure instanceof Error ? failure.message : '無法復原工作清單。');
-        });
-      }}>復原</Button>
-    </div>}
-    {error && <p className="saved-view-error" role="alert">{error}</p>}
-    {edit && <SaveViewDialog name={edit.name} summary={summarizeSavedView(edit, labels)} rename onClose={() => setEdit(null)}
-      onSave={async name => { await renameView(edit.id, name); setEdit(null); }} />}
-  </section>;
-}
-
-function WorkListCount({ count, unit, failed = false }: { count: number | null; unit: '件' | '份'; failed?: boolean }) {
-  return <span className="work-list-count"
-    aria-label={count === null ? failed ? '無法取得數量' : '正在讀取數量' : undefined}
-    title={count === null ? failed ? '無法取得數量' : '正在讀取數量' : undefined}>
-    {count === null ? '—' : `${number.format(count)} ${unit}`}
-  </span>;
-}
-
-function SavedAssetCount({ view, meta, zones }: { view: SavedView; meta: Meta; zones: ZoneSummary[] }) {
-  const query = useMemo(() => assetQueryFromSavedParams(view.params), [view.params]);
-  const plannedOnly = query.status?.length === 1 && query.status[0] === 'planned';
-  const wantsPlans = includesSavedPlans(query);
-  const orphan = view.params.orphan;
-  const group = query.ref?.includes('orphan') && (orphan === 'silent' || orphan === 'indirect') ? orphan : null;
-  const { resource: assets } = useRead('assets', plannedOnly || group ? null : [{ ...query, limit: 1 }]);
-  const { resource: planned } = useRead('planned', wantsPlans ? [] : null);
-  const { resource: hygiene } = useRead('hygiene', group ? [] : null);
-  const orphans = hygiene.state === 'ready' && hygiene.data.state === 'ready' ? hygiene.data.orphans : null;
-  const [subclass, setSubclass] = useState<number | 'error' | null>(null);
-  useEffect(() => {
-    if (!group || !orphans || meta.scan.version === 0) return;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    const collect = async () => {
-      const suggested = query.suggested || query.suggestion;
-      if (!query.sets && suggested) {
-        const paths = await api.collectAssetPaths(query, signal);
-        return countMatchingOrphans(paths.map(path => ({ path, set: null })), orphans, group, false);
-      }
-      const members = await api.collectAssetMemberships(query, signal);
-      const shown = query.sets && suggested
-        ? (await api.collectAssetSuggestions(query, signal)).items.map(({ path, set }) => ({ path, set: set?.id ?? null })) : undefined;
-      return countMatchingOrphans(members, orphans, group, !!query.sets, shown);
-    };
-    void collect().then(result => { if (!signal.aborted) setSubclass(result); },
-      () => { if (!signal.aborted) setSubclass('error'); });
-    return () => controller.abort();
-  }, [group, meta.scan.version, meta.catalog_version, orphans, query]);
-  const files = plannedOnly ? 0 : group ? (typeof subclass === 'number' ? subclass : null)
-    : assets.state === 'ready' ? assets.data.total : null;
-  const plans = !wantsPlans ? 0 : planned.state === 'ready' ? countMatchingPlans(planned.data.items, query, zones) : null;
-  return <WorkListCount count={files === null || plans === null ? null : files + plans} unit="件"
-    failed={assets.state === 'error' || planned.state === 'error' || hygiene.state === 'error' || subclass === 'error'} />;
-}
-
-function CategoryIndex({ nodes }: { nodes: TaxNode[] }) {
-  const regionId = useId();
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = nodes.find(node => node.id === openId);
-  const panel = useRef<HTMLDivElement>(null);
-  const activeTrigger = useRef<HTMLButtonElement>(null);
-
-  return <section className="overview-classification" aria-labelledby="overview-taxonomy">
-    <div className="overview-classification-heading"><h2 id="overview-taxonomy">素材分類索引</h2><ArrowLink to={href('assets')}>開啟圖錄</ArrowLink></div>
-    <div className="overview-category-list">{nodes.map(node => node.children.length ?
-      <button key={node.id} type="button" ref={open === node ? activeTrigger : undefined}
-        aria-controls={regionId} aria-expanded={open === node}
-        onClick={() => setOpenId(open === node ? null : node.id)}
-        onKeyDown={event => {
-          if (open === node && event.key === 'ArrowDown') {
-            event.preventDefault();
-            panel.current?.querySelector('a')?.focus();
-          } else if (open === node && event.key === 'Escape') setOpenId(null);
-        }}><ChevronRight size={14} aria-hidden="true" />{node.label}</button>
-      : <a key={node.id} href={href('assets', { category: node.id })}>{node.label}</a>)}</div>
-    <div className="overview-category-panel" id={regionId} ref={panel} hidden={!open} onKeyDown={event => {
-      if (event.key === 'Escape') {
-        activeTrigger.current?.focus();
-        setOpenId(null);
-      }
-    }}>
-      {open && <><h3>{open.label}</h3><ul>
-        <li><ArrowLink to={href('assets', { category: open.id })}>全部{open.label}</ArrowLink></li>
-        {open.children.map(child => <li key={child.id}><ArrowLink to={href('assets', { category: child.id })}>{child.label}</ArrowLink></li>)}
-      </ul></>}
+        {segments.length > 0 && <div className="bd2-spec-mini" aria-label="檔案組成">
+          <div className="spec-bar" aria-hidden="true">{segments.map(s => <span key={s.kind} data-segment={s.kind} style={{ flexGrow: s.count }} />)}</div>
+          <div className="spec-legend">{segments.map(s => <span key={s.kind} title={`${s.label} · ${number.format(s.count)} 檔`}>
+            <i data-segment={s.kind} aria-hidden="true" />{s.label} <b>{percent.format(s.share)}%</b></span>)}</div>
+        </div>}
+      </div>
+      <div className="bd2-right">
+        <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
+        <a className={`bd2-inbox${counts?.total ? ' pending' : ''}`} href={href('inbox')}
+          title={counts?.total ? `前往待處理收件匣（${number.format(counts.total)} 件）` : '前往收件匣'}>
+          {counts?.total ? `待辦 ${number.format(counts.total)}` : '收件匣'}<ArrowRight size={15} aria-hidden="true" />
+        </a>
+      </div>
+    </header>
+    <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy.resource} />
+    <ActiveSpace space={space} data={data} mode={params.get('zones')} />
+    <div className="bd2-split">
+      <section>
+        {taxonomy.resource.state === 'error' ? <Failure error={taxonomy.resource.error} retry={taxonomy.retry} /> :
+          tax ? <CategoryCatalog taxonomy={tax} active={space.active} /> : <Loading>正在讀取分類圖錄…</Loading>}
+        <a className="health-inline" href={href('hygiene')}>
+          <span>專案健檢</span>
+          <span>斷鏈 <strong className={health.broken_refs ? 'accent-ink' : ''}>{number.format(health.broken_refs)}</strong></span>
+          <span>格式不符 <strong className={health.format_mismatches ? 'accent-ink' : ''}>{number.format(health.format_mismatches)}</strong></span>
+          <span>重複群組 <strong>{health.duplicate_groups === null ? (health.hygiene_state === 'error' ? '未完成' : '偵測中') : number.format(health.duplicate_groups)}</strong></span>
+          <span>可回收 <strong>{health.duplicate_wasted_bytes === null ? '—' : bytes(health.duplicate_wasted_bytes)}</strong></span>
+          <ArrowRight size={14} aria-hidden="true" />
+        </a>
+        {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
+      </section>
+      <section>
+        <div className="bd2-section-head"><h2>核心文件與待辦</h2><ArrowLink to={href('docs')}>全部文件</ArrowLink></div>
+        {review.resource.state === 'error' && <Failure error={review.resource.error} retry={review.retry} />}
+        <TodoList counts={counts} health={health} failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
+        <KeyDocuments docs={project.key_docs} />
+      </section>
     </div>
   </section>;
 }
 
-function OverviewPanel({ data, meta }: { data: OverviewData; meta: Meta }) {
-  const { resource: inReview } = useRead('assets', [{ kind: ['image'], status: ['in_review'], include_noise: false, limit: 24 }]);
-  const { resource: all } = useRead('assets', inReview.state === 'ready' && !inReview.data.items.length ? [{ kind: ['image'], include_noise: false, limit: 24 }] : null);
-  const reviewed = inReview.state === 'ready' && inReview.data.items.length > 0;
-  const page = reviewed ? inReview.data : all.state === 'ready' ? all.data : null;
-  const cover = page?.items.find(({ width, height }) => width && height && width / height >= 1.45) ?? page?.items[0];
-  const { project, health } = data;
-  return <Panel label="圖錄索引" className="overview-panel">
-    {cover && <section className="folio-cover">
-      <div className="folio-heading"><span className="kicker">圖版 / 01</span><span className="folio-meta">{reviewed ? '審閱選件' : '館藏選件'}</span></div>
-      <a href={href('assets', { path: cover.path })} className="folio-image"><ContactImage path={cover.path} kind="image" mtime={cover.mtime} w={640} />
-        <span className="visually-hidden">預覽 {cover.name}</span></a>
-      <div className="folio-caption"><div><p className="folio-file" title={cover.path}>{cover.name}</p>
-        <p>{cover.width && cover.height ? `${cover.width} × ${cover.height}` : bytes(cover.size)}<span className="caption-sep"> / </span>{cover.ext.toUpperCase()}</p></div>
-        <a href={href('assets', { path: cover.path })} className="icon-button" aria-label="開啟圖版審閱"><ArrowRight size={17} /></a></div>
-    </section>}
-    <section className="folio-docs">
-      <PanelHeading kicker="閱讀索引">關鍵文件</PanelHeading>
-      {project.key_docs.length ? <ol className="reading-list">{project.key_docs.map((doc, i) => <li key={doc.path}>
-        <span className="reading-number">{`${i + 1}`.padStart(2, '0')}</span>
-        {doc.exists ? <a href={href('docs', { path: doc.path })}><span>{doc.title}</span><code>{doc.path}</code></a>
-          : <span><span>{doc.title}</span><code>{doc.path} · 找不到檔案</code></span>}
-      </li>)}</ol> : <p className="muted">尚未設定關鍵文件。</p>}
-    </section>
-    <section className="folio-health">
-      <PanelHeading kicker="典藏狀態">專案健檢</PanelHeading>
-      <div className="health-lines">
-        <span><CircleAlert size={15} aria-hidden="true" />斷鏈</span><strong className={health.broken_refs ? 'accent-ink' : ''}>{number.format(health.broken_refs)} 筆</strong>
-        <span><FileWarning size={15} aria-hidden="true" /><a href={href('hygiene', { section: 'formats' })}>副檔名與內容不符</a></span><strong className={health.format_mismatches ? 'accent-ink' : ''}>{number.format(health.format_mismatches)} 件</strong>
-        <span><Layers3 size={15} aria-hidden="true" />重複群組</span><strong>{health.duplicate_groups === null ? (health.hygiene_state === 'error' ? '未完成' : '偵測中') : `${number.format(health.duplicate_groups)} 組`}</strong>
-        <span><FoldHorizontal size={15} aria-hidden="true" />可回收空間</span><strong>{health.duplicate_wasted_bytes === null ? '—' : bytes(health.duplicate_wasted_bytes)}</strong>
+function tileDetails(tile: SpaceTile) {
+  return `${tile.label} · ${tile.role ? roles[tile.role] : '合併分區'} · ${number.format(tile.files)} 檔 · ${bytes(tile.bytes)} · 佔 ${percent.format(tile.share)}%`;
+}
+
+function ActiveSpace({ data, space, mode }: { data: OverviewData; space: OverviewSpace; mode: string | null }) {
+  const chart = useRef<HTMLDivElement>(null);
+  const [aspect, setAspect] = useState(3);
+  const [hovered, setHovered] = useState<number | null>(null), [focused, setFocused] = useState<number | null>(null);
+  const hasTiles = space.tiles.length > 0;
+  useEffect(() => {
+    if (!chart.current) return;
+    const observer = new ResizeObserver(([{ contentRect: rect }]) => {
+      if (rect.width && rect.height) setAspect(rect.width / rect.height);
+    });
+    observer.observe(chart.current);
+    return () => observer.disconnect();
+  }, [hasTiles]);
+  const tiles = useMemo(() => layoutTreemap(space.tiles, aspect), [space.tiles, aspect]);
+  const highlighted = tiles[hovered ?? focused ?? -1];
+  const listOpen = mode === 'all' || mode === 'rest';
+  return <section className="treemap-wrap" aria-labelledby="overview-map">
+    <div className="bd2-section-head tm-head">
+      <h2 id="overview-map">{space.allEphemeral ? '專案空間版圖' : '活躍內容空間版圖'}</h2>
+      <span className="tm-readout" aria-live="polite">{highlighted ? tileDetails(highlighted) :
+        `${number.format(space.active.length)} 個分區 · ${number.format(space.activeFiles)} 檔 · ${bytes(space.activeBytes)}`}</span>
+      <button className="bd2-quiet" type="button" aria-expanded={listOpen} aria-controls="overview-zone-list"
+        onClick={() => { window.location.hash = href('overview', { zones: listOpen ? undefined : 'all' }); }}>
+        <List size={15} aria-hidden="true" />全部分區（{number.format(data.zones.length)}）<ChevronDown size={13} aria-hidden="true" />
+      </button>
+    </div>
+    {hasTiles ? <div className="treemap" ref={chart}>{tiles.map((tile, i) => {
+      const { x, y, w, h } = tile;
+      const details = tileDetails(tile);
+      const rel = `${Math.max(2, Math.min(100, tile.share)).toFixed(1)}%`;
+      return <a key={tile.id === null ? 'rest' : `zone:${tile.id}`} className="tm-cell" href={tile.to} aria-label={details} title={details}
+        style={{ '--x': `${x}%`, '--y': `${y}%`, '--w': `${w}%`, '--h': `${h}%`, '--rel': rel } as CSSProperties}
+        onPointerEnter={() => setHovered(i)} onPointerLeave={() => setHovered(null)} onFocus={() => setFocused(i)} onBlur={() => setFocused(null)}>
+        <div className={`tm-face ${tile.kind === 'image' ? 'has-img' : tile.kind === 'muted' ? 'muted-tile' : tile.kind}${tile.share >= 15 ? ' big' : ''}`}>
+          {tile.cover && <ContactImage path={tile.cover.path} kind="image" mtime={tile.cover.mtime} w={640} />}
+          <div className="tm-copy"><span className="tm-badge">{tile.role ? roles[tile.role] : '合併分區'}</span>
+            <strong className="tm-title">{tile.label}</strong><span className="tm-sub">{number.format(tile.files)} 檔 · {bytes(tile.bytes)}</span>
+          </div>
+          <span className={`tm-share${tile.share < 15 ? ' mobile-only' : ''}`}>{percent.format(tile.share)}%</span>
+          <span className="tm-mobile-bar" aria-hidden="true"><i /></span>
+        </div>
+      </a>;
+    })}</div> : <Empty title="沒有可列出的分區">掃描未找到任何可瀏覽的檔案。</Empty>}
+    {space.hiddenRemainder && <a className="tm-remainder-bar" href={href('overview', { zones: 'rest' })}>
+      <span>另有 <strong>{number.format(space.hiddenRemainder.count)} 個小型分區</strong> · {number.format(space.hiddenRemainder.files)} 檔 · {bytes(space.hiddenRemainder.bytes)}（佔 {percent.format(space.hiddenRemainder.share)}%）</span>
+      <span className="tm-remainder-cta">查看全部<ArrowRight size={14} aria-hidden="true" /></span>
+    </a>}
+    <EphemeralStrip zones={space.ephemeral} hotspots={data.ephemeral_hotspots} totalBytes={data.totals.bytes} />
+    {listOpen && <ZoneList key={mode} zones={mode === 'rest' ? space.remainder : data.zones} remainder={mode === 'rest'} />}
+  </section>;
+}
+
+function EphemeralStrip({ zones, hotspots, totalBytes }: { zones: ZoneSummary[]; hotspots: SizeEntry[]; totalBytes: number }) {
+  const [open, setOpen] = useState(false);
+  const files = zones.reduce((sum, z) => sum + z.files, 0);
+  if (!files) return null;
+  const size = zones.reduce((sum, z) => sum + z.bytes, 0);
+  const folders = hotspots.length ? hotspots.map(h => ({ ...h, label: h.path, to: href('tree', { path: h.path, noise: 1 }) }))
+    : zones.filter(z => z.files > 0).sort((a, b) => b.bytes - a.bytes)
+      .map(z => ({ path: z.id, label: zoneLabel(z), bytes: z.bytes, files: z.files, to: href('tree', { zone: z.id, noise: 1 }) }));
+  const largest = folders[0];
+  const shownFiles = folders.reduce((sum, f) => sum + f.files, 0);
+  const shownBytes = folders.reduce((sum, f) => sum + f.bytes, 0);
+  const partial = shownFiles < files || shownBytes < size;
+  return <>
+    <div className="eph-strip">
+      <span className="eph-pill">暫存與快取 {bytes(size)} · 佔全倉 {percent.format(totalBytes ? size / totalBytes * 100 : 0)}%</span>
+      <span className="eph-summary">{number.format(files)} 檔{largest && <> · {hotspots.length ? '最大資料夾' : '最大分區'}：
+        <a href={largest.to}><bdi>{largest.label}</bdi>（{bytes(largest.bytes)}）</a></>}</span>
+      <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-space-detail" onClick={() => setOpen(!open)}>
+        {open ? '收合空間明細 ▴' : '展開空間明細 ▾'}</button>
+    </div>
+    {open && <div className="eph-drawer" id="overview-space-detail">
+      <div className="eph-drawer-head">
+        <span>{partial
+          ? `顯示前 ${number.format(folders.length)} 大${hotspots.length ? '目錄' : '分區'}（共 ${number.format(shownFiles)} / ${number.format(files)} 檔 · ${bytes(shownBytes)} / ${bytes(size)}）`
+          : `全部 ${number.format(folders.length)} 個暫存${hotspots.length ? '目錄' : '分區'}（${number.format(files)} 檔 · ${bytes(size)}）`}</span>
+        <a href={href('overview', { zones: 'all' })}>查看全部分區</a>
       </div>
-      {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
-      <ArrowLink to={href('hygiene')}>查看健檢報告</ArrowLink>
-    </section>
-  </Panel>;
+      {folders.map((f, i) => <a key={`${i}:${f.path}`} href={f.to}>
+        <span title={f.label}>{f.label}</span><small>{number.format(f.files)} 檔 · {bytes(f.bytes)}</small>
+        <i aria-hidden="true"><i style={{ width: `${largest.bytes ? f.bytes / largest.bytes * 100 : 0}%` }} /></i>
+      </a>)}
+    </div>}
+  </>;
+}
+
+function ZoneList({ zones, remainder }: { zones: ZoneSummary[]; remainder: boolean }) {
+  const [text, setText] = useState('');
+  const needle = text.trim().toLocaleLowerCase();
+  const rows = zones.filter(z => `${zoneLabel(z)} ${z.id} ${roles[z.role]} ${z.description} ${z.paths.join(' ')}`.toLocaleLowerCase().includes(needle));
+  return <div className="bd2-zone-list" id="overview-zone-list">
+    <div className="bd2-zone-tools"><h3>{remainder ? `其餘 ${number.format(zones.length)} 區` : '全部分區'}</h3>
+      {remainder && <a href={href('overview', { zones: 'all' })}>顯示全部分區</a>}
+      <label className="bd2-search-box"><Search size={15} aria-hidden="true" />
+        <input type="search" value={text} aria-label="篩選分區" placeholder="篩選名稱、性質或路徑" onChange={e => setText(e.target.value)} /></label>
+    </div>
+    {rows.length ? <table><caption className="visually-hidden">分區列表</caption>
+      <thead><tr><th scope="col">分區</th><th scope="col">性質</th><th scope="col">檔案</th><th scope="col">體積</th></tr></thead>
+      <tbody>{rows.map(z => <tr key={z.id}>
+        <th scope="row"><a href={zoneHref(z)}>{zoneLabel(z)}</a></th>
+        <td>{roles[z.role]}</td><td>{number.format(z.files)}</td><td>{bytes(z.bytes)}</td>
+      </tr>)}</tbody>
+    </table> : <p className="muted">沒有相符的分區。</p>}
+  </div>;
+}
+
+function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: ZoneSummary[] }) {
+  const assetPopulated = taxonomy.assets.filter(n => n.count + n.suggested > 0);
+  const wantsDocs = !assetPopulated.length && taxonomy.docs.length > 0;
+  const docs = useRead('docs', wantsDocs ? [] : null);
+  const docShelfCounts = useMemo(() => {
+    if (!wantsDocs || docs.resource.state !== 'ready') return null;
+    const counts = new Map<string, number>();
+    for (const d of docs.resource.data.docs) {
+      if (d.unit || !d.category) continue;
+      const root = d.category.split('/')[0];
+      counts.set(root, (counts.get(root) ?? 0) + 1);
+    }
+    return counts;
+  }, [wantsDocs, docs.resource]);
+  const docNodes = wantsDocs && docShelfCounts
+    ? taxonomy.docs.map(n => ({ ...n, count: docShelfCounts.get(n.id) ?? 0 })).filter(n => n.count > 0)
+    : [];
+  const scope = assetPopulated.length ? 'assets' : docNodes.length ? 'docs' : null;
+  const title = scope === 'assets' ? '視覺分類圖錄' : scope === 'docs' ? '文件分類圖錄' : '專案分區索引';
+  const items = scope === 'assets'
+    ? [...assetPopulated].sort((a, b) => (b.count + b.suggested) - (a.count + a.suggested)).slice(0, 9)
+      .map(n => ({ ...n, to: categoryHref('assets', [n]) }))
+    : scope === 'docs'
+      ? [...docNodes].sort((a, b) => b.count - a.count).slice(0, 9).map(n => ({ ...n, suggested: 0, to: categoryHref('docs', [n]) }))
+      : active.slice(0, 9).map(z => ({ id: z.id, label: zoneLabel(z), count: z.files, suggested: 0, cover: z.cover, to: zoneHref(z) }));
+  return <>
+    <div className="bd2-section-head"><h2>{title}</h2><ArrowLink to={scope ? href(scope) : href('overview', { zones: 'all' })}>
+      {scope ? '開啟圖錄' : '全部分區'}</ArrowLink></div>
+    {items.length ? <div className="cat-tiles">{items.map(n => <a key={n.id} className="cat-tile" href={n.to} title={n.label}>
+      {n.cover && <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} />}
+      <span><strong>{n.label}</strong><span className="cat-count">{number.format(n.count)}<span className="visually-hidden"> 檔</span>
+        {n.suggested > 0 && <b className="pending-ink" aria-label={`${number.format(n.suggested)} 件待確認`}>+{number.format(n.suggested)}</b>}</span></span>
+    </a>)}</div> : <p className="muted">目前沒有可瀏覽的分類或分區。</p>}
+  </>;
+}
+
+function TodoList({ counts, health, failed }: { counts: PendingCounts | null; health: OverviewData['health']; failed: boolean }) {
+  const todos = [];
+  if (counts?.total) todos.push({ title: '審核收件匣待辦', desc: `素材建議 ${number.format(counts.assets)} 組 · 文件建議 ${number.format(counts.docs)} 份 · 待審 ${number.format(counts.review)} 件`,
+    value: `${number.format(counts.total)} 件`, to: href('inbox') });
+  if (health.duplicate_wasted_bytes) todos.push({ title: '回收重複檔案', desc: `${number.format(health.duplicate_groups ?? 0)} 組重複檔案可檢視`,
+    value: bytes(health.duplicate_wasted_bytes), to: href('hygiene', { section: 'duplicates' }) });
+  const issues = health.broken_refs + health.format_mismatches;
+  if (issues) todos.push({ title: health.broken_refs && health.format_mismatches ? '修復斷鏈與格式不符' : health.broken_refs ? '修復斷鏈引用' : '檢查檔案格式',
+    desc: [health.broken_refs && `失效引用 ${number.format(health.broken_refs)} 筆`, health.format_mismatches && `格式不符 ${number.format(health.format_mismatches)} 件`].filter(Boolean).join(' · '),
+    value: `${number.format(issues)} 項`, to: href('hygiene', { section: health.broken_refs ? 'broken' : 'formats' }) });
+  if (!todos.length) return <p className="bd2-calm" role="status">{failed || health.hygiene_state === 'error' ? '部分待辦或健檢資料尚未取得' :
+    !counts || health.duplicate_groups === null ? '正在整理待辦與健檢結果…' : '目前沒有待處理或異常項目'}</p>;
+  return <ul className="d-todo-list">{todos.map(t => <li key={t.to}><a className="d-todo-item" href={t.to}>
+    <span><strong>{t.title}</strong><small>{t.desc}</small></span>
+    <b className={t.to === href('inbox') ? 'pending-ink' : undefined}>{t.value}<ArrowRight size={15} aria-hidden="true" /></b>
+  </a></li>)}</ul>;
+}
+
+function KeyDocuments({ docs }: { docs: KeyDoc[] }) {
+  if (!docs.length) return <p className="bd2-no-docs">尚未設定核心文件。</p>;
+  return <div className="doc-chips" aria-label="核心文件">{docs.map(d => d.exists ?
+    <a className="doc-chip" key={d.path} title={`${d.title} · ${d.path}`} href={href('docs', { path: d.path })}>
+      <FileText size={14} aria-hidden="true" /><span>{d.title}</span></a> :
+    <span key={d.path} className="doc-chip missing" title={d.path}><span>{d.title} · 找不到檔案</span></span>)}</div>;
 }

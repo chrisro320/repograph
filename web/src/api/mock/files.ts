@@ -1,4 +1,4 @@
-import type { Ref, RefHit, RefsResponse, TreeNode } from '@contract';
+import type { CoverPreview, Ref, RefHit, RefsResponse, TreeNode } from '@contract';
 import { cleanupAssets, cleanupNodes } from '../../../mock/snapshot/cleanup';
 import { texts } from '../../../mock/snapshot/documents';
 import { assets as curatedAssets, nodes as curatedNodes } from '../../../mock/snapshot/files';
@@ -35,6 +35,12 @@ export let fileGeneration = 0;
 export function sourceOf(path: string): string | null {
   const source = fileEdits.get(path);
   return source === undefined ? path : source;
+}
+/** Use a retained raster, including its current overlay bytes and thumbnail generation. */
+export function rasterCover(path: string): CoverPreview | null {
+  const source = sourceOf(path);
+  const image = source === null ? undefined : assets.get(source);
+  return image?.kind === 'image' && image.ext !== 'svg' && nodes.has(path) ? { path, mtime: image.mtime } : null;
 }
 export function setFileSource(path: string, source: string | null) {
   if (sourceOf(path) === source) return;

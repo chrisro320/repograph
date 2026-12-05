@@ -394,6 +394,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       count: 0,
       suggested: 0,
       oversized: false,
+      cover: null,
     };
     const movedFrom = 'sources' in target ? target.sources : undefined;
     setRehome({ node, movedFrom });
