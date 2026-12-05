@@ -1,7 +1,7 @@
 import { hashKey } from '@tanstack/query-core';
 import type { QueryObserverResult } from '@tanstack/query-core';
 import type { CatalogPage } from './cache';
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { RequestError } from './client';
 import type { AssetQuery, ReadArgs, ReadData, ReadMethod } from './client';
 import { state } from './runtime';
@@ -65,25 +65,32 @@ export function useAssetPage(query: AssetQuery | null, address: Pick<AssetQuery,
 }
 
 export function useAssetWindow(query: AssetQuery, first: CatalogPage | null, indices: readonly number[]) {
-  const offsetsKey = [...new Set(indices.filter(index => index >= assetPageSize && index < (first?.total ?? 0))
-    .map(index => pageOffset(index)))].join(',');
-  const offsets = useMemo(() => offsetsKey ? offsetsKey.split(',').map(Number) : [], [offsetsKey]);
-  const observer = useMemo(() => offsets.length ? state.assetWindow(query, offsets) : null, [query, offsets]);
-  const results = useResult(observer) as QueryObserverResult<CatalogPage>[] | null;
+  const pending = new Set<number>();
+  for (const index of indices) {
+    if (index >= assetPageSize && first && index < first.total) pending.add(pageOffset(index));
+  }
+  const offsetsKey = [...pending].join(',');
+  const pages = useMemo(() => state.assetWindow(query), [query]);
+  const results = useResult(pages.observer) as QueryObserverResult<CatalogPage>[] | null;
+  useLayoutEffect(() => {
+    pages.setOffsets(offsetsKey ? offsetsKey.split(',').map(Number) : []);
+  }, [pages, offsetsKey]);
+  // Results still belong to the previous subscription until the new window commits.
+  const positions = useMemo(() => new Map(results?.map((_, i) => [pages.offsetAt(i), i])), [results, pages]);
   function pageOffset(index: number) { return index - index % assetPageSize; }
   function items(index: number) {
     const offset = pageOffset(index);
     if (offset === 0) return first?.items;
-    const page = results?.[offsets.indexOf(offset)]?.data;
+    const page = results?.[positions.get(offset) ?? -1]?.data;
     if (page?.generation === first?.generation && page?.total === first?.total) return page?.items;
   }
   return {
     get: (index: number) => index >= 0 ? items(index)?.[index % assetPageSize] : undefined,
     items,
-    error: (index: number) => results?.[offsets.indexOf(pageOffset(index))]?.error,
+    error: (index: number) => results?.[positions.get(pageOffset(index)) ?? -1]?.error,
     retry: (index?: number) => {
-      for (const [i, page] of (observer?.getObservers() ?? []).entries()) {
-        if (index === undefined ? page.getCurrentResult().isError : offsets[i] === pageOffset(index)) {
+      for (const [i, page] of pages.observer.getObservers().entries()) {
+        if (index === undefined ? page.getCurrentResult().isError : pages.offsetAt(i) === pageOffset(index)) {
           void page.refetch({ cancelRefetch: false });
         }
       }

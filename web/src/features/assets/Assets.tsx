@@ -21,7 +21,7 @@ import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
-import { adjacentAssetChanges, galleryUrl, navigateFilters, setChanges, setPreviewChanges } from './galleryRoutes';
+import { adjacentAssetChanges, galleryCardLinks, galleryUrl, navigateFilters, setChanges, setPreviewChanges } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, filterKeys, galleryQueryKeys, galleryRequest, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
 import type { OrphanClass } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
@@ -134,10 +134,8 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const plan = planId ? catalog?.items.find(item => item.id === planId) : null;
   const drawer = !!(selected || planId || setId);
   const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
-  const assetUrl = (path: string, expand = false, fromSet: string | null = null) => galleryUrl(params, expand && fromSet
-    ? setPreviewChanges(fromSet, path) : { path, plan: null, set: fromSet, preview: expand ? '1' : null });
-  const setUrl = (id: string) => galleryUrl(params, setChanges(id));
-  const planUrl = (id: string) => galleryUrl(params, { plan: id, path: null, set: null, preview: null });
+  const galleryBase = useMemo(() => galleryUrl(params, { path: null, plan: null, set: null, preview: null }), [params]);
+  const { assetUrl, setUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
   const close = () => {
     const parent = selected && setId ? setId : null;
     navigateFilters({ path: null, plan: null, set: parent, preview: null });
@@ -230,9 +228,14 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
     else request.resolve(null);
     setRequest(null);
   }, [request, target, stepError, stepPending, query.sets, expanded, setPage]);
-  const rememberOrigin = (event: MouseEvent<HTMLAnchorElement>) => {
+  const rememberOrigin = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
     opener.current = event.currentTarget;
-  };
+  }, []);
+  const endDrag = useCallback(() => setDrag(null), []);
+  const dragRevision = catalog?.revision;
+  const startAssetDrag = useCallback((payload: AssetDragPayload) => {
+    setDrag({ ...payload, stack: stackSession(payload, dragRevision) });
+  }, [dragRevision]);
   const onSaved = (path: string, result: AssetMeta, revision: string, stamped: boolean) => {
     setStamp(stamped ? { path, revision, status: result.status } : null);
     showNotice({ message: stamped ? '已更新素材審閱狀態' : '已儲存審閱資料', undoable: true });
@@ -496,7 +499,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       {catalogResult.resource.state === 'error' && !catalog && <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />}
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
-        <StackGallery session={writable ? drag?.stack : undefined} finish={() => setDrag(null)} notice={showNotice}>
+        <StackGallery session={writable ? drag?.stack : undefined} finish={endDrag} notice={showNotice}>
             <GalleryWall key={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
               stamp={stamp} page={page} pages={pages}
               categories={categories} nodes={nodes} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields}
@@ -505,7 +508,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
               selected={selected || planId || setId} assetUrl={assetUrl} planUrl={planUrl} setUrl={setUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
               taxonomyEditable={taxonomyEditable} drag={drag} clearSelectionSignal={clearSelectionSignal}
-              onStartAssetDrag={payload => setDrag({ ...payload, stack: stackSession(payload, catalog?.revision) })} onEndDrag={() => setDrag(null)}
+              onStartAssetDrag={startAssetDrag} onEndDrag={endDrag}
               onSelectionActiveChange={setSelectionActive} onManageAction={showNotice} />
         </StackGallery>
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}

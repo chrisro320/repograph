@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { Layers3 } from 'lucide-react';
 import type { StackItem } from '@contract';
@@ -37,19 +37,21 @@ const StackContext = createContext<{ source: Card; receive: (card: Card) => void
 export function StackGallery({ session, finish, notice, children }: {
   session?: StackSession; finish: () => void; notice: (value: ManageNotice) => void; children: ReactNode;
 }) {
-  async function receive(target: Card) {
-    if (!session) return;
-    finish();
+  const active = useMemo(() => {
+    if (!session) return null;
     const source = session.card;
-    try {
-      const { item } = await api.stackSet({ source: ref(source), target: ref(target) }, session.revision);
-      const absorbed = 'set' in source && source.set === item.id ? target.title : source.title;
-      notice({ message: `已將「${absorbed}」併入「${item.title}」`, undoable: true });
-    } catch (error) {
-      notice({ message: errorMessage(error), undoable: false, tone: 'error' });
-    }
-  }
-  return <StackContext.Provider value={session ? { source: session.card, receive } : null}>
+    return { source, async receive(target: Card) {
+      finish();
+      try {
+        const { item } = await api.stackSet({ source: ref(source), target: ref(target) }, session.revision);
+        const absorbed = 'set' in source && source.set === item.id ? target.title : source.title;
+        notice({ message: `已將「${absorbed}」併入「${item.title}」`, undoable: true });
+      } catch (error) {
+        notice({ message: errorMessage(error), undoable: false, tone: 'error' });
+      }
+    } };
+  }, [session, finish, notice]);
+  return <StackContext.Provider value={active}>
     <div className="gallery-grid">{children}</div>
   </StackContext.Provider>;
 }
@@ -64,7 +66,7 @@ export function StackPlate({ card, className, children }: { card: Card; classNam
     event.dataTransfer.dropEffect = 'move';
     if (active && over !== active.source) setOver(active.source);
   }
-  return <article role="listitem" className={className} data-stack-over={hovering || undefined}
+  return <article role="listitem" className={className} data-stack-target={!!label || undefined} data-stack-over={hovering || undefined}
     onDragStart={event => {
       // Native link/image drags can include a URL. Dropping our card on blank space must not navigate.
       if (event.dataTransfer.types.includes('application/x-repograph-assets')) {
@@ -72,7 +74,7 @@ export function StackPlate({ card, className, children }: { card: Card; classNam
         event.dataTransfer.clearData('text/html');
       }
     }}
-    onDragOver={label ? accept : undefined} onDragLeave={hovering ? event => {
+    onDragOver={label ? accept : undefined} onDragLeave={label ? event => {
       if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOver(null);
     } : undefined} onDrop={label && active ? event => {
       event.preventDefault();

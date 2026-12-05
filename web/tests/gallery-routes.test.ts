@@ -7,7 +7,7 @@ import type { Taxonomy } from '@contract';
 import { GalleryTags } from '../src/features/assets/GalleryFilters';
 import { parseHash } from '../src/routes/index';
 import { activeFilters, galleryRequest, readQuery } from '../src/features/assets/galleryQuery';
-import { adjacentAssetChanges, deferFilterEdit, galleryUrl, setPreviewChanges } from '../src/features/assets/galleryRoutes';
+import { adjacentAssetChanges, deferFilterEdit, galleryCardLinks, galleryUrl, setPreviewChanges } from '../src/features/assets/galleryRoutes';
 
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
@@ -31,6 +31,18 @@ test('the gallery collapses sets and hides archived files by default without cou
   const params = new URLSearchParams('sets=files&archived=1');
   assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(params, { set: 'set-00000001', path: null })).params),
     { sets: 'files', archived: '1', set: 'set-00000001' });
+});
+
+test('card links retain filters and encode file, set, and plan identifiers', () => {
+  const params = new URLSearchParams('set=old&tag=stone&tag=paper&path=old.png&q=a+b&preview=1&plan=old');
+  const links = galleryCardLinks(galleryUrl(params, { set: null, path: null, preview: null, plan: null }));
+  const id = '組 + #1';
+  const path = '素材/a+b &?.png';
+  const read = (value: string) => [...parseHash(value).params].sort(([a], [b]) => a.localeCompare(b));
+  assert.deepEqual(read(links.assetUrl(path)), read(galleryUrl(params, { set: null, path, preview: null, plan: null })));
+  assert.deepEqual(read(links.assetUrl(path, true, id)), read(galleryUrl(params, setPreviewChanges(id, path))));
+  assert.deepEqual(read(links.setUrl(id)), read(galleryUrl(params, { set: id, path: null, preview: null, plan: null })));
+  assert.deepEqual(read(links.planUrl(id)), read(galleryUrl(params, { set: null, path: null, preview: null, plan: id })));
 });
 
 test('stepping onto a collapsed set keeps its cover in the gallery preview, without entering the set drawer', () => {

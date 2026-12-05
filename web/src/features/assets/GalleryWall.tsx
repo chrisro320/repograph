@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Copy, FolderInput, FolderOpen, FolderPlus, Layers3, ListChecks, X } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
@@ -36,6 +36,71 @@ import { buildMovePayload } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 
 type SetMove = { set: SetRef; revision: string; trigger: HTMLElement };
+
+function cardContext(
+  open: (x: number, y: number, el: HTMLElement) => void,
+) {
+  return {
+    onContextMenu(event: MouseEvent<HTMLElement>) {
+      if (shouldUseNativeContextMenu(event.target)) return;
+      event.preventDefault();
+      open(event.clientX, event.clientY, event.currentTarget);
+    },
+    onContextKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+      if (!isContextMenuKey(event)) return;
+      event.preventDefault();
+      const el = event.currentTarget;
+      const rect = el.getBoundingClientRect();
+      open(rect.left + Math.min(rect.width * 0.5, 120), rect.top + 36, el);
+    },
+  };
+}
+
+function startCardDrag(event: DragEvent<HTMLElement>, payload: AssetDragPayload) {
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('application/x-repograph-assets', JSON.stringify({ paths: payload.paths, sets: payload.sets }));
+  event.dataTransfer.setData('text/plain', payload.singleLabel ?? `${payload.count} 件素材`);
+}
+
+type TileActions = {
+  assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string;
+  setUrl: (id: string) => string;
+  rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
+  confirm: (set: SetRef) => Promise<void>;
+  openAssetContextMenu: (asset: AssetItem, x: number, y: number, trigger: HTMLElement) => void;
+  openSetContextMenu: (set: SetRef, x: number, y: number, trigger: HTMLElement) => void;
+  assetDrag: (asset: AssetItem) => AssetDragPayload;
+  onStartAssetDrag: (payload: AssetDragPayload) => void;
+  onEndDrag: () => void;
+  toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
+};
+
+// Changing the visible range must not rerender the cards that stayed in it.
+const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, canApprove, dragging, index,
+  chunk, picked, disabled, postponePreviews, actions }: {
+  asset: AssetItem; set: SetRef | null; stamp: CardStamp | null; reviewFields: ReviewField[];
+  current: boolean; writable: boolean; canApprove: boolean; dragging: boolean; index: number;
+  chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; postponePreviews: boolean; actions: TileActions;
+}) {
+  const { assetUrl, setUrl, rememberOrigin, openAssetContextMenu, openSetContextMenu, confirm, assetDrag, onStartAssetDrag, onEndDrag, toggleAsset } = actions;
+  const drag = writable ? { dragging, onEnd: onEndDrag, onStart(event: DragEvent<HTMLElement>) {
+    const payload: AssetDragPayload = set ? {
+      kind: 'assets',
+      ...buildMovePayload({ sets: [set.id], singleLabel: set.title, sourceOfSet: () => asset.category ?? UNCATEGORIZED }),
+      setSize: set.size,
+    } : assetDrag(asset);
+    startCardDrag(event, payload);
+    onStartAssetDrag(payload);
+  } } : undefined;
+  if (set) {
+    return <SetPlate set={set} cover={asset} href={setUrl(set.id)} previewHref={assetUrl(asset.path, true, set.id)}
+      approve={canApprove ? () => void confirm(set) : undefined} current={current} rememberOrigin={rememberOrigin} drag={drag}
+      postponePreviews={postponePreviews} {...cardContext((x, y, el) => openSetContextMenu(set, x, y, el))} />;
+  }
+  return <AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }}
+    previewHref={assetUrl(asset.path, true)} choice={chunk ? { picked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
+    drag={drag} {...cardContext((x, y, el) => openAssetContextMenu(asset, x, y, el))} />;
+});
 
 export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
   categories, nodes, maxLeaf, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, pages, onOpenSet,
@@ -117,10 +182,12 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     void selection.reconcile(revision, firstByPath, selectionPage.total > selectionPage.items.length, fileQuery, controller.signal);
     return () => controller.abort();
   }, [selection, state.draft, state.working, revision, selectionPage, firstByPath, fileQuery]);
-  const selectionPayload = ({ paths }: PathSelection) => {
+  const generation = page?.generation;
+  const { cached } = activePages;
+  const selectionPayload = useCallback(({ paths }: PathSelection) => {
     const onlyPath = paths.size === 1 ? paths.values().next().value : undefined;
     const found = new Map<string, AssetItem>();
-    if (page) for (const chunk of activePages.cached(page.generation)) {
+    if (generation !== undefined) for (const chunk of cached(generation)) {
       for (const item of chunk.items) if (paths.has(item.path)) found.set(item.path, item);
     }
     return buildMovePayload({
@@ -128,7 +195,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       sourceOfPath: path => found.get(path)?.category ?? UNCATEGORIZED,
       singleLabel: onlyPath === undefined ? undefined : found.get(onlyPath)?.name,
     });
-  };
+  }, [cached, generation]);
   async function handleMove(destination: { category: string | null } | { label: string }) {
     const target = activeSetMove ?? selection.moveDraft();
     if (!canMove || !target || target.revision !== revision || ('label' in destination && !taxonomyEditable)) return;
@@ -164,16 +231,16 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       setMoving(false);
     }
   }
-  function openAssetContextMenu(asset: AssetItem, x: number, y: number, trigger: HTMLElement) {
-    const resolved = resolveAssetContextTarget(asset.path, state.draft?.paths);
+  const openAssetContextMenu = useCallback((asset: AssetItem, x: number, y: number, trigger: HTMLElement) => {
+    const resolved = resolveAssetContextTarget(asset.path, selection.snapshot().draft?.paths);
     if (!resolved.preserveSelection) selection.selectOnly(asset.path, revision);
     const draft = selection.snapshot().draft;
     setContextMenu({ kind: 'asset', x, y, paths: resolved.paths, focusPath: asset.path, grouped: !!asset.set, trigger,
       draft: draft?.paths.has(asset.path) ? draft : null });
-  }
-  function openSetContextMenu(set: SetRef, x: number, y: number, trigger: HTMLElement) {
+  }, [selection, revision]);
+  const openSetContextMenu = useCallback((set: SetRef, x: number, y: number, trigger: HTMLElement) => {
     setContextMenu({ kind: 'set', x, y, set, revision, trigger });
-  }
+  }, [revision]);
   const closeContextMenu = useCallback((restoreFocus: boolean) => {
     setContextMenu(current => {
       if (restoreFocus && current) {
@@ -191,13 +258,6 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       return null;
     });
   }, []);
-  function handleCardContextKey(event: ReactKeyboardEvent<HTMLElement>, openAt: (x: number, y: number, el: HTMLElement) => void) {
-    if (!isContextMenuKey(event)) return;
-    event.preventDefault();
-    const el = event.currentTarget;
-    const rect = el.getBoundingClientRect();
-    openAt(rect.left + Math.min(rect.width * 0.5, 120), rect.top + 36, el);
-  }
   const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
     if (!contextMenu) return [];
     if (contextMenu.kind === 'set') {
@@ -266,7 +326,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const columns = columnCount(width, density);
   const cellWidth = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
   const confirming = useRef(false);
-  async function confirm(set: SetRef) {
+  const confirm = useCallback(async (set: SetRef) => {
     if (!revision || readonlyReason || confirming.current || set.state !== 'proposed') return;
     confirming.current = true;
     try {
@@ -275,7 +335,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     } catch (error) {
       onManageAction({ message: errorMessage(error), undoable: false, tone: 'error' });
     } finally { confirming.current = false; }
-  }
+  }, [revision, readonlyReason, onManageAction]);
   useLayoutEffect(() => {
     const host = scroller.current;
     if (!host) return;
@@ -293,21 +353,50 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const plates = page ? assetCount + plans.length : 0;
   const layout = arrange === 'masonry' ? page?.layout : undefined;
   const grid = useVirtualizer({ count: width ? plates : 0, lanes: columns, gap: galleryGap, laneAssignmentMode: 'estimate', getScrollElement: () => scroller.current,
-    estimateSize: i => plateHeight(cellWidth, aspect, arrange, layout?.[i]), overscan: 2 });
+    estimateSize: i => plateHeight(cellWidth, aspect, arrange, layout?.[i]),
+    useFlushSync: false, overscan: 2 });
   useLayoutEffect(() => { grid.measure(); }, [grid, cellWidth, aspect, arrange, layout]);
   const visible = grid.getVirtualItems();
-  const assetWindow = useAssetWindow(filePage ? fileQuery : query, page, visible.map(cell => cell.index));
+  const rowHeight = arrange === 'grid' ? plateHeight(cellWidth, aspect, arrange) : 0;
+  const gridBackdrop = arrange === 'grid' && plates >= columns ? {
+    '--grid-tile': `${cellWidth}px`,
+    '--grid-size': `${rowHeight}px`,
+    '--grid-gap': `${galleryGap}px`,
+    '--grid-image': `${rowHeight - captionHeight}px`,
+    '--grid-rows': `${Math.floor(plates / columns) * (rowHeight + galleryGap) - galleryGap}px`,
+  } : undefined;
+  const indices = useMemo(() => {
+    const result = visible.map(cell => cell.index);
+    if (result.length) {
+      // Ask for the next page before its leading row reaches the scroll window.
+      result.unshift(Math.max(0, result[0] - columns * 6));
+      result.push(Math.min(assetCount - 1, result[result.length - 1] + columns * 6));
+    }
+    return result;
+  }, [visible, columns, assetCount]);
+  const assetWindow = useAssetWindow(filePage ? fileQuery : query, page, indices);
   const reportedErrors = new Set<number>();
 
-  function toggleAsset(asset: AssetItem, index: number, range: boolean) {
-    const chunk = assetWindow.items(index);
-    const anchor = state.draft?.anchor;
-    if (range && anchor && !chunk?.some(item => item.path === anchor)) {
-      void selection.toggleRange(fileQuery, asset.path);
-    } else if (chunk) {
+  const toggleAsset = useCallback((path: string, index: number, chunk: readonly AssetItem[], range: boolean) => {
+    const anchor = selection.snapshot().draft?.anchor;
+    if (range && anchor && !chunk.some(item => item.path === anchor)) {
+      void selection.toggleRange(fileQuery, path);
+    } else {
       selection.toggle(chunk, index % assetPageSize, range);
     }
-  }
+  }, [fileQuery, selection]);
+  const assetDrag = useCallback((asset: AssetItem): AssetDragPayload => {
+    const { draft } = selection.snapshot();
+    return { kind: 'assets', ...(draft?.paths.has(asset.path) ? selectionPayload(draft) : buildMovePayload({
+      paths: [asset.path], singleLabel: asset.name, sourceOfPath: () => asset.category ?? UNCATEGORIZED,
+    })) };
+  }, [selection, selectionPayload]);
+  const actions = useMemo<TileActions>(() => ({
+    assetUrl, setUrl, rememberOrigin, confirm, openAssetContextMenu, openSetContextMenu, assetDrag, onStartAssetDrag, onEndDrag, toggleAsset,
+  }), [assetUrl, setUrl, rememberOrigin, confirm, openAssetContextMenu, openSetContextMenu, assetDrag, onStartAssetDrag, onEndDrag, toggleAsset]);
+  const writable = readonlyReason === null;
+  const waitingFiles = selectingFiles && !filePage;
+  const assetDragging = drag?.kind === 'assets' ? drag : null;
 
   const activeSetMove = canMove && !state.draft && setMove?.revision === revision ? setMove : null;
   const movePicker = <TreePicker
@@ -377,87 +466,35 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       {page && !plates && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
-      <div className="plate-wall" role="list" data-layout={arrange} style={{ height: grid.getTotalSize() }}>
+      <div className="plate-wall" role="list" data-layout={arrange} style={{ height: grid.getTotalSize(), ...gridBackdrop } as CSSProperties}>
         {visible.map(cell => {
           const i = cell.index;
-          const asset = selectingFiles && !filePage ? undefined : assetWindow.get(i);
+          const asset = waitingFiles ? undefined : assetWindow.get(i);
           const plan = i >= assetCount ? plans[i - assetCount] : undefined;
-          const renderPlate = () => {
-              const writable = readonlyReason === null;
-              if (asset?.set && query.sets && !selectingFiles) {
-                const setRef = asset.set;
-                const draggingSet = drag?.kind === 'assets' && drag.sets.includes(setRef.id);
-                return <SetPlate key={setRef.id} set={setRef} cover={asset}
-                  href={setUrl(setRef.id)} previewHref={assetUrl(asset.path, true, setRef.id)} approve={writable && revision ? () => void confirm(setRef) : undefined}
-                  current={selected === setRef.id} rememberOrigin={rememberOrigin}
-                  onContextMenu={event => {
-                    if (shouldUseNativeContextMenu(event.target)) return;
-                    event.preventDefault();
-                    openSetContextMenu(setRef, event.clientX, event.clientY, event.currentTarget);
-                  }}
-                  onContextKeyDown={event => handleCardContextKey(event, (x, y, el) => openSetContextMenu(setRef, x, y, el))}
-                  drag={writable ? {
-                    dragging: draggingSet,
-                    onStart: event => {
-                      const payload = buildMovePayload({
-                        sets: [setRef.id],
-                        singleLabel: setRef.title,
-                        sourceOfSet: () => asset.category ?? UNCATEGORIZED,
-                      });
-                      event.dataTransfer.effectAllowed = 'move';
-                      event.dataTransfer.setData('application/x-repograph-assets', JSON.stringify({ paths: payload.paths, sets: payload.sets }));
-                      event.dataTransfer.setData('text/plain', setRef.title);
-                      onStartAssetDrag({ kind: 'assets', ...payload, setSize: setRef.size });
-                    },
-                    onEnd: onEndDrag,
-                  } : undefined} />;
-              }
-              if (asset) {
-                const draggingAsset = drag?.kind === 'assets' && drag.paths.includes(asset.path);
-                return <AssetPlate key={asset.path} asset={asset} stamp={stamp} reviewFields={reviewFields}
-                  navigation={{ href: assetUrl(asset.path), current: selected === asset.path, rememberOrigin }}
-                  previewHref={assetUrl(asset.path, true)}
-                  choice={state.draft ? { picked: state.draft.paths.has(asset.path), disabled: !!state.working,
-                    toggle: range => toggleAsset(asset, i, range) } : null}
-                  onContextMenu={event => {
-                    if (shouldUseNativeContextMenu(event.target)) return;
-                    event.preventDefault();
-                    openAssetContextMenu(asset, event.clientX, event.clientY, event.currentTarget);
-                  }}
-                  onContextKeyDown={event => handleCardContextKey(event, (x, y, el) => openAssetContextMenu(asset, x, y, el))}
-                  drag={writable ? {
-                    dragging: draggingAsset,
-                    onStart: event => {
-                      const picked = state.draft?.paths.has(asset.path) ? state.draft : null;
-                      const payload = picked ? selectionPayload(picked) : buildMovePayload({
-                        paths: [asset.path],
-                        singleLabel: asset.name,
-                        sourceOfPath: () => asset.category ?? UNCATEGORIZED,
-                      });
-                      event.dataTransfer.effectAllowed = 'move';
-                      event.dataTransfer.setData('application/x-repograph-assets', JSON.stringify({ paths: payload.paths, sets: payload.sets }));
-                      event.dataTransfer.setData('text/plain', payload.singleLabel ?? `${payload.count} 件素材`);
-                      onStartAssetDrag({ kind: 'assets', ...payload });
-                    },
-                    onEnd: onEndDrag,
-                  } : undefined} />;
-              }
-              if (!plan) {
-                const waitingFiles = selectingFiles && !filePage;
-                const error = waitingFiles && resource.state === 'error' ? resource.error : assetWindow.error(i);
-                const offset = waitingFiles ? 0 : Math.floor(i / assetPageSize);
-                if (error && !reportedErrors.has(offset)) {
-                  reportedErrors.add(offset);
-                  return <div className="atlas-card plate plate-retry"><Failure error={error} retry={waitingFiles ? retry : () => assetWindow.retry(i)} /></div>;
-                }
-                return <div className="atlas-card plate plate-placeholder" aria-hidden="true"><span className="plate-image" /><span className="plate-caption" /></div>;
-              }
-              return <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} navigation={{ rememberOrigin,
-                href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
-                current: selected === (plan.fulfilled ? plan.target_path : plan.id) }} />;
-          };
-          return <div key={asset?.path ?? plan?.id ?? i} role="presentation" className="plate-cell" style={{ width: cellWidth,
-            transform: `translate(${cell.lane * (cellWidth + galleryGap)}px, ${cell.start}px)`, '--plate-height': `${cell.size - captionHeight - 2}px` } as CSSProperties}>{renderPlate()}</div>;
+          let plate: ReactNode;
+          if (asset) {
+            const set = query.sets && !selectingFiles ? asset.set : null;
+            plate = <GalleryTile asset={asset} set={set} stamp={stamp?.path === asset.path ? stamp : null} reviewFields={reviewFields}
+              current={selected === (set ? set.id : asset.path)} writable={writable} canApprove={writable && revision !== null}
+              dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
+              index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
+              disabled={!!state.working} postponePreviews={!!set && grid.isScrolling} actions={actions} />;
+          } else if (plan) {
+            plate = <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} navigation={{ rememberOrigin,
+              href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
+              current: selected === (plan.fulfilled ? plan.target_path : plan.id) }} />;
+          } else {
+            const error = waitingFiles && resource.state === 'error' ? resource.error : assetWindow.error(i);
+            const offset = waitingFiles ? 0 : Math.floor(i / assetPageSize);
+            if (error && !reportedErrors.has(offset)) {
+              reportedErrors.add(offset);
+              plate = <div className="atlas-card plate plate-retry"><Failure error={error} retry={waitingFiles ? retry : () => assetWindow.retry(i)} /></div>;
+            } else {
+              plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><span className="plate-image" /><span className="plate-caption" /></div>;
+            }
+          }
+          return <div key={asset?.path ?? plan?.id ?? i} role="presentation" className="plate-cell" style={{ width: cellWidth, height: cell.size,
+            transform: `translate(${cell.lane * (cellWidth + galleryGap)}px, ${cell.start}px)`, '--plate-height': `${cell.size - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
         })}
       </div>
     </div>

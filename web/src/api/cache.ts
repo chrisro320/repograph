@@ -120,7 +120,7 @@ export function createApiState(transport: Client) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
       name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE'));
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
-      staleTime: live ? 0 : dependencies[name]?.catalog ? 15_000 : Infinity };
+      staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity };
   }
 
   // A promise consumer is also a reader. Pin the shared GET until it finishes or this reader
@@ -234,8 +234,11 @@ export function createApiState(transport: Client) {
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
     review,
     assetPage: (query: AssetQuery, address: PageAddress = {}) => new QueryObserver(cache, assetPageOptions(query, address)),
-    assetWindow: (query: AssetQuery, offsets: number[]) =>
-      new QueriesObserver(cache, offsets.map(offset => assetPageOptions(query, { offset }))),
+    assetWindow: (query: AssetQuery) => {
+      const observer = new QueriesObserver(cache, []);
+      return { observer, setOffsets: (offsets: number[]) => observer.setQueries(offsets.map(offset => assetPageOptions(query, { offset }))),
+        offsetAt: (index: number) => (observer.getObservers()[index]?.options.queryKey[2] as PageAddress | undefined)?.offset };
+    },
     cachedAssetPages: (query: AssetQuery, generation: number) =>
       cache.getQueriesData<CatalogPage>({ queryKey: ['assetPages', hashKey([query])] })
         .flatMap(([, page]) => page?.generation === generation && page.items.length ? [page] : []),

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { DragEventHandler, KeyboardEventHandler, MouseEventHandler } from 'react';
 import { Check, Eye } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
@@ -40,6 +41,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
 interface PlateProps {
   set: SetRef; cover: AssetItem; href: string; previewHref: string; approve?: () => void; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement>;
   drag?: { onStart: DragEventHandler<HTMLElement>; onEnd: () => void; dragging?: boolean };
+  postponePreviews?: boolean;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }
 
@@ -49,8 +51,14 @@ export function SetPlate(props: PlateProps) {
 }
 
 function ResolvedSetPlate(props: PlateProps) {
-  const { set } = props;
-  const { resource } = useRead('set', [set.id]);
+  const { set, postponePreviews } = props;
+  // The cover is already in the list response. Keep it available while the user scrolls,
+  // without also fetching every passing set and its secondary thumbnails.
+  const [showPreviews, setShowPreviews] = useState(!postponePreviews);
+  useEffect(() => {
+    if (!postponePreviews && !showPreviews) setShowPreviews(true);
+  }, [postponePreviews, showPreviews]);
+  const { resource } = useRead('set', showPreviews ? [set.id] : null);
   const items = resource.state === 'ready' ? resource.data.items : null;
   const paths = set.previews.slice(0, 2);
   return <SetPlateFace {...props} previews={paths.map(path => items?.find(item => item.path === path))}
@@ -67,8 +75,8 @@ function SetPlateFace({ set, cover, href, previewHref, approve, current, remembe
       aria-label={`${set.title}，${statusLabel}，${countText}`}
       draggable={!!drag} onDragStart={drag?.onStart} onDragEnd={drag?.onEnd} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}>
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length}>
-        <SetThumb item={cover} kind={cover.kind} width={320} />
-        {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} />)}
+        <SetThumb item={cover} kind={cover.kind} width={320} eager />
+        {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}
       </span>
       <span className="plate-caption"><span className="plate-name" title={set.title}>{set.title}</span>
         <small className="set-plate-count">{proposed ? statusLabel : '素材組'} · {countText}</small>

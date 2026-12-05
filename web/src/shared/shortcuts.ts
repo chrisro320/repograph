@@ -41,6 +41,10 @@ export function hasOpenDialog(target: EventTarget | null): boolean {
   return typeof document !== 'undefined' && !!document.querySelector('dialog[open]');
 }
 
+export function shortcutLabel(key: string, userAgent = globalThis.navigator?.userAgent ?? ''): string {
+  return /Mac|iPad|iPhone/.test(userAgent) ? `⌘${key}` : `Ctrl+${key}`;
+}
+
 export function isUndoShortcut(event: ShortcutEventLike): boolean {
   if (event.defaultPrevented || event.isComposing) return false;
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return false;

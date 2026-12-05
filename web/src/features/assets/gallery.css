@@ -39,9 +39,16 @@
 :where(.gallery-feature) .gallery-tag-shortcuts a { display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 7px; border-radius: var(--radius); background: var(--surface); }
 :where(.gallery-feature) .gallery-tag-shortcuts a:is(:hover, [aria-current]) { background: var(--accent-wash); color: var(--accent); }
 :where(.gallery-feature) .gallery-tag-shortcuts small { color: var(--subtle); font-size: var(--xs); }
-:where(.gallery-feature) .gallery-scroller { flex: 1; min-block-size: 140px; padding-block-start: 2px; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; scrollbar-gutter: stable; }
+:where(.gallery-feature) .gallery-scroller { flex: 1; min-block-size: 140px; padding-block-start: 2px; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--subtle) transparent; scrollbar-gutter: stable; }
 :where(.gallery-feature) .plate-wall { position: relative; overflow: clip; overflow-clip-margin: 2px; }
-:where(.gallery-feature) .plate-cell { position: absolute; inset: 0 auto auto 0; }
+/* Paint unloaded standard-card rows without waiting for the virtual window to commit. */
+:where(.gallery-feature) .plate-wall[data-layout='grid']::before {
+  content: ''; position: absolute; inset: 0 0 auto; height: var(--grid-rows, 0px); pointer-events: none;
+  background: linear-gradient(var(--wash) var(--grid-image), var(--surface) 0 var(--grid-size), transparent 0)
+    top left / var(--grid-tile) calc(var(--grid-size) + var(--grid-gap)) space repeat;
+}
+:where(.gallery-feature) .plate-cell { position: absolute; inset: 0 auto auto 0; contain: layout style paint; overflow-clip-margin: 6px; }
+:where(.gallery-feature) .plate-wall[data-layout='grid'] > .plate-cell { contain: strict; }
 :where(.gallery-feature) .plate { position: relative; overflow: hidden; }
 :where(.gallery-feature) .plate-link { display: block; min-inline-size: 0; position: relative; }
 :where(.gallery-feature) .plate-actions { position: absolute; inset: 6px 6px auto auto; display: flex; gap: 4px; opacity: 0; pointer-events: none; }

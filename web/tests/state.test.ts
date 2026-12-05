@@ -213,7 +213,9 @@ for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'resc
     t.after(state.scan.subscribe(() => {}));
     await settle(); await state.api.planned();
     const query = { limit: 1 };
-    const wall = state.assetPage(query, { layout: true }), other = state.assetWindow(query, [5]);
+    const wall = state.assetPage(query, { layout: true }), window = state.assetWindow(query);
+    const other = window.observer;
+    window.setOffsets([5]);
     t.after(wall.subscribe(() => {})); t.after(other.subscribe(() => {}));
     assert.deepEqual(offsets, [0, 5], 'a jump must not fetch intervening pages');
     pages.calls[0].resolve({ ...page(0, 'old A', 10), layout: Array(10).fill(1000) });
@@ -253,6 +255,23 @@ for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'resc
     assert.equal(late.getCurrentResult().data?.items[0].path, 'new I');
   });
 }
+
+test('sliding the asset window keeps shared offset requests alive and cancels removed offsets', async t => {
+  const pages = requests<AssetPage>(), offsets: number[] = [];
+  const state = createApiState({ ...http,
+    assets: (query, signal) => { offsets.push(query?.offset ?? 0); return pages.send(signal); },
+  });
+  const window = state.assetWindow({ limit: 120 });
+  t.after(window.observer.subscribe(() => {}));
+  window.setOffsets([120, 240]);
+  window.setOffsets([240, 360]);
+  assert.deepEqual(offsets, [120, 240, 360]);
+  assert.equal(pages.calls[0].signal.aborted, true);
+  assert.equal(pages.calls[1].signal.aborted, false);
+  assert.equal(window.offsetAt(0), 240);
+  pages.calls[1].resolve(page(240, 'still mounted', 500)); await settle();
+  assert.equal(window.observer.getCurrentResult()[0].data?.items[0].path, 'still mounted');
+});
 
 test('a review samples revision before starting fresh detail; a stale draft never gets a newer If-Match', async t => {
   const plans = requests<PlannedList>(), assets = requests<AssetDetail>();

@@ -91,7 +91,7 @@ export const api: Client = {
     if (!response.ok) throw new RequestError(response.status, 'internal', `${response.status} ${response.statusText}`);
     return response.blob();
   },
-  thumbUrl: (path, w, v) => url('thumb', { path, w, v }),
+  thumbUrl: (path, w, v) => `/api/thumb?path=${encodeURIComponent(path)}&w=${w}&v=${encodeURIComponent(v)}`,
   blobUrl: (rev, path) => rev === 'WORKTREE' ? url('file', { path }) : url('git/blob', { rev, path }),
 };
 

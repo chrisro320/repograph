@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, Sparkles, Undo2, X } from 'lucide-react';
 import type { ManageNotice } from './manageNotice';
-import { isUndoShortcut } from './shortcuts';
+import { isUndoShortcut, shortcutLabel } from './shortcuts';
 import './undoBar.css';
 
 const DEFAULT_DURATION_MS = 8000;
@@ -93,7 +93,7 @@ export function UndoBar({
             data-manage-undo="true"
           >
             <Undo2 size={14} aria-hidden="true" />
-            {undoing ? '復原中…' : <>復原 <kbd>⌘Z</kbd></>}
+            {undoing ? '復原中…' : <>復原 <kbd>{shortcutLabel('Z')}</kbd></>}
           </button>
         )}
         <button type="button" className="icon-button manage-undo-close" aria-label="關閉提示" onClick={onDismiss}>

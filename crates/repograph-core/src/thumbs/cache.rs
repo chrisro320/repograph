@@ -36,7 +36,9 @@ pub(super) fn stem(cache: &Path, path: &str, size: u64, mtime: SystemTime, w: us
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let key = hex::encode(Sha256::digest(format!("{path}|{size}|{stamp}|{w}")));
+    let key = hex::encode(Sha256::digest(format!(
+        "thumb-v2|{path}|{size}|{stamp}|{w}"
+    )));
     cache.join("thumbs").join(&key[..2]).join(key)
 }
 pub(super) fn hit(stem: &Path, extensions: &[&str]) -> Option<PathBuf> {

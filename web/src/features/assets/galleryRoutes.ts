@@ -9,6 +9,23 @@ export function galleryUrl(params: URLSearchParams, changes: Changes) {
   return href('assets', next);
 }
 
+/** Card links share the same non-drawer parameters for the lifetime of the wall. */
+export function galleryCardLinks(base: string) {
+  const prefix = base + (base.includes('?') ? '&' : '?');
+  const encode = encodeURIComponent;
+  return {
+    assetUrl(path: string, expand = false, fromSet: string | null = null) {
+      if (expand && fromSet) return `${prefix}set=${encode(fromSet)}${path ? `&preview=${encode(path)}` : ''}`;
+      let query = path ? `path=${encode(path)}` : '';
+      if (fromSet) query += `${query ? '&' : ''}set=${encode(fromSet)}`;
+      if (expand) query += `${query ? '&' : ''}preview=1`;
+      return query ? `${prefix}${query}` : base;
+    },
+    setUrl: (id: string) => id ? `${prefix}set=${encode(id)}` : base,
+    planUrl: (id: string) => id ? `${prefix}plan=${encode(id)}` : base,
+  };
+}
+
 export function setChanges(id: string): Changes {
   return { set: id, path: null, plan: null, preview: null };
 }

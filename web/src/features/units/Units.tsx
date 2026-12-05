@@ -40,7 +40,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
         if (!accepts) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'move';
-        setOver(group.id);
+        if (over !== group.id) setOver(group.id);
       }}
       onDragLeave={event => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(previous => previous === group.id ? null : previous);

@@ -24,7 +24,7 @@
 .tree-page .tree-group { margin-inline-start: var(--tree-step); }
 .tree-page .tree-item { position: relative; min-inline-size: 0; outline: none; }
 .tree-page .tree-group > .tree-item::before,
-.tree-page .tree-group > .tree-item > .tree-row::before {
+.tree-page .tree-group > .tree-item::after {
   content: '';
   position: absolute;
   inset-inline-start: calc(-1 * var(--tree-step) + 11px);
@@ -33,8 +33,8 @@
 .tree-page .tree-group > .tree-item::before { inset-block: 0; border-inline-start: 1px solid var(--line-strong); }
 .tree-page .tree-group > .tree-item:first-child::before { inset-block-start: calc(var(--tree-row-size) / -2); }
 .tree-page .tree-group > .tree-item:last-child::before { inset-block-end: calc(100% - var(--tree-row-size) / 2); }
-.tree-page .tree-group > .tree-item > .tree-row::before {
-  inset-block-start: 50%;
+.tree-page .tree-group > .tree-item::after {
+  inset-block-start: calc(var(--tree-row-size) / 2);
   inline-size: calc(var(--tree-step) - 11px);
   border-block-start: 1px solid var(--line-strong);
 }
@@ -48,6 +48,10 @@
   border-radius: var(--radius);
   color: inherit;
   text-decoration: none;
+}
+.tree-page .tree-group > .tree-item > .tree-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--tree-row-size);
 }
 .tree-page a.tree-row, .tree-page .tree-item[aria-expanded] > .tree-row { cursor: pointer; }
 .tree-page .tree-row:hover { background: var(--wash); }

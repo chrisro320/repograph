@@ -70,7 +70,7 @@ function ProjectTree({ params, meta, root, overview }: {
   // A filter can remove the previous tab stop while focus is outside the tree.
   useLayoutEffect(() => {
     if (focusPath && !tree.current?.querySelector('[role="treeitem"][tabindex="0"]')) setFocusPath('');
-  });
+  }, [focusPath, includeNoise, layout.open, root, target, zone]);
   const link = (path: string) => href('tree', { path, noise: includeNoise ? 1 : null });
   const toggle = (path: string) => setLayout(current => {
     const open = new Set(current.open);

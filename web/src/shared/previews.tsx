@@ -39,10 +39,10 @@ function PreviewImage({ path, src }: { path: string; src: string }) {
   return <img className="media-preview" src={src} alt={path.split('/').at(-1) ?? path} onError={() => setFailed(true)} />;
 }
 
-export function ContactImage({ path, kind, mtime, w = 320 }: { path: string; kind: 'image' | 'video'; mtime: string; w?: number }) {
+export function ContactImage({ path, kind, mtime, w = 320, eager = false }: { path: string; kind: 'image' | 'video'; mtime: string; w?: number; eager?: boolean }) {
   const [failedSrc, setFailedSrc] = useState<string>();
   const src = thumbUrl(path, w, mtime);
   const Icon = kind === 'video' ? FileVideo : FileImage;
   return failedSrc === src ? <span className="contact-missing"><Icon size={24} aria-hidden="true" /></span>
-    : <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(src)} />;
+    : <img src={src} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setFailedSrc(src)} />;
 }

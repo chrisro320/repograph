@@ -44,6 +44,18 @@ pub(super) fn raster(input: &File, format: Option<Format>) -> Result<DynamicImag
         other => DomainError::Undecodable(other.to_string()).into(),
     })
 }
+
+fn has_transparency(img: &DynamicImage) -> bool {
+    match img {
+        DynamicImage::ImageLumaA8(img) => img.pixels().any(|p| p[1] != u8::MAX),
+        DynamicImage::ImageLumaA16(img) => img.pixels().any(|p| p[1] != u16::MAX),
+        DynamicImage::ImageRgba8(img) => img.pixels().any(|p| p[3] != u8::MAX),
+        DynamicImage::ImageRgba16(img) => img.pixels().any(|p| p[3] != u16::MAX),
+        DynamicImage::ImageRgba32F(img) => img.pixels().any(|p| p[3] < 1.0),
+        _ => false,
+    }
+}
+
 pub(super) fn generate(
     input: &File,
     format: Option<Format>,
@@ -58,7 +70,6 @@ pub(super) fn generate(
     } else {
         raster(input, format)?
     };
-    let alpha = img.color().has_alpha() && !video;
     let img = if img.width() > w {
         let h = ((u64::from(img.height()) * u64::from(w) + u64::from(img.width() / 2))
             / u64::from(img.width()))
@@ -68,7 +79,7 @@ pub(super) fn generate(
         img
     };
     let mut out = BufWriter::new(out);
-    let ext = if alpha {
+    let ext = if !video && has_transparency(&img) {
         let img = img.into_rgba8();
         WebPEncoder::new_lossless(&mut out).write_image(
             img.as_raw(),

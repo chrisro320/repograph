@@ -5,7 +5,7 @@ import type { JudgeModel, JudgeToolConfig } from '@contract';
 import { judgeTools, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { Button, Tag } from '../../design/ui';
-import { isUndoShortcut } from '../../shared/shortcuts';
+import { isUndoShortcut, shortcutLabel } from '../../shared/shortcuts';
 import { ModelPicker, Price } from './ModelPicker';
 import { changeOrder, moveModel, readUndo, rememberUndo, sameOrder } from './order';
 
@@ -107,7 +107,7 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
       {!readOnly && <footer className="settings-save"><span role={notice?.error ? 'alert' : 'status'} className={notice?.error ? 'accent-ink' : 'muted'}>
         {notice?.text ?? (dirty ? '有尚未儲存的變更' : '已儲存的順序')}
       </span><div>{notice?.conflict && <Button onClick={reload}>重新讀取</Button>}
-        {previous && !dirty && <Button className="quiet" disabled={locked} onClick={() => void act('undo')} title="復原上次儲存（Ctrl／⌘ Z）"><Undo2 size={15} />復原</Button>}
+        {previous && !dirty && <Button className="quiet" disabled={locked} onClick={() => void act('undo')} title={`復原上次儲存（${shortcutLabel('Z')}）`}><Undo2 size={15} />復原</Button>}
         <Button className="primary" disabled={locked || !dirty} onClick={() => void act('save')}>{busy === 'save' ? '儲存中…' : '儲存順序'}</Button>
       </div></footer>}
     </section>

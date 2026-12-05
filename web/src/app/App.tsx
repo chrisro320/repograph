@@ -6,6 +6,7 @@ import { Search } from './Search';
 import { Loading } from '../design/ui';
 import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
+import { shortcutLabel } from '../shared/shortcuts';
 import { ScanContent, ScanIndicator, WatchDetails } from './Scan';
 import { href } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
@@ -14,7 +15,7 @@ import { navigation, sections } from './registry';
 import { themeNames, useTheme } from '../design/theme';
 import './shell.css';
 
-const searchShortcut = /Mac|iPad|iPhone/.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K';
+const searchShortcut = shortcutLabel('K');
 const directoryKey = 'repograph.atlas.open';
 
 function initialDirectoryOpen() {

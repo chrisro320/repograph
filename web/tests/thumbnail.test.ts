@@ -54,3 +54,9 @@ test('neither public thumbnail entry point can emit an unversioned URL', () => {
     assert.throws(() => build(image.path, 640, ''));
   }
 });
+
+test('thumbnail query preserves escaped paths and the version', () => {
+  const path = '素材/sub + #%&?.png';
+  const url = new URL(thumbUrl(path, 320, image.mtime), 'http://localhost');
+  assert.deepEqual(Object.fromEntries(url.searchParams), { path, w: '320', v: image.mtime });
+});

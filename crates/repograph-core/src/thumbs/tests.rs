@@ -29,16 +29,32 @@ fn thumbnail_width_snaps_and_alpha_is_preserved() {
     ImageBuffer::from_pixel(8, 4, Rgb([1u8, 2, 3]))
         .save(root.join("opaque.png"))
         .unwrap();
+    ImageBuffer::from_pixel(400, 200, Rgba([1u8, 2, 3, 255]))
+        .save(root.join("opaque-rgba.png"))
+        .unwrap();
     let repo = Repo::scan(root.into(), Settings::inferred(root).unwrap()).unwrap();
     let service = Thumbnails::new().unwrap();
     for (src, ext, size) in [
         ("alpha.png", "webp", (320, 160)),
         ("opaque.png", "jpg", (8, 4)),
+        ("opaque-rgba.png", "jpg", (320, 160)),
     ] {
         let Thumbnail::Cached(file) = service.get(&repo, cache.path(), src, 161).unwrap() else {
             panic!("expected encoded thumbnail")
         };
         assert_eq!(file.extension().unwrap(), ext);
+        assert_eq!(
+            image::ImageReader::open(&file)
+                .unwrap()
+                .with_guessed_format()
+                .unwrap()
+                .format(),
+            Some(if ext == "webp" {
+                image::ImageFormat::WebP
+            } else {
+                image::ImageFormat::Jpeg
+            })
+        );
         assert_eq!(image::image_dimensions(&file).unwrap(), size);
         if ext == "webp" {
             assert_eq!(
