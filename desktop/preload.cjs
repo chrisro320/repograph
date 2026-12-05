@@ -18,6 +18,9 @@ if (process.isMainFrame) {
     contextBridge.exposeInMainWorld('repographPreferences', {
       set: (key, value) => ipcRenderer.send('project:pref', key, value),
     });
+    contextBridge.exposeInMainWorld('repographDesktop', {
+      ready: () => ipcRenderer.send('project:ready'),
+    });
     contextBridge.exposeInMainWorld('repographProjectViews', {
       read: () => bootstrap.views ?? [],
       refresh: () => ipcRenderer.invoke('project:views:read'),

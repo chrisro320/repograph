@@ -41,8 +41,9 @@ function run() {
     });
     installIPC();
     rebuildMenu();
-    await showLauncher();
+    win.show();
     await openCommand(invocation, true);
+    if (!active && !picker) await showLauncher();
   }).catch(showOpenError);
 
   function enqueue(work) {
@@ -97,7 +98,9 @@ function run() {
   function createView(allowed) {
     const view = new WebContentsView({ webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+      backgroundThrottling: false,
     } });
+    view.setBackgroundColor(win.getBackgroundColor());
     const wc = view.webContents;
     function guard(event) {
       if (allowed(event.url)) return;
@@ -218,6 +221,24 @@ function run() {
     if (!win.isVisible()) win.show();
     picker?.webContents.focus();
   }
+  function settled(wc, signal) {
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        ipcMain.removeListener('project:ready', ready);
+        signal.removeEventListener('abort', aborted);
+        clearTimeout(limit);
+      };
+      const ready = event => {
+        if (event.sender !== wc || event.senderFrame !== wc.mainFrame) return;
+        done();
+        resolve();
+      };
+      const aborted = () => { done(); reject(signal.reason); };
+      const limit = setTimeout(() => { done(); resolve(); }, 10000);
+      ipcMain.on('project:ready', ready);
+      signal.addEventListener('abort', aborted, { once: true });
+    });
+  }
   async function loadProjectPage(server, profile, signal) {
     const view = createView(url => isProject(server, url));
     const wc = view.webContents;
@@ -225,6 +246,8 @@ function run() {
     openingPage = { server, view, profile };
     signal.addEventListener('abort', close, { once: true });
     try {
+      view.setVisible(false);
+      win.contentView.addChildView(view);
       fit(view);
       wc.on('did-navigate-in-page', (_event, url, mainFrame) => {
         if (!mainFrame || !isProject(server, url)) return;
@@ -234,7 +257,10 @@ function run() {
           if (store.find(profile.id) === profile) store.save();
         }
       });
+      const ready = settled(wc, signal);
+      ready.catch(() => {});
       await wc.loadURL(`${server.origin}/${profile.last_hash}`);
+      await ready;
       return { view, close };
     } catch (err) {
       close();
@@ -250,6 +276,7 @@ function run() {
     try {
       await switchProject({ binary, store, target, relocated, hash, previous: active, signal: attempt.signal,
         loadPage: loadProjectPage, present: next => {
+          next.page.view.setVisible(true);
           win.contentView.addChildView(next.page.view);
           active = next;
           fit(next.page.view);

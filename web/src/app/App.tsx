@@ -30,10 +30,12 @@ function initialDirectoryOpen() {
   return window.matchMedia('(min-width: 961px)').matches;
 }
 
+declare global { interface Window { repographDesktop?: { ready(): void } } }
+
 export function App() {
   const destination = useRoute();
   const { meta, error, refresh } = useMeta();
-  const { active, slots, load, error: screenError, retry, shown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
+  const { active, slots, load, error: screenError, retry, shown, firstShown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
   const hash = active ? slots[active]!.hash : destination.hash;
   const { view, params } = useMemo(() => parseHash(hash), [hash]);
   const currentHash = navigationKey(hash) ? hash : null;
@@ -61,7 +63,16 @@ export function App() {
   }
   const repo = meta?.project_name ?? '本機專案';
   const directory = useRead('units', meta?.scan.version ? [] : null);
-  const { counts } = useInboxCounts(!!meta?.scan.version);
+  const { counts, taxonomy, review } = useInboxCounts(!!meta?.scan.version);
+  const headerSettled = (counts !== null || taxonomy.resource.state === 'error' || review.resource.state === 'error')
+    && directory.resource.state !== 'loading';
+  const settled = !!firstShown && headerSettled;
+  useEffect(() => {
+    if (!settled) return;
+    let live = true;
+    void document.fonts.ready.then(() => { if (live) window.repographDesktop?.ready(); });
+    return () => { live = false; };
+  }, [settled]);
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const { primary, maintenance } = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
   const activeTool = maintenance.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));

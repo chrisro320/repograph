@@ -101,5 +101,5 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
   const load = !!scanVersion && (deferred === hash || (!frame.view && failure?.hash !== hash));
   const error = failure?.hash === hash ? failure : undefined;
   const active = load || error ? null : frame.view;
-  return { active, slots: frame.slots, load, error, retry, shown };
+  return { active, slots: frame.slots, load, error, retry, shown, firstShown };
 }
