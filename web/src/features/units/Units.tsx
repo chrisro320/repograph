@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import type { DragEvent } from 'react';
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, FileText, GripVertical } from 'lucide-react';
 import type { UnitDetail, UnitType } from '@contract';
 import { api, RequestError } from '../../api';
@@ -26,30 +27,35 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
   const [drag, setDrag] = useState<{ id: string; group: string; revision: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   function endDrag() { setDrag(null); setOver(null); }
-  const groups = type.groups.filter(group => group.units.length > 0 || group.accepts_moves);
-  if (!groups.length) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
-  const targets = groups.filter(group => group.accepts_moves);
-  return <div className="unit-directory">{groups.map(group => {
-    const draggable = !!move && !busy && targets.some(target => target.id !== group.id);
+  function dropTarget(group: Group, key: string) {
     const accepts = !!(move && !busy && drag && group.accepts_moves && drag.group !== group.id);
-    const active = accepts && over === group.id;
-    return <section key={group.id} data-count={group.units.length} aria-label={group.label}
-      data-drop={active ? 'over' : accepts ? 'ready' : undefined}
-      onDragOver={event => {
+    return { accepts, active: accepts && over === key, events: {
+      onDragOver: (event: DragEvent<HTMLElement>) => {
         if (!accepts) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'move';
-        if (over !== group.id) setOver(group.id);
-      }}
-      onDragLeave={event => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(previous => previous === group.id ? null : previous);
-      }}
-      onDrop={event => {
+        if (over !== key) setOver(key);
+      },
+      onDragLeave: (event: DragEvent<HTMLElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(previous => previous === key ? null : previous);
+      },
+      onDrop: (event: DragEvent<HTMLElement>) => {
         if (!accepts || !drag || !move || event.dataTransfer.getData(unitMime) !== drag.id) return;
         event.preventDefault();
         endDrag();
         move.drop({ id: drag.id, group, revision: drag.revision });
-      }}>
+      },
+    } };
+  }
+  const groups = type.groups.filter(group => group.units.length > 0 || group.accepts_moves);
+  if (!groups.length) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
+  const targets = groups.filter(group => group.accepts_moves);
+  const dock = drag && move && !busy ? targets.filter(group => group.id !== drag.group) : [];
+  return <div className="unit-directory">{groups.map(group => {
+    const draggable = !!move && !busy && targets.some(target => target.id !== group.id);
+    const { accepts, active, events } = dropTarget(group, group.id);
+    return <section key={group.id} data-count={group.units.length} aria-label={group.label}
+      data-drop={active ? 'over' : accepts ? 'ready' : undefined} {...events}>
     <header className="unit-section-heading"><h2>{group.label}</h2><small>{active && group.units.length ? '放到這裡' : `${number.format(group.units.length)} 項`}</small></header>
     {!group.units.length ? <small className="unit-empty-group" data-dropzone={!!move && group.accepts_moves || undefined}>{move && group.accepts_moves
       ? <><ArrowDownToLine size={16} aria-hidden="true" />{active ? '放開卡片' : '將卡片拖到這裡'}</> : '目前沒有單元'}</small>
@@ -72,7 +78,13 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
       </a></li>;
     })}</ul>}
   </section>;
-  })}</div>;
+  })}
+  {dock.length > 0 && <div className="unit-drop-dock" role="group" aria-label="移到分組">{dock.map(group => {
+    const { active, events } = dropTarget(group, `dock:${group.id}`);
+    return <div key={group.id} className="unit-drop-target" data-drop={active ? 'over' : 'ready'} {...events}>
+      <ArrowDownToLine size={15} aria-hidden="true" />{group.label}<small>{number.format(group.units.length)}</small></div>;
+  })}</div>}
+  </div>;
 }
 
 function UnitBoard({ type }: { type: UnitType }) {
