@@ -5,6 +5,8 @@ import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'rea
 import { RequestError } from './client';
 import type { AssetQuery, ReadArgs, ReadData, ReadMethod } from './client';
 import { state } from './runtime';
+export { usePreviewFrame, usePreviewSession, usePreviewStills } from './previewHooks';
+export type { PreviewStillSource } from './previewHooks';
 
 export type { CatalogPage } from './cache';
 export type Resource<T> = { state: 'loading' } | { state: 'error'; error: unknown } | { state: 'ready'; data: T };
@@ -35,6 +37,13 @@ export function useRead<M extends ReadMethod>(name: M, args: ReadArgs<M> | null)
   const result = useResult(observer);
   const retry = useCallback(() => { void observer?.refetch({ cancelRefetch: false }); }, [observer]);
   return { resource: resource<ReadData<M>>(result), retry };
+}
+
+export function usePreviewStatus() {
+  const observer = useMemo(() => state.read('previewStatus', []), []);
+  const result = useResult(observer);
+  const retry = useCallback(() => { void observer.refetch({ cancelRefetch: false }); }, [observer]);
+  return { status: result?.data, error: result?.error, retry };
 }
 
 export function useReview(path: string | null) {

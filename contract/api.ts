@@ -432,6 +432,126 @@ export interface JudgeConnection {
   ok: true;
 }
 
+export interface PreviewRequirement {
+  id: string;
+  label: string;
+  ok: boolean;
+  fix: string | null;
+}
+
+export interface PreviewerDescription {
+  protocol: 1;
+  label: string;
+  root_marker: string;
+  scene_extensions: string[];
+  target_extensions: string[];
+  keep: string[];
+  requirements: PreviewRequirement[];
+  width: number;
+  height: number;
+}
+
+export interface PreviewerInfo {
+  id: string;
+  enabled: boolean;
+  description: PreviewerDescription | null;
+  error: string | null;
+}
+
+export interface PreviewStatus {
+  previewers: PreviewerInfo[];
+  read_only: boolean;
+}
+
+export interface PreviewEnableInput {
+  previewer: string;
+  enabled: boolean;
+}
+
+export interface PreviewOpenInput {
+  previewer: string;
+  scene: string;
+}
+
+export interface PreviewTrialInput {
+  candidate: string;
+  target: string;
+}
+
+export interface PreviewSelectInput {
+  key: string;
+}
+
+export type PreviewRunState = "importing" | "loading" | "ready" | "failed";
+
+export interface PreviewCandidate {
+  key: string;
+  path: string;
+  sha256: string;
+  state: "untried" | "ready" | "failed";
+  message: string | null;
+  still_trial: number | null;
+}
+
+export interface PreviewRun {
+  trial: number;
+  key: string;
+  state: PreviewRunState;
+  message: string | null;
+}
+
+export interface PreviewSession {
+  id: string;
+  version: number;
+  previewer: string;
+  label: string;
+  scene: string;
+  root: string;
+  target_extensions: string[];
+  target: string | null;
+  width: number;
+  height: number;
+  original: { sha256: string | null; still_trial: number | null };
+  candidates: PreviewCandidate[];
+  current: PreviewRun;
+  shown: { trial: number; key: string } | null;
+  applicable: boolean;
+  fatal: string | null;
+  read_only: boolean;
+}
+
+export interface PreviewApplyInput {
+  trial: number;
+}
+
+export interface PreviewUndoInput {
+  swap_id: string;
+}
+
+export type PreviewSwapState = "pending" | "applied" | "restored" | "aborted" | "unknown";
+
+export interface PreviewSwap {
+  id: string;
+  ts: string;
+  target: string;
+  candidate: string;
+  scene: string;
+  from_sha: string;
+  to_sha: string;
+  state: PreviewSwapState;
+  undoable: boolean;
+}
+
+export interface PreviewSwapList {
+  swaps: PreviewSwap[];
+}
+
+export interface PreviewWriteResult {
+  swap: PreviewSwap;
+  refreshed: boolean;
+  refresh_error: string | null;
+}
+
 // ───────────────────────── assets & catalog ─────────────────────────
 
 /** GET /api/assets — paged media list. */
@@ -1159,6 +1279,7 @@ export type ErrorCode =
   | "scanning"
   | "git_unavailable"
   | "protected"
+  | "unavailable"
   | "internal";
 
 export interface ApiError {

@@ -50,6 +50,19 @@
 .settings-options [role='option']:hover, .settings-options [aria-selected='true'] { background: var(--wash); }
 .settings-no-options { padding: var(--space-3); color: var(--muted); }
 .settings-example { display: block; inline-size: fit-content; max-inline-size: 100%; overflow-x: auto; margin: var(--space-3) 0; color: var(--ink); }
+.settings-page :is(.settings-options, .settings-example) { scrollbar-gutter: stable; }
+.settings-page .settings-previewers { margin-block-start: var(--space-5); }
+.settings-page .settings-previewer-list, .settings-page .settings-previewer-requirements { margin: 0; padding: 0; list-style: none; }
+.settings-page .settings-previewer-list > li { padding-block: var(--space-3); border-block-end: 1px solid var(--line); }
+.settings-page .settings-previewer-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.settings-page .settings-previewer-heading h3 { font: 600 var(--body)/1.45 var(--font-ui); overflow-wrap: anywhere; }
+.settings-page .settings-previewer-switch { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--sm); cursor: pointer; }
+.settings-page .settings-previewer-switch input { accent-color: var(--accent); }
+.settings-page .settings-previewer-requirements { display: grid; gap: var(--space-1); margin-block-start: var(--space-2); font-size: var(--sm); }
+.settings-page .settings-previewer-requirements li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.settings-page .settings-previewer-fix { flex-basis: 100%; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.settings-page .settings-previewer-feedback { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-block-size: 34px; }
+.settings-page .settings-previewer-result { margin: 0; block-size: 1.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--accent); font-size: var(--sm); line-height: 1.5; }
 @media (max-width: 620px) {
   .settings-card, .settings-connection { padding: var(--space-3); }
   .settings-card-head, .settings-order li, .settings-connection { gap: var(--space-2); }

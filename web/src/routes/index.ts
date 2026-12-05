@@ -14,3 +14,15 @@ export function parseHash(hash: string) {
   const view = views.find(name => path === `/${name}`) ?? 'overview';
   return { view, params: new URLSearchParams(query) };
 }
+
+export const treePreviewScene = (params: URLSearchParams) => params.get('preview') || null;
+
+export function treePreviewHref(params: URLSearchParams, scene: string | null) {
+  const next = new URLSearchParams(params);
+  if (scene) next.set('preview', scene); else next.delete('preview');
+  return href('tree', next);
+}
+
+export function treePreviewFileHref(params: URLSearchParams, scene: string) {
+  return href('tree', { path: scene, noise: params.get('noise') });
+}

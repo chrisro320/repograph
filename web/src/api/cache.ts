@@ -1,6 +1,6 @@
 import { hashKey, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
 import type { QueryFunctionContext, QueryKey } from '@tanstack/query-core';
-import type { AssetItem, AssetPage } from '@contract';
+import type { AssetItem, AssetPage, PreviewSwapList, PreviewWriteResult } from '@contract';
 import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
@@ -72,6 +72,7 @@ export function createApiState(transport: Client) {
     if (meta.scan.version !== (previous?.scan.version ?? 0)) invalidate('scan');
     else if (catalog) invalidate('catalog', { hygiene });
     else if (hygiene) invalidate('hygiene');
+    if (previous && previous.read_only !== meta.read_only) void cache.invalidateQueries({ queryKey: ['previewSwaps'] });
   });
   const readers: Readers = {
     overview: (_, signal) => transport.overview(signal),
@@ -112,12 +113,14 @@ export function createApiState(transport: Client) {
     judgeTool: ([id], signal) => transport.judgeTool(id, signal),
     judgeModels: ([id], signal) => transport.judgeModels(id, signal),
     judgeConfig: ([id], signal) => transport.judgeConfig(id, signal),
+    previewStatus: (_, signal) => transport.previewStatus(signal),
+    previewSwaps: ([target], signal) => transport.previewSwaps(target, signal),
   };
 
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
       name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
-      name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
+      name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig' || name === 'previewStatus' || name === 'previewSwaps';
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
       staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity };
   }
@@ -221,6 +224,20 @@ export function createApiState(transport: Client) {
     };
   }
 
+  async function publishPreviewWrite(result: PreviewWriteResult) {
+    const { swap } = result;
+    const queryKey = ['previewSwaps', swap.target];
+    await cache.cancelQueries({ queryKey, exact: true });
+    cache.setQueryData<PreviewSwapList>(queryKey, previous => {
+      const swaps = previous?.swaps;
+      return { swaps: swaps?.some(entry => entry.id === swap.id) ? swaps.map(entry => entry.id === swap.id ? swap : entry)
+        : [swap, ...(swaps?.slice(0, 19) ?? [])] };
+    });
+    void cache.invalidateQueries({ queryKey, exact: true });
+    if (result.refreshed) void scan.filesChanged();
+    return result;
+  }
+
   return {
     scan,
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
@@ -277,6 +294,21 @@ export function createApiState(transport: Client) {
       undo: write(transport.undo, true),
       startRehome: transport.startRehome,
       judge: transport.judge,
+      enablePreviewer: async (input: Parameters<Client['enablePreviewer']>[0]) => {
+        const queryKey = ['previewStatus'];
+        const result = await transport.enablePreviewer(input);
+        await cache.cancelQueries({ queryKey, exact: true });
+        cache.setQueryData(queryKey, result);
+        return result;
+      },
+      openPreview: transport.openPreview,
+      previewSession: transport.previewSession,
+      closePreview: transport.closePreview,
+      previewTrial: transport.previewTrial,
+      selectPreview: transport.selectPreview,
+      previewFrame: transport.previewFrame,
+      applyPreview: async (input: Parameters<Client['applyPreview']>[0]) => publishPreviewWrite(await transport.applyPreview(input)),
+      undoPreview: async (input: Parameters<Client['undoPreview']>[0]) => publishPreviewWrite(await transport.undoPreview(input)),
       refreshCatalog: () => invalidate('catalog'),
       applyCleanup: async (input: Parameters<Client['applyCleanup']>[0]) => {
         const result = await transport.applyCleanup(input);

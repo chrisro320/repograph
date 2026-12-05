@@ -1,4 +1,4 @@
-mod protocol;
+pub(crate) mod protocol;
 use crate::{error::ok, state::App};
 use axum::{
     body::Bytes,

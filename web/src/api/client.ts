@@ -4,6 +4,8 @@ import type {
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PlannedInput, PlannedItem,
+  PreviewApplyInput, PreviewEnableInput, PreviewOpenInput, PreviewSelectInput, PreviewSession, PreviewStatus, PreviewSwapList,
+  PreviewTrialInput, PreviewUndoInput, PreviewWriteResult,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
   TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
@@ -70,6 +72,8 @@ interface ReadEndpoints {
   judgeTool(id: string): Promise<JudgeToolDescription>;
   judgeModels(id: string): Promise<JudgeModels>;
   judgeConfig(id: string): Promise<JudgeToolConfig>;
+  previewStatus(): Promise<PreviewStatus>;
+  previewSwaps(target: string): Promise<PreviewSwapList>;
 }
 
 export type ReadMethod = keyof ReadEndpoints;
@@ -108,6 +112,15 @@ export interface Client extends ReadTransport {
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;
+  enablePreviewer(input: PreviewEnableInput): Promise<PreviewStatus>;
+  openPreview(input: PreviewOpenInput): Promise<PreviewSession>;
+  previewSession(after?: number, signal?: AbortSignal): Promise<PreviewSession | null>;
+  closePreview(): Promise<{ closed: boolean }>;
+  previewTrial(input: PreviewTrialInput): Promise<PreviewSession>;
+  selectPreview(input: PreviewSelectInput): Promise<PreviewSession>;
+  previewFrame(trial: number, kind: 'still' | 'live', signal?: AbortSignal): Promise<Blob>;
+  applyPreview(input: PreviewApplyInput): Promise<PreviewWriteResult>;
+  undoPreview(input: PreviewUndoInput): Promise<PreviewWriteResult>;
   fileUrl(path: string, version?: string | number): string;
   fileBlob(path: string, signal?: AbortSignal): Promise<Blob>;
   thumbUrl(path: string, w: number, mtime: string): string;
