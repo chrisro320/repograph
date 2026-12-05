@@ -175,6 +175,15 @@ function docShelf(key: string, categories: readonly TaxNode[], types: readonly U
   if (root === 'uncategorized' && child === undefined) {
     return { label: '未分類', weight: doc => Number(!doc.unit && doc.category === null) };
   }
+  if (root === 'uncategorized' && child && leaf === undefined) {
+    let group: string;
+    try { group = decodeURIComponent(child); } catch { return undefined; }
+    if (group.startsWith('suggested:') && group.length > 'suggested:'.length) {
+      const id = group.slice('suggested:'.length);
+      const label = indexCategories(categories).get(id)?.at(-1)?.label ?? id;
+      return { label: `建議歸入 ${label}`, weight: doc => Number(!doc.unit && doc.category === null && doc.suggestion?.category === id) };
+    }
+  }
   if (root === 'removed' && leaf === undefined && child !== '') {
     const knownCategories = indexCategories(categories);
     let label = '已移除的類別';

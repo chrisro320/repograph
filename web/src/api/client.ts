@@ -1,6 +1,7 @@
 import type {
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
+  DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PlannedInput, PlannedItem,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetState,
@@ -53,6 +54,8 @@ interface ReadEndpoints {
   cleanupPlan(): Promise<CleanupPlan>;
   trash(): Promise<TrashList>;
   docs(): Promise<DocList>;
+  docShelves(): Promise<DocShelves>;
+  docPage(query: DocPageQuery): Promise<DocPage>;
   doc(path: string): Promise<DocDetail>;
   units(): Promise<UnitList>;
   unit(type: string, id: string): Promise<UnitDetail>;
@@ -85,6 +88,7 @@ export interface Client extends ReadTransport {
   patchAsset(path: string, patch: AssetMetaPatch, revision?: string): Promise<WriteResult<AssetMeta>>;
   patchAssets(input: BulkAssetPatch, revision?: string): Promise<WriteResult<BulkAssetResult>>;
   patchDoc(path: string, patch: DocMetaPatch, revision: string): Promise<WriteResult<DocMeta>>;
+  docSuggestionPaths(id: string, maturity?: Maturity | 'none'): Promise<DocSuggestionPaths>;
   acceptSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionAcceptResult>>;
   dismissSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionDismissResult>>;
   createAssetCategory(input: TaxCreateInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;

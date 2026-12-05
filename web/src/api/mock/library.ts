@@ -1,6 +1,6 @@
-import type { DocSummary, UnitDetail, UnitSummary } from '@contract';
+import type { DocMaturityCounts, DocPageQuery, DocShelfCategory, DocShelves, DocSummary, UnitDetail, UnitSummary } from '@contract';
 import { docs, headings } from '../../../mock/snapshot/documents';
-import { settings } from '../../../mock/snapshot/taxonomy';
+import { docNodes, settings } from '../../../mock/snapshot/taxonomy';
 import { unitSeeds, unitTypes } from '../../../mock/snapshot/units';
 import type { Client } from '../client';
 import { assetItem } from './assetFacts';
@@ -15,6 +15,44 @@ function docFields(doc: DocSummary) {
   return { ...classified('docs', doc.path, doc.category, entry), unit: doc.unit, maturity: entry?.maturity ?? null, maturity_source: entry?.maturity_source ?? null };
 }
 const docSummary = (doc: DocSummary): DocSummary => ({ ...doc, ...docFields(doc) });
+const recentDocs = [...docs].sort((a, b) => b.mtime.localeCompare(a.mtime) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+const liveDocs = () => recentDocs.filter(doc => nodes.has(doc.path)).map(docSummary);
+const emptyCounts = (): DocMaturityCounts => ({ discussing: 0, settled: 0, archived: 0, none: 0 });
+
+function docShelves(): DocShelves {
+  const documents = liveDocs();
+  const categories: DocShelfCategory[] = docNodes.map(({ id, label }) => ({ id, label, direct: emptyCounts() }));
+  const byId = new Map(categories.map(node => [node.id, node]));
+  const summary: DocShelves = { counts: emptyCounts(), categories, recent: documents.slice(0, 5).map(({ title, path, mtime }) => ({ title, path, mtime })),
+    units: Object.create(null), uncategorized: emptyCounts(), suggestions: Object.create(null), removed: Object.create(null) };
+  for (const doc of documents) {
+    const key = doc.maturity ?? 'none';
+    summary.counts[key]++;
+    if (doc.unit) (summary.units[doc.unit.id] ??= emptyCounts())[key]++;
+    else if (doc.category === null) {
+      summary.uncategorized[key]++;
+      if (doc.suggestion?.category) (summary.suggestions[doc.suggestion.category] ??= emptyCounts())[key]++;
+    } else if (byId.has(doc.category)) {
+      byId.get(doc.category)!.direct[key]++;
+      byId.get(doc.category.split('/')[0])!.latest ??= doc.title;
+    } else (summary.removed[doc.category] ??= emptyCounts())[key]++;
+  }
+  return summary;
+}
+
+function matchingDocs(q: DocPageQuery) {
+  return liveDocs().filter(doc => {
+    if (q.maturity && q.maturity !== (doc.maturity ?? 'none')) return false;
+    switch (q.scope) {
+      case 'all': return true;
+      case 'unit': return doc.unit?.id === q.id;
+      case 'category': return !doc.unit && !doc.category_unknown && doc.category === q.id;
+      case 'removed': return !doc.unit && doc.category_unknown && doc.category === q.id;
+      case 'uncategorized': return !doc.unit && doc.category === null;
+      case 'suggested': return !doc.unit && doc.category === null && doc.suggestion?.category === q.id;
+    }
+  });
+}
 
 type Seed = (typeof unitSeeds)[number];
 function summarize({ members, manifest: _manifest, ...identity }: Seed): UnitSummary {
@@ -33,7 +71,7 @@ function summarize({ members, manifest: _manifest, ...identity }: Seed): UnitSum
   return { ...identity, docs, media, files, bytes, mtime };
 }
 
-export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'doc' | 'units' | 'unit'> = {
+export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit'> = {
   taxonomy: async signal => {
     await waitForScan(signal);
     const media = coverage('assets', Array.from(assets.values(), a => ({ path: a.path, category: assetRuleCategory(a.path, a.category) })), entries);
@@ -47,6 +85,16 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'doc' | 'units' 
       assets: media.tree, docs: documents.tree, counts: { assets: media.counts, docs: documents.counts } };
   },
   docs: async signal => { await waitForScan(signal); return { docs: docs.filter(doc => nodes.has(doc.path)).map(docSummary) }; },
+  docShelves: async signal => { await waitForScan(signal); return docShelves(); },
+  docPage: async (query, signal) => {
+    await waitForScan(signal);
+    const matches = matchingDocs(query), offset = ((query.page ?? 1) - 1) * 50;
+    return { total: matches.length, docs: matches.slice(offset, offset + 50), revision: revision() };
+  },
+  docSuggestionPaths: async (id, maturity) => {
+    await waitForScan();
+    return { paths: matchingDocs({ scope: 'suggested', id, maturity }).map(d => d.path), revision: revision() };
+  },
   doc: async (path, signal) => {
     await waitForScan(signal);
     const doc = docIndex.get(path) ?? missing(path);

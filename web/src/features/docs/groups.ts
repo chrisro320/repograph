@@ -1,15 +1,46 @@
-import type { DocSummary, TaxNode, UnitType } from '@contract';
+import { useLayoutEffect } from 'react';
+import type { DocMaturityCounts, DocScope, DocShelves, UnitType } from '@contract';
 import { maturityKeys } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 
 export const readMaturity = (value: string | null) => maturityKeys.find(key => key === value) ?? null;
 
+export type DocLocation = { shelf: string; maturity: MaturityKey | null; view: string | null; all?: number; page?: number };
+
+export function readDocLocation(params: URLSearchParams): DocLocation {
+  const page = Number(params.get('page'));
+  return { shelf: params.get('shelf') ?? '', maturity: readMaturity(params.get('maturity')), view: params.get('view'),
+    all: params.get('all') === '1' ? 1 : undefined, page: Number.isSafeInteger(page) && page > 1 ? page : undefined };
+}
+
+// Restore only after the destination page has rows and can hold its previous scroll height.
+const listPositions = new Map<string, number>();
+export function useListPosition(repo: string, url: string, ready: boolean) {
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const key = `${repo}\n${url}`;
+    window.scrollTo(0, listPositions.get(key) ?? 0);
+    const hash = window.location.hash;
+    const remember = () => {
+      if (window.location.hash === hash) listPositions.set(key, window.scrollY);
+    };
+    window.addEventListener('scroll', remember, { passive: true });
+    // Navigation can commit before the browser delivers the most recent scroll event.
+    window.addEventListener('click', remember, true);
+    return () => {
+      window.removeEventListener('scroll', remember);
+      window.removeEventListener('click', remember, true);
+    };
+  }, [repo, url, ready]);
+}
+
 export interface DocSection {
   id: string;
   label: string;
-  docs: DocSummary[];
+  counts: DocMaturityCounts;
   children: DocSection[];
-  count: number;
+  scope?: DocScope;
+  latest?: string;
   unit?: { type: string; id?: string };
 }
 
@@ -24,108 +55,69 @@ export function shelfSection(roots: DocSection[], key: string): DocSection | und
   let children = roots;
   let found: DocSection | undefined;
   for (const part of key.split('/')) {
-    found = children.find(group => encodeURIComponent(group.id) === part);
+    let id: string;
+    try { id = decodeURIComponent(part); } catch { return undefined; }
+    found = children.find(group => group.id === id);
     if (!found) return undefined;
     children = found.children;
   }
   return found;
 }
 
-function section(id: string, label: string, docs: DocSummary[], children: DocSection[] = [], unit?: DocSection['unit']): DocSection {
-  return { id, label, docs, children, count: docs.length + children.reduce((sum, child) => sum + child.count, 0), unit };
+export function shelfCount(counts: DocMaturityCounts, maturity: MaturityKey | null = null) {
+  return maturity ? counts[maturity] : counts.discussing + counts.settled + counts.archived + counts.none;
 }
 
-function append<K>(buckets: Map<K, DocSummary[]>, key: K, doc: DocSummary) {
-  const bucket = buckets.get(key);
-  if (bucket) bucket.push(doc);
-  else buckets.set(key, [doc]);
+function section(id: string, label: string, counts?: DocMaturityCounts, scope?: DocScope): DocSection {
+  return { id, label, counts: counts ? { ...counts } : { discussing: 0, settled: 0, archived: 0, none: 0 }, scope, children: [] };
 }
 
-
-export interface DocIndex {
-  sections: DocSection[];
-  counts: Record<MaturityKey, number>;
-  visible: number;
+function append(parent: DocSection, child: DocSection) {
+  parent.children.push(child);
+  for (const key of maturityKeys) parent.counts[key] += child.counts[key];
 }
 
-const emptyCounts = (): Record<MaturityKey, number> => ({ discussing: 0, settled: 0, archived: 0, none: 0 });
-
-export function groupDocuments(docs: DocSummary[], roots: TaxNode[], types: UnitType[]): DocIndex {
-  const counts = emptyCounts();
-  const byCategory = new Map<string | null, DocSummary[]>();
-  const byUnit = new Map<string, Map<string, DocSummary[]>>();
-  for (const doc of docs) {
-    counts[doc.maturity ?? 'none']++;
-    if (!doc.unit) append(byCategory, doc.category, doc);
-    else {
-      let units = byUnit.get(doc.unit.type);
-      if (!units) byUnit.set(doc.unit.type, units = new Map());
-      append(units, doc.unit.id, doc);
-    }
+// Build the navigation from shelf counts, never document rows. A pending group is a
+// view into "uncategorized", not another set of documents to add to its count.
+export function directorySections(summary: DocShelves, types: readonly UnitType[]): DocSection[] {
+  const categories = new Map<string, DocSection>();
+  const roots: DocSection[] = [];
+  for (const { id, label, direct, latest } of summary.categories) {
+    const node = section(`category:${id}`, label, direct, { scope: 'category', id });
+    node.latest = latest;
+    categories.set(id, node);
+    const slash = id.lastIndexOf('/');
+    (slash < 0 ? roots : categories.get(id.slice(0, slash))!.children).push(node);
   }
-
-  // The taxonomy's counts also include unit docs. Count only the rows actually on this shelf.
-  function category(node: TaxNode): DocSection {
-    const own = byCategory.get(node.id) ?? [];
-    byCategory.delete(node.id);
-    return section(`category:${node.id}`, node.label, own, node.children.map(category).filter(child => child.count));
+  for (let i = summary.categories.length - 1; i >= 0; i--) {
+    const { id } = summary.categories[i];
+    const slash = id.lastIndexOf('/');
+    if (slash < 0) continue;
+    const parent = categories.get(id.slice(0, slash))!, child = categories.get(id)!;
+    for (const key of maturityKeys) parent.counts[key] += child.counts[key];
   }
-  const sections = roots.map(category).filter(child => child.count);
-  const unclassified = byCategory.get(null);
-  if (unclassified) sections.push(section('uncategorized', '未分類', unclassified));
-  byCategory.delete(null);
-  if (byCategory.size) {
-    const removed: DocSection[] = [];
-    for (const [id, items] of byCategory) if (id !== null) removed.push(section(id, id, items));
-    sections.push(section('removed', '已移除的類別', [], removed));
+  const unclassified = section('uncategorized', '未分類', summary.uncategorized, { scope: 'uncategorized' });
+  for (const [id, counts] of Object.entries(summary.suggestions)) {
+    unclassified.children.push(section(`suggested:${id}`, `建議歸入 ${categories.get(id)?.label ?? id}`, counts, { scope: 'suggested', id }));
   }
-
+  roots.push(unclassified);
+  const removed = section('removed', '已移除的類別');
+  for (const [id, counts] of Object.entries(summary.removed)) append(removed, section(id, id, counts, { scope: 'removed', id }));
+  if (removed.children.length) roots.push(removed);
   for (const type of types) {
-    const members = byUnit.get(type.id);
-    const groups: DocSection[] = [];
+    const typeNode = section(`type:${type.id}`, type.label);
+    typeNode.unit = { type: type.id };
     for (const group of type.groups) {
-      const units: DocSection[] = [];
+      const groupNode = section(group.id, group.label);
       for (const unit of group.units) {
-        const items = members?.get(unit.id);
-        if (items) units.push(section(unit.id, unit.title, items, [], { type: type.id, id: unit.id }));
+        if (!Object.hasOwn(summary.units, unit.id)) continue;
+        const leaf = section(unit.id, unit.title, summary.units[unit.id], { scope: 'unit', id: unit.id });
+        leaf.unit = { type: type.id, id: unit.id };
+        append(groupNode, leaf);
       }
-      if (units.length) groups.push(section(group.id, group.label, [], units));
+      if (groupNode.children.length) append(typeNode, groupNode);
     }
-    sections.push(section(`type:${type.id}`, type.label, [], groups, { type: type.id }));
+    roots.push(typeNode);
   }
-  return { sections, counts, visible: docs.length };
-}
-
-export function scopeDocuments(index: DocIndex, shelf: string) {
-  if (!shelf) return { ...index, selected: undefined };
-  const selected = shelfSection(index.sections, shelf);
-  const counts = emptyCounts();
-  function tally(group: DocSection) {
-    for (const doc of group.docs) counts[doc.maturity ?? 'none']++;
-    group.children.forEach(tally);
-  }
-  if (selected) tally(selected);
-  return { sections: selected ? [selected] : [], visible: selected?.count ?? 0, counts, selected };
-}
-
-export function matchingShelves(sections: DocSection[], maturity: MaturityKey | null): DocSection[] {
-  if (!maturity) return sections;
-  const visible: DocSection[] = [];
-  for (const group of sections) {
-    const docs = group.docs.filter(doc => (doc.maturity ?? 'none') === maturity);
-    const children = matchingShelves(group.children, maturity);
-    const count = children.reduce((n, child) => n + child.count, docs.length);
-    if (count) visible.push(count === group.count ? group : { ...group, docs, children, count });
-  }
-  return visible;
-}
-
-export function shelfDocuments(sections: DocSection[]): DocSummary[] {
-  const docs: DocSummary[] = [];
-  function visit(group: DocSection) {
-    for (const doc of group.docs) docs.push(doc);
-    group.children.forEach(visit);
-  }
-  sections.forEach(visit);
-  return docs.sort((a, b) => b.mtime.localeCompare(a.mtime) || a.path.localeCompare(b.path));
+  return roots;
 }

@@ -1,10 +1,10 @@
 use super::{query::Params, run};
-use crate::{error::ok, state::App};
+use crate::{error::{bad, ok}, state::App};
 use axum::{
     extract::{Query, State},
     response::Response,
 };
-use repograph_core::api::DocSummary;
+use repograph_core::{api::{DocSummary, Maturity}, docs::DocScope};
 use serde::Serialize;
 #[derive(Serialize)]
 struct DocList<'a> {
@@ -18,6 +18,51 @@ pub(crate) async fn list(State(app): State<App>) -> Response {
     })
     .await
 }
+pub(crate) async fn shelves(State(app): State<App>) -> Response {
+    run(app, |app, i| Ok(ok(&i.doc_shelves(&app.catalog(i)?.read()?.1)))).await
+}
+
+fn maturity(q: &Params) -> anyhow::Result<Option<Option<Maturity>>> {
+    match q.get("maturity") {
+        None => Ok(None),
+        Some("none") => Ok(Some(None)),
+        Some(value) => Ok(Some(Some(value.parse().map_err(bad)?))),
+    }
+}
+
+pub(crate) async fn page(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    run(app, move |app, i| {
+        let scope = match q.get("scope").unwrap_or("all") {
+            "all" => DocScope::All,
+            "uncategorized" => DocScope::Uncategorized,
+            "category" => DocScope::Category(q.required("id")?),
+            "unit" => DocScope::Unit(q.required("id")?),
+            "removed" => DocScope::Removed(q.required("id")?),
+            "suggested" => DocScope::Suggested(q.required("id")?),
+            _ => return Err(bad("invalid document scope")),
+        };
+        let page = q.number("page", 1)?;
+        if page == 0 {
+            return Err(bad("page must be positive"));
+        }
+        let (revision, catalog) = app.catalog(i)?.read()?;
+        Ok(ok(&i.doc_page(&catalog, &revision, scope, maturity(&q)?, page)))
+    }).await
+}
+
+pub(crate) async fn suggestions(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    #[derive(Serialize)]
+    struct Batch<'a> {
+        paths: Vec<&'a str>,
+        revision: String,
+    }
+    run(app, move |app, i| {
+        let (revision, catalog) = app.catalog(i)?.read()?;
+        let paths = i.doc_suggestion_paths(&catalog, q.required("id")?, maturity(&q)?);
+        Ok(ok(&Batch { paths, revision }))
+    }).await
+}
+
 pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
         let p = q.path(&i.repo)?;
@@ -25,4 +70,20 @@ pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> R
         Ok(ok(&i.doc_detail(&catalog, &revision, &p)?))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doc_maturity_query_distinguishes_all_from_unset() {
+        let parse = |value: serde_json::Value| {
+            maturity(&serde_json::from_value(value).unwrap())
+        };
+        assert_eq!(parse(serde_json::json!({})).unwrap(), None);
+        assert_eq!(parse(serde_json::json!({"maturity":"none"})).unwrap(), Some(None));
+        assert_eq!(parse(serde_json::json!({"maturity":"settled"})).unwrap(), Some(Some(Maturity::Settled)));
+        assert!(parse(serde_json::json!({"maturity":"unknown"})).is_err());
+    }
 }

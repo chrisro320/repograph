@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DocSummary, Orphan, PlannedItem, Suggestion, TaxNode, UnitSummary, UnitType, ZoneSummary } from '@contract';
+import { api } from '../src/api/mock';
 import { filteredPlans, galleryRequest, readQuery } from '../src/features/assets/galleryQuery';
-import { groupDocuments, readMaturity, scopeDocuments, shelfKey } from '../src/features/docs/groups';
+import { directorySections, readDocLocation, shelfKey, shelfSection } from '../src/features/docs/groups';
+import { parseHash } from '../src/routes';
 import { assetQueryFromSavedParams, countMatchingDocs, countMatchingOrphans, countMatchingPlans, createSavedViewsStore,
   findMatchingSavedView, hasSavableFilters, normalizeSavedParams, savedDocShelfLabel, savedViewHref, suggestSavedViewName, summarizeSavedView } from '../src/shared/savedViews';
 import type { SavedView } from '../src/shared/savedViews';
@@ -84,7 +86,7 @@ const doc = (path: string, patch: Partial<DocSummary> = {}): DocSummary => ({ pa
   category: null, category_source: null, category_unknown: false, unit: null, suggestion: null, zone: null, size: 4, mtime: date,
   headings: 0, outbound: 0, broken: 0, ...patch });
 
-test('document counts match current shelves, including missing or retired review batches', () => {
+test('document filters retain the established category, unit, removed and maturity populations', () => {
   const taxonomy = [taxNode('guide', '指引', [taxNode('guide/sub', '分冊')])];
   const unit: UnitSummary = { type: 'research', id: 'research/六月 & 七月', title: '場勘', status: null, status_label: null,
     group: 'other', docs: 1, media: 0, files: 1, bytes: 4, mtime: date };
@@ -94,19 +96,40 @@ test('document counts match current shelves, including missing or retired review
   const docs = [doc('guide.md', { category: 'guide' }), doc('sub.md', { category: 'guide/sub', maturity: 'settled' }),
     doc('pending.md', { suggestion }), doc('old.md', { category: 'guide/old' }), doc('unit.md', { unit, category: 'guide/sub', maturity: 'discussing' }),
     doc('other.md', { unit: { ...unit, type: 'notes' }, maturity: 'archived' }), doc('missing-unit.md', { unit: { ...unit, id: 'missing' } })];
-  const index = groupDocuments(docs, taxonomy, types);
-  const shelves = [[], ['category:guide'], ['category:guide', 'category:guide/sub'], ['uncategorized'], ['uncategorized', 'suggested:guide/sub'],
-    ['removed'], ['removed', 'guide/old'], ['type:research'], ['type:research', 'other'], ['type:research', 'other', unit.id],
-    ['type:notes', 'other', unit.id], ['type:notes', 'other', 'missing'], ['missing']];
-  for (const parts of shelves) {
+  const cases: [string[], string | undefined, string[]][] = [
+    [[], undefined, docs.map(d => d.path)], [['category:guide'], '指引', ['guide.md', 'sub.md']],
+    [['category:guide', 'category:guide/sub'], '分冊', ['sub.md']], [['uncategorized'], '未分類', ['pending.md']],
+    [['removed'], '已移除的類別', ['old.md']], [['removed', 'guide/old'], 'guide/old', ['old.md']],
+    [['type:research'], '研究', ['unit.md']], [['type:research', 'other'], '其他', ['unit.md']],
+    [['type:research', 'other', unit.id], '場勘', ['unit.md']], [['type:notes', 'other', unit.id], '場勘', ['other.md']],
+    [['type:research', 'other', 'missing'], undefined, []], [['missing'], undefined, []],
+  ];
+  for (const [parts, label, paths] of cases) {
     const shelf = parts.reduce(shelfKey, '');
-    const scoped = scopeDocuments(index, shelf);
-    assert.equal(savedDocShelfLabel(shelf, taxonomy, types), scoped.selected?.label);
-    for (const value of ['', 'discussing', 'settled', 'archived', 'none']) {
-      const maturity = readMaturity(value);
-      assert.equal(countMatchingDocs(docs, { shelf, maturity: value }, taxonomy, types), maturity ? scoped.counts[maturity] : scoped.visible);
+    assert.equal(savedDocShelfLabel(shelf, taxonomy, types), label);
+    for (const maturity of ['', 'discussing', 'settled', 'archived', 'none']) {
+      const expected = docs.filter(d => paths.includes(d.path) && (!maturity || maturity === (d.maturity ?? 'none')));
+      assert.equal(countMatchingDocs(docs, { shelf, maturity }, taxonomy, types), expected.length);
     }
   }
+});
+
+test('an existing suggested-category saved URL opens exactly the batch counted in the overview', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  t.mock.timers.tick(1100);
+  const [index, { docs }, taxonomy, { types }] = await Promise.all([api.docShelves(), api.docs(), api.taxonomy(), api.units()]);
+  const [id] = Object.keys(index.suggestions);
+  assert.ok(id);
+  const saved = view({ shelf: `uncategorized/${encodeURIComponent(`suggested:${id}`)}`, maturity: 'none' }, 'docs');
+  const location = readDocLocation(parseHash(savedViewHref(saved)).params);
+  const selected = shelfSection(directorySections(index, types), location.shelf);
+  assert.deepEqual(selected?.scope, { scope: 'suggested', id });
+  assert.equal(savedDocShelfLabel(location.shelf, taxonomy.docs, types), selected?.label);
+  const page = await api.docPage({ ...selected!.scope!, maturity: location.maturity! });
+  assert.ok(page.total > 0);
+  assert.equal(countMatchingDocs(docs, saved.params, taxonomy.docs, types), page.total);
+  assert.equal(page.docs.length, page.total);
+  assert.deepEqual((await api.docSuggestionPaths(id, location.maturity!)).paths, page.docs.map(d => d.path));
 });
 
 function localHost() {

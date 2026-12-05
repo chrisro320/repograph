@@ -13,6 +13,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
   sets: { catalog: true, hygiene: true }, set: { catalog: true, hygiene: true }, setSimilar: { catalog: true, hygiene: true }, setFolder: { catalog: true, hygiene: true },
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
+  docShelves: { catalog: true }, docPage: { catalog: true },
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
@@ -102,6 +103,8 @@ export function createApiState(transport: Client) {
     cleanupPlan: (_, signal) => transport.cleanupPlan(signal),
     trash: (_, signal) => transport.trash(signal),
     docs: (_, signal) => transport.docs(signal),
+    docShelves: (_, signal) => transport.docShelves(signal),
+    docPage: ([query], signal) => transport.docPage(query, signal),
     doc: ([path], signal) => transport.doc(path, signal),
     units: (_, signal) => transport.units(signal),
     unit: ([type, id], signal) => transport.unit(type, id, signal),
@@ -259,6 +262,7 @@ export function createApiState(transport: Client) {
       deletePlan: write(transport.deletePlan), patchAsset: write(transport.patchAsset),
       patchAssets: write(transport.patchAssets),
       patchDoc: write(transport.patchDoc),
+      docSuggestionPaths: transport.docSuggestionPaths,
       acceptSuggestions: write(transport.acceptSuggestions), dismissSuggestions: write(transport.dismissSuggestions),
       createAssetCategory: write(transport.createAssetCategory, true),
       patchAssetCategory: write(transport.patchAssetCategory, true),

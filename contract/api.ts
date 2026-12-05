@@ -609,6 +609,36 @@ export interface DocList {
   docs: DocSummary[];
 }
 
+export type DocMaturityCounts = Record<Maturity | "none", number>;
+export interface DocShelfCategory {
+  id: string;
+  label: string;
+  direct: DocMaturityCounts; // directly assigned non-unit documents only
+  latest?: string; // latest title in a top-level category or its descendants
+}
+/** GET /api/docs/shelves */
+export interface DocShelves {
+  counts: DocMaturityCounts;
+  recent: Pick<DocSummary, "path" | "title" | "mtime">[]; // at most five, newest first
+  categories: DocShelfCategory[]; // project order, parents before children, including empty categories
+  uncategorized: DocMaturityCounts;
+  removed: Record<string, DocMaturityCounts>;
+  units: Record<string, DocMaturityCounts>; // keyed by unit directory
+  suggestions: Record<string, DocMaturityCounts>; // unclassified non-unit documents, by exact proposed category
+}
+export type DocScope = { scope: "all" | "uncategorized" } | { scope: "category" | "removed" | "suggested" | "unit"; id: string };
+export type DocPageQuery = DocScope & { page?: number; maturity?: Maturity | "none" };
+/** GET /api/docs/page */
+export interface DocPage extends DocList {
+  total: number;
+  revision: string;
+}
+/** GET /api/docs/suggestions?id= */
+export interface DocSuggestionPaths {
+  paths: string[];
+  revision: string;
+}
+
 interface ClassifiedDoc extends FileClassification {
   path: string;
   title: string;

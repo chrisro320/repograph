@@ -8,8 +8,9 @@ use crate::{
 use anyhow::Result;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use rayon::prelude::*;
+use serde::Serialize;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 pub struct Doc {
@@ -35,7 +36,11 @@ impl Doc {
         )
     }
 }
-pub struct Docs(BTreeMap<Arc<str>, Arc<Doc>>);
+pub struct Docs {
+    files: BTreeMap<Arc<str>, Arc<Doc>>,
+    // Inventory ordinals in display order; rebuilt once per scan, not per page or catalog edit.
+    recent: Vec<usize>,
+}
 
 fn excerpt(md: &str) -> String {
     let options = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
@@ -173,9 +178,9 @@ impl Docs {
                 if let Some(old) = previous
                     && let Some(entry) = old.repo.file(&f.path)
                     && entry.identity == f.identity
-                    && let Some(doc) = old.docs.0.get(&f.path)
+                    && let Some(doc) = old.docs.files.get(&f.path)
                 {
-                    return Ok(Some((f.path.clone(), doc.clone())));
+                    return Ok(Some((f.ordinal, f.path.clone(), doc.clone())));
                 }
                 let bytes = match repo.read_limited(f, u64::MAX) {
                     Err(e)
@@ -199,6 +204,7 @@ impl Docs {
                     .find(|h| h.level == 1)
                     .map_or_else(|| name(&f.path).to_owned(), |h| h.text.clone());
                 Ok(Some((
+                    f.ordinal,
                     f.path.clone(),
                     Arc::new(Doc {
                         title,
@@ -210,18 +216,109 @@ impl Docs {
                 )))
             })
             .collect();
-        Ok(Self(docs?.into_iter().flatten().collect()))
+        let docs = docs?;
+        let mut recent = Vec::with_capacity(docs.len());
+        let files = docs.into_iter().flatten().map(|(i, path, doc)| {
+            recent.push(i);
+            (path, doc)
+        }).collect();
+        recent.sort_unstable_by(|&a, &b| {
+            let (a, b) = (&repo.files[a], &repo.files[b]);
+            b.mtime.cmp(&a.mtime).then_with(|| a.path.cmp(&b.path))
+        });
+        Ok(Self { files, recent })
     }
     pub(crate) fn source(&self, p: &str) -> Option<&str> {
-        self.0.get(p).map(|d| d.markdown.as_str())
+        self.files.get(p).map(|d| d.markdown.as_str())
     }
     pub fn title(&self, path: &str) -> Option<&str> {
-        self.0.get(path).map(|d| d.title.as_str())
+        self.files.get(path).map(|d| d.title.as_str())
     }
     pub(crate) fn get(&self, path: &str) -> Option<&Doc> {
-        self.0.get(path).map(AsRef::as_ref)
+        self.files.get(path).map(AsRef::as_ref)
     }
 }
+pub const DOC_PAGE_SIZE: usize = 50;
+
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct MaturityCounts {
+    discussing: usize,
+    settled: usize,
+    archived: usize,
+    none: usize,
+}
+
+impl MaturityCounts {
+    fn count(&mut self, maturity: Option<Maturity>) {
+        *match maturity {
+            Some(Maturity::Discussing) => &mut self.discussing,
+            Some(Maturity::Settled) => &mut self.settled,
+            Some(Maturity::Archived) => &mut self.archived,
+            None => &mut self.none,
+        } += 1;
+    }
+}
+
+#[derive(Serialize)]
+struct RecentDoc<'a> {
+    path: &'a str,
+    title: &'a str,
+    mtime: String,
+}
+
+#[derive(Serialize)]
+struct ShelfCategory<'a> {
+    id: &'a str,
+    label: &'a str,
+    direct: MaturityCounts,
+    // Only top-level cards have a latest title (including descendants).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    latest: Option<&'a str>,
+}
+
+#[derive(Default, Serialize)]
+pub struct DocShelves<'a> {
+    counts: MaturityCounts,
+    recent: Vec<RecentDoc<'a>>,
+    categories: Vec<ShelfCategory<'a>>,
+    uncategorized: MaturityCounts,
+    removed: BTreeMap<&'a str, MaturityCounts>,
+    units: BTreeMap<&'a str, MaturityCounts>,
+    suggestions: BTreeMap<&'a str, MaturityCounts>,
+}
+
+#[derive(Clone, Copy)]
+pub enum DocScope<'a> {
+    All,
+    Category(&'a str),
+    Uncategorized,
+    Removed(&'a str),
+    Unit(&'a str),
+    Suggested(&'a str),
+}
+
+impl DocScope<'_> {
+    fn matches(self, doc: Classification<'_>) -> bool {
+        match self {
+            Self::All => true,
+            Self::Unit(id) => doc.unit.is_some_and(|u| u.id == id),
+            _ if doc.unit.is_some() => false,
+            Self::Category(id) => !doc.category_unknown && doc.category == Some(id),
+            Self::Removed(id) => doc.category_unknown && doc.category == Some(id),
+            Self::Uncategorized => doc.category.is_none(),
+            Self::Suggested(id) => doc.category.is_none()
+                && doc.suggestion.and_then(|s| s.category.as_deref()) == Some(id),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct DocPage<'a> {
+    docs: Vec<DocSummary<'a>>,
+    total: usize,
+    revision: &'a str,
+}
+
 impl Index {
     fn doc_classification<'a>(&'a self, c: &'a CatalogFile, f: &FileEntry) -> ClassifiedDoc<'a> {
         let meta = c.docs.get(f.path.as_ref());
@@ -236,28 +333,108 @@ impl Index {
         c: &'a CatalogFile,
         f: &'a FileEntry,
     ) -> Option<DocSummary<'a>> {
-        let d = self.docs.get(&f.path)?;
+        self.docs.get(&f.path).map(|d| self.summarize(f, d, self.doc_classification(c, f)))
+    }
+    fn summarize<'a>(
+        &'a self, f: &'a FileEntry, d: &'a Doc, classification: ClassifiedDoc<'a>,
+    ) -> DocSummary<'a> {
         let links = self.refs.outbound_file(&f.path);
-        Some(DocSummary {
+        DocSummary {
             path: &f.path,
             title: &d.title,
             excerpt: &d.excerpt,
-            classification: self.doc_classification(c, f),
+            classification,
             zone: self.repo.zone(f.zone).map(|(id, _)| id),
             size: f.size,
             mtime: timestamp(f.mtime),
             headings: d.headings.len(),
             outbound: links.len(),
             broken: links.iter().filter(|r| r.broken).count(),
-        })
+        }
     }
     pub fn doc_summaries<'a>(&'a self, c: &'a CatalogFile) -> Vec<DocSummary<'a>> {
         self.docs
-            .0
+            .files
             .keys()
             .filter_map(|p| self.doc_summary(c, self.repo.file(p)?))
             .collect()
     }
+    pub fn doc_shelves<'a>(&'a self, c: &'a CatalogFile) -> DocShelves<'a> {
+        let nodes = &self.repo.settings.config.taxonomy.docs;
+        let indices: HashMap<_, _> = nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
+        let mut shelves = DocShelves {
+            categories: nodes.iter().map(|n| ShelfCategory {
+                id: &n.id, label: &n.label, direct: MaturityCounts::default(), latest: None,
+            }).collect(),
+            ..Default::default()
+        };
+        for &i in &self.docs.recent {
+            let f = &self.repo.files[i];
+            let doc = self.doc_classification(c, f);
+            let entry = doc.classification;
+            shelves.counts.count(doc.maturity);
+            if shelves.recent.len() < 5 {
+                shelves.recent.push(RecentDoc {
+                    path: &f.path, title: self.docs.title(&f.path).unwrap(), mtime: timestamp(f.mtime),
+                });
+            }
+            let bucket = if let Some(unit) = entry.unit {
+                shelves.units.entry(&unit.id).or_default()
+            } else if let Some(id) = entry.category {
+                if let Some(&index) = indices.get(id) {
+                    let root = id.split_once('/').map_or(index, |(root, _)| indices[root]);
+                    shelves.categories[root].latest.get_or_insert_with(|| self.docs.title(&f.path).unwrap());
+                    &mut shelves.categories[index].direct
+                } else {
+                    shelves.removed.entry(id).or_default()
+                }
+            } else {
+                if let Some(target) = entry.suggestion.and_then(|s| s.category.as_deref()) {
+                    shelves.suggestions.entry(target).or_default().count(doc.maturity);
+                }
+                &mut shelves.uncategorized
+            };
+            bucket.count(doc.maturity);
+        }
+        shelves
+    }
+
+    fn matching_docs<'a, 'q>(
+        &'a self, c: &'a CatalogFile, scope: DocScope<'q>, maturity: Option<Option<Maturity>>,
+    ) -> impl Iterator<Item = (&'a FileEntry, ClassifiedDoc<'a>)> + use<'a, 'q> {
+        self.docs.recent.iter().filter_map(move |&i| {
+            let f = &self.repo.files[i];
+            let doc = self.doc_classification(c, f);
+            (maturity.is_none_or(|m| m == doc.maturity) && scope.matches(doc.classification)).then_some((f, doc))
+        })
+    }
+
+    pub fn doc_page<'a>(
+        &'a self, c: &'a CatalogFile, revision: &'a str, scope: DocScope<'_>,
+        maturity: Option<Option<Maturity>>, page: usize,
+    ) -> DocPage<'a> {
+        let offset = page.saturating_sub(1).saturating_mul(DOC_PAGE_SIZE);
+        if matches!(scope, DocScope::All) && maturity.is_none() {
+            let docs = self.docs.recent.iter().skip(offset).take(DOC_PAGE_SIZE)
+                .filter_map(|&i| self.doc_summary(c, &self.repo.files[i])).collect();
+            return DocPage { docs, total: self.docs.recent.len(), revision };
+        }
+        let mut result = DocPage { docs: Vec::new(), total: 0, revision };
+        for (f, doc) in self.matching_docs(c, scope, maturity) {
+            if result.total >= offset && result.docs.len() < DOC_PAGE_SIZE {
+                result.docs.push(self.summarize(f, self.docs.get(&f.path).unwrap(), doc));
+            }
+            result.total += 1;
+        }
+        result
+    }
+
+    pub fn doc_suggestion_paths<'a>(
+        &'a self, c: &'a CatalogFile, id: &str, maturity: Option<Option<Maturity>>,
+    ) -> Vec<&'a str> {
+        self.matching_docs(c, DocScope::Suggested(id), maturity).map(|(f, _)| f.path.as_ref()).collect()
+    }
+
     pub fn doc_detail<'a>(
         &'a self,
         c: &'a CatalogFile,
@@ -307,5 +484,61 @@ mod excerpt_tests {
         );
         assert_eq!(excerpt("[Back][home]\n\n[home]: ./"), "");
         assert_eq!(excerpt(&format!("[{}](index.md)\n\n正文", "長".repeat(200))), "正文");
+    }
+}
+
+#[cfg(test)]
+mod shelf_tests {
+    use super::*;
+    use crate::config::Settings;
+    use std::{fs, time::SystemTime};
+
+    #[test]
+    fn shelves_count_descendants_without_moving_suggestions_and_pages_do_not_overlap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("repograph.toml"), r#"
+            [taxonomy]
+            docs = [{id="notes",label="筆記"},{id="notes/field",label="觀察"},{id="manual",label="指引"}]
+            rules = [{scope="docs",glob="leaf*.md",category="notes/field"}, {scope="docs",glob="note*.md",category="notes"}]
+        "#).unwrap();
+        for name in (0..52).map(|n| format!("note-{n:02}.md"))
+            .chain(["leaf.md".into(), "pending.md".into(), "removed.md".into()]) {
+            let path = root.join(&name);
+            fs::write(&path, format!("# {name}\n\n內文")).unwrap();
+            fs::File::open(path).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        }
+        let i = Index::build(root.into(), Settings::load(root, None).unwrap()).unwrap();
+        let mut c = CatalogFile::default();
+        let suggestion: Suggestion = serde_json::from_value(serde_json::json!({
+            "category":"notes", "maturity":"settled", "tags":[], "needs_vision":false,
+            "reason":"", "confidence":1.0, "by":"test", "at":""
+        })).unwrap();
+        c.docs.entry("pending.md".into()).or_default().suggestion = Some(suggestion.clone());
+        let removed = c.docs.entry("removed.md".into()).or_default();
+        removed.category = Some("gone".into());
+        removed.category_source = Some(CatalogSource::Human);
+        let archived = c.docs.entry("note-00.md".into()).or_default();
+        archived.maturity = Some(Maturity::Archived);
+        archived.suggestion = Some(suggestion);
+        let shelves = i.doc_shelves(&c);
+        assert_eq!(shelves.recent.len(), 5);
+        assert_eq!(shelves.categories[0].latest, Some("leaf.md"));
+        assert_eq!(shelves.categories[0].direct.none, 51);
+        assert_eq!(shelves.categories[0].direct.archived, 1);
+        assert_eq!(shelves.categories[1].direct.none, 1);
+        assert!(shelves.categories[2].latest.is_none());
+        assert_eq!(shelves.uncategorized.none, 1);
+        assert_eq!(shelves.removed["gone"].none, 1);
+        assert_eq!(shelves.suggestions["notes"].none, 1);
+        let first = i.doc_page(&c, "r", DocScope::Category("notes"), None, 1);
+        let second = i.doc_page(&c, "r", DocScope::Category("notes"), None, 2);
+        assert_eq!((first.total, first.docs.len(), second.docs.len()), (52, 50, 2));
+        assert_eq!((first.docs[49].path, second.docs[0].path), ("note-49.md", "note-50.md"));
+        assert_eq!(i.doc_page(&c, "r", DocScope::All, None, 2).docs.len(), 5);
+        assert_eq!(i.doc_page(&c, "r", DocScope::Category("notes"), Some(None), 1).total, 51);
+        assert_eq!(i.doc_suggestion_paths(&c, "notes", None), ["pending.md"]);
+        assert_eq!(i.doc_page(&c, "r", DocScope::Suggested("notes"), None, 1).docs[0].path, "pending.md");
+        assert!(i.doc_suggestion_paths(&c, "notes", Some(Some(Maturity::Settled))).is_empty());
     }
 }

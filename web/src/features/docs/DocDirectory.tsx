@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { href } from '../../routes';
 import type { MaturityKey } from '../../shared/documentMaturity';
 import { number } from '../../shared/format';
-import { shelfKey } from './groups';
+import { shelfCount, shelfKey } from './groups';
 import type { DocSection } from './groups';
 
 interface Scope { maturity: MaturityKey | null; shelf: string }
@@ -18,13 +18,14 @@ function Branch({ group, parent, maturity, shelf }: Scope & { group: DocSection;
     {group.children.length > 0 && <button type="button" aria-expanded={expanded} aria-label={`${expanded ? '收合' : '展開'}${group.label}`} onClick={() => setExpanded(open => !open)}>
       {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>}
     <a href={href('docs', { maturity, shelf: key })} aria-current={selected ? 'location' : undefined} title={group.label}>
-      <span>{group.label}</span><small>{number.format(group.count)}</small></a>
+      <span>{group.label}</span><small>{number.format(shelfCount(group.counts, maturity))}</small></a>
   </div>{expanded && group.children.length > 0 && <ul>{group.children.map(child => <Branch key={child.id} group={child} parent={key} maturity={maturity} shelf={shelf} />)}</ul>}</li>;
 }
 
-export function DocDirectory({ sections, total, maturity, shelf }: Scope & { sections: DocSection[]; total: number }) {
+export function DocDirectory({ sections, total, maturity, shelf, home }: Scope & { sections: DocSection[]; total: number; home: boolean }) {
   return <nav className="doc-directory" aria-label="文件分類">
-    <a className="doc-directory-all" href={href('docs', { maturity })} aria-current={!shelf ? 'location' : undefined}>全部文件<small>{number.format(total)}</small></a>
+    <a className="doc-directory-all" href={href('docs')} aria-current={home ? 'location' : undefined}>文件書架</a>
+    <a className="doc-directory-all" href={href('docs', { all: 1, maturity })} aria-current={!home && !shelf ? 'location' : undefined}>全部文件<small>{number.format(total)}</small></a>
     <ul>{sections.map(group => <Branch key={group.id} group={group} parent="" maturity={maturity} shelf={shelf} />)}</ul>
   </nav>;
 }

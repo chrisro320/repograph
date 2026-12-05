@@ -324,7 +324,10 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/trash` | `TrashList` | |
 | POST | `/api/trash/restore` | `RestoreResult` | body `RestoreInput` |
 | POST | `/api/trash/purge` | `{ "purged": string }` | body `PurgeInput` |
-| GET | `/api/docs` | `DocList` | |
+| GET | `/api/docs` | `DocList` | Full cross-feature document index; the document browser uses the shelves and page endpoints below. |
+| GET | `/api/docs/shelves` | `DocShelves` | Counts by maturity, configured shelf names, latest title per root, and up to five recent titles. Unit documents occupy their unit shelf; proposals do not change membership. |
+| GET | `/api/docs/page?scope=&id=&maturity=&page=` | `DocPage` | 50 documents per page, newest first (path breaks ties), plus the filtered total and catalog revision. Page starts at 1. Scope is `all` (default), `uncategorized`, or `category` / `removed` / `unit` / `suggested` with its exact id. Category shelves list directly assigned documents only. Optional maturity includes `none` for unset. |
+| GET | `/api/docs/suggestions?id=&maturity=` | `DocSuggestionPaths` | All paths in that exact unclassified proposal group and its revision, for a single revision-checked bulk decision; never includes documents with an effective category or a unit. |
 | GET | `/api/doc?path=` | `DocDetail` | |
 | GET | `/api/units` | `UnitList` | configured types and groups; no types → `types: []` |
 | GET | `/api/unit?type=&id=` | `UnitDetail` | unit type id and repo-relative directory path |

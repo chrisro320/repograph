@@ -3,18 +3,14 @@ import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { DocSummary, TaxNode, UnitSummary, UnitType } from '@contract';
+import type { DocShelves, DocSummary, UnitSummary, UnitType } from '@contract';
 import { navigation } from '../src/app/registry';
-import { groupDocuments, matchingShelves, readMaturity, scopeDocuments, shelfDocuments, shelfKey, shelfSection } from '../src/features/docs/groups';
-import type { DocSection } from '../src/features/docs/groups';
+import { directorySections, readDocLocation, shelfCount, shelfKey, shelfSection } from '../src/features/docs/groups';
 import { href, parseHash } from '../src/routes';
 import { DocShelf } from '../src/features/docs/DocShelf';
 
 const mtime = '2026-06-01T00:00:00Z';
-function node(id: string, label: string, children: TaxNode[] = []): TaxNode {
-  return { id, label, children, count: 99, suggested: 4, oversized: false, note: '', cover: null };
-}
-const taxonomy = [node('methods', '研究方法', [node('methods/field', '田野', [node('methods/field/interview', '訪談')])]), node('findings', '研究發現')];
+const none = { discussing: 0, settled: 0, archived: 0, none: 0 };
 function doc(path: string, patch: Partial<DocSummary> = {}): DocSummary {
   return { path, title: path, excerpt: '', category: null, category_source: null, category_unknown: false, maturity: null, maturity_source: null,
     unit: null, suggestion: null, size: 20, mtime, headings: 1, broken: 0, outbound: 0, zone: null, ...patch };
@@ -54,76 +50,45 @@ test('the task directory shows only populated groups, without hiding statuses th
   } finally { css.deregister(); }
 });
 
-function allPaths(groups: DocSection[]): string[] {
-  return groups.flatMap(group => [...group.docs.map(item => item.path), ...allPaths(group.children)]);
-}
-
-test('non-unit docs retain actual taxonomy ancestry, uncategorized docs and removed ids; pending suggestions never place a row', () => {
-  const pending = { category: 'methods/field', maturity: 'settled', tags: [], needs_vision: false, reason: '待查', confidence: .8, by: 'editor', at: mtime, sha256: null } as const;
-  const docs = [doc('findings.md', { category: 'findings', category_source: 'rule' }), doc('deep.md', { category: 'methods/field/interview' }),
-    doc('at-parent.md', { category: 'methods' }), doc('unassigned.md', { suggestion: { ...pending, tags: [] } }),
-    doc('removed.md', { category: 'methods/old', category_unknown: true }), doc('member.md', { unit: first, category: 'methods' })];
-  const { sections, visible } = groupDocuments(docs, taxonomy, types);
-  assert.deepEqual(sections.map(x => [x.label, x.count]), [['研究方法', 2], ['研究發現', 1], ['未分類', 1], ['已移除的類別', 1], ['踏查場次', 1], ['照片集', 0]]);
-  assert.deepEqual(sections[0].docs.map(x => x.path), ['at-parent.md']);
-  const field = sections[0].children[0];
-  assert.equal(field.label, '田野');
-  assert.deepEqual(field.children.map(x => [x.label, ...x.docs.map(d => d.path)]), [['訪談', 'deep.md']]);
-  assert.deepEqual(sections[2].docs.map(d => d.path), ['unassigned.md']);
-  assert.deepEqual(sections[2].children, []);
-  assert.equal(sections[3].children[0].label, 'methods/old');
-  assert.equal(visible, docs.length);
-  assert.deepEqual(allPaths(sections).sort(), docs.map(x => x.path).sort());
-  assert.deepEqual(shelfDocuments([sections[0]]).map(d => d.path), ['at-parent.md', 'deep.md']);
-});
-
-test('unit type, group and unit ordering come from the directory, not paths, titles, status or document categories', () => {
-  const docs = [doc('earlier.md', { unit: second, category: 'methods' }), doc('first.md', { unit: first }), doc('nested.md', { unit: first, category: 'findings' })];
-  const { sections } = groupDocuments(docs, taxonomy, types);
-  assert.deepEqual(sections.map(x => x.label), ['踏查場次', '照片集']);
-  const [open, other] = sections[0].children;
-  assert.deepEqual([open.label, other.label], ['整理中', '其他']);
-  assert.equal(open.children[0].label, other.children[0].label);
-  assert.deepEqual(open.children[0].unit, { type: 'visits', id: first.id });
-  assert.deepEqual(other.children[0].unit, { type: 'visits', id: second.id });
-  assert.deepEqual(allPaths([open]), ['first.md', 'nested.md']);
-  assert.deepEqual(allPaths([other]), ['earlier.md']);
-  assert.equal(sections[1].count, 0);
-});
-
-test('a directory link identifies the same nested shelf after a reload, including slashes and reused group names', () => {
-  const docType = (id: string): UnitType => ({ id, label: id, groups: [{ id: 'open', label: '進行中', units: [{ ...first, type: id }] }] });
-  const { sections } = groupDocuments([doc('a.md', { unit: first }), doc('b.md', { unit: { ...first, type: 'albums' } })],
-    taxonomy, [docType('visits'), docType('albums')]);
-  for (const [type, path] of [['visits', 'a.md'], ['albums', 'b.md']]) {
-    const shelf = [`type:${type}`, 'open', first.id].reduce(shelfKey, '');
-    const restored = parseHash(href('docs', { shelf, maturity: 'none' })).params.get('shelf')!;
-    assert.deepEqual(shelfSection(sections, restored)?.docs.map(d => d.path), [path]);
+test('shelf metadata alone builds the directory, with descendants, unit groups and pending counts kept separate', () => {
+  const summary: DocShelves = { counts: { ...none, none: 7, settled: 1 }, recent: [],
+    categories: [
+      { id: 'methods', label: '方法', direct: { ...none, none: 1 }, latest: '訪談' },
+      { id: 'methods/field', label: '田野', direct: { ...none, settled: 1 } },
+      { id: 'findings', label: '發現', direct: none },
+    ], units: { [first.id]: { ...none, none: 2 }, [second.id]: { ...none, none: 1 } },
+    removed: { 'old/id': { ...none, none: 1 } }, uncategorized: { ...none, none: 2 },
+    suggestions: { 'methods/field': { ...none, none: 1 } } };
+  const sections = directorySections(summary, types);
+  assert.deepEqual(sections.map(s => [s.label, shelfCount(s.counts)]),
+    [['方法', 2], ['發現', 0], ['未分類', 2], ['已移除的類別', 1], ['踏查場次', 3], ['照片集', 0]]);
+  assert.deepEqual(sections[0].scope, { scope: 'category', id: 'methods' });
+  assert.equal(sections[0].latest, '訪談');
+  assert.equal(shelfCount(sections[0].counts, 'settled'), 1);
+  for (const [parts, expected] of [
+    [['category:methods', 'category:methods/field'], { scope: 'category', id: 'methods/field' }],
+    [['uncategorized', 'suggested:methods/field'], { scope: 'suggested', id: 'methods/field' }],
+    [['removed', 'old/id'], { scope: 'removed', id: 'old/id' }],
+    [['type:visits', 'open', first.id], { scope: 'unit', id: first.id }],
+  ] as const) {
+    const shelf = [...parts].reduce(shelfKey, '');
+    const location = readDocLocation(parseHash(href('docs', { shelf, maturity: 'none', page: 2, view: 'kept' })).params);
+    assert.deepEqual(shelfSection(sections, location.shelf)?.scope, expected);
+    assert.equal(location.page, 2);
+    assert.equal(location.maturity, 'none');
+    assert.equal(location.view, 'kept');
   }
-  assert.equal(shelfSection(sections, 'missing/open'), undefined);
+  assert.equal(shelfSection(sections, 'missing'), undefined);
 });
 
-test('maturity filters cross category and unit shelves, count all docs, and treat only a null catalog maturity as none', () => {
-  const docs = [doc('open.md', { category: 'methods', maturity: 'discussing' }), doc('reviewed.md', { maturity: 'settled' }),
-    doc('old.md', { maturity: 'archived', unit: second }), doc('untouched.md', { unit: first, zone: 'archive' }), doc('progress.md', { unit: first, maturity: 'discussing' })];
-  const counts = { discussing: 2, settled: 1, archived: 1, none: 1 };
-  const index = groupDocuments(docs, taxonomy, types);
-  for (const [key, expected] of Object.entries({ discussing: ['open.md', 'progress.md'], settled: ['reviewed.md'], archived: ['old.md'], none: ['untouched.md'] })) {
-    const filter = readMaturity(parseHash(href('docs', { maturity: key })).params.get('maturity'));
-    assert.equal(filter, key);
-    const scope = scopeDocuments(index, '');
-    const sections = matchingShelves(scope.sections, filter);
-    assert.deepEqual(scope.counts, counts);
-    assert.equal(scope.counts[filter!], expected.length);
-    assert.deepEqual(allPaths(sections), expected);
-    assert.ok(sections.every(group => group.count > 0));
-  }
-  const visits = scopeDocuments(index, shelfKey('', 'type:visits'));
-  assert.deepEqual(visits.counts, { discussing: 1, settled: 0, archived: 1, none: 1 });
-  assert.equal(visits.visible, 3);
-  assert.deepEqual(matchingShelves(visits.sections, 'settled'), []);
-  assert.equal(readMaturity(null), null);
-  assert.equal(readMaturity('approved'), null);
+test('reading links from page two retain the result scope, and a default route does not impersonate all documents', () => {
+  const route = readDocLocation(new URLSearchParams('all=1&page=2&maturity=settled&view=kept'));
+  const html = renderToStaticMarkup(createElement(DocShelf, { docs: [doc('item.md')], ...route, list: true }));
+  const link = parseHash(/href="([^"]+)"/.exec(html)![1].replaceAll('&amp;', '&')).params;
+  assert.equal(link.get('path'), 'item.md');
+  assert.deepEqual(readDocLocation(link), route);
+  assert.equal(readDocLocation(new URLSearchParams()).all, undefined);
+  assert.equal(readDocLocation(new URLSearchParams('page=-2')).page, undefined);
 });
 
 test('primary navigation stays focused; maintenance includes all tools and the configured unit types', () => {
