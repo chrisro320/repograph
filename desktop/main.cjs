@@ -140,12 +140,12 @@ function run() {
     });
     ipcMain.handle('project:views:read', event => {
       const page = from(event, active?.page.view) ? active : from(event, openingPage?.view) ? openingPage : null;
-      if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error('無權讀取此專案的工作清單。');
+      if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error('無權讀取此專案的篩選條件。');
       return store.getViews(page.profile.root);
     });
     ipcMain.handle('project:views:mutate', (event, op) => {
       if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) {
-        return { ok: false, error: '目前視窗非作用中專案，無法儲存工作清單。' };
+        return { ok: false, error: '目前視窗非作用中專案，無法儲存篩選條件。' };
       }
       return store.mutateViews(active.profile.root, op);
     });

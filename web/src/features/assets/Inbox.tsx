@@ -97,7 +97,7 @@ export default function Inbox({ params, meta }: { params: URLSearchParams; meta:
   }
   const failed = [taxonomy, review, catalog, ...(queue === 'docs' ? [docs] : queue === 'assets' ? [assets, proposed] : [assets])].find(r => r.resource.state === 'error');
   return <section className="work-main inbox-page">
-    <PageHeading index="收件" name="待處理收件匣" title="待處理收件匣" />
+    <PageHeading name="待處理收件匣" title="待處理收件匣" />
     <div className="inbox-toolbar"><nav className="inbox-queues" aria-label="待辦種類">{(Object.entries(queues) as [Queue, string][]).map(([key, label]) =>
       <a key={key} href={url(key)} aria-current={key === queue ? 'page' : undefined}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}</nav>
       <div className="inbox-scope-tools">

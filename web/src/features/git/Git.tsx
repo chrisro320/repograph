@@ -14,6 +14,6 @@ export default function Git({ params, meta }: { params: URLSearchParams; meta: M
     document.getElementById('git-start')?.scrollIntoView({ block: 'start' });
   }, [route.rev, route.path, route.skip]);
   if (!meta.git_available) return <section className="work-main git-view" id="git-start">
-    <PageHeading index="05" name="版本索引" title="Git 變更" /><Unavailable /></section>;
+    <PageHeading name="版本索引" title="Git 變更" /><Unavailable /></section>;
   return route.rev ? <Revision route={route} /> : <History skip={route.skip} />;
 }

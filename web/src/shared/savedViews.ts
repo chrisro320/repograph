@@ -280,7 +280,7 @@ function parseStorage(value: string | null) {
 }
 
 export function savedViewNameError(name: string) {
-  if (!name.trim()) return '請輸入工作清單名稱。';
+  if (!name.trim()) return '請輸入篩選條件名稱。';
   if (name.trim().length > 80) return '名稱最多 80 個字元。';
   if (/\p{Cc}/u.test(name)) return '名稱不能包含換行或控制字元。';
   return '';
@@ -348,11 +348,11 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
     let next: SavedView[];
     let removed: { view: SavedView; index: number } | null | undefined;
     if (op.kind === 'save') {
-      if (current.some(item => item.id === op.view.id)) throw new Error('工作清單識別碼重複。');
+      if (current.some(item => item.id === op.view.id)) throw new Error('篩選條件識別碼重複。');
       next = [...current, op.view];
     } else if (op.kind === 'rename') {
       const item = current.find(entry => entry.id === op.id);
-      if (!item) throw new Error('找不到這份工作清單。');
+      if (!item) throw new Error('找不到這組篩選條件。');
       if (item.name === op.name) return { next: [...current], changed: false, removed };
       next = current.map(entry => entry === item ? { ...entry, name: op.name } : entry);
     } else if (op.kind === 'delete') {
@@ -365,13 +365,13 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
       next = [...current];
       next.splice(Math.min(op.index, next.length), 0, op.view);
     }
-    if (next.length > maxViews) throw new Error('最多可儲存 30 份工作清單。');
+    if (next.length > maxViews) throw new Error('最多可儲存 30 組篩選條件。');
     const json = JSON.stringify(next);
-    if (size(json) > maxSize) throw new Error('工作清單儲存空間已滿。');
+    if (size(json) > maxSize) throw new Error('篩選條件儲存空間已滿。');
     try {
       if (next.length) host?.localStorage.setItem(storage, json);
       else host?.localStorage.removeItem(storage);
-    } catch { throw new Error('無法儲存工作清單，請稍後再試。'); }
+    } catch { throw new Error('無法儲存篩選條件，請稍後再試。'); }
     return { next, changed: true, removed };
   }
   function mutate(op: SavedViewMutation): Promise<{ removed?: { view: SavedView; index: number } | null }> {
@@ -380,9 +380,9 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
       if (bridge) {
         let result: SavedViewMutationResult;
         try { result = await bridge.mutate(op); } catch {
-          throw new Error('無法儲存工作清單，請稍後再試。');
+          throw new Error('無法儲存篩選條件，請稍後再試。');
         }
-        if (!result?.ok) throw new Error(result?.error || '無法儲存工作清單，請稍後再試。');
+        if (!result?.ok) throw new Error(result?.error || '無法儲存篩選條件，請稍後再試。');
         publish(validatedViews(result.views));
         return { removed: result.removed };
       }

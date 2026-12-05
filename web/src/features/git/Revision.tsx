@@ -28,7 +28,7 @@ function CommitNotes({ commit, skip }: { commit: CommitDetail; skip: number }) {
 function Comparison({ route, path, file }: { route: GitLocation; path: string; file?: ChangedFile }) {
   const { resource, retry } = useRead('gitDiff', [path, route.rev!]);
   const diff = resource.state === 'ready' ? resource.data : null;
-  return <><PageHeading index="05" name="檔案比較" title={!diff ? '檔案差異' : diff.binary ? diff.kind === 'image' ? '圖片比對' : '二進位比對' : '文字差異'} />
+  return <><PageHeading name="檔案比較" title={!diff ? '檔案差異' : diff.binary ? diff.kind === 'image' ? '圖片比對' : '二進位比對' : '文字差異'} />
     <div className="git-comparison-file"><code data-git="path">{path}</code>{file && <span className={`git-status status-${file.status}`}>{changeLabel[file.status]}</span>}</div>
     {file?.old_path && <p className="git-old-path">原路徑 <code>{file.old_path}</code></p>}
     {!file && <p className="git-notes">這個路徑不在目前的變更清單中。</p>}
@@ -53,11 +53,11 @@ export function Revision({ route }: { route: GitLocation }) {
     {!!files?.length && <Button className="git-mobile-index" onClick={() => {
       const nav = document.getElementById('git-files'); nav?.scrollIntoView({ block: 'start' }); nav?.focus({ preventScroll: true });
     }}><List size={15} aria-hidden="true" />變更清單</Button>}</nav>
-    {resource.state !== 'ready' ? <><PageHeading index="05" name="版本比對" title={working ? '工作區' : '提交詳情'} />
+    {resource.state !== 'ready' ? <><PageHeading name="版本比對" title={working ? '工作區' : '提交詳情'} />
       <Pending resource={resource} retry={retry} label={working ? '讀取工作區變更…' : '讀取提交紀錄…'}
         missing="找不到這筆提交。請確認版本雜湊，或回到提交時間軸重新選擇。" /></>
       : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} />
-      : <><PageHeading index="05" name="版本比對" title={working ? '工作區' : '提交詳情'} /><Empty title={working ? '工作區乾淨' : '沒有可列出的檔案'}>
+      : <><PageHeading name="版本比對" title={working ? '工作區' : '提交詳情'} /><Empty title={working ? '工作區乾淨' : '沒有可列出的檔案'}>
         {working ? '沒有已暫存、未暫存或未追蹤的變更。' : '這次提交沒有提供可供比對的檔案。'}</Empty></>}
     </section><Panel label="版本與變更檔案" className="git-view git-panel git-revision-panel">
       {commit ? <CommitNotes key={commit.sha} commit={commit} skip={route.skip} /> : <><PanelHeading kicker="版本詳情">{working ? '工作區變更' : '選取的提交'}</PanelHeading>

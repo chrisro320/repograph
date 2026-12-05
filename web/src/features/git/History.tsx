@@ -52,8 +52,8 @@ export function History({ skip }: { skip: number }) {
   const log = useRead('gitLog', [{ skip, limit: HISTORY_LIMIT }]);
   const repo = summary.resource.state === 'ready' ? summary.resource.data : null;
   if (summary.resource.state === 'error' && unavailable(summary.resource.error)) return <section className="work-main git-view" id="git-start">
-    <PageHeading index="05" name="版本索引" title="Git 變更" /><Unavailable retry={summary.retry} /></section>;
-  return <><section className="work-main git-view" id="git-start"><PageHeading index="05" name="版本索引" title="Git 變更" />
+    <PageHeading name="版本索引" title="Git 變更" /><Unavailable retry={summary.retry} /></section>;
+  return <><section className="work-main git-view" id="git-start"><PageHeading name="版本索引" title="Git 變更" />
     <a data-git="worktree" href={gitHref({ rev: WORKTREE, skip })} className="git-worktree-link"><FolderGit2 size={21} aria-hidden="true" /><strong>工作區</strong>
       <span>{repo ? repo.changed || repo.untracked ? `${number.format(repo.changed)} 個已追蹤變更 · ${number.format(repo.untracked)} 個未追蹤` : '乾淨，沒有待提交的變更' : '檢視未提交的變更'}</span>
       <ArrowRight size={16} aria-hidden="true" /></a>

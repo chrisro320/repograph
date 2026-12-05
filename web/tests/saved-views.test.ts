@@ -214,7 +214,7 @@ test('Electron confirms disk writes, surfaces errors, refreshes live state, and 
     read: () => { reads++; return [desktop]; },
     refresh: async () => [...backend],
     mutate: async (op: Parameters<NonNullable<Window['repographProjectViews']>['mutate']>[0]) => {
-      if (failNext) return { ok: false, error: '無法將工作清單寫入本機設定檔' };
+      if (failNext) return { ok: false, error: '無法將篩選條件寫入本機設定檔' };
       if (op.kind === 'save') backend = [...backend, op.view];
       else if (op.kind === 'rename') backend = backend.map(v => v.id === op.id ? { ...v, name: op.name } : v);
       else if (op.kind === 'delete') {

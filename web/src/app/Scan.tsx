@@ -46,12 +46,12 @@ export function WatchDetails({ meta: { scan, watch }, rescan, rescanning }: {
   </div>;
 }
 
-export function ScanContent({ meta, error, refresh, rescan, title, index, children }: {
-  meta: Meta | null; error: unknown; refresh: () => void; rescan: () => void; title: string; index: string; children: ReactNode;
+export function ScanContent({ meta, error, refresh, rescan, title, children }: {
+  meta: Meta | null; error: unknown; refresh: () => void; rescan: () => void; title: string; children: ReactNode;
 }) {
   if (meta && meta.scan.version > 0) return children;
   return <section className="work-main">
-    <PageHeading index={index} name="專案典藏" title={title} />
+    <PageHeading name="專案典藏" title={title} />
     {error != null ? <Failure error={error} retry={refresh} /> : meta?.scan.state === 'error'
       ? <Failure error={new Error(meta.scan.error ?? '專案掃描失敗。')} retry={rescan} />
       : <div className="scan-progress" role="status"><Loading>正在建立專案索引…</Loading><progress aria-label="掃描進度" />

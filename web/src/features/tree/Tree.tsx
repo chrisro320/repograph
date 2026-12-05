@@ -62,7 +62,7 @@ export default function Tree({ params }: { params: URLSearchParams }) {
   const referenceMode = line !== null || params.get('heading') !== null;
   return <>
     <section className="work-main tree-page">
-      <PageHeading index="02" name="專案大綱" title="語意樹" tools={
+      <PageHeading name="專案大綱" title="專案結構" tools={
         <label className="toggle"><input type="checkbox" checked={includeNoise} onChange={event => {
           const next = new URLSearchParams(params);
           if (event.target.checked) next.set('noise', '1'); else next.delete('noise');
@@ -88,7 +88,7 @@ export default function Tree({ params }: { params: URLSearchParams }) {
     <Panel label="檔案預覽與引用" className="tree-panel" key={`${selected}:${line ?? ''}:${params.get('heading') ?? ''}`}>
       {selected ? <TreeSelection path={selected} labels={labels} line={line} heading={params.get('heading')} referenceMode={referenceMode}
         onClose={() => { window.location.hash = link(''); }} />
-        : <><PanelHeading kicker="資料夾索引">檔案與引用</PanelHeading><Empty title="選取一個檔案或資料夾">在語意樹選取項目，即可檢視內容、入站與出站引用。</Empty>
+        : <><PanelHeading kicker="資料夾索引">檔案與引用</PanelHeading><Empty title="選取一個檔案或資料夾">在專案結構選取項目，即可檢視內容、入站與出站引用。</Empty>
           <div className="panel-section tree-legend"><h3>大小與雜訊</h3><p>體積條以同層最大項目為基準。勾選「包含雜訊」可展開建置產物、快取與預設隱藏的分區。</p></div></>}
     </Panel>
   </>;

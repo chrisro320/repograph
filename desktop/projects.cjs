@@ -167,7 +167,7 @@ class ProjectStore {
 
   mutateViews(root, op) {
     if (typeof root !== 'string' || !root.trim() || !plainObject(op)) {
-      return { ok: false, error: '工作清單操作格式無效。' };
+      return { ok: false, error: '篩選條件操作格式無效。' };
     }
     const key = path.resolve(root);
     const current = this.getViews(key);
@@ -175,21 +175,21 @@ class ProjectStore {
     let removed;
     if (op.kind === 'save') {
       const candidate = sanitizeViews([op.view]);
-      if (!candidate?.length) return { ok: false, error: '工作清單內容格式無效。' };
-      if (current.some(item => item.id === candidate[0].id)) return { ok: false, error: '工作清單識別碼重複。' };
-      if (current.length >= 30) return { ok: false, error: '最多可儲存 30 份工作清單。' };
+      if (!candidate?.length) return { ok: false, error: '篩選條件內容格式無效。' };
+      if (current.some(item => item.id === candidate[0].id)) return { ok: false, error: '篩選條件識別碼重複。' };
+      if (current.length >= 30) return { ok: false, error: '最多可儲存 30 組篩選條件。' };
       next = [...current, candidate[0]];
     } else if (op.kind === 'rename') {
       if (!boundedText(op.id, 128) || typeof op.name !== 'string' || /\p{Cc}/u.test(op.name) || !boundedText(op.name.trim(), 80)) {
         return { ok: false, error: '清單名稱格式無效。' };
       }
       const idx = current.findIndex(item => item.id === op.id);
-      if (idx === -1) return { ok: false, error: '找不到這份工作清單。' };
+      if (idx === -1) return { ok: false, error: '找不到這組篩選條件。' };
       const name = op.name.trim();
       if (current[idx].name === name) return { ok: true, views: current };
       next = current.map((item, i) => i === idx ? { ...item, name } : item);
     } else if (op.kind === 'delete') {
-      if (!boundedText(op.id, 128)) return { ok: false, error: '工作清單識別碼無效。' };
+      if (!boundedText(op.id, 128)) return { ok: false, error: '篩選條件識別碼無效。' };
       const index = current.findIndex(item => item.id === op.id);
       if (index === -1) return { ok: true, views: current, removed: null };
       removed = { view: current[index], index };
@@ -197,19 +197,19 @@ class ProjectStore {
     } else if (op.kind === 'restore') {
       const candidate = sanitizeViews([op.view]);
       if (!candidate?.length || !Number.isInteger(op.index) || op.index < 0) {
-        return { ok: false, error: '無法復原這份工作清單。' };
+        return { ok: false, error: '無法復原這組篩選條件。' };
       }
       if (current.some(item => item.id === candidate[0].id)) return { ok: true, views: current };
-      if (current.length >= 30) return { ok: false, error: '最多可儲存 30 份工作清單。' };
+      if (current.length >= 30) return { ok: false, error: '最多可儲存 30 組篩選條件。' };
       next = [...current];
       next.splice(Math.min(op.index, next.length), 0, candidate[0]);
     } else {
-      return { ok: false, error: '不支援的工作清單操作。' };
+      return { ok: false, error: '不支援的篩選條件操作。' };
     }
     const clean = sanitizeViews(next);
-    if (!clean) return { ok: false, error: '工作清單儲存空間已滿或格式無效。' };
+    if (!clean) return { ok: false, error: '篩選條件儲存空間已滿或格式無效。' };
     if (!this.setViews(key, clean)) {
-      return { ok: false, error: '無法將工作清單寫入本機設定檔，請檢查磁碟與權限。' };
+      return { ok: false, error: '無法將篩選條件寫入本機設定檔，請檢查磁碟與權限。' };
     }
     return { ok: true, views: clean, ...(removed !== undefined ? { removed } : {}) };
   }

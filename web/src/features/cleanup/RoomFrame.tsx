@@ -63,7 +63,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel }: {
   const { meta } = useMeta();
   return <div className="cleanup-room" data-cleanup={tab}>
     <section className="work-main cleanup-page" aria-label="清理與回收">
-      <PageHeading index="07" name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
+      <PageHeading name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
         <RefreshCw size={15} aria-hidden="true" />重新讀取</Button>} />
       <nav className="cleanup-tabs" aria-label="清理工作區">
         <a href={href('cleanup')} aria-current={tab === 'basket' ? 'page' : undefined}><ListChecks size={16} aria-hidden="true" />清理籃</a>

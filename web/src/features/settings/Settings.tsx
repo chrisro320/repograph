@@ -52,7 +52,7 @@ export function SettingsScreen() {
   const registry = resource.state === 'ready' ? resource.data : null;
   const id = registry?.tools.includes(selected) ? selected : registry?.tools[0];
   return <section className="work-main settings-feature"><div className="settings-page">
-    <PageHeading index="05" name="設定" title="判讀模型" tools={registry && registry.tools.length > 1 &&
+    <PageHeading name="設定" title="判讀模型" tools={registry && registry.tools.length > 1 &&
       <label className="settings-choose">切換工具 <select value={id} onChange={e => setSelected(e.target.value)}>
         {registry.tools.map(key => <option key={key}>{key}</option>)}</select></label>} />
     {resource.state === 'loading' ? <Loading>讀取本機工具…</Loading>

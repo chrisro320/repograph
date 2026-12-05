@@ -137,9 +137,9 @@ export function App() {
     </header>
     <main id="main-content" className="workspace" tabIndex={-1}>
       {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}
-      <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label} index={section.ordinal}>
+      <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label}>
         {meta && <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
-          <Screen key={view} params={params} meta={meta} directoryOpen={directoryOpen} index={section.ordinal} /></Suspense>}
+          <Screen key={view} params={params} meta={meta} directoryOpen={directoryOpen} /></Suspense>}
       </ScanContent>
     </main>
     <Search open={search} onClose={() => setSearch(false)} />

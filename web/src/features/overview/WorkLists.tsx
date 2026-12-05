@@ -53,11 +53,11 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
       setError('');
       setUndo(removed);
       scheduleDismiss();
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '無法刪除工作清單。'); }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : '無法刪除篩選條件。'); }
   }
   if (!views.length && !undo && !error) return null;
   return <section className="overview-work-lists" ref={section} aria-labelledby="overview-work-lists">
-    <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>工作清單</h2>
+    <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>已存篩選</h2>
     {views.length > 0 && <ul className="work-list-chips">{views.map(view => {
       const asset = view.target === 'assets';
       const summary = `${asset ? '資產畫廊' : '文件閱覽'} · ${summarizeSavedView(view, labels)}`;
@@ -77,14 +77,14 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
         </div>
       </li>;
     })}</ul>}
-    {undo && <div className="work-list-undo" ref={undoBox} onBlur={() => scheduleDismiss()}><span role="status">已刪除工作清單「{undo.view.name}」</span>
+    {undo && <div className="work-list-undo" ref={undoBox} onBlur={() => scheduleDismiss()}><span role="status">已刪除篩選條件「{undo.view.name}」</span>
       <Button className="quiet" onClick={() => {
         void restoreView(undo).then(() => {
           setError('');
           window.clearTimeout(timeout.current);
           setUndo(null);
           heading.current?.focus();
-        }, failure => { setError(failure instanceof Error ? failure.message : '無法復原工作清單。'); });
+        }, failure => { setError(failure instanceof Error ? failure.message : '無法復原篩選條件。'); });
       }}>復原</Button>
     </div>}
     {error && <p className="saved-view-error" role="alert">{error}</p>}

@@ -31,7 +31,7 @@ export function Facts({ entries }: { entries: [string, ReactNode][] }) {
 }
 
 export function PathLinks({ path, noise = false, asset = false }: { path: string; noise?: boolean; asset?: boolean }) {
-  return <div className="radar-links"><ArrowLink to={href('tree', { path, noise: noise ? 1 : null })}>在語意樹檢視</ArrowLink>
+  return <div className="radar-links"><ArrowLink to={href('tree', { path, noise: noise ? 1 : null })}>在專案結構檢視</ArrowLink>
     {asset && <ArrowLink to={href('assets', { path })}>在資產畫廊檢視</ArrowLink>}</div>;
 }
 

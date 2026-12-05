@@ -20,9 +20,9 @@ export function Stamp({ label, positive = false }: { label: string; positive?: b
   return <span className={`review-stamp${positive ? ' positive' : ''}`} aria-hidden="true">{label}</span>;
 }
 
-export function PageHeading({ index, name, title, tools }: { index: string; name: string; title: ReactNode; tools?: ReactNode }) {
+export function PageHeading({ name, title, tools }: { name: string; title: ReactNode; tools?: ReactNode }) {
   return <header className="page-heading"><div className="page-heading-title">
-    <span className="page-index">{index}</span><h1>{title}</h1>
+    <h1>{title}</h1>
     {name !== title && <span className="page-collection">{name}</span>}
   </div>{tools && <div className="heading-tools">{tools}</div>}</header>;
 }

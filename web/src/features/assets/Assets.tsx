@@ -469,7 +469,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       : <AtlasDirectory open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Loading>讀取圖鑑目錄…</Loading>}</AtlasDirectory>}
     <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label="資產畫廊">
-      <PageHeading index="03" name={plannedOnly ? `${number.format(plans.length)} 筆` : page ? `${number.format(orphanClass ? shown.length : page.total)} ${query.sets ? '筆館藏' : '件媒體'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
+      <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆` : page ? `${number.format(orphanClass ? shown.length : page.total)} ${query.sets ? '筆館藏' : '件媒體'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
         title={category ? categoryPath(categories, category) : plannedOnly ? '待生需求' : '資產畫廊'} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :

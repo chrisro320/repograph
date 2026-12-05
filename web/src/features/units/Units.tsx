@@ -58,7 +58,7 @@ function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
   </>;
 }
 
-export default function Units({ params, index }: { params: URLSearchParams; index: string }) {
+export default function Units({ params }: { params: URLSearchParams }) {
   const typeId = params.get('type');
   const id = params.get('id');
   const list = useRead('units', []);
@@ -68,7 +68,7 @@ export default function Units({ params, index }: { params: URLSearchParams; inde
   const unit = detail.resource.state === 'ready' ? detail.resource.data : null;
   return <section className="work-main units-page">
     {id && type && <a className="unit-back" href={href('units', { type: type.id })}><ArrowLeft size={15} aria-hidden="true" />{type.label}目錄</a>}
-    <PageHeading index={index} name={id && type ? type.label : '單元目錄'} title={unit ? <UnitTitle title={unit.title} /> : id && type ? id : type?.label ?? '專案單元'} />
+    <PageHeading name={id && type ? type.label : '單元目錄'} title={unit ? <UnitTitle title={unit.title} /> : id && type ? id : type?.label ?? '專案單元'} />
     {list.resource.state === 'error' ? <Failure error={list.resource.error} retry={list.retry} /> : !types ? <Loading>讀取單元目錄…</Loading>
       : !type ? <><Empty title={typeId ? '找不到這個單元類型' : types.length ? '請選擇單元類型' : '尚未設定單元類型'} />
         {types.length > 0 && <nav className="unit-types" aria-label="單元類型">{types.map(item => <a key={item.id} href={href('units', { type: item.id })}>{item.label}<ArrowRight size={14} aria-hidden="true" /></a>)}</nav>}</>

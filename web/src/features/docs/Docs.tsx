@@ -26,9 +26,9 @@ function Reader({ doc, maturity, shelf, view, categories, accessIssue }: DocCont
   const documentHref = useCallback((path: string, heading: string, directory: boolean) =>
     !directory && /\.(md|markdown)$/i.test(path) ? href('docs', { path, heading, maturity, shelf, view }) : href('tree', { path, heading }), [maturity, shelf, view]);
   return <article className="doc-reader" aria-label={doc.title}>
-    <header className="doc-masthead"><div className="doc-imprint"><div className="kicker"><span>04 /</span> 文件閱覽</div><MaturityBadge value={doc.maturity} />
+    <header className="doc-masthead"><div className="doc-imprint"><div className="kicker">文件閱覽</div><MaturityBadge value={doc.maturity} />
       {doc.unit && <a className="doc-unit-link" href={href('units', { type: doc.unit.type, id: doc.unit.id })}>{doc.unit.title}<ArrowUpRight size={13} aria-hidden="true" /></a>}</div>
-      <a className="doc-file" href={href('tree', { path: doc.path })} title="在語意樹開啟"><FolderTree size={15} aria-hidden="true" /><code>{doc.path}</code><ArrowUpRight size={13} aria-hidden="true" /></a>
+      <a className="doc-file" href={href('tree', { path: doc.path })} title="在專案結構開啟"><FolderTree size={15} aria-hidden="true" /><code>{doc.path}</code><ArrowUpRight size={13} aria-hidden="true" /></a>
       <DocControls doc={doc} categories={categories} accessIssue={accessIssue} /></header>
     {!doc.headings.some(h => h.level === 1 && h.text === doc.title) && <h1 className="doc-title">{doc.title}</h1>}
     {/\S/.test(doc.markdown) ? <MarkdownPreview path={doc.path} text={doc.markdown} linkHref={documentHref} annotations={annotations} />
@@ -102,10 +102,10 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
           <Button className="doc-mobile-nav" onClick={() => {
             panelStart.current?.scrollIntoView({ block: 'start' }); panelStart.current?.focus({ preventScroll: true });
           }}><List size={15} aria-hidden="true" />章節導覽</Button></nav>
-        {doc ? <Reader key={doc.path} doc={doc} categories={categories} maturity={maturity} shelf={shelf} view={view} accessIssue={accessIssue} /> : <><PageHeading index="04" name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
+        {doc ? <Reader key={doc.path} doc={doc} categories={categories} maturity={maturity} shelf={shelf} view={view} accessIssue={accessIssue} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
           {detail.resource.state === 'error' ? <Failure error={detail.resource.error} retry={detail.retry} /> : <Loading>讀取文件內文…</Loading>}</>}
       </> : <>
-        <PageHeading index="04" name={scope ? `${number.format(visible)} 份文件` : '專案書架'} title={scope?.selected?.label ?? '文件閱覽'} tools={
+        <PageHeading name={scope ? `${number.format(visible)} 份文件` : '專案書架'} title={scope?.selected?.label ?? '文件閱覽'} tools={
           <div className="atlas-switch" role="group" aria-label="文件版面">
             <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={15} />閱讀卡</button>
             <button type="button" onClick={() => chooseLayout(true)} aria-pressed={compact}><List size={15} />精簡清單</button>

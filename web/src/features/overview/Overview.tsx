@@ -218,8 +218,7 @@ function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: Zon
       ? [...docNodes].sort((a, b) => b.count - a.count).slice(0, 9).map(n => ({ ...n, suggested: 0, to: categoryHref('docs', [n]) }))
       : active.slice(0, 9).map(z => ({ id: z.id, label: zoneLabel(z), count: z.files, suggested: 0, cover: z.cover, to: zoneHref(z) }));
   return <>
-    <div className="bd2-section-head"><h2>{title}</h2><ArrowLink to={scope ? href(scope) : href('overview', { zones: 'all' })}>
-      {scope ? '開啟圖錄' : '全部分區'}</ArrowLink></div>
+    <div className="bd2-section-head"><h2>{title}</h2>{!scope && <ArrowLink to={href('overview', { zones: 'all' })}>全部分區</ArrowLink>}</div>
     {items.length ? <div className="cat-tiles">{items.map(n => <a key={n.id} className="cat-tile" href={n.to} title={n.label}>
       {n.cover && <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} />}
       <span><strong>{n.label}</strong><span className="cat-count">{number.format(n.count)}<span className="visually-hidden"> 檔</span>
