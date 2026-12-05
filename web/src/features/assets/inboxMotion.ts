@@ -48,7 +48,7 @@ function translateY(element: HTMLElement) {
   return transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
 }
 
-export interface Highlight { key: string; top: number; height: number; glide: boolean }
+export interface Highlight { top: number; height: number; glide: boolean }
 
 export function useListMotion(list: RefObject<HTMLElement | null>, scope: string, selectedKey: string) {
   const tops = useRef<{ scope: string; positions: Map<string, number> }>({ scope, positions: new Map() });
@@ -84,8 +84,8 @@ export function useListMotion(list: RefObject<HTMLElement | null>, scope: string
     setHighlight(previous => {
       if (!selected) return null;
       const top = departing.reduce((settledTop, row) => settledTop - row.offsetHeight, selected.offsetTop), height = selected.offsetHeight;
-      if (previous && previous.key === selectedKey && previous.top === top && previous.height === height) return previous;
-      return { key: selectedKey, top, height, glide: previous?.key === selectedKey && settled && !still };
+      if (previous && previous.top === top && previous.height === height) return previous;
+      return { top, height, glide: !!previous && settled && !still };
     });
   });
   return highlight;
