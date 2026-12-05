@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, FileText, GripVertical } from 'lucide-react';
 import type { UnitDetail, UnitType } from '@contract';
@@ -22,10 +22,26 @@ function UnitTitle({ title }: { title: string }) {
 type Group = UnitType['groups'][number];
 interface Drop { id: string; group: Group; revision: string }
 const unitMime = 'application/x-repograph-unit';
+const transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 export function Directory({ type, move, busy = false }: { type: UnitType; move?: { revision: string; drop: (input: Drop) => void }; busy?: boolean }) {
-  const [drag, setDrag] = useState<{ id: string; group: string; revision: string } | null>(null);
+  const [drag, setDrag] = useState<{ id: string; title: string; group: string; revision: string; x: number; y: number } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const blank = useRef<HTMLImageElement | null>(null);
+  const chip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const image = new Image();
+    image.src = transparentPixel;
+    blank.current = image;
+  }, []);
+  useEffect(() => {
+    if (!drag) return;
+    const follow = (event: globalThis.DragEvent) => {
+      if (event.clientX || event.clientY) chip.current?.style.setProperty('translate', `${event.clientX + 16}px ${event.clientY + 16}px`);
+    };
+    document.addEventListener('dragover', follow);
+    return () => document.removeEventListener('dragover', follow);
+  }, [drag]);
   function endDrag() { setDrag(null); setOver(null); }
   function dropTarget(group: Group, key: string) {
     const accepts = !!(move && !busy && drag && group.accepts_moves && drag.group !== group.id);
@@ -47,19 +63,17 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
       },
     } };
   }
-  const groups = type.groups.filter(group => group.units.length > 0 || group.accepts_moves);
+  const groups = type.groups.filter(group => group.units.length > 0);
   if (!groups.length) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
-  const targets = groups.filter(group => group.accepts_moves);
+  const targets = type.groups.filter(group => group.accepts_moves);
   const dock = drag && move && !busy ? targets.filter(group => group.id !== drag.group) : [];
   return <div className="unit-directory">{groups.map(group => {
     const draggable = !!move && !busy && targets.some(target => target.id !== group.id);
-    const { accepts, active, events } = dropTarget(group, group.id);
+    const { active, events } = dropTarget(group, group.id);
     return <section key={group.id} data-count={group.units.length} aria-label={group.label}
-      data-drop={active ? 'over' : accepts ? 'ready' : undefined} {...events}>
-    <header className="unit-section-heading"><h2>{group.label}</h2><small>{active && group.units.length ? '放到這裡' : `${number.format(group.units.length)} 項`}</small></header>
-    {!group.units.length ? <small className="unit-empty-group" data-dropzone={!!move && group.accepts_moves || undefined}>{move && group.accepts_moves
-      ? <><ArrowDownToLine size={16} aria-hidden="true" />{active ? '放開卡片' : '將卡片拖到這裡'}</> : '目前沒有單元'}</small>
-    : <ul className="atlas-cards unit-cards">{group.units.map(unit => {
+      data-drop={active ? 'over' : undefined} {...events}>
+    <header className="unit-section-heading"><h2>{group.label}</h2><small>{active ? '放開移到這裡' : `${number.format(group.units.length)} 項`}</small></header>
+    <ul className="atlas-cards unit-cards">{group.units.map(unit => {
       const status = unit.status_label ?? (unit.status !== group.id ? unit.status : null);
       return <li key={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}
         draggable={draggable} data-dragging={drag?.id === unit.id || undefined}
@@ -68,7 +82,8 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
           event.dataTransfer.clearData();
           event.dataTransfer.setData(unitMime, unit.id);
           event.dataTransfer.effectAllowed = 'move';
-          setDrag({ id: unit.id, group: group.id, revision: move.revision });
+          if (blank.current?.complete) event.dataTransfer.setDragImage(blank.current, 0, 0);
+          setDrag({ id: unit.id, title: unit.title, group: group.id, revision: move.revision, x: event.clientX, y: event.clientY });
         }} onDragEnd={endDrag}>
         <div className="unit-card-top"><h3><UnitTitle title={unit.title} /></h3>
           <ArrowRight size={15} className="unit-card-arrow" aria-hidden="true" />{draggable && <GripVertical size={15} className="unit-grip" aria-hidden="true" />}</div>
@@ -76,14 +91,18 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
         <div className="atlas-card-meta"><span>文件 {number.format(unit.docs)} · 媒體 {number.format(unit.media)}</span>
           <time dateTime={unit.mtime} title={fullDate.format(new Date(unit.mtime))}>更新 {shortDate.format(new Date(unit.mtime))}</time></div>
       </a></li>;
-    })}</ul>}
+    })}</ul>
   </section>;
   })}
-  {dock.length > 0 && <div className="unit-drop-dock" role="group" aria-label="移到分組">{dock.map(group => {
-    const { active, events } = dropTarget(group, `dock:${group.id}`);
-    return <div key={group.id} className="unit-drop-target" data-drop={active ? 'over' : 'ready'} {...events}>
-      <ArrowDownToLine size={15} aria-hidden="true" />{group.label}<small>{number.format(group.units.length)}</small></div>;
-  })}</div>}
+  {drag && dock.length > 0 && <>
+    <div className="unit-drag-chip" ref={chip} aria-hidden="true" style={{ translate: `${drag.x + 16}px ${drag.y + 16}px` }}>
+      <GripVertical size={14} /><span>{drag.title}</span></div>
+    <div className="unit-drop-dock" role="group" aria-label="移到分組">{dock.map(group => {
+      const { active, events } = dropTarget(group, `dock:${group.id}`);
+      return <div key={group.id} className="unit-drop-target" data-drop={active ? 'over' : 'ready'} {...events}>
+        <ArrowDownToLine size={15} aria-hidden="true" />{group.label}<small>{number.format(group.units.length)}</small></div>;
+    })}</div>
+  </>}
   </div>;
 }
 
