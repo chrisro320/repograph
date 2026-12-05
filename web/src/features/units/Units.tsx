@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { DragEvent } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, FileText, GripVertical } from 'lucide-react';
 import type { UnitDetail, UnitType } from '@contract';
 import { api, RequestError } from '../../api';
@@ -23,11 +23,9 @@ function UnitTitle({ title }: { title: string }) {
 type Group = UnitType['groups'][number];
 type Unit = Group['units'][number];
 interface Drop { id: string; group: Group; revision: string }
-interface Dragging { unit: Unit; status: string | null; group: string; revision: string; x: number; y: number; rect: DOMRect }
-const unitMime = 'application/x-repograph-unit';
-const transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+interface Dragging { unit: Unit; status: string | null; group: string; rect: DOMRect; grabX: number; grabY: number; x: number; y: number }
 const dragScale = 0.6;
-const pointerGap = 16;
+const dragThreshold = 5;
 
 function CardBody({ unit, status, draggable }: { unit: Unit; status: string | null; draggable: boolean }) {
   return <>
@@ -42,86 +40,97 @@ function CardBody({ unit, status, draggable }: { unit: Unit; status: string | nu
 export function Directory({ type, move, busy = false }: { type: UnitType; move?: { revision: string; drop: (input: Drop) => void }; busy?: boolean }) {
   const [drag, setDrag] = useState<Dragging | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const blank = useRef<HTMLImageElement | null>(null);
-  const chip = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const image = new Image();
-    image.src = transparentPixel;
-    blank.current = image;
-  }, []);
-  useEffect(() => {
-    if (!drag) return;
-    const follow = (event: globalThis.DragEvent) => {
-      if (event.clientX || event.clientY) chip.current?.style.setProperty('translate', `${event.clientX + pointerGap}px ${event.clientY + pointerGap}px`);
-    };
-    document.addEventListener('dragover', follow);
-    return () => document.removeEventListener('dragover', follow);
-  }, [drag]);
+  const card = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const element = chip.current;
+    const element = card.current;
     if (!drag || !element || reducedMotion()) return;
-    const dx = (drag.rect.left - drag.x - pointerGap) / dragScale, dy = (drag.rect.top - drag.y - pointerGap) / dragScale;
     const { easing, duration } = spring('snappy');
-    element.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${1 / dragScale})` }, { transform: 'none' }], { duration, easing });
+    element.animate([{ scale: '1' }, { scale: String(dragScale) }], { duration, easing });
   }, [drag]);
-  function endDrag() { setDrag(null); setOver(null); }
-  function dropTarget(group: Group, key: string) {
-    const accepts = !!(move && !busy && drag && group.accepts_moves && drag.group !== group.id);
-    return { accepts, active: accepts && over === key, events: {
-      onDragOver: (event: DragEvent<HTMLElement>) => {
-        if (!accepts) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-        if (over !== key) setOver(key);
-      },
-      onDragLeave: (event: DragEvent<HTMLElement>) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(previous => previous === key ? null : previous);
-      },
-      onDrop: (event: DragEvent<HTMLElement>) => {
-        if (!accepts || !drag || !move || event.dataTransfer.getData(unitMime) !== drag.unit.id) return;
-        event.preventDefault();
-        endDrag();
-        move.drop({ id: drag.unit.id, group, revision: drag.revision });
-      },
-    } };
-  }
   const groups = type.groups.filter(group => group.units.length > 0);
   if (!groups.length) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
   const targets = type.groups.filter(group => group.accepts_moves);
-  const dock = drag && move && !busy ? targets.filter(group => group.id !== drag.group) : [];
+  const dock = drag ? targets.filter(group => group.id !== drag.group) : [];
+
+  function startDrag(event: PointerEvent<HTMLAnchorElement>, unit: Unit, status: string | null, group: string) {
+    if (!move || busy || event.button !== 0 || event.pointerType === 'touch') return;
+    const mover = move, element = event.currentTarget, pointer = event.pointerId;
+    const origin = { x: event.clientX, y: event.clientY };
+    let session: Dragging | null = null;
+    let target: string | null = null;
+    const follow = (moved: globalThis.PointerEvent) => {
+      if (moved.pointerId !== pointer) return;
+      if (!session) {
+        if (Math.hypot(moved.clientX - origin.x, moved.clientY - origin.y) < dragThreshold) return;
+        const rect = element.getBoundingClientRect();
+        session = { unit, status, group, rect, grabX: origin.x - rect.left, grabY: origin.y - rect.top, x: moved.clientX, y: moved.clientY };
+        element.setPointerCapture(pointer);
+        setDrag(session);
+      }
+      card.current?.style.setProperty('translate', `${moved.clientX - session.grabX}px ${moved.clientY - session.grabY}px`);
+      const key = document.elementFromPoint(moved.clientX, moved.clientY)?.closest<HTMLElement>('[data-drop-key]')?.dataset.dropKey ?? null;
+      const id = key?.replace(/^dock:/, '');
+      const next = key && id !== group && targets.some(item => item.id === id) ? key : null;
+      if (next !== target) { target = next; setOver(next); }
+    };
+    let cancelled = false;
+    const detach = () => {
+      window.removeEventListener('pointermove', follow);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', escape);
+    };
+    const stop = () => { setDrag(null); setOver(null); };
+    const release = (up: globalThis.PointerEvent) => {
+      if (up.pointerId !== pointer) return;
+      detach();
+      if (!session) return;
+      const swallow = (click: MouseEvent) => { click.preventDefault(); click.stopPropagation(); };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }));
+      if (cancelled) return;
+      stop();
+      const destination = target ? targets.find(item => item.id === target?.replace(/^dock:/, '')) : undefined;
+      if (destination) mover.drop({ id: unit.id, group: destination, revision: mover.revision });
+    };
+    const cancel = () => { detach(); stop(); };
+    const escape = (key: KeyboardEvent) => {
+      if (key.key !== 'Escape' || !session || cancelled) return;
+      cancelled = true;
+      window.removeEventListener('pointermove', follow);
+      stop();
+    };
+    window.addEventListener('pointermove', follow);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', escape);
+  }
+
   return <div className="unit-directory">{groups.map(group => {
     const draggable = !!move && !busy && targets.some(target => target.id !== group.id);
-    const { active, events } = dropTarget(group, group.id);
-    return <section key={group.id} data-count={group.units.length} aria-label={group.label}
-      data-drop={active ? 'over' : undefined} {...events}>
+    const active = over === group.id;
+    return <section key={group.id} data-count={group.units.length} aria-label={group.label} data-drop-key={group.id} data-drop={active ? 'over' : undefined}>
     <header className="unit-section-heading"><h2>{group.label}</h2><small>{active ? '放開移到這裡' : `${number.format(group.units.length)} 項`}</small></header>
     <ul className="atlas-cards unit-cards">{group.units.map(unit => {
       const status = unit.status_label ?? (unit.status !== group.id ? unit.status : null);
       const shownStatus = status && status !== group.label ? status : null;
       return <li key={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}
-        draggable={draggable} data-dragging={drag?.unit.id === unit.id || undefined}
-        onDragStart={event => {
-          if (!draggable || !move) { event.preventDefault(); return; }
-          event.dataTransfer.clearData();
-          event.dataTransfer.setData(unitMime, unit.id);
-          event.dataTransfer.effectAllowed = 'move';
-          if (blank.current?.complete) event.dataTransfer.setDragImage(blank.current, 0, 0);
-          setDrag({ unit, status: shownStatus, group: group.id, revision: move.revision, x: event.clientX, y: event.clientY, rect: event.currentTarget.getBoundingClientRect() });
-        }} onDragEnd={endDrag}>
+        draggable={false} data-draggable={draggable || undefined} data-dragging={drag?.unit.id === unit.id || undefined}
+        onPointerDown={draggable ? event => startDrag(event, unit, shownStatus, group.id) : undefined}>
         <CardBody unit={unit} status={shownStatus} draggable={draggable} />
       </a></li>;
     })}</ul>
   </section>;
   })}
-  {drag && dock.length > 0 && <>
-    <div className="atlas-card atlas-card-body unit-drag-card" ref={chip} aria-hidden="true" style={{ inlineSize: drag.rect.width, blockSize: drag.rect.height,
-      scale: dragScale, translate: `${drag.x + pointerGap}px ${drag.y + pointerGap}px` }}>
+  {drag && <>
+    <div className="atlas-card atlas-card-body unit-drag-card" ref={card} aria-hidden="true" style={{ inlineSize: drag.rect.width, blockSize: drag.rect.height,
+      transformOrigin: `${drag.grabX}px ${drag.grabY}px`, scale: dragScale, translate: `${drag.x - drag.grabX}px ${drag.y - drag.grabY}px` }}>
       <CardBody unit={drag.unit} status={drag.status} draggable={false} /></div>
-    <div className="unit-drop-dock" role="group" aria-label="移到分組">{dock.map(group => {
-      const { active, events } = dropTarget(group, `dock:${group.id}`);
-      return <div key={group.id} className="unit-drop-target" data-drop={active ? 'over' : 'ready'} {...events}>
+    {dock.length > 0 && <div className="unit-drop-dock" role="group" aria-label="移到分組">{dock.map(group => {
+      const key = `dock:${group.id}`;
+      return <div key={group.id} className="unit-drop-target" data-drop-key={key} data-drop={over === key ? 'over' : 'ready'}>
         <ArrowDownToLine size={15} aria-hidden="true" />{group.label}<small>{number.format(group.units.length)}</small></div>;
-    })}</div>
+    })}</div>}
   </>}
   </div>;
 }

@@ -46,13 +46,13 @@ test('the directory hides empty groups, offers move targets only while dragging,
     assert.match(html, /<h2>整理中<\/h2><small>2 項<\/small>/);
     assert.doesNotMatch(html, /結案/);
     assert.match(html, /draggable="false"/);
-    assert.doesNotMatch(html, /draggable="true"|將卡片拖到這裡|unit-grip/);
+    assert.doesNotMatch(html, /data-draggable|將卡片拖到這裡|unit-grip/);
     const move = { revision: 'r1', drop: () => assert.fail('rendering must not move a unit') };
     const writable = renderToStaticMarkup(createElement(Directory, { type, move }));
-    assert.equal(writable.match(/draggable="true"/g)?.length, 3);
+    assert.equal(writable.match(/data-draggable="true"/g)?.length, 3);
     assert.doesNotMatch(writable, /將卡片拖到這裡|結案|unit-drop-dock/);
     const unconfigured = renderToStaticMarkup(createElement(Directory, { type: types[0], move }));
-    assert.doesNotMatch(unconfigured, /draggable="true"|unit-grip/);
+    assert.doesNotMatch(unconfigured, /data-draggable|unit-grip/);
     assert.match(html, /等候校對/);
     assert.doesNotMatch(html.split('</header>')[1], /整理中/);
     assert.doesNotMatch(html, /封存|未設定狀態/);
