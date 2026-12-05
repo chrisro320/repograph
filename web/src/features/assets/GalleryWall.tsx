@@ -328,8 +328,8 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const scroller = useRef<HTMLDivElement>(null);
   const readOffset = useRef<(offset: number, scrolling: boolean) => void>(null);
   const lastFilter = useRef(filterKey);
-  const [initialRect] = useState(() => ({ width: document.documentElement.clientWidth, height: window.innerHeight }));
-  const [width, setWidth] = useState(initialRect.width);
+  const [initialRect] = useState(() => ({ width: 0, height: window.innerHeight }));
+  const [width, setWidth] = useState(0);
   const [aspect, setAspect] = useState(1.65);
   const columns = columnCount(width, density);
   const cellWidth = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
@@ -358,8 +358,9 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const assetCount = page?.total ?? 0;
   const plates = page ? assetCount + plans.length : 0;
   const layout = arrange === 'masonry' ? page?.layout : undefined;
+  const getItemKey = useMemo(() => (i: number) => i, [cellWidth, aspect, arrange, layout]);
   const grid = useVirtualizer({ count: width ? plates : 0, lanes: columns, gap: galleryGap, laneAssignmentMode: 'estimate', getScrollElement: () => scroller.current,
-    initialRect,
+    initialRect, getItemKey,
     estimateSize: i => plateHeight(cellWidth, aspect, arrange, layout?.[i]),
     observeElementOffset(instance, update) {
       readOffset.current = update;
@@ -376,7 +377,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   }, [filterKey]);
   const visible = grid.getVirtualItems();
   const rowHeight = arrange === 'grid' ? plateHeight(cellWidth, aspect, arrange) : 0;
-  const gridBackdrop = arrange === 'grid' && plates >= columns ? {
+  const gridBackdrop = arrange === 'grid' && width > 0 && plates >= columns ? {
     '--grid-tile': `${cellWidth}px`,
     '--grid-size': `${rowHeight}px`,
     '--grid-gap': `${galleryGap}px`,

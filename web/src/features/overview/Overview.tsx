@@ -109,7 +109,7 @@ function tileDetails(tile: SpaceTile) {
 
 function ActiveSpace({ data, space, mode }: { data: OverviewData; space: OverviewSpace; mode: string | null }) {
   const chart = useRef<HTMLDivElement>(null);
-  const [aspect, setAspect] = useState(3);
+  const [aspect, setAspect] = useState(0);
   const [hovered, setHovered] = useState<number | null>(null), [focused, setFocused] = useState<number | null>(null);
   const hasTiles = space.tiles.length > 0;
   useLayoutEffect(() => {
@@ -117,14 +117,14 @@ function ActiveSpace({ data, space, mode }: { data: OverviewData; space: Overvie
     if (!node) return;
     const measure = () => {
       const { width, height } = node.getBoundingClientRect();
-      if (width && height) setAspect(width / height);
+      if (width) setAspect(height ? width / height : 1);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
   }, [hasTiles]);
-  const tiles = useMemo(() => layoutTreemap(space.tiles, aspect), [space.tiles, aspect]);
+  const tiles = useMemo(() => aspect ? layoutTreemap(space.tiles, aspect) : [], [space.tiles, aspect]);
   const highlighted = tiles[hovered ?? focused ?? -1];
   const listOpen = mode === 'all' || mode === 'rest';
   return <section className="treemap-wrap" aria-labelledby="overview-map">
