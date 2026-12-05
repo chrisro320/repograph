@@ -8,31 +8,55 @@ import { galleryPageQuery, readQuery } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 
 export function prepareGalleryThumbnail(item: AssetItem, sets: boolean, repoRoot: string, signal?: AbortSignal): Promise<unknown> | undefined {
-  const cover = image(item, 320, repoRoot, signal);
+  const cover = prepareMediaThumbnail(item, 320, repoRoot, signal);
   const set = sets ? item.set : null;
   if (!set?.previews.length) return cover;
   const neighbours = loadRead('set', [set.id]).then(detail => Promise.all(set.previews.slice(0, 2).map(path => {
     const member = detail.items.find(candidate => candidate.path === path);
-    return member && !signal?.aborted ? image(member, 160, repoRoot, signal) : undefined;
+    return member ? prepareMediaThumbnail(member, 160, repoRoot, signal) : undefined;
   })), () => undefined);
   return cover ? Promise.all([cover, neighbours]) : neighbours;
 }
 
-export function prepareSetDetail(id: string, members: boolean, repoRoot: string, signal?: AbortSignal): Promise<unknown> {
-  const similar = loadRead('setSimilar', [id, 24]).catch(() => undefined);
-  const detail = loadRead('set', [id]).then(set => {
+function prepareMemberThumbnails(items: AssetItem[], repoRoot: string, signal?: AbortSignal) {
+  if (!signal?.aborted) return Promise.allSettled(items.map(item => prepareMediaThumbnail(item, 160, repoRoot, signal)));
+}
+
+export async function prepareSetDetail(id: string, members: boolean, repoRoot: string, signal?: AbortSignal) {
+  if (signal?.aborted) return;
+  await Promise.allSettled([
+    loadRead('setSimilar', [id, 24]).then(similar => members ? prepareMemberThumbnails(similar.items, repoRoot, signal) : undefined),
+    loadRead('set', [id]).then(set => {
+      if (signal?.aborted) return;
+      const cover = set.items.find(item => item.path === set.cover_path) ?? set.items[0];
+      return Promise.allSettled([
+        cover && prepareMediaThumbnail(cover, 640, repoRoot, signal),
+        members ? prepareMemberThumbnails(set.items, repoRoot, signal) : undefined,
+      ]);
+    }),
+  ]);
+}
+
+export async function prepareFileDetail(path: string, repoRoot: string, signal?: AbortSignal, expanded = false) {
+  if (signal?.aborted) return;
+  await Promise.allSettled([loadReview(path).then(async ({ asset }) => {
     if (signal?.aborted) return;
-    const cover = set.items.find(item => item.path === set.cover_path) ?? set.items[0];
-    return Promise.all([cover && image(cover, 640, repoRoot, signal), ...(members ? set.items.map(item => image(item, 160, repoRoot, signal)) : [])]);
-  }, () => undefined);
-  return Promise.all([similar, detail]);
+    if (!expanded) return asset.kind === 'image' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined;
+    const filmstrip = asset.set ? loadRead('set', [asset.set.id]).then(
+      set => prepareMemberThumbnails(set.items, repoRoot, signal),
+      () => prepareMediaThumbnail(asset, 160, repoRoot, signal),
+    ) : prepareMediaThumbnail(asset, 160, repoRoot, signal);
+    const photo = asset.kind === 'image';
+    await Promise.allSettled([
+      filmstrip,
+      photo ? prepareImage(fileUrl(asset.path, asset.mtime)) : undefined,
+      photo || (asset.kind === 'model' && asset.ext === 'glb') ? prepareMediaThumbnail(asset, 1024, repoRoot, signal) : undefined,
+    ]);
+  })]);
 }
 
-export function prepareFileDetail(path: string, repoRoot: string, signal?: AbortSignal): Promise<unknown> {
-  return loadReview(path).then(({ asset }) => signal?.aborted ? undefined : image(asset, 640, repoRoot, signal), () => undefined);
-}
-
-function image(item: AssetItem, size: number, repoRoot: string, signal?: AbortSignal) {
+export function prepareMediaThumbnail(item: AssetItem, size: number, repoRoot: string, signal?: AbortSignal) {
+  if (signal?.aborted) return;
   if (item.kind === 'image' || item.kind === 'video') return prepareImage(thumbUrl(item.path, size, item.mtime));
   if (item.kind === 'model' && /\.(glb|gltf)$/i.test(item.path)) {
     return prepareModelThumbnail(modelThumbnailKey(repoRoot, item.path, item.mtime, item.size), item.path, signal);
@@ -51,14 +75,14 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     if (signal.aborted || selected) return;
     const cover = set.items.find(item => item.path === set.cover_path) ?? set.items[0];
     if (preview) await prepareReview(preview === '1' ? set.cover_path : preview);
-    else if (cover) await image(cover, 640, repoRoot, signal);
+    else if (cover) await prepareMediaThumbnail(cover, 640, repoRoot, signal);
   }) : undefined;
   async function prepareReview(path: string) {
     if (!path) return;
     const { asset } = await loadReview(path);
     if (signal.aborted) return;
     if (preview && asset.kind === 'image') await prepareImage(fileUrl(asset.path, asset.mtime));
-    else if (asset.kind === 'image' || (preview && asset.kind === 'model')) await image(asset, 640, repoRoot, signal);
+    else if (asset.kind === 'image' || (preview && asset.kind === 'model')) await prepareMediaThumbnail(asset, 640, repoRoot, signal);
   }
   const support = Promise.allSettled([
     loadRead('taxonomy', []), loadRead('overview', []),

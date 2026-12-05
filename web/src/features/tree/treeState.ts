@@ -4,6 +4,25 @@ import { UNZONED, zoneLabel } from '../../shared/zones';
 export const parentPath = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 export const isUnder = (path: string, prefix: string) => !prefix || path === prefix || path.startsWith(`${prefix}/`);
 
+export function readTreeLocation(params: URLSearchParams, overview: Overview | null) {
+  const zone = params.get('zone');
+  const zoneMeta = overview?.zones.find(item => item.id === zone);
+  const path = params.get('path') ?? '';
+  const target = path || zoneMeta?.paths[0] || '';
+  const includeNoise = params.get('noise') === '1';
+  const line = Number(params.get('line')) || null;
+  const heading = params.get('heading');
+  return { zone, zoneMeta, path, target, includeNoise, line, heading };
+}
+
+export function visibleTreeNode(node: TreeNode, { includeNoise, target }: { includeNoise: boolean; target: string }, unzoned?: boolean) {
+  return (!unzoned || node.zone === null) && (includeNoise || !node.noise || (!!target && isUnder(target, node.path)));
+}
+
+export function isTreeText(node: TreeNode) {
+  return node.type === 'file' && (node.kind === 'doc' || node.kind === 'code' || node.kind === 'data' || node.kind === 'other');
+}
+
 export function folderTrail(path: string) {
   const folders = new Set<string>(['']);
   for (let current = path; current; current = parentPath(current)) folders.add(current);

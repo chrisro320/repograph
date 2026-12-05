@@ -2,22 +2,21 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { ComponentType } from 'react';
 import { BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode } from '@contract';
-import { api, loadRead } from '../../api';
-import type { AssetQuery } from '../../api';
+import { api } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Empty, Loading, PageHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
-import { useInboxCounts, reviewQuery } from '../../shared/inboxCounts';
+import { useInboxCounts } from '../../shared/inboxCounts';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { FileReviewProps, ReviewNavigation } from '../../shared/reviewNavigation';
 import { categoryMatches, categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
-import { assetRow, decide, decisions, docRow, queues } from './inboxItems';
+import { assetRow, decide, decisions, defaultInboxQueue, docRow, inboxItemAddress, inboxListQuery, inboxPageSize as pageSize, inboxSplitQuery, proposedSetsArgs, queues, requestedInboxQueue } from './inboxItems';
 import type { Decision, InboxRow, Queue } from './inboxItems';
 import { InboxDocPanel } from './InboxDocPanel';
-import { prepareFileDetail, prepareSetDetail } from './galleryPreparation';
+import { prepareInboxItem } from './inboxItemPreparation';
 import { useListMotion, usePresence } from './inboxMotion';
 import { SetDrawer } from './SetDrawer';
 import { SetThumb } from '../../shared/SetThumb';
@@ -25,7 +24,6 @@ import { applySuggestionBatch, splitSuggestionBatch } from './suggestionBatch';
 import './gallery.css';
 import './inbox.css';
 
-const pageSize = 12;
 const noNodes: TaxNode[] = [];
 function scopedNodes(nodes: TaxNode[]): TaxNode[] {
   return nodes.flatMap(node => node.suggested ? [node, ...scopedNodes(node.children)] : []);
@@ -40,26 +38,21 @@ function watchSplit(change: () => void) {
   return () => query.removeEventListener('change', change);
 }
 const splitLayout = () => window.matchMedia(inboxSplitQuery).matches;
-function prepareRow(row: InboxRow, queue: Queue, members: boolean, repoRoot: string, signal: AbortSignal): Promise<unknown> {
-  if (queue === 'docs') return loadRead('doc', [row.id]).catch(() => undefined);
-  return row.kind === 'set' ? prepareSetDetail(row.id, members, repoRoot, signal) : prepareFileDetail(row.id, repoRoot, signal);
+function prepareRow(row: InboxRow, queue: Queue, members: boolean, repoRoot: string, signal: AbortSignal) {
+  return prepareInboxItem(queue, row.kind === 'set' ? { set: row.id } : { path: row.id }, members, repoRoot, signal);
 }
 
 export default function Inbox({ params, meta, review: ReviewDrawer }: { params: URLSearchParams; meta: Meta; review: ComponentType<FileReviewProps> }) {
   const { counts, taxonomy, review } = useInboxCounts();
-  const requested = params.get('queue');
-  const queue: Queue = requested === 'assets' || requested === 'docs' || requested === 'review' ? requested
-    : counts && !counts.assets ? counts.docs ? 'docs' : counts.review ? 'review' : 'assets' : 'assets';
-  const category = queue === 'review' ? '' : params.get('category') ?? '';
-  const page = Math.max(0, Number.parseInt(params.get('page') ?? '0') || 0);
+  const queue = requestedInboxQueue(params) ?? defaultInboxQueue(counts);
+  const { category, page, suggestions, assets: assetArgs } = inboxListQuery(params, queue);
   const url = (to: Queue, scope = '', index = 0) => href('inbox', { queue: to, category: scope, page: index || null });
   const snapshot = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const tree = snapshot ? (queue === 'docs' ? snapshot.docs : snapshot.assets) : noNodes;
   const categories = useMemo(() => indexCategories(tree), [tree]);
   const scopes = useMemo(() => scopedNodes(tree), [tree]);
-  const suggestions: AssetQuery = { suggested: true, sets: 'collapse', include_noise: false, suggestion: category || undefined };
-  const assets = useRead('assets', queue === 'docs' ? null : [{ ...(queue === 'review' ? reviewQuery : suggestions), limit: pageSize, offset: page * pageSize }]);
-  const proposed = useRead('sets', queue === 'assets' ? [{ state: 'proposed' }] : null);
+  const assets = useRead('assets', assetArgs);
+  const proposed = useRead('sets', queue === 'assets' ? proposedSetsArgs : null);
   const sets = useMemo(() => new Map(proposed.resource.state === 'ready' ? proposed.resource.data.items.map(set => [set.id, set]) : []), [proposed.resource.state === 'ready' && proposed.resource.data]);
   const docs = useRead('docs', queue === 'docs' ? [] : null);
   const pendingDocs = docs.resource.state === 'ready' ? docs.resource.data.docs.filter(doc => doc.suggestion && (!category || categoryMatches(doc.suggestion.category, category))) : [];
@@ -81,10 +74,15 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const writable = meta.catalog_writable && !meta.read_only;
   const disabled = !writable || !revision || busy;
 
-  const openSet = params.get('set') ?? '';
-  const openPath = params.get('path') ?? '';
-  const expanded = !!openPath && params.get('preview') === '1';
-  const inSet = !!openSet && !!openPath;
+  const split = useSyncExternalStore(watchSplit, splitLayout);
+  const scope = `${queue}|${category}|${page}`;
+  const selection = useRef({ scope, index: 0 });
+  const address = inboxItemAddress(params);
+  const remembered = selection.current.scope === scope ? selection.current.index : 0;
+  const fallback = split && ready && !address.set && !address.path ? rows[Math.min(remembered, rows.length - 1)] : undefined;
+  const openSet = address.set || (fallback?.kind === 'set' ? fallback.id : '');
+  const openPath = address.path || (fallback && fallback.kind !== 'set' ? fallback.id : '');
+  const { expanded, inSet } = address;
   const openId = openSet || openPath;
   const current = rows.findIndex(row => row.id === openId);
   const members = useRead('set', inSet ? [openSet] : null);

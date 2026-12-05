@@ -69,6 +69,8 @@ export function ContactImage({ path, kind, mtime, w = 320, eager = false }: { pa
   const [failedSrc, setFailedSrc] = useState<string>();
   const src = thumbUrl(path, w, mtime);
   if (eager) return <PreparedContactImage key={src} src={src} kind={kind} />;
-  return failedSrc === src ? <MissingContactImage kind={kind} />
-    : <img key={src} src={src} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(src)} />;
+  const status = imageState(src);
+  return failedSrc === src || status === 'failed' ? <MissingContactImage kind={kind} />
+    : <img key={src} src={src} alt="" loading={status === 'ready' ? undefined : 'lazy'}
+      decoding={status === 'ready' ? 'sync' : 'async'} onError={() => setFailedSrc(src)} />;
 }

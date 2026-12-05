@@ -1,4 +1,15 @@
-import type { CleanupApplyInput, CleanupCandidate, CleanupPlan, CleanupRisk, CleanupSkip, GitFileState, PurgeInput, RestoreInput, TrashBatch, TrashItem } from '@contract';
+import type { CleanupApplyInput, CleanupCandidate, CleanupPlan, CleanupRisk, CleanupSkip, GitFileState, Meta, PurgeInput, RestoreInput, TrashBatch, TrashItem } from '@contract';
+
+export const cleanupPageSize = 16;
+
+export function cleanupTab(params: URLSearchParams) {
+  return params.get('tab') === 'trash' ? 'trash' : 'basket';
+}
+
+export function cleanupLock(meta: Pick<Meta, 'read_only' | 'catalog_writable'>) {
+  return meta.read_only ? '唯讀模式：可以核對清單，不能移動、還原或永久清除檔案，也不能變更清理籃。'
+    : !meta.catalog_writable ? '圖錄無法寫入，清理與回收操作已停用。請檢查圖錄目錄的權限。' : null;
+}
 
 export const riskOrder = ['safe', 'review', 'protected'] as const;
 export const risks = { safe: '安全', review: '需確認', protected: '受保護' } satisfies Record<CleanupRisk, string>;

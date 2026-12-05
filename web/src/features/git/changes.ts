@@ -1,4 +1,4 @@
-import type { ChangeEntry, CommitFile, DiffSide } from '@contract';
+import type { ChangeEntry, CommitDetail, CommitFile, DiffSide, GitStatus } from '@contract';
 import { WORKTREE } from './gitRoutes';
 
 export type ChangedFile = CommitFile | ChangeEntry;
@@ -7,6 +7,14 @@ export const changeLabel = { added: '新增', modified: '修改', deleted: '刪�
 
 export function filename(path: string) { return path.slice(path.lastIndexOf('/') + 1); }
 export function version(rev: string) { return rev === WORKTREE ? '工作區' : /^[\da-f]{8,}$/i.test(rev) ? rev.slice(0, 7) : rev; }
+
+export function revisionFiles(data: CommitDetail | GitStatus | null) {
+  return data && ('changes' in data ? data.changes : data.files);
+}
+
+export function selectedRevisionPath(path: string | null, files: readonly ChangedFile[] | null) {
+  return path ?? files?.[0]?.path ?? null;
+}
 
 interface RawUrls { fileUrl(path: string): string; blobUrl(rev: string, path: string): string }
 export function sideUrl(side: DiffSide | null, urls: RawUrls): string | null {

@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import type { DocMaturityCounts, DocScope, DocShelves, UnitType } from '@contract';
+import type { DocMaturityCounts, DocPageQuery, DocScope, DocShelves, UnitType } from '@contract';
 import { maturityKeys } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 
@@ -11,6 +11,14 @@ export function readDocLocation(params: URLSearchParams): DocLocation {
   const page = Number(params.get('page'));
   return { shelf: params.get('shelf') ?? '', maturity: readMaturity(params.get('maturity')), view: params.get('view'),
     all: params.get('all') === '1' ? 1 : undefined, page: Number.isSafeInteger(page) && page > 1 ? page : undefined };
+}
+
+export function isDocHome({ shelf, maturity, all, view }: DocLocation) {
+  return !shelf && !maturity && !all && !view;
+}
+
+export function docPageQuery(scope: DocScope, { maturity, page }: DocLocation): DocPageQuery {
+  return { ...scope, maturity: maturity ?? undefined, page: page ?? 1 };
 }
 
 const listPositions = new Map<string, number>();

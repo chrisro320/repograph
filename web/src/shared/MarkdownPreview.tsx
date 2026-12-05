@@ -1,10 +1,12 @@
 import { memo } from 'react';
-import Markdown, { type ExtraProps } from 'react-markdown';
+import Markdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown';
+import type { Element, Root as HtmlRoot } from 'hast';
 import type { Root } from 'mdast';
 import remarkGfm from 'remark-gfm';
 import type { Ref } from '@contract';
 import { fileUrl } from '../api';
-import { useScanVersion } from '../api/hooks';
+import { getScanVersion, useScanVersion } from '../api/hooks';
+import { imageState, prepareImage } from './imagePreparation';
 import './previews.css';
 
 const externalUrl = /^(?:\/\/|[a-z][a-z0-9+.-]*:)/i;
@@ -41,11 +43,39 @@ interface MarkdownProps {
 }
 
 const frontmatter = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
+const markdownText = (text: string) => text.replace(frontmatter, block => block.replace(/[^\r\n]/g, ''));
+const markdownPlugins = (annotations?: MarkdownAnnotations) => annotations ? [remarkGfm, annotations.plugin] : [remarkGfm];
+const footnotes = { footnoteLabel: '註腳', footnoteBackLabel: '返回註記' };
+
+function imageSrc(src: unknown, path: string, version: number, ref?: Ref) {
+  const resolved = typeof src === 'string' && resolveRelative(src, path, ref);
+  return resolved && !resolved.directory && !ref?.broken ? fileUrl(resolved.path, version) : undefined;
+}
+
+export async function prepareMarkdownImages(text: string, path: string, signal: AbortSignal, annotations?: MarkdownAnnotations) {
+  if (signal.aborted || !text.includes('![')) return;
+  const version = getScanVersion();
+  const pending: Promise<void>[] = [];
+  function collect({ children }: HtmlRoot | Element) {
+    for (const node of children) {
+      if (signal.aborted) return;
+      if (node.type !== 'element') continue;
+      if (node.tagName !== 'img') collect(node);
+      else {
+        const src = imageSrc(defaultUrlTransform(String(node.properties.src || '')), path, version, annotations?.referenceOf(node));
+        if (src) pending.push(prepareImage(src));
+      }
+    }
+  }
+  Markdown({ children: markdownText(text), remarkPlugins: markdownPlugins(annotations), remarkRehypeOptions: footnotes, skipHtml: true,
+    rehypePlugins: [() => (tree: HtmlRoot) => { collect(tree); tree.children.length = 0; }] });
+  await Promise.allSettled(pending);
+}
+
 export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkHref, annotations }: MarkdownProps) {
   const version = useScanVersion();
-  const plugins = annotations ? [remarkGfm, annotations.plugin] : [remarkGfm];
   return <div className="markdown">
-    <Markdown skipHtml remarkPlugins={plugins} remarkRehypeOptions={{ footnoteLabel: '註腳', footnoteBackLabel: '返回註記' }} components={{
+    <Markdown skipHtml remarkPlugins={markdownPlugins(annotations)} remarkRehypeOptions={footnotes} components={{
       a: ({ node, href: target, children, ...attrs }) => {
         if (!target) return <span>{children}</span>;
         const resolved = resolveRelative(target, path, annotations?.referenceOf(node));
@@ -55,10 +85,11 @@ export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkH
         return externalUrl.test(target) ? <a {...attrs} href={target} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span>;
       },
       img: ({ node, src, alt, title }) => {
-        const ref = annotations?.referenceOf(node);
-        const resolved = typeof src === 'string' && resolveRelative(src, path, ref);
-        return resolved && !resolved.directory && !ref?.broken ? <img src={fileUrl(resolved.path, version)} alt={alt ?? ''} title={title} loading="lazy" /> : <span>{alt}</span>;
+        const source = imageSrc(src, path, version, annotations?.referenceOf(node));
+        if (!source) return <span>{alt}</span>;
+        const prepared = imageState(source) === 'ready';
+        return <img src={source} alt={alt ?? ''} title={title} loading={prepared ? undefined : 'lazy'} decoding={prepared ? 'sync' : undefined} />;
       },
-    }}>{text.replace(frontmatter, block => block.replace(/[^\r\n]/g, ''))}</Markdown>
+    }}>{markdownText(text)}</Markdown>
   </div>;
 });

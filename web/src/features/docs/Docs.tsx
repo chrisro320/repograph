@@ -18,7 +18,7 @@ import type { DocControlsProps } from './DocControls';
 import { DocDirectory } from './DocDirectory';
 import { DocPagination, ShelfBrowse } from './ShelfBrowse';
 import { ShelfHome } from './ShelfHome';
-import { directorySections, readDocLocation, shelfCount, shelfSection, useListPosition } from './groups';
+import { directorySections, docPageQuery, isDocHome, readDocLocation, shelfCount, shelfSection, useListPosition } from './groups';
 import type { DocLocation } from './groups';
 import './docs.css';
 
@@ -42,7 +42,7 @@ function Reader({ doc, location, categories, accessIssue }: DocControlsProps & {
 function ReaderSwitch({ scope, count, location, path, onClick }: { scope?: DocScope; count: number; location: DocLocation; path: string;
   onClick: (event: MouseEvent<HTMLElement>) => void }) {
   const [open, setOpen] = useState(false);
-  const page = useRead('docPage', open && scope ? [{ ...scope, maturity: location.maturity ?? undefined, page: location.page ?? 1 }] : null);
+  const page = useRead('docPage', open && scope ? [docPageQuery(scope, location)] : null);
   return <details className="doc-switch" onClick={onClick} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><ChevronRight size={15} aria-hidden="true" /><strong>切換文件</strong><small>{number.format(page.resource.state === 'ready' ? page.resource.data.total : count)} 份</small></summary>
     {open && (!scope ? <p className="doc-note">目前的篩選沒有其他文件。</p> : page.resource.state === 'error' ? <Failure error={page.resource.error} retry={page.retry} />
@@ -58,7 +58,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const heading = params.get('heading') ?? '';
   const location = useMemo(() => readDocLocation(params), [params]);
   const { maturity, shelf } = location;
-  const home = !shelf && !maturity && !location.all && !location.view;
+  const home = isDocHome(location);
   const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '圖錄無法寫入' : null;
   const shelves = useRead('docShelves', []);
   const detail = useRead('doc', path ? [path] : null);

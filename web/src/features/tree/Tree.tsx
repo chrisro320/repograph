@@ -14,7 +14,7 @@ import { bytes, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { href } from '../../routes';
 import { TreeMediaPreview } from './TreeMediaPreview';
-import { firstOpenFolders, folderTrail, isUnder, nodeAnnotation, parentPath, readOpenFolders, saveOpenFolders, zoneAnnotations } from './treeState';
+import { firstOpenFolders, folderTrail, isTreeText, isUnder, nodeAnnotation, parentPath, readOpenFolders, readTreeLocation, saveOpenFolders, visibleTreeNode, zoneAnnotations } from './treeState';
 import type { ZoneAnnotations } from './treeState';
 import './tree.css';
 
@@ -43,13 +43,7 @@ export default function Tree({ params, meta }: { params: URLSearchParams; meta: 
 function ProjectTree({ params, meta, root, overview }: {
   params: URLSearchParams; meta: Meta; root: TreeNode[]; overview: Overview | null;
 }) {
-  const zone = params.get('zone');
-  const zoneMeta = overview?.zones.find(item => item.id === zone);
-  const path = params.get('path') ?? '';
-  const target = path || zoneMeta?.paths[0] || '';
-  const includeNoise = params.get('noise') === '1';
-  const line = Number(params.get('line')) || null;
-  const heading = params.get('heading');
+  const { zone, zoneMeta, path, target, includeNoise, line, heading } = readTreeLocation(params, overview);
   const { resource, retry } = useRead('tree', target ? [parentPath(target), true] : null);
   const node = resource.state === 'ready' ? resource.data.children.find(child => child.path === target) : undefined;
   const selected = node?.type !== 'dir' ? path : '';
@@ -173,8 +167,7 @@ function TreeBranch({ path, parentZone, level, ...props }: BranchProps & { path:
 function TreeChildren({ nodes, level, parentZone, unzoned, ...props }: BranchProps & {
   nodes: TreeNode[]; level: number; parentZone: string | null; unzoned?: boolean;
 }) {
-  const children = nodes.filter(node => (!unzoned || node.zone === null)
-    && (props.includeNoise || !node.noise || (props.target && isUnder(props.target, node.path))));
+  const children = nodes.filter(node => visibleTreeNode(node, props, unzoned));
   return <ul className="tree-list tree-group" role="group">
     {children.length ? children.map(node => <TreeItem key={node.path} {...props} path={node.path} name={node.name} level={level}
       folder={node.type === 'dir'} expandable={node.has_children} kind={node.kind} noise={node.noise} zone={node.zone}
@@ -248,7 +241,7 @@ function TreeSelection({ path, labels, line, heading, node, resource, retry, onC
 }
 
 function FilePreview({ node, line, heading, referenceMode }: { node: TreeNode; line: number | null; heading: string | null; referenceMode: boolean }) {
-  const isText = node.type === 'file' && (node.kind === 'doc' || node.kind === 'code' || node.kind === 'data' || node.kind === 'other');
+  const isText = isTreeText(node);
   const { resource, retry } = useRead('text', isText ? [node.path] : null);
   const media = useRead('asset', node.type === 'file' && !isText ? [node.path] : null);
   const root = useRef<HTMLDivElement>(null);

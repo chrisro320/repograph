@@ -29,7 +29,7 @@ export function ModelThumbnail({ path, mtime, size, fallback, eager }: { path: s
   const host = useRef<HTMLSpanElement>(null);
   const [state, setState] = useState<ThumbnailState>();
   const key = meta && /\.(glb|gltf)$/i.test(path) ? modelThumbnailKey(meta.repo_root, path, mtime, size) : null;
-  const prepared = eager && key ? preparedModelThumbnail(key) : undefined;
+  const prepared = key ? preparedModelThumbnail(key) : undefined;
   useLayoutEffect(() => {
     if (key && eager) return subscribeModelThumbnail(key, path, url => setState({ key, url }));
   }, [key, path, eager]);
@@ -55,10 +55,10 @@ export function ModelThumbnail({ path, mtime, size, fallback, eager }: { path: s
     };
   }, [key, path, eager]);
 
-  const url = key === state?.key ? state?.url : prepared;
+  const url = key === state?.key && state?.url !== undefined ? state.url : prepared;
   const waiting = url === undefined && !!key && (eager || state?.key === key);
   return <span className="model-thumbnail" ref={host} aria-busy={waiting || undefined}>
-    {url && key ? <img src={url} alt="" decoding={eager ? 'sync' : 'async'} onError={() => setState({ key, url: null })} /> : fallback}
+    {url && key ? <img src={url} alt="" decoding={eager || prepared ? 'sync' : 'async'} onError={() => setState({ key, url: null })} /> : fallback}
     {waiting && <span className="model-thumbnail-wait">產生縮圖…</span>}
   </span>;
 }

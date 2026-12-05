@@ -10,7 +10,7 @@ import { number } from '../../shared/format';
 import { SavedViewControls } from '../../shared/SaveViewDialog';
 import { Failure } from '../../shared/ui';
 import { DocShelf } from './DocShelf';
-import { shelfCount, shelfKey, shelfSection, useListPosition } from './groups';
+import { docPageQuery, shelfCount, shelfKey, shelfSection, useListPosition } from './groups';
 import type { DocLocation, DocSection } from './groups';
 
 const perPage = 50;
@@ -49,7 +49,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
   const { shelf, maturity, view } = location;
   const selected = shelfSection(sections, shelf);
   const scope: DocScope | undefined = shelf ? selected?.scope : { scope: 'all' };
-  const page = useRead('docPage', scope ? [{ ...scope, maturity: maturity ?? undefined, page: location.page ?? 1 }] : null);
+  const page = useRead('docPage', scope ? [docPageQuery(scope, location)] : null);
   const data = page.resource.state === 'ready' ? page.resource.data : null;
   const counts = selected?.counts ?? (!shelf ? index.counts : null);
   const [compact, setCompact] = useState(() => localStorage.getItem('repograph.docs.layout') !== 'cards');

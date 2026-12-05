@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../../design/ui';
 import { bytes, number } from '../../shared/format';
+import { cleanupPageSize } from './model';
 
 export function Size({ value }: { value: number }) {
   return <span className="cleanup-size"><strong>{bytes(value)}</strong>
@@ -11,7 +12,7 @@ export function Size({ value }: { value: number }) {
 
 export function Pages<T>({ items, label, children }: { items: readonly T[]; label: string; children: (page: readonly T[]) => ReactNode }) {
   const [requested, setPage] = useState(0);
-  const perPage = 16, pages = Math.ceil(items.length / perPage), page = Math.min(requested, Math.max(0, pages - 1));
+  const perPage = cleanupPageSize, pages = Math.ceil(items.length / perPage), page = Math.min(requested, Math.max(0, pages - 1));
   if (pages <= 1) return children(items);
   return <>{children(items.slice(page * perPage, (page + 1) * perPage))}
     <nav className="cleanup-pages" aria-label={`${label}分頁`}>

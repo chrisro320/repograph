@@ -5,7 +5,7 @@ import { useRead } from '../../api/hooks';
 import { Button, Empty, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { fullDate, number } from '../../shared/format';
 import { BinaryDiff } from './BinaryDiff';
-import { changeLabel, version, worktreeGroups } from './changes';
+import { changeLabel, revisionFiles, selectedRevisionPath, version, worktreeGroups } from './changes';
 import type { ChangedFile } from './changes';
 import { FileList } from './FileList';
 import { Delta, Pending } from './GitState';
@@ -44,8 +44,8 @@ export function Revision({ route }: { route: GitLocation }) {
   const { resource, retry } = working ? status : info;
   const data = resource.state === 'ready' ? resource.data : null;
   const groups = useMemo(() => data ? 'changes' in data ? worktreeGroups(data.changes) : [{ label: '變更檔案', files: data.files }] : [], [data]);
-  const files = data && ('changes' in data ? data.changes : data.files);
-  const selected = route.path ?? files?.[0]?.path ?? null;
+  const files = revisionFiles(data);
+  const selected = selectedRevisionPath(route.path, files);
   const file = files?.find(f => f.path === selected);
   const commit = data && 'sha' in data ? data : null;
   return <><section className="work-main git-view" id="git-start"><nav className="git-back" aria-label="版本導覽"><a href={gitHref({ skip: route.skip })}>
