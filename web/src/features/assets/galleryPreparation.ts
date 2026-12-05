@@ -18,6 +18,20 @@ export function prepareGalleryThumbnail(item: AssetItem, sets: boolean, repoRoot
   return cover ? Promise.all([cover, neighbours]) : neighbours;
 }
 
+export function prepareSetDetail(id: string, members: boolean, repoRoot: string, signal?: AbortSignal): Promise<unknown> {
+  const similar = loadRead('setSimilar', [id, 24]).catch(() => undefined);
+  const detail = loadRead('set', [id]).then(set => {
+    if (signal?.aborted) return;
+    const cover = set.items.find(item => item.path === set.cover_path) ?? set.items[0];
+    return Promise.all([cover && image(cover, 640, repoRoot, signal), ...(members ? set.items.map(item => image(item, 160, repoRoot, signal)) : [])]);
+  }, () => undefined);
+  return Promise.all([similar, detail]);
+}
+
+export function prepareFileDetail(path: string, repoRoot: string, signal?: AbortSignal): Promise<unknown> {
+  return loadReview(path).then(({ asset }) => signal?.aborted ? undefined : image(asset, 640, repoRoot, signal), () => undefined);
+}
+
 function image(item: AssetItem, size: number, repoRoot: string, signal?: AbortSignal) {
   if (item.kind === 'image' || item.kind === 'video') return prepareImage(thumbUrl(item.path, size, item.mtime));
   if (item.kind === 'model' && /\.(glb|gltf)$/i.test(item.path)) {

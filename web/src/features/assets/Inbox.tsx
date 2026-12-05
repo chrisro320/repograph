@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { ComponentType } from 'react';
 import { BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode } from '@contract';
-import { api } from '../../api';
+import { api, loadRead } from '../../api';
 import type { AssetQuery } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Empty, Loading, PageHeading } from '../../design/ui';
@@ -17,6 +17,7 @@ import { UndoBar } from '../../shared/UndoBar';
 import { assetRow, decide, decisions, docRow, queues } from './inboxItems';
 import type { Decision, InboxRow, Queue } from './inboxItems';
 import { InboxDocPanel } from './InboxDocPanel';
+import { prepareFileDetail, prepareSetDetail } from './galleryPreparation';
 import { useListMotion, usePresence } from './inboxMotion';
 import { SetDrawer } from './SetDrawer';
 import { SetThumb } from '../../shared/SetThumb';
@@ -40,6 +41,10 @@ function watchSplit(change: () => void) {
   return () => query.removeEventListener('change', change);
 }
 const splitLayout = () => window.matchMedia(splitQuery).matches;
+function prepareRow(row: InboxRow, queue: Queue, members: boolean, repoRoot: string, signal: AbortSignal): Promise<unknown> {
+  if (queue === 'docs') return loadRead('doc', [row.id]).catch(() => undefined);
+  return row.kind === 'set' ? prepareSetDetail(row.id, members, repoRoot, signal) : prepareFileDetail(row.id, repoRoot, signal);
+}
 
 export default function Inbox({ params, meta, review: ReviewDrawer }: { params: URLSearchParams; meta: Meta; review: ComponentType<FileReviewProps> }) {
   const { counts, taxonomy, review } = useInboxCounts();
@@ -205,6 +210,19 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     detailRef.current?.style.setProperty('--detail-from', current < previousIndex.current ? '-12px' : '12px');
     previousIndex.current = current;
   }, [current]);
+  const rowKeys = rows.map(row => `${row.kind}:${row.id}`).join('\n');
+  useEffect(() => {
+    if (!ready || !rows.length) return;
+    const controller = new AbortController();
+    const order = rows.map((row, index) => ({ row, distance: current < 0 ? index : Math.abs(index - current) })).sort((a, b) => a.distance - b.distance);
+    void (async () => {
+      for (const { row, distance } of order) {
+        if (controller.signal.aborted) return;
+        await prepareRow(row, queue, distance <= 1, meta.repo_root, controller.signal);
+      }
+    })();
+    return () => controller.abort();
+  }, [ready, rowKeys, current, queue, meta.repo_root]);
   const selection = useRef({ scope, index: 0 });
   useEffect(() => {
     const memory = selection.current;
