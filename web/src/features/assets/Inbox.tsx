@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType } from 'react';
 import { BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode } from '@contract';
@@ -198,13 +198,6 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const shown = usePresence(ready ? rows : null, row => `${row.kind}:${row.id}`, scope);
   const listRef = useRef<HTMLUListElement>(null);
   const highlight = useListMotion(listRef, scope, openSet ? `set:${openSet}` : openPath ? `${queue === 'review' ? 'review' : 'suggestion'}:${openPath}` : '');
-  const detailRef = useRef<HTMLDivElement>(null);
-  const previousIndex = useRef(current);
-  useLayoutEffect(() => {
-    if (current < 0) return;
-    detailRef.current?.style.setProperty('--detail-from', current < previousIndex.current ? '-12px' : '12px');
-    previousIndex.current = current;
-  }, [current]);
   const selection = useRef({ scope, index: 0 });
   useEffect(() => {
     const memory = selection.current;
@@ -265,7 +258,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={15} />上一頁</a>}
         <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={15} /></a>}</nav>}
       </div>
-      {drawer && <div className="gallery-feature inbox-detail" ref={detailRef}><div className="asset-aside">{drawer}</div></div>}
+      {drawer && <div className="gallery-feature inbox-detail"><div className="asset-aside">{drawer}</div></div>}
     </div>
     <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={undoing} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
   </section>;

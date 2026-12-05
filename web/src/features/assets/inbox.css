@@ -51,7 +51,6 @@
   .inbox-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(440px, 36rem) minmax(0, 1fr); gap: var(--space-4); margin-block-start: var(--space-3); }
   .inbox-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-block-end: var(--space-5); }
   .inbox-list .inbox-rows-frame { margin-block-start: 0; }
-  .inbox-body .inbox-detail .asset-aside > .panel { animation: inbox-detail-enter var(--motion-smooth); }
   .inbox-body .inbox-detail { min-height: 0; }
   .inbox-body .inbox-detail .asset-aside { position: static; inline-size: auto; block-size: 100%; z-index: auto; background: none; box-shadow: none; animation: none; }
   .inbox-body .inbox-detail .asset-aside > .panel { block-size: 100%; border: 1px solid var(--line); border-block-end: 0; border-radius: var(--card-radius) var(--card-radius) 0 0; }
@@ -66,4 +65,3 @@
   .inbox-item { flex-basis: 100%; }
   .inbox-actions { margin-inline-start: auto; }
 }
-@keyframes inbox-detail-enter { from { opacity: .35; translate: 0 var(--detail-from, 12px); } }
