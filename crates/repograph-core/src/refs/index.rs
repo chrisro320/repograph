@@ -25,7 +25,7 @@ pub struct Usage {
 }
 
 pub struct RefIndex {
-    all: Vec<Ref>, // sorted by source, then source position
+    all: Vec<Ref>,
     by_target: BTreeMap<Arc<str>, TargetRefs>,
     pub(crate) scope: Arc<RefScope>,
 }
@@ -216,7 +216,6 @@ impl RefIndex {
                 }
             }
         }
-        // Formal sources first so temporary files do not bury them.
         inbound.sort_by_cached_key(|hit| {
             let r = hit.reference;
             let noise = repo.file(&r.from).is_some_and(|f| f.noise);

@@ -21,8 +21,6 @@ pub(super) fn indexed<'a>(repo: &'a Repo, path: &'a str) -> impl Iterator<Item =
         .iter()
         .filter_map(move |template| {
             let (prefix, suffix) = template.split_once("{path}")?;
-            // Compare against the virtual concatenation; listing the gallery must
-            // not construct a path string for every absent companion of every file.
             let pos = repo
                 .files
                 .binary_search_by(|f| {

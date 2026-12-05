@@ -1,4 +1,3 @@
-//! Content signatures shared by the hygiene scanner, raw file serving and thumbnailer.
 use std::{fs::File, io, os::unix::fs::FileExt};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +21,6 @@ pub enum Format {
     M4a,
 }
 impl Format {
-    /// Read at offset zero, leaving the stream position alone (including Range responses).
     pub fn probe(input: &File) -> io::Result<Option<Self>> {
         let mut buf = [0; 512];
         let n = loop {
@@ -74,7 +72,6 @@ impl Format {
         if b.get(4..8) == Some(b"ftyp")
             && let Some(major) = b.get(8..12)
         {
-            // The major brand may be a generic ISO-image brand; compatible brands only count inside this box.
             let len = u32::from_be_bytes(b[..4].try_into().unwrap()) as usize;
             let end = if len == 0 { b.len() } else { len.min(b.len()) };
             let compatible = b.get(16..end).unwrap_or_default();
@@ -123,7 +120,6 @@ impl Format {
                 }
             }
         }
-        // TGA has no universal leading magic: check required type, map flag, dimensions and pixel depth.
         if b.len() >= 18
             && matches!((b[1], b[2]), (0, 2 | 3 | 10 | 11) | (1, 1 | 9))
             && b[12..14] != [0, 0]
@@ -134,7 +130,6 @@ impl Format {
         }
         None
     }
-    /// Only the contract's unambiguous extension families are audited for mismatches.
     pub(crate) fn audited(ext: &str) -> Option<Self> {
         use Format::*;
         [Png, Jpeg, Webp, Gif, Glb, Mp4, Mov, Wav, Ogg]

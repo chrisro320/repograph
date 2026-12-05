@@ -207,8 +207,6 @@ fn folder_preview_distinguishes_subject_and_collection_folders_and_supports_crea
             .unwrap();
             let server = tokio::spawn(repograph_server::listen(l, app));
 
-            // The folder preview only lists free members. Start by reviewing the automatically
-            // collapsed set, then dismiss it to exercise the manual folder workflow below.
             let collapsed = send(addr, "GET", "/api/assets?sets=collapse&q=White_OWL", "", "").await.json();
             assert_eq!(collapsed["total"], 1);
             let stack = &collapsed["items"][0]["set"];
@@ -277,7 +275,6 @@ fn folder_preview_distinguishes_subject_and_collection_folders_and_supports_crea
             assert_eq!(created.status, 201);
             let id = created.json()["item"]["id"].as_str().unwrap().to_owned();
 
-            // Reusing the stale preview revision must fail with 409 instead of stealing grouped members.
             let stale = send(
                 addr,
                 "POST",
@@ -305,7 +302,6 @@ fn folder_preview_distinguishes_subject_and_collection_folders_and_supports_crea
             assert_eq!(sim_items.len(), 2);
             assert!(sim_items.iter().all(|it| it["source"] == "same_folder" && it["distance"].is_null()));
 
-            // One-step undo removes the created set and restores all 5 files as ungrouped.
             let undone = send(addr, "POST", "/api/undo", "", "").await;
             assert_eq!(undone.status, 200);
             assert_eq!(
@@ -435,7 +431,6 @@ async fn folder_proposals_follow_external_ownership_without_a_browser_or_reposit
     let temp = cat.with_extension("tmp");
     fs::write(&temp, disk.to_string()).unwrap();
     fs::rename(temp, &cat).unwrap();
-    // Only observe disk: discovery must not depend on GET /api/meta, gallery reads or a rescan.
     tokio::time::timeout(Duration::from_secs(6), async {
         loop {
             let disk: Value = serde_json::from_slice(&fs::read(&cat).unwrap()).unwrap();

@@ -24,7 +24,6 @@ pub struct AssetSet {
     pub roles: BTreeMap<String, SetRole>,
 }
 
-// These four values are shared by every member card without allocating a list per file.
 #[derive(Clone, Copy, Default)]
 pub struct MediaKinds(u8);
 impl MediaKinds {

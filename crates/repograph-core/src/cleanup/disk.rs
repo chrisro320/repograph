@@ -1,4 +1,3 @@
-//! Descriptor-relative, no-follow operations. A path validated during planning is not a write capability.
 use crate::{
     access::checked,
     config::Settings,

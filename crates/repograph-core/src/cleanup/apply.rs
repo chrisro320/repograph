@@ -63,7 +63,6 @@ fn prepare(
         return skip(SkipReason::Changed);
     }
     let sides = super::sidecars::on_disk(repo, &path)?;
-    // A new sidecar has not had its references/zone evaluated in this generation.
     if sides.iter().any(|(p, _, _)| repo.file(p).is_none()) {
         return skip(SkipReason::Changed);
     }
@@ -85,7 +84,6 @@ fn prepare(
         identities: ids,
     }))
 }
-/// The inventory and reference graph are rebuilt after taking the locks, never borrowed from the plan being confirmed.
 pub fn apply(
     root: &Path,
     settings: Settings,

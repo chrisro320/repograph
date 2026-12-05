@@ -48,8 +48,6 @@ fn timed_out() -> Fault {
     )
 }
 
-// Tool-controlled diagnostics may contain provider bodies, credentials or environment values.
-// Only recognized codes cross the HTTP boundary, never the diagnostic text, stdout or stderr.
 fn tool_failure(bytes: &[u8]) -> Fault {
     #[derive(Deserialize)]
     struct Failure<'a> {
@@ -184,7 +182,7 @@ impl Program {
         timeout(Duration::from_millis(self.timeout_ms), async {
             let send = async move {
                 stdin.write_all(input).await.map_err(|_| malformed())?;
-                Ok(()) // Closing the pipe signals the end of the single JSON document.
+                Ok(())
             };
             let receive = async {
                 let length = stdout

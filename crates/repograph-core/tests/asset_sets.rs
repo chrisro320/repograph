@@ -331,7 +331,7 @@ fn suggested_sets_matches_the_non_noise_queue_including_null_targets() {
     let counts = i.taxonomy(&c).counts;
     assert_eq!(counts.assets.suggested, 4);
     assert_eq!(counts.assets.needs_vision, 1);
-    assert_eq!(counts.assets.suggested_sets, 2); // null-category proposal and ungrouped visual
+    assert_eq!(counts.assets.suggested_sets, 2);
     assert_eq!(counts.assets.suggested_sets, queue(false));
     assert_eq!(queue(true), 3);
     let h = HygieneView::default();
@@ -559,14 +559,12 @@ fn untitled_leaf_subject_folder_groups_all_members_without_cross_folder_layer_pa
             .iter()
             .any(|c| c.contains("主體資料夾：UserSpace/pic/char/White_OWL"))
     );
-    // Layer 0.png in separate character folders must never pair solely by generic filename.
     for p in other_chars {
         assert!(
             !batch.items.iter().any(|g| g.paths.contains(&p)),
             "{p} should not be cross-folder paired by Layer 0"
         );
     }
-    // Collection folders and pure dated exports must not become whole-folder sets.
     assert!(
         !batch
             .items
@@ -599,7 +597,6 @@ fn subject_folder_outranks_internal_stem_subset_and_similar_surfaces_remaining_s
         "docs/art/portraits/portrait-gamma.png",
     ];
     let (_dir, i, s) = fixture(&paths);
-    // Crimson_Fox has 3/5 untitled plus 2 exact-stem sword files: folder (strength 4) must win over sword (strength 2).
     let batch = sets::candidates(&i.repo, &CatalogFile::default(), false, &Default::default());
     let fox = batch
         .items
@@ -608,7 +605,6 @@ fn subject_folder_outranks_internal_stem_subset_and_similar_surfaces_remaining_s
         .expect("crimson fox subject folder candidate");
     assert_eq!(fox.paths.len(), 5);
 
-    // If 3 White_OWL files are already proposed, similar() must still surface the other 2 as SameFolder.
     let mut proposed_owl = proposal(&paths[0..3], "art");
     proposed_owl["title"] = json!("White_OWL");
     let mut proposed_portraits = proposal(&paths[10..12], "art");
@@ -646,11 +642,9 @@ fn subject_folder_outranks_internal_stem_subset_and_similar_surfaces_remaining_s
     assert_eq!(sim_paths, vec![paths[3], paths[4]]);
     assert!(sim_owl.items.iter().all(|it| it.source == SimilarSource::SameFolder && it.distance.is_none()));
 
-    // Collection folder portraits/ must NOT auto-suggest unrelated portrait-gamma as SameFolder.
     let sim_portraits = sets::similar(&i, &h, &c, "rev-1", &Default::default(), &portraits_id, 24).unwrap();
     assert!(sim_portraits.items.is_empty());
 
-    // Folder preview distinguishes subject folders (preselect all) from collection folders (manual pick).
     let preview_owl = sets::folder_preview(&i, &h, &c, "rev-1", paths[3]).unwrap();
     assert_eq!(preview_owl.revision, "rev-1");
     assert_eq!(preview_owl.folder, "UserSpace/pic/char/White_OWL");
@@ -800,7 +794,6 @@ fn stacking_two_files_uses_only_a_shared_subject_folder_and_the_drop_targets_cat
     let (_, c, crane) = stack(paths[2], paths[3]);
     assert_eq!(c.sets[&crane].info.title, "crane.final");
     assert!(c.sets[&crane].info.category.is_none());
-    // In the single-file view the target might inherit its category from its former set.
     store.patch(None, |c| sets::patch(&index.repo, c, &crane, &input(json!({"category":"art"})))).unwrap();
     let (_, c, new) = stack(paths[0], paths[3]);
     assert_eq!(c.sets[&new].info.category.as_deref(), Some("art"));

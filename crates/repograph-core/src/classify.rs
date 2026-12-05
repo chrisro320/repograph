@@ -1,4 +1,3 @@
-//! Read-only work orders. Submission and human review share catalog transactions with HTTP.
 use crate::{
     api::*,
     index::Index,
@@ -124,7 +123,6 @@ pub fn pending<'a>(
         items,
     })
 }
-/// One inbound line is a hint, not the source: a minified or JSONL line can run to megabytes.
 const CLUE_CHARS: usize = 300;
 fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
     let mut inbound = Vec::new();

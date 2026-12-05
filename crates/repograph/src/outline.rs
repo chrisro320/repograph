@@ -51,7 +51,6 @@ fn render(out: &mut impl Write, dir: &CliDir<'_>, level: usize) -> io::Result<()
     for child in &dir.dirs {
         render(out, child, level + 1)?;
     }
-    // Pack short names on a line, wrapping long paths instead of one line per file.
     let mut width = 0;
     let child_indent = indent + 2;
     for file in &dir.listed_files {

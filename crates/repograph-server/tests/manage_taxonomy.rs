@@ -166,7 +166,6 @@ async fn move_confirms_a_proposal_and_clears_member_suggestions_not_file_categor
 #[tokio::test]
 async fn undo_restores_exact_bytes_and_refuses_an_external_config_or_catalog_write() {
     let f = Fixture::new().await;
-    // Automatic fingerprint backfill precedes (and is not part of) the first undoable edit.
     f.api("GET", "/api/catalog/planned", Value::Null, 200).await;
     let cat = fs::read(&f.catalog).unwrap();
     let create = json!({"label":"單體", "parent":null,"paths":["loose.png"]});

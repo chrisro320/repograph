@@ -121,8 +121,6 @@ pub(super) fn resolve(
     } else {
         raw
     };
-    // If punctuation was trimmed from the path (rather than its query/anchor),
-    // those literal trailing bytes also occur verbatim in the decoded path.
     let decoded = &decoded[..decoded.len() - base.len().saturating_sub(raw.len())];
     if mapping.is_some_and(|(r, _)| scheme(&r.prefix))
         && mapping.is_some_and(|(r, _)| {
@@ -133,8 +131,6 @@ pub(super) fn resolve(
     {
         return None;
     }
-    // Mentions are conservative plain path tokens, not arbitrary URL strings.
-    // Explicit references (links, attributes, configured patterns) accept URLs.
     let token = if mapping.is_some() && !raw.contains(['?', '#']) {
         decoded
     } else {
@@ -203,8 +199,6 @@ pub(super) fn resolve(
     } else {
         path
     };
-    // Multiple mappings for one prefix are alternatives in effective list order.
-    // Only slash-rooted paths also fall back to the repository root.
     if let Some((selected, _)) = mapping {
         let mut first_missing = None;
         let mut has_base = false;
@@ -241,8 +235,6 @@ pub(super) fn resolve(
             ));
         }
     }
-    // A slash prefix may consume more than "/". Put the prefix back for the
-    // repository-root fallback, retaining only the static part of a template.
     let rel = if rooted && mapped {
         decoded[..decoded.len() - unprefixed.len() + path.len()].trim_start_matches('/')
     } else {

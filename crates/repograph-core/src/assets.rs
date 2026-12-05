@@ -234,8 +234,6 @@ pub fn page<'a>(
     let mut rows = Vec::new();
     let owners = crate::sets::ownership(c);
     let orphan_sets = q.orphan_class.filter(|_| q.collapse).map(|class| {
-        // The cover need not be an orphan. Qualify sets on their matching
-        // members, then apply the normal collapsed filters and ordering.
         let files = AssetQuery {
             collapse: false,
             suggested: false,

@@ -1,4 +1,3 @@
-//! An unfinished manifest describes intended moves. Derive its recoverable contents from the pinned trash directory, never from the current worktree.
 use super::{
     disk::{self, Dir},
     plan::fingerprint,
@@ -38,8 +37,6 @@ pub(super) fn remaining(dir: &Dir, mut batch: TrashBatch) -> Result<TrashBatch> 
                 item.size += side.metadata()?.len();
                 item.sidecars.push(p);
             } else {
-                // Its primary was returned but this sidecar's path was reoccupied during rollback.
-                // Give it its own restore target and its own content fingerprint.
                 buf.resize(64 * 1024, 0);
                 let (sha, _, size) = fingerprint(&side, &mut buf)?;
                 batch.items.push(TrashItem {

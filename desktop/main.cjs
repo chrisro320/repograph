@@ -6,7 +6,6 @@ const { stopAllServers } = require('./server.cjs');
 const { switchProject } = require('./switch.cjs');
 
 if (process.env.WAYLAND_DISPLAY) app.commandLine.appendSwitch('ozone-platform', 'wayland');
-// Development-only CDP for the packaged app. Never open a debugging port by default.
 if (process.env.REPOGRAPH_DESKTOP_DEVTOOLS === '1') {
   app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
   app.commandLine.appendSwitch('remote-debugging-port', '0');
@@ -25,7 +24,6 @@ function run() {
   let win, active, picker, openingPage, opening, offline, launcherError;
   let quitting = false, drained = false;
 
-  // Serialize opens, but never queue cancellation behind the work being cancelled.
   let navigation = app.whenReady().then(async () => {
     if (quitting) return;
     win = new BaseWindow({

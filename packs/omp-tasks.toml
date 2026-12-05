@@ -21,7 +21,6 @@ manifest = "TASK.md"
 title = "frontmatter:title"
 status = "frontmatter:status"
 
-# 位置比主檔裡保留的舊狀態優先；畫面會先列下面三個狀態組，最後列結案。
 [[units.groups]]
 id = "archived"
 label = "結案"

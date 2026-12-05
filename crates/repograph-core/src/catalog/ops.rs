@@ -60,8 +60,6 @@ fn set_asset_status(
             "planned status is reserved for planned items",
         ));
     }
-    // Legacy non-approved statuses have no stamp to revoke. Merely repeating one
-    // on the same content is still a no-op; its next actual edit will stamp it.
     let changed = other_change
         || m.status != EffectiveStatus::Status(status)
         || m.sha256 != Some(hash)
@@ -81,7 +79,6 @@ impl CatalogFile {
         rules: &ScanRules,
         status: Option<AssetStatus>,
     ) -> Result<CatalogListing<'_>> {
-        // The listing is a read-only projection of this loaded catalog, never written back.
         for (path, m) in &mut self.assets {
             if (m.status == EffectiveStatus::Status(AssetStatus::Approved)
                 && m.status_sha256.is_some())

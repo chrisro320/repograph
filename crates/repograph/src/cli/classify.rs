@@ -18,13 +18,11 @@ use std::{
 };
 #[derive(Subcommand)]
 pub(super) enum Action {
-    /// Claim work orders with a content sha256 for each path. Use --json for the evidence.
     Pending {
         #[arg(default_value = ".")]
         path: PathBuf,
         #[arg(long)]
         scope: Scope,
-        /// Narrow to these zone roles (default: all roles, including unzoned files).
         #[arg(long, value_delimiter = ',')]
         roles: Vec<ZoneRole>,
         #[arg(long, default_value_t = 40)]
@@ -34,11 +32,6 @@ pub(super) enum Action {
         #[arg(long)]
         json: bool,
     },
-    /// Submit JSON on stdin with each path's original work-order sha256, reason and confidence.
-    ///
-    /// Changed files are not written: claim the paths in `requeued` again and judge the new
-    /// contents. Invalid items (including missing sha256) appear in `rejected`.
-    /// Other valid items in the batch are written. Exit 2 when nothing was written.
     Submit {
         #[arg(default_value = ".")]
         path: PathBuf,

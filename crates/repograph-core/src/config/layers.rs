@@ -1,4 +1,3 @@
-//! Merge on the declaration representation: omitted and explicitly empty lists differ.
 use super::{Config, PackInfo, files::Files, packs, schema::check_glob_budget};
 use anyhow::{Context, Result, ensure};
 use indexmap::{IndexMap, IndexSet};
@@ -70,7 +69,6 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
             let project_len = entries.len();
             for (id, item) in inherited().flat_map(entries_by_id) {
                 let entry = entries.entry(id);
-                // Packs can replace earlier packs, but not the leading project entries.
                 if entry.index() >= project_len {
                     entry.insert_entry(item);
                 }
@@ -96,7 +94,6 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
     }
 }
 fn layer(table: Table, path: &Path) -> Result<Value> {
-    // Validate declarations before merging: an override must not mask an invalid pack.
     ensure!(
         !["tools", "judge", "command"]
             .iter()
@@ -110,7 +107,6 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
     })?;
     c.validate_layer()?;
     let mut table = table;
-    // Ignore unknown keys entirely (also when two layers assign incompatible types to one).
     table.retain(|k, _| {
         matches!(
             k,

@@ -1,4 +1,3 @@
-//! Project-owned asset taxonomy edits and the catalog references that move with them.
 pub mod rehome;
 use crate::{
     api::*,
@@ -148,7 +147,6 @@ impl Migration<'_> {
                 changed = true;
             }
         }
-        // A proposed set's category IS its pending suggestion.
         for set in c.sets.values_mut() {
             if self.category(&mut set.info.category) {
                 set.info.updated_at.clone_from(&now);
@@ -181,7 +179,6 @@ fn set(row: &mut Item, key: &str, s: &str) {
     }
 }
 
-/// Move owned TOML rows, retaining each table/key/value's decoration and the outer inline array if present.
 fn rows<T>(
     table: &mut dyn TableLike,
     key: &str,
@@ -225,7 +222,6 @@ fn place(rows: &mut Vec<Item>, parent: Option<&str>, mut moved: Vec<Item>) {
                 .rposition(|r| field(r, "id").is_some_and(|id| below(id, p)))
         })
         .map_or(rows.len(), |n| n + 1);
-    // toml_edit serializes headers by original document position, not just array index.
     let pos = at
         .checked_sub(1)
         .and_then(|n| rows[n].as_table()?.position())

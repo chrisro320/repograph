@@ -39,7 +39,6 @@ async fn external_replacement_and_http_write_publish_distinct_catalog_versions_w
         assert_eq!(meta["catalog_revision"], added.json()["revision"]);
         assert_eq!(meta["scan"]["version"], initial["scan"]["version"]);
     }
-    // Replace the live inode, not just a missing catalog. Reinstalling identical bytes is not another edit.
     for _ in 0..2 {
         replace_externally();
         let meta = get("/api/meta").await;

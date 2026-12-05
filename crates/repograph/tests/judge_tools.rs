@@ -1,4 +1,3 @@
-// Exercise the real server in its own HOME: never set global environment or touch the user's registry.
 #[path = "../../repograph-server/tests/common/mod.rs"]
 mod common;
 use common::send;
@@ -99,7 +98,7 @@ esac
     )
     .unwrap();
     let entry = format!("[tools.local]\npath={:?}\n", tool);
-    fs::write(repo.join("tools.toml"), &entry).unwrap(); // Incorrect location: never a registry.
+    fs::write(repo.join("tools.toml"), &entry).unwrap();
     let server = Server::start(home, &repo, false);
     assert_eq!(
         server.request("GET", "/api/tools", "", 200).await,

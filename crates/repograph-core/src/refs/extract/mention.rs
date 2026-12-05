@@ -1,6 +1,5 @@
 use super::*;
 use crate::refs::resolve::scheme;
-// Skip entire URI tokens before looking for path tokens, never their slash-containing suffixes.
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r#"(?:[a-zA-Z][a-zA-Z0-9+.\-]*://|(?i:mailto|data):)[^\s<>"'`]+|[\pL\pM\pN_./%~@+\-]+(?:[?#][\pL\pM\pN_./%~@+?=&\-]*)?"#,
@@ -46,8 +45,6 @@ pub(super) fn collect(text: &str, hits: &mut Vec<Hit>, masks: Vec<Range<usize>>)
             hits.push(h);
         }
     }
-    // Quoted tokens are atomic; don't index a URL substring or split a filename
-    // containing punctuation (e.g. `assets/button(2).png`) into fake mentions.
     masks.extend(
         hits.iter()
             .filter(|h| h.kind == RefKind::Mention)

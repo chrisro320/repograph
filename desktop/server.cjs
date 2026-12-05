@@ -1,7 +1,6 @@
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 
-// Includes candidates still starting and retired servers still shutting down.
 const children = new Set();
 
 async function startServer(binary, target, cancellation) {
@@ -11,7 +10,6 @@ async function startServer(binary, target, cancellation) {
   if (target.catalog) args.push('--catalog', target.catalog);
   if (target.read_only) args.push('--read-only');
   if (target.judge) args.push('--judge', target.judge);
-  // The CLI binds port 0 itself, then prints the actual URL. Never probe and release a port.
   const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   let diagnostic = '';
   child.on('error', err => { diagnostic = err.message; });
@@ -50,10 +48,8 @@ async function startServer(binary, target, cancellation) {
       return response;
     };
     const meta = await (await get('/api/meta', '無法讀取專案資訊')).json();
-    // Unlike /api/meta, this read waits for a published index AND parses the catalog,
-    // even in read-only mode. A ready scan alone does not establish that the catalog is usable.
     const catalog = await get('/api/catalog/planned', '無法載入專案索引或清冊');
-    await catalog.body.cancel(); // The server has already built the response; we don't need the list.
+    await catalog.body.cancel();
     return { origin, name: meta.project_name, closed, stop, get alive() { return child.exitCode === null && child.signalCode === null; } };
   } catch (err) {
     await stop();

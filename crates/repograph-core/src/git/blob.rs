@@ -30,7 +30,6 @@ pub(super) fn object(root: &Path, id: &str, p: &str) -> Result<Option<String>> {
 pub fn blob(root: &Path, rev: &str, p: &str) -> Result<(File, String)> {
     let commit = commit_id(root, rev)?;
     let oid = object(root, &commit, p)?.ok_or_else(|| missing(p))?;
-    // An anonymous seekable spool gives ranges and backpressure without keeping a large historical video in RAM.
     let mut file = tempfile::tempfile()?;
     let out = git_cmd(root, &["cat-file", "blob", &oid])?
         .stdout(Stdio::from(file.try_clone()?))

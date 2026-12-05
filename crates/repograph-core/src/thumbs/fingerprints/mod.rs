@@ -126,7 +126,6 @@ impl State {
             .and_then(|f| serde_json::from_reader(BufReader::new(f)).ok())
             .unwrap_or_default();
         let old_len = cached.len();
-        // Publish all warm hits before a single large miss gets to occupy the decoder.
         cached.retain(|p, entry| {
             let Some(f) = repo.file(p) else { return false };
             let current = (f.mtime, f.size) == (entry.mtime, entry.size)

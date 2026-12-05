@@ -10,7 +10,7 @@ function stat(file) {
 function normalizeTarget({ root, config, catalog, read_only = false, judge }, cwd = process.cwd()) {
   function absolute(file) {
     const full = path.resolve(cwd, file);
-    try { return fs.realpathSync(full); } catch { return full; } // May be on an offline disk.
+    try { return fs.realpathSync(full); } catch { return full; }
   }
   if (typeof root !== 'string' || !root.trim()) throw new Error('請先選擇專案資料夾。');
   return {
@@ -119,7 +119,6 @@ class ProjectStore {
   find(id) { return this.state.recent.find(p => p.id === id); }
   last() { return this.find(this.state.last_project_id) ?? this.state.recent[0]; }
 
-  // A candidate isn't recorded (including relocation) until its page has loaded.
   profile(target, name, relocated, hash) {
     const same = this.state.recent.find(p => p.root === target.root && p.config === target.config &&
       p.catalog === target.catalog && p.read_only === target.read_only && p.judge === target.judge);

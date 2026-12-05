@@ -13,7 +13,6 @@ pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &m
     if photos.len() < 2 {
         return;
     }
-    // At distance <= 3, at least one of four disjoint 16-bit bands must be identical.
     let bands: [HashMap<u16, Vec<usize>>; 4] = std::array::from_fn(|b| {
         let mut table = HashMap::<_, Vec<_>>::new();
         for (n, &(_, fp)) in photos.iter().enumerate() {
@@ -45,7 +44,6 @@ pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &m
                 if fp.distance(other) > 3 {
                     continue;
                 }
-                // Consider the whole neighborhood, not just unclaimed photos: never slice a common template into batches.
                 if n < seed || claimed[n] || near.len() == MAX_GROUP
                     || near.iter().any(|&(_, p)| p.distance(other) > 3)
                 {

@@ -4,7 +4,6 @@ use regex::bytes::{Regex, RegexBuilder};
 use std::{collections::BTreeMap, sync::Arc};
 use toml::{Table, Value};
 
-/// Check both individual layers and their merge, before compiling any of their globs.
 pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
     const MAX_GLOBS: usize = 1024;
     const MAX_BYTES: usize = 4096;
@@ -70,7 +69,6 @@ impl<'de> Deserialize<'de> for PathGlob {
             .literal_separator(true)
             .build()
             .map_err(serde::de::Error::custom)?;
-        // Glob::compile_matcher panics on regex compiler limits.
         let matcher = RegexBuilder::new(glob.regex())
             .dot_matches_new_line(true)
             .build()
@@ -224,7 +222,6 @@ pub struct Group {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct UnitEntryRule {
-    /// Repository-relative parent directory. The unit keeps its directory name.
     pub move_to: Option<String>,
     pub set_status: Option<String>,
     pub set_checkbox: Option<UnitCheckbox>,

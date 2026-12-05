@@ -7,8 +7,6 @@ detect = ["project.godot"]
 [references]
 extensions = ["gd", "tscn", "tres"]
 
-# No `extensions`: scans every references.extensions entry, as the former built-in extractor did.
-# Quoted forms may contain spaces; the first participating group is the target.
 [[references.patterns]]
 id = "res"
 label = "res:// 引用"

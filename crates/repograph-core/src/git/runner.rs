@@ -1,4 +1,3 @@
-//! Build only read-only Git invocations. All options are supplied by core; request paths are separate arguments after --.
 use crate::error::{DomainError, invalid, missing};
 use anyhow::{Context, Result, bail};
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path, process::Command};
@@ -44,7 +43,6 @@ pub fn available(root: &Path) -> Result<bool> {
         .output()
         .context("launch git")?;
     if r.status.success() {
-        // Git prints the OS path followed by one delimiter; whitespace/newlines may belong to the path.
         let path = r
             .stdout
             .strip_suffix(b"\n")

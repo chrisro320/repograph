@@ -113,8 +113,6 @@ impl<'a> Branch<'a> {
                 .into_values()
                 .map(|d| d.finish(repo, zone, depth - 1, include_noise))
                 .collect();
-            // A directory may also contain hundreds of non-code inputs. Surface its
-            // readable entry points before consuming the listing budget on data files.
             self.direct.sort_by_key(|f| match f.kind {
                 FileKind::Doc => 0,
                 FileKind::Code => 1,

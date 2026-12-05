@@ -113,7 +113,6 @@ pub fn router(
 }
 pub async fn listen(listener: tokio::net::TcpListener, router: Router) -> std::io::Result<()> {
     use axum::serve::ListenerExt;
-    // Headers and streamed file bytes may be separate writes. Avoid a delayed ACK per small thumbnail on reused loopback connections.
     let listener = listener.tap_io(|socket| {
         if let Err(e) = socket.set_nodelay(true) {
             eprintln!("repograph: TCP_NODELAY: {e}");

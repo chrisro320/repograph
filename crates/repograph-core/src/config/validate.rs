@@ -165,8 +165,6 @@ impl Config {
                 }
             }
             if needs_order {
-                // A project override may put a child before its pack-only parent. Stable
-                // depth order restores parent-first traversal without reordering siblings.
                 nodes.sort_by_cached_key(|n| n.id.bytes().filter(|&b| b == b'/').count());
             }
         }

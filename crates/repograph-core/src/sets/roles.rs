@@ -99,7 +99,6 @@ pub(crate) fn role(set: &AssetSet, path: &str, kind: FileKind) -> SetRole {
         FileKind::Audio => Audio,
         _ => {
             let stem = path.rsplit_once('.').map_or(path, |(p, _)| p);
-            // Specific descriptions (a wireframe render, for example) beat a generic render token.
             stem.rsplit('/')
                 .find_map(|component| words(component).filter_map(role_word).min())
                 .map(|i| ROLE_WORDS[i].0)

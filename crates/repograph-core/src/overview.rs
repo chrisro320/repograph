@@ -168,7 +168,6 @@ impl<'a> CoverCandidate<'a> {
     }
 }
 
-/// Select a bounded shortlist of candidate covers across top active visual zones for background pixel scoring.
 pub(crate) fn cover_shortlist(repo: &Repo) -> Vec<&FileEntry> {
     const MAX_ZONES: usize = 6;
     const PER_ZONE: usize = 5;
@@ -224,8 +223,6 @@ fn ephemeral_hotspots(repo: &Repo) -> Vec<SizeEntry> {
     }
 
     let cfg = &repo.settings.config;
-    // Accumulate only ephemeral-owned files, stopping at any non-ephemeral ancestor directory
-    // so mixed-role subtrees never inflate or double-count ephemeral totals.
     let mut totals: BTreeMap<&str, (u64, usize, &str)> = BTreeMap::new();
     for f in &repo.files {
         if repo
@@ -248,7 +245,6 @@ fn ephemeral_hotspots(repo: &Repo) -> Vec<SizeEntry> {
     }
 
     let mut dirs: HashMap<&str, Hotspot<'_>> = HashMap::with_capacity(totals.len());
-    // BTreeMap visits ancestors before descendants.
     for (path, (bytes, files, zone)) in totals {
         if files == 0 || bytes == 0 {
             continue;
@@ -405,7 +401,6 @@ pub fn build<'a>(
             dup_group_by_path.insert(p.as_ref(), gid);
         }
     }
-    // Active visual zones choose first so hidden/ephemeral zones cannot steal their covers.
     let mut zone_order: Vec<usize> = (0..zones.len()).collect();
     zone_order.sort_by(|&a, &b| {
         let active_vis = |z: &ZoneSummary<'_>| {
@@ -426,7 +421,6 @@ pub fn build<'a>(
             continue;
         }
         let hard = |t: CoverTier| (t.0, t.1, t.2, t.3, t.4, t.5, t.6, t.7);
-        // Pick the best hard tier among non-undecodable candidates so a known corrupt file never wins.
         let best_hard = pool
             .iter()
             .filter(|c| visual_scores.get(c.file.path.as_ref()) != Some(&CoverScore::Undecodable))
@@ -466,7 +460,6 @@ pub fn build<'a>(
                 let Some(prev) = used_by_sig.get(&sig) else {
                     return true;
                 };
-                // Only hash on exact (size, width, height) collision to verify identical content.
                 let Some(hash) = repo.hash(cand.file) else {
                     return true;
                 };

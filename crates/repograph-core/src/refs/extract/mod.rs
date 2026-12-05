@@ -88,7 +88,6 @@ pub(super) fn extract(
     {
         imports::collect(text, false, &mut hits);
     }
-    // Prefer a link/attribute/import over a pattern matching the same token.
     let explicit = if repo.settings.config.references.patterns.is_empty() {
         Vec::new()
     } else {

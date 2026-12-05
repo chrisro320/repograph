@@ -263,7 +263,6 @@ fn changed_content_revokes_only_approval_and_suggestions_until_reviewed_again() 
         submit(&old, &mut c, p);
         fs::write(root.join(p), "different content").unwrap();
     }
-    // Even before the watcher publishes a new generation, acceptance checks the live bytes.
     let (rev, ()) = store
         .update(None, |disk| {
             *disk = c;

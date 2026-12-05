@@ -156,7 +156,6 @@ async fn background_reattach_stays_recovering_until_outage_edits_are_published()
     app.start_scan(None);
     app.index().await.unwrap();
     let before = meta_json(&app).await;
-    // Hold publication, not the walk or the watcher, to observe the reconciliation boundary.
     let gate = app.0.taxonomy_gate.write().await;
     std::fs::write(dir.path().join("during-outage.md"), "# During the outage").unwrap();
     platform.available.store(true, Ordering::Relaxed);
@@ -186,7 +185,6 @@ async fn native_callback_error_scans_even_if_reattachment_fails() {
     let initial = platform.attached.lock().unwrap().upgrade().unwrap();
     platform.available.store(false, Ordering::Relaxed);
     std::fs::write(dir.path().join("lost.md"), "# Missed notification").unwrap();
-    // OS callbacks do not run inside the Tokio runtime.
     std::thread::spawn(move || initial.0.receive(Err(notify::Error::watch_not_found()))).join().unwrap();
     let interrupted = app.phase();
     assert_eq!(interrupted.watch.state, WatchState::Recovering);
@@ -294,7 +292,6 @@ async fn successful_reconciliation_remains_active_even_if_followup_scan_fails() 
     drop(gate);
     let restored = phase_when(&app, |p| p.watch.state == WatchState::Active).await;
     assert!(restored.last_succeeded >= 2);
-    // A subsequent config syntax error must fail the scan without marking the healthy watcher paused.
     std::fs::write(dir.path().join("repograph.toml"), "[[").unwrap();
     app.start_scan(None);
     let broken = phase_when(&app, |p| p.status.state == JobState::Error).await;

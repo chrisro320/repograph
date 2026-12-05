@@ -27,7 +27,6 @@ impl ContentHash {
         Self(Sha256::digest(bytes).into())
     }
 
-    /// Mutations check the live file, even in the debounce window before the next scan.
     pub(crate) fn live(
         root: &Path,
         rules: &ScanRules,

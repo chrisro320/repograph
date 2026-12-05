@@ -25,8 +25,6 @@ pub(super) fn duplicates(
     done: &AtomicUsize,
     cancelled: &AtomicBool,
 ) -> Result<Vec<DuplicateGroup>> {
-    // Size-singletons were removed without opening them. Stream each remaining file
-    // once; common copies on this target are real matches, not prefix collisions.
     let hashes: Result<Vec<_>> = candidates
         .par_iter()
         .map(|f| {
@@ -48,7 +46,7 @@ pub(super) fn duplicates(
             hash: hex::encode(hash.0),
             size,
             wasted: size * (fs.len() - 1) as u64,
-            paths: fs.into_iter().map(|f| f.path.clone()).collect(), // inventory order is lexical
+            paths: fs.into_iter().map(|f| f.path.clone()).collect(),
         })
         .collect();
     duplicates.sort_unstable_by(|a, b| {

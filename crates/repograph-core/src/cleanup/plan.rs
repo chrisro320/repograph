@@ -54,7 +54,6 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
                 .chain(super::sidecars::indexed(repo, &f.path).map(|s| s.path.as_ref()))
         })
         .collect();
-    // Only hash peers with a basket size. This also works during initial/background hygiene and never trusts an old duplicate group.
     let hashes: Vec<_> = repo
         .files
         .par_iter()
@@ -82,7 +81,6 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
             let path = f.path.as_ref();
             let copies = by_hash.entry(hash).or_default();
             copies.paths.push(path);
-            // A basket item's sidecars leave with it; they are not surviving copies either.
             if !moving.contains(path) {
                 copies.outside_basket += 1;
             }

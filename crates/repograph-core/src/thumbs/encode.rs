@@ -29,7 +29,6 @@ pub(crate) fn raster_image(
     format: Option<Format>,
 ) -> std::result::Result<DynamicImage, image::ImageError> {
     let reader = image::ImageReader::new(BufReader::new(input));
-    // TGA has no universal magic; media::Format checks its required header fields.
     let mut reader = if format == Some(Format::Tga) {
         image::ImageReader::with_format(reader.into_inner(), image::ImageFormat::Tga)
     } else {

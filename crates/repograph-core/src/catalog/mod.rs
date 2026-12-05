@@ -7,7 +7,6 @@ pub use ops::fulfilled;
 pub use store::{CatalogClock, CatalogStore, UndoHistory};
 pub(crate) use store::backup_path;
 
-/// Distinguishes accepting a patch from modifying the on-disk catalog.
 pub struct Edit<T> {
     pub(crate) item: T,
     pub(crate) changed: bool,

@@ -11,7 +11,6 @@ use std::time::SystemTime;
 
 const FOLDER_RULE: &str = "rule:subject-folder";
 
-/// Grouping is a decision about the members, not about an image revision, title or category.
 fn membership_key<'a>(ordered_paths: impl Iterator<Item = &'a str>) -> String {
     let mut digest = Sha256::new();
     for path in ordered_paths {
@@ -28,23 +27,18 @@ pub(super) fn remember_dissolution(c: &mut CatalogFile, mut set: AssetSet) {
     }
 }
 
-/// Run against the locked catalog: both confirmed and proposed ownership precede discovery.
-/// No image-similarity pass is involved, so it cannot promote or extend a structural candidate.
 pub fn propose_folders(index: &Index, c: &mut CatalogFile) -> Result<Edit<()>> {
     let (files, groups) = structural(&index.repo, c, false, true);
     let mut changed = false;
     let mut now = None;
     for group in groups {
         let folder = group.folder.expect("folder candidate");
-        // Structural paths are unique and sorted by file ordinal (repository path order).
         let members = || group.paths.iter().map(|&n| files[n]);
         if !c.dismissed_folder_sets.is_empty()
             && c.dismissed_folder_sets.contains(&membership_key(members().map(|f| f.path.as_ref())))
         {
             continue;
         }
-        // Do not write a partial group if a member disappeared during the scan. Hashes are
-        // cached on the index; storing them with the new members also enables move carry-over.
         if members().any(|f| index.repo.hash(f).is_none()) {
             continue;
         }

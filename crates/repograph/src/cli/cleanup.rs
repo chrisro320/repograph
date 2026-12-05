@@ -16,14 +16,12 @@ use std::{
 };
 #[derive(Subcommand)]
 pub(super) enum CleanupCommand {
-    /// Inspect the basket without moving files.
     Plan {
         #[arg(default_value = ".")]
         path: PathBuf,
         #[arg(long)]
         json: bool,
     },
-    /// Move confirmed unprotected files to the repository trash; without --yes, dry run only.
     Apply {
         #[arg(default_value = ".")]
         path: PathBuf,
@@ -43,14 +41,12 @@ pub(super) enum TrashCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Restore [PATH] BATCH-ID [FILE…]. Existing files are never overwritten.
     Restore {
         #[arg(num_args=1..,value_name="[PATH] BATCH-ID [FILE…]")]
         args: Vec<String>,
         #[arg(long)]
         json: bool,
     },
-    /// Permanently remove [PATH] BATCH-ID, only with a matching --confirm.
     Purge {
         #[arg(num_args=1..=2,value_name="[PATH] BATCH-ID")]
         args: Vec<String>,

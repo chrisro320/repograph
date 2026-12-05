@@ -133,7 +133,6 @@ impl CatalogStore {
                 v2: false,
             });
         };
-        // The version check precedes payload decoding, even for incompatible old entries.
         #[derive(serde::Deserialize)]
         struct Version {
             version: u64,
@@ -183,7 +182,6 @@ impl CatalogStore {
             Err(e) => Err(e),
         }
     }
-    /// Hold the same catalog-directory lock as update() while a filesystem transaction checks the basket and appends its audit entry. The catalog is never rewritten.
     pub fn with_locked_catalog<T>(
         &self,
         work: impl FnOnce(&CatalogFile, &File) -> Result<T>,
@@ -208,7 +206,6 @@ impl CatalogStore {
         })
         .map(|(revision, _, item)| (revision, item))
     }
-    /// An unchanged proposal returns the exact on-disk revision, without serializing or replacing anything.
     pub fn patch<T>(
         &self,
         expected: Option<&str>,
@@ -217,7 +214,6 @@ impl CatalogStore {
         self.patch_snapshot(expected, apply)
             .map(|(revision, _, item)| (revision, item))
     }
-    /// Return the exact committed snapshot when a response needs more than the edited record.
     pub fn patch_snapshot<T>(
         &self,
         expected: Option<&str>,
@@ -226,8 +222,6 @@ impl CatalogStore {
         let dir = match self.parent(false) {
             Ok(dir) => dir,
             Err(e) if absent(&e) => {
-                // No directory to lock. An empty/rejected batch must not create one.
-                // Any actual write is re-evaluated against the locked catalog below.
                 check_revision(expected, "empty")?;
                 let mut catalog = CatalogFile::default();
                 let edit = apply(&mut catalog)?;
@@ -240,7 +234,6 @@ impl CatalogStore {
         };
         self.transact(dir, expected, |c, _| Ok((apply(c)?, None)))
     }
-    /// Apply a project text edit and its catalog migration in one journaled transaction.
     pub fn edit_project<T>(
         &self,
         expected: Option<&str>,
@@ -382,7 +375,6 @@ impl CatalogStore {
             if replace {
                 renameat(dir, &name, dir, filename).map_err(io)?;
             } else {
-                // Publish a fully synced backup without ever replacing an existing one.
                 match linkat(dir, &name, dir, filename, AtFlags::empty()) {
                     Ok(()) => (),
                     Err(rustix::io::Errno::EXIST) => {

@@ -1,7 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (process.isMainFrame) {
-  // This synchronous snapshot is taken once per document, before the web app reads localStorage.
   const bootstrap = ipcRenderer.sendSync('desktop:bootstrap');
   if (bootstrap?.launcher) {
     contextBridge.exposeInMainWorld('repographLauncher', {
@@ -23,8 +22,6 @@ if (process.isMainFrame) {
       refresh: () => ipcRenderer.invoke('project:views:read'),
       mutate: op => ipcRenderer.invoke('project:views:mutate', op),
     });
-    // The isolated world's Storage prototype is not the one React uses. Install only the
-    // preference mirror in the page world; do not expose IPC, paths or launcher commands.
     contextBridge.executeInMainWorld({ args: [bootstrap.prefs], func: (prefs) => {
       const managed = key => typeof key === 'string' && key.startsWith('repograph.') &&
         !key.startsWith('repograph.views.v1:') && key !== 'repograph.mockReadOnly';

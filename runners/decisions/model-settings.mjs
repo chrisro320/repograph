@@ -77,7 +77,6 @@ function snapshot(file, text) {
   const all = doc.providers.map((row, i) => provider(row, i, file));
   const order = doc.model_order === undefined ? unique(all.map(p => p.id)) : doc.model_order;
   if (!validOrder(order) || !order.every(id => all.some(p => p.id === id))) throw new Error('model_order 必須是 providers 中不重複的有序模型清單');
-  // Files predating model_order retain their exact routing, including repeated credentials for a model.
   const active = doc.model_order === undefined ? all : order.flatMap(id => all.filter(p => p.id === id));
   return { file, text, doc, order, active };
 }
@@ -94,7 +93,6 @@ export function publicConfig({ order, active: [primary] }) {
   return { model_order: order, key_status: apiKey(primary.keyFile, primary.keyEnv, primary.barePrefix) ? 'configured' : 'missing' };
 }
 
-// The registry and application never know these provider-specific endpoints, prices or credential settings.
 function localCatalog({ doc }) {
   const entries = new Map();
   function add(config, note) {
@@ -117,7 +115,6 @@ function freePricing(pricing) {
   return zero(pricing?.prompt) && zero(pricing?.completion) && Object.values(pricing).every(zero);
 }
 async function discover(settings, entries) {
-  // Only query a configured catalog. No key, image, path or repository information is needed.
   const template = settings.doc.providers.find(p => p.api === 'openrouter');
   if (!template) return 'complete';
   const url = decisionUrl(template.base ?? APIS.openrouter.base, 'base', APIS.openrouter.endpoint);
@@ -161,7 +158,7 @@ export async function saveOrder(settings, input) {
   const providers = settings.doc.providers.concat(model_order.filter(id => !known.has(id)).map(id => entries.get(id).config));
   const json = value => `${JSON.stringify(value, null, 2)}\n`;
   const text = json({ ...settings.doc, providers, model_order });
-  const response = publicConfig(snapshot(settings.file, text)); // Verify the result before touching the current file.
+  const response = publicConfig(snapshot(settings.file, text));
   const dir = dirname(settings.file);
   let tmp;
   try {

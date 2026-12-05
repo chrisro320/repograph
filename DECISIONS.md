@@ -56,6 +56,10 @@
 - 決定：Rust 拆成 Cargo workspace：`repograph-core`（設定、掃描、引用、健檢、清冊、Git、縮圖；不碰 HTTP／CLI）、`repograph-server`（路由與安全層）、`repograph`（CLI 執行檔），依賴只能往下；前端分 `app`／`routes`／`api`／`design`／`shared`／`features/*`，沒有人能匯入 `app`，功能之間只靠 `routes` 網址導覽與 `shared` 元件，只有 `api` 知道端點，由 lint 涵蓋所有匯入形式強制。細則見 `contract/API.md` 的 Module boundaries。
 - 否決：單一 crate 靠慣例分模組、前端全域樣式與視圖互相 import。理由：使用者要求低耦合以利長期維護，邊界交給編譯器與 lint 守，而不是靠人記得。
 
+## 程式註解
+- 決定：所有程式碼和設定檔都不寫註解，包括 Rust、TypeScript、JavaScript、CSS、HTML、TOML、Python、Shell，文件註解也不例外。意圖要靠命名、型別和結構表達。網頁端由 lint 規則 `repograph/no-comments` 強制。
+- 否決：用註解解釋程式。理由：過去由模型寫的註解常常誤導、內容粗糙，程式改了註解也不會跟著更新。
+
 ## 資料契約
 - 決定：`repograph.toml`（project、`use` 啟用的套件、zones、scan、references 樣式與根路徑、cleanup 附屬檔、review 欄位、taxonomy 類別樹與規則、units）定義規範；套件是同格式的設定片段。`.repograph/catalog.json`（v2）記錄待生需求、既有素材的狀態／類別／標籤／備註／溯源／自訂欄位、文件的類別與成熟度，以及待確認的 Agent 建議，以 repo 相對路徑為 key，可 git diff。細則見 `contract/API.md`。
 - 理由：人與 Agent 讀同一份結構化來源，避免兩套清冊。

@@ -32,7 +32,6 @@ function testImage(file) {
   } catch { throw new ToolError('invalid_image'); }
 }
 export async function toolCommand(command, args, testConnection) {
-  // Only these fixed error codes may leave the tool. Never log raw provider responses, argv, stdin, env or JSON parse errors.
   try {
     const verb = command === 'config' ? args.shift() : undefined;
     let values;

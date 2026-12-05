@@ -2,11 +2,8 @@ use super::disk::Entry;
 use crate::{error::DomainError, identity::Identity};
 use anyhow::{Context, Result, ensure};
 use std::{collections::HashMap, os::unix::fs::MetadataExt};
-/// Keeps pinned source and destination directories for reverse-order rollback. Never overwrite fresh user data.
 pub(super) struct Moves {
     done: Vec<(Entry, Entry)>,
-    // Renaming one hard link advances the inode ctime of its other selected names.
-    // Accept only the exact version left by our last rename of that inode.
     hardlinks: HashMap<(u64, u64), (Identity, Identity)>,
 }
 impl Moves {

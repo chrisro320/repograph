@@ -13,8 +13,6 @@ pub(super) fn git_states(root: &Path) -> anyhow::Result<Option<HashMap<String, G
         argv.push("--");
         command(root, &argv)
     }
-    // Ignored worktrees can be enormous. Ask for tracked and non-ignored others;
-    // git's complement of those sets is ignored, without walking ignored builds twice.
     let (tracked, others) = rayon::join(
         || list(root, &["--cached"]),
         || list(root, &["--others", "--exclude-standard"]),

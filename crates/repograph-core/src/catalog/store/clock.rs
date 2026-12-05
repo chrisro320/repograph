@@ -16,8 +16,6 @@ impl From<&Metadata> for Stamp {
     }
 }
 
-/// Samples the actual catalog, including atomic replacements and a previously missing parent.
-/// Unchanged polls only stat the opened file; the revision matches read/write receipts.
 #[derive(Default)]
 pub struct CatalogClock {
     stamp: Option<Stamp>,

@@ -26,8 +26,6 @@ async fn wait_scan(addr: SocketAddr, version: u64, state: &str) {
 
 #[tokio::test]
 async fn watcher_publishes_complete_snapshots_and_coalesces_edits_during_the_walk() {
-    // This integration binary owns its Rayon pool. Park only the walk, not the HTTP runtime,
-    // instead of racing a tiny repo or depending on a slow machine to see a running scan.
     rayon::ThreadPoolBuilder::new().num_threads(1).build_global().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

@@ -19,8 +19,6 @@ struct Step {
     unit: Option<Box<crate::units::MovedUnit>>,
 }
 
-/// One journal per running server. All accesses to its steps take the catalog-directory lock first.
-/// Keep the actual bytes: undo must also restore a missing catalog, or a pre-migration v2 file.
 pub struct UndoHistory {
     dir: File,
     name: OsString,
@@ -102,7 +100,6 @@ impl UndoHistory {
         )
     }
 
-    /// The caller has already validated both outputs and holds the same lock as CLI writers.
     pub(super) fn commit_pair(
         &self,
         config: Option<(&str, &str)>,
@@ -163,7 +160,6 @@ impl UndoHistory {
 }
 
 impl CatalogStore {
-    /// Preflight a changed taxonomy before touching either file; ordinary catalog-only undos need no reload.
     pub fn undo<T>(&self, prepare: impl FnOnce(&str) -> Result<T>) -> Result<(String, Option<T>, bool)> {
         let history = self
             .history

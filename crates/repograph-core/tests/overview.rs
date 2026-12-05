@@ -8,7 +8,6 @@ fn create(root: &Path, path: &str) -> fs::File {
 }
 
 fn raster(root: &Path, path: &str, width: u32, height: u32, bytes: u64) {
-    // The scan reads the raster header, not the pixel data.
     let mut file = create(root, path);
     file.write_all(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
     file.write_all(&width.to_be_bytes()).unwrap();
@@ -159,7 +158,6 @@ fn ephemeral_hotspots_count_only_ephemeral_files_split_at_most_twice_and_rank_wi
             ("aux/b", 80, 1),
         ],
     );
-    // Ephemeral hotspot total must never exceed total ephemeral bytes (mixed-role production subtree excluded).
     let eph_bytes: u64 = o.zones.iter().filter(|z| z.role == ZoneRole::Ephemeral).map(|z| z.bytes).sum();
     let shown_bytes: u64 = o.ephemeral_hotspots.iter().map(|d| d.bytes).sum();
     assert!(shown_bytes <= eph_bytes);
@@ -184,10 +182,8 @@ fn real_png(root: &Path, path: &str, width: u32, height: u32, mut pixel: impl Fn
 fn cover_selection_avoids_uv_textures_chroma_and_dark_frames_and_dedups_across_zones() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    // UV texture and chroma-key sheet should lose to real artwork even with larger bytes.
     raster(root, "art/textures/Model_BaseColor.png", 2048, 2048, 4_000_000);
     raster(root, "art/sheets/hero-green.png", 1920, 1080, 3_000_000);
-    // Real PNG pixel test: bright colorful full-bleed scene beats pitch-black frame and chroma-green frame.
     real_png(root, "art/renders/dark-night.png", 720, 420, |_, _| [8, 9, 12, 255]);
     real_png(root, "art/renders/chroma-cutout.png", 720, 420, |_, _| [10, 220, 20, 255]);
     real_png(root, "art/renders/vibrant-scene.png", 720, 420, |x, y| {
@@ -196,9 +192,7 @@ fn cover_selection_avoids_uv_textures_chroma_and_dark_frames_and_dedups_across_z
         let b = (((x + y) * 140 / 1140) + 55) as u8;
         [r, g, b, 255]
     });
-    // Texture-only zone still gets a texture fallback when no showcase art exists.
     raster(root, "texonly/textures/Wood_BaseColor.png", 1024, 1024, 500_000);
-    // Two zones sharing an identical copy of the top image should pick distinct covers.
     real_png(root, "stage/shared-top.png", 720, 420, |x, y| {
         [((x * 200 / 720) + 40) as u8, ((y * 180 / 420) + 40) as u8, 120, 255]
     });
@@ -208,14 +202,11 @@ fn cover_selection_avoids_uv_textures_chroma_and_dark_frames_and_dedups_across_z
     real_png(root, "export/alt-scene.png", 720, 420, |x, y| {
         [160, ((x * 160 / 720) + 50) as u8, ((y * 170 / 420) + 45) as u8, 255]
     });
-    // Ensure stage has strictly more bytes than export so stage claims shared-top first.
     create(root, "stage/pad.bin").set_len(2_000_000).unwrap();
-    // Corrupt PNG in the best tier should lose to a valid decoded image after prewarm.
     raster(root, "corrupt/bad-large.png", 1280, 720, 400_000);
     real_png(root, "corrupt/good-valid.png", 720, 420, |x, y| {
         [((x * 190 / 720) + 45) as u8, 120, ((y * 170 / 420) + 50) as u8, 255]
     });
-    // Technical-named image is demoted, not vetoed, when it is the zone's sole image.
     raster(root, "math/normal-distribution.png", 640, 400, 10_000);
 
     let i = index(

@@ -1,11 +1,7 @@
 use super::*;
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Parser, Tag};
 use std::collections::BTreeMap;
-// Pulldown-cmark decides what is a link; slice the original destination rather than
-// emitting its unescaped URL or pointing to a label which might live on another line.
 fn md_dest(text: &str, range: Range<usize>, definition: bool, dest: &str) -> Option<Range<usize>> {
-    // Unescaped destinations generally borrow the original string. This also
-    // handles labels containing nested markup or literal unmatched backticks.
     if let Some(start) = (dest.as_ptr() as usize).checked_sub(text.as_ptr() as usize)
         && start >= range.start
         && start <= range.end

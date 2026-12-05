@@ -39,7 +39,6 @@ const HELP = `用法：
   node judge.mjs apply-sets --results FILE --repo DIR --config FILE --catalog FILE [--threshold 0.8] [--yes]
   node judge.mjs apply-candidates --results FILE --repo DIR --catalog FILE [--config FILE] [--threshold 0.8] [--yes]`;
 
-// Only errors constructed from known safe text can be saved in results.
 class RequestError extends Error {}
 class RetryableProviderError extends Error {}
 
@@ -211,7 +210,6 @@ function sharedPrompt(guideFile, mode, hasCategories = true) {
   if (!guideFile) return common;
   const guide = readFileSync(guideFile, 'utf8');
   const assets = /^(## 素材[^\n]*\n[\s\S]*?)(?=^## |(?![\s\S]))/m.exec(guide)?.[1];
-  // Named examples could reveal expected labels for the very assets under review.
   const criteria = assets?.split(/^### 容易搞混的真實案例/m)[0].trim() ?? guide.trim();
   return `${common}\n\n${criteria}`;
 }
@@ -704,7 +702,6 @@ async function apply(opts) {
     for (const [by, rows] of submissions) writeGroup(rows, 'submitted', () => {
       const items = rows.map(row => {
         const current = catalog.assets[row.path].suggestion;
-        // A disagreement flags the original proposal for review; it does not replace an existing category.
         const opinion = `決策模型認為是 ${row.choice}（信心 ${row.confidence}）`;
         return {
           path: row.path, sha256: row.sha256, category: current.category ?? row.choice, confidence: 0.5,

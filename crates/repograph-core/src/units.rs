@@ -29,7 +29,6 @@ struct Unit {
     bytes: u64,
     newest: SystemTime,
 }
-// Frontmatter is a leading, delimited block. Do not read similarly named body text.
 fn frontmatter(text: &str, key: &str) -> Option<String> {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     if lines.next()?.trim_end() != "---" {
@@ -274,7 +273,6 @@ impl Index {
                         media: u.media,
                     });
                 }
-                // Assignment uses declaration order; display puts status groups before location groups.
                 groups.sort_by_key(|g| g.display_order);
                 UnitType {
                     id: &c.id,

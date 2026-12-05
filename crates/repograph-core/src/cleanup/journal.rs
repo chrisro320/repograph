@@ -42,7 +42,6 @@ pub(super) fn execute(
     };
     let moved = Moves::transaction(|tx| {
         move_files(tx, &files, &batch)?;
-        // The manifest is already durable. An interrupted apply remains recoverable until the marker is removed.
         log(audit, &batch)
     });
     if let Err(error) = moved {

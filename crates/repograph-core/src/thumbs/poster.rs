@@ -12,8 +12,6 @@ use std::{
 const TIME_LIMIT: Duration = Duration::from_secs(10);
 const OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
 
-// Read nonblocking so a silent decoder, a full pipe, or a decoder that closed its pipe but
-// did not exit cannot hold a worker past the deadline. Never buffer decoder stderr.
 fn capture(mut command: Command, timeout: Duration, max: usize) -> Result<Vec<u8>> {
     let deadline = Instant::now() + timeout;
     let mut child = command

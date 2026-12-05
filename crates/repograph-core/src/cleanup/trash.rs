@@ -57,7 +57,6 @@ pub fn restore(
     store::write(root, catalog, |trash, _, audit| {
         let mut batch = store::read_batch(trash, &input.batch_id)?;
         let dir = trash.child(&batch.id, false)?;
-        // A killed writer may leave an intent journal. Freeze its reconciled inventory before restoring it.
         if super::recovery::pending(&dir)? {
             super::journal::seal(&dir, &batch)?;
         }

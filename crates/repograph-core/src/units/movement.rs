@@ -40,7 +40,6 @@ pub(crate) struct UnitMove {
     to: String,
     manifest: String,
     manifest_identity: Identity,
-    // A location-only move keeps the original file; journal its digest, not two copies of its bytes.
     rewrite: Option<(Vec<u8>, Vec<u8>)>,
     inode: (u64, u64),
     nested_manifests: Vec<String>,
@@ -68,7 +67,6 @@ fn path_error(e: Errno, p: &str) -> anyhow::Error {
 fn root_dir(path: &Path) -> Result<File> {
     Ok(openat2(CWD, path, flags(), Mode::empty(), ResolveFlags::NO_SYMLINKS)?.into())
 }
-/// Pin each directory before creating/opening its child. Never use a previously checked pathname to write.
 fn directory(root: &File, path: &str, create: bool) -> Result<File> {
     let mut dir = root.try_clone()?;
     for part in path.split('/').filter(|p| !p.is_empty()) {
@@ -106,8 +104,6 @@ fn expect_manifest(dir: &File, name: &str, expected: &[u8]) -> Result<std::fs::P
     Ok(meta.permissions())
 }
 
-/// Names and content versions, without opening media or following symlinks. Ignore directory
-/// timestamps (our own renames change them) and the manifest inode (our own atomic edits replace it).
 fn fingerprint(dir: &File, manifest: &str, mode: u32, preserved: Option<&mut File>, nested: &[String]) -> Result<[u8; 32]> {
     fn walk(dir: &File, skip: Option<&[u8]>, nested: &[String], digest: &mut Sha256) -> Result<()> {
         let stat = fstat(dir)?;
@@ -131,7 +127,6 @@ fn fingerprint(dir: &File, manifest: &str, mode: u32, preserved: Option<&mut Fil
             if kind == FileType::Directory {
                 walk(&openat(dir, &*n, flags(), Mode::empty())?.into(), None, nested, digest)?;
             } else if kind == FileType::RegularFile && nested.iter().any(|name| name.as_bytes() == n.to_bytes()) {
-                // Undoing a nested unit's edit restores its bytes, not its old manifest inode.
                 digest.update(s.st_mode.to_le_bytes());
                 digest.update(s.st_size.to_le_bytes());
                 let mut f = manifest_file(dir, n.to_str()?)?;
@@ -236,7 +231,6 @@ impl UnitMove {
         Ok(MovedUnit { edit: self, members })
     }
 
-    /// The catalog is prepared in memory before this call. Roll back the file operation if its publish fails.
     fn transaction(&self, expected: Option<&[u8; 32]>, catalog: impl FnOnce() -> Result<()>) -> Result<[u8; 32]> {
         let undo = expected.is_some();
         let (from, to) = if undo { (&self.to, &self.from) } else { (&self.from, &self.to) };
@@ -291,13 +285,10 @@ impl UnitMove {
         Ok(members)
     }
 
-    /// The rename is known, even for a changed manifest or two byte-identical members.
-    /// Carry existing records now so the rescan doesn't turn this same move into an external catalog write.
     pub(crate) fn edit_catalog(&self, c: &mut CatalogFile) -> Result<bool> {
         let mut changed = false;
         if self.from != self.to {
             let prefix = format!("{}/", self.from);
-            // All descendants lie in [path + '/', path + '0'); don't walk unrelated catalog keys.
             let upper = format!("{}0", self.from);
             let dest = |path: &str| path.strip_prefix(&prefix).map(|s| format!("{}/{s}", self.to));
             fn rekey<T>(m: &mut BTreeMap<String, T>, prefix: &String, upper: &String, to: &str) -> Result<bool> {

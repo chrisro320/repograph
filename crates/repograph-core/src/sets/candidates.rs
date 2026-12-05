@@ -181,8 +181,6 @@ fn parse_digits(bytes: &[u8]) -> Option<u32> {
     }
     Some(n)
 }
-/// Auxiliary signal only: checks for an embedded calendar date (YYYY-MM-DD / YYYY_MM_DD / YYYY.MM.DD / YYYYMMDD).
-/// Never clears a file's subject stem on its own.
 fn has_date_stamp(stem: &str) -> bool {
     let bytes = stem.as_bytes();
     let valid_ymd = |y: u32, m: u32, d: u32| (2000..=2099).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d);
@@ -242,10 +240,6 @@ fn untitled_leaf_evidence(untitled: usize, dated: usize, total: usize) -> bool {
     (untitled >= 2 && untitled * 2 >= total)
         || (untitled >= 1 && dated >= 1 && (untitled + dated) * 2 >= total)
 }
-/// True when every directory segment strictly between `dir` and each member filename is a
-/// non-numbered, non-tool-default generic structural/view folder (e.g. `render`, `views`).
-/// Prevents a parent folder like `cast/` from grouping `cast/Knight/Layer 0.png` with `cast/Mage/Pasted Image.png`
-/// or `cast/01/Layer 0.png` with `cast/02/Pasted Image.png`.
 fn all_structural_subdirs<'a>(dir: &str, paths: impl Iterator<Item = &'a str>) -> bool {
     for p in paths {
         let p_dir = parent(p);
@@ -268,8 +262,6 @@ fn all_structural_subdirs<'a>(dir: &str, paths: impl Iterator<Item = &'a str>) -
     }
     true
 }
-/// Evaluates whether a repository directory qualifies as a single-subject folder
-/// across all non-noise media currently in that folder (owned or unowned).
 pub(super) fn is_subject_folder(repo: &Repo, dir: &str) -> bool {
     if dir.is_empty() {
         return false;
@@ -338,7 +330,6 @@ struct Word<'a> {
 struct Bucket<'a> {
     paths: Vec<usize>,
     folders: BTreeSet<&'a str>,
-    // A corroborated or untitled-leaf subject folder is stronger than an exact stem; a lone shared word is weakest.
     strength: u8,
     untitled_evidence: Option<(usize, usize, usize)>,
 }
@@ -346,7 +337,6 @@ pub(super) struct Cluster<'a> {
     pub key: String,
     pub paths: Vec<usize>,
     pub clues: Vec<String>,
-    /// The first (path-ordered) folder with at least two surviving members, before visual matching.
     pub folder: Option<&'a str>,
 }
 
@@ -430,8 +420,6 @@ fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_onl
             .count();
         let dated_count = members.iter().filter(|&&n| dated[n]).count();
         let is_leaf = !repo_children.contains(dir);
-        // A numbered slice or view may lack a subject word without being an unnamed export.
-        // The folder must supply the identity for a majority of its files, not merely share a word.
         let default_majority = is_leaf && members.iter().filter(|&&n| {
             stems[n].is_empty() && !dated[n] && has_tool_default_word(file_stem(&files[n].path))
         }).count() * 2 > members.len();
@@ -444,7 +432,7 @@ fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_onl
                     strength: 4,
                 });
             }
-            continue; // Never extend an automatic group with namesakes outside its folder.
+            continue;
         }
         let any_tool_default = members
             .iter()
@@ -475,7 +463,6 @@ fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_onl
         let first_word = anchor.split_whitespace().next().and_then(|w| tokens.get(w));
         let lane = parent(dir);
         let scope = parent(lane);
-        // Parallel output lanes corroborate a particular edition, not every use of its name in the repo.
         if strength == 4
             && !scope.is_empty()
             && children.get(lane).is_some_and(|n| *n >= 2)
@@ -517,7 +504,6 @@ fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_onl
                 }));
         }
     }
-    // Do not take transitive closure: a shared word in one ambiguous path must not join two subjects.
     let mut ranked: Vec<_> = buckets.into_iter().collect();
     ranked.sort_unstable_by(|(ka, a), (kb, b)| {
         b.strength
@@ -614,7 +600,7 @@ pub(super) fn structural<'a>(
         }
         for dir in parents(&f.path).take_while(|p| !p.is_empty()) {
             if !repo_children.insert(parent(dir)) {
-                break; // Already visited this ancestor chain, including for owned members.
+                break;
             }
         }
         if !owned.contains_key(f.path.as_ref()) {

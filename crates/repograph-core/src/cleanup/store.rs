@@ -58,8 +58,6 @@ pub(super) fn read_batch(dir: &Dir, id: &str) -> Result<TrashBatch> {
     let mut paths = HashSet::new();
     for item in &batch.items {
         disk::original(&item.path)?;
-        // Sidecar templates may have changed since apply. The persisted batch
-        // records exact names, never patterns; validate every original path.
         ensure!(
             paths.insert(item.path.as_str())
                 && item.sha256.len() == 64
@@ -177,7 +175,6 @@ impl Audit {
         Ok(())
     }
 }
-/// Lock order is always catalog parent, then trash directory (different catalogs may share a trash).
 pub(super) fn write<T>(
     root: &Path,
     store: &CatalogStore,

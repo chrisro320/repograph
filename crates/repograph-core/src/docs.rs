@@ -15,14 +15,12 @@ use std::{
 };
 pub struct Doc {
     markdown: String,
-    // Lossy decoding discards the original bytes; retain their digest in that case.
     invalid_utf8: Option<(usize, ContentHash)>,
     pub title: String,
     excerpt: String,
     pub headings: Vec<Heading>,
 }
 impl Doc {
-    /// Return original UTF-8, never a lossy replacement, up to the byte limit.
     pub(crate) fn text_prefix(&self, limit: usize) -> Option<&str> {
         if self.invalid_utf8.is_some_and(|(pos, _)| pos < limit) {
             return None;
@@ -38,7 +36,6 @@ impl Doc {
 }
 pub struct Docs {
     files: BTreeMap<Arc<str>, Arc<Doc>>,
-    // Inventory ordinals in display order; rebuilt once per scan, not per page or catalog edit.
     recent: Vec<usize>,
 }
 
@@ -79,7 +76,6 @@ fn excerpt(md: &str) -> String {
                             text.push('…');
                             return text;
                         }
-                        // A navigation line can exceed the limit; decide whether to keep it at its end.
                         truncated = true;
                         continue;
                     }
@@ -271,7 +267,6 @@ struct ShelfCategory<'a> {
     id: &'a str,
     label: &'a str,
     direct: MaturityCounts,
-    // Only top-level cards have a latest title (including descendants).
     #[serde(skip_serializing_if = "Option::is_none")]
     latest: Option<&'a str>,
 }

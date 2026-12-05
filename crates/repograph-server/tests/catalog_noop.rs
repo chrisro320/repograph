@@ -43,7 +43,6 @@ impl Fixture {
         let catalog = r.join(".repograph/catalog.json");
         if seeded {
             fs::create_dir(catalog.parent().unwrap()).unwrap();
-            // Deliberately non-canonical: semantic no-ops must preserve even hand-formatted bytes.
             fs::write(&catalog, serde_json::to_vec(&seed()).unwrap()).unwrap();
         }
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -235,7 +234,6 @@ fn empty_and_fully_rejected_bulk_do_not_create_a_missing_catalog() {
             assert_eq!(r["item"]["updated"], json!([]));
             assert!(!f.catalog.parent().unwrap().exists());
         }
-        // An accepted upsert for a new asset is a real change even if every supplied field equals the defaults.
         let r = f.patch(ASSET, "empty", json!({"category":null}), 200).await;
         assert_ne!(r["revision"], "empty");
         assert_eq!(f.disk()["assets"]["lab/a.png"], r["item"]);

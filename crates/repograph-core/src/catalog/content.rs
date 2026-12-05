@@ -67,7 +67,6 @@ fn fill(slot: &mut Option<ContentHash>, hash: ContentHash) -> bool {
 }
 fn backfill(c: &mut CatalogFile, repo: &Repo) -> bool {
     let mut changed = false;
-    // Older sets may be the only record of a member. Give these paths an identity too.
     for path in c.sets.values().flat_map(|s| &s.members) {
         if !c.assets.contains_key(path)
             && let Some(hash) = repo.file(path).and_then(|f| repo.hash(f))
@@ -105,7 +104,6 @@ fn backfill(c: &mut CatalogFile, repo: &Repo) -> bool {
 }
 
 fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> usize {
-    // Require a one-to-one match in both directions. A duplicate at either end is not a rename.
     let mut missing = HashMap::new();
     for (scope, path, hash) in c
         .assets
@@ -182,7 +180,6 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> usize {
 }
 
 impl CatalogStore {
-    /// A single non-journaled transaction: re-read under the lock, and do not replace a clean catalog.
     pub fn reconcile(&self, index: &Index, previous: Option<&Repo>) -> Result<usize> {
         let repo = &index.repo;
         self.patch(None, |c| {

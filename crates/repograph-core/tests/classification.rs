@@ -338,7 +338,6 @@ fn submit_validates_each_item_and_review_is_one_transaction_with_human_precedenc
             .suggestion
             .is_none()
     );
-    // Project drops the proposed document category. Acceptance skips, dismissal still works.
     put(r, "repograph.toml", "");
     let j = index(r);
     let (rev, out) = store

@@ -7,7 +7,6 @@ pub(super) fn dimensions(path: &Path, ext: &str) -> Option<(usize, usize)> {
     if !ext.eq_ignore_ascii_case("svg") {
         return imagesize::size(path).ok().map(|s| (s.width, s.height));
     }
-    // SVG has no raster header. Inspect only its opening element, never its artwork.
     let input = io::BufReader::new(fs::File::open(path).ok()?.take(64 * 1024));
     let mut reader = quick_xml::Reader::from_reader(input);
     let mut buf = Vec::new();

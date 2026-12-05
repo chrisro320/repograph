@@ -68,7 +68,7 @@ impl Fixture {
         let router = repograph_server::router(r.into(), None, None, addr.port(), read_only, None).unwrap();
         let server = tokio::spawn(repograph_server::listen(listener, router));
         let fixture = Self { root, addr, server };
-        fixture.get("/api/units").await; // wait for the first published generation
+        fixture.get("/api/units").await;
         fixture
     }
     fn path(&self, p: &str) -> PathBuf { self.root.path().join(p) }
@@ -143,7 +143,7 @@ async fn unit_move_rejects_collision_stale_revision_unsafe_or_unconfigured_targe
     f.mov(START, "review", Some("stale"), 409).await;
     f.mov(START, "notes", Some("empty"), 400).await;
     f.mov("../outside", "review", Some("empty"), 400).await;
-    fs::create_dir_all(f.path(QUEUE)).unwrap(); // even an empty directory must not be overwritten
+    fs::create_dir_all(f.path(QUEUE)).unwrap();
     f.mov(START, "review", Some("empty"), 409).await;
     assert_eq!(fs::read_dir(f.path(QUEUE)).unwrap().count(), 0);
     assert_eq!(f.manifest(START), ORIGINAL.as_bytes());

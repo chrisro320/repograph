@@ -4,7 +4,6 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
 };
-/// Open the validated canonical path beneath a pinned root; a concurrently replaced symlink cannot redirect the descriptor.
 pub fn open(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<fs::File> {
     use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
     let canonical = checked(root, rules, input)?;
@@ -33,9 +32,6 @@ pub fn open(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<fs::F
     }
     Ok(file)
 }
-/// Also checks missing destinations (e.g. planned assets): their nearest existing
-/// ancestor must resolve inside the repository. A dangling symlink is not a new path.
-/// Callers use the returned path, never the original unchecked spelling, for I/O.
 pub fn checked(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<PathBuf> {
     let rel = normalize(input)?;
     if rules.excluded(&rel) {

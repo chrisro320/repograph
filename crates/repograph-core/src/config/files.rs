@@ -27,8 +27,6 @@ impl Root {
     }
 }
 
-/// The project may reference either root, but cannot grant itself another one via a symlink.
-/// Pin both directories and open canonical paths beneath their descriptors, including for listing.
 pub(super) struct Files {
     repo: Root,
     external: Option<Root>,

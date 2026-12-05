@@ -99,7 +99,6 @@ fn referenced_or_protected_zone_sidecar_guards_asset_basket_plan_and_apply() {
     let root = d.path();
     fs::create_dir(root.join("lab")).unwrap();
     fs::create_dir(root.join("docs")).unwrap();
-    // The .uid itself, but not its primary, has longest-prefix ownership in a protected zone.
     fs::write(root.join("repograph.toml"), "[cleanup]\nsidecars=['{path}.import','{path}.uid']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.spec]\npaths=['docs','lab/y.png.uid']\nrole='canonical'\n[references]\nextensions=['md']\n").unwrap();
     for p in [
         "lab/x.png",
@@ -113,7 +112,6 @@ fn referenced_or_protected_zone_sidecar_guards_asset_basket_plan_and_apply() {
     run(async {
         let (addr, task) = serve(root).await;
         let mark = json!({"cleanup":"to_clean"});
-        // Enter both before they become protected. The second sidecar arrives after the original scan.
         for p in ["x", "y"] {
             req(
                 addr,
@@ -130,7 +128,6 @@ fn referenced_or_protected_zone_sidecar_guards_asset_basket_plan_and_apply() {
             "[settings](../lab/x.png.import)\n[also protected](../lab/z.png.uid)",
         )
         .unwrap();
-        // Apply must rebuild protection even without a manual rescan. A known hash was returned by the previous plan.
         let stale = req(addr, "GET", "/api/cleanup/plan", Value::Null, 200).await;
         let items: Vec<_> = stale["items"]
             .as_array()
@@ -221,7 +218,6 @@ fn unreadable_trash_batch_does_not_hide_a_valid_batch() {
 fn oversized_png_header_returns_415_before_raster_allocation() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
-    // Valid PNG signature, IHDR + CRC, a minimal IDAT, and IEND. No large pixel buffer in the test.
     for (file, ihdr) in [
         (
             "60000.png",

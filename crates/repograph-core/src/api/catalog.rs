@@ -122,7 +122,6 @@ pub struct CatalogListing<'a> {
     pub docs: &'a BTreeMap<String, DocMeta>,
     pub sets: &'a BTreeMap<String, AssetSet>,
 }
-/// Distinguish an omitted PATCH field from a present (possibly null) value.
 #[derive(Debug, Default)]
 pub enum Change<T> {
     #[default]

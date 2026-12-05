@@ -50,7 +50,6 @@ impl Index {
                 .as_str()
         })
     }
-    /// Publish a new taxonomy without walking, decoding or re-indexing any source file.
     pub fn with_taxonomy(&self, taxonomy: crate::config::TaxonomyConfig) -> Self {
         let same = taxonomy.same_matchers(&self.repo.settings.config.taxonomy);
         let repo = Arc::new(self.repo.with_taxonomy(taxonomy));
@@ -116,8 +115,6 @@ impl Index {
         }
         out
     }
-    /// Decode and score the bounded cover shortlist off the HTTP request path.
-    /// Concurrent calls coalesce via lock and file identity.
     pub fn prewarm_cover_scores(&self) {
         let _flight = self.cover_prewarm_lock.lock().unwrap();
         let shortlist = crate::overview::cover_shortlist(&self.repo);
@@ -163,7 +160,6 @@ fn score_image_pixels(repo: &Repo, file: &FileEntry) -> Option<CoverScore> {
     let img = match crate::thumbs::encode::raster_image(&fd, format) {
         Ok(img) => img,
         Err(image::ImageError::Decoding(_)) => return Some(CoverScore::Undecodable),
-        // Leave transient I/O errors and unsupported formats (e.g. browser-only AVIF) unscored.
         Err(_) => return None,
     };
     let (w, h) = img.dimensions();

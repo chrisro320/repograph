@@ -90,7 +90,7 @@ pub fn order<'a>(
                     })
                 })
         })
-        .collect::<Result<_>>()?; // The scan inventory is already sorted by path.
+        .collect::<Result<_>>()?;
     Ok(RehomeOrder {
         target,
         note: &input.note,

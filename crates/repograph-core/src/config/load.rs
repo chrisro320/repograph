@@ -62,7 +62,6 @@ impl Settings {
             .with_context(|| format!("config {}", files.config_dir().join(file_name).display()))
     }
 
-    /// Compile edited taxonomy with the same pack layering and validation as startup.
     pub fn edited_taxonomy(&self, root: &Path, text: &str) -> Result<TaxonomyConfig> {
         let path = self.path.as_deref().context("no project config file")?;
         let external = self.source == ConfigSource::External;

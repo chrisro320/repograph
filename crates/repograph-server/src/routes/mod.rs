@@ -18,14 +18,12 @@ use crate::state::Generation;
 use crate::{error::classify, state::App};
 use anyhow::Result;
 use axum::response::{IntoResponse, Response};
-/// Get the published generation, then perform synchronous core I/O and serialization away from Tokio workers.
 async fn run(
     app: App,
     work: impl FnOnce(&App, &Generation) -> anyhow::Result<Response> + Send + 'static,
 ) -> Response {
     access(app, false, work).await
 }
-/// Publish filesystem changes after releasing the write gate. A catalog-only undo or no-op stays local.
 async fn with_unit_refresh(
     app: App,
     work: impl FnOnce(&App, &Generation) -> Result<(Response, bool)> + Send + 'static,
@@ -50,10 +48,9 @@ async fn access(
     work: impl FnOnce(&App, &Generation) -> Result<Response> + Send + 'static,
 ) -> Response {
     let result: Result<Response> = async {
-        app.index().await?; // Never hold the edit gate while waiting for the initial scan.
+        app.index().await?;
         let gate = app.0.taxonomy_gate.clone();
         let run = move || work(&app, &app.current_index());
-        // Keep the permit with the transaction even if the HTTP client disconnects.
         fn worker<G: Send + 'static>(
             guard: G,
             run: impl FnOnce() -> Result<Response> + Send + 'static,

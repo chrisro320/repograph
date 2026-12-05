@@ -3,8 +3,6 @@ use anyhow::Result;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag};
 use std::{borrow::Cow, ops::Range};
 
-/// The scalar only, excluding surrounding whitespace and a trailing YAML comment.
-/// A `#` inside either kind of quoted string is part of its value.
 pub(super) fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let (k, tail) = line.split_once(':')?;
     if k.trim_end() != key || k.starts_with(char::is_whitespace) {
@@ -100,7 +98,6 @@ pub(super) fn rewrite(bytes: &[u8], status_selector: Option<&str>, rule: &UnitEn
         let body = &result[body_start..];
         let mut insert_at = body.len();
         let mut found = None;
-        // Parser offsets refer to real task-list markers, never a fenced example.
         for (event, range) in Parser::new_ext(body, Options::ENABLE_TASKLISTS).into_offset_iter() {
             match event {
                 Event::Start(Tag::Heading { level, .. }) if level != HeadingLevel::H1 => {

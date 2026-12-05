@@ -16,23 +16,19 @@ use std::{
 
 #[derive(Subcommand)]
 pub(super) enum Action {
-    /// Find structural and visual clues for subjects spanning media and folders; never edits the catalog.
     Candidates {
         #[arg(default_value = ".")]
         path: PathBuf,
-        /// Include media hidden by the gallery's noise filter.
         #[arg(long)]
         include_noise: bool,
         #[arg(long)]
         json: bool,
     },
-    /// Read proposed sets from stdin and record valid proposals in one catalog transaction.
     Propose {
         #[arg(default_value = ".")]
         path: PathBuf,
         #[arg(long)]
         by: String,
-        /// Reject proposals whose members already belong to any proposed or confirmed set.
         #[arg(long)]
         unowned_only: bool,
     },

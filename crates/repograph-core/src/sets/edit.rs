@@ -204,7 +204,6 @@ fn insert_confirmed(repo: &Repo, c: &mut CatalogFile, title: String, category: O
     })
 }
 
-/// Resolve both cards inside the catalog transaction. A set's size includes missing members.
 pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Result<Edit<String>> {
     let repo = &index.repo;
     match (&input.source, &input.target) {
@@ -402,7 +401,6 @@ pub fn propose(
     propose_inner(repo, c, input, by, false)
 }
 
-/// Propose sets only when every member is unowned by any existing (confirmed or proposed) set.
 pub fn propose_unowned(
     repo: &Repo,
     c: &mut CatalogFile,
@@ -472,11 +470,9 @@ fn propose_inner(
             }),
         }
     }
-    // A later valid proposal owns overlapping members; invalid proposals must never displace anything.
     let now = timestamp(SystemTime::now());
     let mut taken = HashSet::new();
     for (p, verified) in valid.iter_mut().rev() {
-        // Borrow canonical paths from the index so the proposals can be moved, not copied.
         p.input
             .paths
             .retain(|path| taken.insert(repo.file(path).expect("validated member").path.as_ref()));

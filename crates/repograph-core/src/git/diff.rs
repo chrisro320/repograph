@@ -65,7 +65,6 @@ fn new_file(root: &Path, rules: &ScanRules, p: &str) -> Result<(String, bool, bo
     let mut newlines = 0;
     let mut end_line = true;
     let mut size = 0;
-    // Count the complete hunk without retaining more than a preview. Handle a huge line incrementally.
     loop {
         let buf = reader.fill_buf()?;
         if buf.is_empty() {

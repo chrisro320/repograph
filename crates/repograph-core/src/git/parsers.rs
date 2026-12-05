@@ -1,4 +1,3 @@
-//! Git -z plumbing emits raw, NUL-delimited paths without shell quoting.
 pub(crate) fn paths(bytes: &[u8]) -> impl Iterator<Item = &str> {
     bytes
         .split(|&b| b == 0)

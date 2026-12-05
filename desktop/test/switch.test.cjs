@@ -7,8 +7,6 @@ const { ProjectStore, normalizeTarget } = require('../projects.cjs');
 const { switchProject } = require('../switch.cjs');
 const { stopAllServers } = require('../server.cjs');
 
-// Exercise the same transaction as the desktop, using real index, catalog and child processes.
-// The main-process view callbacks are the only part that needs a graphical display in production.
 test('a broken catalog or a cancelled candidate never replaces the working page, server or recent project', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repograph-switch-'));
   process.env.XDG_CACHE_HOME = path.join(dir, 'cache');

@@ -68,7 +68,7 @@ test('missing known catalogs are offline; relocating preserves identity only aft
   const store = new ProjectStore(file);
   const catalog = path.join(root, 'catalog.json');
   const target = normalizeTarget({ root, catalog });
-  assert.deepEqual(availability(target), []); // A new catalog need not exist yet.
+  assert.deepEqual(availability(target), []);
   fs.writeFileSync(catalog, '{}');
   const old = store.profile(target, 'Original');
   old.last_hash = '#/docs';
@@ -152,12 +152,10 @@ test('mutateViews applies operations to live state and rolls back when disk writ
   const restored = store.mutateViews(root, { kind: 'restore', view: deleted.removed.view, index: deleted.removed.index });
   assert.equal(restored.ok, true);
   assert.deepEqual(restored.views.map(v => v.id), ['first', 'second']);
-  // Force disk write failure by replacing the state file path with a non-empty directory.
   fs.rmSync(file, { force: true });
   fs.mkdirSync(path.join(file, 'nested'), { recursive: true });
   const failed = store.mutateViews(root, { kind: 'save', view: view('third', { name: '寫入失敗' }) });
   assert.equal(failed.ok, false);
   assert.match(failed.error, /寫入/);
-  // In-memory state must roll back cleanly on disk failure.
   assert.deepEqual(store.getViews(root).map(v => v.id), ['first', 'second']);
 });

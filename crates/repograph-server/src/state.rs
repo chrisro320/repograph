@@ -77,7 +77,7 @@ pub(crate) struct Inner {
     pub(crate) judge: crate::judge::Judge,
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
-    recover_watch: watch::Sender<u64>, // manual retry count; native faults notify without bypassing backoff
+    recover_watch: watch::Sender<u64>,
 }
 #[derive(Serialize)]
 struct Customization {
@@ -207,7 +207,6 @@ impl App {
         self.0.scan.send_if_modified(|phase| {
             let running = phase.status.state == JobState::Running;
             generation = phase.completed + u64::from(running);
-            // A manual scan or queued follow-up may already cover this debounced event.
             if change < phase.started {
                 return false;
             }
@@ -249,8 +248,6 @@ impl App {
                 .await
                 .map_err(anyhow::Error::from)
                 .and_then(|r| r);
-                // Never hold the edit gate for the walk. If a taxonomy edit published
-                // during it, rebuild from that config rather than undoing the edit.
                 let _gate = app.0.taxonomy_gate.read().await;
                 if base
                     .as_ref()
@@ -258,8 +255,6 @@ impl App {
                 {
                     continue;
                 }
-                // Resolve the catalog at the generation boundary, not on an async runtime thread.
-                // Clients see the new version only when its matching records are ready too.
                 let worker = app.clone();
                 let result = tokio::task::spawn_blocking(move || -> Result<_> {
                     let index = result?;
@@ -339,8 +334,6 @@ impl App {
         });
         generation
     }
-    /// External catalogs can live outside the repository watcher. Share the cheap stamp
-    /// sample with /api/meta, but also reconcile when no browser is polling.
     fn watch_folder_proposals(&self) {
         let weak = Arc::downgrade(&self.0);
         tokio::spawn(async move {
@@ -363,7 +356,6 @@ impl App {
         if self.0.catalog_clock.lock().expect("catalog clock").sample(&store)?.1 != checked
             && self.catalog_writable()
         {
-            // Do not apply an obsolete generation while a scan or taxonomy edit is publishing.
             let _gate = self.0.taxonomy_gate.blocking_write();
             let current = self.current_index();
             *checked = store.patch(None, |c| repograph_core::sets::propose_folders(&current, c))?.0;

@@ -11,7 +11,6 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-// Two different 1×1 RGB PNGs. Only the model is simulated; orders, thumbnails and writes use the server.
 const red = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
 const blue = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC', 'base64');
 const runner = fileURLToPath(new URL('judge.mjs', import.meta.url));
@@ -129,8 +128,6 @@ test('run-candidates inspects all 5 images of a small subject folder, splits sub
     const images = payload.state.filter(part => part?.type === 'image_url');
     const evidenceText = payload.state[1];
     seenBatches.push({ model: payload.model, imageCount: images.length, evidenceText });
-    // White_OWL: confident same_subject='yes', uncertain category='unclear' -> must STILL propose with category: null.
-    // Red_Golem: same_subject='unclear' -> must stay loose files (not proposed).
     const isOwl = evidenceText.includes('White_OWL');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
@@ -209,7 +206,6 @@ test('run-candidates inspects all 5 images of a small subject folder, splits sub
   assert.equal(setsAfter1[0].members.length, 5);
   assert.match(setsAfter1[0].reason, /全部 5 張縮圖/);
 
-  // Idempotency check 1: re-running apply-candidates writes 0 duplicate sets.
   const apply2 = await runNode([
     runner, 'apply-candidates', '--results', results, '--repo', repo, '--catalog', catalog, '--yes',
   ], childEnv);
@@ -217,7 +213,6 @@ test('run-candidates inspects all 5 images of a small subject folder, splits sub
   assert.match(apply2.stdout, /實際結果：提案成組 0 組/);
   assert.equal(Object.keys(JSON.parse(readFileSync(catalog, 'utf8')).sets).length, 1);
 
-  // Idempotency check 2: re-running run-candidates does not re-propose White_OWL.
   const seenBefore = seenBatches.length;
   const run2 = await runNode([
     runner, 'run-candidates', '--server', url, '--repo', repo, '--catalog', catalog,
@@ -287,7 +282,6 @@ test('run-candidates free-only mode reports retryable failure without falling ba
   assert.equal(row.retryable, true);
 });
 
-// Minimal valid 1x1 24-bit BMP image.
 const bmp1x1 = Buffer.from(
   '424d3a0000000000000036000000280000000100000001000000010018000000000004000000130b0000130b000000000000000000000000ff00',
   'hex',
@@ -331,7 +325,6 @@ test('run-candidates verifies server repo_root and config, works without asset t
     }
     rmSync(tmp, { recursive: true, force: true });
   });
-  // Repo with NO [[taxonomy.assets]] and two BMP images in a subject folder.
   mkdirSync(join(repo, 'UserSpace/pic/char/Iron_Owl'), { recursive: true });
   mkdirSync(join(otherRepo, 'UserSpace/pic/char/Iron_Owl'), { recursive: true });
   writeFileSync(otherConfig, "[[taxonomy.assets]]\nid='art'\nlabel='Art'\n");
@@ -356,7 +349,6 @@ test('run-candidates verifies server repo_root and config, works without asset t
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });
   const childEnv = { ...process.env, REPOGRAPH_BIN: bin };
 
-  // Mismatched --repo vs --server must fail fast before any model call.
   const mismatch = await runNode([
     runner, 'run-candidates', '--server', url, '--repo', otherRepo, '--catalog', join(tmp, 'other-cat.json'),
     '--settings', settings, '--out', join(tmp, 'mismatch.jsonl'),
@@ -365,7 +357,6 @@ test('run-candidates verifies server repo_root and config, works without asset t
   assert.match(mismatch.stderr, /不一致/);
   assert.equal(modelCalls, 0);
 
-  // Mismatched --config vs --server must fail fast before any model call.
   const cfgMismatch = await runNode([
     runner, 'run-candidates', '--server', url, '--repo', repo, '--config', otherConfig,
     '--catalog', catalog, '--settings', settings, '--out', join(tmp, 'cfg-mismatch.jsonl'),
@@ -374,7 +365,6 @@ test('run-candidates verifies server repo_root and config, works without asset t
   assert.match(cfgMismatch.stderr, /不一致/);
   assert.equal(modelCalls, 0);
 
-  // Empty asset taxonomy + BMP files must judge same_subject independently using both BMP thumbnails.
   const run = await runNode([
     runner, 'run-candidates', '--server', url, '--repo', repo, '--catalog', catalog,
     '--settings', settings, '--out', results,
@@ -389,7 +379,6 @@ test('run-candidates verifies server repo_root and config, works without asset t
   assert.equal(row.inspected_all, true);
   assert.equal(Object.keys(row.hashes).length, 2);
 
-  // Same-size replacement with preserved mtime must be detected and skipped instead of attaching stale judgment.
   const { statSync, utimesSync } = await import('node:fs');
   const origStat = statSync(bmpB);
   const alteredBmp = Buffer.from(bmp1x1);
@@ -402,7 +391,6 @@ test('run-candidates verifies server repo_root and config, works without asset t
   assert.equal(skippedSwap.status, 0, skippedSwap.stderr);
   assert.match(skippedSwap.stdout, /實際結果：提案成組 0 組/);
 
-  // Restore exact reviewed bytes and verify first-time apply succeeds even when catalog parent dir did not exist initially.
   writeFileSync(bmpB, bmp1x1);
   utimesSync(bmpB, origStat.atime, origStat.mtime);
   const applied = await runNode([
