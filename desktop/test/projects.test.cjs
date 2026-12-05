@@ -46,6 +46,23 @@ test('legacy profiles keep hashes, flags and separate writable/read-only entries
   assert.equal(routeHash('https://example.org'), '');
 });
 
+test('project tree expansion is restored by root and rejects oversized or unknown preferences', t => {
+  const { root, file } = fixture(t);
+  const first = path.join(root, 'first');
+  const second = path.join(root, 'second');
+  const key = 'repograph.project.tree.open';
+  const open = JSON.stringify(['', 'docs', 'docs/manual']);
+  const store = new ProjectStore(file);
+  assert.equal(store.setProjectPref(first, key, open), true);
+  assert.equal(store.setProjectPref(second, key, '[]'), true);
+  assert.equal(store.setProjectPref(first, key, '資'.repeat(12 * 1024)), false);
+  assert.equal(store.setProjectPref(first, 'repograph.project.unknown', '[]'), false);
+  const reopened = new ProjectStore(file);
+  assert.deepEqual(reopened.getProjectPrefs(path.join(root, 'second/../first')), { [key]: open });
+  assert.deepEqual(reopened.getProjectPrefs(second), { [key]: '[]' });
+  assert.deepEqual(reopened.state.prefs, {});
+});
+
 test('missing known catalogs are offline; relocating preserves identity only after success', t => {
   const { root, file } = fixture(t);
   const store = new ProjectStore(file);

@@ -53,6 +53,7 @@ const viewParams = {
   docs: new Set(['maturity', 'shelf']),
 };
 const maxViewProjects = 24;
+const projectPrefLimits = { 'repograph.project.tree.open': 32 * 1024 };
 const plainObject = value => value !== null && typeof value === 'object' &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const boundedText = (value, limit) => typeof value === 'string' &&
@@ -213,9 +214,31 @@ class ProjectStore {
     }
     return { ok: true, views: clean, ...(removed !== undefined ? { removed } : {}) };
   }
+  getProjectPrefs(root) {
+    const prefs = this.state.project_prefs?.[path.resolve(root)];
+    return Object.fromEntries(Object.entries(projectPrefLimits).flatMap(([key, limit]) => {
+      const value = prefs?.[key];
+      return typeof value === 'string' && Buffer.byteLength(value) <= limit ? [[key, value]] : [];
+    }));
+  }
+
+  setProjectPref(root, key, value) {
+    if (typeof key !== 'string' || !Object.hasOwn(projectPrefLimits, key) ||
+        (value !== null && (typeof value !== 'string' || Buffer.byteLength(value) > projectPrefLimits[key]))) return false;
+    const prefs = this.getProjectPrefs(root);
+    if ((prefs[key] ?? null) === value) return true;
+    if (value === null) delete prefs[key];
+    else prefs[key] = value;
+    const previous = this.state.project_prefs;
+    this.state.project_prefs = { ...previous, [path.resolve(root)]: prefs };
+    if (this.save()) return true;
+    this.state.project_prefs = previous;
+    return false;
+  }
+
   setPref(key, value) {
     if (typeof key !== 'string' || !key.startsWith('repograph.') || key.startsWith('repograph.views.v1:') ||
-        key === 'repograph.mockReadOnly' || Buffer.byteLength(key) > 128 || /\p{Cc}/u.test(key)) return;
+        key.startsWith('repograph.project.') || key === 'repograph.mockReadOnly' || Buffer.byteLength(key) > 128 || /\p{Cc}/u.test(key)) return;
     const { prefs } = this.state;
     if (value === null) {
       if (!Object.hasOwn(prefs, key)) return;

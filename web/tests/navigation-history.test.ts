@@ -34,6 +34,18 @@ test('each unit type remembers its own hash and never restores another panel or 
   assert.equal(rememberedHref(href('overview'), { getItem: () => '#/not-a-view?selected=wrong' }), href('overview'));
 });
 
+test('the project structure menu restores the tree rather than following the last deep link again', () => {
+  const saved = new Map<string, string>();
+  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: saved.set.bind(saved) };
+  const entry = href('tree');
+  const link = href('tree', { path: 'docs/guide.md', zone: 'manual', heading: 'layout', noise: 1 });
+  rememberNavigation(link, storage);
+  assert.equal(rememberedHref(entry, storage), href('tree', { noise: 1 }));
+  assert.equal(rememberedHref(entry, { getItem: () => link }), href('tree', { noise: 1 }));
+  rememberNavigation(href('tree', { path: 'docs' }), storage);
+  assert.equal(rememberedHref(entry, storage), entry);
+});
+
 test('unavailable session storage leaves the navigation usable', () => {
   const storage = {
     getItem() { throw new Error('storage disabled'); },

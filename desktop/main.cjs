@@ -133,10 +133,14 @@ function run() {
     ipcMain.on('desktop:bootstrap', event => {
       const page = from(event, openingPage?.view) ? openingPage : from(event, active?.page.view) ? active : null;
       event.returnValue = fromLauncher(event) ? { launcher: true } :
-        page && isProject(page.server, event.senderFrame.url) ? { prefs: store.state.prefs, views: store.getViews(page.profile.root) } : null;
+        page && isProject(page.server, event.senderFrame.url) ? {
+          prefs: { ...store.state.prefs, ...store.getProjectPrefs(page.profile.root) }, views: store.getViews(page.profile.root),
+        } : null;
     });
     ipcMain.on('project:pref', (event, key, value) => {
-      if (from(event, active?.page.view) && isProject(active.server, event.senderFrame.url)) store.setPref(key, value);
+      if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) return;
+      if (typeof key === 'string' && key.startsWith('repograph.project.')) store.setProjectPref(active.profile.root, key, value);
+      else store.setPref(key, value);
     });
     ipcMain.handle('project:views:read', event => {
       const page = from(event, active?.page.view) ? active : from(event, openingPage?.view) ? openingPage : null;

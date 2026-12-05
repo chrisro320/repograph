@@ -1,23 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { ArrowRight, ChevronDown, ChevronRight, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderOpen, Package } from 'lucide-react';
-import type { Ref, TreeNode } from '@contract';
+import type { Meta, Overview, Ref, TreeNode, TreeResponse } from '@contract';
 import { fileUrl } from '../../api';
 import { useRead } from '../../api/hooks';
+import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading, VolumeBar } from '../../design/ui';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
 import { bytes, kinds, number } from '../../shared/format';
-import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
+import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { href } from '../../routes';
 import { TreeMediaPreview } from './TreeMediaPreview';
+import { firstOpenFolders, folderTrail, isUnder, nodeAnnotation, parentPath, readOpenFolders, saveOpenFolders, zoneAnnotations } from './treeState';
+import type { ZoneAnnotations } from './treeState';
 import './tree.css';
 
-const isUnder = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
-const parentPath = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
-const ignoresNoise = (node: TreeNode, path: string, include: boolean) => !include && node.noise && !isUnder(path, node.path);
 const iconForKind = { image: FileImage, video: FileVideo, audio: FileAudio, model: Package, doc: FileText, code: FileCode, data: FileCode, other: File };
 const gitState = { tracked: '已追蹤', ignored: 'Git 忽略', untracked: '未追蹤' };
 
@@ -29,147 +29,220 @@ function treeHref(path: string, heading: string) {
   return href('tree', { path, heading });
 }
 
-export default function Tree({ params }: { params: URLSearchParams }) {
-  const selected = params.get('path') ?? '';
-  const zone = params.get('zone') ?? '';
+export default function Tree({ params, meta }: { params: URLSearchParams; meta: Meta }) {
+  const { resource: overview } = useRead('overview', []);
+  const { resource, retry } = useRead('tree', ['', true]);
+  if (resource.state !== 'ready' || overview.state === 'loading') return <section className="work-main tree-page">
+    <PageHeading name="專案結構" title="專案結構" />
+    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取專案結構…</Loading>}
+  </section>;
+  return <ProjectTree key={meta.repo_root} params={params} meta={meta} root={resource.data.children}
+    overview={overview.state === 'ready' ? overview.data : null} />;
+}
+
+function ProjectTree({ params, meta, root, overview }: {
+  params: URLSearchParams; meta: Meta; root: TreeNode[]; overview: Overview | null;
+}) {
+  const zone = params.get('zone');
+  const zoneMeta = overview?.zones.find(item => item.id === zone);
+  const path = params.get('path') ?? '';
+  const target = path || zoneMeta?.paths[0] || '';
   const includeNoise = params.get('noise') === '1';
   const line = Number(params.get('line')) || null;
-  const [expanded, setExpanded] = useState<Map<string, boolean>>(() => new Map());
-  const overview = useRead('overview', []);
-  const zones = overview.resource.state === 'ready' ? overview.resource.data.zones : undefined;
-  const { labels, nestedZones } = useMemo(() => {
-    const labels = new Map<string, string>();
-    const nestedZones = new Map<string, Set<string>>();
-    for (const zone of zones ?? []) {
-      const label = zoneLabel(zone);
-      labels.set(zone.id, label);
-      for (const path of zone.paths) {
-        for (let ancestor = parentPath(path); ancestor; ancestor = parentPath(ancestor)) {
-          const names = nestedZones.get(ancestor) ?? new Set<string>();
-          names.add(label);
-          nestedZones.set(ancestor, names);
-        }
-      }
-    }
-    return { labels, nestedZones };
-  }, [zones]);
-  const zoneMeta = zones?.find(item => item.id === zone);
-  const toggleFolder = (path: string, open: boolean) => setExpanded(previous => new Map(previous).set(path, !open));
+  const heading = params.get('heading');
+  const { resource, retry } = useRead('tree', target ? [parentPath(target), true] : null);
+  const node = resource.state === 'ready' ? resource.data.children.find(child => child.path === target) : undefined;
+  const selected = node?.type !== 'dir' ? path : '';
+  const revealTo = node?.type === 'dir' ? target : parentPath(target);
+  const navigation = target ? JSON.stringify([target, revealTo, zone, line, heading]) : '';
+  const [layout, setLayout] = useState(() => ({
+    navigation,
+    open: target ? folderTrail(revealTo) : readOpenFolders(meta.repo_root) ?? firstOpenFolders(root, overview, includeNoise),
+  }));
+  if (layout.navigation !== navigation) {
+    setLayout({ navigation, open: target ? new Set([...layout.open, ...folderTrail(revealTo)]) : layout.open });
+  }
+  useEffect(() => saveOpenFolders(meta.repo_root, layout.open), [meta.repo_root, layout.open]);
+
+  const annotations = useMemo(() => zoneAnnotations(overview?.zones ?? []), [overview]);
+  const tree = useRef<HTMLUListElement>(null);
+  const [focusPath, setFocusPath] = useState('');
+  // A filter can remove the previous tab stop while focus is outside the tree.
+  useLayoutEffect(() => {
+    if (focusPath && !tree.current?.querySelector('[role="treeitem"][tabindex="0"]')) setFocusPath('');
+  });
   const link = (path: string) => href('tree', { path, noise: includeNoise ? 1 : null });
-  const branchProps = { includeNoise, selected, expanded, labels, nestedZones, toggleFolder, link };
-  const remainder = zone === '_unzoned';
-  const location = selected ? selected.split('/') : [];
-  const referenceMode = line !== null || params.get('heading') !== null;
+  const toggle = (path: string) => setLayout(current => {
+    const open = new Set(current.open);
+    if (open.has(path)) open.delete(path);
+    else open.add(path);
+    return { ...current, open };
+  });
+  const branch: BranchProps = { includeNoise, target, open: layout.open, focusPath, annotations, toggle, link };
+  const location = target ? target.split('/') : [];
   return <>
     <section className="work-main tree-page">
-      <PageHeading name="專案大綱" title="專案結構" tools={
+      <PageHeading name="專案結構" title="專案結構" tools={
         <label className="toggle"><input type="checkbox" checked={includeNoise} onChange={event => {
           const next = new URLSearchParams(params);
           if (event.target.checked) next.set('noise', '1'); else next.delete('noise');
           window.location.hash = href('tree', Object.fromEntries(next));
         }} /><span>包含雜訊</span></label>} />
-      <nav className="breadcrumbs" aria-label="路徑導覽">
+      {location.length > 0 && <nav className="breadcrumbs" aria-label="路徑導覽">
         <a href={link('')}>專案根目錄</a>{location.map((part, i) => <span key={i}><ChevronRight size={14} aria-hidden="true" />
           <a href={link(location.slice(0, i + 1).join('/'))} aria-current={i === location.length - 1 ? 'page' : undefined}>{part}</a></span>)}
-      </nav>
+      </nav>}
       {zoneMeta && <div className="tree-zone">
         <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneLabel(zoneMeta)}</strong>
           {zoneMeta.inferred && <span>{inferredZoneLabel}</span>}<span>{number.format(zoneMeta.files)} 個檔案 / {bytes(zoneMeta.bytes)}</span></div>
         {zoneMeta.files > 0 && zoneMeta.paths.length > 1 && <nav className="zone-prefixes" aria-label="分區路徑">
           {zoneMeta.paths.map(path => <a key={path} href={href('tree', { path, zone, noise: includeNoise ? 1 : null })}
-            aria-current={isUnder(selected, path) ? 'location' : undefined}>{path}</a>)}
+            aria-current={target && isUnder(target, path) ? 'location' : undefined}>{path}</a>)}
         </nav>}
       </div>}
-      {zoneMeta?.files === 0 ? <Empty title="空分區">這個分區還沒有檔案。</Empty> : <div className="tree-frame">
-        <div className="tree-head" aria-hidden="true"><span>檔名</span><span>分區／角色</span><span>相對體積</span></div>
-        <TreeBranch {...branchProps} depth={0} path="" unzoned={remainder} />
-      </div>}
+      {zoneMeta?.files === 0 ? <Empty title="空分區">這個分區還沒有檔案。</Empty> :
+        <ul ref={tree} className="tree-frame tree-list" role="tree" aria-label="專案目錄" onKeyDown={moveInTree} onFocus={event => {
+          if (event.target instanceof HTMLElement && event.target.matches('[role="treeitem"]')) setFocusPath(event.target.dataset.path ?? '');
+        }}>
+          <TreeItem {...branch} name={meta.repo_name} path="" level={1} folder expandable>
+            <TreeChildren {...branch} nodes={root} level={2} parentZone={null} unzoned={zone === UNZONED} />
+          </TreeItem>
+        </ul>}
     </section>
-    <Panel label="檔案預覽與引用" className="tree-panel" key={`${selected}:${line ?? ''}:${params.get('heading') ?? ''}`}>
-      {selected ? <TreeSelection path={selected} labels={labels} line={line} heading={params.get('heading')} referenceMode={referenceMode}
-        onClose={() => { window.location.hash = link(''); }} />
-        : <><PanelHeading kicker="資料夾索引">檔案與引用</PanelHeading><Empty title="選取一個檔案或資料夾">在專案結構選取項目，即可檢視內容、入站與出站引用。</Empty>
-          <div className="panel-section tree-legend"><h3>大小與雜訊</h3><p>體積條以同層最大項目為基準。勾選「包含雜訊」可展開建置產物、快取與預設隱藏的分區。</p></div></>}
+    <Panel label="檔案預覽與引用" className="tree-panel" key={`${selected}:${line ?? ''}:${heading ?? ''}`}>
+      {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} heading={heading} node={node}
+        resource={resource} retry={retry} onClose={() => { window.location.hash = link(''); }} />
+        : <><PanelHeading>檔案與引用</PanelHeading><Empty title="尚未選取檔案">從左側選取檔案，就能預覽內容、檢視檔案大小與路徑引用。</Empty></>}
     </Panel>
   </>;
 }
 
 interface BranchProps {
   includeNoise: boolean;
-  selected: string;
-  expanded: ReadonlyMap<string, boolean>;
-  labels: ReadonlyMap<string, string>;
-  nestedZones: ReadonlyMap<string, ReadonlySet<string>>;
-  toggleFolder: (path: string, open: boolean) => void;
+  target: string;
+  open: ReadonlySet<string>;
+  focusPath: string;
+  annotations: ZoneAnnotations;
+  toggle: (path: string) => void;
   link: (path: string) => string;
 }
 
-function TreeBranch({ path, depth, unzoned, ...props }: BranchProps & { path: string; depth: number; unzoned?: boolean }) {
-  const { labels, selected, expanded, includeNoise, toggleFolder, link } = props;
+function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
+  const item = event.target;
+  if (!(item instanceof HTMLElement) || !item.matches('[role="treeitem"]') || event.altKey || event.ctrlKey || event.metaKey) return;
+  const expanded = item.getAttribute('aria-expanded');
+  const row = item.querySelector<HTMLElement>(':scope > .tree-row');
+  let destination: HTMLElement | null | undefined;
+  switch (event.key) {
+    case 'ArrowRight':
+      if (expanded === 'false') row?.click();
+      else if (expanded === 'true') destination = item.querySelector<HTMLElement>(':scope > [role="group"] > [role="treeitem"]');
+      break;
+    case 'ArrowLeft':
+      if (expanded === 'true') row?.click();
+      else destination = item.parentElement?.closest<HTMLElement>('[role="treeitem"]');
+      break;
+    case 'ArrowDown':
+    case 'ArrowUp':
+    case 'Home':
+    case 'End': {
+      const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      destination = items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : items.indexOf(item) + step];
+      break;
+    }
+    case 'Enter':
+    case ' ':
+      row?.click();
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  destination?.focus({ preventScroll: true });
+  destination?.querySelector(':scope > .tree-row')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function TreeBranch({ path, parentZone, level, ...props }: BranchProps & { path: string; parentZone: string | null; level: number }) {
   const { resource, retry } = useRead('tree', [path, true]);
-  if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
-  if (resource.state === 'loading') return <Loading>讀取資料夾…</Loading>;
-  const children = resource.data.children.filter(node => (!unzoned || node.zone === null) && !ignoresNoise(node, selected, includeNoise));
-  if (!children.length) return <div className="tree-empty" style={{ '--depth': depth } as CSSProperties}>
-    {resource.data.children.length ? '沒有符合目前顯示條件的項目。' : '此資料夾沒有檔案。'}
-  </div>;
-  const max = Math.max(...children.map(node => node.size));
-  return <ul className="tree-list">
-    {children.map(node => {
-      const directory = node.type === 'dir';
-      const descendants = !node.zone && directory ? props.nestedZones.get(node.path) : undefined;
-      const open = directory && (expanded.get(node.path) ?? isUnder(selected, node.path));
-      const Icon = directory ? open ? FolderOpen : Folder : iconForKind[node.kind ?? 'other'];
-      return <li key={node.path}>
-        <div className={`tree-row${selected === node.path ? ' selected' : ''}`} style={{ '--depth': depth } as CSSProperties}>
-          <span className="tree-ident">
-            {directory && node.has_children ? <button type="button" className="tree-disclosure" aria-expanded={open} aria-label={`${open ? '收合' : '展開'} ${node.name}`}
-              onClick={() => toggleFolder(node.path, open)}>{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button> : <span className="tree-spacer" />}
-            <a className="tree-name" title={node.path} href={link(node.path)} aria-current={selected === node.path ? 'page' : undefined}
-              onClick={() => { if (directory && expanded.get(node.path) === false) toggleFolder(node.path, false); }}>
-              <Icon size={16} aria-hidden="true" /> <span>{node.name}</span>{node.noise && <span className="visually-hidden">（雜訊）</span>}
-            </a>
-          </span>
-          <span className="tree-zone-cell">{node.role && <RoleLabel role={node.role} />}
-            {node.zone ? <span title={labels.get(node.zone) ?? node.zone}>{labels.get(node.zone) ?? node.zone}</span>
-              : descendants && <span title={[...descendants].join('、')}>{descendants.size > 1 ? `跨 ${descendants.size} 分區` : [...descendants][0]}</span>}
-          </span>
-          <span className="tree-size"><span>{bytes(node.size)}</span><VolumeBar size={node.size} max={max} /></span>
-        </div>
-        {open && node.has_children && <TreeBranch {...props} depth={depth + 1} path={node.path} />}
-      </li>;
-    })}
+  if (resource.state === 'ready') return <TreeChildren {...props} nodes={resource.data.children} level={level} parentZone={parentZone} />;
+  return <ul className="tree-list tree-group" role="group"><li role="none">
+    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資料夾…</Loading>}
+  </li></ul>;
+}
+
+function TreeChildren({ nodes, level, parentZone, unzoned, ...props }: BranchProps & {
+  nodes: TreeNode[]; level: number; parentZone: string | null; unzoned?: boolean;
+}) {
+  const children = nodes.filter(node => (!unzoned || node.zone === null)
+    && (props.includeNoise || !node.noise || (props.target && isUnder(props.target, node.path))));
+  return <ul className="tree-list tree-group" role="group">
+    {children.length ? children.map(node => <TreeItem key={node.path} {...props} path={node.path} name={node.name} level={level}
+      folder={node.type === 'dir'} expandable={node.has_children} kind={node.kind} noise={node.noise} zone={node.zone}
+      annotation={nodeAnnotation(node, parentZone, props.annotations)} />) :
+      <li role="none" className="tree-empty">{nodes.length ? '沒有符合目前顯示條件的項目。' : '此資料夾沒有檔案。'}</li>}
   </ul>;
 }
 
-function TreeSelection({ path, labels, line, heading, referenceMode, onClose }: {
-  path: string; labels: ReadonlyMap<string, string>; line: number | null; heading: string | null; referenceMode: boolean; onClose: () => void;
+function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, annotation, children, ...props }: BranchProps & {
+  path: string; name: string; level: number; folder: boolean; expandable: boolean; kind?: TreeNode['kind']; noise?: boolean; zone?: TreeNode['zone'];
+  annotation?: { text: string; title: string; kind: string } | null; children?: ReactNode;
 }) {
-  const { resource, retry } = useRead('tree', [parentPath(path), true]);
+  const item = useRef<HTMLLIElement>(null);
+  const current = !!path && props.target === path;
+  const open = expandable && props.open.has(path);
+  const Icon = folder ? open ? FolderOpen : Folder : iconForKind[kind ?? 'other'];
+  useLayoutEffect(() => {
+    if (current) item.current?.firstElementChild?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
+  const content = <>
+    <span className="tree-chevron" aria-hidden="true">{expandable && (open ? <ChevronDown size={15} /> : <ChevronRight size={15} />)}</span>
+    <Icon size={16} aria-hidden="true" className="tree-icon" />
+    <span className="tree-name" title={path || name}>{name}</span>
+    {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
+  </>;
+  return <li ref={item} className="tree-item" role="treeitem" data-path={path} data-directory={folder || undefined}
+    aria-label={`${name}${annotation ? `，${annotation.text}` : ''}${noise ? '（雜訊）' : ''}`} aria-level={level}
+    aria-expanded={expandable ? open : undefined} aria-current={current ? 'location' : undefined} tabIndex={props.focusPath === path ? 0 : -1}>
+    {folder ? <div className="tree-row" onClick={() => {
+      item.current?.focus({ preventScroll: true });
+      if (expandable) props.toggle(path);
+    }}>{content}</div> :
+      <a className="tree-row" href={props.link(path)} tabIndex={-1} onClick={() => { item.current?.focus({ preventScroll: true }); }}>{content}</a>}
+    {open && (children ?? <TreeBranch {...props} path={path} level={level + 1} parentZone={zone ?? null} />)}
+  </li>;
+}
+
+function TreeSelection({ path, labels, line, heading, node, resource, retry, onClose }: {
+  path: string; labels: ReadonlyMap<string, string>; line: number | null; heading: string | null; node: TreeNode | undefined;
+  resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
+}) {
   const [tab, setTab] = useState<'preview' | 'refs'>('preview');
   const refs = useRead('refs', [path]);
   const refCount = refs.resource.state === 'ready' ? refs.resource.data.inbound.length + refs.resource.data.outbound.length : null;
-  const node = resource.state === 'ready' ? resource.data.children.find(child => child.path === path) : undefined;
+  const max = resource.state === 'ready' ? resource.data.children.reduce((max, sibling) => Math.max(max, sibling.size), 0) : 0;
   return <>
-    <PanelHeading kicker={node?.type === 'dir' ? '資料夾' : '檔案預覽'} onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
+    <PanelHeading kicker="檔案預覽" onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
     <code className="panel-path">{path}</code>
-    {node && <div className="preview-metadata"><span>{bytes(node.size)}</span>{node.files !== null && <span>{number.format(node.files)} 個檔案</span>}
-      {node.kind && <span>{kinds[node.kind]}</span>}{node.zone && <span>{labels.get(node.zone) ?? node.zone}</span>}{node.git && <span>{gitState[node.git]}</span>}
-    </div>}
+    {node && <>
+      <div className="preview-metadata"><span>{node.kind && kinds[node.kind]}</span>{node.zone && <span>{labels.get(node.zone) ?? node.zone}</span>}
+        {node.git && <span>{gitState[node.git]}</span>}</div>
+      <div className="preview-volume"><span>檔案大小 <strong>{bytes(node.size)}</strong></span><VolumeBar size={node.size} max={max} /></div>
+    </>}
     <div className="panel-tabs" aria-label="檔案檢視方式">
       <button type="button" className={tab === 'preview' ? 'active' : ''} aria-pressed={tab === 'preview'} onClick={() => setTab('preview')}>預覽</button>
       <button type="button" className={tab === 'refs' ? 'active' : ''} aria-pressed={tab === 'refs'} onClick={() => setTab('refs')}>路徑引用{refCount !== null && <span>{refCount}</span>}</button>
     </div>
     {tab === 'preview' ? <div className="panel-section">
       {resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : node
-        ? <FilePreview node={node} line={line} heading={heading} referenceMode={referenceMode} />
+        ? <FilePreview node={node} line={line} heading={heading} referenceMode={line !== null || heading !== null} />
         : <Empty title="找不到這個路徑">可切換到「路徑引用」，追查仍指向此路徑的位置。</Empty>}
     </div> : <div className="panel-section refs-panel">
       {refs.resource.state === 'loading' ? <Loading /> : refs.resource.state === 'error' ? <Failure error={refs.resource.error} retry={refs.retry} /> : <>
         <RefSection refs={refs.resource.data.inbound} direction="inbound" sourceHref={sourceHref} />
         <RefSection refs={refs.resource.data.outbound} direction="outbound" sourceHref={sourceHref}
           targetHref={ref => ref.target !== null && !ref.broken ? href('tree', { path: ref.target, heading: ref.anchor }) : null}
-          footer={refs.resource.data.outbound.some(ref => ref.broken) && <ArrowLink to={href('hygiene', { section: 'broken', selected: node?.type === 'file' ? path : null, noise: node?.noise ? 1 : null })}>檢視斷鏈清單</ArrowLink>} />
+          footer={refs.resource.data.outbound.some(ref => ref.broken) && <ArrowLink to={href('hygiene', { section: 'broken', selected: path, noise: node?.noise ? 1 : null })}>檢視斷鏈清單</ArrowLink>} />
       </>}
     </div>}
   </>;
@@ -186,8 +259,6 @@ function FilePreview({ node, line, heading, referenceMode }: { node: TreeNode; l
     return match && match[1].toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, '').replaceAll(' ', '-') === heading;
   }) + 1 : null);
   useEffect(() => { if (referenceMode) root.current?.focus({ preventScroll: true }); }, [referenceMode, targetLine]);
-  if (node.type === 'dir') return node.has_children ? <Empty title="資料夾內容在左側展開">使用「路徑引用」查看指向資料夾或其內部項目的引用。</Empty>
-    : <Empty title="空資料夾">此處沒有檔案，仍可檢視引用。</Empty>;
   return <div ref={root} className="file-preview" tabIndex={-1}>
     {!isText && <TreeMediaPreview resource={media.resource} retry={media.retry} />}
     {isText && (resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
