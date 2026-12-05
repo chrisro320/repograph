@@ -1,4 +1,3 @@
-import { lazy } from 'react';
 import type { ComponentType } from 'react';
 import { Activity, ArchiveRestore, BookOpen, Folders, FolderTree, GitCommitHorizontal, Images, Inbox, Library, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -6,7 +5,7 @@ import type { Meta, UnitType } from '@contract';
 import type { View } from '../routes';
 
 export interface ScreenProps { params: URLSearchParams; hash: string; requestedHash: string; meta: Meta; directoryOpen: boolean }
-interface Section { label: string; icon: LucideIcon; screen?: ComponentType<ScreenProps> }
+interface Section { label: string; icon: LucideIcon }
 interface PreparableScreen {
   screen: ComponentType<ScreenProps>;
   prepare: (params: URLSearchParams, repoRoot: string, signal: AbortSignal) => Promise<void>;
@@ -32,27 +31,58 @@ export const preparableScreens = {
       return <Assets {...props} review={ReviewDrawer} />;
     }
   }),
-} satisfies Record<string, () => Promise<PreparableScreen>>;
-
-export type PreparableView = keyof typeof preparableScreens;
-export const sections = {
-  overview: { label: '專案總覽', icon: Library },
-  tree: { label: '專案結構', icon: FolderTree, screen: lazy(() => import('../features/tree/Tree')) },
-  assets: { label: '資產畫廊', icon: Images },
-  docs: { label: '文件閱覽', icon: BookOpen, screen: lazy(() => import('../features/docs/Docs')) },
-  git: { label: 'Git 變更', icon: GitCommitHorizontal, screen: lazy(() => import('../features/git/Git')) },
-  hygiene: { label: '健檢雷達', icon: Activity, screen: lazy(() => import('../features/hygiene/Hygiene')) },
-  cleanup: { label: '清理與回收', icon: ArchiveRestore, screen: lazy(() => import('../features/cleanup/Cleanup')) },
-  units: { label: '專案單元', icon: Folders, screen: lazy(() => import('../features/units/Units')) },
-  inbox: { label: '待處理收件匣', icon: Inbox, screen: lazy(async () => {
-    const [{ default: InboxScreen }, { ReviewDrawer }] = await Promise.all([import('../features/assets/Inbox'), import('../features/review/ReviewDrawer')]);
-    return { default: InboxWithReview };
+  tree: screenLoader(async () => {
+    const [{ default: screen }, { prepareTree }] = await Promise.all([import('../features/tree/Tree'), import('../features/tree/treePreparation')]);
+    return { screen, prepare: prepareTree };
+  }),
+  docs: screenLoader(async () => {
+    const [{ default: screen }, { prepareDocs }] = await Promise.all([import('../features/docs/Docs'), import('../features/docs/docsPreparation')]);
+    return { screen, prepare: prepareDocs };
+  }),
+  git: screenLoader(async () => {
+    const [{ default: screen }, { prepareGit }] = await Promise.all([import('../features/git/Git'), import('../features/git/gitPreparation')]);
+    return { screen, prepare: prepareGit };
+  }),
+  hygiene: screenLoader(async () => {
+    const [{ default: screen }, { prepareHygiene }] = await Promise.all([import('../features/hygiene/Hygiene'), import('../features/hygiene/hygienePreparation')]);
+    return { screen, prepare: prepareHygiene };
+  }),
+  cleanup: screenLoader(async () => {
+    const [{ default: screen }, { prepareCleanup }] = await Promise.all([import('../features/cleanup/Cleanup'), import('../features/cleanup/cleanupPreparation')]);
+    return { screen, prepare: prepareCleanup };
+  }),
+  units: screenLoader(async () => {
+    const [{ default: screen }, { prepareUnits }] = await Promise.all([import('../features/units/Units'), import('../features/units/unitsPreparation')]);
+    return { screen, prepare: prepareUnits };
+  }),
+  inbox: screenLoader(async () => {
+    const [{ default: InboxScreen }, { ReviewDrawer }, { prepareInbox }] = await Promise.all([
+      import('../features/assets/Inbox'), import('../features/review/ReviewDrawer'), import('../features/assets/inboxPreparation'),
+    ]);
+    return { screen: InboxWithReview, prepare: prepareInbox };
 
     function InboxWithReview(props: ScreenProps) {
       return <InboxScreen {...props} review={ReviewDrawer} />;
     }
-  }) },
-  settings: { label: '設定', icon: Settings, screen: lazy(async () => ({ default: (await import('../features/settings/Settings')).SettingsScreen })) },
+  }),
+  settings: screenLoader(async () => {
+    const [{ SettingsScreen }, { prepareSettings }] = await Promise.all([import('../features/settings/Settings'), import('../features/settings/settingsPreparation')]);
+    return { screen: SettingsScreen, prepare: prepareSettings };
+  }),
+} satisfies Record<View, () => Promise<PreparableScreen>>;
+
+export type PreparableView = keyof typeof preparableScreens;
+export const sections = {
+  overview: { label: '專案總覽', icon: Library },
+  tree: { label: '專案結構', icon: FolderTree },
+  assets: { label: '資產畫廊', icon: Images },
+  docs: { label: '文件閱覽', icon: BookOpen },
+  git: { label: 'Git 變更', icon: GitCommitHorizontal },
+  hygiene: { label: '健檢雷達', icon: Activity },
+  cleanup: { label: '清理與回收', icon: ArchiveRestore },
+  units: { label: '專案單元', icon: Folders },
+  inbox: { label: '待處理收件匣', icon: Inbox },
+  settings: { label: '設定', icon: Settings },
 } satisfies Record<View, Section>;
 
 interface NavEntry { view: View; type?: string; section: Section }

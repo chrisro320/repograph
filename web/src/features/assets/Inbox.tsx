@@ -34,13 +34,12 @@ type Changes = Record<string, string | null>;
 function opened(row: InboxRow): Changes {
   return row.kind === 'set' ? { set: row.id, path: null, preview: null } : { path: row.id, set: null, preview: null };
 }
-const splitQuery = '(min-width: 1180px)';
 function watchSplit(change: () => void) {
-  const query = window.matchMedia(splitQuery);
+  const query = window.matchMedia(inboxSplitQuery);
   query.addEventListener('change', change);
   return () => query.removeEventListener('change', change);
 }
-const splitLayout = () => window.matchMedia(splitQuery).matches;
+const splitLayout = () => window.matchMedia(inboxSplitQuery).matches;
 function prepareRow(row: InboxRow, queue: Queue, members: boolean, repoRoot: string, signal: AbortSignal): Promise<unknown> {
   if (queue === 'docs') return loadRead('doc', [row.id]).catch(() => undefined);
   return row.kind === 'set' ? prepareSetDetail(row.id, members, repoRoot, signal) : prepareFileDetail(row.id, repoRoot, signal);
@@ -198,8 +197,6 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       onClose={close} memberUrl={path => itemUrl({ set: openSet, path, preview: null })} findNext={async () => neighbour(1)} />;
 
   const failed = [taxonomy, review, catalog, ...(queue === 'docs' ? [docs] : queue === 'assets' ? [assets, proposed] : [assets])].find(r => r.resource.state === 'error');
-  const split = useSyncExternalStore(watchSplit, splitLayout);
-  const scope = `${queue}|${category}|${page}`;
   const shown = usePresence(ready ? rows : null, row => `${row.kind}:${row.id}`, scope);
   const listRef = useRef<HTMLUListElement>(null);
   const highlight = useListMotion(listRef, scope, openSet ? `set:${openSet}` : openPath ? `${queue === 'review' ? 'review' : 'suggestion'}:${openPath}` : '');
@@ -223,7 +220,6 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     })();
     return () => controller.abort();
   }, [ready, rowKeys, current, queue, meta.repo_root]);
-  const selection = useRef({ scope, index: 0 });
   useEffect(() => {
     const memory = selection.current;
     if (memory.scope !== scope) Object.assign(memory, { scope, index: 0 });

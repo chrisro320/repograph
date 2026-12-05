@@ -108,11 +108,16 @@ export function createApiState(transport: Client) {
     gitLog: ([query], signal) => transport.gitLog(query, signal),
     gitCommit: ([sha], signal) => transport.gitCommit(sha, signal),
     gitDiff: ([path, rev], signal) => transport.gitDiff(path, rev, signal),
+    judgeTools: (_, signal) => transport.judgeTools(signal),
+    judgeTool: ([id], signal) => transport.judgeTool(id, signal),
+    judgeModels: ([id], signal) => transport.judgeModels(id, signal),
+    judgeConfig: ([id], signal) => transport.judgeConfig(id, signal),
   };
 
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
-      name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE'));
+      name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
+      name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
       staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity };
   }

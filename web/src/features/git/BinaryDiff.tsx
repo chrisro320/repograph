@@ -5,6 +5,7 @@ import type { FileDiff } from '@contract';
 import { blobUrl, fileUrl } from '../../api';
 import { Button, Empty } from '../../design/ui';
 import { kinds } from '../../shared/format';
+import { imageState } from '../../shared/imagePreparation';
 import { filename, sideUrl, version } from './changes';
 import { gitHref } from './gitRoutes';
 import type { GitLocation } from './gitRoutes';
@@ -14,10 +15,14 @@ const labels = { before: '變更前', after: '變更後' };
 const names = ['before', 'after'] as const;
 type Side = typeof names[number];
 type ImageState = 'loading' | 'ready' | 'error';
+const initialState = (url: string | null): ImageState => {
+  const state = url ? imageState(url) : 'pending';
+  return state === 'ready' ? 'ready' : state === 'failed' ? 'error' : 'loading';
+};
 
 export function BinaryDiff({ diff, route }: { diff: FileDiff; route: GitLocation }) {
   const sides = useMemo(() => names.map(id => ({ id, source: diff[id], url: sideUrl(diff[id], raw) })), [diff]);
-  const [images, setImages] = useState<Record<Side, ImageState>>({ before: 'loading', after: 'loading' });
+  const [images, setImages] = useState<Record<Side, ImageState>>(() => ({ before: initialState(sides[0].url), after: initialState(sides[1].url) }));
   const [cut, setCut] = useState(50);
   const sliderId = useId();
   const update = (id: Side, state: ImageState) => setImages(prev => ({ ...prev, [id]: state }));

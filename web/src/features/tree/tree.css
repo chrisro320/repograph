@@ -49,10 +49,6 @@
   color: inherit;
   text-decoration: none;
 }
-.tree-page .tree-group > .tree-item > .tree-row {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto var(--tree-row-size);
-}
 .tree-page a.tree-row, .tree-page .tree-item[aria-expanded] > .tree-row { cursor: pointer; }
 .tree-page .tree-row:hover { background: var(--wash); }
 .tree-page .tree-item[aria-current] > .tree-row { background: var(--accent-wash); box-shadow: inset 2px 0 var(--accent); }

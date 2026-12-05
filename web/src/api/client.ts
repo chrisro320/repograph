@@ -1,4 +1,5 @@
 import type {
+  JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
@@ -65,6 +66,10 @@ interface ReadEndpoints {
   gitLog(query?: LogQuery): Promise<GitLog>;
   gitCommit(sha: string): Promise<CommitDetail>;
   gitDiff(path: string, rev?: string): Promise<FileDiff>;
+  judgeTools(): Promise<JudgeToolList>;
+  judgeTool(id: string): Promise<JudgeToolDescription>;
+  judgeModels(id: string): Promise<JudgeModels>;
+  judgeConfig(id: string): Promise<JudgeToolConfig>;
 }
 
 export type ReadMethod = keyof ReadEndpoints;

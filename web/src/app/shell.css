@@ -41,7 +41,11 @@
 .header-action[aria-current], .header-action[aria-expanded='true'] { background: var(--wash); color: var(--ink); border-color: var(--line); }
 .inbox-badge { min-inline-size: 1.5em; border-radius: 999px; padding: 2px 5px; text-align: center; color: var(--pending); background: color-mix(in srgb, var(--pending) 13%, var(--surface)); font: 650 var(--xs)/1.2 var(--font-code); }
 .header-popover { --menu-width: 210px; position: fixed; inset: var(--header-height) auto auto var(--gutter); margin: 4px 0 0; inline-size: min(var(--menu-width), calc(100vw - 16px)); max-block-size: calc(100dvh - var(--header-height) - 16px); overflow: auto; padding: 5px; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--float-shadow); }
-@supports (top: anchor(bottom)) {
+@supports (anchor-name: --a) {
+  .project-trigger { anchor-name: --project-trigger; }
+  .maintenance-trigger { anchor-name: --maintenance-trigger; }
+  .project-info { position-anchor: --project-trigger; }
+  .maintenance-links { position-anchor: --maintenance-trigger; }
   .header-popover { top: anchor(bottom); left: clamp(8px, anchor(left), calc(100vw - var(--menu-width) - 8px)); }
 }
 .maintenance-links a { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); }

@@ -8,9 +8,10 @@
   inline-size: min(19rem, calc(100vw - 2rem)); background: var(--raised); border: 1px solid var(--line);
   border-radius: var(--card-radius); box-shadow: var(--float-shadow); padding: var(--space-1);
 }
-@supports (position-area: block-end) {
+@supports (anchor-name: --a) {
+  .saved-view-trigger { anchor-name: --saved-view-trigger; }
   .saved-view-picker-sheet {
-    inset: auto; margin: var(--space-1) 0; position-area: block-end span-inline-start; justify-self: end;
+    position-anchor: --saved-view-trigger; inset: auto; margin: var(--space-1) 0; position-area: block-end span-inline-start; justify-self: end;
     position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
   }
 }

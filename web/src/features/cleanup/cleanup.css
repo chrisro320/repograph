@@ -94,7 +94,7 @@
 .cleanup-room .cleanup-confirm-intro p + p, .cleanup-room .cleanup-confirm .cleanup-fine { font-size: var(--sm); color: var(--muted); }
 .cleanup-room .cleanup-confirm .cleanup-size small { display: inline; margin-inline-start: var(--space-2); }
 .cleanup-room .cleanup-confirm-scroll { min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px var(--space-2) 2px 2px; }
-.cleanup-room .cleanup-manifest > li { padding-block: var(--space-3); border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-block-size: auto 7em; }
+.cleanup-room .cleanup-manifest > li { padding-block: var(--space-3); border-bottom: 1px solid var(--line); }
 .cleanup-room .cleanup-manifest header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); }
 .cleanup-room .cleanup-manifest header > :is(strong, .cleanup-pick) { min-inline-size: 0; }
 .cleanup-room .cleanup-pick { display: flex; align-items: baseline; gap: var(--space-2); cursor: pointer; }

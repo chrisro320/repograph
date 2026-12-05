@@ -1,4 +1,4 @@
-import type { ApiError, JudgeConnection, JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList, JudgeToolUpdate } from '@contract';
+import type { ApiError, JudgeConnection, JudgeToolConfig, JudgeToolUpdate } from '@contract';
 import { RequestError } from './client';
 import type { Client } from './client';
 
@@ -85,6 +85,10 @@ export const api: Client = {
   gitLog: (query, signal) => read('git/log', query, signal),
   gitCommit: (sha, signal) => read('git/commit', { sha }, signal),
   gitDiff: (path, rev = 'WORKTREE', signal) => read('git/diff', { path, rev }, signal),
+  judgeTools: signal => read('tools', undefined, signal),
+  judgeTool: (id, signal) => read(tool(id), undefined, signal),
+  judgeModels: (id, signal) => read(`${tool(id)}/models`, undefined, signal),
+  judgeConfig: (id, signal) => read(`${tool(id)}/config`, undefined, signal),
   fileUrl: (path, v) => url('file', { path, v }),
   fileBlob: async (path, signal) => {
     const response = await fetch(url('file', { path }), { signal, redirect: 'error' });
@@ -97,10 +101,6 @@ export const api: Client = {
 
 const tool = (id: string) => `tools/${encodeURIComponent(id)}`;
 export const judgeTools = {
-  list: (signal?: AbortSignal) => read<JudgeToolList>('tools', undefined, signal),
-  describe: (id: string, signal?: AbortSignal) => read<JudgeToolDescription>(tool(id), undefined, signal),
-  models: (id: string, signal?: AbortSignal) => read<JudgeModels>(`${tool(id)}/models`, undefined, signal),
-  config: (id: string, signal?: AbortSignal) => read<JudgeToolConfig>(`${tool(id)}/config`, undefined, signal),
   save: (id: string, input: JudgeToolUpdate) => request<JudgeToolConfig>(`${tool(id)}/config`, undefined, write('PUT', input)),
   test: (id: string) => request<JudgeConnection>(`${tool(id)}/test`, undefined, write('POST', {})),
 };

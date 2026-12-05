@@ -11,6 +11,7 @@ export interface InboxRow {
   kind: 'set' | 'suggestion' | 'review'; id: string; title: string; context: string; reason: string; media?: AssetItem;
 }
 export const queues = { assets: '素材建議', docs: '文件建議', review: '待審素材' };
+export const inboxSplitQuery = '(min-width: 1180px)';
 export const decisions = { set: ['整套核准', '解散提案'], suggestion: ['接受建議', '忽略'], review: ['通過', '退回'] };
 const skipped = { no_suggestion: '已沒有這筆建議', unknown_category: '建議的類別已不存在', not_found: '找不到檔案' };
 

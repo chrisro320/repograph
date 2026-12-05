@@ -102,8 +102,12 @@ export function useMeta() {
   return { meta, error, refresh: state.scan.refresh };
 }
 
+export function getScanVersion() {
+  return state.scan.getSnapshot().meta?.scan.version ?? 0;
+}
+
 export function useScanVersion() {
-  return useSyncExternalStore(state.scan.subscribe, () => state.scan.getSnapshot().meta?.scan.version ?? 0, () => 0);
+  return useSyncExternalStore(state.scan.subscribe, getScanVersion, () => 0);
 }
 
 export function useRescan() {

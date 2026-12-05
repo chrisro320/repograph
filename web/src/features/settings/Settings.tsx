@@ -1,30 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { JudgeToolDescription } from '@contract';
-import { judgeTools } from '../../api';
-import type { Resource } from '../../api/hooks';
+import { useRead } from '../../api/hooks';
 import { Button, Empty, Loading, PageHeading, Tag } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { ModelEditor } from './ModelEditor';
+import { orderable } from './settingsPreparation';
 import './settings.css';
 
-function useToolResource<T>(load: (signal: AbortSignal) => Promise<T>) {
-  const [resource, set] = useState<Resource<T>>({ state: 'loading' });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    set({ state: 'loading' });
-    void load(controller.signal).then(
-      data => { if (!controller.signal.aborted) set({ state: 'ready', data }); },
-      error => { if (!controller.signal.aborted) set({ state: 'error', error }); },
-    );
-    return () => controller.abort();
-  }, [load, attempt]);
-  return { resource, retry: () => setAttempt(i => i + 1) };
-}
-
 function OrderForm({ id, description, readOnly }: { id: string; description: JudgeToolDescription; readOnly: boolean }) {
-  const config = useToolResource(useCallback(signal => judgeTools.config(id, signal), [id]));
-  const catalog = useToolResource(useCallback(signal => judgeTools.models(id, signal), [id]));
+  const config = useRead('judgeConfig', [id]);
+  const catalog = useRead('judgeModels', [id]);
   if (config.resource.state === 'loading') return <Loading>讀取模型順序…</Loading>;
   if (config.resource.state === 'error') return <Failure error={config.resource.error} retry={config.retry} />;
   const available = catalog.resource.state === 'ready' ? catalog.resource.data : null;
@@ -36,18 +21,18 @@ function OrderForm({ id, description, readOnly }: { id: string; description: Jud
 }
 
 function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
-  const { resource, retry } = useToolResource(useCallback(signal => judgeTools.describe(id, signal), [id]));
+  const { resource, retry } = useRead('judgeTool', [id]);
   if (resource.state === 'loading') return <Loading>正在開啟本機工具…</Loading>;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   const tool = resource.data;
   return <><div className="settings-byline"><span>判讀工具</span><b>{tool.name}</b><code>v{tool.version}</code>
     {readOnly && <Tag className="tag-warm">唯讀模式</Tag>}</div>
-    {tool.capabilities.includes('settings') && tool.capabilities.includes('list_models') && tool.settings_schema?.model_order === 'ordered_model_ids'
+    {orderable(tool)
       ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <Empty title="這個工具不提供模型排序設定。" />}</>;
 }
 
 export function SettingsScreen() {
-  const { resource, retry } = useToolResource(judgeTools.list);
+  const { resource, retry } = useRead('judgeTools', []);
   const [selected, setSelected] = useState('');
   const registry = resource.state === 'ready' ? resource.data : null;
   const id = registry?.tools.includes(selected) ? selected : registry?.tools[0];

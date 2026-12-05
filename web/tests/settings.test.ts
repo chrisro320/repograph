@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JudgeModel, JudgeToolConfig, JudgeToolUpdate } from '@contract';
-import { judgeTools } from '../src/api/fetch';
-import { judgeTools as demo } from '../src/api/mock';
+import { api, judgeTools } from '../src/api/fetch';
+import { api as demoApi, judgeTools as demo } from '../src/api/mock';
 import { availableModels, changeOrder, moveModel, readUndo, rememberUndo, sameOrder } from '../src/features/settings/order';
 
 const models: JudgeModel[] = ['one', 'two', 'three', 'four'].map((id, i) => ({ id, label: `圖像 ${i + 1}`, api: 'local', is_free: i < 2, modalities: ['image'], note: null }));
@@ -36,11 +36,11 @@ test('save and undo send only the ordered IDs and the expected saved order, not 
     }
     return Response.json(stored);
   });
-  const before = await judgeTools.config('art');
+  const before = await api.judgeConfig('art');
   const result = await judgeTools.save('art', changeOrder(before, moveModel(before.model_order, 'two', 0)));
-  assert.deepEqual((await judgeTools.config('art')).model_order, ['two', 'one']);
+  assert.deepEqual((await api.judgeConfig('art')).model_order, ['two', 'one']);
   await judgeTools.save('art', changeOrder(result, before.model_order));
-  assert.deepEqual(await judgeTools.config('art'), before);
+  assert.deepEqual(await api.judgeConfig('art'), before);
   assert.deepEqual(calls, [{ model_order: ['two', 'one'], expected_order: ['one', 'two'] }, { model_order: ['one', 'two'], expected_order: ['two', 'one'] }]);
 });
 
@@ -59,8 +59,8 @@ test('returning to settings restores undo for that tool and only its last saved 
 
 test('the demo cannot read or change a real local tool, even with a guessed ID', async t => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('demo must not contact the server'));
-  assert.deepEqual((await demo.list()).tools, []);
-  await assert.rejects(demo.config('local'));
+  assert.deepEqual((await demoApi.judgeTools()).tools, []);
+  await assert.rejects(demoApi.judgeConfig('local'));
   await assert.rejects(demo.save('local', { model_order: ['a'], expected_order: ['b'] }));
   await assert.rejects(demo.test('local'));
 });

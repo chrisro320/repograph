@@ -1,5 +1,5 @@
 *, *::before, *::after { box-sizing: border-box; }
-html { min-inline-size: 320px; min-block-size: 100%; }
+html { min-inline-size: 320px; min-block-size: 100%; scrollbar-gutter: stable; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: var(--body)/1.6 var(--font-ui); }
 button, input, select, textarea { color: inherit; font: inherit; }
 button { cursor: pointer; }

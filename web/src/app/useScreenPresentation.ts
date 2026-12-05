@@ -4,7 +4,7 @@ import { galleryFilterParams } from '../features/assets/galleryQuery';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { rememberedHref } from './navigationHistory';
-import { preparableScreens, sections } from './registry';
+import { preparableScreens } from './registry';
 import type { PreparableView, ScreenProps } from './registry';
 
 type Screen = ComponentType<ScreenProps>;
@@ -34,12 +34,8 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
       setDeferred(undefined);
       setFailure(undefined);
     }
-    if (view !== 'overview' && view !== 'assets') {
-      present(sections[view].screen!);
-      return;
-    }
-    if (existing && frame.view === view && (view === 'overview' ||
-      galleryFilterParams(params).toString() === galleryFilterParams(parseHash(existing.hash).params).toString())) {
+    if (existing && frame.view === view && (view === 'overview' || (view === 'assets' &&
+      galleryFilterParams(params).toString() === galleryFilterParams(parseHash(existing.hash).params).toString()))) {
       present(existing.screen);
       return;
     }
