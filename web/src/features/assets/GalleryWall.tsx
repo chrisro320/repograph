@@ -407,7 +407,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
                       event.dataTransfer.effectAllowed = 'move';
                       event.dataTransfer.setData('application/x-repograph-assets', JSON.stringify({ paths: payload.paths, sets: payload.sets }));
                       event.dataTransfer.setData('text/plain', setRef.title);
-                      onStartAssetDrag({ kind: 'assets', ...payload });
+                      onStartAssetDrag({ kind: 'assets', ...payload, setSize: setRef.size });
                     },
                     onEnd: onEndDrag,
                   } : undefined} />;

@@ -37,6 +37,15 @@ pub(crate) async fn unit(State(app): State<App>, Query(q): Query<Params>) -> Res
     })
     .await
 }
+pub(crate) async fn move_unit(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    super::with_unit_refresh(app, move |app, i| {
+        let revision = expected(&h)?.ok_or_else(|| crate::error::bad("搬移單元需要 If-Match 清冊版本"))?;
+        let input = body(&b)?;
+        let (revision, id, moved) = app.catalog(i)?.move_unit(revision, i, &input)?;
+        let response = ok(&WriteResult { revision, item: serde_json::json!({ "id": id }) });
+        Ok((response, moved))
+    }).await
+}
 pub(crate) async fn doc(
     State(app): State<App>,
     Query(q): Query<Params>,

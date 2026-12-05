@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, Sparkles, Undo2, X } from 'lucide-react';
-import type { ManageNotice } from '../../shared/manageNotice';
-import { isUndoShortcut } from '../../shared/shortcuts';
+import type { ManageNotice } from './manageNotice';
+import { isUndoShortcut } from './shortcuts';
+import './undoBar.css';
 
 const DEFAULT_DURATION_MS = 8000;
 

@@ -16,6 +16,7 @@ struct Step {
     config: Option<Arc<str>>,
     after_config: Option<Arc<str>>,
     after_revision: String,
+    unit: Option<Box<crate::units::MovedUnit>>,
 }
 
 /// One journal per running server. All accesses to its steps take the catalog-directory lock first.
@@ -127,22 +128,43 @@ impl UndoHistory {
         after_config: Option<Arc<str>>,
         after_revision: &str,
     ) {
-        let mut steps = self.steps.lock().expect("undo journal");
-        if steps.len() == 50 {
-            steps.pop_front();
-        }
-        steps.push_back(Step {
+        self.push(Step {
             catalog,
             config,
             after_config,
             after_revision: after_revision.into(),
+            unit: None,
         });
+    }
+
+    pub(super) fn record_unit(
+        &self,
+        catalog: Option<Vec<u8>>,
+        config: Option<Arc<str>>,
+        after_revision: &str,
+        unit: crate::units::MovedUnit,
+    ) {
+        self.push(Step {
+            catalog,
+            after_config: config.clone(),
+            config,
+            after_revision: after_revision.into(),
+            unit: Some(Box::new(unit)),
+        });
+    }
+
+    fn push(&self, step: Step) {
+        let mut steps = self.steps.lock().expect("undo journal");
+        if steps.len() == 50 {
+            steps.pop_front();
+        }
+        steps.push_back(step);
     }
 }
 
 impl CatalogStore {
     /// Preflight a changed taxonomy before touching either file; ordinary catalog-only undos need no reload.
-    pub fn undo<T>(&self, prepare: impl FnOnce(&str) -> Result<T>) -> Result<(String, Option<T>)> {
+    pub fn undo<T>(&self, prepare: impl FnOnce(&str) -> Result<T>) -> Result<(String, Option<T>, bool)> {
         let history = self
             .history
             .as_ref()
@@ -179,7 +201,7 @@ impl CatalogStore {
             .catalog
             .as_deref()
             .map_or_else(|| "empty".into(), revision);
-        history.commit_pair(config, || {
+        let restore_catalog = || {
             if current_rev == restored {
                 return Ok(());
             }
@@ -190,8 +212,14 @@ impl CatalogStore {
                 rustix::fs::unlinkat(&dir, name, rustix::fs::AtFlags::empty())?;
                 Ok(dir.sync_all()?)
             }
-        })?;
+        };
+        let moved_unit = step.unit.is_some();
+        if let Some(unit) = &step.unit {
+            unit.undo(restore_catalog)?;
+        } else {
+            history.commit_pair(config, restore_catalog)?;
+        }
         steps.pop_back();
-        Ok((restored, prepared))
+        Ok((restored, prepared, moved_unit))
     }
 }

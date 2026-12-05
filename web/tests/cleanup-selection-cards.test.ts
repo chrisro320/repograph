@@ -77,9 +77,10 @@ test('group cards offer quick preview and enable approval only for writable prop
     set: value, cover: asset, href: '#/assets?set=set-00000001', previewHref, current: false, rememberOrigin: unexpected, approve: writable ? unexpected : undefined,
   }));
   assert.match(render(set, true), /aria-label="快看 風車"/);
-  assert.match(render(set, true), /素材組 · 1 件可閱/);
+  assert.match(render(set, true), /待核准素材組 · 1 件可閱/);
+  assert.match(render({ ...set, state: 'confirmed' }, true), /class="set-plate-count">素材組 · 1 件可閱/);
   assert.doesNotMatch(render(set, true), /set-more-count/);
-  assert.match(render(set, true), /class="atlas-status" data-tone="warm" title="待核准套組"/);
+  assert.match(render(set, true), /class="atlas-status" data-tone="warm" title="待核准素材組"/);
   assert.doesNotMatch(render(set, true), /disabled=/);
   assert.match(render(set, false), /disabled="" aria-label="整套核准 風車"/);
   assert.match(render({ ...set, state: 'confirmed' }, true), /disabled="" aria-label="已核准 風車"/);

@@ -3,7 +3,8 @@ use crate::{
     catalog::Edit,
     config::Config,
     error::{invalid, missing},
-    paths::normalize,
+    index::Index,
+    paths::{name, normalize, parent},
     scan::{ContentHash, Repo},
 };
 use anyhow::Result;
@@ -97,7 +98,7 @@ fn check_input(
         Err(invalid(errors.join("; ")))
     }
 }
-fn new_id(c: &CatalogFile) -> String {
+pub(super) fn new_id(c: &CatalogFile) -> String {
     loop {
         let id = format!("set-{}", hex::encode(&uuid::Uuid::new_v4().as_bytes()[..4]));
         if !c.sets.contains_key(&id) {
@@ -139,7 +140,7 @@ fn track_member(
     let hash = repo.file(path).map(|_| repo.live_hash(path)).transpose()?;
     track_member_hash(assets, path, clear, now, hash)
 }
-fn track_member_hash(
+pub(super) fn track_member_hash(
     assets: &mut BTreeMap<String, AssetMeta>,
     path: &str,
     clear: bool,
@@ -164,19 +165,23 @@ fn track_member_hash(
 pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Result<Edit<String>> {
     let roles = BTreeMap::new();
     check_input(repo, input, &roles, &HashSet::new(), false)?;
+    insert_confirmed(repo, c, input.title.clone(), input.category.clone(), input.paths.clone())
+}
+
+fn insert_confirmed(repo: &Repo, c: &mut CatalogFile, title: String, category: Option<String>, paths: Vec<String>) -> Result<Edit<String>> {
     let now = timestamp(SystemTime::now());
     move_out(
         c,
-        &input.paths.iter().map(String::as_str).collect(),
+        &paths.iter().map(String::as_str).collect(),
         None,
         &now,
     );
     let set = AssetSet {
         info: SetInfo {
             id: new_id(c),
-            title: input.title.clone(),
+            title,
             state: SetState::Confirmed,
-            category: input.category.clone(),
+            category,
             note: String::new(),
             reason: String::new(),
             confidence: None,
@@ -184,9 +189,9 @@ pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Resul
             created_at: now.clone(),
             updated_at: now.clone(),
         },
-        members: input.paths.clone(),
+        members: paths,
         cover: None,
-        roles,
+        roles: BTreeMap::new(),
     };
     for path in &set.members {
         track_member(repo, &mut c.assets, path, true, &now)?;
@@ -197,6 +202,58 @@ pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Resul
         item: id,
         changed: true,
     })
+}
+
+/// Resolve both cards inside the catalog transaction. A set's size includes missing members.
+pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Result<Edit<String>> {
+    let repo = &index.repo;
+    match (&input.source, &input.target) {
+        (StackItem::Path(from), StackItem::Path(to)) => {
+            if from == to {
+                return Err(invalid("cannot stack a file onto itself"));
+            }
+            require_media(repo, from)?;
+            require_media(repo, to)?;
+            let owner = c.sets.values().find(|s| s.members.contains(to));
+            let file = repo.file(to).expect("indexed media");
+            let cat = index.classification(c, file, Scope::Assets, owner).category;
+            category(&repo.settings.config, cat)?;
+            let dir = parent(to);
+            let title = if dir == parent(from) && super::candidates::is_subject_folder(repo, dir) {
+                name(dir)
+            } else {
+                std::path::Path::new(name(to)).file_stem().and_then(|s| s.to_str()).unwrap_or(name(to))
+            };
+            insert_confirmed(repo, c, title.to_owned(), cat.map(str::to_owned), vec![to.clone(), from.clone()])
+        }
+        (StackItem::Path(path), StackItem::Set(id)) | (StackItem::Set(id), StackItem::Path(path)) => {
+            let set = c.sets.get(id).ok_or_else(|| missing(id))?;
+            if set.members.contains(path) {
+                return Err(invalid("file is already in the receiving set"));
+            }
+            require_media(repo, path)?;
+            let now = timestamp(SystemTime::now());
+            move_out(c, &HashSet::from([path.as_str()]), Some(id), &now);
+            track_member(repo, &mut c.assets, path, false, &now)?;
+            let set = c.sets.get_mut(id).expect("receiver was excluded from removal");
+            set.members.push(path.clone());
+            set.info.updated_at = now;
+            Ok(Edit { item: id.clone(), changed: true })
+        }
+        (StackItem::Set(from), StackItem::Set(to)) => {
+            if from == to {
+                return Err(invalid("cannot stack a set onto itself"));
+            }
+            let size = |id: &str| c.sets.get(id).map(|s| s.members.len()).ok_or_else(|| missing(id));
+            let (keep, remove) = if size(from)? > size(to)? { (from, to) } else { (to, from) };
+            let donor = c.sets.remove(remove).expect("both sets exist");
+            let set = c.sets.get_mut(keep).expect("sets are distinct");
+            set.members.extend(donor.members);
+            set.roles.extend(donor.roles);
+            set.info.updated_at = timestamp(SystemTime::now());
+            Ok(Edit { item: keep.clone(), changed: true })
+        }
+    }
 }
 pub(crate) fn confirm_members(
     repo: &Repo,
@@ -236,7 +293,8 @@ pub fn confirm(
     Ok(Edit { changed, item: () })
 }
 pub fn dissolve(c: &mut CatalogFile, id: &str) -> Result<()> {
-    c.sets.remove(id).ok_or_else(|| missing(id))?;
+    let set = c.sets.remove(id).ok_or_else(|| missing(id))?;
+    super::folders::remember_dissolution(c, set);
     Ok(())
 }
 pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Result<Edit<bool>> {
@@ -280,23 +338,24 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
             return Err(invalid(format!("cover or role is not a member: {p:?}")));
         }
     }
+    let dissolves = members.len() < 2;
     let now = timestamp(SystemTime::now());
     if !add.is_empty() {
         move_out(c, &add.iter().copied().collect(), Some(id), &now);
     }
-    let set = c.sets.get_mut(id).expect("target not moved");
-    let mut changed = remove_members(set, &remove, &now) || !add.is_empty();
     for path in &add {
         track_member(repo, &mut c.assets, path, false, &now)?;
     }
-    set.members.extend(add.into_iter().map(str::to_owned));
-    if set.members.len() < 2 {
-        c.sets.remove(id);
+    if dissolves {
+        dissolve(c, id)?;
         return Ok(Edit {
             item: false,
             changed: true,
         });
     }
+    let set = c.sets.get_mut(id).expect("target not moved");
+    let mut changed = remove_members(set, &remove, &now) || !add.is_empty();
+    set.members.extend(add.into_iter().map(str::to_owned));
     changed |= patch.title.apply(&mut set.info.title);
     changed |= patch.category.apply(&mut set.info.category);
     changed |= patch.note.apply(&mut set.info.note);

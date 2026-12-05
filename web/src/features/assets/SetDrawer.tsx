@@ -4,7 +4,7 @@ import { Check, ChevronDown, Expand, Layers3, ShoppingBasket } from 'lucide-reac
 import type { AssetMetaPatch, BulkAssetResult, ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
-import { Button, Dialog, Loading, Panel, PanelHeading, StatusDot } from '../../design/ui';
+import { Button, Loading, Panel, PanelHeading, StatusDot } from '../../design/ui';
 import { memberCaptions, membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
 import { number } from '../../shared/format';
 import { SetIdentity } from '../../shared/SetIdentity';
@@ -39,7 +39,6 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
   const heading = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<{ message: string; batch: boolean } | null>(null);
-  const [decision, setDecision] = useState<{ remove: string[]; batch: boolean } | 'dissolve' | null>(null);
   const [draft, setDraft] = useState<(PathSelection & { revision: string }) | null>(null);
   const [receipt, setReceipt] = useState<BulkAssetResult | string | null>(null);
   const [moveOpenSignal, setMoveOpenSignal] = useState(0);
@@ -123,19 +122,13 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
   function patch(changes: SetPatch, batch = false, onDone?: () => void, revisionOverride?: string) {
     run(async (current, snapshot) => {
       const result = await api.patchSet(id, changes, revisionOverride ?? current.revision);
-      setDecision(null);
       if (batch) clearSelection();
       onDone?.();
-      if (!result.item && snapshot === window.location.hash) onClose();
+      if (!result.item) {
+        onManageAction?.({ message: `已解散素材組「${current.title}」`, undoable: true });
+        if (snapshot === window.location.hash) onClose();
+      }
     }, batch);
-  }
-
-  function remove(paths: string[], batch = false) {
-    if (!set) return;
-    if (set.members.length - paths.length < 2) {
-      setError(null);
-      setDecision({ remove: paths, batch });
-    } else patch({ remove: paths }, batch);
   }
 
   function patchMembers(changes: AssetMetaPatch) {
@@ -150,6 +143,7 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
   function dissolve() {
     run(async (current, snapshot) => {
       await api.deleteSet(id, current.revision);
+      onManageAction?.({ message: `已解散素材組「${current.title}」`, undoable: true });
       if (snapshot === window.location.hash) onClose();
     });
   }
@@ -188,7 +182,7 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
       event.preventDefault();
       if (selecting) clearSelection(); else onClose();
     }
-    if (event.key === 'Enter' && !event.repeat && !locked && proposed && !decision &&
+    if (event.key === 'Enter' && !event.repeat && !locked && proposed &&
         !(event.target as HTMLElement).closest('a, button, input, select, textarea, summary, [contenteditable]')) {
       event.preventDefault();
       confirm();
@@ -218,7 +212,7 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
                 else patch({ category }, false, notify);
               }}
               onCreate={taxonomyEditable ? createForSet : undefined} />
-            {proposed && <Button className="quiet" disabled={locked} onClick={() => setDecision('dissolve')}>不是同一組（解散）</Button>}
+            {proposed && <Button className="quiet" disabled={locked} onClick={dissolve}>不是同一組（解散）</Button>}
           </div>
           {working && <small role="status">正在更新圖錄…</small>}
           {error && !error.batch && <p className="review-warning" role="alert">{error.message}</p>}
@@ -265,9 +259,9 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
             </div>
           </li>)}</ul>
           {set.missing.length > 0 && <ul className="set-missing-list">{set.missing.map(path => <li key={path}>
-            <code>{path}</code> · 檔案不存在 <Button className="quiet" disabled={locked} onClick={() => remove([path])}>移出</Button>
+            <code>{path}</code> · 檔案不存在 <Button className="quiet" disabled={locked} onClick={() => patch({ remove: [path] })}>移出</Button>
           </li>)}</ul>}
-          <Button className="quiet" disabled={locked} onClick={() => setDecision('dissolve')}>解散素材組</Button>
+          {!proposed && <Button className="quiet" disabled={locked} onClick={dissolve}>解散素材組</Button>}
         </details>
         {(selecting || error?.batch || receipt) && <div className="set-drawer-footer" ref={footer}>
           {selecting && <section className="selection-bar" aria-label="批次選取組內素材">
@@ -275,23 +269,17 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
               <Button className="quiet" aria-keyshortcuts="Escape" disabled={working} onClick={clearSelection}>清除選取</Button>
               <Button className="primary" disabled={locked} onClick={() => patchMembers({ cleanup: 'to_clean' })}>
                 <ShoppingBasket size={15} aria-hidden="true" />加入清理籃</Button>
-              <Button disabled={locked} onClick={() => remove([...selection.paths], true)}>移出組</Button>
+              <Button disabled={locked} onClick={() => patch({ remove: [...selection.paths] }, true)}>移出組</Button>
               <TreePicker label="另外歸類" placeholder="另外歸類…" nodes={nodes} maxLeaf={maxLeaf}
                 value={null} clearable={false} disabled={locked || !taxonomyReady} openSignal={memberMoveSignal}
                 onChange={category => patchMembers({ category })}
                 onCreate={taxonomyEditable ? createForMembers : undefined} />
             </div>
           </section>}
-          {error?.batch && !decision && <p className="review-warning" role="alert">{error.message}</p>}
+          {error?.batch && <p className="review-warning" role="alert">{error.message}</p>}
           {typeof receipt === 'string' ? <p className="selection-outcome" role="status">{receipt}</p> :
             receipt && <SelectionOutcome result={receipt} dismiss={() => setReceipt(null)} reviewFields={reviewFields} />}
         </div>}
-        {decision && <Dialog open title="解散素材組？" onClose={() => { if (!working) setDecision(null); }}>
-          <p>{decision === 'dissolve' ? '不會刪除任何檔案。' : '移出後剩不到兩件，這一組會解散，但不會刪除檔案。'}</p>
-          {error && <p className="review-warning" role="alert">{error.message}</p>}
-          <div className="plan-actions"><Button disabled={working} onClick={() => setDecision(null)}>取消</Button>
-            <Button className="primary" disabled={locked} onClick={() => decision === 'dissolve' ? dissolve() : patch({ remove: decision.remove }, decision.batch)}>解散素材組</Button></div>
-        </Dialog>}
       </>}
     </div>
   </Panel>;

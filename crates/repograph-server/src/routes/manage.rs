@@ -97,14 +97,14 @@ pub(crate) async fn move_assets(State(app): State<App>, h: HeaderMap, b: Bytes) 
     .await
 }
 pub(crate) async fn undo(State(app): State<App>) -> Response {
-    access(app, true, |app, i| {
-        let (revision, taxonomy) = app
+    super::with_unit_refresh(app, |app, i| {
+        let (revision, taxonomy, moved_unit) = app
             .catalog(i)?
             .undo(|text| i.repo.settings.edited_taxonomy(&i.repo.root, text))?;
         if let Some(taxonomy) = taxonomy {
             app.publish_taxonomy(i, i.with_taxonomy(taxonomy));
         }
-        Ok(ok(&json!({"revision": revision})))
+        Ok((ok(&json!({"revision": revision})), moved_unit))
     })
     .await
 }

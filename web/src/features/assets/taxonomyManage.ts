@@ -8,6 +8,8 @@ export interface AssetDragPayload {
   sets: string[];
   count: number;
   singleLabel?: string;
+  /** Member count of a single dragged set; lets a card drop say which set absorbs which. */
+  setSize?: number;
   sourceCategories: string[];
 }
 

@@ -61,6 +61,7 @@ test('group endpoints send revisioned writes and preserve the embedded read filt
   await http.setSimilar(keyArt.id, 24);
   await http.setFolder('UserSpace/pic/char/White_OWL/Pasted Image.png');
   await http.createSet({ title: '兵營外觀', paths: barracks.members }, 'r0');
+  await http.stackSet({ source: { path: 'front.png' }, target: { set: barracks.id } }, 'r1');
   assert.deepEqual(await http.patchSet(barracks.id, { remove: [barracks.members[0]] }, 'r1'), { revision: 'r2', item: null });
   await http.confirmSet(barracks.id, { category: null }, 'r2');
   await http.deleteSet(barracks.id, 'r3');
@@ -71,6 +72,7 @@ test('group endpoints send revisioned writes and preserve the embedded read filt
     ['/api/set/similar', { id: keyArt.id, limit: '24' }, 'GET', null, null],
     ['/api/sets/folder', { path: 'UserSpace/pic/char/White_OWL/Pasted Image.png' }, 'GET', null, null],
     ['/api/sets', {}, 'POST', 'r0', { title: '兵營外觀', paths: barracks.members }],
+    ['/api/sets/stack', {}, 'POST', 'r1', { source: { path: 'front.png' }, target: { set: barracks.id } }],
     ['/api/set', { id: barracks.id }, 'PATCH', 'r1', { remove: [barracks.members[0]] }],
     ['/api/set/confirm', { id: barracks.id }, 'POST', 'r2', { category: null }],
     ['/api/set', { id: barracks.id }, 'DELETE', 'r3', null],
@@ -109,6 +111,25 @@ test('the sets scenario returns covers for matching non-cover members and dispat
   const confirmed = await mock.set(keyArt.id);
   assert.equal(confirmed.items.find(item => item.path === keyArt.members[0])?.category_source, 'set');
   assert.equal(confirmed.items.find(item => item.path === keyArt.members.at(-1))?.category_source, 'human');
+  await t.test('stacking in the gallery fixture always has one undo and retains the surviving state', async () => {
+    const baseline = (await mock.sets()).revision;
+    const files = similarSetSamples.slice(0, 2).map(item => ({ path: item.path }));
+    const a = { set: barracks.id }, b = { set: keyArt.id };
+    const receiver = barracks.members.length > keyArt.members.length ? barracks : keyArt;
+    for (const [source, target, size, id] of [
+      [files[0], files[1], 2, null], [files[0], a, barracks.members.length + 1, a.set],
+      [a, files[1], barracks.members.length + 1, a.set], [a, b, barracks.members.length + keyArt.members.length, receiver.id],
+    ] as const) {
+      const result = await mock.stackSet({ source, target }, baseline);
+      assert.equal(result.item.size, size);
+      if (id) assert.equal(result.item.id, id);
+      else assert.ok(!result.item.title.endsWith('.png'), 'the target stem has no final extension');
+      assert.equal((await mock.set(result.item.id)).state, id === barracks.id ? barracks.state : id === keyArt.id ? keyArt.state : 'confirmed');
+      assert.equal((await mock.undo()).revision, baseline);
+      assert.deepEqual((await mock.set(barracks.id)).members, barracks.members);
+      assert.deepEqual((await mock.set(keyArt.id)).members, keyArt.members);
+    }
+  });
   const coldSimilar = await mock.setSimilar(keyArt.id);
   assert.equal(coldSimilar.ready, false);
   assert.deepEqual(coldSimilar.items, []);

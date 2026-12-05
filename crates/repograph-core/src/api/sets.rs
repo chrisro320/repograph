@@ -117,6 +117,23 @@ pub struct SetCreateInput {
     pub paths: Vec<String>,
     pub category: Option<String>,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackItem {
+    Path(String),
+    Set(String),
+}
+#[derive(Deserialize)]
+pub struct SetStackInput {
+    pub source: StackItem,
+    pub target: StackItem,
+}
+#[derive(Serialize)]
+pub struct SetStackResult<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub size: usize,
+}
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct SetPatch {

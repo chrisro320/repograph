@@ -8,6 +8,7 @@ import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
 import { kindOptions, statusOptions } from './galleryQuery';
+import { StackPlate } from './StackDrag';
 
 export interface CardStamp { path: string; revision: string; status: EffectiveStatus }
 interface Navigation { href: string; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement> }
@@ -36,7 +37,7 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
     {reason && <span id={id} className={choice ? 'plate-lock-note' : 'visually-hidden'}>{reason}</span>}
     <span className="plate-caption"><span className="plate-name" title={asset.path}>{asset.name}</span><StatusDot quiet label={status} tone={tones[asset.status]} /></span>
   </>;
-  return <article role="listitem" className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
+  return <StackPlate card={{ path: asset.path, title: asset.name }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
     {choice ? <button type="button" className="plate-link" data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
       aria-describedby={description} disabled={choice.disabled} draggable={!!drag && !choice.disabled}
       onDragStart={drag?.onStart} onDragEnd={drag?.onEnd} onContextMenu={onContextMenu}
@@ -52,7 +53,7 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
         aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
     {!choice && <div className="plate-actions"><a href={previewHref} onClick={navigation.rememberOrigin}
       title="快看" aria-label={`快看 ${asset.name}`}><Eye size={15} />快看</a></div>}
-  </article>;
+  </StackPlate>;
 }
 
 export function PlannedPlate({ plan, navigation, selecting }: { plan: PlannedItem; navigation: Navigation; selecting: boolean }) {

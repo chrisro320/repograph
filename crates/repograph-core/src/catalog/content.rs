@@ -1,6 +1,7 @@
 use super::{CatalogStore, Edit};
 use crate::{
     api::{AssetMeta, AssetStatus, CatalogFile, EffectiveStatus, Scope, Suggestion},
+    index::Index,
     scan::{ContentHash, FileEntry, Repo},
 };
 use anyhow::Result;
@@ -182,12 +183,14 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> usize {
 
 impl CatalogStore {
     /// A single non-journaled transaction: re-read under the lock, and do not replace a clean catalog.
-    pub fn reconcile(&self, repo: &Repo, previous: Option<&Repo>) -> Result<usize> {
+    pub fn reconcile(&self, index: &Index, previous: Option<&Repo>) -> Result<usize> {
+        let repo = &index.repo;
         self.patch(None, |c| {
             let filled = backfill(c, repo);
             let carried = carry(c, repo, previous);
+            let proposals = crate::sets::propose_folders(index, c)?;
             Ok(Edit {
-                changed: filled || carried != 0,
+                changed: filled || carried != 0 || proposals.changed,
                 item: carried,
             })
         })

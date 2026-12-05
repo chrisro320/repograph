@@ -179,7 +179,7 @@ fn one_backfill_then_a_unique_directory_move_rekeys_records_and_set_together() {
         .unwrap();
     let inode = || fs::metadata(&store.path).unwrap().ino();
     let before = inode();
-    assert_eq!(store.reconcile(&first.repo, None).unwrap(), 0);
+    assert_eq!(store.reconcile(&first, None).unwrap(), 0);
     let filled = inode();
     assert_ne!(before, filled);
     let (rev, c) = store.read().unwrap();
@@ -190,12 +190,12 @@ fn one_backfill_then_a_unique_directory_move_rekeys_records_and_set_together() {
     let doc = &c.docs["before/doc.md"];
     assert!(doc.sha256.is_some());
     assert_eq!(doc.sha256, doc.suggestion.as_ref().unwrap().sha256);
-    assert_eq!(store.reconcile(&first.repo, None).unwrap(), 0);
+    assert_eq!(store.reconcile(&first, None).unwrap(), 0);
     assert_eq!(inode(), filled);
     assert_eq!(store.read().unwrap().0, rev);
     fs::rename(root.join("before"), root.join("after")).unwrap();
     let next = scan(root);
-    assert_eq!(store.reconcile(&next.repo, Some(&first.repo)).unwrap(), 3);
+    assert_eq!(store.reconcile(&next, Some(&first.repo)).unwrap(), 3);
     let (_, c) = store.read().unwrap();
     let set = &c.sets[&id];
     assert_eq!(set.members, ["after/a.png", "after/b.jpg"]);
@@ -238,7 +238,7 @@ fn duplicates_on_either_side_are_not_moves() {
     }
     let i = scan(root);
     let rev = store.read().unwrap().0;
-    assert_eq!(store.reconcile(&i.repo, Some(&old.repo)).unwrap(), 0);
+    assert_eq!(store.reconcile(&i, Some(&old.repo)).unwrap(), 0);
     assert_eq!(store.read().unwrap().0, rev);
 }
 #[test]

@@ -115,6 +115,29 @@ impl Config {
                 if let Some(p) = &g.under {
                     normalize(p).context("units.groups.under")?;
                 }
+                if let Some(rule) = &g.on_enter {
+                    ensure!(
+                        rule.move_to.is_some() || rule.set_status.is_some() || rule.set_checkbox.is_some(),
+                        "units.groups.{}.on_enter: expected a move or manifest edit", g.id
+                    );
+                    if let Some(path) = &rule.move_to {
+                        normalize(path).context("units.groups.on_enter.move_to")?;
+                    }
+                    let single_line = |s: &str| !s.trim().is_empty() && !s.contains(['\r', '\n', '\0']);
+                    if let Some(value) = &rule.set_status {
+                        ensure!(
+                            single_line(value) && u.status.as_deref().and_then(|s| s.strip_prefix("frontmatter:"))
+                                .is_some_and(|key| single_line(key) && key.trim() == key && !key.contains(':')),
+                            "units.groups.{}.on_enter.set_status needs a frontmatter field and a single-line value", g.id
+                        );
+                    }
+                    if let Some(mark) = &rule.set_checkbox {
+                        ensure!(
+                            single_line(&mark.label) && mark.label.trim() == mark.label,
+                            "units.groups.{}.on_enter.set_checkbox: expected a single-line label", g.id
+                        );
+                    }
+                }
             }
         }
         Ok(())
@@ -166,6 +189,11 @@ impl Config {
         for u in &mut self.units {
             for g in &mut u.groups {
                 if let Some(p) = &mut g.under
+                    && let std::borrow::Cow::Owned(n) = normalize(p)?
+                {
+                    *p = n;
+                }
+                if let Some(p) = g.on_enter.as_mut().and_then(|r| r.move_to.as_mut())
                     && let std::borrow::Cow::Owned(n) = normalize(p)?
                 {
                     *p = n;

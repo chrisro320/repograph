@@ -533,6 +533,7 @@ export interface CatalogFile {
   assets: Record<string, AssetMeta>;
   docs: Record<string, DocMeta>;
   sets: Record<string, AssetSet>; // key = set id
+  dismissed_folder_sets?: string[]; // membership fingerprints of dissolved folder-rule sets; omitted when empty
 }
 
 /** API view of a planned item. */
@@ -688,7 +689,7 @@ export interface UnitList {
 export interface UnitType {
   id: string;
   label: string;
-  groups: { id: string; label: string; units: UnitSummary[] }[];
+  groups: { id: string; label: string; accepts_moves?: true; units: UnitSummary[] }[];
 }
 
 export interface UnitSummary extends UnitRef {
@@ -708,6 +709,13 @@ export interface UnitDetail extends Omit<UnitSummary, "docs" | "media"> {
   docs: DocSummary[];
   media: AssetItem[];
   other: { path: string; size: number }[];
+}
+
+/** POST /api/unit/move with If-Match: catalog_revision. Returns WriteResult<{ id: string }> (new directory path). */
+export interface UnitMoveInput {
+  type: string;
+  id: string;
+  group: string;
 }
 
 // ───────────────────────── asset sets ─────────────────────────
@@ -732,8 +740,8 @@ export interface AssetSet {
   roles: Record<string, SetRole>; // overrides only, key = member path
   note: string;
   reason: string; // proposer's reason; empty for manual sets
-  confidence: number | null; // proposer's 0..1 confidence; null for manual sets
-  by: string; // proposer label, or "human"
+  confidence: number | null; // proposer's 0..1 confidence; null for manual or folder-rule sets
+  by: string; // proposer label, "rule:subject-folder" for automatic folder proposals, or "human"
   created_at: string;
   updated_at: string;
 }
@@ -775,6 +783,14 @@ export interface SetCreateInput {
   paths: string[]; // at least 2 media paths
   category?: string | null;
 }
+
+export type StackItem = { path: string } | { set: string };
+/** POST /api/sets/stack — combine the dragged source and its drop target in one undoable write. */
+export interface SetStackInput {
+  source: StackItem;
+  target: StackItem;
+}
+export type SetStackResult = Pick<SetSummary, "id" | "title" | "size">;
 
 /** PATCH /api/set?id= → WriteResult<SetDetail | null>; null when removal dissolves the set. */
 export interface SetPatch {

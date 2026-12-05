@@ -217,4 +217,23 @@ pub struct Group {
     pub under: Option<String>,
     #[serde(default)]
     pub status: Vec<String>,
+    #[serde(default)]
+    pub status_labels: BTreeMap<String, String>,
+    pub on_enter: Option<UnitEntryRule>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct UnitEntryRule {
+    /// Repository-relative parent directory. The unit keeps its directory name.
+    pub move_to: Option<String>,
+    pub set_status: Option<String>,
+    pub set_checkbox: Option<UnitCheckbox>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct UnitCheckbox {
+    pub label: String,
+    pub checked: bool,
+    #[serde(default)]
+    pub intro_only: bool,
 }

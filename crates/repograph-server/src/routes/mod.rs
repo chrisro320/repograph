@@ -25,6 +25,25 @@ async fn run(
 ) -> Response {
     access(app, false, work).await
 }
+/// Publish filesystem changes after releasing the write gate. A catalog-only undo or no-op stays local.
+async fn with_unit_refresh(
+    app: App,
+    work: impl FnOnce(&App, &Generation) -> Result<(Response, bool)> + Send + 'static,
+) -> Response {
+    #[derive(Clone)]
+    struct MovedUnit;
+    let response = access(app.clone(), true, move |app, i| {
+        let (mut response, moved) = work(app, i)?;
+        if moved {
+            response.extensions_mut().insert(MovedUnit);
+        }
+        Ok(response)
+    }).await;
+    if response.extensions().get::<MovedUnit>().is_some() {
+        app.refresh_after_move().await;
+    }
+    response
+}
 async fn access(
     app: App,
     exclusive: bool,

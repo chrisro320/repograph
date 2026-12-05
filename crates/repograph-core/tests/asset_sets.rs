@@ -783,3 +783,26 @@ fn propose_unowned_rejects_stale_content_hashes_under_lock() {
     assert!(res.rejected[0].error.contains("file changed since review"));
     assert!(c.sets.is_empty());
 }
+
+#[test]
+fn stacking_two_files_uses_only_a_shared_subject_folder_and_the_drop_targets_category() {
+    let paths = ["lab/Compass/Compass-front.png", "lab/Compass/Compass-side.png",
+        "collection/lantern.png", "collection/crane.final.png"];
+    let (_dir, index, store) = fixture(&paths);
+    let stack = |source: &str, target: &str| {
+        let request = input(json!({"source":{"path":source},"target":{"path":target}}));
+        store.patch_snapshot(None, |c| sets::stack(&index, c, &request)).unwrap()
+    };
+    let (_, c, compass) = stack(paths[0], paths[1]);
+    assert_eq!(c.sets[&compass].info.title, "Compass");
+    assert_eq!(c.sets[&compass].info.category.as_deref(), Some("misc"));
+    assert_eq!(c.sets[&compass].members, [paths[1], paths[0]]);
+    let (_, c, crane) = stack(paths[2], paths[3]);
+    assert_eq!(c.sets[&crane].info.title, "crane.final");
+    assert!(c.sets[&crane].info.category.is_none());
+    // In the single-file view the target might inherit its category from its former set.
+    store.patch(None, |c| sets::patch(&index.repo, c, &crane, &input(json!({"category":"art"})))).unwrap();
+    let (_, c, new) = stack(paths[0], paths[3]);
+    assert_eq!(c.sets[&new].info.category.as_deref(), Some("art"));
+    assert_eq!(c.sets.len(), 1, "the old two-member groups cannot keep a single member");
+}

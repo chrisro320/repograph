@@ -1,4 +1,4 @@
-import type { AssetSet, SetDetail } from '@contract';
+import type { AssetSet, SetDetail, SetStackResult, WriteResult } from '@contract';
 import { similarSetSamples } from '../../../mock/scenarios';
 import { RequestError } from '../client';
 import type { Client } from '../client';
@@ -17,6 +17,10 @@ function detail(set: AssetSet, rev = revision()): SetDetail {
   return { ...structuredClone(set), revision: rev, cover_path: cover,
     missing: set.members.filter(path => !nodes.has(path)),
     items: ordered.map(path => ({ ...assetItem(assets.get(path)!, entries.get(path), ready), role: roleOf(set, path) })) };
+}
+
+function stacked(set: AssetSet, revision: string): WriteResult<SetStackResult> {
+  return { revision, item: { id: set.id, title: set.title, size: set.members.length } };
 }
 
 function validatePaths(paths: string[]) {
@@ -45,7 +49,7 @@ function movePaths(id: string, paths: string[], now: string) {
 }
 
 const warmedSimilar = new Set<string>();
-export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'createSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
+export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'createSet' | 'stackSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
   sets: async ({ state, q } = {}, signal) => {
     await waitForScan(signal);
     const needle = q?.trim().toLowerCase();
@@ -108,6 +112,37 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
       replaceSet(id, set);
       const rev = changed();
       return { revision: rev, item: detail(set, rev) };
+    });
+  },
+  stackSet: async ({ source, target }, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    async function add(id: string, path: string) {
+      if (sets.get(id)?.members.includes(path)) invalid('該素材已在組內。');
+      const result = await setMethods.patchSet(id, { add: [path] }, match);
+      return stacked(result.item!, result.revision); // adding a file never dissolves the receiver
+    }
+    if ('path' in source) {
+      if ('set' in target) return add(target.set, source.path);
+      if (source.path === target.path) invalid('不能疊到同一張卡片。');
+      validatePaths([source.path, target.path]);
+      const file = assetItem(assets.get(target.path)!, entries.get(target.path), hygieneState() === 'ready');
+      const folder = await setMethods.setFolder(target.path);
+      const title = folder.subject_folder && source.path.slice(0, source.path.lastIndexOf('/') + 1) === `${folder.folder}/`
+        ? folder.suggested_title : file.name.replace(/(.+)\.[^.]+$/, '$1');
+      const result = await setMethods.createSet({ title, paths: [target.path, source.path], category: file.category }, match);
+      return stacked(result.item, result.revision);
+    }
+    if ('path' in target) return add(source.set, target.path);
+    if (source.set === target.set) invalid('不能疊到同一個素材組。');
+    const from = sets.get(source.set) ?? missing(source.set);
+    const to = sets.get(target.set) ?? missing(target.set);
+    const [winner, donor] = from.members.length > to.members.length ? [from, to] : [to, from];
+    return runUndoable(() => {
+      const set = { ...winner, members: [...winner.members, ...donor.members], roles: { ...winner.roles, ...donor.roles }, updated_at: new Date().toISOString() };
+      replaceSet(donor.id, null);
+      replaceSet(set.id, set);
+      return stacked(set, changed());
     });
   },
   patchSet: async (id, patch, match) => {

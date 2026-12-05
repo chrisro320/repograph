@@ -237,6 +237,9 @@ impl App {
                     let cfg = match cfg {
                         Some(s) => {
                             worker.watch_files(&s.config.scan);
+                            if !worker.0.read_only {
+                                worker.watch_folder_proposals();
+                            }
                             s
                         }
                         None => worker.cleanup_settings_for_scan()?,
@@ -267,7 +270,7 @@ impl App {
                     let carried = if worker.catalog_writable() {
                         worker
                             .external_writer(&index)?
-                            .reconcile(&index.repo, previous)?
+                            .reconcile(&index, previous)?
                     } else {
                         0
                     };
@@ -335,6 +338,37 @@ impl App {
             }
         });
         generation
+    }
+    /// External catalogs can live outside the repository watcher. Share the cheap stamp
+    /// sample with /api/meta, but also reconcile when no browser is polling.
+    fn watch_folder_proposals(&self) {
+        let weak = Arc::downgrade(&self.0);
+        tokio::spawn(async move {
+            let mut checked = String::new();
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let Some(inner) = weak.upgrade() else { break };
+                checked = tokio::task::spawn_blocking(move || {
+                    if let Err(e) = App(inner).refresh_folder_proposals(&mut checked) {
+                        eprintln!("repograph: 無法更新主體資料夾提案：{e:#}");
+                    }
+                    checked
+                }).await.expect("folder proposal worker");
+            }
+        });
+    }
+    fn refresh_folder_proposals(&self, checked: &mut String) -> Result<()> {
+        let Some(i) = self.0.scan.borrow().index.clone() else { return Ok(()) };
+        let store = self.external_writer(&i)?;
+        if self.0.catalog_clock.lock().expect("catalog clock").sample(&store)?.1 != checked
+            && self.catalog_writable()
+        {
+            // Do not apply an obsolete generation while a scan or taxonomy edit is publishing.
+            let _gate = self.0.taxonomy_gate.blocking_write();
+            let current = self.current_index();
+            *checked = store.patch(None, |c| repograph_core::sets::propose_folders(&current, c))?.0;
+        }
+        Ok(())
     }
     pub(crate) async fn index(&self) -> Result<Arc<Generation>> {
         let mut rx = self.0.scan.subscribe();

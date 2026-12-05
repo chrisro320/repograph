@@ -109,6 +109,7 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
             let server = tokio::spawn(repograph_server::listen(l, app));
             for (method, url) in [
                 ("POST", "/api/sets"),
+                ("POST", "/api/sets/stack"),
                 ("PATCH", &u),
                 ("DELETE", &u),
                 ("POST", &confirm),
@@ -205,6 +206,28 @@ fn folder_preview_distinguishes_subject_and_collection_folders_and_supports_crea
             )
             .unwrap();
             let server = tokio::spawn(repograph_server::listen(l, app));
+
+            // The folder preview only lists free members. Start by reviewing the automatically
+            // collapsed set, then dismiss it to exercise the manual folder workflow below.
+            let collapsed = send(addr, "GET", "/api/assets?sets=collapse&q=White_OWL", "", "").await.json();
+            assert_eq!(collapsed["total"], 1);
+            let stack = &collapsed["items"][0]["set"];
+            assert_eq!(stack["title"], "White_OWL");
+            assert_eq!(stack["size"], 5);
+            assert_eq!(stack["state"], "proposed");
+            let id = stack["id"].as_str().unwrap();
+            let url = format!("/api/set?id={id}");
+            let proposal = send(addr, "GET", &url, "", "").await.json();
+            assert_eq!(proposal["by"], "rule:subject-folder");
+            assert_eq!(proposal["confidence"], Value::Null);
+            assert_eq!(send(addr, "POST", "/api/undo", "", "").await.status, 409);
+            let confirmed = send(addr, "POST", &format!("/api/set/confirm?id={id}"), "", "{}").await.json();
+            assert_eq!(confirmed["item"]["state"], "confirmed");
+            assert_eq!(send(addr, "POST", "/api/undo", "", "").await.json()["revision"], proposal["revision"]);
+            assert_eq!(send(addr, "GET", &url, "", "").await.json()["state"], "proposed");
+            assert_eq!(send(addr, "DELETE", &url, "", "").await.status, 200);
+            assert_eq!(send(addr, "POST", "/api/undo", "", "").await.json()["revision"], proposal["revision"]);
+            assert_eq!(send(addr, "DELETE", &url, "", "").await.status, 200);
 
             let owl = send(
                 addr,
@@ -303,4 +326,205 @@ fn folder_preview_distinguishes_subject_and_collection_folders_and_supports_crea
             assert_eq!(owl_after_undo["items"].as_array().unwrap().len(), 5);
             server.abort();
         });
+}
+
+async fn serve_sets(root: &std::path::Path, cat: &std::path::Path, read_only: bool)
+    -> (std::net::SocketAddr, tokio::task::JoinHandle<()>)
+{
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    let router = repograph_server::router(root.into(), None, Some(cat), addr.port(), read_only, None).unwrap();
+    (addr, tokio::spawn(async move { repograph_server::listen(l, router).await.unwrap() }))
+}
+
+#[tokio::test]
+async fn folder_proposals_respect_dissolution_on_rescan_restart_and_content_edits() {
+    use std::time::Duration;
+    let repo = tempfile::tempdir().unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let cat = ext.path().join("catalog.json");
+    let dir = repo.path().join("Arch");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("Layer 0.png"), "front").unwrap();
+    fs::write(dir.join("Pasted Image.png"), "side").unwrap();
+    let (addr, server) = serve_sets(repo.path(), &cat, true).await;
+    assert_eq!(send(addr, "GET", "/api/sets", "", "").await.json()["items"], json!([]));
+    assert!(!cat.exists());
+    server.abort();
+
+    let (addr, server) = serve_sets(repo.path(), &cat, false).await;
+    let initial = send(addr, "GET", "/api/sets", "", "").await.json();
+    let id = initial["items"][0]["id"].as_str().unwrap();
+    let url = format!("/api/set?id={id}");
+    let removed = send(addr, "PATCH", &url, "", r#"{"remove":["Arch/Layer 0.png"]}"#).await.json();
+    assert_eq!(removed["item"], Value::Null);
+    assert_eq!(send(addr, "POST", "/api/undo", "", "").await.json()["revision"], initial["revision"]);
+    let rejected = send(addr, "DELETE", &url, "", "").await.json();
+    assert_eq!(removed["revision"], rejected["revision"], "both ways of dissolving remember the reviewed membership");
+    let dismissed = fs::read(&cat).unwrap();
+    let catalog: Value = serde_json::from_slice(&dismissed).unwrap();
+    assert_eq!(catalog["version"], 3);
+    assert_eq!(catalog["dismissed_folder_sets"].as_array().unwrap().len(), 1);
+
+    let version = send(addr, "GET", "/api/meta", "", "").await.json()["scan"]["version"].as_u64().unwrap();
+    fs::write(dir.join("Layer 0.png"), "a later rendering").unwrap();
+    assert!(send(addr, "POST", "/api/rescan", "", "").await.status < 300);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let meta = send(addr, "GET", "/api/meta", "", "").await.json();
+            if meta["scan"]["version"].as_u64().unwrap() > version { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(send(addr, "GET", "/api/sets", "", "").await.json()["items"], json!([]));
+    assert_eq!(fs::read(&cat).unwrap(), dismissed);
+    server.abort();
+
+    let (addr, server) = serve_sets(repo.path(), &cat, false).await;
+    assert_eq!(send(addr, "GET", "/api/sets", "", "").await.json()["items"], json!([]));
+    assert_eq!(fs::read(&cat).unwrap(), dismissed);
+    server.abort();
+    fs::write(dir.join("Layer 3.png"), "rear").unwrap();
+    let (addr, server) = serve_sets(repo.path(), &cat, false).await;
+    let next = send(addr, "GET", "/api/sets", "", "").await.json();
+    assert_eq!(next["items"].as_array().unwrap().len(), 1);
+    assert_eq!(next["items"][0]["size"], 3);
+    assert_eq!(next["items"][0]["state"], "proposed");
+    server.abort();
+}
+
+#[tokio::test]
+async fn folder_proposals_follow_external_ownership_without_a_browser_or_repository_rescan() {
+    use std::time::Duration;
+    let repo = tempfile::tempdir().unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let cat = ext.path().join("catalog.json");
+    for path in ["Arch/Layer 0.png", "Arch/Layer 1.png", "Arch/Layer 2.png", "Arch/Layer 3.png",
+        "Gate/Layer 0.png", "Gate/Pasted Image.png", "icons/copper and steel.png",
+        "portraits/ash and gold.png", "armor/armor-cloak.png", "armor/armor-blade.png",
+        "armor/cursor-iron.png", "green-slices/01.png", "green-slices/02.png", "locked.png", "pending.png"] {
+        let p = repo.path().join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, path).unwrap();
+    }
+    fs::write(repo.path().join("repograph.toml"),
+        "[taxonomy]\nassets=[{id='metal',label='Metal'}]\nrules=[{scope='assets',glob='Arch/**',category='metal'},{scope='assets',glob='Gate/Layer*',category='metal'}]\n").unwrap();
+    let held = |id: &str, state: &str, paths: [&str; 2]| json!({
+        "id":id,"state":state,"title":"Existing","category":null,"note":"","reason":"","confidence":null,
+        "by":"curator","created_at":"now","updated_at":"now","members":paths,"roles":{},"cover":null
+    });
+    fs::write(&cat, json!({"version":3,"planned":[],"docs":{},"assets":{},"sets":{
+        "set-00000001":held("set-00000001","confirmed",["Arch/Layer 0.png","locked.png"]),
+        "set-00000002":held("set-00000002","proposed",["Arch/Layer 1.png","pending.png"])
+    }}).to_string()).unwrap();
+    let (addr, server) = serve_sets(repo.path(), &cat, false).await;
+    let sets = send(addr, "GET", "/api/sets", "", "").await.json();
+    let items = sets["items"].as_array().unwrap();
+    assert_eq!(items.len(), 4, "only unnamed/default-file subject folders get automatic proposals");
+    assert!(!items.iter().any(|s| matches!(s["title"].as_str(), Some("armor" | "green-slices"))));
+    let arch = items.iter().find(|s| s["title"] == "Arch").unwrap();
+    assert_eq!(arch["category"], "metal");
+    assert_eq!(items.iter().find(|s| s["title"] == "Gate").unwrap()["category"], Value::Null);
+    let url = format!("/api/set?id={}", arch["id"].as_str().unwrap());
+    assert_eq!(send(addr, "GET", &url, "", "").await.json()["members"], json!(["Arch/Layer 2.png","Arch/Layer 3.png"]));
+    let initial_scan = send(addr, "GET", "/api/meta", "", "").await.json()["scan"]["version"].clone();
+
+    let mut disk: Value = serde_json::from_slice(&fs::read(&cat).unwrap()).unwrap();
+    assert!(disk.get("dismissed_folder_sets").is_none());
+    disk["sets"].as_object_mut().unwrap().retain(|_, s| s["by"] != "curator");
+    let temp = cat.with_extension("tmp");
+    fs::write(&temp, disk.to_string()).unwrap();
+    fs::rename(temp, &cat).unwrap();
+    // Only observe disk: discovery must not depend on GET /api/meta, gallery reads or a rescan.
+    tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            let disk: Value = serde_json::from_slice(&fs::read(&cat).unwrap()).unwrap();
+            if disk["sets"].as_object().unwrap().values().any(|s|
+                s["by"] == "rule:subject-folder" && s["members"] == json!(["Arch/Layer 0.png","Arch/Layer 1.png"])) { break; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(send(addr, "GET", "/api/meta", "", "").await.json()["scan"]["version"], initial_scan);
+    assert_eq!(send(addr, "POST", "/api/undo", "", "").await.status, 409);
+    server.abort();
+}
+
+#[tokio::test]
+async fn stacking_gallery_cards_preserves_the_winner_and_undo_restores_both_sides() {
+    let repo = tempfile::tempdir().unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let catalog = ext.path().join("catalog.json");
+    let large = "set-00000001";
+    let small = "set-00000002";
+    let peer = "set-00000003";
+    let a = "loose.png";
+    let b = "detail.final.png";
+    for path in [a, b, "rear.png", "front.png", "side.png", "top.png", "left.png", "right.png"] {
+        fs::write(repo.path().join(path), path).unwrap();
+    }
+    fs::write(repo.path().join("repograph.toml"),
+        "[taxonomy]\nassets=[{id='detail',label='Detail'}]\nrules=[{scope='assets',glob='detail.final.png',category='detail'}]\n").unwrap();
+    let seed = |id: &str, title: &str, state: &str, members: &[&str]| json!({
+        "id":id, "title":title, "state":state, "category":null, "by":"curator", "note":"kept",
+        "reason":"judged", "confidence":0.8, "created_at":"then", "updated_at":"then",
+        "members":members, "cover":members[1], "roles":{(members[0]):"concept"}
+    });
+    fs::write(&catalog, json!({"version":3,"planned":[],"assets":{},"docs":{},"sets":{
+        (large):seed(large, "Large", "proposed", &["rear.png","front.png","missing.png"]),
+        (small):seed(small, "Small", "confirmed", &["side.png","top.png"]),
+        (peer):seed(peer, "Peer", "proposed", &["right.png","left.png"])
+    }}).to_string()).unwrap();
+    let (addr, server) = serve_sets(repo.path(), &catalog, false).await;
+    let baseline = send(addr, "GET", "/api/sets", "", "").await.json();
+    let revision = baseline["revision"].as_str().unwrap();
+    let before = fs::read(&catalog).unwrap();
+    let token = format!("If-Match: {revision}\r\n");
+    let file = |path: &str| json!({"path":path});
+    let set = |id: &str| json!({"set":id});
+    let merged = json!(["rear.png","front.png","missing.png","side.png","top.png"]);
+    for (source, target, winner, title, state, members, donor) in [
+        (file(a), file(b), None, "detail.final", "confirmed", json!([b,a]), None),
+        (file(a), set(large), Some(large), "Large", "proposed", json!(["rear.png","front.png","missing.png",a]), None),
+        (set(small), file(b), Some(small), "Small", "confirmed", json!(["side.png","top.png",b]), None),
+        (set(small), set(large), Some(large), "Large", "proposed", merged.clone(), Some(small)),
+        (set(large), set(small), Some(large), "Large", "proposed", merged, Some(small)),
+        (set(small), set(peer), Some(peer), "Peer", "proposed", json!(["right.png","left.png","side.png","top.png"]), Some(small)),
+        (set(peer), set(small), Some(small), "Small", "confirmed", json!(["side.png","top.png","right.png","left.png"]), Some(peer)),
+    ] {
+        let body = json!({"source": source, "target": target}).to_string();
+        let response = send(addr, "POST", "/api/sets/stack", &token, &body).await;
+        assert_eq!(response.status, 200, "{body}: {}", String::from_utf8_lossy(&response.body));
+        let receipt = response.json();
+        let id = receipt["item"]["id"].as_str().unwrap();
+        assert_eq!(receipt["item"], json!({"id":id, "title":title, "size":members.as_array().unwrap().len()}));
+        assert_ne!(receipt["revision"], revision);
+        let got = send(addr, "GET", &format!("/api/set?id={id}"), "", "").await.json();
+        assert_eq!(got["members"], members);
+        assert_eq!(got["state"], state);
+        if let Some(winner) = winner {
+            assert_eq!(id, winner);
+            assert_eq!(got["by"], "curator");
+            assert_eq!(got["note"], "kept");
+            assert_eq!(got["cover"], members[1]);
+            assert_eq!(got["roles"][members[0].as_str().unwrap()], "concept");
+        } else {
+            assert_eq!(got["by"], "human");
+            assert_eq!(got["category"], "detail");
+        }
+        if let Some(donor) = donor {
+            assert_eq!(send(addr, "GET", &format!("/api/set?id={donor}"), "", "").await.status, 404);
+            assert_eq!(got["roles"][if donor == small { "side.png" } else { "right.png" }], "concept");
+        }
+        if winner == Some(large) { assert_eq!(got["missing"], json!(["missing.png"])); }
+        assert_eq!(send(addr, "POST", "/api/sets/stack", &token, &body).await.status, 409);
+        assert_eq!(send(addr, "POST", "/api/undo", "", "").await.json()["revision"], revision);
+        assert_eq!(fs::read(&catalog).unwrap(), before, "one undo restores the exact previous bytes");
+        assert_eq!(send(addr, "POST", "/api/undo", "", "").await.status, 409);
+    }
+    for (source, target) in [(file(a), file(a)), (set(large), set(large)), (set(small), file("side.png"))] {
+        let body = json!({"source":source,"target":target}).to_string();
+        assert_eq!(send(addr, "POST", "/api/sets/stack", &token, &body).await.status, 400);
+    }
+    assert_eq!(fs::read(&catalog).unwrap(), before);
+    server.abort();
 }

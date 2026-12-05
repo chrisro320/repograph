@@ -4,8 +4,8 @@ import type {
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PlannedInput, PlannedItem,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
-  SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetState,
-  TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, WriteResult,
+  SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
+  TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
 } from '@contract';
 
 export interface AssetQuery {
@@ -82,6 +82,7 @@ export interface Client extends ReadTransport {
   patchPlan(id: string, patch: PlannedPatch, revision?: string): Promise<WriteResult<PlannedItem>>;
   deletePlan(id: string, revision?: string): Promise<{ revision: string }>;
   createSet(input: SetCreateInput, revision: string): Promise<WriteResult<SetDetail>>;
+  stackSet(input: SetStackInput, revision: string): Promise<WriteResult<SetStackResult>>;
   patchSet(id: string, patch: SetPatch, revision: string): Promise<WriteResult<SetDetail | null>>;
   confirmSet(id: string, input: SetConfirmInput, revision: string): Promise<WriteResult<SetDetail>>;
   deleteSet(id: string, revision: string): Promise<{ revision: string }>;
@@ -89,6 +90,7 @@ export interface Client extends ReadTransport {
   patchAssets(input: BulkAssetPatch, revision?: string): Promise<WriteResult<BulkAssetResult>>;
   patchDoc(path: string, patch: DocMetaPatch, revision: string): Promise<WriteResult<DocMeta>>;
   docSuggestionPaths(id: string, maturity?: Maturity | 'none'): Promise<DocSuggestionPaths>;
+  moveUnit(input: UnitMoveInput, revision: string): Promise<WriteResult<{ id: string }>>;
   acceptSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionAcceptResult>>;
   dismissSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionDismissResult>>;
   createAssetCategory(input: TaxCreateInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;

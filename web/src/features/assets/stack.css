@@ -1,0 +1,6 @@
+.gallery-feature .plate-link img { -webkit-user-drag: none; }
+.gallery-feature .plate[data-stack-over] { border-color: var(--accent); outline: 2px dashed var(--accent); outline-offset: -2px; }
+.gallery-feature .plate:is([data-stack-over], .is-dragging) .plate-actions { visibility: hidden; }
+.gallery-feature .stack-drop-hint { position: absolute; inset: var(--space-2) auto auto var(--space-2); z-index: 2; display: flex; align-items: center; gap: 5px; width: max-content; max-width: calc(100% - 2 * var(--space-2)); padding: 4px 8px; border-radius: var(--radius); background: var(--accent); color: var(--accent-contrast); box-shadow: var(--card-shadow); font: 600 var(--sm)/1.4 var(--font-ui); pointer-events: none; }
+.gallery-feature .stack-drop-hint svg { flex: none; }
+.gallery-feature .stack-drop-hint > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

@@ -3,8 +3,9 @@ import { docs, headings } from '../../../mock/snapshot/documents';
 import { docNodes, settings } from '../../../mock/snapshot/taxonomy';
 import { unitSeeds, unitTypes } from '../../../mock/snapshot/units';
 import type { Client } from '../client';
+import { RequestError } from '../client';
 import { assetItem } from './assetFacts';
-import { docEntries, entries, revision } from './catalog';
+import { authorize, docEntries, entries, revision } from './catalog';
 import { assets, missing, nodes, pathRefs, sourceOf, textFile } from './files';
 import { hygieneState, waitForScan } from './jobs';
 import { assetRuleCategory, classified, coverage } from './taxonomy';
@@ -71,7 +72,7 @@ function summarize({ members, manifest: _manifest, ...identity }: Seed): UnitSum
   return { ...identity, docs, media, files, bytes, mtime };
 }
 
-export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit'> = {
+export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit' | 'moveUnit'> = {
   taxonomy: async signal => {
     await waitForScan(signal);
     const media = coverage('assets', Array.from(assets.values(), a => ({ path: a.path, category: assetRuleCategory(a.path, a.category) })), entries);
@@ -106,6 +107,14 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
     const summaries = unitSeeds.filter(seed => nodes.has(seed.manifest)).map(summarize);
     return { types: unitTypes.map(type => ({ ...type, groups: type.groups.map(group => ({ ...group,
       units: summaries.filter(unit => unit.type === type.id && unit.group === group.id) })) })) };
+  },
+  moveUnit: async ({ type, id }, match) => {
+    await waitForScan();
+    const failure = authorize(match);
+    if (failure) return failure;
+    if (!unitSeeds.some(seed => seed.type === type && seed.id === id && nodes.has(seed.manifest))) return missing(id);
+    // The snapshot contains no group entry rules and advertises no drop targets.
+    throw new RequestError(400, 'bad_request', '這一組未設定搬移規則');
   },
   unit: async (type, id, signal) => {
     await waitForScan(signal);

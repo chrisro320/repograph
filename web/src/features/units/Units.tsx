@@ -1,13 +1,17 @@
-import { ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, FileText } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, FileText, GripVertical } from 'lucide-react';
 import type { UnitDetail, UnitType } from '@contract';
-import { useRead } from '../../api/hooks';
+import { api, RequestError } from '../../api';
+import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { Empty, Loading, PageHeading, StatusDot, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { DocumentRows } from '../../shared/DocumentRows';
 import { bytes, fullDate, kinds, number, shortDate } from '../../shared/format';
+import type { ManageNotice } from '../../shared/manageNotice';
 import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
+import { UndoBar } from '../../shared/UndoBar';
 import './units.css';
 
 function UnitTitle({ title }: { title: string }) {
@@ -15,21 +19,95 @@ function UnitTitle({ title }: { title: string }) {
   return title.split(/(?<=[：，、；。！？])|(?=[（(])/u).map((clause, i) => <span key={i}>{clause}</span>);
 }
 
-export function Directory({ type }: { type: UnitType }) {
-  const groups = type.groups.filter(group => group.units.length > 0);
+type Group = UnitType['groups'][number];
+interface Drop { id: string; group: Group; revision: string }
+const unitMime = 'application/x-repograph-unit';
+
+export function Directory({ type, move, busy = false }: { type: UnitType; move?: { revision: string; drop: (input: Drop) => void }; busy?: boolean }) {
+  const [drag, setDrag] = useState<{ id: string; group: string; revision: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  function endDrag() { setDrag(null); setOver(null); }
+  const groups = type.groups.filter(group => group.units.length > 0 || group.accepts_moves);
   if (!groups.length) return <Empty title="尚無單元">專案索引目前沒有符合此單元類型的資料夾。</Empty>;
-  return <div className="unit-directory">{groups.map(group => <section key={group.id} data-count={group.units.length} aria-label={group.label}>
-    <header className="unit-section-heading"><h2>{group.label}</h2><small>{number.format(group.units.length)} 組</small></header>
-    <ul className="atlas-cards unit-cards">{group.units.map(unit => {
+  const targets = groups.filter(group => group.accepts_moves);
+  return <div className="unit-directory">{groups.map(group => {
+    const draggable = !!move && !busy && targets.some(target => target.id !== group.id);
+    const accepts = !!(move && !busy && drag && group.accepts_moves && drag.group !== group.id);
+    const active = accepts && over === group.id;
+    return <section key={group.id} data-count={group.units.length} aria-label={group.label}
+      data-drop={active ? 'over' : accepts ? 'ready' : undefined}
+      onDragOver={event => {
+        if (!accepts) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        setOver(group.id);
+      }}
+      onDragLeave={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(previous => previous === group.id ? null : previous);
+      }}
+      onDrop={event => {
+        if (!accepts || !drag || !move || event.dataTransfer.getData(unitMime) !== drag.id) return;
+        event.preventDefault();
+        endDrag();
+        move.drop({ id: drag.id, group, revision: drag.revision });
+      }}>
+    <header className="unit-section-heading"><h2>{group.label}</h2><small>{active && group.units.length ? '放到這裡' : `${number.format(group.units.length)} 項`}</small></header>
+    {!group.units.length ? <small className="unit-empty-group" data-dropzone={!!move && group.accepts_moves || undefined}>{move && group.accepts_moves
+      ? <><ArrowDownToLine size={16} aria-hidden="true" />{active ? '放開卡片' : '將卡片拖到這裡'}</> : '目前沒有單元'}</small>
+    : <ul className="atlas-cards unit-cards">{group.units.map(unit => {
       const status = unit.status_label ?? (unit.status !== group.id ? unit.status : null);
-      return <li key={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}>
-        <div className="unit-card-top"><h3><UnitTitle title={unit.title} /></h3><ArrowRight size={15} aria-hidden="true" /></div>
+      return <li key={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}
+        draggable={draggable} data-dragging={drag?.id === unit.id || undefined}
+        onDragStart={event => {
+          if (!draggable || !move) { event.preventDefault(); return; }
+          event.dataTransfer.clearData();
+          event.dataTransfer.setData(unitMime, unit.id);
+          event.dataTransfer.effectAllowed = 'move';
+          setDrag({ id: unit.id, group: group.id, revision: move.revision });
+        }} onDragEnd={endDrag}>
+        <div className="unit-card-top"><h3><UnitTitle title={unit.title} /></h3>
+          <ArrowRight size={15} className="unit-card-arrow" aria-hidden="true" />{draggable && <GripVertical size={15} className="unit-grip" aria-hidden="true" />}</div>
         {status && status !== group.label && <StatusDot tone="warm" label={status} />}
         <div className="atlas-card-meta"><span>文件 {number.format(unit.docs)} · 媒體 {number.format(unit.media)}</span>
           <time dateTime={unit.mtime} title={fullDate.format(new Date(unit.mtime))}>更新 {shortDate.format(new Date(unit.mtime))}</time></div>
       </a></li>;
-    })}</ul>
-  </section>)}</div>;
+    })}</ul>}
+  </section>;
+  })}</div>;
+}
+
+function UnitBoard({ type }: { type: UnitType }) {
+  const { meta, refresh } = useMeta();
+  const revision = meta && !meta.read_only && meta.catalog_writable ? meta.catalog_revision : null;
+  const writable = revision !== null && type.groups.some(group => group.accepts_moves);
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<ManageNotice | null>(null);
+  async function change(input?: Drop) {
+    if (!writable || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      if (input) {
+        setNotice(null);
+        await api.moveUnit({ type: type.id, id: input.id, group: input.group.id }, input.revision);
+        setNotice({ message: `已移到「${input.group.label}」`, undoable: true });
+      } else {
+        await api.undo();
+        refresh();
+        setNotice({ message: '已復原上一步', undoable: false, durationMs: 4000 });
+      }
+    } catch (error) {
+      refresh();
+      const message = error instanceof RequestError && error.status === 409 ? error.message : errorMessage(error);
+      setNotice({ message, tone: 'error', undoable: false });
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  return <><Directory type={type} busy={busy} move={writable ? { revision, drop: change } : undefined} />
+    <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={busy} onUndo={() => void change()} onDismiss={() => setNotice(null)} /></>;
 }
 
 function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
@@ -72,7 +150,7 @@ export default function Units({ params }: { params: URLSearchParams }) {
     {list.resource.state === 'error' ? <Failure error={list.resource.error} retry={list.retry} /> : !types ? <Loading>讀取單元目錄…</Loading>
       : !type ? <><Empty title={typeId ? '找不到這個單元類型' : types.length ? '請選擇單元類型' : '尚未設定單元類型'} />
         {types.length > 0 && <nav className="unit-types" aria-label="單元類型">{types.map(item => <a key={item.id} href={href('units', { type: item.id })}>{item.label}<ArrowRight size={14} aria-hidden="true" /></a>)}</nav>}</>
-      : !id ? <Directory type={type} /> : detail.resource.state === 'error' ? <Failure error={detail.resource.error} retry={detail.retry} />
+      : !id ? <UnitBoard key={type.id} type={type} /> : detail.resource.state === 'error' ? <Failure error={detail.resource.error} retry={detail.retry} />
       : unit ? <Members unit={unit} type={type} /> : <Loading>讀取單元檔案…</Loading>}
   </section>;
 }

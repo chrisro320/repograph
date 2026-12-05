@@ -26,8 +26,10 @@ import { activeFilters, cleanupOptions, filteredPlans, filterKeys, galleryQueryK
 import type { OrphanClass } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 import { SetDrawer } from './SetDrawer';
+import { StackGallery, stackSession } from './StackDrag';
+import type { StackSession } from './StackDrag';
 import { RehomePopover } from './RehomePopover';
-import { UndoBar } from './UndoBar';
+import { UndoBar } from '../../shared/UndoBar';
 import { rewriteCategoryPrefix } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import './gallery.css';
@@ -73,7 +75,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const [creating, setCreating] = useState<string | null>(null);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
   const opener = useRef<HTMLAnchorElement | null>(null);
-  const [drag, setDrag] = useState<DragPayload | null>(null);
+  const [drag, setDrag] = useState<(DragPayload & { stack?: StackSession }) | null>(null);
   const [selectionActive, setSelectionActive] = useState(false);
   const [clearSelectionSignal, setClearSelectionSignal] = useState(0);
   const [notice, setNotice] = useState<ManageNotice | null>(null);
@@ -452,7 +454,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
       onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增待生需求</button>}
     <div className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
-      <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} />套組</button>
+      <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} />素材組</button>
       <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></div>
     <div className="atlas-switch" role="group" aria-label="卡片密度">{densityLabels.map(([value, label]) =>
       <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}</div>
@@ -473,7 +475,9 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
     <label className="gallery-show-archived"><input type="checkbox" checked={showArchived} onChange={event => navigateFilters({ archived: event.target.checked ? '1' : null })} />顯示封存</label>
     {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
   </div>;
-  return <div className="atlas-layout gallery-feature">
+  return <div className="atlas-layout gallery-feature" onDrop={event => {
+    if (drag?.kind === 'assets') event.preventDefault();
+  }}>
     {taxonomy ? <GalleryCategoryRail open={directoryOpen} taxonomy={taxonomy} categories={categories} params={params} value={category}
       editable={taxonomyEditable} writable={writable} canJudge={canJudge} drag={drag} judgeJob={judgeJob}
       onStartCategoryDrag={(id, label) => setDrag({ kind: 'category', id, label })} onEndDrag={() => setDrag(null)}
@@ -492,7 +496,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       {catalogResult.resource.state === 'error' && !catalog && <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />}
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
-        <div className="gallery-grid">
+        <StackGallery session={writable ? drag?.stack : undefined} finish={() => setDrag(null)} notice={showNotice}>
             <GalleryWall key={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
               stamp={stamp} page={page} pages={pages}
               categories={categories} nodes={nodes} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields}
@@ -501,9 +505,9 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
               selected={selected || planId || setId} assetUrl={assetUrl} planUrl={planUrl} setUrl={setUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
               taxonomyEditable={taxonomyEditable} drag={drag} clearSelectionSignal={clearSelectionSignal}
-              onStartAssetDrag={payload => setDrag(payload)} onEndDrag={() => setDrag(null)}
+              onStartAssetDrag={payload => setDrag({ ...payload, stack: stackSession(payload, catalog?.revision) })} onEndDrag={() => setDrag(null)}
               onSelectionActiveChange={setSelectionActive} onManageAction={showNotice} />
-        </div>
+        </StackGallery>
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     {drawer && <div className="asset-aside" ref={aside}>

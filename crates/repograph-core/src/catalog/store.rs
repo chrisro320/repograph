@@ -252,11 +252,40 @@ impl CatalogStore {
         })
         .map(|(rev, _, item)| (rev, item))
     }
+    pub fn move_unit(
+        &self,
+        expected: &str,
+        index: &crate::index::Index,
+        input: &crate::units::UnitMoveInput,
+    ) -> Result<(String, String, bool)> {
+        self.history.as_ref().context("unit moves require an undo journal")?;
+        self.transact_files(self.parent(true)?, Some(expected), |c, _| {
+            let (id, unit) = crate::units::UnitMove::prepare(index, input, &self.path)?;
+            let changed = match &unit {
+                Some(unit) => unit.edit_catalog(c)?,
+                None => false,
+            };
+            let moved = unit.is_some();
+            Ok((Edit { item: (id, moved), changed }, None, unit))
+        })
+        .map(|(revision, _, (id, moved))| (revision, id, moved))
+    }
     fn transact<T>(
         &self,
         dir: File,
         expected: Option<&str>,
         apply: impl FnOnce(&mut CatalogFile, Option<&str>) -> Result<(Edit<T>, Option<String>)>,
+    ) -> Result<(String, CatalogFile, T)> {
+        self.transact_files(dir, expected, |catalog, config| {
+            let (edit, next) = apply(catalog, config)?;
+            Ok((edit, next, None))
+        })
+    }
+    fn transact_files<T>(
+        &self,
+        dir: File,
+        expected: Option<&str>,
+        apply: impl FnOnce(&mut CatalogFile, Option<&str>) -> Result<(Edit<T>, Option<String>, Option<crate::units::UnitMove>)>,
     ) -> Result<(String, CatalogFile, T)> {
         dir.lock().context("lock catalog directory")?;
         let Loaded {
@@ -272,9 +301,9 @@ impl CatalogStore {
             .map(|h| h.text())
             .transpose()?
             .flatten();
-        let (Edit { item, changed }, next) = apply(&mut catalog, before.as_deref())?;
+        let (Edit { item, changed }, next, unit) = apply(&mut catalog, before.as_deref())?;
         let next = next.filter(|text| Some(text.as_str()) != before.as_deref());
-        if !changed && next.is_none() {
+        if !changed && next.is_none() && unit.is_none() {
             return Ok((current, catalog, item));
         }
         let bytes = changed
@@ -292,7 +321,7 @@ impl CatalogStore {
             })
             .transpose()?
             .filter(|bytes| original.as_ref() != Some(bytes));
-        if bytes.is_none() && next.is_none() {
+        if bytes.is_none() && next.is_none() && unit.is_none() {
             return Ok((current, catalog, item));
         }
         let filename = self.path.file_name().context("missing catalog filename")?;
@@ -314,15 +343,20 @@ impl CatalogStore {
         };
         let after_revision = bytes.as_deref().map_or(current, revision);
         if let Some(history) = &self.history {
-            history.commit_pair(before.as_deref().zip(next.as_deref()), install)?;
-            let after = next.map(Arc::from).or_else(|| before.clone());
-            history.record(original, before, after, &after_revision);
+            if let Some(unit) = unit {
+                let unit = unit.commit(install)?;
+                history.record_unit(original, before, &after_revision, unit);
+            } else {
+                history.commit_pair(before.as_deref().zip(next.as_deref()), install)?;
+                let after = next.map(Arc::from).or_else(|| before.clone());
+                history.record(original, before, after, &after_revision);
+            }
         } else {
             install()?;
         }
         Ok((after_revision, catalog, item))
     }
-    fn install(
+    pub(crate) fn install(
         dir: &File,
         filename: &OsStr,
         bytes: &[u8],

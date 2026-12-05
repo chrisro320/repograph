@@ -1,3 +1,8 @@
+mod manifest_edit;
+mod movement;
+pub use movement::UnitMoveInput;
+pub(crate) use movement::{MovedUnit, UnitMove};
+
 use crate::{
     api::*,
     config::UnitConfig,
@@ -35,19 +40,13 @@ fn frontmatter(text: &str, key: &str) -> Option<String> {
         if matches!(line.trim_end(), "---" | "...") {
             return value;
         }
-        if line.starts_with(char::is_whitespace) {
-            continue;
-        }
-        if let Some((k, v)) = line.split_once(':')
-            && k.trim_end() == key
-        {
-            let s = v.trim();
+        if let Some(s) = manifest_edit::field(line, key) {
             value = if s.starts_with('"') {
                 serde_json::from_str::<String>(s).ok()
             } else if let Some(s) = s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
                 Some(s.replace("''", "'"))
             } else {
-                Some(s.split_once(" #").map_or(s, |(v, _)| v).trim_end().into())
+                Some(s.into())
             };
         }
     }
@@ -106,6 +105,12 @@ fn manifest(
         ty.status.as_deref().and_then(|s| selector(raw, s, h1)),
     ))
 }
+fn group_index(ty: &UnitConfig, dir: &str, status: Option<&str>) -> usize {
+    ty.groups.iter().position(|g| {
+        g.under.as_ref().is_some_and(|p| below(dir, p))
+            || status.is_some_and(|s| g.status.iter().any(|v| v == s))
+    }).unwrap_or(ty.groups.len())
+}
 impl Units {
     pub(crate) fn scan(repo: &mut Repo, docs: &Docs) -> Self {
         let mut units = Vec::new();
@@ -125,17 +130,14 @@ impl Units {
                 };
                 let Some(f) = repo.file(&path) else { continue };
                 let (title, status) = manifest(repo, docs, ty, f).unwrap_or_default();
-                let status_label = status
-                    .as_ref()
-                    .map(|s| ty.status_labels.get(s).unwrap_or(s).clone());
-                let group = ty
-                    .groups
-                    .iter()
-                    .position(|g| {
-                        g.under.as_ref().is_some_and(|p| below(dir, p))
-                            || status.as_ref().is_some_and(|s| g.status.contains(s))
-                    })
-                    .unwrap_or(ty.groups.len());
+                let group = group_index(ty, dir, status.as_deref());
+                let matched = ty.groups.get(group);
+                let status_label = status.as_ref().map(|s| {
+                    matched.and_then(|g| g.status_labels.get(s))
+                        .or_else(|| ty.status_labels.get(s))
+                        .unwrap_or(s)
+                        .clone()
+                });
                 let identity = UnitIdentity {
                     unit: UnitRef {
                         ty: ty.id.clone(),
@@ -144,7 +146,7 @@ impl Units {
                     },
                     status,
                     status_label,
-                    group: ty.groups.get(group).map_or("other", |g| &g.id).into(),
+                    group: matched.map_or("other", |g| &g.id).into(),
                 };
                 owners.insert(dir.clone(), units.len());
                 units.push(Unit {
@@ -192,6 +194,8 @@ struct UnitType<'a> {
 struct UnitGroup<'a> {
     id: &'a str,
     label: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    accepts_moves: bool,
     units: Vec<Summary<'a>>,
     #[serde(skip)]
     display_order: u8,
@@ -251,6 +255,7 @@ impl Index {
                     .map(|g| UnitGroup {
                         id: &g.id,
                         label: &g.label,
+                        accepts_moves: g.on_enter.is_some(),
                         units: Vec::new(),
                         display_order: u8::from(g.status.is_empty()),
                     })
@@ -258,6 +263,7 @@ impl Index {
                 groups.push(UnitGroup {
                     id: "other",
                     label: "其他",
+                    accepts_moves: false,
                     units: Vec::new(),
                     display_order: 2,
                 });

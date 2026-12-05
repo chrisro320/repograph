@@ -4,8 +4,25 @@
 .unit-directory > section { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-content: start; min-inline-size: 0; }
 .unit-directory > section > :is(.unit-section-heading, .unit-cards) { grid-column: 1 / -1; }
 .unit-directory .unit-cards { grid-template-columns: subgrid; }
+.unit-directory .unit-empty-group { grid-column: 1 / -1; padding-block: var(--space-3); }
+.unit-directory [data-dropzone] { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin-block-start: var(--space-3); min-block-size: 4.75rem; padding: var(--space-3); border: 1px dashed var(--line-strong); border-radius: var(--card-radius); }
+.unit-directory > section[data-drop] { position: relative; isolation: isolate; }
+.unit-directory > section[data-drop]::before { content: ''; position: absolute; inset: -6px; z-index: -1; pointer-events: none; border: 1px dashed var(--line-strong); border-radius: var(--card-radius); }
+.unit-directory > section[data-drop='over']::before { border: 2px solid var(--accent); background: var(--accent-wash); }
+.unit-directory > section[data-drop='over'] :is(.unit-section-heading h2, .unit-section-heading small, .unit-empty-group) { color: var(--accent); }
+.unit-directory > section[data-drop] .unit-empty-group { border-color: transparent; }
+.unit-directory .unit-cards > li { display: grid; container-type: inline-size; min-inline-size: 0; }
+.unit-directory .atlas-card-body { min-block-size: calc(100cqi / var(--card-aspect)); aspect-ratio: auto; }
+.unit-directory [draggable='true'] { cursor: grab; }
+.unit-directory [data-dragging] { opacity: .45; }
+.unit-directory .unit-grip, .unit-directory [draggable='true']:hover .unit-card-arrow { display: none; }
+.unit-directory [draggable='true']:hover .unit-grip { display: block; }
+@media (max-width: 40rem) {
+  .unit-directory .atlas-card-body { min-block-size: 7.5rem; }
+  .units-page .manage-undo-bar { inline-size: max-content; }
+}
 @media (min-width: 64rem) {
-  .unit-directory > section[data-count='1'] { grid-column: span 1; }
+  .unit-directory > section:is([data-count='0'], [data-count='1']) { grid-column: span 1; }
   .unit-directory > section[data-count='2'] { grid-column: span 2; }
   .unit-directory > section[data-count='3'] { grid-column: span 3; }
 }

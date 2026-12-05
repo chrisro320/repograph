@@ -5,6 +5,7 @@ import { useRead } from '../../api/hooks';
 import { StatusDot } from '../../design/ui';
 import { number } from '../../shared/format';
 import { SetThumb } from '../../shared/SetThumb';
+import { StackPlate } from './StackDrag';
 
 export function SetMemberCard({ item, caption, href, picked, selecting, disabled, toggle, preview }: {
   item: AssetItem; caption: string; href: string; picked: boolean; selecting: boolean; disabled: boolean; toggle: (range: boolean) => void; preview: () => void;
@@ -59,19 +60,22 @@ function ResolvedSetPlate(props: PlateProps) {
 function SetPlateFace({ set, cover, href, previewHref, approve, current, rememberOrigin, drag, onContextMenu, onContextKeyDown, previews, count }:
   PlateProps & { previews: (AssetItem | undefined)[]; count: number | null }) {
   const proposed = set.state === 'proposed';
-  return <article role="listitem" className={`atlas-card plate set-plate${drag?.dragging ? ' is-dragging' : ''}`}>
+  const statusLabel = proposed ? '待核准素材組' : '已核准素材組';
+  const countText = `${number.format(count ?? set.size)} 件${count !== null && count < set.size ? '可閱' : ''}`;
+  return <StackPlate card={{ set: set.id, size: set.size, title: set.title }} className={`atlas-card plate set-plate${drag?.dragging ? ' is-dragging' : ''}`}>
     <a className="plate-link" data-set-plate={set.id} href={href} aria-current={current ? 'true' : undefined} onClick={rememberOrigin}
+      aria-label={`${set.title}，${statusLabel}，${countText}`}
       draggable={!!drag} onDragStart={drag?.onStart} onDragEnd={drag?.onEnd} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}>
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length}>
         <SetThumb item={cover} kind={cover.kind} width={320} />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} />)}
       </span>
       <span className="plate-caption"><span className="plate-name" title={set.title}>{set.title}</span>
-        <small className="set-plate-count">素材組{count !== null && ` · ${number.format(count)} 件可閱`}</small>
-        <StatusDot quiet label={proposed ? '待核准套組' : '已核准套組'} tone={proposed ? 'warm' : 'good'} /></span>
+        <small className="set-plate-count">{proposed ? statusLabel : '素材組'} · {countText}</small>
+        <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
     <div className="plate-actions"><a href={previewHref} onClick={rememberOrigin} aria-label={`快看 ${set.title}`}><Eye size={15} />快看</a>
       <button type="button" disabled={!proposed || !approve} onClick={approve} aria-label={`${proposed ? '整套核准' : '已核准'} ${set.title}`}>
         <Check size={15} />{proposed ? '整套核准' : '已核准'}</button></div>
-  </article>;
+  </StackPlate>;
 }

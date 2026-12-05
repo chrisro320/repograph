@@ -191,19 +191,28 @@ status = "frontmatter:status"          # absent value = null
 id = "archived"
 label = "封存"
 under = "collections/archive"
+status_labels = { open = "已歸檔" }
+on_enter = { move_to = "collections/archive" }
 [[units.groups]]
 id = "active"
 label = "進行中"
 status = ["open", "editing"]
+on_enter = { move_to = "collections", set_status = "open", set_checkbox = { label = "擱置", checked = false } }
 
 [units.status_labels]
 open = "進行中"
 editing = "編修中"
 ```
 
-Every member (including the manifest) gets one `UnitRef { type, id, title }`; `id` is the unit directory path. Unit ownership does not nest: deepest matching unit wins, declared type order breaks a tie. Groups match **in declaration order**, first `under` path-prefix or `status` list match wins; unmatched → `other` (其他). For display, status groups come first, then location-only groups, each in configured order, then `other`. `status_label` uses the configured translation, falling back to the raw status.
+Every member (including the manifest) gets one `UnitRef { type, id, title }`; `id` is the unit directory path. Unit ownership does not nest: deepest matching unit wins, declared type order breaks a tie. Groups match **in declaration order**, first `under` path-prefix or `status` list match wins; unmatched → `other` (其他). For display, status groups come first, then location-only groups, each in configured order, then `other`.
+
+`status_label` looks up the raw manifest `status` in the matched group's optional `status_labels` map, then in the unit type's `status_labels`, then uses the raw value. A missing status stays `null`. These labels change neither the manifest nor group matching. Directory cards omit the status label when it equals the group heading.
 
 `/api/units` returns configured types, groups and unit summaries (doc/media counts, total files, bytes and newest member `mtime`). `/api/unit?type=&id=` returns the same identity, status, group and totals, but replaces the doc/media counts with member arrays; `other` holds remaining files and `manifest` links to the manifest path.
+
+An optional group `on_enter` declares at least one operation: `move_to` is a repo-relative parent (the unit keeps its directory name), `set_status` writes the type's `frontmatter:<field>` selector, and `set_checkbox` sets the first top-level Markdown `- [ ] label` / `- [x] label` with that exact text. If absent, the marker is inserted before the first subheading. `intro_only = true` inside `set_checkbox` restricts matching to that introduction so a later checklist is never edited. Unspecified operations do nothing. `/api/units` marks these groups with `accepts_moves: true`; show them even when empty. Other groups are not drop targets.
+
+`POST /api/unit/move` requires `If-Match: <catalog_revision>` from `/api/meta` and body `UnitMoveInput` (`type`, current directory `id`, destination `group`); it returns `{ revision, item: { id } }` with the resulting directory path after a rescan. Only indexed units and configured destinations are accepted. Existing destinations are never overwritten; an occupied name or stale revision returns `409`, and read-only mode returns `403`. The move, manifest edits and catalog path updates share one `/api/undo` step. Undo restores the directory and original manifest bytes; a changed catalog, config, unit or occupied original location yields `409` without applying the undo.
 
 ## References
 
@@ -256,7 +265,10 @@ Format mismatches: during hygiene every media file's first bytes are checked aga
   - **Moves:** after each scan, a record whose path is gone moves to the one new file **without a record** whose sha256 equals the record's `sha256` (exactly one candidate; otherwise nothing happens and the record stays as missing). Asset and doc records, set member paths, set cover and role-override keys move together in one catalog write by the server (not an undo step). `ScanStatus.carried` reports how many records moved; the UI says 「已延續 N 件搬移檔案的原紀錄」 once.
   - **Changed content, same path:** an `approved` asset whose content differs from `status_sha256` has effective status `in_review` and `content_changed: true`; the stored status stays for traceability and the next status write refreshes `status_sha256`. A suggestion whose `sha256` differs from the current content is void everywhere: served as `null`, never accepted, the file returns to `pending`, and the next submission overwrites it. Document maturity is **not** revoked by edits (documents change constantly); only their void suggestions are.
 - `sets` maps generated ids (`set-` + 8 lowercase hex digits) to `AssetSet`. Each set has at least two distinct repo-relative media paths in display order; a path belongs to at most one set. `cover` (when set) and role override keys must be members. Missing members stay in the catalog: `SetDetail.missing` lists them, `items` omits them. `size` includes them. A missing explicit cover falls back to an available member; a set with no indexed members is still listed under `/api/sets`, but has no gallery card.
+- **Folder proposals:** a writable server checks unowned, non-noise media at each completed index, after carrying moved records forward, and on later catalog revisions (sampled every two seconds, including external catalogs). Both structural clues are required in the **same** media leaf: `主體資料夾` and `資料夾內多為未命名或工具預設檔`. At least two free members and a strict majority with identity-less tool-default names (e.g. `Layer 0`, `Pasted Image`, `Untitled`) are required. Named collections, numbered slices alone, shared words and visual similarity do not qualify. Only free members of that folder are included, never namesakes elsewhere. These `proposed` sets use its basename, `by: "rule:subject-folder"`, `confidence: null`, and the members' common effective, known asset category, otherwise `null`. No file suggestions are accepted. All new sets for a pass are committed together, with carry-over on scans, outside the user undo stack. Read-only servers never write them.
+- **Dismissing a folder proposal:** DELETE (or a PATCH removing enough members to dissolve the set) records its reviewed membership in the same undoable write, including if the rule's proposal was later confirmed. Catalog v3's optional `dismissed_folder_sets` is a sorted array of lowercase SHA-256 digests, omitted when empty; each hashes the lexicographically sorted UTF-8 member paths, each followed by a zero byte. The same membership stays dismissed after rescans, restarts, reordering, metadata edits or replacing image bytes at the same paths: it was the *grouping* the user rejected. A different membership (e.g. a new image) can be proposed again if it still has folder evidence. This memory does not prevent manual grouping.
 - Roles are inferred at read time: model, audio and video follow media kind; image roles use filename words then the nearest informative directory. Only overrides are stored. Default cover and up to three other preview paths prioritize raster images, then role (concept, render, screenshot, image, wireframe, reference, texture, video, audio, model), then member order. An explicitly selected available cover wins.
+- **Stacking gallery cards:** send the revision from drag start as `If-Match`. Two files create a confirmed set, target first, with the target's effective category. Its title is the common immediate folder's basename if it qualifies as a subject folder; otherwise it is the target filename without its final extension. A file and a set, in either direction, append the file to the set. For two sets the larger catalog membership wins (missing files count); on a tie the drop target wins. The winner keeps its identity, state, category, explicit cover and notes; the donor is removed and its members (including missing paths) and role overrides are appended in their original order. Explicitly dragged files move out of former sets as in manual creation; sets left with fewer than two dissolve. Self-drops and already-owned additions are rejected without writing. Successful stacking is one catalog write and one undo step; read-only and stale requests cannot change membership.
 - Manual creation starts **confirmed**. Creating a set or adding members by PATCH moves those members out of other sets. A former cover or override is removed with its member; sets left with fewer than two members dissolve. DELETE dissolves only the grouping, never its files, file metadata or pending file suggestions. Creating a confirmed set or confirming it clears **all** its members' pending file suggestions in the same write. Confirmation optionally replaces the set category (`null` clears it). Explicit file categories are never overwritten.
 - A planned item is `fulfilled` when a file exists at `target_path`; its card links to that file. Producing the file does not move the planned entry automatically.
 - `[[review.fields]]` configures the drawer. Each entry has `id`, `label`, `type` (`bool` or `text`), `protects` (default false) and `protect_label` (defaults to `label`). `Meta.review_fields` describes the active fields; `AssetMeta.fields` and `AssetItem.fields` hold values by id. `AssetMetaPatch.fields` changes only its supplied keys; values must match the configured type, `null` deletes the key. Unmentioned values survive a patch; provenance still replaces as a whole.
@@ -298,6 +310,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/set/similar?id=&limit=24` | `SetSimilar` | ungrouped, non-noise matches: qualified subject-folder siblings (`same_folder`, nullable `distance`) first, then visual matches (`visual`), with `revision` (`If-Match` token); returns available results while indexing (`ready: false`) |
 | GET | `/api/sets/folder?path=` | `FolderSetPreview` | ungrouped, non-noise media in the same folder as `path`, with `revision` (`If-Match` token) and `subject_folder` preselection hint |
 | POST | `/api/sets` | `WriteResult<SetDetail>` | `SetCreateInput`, `201`; new confirmed set |
+| POST | `/api/sets/stack` | `WriteResult<SetStackResult>` | `SetStackInput`: `source` (dragged card) and `target` (drop card), each either `{"path":"…"}` or `{"set":"…"}`; `item` is the surviving `{id,title,size}` |
 | PATCH | `/api/set?id=` | `WriteResult<SetDetail \| null>` | `SetPatch`; `item: null` if removing members dissolved the target |
 | POST | `/api/set/confirm?id=` | `WriteResult<SetDetail>` | `SetConfirmInput` (`{}` keeps the category); one catalog transaction |
 | DELETE | `/api/set?id=` | `{ "revision": string }` | dissolves the set |
@@ -331,6 +344,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/doc?path=` | `DocDetail` | |
 | GET | `/api/units` | `UnitList` | configured types and groups; no types → `types: []` |
 | GET | `/api/unit?type=&id=` | `UnitDetail` | unit type id and repo-relative directory path |
+| POST | `/api/unit/move` | `WriteResult<{ id: string }>` | body `UnitMoveInput`, required `If-Match`; see Units |
 | GET | `/api/hygiene` | `Hygiene` | |
 | GET | `/api/git/summary` | `GitSummary` | `501 git_unavailable` when not a git repo, or when the served root is not exactly the git worktree root |
 | GET | `/api/git/status` | `GitStatus` | |

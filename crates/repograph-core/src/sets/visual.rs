@@ -1,11 +1,11 @@
+use super::candidates::Cluster;
 use crate::{scan::FileEntry, thumbs::fingerprints::{Fingerprint, FingerprintIndex}};
 use std::collections::HashMap;
 
-pub(super) type Cluster = (String, Vec<usize>, Vec<String>);
 const MAX_GROUP: usize = 8;
 const CLUE: &str = "圖像相近：主體與中央細節的指紋距離皆不超過 3";
 
-pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &mut Vec<Cluster>) {
+pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &mut Vec<Cluster<'_>>) {
     let photos: Vec<_> = files.iter().enumerate().filter_map(|(i, f)| {
         let &fp = prints.hashes.get(f.path.as_ref())?;
         fp.distinctive().then_some((i, fp))
@@ -22,8 +22,8 @@ pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &m
         table
     });
     let mut owner = vec![None; files.len()];
-    for (i, (_, members, _)) in groups.iter().enumerate() {
-        for &m in members {
+    for (i, group) in groups.iter().enumerate() {
+        for &m in &group.paths {
             owner[m] = Some(i);
         }
     }
@@ -70,26 +70,31 @@ pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &m
             }
         }
         let group = if let Some(g) = anchor {
-            if groups[g].1.len() + added > MAX_GROUP {
+            if groups[g].paths.len() + added > MAX_GROUP {
                 continue;
             }
             &mut groups[g]
         } else {
-            groups.push((format!("圖像：{}", files[file].path), Vec::with_capacity(added), Vec::new()));
+            groups.push(Cluster {
+                key: format!("圖像：{}", files[file].path),
+                paths: Vec::with_capacity(added),
+                clues: Vec::new(),
+                folder: None,
+            });
             groups.last_mut().unwrap()
         };
         for &(n, _) in &near {
             claimed[n] = true;
             let i = photos[n].0;
             if owner[i].is_none() {
-                group.1.push(i);
+                group.paths.push(i);
             }
         }
         if added > 0 {
-            group.1.sort_unstable();
+            group.paths.sort_unstable();
         }
-        if !group.2.iter().any(|s| s == CLUE) {
-            group.2.push(CLUE.into());
+        if !group.clues.iter().any(|s| s == CLUE) {
+            group.clues.push(CLUE.into());
         }
     }
 }

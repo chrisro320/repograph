@@ -258,11 +258,17 @@ export function createApiState(transport: Client) {
       set: (id: string) => cache.fetchQuery(options('set', [id])),
       addPlan: write(transport.addPlan), patchPlan: write(transport.patchPlan),
       createSet: write(transport.createSet), patchSet: write(transport.patchSet),
+      stackSet: write(transport.stackSet),
       confirmSet: write(transport.confirmSet), deleteSet: write(transport.deleteSet),
       deletePlan: write(transport.deletePlan), patchAsset: write(transport.patchAsset),
       patchAssets: write(transport.patchAssets),
       patchDoc: write(transport.patchDoc),
       docSuggestionPaths: transport.docSuggestionPaths,
+      moveUnit: async (...args: Parameters<Client['moveUnit']>) => {
+        const result = await transport.moveUnit(...args);
+        await scan.filesChanged();
+        return result;
+      },
       acceptSuggestions: write(transport.acceptSuggestions), dismissSuggestions: write(transport.dismissSuggestions),
       createAssetCategory: write(transport.createAssetCategory, true),
       patchAssetCategory: write(transport.patchAssetCategory, true),

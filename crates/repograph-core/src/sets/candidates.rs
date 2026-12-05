@@ -1,5 +1,5 @@
 use super::roles::{role_word, words};
-use super::visual::{self, Cluster};
+use super::visual;
 use crate::{
     api::*,
     paths::{below, name, parent, parents},
@@ -342,7 +342,15 @@ struct Bucket<'a> {
     strength: u8,
     untitled_evidence: Option<(usize, usize, usize)>,
 }
-fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Cluster> {
+pub(super) struct Cluster<'a> {
+    pub key: String,
+    pub paths: Vec<usize>,
+    pub clues: Vec<String>,
+    /// The first (path-ordered) folder with at least two surviving members, before visual matching.
+    pub folder: Option<&'a str>,
+}
+
+fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_only: bool) -> Vec<Cluster<'a>> {
     let stems: Vec<_> = files
         .iter()
         .map(|f| subject(file_stem(&f.path)))
@@ -355,6 +363,10 @@ fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Clus
     let mut tokens: HashMap<&str, Word<'_>> = HashMap::new();
     let mut dirs: HashMap<&str, Vec<usize>> = HashMap::new();
     for (i, (stem, f)) in stems.iter().zip(files).enumerate() {
+        if folders_only {
+            dirs.entry(parent(&f.path)).or_default().push(i);
+            continue;
+        }
         if !stem.is_empty() {
             exact.entry(stem).or_default().push(i);
             for token in stem.split_whitespace() {
@@ -417,7 +429,23 @@ fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Clus
             .filter(|&&n| stems[n].is_empty() && !dated[n])
             .count();
         let dated_count = members.iter().filter(|&&n| dated[n]).count();
-        let is_leaf = !children.contains_key(dir) && !repo_children.contains_key(dir);
+        let is_leaf = !repo_children.contains(dir);
+        // A numbered slice or view may lack a subject word without being an unnamed export.
+        // The folder must supply the identity for a majority of its files, not merely share a word.
+        let default_majority = is_leaf && members.iter().filter(|&&n| {
+            stems[n].is_empty() && !dated[n] && has_tool_default_word(file_stem(&files[n].path))
+        }).count() * 2 > members.len();
+        if folders_only {
+            if default_majority {
+                buckets.insert((key, Some(dir)), Bucket {
+                    untitled_evidence: Some((untitled, dated_count, members.len())),
+                    folders: BTreeSet::from([dir]),
+                    paths: members,
+                    strength: 4,
+                });
+            }
+            continue; // Never extend an automatic group with namesakes outside its folder.
+        }
         let any_tool_default = members
             .iter()
             .any(|&n| has_tool_default_word(file_stem(&files[n].path)));
@@ -477,7 +505,7 @@ fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Clus
         bucket.folders.insert(dir);
         bucket.paths.extend(&members);
         bucket.strength = bucket.strength.max(if named_model { 6 } else { strength });
-        if untitled_leaf && !corroborated(exact_hits) {
+        if default_majority || (untitled_leaf && !corroborated(exact_hits)) {
             bucket.untitled_evidence = Some((untitled, dated_count, members.len()));
         }
         if let Some(first) = first_word {
@@ -504,6 +532,9 @@ fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Clus
     let mut used = vec![false; files.len()];
     let mut output = Vec::new();
     for ((key, scope), mut b) in ranked {
+        if folders_only && b.folders.is_empty() {
+            continue;
+        }
         b.paths.sort_unstable();
         b.paths.dedup();
         b.paths.retain(|&i| !used[i]);
@@ -519,6 +550,7 @@ fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Clus
         {
             clues.push(format!("相同主檔名（略過版本、等級與視角）：{key}"));
         }
+        let mut folder = None;
         for d in b.folders {
             if b.paths
                 .iter()
@@ -526,6 +558,7 @@ fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Clus
                 .nth(1)
                 .is_some()
             {
+                folder.get_or_insert(d);
                 clues.push(format!("主體資料夾：{d}"));
             }
         }
@@ -559,9 +592,37 @@ fn group(files: &[&FileEntry], repo_children: &HashMap<&str, usize>) -> Vec<Clus
             Some(s) => format!("{s}: {key}"),
             None => key,
         };
-        output.push((key, b.paths, clues));
+        if !folders_only || folder.is_some() {
+            output.push(Cluster { key, paths: b.paths, clues, folder });
+        }
     }
     output
+}
+
+pub(super) fn structural<'a>(
+    repo: &'a Repo,
+    c: &CatalogFile,
+    include_noise: bool,
+    folders_only: bool,
+) -> (Vec<&'a FileEntry>, Vec<Cluster<'a>>) {
+    let owned = super::ownership(c);
+    let mut repo_children = HashSet::new();
+    let mut files = Vec::new();
+    for f in &repo.files {
+        if !f.kind.media() || (!include_noise && f.noise) {
+            continue;
+        }
+        for dir in parents(&f.path).take_while(|p| !p.is_empty()) {
+            if !repo_children.insert(parent(dir)) {
+                break; // Already visited this ancestor chain, including for owned members.
+            }
+        }
+        if !owned.contains_key(f.path.as_ref()) {
+            files.push(f);
+        }
+    }
+    let groups = group(&files, &repo_children, folders_only);
+    (files, groups)
 }
 
 pub fn candidates<'a>(
@@ -570,35 +631,15 @@ pub fn candidates<'a>(
     include_noise: bool,
     fingerprints: &FingerprintIndex,
 ) -> SetCandidateBatch<'a> {
-    let owned = super::ownership(c);
-    let mut repo_dirs = HashSet::<&str>::new();
-    for f in &repo.files {
-        if f.kind.media() && (include_noise || !f.noise) {
-            for dir in parents(&f.path).take_while(|p| !p.is_empty()) {
-                repo_dirs.insert(dir);
-            }
-        }
-    }
-    let mut repo_children = HashMap::<&str, usize>::new();
-    for d in repo_dirs {
-        *repo_children.entry(parent(d)).or_default() += 1;
-    }
-    let files: Vec<_> = repo
-        .files
-        .iter()
-        .filter(|f| {
-            f.kind.media() && (include_noise || !f.noise) && !owned.contains_key(f.path.as_ref())
-        })
-        .collect();
-    let mut groups = group(&files, &repo_children);
+    let (files, mut groups) = structural(repo, c, include_noise, false);
     visual::extend(&files, fingerprints, &mut groups);
-    groups.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    groups.sort_unstable_by(|a, b| a.key.cmp(&b.key));
     let items = groups
         .into_iter()
-        .map(|(key, paths, clues)| SetCandidate {
-            key,
-            paths: paths.into_iter().map(|i| files[i].path.as_ref()).collect(),
-            clues,
+        .map(|g| SetCandidate {
+            key: g.key,
+            paths: g.paths.into_iter().map(|i| files[i].path.as_ref()).collect(),
+            clues: g.clues,
         })
         .collect();
     SetCandidateBatch {

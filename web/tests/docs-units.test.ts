@@ -30,7 +30,7 @@ const types: UnitType[] = [
   { id: 'albums', label: '照片集', groups: [{ id: 'other', label: '其他', units: [] }] },
 ];
 
-test('the task directory shows only populated groups, without hiding statuses that differ from the heading', async () => {
+test('the directory keeps empty move targets but hides other empty groups and redundant status labels', async () => {
   const css = registerHooks({ load(url, context, next) {
     return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
   } });
@@ -39,10 +39,21 @@ test('the task directory shows only populated groups, without hiding statuses th
     const extra = { ...first, id: 'third', status: 'waiting', status_label: '等候校對' };
     const type = { ...types[0], groups: [
       { id: 'open', label: '整理中', units: [first, extra] }, ...types[0].groups.slice(1), { id: 'later', label: '封存', units: [] },
+      { id: 'done', label: '結案', accepts_moves: true as const, units: [] },
     ] };
     const html = renderToStaticMarkup(createElement(Directory, { type }));
     assert.match(html, /data-count="2" aria-label="整理中"/);
-    assert.match(html, /<h2>整理中<\/h2>/);
+    assert.match(html, /<h2>整理中<\/h2><small>2 項<\/small>/);
+    assert.match(html, /data-count="0" aria-label="結案"/);
+    assert.match(html, /<h2>結案<\/h2><small>0 項<\/small>/);
+    assert.match(html, /draggable="false"/);
+    assert.doesNotMatch(html, /draggable="true"|將卡片拖到這裡|unit-grip/);
+    const move = { revision: 'r1', drop: () => assert.fail('rendering must not move a unit') };
+    const writable = renderToStaticMarkup(createElement(Directory, { type, move }));
+    assert.equal(writable.match(/draggable="true"/g)?.length, 3);
+    assert.match(writable, /將卡片拖到這裡/);
+    const unconfigured = renderToStaticMarkup(createElement(Directory, { type: types[0], move }));
+    assert.doesNotMatch(unconfigured, /draggable="true"|unit-grip/);
     assert.match(html, /等候校對/);
     assert.doesNotMatch(html.split('</header>')[1], /整理中/);
     assert.doesNotMatch(html, /封存|未設定狀態/);

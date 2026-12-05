@@ -101,6 +101,18 @@ pub(crate) async fn create(State(app): State<App>, h: HeaderMap, b: Bytes) -> Re
     })
     .await
 }
+pub(crate) async fn stack(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    run(app, move |app, i| {
+        let input = body(&b)?;
+        let (revision, catalog, id) = app.catalog(i)?.patch_snapshot(expected(&h)?, |c| sets::stack(i, c, &input))?;
+        let set = &catalog.sets[&id];
+        Ok(ok(&WriteResult {
+            revision: &revision,
+            item: SetStackResult { id: &id, title: &set.info.title, size: set.members.len() },
+        }))
+    })
+    .await
+}
 pub(crate) async fn patch(
     State(app): State<App>,
     Query(q): Query<Params>,

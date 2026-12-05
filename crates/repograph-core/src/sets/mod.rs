@@ -1,5 +1,6 @@
 mod candidates;
 mod edit;
+mod folders;
 mod roles;
 mod similar;
 mod visual;
@@ -14,7 +15,8 @@ use crate::{
 use anyhow::Result;
 pub use candidates::candidates;
 pub(crate) use edit::{confirm_members, require_media, validate_catalog};
-pub use edit::{confirm, create, dissolve, patch, propose, propose_unowned};
+pub use edit::{confirm, create, dissolve, patch, propose, propose_unowned, stack};
+pub use folders::propose_folders;
 pub use similar::{folder_preview, similar};
 use std::collections::HashMap;
 

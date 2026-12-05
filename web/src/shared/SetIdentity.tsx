@@ -10,7 +10,7 @@ export function SetIdentity({ set, categories }: { set: SetDetail; categories: C
     for (const item of set.items) if (item.category && item.category !== set.category) others.set(item.category, (others.get(item.category) ?? 0) + 1);
     return [...others];
   }, [set.items, set.category]);
-  return <dl className="dossier-identity"><div><dt>套組主類</dt><dd>{categoryPath(categories, set.category)}</dd></div>
+  return <dl className="dossier-identity"><div><dt>素材組類別</dt><dd>{categoryPath(categories, set.category)}</dd></div>
     {topics.length > 0 && <div><dt>成員另屬</dt><dd>{topics.map(([id, count]) => <span key={id}>{categoryPath(categories, id)}（{count}）</span>)}</dd></div>}
   </dl>;
 }

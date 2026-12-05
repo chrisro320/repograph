@@ -75,7 +75,7 @@ export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, 
       {source && !compact && <small> · {categorySources[source]}</small>}
       {asset.category_unknown && category === asset.category && <small> · 已不在目前的類別樹</small>}</p>}
     {set && <p className="review-membership">{!compact && '屬於組：'}<button className="review-set-link" type="button" onClick={() => openSet(set.id)}>
-      {compact ? '開啟套組檔案頁' : `${set.title}（${roleLabels[set.role]}）`}</button></p>}
+      {compact ? '開啟素材組檔案頁' : `${set.title}（${roleLabels[set.role]}）`}</button></p>}
     {suggestion && <div className="review-suggestion">
       <header><strong>{suggestion.category ? `建議：${categoryPath(categories, suggestion.category)}` : '待確認建議（未建議變更類別）'}</strong>
         {suggestion.needs_vision && <span className="review-vision">需看圖</span>}</header>

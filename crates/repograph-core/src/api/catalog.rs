@@ -1,6 +1,6 @@
 use super::*;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, time::SystemTime};
+use std::{collections::{BTreeMap, BTreeSet}, time::SystemTime};
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Provenance {
     pub tool: String,
@@ -92,6 +92,8 @@ pub struct CatalogFile {
     pub assets: BTreeMap<String, AssetMeta>,
     pub docs: BTreeMap<String, DocMeta>,
     pub sets: BTreeMap<String, AssetSet>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub dismissed_folder_sets: BTreeSet<String>,
 }
 impl Default for CatalogFile {
     fn default() -> Self {
@@ -101,6 +103,7 @@ impl Default for CatalogFile {
             assets: BTreeMap::new(),
             docs: BTreeMap::new(),
             sets: BTreeMap::new(),
+            dismissed_folder_sets: BTreeSet::new(),
         }
     }
 }

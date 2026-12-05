@@ -47,6 +47,7 @@ pub fn router(
         .route("/api/set/similar", get(routes::sets::similar))
         .route("/api/set/confirm", post(routes::sets::confirm))
         .route("/api/sets/folder", get(routes::sets::folder))
+        .route("/api/sets/stack", post(routes::sets::stack))
         .route(
             "/api/catalog/planned",
             get(routes::catalog::list).post(routes::catalog::add),
@@ -80,6 +81,7 @@ pub fn router(
         .route("/api/tools/{id}/test", post(routes::tools::test))
         .route("/api/units", get(routes::classification::units))
         .route("/api/unit", get(routes::classification::unit))
+        .route("/api/unit/move", post(routes::classification::move_unit))
         .route(
             "/api/suggestions/accept",
             post(routes::classification::accept),

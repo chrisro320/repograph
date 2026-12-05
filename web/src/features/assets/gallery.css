@@ -268,16 +268,6 @@
 :where(.gallery-feature) .plate.is-dragging { opacity: .45; }
 :where(.gallery-feature) .plate-link[draggable='true'] { cursor: grab; }
 :where(.gallery-feature) .selection-move-picker { display: inline-flex; }
-:where(.gallery-feature) .manage-undo-bar { position: fixed; inset-block-end: 20px; inset-inline-start: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); max-inline-size: min(740px, calc(100vw - 32px)); padding: 8px 10px 8px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: inset 3px 0 var(--accent), 0 12px 34px var(--shadow); font-size: var(--sm); }
-:where(.gallery-feature) .manage-undo-bar.is-error { box-shadow: inset 3px 0 var(--pending), 0 12px 34px var(--shadow); }
-:where(.gallery-feature) .manage-undo-text { display: inline-flex; align-items: center; gap: 7px; min-inline-size: 0; font-weight: 500; }
-:where(.gallery-feature) .manage-undo-text svg { color: var(--pending); flex: none; }
-:where(.gallery-feature) .manage-undo-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
-:where(.gallery-feature) .manage-undo-btn, :where(.gallery-feature) .manage-undo-rehome, :where(.gallery-feature) .manage-undo-link { min-block-size: 30px; padding: 4px 10px; font-size: var(--xs); font-weight: 600; }
-:where(.gallery-feature) .manage-undo-btn kbd { font-size: 11px; padding: 1px 5px; border-radius: 2px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
-:where(.gallery-feature) .manage-undo-rehome { color: var(--pending); }
-:where(.gallery-feature) .manage-undo-rehome:hover { background: var(--wash); color: var(--pending); }
-:where(.gallery-feature) .manage-undo-close { color: var(--muted); padding: 4px; }
 :where(.gallery-feature) .rehome-form { display: grid; gap: var(--space-3); }
 :where(.gallery-feature) .rehome-sources { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
 :where(.gallery-feature) .rehome-sources legend { font-size: var(--sm); font-weight: 600; color: var(--ink); padding: 0; }
