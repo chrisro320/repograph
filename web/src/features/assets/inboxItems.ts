@@ -31,14 +31,15 @@ export function assetRow(item: AssetItem, queue: Queue, categories: CategoryInde
   return item.suggestion && { kind: 'suggestion', id: item.path, title: item.name,
     context: proposal(item.suggestion, categories), reason: item.suggestion.reason, media: item };
 }
+export function docTitle(doc: Pick<DocSummary, 'path' | 'title'>) {
+  const parts = doc.path.split('/');
+  return doc.title === parts.at(-1) && parts.length > 1 ? `${parts.at(-2)} / ${doc.title}` : doc.title;
+}
 export function docRow(doc: DocSummary, categories: CategoryIndex): InboxRow | null {
   if (!doc.suggestion) return null;
-  const parts = doc.path.split('/');
-  const title = doc.title === parts.at(-1) && parts.length > 1 ? `${parts.at(-2)} / ${doc.title}` : doc.title;
-  return { kind: 'suggestion', id: doc.path, title,
+  return { kind: 'suggestion', id: doc.path, title: docTitle(doc),
     context: proposal(doc.suggestion, categories), reason: doc.suggestion.reason || doc.excerpt };
 }
-
 export async function decide(client: Pick<typeof api, 'confirmSet' | 'deleteSet' | 'patchAsset' | 'acceptSuggestions' | 'dismissSuggestions'>,
   row: Pick<InboxRow, 'kind' | 'id'>, action: Decision, revision: string) {
   if (row.kind === 'set') return action === 'accept' ? client.confirmSet(row.id, {}, revision) : client.deleteSet(row.id, revision);

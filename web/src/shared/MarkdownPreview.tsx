@@ -40,6 +40,7 @@ interface MarkdownProps {
   annotations?: MarkdownAnnotations;
 }
 
+const frontmatter = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkHref, annotations }: MarkdownProps) {
   const version = useScanVersion();
   const plugins = annotations ? [remarkGfm, annotations.plugin] : [remarkGfm];
@@ -58,6 +59,6 @@ export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkH
         const resolved = typeof src === 'string' && resolveRelative(src, path, ref);
         return resolved && !resolved.directory && !ref?.broken ? <img src={fileUrl(resolved.path, version)} alt={alt ?? ''} title={title} loading="lazy" /> : <span>{alt}</span>;
       },
-    }}>{text}</Markdown>
+    }}>{text.replace(frontmatter, block => block.replace(/[^\r\n]/g, ''))}</Markdown>
   </div>;
 });

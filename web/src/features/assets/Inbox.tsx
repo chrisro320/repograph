@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType } from 'react';
 import { BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode } from '@contract';
@@ -32,6 +32,13 @@ type Changes = Record<string, string | null>;
 function opened(row: InboxRow): Changes {
   return row.kind === 'set' ? { set: row.id, path: null, preview: null } : { path: row.id, set: null, preview: null };
 }
+const splitQuery = '(min-width: 1180px)';
+function watchSplit(change: () => void) {
+  const query = window.matchMedia(splitQuery);
+  query.addEventListener('change', change);
+  return () => query.removeEventListener('change', change);
+}
+const splitLayout = () => window.matchMedia(splitQuery).matches;
 
 export default function Inbox({ params, meta, review: ReviewDrawer }: { params: URLSearchParams; meta: Meta; review: ComponentType<FileReviewProps> }) {
   const { counts, taxonomy, review } = useInboxCounts();
@@ -185,6 +192,34 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       onClose={close} memberUrl={path => itemUrl({ set: openSet, path, preview: null })} findNext={async () => neighbour(1)} />;
 
   const failed = [taxonomy, review, catalog, ...(queue === 'docs' ? [docs] : queue === 'assets' ? [assets, proposed] : [assets])].find(r => r.resource.state === 'error');
+  const split = useSyncExternalStore(watchSplit, splitLayout);
+  const scope = `${queue}|${category}|${page}`;
+  const selection = useRef({ scope, index: 0 });
+  useEffect(() => {
+    const memory = selection.current;
+    if (memory.scope !== scope) Object.assign(memory, { scope, index: 0 });
+    if (current >= 0) { memory.index = current; return; }
+    if (!split || !ready || inSet || !rows.length) return;
+    navigate(opened(rows[Math.min(memory.index, rows.length - 1)]), true);
+  });
+  useEffect(() => {
+    document.querySelector('.inbox-rows > li[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  }, [openId]);
+  useEffect(() => {
+    if (expanded) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+      if (!direction || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], dialog')) return;
+      const row = rows[current < 0 ? 0 : current + direction];
+      if (!row) return;
+      event.preventDefault();
+      navigate(opened(row), true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   return <section className="work-main inbox-page">
     <PageHeading name="待處理收件匣" title="待處理收件匣" />
     <div className="inbox-toolbar"><nav className="inbox-queues" aria-label="待辦種類">{(Object.entries(queues) as [Queue, string][]).map(([key, label]) =>
@@ -203,16 +238,20 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     {category && count > 1 && <div className="inbox-batch"><span>{category === UNCATEGORIZED ? '未提出類別變更' : categoryPath(categories, category)} · {number.format(count)} 筆</span>
       <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
       <Button disabled={disabled} onClick={() => batch('accept')}>整批接受</Button></div>}
-    {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Loading>讀取待辦…</Loading> : rows.length ? <ul className="inbox-rows">{rows.map(row =>
-      <li key={`${row.kind}:${row.id}`} aria-current={row.id === openId ? 'true' : undefined}>
-      <a className="inbox-item" href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}`}><span className="inbox-thumb">{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
-        <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>{row.reason && <small title={row.reason}>{row.reason}</small>}</span></a>
-      <div className="inbox-actions"><Button className="quiet" disabled={disabled} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
-        <Button disabled={disabled} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button></div></li>)}</ul>
-      : <div className="inbox-clear"><InboxIcon size={30} strokeWidth={1.3} /><Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{counts?.total ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty></div>}
-    {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={15} />上一頁</a>}
-      <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={15} /></a>}</nav>}
-    {drawer && <div className="gallery-feature"><div className="asset-aside">{drawer}</div></div>}
+    <div className="inbox-body">
+      <div className="inbox-list">
+      {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Loading>讀取待辦…</Loading> : rows.length ? <ul className="inbox-rows" aria-label={`${queues[queue]}，以 ↑ ↓ 切換`}>{rows.map(row =>
+        <li key={`${row.kind}:${row.id}`} aria-current={row.id === openId ? 'true' : undefined}>
+        <a className="inbox-item" href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}`}><span className="inbox-thumb">{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
+          <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>{row.reason && <small title={row.reason}>{row.reason}</small>}</span></a>
+        <div className="inbox-actions"><Button className="quiet" disabled={disabled} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
+          <Button disabled={disabled} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button></div></li>)}</ul>
+        : <div className="inbox-clear"><InboxIcon size={30} strokeWidth={1.3} /><Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{counts?.total ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty></div>}
+      {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={15} />上一頁</a>}
+        <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={15} /></a>}</nav>}
+      </div>
+      {drawer && <div className="gallery-feature inbox-detail"><div className="asset-aside">{drawer}</div></div>}
+    </div>
     <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={undoing} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
   </section>;
 }

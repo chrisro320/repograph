@@ -58,14 +58,14 @@ export function useReviewSuggestion(path: string, revision: string | undefined) 
 
 interface Props {
   asset: AssetDetail; category: string | null; stored: boolean; nodes: TaxNode[]; maxLeaf: number | null;
-  compact: boolean; disabled: boolean; dirty: boolean; writing: boolean; error: string;
+  compact: boolean; acceptKey?: boolean; disabled: boolean; dirty: boolean; writing: boolean; error: string;
   taxonomyEditable?: boolean; openMoveSignal?: number;
   accept: () => void; dismiss: () => void; change: (category: string | null) => void;
   createAndMove?: (label: string) => void;
   openSet: (id: string) => void;
 }
 
-export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, compact, disabled, dirty, writing, error, taxonomyEditable, openMoveSignal, accept, dismiss, change, createAndMove, openSet }: Props) {
+export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, compact, acceptKey = compact, disabled, dirty, writing, error, taxonomyEditable, openMoveSignal, accept, dismiss, change, createAndMove, openSet }: Props) {
   const categories = useMemo(() => indexCategories(nodes), [nodes]);
   const { suggestion, category_source: source, set } = asset;
   const level = suggestion && (suggestion.confidence >= 0.8 ? '高' : suggestion.confidence >= 0.5 ? '中' : '低');
@@ -86,8 +86,8 @@ export function ReviewClassification({ asset, category, stored, nodes, maxLeaf, 
       </>}
     </div>}
     <div className="suggestion-actions">
-      {suggestion && <Button className={compact ? 'bench-apply' : 'primary'} disabled={locked} aria-keyshortcuts={compact ? 'Enter' : undefined}
-        onClick={accept}>{compact ? <>套用此檔分類建議 <kbd>Enter</kbd></> : '接受建議'}</Button>}
+      {suggestion && <Button className={compact ? 'bench-apply' : 'primary'} disabled={locked} aria-keyshortcuts={acceptKey ? 'Enter' : undefined}
+        onClick={accept}>{compact ? '套用此檔分類建議' : '接受建議'}{acceptKey && <> <kbd>Enter</kbd></>}</Button>}
       <TreePicker label="移到類別" placeholder="移到類別…" shortcut="M" nodes={nodes} maxLeaf={maxLeaf} value={null} disabled={locked}
         clearable={stored} clearLabel={set?.state === 'confirmed' ? '沿用組類別或規則' : '交由規則判定'} openSignal={openMoveSignal}
         onChange={change} onCreate={taxonomyEditable ? createAndMove : undefined} />

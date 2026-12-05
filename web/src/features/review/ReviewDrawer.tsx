@@ -134,6 +134,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         !event.altKey && !event.shiftKey && !(event.target as HTMLElement).closest('dialog, a, button, input, select, textarea, summary, [contenteditable], audio, video')) {
       event.preventDefault(); onExpand(true);
     }
+    if (event.key === 'Enter' && navigation.suggestionQueue && !expanded && !event.repeat && !event.nativeEvent.isComposing &&
+        !(event.target as HTMLElement).closest('dialog, a, button, input, select, textarea, summary, [contenteditable]')) {
+      event.preventDefault(); accept();
+    }
   }
   async function previewStep(direction: -1 | 1, decision?: 'accept' | 'dismiss') {
     if (previewBusy.current || editor.pending || suggestion.writing || editor.dirty) return;
@@ -206,7 +210,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const classification = asset && copy && <ReviewClassification asset={asset}
     category={copy.base.category ?? asset.category} openSet={id => requestLeave(() => onOpenSet(id))}
     stored={copy.base.category !== null || copy.draft.category !== null} nodes={categories} maxLeaf={maxLeaf}
-    compact={expanded} disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
+    compact={expanded} acceptKey={expanded || navigation.suggestionQueue} disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
     taxonomyEditable={taxonomyEditable} openMoveSignal={moveOpenSignal}
     accept={accept} dismiss={() => {
       if (categoryLocked || editor.dirty) return;
