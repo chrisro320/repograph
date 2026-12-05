@@ -5,7 +5,7 @@ use axum::{
     response::Response,
 };
 use repograph_core::{
-    assets::{self, AssetQuery},
+    assets::{self, AssetQuery, OrphanClass},
     git,
 };
 pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Response {
@@ -29,6 +29,15 @@ pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Res
             text: q.get("q"),
             sort: q.get("sort"),
             include_noise: q.flag("include_noise", defaults.include_noise)?,
+            orphan_class: match q.get("orphan_class") {
+                None => None,
+                Some("silent") => Some(OrphanClass::Silent),
+                Some("indirect") => Some(OrphanClass::Indirect),
+                _ => return Err(crate::error::bad("invalid orphan class")),
+            },
+            layout: q.flag("layout", false)?,
+            path_at: q.get("path_at"),
+            set_at: q.get("set_at"),
             offset: q.number("offset", defaults.offset)?,
             limit: q.number("limit", defaults.limit)?,
         };

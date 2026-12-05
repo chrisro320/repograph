@@ -51,7 +51,7 @@ test('bulk success, conflict and 422 each refresh mounted basket, gallery and de
     },
     patchAsset: async () => { writes++; throw new RequestError(422, 'protected', '受保護：正式內容引用'); },
   });
-  const basket = state.read('cleanupPlan', []), gallery = state.pages({ limit: 120 }), detail = state.read('asset', [path]);
+  const basket = state.read('cleanupPlan', []), gallery = state.assetPage({ limit: 120 }), detail = state.read('asset', [path]);
   const trash = state.read('trash', []), plans = state.read('planned', []);
   for (const reader of [plans, gallery, detail, basket, trash]) t.after(reader.subscribe(() => {}));
   await settle();
@@ -98,7 +98,7 @@ test('apply and restore replace the scan exactly once, without posting rescan; f
   });
   t.after(state.scan.subscribe(() => {}));
   const initial = meta('ready', 'ready'); metaReads.calls[0].resolve(initial); await settle();
-  const gallery = state.pages({ limit: 120 }), plan = state.read('cleanupPlan', []), trash = state.read('trash', []);
+  const gallery = state.assetPage({ limit: 120 }), plan = state.read('cleanupPlan', []), trash = state.read('trash', []);
   for (const reader of [gallery, plan, trash]) t.after(reader.subscribe(() => {}));
   await settle();
   assert.equal(gallery.getCurrentResult().data?.items[0].path, path);

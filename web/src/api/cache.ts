@@ -1,5 +1,5 @@
-import { InfiniteQueryObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
-import type { InfiniteData, QueryFunctionContext, QueryKey } from '@tanstack/query-core';
+import { hashKey, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
+import type { QueryFunctionContext, QueryKey } from '@tanstack/query-core';
 import type { AssetItem, AssetPage } from '@contract';
 import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
@@ -16,10 +16,8 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
-type CatalogPage = AssetPage & { revision: string | null };
-function flattenPages({ pages }: InfiniteData<CatalogPage>) {
-  return { revision: pages[0].revision, items: pages.length === 1 ? pages[0].items : pages.flatMap(page => page.items), total: pages.at(-1)!.total };
-}
+export type CatalogPage = AssetPage & { revision: string | null; generation: number };
+type PageAddress = Pick<AssetQuery, 'offset' | 'limit' | 'layout' | 'path_at' | 'set_at'>;
 
 export function createApiState(transport: Client) {
   const queries = new QueryCache();
@@ -29,12 +27,14 @@ export function createApiState(transport: Client) {
     refetchOnMount: query => queries.get(query.queryHash) === query ? true : 'always',
   } } });
   let revision: string | null = null;
+  let assetGeneration = 0;
   let plannedEpoch = new AbortController();
   let detailEpoch = new AbortController();
   const samplingRevision = new Map<QueryKey, AbortSignal>();
 
   function invalidate(scope: Scope | 'scan', { observedPlan = false, hygiene = false } = {}) {
     if (scope !== 'trash') {
+      assetGeneration++;
       detailEpoch.abort();
       detailEpoch = new AbortController();
       if (scope === 'scan' || (scope === 'catalog' && !observedPlan)) {
@@ -59,8 +59,7 @@ export function createApiState(transport: Client) {
         const { data, dataUpdatedAt } = query.state;
         queries.remove(query);
         if (keep && data !== undefined) {
-          // Keep mounted views visible. Infinite queries rebuild their loaded chain
-          // from the first page; never append a new page to the retired generation.
+          // Keep mounted data visible while its replacement is being fetched.
           cache.setQueryData(query.queryKey, data, { updatedAt: dataUpdatedAt });
           void cache.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' });
         }
@@ -217,22 +216,26 @@ export function createApiState(transport: Client) {
     return { items, revision: token };
   }
 
+  function assetPageOptions(query: AssetQuery, address: PageAddress) {
+    return {
+      queryKey: ['assetPages', hashKey([query]), address],
+      queryFn: async ({ signal }: QueryFunctionContext): Promise<CatalogPage> => {
+        const base = revision, generation = assetGeneration;
+        return { ...await transport.assets({ ...query, ...address }, signal), revision: base, generation };
+      },
+    };
+  }
+
   return {
     scan,
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
     review,
-    pages: (query: AssetQuery) => new InfiniteQueryObserver(cache, {
-      queryKey: ['assetPages', query], initialPageParam: query.offset ?? 0,
-      queryFn: async ({ pageParam, signal }) => {
-        const base = revision;
-        return { ...await readers.assets([{ ...query, offset: pageParam }], signal), revision: base };
-      },
-      getNextPageParam: (last: CatalogPage) => {
-        const next = last.offset + last.items.length;
-        return last.items.length && next < last.total ? next : undefined;
-      },
-      select: flattenPages,
-    }),
+    assetPage: (query: AssetQuery, address: PageAddress = {}) => new QueryObserver(cache, assetPageOptions(query, address)),
+    assetWindow: (query: AssetQuery, offsets: number[]) =>
+      new QueriesObserver(cache, offsets.map(offset => assetPageOptions(query, { offset }))),
+    cachedAssetPages: (query: AssetQuery, generation: number) =>
+      cache.getQueriesData<CatalogPage>({ queryKey: ['assetPages', hashKey([query])] })
+        .flatMap(([, page]) => page?.generation === generation && page.items.length ? [page] : []),
     api: {
       planned,
       collectAssetPaths: async (query: AssetQuery, signal: AbortSignal) =>

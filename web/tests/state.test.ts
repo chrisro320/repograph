@@ -94,7 +94,7 @@ test('catalog polls refresh mounted gallery, review and plans once; current matc
   });
   const poll = async () => { state.scan.refresh(); await settle(); };
   t.after(state.scan.retain()); await settle();
-  const wall = state.pages({}), plans = state.read('planned', []), review = state.review('keep.png');
+  const wall = state.assetPage({}), plans = state.read('planned', []), review = state.review('keep.png');
   for (const reader of [wall, plans, review, state.read('tree', [''])]) t.after(reader.subscribe(() => {}));
   await settle();
   const old = wall.getCurrentResult().data!;
@@ -106,7 +106,7 @@ test('catalog polls refresh mounted gallery, review and plans once; current matc
   version++; await poll();
   const fresh = wall.getCurrentResult().data!;
   assert.equal(fresh.revision, plans.getCurrentResult().data?.revision);
-  await selection.reconcile(fresh.revision!, new Set(fresh.items.map(i => i.path)), false, {}, null, null, new AbortController().signal);
+  await selection.reconcile(fresh.revision!, new Set(fresh.items.map(i => i.path)), false, {}, new AbortController().signal);
   assert.deepEqual(selection.snapshot().draft, {
     route: '#/assets', revision: '2', anchor: 'keep.png', paths: new Set(['keep.png']),
   });
@@ -200,7 +200,7 @@ test('doc conflict reloads the displayed revision and suggestion without replayi
 });
 
 for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'rescan'] as const) {
-  test(`${change} rebuilds the page chain and ignores late offsets`, async t => {
+  test(`${change} refreshes only mounted offsets and ignores a retired response`, async t => {
     let revision = 'old', job: JobState = 'running', version = 1;
     const pages = requests<AssetPage>(), offsets: number[] = [];
     const state = createApiState({ ...http,
@@ -212,16 +212,17 @@ for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'resc
     });
     t.after(state.scan.subscribe(() => {}));
     await settle(); await state.api.planned();
-    const wall = state.pages({ limit: 1 }), other = state.pages({ limit: 1 });
+    const query = { limit: 1 };
+    const wall = state.assetPage(query, { layout: true }), other = state.assetWindow(query, [5]);
     t.after(wall.subscribe(() => {})); t.after(other.subscribe(() => {}));
-    assert.deepEqual(offsets, [0]);
-    pages.calls[0].resolve(page(0, 'old A', 3)); await settle();
-    void wall.fetchNextPage({ cancelRefetch: false }); void other.fetchNextPage({ cancelRefetch: false });
-    assert.deepEqual(offsets, [0, 1]);
-    pages.calls[1].resolve(page(1, 'old B', 3)); await settle();
-    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['old A', 'old B']);
-    void wall.fetchNextPage({ cancelRefetch: false });
-    assert.ok(other.getCurrentResult().isFetchingNextPage);
+    assert.deepEqual(offsets, [0, 5], 'a jump must not fetch intervening pages');
+    pages.calls[0].resolve({ ...page(0, 'old A', 10), layout: Array(10).fill(1000) });
+    pages.calls[1].resolve(page(5, 'old F', 10)); await settle();
+    const oldGeneration = wall.getCurrentResult().data!.generation;
+    assert.equal(other.getCurrentResult()[0].data?.generation, oldGeneration);
+    const late = state.assetPage(query, { offset: 8 });
+    t.after(late.subscribe(() => {}));
+    assert.deepEqual(offsets, [0, 5, 8]);
     revision = 'new';
     switch (change) {
       case 'write': await state.api.deletePlan('p', 'old'); break;
@@ -232,24 +233,24 @@ for (const change of ['write', 'conflict', 'external revision', 'hygiene', 'resc
     }
     await settle();
     assert.ok(pages.calls[2].signal.aborted);
-    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['old A', 'old B']);
-    assert.deepEqual(offsets, [0, 1, 2, 0]);
-    const total = 3;
-    pages.calls[3].resolve(page(0, 'new A', total)); await settle();
-    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), ['old A', 'old B']);
-    pages.calls[4].resolve(page(1, 'new B', total)); await settle();
-    pages.calls[2].resolve(page(2, 'late old C', 3)); await settle();
-    const loaded = ['new A', 'new B'];
-    assert.deepEqual(other.getCurrentResult().data?.items.map(a => a.path), loaded);
-    void other.fetchNextPage({ cancelRefetch: false });
-    pages.calls.at(-1)!.reject(new Error('未能載入下一頁')); await settle();
-    assert.ok(wall.getCurrentResult().isFetchNextPageError);
-    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), loaded);
-    void wall.fetchNextPage({ cancelRefetch: false });
-    pages.calls.at(-1)!.resolve(page(loaded.length, 'last', total)); await settle();
-    assert.deepEqual(offsets, [0, 1, 2, 0, 1, loaded.length, loaded.length]);
-    assert.deepEqual(wall.getCurrentResult().data?.items.map(a => a.path), [...loaded, 'last']);
-    assert.equal(wall.getCurrentResult().hasNextPage, false);
+    assert.equal(wall.getCurrentResult().data?.items[0].path, 'old A');
+    assert.equal(other.getCurrentResult()[0].data?.items[0].path, 'old F');
+    assert.deepEqual(offsets, [0, 5, 8, 0, 5, 8]);
+    pages.calls[3].resolve({ ...page(0, 'new A', 10), layout: Array(10).fill(1500) }); await settle();
+    const newGeneration = wall.getCurrentResult().data!.generation;
+    assert.notEqual(newGeneration, oldGeneration);
+    assert.equal(other.getCurrentResult()[0].data?.generation, oldGeneration, 'a slow page belongs to its original generation');
+    pages.calls[4].resolve(page(5, 'new F', 10));
+    pages.calls[5].reject(new Error('未能讀取分頁'));
+    pages.calls[2].resolve(page(8, 'late old I', 10)); await settle();
+    assert.equal(other.getCurrentResult()[0].data?.items[0].path, 'new F');
+    assert.equal(other.getCurrentResult()[0].data?.generation, newGeneration);
+    assert.equal(late.getCurrentResult().data, undefined);
+    assert.equal(late.getCurrentResult().isError, true);
+    void late.refetch();
+    assert.equal(offsets.at(-1), 8);
+    pages.calls.at(-1)!.resolve(page(8, 'new I', 10)); await settle();
+    assert.equal(late.getCurrentResult().data?.items[0].path, 'new I');
   });
 }
 

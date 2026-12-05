@@ -8,6 +8,13 @@ use crate::{
 };
 use anyhow::Result;
 
+#[derive(Clone, Copy)]
+pub enum OrphanClass {
+    Silent,
+    Indirect,
+}
+
+#[derive(Clone, Copy)]
 pub struct AssetQuery<'a> {
     pub kind: Option<&'a str>,
     pub zone: Option<&'a str>,
@@ -22,6 +29,10 @@ pub struct AssetQuery<'a> {
     pub text: Option<&'a str>,
     pub sort: Option<&'a str>,
     pub include_noise: bool,
+    pub orphan_class: Option<OrphanClass>,
+    pub layout: bool,
+    pub path_at: Option<&'a str>,
+    pub set_at: Option<&'a str>,
     pub offset: usize,
     pub limit: usize,
 }
@@ -41,6 +52,10 @@ impl Default for AssetQuery<'_> {
             text: None,
             sort: None,
             include_noise: true,
+            orphan_class: None,
+            layout: false,
+            path_at: None,
+            set_at: None,
             offset: 0,
             limit: 120,
         }
@@ -62,6 +77,7 @@ struct Row<'a> {
     zone: Option<&'a str>,
     status: &'static str,
     used: bool,
+    indirect: bool,
     inbound: usize,
     group: Option<&'a DuplicateGroup>,
     set: Option<&'a AssetSet>,
@@ -87,10 +103,15 @@ impl<'a> Row<'a> {
                 m.effective_status(|| i.repo.hash(f)).as_str()
             }),
             used: use_.used,
+            indirect: use_.via_dir != 0 || use_.ephemeral_refs != 0,
             inbound: use_.inbound,
             group,
         }
     }
+    fn matches_orphan(&self, class: OrphanClass) -> bool {
+        !self.used && self.indirect == matches!(class, OrphanClass::Indirect)
+    }
+
     fn item(&self, i: &Index, set: Option<SetRef<'a>>) -> AssetItem<'a> {
         let f = self.file;
         AssetItem {
@@ -131,6 +152,72 @@ impl<'a> Row<'a> {
         }
     }
 }
+fn matching_row<'a>(
+    i: &'a Index,
+    h: &'a crate::hygiene::HygieneView,
+    c: &'a CatalogFile,
+    f: &'a FileEntry,
+    set: Option<&'a AssetSet>,
+    q: &AssetQuery<'_>,
+    needle: Option<&str>,
+) -> Option<Row<'a>> {
+    if !f.kind.media()
+        || f.noise && (!q.include_noise || q.suggestion.is_some())
+        || !matches(q.kind, Some(f.kind.as_str()))
+    {
+        return None;
+    }
+    let r = Row::new(i, h, c, f, set);
+    if !matches(q.zone, Some(r.zone.unwrap_or("_unzoned")))
+        || !matches(q.status, Some(r.status))
+        || q.status.is_some() && r.status == "planned"
+        || (q.suggested || q.suggestion.is_some())
+            && !crate::sets::pending_target(
+                set.filter(|_| q.collapse),
+                r.classification.suggestion,
+            )
+            .is_some_and(|target| q.suggestion.is_none_or(|id| category_matches(id, target)))
+        || q.tag.is_some_and(|csv| {
+            !csv.split(',')
+                .all(|id| r.meta.is_some_and(|m| m.tags.iter().any(|t| t == id)))
+        })
+        || q.category.is_some_and(|csv| {
+            !csv.split(',')
+                .any(|s| category_matches(s, r.classification.category))
+        })
+        || q.reference.is_some_and(|s| {
+            !s.split(',').any(|p| match p {
+                "referenced" => r.used,
+                "orphan" => !r.used,
+                "duplicate" => r.group.is_some(),
+                _ => false,
+            })
+        })
+        || q.cleanup.is_some_and(|s| {
+            !s.split(',').any(|p| {
+                r.meta
+                    .and_then(|m| m.cleanup)
+                    .is_some_and(|c| p == "any" || p == c.as_str())
+            })
+        })
+    {
+        return None;
+    }
+    if let Some(n) = needle {
+        let contains = |s: &str| s.to_lowercase().contains(n);
+        if !(contains(&f.path)
+            || r.classification.category.is_some_and(contains)
+            || q.collapse && set.is_some_and(|s| contains(&s.info.title))
+            || r.meta.is_some_and(|m| {
+                contains(&m.review_note) || m.tags.iter().any(|t| contains(t))
+            }))
+        {
+            return None;
+        }
+    }
+    Some(r)
+}
+
 pub fn page<'a>(
     i: &'a Index,
     h: &'a crate::hygiene::HygieneView,
@@ -146,67 +233,40 @@ pub fn page<'a>(
     let needle = q.text.filter(|s| !s.is_empty()).map(str::to_lowercase);
     let mut rows = Vec::new();
     let owners = crate::sets::ownership(c);
+    let orphan_sets = q.orphan_class.filter(|_| q.collapse).map(|class| {
+        // The cover need not be an orphan. Qualify sets on their matching
+        // members, then apply the normal collapsed filters and ordering.
+        let files = AssetQuery {
+            collapse: false,
+            suggested: false,
+            suggestion: None,
+            ..*q
+        };
+        i.repo
+            .files
+            .iter()
+            .filter_map(|f| {
+                let set = owners.get(f.path.as_ref()).copied()?;
+                matching_row(i, h, c, f, Some(set), &files, needle.as_deref())
+                    .filter(|r| r.matches_orphan(class))
+                    .map(|_| set.info.id.as_str())
+            })
+            .collect::<std::collections::HashSet<_>>()
+    });
     let mut views = std::collections::HashMap::new();
     for f in &i.repo.files {
-        if !f.kind.media()
-            || f.noise && (!q.include_noise || q.suggestion.is_some())
-            || !matches(q.kind, Some(f.kind.as_str()))
-        {
-            continue;
-        }
         let set = owners.get(f.path.as_ref()).copied();
         if q.collapse && set.is_some_and(|s| views.contains_key(s.info.id.as_str())) {
             continue;
         }
-        let r = Row::new(i, h, c, f, set);
-        if !matches(q.zone, Some(r.zone.unwrap_or("_unzoned")))
-            || !matches(q.status, Some(r.status))
-            || q.status.is_some() && r.status == "planned"
-            || (q.suggested || q.suggestion.is_some())
-                && !crate::sets::pending_target(
-                    set.filter(|_| q.collapse),
-                    r.classification.suggestion,
-                )
-                .is_some_and(|target| q.suggestion.is_none_or(|id| category_matches(id, target)))
-            || q.tag.is_some_and(|csv| {
-                !csv.split(',')
-                    .all(|id| r.meta.is_some_and(|m| m.tags.iter().any(|t| t == id)))
-            })
-            || q.category.is_some_and(|csv| {
-                !csv.split(',')
-                    .any(|s| category_matches(s, r.classification.category))
-            })
-        {
+        let Some(r) = matching_row(i, h, c, f, set, q, needle.as_deref()) else {
             continue;
-        }
-        if q.reference.is_some_and(|s| {
-            !s.split(',').any(|p| match p {
-                "referenced" => r.used,
-                "orphan" => !r.used,
-                "duplicate" => r.group.is_some(),
-                _ => false,
-            })
+        };
+        if q.orphan_class.is_some_and(|class| match (set, &orphan_sets) {
+            (Some(set), Some(ids)) => !ids.contains(set.info.id.as_str()),
+            _ => !r.matches_orphan(class),
         }) {
             continue;
-        }
-        let cleanup = r.meta.and_then(|m| m.cleanup);
-        if q.cleanup.is_some_and(|s| {
-            !s.split(',')
-                .any(|p| cleanup.is_some_and(|c| p == "any" || p == c.as_str()))
-        }) {
-            continue;
-        }
-        if let Some(n) = &needle {
-            let contains = |s: &str| s.to_lowercase().contains(n);
-            if !(contains(&f.path)
-                || r.classification.category.is_some_and(contains)
-                || q.collapse && set.is_some_and(|s| contains(&s.info.title))
-                || r.meta.is_some_and(|m| {
-                    contains(&m.review_note) || m.tags.iter().any(|t| contains(t))
-                }))
-            {
-                continue;
-            }
         }
         if q.collapse
             && let Some(s) = set
@@ -246,9 +306,40 @@ pub fn page<'a>(
         });
     }
     let total = rows.len();
+    let position = q.set_at.map_or_else(
+        || {
+            q.path_at
+                .and_then(|path| rows.iter().position(|r| r.file.path.as_ref() == path))
+        },
+        |id| {
+            rows.iter()
+                .position(|r| r.set.is_some_and(|s| s.info.id == id))
+        },
+    );
+    let next_set = position
+        .filter(|_| q.set_at.is_some() && q.collapse)
+        .and_then(|at| {
+            rows[at + 1..]
+                .iter()
+                .position(|r| r.set.is_some())
+                .map(|next| at + 1 + next)
+        });
+    let layout = q.layout.then(|| {
+        rows.iter()
+            .map(|r| match (r.file.width, r.file.height) {
+                (Some(w), Some(h)) if w != 0 && h != 0 => {
+                    (h as f64 / w as f64 * 1000.0).round().max(1.0) as u32
+                }
+                _ => 0,
+            })
+            .collect()
+    });
     Ok(AssetPage {
         total,
         offset: q.offset,
+        layout,
+        position,
+        next_set,
         items: rows
             .into_iter()
             .skip(q.offset)

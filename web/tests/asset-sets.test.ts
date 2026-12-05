@@ -93,6 +93,19 @@ test('the sets scenario returns covers for matching non-cover members and dispat
   assert.equal(page.total, 1);
   assert.equal(page.items[0].path, barracks.cover);
   assert.equal(page.items[0].set?.size, 3);
+  const wallQuery = { sets: 'collapse' as const };
+  const wall = await mock.assets({ ...wallQuery, limit: 500 });
+  const setPositions = wall.items.flatMap((item, i) => item.set ? [i] : []);
+  assert.ok(setPositions.length > 1);
+  for (const [i, at] of setPositions.entries()) {
+    const cursor = await mock.assets({ ...wallQuery, set_at: wall.items[at].set!.id, limit: 0 });
+    assert.equal(cursor.position, at);
+    assert.equal(cursor.next_set, setPositions[i + 1]);
+    assert.deepEqual(cursor.items, []);
+  }
+  const unknown = await mock.assets({ ...wallQuery, set_at: 'outside-filter', limit: 0 });
+  assert.equal(unknown.position, undefined);
+  assert.equal(unknown.next_set, undefined);
   const confirmed = await mock.set(keyArt.id);
   assert.equal(confirmed.items.find(item => item.path === keyArt.members[0])?.category_source, 'set');
   assert.equal(confirmed.items.find(item => item.path === keyArt.members.at(-1))?.category_source, 'human');

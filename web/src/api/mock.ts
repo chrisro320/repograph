@@ -161,13 +161,13 @@ export const api: Client = {
     await waitForScan(signal);
     const needle = query.q?.trim().toLowerCase();
     const inventory = assetItems();
-    const candidates = inventory.filter(asset => {
+    const matches = (asset: AssetItem, membership = false) => {
       return (!query.kind?.length || query.kind.includes(asset.kind))
         && (!query.zone?.length || query.zone.includes(asset.zone ?? '_unzoned'))
         && (!query.status?.length || (asset.status !== 'planned' && query.status.includes(asset.status)))
         && (!query.category?.length || query.category.some(id => id === '_none' ? asset.category === null : asset.category !== null && isUnder(asset.category, id)))
         && (!query.tag?.length || query.tag.every(tag => asset.tags.includes(tag)))
-        && (!query.suggested && !query.suggestion || (() => {
+        && (membership || !query.suggested && !query.suggestion || (() => {
           const matches = (category: string | null) => !query.suggestion || (query.suggestion === '_none'
             ? category === null : category !== null && isUnder(category, query.suggestion));
           const set = query.sets ? setOf(asset.path) : undefined;
@@ -177,13 +177,23 @@ export const api: Client = {
         && (!query.ref?.length || query.ref.some(ref => ref === 'duplicate' ? asset.dup_group !== null : ref === 'referenced' ? asset.protect.includes('used') : !asset.protect.includes('used')))
         && (!query.cleanup?.length || asset.cleanup !== null && (query.cleanup.includes('any') || query.cleanup.includes(asset.cleanup)))
         && (query.include_noise !== false || !nodes.get(asset.path)?.noise)
-        && (!needle || [asset.path, asset.category, query.sets ? asset.set?.title : null, ...asset.tags, entries.get(asset.path)?.review_note]
+        && (!needle || [asset.path, asset.category, !membership && query.sets ? asset.set?.title : null, ...asset.tags, entries.get(asset.path)?.review_note]
           .some(value => value?.toLowerCase().includes(needle)));
-    });
-    let items = candidates;
+    };
+    let items = inventory.filter(asset => matches(asset));
+    if (query.orphan_class) {
+      const paths = new Set(scan.orphans.filter(o =>
+        (o.via_dir || o.ephemeral_refs ? 'indirect' : 'silent') === query.orphan_class).map(o => o.path));
+      const sets = new Set<string>();
+      if (query.sets) for (const asset of inventory) {
+        if (asset.set && paths.has(asset.path) && matches(asset, true)) sets.add(asset.set.id);
+      }
+      items = items.filter(asset => query.sets && asset.set ? sets.has(asset.set.id) : paths.has(asset.path));
+    }
     if (query.sets === 'collapse') {
       const byPath = new Map(inventory.map(item => [item.path, item]));
       const seen = new Set<string>();
+      const candidates = items;
       items = [];
       for (const asset of candidates) {
         const set = setOf(asset.path);
@@ -199,7 +209,15 @@ export const api: Client = {
     const dir = sort.startsWith('-') ? -1 : 1;
     items.sort((a, b) => dir * (key === 'size' || key === 'inbound' ? a[key] - b[key] : comparePath(a[key], b[key])) || comparePath(a.path, b.path));
     const offset = query.offset ?? 0;
-    return { total: items.length, offset, items: items.slice(offset, offset + Math.min(500, query.limit ?? 120)) };
+    const position = query.set_at !== undefined ? items.findIndex(item => item.set?.id === query.set_at) :
+      query.path_at !== undefined ? items.findIndex(item => item.path === query.path_at) : -1;
+    const nextSet = query.set_at !== undefined && position >= 0 && query.sets
+      ? items.findIndex((item, i) => i > position && !!item.set) : -1;
+    return {
+      total: items.length, offset, items: items.slice(offset, offset + Math.min(500, query.limit ?? 120)),
+      ...(query.layout ? { layout: items.map(({ width, height }) => width && height ? Math.max(1, Math.round(height / width * 1000)) : 0) } : {}),
+      ...(position >= 0 ? { position } : {}), ...(nextSet >= 0 ? { next_set: nextSet } : {}),
+    };
   },
   asset: async (path, signal) => {
     await waitForScan(signal);

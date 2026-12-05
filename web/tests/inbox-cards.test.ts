@@ -50,8 +50,7 @@ test('one-click decisions carry the visible revision; skipped suggestions never 
 test('three densities use increasing cell sizes; masonry follows each original aspect while standard cards align', () => {
   assert.deepEqual((['large', 'medium', 'small'] as const).map(d => columnCount(1220, d)), [3, 4, 6]);
   assert.equal(columnCount(120, 'large'), 1);
-  const square = { width: 400, height: 400 }, portrait = { width: 400, height: 600 };
-  assert.equal(plateHeight(202, 1.65, 'grid', square), plateHeight(202, 1.65, 'grid', portrait));
-  assert.equal(plateHeight(202, 1.65, 'masonry', portrait), 300 + captionHeight + 2);
-  assert.equal(plateHeight(202, 1.65, 'masonry', { width: null, height: null }), plateHeight(202, 1.65, 'grid'));
+  assert.equal(plateHeight(202, 1.65, 'grid', 1000), plateHeight(202, 1.65, 'grid', 1500));
+  assert.equal(plateHeight(202, 1.65, 'masonry', 1500), 300 + captionHeight + 2);
+  assert.equal(plateHeight(202, 1.65, 'masonry', 0), plateHeight(202, 1.65, 'grid'));
 });

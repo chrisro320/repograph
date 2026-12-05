@@ -2,11 +2,6 @@ import type { AssetItem, BulkAssetResult, FolderSetPreview, SetDetail, WriteResu
 import { RequestError } from '../../api';
 import type { api, AssetQuery } from '../../api';
 import { errorMessage } from '../../api/hooks';
-import type { OrphanClass } from './galleryQuery';
-
-export type OrphanGroups = ReadonlyMap<string, OrphanClass> | null;
-export const matchesGroup = (path: string, group: OrphanClass | null, groups: OrphanGroups) =>
-  group === null || groups?.get(path) === group;
 export const onlyPlans = (query: AssetQuery) => query.status?.length === 1 && query.status[0] === 'planned';
 
 export interface PathSelection {
@@ -94,8 +89,7 @@ export class GallerySelection {
     return null;
   }
   /** Advance the write token only after checking membership against the refreshed filter. */
-  async reconcile(revision: string, visible: Pick<ReadonlySet<string>, 'has'>, hasNext: boolean, query: AssetQuery,
-    group: OrphanClass | null, groups: OrphanGroups, signal: AbortSignal) {
+  async reconcile(revision: string, visible: Pick<ReadonlySet<string>, 'has'>, partial: boolean, query: AssetQuery, signal: AbortSignal) {
     const draft = this.currentDraft();
     if (!draft || revision === draft.revision || this.state.working === 'submit') return;
     if (this.collection) {
@@ -105,10 +99,9 @@ export class GallerySelection {
     }
     let matches = visible;
     // Full-filter selections can include unloaded pages. Do not drop those paths, or silently rebase them.
-    if (hasNext && [...draft.paths].some(path => !visible.has(path))) {
+    if (partial && [...draft.paths].some(path => !visible.has(path))) {
       try {
-        const all = await this.client.collectAssetPaths(query, signal);
-        matches = new Set(all.filter(path => matchesGroup(path, group, groups)));
+        matches = new Set(await this.client.collectAssetPaths(query, signal));
       } catch (error) {
         if (!signal.aborted && this.currentDraft() === draft) this.failed(error, 'collect', draft);
         return;
@@ -154,19 +147,32 @@ export class GallerySelection {
       this.set({ draft, working: null, notice: { kind: 'error', operation, text: errorMessage(error) } });
     }
   }
-  async collect(query: AssetQuery, group: OrphanClass | null, groups: OrphanGroups) {
+  collect(query: AssetQuery) {
+    return this.gather(query, (_draft, ordered) => ({ paths: new Set(ordered), anchor: null }));
+  }
+
+  toggleRange(query: AssetQuery, path: string) {
+    return this.gather(query, (draft, ordered) => {
+      const index = ordered.indexOf(path);
+      if (index < 0) return draft;
+      const from = draft.anchor === null ? -1 : ordered.indexOf(draft.anchor);
+      if (from < 0) return togglePathSelection(draft, [{ path }], 0, false);
+      const paths = new Set(draft.paths);
+      for (let i = Math.min(from, index); i <= Math.max(from, index); i++) paths.add(ordered[i]);
+      return { paths, anchor: draft.anchor };
+    });
+  }
+
+  private async gather(query: AssetQuery, select: (draft: Draft, ordered: string[]) => PathSelection) {
     const draft = this.currentDraft();
-    if (!draft || this.state.working || onlyPlans(query) || (group && !groups)) return;
+    if (!draft || this.state.working || onlyPlans(query)) return;
     const controller = this.collection = new AbortController();
     const pending: SelectionState = { draft, working: 'collect', notice: null };
     this.set(pending);
     try {
       const all = await this.client.collectAssetPaths(query, controller.signal);
       if (this.state !== pending || !this.currentDraft()) return;
-      // Iterate server matches in server order, never the (wider) repository-wide orphan map or planned records.
-      const paths = new Set<string>();
-      for (const path of all) if (matchesGroup(path, group, groups)) paths.add(path);
-      this.set({ ...idle, draft: { ...draft, paths, anchor: null } });
+      this.set({ ...idle, draft: { ...draft, ...select(draft, all) } });
     } catch (error) {
       if (this.state === pending && this.currentDraft()) this.failed(error, 'collect', draft);
     } finally {

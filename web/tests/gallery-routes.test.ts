@@ -3,11 +3,11 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { SetRef, Taxonomy } from '@contract';
+import type { Taxonomy } from '@contract';
 import { GalleryTags } from '../src/features/assets/GalleryFilters';
 import { parseHash } from '../src/routes/index';
 import { activeFilters, galleryRequest, readQuery } from '../src/features/assets/galleryQuery';
-import { adjacentAssetChanges, deferFilterEdit, galleryUrl, nextGallerySet, setPreviewChanges } from '../src/features/assets/galleryRoutes';
+import { adjacentAssetChanges, deferFilterEdit, galleryUrl, setPreviewChanges } from '../src/features/assets/galleryRoutes';
 
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
@@ -53,15 +53,6 @@ test('set workbench steps stay over the set dossier; Escape never introduces an 
   assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(flip, { preview: null })).params), Object.fromEntries(base));
   const file = parseHash(galleryUrl(base, { path: 'art/side.png', preview: '1' })).params;
   assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(file, { preview: null })).params), { q: 'art', set: 'gallery-a', path: 'art/side.png' });
-});
-
-test('next set follows the filtered gallery order, skipping singles and previously visited sets without wrapping', () => {
-  const item = (path: string, id?: string) => ({ path, set: id ? { id, title: id, state: 'confirmed', role: 'image', size: 3, kinds: ['image'], previews: [] } as SetRef : null });
-  const wall = [item('b1', 'b'), item('a1', 'a'), item('solo'), item('b2', 'b'), item('a2', 'a'), item('c1', 'c')];
-  assert.deepEqual(nextGallerySet(wall, 'b'), { id: 'a', path: 'a1' });
-  assert.deepEqual(nextGallerySet(wall, 'a'), { id: 'c', path: 'c1' });
-  assert.equal(nextGallerySet(wall, 'c'), null);
-  assert.equal(nextGallerySet(wall, 'outside-filter'), null);
 });
 
 test('a delayed filter does not overwrite Back, even if another Forward restores exactly the same hash', t => {

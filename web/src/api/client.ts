@@ -22,6 +22,10 @@ export interface AssetQuery {
   q?: string;
   sort?: 'path' | 'size' | 'mtime' | 'inbound' | '-path' | '-size' | '-mtime' | '-inbound';
   offset?: number;
+  orphan_class?: 'silent' | 'indirect';
+  layout?: boolean;
+  path_at?: string;
+  set_at?: string;
   limit?: number;
 }
 

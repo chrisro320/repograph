@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, MouseEvent } from 'react';
 import { Columns3, ChevronDown, Grid2X2, Layers3, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
-import type { AssetItem, AssetMeta, JudgeJob, Meta, TaxNode, ZoneSummary } from '@contract';
+import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
-import { errorMessage, useAssetPages, useRead } from '../../api/hooks';
+import { assetPageSize, errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
 import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
@@ -21,11 +21,10 @@ import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
-import { adjacentAssetChanges, galleryUrl, navigateFilters, nextGallerySet, setChanges, setPreviewChanges } from './galleryRoutes';
+import { adjacentAssetChanges, galleryUrl, navigateFilters, setChanges, setPreviewChanges } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, filterKeys, galleryQueryKeys, galleryRequest, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
 import type { OrphanClass } from './galleryQuery';
-import { matchesGroup, onlyPlans } from './gallerySelection';
-import { useOrphanSetIds } from './orphanSets';
+import { onlyPlans } from './gallerySelection';
 import { SetDrawer } from './SetDrawer';
 import { RehomePopover } from './RehomePopover';
 import { UndoBar } from './UndoBar';
@@ -36,7 +35,7 @@ const emptyZones: ZoneSummary[] = [];
 const emptyCategories: TaxNode[] = [];
 const clearFilters = Object.fromEntries(filterKeys.map(key => [key, null]));
 const emptyAssets: AssetItem[] = [];
-const emptyPage = { items: emptyAssets, total: 0, revision: null };
+const emptyPage = { items: emptyAssets, total: 0, offset: 0, generation: -1, revision: null };
 
 interface StepRequest {
   direction: -1 | 1;
@@ -67,7 +66,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const filterKey = filterParams.toString();
   const query = useMemo(() => readQuery(new URLSearchParams(filterKey)), [filterKey]);
   const showArchived = filterParams.get('archived') === '1';
-  const assetQuery = useMemo(() => galleryRequest(query, showArchived), [query, showArchived]);
+  const baseAssetQuery = useMemo(() => galleryRequest(query, showArchived), [query, showArchived]);
   const filters = activeFilters(query);
   const [showFilters, setShowFilters] = useState(false);
   const { density, arrange, setDensity, setArrange } = useGalleryLayout();
@@ -86,7 +85,9 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const [judgeJob, setJudgeJob] = useState<JudgeJob | null>(null);
   const showNotice = useCallback((next: ManageNotice) => setNotice(next), []);
   const catalogResult = useRead('planned', []);
-  const catalog = catalogResult.resource.state === 'ready' ? catalogResult.resource.data : null;
+  const lastCatalog = useRef<PlannedList | null>(null);
+  const catalog = catalogResult.resource.state === 'ready' ? catalogResult.resource.data : lastCatalog.current;
+  useEffect(() => { if (catalog) lastCatalog.current = catalog; }, [catalog]);
   const overview = useRead('overview', []);
   const zones = overview.resource.state === 'ready' ? overview.resource.data.zones : emptyZones;
   const taxonomyResult = useRead('taxonomy', []);
@@ -106,18 +107,12 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   const entries = orphanEntries ?? previousOrphans.current;
   const orphans = useMemo(() => {
     if (!entries) return null;
-    const paths = new Map<string, OrphanClass>();
-    let silent = 0;
-    for (const item of entries) {
-      const group = item.via_dir || item.ephemeral_refs ? 'indirect' : 'silent';
-      paths.set(item.path, group);
-      if (group === 'silent') silent++;
-    }
-    return { paths, silent, indirect: entries.length - silent };
+    const indirect = entries.filter(item => item.via_dir || item.ephemeral_refs).length;
+    return { total: entries.length, silent: entries.length - indirect, indirect };
   }, [entries]);
   const group = params.get('orphan');
-  const orphanClass = showOrphans && (group === 'silent' || group === 'indirect') ? group : null;
-  const orphanSets = useOrphanSetIds(assetQuery, orphanClass, orphans?.paths ?? null, catalog?.revision ?? null);
+  const orphanClass: OrphanClass | null = showOrphans && (group === 'silent' || group === 'indirect') ? group : null;
+  const assetQuery = useMemo(() => ({ ...baseAssetQuery, limit: assetPageSize, orphan_class: orphanClass ?? undefined }), [baseAssetQuery, orphanClass]);
   const selected = params.get('path') || '';
   const setId = params.get('set') || '';
   const preview = params.get('preview');
@@ -147,35 +142,64 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
     if (!parent) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
   const plannedOnly = onlyPlans(query);
-  const pages = useAssetPages(plannedOnly || (orphanClass && !orphans) ? null : assetQuery);
-  const { resource, hasNext, loadingNext, errorNext, more, retry } = pages;
-  const page = plannedOnly ? emptyPage : resource.state === 'ready' ? resource.data : null;
-  const assets = page?.items ?? emptyAssets;
-  const shown = useMemo(() => orphanClass ? assets.filter(item => query.sets && item.set
-    ? orphanSets.ids?.has(item.set.id) : matchesGroup(item.path, orphanClass, orphans?.paths ?? null)) : assets,
-    [assets, orphanClass, orphans, query.sets, orphanSets.ids]);
+  const pages = useAssetPage(plannedOnly ? null : assetQuery, { layout: true });
+  const { resource, retry } = pages;
+  const firstPage = resource.state === 'ready' ? resource.data : null;
+  // Do not expose a partial scroll range while initial planned work is still loading.
+  const plansReady = catalogResult.resource.state !== 'loading' && (!query.zone?.length || overview.resource.state !== 'loading');
+  const page = plansReady ? plannedOnly ? emptyPage : firstPage : null;
   const parentSet = useRead('set', expanded && setId ? [setId] : null);
   const inSet = expanded && !!setId;
   const reviewPath = setPage ? preview === '1' ? parentSet.resource.state === 'ready' ? parentSet.resource.data.cover_path : '' : preview! : selected;
-  const sequence = inSet ? parentSet.resource.state === 'ready' ? parentSet.resource.data.items : emptyAssets : shown;
-  const selectedIndex = useMemo(() => sequence.findIndex(item => reviewPath ? item.path === reviewPath : setId && item.set?.id === setId),
-    [sequence, reviewPath, setId]);
-  const previous = selectedIndex < 1 ? undefined : sequence[selectedIndex - 1];
-  const next = selectedIndex < 0 ? undefined : sequence[selectedIndex + 1];
-  const galleryPending = !plannedOnly && !(orphanClass && !orphans) && (hasNext || resource.state !== 'ready');
-  const pendingPages = !inSet && galleryPending;
+  const sequence = parentSet.resource.state === 'ready' ? parentSet.resource.data.items : emptyAssets;
   const [request, setRequest] = useState<StepRequest | null>(null);
+  const generation = firstPage?.generation;
+  const cachedIndex = useMemo(() => {
+    if (!selected || inSet || generation === undefined) return -1;
+    for (const chunk of pages.cached(generation)) {
+      const index = chunk.items.findIndex(item => item.path === selected);
+      if (index >= 0) return chunk.offset + index;
+    }
+    return -1;
+  }, [selected, inSet, generation, pages.cached]);
+  const setAt = request?.afterSet ?? (!inSet && !selected && suggestionMode ? setId : '');
+  const pathAt = !setAt && !inSet && cachedIndex < 0 ? selected : '';
+  const cursor = useAssetPage(firstPage && (setAt || pathAt) ? assetQuery : null, {
+    limit: 0, set_at: setAt || undefined, path_at: pathAt || undefined,
+  });
+  const located = cursor.resource.state === 'ready' && cursor.resource.data.generation === generation ? cursor.resource.data : null;
+  const selectedIndex = inSet ? sequence.findIndex(item => item.path === reviewPath) : cachedIndex >= 0 ? cachedIndex : located?.position ?? -1;
+  const useCursor = !!(setAt || pathAt);
+  const locating = !plannedOnly && resource.state !== 'error' && useCursor && !located && !cursor.error;
+  const neighbours: number[] = [];
+  if (!inSet && selectedIndex >= 0 && firstPage) {
+    const radius = expanded ? 3 : 1;
+    for (let i = Math.max(0, selectedIndex - radius); i <= Math.min(firstPage.total - 1, selectedIndex + radius); i++) {
+      if (expanded || i !== selectedIndex) neighbours.push(i);
+    }
+  }
+  const nextSetIndex = request?.afterSet ? located?.next_set : undefined;
+  const reviewPages = useAssetWindow(assetQuery, firstPage, nextSetIndex === undefined ? neighbours : [...neighbours, nextSetIndex]);
+  const length = inSet ? sequence.length : firstPage?.total ?? 0;
+  const previous = selectedIndex > 0, next = selectedIndex >= 0 && selectedIndex + 1 < length;
+  const galleryStep = !inSet || !!request?.afterSet;
+  const targetIndex = request?.afterSet ? nextSetIndex : request && selectedIndex >= 0 ? selectedIndex + request.direction : undefined;
+  const target = targetIndex === undefined ? undefined : galleryStep ? reviewPages.get(targetIndex) : sequence[targetIndex];
+  const stepError = galleryStep
+    ? resource.state === 'error' ? resource.error : (!located ? cursor.error : null) ?? (targetIndex === undefined ? null : reviewPages.error(targetIndex))
+    : parentSet.resource.state === 'error' ? parentSet.resource.error : null;
+  const stepPending = galleryStep && (locating || (targetIndex !== undefined && targetIndex >= 0 && targetIndex < (firstPage?.total ?? 0)));
   function findStep(direction: -1 | 1, afterSet?: string) {
     const { promise, resolve, reject } = Promise.withResolvers<(() => void) | null>();
     setRequest({ direction, afterSet, snapshot: window.location.hash, resolve, reject });
     return promise;
   }
   const navigation: ReviewNavigation = {
-    previous: !!previous || (selectedIndex < 0 && pendingPages),
-    next: !!next || pendingPages,
+    previous: previous || (!inSet && locating),
+    next: next || (!inSet && locating),
     inSet,
-    neighbours: expanded && !inSet && selectedIndex >= 0 ? shown.slice(Math.max(0, selectedIndex - 3), selectedIndex + 4) : emptyAssets,
-    retry: inSet ? parentSet.retry : retry,
+    neighbours: expanded && !inSet ? neighbours.flatMap(index => reviewPages.get(index) ?? []) : emptyAssets,
+    retry: () => { if (inSet) parentSet.retry(); retry(); cursor.retry(); reviewPages.retry(); },
     find: findStep,
     findNextSet: id => findStep(1, id),
     choose: (path, id) => navigateFilters(id && !(selected && setId === id)
@@ -192,29 +216,18 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
   }, [request]);
   useEffect(() => {
     if (!request) return;
-    const target = request.direction === -1 ? previous : next;
     if (request.snapshot !== window.location.hash) request.resolve(null);
-    else if (request.afterSet) {
-      const nextSet = nextGallerySet(shown, request.afterSet);
-      if (nextSet) request.resolve(() => navigateFilters(setPreviewChanges(nextSet.id, nextSet.path), true, request.snapshot));
-      else if (resource.state === 'error' || errorNext != null) request.reject(resource.state === 'error' ? resource.error : errorNext);
-      else if (!galleryPending) request.resolve(null);
-      else { if (hasNext && !loadingNext) more(); return; }
-    }
-    else if (target) {
+    else if (request.afterSet && target?.set) {
+      const { id } = target.set, { path } = target;
+      request.resolve(() => navigateFilters(setPreviewChanges(id, path), true, request.snapshot));
+    } else if (!request.afterSet && target) {
       const changes = setPage ? { preview: target.path } : adjacentAssetChanges(target.path, expanded, query.sets && target.set?.id);
       request.resolve(() => navigateFilters(changes, expanded, request.snapshot));
-    }
-    else if (inSet) request.resolve(null);
-    else if (resource.state === 'error') request.reject(resource.error);
-    else if (errorNext != null) request.reject(errorNext);
-    else if (!pendingPages || (request.direction === -1 && selectedIndex >= 0)) request.resolve(null);
-    else {
-      if (hasNext && !loadingNext) more();
-      return;
-    }
+    } else if (stepError) request.reject(stepError);
+    else if (stepPending && !target) return;
+    else request.resolve(null);
     setRequest(null);
-  }, [request, previous, next, selectedIndex, resource, errorNext, pendingPages, hasNext, loadingNext, more, query.sets, inSet, expanded, setPage, galleryPending, shown]);
+  }, [request, target, stepError, stepPending, query.sets, expanded, setPage]);
   const rememberOrigin = (event: MouseEvent<HTMLAnchorElement>) => {
     opener.current = event.currentTarget;
   };
@@ -469,22 +482,19 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
       : <AtlasDirectory open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Loading>讀取圖鑑目錄…</Loading>}</AtlasDirectory>}
     <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label="資產畫廊">
-      <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆` : page ? `${number.format(orphanClass ? shown.length : page.total)} ${query.sets ? '筆館藏' : '件媒體'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
+      <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆` : page ? `${number.format(page.total)} ${query.sets ? '筆館藏' : '件媒體'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
         title={category ? categoryPath(categories, category) : plannedOnly ? '待生需求' : '資產畫廊'} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
-          <div>{([['', '全部', orphans.paths.size], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
+          <div>{([['', '全部', orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
             <button type="button" key={label} aria-pressed={(orphanClass ?? '') === key} onClick={() => navigateFilters({ orphan: key })}>{label} <span>{number.format(count)}</span></button>)}</div>}
       </section>}
       {catalogResult.resource.state === 'error' && !catalog && <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />}
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
         <div className="gallery-grid">
-          {orphanClass && !orphans ? (hygiene.resource.state === 'loading' && <Loading>讀取孤立素材分類…</Loading>) :
-            orphanClass && query.sets && !orphanSets.ids && !plannedOnly ?
-              (orphanSets.error ? <Failure error={orphanSets.error} retry={orphanSets.retry} /> : <Loading>核對組內素材…</Loading>) :
-            <GalleryWall key={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans} orphanClass={orphanClass} orphanGroups={orphans?.paths ?? null}
-              stamp={stamp} page={page} shown={shown} pages={pages}
+            <GalleryWall key={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
+              stamp={stamp} page={page} pages={pages}
               categories={categories} nodes={nodes} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null}
               revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法修改圖錄。` : null}
@@ -492,7 +502,7 @@ export function Assets({ meta, params, directoryOpen, review: ReviewDrawer }: { 
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
               taxonomyEditable={taxonomyEditable} drag={drag} clearSelectionSignal={clearSelectionSignal}
               onStartAssetDrag={payload => setDrag(payload)} onEndDrag={() => setDrag(null)}
-              onSelectionActiveChange={setSelectionActive} onManageAction={showNotice} />}
+              onSelectionActiveChange={setSelectionActive} onManageAction={showNotice} />
         </div>
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>

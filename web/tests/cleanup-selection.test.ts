@@ -47,30 +47,37 @@ test('range selection uses current result order and treats an absent anchor as a
   });
 });
 
-test('all 3,672 upstream paths stay in sort order; local orphan membership can narrow but never widen the query', async () => {
+test('select all keeps 3,672 upstream paths in sort order and forwards the orphan filter unchanged', async () => {
   const query = readQuery(new URLSearchParams('kind=image&zone=lab&status=draft,planned&category=霧&ref=orphan&q=study&sort=-size'));
   const upstream = Array.from({ length: 3672 }, (_, i) => `lab/study-${3672 - i}.png`);
-  const groups = new Map(upstream.map((path, i) => [path, i % 3 ? 'indirect' as const : 'silent' as const]));
-  groups.set('outside-query/other-zone.png', 'silent');
-  groups.set('lab/planned-demand-only.png', 'silent');
-  let calls = 0;
+  const calls: unknown[] = [];
   const s = session({ collectAssetPaths: async (actual, signal) => {
-    calls++;
-    assert.deepEqual(actual, query);
+    calls.push(actual);
     assert.ok(!signal.aborted);
+    if (actual.orphan_class) return upstream.filter((_, i) => (i % 3 === 0) === (actual.orphan_class === 'silent'));
     return [...upstream, upstream[0]];
   } });
-  await s.collect(query, null, groups);
+  await s.collect(query);
   assert.deepEqual(picked(s), upstream);
-  await s.collect(query, 'silent', groups);
-  assert.deepEqual(picked(s), upstream.filter(path => groups.get(path) === 'silent'));
-  await s.collect(query, 'indirect', groups);
-  assert.deepEqual(picked(s), upstream.filter(path => groups.get(path) === 'indirect'));
+  const silent = { ...query, orphan_class: 'silent' as const };
+  const indirect = { ...query, orphan_class: 'indirect' as const };
+  await s.collect(silent);
+  assert.deepEqual(picked(s), upstream.filter((_, i) => i % 3 === 0));
+  await s.collect(indirect);
+  assert.deepEqual(picked(s), upstream.filter((_, i) => i % 3 !== 0));
   s.clear();
-  await s.collect(query, 'silent', null);
-  await s.collect({ status: ['planned'] }, null, null);
+  await s.collect({ status: ['planned'] });
   assert.deepEqual(picked(s), []);
-  assert.equal(calls, 3, 'unresolved orphan membership and demand-only views collect nothing');
+  assert.deepEqual(calls, [query, silent, indirect]);
+});
+
+test('shift selection across unloaded pages includes the whole interval in server order', async () => {
+  const ordered = Array.from({ length: 310 }, (_, i) => `file-${i}.png`);
+  const s = session({ collectAssetPaths: async () => ordered });
+  s.toggle(rows(ordered[31]), 0, false);
+  await s.toggleRange({}, ordered[259]);
+  assert.deepEqual(picked(s), ordered.slice(31, 260));
+  assert.equal(s.snapshot().draft?.anchor, ordered[31]);
 });
 
 test('a partial refreshed page does not discard matching selections beyond the viewport', async () => {
@@ -78,7 +85,7 @@ test('a partial refreshed page does not discard matching selections beyond the v
   const s = session({ collectAssetPaths: () => answer.promise });
   const original = rows('a.png', 'b.png', 'c.png');
   s.toggle(original, 0, false); s.toggle(original, 2, true);
-  const pending = s.reconcile('r2', new Set(['a.png']), true, {}, null, null, new AbortController().signal);
+  const pending = s.reconcile('r2', new Set(['a.png']), true, {}, new AbortController().signal);
   assert.deepEqual(picked(s), ['a.png', 'b.png', 'c.png']);
   assert.equal(s.snapshot().draft?.revision, 'r1', 'no write rebase before the complete filter is known');
   answer.resolve(['a.png', 'c.png', 'new.png']); await pending;
@@ -93,9 +100,9 @@ test('history, filter/scan teardown, revision change and clear abort collection;
     let signal!: AbortSignal;
     const s = session({ collectAssetPaths: (_, current) => { signal = current; return answer.promise; } });
     const leave = watchSelectionScope(s, nav);
-    const pending = s.collect({}, null, null);
+    const pending = s.collect({});
     if (boundary === 'teardown') leave();
-    else if (boundary === 'catalog') await s.reconcile('r2', new Set(), false, {}, null, null, new AbortController().signal);
+    else if (boundary === 'catalog') await s.reconcile('r2', new Set(), false, {}, new AbortController().signal);
     else if (boundary === 'clear') s.clear();
     else nav.dispatchEvent(new Event(boundary)); // Back/Forward can return to exactly the old hash.
     assert.ok(signal.aborted, boundary);
@@ -135,13 +142,13 @@ test('one intentional mixed PATCH pins the selection revision, submits locked pa
   const first = s.submit(true, 'r1');
   await s.submit(true, 'r1'); // a double press must not produce two PATCHes
   s.clear(); // can't cancel a dispatched write
-  await s.reconcile('r2', new Set(), false, {}, null, null, new AbortController().signal); // response still pending
+  await s.reconcile('r2', new Set(), false, {}, new AbortController().signal); // response still pending
   assert.deepEqual(writes, [[{ paths: files.map(row => row.path), patch: { cleanup: 'to_clean' } }, 'r1']]);
   const item: BulkAssetResult = { updated: ['draft.png'], rejected: [
     { path: 'protected.png', reasons: ['used', 'approved'] }, { path: 'also-protected.png', reasons: ['field:keep', 'protected_zone'] },
   ] };
   response.resolve({ revision: 'r2', item }); await first;
-  await s.reconcile('r2', new Set(), false, {}, null, null, new AbortController().signal);
+  await s.reconcile('r2', new Set(), false, {}, new AbortController().signal);
   assert.equal(s.snapshot().draft, null);
   assert.deepEqual(s.snapshot().notice, { kind: 'result', result: item });
 });

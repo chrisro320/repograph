@@ -11,9 +11,9 @@ export function columnCount(width: number, density: Density) {
   return Math.max(1, Math.floor((width + galleryGap) / (minWidths[density] + galleryGap)));
 }
 
-export function plateHeight(width: number, aspect: number, arrange: Arrangement, item?: { width: number | null; height: number | null }) {
-  return arrange === 'masonry' && item?.width && item.height
-    ? Math.round((width - 2) * item.height / item.width) + captionHeight + 2
+export function plateHeight(width: number, aspect: number, arrange: Arrangement, ratio = 0) {
+  return arrange === 'masonry' && ratio
+    ? Math.max(1, Math.round((width - 2) * ratio / 1000)) + captionHeight + 2
     : Math.max(captionHeight + 40, Math.round(width / aspect));
 }
 

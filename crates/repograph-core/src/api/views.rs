@@ -91,6 +91,12 @@ pub struct AssetPage<'a> {
     pub total: usize,
     pub offset: usize,
     pub items: Vec<AssetItem<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Vec<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_set: Option<usize>,
 }
 #[derive(Serialize)]
 pub struct AssetDetail<'a> {

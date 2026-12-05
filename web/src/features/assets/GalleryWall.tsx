@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Copy, FolderInput, FolderOpen, FolderPlus, Layers3, ListChecks, LoaderCircle, X } from 'lucide-react';
+import { Copy, FolderInput, FolderOpen, FolderPlus, Layers3, ListChecks, X } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
-import { useAssetPages, useMeta } from '../../api/hooks';
-import type { Resource } from '../../api/hooks';
+import { assetPageSize, errorMessage, useAssetPage, useAssetWindow, useMeta } from '../../api/hooks';
+import type { AssetPageRead, CatalogPage } from '../../api/hooks';
 import { api } from '../../api';
 import type { AssetQuery } from '../../api';
 import { Empty, Loading } from '../../design/ui';
@@ -19,16 +19,14 @@ import { ContextMenu } from '../../shared/ContextMenu';
 import type { ContextMenuItem } from '../../shared/ContextMenu';
 import { TreePicker } from '../../shared/TreePicker';
 import { copyRelativePaths, isContextMenuKey, resolveAssetContextTarget, shouldUseNativeContextMenu } from '../../shared/contextMenu';
-import { errorMessage } from '../../api/hooks';
 import { plannedKind } from './galleryQuery';
-import type { OrphanClass } from './galleryQuery';
 import { captionHeight, columnCount, galleryGap, plateHeight } from './galleryLayout';
 import type { Arrangement, Density } from './galleryLayout';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp } from './GalleryPlates';
-import { GallerySelection, matchesGroup, onlyPlans, watchSelectionScope } from './gallerySelection';
-import type { OrphanGroups, PathSelection } from './gallerySelection';
+import { GallerySelection, onlyPlans, watchSelectionScope } from './gallerySelection';
+import type { PathSelection } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
 import { CreateSet } from './CreateSet';
 import type { FolderSetSeed } from './CreateSet';
@@ -37,20 +35,19 @@ import { SetPlate } from './SetPlate';
 import { buildMovePayload } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 
-const emptyAssets: AssetItem[] = [];
 type SetMove = { set: SetRef; revision: string; trigger: HTMLElement };
 
-export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
-  categories, nodes, maxLeaf, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, shown: collapsedShown, pages, onOpenSet,
+export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
+  categories, nodes, maxLeaf, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, pages, onOpenSet,
   taxonomyEditable, drag, clearSelectionSignal, onStartAssetDrag, onEndDrag, onSelectionActiveChange, onManageAction }: {
   tools: ReactNode; filterPanel: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   nodes: TaxNode[]; maxLeaf: number | null;
   tagClearHref: string | null;
-  query: AssetQuery; plans: PlannedItem[]; orphanClass: OrphanClass | null; orphanGroups: OrphanGroups;
+  query: AssetQuery; plans: PlannedItem[];
   stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string; planUrl: (id: string) => string;
   setUrl: (id: string) => string; onOpenSet: (id: string, snapshot: string) => void;
-  page: { total: number; revision: string | null } | null; shown: AssetItem[];
-  pages: { resource: Resource<unknown>; hasNext: boolean; loadingNext: boolean; errorNext: unknown; more: () => void; retry: () => void };
+  page: CatalogPage | null;
+  pages: AssetPageRead;
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
   taxonomyEditable: boolean;
   drag: DragPayload | null;
@@ -64,7 +61,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   const [moveOpenSignal, setMoveOpenSignal] = useState(0);
   const [moving, setMoving] = useState(false);
   const [contextMenu, setContextMenu] = useState<
-    | { kind: 'asset'; x: number; y: number; paths: string[]; focusPath: string; trigger: HTMLElement; draft: PathSelection | null }
+    | { kind: 'asset'; x: number; y: number; paths: string[]; focusPath: string; grouped: boolean; trigger: HTMLElement; draft: PathSelection | null }
     | { kind: 'set'; x: number; y: number; set: SetRef; revision: string | null; trigger: HTMLElement }
     | null
   >(null);
@@ -76,13 +73,12 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
   const selectingFiles = !!state.draft && query.sets === 'collapse' && !onlyPlans(query);
   const fileQuery = useMemo(() => query.sets ? { ...query, sets: undefined } : query, [query]);
-  const filePages = useAssetPages(selectingFiles ? fileQuery : null);
-  const { resource, hasNext, loadingNext, errorNext, more, retry } = selectingFiles ? filePages : pages;
-  const page = selectingFiles ? filePages.resource.state === 'ready' ? filePages.resource.data : null : collapsedPage;
-  const files = filePages.resource.state === 'ready' ? filePages.resource.data.items : emptyAssets;
-  const shown = useMemo(() => selectingFiles
-    ? orphanClass ? files.filter(item => matchesGroup(item.path, orphanClass, orphanGroups)) : files
-    : collapsedShown, [selectingFiles, files, orphanClass, orphanGroups, collapsedShown]);
+  const filePages = useAssetPage(selectingFiles ? fileQuery : null, { layout: true });
+  const filePage = filePages.resource.state === 'ready' ? filePages.resource.data : null;
+  const activePages = filePage ? filePages : pages;
+  const page = filePage ?? collapsedPage;
+  const selectionPage = selectingFiles ? filePage : page;
+  const { resource, retry } = selectingFiles ? filePages : pages;
   useLayoutEffect(() => watchSelectionScope(selection, window), [selection]);
   useLayoutEffect(dismissSetMove, [dismissSetMove, revision, selected, clearSelectionSignal]);
   useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
@@ -114,19 +110,23 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hasSelectedItems, canMove, openSelectionMove]);
-  const shownByPath = useMemo(() => new Map(shown.map(item => [item.path, item])), [shown]);
+  const firstByPath = useMemo(() => new Map(selectionPage?.items.map(item => [item.path, item])), [selectionPage]);
   useLayoutEffect(() => {
-    if (!state.draft || state.working === 'submit' || !revision || state.draft.revision === revision || page?.revision !== revision) return;
+    if (!state.draft || state.working === 'submit' || !revision || state.draft.revision === revision || selectionPage?.revision !== revision) return;
     const controller = new AbortController();
-    void selection.reconcile(revision, shownByPath, hasNext, fileQuery, orphanClass, orphanGroups, controller.signal);
+    void selection.reconcile(revision, firstByPath, selectionPage.total > selectionPage.items.length, fileQuery, controller.signal);
     return () => controller.abort();
-  }, [selection, state.draft, state.working, revision, page?.revision, shownByPath, hasNext, fileQuery, orphanClass, orphanGroups]);
+  }, [selection, state.draft, state.working, revision, selectionPage, firstByPath, fileQuery]);
   const selectionPayload = ({ paths }: PathSelection) => {
     const onlyPath = paths.size === 1 ? paths.values().next().value : undefined;
+    const found = new Map<string, AssetItem>();
+    if (page) for (const chunk of activePages.cached(page.generation)) {
+      for (const item of chunk.items) if (paths.has(item.path)) found.set(item.path, item);
+    }
     return buildMovePayload({
       paths,
-      sourceOfPath: path => shownByPath.get(path)?.category ?? UNCATEGORIZED,
-      singleLabel: onlyPath === undefined ? undefined : shownByPath.get(onlyPath)?.name,
+      sourceOfPath: path => found.get(path)?.category ?? UNCATEGORIZED,
+      singleLabel: onlyPath === undefined ? undefined : found.get(onlyPath)?.name,
     });
   };
   async function handleMove(destination: { category: string | null } | { label: string }) {
@@ -168,7 +168,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     const resolved = resolveAssetContextTarget(asset.path, state.draft?.paths);
     if (!resolved.preserveSelection) selection.selectOnly(asset.path, revision);
     const draft = selection.snapshot().draft;
-    setContextMenu({ kind: 'asset', x, y, paths: resolved.paths, focusPath: asset.path, trigger,
+    setContextMenu({ kind: 'asset', x, y, paths: resolved.paths, focusPath: asset.path, grouped: !!asset.set, trigger,
       draft: draft?.paths.has(asset.path) ? draft : null });
   }
   function openSetContextMenu(set: SetRef, x: number, y: number, trigger: HTMLElement) {
@@ -223,8 +223,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     }
     const { paths, focusPath } = contextMenu;
     const count = paths.length;
-    const focusedAsset = shownByPath.get(focusPath);
-    const canFolderSet = focusPath.includes('/') && !focusedAsset?.set;
+    const canFolderSet = focusPath.includes('/') && !contextMenu.grouped;
     return [
       {
         id: 'move-assets',
@@ -260,7 +259,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         onSelect: () => { void copyRelativePaths(paths); },
       },
     ];
-  }, [contextMenu, canMove, onOpenSet, openSelectionMove, readonlyReason, revision, selection, shownByPath, state.draft, state.working]);
+  }, [contextMenu, canMove, onOpenSet, openSelectionMove, readonlyReason, revision, selection, state.draft, state.working]);
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [aspect, setAspect] = useState(1.65);
@@ -288,17 +287,27 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     return () => observer.disconnect();
   }, []);
 
-  // Planned work is a separate catalogue, with no file size/inbound sort keys. Its plates follow the files.
-  const showPlans = !hasNext && page !== null;
-  const plates = shown.length + (showPlans ? plans.length : 0);
-  const grid = useVirtualizer({ count: plates, lanes: columns, gap: galleryGap, getScrollElement: () => scroller.current,
-    estimateSize: i => plateHeight(cellWidth, aspect, arrange, shown[i]), overscan: 2 });
-  useLayoutEffect(() => { grid.measure(); }, [grid, cellWidth, aspect, arrange, shown]);
+  // Metadata fixes each slot's position before its page (and thumbnail) arrives.
+  // Planned work has no file sort keys and takes the final slots.
+  const assetCount = page?.total ?? 0;
+  const plates = page ? assetCount + plans.length : 0;
+  const layout = arrange === 'masonry' ? page?.layout : undefined;
+  const grid = useVirtualizer({ count: width ? plates : 0, lanes: columns, gap: galleryGap, laneAssignmentMode: 'estimate', getScrollElement: () => scroller.current,
+    estimateSize: i => plateHeight(cellWidth, aspect, arrange, layout?.[i]), overscan: 2 });
+  useLayoutEffect(() => { grid.measure(); }, [grid, cellWidth, aspect, arrange, layout]);
   const visible = grid.getVirtualItems();
-  const last = visible.at(-1)?.index ?? 0;
-  useEffect(() => {
-    if (hasNext && !loadingNext && errorNext == null && last >= plates - columns * 2) more();
-  }, [hasNext, loadingNext, errorNext, last, plates, columns, more]);
+  const assetWindow = useAssetWindow(filePage ? fileQuery : query, page, visible.map(cell => cell.index));
+  const reportedErrors = new Set<number>();
+
+  function toggleAsset(asset: AssetItem, index: number, range: boolean) {
+    const chunk = assetWindow.items(index);
+    const anchor = state.draft?.anchor;
+    if (range && anchor && !chunk?.some(item => item.path === anchor)) {
+      void selection.toggleRange(fileQuery, asset.path);
+    } else if (chunk) {
+      selection.toggle(chunk, index % assetPageSize, range);
+    }
+  }
 
   const activeSetMove = canMove && !state.draft && setMove?.revision === revision ? setMove : null;
   const movePicker = <TreePicker
@@ -321,7 +330,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
     </div>
     {filterPanel}
     <SelectionBar state={state} readonlyReason={readonlyReason} revalidating={revalidating} hasMedia={!!page?.total} reviewFields={reviewFields} expandedForSelection={selectingFiles}
-      collect={() => void selection.collect(fileQuery, orphanClass, orphanGroups)} clear={() => selection.clear()}
+      collect={() => void selection.collect(fileQuery)} clear={() => selection.clear()}
       submit={() => void selection.submit(selectionWritable, revision)} dismiss={selection.reset}
       create={() => setSetDialog('create')} join={() => setSetDialog('join')}
       move={movePicker} />
@@ -363,15 +372,16 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
         testId={contextMenu.kind === 'set' ? 'set' : 'asset'}
       />
     )}
-    <div className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版，捲動以載入更多">
+    <div className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版">
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資產…</Loading>)}
-      {page && !plates && !hasNext && (tagClearHref
+      {page && !plates && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
       <div className="plate-wall" role="list" data-layout={arrange} style={{ height: grid.getTotalSize() }}>
         {visible.map(cell => {
           const i = cell.index;
-          const asset = shown[i];
+          const asset = selectingFiles && !filePage ? undefined : assetWindow.get(i);
+          const plan = i >= assetCount ? plans[i - assetCount] : undefined;
           const renderPlate = () => {
               const writable = readonlyReason === null;
               if (asset?.set && query.sets && !selectingFiles) {
@@ -408,7 +418,7 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
                   navigation={{ href: assetUrl(asset.path), current: selected === asset.path, rememberOrigin }}
                   previewHref={assetUrl(asset.path, true)}
                   choice={state.draft ? { picked: state.draft.paths.has(asset.path), disabled: !!state.working,
-                    toggle: range => selection.toggle(shown, i, range) } : null}
+                    toggle: range => toggleAsset(asset, i, range) } : null}
                   onContextMenu={event => {
                     if (shouldUseNativeContextMenu(event.target)) return;
                     event.preventDefault();
@@ -432,16 +442,24 @@ export function GalleryWall({ query, plans, orphanClass, orphanGroups, revision,
                     onEnd: onEndDrag,
                   } : undefined} />;
               }
-              const plan = plans[i - shown.length];
+              if (!plan) {
+                const waitingFiles = selectingFiles && !filePage;
+                const error = waitingFiles && resource.state === 'error' ? resource.error : assetWindow.error(i);
+                const offset = waitingFiles ? 0 : Math.floor(i / assetPageSize);
+                if (error && !reportedErrors.has(offset)) {
+                  reportedErrors.add(offset);
+                  return <div className="atlas-card plate plate-retry"><Failure error={error} retry={waitingFiles ? retry : () => assetWindow.retry(i)} /></div>;
+                }
+                return <div className="atlas-card plate plate-placeholder" aria-hidden="true"><span className="plate-image" /><span className="plate-caption" /></div>;
+              }
               return <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} navigation={{ rememberOrigin,
                 href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
                 current: selected === (plan.fulfilled ? plan.target_path : plan.id) }} />;
           };
-          return <div key={asset?.path ?? plans[i - shown.length].id} role="presentation" className="plate-cell" style={{ width: cellWidth,
+          return <div key={asset?.path ?? plan?.id ?? i} role="presentation" className="plate-cell" style={{ width: cellWidth,
             transform: `translate(${cell.lane * (cellWidth + galleryGap)}px, ${cell.start}px)`, '--plate-height': `${cell.size - captionHeight - 2}px` } as CSSProperties}>{renderPlate()}</div>;
         })}
       </div>
-      {(loadingNext || errorNext != null) && <div className="wall-next">{errorNext != null ? <Failure error={errorNext} retry={retry} /> : <span role="status"><LoaderCircle size={16} className="spinning" /> 載入下一頁…</span>}</div>}
     </div>
   </div>;
 }

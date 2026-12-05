@@ -1,11 +1,12 @@
 import { hashKey } from '@tanstack/query-core';
 import type { QueryObserverResult } from '@tanstack/query-core';
-import type { AssetItem } from '@contract';
+import type { CatalogPage } from './cache';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { RequestError } from './client';
 import type { AssetQuery, ReadArgs, ReadData, ReadMethod } from './client';
 import { state } from './runtime';
 
+export type { CatalogPage } from './cache';
 export type Resource<T> = { state: 'loading' } | { state: 'error'; error: unknown } | { state: 'ready'; data: T };
 
 function resource<T>(result: QueryObserverResult<T> | null): Resource<T> {
@@ -43,32 +44,50 @@ export function useReview(path: string | null) {
   return { resource: resource(result), retry };
 }
 
-interface AssetPages {
-  resource: Resource<{ items: AssetItem[]; total: number; revision: string | null }>;
-  hasNext: boolean;
-  loadingNext: boolean;
-  errorNext: unknown;
-  more: () => void;
+export const assetPageSize = 120;
+
+export interface AssetPageRead {
+  resource: Resource<CatalogPage>;
+  error: unknown;
   retry: () => void;
+  cached: (generation: number) => CatalogPage[];
 }
 
-export function useAssetPages(query: AssetQuery | null): AssetPages {
-  const key = hashKey([query]);
-  const observer = useMemo(() => query === null ? null : state.pages(query), [key]);
+export function useAssetPage(query: AssetQuery | null, address: Pick<AssetQuery, 'offset' | 'limit' | 'layout' | 'path_at' | 'set_at'> = {}): AssetPageRead {
+  const key = hashKey([query, address]);
+  const observer = useMemo(() => query === null ? null : state.assetPage(query, address), [key]);
   const result = useResult(observer);
-  const more = useCallback(() => {
-    if (!observer) return;
-    const current = observer.getCurrentResult();
-    if (current.hasNextPage && !current.isFetching) void observer.fetchNextPage({ cancelRefetch: false });
-  }, [observer]);
-  const retry = useCallback(() => {
-    if (observer?.getCurrentResult().isFetchNextPageError) more();
-    else void observer?.refetch({ cancelRefetch: false });
-  }, [observer, more]);
+  const retry = useCallback(() => { void observer?.refetch({ cancelRefetch: false }); }, [observer]);
+  // An error refreshing an already displayed page must not collapse its scroll range.
+  const page: Resource<CatalogPage> = result?.data ? { state: 'ready', data: result.data } : resource(result);
+  const cached = useCallback((generation: number) => query ? state.cachedAssetPages(query, generation) : [], [key]);
+  return { resource: page, error: result?.error, retry, cached };
+}
+
+export function useAssetWindow(query: AssetQuery, first: CatalogPage | null, indices: readonly number[]) {
+  const offsetsKey = [...new Set(indices.filter(index => index >= assetPageSize && index < (first?.total ?? 0))
+    .map(index => pageOffset(index)))].join(',');
+  const offsets = useMemo(() => offsetsKey ? offsetsKey.split(',').map(Number) : [], [offsetsKey]);
+  const observer = useMemo(() => offsets.length ? state.assetWindow(query, offsets) : null, [query, offsets]);
+  const results = useResult(observer) as QueryObserverResult<CatalogPage>[] | null;
+  function pageOffset(index: number) { return index - index % assetPageSize; }
+  function items(index: number) {
+    const offset = pageOffset(index);
+    if (offset === 0) return first?.items;
+    const page = results?.[offsets.indexOf(offset)]?.data;
+    if (page?.generation === first?.generation && page?.total === first?.total) return page?.items;
+  }
   return {
-    resource: result?.isFetchNextPageError ? { state: 'ready' as const, data: result.data } : resource(result),
-    hasNext: result?.hasNextPage ?? false, loadingNext: result?.isFetchingNextPage ?? false,
-    errorNext: result?.isFetchNextPageError ? result.error : null, more, retry,
+    get: (index: number) => index >= 0 ? items(index)?.[index % assetPageSize] : undefined,
+    items,
+    error: (index: number) => results?.[offsets.indexOf(pageOffset(index))]?.error,
+    retry: (index?: number) => {
+      for (const [i, page] of (observer?.getObservers() ?? []).entries()) {
+        if (index === undefined ? page.getCurrentResult().isError : offsets[i] === pageOffset(index)) {
+          void page.refetch({ cancelRefetch: false });
+        }
+      }
+    },
   };
 }
 
