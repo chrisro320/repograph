@@ -1,4 +1,5 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Activity, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Meta } from '@contract';
 import { ChevronDown, Inbox, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import { mockControls } from '../api';
 import { useMeta, useRead, useRescan } from '../api/hooks';
@@ -8,7 +9,8 @@ import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
 import { shortcutLabel } from '../shared/shortcuts';
 import { ScanContent, ScanIndicator, WatchDetails } from './Scan';
-import { href } from '../routes';
+import { href, parseHash } from '../routes';
+import type { View } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
 import { useRoute } from './useRoute';
 import { navigation, sections } from './registry';
@@ -30,6 +32,9 @@ export function App() {
   const { view, params } = useRoute();
   const hash = window.location.hash;
   const currentHash = navigationKey(hash) ? hash : null;
+  // Visited screens stay mounted: a hidden one keeps its DOM, scroll and decoded images, so switching back repaints nothing.
+  const [visited, setVisited] = useState<Partial<Record<View, string>>>({});
+  if (visited[view] !== hash) setVisited({ ...visited, [view]: hash });
   const { meta, error, refresh } = useMeta();
   const { rescan, rescanning, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
@@ -61,7 +66,6 @@ export function App() {
   const { primary, maintenance } = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
   const activeTool = maintenance.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
   const section = activeTool?.section ?? sections[view];
-  const Screen = section.screen;
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -139,10 +143,23 @@ export function App() {
     <main id="main-content" className="workspace" tabIndex={-1}>
       {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}
       <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label}>
-        {meta && <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
-          <Screen key={view} params={params} meta={meta} directoryOpen={directoryOpen} /></Suspense>}
+        {meta && (Object.entries(visited) as [View, string][]).map(([kept, keptHash]) => <KeptScreen key={kept} view={kept} hash={keptHash}
+          active={kept === view} meta={meta} directoryOpen={directoryOpen} />)}
       </ScanContent>
     </main>
     <Search open={search} onClose={() => setSearch(false)} />
   </>;
+}
+
+function KeptScreen({ view, hash, active, meta, directoryOpen }: { view: View; hash: string; active: boolean; meta: Meta; directoryOpen: boolean }) {
+  const params = useMemo(() => parseHash(hash).params, [hash]);
+  const Screen = sections[view].screen;
+  // Hidden screens run no effects, so their shortcuts, observers and route listeners stay off until shown again.
+  return <Activity mode={active ? 'visible' : 'hidden'}>
+    <div className="screen-slot">
+      <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
+        <Screen params={params} meta={meta} directoryOpen={directoryOpen} />
+      </Suspense>
+    </div>
+  </Activity>;
 }

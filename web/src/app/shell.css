@@ -62,7 +62,8 @@
 .watch-verification .button { min-block-size: 30px; padding: 3px var(--space-2); font-size: var(--sm); }
 .access-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border: 0; border-radius: var(--radius); background: var(--wash); color: var(--muted); font-size: var(--xs); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) var(--drawer); align-items: start; min-inline-size: 0; min-block-size: calc(100dvh - var(--header-height)); }
-.workspace > .work-main:only-child { grid-column: 1 / -1; }
+.screen-slot { display: contents; }
+:is(.workspace, .screen-slot) > .work-main:only-child { grid-column: 1 / -1; }
 .workspace-error { grid-column: 1 / -1; margin: var(--space-3) var(--gutter) 0; }
 .search-input { display: flex; align-items: center; gap: var(--space-2); padding-inline-start: var(--space-3); color: var(--muted); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .search-input:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
