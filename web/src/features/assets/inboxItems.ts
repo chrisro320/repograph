@@ -20,16 +20,17 @@ function proposal(s: Suggestion, categories: CategoryIndex) {
   return details.length ? details.join(' · ') : s.needs_vision ? '需要看圖判讀' : '未提出類別變更';
 }
 
-export function assetRow(item: AssetItem, queue: Queue, categories: CategoryIndex, sets: ReadonlyMap<string, SetSummary>): InboxRow | null {
+export function assetRow(item: AssetItem, queue: Queue, categories: CategoryIndex, sets: ReadonlyMap<string, SetSummary>, scope = ''): InboxRow | null {
   if (queue === 'review') return { kind: 'review', id: item.path, title: item.name, href: href('assets', { path: item.path, status: 'in_review' }),
     context: item.content_changed ? changedContentLabel : '等待審閱', reason: item.path, media: item };
+  const pending = { suggested: '1', suggestion: scope, sort: 'path' };
   if (item.set) {
     const set = sets.get(item.set.id);
     if (!set) return null;
-    return { kind: 'set', id: set.id, title: set.title, href: href('assets', { set: set.id }), media: item,
+    return { kind: 'set', id: set.id, title: set.title, href: href('assets', { ...pending, set: set.id }), media: item,
       context: `${set.size} 件一組${set.category ? ` · ${categoryPath(categories, set.category)}` : ''}`, reason: set.reason };
   }
-  return item.suggestion && { kind: 'suggestion', id: item.path, title: item.name, href: href('assets', { path: item.path }),
+  return item.suggestion && { kind: 'suggestion', id: item.path, title: item.name, href: href('assets', { ...pending, path: item.path }),
     context: proposal(item.suggestion, categories), reason: item.suggestion.reason, media: item };
 }
 export function docRow(doc: DocSummary, categories: CategoryIndex): InboxRow | null {

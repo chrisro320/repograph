@@ -48,7 +48,7 @@ export default function Inbox({ params, meta }: { params: URLSearchParams; meta:
     if (ready && page > last) window.location.replace(url(queue, category, last));
   }, [ready, page, last, queue, category]);
   const rows = (queue === 'docs' ? pendingDocs.slice(page * pageSize, (page + 1) * pageSize).map(doc => docRow(doc, categories))
-    : assets.resource.state === 'ready' ? assets.resource.data.items.map(asset => assetRow(asset, queue, categories, sets)) : []).filter((row): row is InboxRow => row !== null);
+    : assets.resource.state === 'ready' ? assets.resource.data.items.map(asset => assetRow(asset, queue, categories, sets, category)) : []).filter((row): row is InboxRow => row !== null);
   const catalog = useRead('planned', []);
   const revision = catalog.resource.state === 'ready' ? catalog.resource.data.revision : null;
   const busyRef = useRef(false);

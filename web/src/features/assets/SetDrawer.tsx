@@ -141,9 +141,11 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
 
   function dissolve() {
     run(async (current, snapshot) => {
+      const next = await findNext?.();
+      if (window.location.hash !== snapshot) return;
       await api.deleteSet(id, current.revision);
       onManageAction?.({ message: `已解散素材組「${current.title}」`, undoable: true });
-      if (snapshot === window.location.hash) onClose();
+      if (snapshot === window.location.hash) (next ?? onClose)();
     });
   }
   function createForSet(label: string) {

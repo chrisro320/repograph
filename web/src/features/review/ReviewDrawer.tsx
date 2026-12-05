@@ -135,7 +135,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       event.preventDefault(); onExpand(true);
     }
   }
-  async function previewStep(direction: -1 | 1, accept = false) {
+  async function previewStep(direction: -1 | 1, decision?: 'accept' | 'dismiss') {
     if (previewBusy.current || editor.pending || suggestion.writing || editor.dirty) return;
     previewBusy.current = true;
     setStepError('');
@@ -145,7 +145,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       if (mayStep) setStepping(true);
       const go = mayStep ? await navigation.find(direction) : null;
       setStepping(false);
-      if (window.location.hash === snapshot && (!accept || await suggestion.write('accept'))) go?.();
+      if (window.location.hash === snapshot && (!decision || await suggestion.write(decision))) go?.();
     } catch (error) {
       setStepError(errorMessage(error));
     } finally {
@@ -155,7 +155,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   }
   const accept = () => {
     if (!canAccept) return;
-    if (expanded) void previewStep(1, true); else void suggestion.write('accept');
+    if (expanded || navigation.suggestionQueue) void previewStep(1, 'accept'); else void suggestion.write('accept');
   };
   const pending = editor.pending || suggestion.writing || stepping;
   useLayoutEffect(() => { setGate({ dirty: editor.dirty, pending }); }, [editor.dirty, pending, setGate]);
@@ -208,7 +208,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     stored={copy.base.category !== null || copy.draft.category !== null} nodes={categories} maxLeaf={maxLeaf}
     compact={expanded} disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
     taxonomyEditable={taxonomyEditable} openMoveSignal={moveOpenSignal}
-    accept={accept} dismiss={() => { if (!categoryLocked && !editor.dirty) void suggestion.write('dismiss'); }}
+    accept={accept} dismiss={() => {
+      if (categoryLocked || editor.dirty) return;
+      if (navigation.suggestionQueue) void previewStep(1, 'dismiss'); else void suggestion.write('dismiss');
+    }}
     change={category => {
       if (categoryLocked) return;
       const label = category ? categoryPath(indexCategories(categories), category) : '未分類';

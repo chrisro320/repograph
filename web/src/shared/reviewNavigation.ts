@@ -6,6 +6,7 @@ export interface ReviewNavigation {
   next: boolean;
   neighbours: AssetItem[];
   inSet: boolean;
+  suggestionQueue: boolean;
   find: (direction: -1 | 1) => Promise<(() => void) | null>;
   findNextSet: (id: string) => Promise<(() => void) | null>;
   choose: (path: string, setId?: string) => void;

@@ -194,6 +194,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     previous: previous || (!inSet && locating),
     next: next || (!inSet && locating),
     inSet,
+    suggestionQueue: suggestionMode,
     neighbours: expanded && !inSet ? neighbours.flatMap(index => reviewPages.get(index) ?? []) : emptyAssets,
     retry: () => { if (inSet) parentSet.retry(); retry(); cursor.retry(); reviewPages.retry(); },
     find: findStep,
