@@ -1,4 +1,4 @@
-const { app, BaseWindow, WebContentsView, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
+const { app, BaseWindow, View, WebContentsView, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash } = require('./projects.cjs');
@@ -21,7 +21,7 @@ function run() {
   const launcher = pathToFileURL(path.join(__dirname, 'launcher/index.html')).href;
   const binary = app.isPackaged ? path.join(process.resourcesPath, 'repograph') : path.join(__dirname, '../target/release/repograph');
   const store = new ProjectStore(path.join(app.getPath('appData'), 'repograph/desktop-state.json'));
-  let win, active, picker, openingPage, opening, offline, launcherError;
+  let win, active, picker, openingPage, opening, offline, launcherError, veil;
   let quitting = false, drained = false;
 
   let navigation = app.whenReady().then(async () => {
@@ -33,7 +33,9 @@ function run() {
       show: false, backgroundColor: dark ? '#15171a' : '#f3eee4',
       title: 'Repograph — 開啟專案', icon: path.join(__dirname, 'icons/icon.png'),
     });
-    win.on('resize', () => { if (picker) fit(picker); if (active) fit(active.page.view); });
+    win.on('resize', () => {
+      for (const view of [picker, active?.page.view, openingPage?.view, veil]) if (view) fit(view);
+    });
     win.on('closed', () => {
       opening?.abort();
       disposeView(picker);
@@ -125,6 +127,10 @@ function run() {
     if (!view || view.webContents.isDestroyed()) return;
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
     view.webContents.close();
+  }
+  function liftVeil() {
+    if (veil && !win.isDestroyed()) win.contentView.removeChildView(veil);
+    veil = null;
   }
 
   function from(event, view) {
@@ -242,13 +248,18 @@ function run() {
   async function loadProjectPage(server, profile, signal) {
     const view = createView(url => isProject(server, url));
     const wc = view.webContents;
-    const close = () => disposeView(view);
+    const close = () => { liftVeil(); disposeView(view); };
     openingPage = { server, view, profile };
     signal.addEventListener('abort', close, { once: true });
     try {
-      view.setVisible(false);
-      win.contentView.addChildView(view);
+      win.contentView.addChildView(view, 0);
       fit(view);
+      if (win.contentView.children.length === 1) {
+        veil = new View();
+        veil.setBackgroundColor(win.getBackgroundColor());
+        win.contentView.addChildView(veil);
+        fit(veil);
+      }
       wc.on('did-navigate-in-page', (_event, url, mainFrame) => {
         if (!mainFrame || !isProject(server, url)) return;
         const hash = routeHash(new URL(url).hash);
@@ -276,8 +287,8 @@ function run() {
     try {
       await switchProject({ binary, store, target, relocated, hash, previous: active, signal: attempt.signal,
         loadPage: loadProjectPage, present: next => {
-          next.page.view.setVisible(true);
           win.contentView.addChildView(next.page.view);
+          liftVeil();
           active = next;
           fit(next.page.view);
           dismissLauncher();
