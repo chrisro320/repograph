@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ArrowRight, ChevronDown, FileText, List, RefreshCw, Search } from 'lucide-react';
 import type { KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
@@ -90,12 +90,17 @@ function ActiveSpace({ data, space, mode }: { data: OverviewData; space: Overvie
   const [aspect, setAspect] = useState(3);
   const [hovered, setHovered] = useState<number | null>(null), [focused, setFocused] = useState<number | null>(null);
   const hasTiles = space.tiles.length > 0;
-  useEffect(() => {
-    if (!chart.current) return;
-    const observer = new ResizeObserver(([{ contentRect: rect }]) => {
-      if (rect.width && rect.height) setAspect(rect.width / rect.height);
-    });
-    observer.observe(chart.current);
+  useLayoutEffect(() => {
+    const node = chart.current;
+    if (!node) return;
+    // Measure before the first paint: squarified rows flip with the ratio, so a guessed ratio paints a layout that then jumps.
+    const measure = () => {
+      const { width, height } = node.getBoundingClientRect();
+      if (width && height) setAspect(width / height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
     return () => observer.disconnect();
   }, [hasTiles]);
   const tiles = useMemo(() => layoutTreemap(space.tiles, aspect), [space.tiles, aspect]);
