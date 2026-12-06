@@ -122,6 +122,18 @@ Unknown config keys warn on stderr and are ignored; invalid regexes, globs, enum
 
 Zones, category, maturity and unit membership are independent. There is one primary category per file, chosen from separate project-defined asset and document trees; neither tree is prepopulated.
 
+In `repograph.toml`, an optional `[[classification]]` entry assigns matching files to a ticket scope, not a category. The first matching repo-relative path glob wins (`*` does not cross `/`; `**` can). Unmatched paths keep the defaults: media → `assets`, Markdown → `docs`, everything else omitted. Scanner exclusions still apply, Repograph metadata cannot be added by a rule, and asset tickets omit noise. A ticket scope does not change a file's kind, enable a format reader, or add a preview to the gallery or bookshelf.
+
+```toml
+[[classification]]
+glob = "deliverables/**"
+scope = "docs"
+
+[[classification]]
+glob = "attachments/**"
+scope = "assets"
+```
+
 ```toml
 [taxonomy]
 guide = "GUIDE.md"                     # relative to the config file, not the repo root
@@ -440,7 +452,7 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 | `repograph classify submit [PATH] --by LABEL < ClassifySubmission.json` | Requires the work order's `sha256` per item. Prints `ClassifySubmitResult` with written count, paths to judge again and invalid rows. Exit 0 if ≥ 1 written, 2 if none. |
 | `repograph classify judge [PATH] --expected REV --threshold F` | Reads an array of `{path,suggested,sha256,suggestion_at,category,provider,model,confidence,reason?,judged_at?}`. The runner backs up the expected revision first. Rechecks the pending suggestion and live content under the catalog lock, records a distinct opinion, and accepts only matching categories at or above `F`. Same per-item result as submit. |
 | `repograph classify accept [PATH] (--all \| PATHS…) [--scope assets\|docs] [--min-confidence F]` | Human-run bulk accept: same per-path rules and one catalog transaction as HTTP, restricted to named/all paths and optional scope/confidence floor. |
-| `repograph classify status [PATH] --json` | `ClassifyStatus`: `assets` and `docs` coverage as in `Taxonomy.counts`, plus `oversized: string[]` (distinct oversized leaf ids across both scopes; empty when disabled). No write. |
+| `repograph classify status [PATH] --json` | `ClassifyStatus`: coverage of files in each ticket scope, plus `oversized: string[]` (distinct oversized leaf ids across both scopes; empty when disabled). No write. |
 | `repograph sets candidates [PATH] [--include-noise] --json` | `SetCandidateBatch`: asset taxonomy, guide and clusters of ungrouped media with structural or visual clues. Defaults to the same non-noise population as `/api/assets?include_noise=0`; `--include-noise` includes hidden media before grouping. This filter does not restrict `sets propose`. Reads/warm-fills the fingerprint cache; never changes the catalog or repository. |
 | `repograph sets propose [PATH] --by LABEL < proposals.json` | `SetProposalSubmission` → `SetProposalResult`: one transaction for valid proposals; errors indexed by input position. Exit 0 if any valid, 2 if none. Missing/non-media paths, invalid categories/roles/confidence and confirmed members are rejected; a later valid proposal can take members from earlier proposals. |
 | `repograph sets list [PATH] --json` | `SetList`, ordered by title. |
@@ -450,9 +462,9 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 Classification work orders are CLI-only, except model re-homing, which delegates judgments to an enabled local plugin. Repograph never binds to a model provider.
 
 - `pending` excludes files with a pending suggestion. Assets lack an **effective** category (no accepted file category, no inherited set category and no matching rule), i.e. exactly the 「未分類」 files without a suggestion; docs lack an accepted category **or** maturity (a doc rule stays a clue). By default both scopes cover exactly the coverage population (assets: every non-noise media file in any zone role; docs: every indexed doc), so the gallery's 未分類 count, `classify status` and an unfiltered `pending` agree; `--roles` narrows explicitly. Sort by path before offset/limit; `remaining` is the matching count after this page.
-- The batch gives the scoped taxonomy in parent-before-child order (`id`, `label`, `note`), tags and plain guide text (`""` if unavailable). Each item gives path, kind, ext, zone/role, size, dimensions, unit, rule category, ≤ 8 sibling names and ≤ 5 inbound source lines (`from`, `line`, `text` trimmed to ≤ 300 characters). The doc `excerpt` contains title, headings and the first ~1,500 characters; media have `null`.
+- The batch gives the scoped taxonomy in parent-before-child order (`id`, `label`, `note`), tags and plain guide text. Without a usable project guide, it includes the [generic classification guide](../crates/repograph-core/guides/classification.md). If this scope has no tree, it includes the generic guide before any project instructions: draft the tree for human review first. A project with both a tree and guide keeps its guide unchanged. Each item gives path, kind, ext, zone/role, size, dimensions, unit, rule category, ≤ 8 sibling names and ≤ 5 inbound source lines (`from`, one-based `line`, `text` trimmed to ≤ 300 characters, `match` = `exact` or `via_dir`). Direct references from indexed Markdown documents come first; `repograph refs` gives the full reference list. Only indexed Markdown has an `excerpt` (title, headings and first ~1,500 characters); binary content is not parsed.
 - Return each work order's `path` **and its original `sha256`** with the judgment. Do not hash the path again to prepare a submission. `submit` compares each claim to the current file. If they differ, it does not touch that record and lists the path in `requeued`: claim a fresh work order and re-read the content; never attach the new hash to the old answer. A missing hash is an invalid submission, not permission to use the current version.
-- `submit` validates each item: indexed media/doc path; any non-null category exists in that file's tree; tags belong to the vocabulary if declared; maturity is a doc value; nonblank reason and finite confidence in `[0,1]`. Docs have no stored tags, so nonempty tag proposals apply to assets only. Materialise omitted category/maturity as `null`, tags as `[]` (no tag proposal), `needs_vision` as false, `by` from `--by`, `at` from the clock. In one catalog write replace only valid files' pending suggestions; never apply classifications on submission. Return `{ revision, written, requeued: [path], rejected: [{ path, error }] }`, also when none were written.
+- `submit` validates each item: indexed path with a classification scope; any non-null category exists in that scope's tree; tags belong to the vocabulary if declared; maturity is a doc value; nonblank reason and finite confidence in `[0,1]`. The suggestion's `reason` should cite the document path, line and evidence behind the judgment. Docs have no stored tags, so nonempty tag proposals apply to assets only. Materialise omitted category/maturity as `null`, tags as `[]` (no tag proposal), `needs_vision` as false, `by` from `--by`, `at` from the clock. In one catalog write replace only valid files' pending suggestions; never apply classifications on submission. Return `{ revision, written, requeued: [path], rejected: [{ path, error }] }`, also when none were written.
 
 `repograph tree` output rules (target: ≤ 500 lines on a repo of ~8k files):
 

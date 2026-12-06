@@ -165,7 +165,7 @@ pub(super) fn run(
         Action::Status { json, .. } => {
             let i = Index::build(root, settings)?;
             let c = store.read()?.1;
-            let status = i.taxonomy(&c).status();
+            let status = i.ticket_status(&c);
             if json {
                 super::json(out, &status)?;
             } else {

@@ -101,8 +101,15 @@ pub(super) fn walk(
                 subdirs.push((physical, path));
             }
         } else if meta.is_file() {
+            let kind = FileKind::of(&path);
+            let scope = settings.config.classification.iter()
+                .find(|r| r.glob.is_match(&path))
+                .filter(|_| !settings.is_metadata(&path))
+                .map(|r| r.scope)
+                .or_else(|| Scope::of(kind));
             files.push(FileEntry {
-                kind: FileKind::of(&path),
+                kind,
+                scope,
                 path: path.into(),
                 size: meta.len(),
                 identity: crate::identity::Identity::of(&meta),

@@ -38,7 +38,7 @@ impl Index {
                 !self.repo.settings.config.taxonomy.known(scope, id),
             ),
             None => {
-                let rule = self.rule(f);
+                let rule = self.rule(f).filter(|_| f.scope == Some(scope));
                 (rule, rule.map(|_| "rule"), false)
             }
         };
@@ -51,6 +51,16 @@ impl Index {
         }
     }
     pub fn taxonomy<'a>(&'a self, c: &'a CatalogFile) -> Taxonomy<'a> {
+        self.taxonomy_for(c, |f| Scope::of(f.kind))
+    }
+    pub fn ticket_status<'a>(&'a self, c: &'a CatalogFile) -> Status<'a> {
+        self.taxonomy_for(c, |f| f.scope).status()
+    }
+    fn taxonomy_for<'a>(
+        &'a self,
+        c: &'a CatalogFile,
+        scope_for: impl Fn(&FileEntry) -> Option<Scope>,
+    ) -> Taxonomy<'a> {
         let settings = &self.repo.settings;
         let cfg = &settings.config.taxonomy;
         let mut counts = Counts::default();
@@ -59,14 +69,12 @@ impl Index {
         let owners = crate::sets::ownership(c);
         let mut queued_sets = HashSet::new();
         for f in &self.repo.files {
-            let (scope, coverage, nodes) = match Scope::of(f.kind) {
-                Some(Scope::Assets) if !f.noise => (Scope::Assets, &mut counts.assets, &mut assets),
-                Some(Scope::Docs) if self.docs.get(&f.path).is_some() => {
-                    (Scope::Docs, &mut counts.docs, &mut docs)
-                }
+            let (scope, coverage, nodes) = match self.indexed_scope(f, scope_for(f)) {
+                Some(Scope::Assets) => (Scope::Assets, &mut counts.assets, &mut assets),
+                Some(Scope::Docs) => (Scope::Docs, &mut counts.docs, &mut docs),
                 _ => continue,
             };
-            let set = owners.get(f.path.as_ref()).copied();
+            let set = if scope == Scope::Assets { owners.get(f.path.as_ref()).copied() } else { None };
             let entry = self.classification(c, f, scope, set);
             coverage.total += 1;
             match entry.category_source {

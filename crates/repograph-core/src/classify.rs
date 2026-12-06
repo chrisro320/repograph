@@ -14,7 +14,7 @@ pub struct Batch<'a> {
     pub scope: Scope,
     pub taxonomy: &'a [Node],
     pub tags: Vec<TagCount<'a>>,
-    pub guide: &'a str,
+    pub guide: std::borrow::Cow<'a, str>,
     pub remaining: usize,
     pub items: Vec<Item<'a>>,
 }
@@ -39,6 +39,8 @@ pub struct Item<'a> {
 struct Clue<'a> {
     from: &'a str,
     line: usize,
+    #[serde(rename = "match")]
+    how: RefMatch,
     text: String,
 }
 pub fn pending<'a>(
@@ -52,7 +54,7 @@ pub fn pending<'a>(
     let cfg = &i.repo.settings;
     let owners = (scope == Scope::Assets).then(|| crate::sets::ownership(c));
     let candidates = i.repo.files.iter().filter(|f| {
-        if Scope::of(f.kind) != Some(scope) || scope == Scope::Assets && f.noise {
+        if i.indexed_scope(f, f.scope) != Some(scope) {
             return false;
         }
         if !roles.is_empty()
@@ -72,13 +74,12 @@ pub fn pending<'a>(
                 entry.category.is_none() && entry.suggestion.is_none()
             }
             Scope::Docs => {
-                i.docs.get(&f.path).is_some()
-                    && c.docs.get(f.path.as_ref()).is_none_or(|m| {
-                        i.repo.pending_suggestion(f, m.suggestion.as_ref()).is_none()
-                            && (m.category.is_none()
-                                || m.category_source.is_none()
-                                || m.maturity.is_none())
-                    })
+                c.docs.get(f.path.as_ref()).is_none_or(|m| {
+                    i.repo.pending_suggestion(f, m.suggestion.as_ref()).is_none()
+                        && (m.category.is_none()
+                            || m.category_source.is_none()
+                            || m.maturity.is_none())
+                })
             }
         }
     });
@@ -114,11 +115,18 @@ pub fn pending<'a>(
             .collect();
         items.push(item);
     }
+    const GUIDE: &str = include_str!("../guides/classification.md");
+    let taxonomy = cfg.config.taxonomy.nodes(scope);
+    let guide = match cfg.guide.as_deref().filter(|s| !s.trim().is_empty()) {
+        None => GUIDE.into(),
+        Some(project) if taxonomy.is_empty() => format!("{GUIDE}\n{project}").into(),
+        Some(project) => project.into(),
+    };
     Ok(Batch {
         scope,
-        taxonomy: cfg.config.taxonomy.nodes(scope),
+        taxonomy,
         tags: tag_counts(&i.repo, c),
-        guide: cfg.guide.as_deref().unwrap_or(""),
+        guide,
         remaining: candidates.count(),
         items,
     })
@@ -126,7 +134,11 @@ pub fn pending<'a>(
 const CLUE_CHARS: usize = 300;
 fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
     let mut inbound = Vec::new();
-    for r in i.refs.inbound_file(&f.path) {
+    let direct_doc = |r: &&crate::api::Ref| {
+        r.target.as_deref() == Some(f.path.as_ref()) && i.docs.get(&r.from).is_some()
+    };
+    let refs = || i.refs.inbound_file(&f.path);
+    for r in refs().filter(direct_doc).chain(refs().filter(|r| !direct_doc(r))) {
         if inbound
             .iter()
             .any(|h: &Clue| h.from == r.from.as_ref() && h.line == r.line)
@@ -150,6 +162,11 @@ fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
             inbound.push(Clue {
                 from: &r.from,
                 line: r.line,
+                how: if r.target.as_deref() == Some(f.path.as_ref()) {
+                    RefMatch::Exact
+                } else {
+                    RefMatch::ViaDir
+                },
                 text: line.trim().chars().take(CLUE_CHARS).collect(),
             });
         }

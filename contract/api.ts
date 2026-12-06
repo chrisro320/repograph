@@ -955,7 +955,7 @@ export interface ClassifyBatch {
   scope: ClassifyScope;
   taxonomy: Pick<TaxNode, "id" | "label" | "note">[]; // flattened, this scope only
   tags: Taxonomy["tags"];
-  guide: string; // guide text, empty when unavailable
+  guide: string;
   remaining: number; // matching items after this page
   items: ClassifyItem[];
 }
@@ -963,7 +963,7 @@ export interface ClassifyBatch {
 export interface ClassifyItem {
   path: string;
   sha256: string; // SHA-256 of the file this work order describes
-  kind: MediaKind | "doc";
+  kind: FileKind;
   ext: string;
   zone: string | null;
   zone_role: ZoneRole | null;
@@ -973,8 +973,8 @@ export interface ClassifyItem {
   unit: UnitRef | null;
   rule_category: string | null;
   siblings: string[]; // up to 8 other file names in the directory
-  inbound: { from: string; line: number; text: string }[]; // up to 5 source lines
-  excerpt: string | null; // docs: title, headings and first ~1,500 characters; assets: null
+  inbound: { from: string; line: number; text: string; match: "exact" | "via_dir" }[];
+  excerpt: string | null;
 }
 
 /** stdin for `repograph classify submit --by LABEL`, or body of POST /api/classify/submit?by=LABEL (same rules, not undoable). */

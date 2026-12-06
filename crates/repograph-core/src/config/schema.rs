@@ -34,6 +34,7 @@ pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
         table.get("scan").and_then(|v| v.get("noise_files")),
         None,
     )?;
+    list("classification.glob", table.get("classification"), Some("glob"))?;
     list(
         "taxonomy.rules.glob",
         table.get("taxonomy").and_then(|v| v.get("rules")),
@@ -75,6 +76,11 @@ impl<'de> Deserialize<'de> for PathGlob {
             .map_err(serde::de::Error::custom)?;
         Ok(Self { pattern, matcher })
     }
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ClassificationRule {
+    pub glob: PathGlob,
+    pub scope: Scope,
 }
 #[derive(Debug, Deserialize, Serialize)]
 pub struct TaxRule {

@@ -105,6 +105,7 @@ pub struct Config {
     pub project: Project,
     pub scan: ScanRules,
     pub zones: IndexMap<String, Zone>,
+    pub classification: Vec<ClassificationRule>,
     pub taxonomy: TaxonomyConfig,
     pub units: Vec<UnitConfig>,
     pub references: ReferenceRules,

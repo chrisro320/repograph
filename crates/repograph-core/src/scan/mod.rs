@@ -38,6 +38,7 @@ pub struct FileEntry {
     pub(crate) identity: crate::identity::Identity,
     sha256: std::sync::OnceLock<ContentHash>,
     pub kind: FileKind,
+    pub(crate) scope: Option<Scope>,
     pub mtime: SystemTime,
     pub width: Option<usize>,
     pub height: Option<usize>,

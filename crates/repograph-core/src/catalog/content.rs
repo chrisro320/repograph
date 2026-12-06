@@ -138,7 +138,7 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> Result<us
     let docs = missing.keys().any(|(s, _)| *s == Scope::Docs);
     for f in &repo.files {
         let path = f.path.as_ref();
-        let scope = match Scope::of(f.kind) {
+        let scope = match f.scope {
             Some(Scope::Assets) if assets && !c.assets.contains_key(path) => Scope::Assets,
             Some(Scope::Docs) if docs && !c.docs.contains_key(path) => Scope::Docs,
             _ => continue,

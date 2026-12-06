@@ -117,6 +117,7 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
                 | "cleanup"
                 | "review"
                 | "units"
+                | "classification"
                 | "taxonomy"
                 | "infer"
         )

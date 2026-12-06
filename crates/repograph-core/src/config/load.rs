@@ -77,6 +77,7 @@ impl Settings {
             config: Config {
                 taxonomy,
                 project: c.project.clone(),
+                classification: c.classification.clone(),
                 scan: c.scan.clone(),
                 zones: c.zones.clone(),
                 units: c.units.clone(),

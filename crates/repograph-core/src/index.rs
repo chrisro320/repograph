@@ -36,12 +36,23 @@ impl Index {
         repo.files
             .iter()
             .map(|f| {
-                let scope = crate::api::Scope::of(f.kind)?;
+                let scope = f.scope?;
                 rules
                     .iter()
                     .position(|r| r.scope == scope && r.glob.is_match(&f.path))
             })
             .collect()
+    }
+    pub(crate) fn indexed_scope(
+        &self,
+        f: &FileEntry,
+        scope: Option<crate::api::Scope>,
+    ) -> Option<crate::api::Scope> {
+        use crate::api::{FileKind, Scope};
+        scope.filter(|scope| match scope {
+            Scope::Assets => !f.noise,
+            Scope::Docs => f.kind != FileKind::Doc || self.docs.get(&f.path).is_some(),
+        })
     }
     pub(crate) fn rule(&self, f: &crate::scan::FileEntry) -> Option<&str> {
         self.rules[f.ordinal].map(|n| {

@@ -85,7 +85,7 @@ fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str
     let path = normalize(p.path)?;
     let scope = repo
         .file(&path)
-        .and_then(|f| Scope::of(f.kind))
+        .and_then(|f| f.scope)
         .context("not an indexed asset or document")?;
     let tax = &repo.settings.config.taxonomy;
     tax.check_category(scope, p.category)?;
@@ -297,7 +297,7 @@ pub fn review(
         let scope = repo
             .file(&path)
             .filter(|_| disk.is_file())
-            .and_then(|f| Scope::of(f.kind));
+            .and_then(|f| f.scope);
         if scope.is_some() && filter.scope.is_some() && scope != filter.scope {
             continue;
         }
