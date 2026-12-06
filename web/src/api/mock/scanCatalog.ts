@@ -34,7 +34,12 @@ export function scanCatalog(writable: boolean) {
       if (!entries.has(p) && trackMember(p, false, s.updated_at)) filled = true;
     }
     const moved = carry(entries, true);
-    count = moved.size + carry(docEntries, false).size;
+    const movedDocs = carry(docEntries, false);
+    if (movedDocs.size) for (const meta of docEntries.values()) {
+      const next = meta.replaced_by && movedDocs.get(meta.replaced_by);
+      if (next) meta.replaced_by = next;
+    }
+    count = moved.size + movedDocs.size;
     if (moved.size) for (const [id, set] of sets) {
       if (!set.members.some(p => moved.has(p))) continue;
       const to = (p: string) => moved.get(p) ?? p;

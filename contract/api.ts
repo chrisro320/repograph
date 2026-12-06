@@ -729,6 +729,7 @@ interface ClassifiedDoc extends FileClassification {
   maturity: Maturity | null; // null = 未判定
   maturity_source: CatalogSource | null;
   replaced_by?: { path: string; title: string };
+  pending_replaced_by?: string;
 }
 
 export interface DocSummary extends ClassifiedDoc {

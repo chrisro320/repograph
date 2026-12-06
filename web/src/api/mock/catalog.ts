@@ -17,6 +17,11 @@ export { changed, revision };
 const date = () => new Date().toISOString();
 export const entries = new Map(Object.entries(sampleCatalog.assets));
 export const docEntries = new Map(Object.entries(sampleCatalog.docs));
+if (scenario === 'missing-newer-doc') {
+  const path = 'docs/briefs/dialogue-ui-spec.md';
+  docEntries.set(path, docMeta({ ...docEntries.get(path), suggestion: null, maturity: 'settled', maturity_source: 'human',
+    replaced_by: 'docs/briefs/dialogue-ui-v2.md' }));
+}
 if (scenario === 'cleanup') {
   for (const path of Object.values(cleanupSample)) {
     entries.set(path, { ...(entries.get(path) ?? assetMeta({ status: 'archived' })), cleanup: 'to_clean' });
@@ -218,6 +223,9 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     return runUndoable(() => {
       item.updated_at = date();
       item.sha256 = contentHash(path);
+      if (patch.replaced_by && !docEntries.get(patch.replaced_by)?.sha256) {
+        docEntries.set(patch.replaced_by, docMeta({ ...docEntries.get(patch.replaced_by), sha256: contentHash(patch.replaced_by) }));
+      }
       docEntries.set(path, item);
       return { revision: changed(), item: visibleMeta(path, item) };
     });

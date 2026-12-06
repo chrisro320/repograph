@@ -318,11 +318,14 @@ pub struct DocPage<'a> {
 impl Index {
     fn doc_classification<'a>(&'a self, c: &'a CatalogFile, f: &FileEntry) -> ClassifiedDoc<'a> {
         let meta = c.docs.get(f.path.as_ref());
+        let target = meta.and_then(|m| m.replaced_by.as_deref());
+        let replaced_by = target.and_then(|p| self.doc_link(p));
         ClassifiedDoc {
             classification: self.classification(c, f, Scope::Docs, None),
             maturity: meta.and_then(|m| m.maturity),
             maturity_source: meta.and_then(|m| m.maturity_source),
-            replaced_by: meta.and_then(|m| self.doc_link(m.replaced_by.as_deref()?)),
+            pending_replaced_by: if replaced_by.is_none() { target } else { None },
+            replaced_by,
         }
     }
     fn doc_link<'a>(&'a self, path: &'a str) -> Option<DocLink<'a>> {
@@ -373,7 +376,8 @@ impl Index {
             let doc = self.doc_classification(c, f);
             let entry = doc.classification;
             shelves.counts.count(doc.maturity);
-            if shelves.current.len() < 3 && doc.maturity == Some(Maturity::Settled) && doc.replaced_by.is_none()
+            if shelves.current.len() < 3 && doc.maturity == Some(Maturity::Settled)
+                && doc.replaced_by.is_none() && doc.pending_replaced_by.is_none()
                 && let Some(link) = self.doc_link(&f.path)
             {
                 shelves.current.push(link);

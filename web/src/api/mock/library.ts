@@ -17,8 +17,9 @@ function docLink(path: string) {
 }
 function docFields(doc: DocSummary) {
   const entry = docEntries.get(doc.path);
+  const link = entry?.replaced_by ? docLink(entry.replaced_by) : undefined;
   return { ...classified('docs', doc.path, doc.category, entry), unit: doc.unit, maturity: entry?.maturity ?? null,
-    maturity_source: entry?.maturity_source ?? null, replaced_by: entry?.replaced_by ? docLink(entry.replaced_by) : undefined };
+    maturity_source: entry?.maturity_source ?? null, replaced_by: link, pending_replaced_by: link ? undefined : entry?.replaced_by };
 }
 const docSummary = (doc: DocSummary): DocSummary => ({ ...doc, ...docFields(doc) });
 const recentDocs = [...docs].sort((a, b) => b.mtime.localeCompare(a.mtime) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -35,7 +36,7 @@ function docShelves(): DocShelves {
   for (const doc of documents) {
     const key = doc.maturity ?? 'none';
     summary.counts[key]++;
-    if (key === 'settled' && !doc.replaced_by && summary.current.length < 3) summary.current.push({ path: doc.path, title: doc.title });
+    if (key === 'settled' && !doc.replaced_by && !doc.pending_replaced_by && summary.current.length < 3) summary.current.push({ path: doc.path, title: doc.title });
     if (doc.unit) (summary.units[doc.unit.id] ??= emptyCounts())[key]++;
     else if (doc.category === null) {
       summary.uncategorized[key]++;
@@ -98,7 +99,7 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
     await waitForScan(signal);
     const matches = matchingDocs(query), offset = ((query.page ?? 1) - 1) * 50;
     matches.sort((a, b) => Number(b.maturity === 'settled') - Number(a.maturity === 'settled')
-      || (a.maturity === 'settled' ? Number(!!a.replaced_by) - Number(!!b.replaced_by) : 0));
+      || (a.maturity === 'settled' ? Number(!!(a.replaced_by ?? a.pending_replaced_by)) - Number(!!(b.replaced_by ?? b.pending_replaced_by)) : 0));
     return { total: matches.length, docs: matches.slice(offset, offset + 50), revision: revision() };
   },
   docSuggestionPaths: async (id, maturity) => {

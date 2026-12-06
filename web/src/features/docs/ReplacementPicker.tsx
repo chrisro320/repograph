@@ -8,7 +8,7 @@ import { findShelfDocs } from './groups';
 export function ReplacementPicker({ doc, docs, close, select }: { doc: DocDetail; docs: DocSummary[]; close: () => void; select: (path: string | null) => void }) {
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  const currentDocs = useMemo(() => docs.filter(item => item.path !== doc.path && !item.replaced_by), [docs, doc.path]);
+  const currentDocs = useMemo(() => docs.filter(item => item.path !== doc.path && !item.replaced_by && !item.pending_replaced_by), [docs, doc.path]);
   const results = useMemo(() => findShelfDocs(currentDocs, text.trim()), [currentDocs, text]);
   useEffect(() => { input.current?.focus(); }, []);
   return <Dialog title="改以這份為準" open onClose={close}>

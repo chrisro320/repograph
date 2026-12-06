@@ -70,18 +70,6 @@ pub(super) fn apply_asset(m: &mut AssetMeta, p: &AssetMetaPatch) -> bool {
     changed
 }
 impl CatalogFile {
-    pub(super) fn clear_missing_doc_replacements(&mut self, repo: &Repo) -> bool {
-        let exists = |p: &str| repo.file(p).is_some_and(|f| f.kind == FileKind::Doc);
-        let mut changed = false;
-        for (path, meta) in &mut self.docs {
-            if meta.replaced_by.as_deref().is_some_and(|target| !exists(path) || !exists(target)) {
-                meta.replaced_by = None;
-                changed = true;
-            }
-        }
-        changed
-    }
-
     pub fn patch_doc(
         &mut self,
         repo: &Repo,
@@ -100,6 +88,7 @@ impl CatalogFile {
                 .taxonomy
                 .check_category(Scope::Docs, id.as_deref())?;
         }
+        let mut tracked_target = false;
         if let Change::Set(Some(target)) = &p.replaced_by {
             if !repo.file(target).is_some_and(|f| f.kind == FileKind::Doc) || !repo.disk(target)?.is_file() {
                 return Err(missing(target));
@@ -111,6 +100,11 @@ impl CatalogFile {
                     return Err(invalid("不能讓文件互相取代，請選另一份文件。"));
                 }
                 next = self.docs.get(p).and_then(|m| m.replaced_by.as_deref());
+            }
+            if self.docs.get(target).is_none_or(|m| m.sha256.is_none()) {
+                let hash = repo.live_hash(target)?;
+                self.docs.entry(target.clone()).or_default().sha256 = Some(hash);
+                tracked_target = true;
             }
         }
         if matches!(
@@ -125,7 +119,7 @@ impl CatalogFile {
         }
         let file = repo.file(&path).expect("validated doc");
         let m = self.docs.entry(path.into_owned()).or_default();
-        let mut changed = m.updated_at.is_empty();
+        let mut changed = m.updated_at.is_empty() || tracked_target;
         changed |= human(&p.category, &mut m.category, &mut m.category_source);
         changed |= human(&p.maturity, &mut m.maturity, &mut m.maturity_source);
         changed |= p.note.apply(&mut m.note);

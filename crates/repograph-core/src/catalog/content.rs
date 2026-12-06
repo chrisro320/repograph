@@ -172,6 +172,13 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> Result<us
         }
     }
     if !moves.is_empty() {
+        for meta in c.docs.values_mut() {
+            if let Some(path) = &mut meta.replaced_by
+                && let Some((Scope::Docs, new)) = moves.get(path)
+            {
+                (*new).clone_into(path);
+            }
+        }
         for set in c.sets.values_mut() {
             for member in &mut set.members {
                 if let Some((Scope::Assets, new)) = moves.get(member) {
@@ -195,10 +202,9 @@ impl CatalogStore {
         self.patch(None, |c| {
             let filled = backfill(c, repo);
             let carried = carry(c, repo, previous)?;
-            let cleared = c.clear_missing_doc_replacements(repo);
             let proposals = crate::sets::propose_folders(index, c)?;
             Ok(Edit {
-                changed: filled || carried != 0 || cleared || proposals.changed,
+                changed: filled || carried != 0 || proposals.changed,
                 item: carried,
             })
         })

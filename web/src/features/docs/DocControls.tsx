@@ -53,6 +53,10 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     catch (error) { setNotice(errorMessage(error)); }
     finally { setSaving(false); }
   }
+  function setReplacement(path: string | null) {
+    setChoices(null);
+    void write(revision => api.patchDoc(doc.path, { replaced_by: path }, revision), path ? '已連到新版文件。' : '已取消取代關係。');
+  }
   function resolveSuggestion(accept: boolean) {
     void write(async revision => {
       const { item } = accept ? await api.acceptSuggestions([doc.path], revision) : await api.dismissSuggestions([doc.path], revision);
@@ -74,11 +78,16 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
       const key = maturityKeys.find(item => item === event.target.value);
       if (key) void write(revision => api.patchDoc(doc.path, { maturity: key === 'none' ? null : key }, revision), '已更新文件成熟度。');
     }}>{maturityKeys.map(key => <option key={key} value={key}>{maturityLabels[key]}</option>)}</select></label>
-    <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}><ArrowRightLeft size={15} aria-hidden="true" />改以這份為準</Button>
-    {choices && <ReplacementPicker doc={doc} docs={choices} close={() => setChoices(null)} select={path => {
-      setChoices(null);
-      void write(revision => api.patchDoc(doc.path, { replaced_by: path }, revision), path ? '已連到新版文件。' : '已取消取代關係。');
-    }} />}
+    {doc.pending_replaced_by ? <aside className="doc-suggestion" aria-label="新版位置待確認">
+      <strong>新版位置待確認</strong>
+      <p>在原來的位置找不到新版：<code>{doc.pending_replaced_by}</code></p>
+      <p>確認之前，這份文件不會列入「目前可採用」。</p>
+      <div className="doc-suggestion-footer"><div>
+        <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}>選擇新版位置</Button>
+        <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => setReplacement(null)}>不再指向新版</Button>
+      </div></div>
+    </aside> : <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}><ArrowRightLeft size={15} aria-hidden="true" />改以這份為準</Button>}
+    {choices && <ReplacementPicker doc={doc} docs={choices} close={() => setChoices(null)} select={setReplacement} />}
     {suggestion && <section className="doc-suggestion" aria-label="待確認建議"><div className="doc-suggestion-title"><b>待確認建議</b>
       {suggestion.needs_vision && <span>需看圖</span>}</div>
       {suggestion.category && <p>建議類別：<strong>{proposed ?? suggestion.category}</strong>{taxonomy && !proposed && <span className="doc-warning">（類別已移除）</span>}</p>}

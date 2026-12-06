@@ -38,7 +38,7 @@ fn setup() -> (tempfile::TempDir, CatalogStore) {
 }
 
 #[test]
-fn doc_replacement_is_undoable_survives_edits_and_clears_if_either_file_disappears() {
+fn doc_replacement_survives_edits_and_missing_files_until_resolved() {
     for removed in ["old.md", "new.md"] {
         let (dir, store) = setup();
         let root = dir.path();
@@ -76,11 +76,78 @@ fn doc_replacement_is_undoable_survives_edits_and_clears_if_either_file_disappea
         let remaining = scan(root);
         store.reconcile(&remaining, Some(&edited.repo)).unwrap();
         let (_, c) = store.read().unwrap();
-        assert!(c.docs[old].replaced_by.is_none());
+        assert_eq!(c.docs[old].replaced_by.as_deref(), Some("new.md"));
         if removed == old {
             assert!(remaining.doc_detail(&c, "", "new.md").unwrap().replaces.is_empty());
+        } else {
+            let pending = || {
+                let (_, c) = store.read().unwrap();
+                let detail = remaining.doc_detail(&c, "", old).unwrap();
+                assert_eq!(detail.classification.pending_replaced_by, Some("new.md"));
+                assert!(detail.classification.replaced_by.is_none());
+                let shelves = serde_json::to_value(remaining.doc_shelves(&c)).unwrap();
+                assert_eq!(shelves["current"], json!([]));
+                let list = serde_json::to_value(remaining.doc_summaries(&c)).unwrap();
+                assert_eq!(list[0]["pending_replaced_by"], "new.md");
+            };
+            pending();
+            patch(old, json!({"replaced_by":null})).unwrap();
+            let (_, c) = store.read().unwrap();
+            let shelves = serde_json::to_value(remaining.doc_shelves(&c)).unwrap();
+            assert_eq!(shelves["current"][0]["path"], old);
+            store.undo(|_| Ok(())).unwrap();
+            pending();
+            fs::write(root.join("replacement.md"), "# Replacement").unwrap();
+            let restored = scan(root);
+            let patch = serde_json::from_value(json!({"replaced_by":"replacement.md"})).unwrap();
+            store.patch(None, |c| c.patch_doc(&restored.repo, old, &patch).map(|e| e.map(|_| ()))).unwrap();
+            let (_, c) = store.read().unwrap();
+            assert_eq!(restored.doc_detail(&c, "", old).unwrap().classification.replaced_by.unwrap().path, "replacement.md");
+            store.undo(|_| Ok(())).unwrap();
+            pending();
         }
     }
+}
+
+#[test]
+fn renamed_document_remains_the_only_adoptable_version() {
+    let (dir, store) = setup();
+    let root = dir.path();
+    fs::write(root.join("old.md"), "# Old").unwrap();
+    fs::write(root.join("current.md"), "# Current").unwrap();
+    let first = scan(root);
+    for (path, fields) in [
+        ("current.md", json!({"maturity":"settled"})),
+        ("old.md", json!({"maturity":"settled","replaced_by":"current.md"})),
+    ] {
+        let patch = serde_json::from_value(fields).unwrap();
+        store.patch(None, |c| c.patch_doc(&first.repo, path, &patch).map(|e| e.map(|_| ()))).unwrap();
+    }
+    let assert_current = |index: &Index, path: &str| {
+        let (_, c) = store.read().unwrap();
+        let shelves = serde_json::to_value(index.doc_shelves(&c)).unwrap();
+        assert_eq!(shelves["current"], json!([{"path":path,"title":"Current"}]));
+        let list = serde_json::to_value(index.doc_summaries(&c)).unwrap();
+        let adopted: Vec<_> = list.as_array().unwrap().iter()
+            .filter(|d| d["maturity"] == "settled" && d["replaced_by"].is_null() && d["pending_replaced_by"].is_null())
+            .map(|d| &d["path"]).collect();
+        assert_eq!(adopted, [&json!(path)]);
+    };
+    assert_current(&first, "current.md");
+    fs::rename(root.join("current.md"), root.join("renamed.md")).unwrap();
+    let renamed = scan(root);
+    assert_eq!(store.reconcile(&renamed, Some(&first.repo)).unwrap(), 1);
+    assert_current(&renamed, "renamed.md");
+    fs::create_dir(root.join("folder")).unwrap();
+    for path in ["old.md", "renamed.md"] {
+        fs::rename(root.join(path), root.join("folder").join(path)).unwrap();
+    }
+    let moved = scan(root);
+    assert_eq!(store.reconcile(&moved, Some(&renamed.repo)).unwrap(), 2);
+    assert_current(&moved, "folder/renamed.md");
+    let (_, c) = store.read().unwrap();
+    assert_eq!(c.docs["folder/old.md"].replaced_by.as_deref(), Some("folder/renamed.md"));
+    assert_eq!(moved.doc_detail(&c, "", "folder/renamed.md").unwrap().replaces[0].path, "folder/old.md");
 }
 
 fn claim_docs(i: &Index, c: &CatalogFile) -> Value {
