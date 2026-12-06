@@ -27,7 +27,7 @@ pub(crate) struct ServeArgs {
     pub read_only: bool,
     #[arg(long)]
     pub no_open: bool,
-    #[arg(long, value_name = "COMMAND")]
+    #[arg(long, value_name = "PLUGIN_ID", help = "使用已在本專案啟用的判讀外掛；省略時自動選擇，不接受命令或路徑")]
     pub judge: Option<String>,
 }
 #[derive(Subcommand)]

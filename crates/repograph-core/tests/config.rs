@@ -21,11 +21,11 @@ fn project_and_pack_cannot_register_executable_tools() {
     let declaration = "[tools.local]\npath='/not-an-allowed-program'";
     put(root, "repograph.toml", declaration);
     let error = Settings::load(root, None).unwrap_err();
-    assert!(format!("{error:#}").contains("cannot register executable"));
+    assert!(format!("{error:#}").contains("不能登記程式"));
     put(root, "packs/local.toml", &pack("local", declaration));
     put(root, "repograph.toml", "use=['local']");
     let error = Settings::load(root, None).unwrap_err();
-    assert!(format!("{error:#}").contains("cannot register executable"));
+    assert!(format!("{error:#}").contains("不能登記程式"));
 }
 
 #[test]

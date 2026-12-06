@@ -7,6 +7,7 @@ import { nodes } from './files';
 import { scan } from './hygieneData';
 import { catalogVersion, revision } from './revision';
 import { readOnlyFlag, scenario } from './scenario';
+import { judgeIds } from './plugins';
 
 const { project } = base;
 const scanMs = 1000;
@@ -64,7 +65,7 @@ export function meta(signal?: AbortSignal): Meta {
   const root = nodes.get('')!;
   return {
     ...paths, ...configuredMeta, version: '0.1.0', repo_name: project.name, project_name: project.name, read_only: readOnly,
-    config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: true,
+    config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: judgeIds().length > 0,
     catalog_version: catalogVersion(), catalog_revision: revision(),
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
       bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, completed_at: completedAt, error: null },

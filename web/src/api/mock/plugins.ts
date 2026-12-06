@@ -1,0 +1,96 @@
+import type { PluginDetail, PluginList, PluginPoint } from '@contract';
+import { configuredMeta } from '../../../mock/snapshot/taxonomy';
+import { RequestError } from '../client';
+import type { Client } from '../client';
+import { readOnly, requireWritable } from './jobs';
+import { scenario } from './scenario';
+
+function fixture(id: string, name: string, description: string, point: PluginPoint): PluginDetail {
+  return { id, name, description, source: 'package', author: '範例工作室', author_verified: false, source_url: null, version: '1.0',
+    extensions: [{ point, version: 1 }], permissions: [], enabled: false, recommended: false, revision: `${id}-1`, previous_version: null, last_result: null };
+}
+const judge = fixture('asset-judge', '素材判讀', '依模型順序看縮圖，提出適合的類別。', 'judge');
+judge.permissions = [
+  { kind: 'read', target: '縮圖與類別說明', purpose: '比對圖片內容與分類用途。' },
+  { kind: 'network', target: 'models.example.org', purpose: '把縮圖交給你選的模型。' },
+  { kind: 'cost', target: '模型使用費', purpose: '選到付費模型時按次計費。' },
+];
+const panel = fixture('file-notes', '檔案筆記', '在檔案頁整理閱讀筆記。', 'panel');
+const preview = fixture('image-preview', '圖片預覽', '提供選取圖片的預覽。', 'previewer');
+const samples = new Map([judge, panel, preview].map(p => [`/demo/plugins/${p.id}`, p]));
+samples.set('/demo/plugins/asset-judge-v2', { ...judge, version: '2.0' });
+const installed = new Map<string, PluginDetail>();
+const previous = new Map<string, PluginDetail>();
+const controllers = new Map<string, AbortController>();
+const recommended = scenario === 'plugins' ? [judge.id, preview.id] : [];
+if (scenario === 'plugins' || scenario === 'models') installed.set(judge.id, { ...judge, enabled: true, recommended: recommended.includes(judge.id) });
+if (scenario === 'plugins') installed.set(panel.id, { ...panel });
+
+const conflict = (message: string): never => { throw new RequestError(409, 'conflict', message); };
+function installedPlugin(id: string) {
+  const plugin = installed.get(id);
+  if (!plugin) throw new RequestError(404, 'not_found', '這台電腦沒有安裝這個外掛。');
+  return plugin;
+}
+function checked(id: string, revision: string) {
+  const plugin = installedPlugin(id);
+  if (plugin.revision !== revision) conflict('外掛版本已變更，請重新查看用途與權限。');
+  return plugin;
+}
+function cancel(id: string) { controllers.get(id)?.abort(); controllers.delete(id); }
+export function judgeIds() { return [...installed.values()].filter(p => p.enabled && p.extensions.some(e => e.point === 'judge')).map(p => p.id).sort(); }
+export function requireJudge(id: string) {
+  const p = installedPlugin(id);
+  if (!p.enabled) conflict('這個外掛尚未在本專案啟用。');
+  if (!p.extensions.some(e => e.point === 'judge')) throw new RequestError(400, 'bad_request', '這個外掛沒有提供判讀功能。');
+  return p;
+}
+export function judgeSignal(id: string) {
+  requireJudge(id);
+  let controller = controllers.get(id);
+  if (!controller) { controller = new AbortController(); controllers.set(id, controller); }
+  return controller.signal;
+}
+export function notePluginResult(id: string, message: string) {
+  installedPlugin(id).last_result = { at: new Date().toISOString(), ok: true, message, fix: null };
+}
+export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin'> = {
+  plugins: async (signal): Promise<PluginList> => {
+    signal?.throwIfAborted();
+    return { installed: structuredClone([...installed.values()].sort((a, b) => a.id.localeCompare(b.id))), recommended_missing: recommended.filter(id => !installed.has(id)),
+      packs: configuredMeta.packs.map(p => ({ ...p, enabled: true })), read_only: readOnly, warning: null };
+  },
+  plugin: async (id, signal) => { signal?.throwIfAborted(); return structuredClone(installedPlugin(id)); },
+  installPlugin: async ({ path }) => {
+    requireWritable();
+    const sample = samples.get(path);
+    if (!sample) throw new RequestError(400, 'bad_request', '範例模式不會讀取電腦資料夾。可用 /demo/plugins/image-preview 體驗安裝。');
+    const prior = installed.get(sample.id);
+    if (prior) previous.set(sample.id, prior);
+    const next = { ...structuredClone(sample), recommended: recommended.includes(sample.id), enabled: prior?.enabled ?? false,
+      revision: crypto.randomUUID(), previous_version: prior?.version ?? null };
+    installed.set(sample.id, next); cancel(sample.id);
+    return structuredClone(next);
+  },
+  enablePlugin: async (id, { enabled, revision }) => {
+    requireWritable();
+    const p = checked(id, revision);
+    p.enabled = enabled;
+    if (!enabled) cancel(id);
+    return structuredClone(p);
+  },
+  removePlugin: async id => {
+    requireWritable(); installedPlugin(id);
+    installed.delete(id); previous.delete(id); cancel(id);
+    return { id };
+  },
+  rollbackPlugin: async (id, { revision }) => {
+    requireWritable();
+    const current = checked(id, revision);
+    const prior = previous.get(id) ?? conflict('沒有可還原的上一版。');
+    previous.set(id, current);
+    const restored = { ...prior, enabled: current.enabled, previous_version: current.version, last_result: null };
+    installed.set(id, restored); cancel(id);
+    return structuredClone(restored);
+  },
+};

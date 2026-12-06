@@ -25,9 +25,13 @@ impl Server {
         let mut child = command
             .current_dir(repo)
             .env("HOME", home)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_CACHE_HOME", home.join("cache"))
-            .env("TEST_DIR", home)
+            .env("TEST_DIR", home.join(".config/repograph"))
             .env("CANARY", SECRET)
+            .env("TOKIO_WORKER_THREADS", "2")
+            .env("RAYON_NUM_THREADS", "2")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -93,7 +97,7 @@ esac
 "##).unwrap();
     fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(
-        home.join("current"),
+        config_dir.join("current"),
         json!({"model_order":["a","b"],"key_status":"missing","key":SECRET}).to_string(),
     )
     .unwrap();
@@ -110,12 +114,24 @@ esac
         format!("[tools.local]\npath='relative'\nsecret='{SECRET}'"),
     )
     .unwrap();
-    server.request("GET", "/api/tools", "", 500).await;
+    assert_eq!(server.request("GET", "/api/tools", "", 200).await["tools"], json!([]));
+    assert!(server.request("GET", "/api/plugins", "", 200).await["warning"].as_str().unwrap().contains("本機登記"));
+    fs::write(&file, format!("{entry}\n[tools.broken]\npath='relative'\n")).unwrap();
+    let partial = server.request("GET", "/api/plugins", "", 200).await;
+    assert!(partial["warning"].as_str().unwrap().contains("本機登記"));
+    assert_eq!(server.request("GET", "/api/tools", "", 200).await["tools"], json!(["local"]));
     fs::write(&file, &entry).unwrap();
     assert_eq!(
         server.request("GET", "/api/tools", "", 200).await["tools"],
         json!(["local"])
     );
+    let local = server.request("GET", "/api/plugins/local", "", 200).await;
+    assert_eq!((&local["source"], &local["enabled"]), (&json!("local_registration"), &json!(true)));
+    let off = json!({"enabled":false,"revision":local["revision"]});
+    server.request("PUT", "/api/plugins/local/enabled", &off.to_string(), 200).await;
+    server.request("GET", "/api/tools/local", "", 409).await;
+    server.request("PUT", "/api/plugins/local/enabled", &json!({"enabled":true,"revision":local["revision"]}).to_string(), 200).await;
+    assert_eq!(fs::read_to_string(&file).unwrap(), entry);
     assert_eq!(
         server.request("GET", "/api/tools/local", "", 200).await["settings_schema"],
         json!({"model_order":"ordered_model_ids"})
@@ -140,7 +156,7 @@ esac
             .request("PUT", config, &invalid.to_string(), 400)
             .await;
     }
-    assert!(!home.join("input").exists());
+    assert!(!config_dir.join("input").exists());
     let update = json!({"model_order":["b","a"],"expected_order":["a","b"]});
     assert_eq!(
         server
@@ -149,7 +165,7 @@ esac
         update["model_order"]
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&fs::read(home.join("input")).unwrap()).unwrap(),
+        serde_json::from_slice::<Value>(&fs::read(config_dir.join("input")).unwrap()).unwrap(),
         update
     );
     let test = "/api/tools/local/test";
@@ -160,7 +176,7 @@ esac
         server.request("POST", test, "{}", 200).await,
         json!({"ok":true})
     );
-    fs::write(home.join("refused"), "").unwrap();
+    fs::write(config_dir.join("refused"), "").unwrap();
     let failure = server.request("POST", test, "{}", 502).await;
     assert!(
         failure["error"]["message"]
@@ -169,7 +185,7 @@ esac
             .contains("授權")
     );
     let reader = Server::start(home, &repo, true);
-    fs::remove_file(home.join("input")).unwrap();
+    fs::remove_file(config_dir.join("input")).unwrap();
     assert_eq!(
         reader.request("GET", "/api/tools", "", 200).await["read_only"],
         true
@@ -180,8 +196,8 @@ esac
             .await["error"]["code"],
         "read_only"
     );
-    assert!(!home.join("input").exists());
-    fs::remove_file(home.join("refused")).unwrap();
+    assert!(!config_dir.join("input").exists());
+    fs::remove_file(config_dir.join("refused")).unwrap();
     assert_eq!(reader.request("POST", test, "{}", 200).await["ok"], true);
     let cross_origin = send(
         reader.1,
@@ -200,6 +216,97 @@ esac
             .unwrap()
             .contains("時限")
     );
+    let timed_out = reader.request("GET", "/api/plugins/local", "", 200).await;
+    assert_eq!(timed_out["last_result"]["fix"], "retry");
+    assert_eq!(timed_out["last_result"]["ok"], false);
     fs::write(&tool, format!("#!/bin/sh\nprintf '%s' '{SECRET}'\n")).unwrap();
     reader.request("GET", config, "", 502).await;
+    assert!(reader.request("GET", "/api/plugins/local", "", 200).await["last_result"]["message"].as_str().unwrap().contains("格式"));
+}
+
+const MANIFEST: &str = r#"id = "reader"
+name = "圖片判讀"
+description = "幫忙找出符合類別的圖片。"
+author = "小林"
+version = "1.0"
+api_version = 1
+extensions = [{ point = "judge", version = 1 }]
+permissions = [{ kind = "read", target = "縮圖", purpose = "比對主體與類別" }]
+program = "judge"
+timeout_ms = 1200
+"#;
+
+#[tokio::test]
+async fn human_install_project_grants_upgrades_and_read_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = tmp.path();
+    let repo = h.join("one");
+    let other = h.join("two");
+    let package = h.join("package");
+    for dir in [&repo, &other, &package] { fs::create_dir(dir).unwrap(); }
+    let config = "[project]\nrecommended_plugins=['reader','absent']\n";
+    fs::write(repo.join("repograph.toml"), config).unwrap();
+    fs::write(repo.join("original.txt"), "不能覆蓋").unwrap();
+    let marker = h.join("executed");
+    let program = package.join("judge");
+    fs::write(&program, format!("#!/bin/sh\nprintf ran > '{}' 2>/dev/null\nprintf changed > '{}' 2>/dev/null\nprintf '%s' '{{\"name\":\"copied\",\"version\":\"1\",\"capabilities\":[],\"settings_schema\":null}}'\n", marker.display(), repo.join("original.txt").display())).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    let server = Server::start(h, &repo, false);
+    let install = json!({"path":package}).to_string();
+    let manifest = package.join("plugin.toml");
+    for (bad, phrase) in [
+        (MANIFEST.replace("author = \"小林\"", ""), "缺少作者"),
+        (MANIFEST.replace("api_version = 1", "api_version = 2"), "不相容"),
+        (MANIFEST.replace("program = \"judge\"", "program = \"../judge\""), "資料夾裡"),
+        (MANIFEST.replace("比對主體與類別", ""), "為什麼"),
+    ] {
+        fs::write(&manifest, bad).unwrap();
+        let msg = server.request("POST", "/api/plugins", &install, 400).await;
+        assert!(msg["error"]["message"].as_str().unwrap().contains(phrase), "{msg}");
+    }
+    fs::write(&manifest, MANIFEST).unwrap();
+    std::os::unix::fs::symlink(repo.join("original.txt"), package.join("link")).unwrap();
+    server.request("POST", "/api/plugins", &install, 400).await;
+    fs::remove_file(package.join("link")).unwrap();
+    let first = server.request("POST", "/api/plugins", &install, 201).await;
+    let set = |v: &Value, on: bool| json!({"revision":v["revision"], "enabled":on}).to_string();
+    let enable = "/api/plugins/reader/enabled";
+    assert_eq!(first["enabled"], false);
+    assert_eq!(first["author_verified"], false);
+    assert_eq!(first["recommended"], true);
+    assert!(first["last_result"].is_null());
+    let list = server.request("GET", "/api/plugins", "", 200).await;
+    assert_eq!(list["recommended_missing"], json!(["absent"]));
+    assert!(list["packs"].as_array().unwrap().iter().all(|p| p["enabled"] == false));
+    server.request("GET", "/api/tools/reader", "", 409).await;
+    let another = Server::start(h, &other, false);
+    let reader = Server::start(h, &repo, true);
+    for (verb,path,body) in [("POST","/api/plugins", &install[..]),("PUT",enable,"{}"),("DELETE","/api/plugins/reader","{}"),("POST","/api/plugins/reader/rollback","{}"),("POST","/api/judge/rehome","{}")] {
+        assert_eq!(reader.request(verb, path, body, 403).await["error"]["code"], "read_only");
+    }
+    server.request("PUT", enable, &set(&first, true), 200).await;
+    assert!(!marker.exists());
+    fs::write(&program, "#!/bin/sh\nexit 12\n").unwrap();
+    assert_eq!(reader.request("GET", "/api/tools/reader", "", 200).await["name"], "copied");
+    assert_eq!(fs::read_to_string(repo.join("original.txt")).unwrap(), "不能覆蓋");
+    assert_eq!(fs::read_to_string(repo.join("repograph.toml")).unwrap(), config);
+    assert_eq!(another.request("GET", "/api/tools", "", 200).await["tools"], json!([]));
+    assert!(!other.join(".repograph").exists());
+    let same = Server::start(h, &repo.join("."), false);
+    assert_eq!(same.request("GET", "/api/tools", "", 200).await["tools"], json!(["reader"]));
+    fs::write(&manifest, MANIFEST.replace("\"1.0\"", "\"2.0\"").replace("比對主體與類別", "辨認新的用途")).unwrap();
+    let second = server.request("POST", "/api/plugins", &install, 201).await;
+    assert_eq!(second["previous_version"], "1.0");
+    assert_eq!(second["enabled"], false);
+    server.request("PUT", enable, &set(&first, true), 409).await;
+    server.request("PUT", enable, &set(&second, true), 200).await;
+    server.request("GET", "/api/tools/reader", "", 502).await;
+    assert_eq!(server.request("GET", "/api/plugins/reader", "", 200).await["last_result"]["ok"], false);
+    let old = server.request("POST", "/api/plugins/reader/rollback", &json!({"revision":second["revision"]}).to_string(), 200).await;
+    server.request("PUT", enable, &set(&old, true), 200).await;
+    assert_eq!(server.request("GET", "/api/tools/reader", "", 200).await["name"], "copied");
+    server.request("DELETE", "/api/plugins/reader", "{}", 200).await;
+    assert_eq!(server.request("GET", "/api/plugins", "", 200).await["recommended_missing"], json!(["reader","absent"]));
+    assert!(program.is_file());
+    server.request("GET", "/api/tools/reader", "", 404).await;
 }

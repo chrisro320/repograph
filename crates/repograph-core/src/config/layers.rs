@@ -98,7 +98,7 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
         !["tools", "judge", "command"]
             .iter()
             .any(|key| table.contains_key(*key)),
-        "project configs and packs cannot register executable tools; use ~/.config/repograph/tools.toml"
+        "專案與規則包只能推薦外掛，不能登記程式；請由使用者在設定安裝。"
     );
     check_glob_budget(&table)?;
     let text = toml::to_string(&table)?;
@@ -154,7 +154,8 @@ pub(super) fn load(files: &Files, path: &Path, text: &str) -> Result<(Config, Ve
                     );
                 }
             }
-            let header: packs::Header = header_value.try_into().context("pack")?;
+            let mut header: packs::Header = header_value.try_into().context("pack")?;
+            header.info.builtin = matches!(text, std::borrow::Cow::Borrowed(_));
             ensure!(header.info.name == name, "pack.name must match {name:?}");
             Ok((layer(t, &p)?, header.info))
         };

@@ -5,7 +5,7 @@ mod load;
 mod packs;
 mod schema;
 mod validate;
-pub use packs::suggested_packs;
+pub use packs::{builtin_packs, suggested_packs};
 pub use schema::*;
 mod zones;
 use crate::{api::*, paths::below};
@@ -23,6 +23,7 @@ pub struct Project {
     pub name: String,
     pub description: String,
     pub key_docs: Vec<String>,
+    pub recommended_plugins: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

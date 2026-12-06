@@ -9,7 +9,7 @@ use crate::{
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Deserialize)]
 pub struct RehomeInput {
@@ -18,29 +18,28 @@ pub struct RehomeInput {
     #[serde(default)]
     note: String,
 }
-#[derive(Serialize)]
-pub struct RehomeOrder<'a> {
-    pub target: &'a Node,
-    note: &'a str,
-    pub items: Vec<OrderItem<'a>>,
+pub struct RehomeOrder {
+    pub target: Node,
+    pub note: String,
+    pub items: Vec<OrderItem>,
 }
 #[derive(Serialize)]
-pub struct OrderItem<'a> {
-    path: &'a str,
-    sha256: ContentHash,
-    current: Option<Current<'a>>,
+pub struct OrderItem {
+    pub path: Arc<str>,
+    pub sha256: ContentHash,
+    current: Option<Current>,
 }
 #[derive(Serialize)]
-struct Current<'a> {
-    id: &'a str,
-    label: &'a str,
+struct Current {
+    id: String,
+    label: String,
 }
 
-pub fn order<'a>(
-    index: &'a Index,
-    c: &'a CatalogFile,
-    input: &'a RehomeInput,
-) -> Result<RehomeOrder<'a>> {
+pub fn order(
+    index: &Index,
+    c: &CatalogFile,
+    input: &RehomeInput,
+) -> Result<RehomeOrder> {
     let nodes: HashMap<_, _> = index
         .repo
         .settings
@@ -75,25 +74,26 @@ pub fn order<'a>(
                 return None;
             }
             let id = index.classification(c, f, Scope::Assets, None).category;
+            if id == Some(target.id.as_str()) { return None; }
             input
                 .sources
                 .iter()
                 .any(|s| id.map_or(s == "_none", |id| below(id, s)))
                 .then(|| {
                     Ok(OrderItem {
-                        path: &f.path,
+                        path: f.path.clone(),
                         sha256: index.repo.live_hash(&f.path)?,
                         current: id.map(|id| Current {
-                            id,
-                            label: nodes.get(id).map_or(id, |n| n.label.as_str()),
+                            id: id.into(),
+                            label: nodes.get(id).map_or(id, |n| n.label.as_str()).into(),
                         }),
                     })
                 })
         })
         .collect::<Result<_>>()?;
     Ok(RehomeOrder {
-        target,
-        note: &input.note,
+        target: target.clone(),
+        note: input.note.clone(),
         items,
     })
 }

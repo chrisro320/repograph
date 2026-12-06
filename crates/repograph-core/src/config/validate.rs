@@ -28,6 +28,7 @@ fn component(s: &str) -> bool {
 }
 impl Config {
     pub(super) fn validate_layer(&self) -> Result<()> {
+        ensure!(self.project.recommended_plugins.iter().all(|id| crate::plugins::valid_id(id)), "專案只能推薦外掛識別碼，不能填入路徑或命令。");
         ids("zones", self.zones.keys().map(String::as_str), false)?;
         ensure!(
             !self.zones.contains_key("_unzoned"),

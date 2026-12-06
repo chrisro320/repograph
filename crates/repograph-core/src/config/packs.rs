@@ -17,6 +17,13 @@ pub(super) struct Header {
     #[serde(default)]
     pub detect: Vec<String>,
 }
+pub fn builtin_packs() -> &'static [PackInfo] {
+    #[derive(Deserialize)]
+    struct Pack { pack: Header }
+    static PACKS: std::sync::LazyLock<Vec<PackInfo>> = std::sync::LazyLock::new(|| BUILTINS.iter()
+        .map(|(_, text)| toml::from_str::<Pack>(text).expect("embedded pack").pack.info).collect());
+    &PACKS
+}
 pub(super) fn open(files: &Files, id: &str) -> Result<(PathBuf, Cow<'static, str>)> {
     ensure!(slug(id), "use: invalid pack name {id:?}");
     let filename = format!("{id}.toml");

@@ -108,6 +108,8 @@ export function createApiState(transport: Client) {
     gitLog: ([query], signal) => transport.gitLog(query, signal),
     gitCommit: ([sha], signal) => transport.gitCommit(sha, signal),
     gitDiff: ([path, rev], signal) => transport.gitDiff(path, rev, signal),
+    plugins: (_, signal) => transport.plugins(signal),
+    plugin: ([id], signal) => transport.plugin(id, signal),
     judgeTools: (_, signal) => transport.judgeTools(signal),
     judgeTool: ([id], signal) => transport.judgeTool(id, signal),
     judgeModels: ([id], signal) => transport.judgeModels(id, signal),
@@ -117,7 +119,7 @@ export function createApiState(transport: Client) {
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
       name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
-      name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
+      name === 'plugins' || name === 'plugin' || name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
       staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity };
   }
@@ -221,10 +223,19 @@ export function createApiState(transport: Client) {
     };
   }
 
+  function pluginWrite<A extends unknown[], T>(operation: (...args: A) => Promise<T>) {
+    return async (...args: A) => {
+      const result = await operation(...args);
+      await cache.invalidateQueries({ predicate: query => ['plugins', 'plugin', 'judgeTools', 'judgeTool', 'judgeConfig', 'judgeModels'].includes(String(query.queryKey[0])) });
+      scan.refresh();
+      return result;
+    };
+  }
+
   return {
     scan,
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
-    loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: Infinity }),
+    loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: name === 'plugins' ? 0 : Infinity }),
     review: (path: string) => new QueryObserver(cache, reviewOptions(path)),
     loadReview: (path: string) => cache.fetchQuery({ ...reviewOptions(path), staleTime: Infinity }),
     assetPage: (query: AssetQuery, address: PageAddress = {}) => new QueryObserver(cache, assetPageOptions(query, address)),
@@ -241,6 +252,9 @@ export function createApiState(transport: Client) {
         .flatMap(([, page]) => page?.generation === generation && page.items.length ? [page] : []),
     api: {
       planned,
+      plugins: transport.plugins, plugin: transport.plugin,
+      installPlugin: pluginWrite(transport.installPlugin), removePlugin: pluginWrite(transport.removePlugin),
+      enablePlugin: pluginWrite(transport.enablePlugin), rollbackPlugin: pluginWrite(transport.rollbackPlugin),
       collectAssetPaths: async (query: AssetQuery, signal: AbortSignal) =>
         (await collectAssets(query, signal, item => item.path)).items,
       collectAssetSuggestions: (query: AssetQuery, signal: AbortSignal) =>

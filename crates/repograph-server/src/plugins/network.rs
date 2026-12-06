@@ -1,0 +1,103 @@
+use std::{io, net::{IpAddr, Ipv4Addr, SocketAddr}, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use tokio::{io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, copy_bidirectional}, net::{TcpStream, UnixListener, UnixStream, lookup_host}, task::{JoinHandle, JoinSet}, time::timeout};
+
+fn public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let [a, b, c, _] = v.octets();
+            !v.is_private() && !v.is_loopback() && !v.is_link_local() && !v.is_documentation()
+                && a != 0 && a < 224 && !(a == 100 && (64..128).contains(&b))
+                && !(a == 198 && matches!(b, 18 | 19)) && !(a == 192 && (b == 0 || (b == 88 && c == 99)))
+        }
+        IpAddr::V6(v) => {
+            let [a,b,..] = v.segments();
+            a & 0xe000 == 0x2000 && a != 0x2002 && !(a == 0x2001 && (b < 0x200 || b == 0xdb8))
+        }
+    }
+}
+fn destination<'a>(header: &'a [u8], domains: &[String]) -> Option<&'a str> {
+    let mut fields = std::str::from_utf8(header).ok()?.split("\r\n").next()?.split(' ');
+    if fields.next()? != "CONNECT" { return None; }
+    let host = fields.next()?.strip_suffix(":443")?;
+    if !matches!(fields.next()?, "HTTP/1.1" | "HTTP/1.0") || fields.next().is_some() || !domains.iter().any(|d| d.eq_ignore_ascii_case(host)) { return None; }
+    Some(host)
+}
+async fn tunnel(mut source: UnixStream, domains: &[String]) -> io::Result<()> {
+    let mut header = Vec::new();
+    let mut input = BufReader::new(&mut source);
+    while header.len() < 8192 {
+        let remaining = (8192 - header.len()) as u64;
+        if (&mut input).take(remaining).read_until(b'\n', &mut header).await? == 0 { return Ok(()); }
+        if header.ends_with(b"\r\n\r\n") { break; }
+    }
+    let host = header.ends_with(b"\r\n\r\n").then(|| destination(&header, domains)).flatten();
+    let mut remote = None;
+    if let Some(host) = host {
+        for addr in lookup_host((host, 443)).await?.filter(|a| public(a.ip())) {
+            if let Ok(stream) = TcpStream::connect(addr).await { remote = Some(stream); break; }
+        }
+    }
+    let Some(mut remote) = remote else { source.write_all(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n").await?; return Ok(()); };
+    remote.write_all(input.buffer()).await?;
+    source.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+    copy_bidirectional(&mut source, &mut remote).await?;
+    Ok(())
+}
+
+pub(super) struct Broker { dir: tempfile::TempDir, task: JoinHandle<()> }
+impl Broker {
+    pub fn open(domains: Arc<[String]>, limit: Duration) -> io::Result<Self> {
+        let dir = tempfile::tempdir()?;
+        let listener = UnixListener::bind(dir.path().join("connect"))?;
+        let task = tokio::spawn(async move {
+            let mut active = JoinSet::new();
+            loop {
+                tokio::select! {
+                    Some(_) = active.join_next(), if !active.is_empty() => (),
+                    result = listener.accept(), if active.len() < 16 => {
+                        let Ok((source, _)) = result else { break };
+                        let domains = domains.clone();
+                        active.spawn(async move { let _ = timeout(limit, tunnel(source, &domains)).await; });
+                    }
+                }
+            }
+        });
+        Ok(Self { dir, task })
+    }
+    pub fn socket(&self) -> PathBuf { self.dir.path().join("connect") }
+}
+impl Drop for Broker { fn drop(&mut self) { self.task.abort(); } }
+
+pub async fn run_bridge(executable: &Path, args: impl Iterator<Item = std::ffi::OsString>) -> io::Result<std::process::ExitCode> {
+    let endpoint = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await?;
+    let proxy = format!("http://{}", endpoint.local_addr()?);
+    let mut child = tokio::process::Command::new(executable).args(args).env("HTTPS_PROXY", &proxy).env("https_proxy", &proxy).env("NODE_USE_ENV_PROXY", "1").kill_on_drop(true).spawn()?;
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            status = child.wait() => return Ok(std::process::ExitCode::from(status?.code().unwrap_or(1) as u8)),
+            Some(_) = connections.join_next(), if !connections.is_empty() => (),
+            accepted = endpoint.accept(), if connections.len() < 16 => {
+                let (mut client, _) = accepted?;
+                connections.spawn(async move {
+                    if let Ok(mut broker) = UnixStream::connect("/run/repograph-connect").await { let _ = copy_bidirectional(&mut client, &mut broker).await; }
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv6Addr;
+    #[test]
+    fn only_declared_public_tls_destinations_are_reachable() {
+        let domains = [String::from("models.example.org")];
+        assert_eq!(destination(b"CONNECT models.example.org:443 HTTP/1.1\r\n\r\n", &domains), Some("models.example.org"));
+        for header in ["CONNECT other.example.org:443 HTTP/1.1", "CONNECT models.example.org:7878 HTTP/1.1", "GET /api/plugins HTTP/1.1"] { assert!(destination(header.as_bytes(), &domains).is_none()); }
+        for address in ["127.0.0.1", "10.1.2.3", "169.254.1.1", "::1", "::ffff:127.0.0.1", "fe80::1", "fc00::1", "2002:7f00:1::"] { assert!(!public(address.parse().unwrap())); }
+        assert!(public(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1))));
+        assert!(public(IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111))));
+    }
+}

@@ -1,0 +1,84 @@
+pub(crate) mod network;
+mod process;
+mod protocol;
+pub(crate) use process::{Action, Process};
+pub(crate) use protocol::*;
+use crate::error::{Fault, classify};
+use axum::http::StatusCode;
+use repograph_core::plugins::{Program, Registry};
+use serde::{Serialize, de::DeserializeOwned};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::{Arc, Mutex}};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone, Serialize)]
+pub(crate) struct LastResult { ok: bool, at: String, message: String, fix: Option<&'static str> }
+#[derive(Default)]
+struct Activity { cancel: CancellationToken, last: Option<(String, LastResult)> }
+pub(crate) struct Host { pub registry: Registry, pub root: PathBuf, activity: Mutex<BTreeMap<String, Activity>> }
+pub(crate) struct Lease {
+    pub program: Arc<Program>,
+    pub cancel: CancellationToken,
+    host: Arc<Host>,
+    monitor: tokio::task::JoinHandle<()>,
+}
+pub(super) fn stopped() -> Fault { Fault(StatusCode::CONFLICT, "conflict", "外掛已停用或換版，工作已停止。".into()) }
+impl Host {
+    pub fn new(root: &Path) -> anyhow::Result<Self> {
+        Ok(Self { registry: Registry::for_project(root)?, root: root.to_owned(), activity: Default::default() })
+    }
+    pub fn changed(&self, id: &str) {
+        if let Some(state) = self.activity.lock().expect("plugin activity").get_mut(id) { std::mem::take(&mut state.cancel).cancel(); }
+    }
+    pub fn last(&self, id: &str, revision: &str) -> Option<LastResult> {
+        self.activity.lock().expect("plugin activity").get(id)?.last.as_ref().filter(|(r, _)| r == revision).map(|(_, s)| s.clone())
+    }
+    pub async fn lease(self: &Arc<Self>, id: String) -> Result<Lease> {
+        let host = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut activity = host.activity.lock().expect("plugin activity");
+            let program = Arc::new(host.registry.resolve(&id).map_err(classify)?);
+            let cancel = activity.entry(id).or_default().cancel.child_token();
+            drop(activity);
+            let monitor = tokio::spawn(watch_grant(host.clone(), program.clone(), cancel.clone()));
+            Ok(Lease { program, cancel, host, monitor })
+        }).await.map_err(|_| storage())?
+    }
+}
+async fn watch_grant(host: Arc<Host>, program: Arc<Program>, cancel: CancellationToken) {
+    loop {
+        tokio::select! {
+            _ = cancel.cancelled() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => (),
+        }
+        let (host, program) = (host.clone(), program.clone());
+        let allowed = tokio::task::spawn_blocking(move || host.registry.permits(&program)).await;
+        if !matches!(allowed, Ok(Ok(true))) {
+            cancel.cancel();
+            return;
+        }
+    }
+}
+impl Drop for Lease {
+    fn drop(&mut self) { self.monitor.abort(); }
+}
+impl Lease {
+    pub fn record<T>(&self, action: &str, result: &Result<T>) {
+        let mut activity = self.host.activity.lock().expect("plugin activity");
+        if self.cancel.is_cancelled() { return; }
+        let (message, fix) = match result {
+            Ok(_) => (format!("{action}完成。"), None),
+            Err(e) => (e.2.clone(), Some(if e.0 == StatusCode::GATEWAY_TIMEOUT { "retry" } else if e.2.contains("版本") || e.2.contains("啟動") { "reinstall" } else { "settings" })),
+        };
+        activity.entry(self.program.id.clone()).or_default().last = Some((self.program.revision.clone(), LastResult { ok: result.is_ok(), at: chrono::Utc::now().to_rfc3339(), message, fix }));
+    }
+    pub fn start(&self, action: &Action<'_>) -> Result<Process> { Process::start(&self.program, action, &self.host.root, self.cancel.clone()) }
+    pub async fn call<T: DeserializeOwned>(&self, action: Action<'_>, input: &[u8], valid: impl FnOnce(&T) -> bool) -> Result<T> {
+        let result = async {
+            let value = self.start(&action)?.once(input).await?;
+            if !valid(&value) { return Err(malformed()); }
+            Ok(value)
+        }.await;
+        self.record(action.label(), &result);
+        result
+    }
+}

@@ -74,6 +74,7 @@ pub(crate) struct Inner {
     pub(crate) port: u16,
     pub(crate) read_only: bool,
     history: Arc<UndoHistory>,
+    pub(crate) plugins: Arc<crate::plugins::Host>,
     pub(crate) judge: crate::judge::Judge,
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
@@ -144,6 +145,7 @@ impl App {
             .unwrap_or_else(|| root.join(".repograph/catalog.json"));
         Ok(Self(Arc::new(Inner {
             history: Arc::new(UndoHistory::new(&root, settings.path.as_deref())?),
+            plugins: Arc::new(crate::plugins::Host::new(&root)?),
             judge: crate::judge::Judge::new(judge)?,
             taxonomy_gate: Default::default(),
             root,
@@ -464,7 +466,7 @@ impl App {
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "catalog_version":version,"catalog_revision":revision,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
-          "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.enabled(),
+          "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),
           "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )
     }

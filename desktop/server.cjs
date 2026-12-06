@@ -9,7 +9,7 @@ async function startServer(binary, target, cancellation) {
   if (target.config) args.push('--config', target.config);
   if (target.catalog) args.push('--catalog', target.catalog);
   if (target.read_only) args.push('--read-only');
-  if (target.judge) args.push('--judge', target.judge);
+  if (target.judge_plugin) args.push('--judge', target.judge_plugin);
   const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   let diagnostic = '';
   child.on('error', err => { diagnostic = err.message; });

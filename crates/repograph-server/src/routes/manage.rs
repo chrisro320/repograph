@@ -113,13 +113,7 @@ pub(crate) async fn judge(State(app): State<App>) -> Response {
 }
 pub(crate) async fn rehome(State(app): State<App>, b: Bytes) -> Response {
     run(app, move |app, i| {
-        let job = app.0.judge.start(
-            i,
-            &app.catalog(i)?,
-            &body(&b)?,
-            &app.0.cache_dir,
-            app.0.port,
-        )?;
+        let job = app.0.judge.start(app, i, &body(&b)?)?;
         Ok(json_response(StatusCode::ACCEPTED, &job))
     })
     .await

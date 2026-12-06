@@ -163,16 +163,33 @@ category = "building/tower"
 - `POST /api/assets/move` is the one write behind drag-and-drop and 「移到…」: files get a `human` category and their suggestion is cleared; sets get the category, proposed sets are confirmed. `TaxCreateInput.paths/sets` does the same into the new node within the create step.
 - **Undo:** before every HTTP write that changes the catalog or config (except `/api/classify/submit`), the server keeps the previous config text and catalog bytes plus the revision the write produced, last 50 steps in memory. `POST /api/undo` restores the latest step atomically (config + catalog, then reload) only if the current catalog revision and config text still equal what that write produced; otherwise `409 conflict` (nothing is changed). No redo.
 
-### Model re-homing
+### 本機外掛與判讀（第一版）
 
-`repograph serve --judge "<program> [args…]"` names an external command (split on whitespace, never run through a shell). Repograph binds to no model provider; the command does. `POST /api/judge/rehome` writes a work order `RehomeOrder` JSON to `<cache_dir>/judge/<timestamp>.json` and spawns `<program> [args…] --server <base-url> --job <file>`:
+外掛是人從設定選取的資料夾。`plugin.toml` 的欄位與型別見 `PluginManifest`；`id` 是 1–64 個 ASCII 英數、`-` 或 `_`。`description` 與權限 `purpose` 用一般人看得懂的繁體中文。`version` 是作者的版本字串；主程式 `api_version` 和每個入口的 `version` 分別核對。`source_url` 是不含帳密的 HTTP(S) 網址；`program` 是包內可執行檔的相對路徑，不是命令。`permissions` 必填，沒有權限填 `[]`：`read` 說明讀取的資料，`network` 每項列一個網域，`cost` 列可能費用，各附用途。
 
-```json
-{ "target": { "id": "solo", "label": "單體", "note": "…" }, "note": "…",
-  "items": [{ "path": "art/x.png", "sha256": "b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640", "current": { "id": "props/static", "label": "非互動道具" } }] }
-```
+| 入口 | 版本 | 現況 |
+|---|---|---|
+| `judge` | 1 | 判讀模型、模型設定、連線測試與重新歸位 |
+| `previewer` | 1 | 保留：檔案預覽 |
+| `importer` | 1 | 保留：匯入資料 |
+| `panel` | 1 | 保留：檔案頁或審閱台面板 |
+| `file_action` | 1 | 保留：對已選取檔案的操作 |
 
-Items are non-noise raster media in no set whose effective category is in a `sources` subtree (`_none` = null), sorted by path. `current` is `null` for uncategorized items. The optional request note is a work-order hint, not a change to `target.note`. The command submits each suggestion with the item's original `sha256` through `POST /api/classify/submit`. A path in `requeued` was not written: leave it for a fresh judgment and continue with other items. Progress lines `{"done":N,"total":M,"suggested":K}` count only written suggestions; the server keeps the last line in `JudgeJob`. Exit 0 → `done`, otherwise `error` with the last stderr line. The job's process is killed when the server stops.
+只複製可讀的普通檔案；不追蹤連結，不執行安裝腳本。每份包最多 128 MiB、4,096 個項目、64 層，清單最多 64 KiB。`$XDG_DATA_HOME/repograph/plugins`（預設 `~/.local/share/repograph/plugins`）存 `packages/<版本代號>/`、`settings/<id>/` 及 `registry.json`。主程式鎖定後一次替換登記檔，現版與上一版分開；換作者、來源、用途或增加功能與權限，須各專案重新授權。移除只刪已安裝的副本與授權，不碰來源資料夾或使用者設定。所有作者皆未驗證。`[project].recommended_plugins = ["…"]` 只作推薦，不能用它安裝或開啟程式；啟用名單依實際專案根路徑存在本機，不隨專案複製。
+
+`GET /api/plugins` 回 `PluginList`，含內建規則包的實際啟用狀態；`GET /api/plugins/{id}` 回 `PluginDetail`。列表和詳情只讀資料，不啟動外掛。`POST /api/plugins` 接受 `PluginInstallInput`（使用者選的絕對路徑），回 `201 PluginDetail`；新安裝預設全部專案關閉。`PUT /api/plugins/{id}/enabled` 接受 `PluginEnableInput`、`POST /api/plugins/{id}/rollback` 接受 `PluginRevision`，兩者皆回新詳情。`revision` 必須是人剛查看的版本，過期回 `409`；反向設定開關即可復原。停用、換版、`DELETE /api/plugins/{id}`（回 `{id}`）都會撤回正在使用的權限；其他服務執行中的外掛也會檢查授權，儲存建議前再鎖定確認。管理及模型設定寫入均受同源、JSON 與唯讀保護。
+
+舊 `~/.config/repograph/tools.toml` 始終只讀，不必轉換。每筆 `[tools.ID]`（絕對 `path`、選填 `timeout_ms`）視為已安裝且預設啟用，能按專案停用；不能從控制台覆寫或移除這份登記。`source: "local_registration"` 的空權限清單表示原登記沒有揭露，不表示不讀資料或不收費。登記格式錯誤以 `warning` 說明，不擋住其他已安裝外掛。
+
+判讀名單 `GET /api/tools` 只含本專案啟用的判讀外掛。`GET /api/tools/{id}`、`GET …/models`、`GET|PUT …/config`、`POST …/test` 分別呼叫 `describe`、`models`、`config get|set`、`test --image FILE`。沿用 `JudgeTool*` 型別、模型主備順序與 `expected_order`（存檔與復原都檢查）；測試只傳內建圖。程式每次呼叫只收一份 JSON，最多回 1 MiB，預設時限 15 秒，可設 `timeout_ms = 100…120000`。超時、退出失敗、回答不完整會中止該次子程序（`504` 或 `502`）；`last_result` 保留本服務最近一次的結果、時間、原因與處理方式，不傳回原始診斷或金鑰。
+
+Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝的程式只能取得自己的唯讀套件、執行環境、專屬設定，以及該次功能提供的資料；僅 `config set` 可寫專屬設定。重新歸位還須有讀取用途。程式沒有主機網路；有連線用途時，透過 `HTTPS_PROXY`，只准以 `CONNECT` 連到所列網域的公開位址、443 埠，不准連本機或內網。`describe`、`config get` 不開放連線。費用說明不是扣款上限。本機舊登記則沿用原本信任的個人環境與網路（包括本機模型）；主機檔案唯讀，只有儲存設定時開放本機判讀設定目錄，登記檔仍唯讀。
+
+### 重新歸位
+
+CLI 和桌面啟動參數 `--judge ID` 只從已啟用的判讀外掛中選擇，不接受路徑或命令。不指定時，依識別碼排序，在人開始工作時從 `describe.capabilities` 找出第一個支援 `rehome` 者；單純開專案不探測程式。無候選回 `501`，同時只許一份工作（`409`）。`POST /api/judge/rehome` 回 `202 JudgeJob`，`GET /api/judge` 顯示進度及錯誤。
+
+主程式對來源子樹中未成組的點陣圖製作縮圖。一次工作啟動一次 `rehome --image FILE`；每張圖在 stdin 寫一行 `JudgeRehomeItem`，該檔只含本張縮圖。stdout 必須回一行 `JudgeRehomeReply`，收到回答才換圖；各張單獨計時，結束時關閉 stdin。不給專案根路徑、伺服器網址或清冊。`suggest` 的信心須在 0–1 且理由不可空白。工作正常結束後，主程式只將信心 ≥ 0.8、仍未成組且內容指紋未變的項目一次存成待確認建議，不直接改分類；可用 `/api/undo` 一步復原。外掛不能指定其他寫入路徑、執行 Git 或刪除原檔。
 
 ## Units
 
@@ -321,7 +338,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | POST | `/api/assets/move` | `WriteResult<{ moved: number }>` | `MoveInput`; files and sets in one step |
 | POST | `/api/undo` | `UndoResult` | undo the latest undoable write; `409` when none or changed elsewhere |
 | POST | `/api/classify/submit?by=` | `ClassifySubmitResult` | `ClassifySubmission`; same rules as the CLI; not undoable |
-| POST | `/api/judge/rehome` | `JudgeJob` | `RehomeInput`, `202`; `501` without `--judge`, `409` while running |
+| POST | `/api/judge/rehome` | `JudgeJob` | `RehomeInput`, `202`; see 重新歸位 |
 | GET | `/api/judge` | `JudgeJob` | current or last job; `idle` when none |
 | GET | `/api/catalog/planned` | `PlannedList` | |
 | POST | `/api/catalog/planned` | `WriteResult<PlannedItem>` | body `PlannedInput`, `201` |
@@ -391,7 +408,7 @@ The fingerprint crops transparent padding or a uniform corner matte and compares
 - Every `path`: reject absolute paths, backslashes, NUL, and `..` segments that leave the root (`400 bad_path`); resolve under the root, canonicalise, and reject if the canonical path is outside the canonical root (symlink escape → `400 bad_path`). Excluded paths (`scan.exclude`) and `.git/` are `404`.
 - Raw responses (`/api/file`, `/api/git/blob`, SVG thumbs) send `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`, so repo HTML/SVG can never run script in the app origin.
 - Requests whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` get `403` (DNS rebinding). Write methods additionally require `Content-Type: application/json` and, when an `Origin` header is present, that it matches the host (CSRF).
-- `--read-only`: every POST/PATCH/DELETE except `/api/rescan` → `403 read_only`; the catalog file is never opened for writing. Outside read-only mode the only writes inside the repo are the catalog at its configured path, the project config file when the asset tree is edited (§Taxonomy editing), and the cleanup moves into/out of `.repograph/trash/` (§Cleanup); thumbnails, caches and judge work orders live in `cache_dir`.
+- `--read-only`: all mutation methods, including plugin installation, rollback, removal, project enablement and saving model settings, return `403 read_only`. Rescan and the built-in image connection test are not mutations; both remain available.
 - Git runs as `git -C <root> …` with fixed argument vectors (`--` before paths, revs validated as `WORKTREE`, 4–40 hex chars, or `HEAD`), `GIT_OPTIONAL_LOCKS=0`, and never with a shell. Git endpoints are enabled only when `git rev-parse --show-toplevel` canonicalises to the served root, so a served subdirectory of a larger checkout never reads paths outside it.
 
 ## CLI
@@ -400,7 +417,7 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 
 | Command | Behaviour |
 |---|---|
-| `repograph serve [PATH] [--port 7878] [--host 127.0.0.1] [--read-only] [--no-open] [--judge COMMAND]` | Starts the server (next free port if taken), prints the URL, opens the browser unless `--no-open`. `--judge` enables model re-homing. |
+| `repograph serve [PATH] [--port 7878] [--host 127.0.0.1] [--read-only] [--no-open] [--judge PLUGIN_ID]` | Starts the server and optionally selects an already-enabled judge plugin by ID. |
 | `repograph tree [PATH] [--zone ID] [--depth N] [--include-noise] [--json]` | Low-noise outline for agents (below). `--json`: `CliTree`. |
 | `repograph refs TARGET [--repo PATH] [--json]` | Inbound and outbound refs for a file or dir (`RefsResponse`). Human output groups inbound by match kind, `from:line  raw`. Exit 1 when TARGET does not exist and has no inbound refs. |
 | `repograph hygiene [PATH] [--json] [--top N]` | Waits for hashing; prints hotspots, duplicate groups, orphans, broken refs, naming. `--json`: `Hygiene`. |
@@ -421,7 +438,7 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 | `repograph sets confirm ID [--category C] [--repo PATH]` | Same as HTTP: confirm the set and clear its members' pending suggestions in one write. |
 | `repograph sets dissolve ID [--repo PATH]` | Removes the set, not its files or their individual classifications. |
 
-Classification work orders are CLI-only, except model re-homing, which `serve --judge` delegates to a user-supplied command. Repograph never binds to a model provider.
+Classification work orders are CLI-only, except model re-homing, which delegates judgments to an enabled local plugin. Repograph never binds to a model provider.
 
 - `pending` excludes files with a pending suggestion. Assets lack an **effective** category (no accepted file category, no inherited set category and no matching rule), i.e. exactly the 「未分類」 files without a suggestion; docs lack an accepted category **or** maturity (a doc rule stays a clue). By default both scopes cover exactly the coverage population (assets: every non-noise media file in any zone role; docs: every indexed doc), so the gallery's 未分類 count, `classify status` and an unfiltered `pending` agree; `--roles` narrows explicitly. Sort by path before offset/limit; `remaining` is the matching count after this page.
 - The batch gives the scoped taxonomy in parent-before-child order (`id`, `label`, `note`), tags and plain guide text (`""` if unavailable). Each item gives path, kind, ext, zone/role, size, dimensions, unit, rule category, ≤ 8 sibling names and ≤ 5 inbound source lines (`from`, `line`, `text` trimmed to ≤ 300 characters). The doc `excerpt` contains title, headings and the first ~1,500 characters; media have `null`.

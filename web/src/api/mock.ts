@@ -11,6 +11,8 @@ import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, m
 import { hygieneState, meta, progress, registerScanCatalog, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
+import { modelReads, modelWrites } from './mock/models';
+import { pluginMethods } from './mock/plugins';
 import { comparePath } from './mock/order';
 import { scenario } from './mock/scenario';
 import { scanCatalog } from './mock/scanCatalog';
@@ -147,7 +149,6 @@ function overview(): Overview {
 
 registerScanCatalog(scanCatalog);
 export const mockControls = { toggleReadOnly: toggleMockReadOnly };
-const unregistered = async () => missing('未登記判讀工具');
 export const api: Client = {
   meta: async signal => meta(signal),
   rescan,
@@ -252,8 +253,8 @@ export const api: Client = {
     if (rev === 'WORKTREE') return workingDiff(path) ?? missing(`${rev}:${path}`);
     return diffs.find(diff => diff.path === path && diff.rev.startsWith(rev)) ?? missing(`${rev}:${path}`);
   },
-  judgeTools: async signal => ({ tools: [], read_only: meta(signal).read_only }),
-  judgeTool: unregistered, judgeModels: unregistered, judgeConfig: unregistered,
+  ...pluginMethods,
+  ...modelReads,
   fileUrl,
   fileBlob: async (path, signal) => (await fetch(fileUrl(path), { signal })).blob(),
   thumbUrl: (path, _w, mtime) => `${mediaUrl(path, '.webp')}?v=${encodeURIComponent(mtime)}`,
@@ -262,6 +263,4 @@ export const api: Client = {
     : localUrl(`blob/${rev === 'HEAD' ? head.sha : rev}/${path}.webp`),
 };
 
-export const judgeTools: typeof HttpTools = {
-  save: unregistered, test: unregistered,
-};
+export const judgeTools: typeof HttpTools = modelWrites;

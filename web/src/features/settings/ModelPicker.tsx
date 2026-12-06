@@ -12,20 +12,26 @@ export function ModelPicker({ models, order, disabled, onAdd }: {
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false), [term, setTerm] = useState(''), [index, setIndex] = useState(0);
   const options = useMemo(() => availableModels(models, order, term), [models, order, term]);
   const active = Math.min(index, options.length - 1);
-  const close = (restore: boolean) => { setOpen(false); if (restore) trigger.current?.focus(); };
+  const close = (restore: boolean) => { setOpen(false); if (restore) trigger.current?.focus({ preventScroll: true }); };
   function add(model: JudgeModel) { close(true); onAdd(model.id); }
   useEffect(() => {
     if (!open) return;
-    input.current?.focus();
+    input.current?.focus({ preventScroll: true });
     const outside = (e: PointerEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) close(false); };
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [open]);
   useEffect(() => {
-    if (open && active >= 0) document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' });
+    const box = list.current;
+    const row = box?.children[active];
+    if (!open || !box || !(row instanceof HTMLElement)) return;
+    const bottom = row.offsetTop + row.offsetHeight;
+    if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
   }, [open, active, id]);
   return <div className="settings-picker" ref={root} onBlur={e => {
     if (e.relatedTarget instanceof Node && !root.current?.contains(e.relatedTarget)) close(false);
@@ -35,15 +41,15 @@ export function ModelPicker({ models, order, disabled, onAdd }: {
     {open && !disabled && <div className="settings-menu">
       <label className="settings-search"><Search size={16} aria-hidden="true" /><input ref={input} type="search" role="combobox" autoComplete="off"
         aria-label="搜尋可新增的模型" aria-expanded="true" aria-controls={id} aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
-        placeholder="搜尋模型或供應商" value={term} onChange={e => { setTerm(e.target.value); setIndex(0); }}
+        placeholder="模型名稱、供應商或免費" value={term} onChange={e => { setTerm(e.target.value); setIndex(0); }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIndex(Math.max(0, Math.min(options.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)))); }
           if (e.key === 'Enter' && options[active]) { e.preventDefault(); add(options[active]); }
         }} /></label>
-      <div role="listbox" id={id} aria-label="可新增的模型" className="settings-options">{options.map((m, i) =>
-        <div key={m.id} id={`${id}-${i}`} role="option" aria-selected={i === active} title={m.id}
+      <div ref={list} role="listbox" id={id} aria-label="可新增的模型" className="settings-options">{options.map((m, i) =>
+        <div className="select-row" key={m.id} id={`${id}-${i}`} role="option" aria-selected={i === active}
           onPointerDown={e => e.preventDefault()} onClick={() => add(m)}>
           <span className="settings-model-name"><span className="settings-model-title"><b>{m.label}</b><Price model={m} /></span><small>{m.api}</small></span>
         </div>)}

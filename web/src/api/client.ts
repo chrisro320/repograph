@@ -1,5 +1,6 @@
 import type {
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
+  PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginRevision,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
@@ -66,6 +67,8 @@ interface ReadEndpoints {
   gitLog(query?: LogQuery): Promise<GitLog>;
   gitCommit(sha: string): Promise<CommitDetail>;
   gitDiff(path: string, rev?: string): Promise<FileDiff>;
+  plugins(): Promise<PluginList>;
+  plugin(id: string): Promise<PluginDetail>;
   judgeTools(): Promise<JudgeToolList>;
   judgeTool(id: string): Promise<JudgeToolDescription>;
   judgeModels(id: string): Promise<JudgeModels>;
@@ -103,6 +106,10 @@ export interface Client extends ReadTransport {
   deleteAssetCategory(id: string, revision?: string): Promise<WriteResult<TaxNodeRef | null>>;
   moveAssets(input: MoveInput, revision?: string): Promise<WriteResult<{ moved: number }>>;
   undo(): Promise<UndoResult>;
+  installPlugin(input: PluginInstallInput): Promise<PluginDetail>;
+  removePlugin(id: string): Promise<{ id: string }>;
+  enablePlugin(id: string, input: PluginEnableInput): Promise<PluginDetail>;
+  rollbackPlugin(id: string, input: PluginRevision): Promise<PluginDetail>;
   startRehome(input: RehomeInput): Promise<JudgeJob>;
   judge(signal?: AbortSignal): Promise<JudgeJob>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;

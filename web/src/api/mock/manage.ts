@@ -6,6 +6,7 @@ import { authorize, changed, entries, plans, revision, setPlans, trackMember } f
 import { contentHash } from './content';
 import { assets, isUnder, missing, nodes } from './files';
 import { requireWritable, waitForScan } from './jobs';
+import { judgeIds, judgeSignal, notePluginResult } from './plugins';
 import { replaceSet, setOf, sets } from './setFacts';
 import { assetRuleCategory, classified, currentAssetNodes, knownCategory, replaceAssetNodes, ruleOverrides } from './taxonomy';
 import type { AssetNodeDef } from './taxonomy';
@@ -219,6 +220,9 @@ export const manageMethods: Pick<
 
   startRehome: async (input: RehomeInput) => {
     requireWritable();
+    const id = judgeIds()[0];
+    if (!id) throw new RequestError(501, 'bad_request', '請先啟用判讀外掛。');
+    const signal = judgeSignal(id);
     const targetNode = currentAssetNodes().find(node => node.id === input.target) ?? invalid(`找不到目標類別：${input.target}`);
     if (judgeJob.state === 'running') {
       throw new RequestError(409, 'conflict', '已有重新歸位作業正在執行中。');
@@ -244,7 +248,7 @@ export const manageMethods: Pick<
       return structuredClone(judgeJob);
     }
 
-    const picked = candidates.slice(0, Math.min(5, Math.max(1, Math.ceil(total * 0.25))));
+    const picked = candidates.slice(0, Math.min(5, Math.max(1, Math.ceil(total * 0.25)))).map(path => ({ path, sha256: contentHash(path) }));
     const note = input.note?.trim() || targetNode.note;
     const reason = note
       ? `符合「${targetNode.label}」界線說明（${note}），建議改歸此類。`
@@ -255,34 +259,43 @@ export const manageMethods: Pick<
     let stepIndex = 0;
 
     const advance = () => {
+      if (signal.aborted) {
+        judgeJob = { ...judgeJob, state: 'error', error: '外掛已停用或換版，工作已停止。' };
+        stopJudgeTimer();
+        return;
+      }
       const done = steps[stepIndex++];
       if (stepIndex < steps.length) {
-        judgeJob = { ...judgeJob, done, suggested: Math.min(picked.length, Math.floor((picked.length * done) / total)) };
+        judgeJob = { ...judgeJob, done };
         judgeTimer = setTimeout(advance, 280);
         return;
       }
       const now = new Date().toISOString();
-      for (const path of picked) {
-        const current = entries.get(path) ?? assetMeta();
-        entries.set(path, {
-          ...current,
-          sha256: contentHash(path),
-          suggestion: {
-            sha256: contentHash(path),
-            category: input.target,
-            tags: [],
-            maturity: null,
-            needs_vision: false,
-            reason,
-            confidence: 0.78,
-            by: '模型歸位',
-            at: now,
-          },
-          updated_at: now,
-        });
-      }
-      changed();
-      judgeJob = { state: 'done', target: input.target, total, done: total, suggested: picked.length, error: null };
+      const eligible = picked.filter(({ path, sha256 }) => sha256 === contentHash(path) && !setOf(path));
+      if (eligible.length) runUndoable(() => {
+        for (const { path, sha256 } of eligible) {
+          const current = entries.get(path) ?? assetMeta();
+          entries.set(path, {
+            ...current,
+            sha256,
+            suggestion: {
+              sha256,
+              category: input.target,
+              tags: [],
+              maturity: null,
+              needs_vision: false,
+              reason,
+              confidence: 0.9,
+              by: id,
+              at: now,
+            },
+            updated_at: now,
+          });
+        }
+        changed();
+      });
+      notePluginResult(id, '重新歸位完成。');
+      judgeJob = { state: 'done', target: input.target, total, done: total, suggested: eligible.length, error: null };
       judgeTimer = null;
     };
     judgeTimer = setTimeout(advance, 280);

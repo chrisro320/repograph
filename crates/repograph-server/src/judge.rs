@@ -1,27 +1,15 @@
-use crate::error::Fault;
-use anyhow::{Context, Result, ensure};
+use crate::{error::Fault, plugins::{self, Action, Capability, Description, Host, Lease}, state::{App, Inner}};
+use anyhow::{Result, ensure};
 use axum::http::StatusCode;
 use repograph_core::{
-    catalog::CatalogStore,
-    error::conflict,
-    index::Index,
-    manage::rehome::{self, RehomeInput},
-    thumbs::cache,
+    catalog::suggestions::{self, RehomeProposal},
+    error::conflict, index::Index,
+    manage::rehome::{self, RehomeInput, RehomeOrder},
+    plugins::{Registry, valid_id}, thumbs::Thumbnail,
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    fs,
-    io::{BufWriter, Write},
-    path::Path,
-    process::Stdio,
-    sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
-};
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::{Child, Command},
-    task::JoinHandle,
-};
+use std::{fs, path::Path, sync::{Arc, Mutex, Weak}};
+use tokio::task::JoinHandle;
 
 #[derive(Default, Clone, Copy, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -48,72 +36,42 @@ pub(crate) struct Job {
 }
 
 pub(crate) struct Judge {
-    command: Option<Vec<String>>,
+    selected: Option<String>,
     job: Arc<Mutex<Job>>,
     monitor: Mutex<Option<JoinHandle<()>>>,
 }
 impl Judge {
-    pub fn new(command: Option<&str>) -> Result<Self> {
-        let command = command.map(|s| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>());
-        ensure!(
-            command.as_ref().is_none_or(|c| !c.is_empty()),
-            "--judge requires a program"
-        );
+    pub fn new(selected: Option<&str>) -> Result<Self> {
+        ensure!(selected.is_none_or(valid_id), "--judge 只接受本機外掛的識別碼，不接受路徑或命令。");
         Ok(Self {
-            command,
+            selected: selected.map(str::to_owned),
             job: Arc::default(),
             monitor: Mutex::default(),
         })
     }
-    pub fn enabled(&self) -> bool {
-        self.command.is_some()
+    fn candidates(&self, registry: &Registry) -> Result<Vec<String>> {
+        let mut ids = registry.judges()?;
+        if let Some(id) = &self.selected { ids.retain(|p| p == id); }
+        Ok(ids)
+    }
+    pub fn available(&self, registry: &Registry) -> bool {
+        self.candidates(registry).is_ok_and(|ids| !ids.is_empty())
     }
     pub fn current(&self) -> Job {
         self.job.lock().expect("judge job").clone()
     }
     pub fn start(
         &self,
-        i: &Index,
-        store: &CatalogStore,
-        input: &RehomeInput,
-        dir: &Path,
-        port: u16,
+        app: &App, i: &Index, input: &RehomeInput,
     ) -> Result<Job> {
-        let args = self.command.as_deref().ok_or_else(|| {
-            Fault(
-                StatusCode::NOT_IMPLEMENTED,
-                "bad_request",
-                "未設定 --judge 判讀程式".into(),
-            )
-        })?;
+        let candidates = self.candidates(&app.0.plugins.registry)?;
+        if candidates.is_empty() { return Err(Fault(StatusCode::NOT_IMPLEMENTED, "bad_request", "請先在設定啟用本專案要用的判讀外掛。".into()).into()); }
         let mut job = self.job.lock().expect("judge job");
         if job.state == State::Running {
             return Err(conflict("已有重新歸位工作正在執行"));
         }
-        let (_, catalog) = store.read()?;
+        let (_, catalog) = app.catalog(i)?.read()?;
         let order = rehome::order(i, &catalog, input)?;
-        let dir = dir.join("judge");
-        cache::ensure_outside(&i.repo.root, &dir)?;
-        fs::create_dir_all(&dir)?;
-        let path = dir.join(format!(
-            "{}.json",
-            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
-        ));
-        let mut writer = BufWriter::new(fs::File::create_new(&path)?);
-        serde_json::to_writer(&mut writer, &order)?;
-        writer.flush()?;
-        let child = Command::new(&args[0])
-            .args(&args[1..])
-            .arg("--server")
-            .arg(format!("http://127.0.0.1:{port}"))
-            .arg("--job")
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .context("launch --judge")?;
         *job = Job {
             state: State::Running,
             target: Some(order.target.id.clone()),
@@ -123,8 +81,17 @@ impl Judge {
             },
             error: None,
         };
-        *self.monitor.lock().expect("judge monitor") =
-            Some(tokio::spawn(monitor(child, self.job.clone())));
+        let handle = Arc::downgrade(&app.0);
+        let host = app.0.plugins.clone();
+        let current = self.job.clone();
+        *self.monitor.lock().expect("judge monitor") = Some(tokio::spawn(async move {
+            let result = work(handle, host, candidates, order, &current).await;
+            let mut job = current.lock().expect("judge job");
+            match result {
+                Ok(written) => { job.state = State::Done; job.progress.suggested = written; }
+                Err(e) => { job.state = State::Error; job.error = Some(e.2); }
+            }
+        }));
         Ok(job.clone())
     }
 }
@@ -135,38 +102,78 @@ impl Drop for Judge {
         }
     }
 }
-async fn monitor(mut child: Child, job: Arc<Mutex<Job>>) {
-    let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
-    let mut stderr = BufReader::new(child.stderr.take().expect("piped stderr")).lines();
-    let mut last = None;
-    let (status, _, _) = tokio::join!(
-        child.wait(),
-        async {
-            while let Ok(Some(line)) = stdout.next_line().await {
-                if let Ok(progress) = serde_json::from_str::<Progress>(&line) {
-                    job.lock().expect("judge job").progress = progress;
-                }
+fn project(handle: &Weak<Inner>) -> plugins::Result<App> {
+    handle.upgrade().map(App).ok_or_else(plugins::stopped)
+}
+async fn work(handle: Weak<Inner>, host: Arc<Host>, candidates: Vec<String>, order: RehomeOrder, job: &Mutex<Job>) -> plugins::Result<usize> {
+    if order.items.is_empty() { return Ok(0); }
+    let mut issue = None;
+    for id in candidates {
+        let lease = match host.lease(id).await { Ok(l) => l, Err(e) => { issue = Some(e); continue; } };
+        match lease.call::<Description>(Action::Describe, b"{}", |_| true).await {
+            Ok(d) if d.capabilities.iter().any(|c| matches!(c, Capability::Rehome)) => {
+                let result = judge_items(handle, &lease, order, job).await;
+                lease.record("重新歸位", &result);
+                return result;
             }
-        },
-        async {
-            while let Ok(Some(line)) = stderr.next_line().await {
-                if !line.trim().is_empty() {
-                    last = Some(line);
-                }
+            Ok(_) => {
+                let e = Fault(StatusCode::BAD_REQUEST, "bad_request", "這個外掛沒有提供重新歸位，請改用支援此功能的版本。".into());
+                lease.record("重新歸位", &Err::<(), _>(Fault(e.0, e.1, e.2.clone())));
+                issue = Some(e);
             }
-        }
-    );
-    let mut job = job.lock().expect("judge job");
-    match status {
-        Ok(s) if s.success() => job.state = State::Done,
-        other => {
-            job.state = State::Error;
-            job.error = last.or_else(|| {
-                Some(match other {
-                    Ok(s) => s.to_string(),
-                    Err(e) => e.to_string(),
-                })
-            });
+            Err(e) => issue = Some(e),
         }
     }
+    Err(issue.unwrap_or_else(plugins::stopped))
+}
+#[derive(Deserialize)]
+#[serde(tag = "decision", rename_all = "snake_case", deny_unknown_fields)]
+enum Answer { Keep, Suggest { confidence: f64, reason: String } }
+
+fn preview(app: &App, path: &str, dest: &Path) -> plugins::Result<()> {
+    let problem = || Fault(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", "無法產生這張素材的縮圖，請檢查圖片後重試。".into());
+    let i = app.current_index();
+    match app.0.thumbs.get(&i.repo, &app.0.cache_dir, path, 640).map_err(|_| problem())? {
+        Thumbnail::Cached(p) => {
+            let next = dest.join("next");
+            fs::hard_link(p, &next).map_err(|_| plugins::storage())?;
+            fs::rename(next, dest.join("thumbnail")).map_err(|_| plugins::storage())
+        }
+        Thumbnail::Original(_) => Err(problem()),
+    }
+}
+async fn judge_items(handle: Weak<Inner>, lease: &Lease, order: RehomeOrder, job: &Mutex<Job>) -> plugins::Result<usize> {
+    if !lease.program.reads_items { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", "外掛沒有說明讀取素材的用途，請安裝列明用途的版本。".into())); }
+    let cache = project(&handle)?.0.cache_dir.clone();
+    fs::create_dir_all(&cache).map_err(|_| plugins::storage())?;
+    let input = Arc::new(tempfile::tempdir_in(cache).map_err(|_| plugins::storage())?);
+    let mut process = lease.start(&Action::Rehome(input.path()))?;
+    let mut proposals = Vec::new();
+    for item in order.items {
+        if lease.cancel.is_cancelled() { return Err(plugins::stopped()); }
+        let app = project(&handle)?;
+        let path = item.path.clone();
+        let tmp = input.clone();
+        tokio::task::spawn_blocking(move || preview(&app, &path, tmp.path())).await.map_err(|_| plugins::storage())??;
+        #[derive(Serialize)]
+        struct Input<'a> { target: &'a repograph_core::api::Node, note: &'a str, item: &'a rehome::OrderItem }
+        let answer = process.exchange::<Answer>(&Input { target: &order.target, note: &order.note, item: &item }).await?;
+        if let Answer::Suggest { confidence, reason } = answer {
+            if !(0.0..=1.0).contains(&confidence) || reason.trim().is_empty() || reason.len() > 4096 { return Err(plugins::malformed()); }
+            if confidence >= 0.8 { proposals.push(RehomeProposal { path: item.path, sha256: item.sha256, confidence, reason }); }
+        }
+        job.lock().expect("judge job").progress.done += 1;
+    }
+    process.finish().await?;
+    let app = project(&handle)?;
+    let gate = app.0.taxonomy_gate.clone().read_owned().await;
+    let id = lease.program.id.clone();
+    let revision = lease.program.revision.clone();
+    tokio::task::spawn_blocking(move || {
+        let _gate = gate;
+        app.0.plugins.registry.with_grant(&id, &revision, || {
+            let i = app.current_index();
+            suggestions::save_rehome(&app.catalog(&i)?, &i.repo, &order.target.id, &id, &proposals)
+        }).map_err(crate::error::classify)
+    }).await.map_err(|_| plugins::storage())?
 }

@@ -19,6 +19,8 @@ pub struct PackInfo {
     pub name: String,
     pub label: String,
     pub description: String,
+    #[serde(skip)]
+    pub builtin: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Label {
@@ -44,7 +46,7 @@ pub enum FieldValue {
 }
 pub type Fields = BTreeMap<String, FieldValue>;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
     pub label: String,

@@ -1,0 +1,34 @@
+id = "decisions"
+name = "素材判讀"
+description = "依你選的模型看縮圖，建議哪些素材適合歸入指定類別。"
+author = "Repograph contributors"
+version = "1.1"
+api_version = 1
+extensions = [{ point = "judge", version = 1 }]
+program = "judge.mjs"
+timeout_ms = 120000
+
+[[permissions]]
+kind = "read"
+target = "候選素材的縮圖、檔名與類別說明"
+purpose = "比較圖中的主體與目標類別，不讀取素材原檔。"
+
+[[permissions]]
+kind = "read"
+target = "外掛設定中的模型順序與供應商金鑰"
+purpose = "依你指定的模型順序連線；金鑰不會回傳給畫面。"
+
+[[permissions]]
+kind = "network"
+target = "openrouter.ai"
+purpose = "查詢模型清單，或將縮圖與類別資料交給選擇的模型判讀。"
+
+[[permissions]]
+kind = "network"
+target = "api.openai.com"
+purpose = "選用此供應商時，向模型取得測試結果或分類建議。"
+
+[[permissions]]
+kind = "cost"
+target = "所選供應商的模型使用費"
+purpose = "選到付費模型時，測試和判讀都可能從該帳戶扣款。"

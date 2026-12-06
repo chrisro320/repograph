@@ -70,7 +70,7 @@ export interface Meta {
   catalog_revision: string | null; // same token as PlannedList / write receipts; null until readable
   catalog_writable: boolean; // false when read_only or the file/dir is not writable
   taxonomy_editable: boolean; // asset tree edits allowed: catalog writable and a project config file (repo or --config) is writable
-  judge: boolean; // `serve --judge <command>` configured; enables POST /api/judge/rehome
+  judge: boolean;
   cache_dir: string; // absolute
   scan: ScanStatus;
   watch: WatchStatus;
@@ -365,9 +365,6 @@ export interface UndoResult {
   revision: string;
 }
 
-/** POST /api/judge/rehome → 202 JudgeJob; GET /api/judge → JudgeJob. Needs `Meta.judge`; one job at a time (`409`).
- * Candidates: non-noise raster media in no set whose effective category lies in `sources`. The external command
- * writes pending suggestions for `target` through POST /api/classify/submit; they join the normal review queue. */
 export interface RehomeInput {
   target: string; // asset category to fill
   sources: string[]; // asset category ids (subtrees); "_none" = 未分類
@@ -383,9 +380,78 @@ export interface JudgeJob {
   error: string | null;
 }
 
-// ───────────────────────── 判讀工具 ─────────────────────────
-// The only executable registry is ~/.config/repograph/tools.toml. IDs are opaque, never paths or commands.
-/** GET /api/tools; IDs are local registration names, not data from the open repository. */
+export type PluginPoint = "judge" | "previewer" | "importer" | "panel" | "file_action";
+
+export interface PluginExtension {
+  point: PluginPoint;
+  version: 1;
+}
+
+export interface PluginPermission {
+  kind: "read" | "network" | "cost";
+  target: string;
+  purpose: string;
+}
+
+export interface PluginManifest {
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  source_url?: string;
+  version: string;
+  api_version: 1;
+  extensions: PluginExtension[];
+  permissions: PluginPermission[];
+  program?: string;
+  timeout_ms?: number;
+}
+
+export interface PluginResult {
+  ok: boolean;
+  at: string;
+  message: string;
+  fix: "retry" | "reinstall" | "settings" | null;
+}
+
+export interface PluginDetail {
+  id: string;
+  name: string;
+  description: string;
+  author: string | null;
+  author_verified: false;
+  version: string | null;
+  source: "package" | "local_registration";
+  source_url: string | null;
+  extensions: PluginExtension[];
+  permissions: PluginPermission[];
+  enabled: boolean;
+  recommended: boolean;
+  revision: string;
+  previous_version: string | null;
+  last_result: PluginResult | null;
+}
+
+export interface PluginList {
+  installed: PluginDetail[];
+  recommended_missing: string[];
+  packs: (PackInfo & { enabled: boolean })[];
+  read_only: boolean;
+  warning: string | null;
+}
+
+export interface PluginInstallInput { path: string }
+export interface PluginRevision { revision: string }
+export interface PluginEnableInput extends PluginRevision { enabled: boolean }
+
+export interface JudgeRehomeItem {
+  target: { id: string; label: string; note: string };
+  note: string;
+  item: { path: string; sha256: string; current: { id: string; label: string } | null };
+}
+
+export type JudgeRehomeReply = { decision: "keep" } | { decision: "suggest"; confidence: number; reason: string };
+
 export interface JudgeToolList {
   tools: string[];
   read_only: boolean;
@@ -395,7 +461,7 @@ export interface JudgeToolList {
 export interface JudgeToolDescription {
   name: string;
   version: string;
-  capabilities: ("settings" | "list_models" | "test_connection" | "judge_set")[];
+  capabilities: ("settings" | "list_models" | "test_connection" | "judge_set" | "rehome")[];
   settings_schema: { model_order: "ordered_model_ids" } | null;
 }
 

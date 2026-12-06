@@ -13,7 +13,8 @@ function fixture(t) {
 
 test('second-instance arguments use the invoking directory and preserve read-only', () => {
   const cmd = parseCommand(['game', '--read-only', '--config', '../preset.toml', '--catalog=data/catalog.json', '--judge', 'tool'], '/work');
-  assert.deepEqual(cmd.target, { root: '/work/game', config: '/preset.toml', catalog: '/work/data/catalog.json', read_only: true, judge: 'tool' });
+  assert.deepEqual(cmd.target, { root: '/work/game', config: '/preset.toml', catalog: '/work/data/catalog.json', read_only: true, judge_plugin: 'tool' });
+  assert.throws(() => parseCommand(['game', '--judge', 'node runner'], '/work'), /識別碼/);
   assert.equal(parseCommand(['--read-only'], '/work').read_only, true);
   assert.throws(() => parseCommand(['--catalog', './catalog.json'], '/work'), /專案資料夾/);
   assert.deepEqual(parseCommand(['--launcher'], '/work'), { launcher: true });
@@ -23,8 +24,9 @@ test('legacy profiles keep hashes, flags and separate writable/read-only entries
   const { root, file } = fixture(t);
   const original = { id: 'old-id', root, name: 'Game', read_only: false, last_hash: '#/assets', last_opened_at: '2026-01-01', catalog_existed: false };
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ version: 0, last_project_id: original.id, recent: [original], prefs: { 'repograph.theme': 'paper' } }));
+  fs.writeFileSync(file, JSON.stringify({ version: 0, last_project_id: original.id, recent: [{ ...original, judge: 'node old-runner' }], prefs: { 'repograph.theme': 'paper' } }));
   const store = new ProjectStore(file);
+  assert.equal(store.last().judge_plugin, undefined);
   const writable = store.profile(normalizeTarget(original), 'Game');
   const readonly = store.profile(normalizeTarget({ root, read_only: true }), 'Game', undefined, original.last_hash);
   store.record(readonly);

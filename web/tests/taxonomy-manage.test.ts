@@ -216,11 +216,13 @@ test('HTTP transport maps all taxonomy management, move, undo and judge endpoint
   ]);
 });
 
-test('mock API supports create+move, reparent, delete, undo and rejects undo after external judge write', async t => {
+test('mock project edits and a complete judge proposal batch can each be undone', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   clearUndoStack();
   await mock.rescan();
   t.mock.timers.tick(3000);
+  const plugin = await mock.installPlugin({ path: '/demo/plugins/asset-judge' });
+  await mock.enablePlugin(plugin.id, { enabled: true, revision: plugin.revision });
 
   const meta = await mock.meta();
   assert.equal(meta.taxonomy_editable, true);
@@ -264,7 +266,8 @@ test('mock API supports create+move, reparent, delete, undo and rejects undo aft
   t.mock.timers.tick(300);
   const finished = await mock.judge();
   assert.equal(finished.state, 'done');
-  await assert.rejects(mock.undo(), { status: 409, code: 'conflict' });
+  await mock.undo();
+  assert.equal((await mock.assets({ suggested: true, suggestion: temp.item.id })).total, 0);
 
   await mock.deleteAssetCategory(temp.item.id);
 });

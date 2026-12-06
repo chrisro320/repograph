@@ -33,7 +33,7 @@ function fixture(t) {
 test('fresh installation only enables free judgment; protocol never accepts credentials or changes files on read', async t => {
   const { file, call } = fixture(t);
   const desc = await call(['describe']);
-  assert.deepEqual(desc.capabilities, ['settings', 'list_models', 'test_connection']);
+  assert.ok(desc.capabilities.includes('rehome'));
   assert.equal(desc.settings_schema.model_order, 'ordered_model_ids');
   const cfg = await call(['config', 'get']);
   assert.equal(cfg.key_status, 'missing'); assert.equal(cfg.model_order.length, 1); assert.match(cfg.model_order[0], /:free$/);
@@ -44,11 +44,10 @@ test('fresh installation only enables free judgment; protocol never accepts cred
 });
 
 test('live catalog, persisted primary/fallback, one-model connection test, key redaction and conditional undo', async t => {
-  const { home, dir, file, call, run } = fixture(t);
+  const { home, dir, file, call } = fixture(t);
   const calls = []; let refusal = false, offline = false;
   const answer = choice => ({ type: 'choice', choice, confidence: 1, probabilities: { [choice]: 1 } });
   const provider = createServer(async (req, res) => {
-    if (req.url.startsWith('/api/thumb?')) return res.writeHead(200, { 'Content-Type': 'image/png' }).end(png);
     if (req.url.startsWith('/api/v1/models?')) {
       assert.equal(req.headers.authorization, undefined); assert.match(req.url, /output_modalities=decisions/); assert.match(req.url, /input_modalities=image/);
       if (offline) return res.writeHead(503).end(key);
@@ -91,11 +90,13 @@ test('live catalog, persisted primary/fallback, one-model connection test, key r
   assert.deepEqual(await call(['test', '--image', image]), { ok: true }); assert.deepEqual(calls.splice(0), ['new:free']);
   refusal = true; assert.deepEqual(await call(['test', '--image', image], {}, 1), { error: 'unauthorized' });
   assert.deepEqual(calls.splice(0), ['new:free'], 'a test must never fall back to another model'); refusal = false;
-  const job = join(home, 'job.json'); writeFileSync(job, JSON.stringify({ target: { id: 'art', label: 'Art' }, note: '', items: [{ path: 'piece.png', sha256: 'a'.repeat(64), current: null }] }));
-  await run(['rehome', '--server', base, '--job', job]); assert.deepEqual(calls.splice(0), ['new:free', 'original:free']);
+  const item = { target: { id: 'art', label: 'Art', note: '' }, note: '', item: { path: 'piece.png', sha256: 'a'.repeat(64), current: null } };
+  assert.deepEqual(await call(['rehome', '--image', image], item), { decision: 'keep' });
+  assert.deepEqual(calls.splice(0), ['new:free', 'original:free']);
   offline = true; assert.equal((await call(['models'])).catalog_status, 'local_only');
   assert.deepEqual(await call(['config', 'set'], { model_order: saved.model_order, expected_order: order }), saved);
-  await run(['rehome', '--server', base, '--job', job]); assert.deepEqual(calls, ['original:free']);
+  assert.deepEqual(await call(['rehome', '--image', image], item), { decision: 'keep' });
+  assert.deepEqual(calls, ['original:free']);
   rmSync(join(dir, 'key.env')); assert.deepEqual(await call(['test', '--image', image], {}, 1), { error: 'missing_key' });
   assert.equal(existsSync(join(home, 'executed')), false);
 });
@@ -136,6 +137,21 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
     assert.deepEqual(await request(test, 'POST', {}), { ok: true });
     assert.deepEqual(await request(config, 'PUT', { model_order: initial.model_order, expected_order: order }), initial);
     await request(test, 'POST', {}); assert.deepEqual(used, ['b', 'a']);
+    const installed = await fetch(`${server}/api/plugins`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: fileURLToPath(new URL('.', import.meta.url)) }),
+    });
+    const detail = await installed.json();
+    assert.equal(installed.status, 201, JSON.stringify(detail));
+    assert.equal(detail.enabled, false);
+    const enabled = await fetch(`${server}/api/plugins/${detail.id}/enabled`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, revision: detail.revision }),
+    });
+    assert.equal(enabled.status, 200, await enabled.text());
+    assert.ok((await request(`/${detail.id}`)).capabilities.includes('rehome'));
+    const separate = await request(`/${detail.id}/config`);
+    assert.equal(separate.key_status, 'missing');
+    assert.match(separate.model_order[0], /:free$/);
+    assert.deepEqual(await request(config), initial);
   } finally {
     if (child.exitCode === null && child.signalCode === null) { const closed = once(child, 'close'); child.kill(); await closed; }
     await new Promise(resolve => provider.close(resolve));

@@ -53,6 +53,31 @@ pub fn submit_batch(
     let (revision, report) = store.patch(expected, |c| submit(repo, c, submission, by))?;
     Ok(SubmitResult { revision, report })
 }
+pub struct RehomeProposal {
+    pub path: std::sync::Arc<str>,
+    pub sha256: ContentHash,
+    pub reason: String,
+    pub confidence: f64,
+}
+pub fn save_rehome(store: &super::CatalogStore, repo: &Repo, target: &str, by: &str, rows: &[RehomeProposal]) -> Result<usize> {
+    if rows.is_empty() { return Ok(0); }
+    let now = timestamp(SystemTime::now());
+    let (_, written) = store.patch(None, |catalog| {
+        let mut written = 0;
+        let owners = crate::sets::ownership(catalog);
+        let eligible: Vec<_> = rows.iter().filter(|r| !owners.contains_key(r.path.as_ref())).collect();
+        for r in eligible {
+            let proposal = Proposal { path: &r.path, sha256: Some(r.sha256), category: Some(target), reason: &r.reason, confidence: r.confidence, maturity: None, tags: vec![], needs_vision: false };
+            match record(repo, catalog, proposal, by, &now) {
+                Ok(()) => written += 1,
+                Err(e) if matches!(e.downcast_ref::<DomainError>(), Some(DomainError::SourceChanged(_) | DomainError::Missing(_))) => (),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(Edit { changed: written > 0, item: written })
+    })?;
+    Ok(written)
+}
 fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str) -> Result<()> {
     let claimed = p
         .sha256

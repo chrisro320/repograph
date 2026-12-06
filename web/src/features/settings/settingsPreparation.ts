@@ -1,15 +1,19 @@
 import type { JudgeToolDescription } from '@contract';
 import { loadRead } from '../../api';
+import { chooseJudge, settingsView } from './pluginPresentation';
 
 export function orderable(tool: JudgeToolDescription) {
   return tool.capabilities.includes('settings') && tool.capabilities.includes('list_models') && tool.settings_schema?.model_order === 'ordered_model_ids';
 }
 
-export async function prepareSettings(_params: URLSearchParams, _repoRoot: string, signal: AbortSignal) {
-  const list = await loadRead('judgeTools', []).catch(() => null);
-  const id = list?.tools[0];
-  if (!id || signal.aborted) return;
+export async function prepareSettings(params: URLSearchParams, _repoRoot: string, signal: AbortSignal) {
+  const list = await loadRead('plugins', []).catch(() => null);
+  if (!list || signal.aborted || settingsView(params) === 'plugins') return;
+  const plugin = chooseJudge(list.installed, params.get('tool'));
+  if (!plugin) return;
+  const id = plugin.id;
   const tool = await loadRead('judgeTool', [id]).catch(() => null);
-  if (!tool || signal.aborted || !orderable(tool)) return;
-  await Promise.allSettled([loadRead('judgeConfig', [id]), loadRead('judgeModels', [id])]);
+  if (tool && !signal.aborted && orderable(tool)) {
+    await Promise.allSettled([loadRead('judgeConfig', [id]), loadRead('judgeModels', [id])]);
+  }
 }

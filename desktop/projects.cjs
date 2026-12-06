@@ -7,7 +7,7 @@ function stat(file) {
   try { return fs.statSync(file); } catch { return null; }
 }
 
-function normalizeTarget({ root, config, catalog, read_only = false, judge }, cwd = process.cwd()) {
+function normalizeTarget({ root, config, catalog, read_only = false, judge_plugin }, cwd = process.cwd()) {
   function absolute(file) {
     const full = path.resolve(cwd, file);
     try { return fs.realpathSync(full); } catch { return full; }
@@ -15,7 +15,7 @@ function normalizeTarget({ root, config, catalog, read_only = false, judge }, cw
   if (typeof root !== 'string' || !root.trim()) throw new Error('請先選擇專案資料夾。');
   return {
     root: absolute(root), config: config ? absolute(config) : undefined,
-    catalog: catalog ? absolute(catalog) : undefined, read_only, judge: judge?.trim() || undefined,
+    catalog: catalog ? absolute(catalog) : undefined, read_only, judge_plugin,
   };
 }
 
@@ -27,9 +27,10 @@ function parseCommand(args, cwd) {
   if (values.launcher) return { launcher: true };
   const read_only = Boolean(values['read-only']);
   const { config, catalog, judge } = values;
-  if (positionals.length) return { target: normalizeTarget({ root: positionals[0], config, catalog, read_only, judge }, cwd) };
+  if (judge !== undefined && !/^[a-zA-Z0-9_-]{1,64}$/.test(judge)) throw new Error('--judge 只能填已啟用的判讀外掛識別碼，不能填入命令或路徑。');
+  if (positionals.length) return { target: normalizeTarget({ root: positionals[0], config, catalog, read_only, judge_plugin: judge }, cwd) };
   if (config !== undefined || catalog !== undefined) throw new Error('指定 --config 或 --catalog 時必須一併提供專案資料夾路徑。');
-  return { read_only, judge };
+  return { read_only, judge_plugin: judge };
 }
 
 function availability({ root, config, catalog, catalog_existed }) {
@@ -95,7 +96,12 @@ class ProjectStore {
           const clean = root.trim() ? sanitizeViews(list) : null;
           if (clean) touchViews(views, path.resolve(root), clean);
         }
-        this.state = { ...state, views };
+        const recent = state.recent.map(profile => {
+          const clean = { ...profile };
+          delete clean.judge;
+          return clean;
+        });
+        this.state = { ...state, recent, views };
       }
     } catch (err) {
       if (err.code !== 'ENOENT') console.error('repograph-desktop: 無法讀取桌面設定：', err.message);
@@ -121,7 +127,7 @@ class ProjectStore {
 
   profile(target, name, relocated, hash) {
     const same = this.state.recent.find(p => p.root === target.root && p.config === target.config &&
-      p.catalog === target.catalog && p.read_only === target.read_only && p.judge === target.judge);
+      p.catalog === target.catalog && p.read_only === target.read_only && p.judge_plugin === target.judge_plugin);
     const prior = relocated ?? same;
     return { ...target, id: prior?.id ?? randomUUID(), name, last_hash: routeHash(hash ?? prior?.last_hash),
       last_opened_at: new Date().toISOString(), catalog_existed: Boolean(target.catalog &&

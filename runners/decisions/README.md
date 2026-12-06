@@ -4,13 +4,11 @@
 
 ## 在設定頁調整
 
-把工具登記在**使用者本機**的 `~/.config/repograph/tools.toml`，不是專案的 `repograph.toml` 或 pack。每個工具使用一個獨立名稱（英數、`_`、`-`），`path` 必須是可直接執行的絕對路徑；不接受 shell 指令或引數。以下的路徑請換成實際位置：
+在「設定 → 外掛」選取本資料夾安裝，再在需要的專案啟用。作者顯示為未驗證；模型判讀會把縮圖、檔名與類別送到設定的供應商，依模型可能收費。資料夾安裝版在個人的外掛設定目錄 `…/repograph/plugins/settings/decisions/` 下讀 `.config/repograph/decisions.json` 與金鑰，絕不從專案找設定。
 
-```toml
-[tools.decisions]
-path = "/absolute/path/to/repograph/runners/decisions/judge.mjs"
-timeout_ms = 15000
-```
+資料夾安裝版使用 HTTPS 代理連到 `openrouter.ai` 或 `api.openai.com`，不連本機或自訂網址。請使用支援 `NODE_USE_ENV_PROXY` 的 Node.js（22.21 以上的 22 系列，或 24.5 以上）。既有本機登記仍可使用自己的供應商網址與本機模型。
+
+若先前已在 `~/.config/repograph/tools.toml` 登記 `judge.mjs`，**不必重裝或改檔**。它會以原識別碼列為「本機登記」，沿用原來的模型、金鑰與設定檔；所有功能使用同一份外掛名單。
 
 開啟頂部「設定」：把主要模型排第一，其後依序備援。可拖曳或聚焦模型列後按 ↑、↓；「新增模型」可搜尋名稱、供應商與免費／付費。儲存後下一次判讀就會套用，也可按「復原」或 Ctrl／⌘ Z 回到上次順序。只有本機工具讀取金鑰；畫面只顯示**已儲存的主要模型**是否設有金鑰。「測試連線」送一張內建測試圖給該模型，不會使用專案素材、啟用備援或修改清冊。若刻意選了付費主要模型，測試也可能產生費用。
 
@@ -25,6 +23,7 @@ timeout_ms = 15000
 | `config get` | 回傳 `model_order`（主要 → 備援的模型 ID）與主要模型的 `key_status`（`configured` 或 `missing`）。 |
 | `config set` | stdin 只接受 `model_order` 與選填 `expected_order`（介面必傳，避免覆蓋別人的順序）。至少保留一個模型。回傳格式同 get。儲存前保留一份 `decisions.json.before-settings`，再以原子更名取代設定檔。 |
 | `test --image FILE` | 只測已儲存的主要模型；送出提供的 PNG、JPEG 或 WebP，驗證它能回應圖片選擇題，成功回 `{"ok":true}`。 |
+| `rehome --image FILE` | 一次工作一個程序；stdin 每行是主程式送來的單張圖資料（目標、用途提示、相對路徑、當前類別、指紋），從 FILE 讀當張縮圖。逐行只回「維持」或「建議」、信心與理由，不執行寫入。 |
 
 ## 選擇模型與備援
 
@@ -47,9 +46,9 @@ timeout_ms = 15000
 
 ## 在畫廊請模型重新歸位
 
-從專案根目錄啟動可寫入的伺服器：`repograph serve <儲存庫> --judge "node runners/decisions/judge.mjs rehome"`（照常加 `--config`、`--catalog`）。在目標類別選「請模型重新歸位」，伺服器會給工具 `--server URL --job FILE`；工具逐張送出縮圖、路徑、原類別和目標的名稱／收錄界線，並回報進度。
+從專案根目錄啟動可寫入的服務：`repograph serve <儲存庫>`（照常加 `--config`、`--catalog`）。若有多個判讀器，可加 `--judge decisions`，桌面版也接受同一旗標。這裡填的是本機已啟用的識別碼，不是命令；省略時主程式會自動選擇。接著在目標類別選「請模型重新歸位」。
 
-重新歸位沿用同一份 `decisions.json` 的模型順序、備援與頻率限制。模型選擇移入且信心 ≥ **0.8** 才進入「待確認建議」，不直接改分類；理由是模型為該圖選出的簡短說明。可在 `--judge` 命令末尾加上 `--threshold 0.9` 或 `--settings FILE`。
+重新歸位沿用同一份模型順序、備援與頻率限制。工具只看縮圖與類別資料，回傳判讀；主程式將信心 ≥ **0.8** 且指紋未變的項目一次存為「待確認建議」，不直接改分類。可復原整次建議。
 
 每筆建議只適用於領取工單時的內容。判讀期間若原圖被更換，該筆退回待判讀，不計入寫入數，也不擋住同批其他圖片；下次重新歸位時再看新圖。
 

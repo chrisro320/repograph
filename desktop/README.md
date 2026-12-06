@@ -3,10 +3,14 @@
 在 Linux 安裝建置好的 `.deb`，從應用程式選單啟動 Repograph，或執行：
 
 ```sh
-repograph-desktop [專案資料夾] [--config 設定檔] [--catalog 清冊] [--read-only]
+repograph-desktop [專案資料夾] [--config 設定檔] [--catalog 清冊] [--read-only] [--judge 外掛識別碼]
 ```
 
 預設返回上次的專案與頁面；`--launcher` 或 `Ctrl+Shift+O` 開啟專案啟動器。最近專案和介面偏好存於 `$XDG_CONFIG_HOME/repograph/desktop-state.json`（預設 `~/.config/repograph/`）。
+
+`--judge` 僅選擇已在該專案啟用的判讀外掛，省略會自動選擇；不能填入命令。原有本機判讀工具的登記與模型順序繼續有效。執行外掛需要 Linux 的 `bubblewrap` 隔離工具，程式不會在缺少隔離時直接執行。
+
+在「設定 → 外掛」按「安裝外掛…」，再用「選擇資料夾…」選擇作者提供的資料夾。取消不會安裝；按「安裝」只複製檔案，不會立即啟用。瀏覽器版則輸入完整路徑。
 
 開啟啟動器不會關掉手上的工作。按「返回」或 Esc 可繼續編輯；只有新專案的索引、清冊和畫面都載入成功，才會切換專案。
 

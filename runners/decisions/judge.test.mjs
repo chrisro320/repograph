@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 const red = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
 const blue = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC', 'base64');
 const runner = fileURLToPath(new URL('judge.mjs', import.meta.url));
+const isolated = home => ({ ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, 'data'), XDG_CACHE_HOME: join(home, 'cache') });
 
 test('a gallery judgment is not attached to a replaced image; the next suggestion still lands', { timeout: 15_000 }, async t => {
   const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
@@ -21,7 +22,10 @@ test('a gallery judgment is not attached to a replaced image; the next suggestio
   const tmp = mkdtempSync(join(tmpdir(), 'repograph-rehome-'));
   const repo = join(tmp, 'repo');
   const catalog = join(tmp, 'catalog.json');
-  const settings = join(tmp, 'settings.json');
+  const local = join(tmp, '.config/repograph');
+  mkdirSync(local, { recursive: true });
+  const settings = join(local, 'decisions.json');
+  writeFileSync(join(local, 'tools.toml'), `[tools.decisions]\npath=${JSON.stringify(runner)}\n`);
   const seen = [];
   const model = createServer(async (req, res) => {
     try {
@@ -53,10 +57,10 @@ test('a gallery judgment is not attached to a replaced image; the next suggestio
   for (const path of ['changed.png', 'steady.png']) writeFileSync(join(repo, path), red);
   model.listen(0, '127.0.0.1');
   await once(model, 'listening');
-  writeFileSync(join(tmp, 'key'), 'sk-or-local-test');
+  writeFileSync(join(local, 'key'), 'sk-or-local-test');
   writeFileSync(settings, JSON.stringify({ providers: [{ api: 'openrouter', model: 'test', key_file: 'key', base: `http://127.0.0.1:${model.address().port}` }] }));
-  app = spawn(bin, ['serve', repo, '--catalog', catalog, '--no-open', '--port', '0', '--judge', `${process.execPath} ${runner} rehome --settings ${settings}`], {
-    env: { ...process.env, XDG_CACHE_HOME: join(tmp, 'cache') }, stdio: ['ignore', 'pipe', 'inherit'],
+  app = spawn(bin, ['serve', repo, '--catalog', catalog, '--no-open', '--port', '0'], {
+    env: isolated(tmp), stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });
   const start = await fetch(`${url}/api/judge/rehome`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: 'art', sources: ['_none'] }) });
@@ -73,6 +77,105 @@ test('a gallery judgment is not attached to a replaced image; the next suggestio
   assert.equal(assets['changed.png']?.suggestion ?? null, null);
   assert.equal(assets['steady.png'].suggestion.category, 'art');
   assert.equal(assets['steady.png'].suggestion.sha256, createHash('sha256').update(red).digest('hex'));
+  assert.equal(assets['steady.png'].category ?? null, null);
+  const undo = await fetch(`${url}/api/undo`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+  assert.equal(undo.status, 200);
+  assert.equal(existsSync(catalog), false);
+});
+
+test('an installed judge is isolated and disabling it discards an unfinished batch', { timeout: 12_000 }, async t => {
+  const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
+  const home = mkdtempSync(join(tmpdir(), 'repograph-package-'));
+  const repo = join(home, 'project');
+  const pkg = join(home, 'package');
+  const catalog = join(home, 'catalog.json');
+  mkdirSync(repo);
+  mkdirSync(pkg);
+  writeFileSync(join(repo, 'repograph.toml'), "[[taxonomy.assets]]\nid='art'\nlabel='圖像'\n");
+  for (const name of ['a.png', 'b.png']) writeFileSync(join(repo, name), red);
+  writeFileSync(join(pkg, 'plugin.toml'), `
+id = "local-demo"
+name = "縮圖分類"
+description = "依縮圖推薦類別。"
+author = "測試作者"
+version = "1"
+api_version = 1
+extensions = [{ point = "judge", version = 1 }]
+permissions = [{ kind = "read", target = "縮圖", purpose = "判別類別" }, { kind = "network", target = "localhost", purpose = "測試連線限制" }]
+program = "tool.cjs"
+timeout_ms = 4000
+`);
+  writeFileSync(join(pkg, 'tool.cjs'), `#!/usr/bin/env node
+const fs = require('node:fs');
+const http = require('node:http');
+const { createInterface } = require('node:readline');
+const send = value => console.log(JSON.stringify(value));
+if (process.argv[2] === 'describe') {
+  send({name:'分類',version:'1',capabilities:['list_models','rehome'],settings_schema:null});
+} else if (process.argv[2] === 'models') {
+  const proxy = new URL(process.env.HTTPS_PROXY);
+  const request = http.request({hostname:proxy.hostname,port:proxy.port,method:'CONNECT',path:'localhost:443'});
+  request.on('connect', (res, socket) => {
+    socket.destroy();
+    if (res.statusCode !== 403) process.exit(1);
+    send({models:[],catalog_status:'local_only'});
+  });
+  request.end();
+} else if (process.argv[2] === 'rehome') {
+  (async () => {
+    for await (const line of createInterface({input:process.stdin})) {
+      const {item,note} = JSON.parse(line);
+      if (!fs.statSync(process.argv[4]).size || fs.existsSync(${JSON.stringify(repo)})) process.exit(1);
+      if (item.path === 'b.png' && note === '等待') await new Promise(r => setTimeout(r, 10000));
+      send({decision:'suggest',confidence:0.9,reason:'符合目標'});
+    }
+  })();
+} else process.exit(1);
+`, { mode: 0o700 });
+  const launch = () => spawn(bin, ['serve', repo, '--catalog', catalog, '--judge', 'local-demo', '--no-open', '--port', '0'], { env: isolated(home), stdio: ['ignore', 'pipe', 'inherit'] });
+  const apps = [launch()];
+  t.after(async () => {
+    for (const app of apps) if (app.exitCode === null && app.signalCode === null) {
+      const closed = once(app, 'exit');
+      app.kill();
+      await closed;
+    }
+    rmSync(home, { recursive: true, force: true });
+  });
+  const address = async app => (await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal }))[0];
+  const url = await address(apps[0]);
+  const api = async (path, method = 'GET', body, base = url) => {
+    const response = await fetch(`${base}/api/${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: t.signal });
+    const result = await response.json();
+    assert.ok(response.ok, JSON.stringify(result));
+    return result;
+  };
+  const jobUntil = async predicate => {
+    for (;;) {
+      const job = await api('judge');
+      if (predicate(job) || job.state !== 'running') return job;
+      await delay(10, undefined, { signal: t.signal });
+    }
+  };
+  const { revision } = await api('plugins', 'POST', { path: pkg });
+  const enabled = (on, base) => api('plugins/local-demo/enabled', 'PUT', { revision, enabled: on }, base);
+  const start = note => api('judge/rehome', 'POST', { target: 'art', sources: ['_none'], note });
+  await enabled(true);
+  assert.equal((await api('tools/local-demo/models')).catalog_status, 'local_only');
+  await start('');
+  const first = await jobUntil(job => job.state === 'done');
+  assert.equal(first.suggested, 2, first.error);
+  const saved = JSON.parse(readFileSync(catalog)).assets['a.png'];
+  assert.equal(saved.suggestion.by, 'local-demo');
+  assert.equal(saved.category ?? null, null);
+  await api('undo', 'POST');
+  await start('等待');
+  assert.equal((await jobUntil(job => job.done === 1)).state, 'running');
+  const other = launch();
+  apps.push(other);
+  await enabled(false, await address(other));
+  assert.match((await jobUntil(job => job.state === 'error')).error, /停用/);
+  assert.equal(existsSync(catalog), false);
 });
 
 test('offline review does not restamp a legacy or stale judgment with the latest suggestion hash', t => {
@@ -174,7 +277,7 @@ test('run-candidates inspects all 5 images of a small subject folder, splits sub
     ],
   }));
   app = spawn(bin, ['serve', repo, '--catalog', catalog, '--no-open', '--port', '0'], {
-    env: { ...process.env, XDG_CACHE_HOME: join(tmp, 'cache') }, stdio: ['ignore', 'pipe', 'inherit'],
+    env: isolated(tmp), stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });
 
@@ -266,7 +369,7 @@ test('run-candidates free-only mode reports retryable failure without falling ba
     ],
   }));
   app = spawn(bin, ['serve', repo, '--catalog', catalog, '--no-open', '--port', '0'], {
-    env: { ...process.env, XDG_CACHE_HOME: join(tmp, 'cache') }, stdio: ['ignore', 'pipe', 'inherit'],
+    env: isolated(tmp), stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });
 
@@ -344,7 +447,7 @@ test('run-candidates verifies server repo_root and config, works without asset t
     ],
   }));
   app = spawn(bin, ['serve', repo, '--catalog', catalog, '--no-open', '--port', '0'], {
-    env: { ...process.env, XDG_CACHE_HOME: join(tmp, 'cache') }, stdio: ['ignore', 'pipe', 'inherit'],
+    env: isolated(tmp), stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });
   const childEnv = { ...process.env, REPOGRAPH_BIN: bin };

@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { DEFAULT_SETTINGS, ToolError, models, publicConfig, readSettings, saveOrder } from './model-settings.mjs';
 
-const description = { name: '素材判讀', version: '1.0', capabilities: ['settings', 'list_models', 'test_connection'], settings_schema: { model_order: 'ordered_model_ids' } };
+const description = { name: '素材判讀', version: '1.1', capabilities: ['settings', 'list_models', 'test_connection', 'rehome'], settings_schema: { model_order: 'ordered_model_ids' } };
 async function inputObject() {
   if (process.stdin.isTTY) return {};
   let bytes = 0;
@@ -19,7 +19,7 @@ async function inputObject() {
     return input;
   } catch { throw new ToolError('invalid_request'); }
 }
-function testImage(file) {
+export function imageUrl(file) {
   try {
     const stat = statSync(file);
     if (!stat.isFile() || stat.size > 8 * 1024 * 1024) throw new Error();
@@ -47,7 +47,7 @@ export async function toolCommand(command, args, testConnection) {
       if (command === 'models') result = await models(settings);
       else if (command === 'config' && verb === 'get') result = publicConfig(settings);
       else if (command === 'config' && verb === 'set') result = await saveOrder(settings, input);
-      else if (command === 'test' && values.image) result = await testConnection(settings.active[0], testImage(values.image));
+      else if (command === 'test' && values.image) result = await testConnection(settings.active[0], imageUrl(values.image));
       else throw new ToolError('invalid_request');
     }
     console.log(JSON.stringify(result));

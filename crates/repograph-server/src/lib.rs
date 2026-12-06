@@ -1,8 +1,10 @@
 mod embed;
 mod error;
 mod judge;
+mod plugins;
 mod routes;
 mod security;
+pub use plugins::network::run_bridge;
 mod state;
 use anyhow::Result;
 use axum::{
@@ -71,6 +73,10 @@ pub fn router(
         .route("/api/classify/submit", post(routes::classification::submit))
         .route("/api/judge", get(routes::manage::judge))
         .route("/api/judge/rehome", post(routes::manage::rehome))
+        .route("/api/plugins", get(routes::plugins::list).post(routes::plugins::install))
+        .route("/api/plugins/{id}", get(routes::plugins::get).delete(routes::plugins::remove))
+        .route("/api/plugins/{id}/enabled", axum::routing::put(routes::plugins::enable))
+        .route("/api/plugins/{id}/rollback", post(routes::plugins::rollback))
         .route("/api/tools", get(routes::tools::list))
         .route("/api/tools/{id}", get(routes::tools::describe))
         .route("/api/tools/{id}/models", get(routes::tools::models))

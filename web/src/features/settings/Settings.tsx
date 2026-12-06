@@ -1,11 +1,15 @@
-import { useState } from 'react';
-import type { JudgeToolDescription } from '@contract';
+import type { JudgeToolDescription, Meta } from '@contract';
+import { Boxes, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { useRead } from '../../api/hooks';
-import { Button, Empty, Loading, PageHeading, Tag } from '../../design/ui';
+import { Empty, Loading, PageHeading, Tag } from '../../design/ui';
 import { Failure } from '../../shared/ui';
+import { href } from '../../routes';
 import { ModelEditor } from './ModelEditor';
 import { orderable } from './settingsPreparation';
+import { Plugins } from './Plugins';
+import { chooseJudge, isJudge, settingsView } from './pluginPresentation';
 import './settings.css';
+import './plugins.css';
 
 function OrderForm({ id, description, readOnly }: { id: string; description: JudgeToolDescription; readOnly: boolean }) {
   const config = useRead('judgeConfig', [id]);
@@ -13,11 +17,11 @@ function OrderForm({ id, description, readOnly }: { id: string; description: Jud
   if (config.resource.state === 'loading') return <Loading>讀取模型順序…</Loading>;
   if (config.resource.state === 'error') return <Failure error={config.resource.error} retry={config.retry} />;
   const available = catalog.resource.state === 'ready' ? catalog.resource.data : null;
-  return <>{catalog.resource.state === 'error' && <Failure error={catalog.resource.error} retry={catalog.retry} />}
-    <ModelEditor tool={id} models={available?.models ?? []} initial={config.resource.data} readOnly={readOnly}
-      canTest={description.capabilities.includes('test_connection')} catalogReady={!!available} reload={config.retry}
-      catalogNote={available?.catalog_status === 'local_only' ? '暫時連不上供應商的模型清單，目前顯示工具已知的模型。'
-        : catalog.resource.state === 'loading' ? '正在讀取可用模型…' : ''} /></>;
+  return <ModelEditor tool={id} models={available?.models ?? []} initial={config.resource.data} readOnly={readOnly}
+    canTest={description.capabilities.includes('test_connection')} catalogReady={!!available} reload={config.retry}
+    catalogNote={available?.catalog_status === 'local_only' ? '目前只能顯示這個工具已經知道的模型。'
+      : catalog.resource.state === 'error' ? '暫時無法取得可新增的模型。' : ''}
+    retryCatalog={catalog.resource.state === 'error' ? catalog.retry : undefined} />;
 }
 
 function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
@@ -25,28 +29,33 @@ function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
   if (resource.state === 'loading') return <Loading>正在開啟本機工具…</Loading>;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   const tool = resource.data;
-  return <><div className="settings-byline"><span>判讀工具</span><b>{tool.name}</b><code>v{tool.version}</code>
-    {readOnly && <Tag className="tag-warm">唯讀模式</Tag>}</div>
+  return <><div className="settings-byline"><b>{tool.name}</b>
+    {readOnly && <Tag className="tag-warm">唯讀，無法儲存變更</Tag>}</div>
     {orderable(tool)
-      ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <Empty title="這個工具不提供模型排序設定。" />}</>;
+      ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <Empty title="這個工具的模型順序無法在這裡調整。" />}</>;
 }
 
-export function SettingsScreen() {
-  const { resource, retry } = useRead('judgeTools', []);
-  const [selected, setSelected] = useState('');
+export function SettingsScreen({ meta, params }: { meta: Meta; params: URLSearchParams }) {
+  const { resource, retry } = useRead('plugins', []);
+  const view = settingsView(params);
   const registry = resource.state === 'ready' ? resource.data : null;
-  const id = registry?.tools.includes(selected) ? selected : registry?.tools[0];
+  const readOnly = meta.read_only || !!registry?.read_only;
+  const judge = registry && chooseJudge(registry.installed, params.get('tool'));
+  const judges = view === 'models' ? registry?.installed.filter(p => p.enabled && isJudge(p)) : undefined;
   return <section className="work-main settings-feature"><div className="settings-page">
-    <PageHeading name="設定" title="判讀模型" tools={registry && registry.tools.length > 1 &&
-      <label className="settings-choose">切換工具 <select value={id} onChange={e => setSelected(e.target.value)}>
-        {registry.tools.map(key => <option key={key}>{key}</option>)}</select></label>} />
-    {resource.state === 'loading' ? <Loading>讀取本機工具…</Loading>
-      : resource.state === 'error' ? <Failure error={resource.error} retry={retry} />
-      : id ? <ToolSettings key={id} id={id} readOnly={resource.data.read_only} />
-      : <Empty title="還沒有登記判讀工具">
-        在 <code>~/.config/repograph/tools.toml</code> 加入工具名稱和執行檔的絕對路徑，然後重新讀取。
-        <pre className="settings-example">{'[tools.local]\npath = "/絕對路徑/工具執行檔"'}</pre>
-        <Button onClick={retry}>重新讀取工具</Button>
-      </Empty>}
+    <PageHeading name="設定" title="設定" />
+    <nav className="settings-tabs" aria-label="設定分類">
+      <a href={href('settings')} aria-current={view === 'plugins' ? 'page' : undefined}><Boxes size={16} />外掛</a>
+      <a href={href('settings', { section: 'models' })} aria-current={view === 'models' ? 'page' : undefined}><SlidersHorizontal size={16} />判讀模型</a>
+    </nav>
+    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !registry ? <Loading>讀取本機外掛…</Loading>
+      : view === 'plugins' ? <Plugins list={registry} readOnly={readOnly} project={meta.project_name || meta.repo_name} reload={retry} />
+      : judge ? <><header className="plugin-heading"><h2>判讀模型</h2>{judges && judges.length > 1 &&
+        <label className="settings-choose">判讀外掛 <select value={judge.id} onChange={event => { window.location.hash = href('settings', { section: 'models', tool: event.target.value }); }}>
+          {judges.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</header>
+        <ToolSettings key={`${judge.id}:${judge.revision}`} id={judge.id} readOnly={readOnly} /></>
+      : <div className="settings-empty"><ScanLine size={26} aria-hidden="true" /><Empty title="本專案還沒有啟用判讀外掛">
+        <p>先在「外掛」安裝或啟用判讀外掛，即可調整模型順序與測試連線。</p>
+        <a href={href('settings')} className="button">查看本專案外掛</a></Empty></div>}
   </div></section>;
 }

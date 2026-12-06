@@ -85,6 +85,12 @@ export const api: Client = {
   gitLog: (query, signal) => read('git/log', query, signal),
   gitCommit: (sha, signal) => read('git/commit', { sha }, signal),
   gitDiff: (path, rev = 'WORKTREE', signal) => read('git/diff', { path, rev }, signal),
+  plugins: signal => read('plugins', undefined, signal),
+  plugin: (id, signal) => read(plugin(id), undefined, signal),
+  installPlugin: input => request('plugins', undefined, write('POST', input)),
+  removePlugin: id => request(plugin(id), undefined, write('DELETE')),
+  enablePlugin: (id, input) => request(`${plugin(id)}/enabled`, undefined, write('PUT', input)),
+  rollbackPlugin: (id, input) => request(`${plugin(id)}/rollback`, undefined, write('POST', input)),
   judgeTools: signal => read('tools', undefined, signal),
   judgeTool: (id, signal) => read(tool(id), undefined, signal),
   judgeModels: (id, signal) => read(`${tool(id)}/models`, undefined, signal),
@@ -99,6 +105,7 @@ export const api: Client = {
   blobUrl: (rev, path) => rev === 'WORKTREE' ? url('file', { path }) : url('git/blob', { rev, path }),
 };
 
+const plugin = (id: string) => `plugins/${encodeURIComponent(id)}`;
 const tool = (id: string) => `tools/${encodeURIComponent(id)}`;
 export const judgeTools = {
   save: (id: string, input: JudgeToolUpdate) => request<JudgeToolConfig>(`${tool(id)}/config`, undefined, write('PUT', input)),

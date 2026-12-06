@@ -8,6 +8,7 @@ pub(crate) mod hygiene;
 pub(crate) mod manage;
 pub(crate) mod meta;
 pub(crate) mod overview;
+pub(crate) mod plugins;
 mod query;
 pub(crate) mod refs;
 pub(crate) mod sets;

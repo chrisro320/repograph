@@ -5,6 +5,23 @@ const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash } =
 const { stopAllServers } = require('./server.cjs');
 const { switchProject } = require('./switch.cjs');
 
+function isProject(server, url) {
+  if (!server?.alive || !URL.canParse(url)) return false;
+  const dest = new URL(url);
+  return dest.protocol === 'http:' && dest.origin === server.origin;
+}
+function from(event, view) {
+  return view && event.sender === view.webContents && event.senderFrame === event.sender.mainFrame;
+}
+async function choosePluginFolder(event, current, win) {
+  const page = current();
+  const allowed = () => page && current() === page && !page.profile.read_only && from(event, page.page.view) && isProject(page.server, event.senderFrame?.url);
+  if (!allowed()) throw new Error('只有目前可寫入的專案頁能選擇外掛資料夾。');
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: '選擇外掛資料夾', properties: ['openDirectory'] });
+  return !canceled && allowed() ? filePaths[0] ?? null : null;
+}
+module.exports = { choosePluginFolder };
+
 if (process.env.WAYLAND_DISPLAY) app.commandLine.appendSwitch('ozone-platform', 'wayland');
 if (process.env.REPOGRAPH_DESKTOP_DEVTOOLS === '1') {
   app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
@@ -89,11 +106,6 @@ function run() {
   process.once('SIGTERM', () => app.quit());
   process.once('SIGINT', () => app.quit());
 
-  function isProject(server, url) {
-    if (!server?.alive || !URL.canParse(url)) return false;
-    const dest = new URL(url);
-    return dest.protocol === 'http:' && dest.origin === server.origin;
-  }
   function external(url) {
     if (URL.canParse(url) && ['http:', 'https:'].includes(new URL(url).protocol)) shell.openExternal(url).catch(report);
   }
@@ -129,9 +141,6 @@ function run() {
     view.webContents.close();
   }
 
-  function from(event, view) {
-    return view && event.sender === view.webContents && event.senderFrame === event.sender.mainFrame;
-  }
   function fromLauncher(event) {
     return from(event, picker) && event.senderFrame.url === launcher;
   }
@@ -148,6 +157,7 @@ function run() {
       if (typeof key === 'string' && key.startsWith('repograph.project.')) store.setProjectPref(active.profile.root, key, value);
       else store.setPref(key, value);
     });
+    ipcMain.handle('project:pick-plugin-folder', event => choosePluginFolder(event, () => picker ? null : active, win));
     ipcMain.handle('project:views:read', event => {
       const page = from(event, active?.page.view) ? active : from(event, openingPage?.view) ? openingPage : null;
       if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error('無權讀取此專案的篩選條件。');
@@ -179,7 +189,7 @@ function run() {
     });
     handle('open', ({ root, config, catalog, read_only }, id) => enqueue(() => {
       const relocated = id ? recent(id) : undefined;
-      return openTarget(normalizeTarget({ root, config, catalog, read_only: read_only === true, judge: relocated?.judge }), relocated);
+      return openTarget(normalizeTarget({ root, config, catalog, read_only: read_only === true, judge_plugin: relocated?.judge_plugin }), relocated);
     }));
     handle('recent', id => enqueue(() => openProfile(recent(id))));
     handle('remove', id => { store.remove(id); rebuildMenu(); });
@@ -313,9 +323,9 @@ function run() {
       const target = command.target;
       return openProfile({ ...target, name: path.basename(target.root) || 'Repograph' });
     }
-    if (!startup && (!command.read_only || active?.profile.read_only)) return;
+    if (!startup && !command.judge_plugin && (!command.read_only || active?.profile.read_only)) return;
     const profile = active?.profile ?? store.last();
-    if (profile) await openProfile({ ...profile, read_only: command.read_only || profile.read_only, judge: command.judge ?? profile.judge });
+    if (profile) await openProfile({ ...profile, read_only: command.read_only || profile.read_only, judge_plugin: command.judge_plugin ?? profile.judge_plugin });
   }
 
   function mode(profile) { return profile.read_only ? '唯讀' : '可寫入'; }

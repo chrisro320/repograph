@@ -5,7 +5,11 @@ mod startup;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    match cli::run() {
+    let mut args = std::env::args_os();
+    let result = if args.next().as_deref() == Some(std::ffi::OsStr::new("/run/repograph-plugin-host")) {
+        run_plugin_host(args)
+    } else { cli::run() };
+    match result {
         Ok(code) => code,
         Err(error)
             if error
@@ -19,4 +23,10 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn run_plugin_host(mut args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<ExitCode> {
+    let program = std::path::PathBuf::from(args.next().ok_or_else(|| anyhow::anyhow!("缺少外掛程式。"))?);
+    anyhow::ensure!(program.starts_with("/plugin") && program.components().all(|c| !matches!(c, std::path::Component::ParentDir)), "外掛程式必須位於安裝的資料夾。");
+    Ok(tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(repograph_server::run_bridge(&program, args))?)
 }
