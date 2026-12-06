@@ -29,7 +29,8 @@
 .inbox-item { display: flex; gap: var(--space-3); align-items: center; min-width: 0; flex: 1; }
 .inbox-thumb, .inbox-thumb .set-thumb { display: grid; place-items: center; overflow: hidden; background: var(--wash); color: var(--muted); border-radius: var(--radius); }
 .inbox-thumb { flex: 0 0 65px; aspect-ratio: 1.2; }
-.inbox-thumb .set-thumb, .inbox-thumb :is(img, canvas) { width: 100%; height: 100%; object-fit: contain; }
+.inbox-thumb .set-thumb { width: 100%; height: 100%; container-type: size; }
+.inbox-thumb :is(img, canvas) { inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); object-fit: contain; background: var(--still-ground, none); }
 .inbox-copy { display: grid; min-width: 0; gap: 1px; }
 .inbox-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-copy strong { font-size: var(--body); font-weight: 570; }

@@ -74,8 +74,8 @@
 :where(.gallery-feature) .plate-link:focus-visible { outline-offset: -2px; }
 :where(.gallery-feature) .plate-image { position: relative; display: block; width: 100%; height: var(--plate-height); overflow: hidden; background: var(--wash); }
 :where(.gallery-feature) .plate-image > img { display: block; width: 100%; height: 100%; object-fit: contain; }
-:where(.gallery-feature) .plate-still { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
-:where(.gallery-feature) .plate-still > img { object-fit: contain; }
+:where(.gallery-feature) .plate-still { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; container-type: size; }
+:where(.gallery-feature) .plate-still > img { inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); background: var(--still-ground, none); }
 :where(.gallery-feature) .plate:has(.plate-link[aria-pressed='true']) { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; }
 :where(.gallery-feature) .plate-wall > .sliding-capsule { border-radius: var(--card-radius); box-shadow: inset 0 0 0 2px var(--accent); }
 :where(.gallery-feature) .plate-caption { display: flex; align-items: center; justify-content: space-between; gap: 7px; height: 40px; padding-inline: 11px; }
@@ -211,7 +211,8 @@
 :where(.gallery-feature) .set-mosaic[data-thumbs='3'] > :first-child { grid-row: span 2; }
 :where(.gallery-feature) .set-thumb { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-inline-size: 0; min-block-size: 0; place-items: center; background: var(--wash); overflow: hidden; }
 :where(.gallery-feature) .set-thumb > :is(img, canvas) { display: block; width: 100%; height: 100%; object-fit: cover; }
-:where(.gallery-feature) .set-mosaic > :first-child > img { object-fit: contain; }
+:where(.gallery-feature) .set-mosaic > :first-child { container-type: size; }
+:where(.gallery-feature) .set-mosaic > :first-child > img { inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); object-fit: contain; background: var(--still-ground, none); }
 :where(.gallery-feature) [data-layout='masonry'] .set-mosaic { display: block; }
 :where(.gallery-feature) [data-layout='masonry'] .set-mosaic > :first-child { block-size: 100%; }
 :where(.gallery-feature) [data-layout='masonry'] .set-mosaic > .set-thumb:not(:first-child) { position: absolute; inset: auto auto 5px 5px; inline-size: 18%; aspect-ratio: 1; border: 2px solid var(--surface); border-radius: var(--radius); }
@@ -224,8 +225,8 @@
 :where(.gallery-feature) .set-drawer-meta, :where(.gallery-feature) .set-cover-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--sm); }
 :where(.gallery-feature) .set-drawer-meta { margin: 0 0 var(--space-2); }
 .set-cover { display: grid; position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; padding: 0; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--wash); cursor: zoom-in; }
-.set-cover > .set-thumb { min-height: 0; }
-.set-cover .set-thumb img { height: 100%; width: 100%; object-fit: contain; }
+.set-cover > .set-thumb { min-height: 0; container-type: size; }
+.set-cover .set-thumb img { inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); object-fit: contain; background: var(--still-ground, none); }
 .set-cover > span:last-child { position: absolute; inset: auto 3px 3px auto; display: flex; align-items: center; gap: 4px; color: var(--ink); background: var(--surface); border-radius: var(--radius); padding: 2px 5px; font-size: var(--xs); }
 .set-role-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
 .set-role-tabs button { border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--muted); padding: 4px 8px; font-size: var(--sm); }

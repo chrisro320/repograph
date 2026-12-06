@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { FileImage, FileVideo } from 'lucide-react';
 import type { MediaKind, TextFile } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
 import { Empty, Loading } from '../design/ui';
-import { imageState, prepareImage, watchImage } from './imagePreparation';
+import { prepareImage, preparedImage, watchImage } from './imagePreparation';
 import './previews.css';
 
 const ModelPreview = lazy(() => import('./ModelPreview'));
@@ -35,49 +36,62 @@ export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path
   return <Empty title="沒有適用的預覽" />;
 }
 
-function PreviewImage({ path, src, fallbacks = [] }: { path: string; src: string; fallbacks?: readonly string[] }) {
-  const [status, setStatus] = useState(() => imageState(src));
+function ratioOf(image: HTMLImageElement | null | undefined) {
+  return image?.naturalWidth && image.naturalHeight ? image.naturalWidth / image.naturalHeight : undefined;
+}
+
+function still(ratio: number | undefined, className?: string) {
+  if (!ratio) return { className };
+  return { className: className ? `${className} still-image` : 'still-image', style: { '--still-ratio': ratio } as CSSProperties };
+}
+
+function usePreparedImage(src: string) {
+  const [image, setImage] = useState(() => preparedImage(src));
   useLayoutEffect(() => {
-    const current = imageState(src);
-    setStatus(current);
-    if (current !== 'pending') return;
-    const update = () => setStatus(imageState(src));
+    const current = preparedImage(src);
+    setImage(current);
+    if (current !== undefined) return;
+    const update = () => setImage(preparedImage(src));
     const unwatch = watchImage(src, update);
-    if (imageState(src) === 'pending') void prepareImage(src);
+    if (preparedImage(src) === undefined) void prepareImage(src);
     else update();
     return unwatch;
   }, [src]);
-  if (status === 'failed') return <div className="media-missing"><FileImage size={24} aria-hidden="true" />無法載入圖片</div>;
-  const readyFallback = status === 'pending' ? fallbacks.find(candidate => imageState(candidate) === 'ready') : undefined;
-  const displaySrc = status === 'ready' ? src : readyFallback;
+  return [image, () => setImage(null)] as const;
+}
+
+function PreviewImage({ path, src, fallbacks = [] }: { path: string; src: string; fallbacks?: readonly string[] }) {
+  const [image, fail] = usePreparedImage(src);
+  if (image === null) return <div className="media-missing"><FileImage size={24} aria-hidden="true" />無法載入圖片</div>;
+  const displaySrc = image ? src : fallbacks.find(candidate => preparedImage(candidate));
   if (!displaySrc) {
-    return <img className="media-preview" src={src} alt={path.split('/').at(-1) ?? path} onError={() => setStatus('failed')} />;
+    return <img className="media-preview" src={src} alt={path.split('/').at(-1) ?? path} onError={fail} />;
   }
-  return <img className="media-preview" src={displaySrc} decoding="sync"
-    alt={path.split('/').at(-1) ?? path} onError={() => { if (displaySrc === src) setStatus('failed'); }} />;
+  return <img {...still(ratioOf(image ?? preparedImage(displaySrc)), 'media-preview')} src={displaySrc} decoding="sync"
+    alt={path.split('/').at(-1) ?? path} onError={() => { if (displaySrc === src) fail(); }} />;
 }
 
 function PreparedContactImage({ src, kind, fallbacks = [] }: { src: string; kind: 'image' | 'video'; fallbacks?: readonly string[] }) {
-  const [status, setStatus] = useState(() => imageState(src));
-  useLayoutEffect(() => {
-    const current = imageState(src);
-    setStatus(current);
-    if (current !== 'pending') return;
-    const update = () => setStatus(imageState(src));
-    const unwatch = watchImage(src, update);
-    if (imageState(src) === 'pending') void prepareImage(src);
-    else update();
-    return unwatch;
-  }, [src]);
-  if (status === 'failed') return <MissingContactImage kind={kind} />;
-  const readyFallback = status === 'pending' ? fallbacks.find(candidate => imageState(candidate) === 'ready') : undefined;
-  const displaySrc = status === 'ready' ? src : readyFallback;
+  const [image, fail] = usePreparedImage(src);
+  if (image === null) return <MissingContactImage kind={kind} />;
+  const displaySrc = image ? src : fallbacks.find(candidate => preparedImage(candidate));
   const pending = !displaySrc;
+  const fitted = pending ? { className: 'contact-pending-image' } : still(kind === 'image' ? ratioOf(image ?? preparedImage(displaySrc)) : undefined);
   return <>
-    <img src={pending ? undefined : displaySrc} hidden={pending} className={pending ? 'contact-pending-image' : undefined}
-      alt="" decoding="sync" onError={() => { if (displaySrc === src) setStatus('failed'); }} />
+    <img {...fitted} src={pending ? undefined : displaySrc} hidden={pending}
+      alt="" decoding="sync" onError={() => { if (displaySrc === src) fail(); }} />
     {pending && <span className="contact-missing" aria-busy="true">讀取縮圖…</span>}
   </>;
+}
+
+function LazyContactImage({ src, kind, fail }: { src: string; kind: 'image' | 'video'; fail: () => void }) {
+  const prepared = preparedImage(src);
+  const [ratio, setRatio] = useState(() => kind === 'image' ? ratioOf(prepared) : undefined);
+  return <img {...still(ratio)} src={src} alt="" loading={prepared ? undefined : 'lazy'} decoding={prepared ? 'sync' : 'async'}
+    onLoad={kind === 'image' && !ratio ? event => {
+      const loaded = ratioOf(event.currentTarget);
+      if (loaded) flushSync(() => setRatio(loaded));
+    } : undefined} onError={fail} />;
 }
 
 function MissingContactImage({ kind }: { kind: 'image' | 'video' }) {
@@ -92,8 +106,6 @@ export function ContactImage({ path, kind, mtime, w = 320, eager = false }: { pa
     const fallbacks = [...(w > 640 ? [thumbUrl(path, 640, mtime)] : []), ...(w > 320 ? [thumbUrl(path, 320, mtime)] : []), ...(w > 160 ? [thumbUrl(path, 160, mtime)] : [])];
     return <PreparedContactImage key={src} src={src} kind={kind} fallbacks={fallbacks} />;
   }
-  const status = imageState(src);
-  return failedSrc === src || status === 'failed' ? <MissingContactImage kind={kind} />
-    : <img key={src} src={src} alt="" loading={status === 'ready' ? undefined : 'lazy'}
-      decoding={status === 'ready' ? 'sync' : 'async'} onError={() => setFailedSrc(src)} />;
+  return failedSrc === src || preparedImage(src) === null ? <MissingContactImage kind={kind} />
+    : <LazyContactImage key={src} src={src} kind={kind} fail={() => setFailedSrc(src)} />;
 }

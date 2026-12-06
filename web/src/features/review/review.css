@@ -90,7 +90,8 @@
 .asset-review .review-compare-record dd { margin-block-end: var(--space-1); }
 .asset-review .review-value ul { padding-inline-start: var(--space-4); }
 .asset-review .review-close-question > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-4); }
-.asset-review .dossier-cover { display: block; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; background: var(--wash); cursor: zoom-in; }
+.asset-review .dossier-cover { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; background: var(--wash); cursor: zoom-in; container-type: size; }
+.asset-review .dossier-cover > .media-preview { inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); background: var(--still-ground, none); }
 .asset-review .review-stage { border-radius: var(--card-radius); }
 .asset-review .review-step-error { font-size: var(--sm); color: var(--accent); }
 .asset-review .dossier-tags { margin-block: var(--space-2); }

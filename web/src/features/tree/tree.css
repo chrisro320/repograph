@@ -83,6 +83,7 @@
 .tree-panel .panel-tabs { gap: var(--space-3); }
 .tree-panel .refs-panel .ref-section h3 { display: none; }
 .tree-panel .file-preview { min-inline-size: 0; }
+.tree-panel .file-preview > .still-image { inline-size: min(100%, 440px * var(--still-ratio)); margin-inline: auto; background: var(--still-ground); }
 .tree-panel .inline-note { color: var(--muted); margin-block-end: var(--space-2); font-size: var(--sm); }
 @media (max-width: 780px) {
   .tree-workspace { grid-template-columns: minmax(0, 1fr); }

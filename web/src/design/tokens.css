@@ -19,6 +19,8 @@
   --ok: #456249;
   --ok-wash: #e4eadc;
   --wash: #efe8da;
+  --checker-a: #f8f4ec;
+  --checker-b: #e4dbcb;
   --shadow: #32231026;
   --card-shadow: 0 2px 7px #3223100c;
   --float-shadow: 0 10px 32px var(--shadow);
@@ -88,6 +90,8 @@
   --ok: #a5c5a3;
   --ok-wash: #27332c;
   --wash: #2a2f38;
+  --checker-a: #3b414c;
+  --checker-b: #2c3139;
   --shadow: #08090b80;
   --card-shadow: 0 2px 8px #06070a36;
   --backdrop: #07080bc4;

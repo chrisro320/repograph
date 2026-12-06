@@ -15,6 +15,11 @@
 .line-number { color: var(--subtle); padding-inline-end: var(--space-3); min-inline-size: 3.4em; text-align: end; user-select: none; }
 .code-line[data-marked] { background: var(--accent-wash); box-shadow: inset 2px 0 var(--accent); }
 .media-preview { display: block; inline-size: 100%; max-block-size: 440px; object-fit: contain; background: var(--wash); }
+.still-image {
+  --still-inline: min(100cqi, 100cqb * var(--still-ratio));
+  --still-block: min(100cqb, 100cqi / var(--still-ratio));
+  --still-ground: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 16px 16px;
+}
 .audio-preview { inline-size: 100%; }
 .media-missing, .contact-missing { display: grid; place-content: center; justify-items: center; gap: var(--space-2); min-block-size: 90px; block-size: 100%; background: var(--wash); color: var(--muted); }
 .contact-pending-image[hidden] { display: none; }
