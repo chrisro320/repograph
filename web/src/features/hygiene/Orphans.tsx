@@ -4,7 +4,7 @@ import type { Orphan, RefsResponse } from '@contract';
 import { useHeld, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { Empty, Loading } from '../../design/ui';
+import { Empty, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, kinds, number, orphanLabels, refMatches } from '../../shared/format';
 import { Failure, RoleLabel } from '../../shared/ui';
@@ -76,7 +76,7 @@ function OrphanReferences({ resource, route, retry }: { resource: Resource<RefsR
   const list = useRef<HTMLOListElement>(null);
   const refs = resource.state === 'ready' ? paginate(resource.data.inbound, route.detailPage, DETAIL_SIZE) : null;
   useSwitchMotion(list, refs?.page, refs?.page);
-  if (resource.state === 'loading') return <Loading>讀取入站引用…</Loading>;
+  if (resource.state === 'loading') return <Skeleton variant="rows" count={4} label="讀取入站引用…" />;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   if (!refs?.total) return <Empty title="沒有列出的入站位置" />;
   return <><ol ref={list} className="radar-reference-list" start={refs.start + 1} data-radar-inbound>{refs.items.map((ref, i) => <li key={refs.start + i}>

@@ -31,7 +31,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
         event.preventDefault();
         if (!disabled && !event.repeat) { if (selecting || event.shiftKey) toggle(event.shiftKey); else preview(); }
       }}>
-      <span className="set-member-preview">
+      <span className="set-member-preview" data-shared-media={item.path} data-shared-role="drawer">
         <SetThumb item={item} kind={item.kind} />
         {inBasket && <span className="set-member-basket">已在清理籃</span>}
       </span>
@@ -79,7 +79,7 @@ function SetPlateFace({ set, cover, href, previewHref, current, rememberOrigin, 
     <a className="plate-link" tabIndex={tab} data-set-plate={set.id} href={href} aria-current={current ? 'true' : undefined} onClick={rememberOrigin}
       aria-label={`${set.title}，${statusLabel}，${countText}${basket ? `，清理籃 ${number.format(basket)} 件` : ''}`}
       data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}>
-      <span className="plate-image set-mosaic" data-thumbs={1 + previews.length}>
+      <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card">
         <SetThumb item={cover} kind={cover.kind} width={320} eager />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}
         {!!basket && <span className="set-plate-basket"><ShoppingBasket size={12} aria-hidden="true" />清理籃 {number.format(basket)} 件</span>}

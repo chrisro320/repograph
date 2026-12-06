@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { TaxNode } from '@contract';
 import { errorMessage, useRead } from '../api/hooks';
-import { Button, Dialog, Loading } from '../design/ui';
+import { Button, Dialog, Skeleton } from '../design/ui';
 import { number } from './format';
 import { CategoryDraft } from './CategoryDraft';
 import { Failure } from './ui';
@@ -88,7 +88,7 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialCategory, writ
     }}>
       {folder ? (
         folderRead.resource.state === 'error' ? <Failure error={folderRead.resource.error} retry={folderRead.retry} />
-          : !preview ? <Loading>讀取資料夾素材…</Loading>
+          : !preview ? <Skeleton variant="rows" thumb count={4} label="讀取資料夾素材…" />
           : <>
             <p className="folder-set-intro">
               {preview.items.length < 2

@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { ArrowRight, LoaderCircle, X } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import { usePresenceMotion } from './motion';
 import { useOutsideDismiss } from './outsideDismiss';
-
+export { Skeleton } from './skeleton';
+export type { SkeletonVariant } from './skeleton';
 export function Button({ className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type={type} className={`button ${className}`} {...props} />;
 }
@@ -43,10 +44,6 @@ export function PanelHeading({ children, kicker, onClose }: { children: ReactNod
   return <div ref={heading} className="panel-heading"><div>{kicker && <div className="kicker">{kicker}</div>}<h2>{children}</h2></div>
     {onClose && <button type="button" className="icon-button" aria-label="關閉面板" onClick={onClose}><X size={18} /></button>}
   </div>;
-}
-
-export function Loading({ children = '讀取中…' }: { children?: ReactNode }) {
-  return <div className="message loading" role="status"><LoaderCircle aria-hidden="true" size={17} />{children}</div>;
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {

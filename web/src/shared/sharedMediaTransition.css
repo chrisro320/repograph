@@ -1,0 +1,31 @@
+.shared-media-flight,
+.shared-media-flight:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  opacity: 1;
+  translate: none;
+  scale: none;
+  transition: none;
+  transform-origin: center center;
+  will-change: transform;
+}
+@starting-style {
+  .shared-media-flight:popover-open {
+    opacity: 1;
+    translate: none;
+    scale: none;
+  }
+}
+.shared-media-flight > img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}

@@ -3,7 +3,7 @@ import type { AssetDetail } from '@contract';
 import { thumbUrl } from '../../api';
 import { useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
-import { Loading } from '../../design/ui';
+import { Skeleton } from '../../design/ui';
 import { imageState, prepareImage, watchImage } from '../../shared/imagePreparation';
 import { MediaPreview } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
@@ -21,7 +21,7 @@ export function useTreeMediaPreview(path: string | null): TreeMediaRead {
 }
 
 export function TreeMediaPreview({ resource, retry }: TreeMediaRead) {
-  if (resource.state === 'loading') return <Loading>讀取預覽…</Loading>;
+  if (resource.state === 'loading') return <Skeleton variant="media" label="讀取預覽…" />;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   return <MediaPreview kind={resource.data.kind} path={resource.data.path} mtime={resource.data.mtime} />;
 }

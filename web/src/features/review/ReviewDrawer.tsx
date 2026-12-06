@@ -5,7 +5,7 @@ import type { TaxNode } from '@contract';
 import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
 import { api, thumbUrl } from '../../api';
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
-import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
+import { Button, Dialog, Panel, PanelHeading, Skeleton, Tag } from '../../design/ui';
 import { switchIn, useSwitchMotion } from '../../design/motion';
 import { href, parseHash } from '../../routes';
 import { changedContentLabel, fullDate, statuses } from '../../shared/format';
@@ -18,6 +18,7 @@ import { isTypingTarget } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { useVisit } from '../../shared/recentVisits';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
+import type { SharedMediaRole } from '../../shared/sharedMediaTransition';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { actions, hasReviewDetails } from './catalog';
@@ -61,7 +62,7 @@ export function ReviewDrawer(props: FileReviewProps) {
   const observed = expanded ? frame?.snapshot ?? snapshot : snapshot;
   const displayedPath = observed?.asset.path;
   const shownPath = displayedPath ?? path;
-  const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
+  const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label="讀取素材…" />;
   useEffect(() => {
     if (expanded && observed?.asset.kind === 'image') void prepareImage(thumbUrl(observed.asset.path, 640, observed.asset.mtime));
   }, [expanded, observed?.asset.kind, observed?.asset.path, observed?.asset.mtime]);
@@ -74,6 +75,13 @@ export function ReviewDrawer(props: FileReviewProps) {
   const motionStep = useRef<ReviewStep | null>(null);
   const previousAsset = useRef<{ path: string; position: number | null } | null>(null);
   const lastNavigation = useRef(props.navigation);
+  const openOrigin = useRef<SharedMediaRole>(expanded ? 'card' : 'drawer');
+  const previousExpanded = useRef(expanded);
+  if (expanded && !previousExpanded.current) openOrigin.current = 'drawer';
+  useLayoutEffect(() => {
+    previousExpanded.current = expanded;
+    if (!expanded) openOrigin.current = 'drawer';
+  }, [expanded]);
   useLayoutEffect(() => { if (shownPath === path) lastNavigation.current = props.navigation; }, [props.navigation, shownPath, path]);
   const navigation = shownPath === path ? props.navigation : lastNavigation.current;
   const position = navigation.inbox?.position ?? null;
@@ -101,7 +109,7 @@ export function ReviewDrawer(props: FileReviewProps) {
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
   return <>{props.setPage ? content : <Panel className="asset-review" label="素材審閱"><div ref={body}>{content}</div></Panel>}
     {expanded && <ReviewWorkbench asset={observed?.asset} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
-      fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
+      fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} openOrigin={openOrigin.current} onClose={() => props.onExpand(false)}
       step={(direction, queue) => keys.current?.step(direction, queue)} accept={() => keys.current?.accept()} inspector={setRail}
       dismiss={() => keys.current?.dismiss()} actionRail={setActionRail} opinionRail={setOpinionRail} onOpenSet={props.onOpenSet} onDetach={props.onDetach}
       navigation={navigation} onManageAction={props.onManageAction} writable={props.writable}

@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import type { JudgeToolDescription, Meta } from '@contract';
 import { Boxes, Info, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { useRead } from '../../api/hooks';
-import { Empty, Loading, PageHeading, Tag } from '../../design/ui';
+import { Empty, PageHeading, Skeleton, Tag } from '../../design/ui';
 import { useSwitchMotion } from '../../design/motion';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -19,7 +19,7 @@ const tabs = ['plugins', 'models', 'about'] as const;
 function OrderForm({ id, description, readOnly }: { id: string; description: JudgeToolDescription; readOnly: boolean }) {
   const config = useRead('judgeConfig', [id]);
   const catalog = useRead('judgeModels', [id]);
-  if (config.resource.state === 'loading') return <Loading>讀取模型順序…</Loading>;
+  if (config.resource.state === 'loading') return <Skeleton variant="rows" count={3} label="讀取模型順序…" />;
   if (config.resource.state === 'error') return <Failure error={config.resource.error} retry={config.retry} />;
   const available = catalog.resource.state === 'ready' ? catalog.resource.data : null;
   return <ModelEditor tool={id} models={available?.models ?? []} initial={config.resource.data} readOnly={readOnly}
@@ -31,7 +31,7 @@ function OrderForm({ id, description, readOnly }: { id: string; description: Jud
 
 function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
   const { resource, retry } = useRead('judgeTool', [id]);
-  if (resource.state === 'loading') return <Loading>正在開啟本機工具…</Loading>;
+  if (resource.state === 'loading') return <Skeleton variant="rows" count={3} label="正在開啟本機工具…" />;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   const tool = resource.data;
   return <><div className="settings-byline"><b>{tool.name}</b>
@@ -48,7 +48,7 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
   const readOnly = meta.read_only || !!registry?.read_only;
   const judge = registry && chooseJudge(registry.installed, params.get('tool'));
   const judges = view === 'models' ? registry?.installed.filter(p => p.enabled && isJudge(p)) : undefined;
-  return resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !registry ? <Loading>讀取本機外掛…</Loading>
+  return resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !registry ? <Skeleton variant="rows" count={4} label="讀取本機外掛…" />
       : view === 'plugins' ? <Plugins list={registry} readOnly={readOnly} project={meta.project_name || meta.repo_name} reload={retry} />
       : judge ? <><header className="plugin-heading"><h2>判讀模型</h2>{judges && judges.length > 1 &&
         <label className="settings-choose">判讀外掛 <select value={judge.id} onChange={event => { window.location.hash = href('settings', { section: 'models', tool: event.target.value }); }}>

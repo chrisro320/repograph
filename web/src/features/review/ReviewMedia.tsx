@@ -15,9 +15,9 @@ export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDeta
   const download = <a className="arrow-link" href={fileUrl(asset.path, asset.mtime)} download={asset.name}>
     下載原檔<ArrowDownToLine size={15} aria-hidden="true" />
   </a>;
-  const player = !expanded && <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={640} />;
+  const player = (!expanded || asset.kind === 'image') && <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={640} />;
   return <figure className="review-plate" data-review="preview">
-    <div className={`review-stage review-stage-${asset.kind}`} onErrorCapture={event => {
+    <div className={`review-stage review-stage-${asset.kind}`} data-shared-media={asset.path} data-shared-role="drawer" onErrorCapture={event => {
       if (event.target instanceof HTMLMediaElement) setMediaError(true);
     }}>
       {!supported ? <Empty title="此模型格式不支援預覽">可下載原檔，在製作工具中檢視。<br />{download}</Empty>

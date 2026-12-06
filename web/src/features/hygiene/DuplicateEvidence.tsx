@@ -4,7 +4,7 @@ import type { DuplicateGroup, ReviewField } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useHeld } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { ArrowLink, Button, Loading, PanelHeading } from '../../design/ui';
+import { ArrowLink, Button, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, number, roles } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
@@ -129,7 +129,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
     </div>
     <DetailHeading count={`${number.format(page.total)} 份`}>各份檔案</DetailHeading>
     {data ? <p className="radar-duplicate-tip">{keep ? '優先保留有明確用途的檔案，再勾選要清理的副本。' : '沒有足夠依據建議保留哪一份，請先核對各位置。'}</p>
-      : <Loading>讀取重複檔案明細…</Loading>}
+      : <Skeleton variant="rows" count={3} label="讀取重複檔案明細…" />}
     <ol ref={list} className="radar-duplicate-copies" start={page.start + 1} data-radar-copies>
       {page.items.map(path => {
         const copy = copies?.get(path);

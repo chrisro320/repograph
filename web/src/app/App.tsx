@@ -5,7 +5,7 @@ import { mockControls } from '../api';
 import { errorMessage, useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
 import { ShortcutMap } from './ShortcutMap';
-import { Button, Loading, PageHeading } from '../design/ui';
+import { Button, PageHeading, Skeleton } from '../design/ui';
 import { switchIn, usePresenceMotion } from '../design/motion';
 import { AnchorTooltip } from '../design/tooltip';
 import { Failure } from '../shared/ui';
@@ -204,7 +204,18 @@ export function App() {
           screen={slot.screen} active={kept === active} slotRef={kept === active ? activeSlot : undefined} meta={meta} directoryOpen={directoryOpen} shown={shown} />)}
         {!active && (screenError || load) && <section className="work-main workspace-start">
           <PageHeading name={repo} title={requestedLabel} />
-          {screenError ? <Failure error={screenError.error} retry={retry} /> : <Loading>正在開啟{requestedLabel}…</Loading>}
+          {screenError ? <Failure error={screenError.error} retry={retry} />
+            : destination.view === 'assets' || destination.view === 'docs'
+              ? <Skeleton variant="gallery" sidebar={directoryOpen} label={`正在開啟${requestedLabel}…`} />
+            : destination.view === 'tree'
+              ? <Skeleton variant="tree" count={10} label={`正在開啟${requestedLabel}…`} />
+            : destination.view === 'inbox' || destination.view === 'cleanup'
+              ? <Skeleton variant="rows" thumb count={6} label={`正在開啟${requestedLabel}…`} />
+            : destination.view === 'git' || destination.view === 'settings'
+              ? <Skeleton variant="rows" count={6} label={`正在開啟${requestedLabel}…`} />
+            : destination.view === 'units'
+              ? <Skeleton variant="cards" count={6} label={`正在開啟${requestedLabel}…`} />
+              : <Skeleton variant="panel" label={`正在開啟${requestedLabel}…`} />}
         </section>}
       </ScanContent>
     </main>
@@ -232,7 +243,7 @@ function KeptScreen({ view, active, slotRef, screen: Screen, shown, ...props }: 
   const params = useMemo(() => parseHash(props.hash).params, [props.hash]);
   return <Activity mode={active ? 'visible' : 'hidden'}>
     <div className="screen-slot" ref={slotRef}>
-      <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
+      <Suspense fallback={<section className="work-main"><Skeleton variant="panel" label="讀取頁面…" /></section>}>
         <Screen {...props} params={params} />
         <ScreenShown view={view} shown={shown} />
       </Suspense>

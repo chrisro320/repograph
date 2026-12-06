@@ -67,6 +67,5 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
   }
   const frame = expanded ? selectPreviewFrame(previous, snapshot, source, decoded) : null;
   if (frame !== previous) setPrevious(frame);
-  if (!expanded && decoded) setDecoded(null);
   return frame;
 }

@@ -4,7 +4,7 @@ import type { DocPage, DocScope, DocShelves, Meta } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { Button, Empty, Loading, PageHeading } from '../../design/ui';
+import { Button, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { number } from '../../shared/format';
@@ -108,7 +108,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
             <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={15} />閱讀卡</button></SlidingSelection>
         </div>}</div>}
       <div ref={showingResults ? results : undefined}>{scope ?
-        held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Loading>讀取這一頁文件…</Loading>
+        held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Skeleton variant={compact ? 'rows' : 'cards'} count={6} label="讀取這一頁文件…" />
         : data.total ? <DocShelf docs={data.docs} {...shownLocation} list={compact} />
         : scope.scope === 'suggested' ? <Empty title="這批建議已處理完畢"><a href={href('docs', { shelf: 'uncategorized', maturity })}>查看其他待分類文件</a></Empty>
         : selected?.children.length && visibleChildren.length ? <p className="doc-empty-note">本層沒有直接收錄的文件，可從上方子分類繼續瀏覽。</p>

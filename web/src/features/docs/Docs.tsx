@@ -6,7 +6,7 @@ import { api, loadRead } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { href, parseHash } from '../../routes';
 import { useSwitchMotion } from '../../design/motion';
-import { Button, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { number } from '../../shared/format';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { DocumentRows } from '../../shared/DocumentRows';
@@ -150,7 +150,8 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     }
   }
   const failed = [shelves, directory].find(query => query.resource.state === 'error');
-  const indexStatus = failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : <Loading>讀取文件索引…</Loading>;
+  const directoryStatus = failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : <Skeleton variant="tree" label="讀取文件索引…" />;
+  const indexStatus = failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : <Skeleton variant="cards" count={6} label="讀取文件索引…" />;
   const broken = useMemo(() => doc?.links.filter(ref => ref.from === doc.path && ref.broken) ?? [], [doc]);
   const main = useRef<HTMLElement>(null);
   const panelStart = useRef<HTMLDivElement>(null);
@@ -192,7 +193,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   return <div className="atlas-layout">
     <AtlasDirectory id="docs-directory" open={directoryOpen}>{sections && index
       ? <DocDirectory sections={sections} total={shelfCount(index.counts, maturity)} maturity={maturity} shelf={shelf} home={home} />
-      : indexStatus}</AtlasDirectory>
+      : directoryStatus}</AtlasDirectory>
     <div className="atlas-workspace docs-workspace" data-reading={!!path || undefined}>
     <section className="work-main docs-page" ref={main} onClick={followCurrent}>
       {path && <nav className="doc-reading-bar" aria-label="閱讀導覽"><a href={listHref}><ArrowLeft size={15} aria-hidden="true" />{q ? '返回搜尋結果' : selected?.label ?? (home ? '文件書架' : '全部文件')}</a>
@@ -205,7 +206,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
         </div></nav>}
       <div ref={shownContent ? content : undefined}>{path ?
         shown ? <Reader key={shown.doc.path} doc={shown.doc} categories={categories} location={shown.location} accessIssue={accessIssue} onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
-          {held.state === 'error' ? <Failure error={held.error} retry={detail.retry} /> : <Loading>讀取文件內文…</Loading>}</>
+          {held.state === 'error' ? <Failure error={held.error} retry={detail.retry} /> : <Skeleton variant="article" label="讀取文件內文…" />}</>
         : !index || !sections ? indexStatus : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} />
         : <ShelfBrowse sections={sections} index={index} location={location} params={params} meta={meta} accessIssue={accessIssue} onNotice={onNotice} />}</div>
     </section>
@@ -217,7 +218,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
             <ul>{broken.map(ref => <li key={`${ref.line}:${ref.col}:${ref.kind}`}><a href={href('tree', { path: ref.from, line: ref.line })}>
               <span>第 {ref.line} 行</span><code>{ref.raw}</code></a></li>)}</ul></details>}
           <div className="doc-outline-heading"><h3>本頁目錄</h3>{doc && <small>{number.format(doc.headings.length)} 個標題</small>}</div>
-          {held.state === 'error' ? <p className="doc-note">無法取得這份文件的目錄。可重試讀取，或切換文件。</p> : !shown ? <Loading>讀取章節…</Loading>
+          {held.state === 'error' ? <p className="doc-note">無法取得這份文件的目錄。可重試讀取，或切換文件。</p> : !shown ? <Skeleton variant="inline" count={5} label="讀取章節…" />
             : !shown.doc.headings.length ? <p className="doc-note">這份文件沒有章節標題。</p> : <SlidingSelection as="nav" aria-label="本頁目錄" onClick={followCurrent} options=".select-row">
               <ol className="doc-outline">{shown.doc.headings.map(h => <li key={h.line} style={{ '--doc-depth': h.level - 1 } as CSSProperties}>
                 <a className="select-row" href={href('docs', { ...shown.location, path: shown.doc.path, heading: h.slug })} aria-current={shown.heading === h.slug ? 'location' : undefined}>{h.text}</a></li>)}</ol></SlidingSelection>}

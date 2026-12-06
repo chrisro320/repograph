@@ -28,7 +28,7 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
   const description = reason ? id : undefined;
   const status = asset.content_changed ? changedContentLabel : statusOptions[asset.status];
   const body = <>
-    <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`}>
+    <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`} data-shared-media={asset.path} data-shared-role="card">
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} eager />
         : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} eager
           fallback={<span className="media-token"><Box size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />

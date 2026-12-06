@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import type { Meta } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { switchIn } from '../../design/motion';
-import { Button, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { Button, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
@@ -68,7 +68,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   return <div ref={root} className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
     {resource.state === 'ready' ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} /> : <>
       <section className="work-main radar-page" aria-label="健檢雷達">{header}
-        {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取健檢報告…</Loading>}
+        {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取健檢報告…" />}
       </section>
       <Panel label="線索明細" className="radar-panel"><PanelHeading kicker="檢視筆記 / 06">線索明細</PanelHeading>
         <p className="radar-panel-note">讀取報告後可選取項目，核對路徑、體積或引用位置。</p></Panel>

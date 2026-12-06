@@ -5,7 +5,7 @@ import type { ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contra
 import { api } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { Button, Loading, Panel, PanelHeading, StatusDot } from '../../design/ui';
+import { Button, Panel, PanelHeading, Skeleton, StatusDot } from '../../design/ui';
 import { memberCaptions, membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
 import { number } from '../../shared/format';
 import { useReflow } from '../../shared/listMotion';
@@ -46,7 +46,7 @@ export function SetDrawer(props: Props) {
   return <Panel label="素材組審閱" className={`asset-review set-drawer${covered ? ' is-covered' : ''}`}>
     <SetDrawerContent key={set?.id ?? id} {...props} set={set}
       layout={set ? layout : undefined} transitioning={false}
-      fallback={resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材組…</Loading>} />
+      fallback={resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label="讀取素材組…" />} />
   </Panel>;
 }
 
@@ -176,7 +176,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
       <div tabIndex={-1} ref={heading}><PanelHeading kicker="素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading></div>
       {!set ? fallback : <>
         <div className="set-drawer-overview">
-          {cover && <button className="set-cover" type="button" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space"
+          {cover && <button className="set-cover" type="button" data-shared-media={cover.path} data-shared-role="drawer" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space"
             onPointerDown={event => { if (event.button === 0 && meta) void prepareFileDetail(cover.path, meta.repo_root, undefined, true, cover); }}
             onClick={() => openPreview(cover.path)}>
             <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />放大</span></button>}

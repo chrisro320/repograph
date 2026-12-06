@@ -4,7 +4,7 @@ import { ArrowRight, ChevronDown, FileText, Images, List, RefreshCw, Search } fr
 import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
 import { loadRead, thumbUrl } from '../../api';
 import { useRead, useRescan } from '../../api/hooks';
-import { ArrowLink, Empty, Loading } from '../../design/ui';
+import { ArrowLink, Empty, Skeleton } from '../../design/ui';
 import { usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { bytes, number, roles } from '../../shared/format';
@@ -50,7 +50,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   const data = resource.state === 'ready' ? resource.data : null;
   const space = useMemo(() => planOverviewSpace(data?.zones ?? []), [data?.zones]);
   if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
-    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading />}</section>;
+    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
   const { project, totals, zones, health } = data;
   const tax = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const eligible = tax ? tax.counts.assets.total + tax.counts.docs.total : 0;
@@ -83,7 +83,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     <div className="bd2-split">
       <section>
         {taxonomy.resource.state === 'error' ? <Failure error={taxonomy.resource.error} retry={taxonomy.retry} /> :
-          tax ? <CategoryCatalog taxonomy={tax} active={space.active} /> : <Loading>正在讀取分類圖錄…</Loading>}
+          tax ? <CategoryCatalog taxonomy={tax} active={space.active} /> : <Skeleton variant="cards" count={4} label="正在讀取分類圖錄…" />}
         <a className="health-inline" href={href('hygiene')}>查看完整健檢報告<ArrowRight size={14} aria-hidden="true" /></a>
       </section>
       <section>

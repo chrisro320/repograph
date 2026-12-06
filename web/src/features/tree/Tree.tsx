@@ -7,7 +7,7 @@ import { useHeld, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
-import { ArrowLink, Button, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { ArrowLink, Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { switchIn, useSwitchMotion } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
@@ -40,7 +40,7 @@ export default function Tree({ params, meta }: { params: URLSearchParams; meta: 
   const { resource, retry } = useRead('tree', ['', true]);
   if (resource.state !== 'ready' || overview.state === 'loading') return <section className="work-main tree-page">
     <PageHeading name="專案結構" title="專案結構" />
-    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取專案結構…</Loading>}
+    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="tree" count={10} label="讀取專案結構…" />}
   </section>;
   return <ProjectTree key={meta.repo_root} params={params} meta={meta} root={resource.data.children}
     overview={overview.state === 'ready' ? overview.data : null} />;
@@ -193,7 +193,7 @@ function TreeBranch({ path, parentZone, level, ...props }: BranchProps & { path:
   const { resource, retry } = useRead('tree', [path, true]);
   if (resource.state === 'ready') return <TreeChildren {...props} nodes={resource.data.children} level={level} parentZone={parentZone} />;
   return <ul className="tree-list tree-group" role="group"><li role="none">
-    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資料夾…</Loading>}
+    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="tree" count={3} label="讀取資料夾…" />}
   </li></ul>;
 }
 
@@ -297,13 +297,13 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
     </SlidingSelection>
     <div ref={tabContent} className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'}>
       {tab === 'preview'
-        ? shown.tree.state === 'loading' ? <Loading /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
+        ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
           ? <FilePreview key={path} node={node} line={line} heading={heading} resource={shown.text} retry={text.retry}
             media={{ resource: shown.media, retry: asset.retry }} />
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
             <Button onClick={() => { chooseTab('inbound'); inboundTab.current?.focus(); }}>查看誰用到它</Button></Empty>
         : shown.refs.state === 'error' ? <Failure error={shown.refs.error} retry={refs.retry} />
-        : !available ? <Loading />
+        : !available ? <Skeleton variant="rows" count={4} label="讀取引用清單…" />
         : tab === 'inbound' ? <RefSection key={`${path}:${tab}`} refs={inbound ?? []} direction="inbound" sourceHref={sourceHref} />
         : <RefSection key={`${path}:${tab}`} refs={available.outbound} direction="outbound" sourceHref={sourceHref}
           targetHref={ref => ref.target !== null && !ref.broken ? href('tree', { path: ref.target, heading: ref.anchor }) : null}
@@ -325,7 +325,7 @@ function FilePreview({ node, line, heading, resource, retry, media }: { node: Tr
   useEffect(() => { if (referenceMode) root.current?.focus({ preventScroll: true }); }, [referenceMode, targetLine]);
   return <div ref={root} className="file-preview" tabIndex={-1}>
     {!isText && <TreeMediaPreview {...media} />}
-    {isText && (resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
+    {isText && (resource.state === 'loading' ? <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
       {resource.data.truncated && <p className="inline-note">只顯示檔案的開頭。</p>}
       {resource.data.language === 'markdown' && !referenceMode ? <MarkdownPreview text={resource.data.content} path={node.path} linkHref={treeHref} />
         : <CodePreview text={resource.data} line={targetLine} />}

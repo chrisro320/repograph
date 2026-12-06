@@ -4,7 +4,7 @@ import type { TrashBatch } from '@contract';
 import { api } from '../../api';
 import { useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { ArrowLink, Button, Empty, Loading, Panel, PanelHeading } from '../../design/ui';
+import { ArrowLink, Button, Empty, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, fullDate, number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
@@ -79,7 +79,7 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
       <p className="cleanup-fine">讀取回收區後，這裡會依時間列出批次。</p>}
     </Panel>;
   return <RoomFrame tab="trash" lock={lock} state={state} retry={retry} panel={panel}>
-    <div ref={list ? content : undefined}>{!list ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取回收區…</Loading> :
+    <div ref={list ? content : undefined}>{!list ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取回收區…" /> :
       batch ? <BatchFiles key={batch.id} batch={batch} enabled={enabled} restore={restore} requestPurge={() => {
         if (enabled && version) confirm({ version, sheet: freezePurge(batch) });
       }} /> : batches.length ? <Empty title="找不到這個回收批次">它可能已被永久清除。<br /><ArrowLink to={href('cleanup', { tab: 'trash' })}>查看最新批次</ArrowLink></Empty> :

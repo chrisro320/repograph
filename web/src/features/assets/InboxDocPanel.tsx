@@ -3,7 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useHeld, useRead } from '../../api/hooks';
 import { switchIn } from '../../design/motion';
-import { Button, Empty, Loading, Panel, PanelHeading } from '../../design/ui';
+import { Button, Empty, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { maturityLabels } from '../../shared/documentMaturity';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
@@ -100,7 +100,7 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
         <Button className="quiet" aria-label="上一份文件" disabled={disabled || !round.previous} onClick={() => step(-1)}><ChevronLeft size={15} /></Button>
         <Button className="quiet" aria-label="下一份文件" disabled={disabled || !round.next} onClick={() => step(1)}><ChevronRight size={15} /></Button>
       </div>}
-    {held.state === 'error' ? <Failure error={held.error} retry={retry} /> : !doc ? <Loading>讀取文件…</Loading> : <>
+    {held.state === 'error' ? <Failure error={held.error} retry={retry} /> : !doc ? <Skeleton variant="article" label="讀取文件…" /> : <>
       {doc.suggestion ? <section className="inbox-doc-suggestion" aria-label="待確認建議">
         <dl className="review-comparison"><div><dt>目前</dt><dd>{categoryPath(categories, doc.category)} · {doc.maturity ? maturityLabels[doc.maturity] : '未標記成熟度'}</dd></div>
           <div><dt>建議</dt><dd>{proposal(doc.suggestion, categories)}</dd></div></dl>

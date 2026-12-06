@@ -3,7 +3,7 @@ import { Archive, File, LockKeyhole, ShieldCheck, TriangleAlert } from 'lucide-r
 import type { CleanupCandidate, CleanupRisk, ReviewField } from '@contract';
 import { api } from '../../api';
 import { useMeta, useRead } from '../../api/hooks';
-import { ArrowLink, Button, Empty, Loading, Panel, PanelHeading } from '../../design/ui';
+import { ArrowLink, Button, Empty, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, kinds, number, roles } from '../../shared/format';
 import { useReflow } from '../../shared/listMotion';
@@ -125,6 +125,6 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
       {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]}
         enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :
       <Empty title="清理籃是空的">在資產畫廊勾選素材並加入清理籃，這裡就會列出移動前要核對的檔案。<br /><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></Empty>}</> :
-      basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Loading>讀取清理籃…</Loading>}
+      basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取清理籃…" />}
   </RoomFrame>;
 }

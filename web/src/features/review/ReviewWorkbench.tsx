@@ -22,6 +22,8 @@ import { indexCategories } from '../../shared/taxonomy';
 import { basketCount } from '../../shared/objectBasket';
 import { SelectionOutcome } from '../../shared/SelectionOutcome';
 import { ObjectActions } from '../../shared/ObjectActions';
+import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, snapshotStageImage } from '../../shared/sharedMediaTransition';
+import type { SharedMediaRole } from '../../shared/sharedMediaTransition';
 import { Failure } from '../../shared/ui';
 import './workbench.css';
 
@@ -29,13 +31,13 @@ const grounds = { dark: '深色', light: '淺色', check: '棋盤格' } as const
 type Ground = keyof typeof grounds;
 interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 'onUndo' | 'notice' | 'undoing' | 'writable' | 'onOpenSet' | 'onDetach'> {
   revision: string | null;
-  asset?: AssetDetail; original?: HTMLImageElement | null; originalSize?: boolean; pending: boolean; dirty: boolean; transitioning: boolean; fallback: ReactNode;
+  asset?: AssetDetail; original?: HTMLImageElement | null; originalSize?: boolean; pending: boolean; dirty: boolean; transitioning: boolean; fallback: ReactNode; openOrigin?: SharedMediaRole;
   onClose: () => void; step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void;
   inspector: (node: HTMLDivElement | null) => void; actionRail: (node: HTMLDivElement | null) => void;
   opinionRail: (node: HTMLDivElement | null) => void;
 }
 
-export function ReviewWorkbench({ asset, revision, original, originalSize, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, dismiss,
+export function ReviewWorkbench({ asset, revision, original, originalSize, fallback, transitioning, pending, dirty, openOrigin = 'card', navigation, onClose, step, accept, dismiss,
   inspector, actionRail, opinionRail, onManageAction, onOpenSet, onDetach, notice, undoing, writable, onUndo }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
   const inspectorRail = useEnteredRail(inspector), decisionRail = useEnteredRail(actionRail), opinionsRail = useEnteredRail(opinionRail);
@@ -50,6 +52,10 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   const root = useRef<HTMLDivElement>(null);
   const imageArea = useRef<HTMLDivElement>(null);
   const previousImage = useRef<{ key: unknown; path?: string }>({ key: undefined });
+  const launchedOpen = useRef(false);
+  const openFlightPath = useRef<string | null>(null);
+  const mounted = useRef(false);
+  const stageSnapshot = useRef<{ path: string; area: HTMLDivElement | null; visible: boolean }>({ path: '', area: null, visible: false });
   const info = useRef<HTMLDivElement>(null);
   const scopeContent = useRef<HTMLDivElement>(null);
   const gridButton = useRef<HTMLButtonElement>(null);
@@ -86,6 +92,7 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
     if (!shownImage || previous.key === shownImage) return;
     previousImage.current = { key: shownImage, path: displayedPath };
     if (!previous.key || !imageArea.current) return;
+    cancelSharedMediaFlight();
     const from = members.findIndex(item => item.path === previous.path);
     switchIn(imageArea.current, from < 0 || ix < 0 ? 0 : Math.sign(ix - from));
   }, [shownImage, displayedPath, ix, members]);
@@ -101,6 +108,53 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   const currentImage = comparison.find(image => image.id === asset?.path);
   const compareFirst = currentImage ?? comparison[0];
   const compareSecond = comparison.find(image => image.id !== compareFirst?.id);
+  useLayoutEffect(() => {
+    stageSnapshot.current = { path: displayedPath ?? '', area: imageArea.current, visible: !showContact && !actual && !roundComplete };
+  });
+  useLayoutEffect(() => {
+    if (launchedOpen.current || !displayedPath || !imageArea.current || actual || showContact) return;
+    const isImage = asset?.kind === 'image';
+    if (!isImage && !shownImage) return;
+    launchedOpen.current = true;
+    const launched = launchSharedOpen(
+      displayedPath,
+      imageArea.current,
+      openOrigin,
+      isImage ? { width: asset.width, height: asset.height } : undefined,
+    );
+    if (launched) openFlightPath.current = displayedPath;
+  }, [displayedPath, asset?.kind, asset?.width, asset?.height, shownImage, openOrigin, actual, showContact]);
+  useLayoutEffect(() => {
+    if (openFlightPath.current && displayedPath && displayedPath !== openFlightPath.current) {
+      openFlightPath.current = null;
+      cancelSharedMediaFlight();
+    }
+  }, [displayedPath]);
+  useLayoutEffect(() => {
+    if (actual || showContact) {
+      openFlightPath.current = null;
+      cancelSharedMediaFlight();
+    }
+  }, [actual, showContact]);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const { path: closingPath, area, visible } = stageSnapshot.current;
+      const captured = closingPath && area && visible ? snapshotStageImage(area, closingPath) : null;
+      queueMicrotask(() => {
+        if (mounted.current) return;
+        openFlightPath.current = null;
+        cancelSharedMediaFlight();
+        if (!captured || !area) return;
+        area.style.opacity = '0';
+        queueMicrotask(() => {
+          if (mounted.current) { area.style.opacity = ''; return; }
+          if (!launchSharedClose(captured, 'drawer')) area.style.opacity = '';
+        });
+      });
+    };
+  }, []);
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {

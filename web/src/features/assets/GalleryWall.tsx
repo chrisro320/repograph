@@ -9,7 +9,7 @@ import { api, loadAssetPage } from '../../api';
 import type { AssetQuery } from '../../api';
 import { spring, switchIn } from '../../design/motion';
 import type { Timing } from '../../design/motion';
-import { Empty, Loading } from '../../design/ui';
+import { Empty, Skeleton } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href, parseHash } from '../../routes';
@@ -676,7 +676,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     {filterPanel}
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
     <GalleryScroller scroller={scroller}>
-      {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資產…</Loading>)}
+      {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label="讀取資產…" />)}
       {page && !plates && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
@@ -709,9 +709,9 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
               reportedErrors.add(offset);
               plate = <div className="atlas-card plate plate-retry">{error
                 ? <Failure error={error} retry={() => assetWindow.retry(i)} />
-                : <Loading>讀取資產…</Loading>}</div>;
+                : <Skeleton variant="tile" label="讀取資產…" />}</div>;
             } else {
-              plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><span className="plate-image" /><span className="plate-caption" /></div>;
+              plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><Skeleton variant="tile" label="讀取資產…" /></div>;
             }
           }
           return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} data-index={i} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cell.width, height: cell.height,

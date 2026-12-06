@@ -1,7 +1,7 @@
 import { GitBranch } from 'lucide-react';
 import { RequestError } from '../../api';
 import type { Resource } from '../../api/hooks';
-import { ArrowLink, Button, Empty, Loading } from '../../design/ui';
+import { ArrowLink, Button, Empty, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
@@ -19,7 +19,7 @@ export function Unavailable({ retry }: { retry?: () => void }) {
 export function Pending({ resource, retry, label, missing }: {
   resource: Exclude<Resource<unknown>, { state: 'ready' }>; retry: () => void; label: string; missing?: string;
 }) {
-  if (resource.state === 'loading') return <Loading>{label}</Loading>;
+  if (resource.state === 'loading') return <Skeleton variant="rows" count={6} label={label} />;
   const { error } = resource;
   if (unavailable(error)) return <Unavailable retry={retry} />;
   return <Failure retry={retry} error={missing && error instanceof RequestError && error.status === 404 ? new Error(missing) : error} />;

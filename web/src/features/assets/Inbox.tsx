@@ -4,7 +4,7 @@ import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxI
 import type { AssetMeta, Meta, TaxNode } from '@contract';
 import { api, loadRead } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
-import { Button, Dialog, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { Button, Dialog, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { switchIn, usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { number, statuses } from '../../shared/format';
@@ -593,7 +593,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
         </span>
       </header>
       <div className="inbox-list" ref={scrollList}>
-      {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Loading>讀取待辦…</Loading> : shown.length ? <div className="inbox-rows-frame">
+      {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Skeleton variant="rows" thumb count={6} label="讀取待辦…" /> : shown.length ? <div className="inbox-rows-frame">
         <span className="inbox-selection select-row" aria-hidden="true" data-row-selected data-glide={highlight?.glide ? '' : undefined}
           style={highlight ? { transform: `translateY(${highlight.top}px)`, blockSize: highlight.height } : { opacity: 0 }} />
         <ul ref={listRef} className="inbox-rows" aria-label={`${queues[queue]}，以 ↑ ↓ 切換`}>{shown.map(({ item: row, key, leaving }) => {
@@ -602,7 +602,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
           return <li key={key} className="select-row" data-row-surface="external" data-key={key} data-leaving={leaving ? '' : undefined} inert={leaving} aria-hidden={leaving || undefined}
             aria-current={!leaving && row.id === openId ? 'true' : undefined}>
             <a className="inbox-item" data-row-primary href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}${disagreement ? '，兩個模型意見不同' : ''}`}>
-              <span className="inbox-thumb">{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
+              <span className="inbox-thumb" data-shared-media={row.media?.path} data-shared-role={row.media ? 'card' : undefined}>{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
               <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>
                 {disagreement ? <small className="inbox-disagreement">兩個模型意見不同</small> : row.reason && <small title={row.reason}>{row.reason}</small>}</span>
             </a>

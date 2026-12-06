@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { FileImage, FileVideo } from 'lucide-react';
 import type { MediaKind, TextFile } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
-import { Empty, Loading } from '../design/ui';
+import { Empty, Skeleton } from '../design/ui';
 import { prepareImage, preparedImage, watchImage } from './imagePreparation';
 import './previews.css';
 
@@ -31,7 +31,7 @@ export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path
   if (kind === 'audio') return <audio className="audio-preview" key={path} controls preload="metadata" src={fileUrl(path, mtime)} aria-label={path} />;
   if (kind === 'model' && /\.(glb|gltf)$/i.test(path)) {
     const url = fileUrl(path, mtime);
-    return <Suspense fallback={modelPoster ?? <Loading>載入模型檢視器…</Loading>}><ModelPreview key={url} src={url} poster={modelPoster} /></Suspense>;
+    return <Suspense fallback={modelPoster ?? <Skeleton variant="media" label="載入模型檢視器…" />}><ModelPreview key={url} src={url} poster={modelPoster} /></Suspense>;
   }
   return <Empty title="沒有適用的預覽" />;
 }

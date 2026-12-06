@@ -4,7 +4,7 @@ import type { DocDetail, DocSummary, Taxonomy } from '@contract';
 import { api, loadRead, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
-import { Button, Loading } from '../../design/ui';
+import { Button, Skeleton } from '../../design/ui';
 import { TreePicker } from '../../shared/TreePicker';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
@@ -71,7 +71,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
         onChange={category => {
           if (category !== doc.category) void write(revision => api.patchDoc(doc.path, { category }, revision), '已更新文件類別。');
         }} />
-        : categories.resource.state === 'error' ? <Failure error={categories.resource.error} retry={categories.retry} /> : <Loading>讀取文件類別…</Loading>}
+        : categories.resource.state === 'error' ? <Failure error={categories.resource.error} retry={categories.retry} /> : <Skeleton variant="inline" count={1} label="讀取文件類別…" />}
       {doc.category_unknown && <p className="doc-warning"><CircleAlert size={14} aria-hidden="true" />原類別已移除，請選擇新的類別。</p>}
     </div></div>
     <label className="doc-field"><span className="doc-field-label">成熟度</span><select value={doc.maturity ?? 'none'} disabled={disabled} onChange={event => {
