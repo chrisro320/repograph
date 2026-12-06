@@ -40,7 +40,7 @@
 .settings-save { margin-block-start: var(--space-4); padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); flex-wrap: wrap; font-size: var(--sm); }
 .settings-save > div { margin-inline-start: auto; }
 .settings-save-button { min-inline-size: 6.5rem; }
-.settings-save .button[aria-disabled='true'] { color: var(--muted); cursor: default; background: transparent; border-color: var(--line); opacity: .62; scale: 1; }
+.settings-save .button[aria-disabled='true'] { color: var(--muted); cursor: default; background: transparent; border-color: var(--line); opacity: .62; }
 .settings-connection { display: grid; gap: var(--space-3); background: var(--panel); }
 .settings-connection header { display: flex; align-items: center; gap: var(--space-2); }
 .settings-connection-icon { display: grid; place-items: center; inline-size: 36px; block-size: 36px; border-radius: var(--radius); background: var(--wash); color: var(--accent); }

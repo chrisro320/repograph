@@ -31,12 +31,13 @@ code, kbd, pre { font-family: var(--font-code); }
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .button, .icon-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; gap: 7px; border-radius: var(--radius); }
 .button { padding: 6px var(--space-3); min-block-size: 34px; background: transparent; border: 1px solid var(--line-strong); }
-.button, .icon-button { transition: background-color var(--motion-snappy), border-color var(--motion-snappy), color var(--motion-snappy), scale var(--motion-snappy); }
-.button:active:not(:disabled), .icon-button:active:not(:disabled) { scale: .96; }
+.button, .icon-button { transition: background-color var(--motion-snappy), border-color var(--motion-snappy), color var(--motion-snappy); }
+.button:active:not(:disabled), .icon-button:active:not(:disabled) { background: color-mix(in srgb, var(--wash), var(--ink) 10%); }
 .button:hover:not(:disabled), .icon-button:hover { background: var(--wash); color: var(--ink); }
 .button.quiet { border-color: transparent; }
 .button.primary { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
 .button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent), var(--ink) 12%); color: var(--accent-contrast); }
+.button.primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent), var(--ink) 22%); }
 .button:disabled { color: var(--muted); border-color: var(--line); }
 .button.primary:disabled { background: transparent; color: var(--muted); border-color: var(--line-strong); }
 .icon-button { border: 0; padding: 7px; background: transparent; color: var(--accent); }
