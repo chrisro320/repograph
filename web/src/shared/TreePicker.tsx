@@ -7,6 +7,8 @@ import { ALL_CATEGORIES, categoryPath, categoryRows, CREATE_CATEGORY, indexCateg
 import type { CategoryRow } from './taxonomy';
 
 const all: CategoryRow = { id: ALL_CATEGORIES, label: '所有類別', depth: 0, parent: null };
+const NEW_CATEGORY = '@new';
+interface Creating { parent: string | null; label: string }
 interface Props {
   label: string;
   nodes: TaxNode[];
@@ -19,8 +21,7 @@ interface Props {
   filter?: { none: number };
   placeholder?: string;
   inlineSearch?: boolean;
-  onCreate?: (label: string) => void;
-  createLabel?: (typed: string) => string;
+  onCreate?: (label: string, parent: string | null) => void;
   openSignal?: number;
   triggerClassName?: string;
   shortcut?: string;
@@ -45,7 +46,7 @@ export function CategoryCounts({ node, count, maxLeaf, parenthesized }: {
   </span>;
 }
 
-export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, clearLabel, filter, placeholder = all.label, inlineSearch, onCreate, createLabel, openSignal, triggerClassName, shortcut, anchor, onDismiss }: Props) {
+export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, clearLabel, filter, placeholder = all.label, inlineSearch, onCreate, openSignal, triggerClassName, shortcut, anchor, onDismiss }: Props) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -56,17 +57,21 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   const [active, setActive] = useState(ALL_CATEGORIES);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [creating, setCreating] = useState<Creating | null>(null);
   const index = useMemo(() => indexCategories(nodes), [nodes]);
   const trimmed = term.trim();
   const needle = trimmed.toLocaleLowerCase();
-  const branch = categoryRows(nodes, needle, expanded, collapsed);
-  const shortcuts: CategoryRow[] = !needle && filter ? [
-    { id: UNCATEGORIZED, label: '未分類', count: filter.none, depth: 0, parent: null },
-  ] : [];
+  const branch = creating ? [] : categoryRows(nodes, needle, expanded, collapsed);
+  const shortcuts: CategoryRow[] = needle ? [] : [
+    ...(filter ? [{ id: UNCATEGORIZED, label: '未分類', count: filter.none, depth: 0, parent: null }] : []),
+    ...(onCreate ? [{ id: NEW_CATEGORY, label: '新增類別…', depth: 0, parent: null }] : []),
+  ];
   const createRow: CategoryRow | null = onCreate && trimmed
-    ? { id: CREATE_CATEGORY, label: createLabel ? createLabel(trimmed) : `建立「${trimmed}」並移入`, depth: 0, parent: null }
+    ? { id: CREATE_CATEGORY, label: creating?.parent ? `在「${creating.label}」下建立「${trimmed}」並移入` : `建立「${trimmed}」並移入`, depth: 0, parent: null }
     : null;
-  const { head, tail, rows } = pickerOptions(branch, needle, clearable ? (clearLabel ? { ...all, label: clearLabel } : all) : null, shortcuts, createRow);
+  const createRows = createRow ? [createRow] : [];
+  const { head, tail, rows } = creating ? { head: null, tail: createRows, rows: createRows }
+    : pickerOptions(branch, needle, clearable ? (clearLabel ? { ...all, label: clearLabel } : all) : null, shortcuts, createRow);
   const firstMatch = needle ? branch.find(row => row.label.toLocaleLowerCase().includes(needle) || row.id.toLocaleLowerCase().includes(needle)) : null;
   const activeId = rows.some(row => row.id === active) ? active : firstMatch?.id ?? rows[0]?.id;
   const rowId = (row: string) => `${id}-${encodeURIComponent(row)}`;
@@ -75,6 +80,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   function show(text = '') {
     if (disabled) return;
     setTerm(text);
+    setCreating(null);
     setCollapsed(new Set());
     setActive(text ? '@search' : value ?? ALL_CATEGORIES);
     setExpanded(previous => new Set([...previous, ...(index.get(value ?? '') ?? []).slice(0, -1).map(crumb => crumb.id)]));
@@ -85,13 +91,26 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     if (restoreFocus) (anchor ?? (inlineSearch ? input : trigger).current)?.focus({ preventScroll: !!anchor });
     onDismiss?.();
   }
+  function startCreate(parent: CategoryRow | null) {
+    setCreating(parent ? { parent: parent.id, label: parent.label } : { parent: null, label: '' });
+    setTerm('');
+    setActive(CREATE_CATEGORY);
+    input.current?.focus();
+  }
+  function leaveCreate() {
+    setActive(creating?.parent ?? ALL_CATEGORIES);
+    setCreating(null);
+    setTerm('');
+  }
   function select(row: string) {
     if (disabled) return;
+    if (row === NEW_CATEGORY) { startCreate(null); return; }
     if (row === CREATE_CATEGORY) {
       const created = term.trim();
       if (!created || !onCreate) return;
+      const parent = creating?.parent ?? null;
       close(true);
-      onCreate(created);
+      onCreate(created, parent);
       return;
     }
     if (!clearable && row === ALL_CATEGORIES) return;
@@ -156,6 +175,14 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       if (['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) { event.preventDefault(); show(); }
       return;
     }
+    if (creating) {
+      if (event.key === 'Escape' || (event.key === 'Backspace' && !term)) {
+        event.preventDefault(); event.stopPropagation(); leaveCreate();
+      } else if (event.key === 'Enter') {
+        event.preventDefault(); event.stopPropagation(); if (trimmed) select(CREATE_CATEGORY);
+      }
+      return;
+    }
     const action = activeId === undefined ? event.key === 'Escape' ? { kind: 'close' as const } : null : pickerKey(event.key, rows, activeId);
     if (!action && !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
@@ -170,7 +197,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   }
 
   const renderRow = (row: CategoryRow) => {
-    if (row.id === CREATE_CATEGORY) {
+    if (row.id === CREATE_CATEGORY || row.id === NEW_CATEGORY) {
       return <div role="treeitem" className="taxonomy-picker-row taxonomy-picker-create" key={row.id} id={rowId(row.id)}
         aria-level={1} aria-selected={false} data-active={activeId === row.id || undefined} data-create="true"
         onPointerDown={event => event.preventDefault()} onClick={() => select(row.id)}>
@@ -190,11 +217,14 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       <span className="taxonomy-picker-label"><Highlight text={rowLabel} needle={needle} />
         {row.node && needle && !rowLabel.toLocaleLowerCase().includes(needle) && row.id.includes(needle) && <small><Highlight text={row.id} needle={needle} /></small>}</span>
       <CategoryCounts node={row.node} count={row.count} maxLeaf={maxLeaf} parenthesized={!row.node} />
+      {onCreate && row.node && <button type="button" tabIndex={-1} className="taxonomy-picker-add" aria-label={`在「${row.label}」下新增子類別`}
+        title={`在「${row.label}」下新增子類別`} onPointerDown={event => event.preventDefault()}
+        onClick={event => { event.stopPropagation(); startCreate(row); }}><Plus size={14} aria-hidden="true" /></button>}
     </div>;
   };
-  const search = <input ref={input} role="combobox" aria-label={`搜尋${label}`} aria-expanded={open && !disabled} aria-controls={open ? `${id}-tree` : undefined}
+  const search = <input ref={input} role="combobox" aria-label={creating ? '新類別名稱' : `搜尋${label}`} aria-expanded={open && !disabled} aria-controls={open ? `${id}-tree` : undefined}
     aria-haspopup="tree" disabled={disabled} aria-activedescendant={open && activeId !== undefined ? rowId(activeId) : undefined}
-    placeholder={inlineSearch ? '搜尋類別…' : onCreate ? '搜尋類別，或輸入新名稱建立…' : '搜尋名稱或類別 ID'} value={open ? term : ''} onKeyDown={useKey}
+    placeholder={creating ? '輸入新類別名稱' : inlineSearch ? '搜尋類別…' : onCreate ? '搜尋類別，或輸入新名稱建立…' : '搜尋名稱或類別 ID'} value={open ? term : ''} onKeyDown={useKey}
     onClick={inlineSearch && !open ? () => show() : undefined} onChange={event => {
       if (!open) { show(event.target.value); return; }
       setTerm(event.target.value); setCollapsed(new Set()); setActive('@search');
@@ -218,10 +248,12 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
         onClick={() => select(ALL_CATEGORIES)}><X size={15} aria-hidden="true" /></button>}
     </div>}
     {open && !disabled && <div className="taxonomy-picker-popup" ref={popover} popover="manual">
-      {!inlineSearch && <label className="taxonomy-picker-search"><Search size={16} aria-hidden="true" />{search}</label>}
+      {!inlineSearch && <label className="taxonomy-picker-search">{creating ? <Plus size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
+        {creating && <span className="taxonomy-picker-scope">{creating.parent ? `新增到「${creating.label}」` : '新增類別'}</span>}{search}</label>}
       <div role="tree" id={`${id}-tree`} aria-label={label} className="taxonomy-picker-tree">
         {head && <div className="taxonomy-picker-fixed">{renderRow(head)}</div>}
         <div className="taxonomy-picker-branch">{branch.length ? branch.map(renderRow)
+          : creating ? <p role="status">{creating.parent ? `輸入名稱後按 Enter，建立在「${creating.label}」底下。` : '輸入名稱後按 Enter 建立。'}</p>
           : createRow ? <p role="status">沒有相符類別，按 Enter 建立並移入。</p>
             : <p role="status">{needle ? '沒有符合搜尋的類別。' : '此專案尚未設定類別。'}</p>}</div>
         {!!tail.length && <div className="taxonomy-picker-fixed taxonomy-picker-bottom">{tail.map(renderRow)}</div>}

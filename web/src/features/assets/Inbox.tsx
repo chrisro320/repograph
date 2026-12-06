@@ -29,7 +29,8 @@ function scopedNodes(nodes: TaxNode[]): TaxNode[] {
   return nodes.flatMap(node => node.suggested ? [node, ...scopedNodes(node.children)] : []);
 }
 type Changes = Record<string, string | null>;
-function opened(row: InboxRow): Changes {
+function opened(row: InboxRow, expanded = false): Changes {
+  if (expanded && row.media) return { set: row.kind === 'set' ? row.id : null, path: row.media.path, preview: '1' };
   return row.kind === 'set' ? { set: row.id, path: null, preview: null } : { path: row.id, set: null, preview: null };
 }
 function watchSplit(change: () => void) {
@@ -105,7 +106,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   function neighbour(direction: -1 | 1) {
     const row = current >= 0 ? rows[current + direction] : undefined;
     const snapshot = window.location.hash;
-    return row ? () => navigate(opened(row), false, snapshot) : null;
+    return row ? () => navigate(opened(row, expanded), false, snapshot) : null;
   }
   function close() {
     navigate(inSet ? { path: null, preview: null } : { set: null, path: null, preview: null });
@@ -223,7 +224,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     if (memory.scope !== scope) Object.assign(memory, { scope, index: 0 });
     if (current >= 0) { memory.index = current; return; }
     if (!split || !ready || inSet || !rows.length) return;
-    navigate(opened(rows[Math.min(memory.index, rows.length - 1)]), true);
+    navigate(opened(rows[Math.min(memory.index, rows.length - 1)], expanded), true);
   });
   useEffect(() => {
     document.querySelector('.inbox-rows > li[aria-current]')?.scrollIntoView({ block: 'nearest' });

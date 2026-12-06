@@ -39,13 +39,13 @@ export function useReviewSuggestion(path: string, revision: string | undefined) 
     }
     finally { busy.current = false; setWriting(false); }
   }
-  async function createAndMove(label: string): Promise<string | null> {
+  async function createAndMove(label: string, parent: string | null): Promise<string | null> {
     if (!revision || busy.current) return null;
     busy.current = true;
     setWriting(true);
     setError('');
     try {
-      const { item } = await api.createAssetCategory({ parent: null, label, paths: [path] }, revision);
+      const { item } = await api.createAssetCategory({ parent, label, paths: [path] }, revision);
       return item.id;
     } catch (reason) {
       setError(errorMessage(reason));
@@ -61,7 +61,7 @@ interface Props {
   compact: boolean; acceptKey?: boolean; disabled: boolean; dirty: boolean; writing: boolean; error: string;
   taxonomyEditable?: boolean; openMoveSignal?: number;
   accept: () => void; dismiss: () => void; change: (category: string | null) => void;
-  createAndMove?: (label: string) => void;
+  createAndMove?: (label: string, parent: string | null) => void;
   openSet: (id: string) => void;
 }
 

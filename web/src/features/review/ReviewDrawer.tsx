@@ -229,10 +229,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         });
       }
     }}
-    createAndMove={label => {
+    createAndMove={(label, parent) => {
       if (categoryLocked || (asset.suggestion && editor.dirty)) return;
       const priorSource = asset.category ?? UNCATEGORIZED;
-      void suggestion.createAndMove(label).then(createdId => {
+      void suggestion.createAndMove(label, parent).then(createdId => {
         if (createdId) {
           onManageAction?.({
             message: `已建立「${label}」並移入「${asset.name}」`,

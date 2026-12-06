@@ -202,7 +202,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       singleLabel: onlyPath === undefined ? undefined : found.get(onlyPath)?.name,
     });
   }, [cached, generation]);
-  async function handleMove(destination: { category: string | null } | { label: string }) {
+  async function handleMove(destination: { category: string | null } | { label: string; parent: string | null }) {
     const target = activeSetMove ?? selection.moveDraft();
     if (!canMove || !target || target.revision !== revision || ('label' in destination && !taxonomyEditable)) return;
     setMoving(true);
@@ -215,8 +215,8 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       const subject = singleLabel ? `「${singleLabel}」` : ` ${number.format(count)} 件`;
       let notice: ManageNotice;
       if ('label' in destination) {
-        const { label } = destination;
-        const { item } = await api.createAssetCategory({ parent: null, label, paths, sets }, target.revision);
+        const { label, parent } = destination;
+        const { item } = await api.createAssetCategory({ parent, label, paths, sets }, target.revision);
         notice = {
           message: `已建立「${label}」並移入${subject}`,
           undoable: true,
@@ -435,7 +435,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     disabled={!canMove || (!activeSetMove && !hasSelectedItems)} openSignal={moveOpenSignal}
     anchor={activeSetMove?.trigger} onDismiss={activeSetMove ? dismissSetMove : undefined}
     onChange={category => void handleMove({ category })}
-    onCreate={taxonomyEditable ? label => void handleMove({ label }) : undefined}
+    onCreate={taxonomyEditable ? (label, parent) => void handleMove({ label, parent }) : undefined}
   />;
 
   return <div className="wall-host">

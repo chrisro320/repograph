@@ -148,9 +148,9 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
       if (snapshot === window.location.hash) (next ?? onClose)();
     });
   }
-  function createForSet(label: string) {
+  function createForSet(label: string, parent: string | null) {
     run(async current => {
-      const { item } = await api.createAssetCategory({ parent: null, label, sets: [id] }, current.revision);
+      const { item } = await api.createAssetCategory({ parent, label, sets: [id] }, current.revision);
       onManageAction?.({
         message: `已建立「${label}」並移入素材組「${current.title}」`,
         undoable: true,
@@ -159,11 +159,11 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
     });
   }
 
-  function createForMembers(label: string) {
+  function createForMembers(label: string, parent: string | null) {
     const paths = [...selection.paths];
     if (!paths.length) return;
     run(async current => {
-      const { item } = await api.createAssetCategory({ parent: null, label, paths }, current.revision);
+      const { item } = await api.createAssetCategory({ parent, label, paths }, current.revision);
       clearSelection();
       onManageAction?.({
         message: `已建立「${label}」並移入 ${number.format(paths.length)} 件`,

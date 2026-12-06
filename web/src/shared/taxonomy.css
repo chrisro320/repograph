@@ -38,6 +38,11 @@
 .taxonomy-picker-label mark { background: var(--accent-wash); color: var(--accent); text-decoration: underline; font-weight: 650; }
 .taxonomy-picker-create { color: var(--accent); font-weight: 600; padding-inline-start: 10px; min-block-size: 36px; }
 .taxonomy-picker-create svg { flex: none; }
+.taxonomy-picker-add { flex: none; display: grid; place-items: center; inline-size: 24px; block-size: 24px; margin-inline-start: auto; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--accent); cursor: pointer; visibility: hidden; }
+.category-counts + .taxonomy-picker-add { margin-inline-start: 2px; }
+.taxonomy-picker-row:is(:hover, [data-active]) .taxonomy-picker-add { visibility: visible; }
+.taxonomy-picker-add:hover { background: var(--surface); }
+.taxonomy-picker-scope { flex: none; color: var(--accent); font-weight: 650; font-size: var(--sm); white-space: nowrap; }
 .category-counts { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 1px 6px; margin-inline-start: auto; color: var(--muted); font: var(--xs)/1.3 var(--font-code); text-align: end; white-space: nowrap; }
 .category-counts .category-overflow { color: var(--pending); background: var(--wash); outline: 1px solid var(--pending); border-radius: var(--radius); padding-inline: 3px; font-weight: 650; }
 .category-counts .category-suggested { color: var(--accent); font-family: var(--font-ui); }
