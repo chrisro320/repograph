@@ -167,7 +167,7 @@ export function App() {
           <strong>{repo}</strong>{meta && <p className="project-location">{meta.repo_root}</p>}
           <div className="project-facts"><ScanIndicator meta={meta} />
             {meta && (changeMockMode ? <button type="button" className="access-tag" onClick={changeMockMode} aria-label={meta.read_only ? '切換為可寫入模式' : '切換為唯讀模式'}>
-              <ModeIcon size={13} />{access}</button> : <span className="access-tag"><ModeIcon size={13} />{access}</span>)}</div>
+              <ModeIcon size={14} />{access}</button> : <span className="access-tag"><ModeIcon size={14} />{access}</span>)}</div>
           {meta && <WatchDetails meta={meta} rescan={rescan} rescanning={rescanning} error={rescanError} />}
           {meta && <small>Repograph {meta.version}</small>}
         </div>
@@ -175,7 +175,7 @@ export function App() {
       <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav">
         {primary.map(entry => navLink(entry))}
         <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links" data-row-selected={!!requestedTool || destination.view === 'units' || undefined}>
-          任務與工具<ChevronDown size={13} aria-hidden="true" /></button>
+          任務與工具<ChevronDown size={14} aria-hidden="true" /></button>
         <div id="maintenance-links" className="header-popover maintenance-links" popover="auto">
           {!!unitTypes?.length && <><span className="menu-label">工作追蹤</span>
             {maintenance.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}</>}
@@ -185,7 +185,7 @@ export function App() {
       </SlidingSelection>
       <div className="header-controls">
         <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
-          aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={17} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
+          aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={16} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
         <a className="header-action inbox-trigger select-row" href={href('inbox')} aria-current={destination.view === 'inbox' ? 'page' : undefined}
           aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
           <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
@@ -220,13 +220,13 @@ export function App() {
       </ScanContent>
     </main>
     {active && screenError ? <div className="workspace-notice is-error" role="alert" ref={notice}>
-      <CircleAlert size={18} aria-hidden="true" /><span><strong>暫時無法開啟{requestedLabel}</strong><small>{errorMessage(screenError.error)}</small></span>
+      <CircleAlert size={20} aria-hidden="true" /><span><strong>暫時無法開啟{requestedLabel}</strong><small>{errorMessage(screenError.error)}</small></span>
       <Button onClick={retry}>重試</Button>
     </div> : active && rescanError ? <div className="workspace-notice is-error" role="alert" ref={notice}>
-      <CircleAlert size={18} aria-hidden="true" /><span><strong>未能重新掃描</strong><small>{errorMessage(rescanError)}</small></span>
+      <CircleAlert size={20} aria-hidden="true" /><span><strong>未能重新掃描</strong><small>{errorMessage(rescanError)}</small></span>
       <Button onClick={() => void rescan()}>再掃描一次</Button>
     </div> : active && error ? <div className="workspace-notice is-error" role="alert" ref={notice}>
-      <CircleAlert size={18} aria-hidden="true" /><span><strong>專案暫時無法更新</strong><small>目前的畫面會保留，可以繼續閱讀。</small></span>
+      <CircleAlert size={20} aria-hidden="true" /><span><strong>專案暫時無法更新</strong><small>目前的畫面會保留，可以繼續閱讀。</small></span>
       <Button onClick={refresh}>重新連線</Button>
     </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
       <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>

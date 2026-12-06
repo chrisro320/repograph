@@ -49,7 +49,7 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
   return <details className="review-more" open={open} onToggle={event => {
     if (event.currentTarget.open !== open) setChoice(event.currentTarget.open);
   }}>
-    <summary>更多審閱資料 <ChevronDown size={15} aria-hidden="true" /></summary>
+    <summary>更多審閱資料 <ChevronDown size={16} aria-hidden="true" /></summary>
     {children}
   </details>;
 }
@@ -326,7 +326,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       return item.id;
     } : undefined} />;
   const reviewDecisions = reviewQueue && status === 'in_review' && <div className="suggestion-actions review-queue-actions">
-    <Button className="primary" disabled={locked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={15} />通過 <kbd>Enter</kbd></Button>
+    <Button className="primary" disabled={locked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={16} />通過 <kbd>Enter</kbd></Button>
     <Button className="quiet" disabled={locked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">退修 <kbd>X</kbd></Button>
   </div>;
   const reviewDetails = copy && <ReviewMore automatic={!expanded && hasReviewDetails(copy.status, copy.base)}>
@@ -353,7 +353,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const compareAtTop = expanded && opinionRail && disagreement && !setQueue && showClassification;
   const comparison = compareAtTop && createPortal(classification, opinionRail);
   const inspector = expanded && rail && createPortal(<>
-    {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={15} /></summary>{!inbox.round && classification}{asset && <AssetTags item={asset} />}
+    {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={16} /></summary>{!inbox.round && classification}{asset && <AssetTags item={asset} />}
         {inbox.round && asset && <p>{categoryPath(indexCategories(categories), asset.category)}</p>}</details>
       : <>{!compareAtTop && showClassification && classification}{asset && <AssetTags item={asset} />}</>}
     {feedback}

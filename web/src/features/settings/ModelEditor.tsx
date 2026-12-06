@@ -140,14 +140,14 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
         {notice?.tone === 'error' ? notice.message : dirty ? '尚未儲存 · 不影響現在的判讀' : '下次判讀會使用這份順序'}
       </span><div>{notice?.conflict ? <Button onClick={reload}>重新讀取順序</Button> :
         <Button className="quiet" aria-disabled={!canUndo || !!busy}
-          onClick={() => void act('undo')} title={`復原上次儲存（${shortcutLabel('Z')}）`}><Undo2 size={15} aria-hidden="true" />復原</Button>}
+          onClick={() => void act('undo')} title={`復原上次儲存（${shortcutLabel('Z')}）`}><Undo2 size={16} aria-hidden="true" />復原</Button>}
         <Button className="primary settings-save-button" aria-disabled={locked || !dirty}
           onClick={() => void act('save')}>{busy === 'save' ? '正在儲存…' : '儲存順序'}</Button>
       </div></footer>}
     </section>
     <aside className="settings-guide">
       <section className="settings-connection" aria-label="測試模型連線">
-        <header><span className="settings-connection-icon"><KeyRound size={21} aria-hidden="true" /></span><h2>模型連線</h2></header>
+        <header><span className="settings-connection-icon"><KeyRound size={20} aria-hidden="true" /></span><h2>模型連線</h2></header>
         <div className="settings-key"><b>目前使用：{primary?.label ?? '第一個模型'}</b>
           <Tag className={saved.key_status === 'configured' ? 'tag-good' : 'tag-warm'}>
             {saved.key_status === 'configured' ? '已設定連線金鑰' : '缺少連線金鑰'}</Tag>
@@ -155,9 +155,9 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
         <p>{saved.key_status === 'missing' ? '請先在電腦上的判讀工具設定連線金鑰。' : '金鑰留在這台電腦，不會顯示在這裡。'}</p>
         {canTest && <>
           <p className="settings-test-details">測試只會傳送一張內建測試圖，不會傳送專案素材。{primary?.is_free === false && '此模型的測試可能產生費用。'}</p>
-          <Button disabled={!!busy || dirty} onClick={() => void act('test')}><PlugZap size={15} aria-hidden="true" />{busy === 'test' ? '正在測試…' : '測試目前模型'}</Button>
+          <Button disabled={!!busy || dirty} onClick={() => void act('test')}><PlugZap size={16} aria-hidden="true" />{busy === 'test' ? '正在測試…' : '測試目前模型'}</Button>
           <p role={connection?.error ? 'alert' : 'status'} className={`settings-test-message${connection?.error ? ' accent-ink' : connection ? ' settings-test-ok' : ''}`}>
-            {connection && !connection.error && <Check size={15} aria-hidden="true" />}
+            {connection && !connection.error && <Check size={16} aria-hidden="true" />}
             {dirty ? '先儲存新順序，才能測試變更後的模型。' : connection?.text}
           </p>
         </>}

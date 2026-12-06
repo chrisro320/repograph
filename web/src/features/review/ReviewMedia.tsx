@@ -13,7 +13,7 @@ export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDeta
   const [mediaError, setMediaError] = useState(false);
   const supported = asset.kind !== 'model' || asset.ext === 'glb';
   const download = <a className="arrow-link" href={fileUrl(asset.path, asset.mtime)} download={asset.name}>
-    下載原檔<ArrowDownToLine size={15} aria-hidden="true" />
+    下載原檔<ArrowDownToLine size={16} aria-hidden="true" />
   </a>;
   const player = (!expanded || asset.kind === 'image') && <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={640} />;
   return <figure className="review-plate" data-review="preview">

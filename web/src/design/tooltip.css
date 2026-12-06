@@ -10,7 +10,7 @@
   border-radius: var(--radius);
   background: var(--raised);
   color: var(--ink);
-  box-shadow: 0 3px 12px var(--shadow);
+  box-shadow: var(--elevation-2);
   font: var(--sm)/1.5 var(--font-ui);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -22,7 +22,7 @@
   display: inline-block;
   padding: 1px 4px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   color: var(--muted);
   background: var(--panel);
   font: var(--xs)/1.3 var(--font-code);

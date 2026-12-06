@@ -62,7 +62,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
         <div className="bd2-title-line"><h1 tabIndex={-1}>{project.name}</h1>
           <span className="bd2-summary">{number.format(totals.files)} 檔案 · {bytes(totals.bytes)} · {tax && !eligible ? '無可歸類檔案' : `已歸類 ${classified === null ? '—' : `${classified}%`}`}</span>
           <button type="button" className="icon-button bd2-rescan" onClick={rescan} disabled={rescanning}
-            aria-label="重新掃描" title="重新掃描"><RefreshCw size={15} className={rescanning ? 'spinning' : ''} aria-hidden="true" /></button>
+            aria-label="重新掃描" title="重新掃描"><RefreshCw size={16} className={rescanning ? 'spinning' : ''} aria-hidden="true" /></button>
         </div>
         {segments.length > 0 && <div className="bd2-spec-mini" aria-label="檔案組成">
           <div className="spec-bar" aria-hidden="true">{segments.map(s => <span key={s.kind} data-segment={s.kind} style={{ flexGrow: s.count }} />)}</div>
@@ -72,7 +72,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       </div>
       <div className="bd2-right">
         <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
-        <a className="bd2-inbox" href={href('units', { type: 'task' })}>任務看板<ArrowRight size={15} aria-hidden="true" /></a>
+        <a className="bd2-inbox" href={href('units', { type: 'task' })}>任務看板<ArrowRight size={16} aria-hidden="true" /></a>
       </div>
     </header>
     <NextActions counts={counts} health={health} git={data.git}
@@ -125,7 +125,7 @@ function ActiveSpace({ data, space, mode }: { data: OverviewData; space: Overvie
         `${number.format(space.active.length)} 個分區 · ${number.format(space.activeFiles)} 檔 · ${bytes(space.activeBytes)}`}</span>
       <button className="bd2-quiet" type="button" aria-expanded={listOpen} aria-controls="overview-zone-list"
         onClick={() => { window.location.hash = href('overview', { zones: listOpen ? undefined : 'all' }); }}>
-        <List size={15} aria-hidden="true" />全部分區（{number.format(data.zones.length)}）<ChevronDown size={13} aria-hidden="true" />
+        <List size={16} aria-hidden="true" />全部分區（{number.format(data.zones.length)}）<ChevronDown size={14} aria-hidden="true" />
       </button>
     </div>
     {hasTiles ? <div className="treemap" ref={chart}>{tiles.map((tile, i) => {
@@ -197,7 +197,7 @@ function ZoneList({ zones, remainder }: { zones: ZoneSummary[]; remainder: boole
   return <div className="bd2-zone-list" id="overview-zone-list">
     <div className="bd2-zone-tools"><h3>{remainder ? `其餘 ${number.format(zones.length)} 區` : '全部分區'}</h3>
       {remainder && <a href={href('overview', { zones: 'all' })}>顯示全部分區</a>}
-      <label className="bd2-search-box"><Search size={15} aria-hidden="true" />
+      <label className="bd2-search-box"><Search size={16} aria-hidden="true" />
         <input type="search" value={text} aria-label="篩選分區" placeholder="篩選名稱、性質或路徑" onChange={e => setText(e.target.value)} /></label>
     </div>
     {rows.length ? <table><caption className="visually-hidden">分區列表</caption>
@@ -268,13 +268,13 @@ function NextActions({ counts, health, git, failed }: { counts: PendingCounts | 
         {!counts && <p className="bd2-calm">{failed ? '待辦數量暫時無法取得，可直接開啟收件匣。' : '正在確認待辦數量…'}</p>}
         <ul>{inboxQueues.map(({ key, title, unit, icon: Icon }) =>
           <li key={key}><a href={href('inbox', { queue: key })} data-pending={!!counts?.[key]}>
-            <Icon size={17} aria-hidden="true" /><strong>{title}</strong>
-            <small>{counts ? counts[key] ? `${number.format(counts[key])} ${unit}` : '沒有待辦' : '查看'}</small><ArrowRight size={15} aria-hidden="true" />
+            <Icon size={16} aria-hidden="true" /><strong>{title}</strong>
+            <small>{counts ? counts[key] ? `${number.format(counts[key])} ${unit}` : '沒有待辦' : '查看'}</small><ArrowRight size={16} aria-hidden="true" />
           </a></li>)}</ul>
       </div>
       <div className="overview-next-maintenance">
         <h3>專案維護 <a href={href('cleanup')}>清理與回收<ArrowRight size={14} aria-hidden="true" /></a></h3>
-        <ul>{maintenance.map(item => <li key={item.to}><a href={item.to}><strong>{item.title}</strong><small>{item.value}</small><ArrowRight size={15} aria-hidden="true" /></a></li>)}</ul>
+        <ul>{maintenance.map(item => <li key={item.to}><a href={item.to}><strong>{item.title}</strong><small>{item.value}</small><ArrowRight size={16} aria-hidden="true" /></a></li>)}</ul>
       </div>
     </div>
     {git && <div className="overview-next-git"><strong>最近變更</strong>

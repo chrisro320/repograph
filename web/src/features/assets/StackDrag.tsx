@@ -65,6 +65,6 @@ export function StackPlate({ card, className, children }: { card: Card; classNam
   return <article ref={plate} role="listitem" className={className} data-pointer-zone=""
     data-pointer-drop={label ? 'stack' : undefined}>
     {children}
-    {label && <span className="stack-drop-hint" role="status" data-pointer-feedback><Layers3 size={15} aria-hidden="true" /><span>{label}</span></span>}
+    {label && <span className="stack-drop-hint" role="status" data-pointer-feedback><Layers3 size={16} aria-hidden="true" /><span>{label}</span></span>}
   </article>;
 }

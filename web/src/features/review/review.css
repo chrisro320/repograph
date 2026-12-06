@@ -148,3 +148,7 @@
 .review-comparison > div:last-child dd { font-weight: 650; color: var(--accent); }
 .review-queue-actions { margin-block-start: var(--space-2); }
 .asset-review .review-value { scrollbar-gutter: stable; }
+@container panel (max-width: 340px) {
+  .review-opinions { grid-template-columns: minmax(0, 1fr); }
+  .review-comparison > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}

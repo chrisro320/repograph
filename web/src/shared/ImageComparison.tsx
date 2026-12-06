@@ -194,10 +194,10 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
   return <div className="image-comparison" onKeyDown={keys} data-paired={paired || undefined} aria-label="圖片比對">
     <div className="image-compare-tools">
       <div className="image-compare-zoom" role="group" aria-label="同步縮放">
-        <Button className="quiet" title="縮小（−）" aria-label="縮小" disabled={!sizes.length || pending} onClick={() => magnify(0.8)}><ZoomOut size={17} /></Button>
+        <Button className="quiet" title="縮小（−）" aria-label="縮小" disabled={!sizes.length || pending} onClick={() => magnify(0.8)}><ZoomOut size={16} /></Button>
         <output aria-label="兩側縮放比例">{pane && sizes.length ? `${number.format(Math.round(scale * 100))}%` : '—'}</output>
-        <Button className="quiet" title="放大（＋）" aria-label="放大" disabled={!sizes.length || pending} onClick={() => magnify(1.25)}><ZoomIn size={17} /></Button>
-        <Button className="quiet" title="適合畫面（0）" onClick={() => setView(fittedView)}><Scan size={15} />適合畫面</Button>
+        <Button className="quiet" title="放大（＋）" aria-label="放大" disabled={!sizes.length || pending} onClick={() => magnify(1.25)}><ZoomIn size={16} /></Button>
+        <Button className="quiet" title="適合畫面（0）" onClick={() => setView(fittedView)}><Scan size={16} />適合畫面</Button>
       </div>
       <div className="image-compare-actions">
         {paired && <Button className="quiet" title="交換左右（S）" disabled={loading || pending} onClick={swap}><ArrowLeftRight size={16} />交換左右</Button>}

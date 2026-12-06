@@ -27,7 +27,7 @@ export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, 
           {working === 'collect' ? '正在選取…' : '全選結果'}</button>
         <button type="button" className="button quiet" data-selection="clear" onClick={clear} disabled={working === 'submit' || (!draft.paths.size && !working)}>清除</button>
       </div>
-      <p id="gallery-selection-hint">{readonlyReason ? <><Lock size={13} aria-hidden="true" />{readonlyReason}</> : !hasMedia && !working ? '目前沒有可選取的素材。' :
+      <p id="gallery-selection-hint">{readonlyReason ? <><Lock size={14} aria-hidden="true" />{readonlyReason}</> : !hasMedia && !working ? '目前沒有可選取的素材。' :
         <>Shift 選一段 · M 移到類別 · 也可拖到左欄</>}</p>
     </section>}
     {notice && <p className="selection-notice" role="alert" data-selection="notice">

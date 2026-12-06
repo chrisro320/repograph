@@ -8,7 +8,7 @@
 .dialog:has(.review-workbench)::backdrop { background: rgb(10 11 14 / 88%); backdrop-filter: blur(7px); }
 :root:not([data-theme='stone']) .dialog:has(.review-workbench) { --bench-trim: var(--side); --bench-film: #ded5c5; }
 .dialog:has(.review-workbench) > .dialog-inner { position: relative; display: block; height: 100%; padding: 0; }
-.dialog:has(.review-workbench) > .dialog-inner > .dialog-title { position: absolute; z-index: 2; inset: 14px 14px auto auto; }
+.dialog:has(.review-workbench) > .dialog-inner > .dialog-title { position: absolute; z-index: var(--z-sticky); inset: 14px 14px auto auto; }
 .dialog:has(.review-workbench) > .dialog-inner > .dialog-title h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .review-workbench { display: grid; grid-template-columns: minmax(0, 1fr) min(var(--bench-rail, clamp(350px, 27vw, 430px)), 44%); height: 100%; min-block-size: 0; color: var(--ink); background: var(--surface); }
 .review-workbench:focus { outline: 0; }
@@ -21,7 +21,7 @@
 .bench-zoom { padding: 4px 8px; font-size: var(--sm); min-height: 32px; }
 .bench-zoom[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
 .bench-grounds { background: var(--wash); }
-.bench-grounds i { width: 11px; height: 11px; border-radius: 3px; border: 1px solid #888; }
+.bench-grounds i { width: 11px; height: 11px; border-radius: var(--radius-xs); border: 1px solid #888; }
 [data-swatch='dark'], .bench-canvas[data-ground='dark'] { background: #171a20; }
 [data-swatch='light'], .bench-canvas[data-ground='light'] { background: #f8f6f1; }
 [data-swatch='check'], .bench-canvas::before { background: repeating-conic-gradient(#d4d1cb 0% 25%, #f6f4ee 0% 50%) 0 0 / 24px 24px; }

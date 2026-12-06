@@ -20,9 +20,9 @@
 .inbox-list-controls .button { min-block-size: 28px; min-inline-size: 30px; padding: 3px; }
 .inbox-list-controls kbd, .inbox-doc-actions kbd { font: var(--xs) var(--font-code); }
 .inbox-rows-frame { position: relative; margin: var(--space-3) 0 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); overflow: hidden; }
-.inbox-selection { position: absolute; inset: 0 0 auto; z-index: 0; pointer-events: none; }
+.inbox-selection { position: absolute; inset: 0 0 auto; z-index: var(--z-base); pointer-events: none; }
 .inbox-selection[data-glide] { transition: transform var(--motion-snappy), block-size var(--motion-snappy); }
-.inbox-rows { position: relative; z-index: 1; display: grid; list-style: none; padding: 0; margin: 0; }
+.inbox-rows { position: relative; z-index: var(--z-local); display: grid; list-style: none; padding: 0; margin: 0; }
 .inbox-rows > li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
 .inbox-rows > li + li { border-block-start: 1px solid var(--line); }
 .inbox-rows > li[data-leaving] { opacity: 0; transform: translateX(-24px) scale(.98); transition: opacity var(--motion-snappy), transform var(--motion-snappy); }

@@ -25,7 +25,7 @@ function BatchFiles({ batch, enabled, restore, requestPurge }: { batch: TrashBat
     <h2>{batch.reason || '清理籃整理'}</h2>
     <div className="cleanup-batch-actions"><Button className="primary" data-cleanup="restore-batch" disabled={!enabled || !remaining} onClick={() => restore()}>
       <RotateCcw size={16} aria-hidden="true" />{remaining ? `還原這批 ${number.format(remaining)} 件` : '這批已全部還原'}</Button>
-      <Button className="quiet cleanup-danger" data-cleanup="open-purge" disabled={!enabled} onClick={requestPurge}><Trash2 size={15} aria-hidden="true" />永久清除…</Button></div>
+      <Button className="quiet cleanup-danger" data-cleanup="open-purge" disabled={!enabled} onClick={requestPurge}><Trash2 size={16} aria-hidden="true" />永久清除…</Button></div>
     <p className="cleanup-fine">不會覆寫原處的新檔案；還原後可回清理籃繼續整理。</p>
     <div className="cleanup-files-heading"><h3>找回單一檔案</h3><span>{number.format(remaining)} 件仍在回收區 · {number.format(batch.items.length - remaining)} 件已還原</span></div>
     {batch.items.length === 0 ? <Empty title="批次沒有檔案" /> : <Pages items={batch.items} label="批次檔案">{page =>

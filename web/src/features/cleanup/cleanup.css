@@ -4,8 +4,8 @@
 .cleanup-room .cleanup-action-bar p, .cleanup-room .cleanup-group-note { color: var(--muted); font-size: var(--sm); }
 .cleanup-room .cleanup-group-note { margin-block-start: var(--space-1); }
 .cleanup-room .cleanup-feedback { min-block-size: 44px; margin-block: calc(-1 * var(--space-2)) var(--space-3); font-size: var(--sm); }
-.cleanup-room .cleanup-toolbox { position: sticky; z-index: 2; inset-block-start: var(--header-height); background: var(--paper); }
-.cleanup-room .cleanup-toolbox .cleanup-receipt-lines { z-index: 3; }
+.cleanup-room .cleanup-toolbox { position: sticky; z-index: var(--z-sticky); inset-block-start: var(--header-height); background: var(--paper); }
+.cleanup-room .cleanup-toolbox .cleanup-receipt-lines { z-index: var(--z-controls); }
 .cleanup-room .cleanup-feedback > p { padding-block: 8px; color: var(--muted); }
 .cleanup-room .cleanup-trash-file-name strong { overflow-wrap: anywhere; }
 .cleanup-room .cleanup-trash-file > .cleanup-row-action { min-inline-size: 5.6rem; justify-content: center; }
@@ -83,7 +83,7 @@
 .cleanup-room .cleanup-receipt.failure, .cleanup-room .cleanup-stale { border-inline-start: 3px solid var(--accent); }
 .cleanup-room .cleanup-receipt-detail { margin-inline-start: auto; }
 .cleanup-room .cleanup-receipt-detail > summary { cursor: pointer; color: var(--muted); }
-.cleanup-room .cleanup-receipt-lines { position: absolute; z-index: 2; inset: calc(100% + 4px) 0 auto auto; inline-size: min(32rem, 100%); padding: var(--space-3); background: var(--raised); box-shadow: var(--float-shadow); max-block-size: 28vh; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable; }
+.cleanup-room .cleanup-receipt-lines { position: absolute; z-index: var(--z-sticky); inset: calc(100% + 4px) 0 auto auto; inline-size: min(32rem, 100%); padding: var(--space-3); background: var(--raised); box-shadow: var(--float-shadow); max-block-size: 28vh; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable; }
 .cleanup-room .cleanup-receipt p, .cleanup-room .cleanup-receipt ul { color: var(--muted); font-size: var(--sm); }
 .cleanup-room .cleanup-receipt ul { margin: var(--space-1) 0; padding-inline-start: 1.35em; }
 .cleanup-room .cleanup-receipt li > span { display: block; }

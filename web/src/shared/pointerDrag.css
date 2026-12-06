@@ -1,6 +1,6 @@
 [data-pointer-source], [data-pointer-source] :is(a, img) { -webkit-user-drag: none; user-select: none; }
 [data-pointer-source] { cursor: grab; }
-.pointer-drag-layer { position: fixed; inset: 0; z-index: 50; overflow: clip; pointer-events: none; }
+.pointer-drag-layer { position: fixed; inset: 0; z-index: var(--z-drag); overflow: clip; pointer-events: none; }
 .pointer-drag-ghost { position: absolute; inset: 0 auto auto 0; color: var(--ink); opacity: .6; isolation: isolate; transform-origin: top left; }
 .pointer-drag-card { inline-size: 100%; block-size: 100%; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--card-radius); background: var(--raised); box-shadow: var(--float-shadow); }
 .pointer-drag-ghost[data-pointer-compact] { inline-size: max-content; max-inline-size: min(22rem, calc(100vw - 2 * var(--space-3))); }
@@ -8,6 +8,6 @@
 .pointer-drag-ghost[data-pointer-compact] .pointer-drag-card > svg { color: var(--subtle); }
 .pointer-drag-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pointer-drag-detail { color: var(--muted); font-size: var(--sm); white-space: nowrap; }
-.pointer-drag-ghost[data-pointer-stack]::before, .pointer-drag-ghost[data-pointer-stack]::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--card-radius); border: 1px solid var(--line-strong); background: var(--raised); translate: 7px 8px; }
+.pointer-drag-ghost[data-pointer-stack]::before, .pointer-drag-ghost[data-pointer-stack]::after { content: ''; position: absolute; inset: 0; z-index: var(--z-behind); border-radius: var(--card-radius); border: 1px solid var(--line-strong); background: var(--raised); translate: 7px 8px; }
 .pointer-drag-ghost[data-pointer-stack]::before { translate: 14px 16px; }
-.pointer-drag-count { position: absolute; inset: var(--space-2) var(--space-2) auto auto; padding: 4px 9px; border-radius: 99px; color: var(--accent-contrast); background: var(--accent); font-weight: 700; }
+.pointer-drag-count { position: absolute; inset: var(--space-2) var(--space-2) auto auto; padding: 4px 9px; border-radius: var(--radius-pill); color: var(--accent-contrast); background: var(--accent); font-weight: 700; }

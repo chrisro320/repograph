@@ -22,8 +22,11 @@
   --checker-a: #f8f4ec;
   --checker-b: #e4dbcb;
   --shadow: #32231026;
-  --card-shadow: 0 2px 7px #3223100c;
-  --float-shadow: 0 10px 32px var(--shadow);
+  --elevation-1: 0 2px 7px #3223100c;
+  --elevation-2: 0 4px 16px var(--shadow);
+  --elevation-3: 0 12px 32px var(--shadow);
+  --card-shadow: var(--elevation-1);
+  --float-shadow: var(--elevation-3);
   --backdrop: #22181155;
   --font-display: 'Instrument Serif', 'Noto Serif TC', 'Noto Serif CJK TC', 'Noto Serif CJK SC', Georgia, serif;
   --font-ui: 'Inter Variable', 'Noto Sans TC', 'Noto Sans CJK TC', 'Noto Sans CJK SC', system-ui, sans-serif;
@@ -41,7 +44,10 @@
   --space-5: 24px;
   --space-6: 32px;
   --space-7: 40px;
+  --radius-xs: 3px;
+  --radius-sm: 4px;
   --radius: 6px;
+  --radius-md: 8px;
   --selection-radius: var(--radius);
   --selection-fill: var(--accent-wash);
   --selection-marker: var(--accent);
@@ -50,6 +56,26 @@
   --selection-focus: #285d77;
   --selection-marker-size: 3px;
   --card-radius: 10px;
+  --radius-pill: 999px;
+  --icon-xs: 14px;
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 24px;
+  --icon-xl: 32px;
+  --z-behind: -1;
+  --z-base: 0;
+  --z-local: 1;
+  --z-sticky: 2;
+  --z-controls: 3;
+  --z-popover: 5;
+  --z-drawer: 7;
+  --z-chrome: 8;
+  --z-notice: 15;
+  --z-floating: 20;
+  --z-skip: 30;
+  --z-toast: 50;
+  --z-drag: 60;
+  --z-menu: 80;
   --card-aspect: 1.65;
   --card-min: 17.5rem;
   --header-height: 58px;
@@ -93,7 +119,11 @@
   --checker-a: #3b414c;
   --checker-b: #2c3139;
   --shadow: #08090b80;
-  --card-shadow: 0 2px 8px #06070a36;
+  --elevation-1: 0 2px 8px #06070a36;
+  --elevation-2: 0 4px 16px var(--shadow);
+  --elevation-3: 0 12px 32px var(--shadow);
+  --card-shadow: var(--elevation-1);
+  --float-shadow: var(--elevation-3);
   --backdrop: #07080bc4;
 }
 @media (max-width: 1180px) {

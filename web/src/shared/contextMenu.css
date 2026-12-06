@@ -1,13 +1,13 @@
 .context-menu {
   position: fixed;
-  z-index: 80;
+  z-index: var(--z-menu);
   min-inline-size: 204px;
   max-inline-size: min(290px, calc(100vw - 16px));
   padding: 4px;
   background: var(--panel);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  box-shadow: 0 12px 30px var(--shadow);
+  box-shadow: var(--elevation-3);
   display: grid;
   gap: 2px;
 }

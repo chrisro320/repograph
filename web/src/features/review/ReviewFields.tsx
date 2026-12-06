@@ -49,8 +49,8 @@ export function ReviewFields({ fields, tagInput, reviewFields, disabled, dirty, 
           onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addTags(); } }} />
       </label>
       <div className="review-tags">{fields.tags.map((tag, i) => <button type="button" className="review-tag" key={`${i}:${tag}`} aria-label={`移除標籤：${tag}`}
-        onClick={() => edit({ ...fields, tags: fields.tags.filter((_, n) => n !== i) }, tagInput)}>{tag}<X size={12} aria-hidden="true" /></button>)}
-        {tagInput.trim() && <Button className="review-add-tag" onClick={addTags}><Plus size={13} aria-hidden="true" />加入標籤</Button>}
+        onClick={() => edit({ ...fields, tags: fields.tags.filter((_, n) => n !== i) }, tagInput)}>{tag}<X size={14} aria-hidden="true" /></button>)}
+        {tagInput.trim() && <Button className="review-add-tag" onClick={addTags}><Plus size={14} aria-hidden="true" />加入標籤</Button>}
       </div>
       {reviewFields.map(spec => spec.type === 'bool' ? <label className="review-check" key={spec.id}>
         <input type="checkbox" data-review={`field-${spec.id}`} checked={fields.fields[spec.id] === true}

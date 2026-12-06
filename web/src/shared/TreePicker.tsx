@@ -306,7 +306,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       title={row.node?.note || undefined} style={{ '--category-depth': row.depth } as CSSProperties}
       onPointerDown={event => event.preventDefault()} onClick={() => activate(row)}>
       {addRow ? <Plus size={14} aria-hidden="true" /> : (row.node || row.target) && <span className="taxonomy-picker-chevron" aria-hidden="true">
-        {row.expandable && <ChevronRight size={15} className="disclosure" data-open={row.expanded || undefined} />}
+        {row.expandable && <ChevronRight size={16} className="disclosure" data-open={row.expanded || undefined} />}
       </span>}
       <span className="taxonomy-picker-label">{addRow ? rowLabel : <Highlight text={rowLabel} needle={needle} />}
         {row.node && needle && !rowLabel.toLocaleLowerCase().includes(needle) && row.id.includes(needle) && <small><Highlight text={row.id} needle={needle} /></small>}</span>
@@ -341,7 +341,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
             else if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); show(); }
           }}><span>{selection}</span>{shortcut && <kbd className="taxonomy-picker-kbd">{shortcut}</kbd>}<ChevronDown size={14} aria-hidden="true" /></button>}
       {clearable && value !== null && <button type="button" disabled={disabled} className="taxonomy-picker-clear" aria-label={`清除${label}`} title={`清除${label}`}
-        onClick={() => select(all)}><X size={15} aria-hidden="true" /></button>}
+        onClick={() => select(all)}><X size={16} aria-hidden="true" /></button>}
     </div>}
     {open && <div className="taxonomy-picker-popup" ref={popoverExit} popover="manual">
       {!inlineSearch && <label className="taxonomy-picker-search">{creating ? <Plus size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}

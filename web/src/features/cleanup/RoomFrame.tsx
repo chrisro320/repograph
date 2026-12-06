@@ -36,7 +36,7 @@ export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt:
   if (receipt.kind === 'failure') return <section className="cleanup-receipt failure" data-cleanup="receipt" role="alert">
     <h3>無法確認「{actions[receipt.action]}」的結果</h3><p>{errorMessage(receipt.error)}</p>
     <p>請重新讀取清單，再核對要操作的檔案。不會自動重送。</p>
-    <Button onClick={retry}><RefreshCw size={15} aria-hidden="true" />重新讀取清單</Button>
+    <Button onClick={retry}><RefreshCw size={16} aria-hidden="true" />重新讀取清單</Button>
   </section>;
   let title: string, body: ReactNode, link: string | null = null;
   switch (receipt.kind) {
@@ -119,7 +119,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
   return <>
     <section className="work-main cleanup-page" aria-label="清理與回收">
       <PageHeading name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
-        <RefreshCw size={15} aria-hidden="true" />重新讀取</Button>} />
+        <RefreshCw size={16} aria-hidden="true" />重新讀取</Button>} />
       <SlidingSelection as="nav" className="cleanup-tabs" aria-label="清理工作區">
         <a className="select-row" href={href('cleanup')} aria-current={tab === 'basket' ? 'page' : undefined}><ListChecks size={16} aria-hidden="true" />清理籃</a>
         <a className="select-row" href={href('cleanup', { tab: 'trash' })} aria-current={tab === 'trash' ? 'page' : undefined}><ArchiveRestore size={16} aria-hidden="true" />回收區</a>

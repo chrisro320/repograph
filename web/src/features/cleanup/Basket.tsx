@@ -27,7 +27,7 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
   const cards = useRef<HTMLUListElement>(null);
   useReflow(cards, ':scope > li');
   return <section className="cleanup-group" data-cleanup-risk={risk} aria-label={risks[risk]}>
-    <div className="cleanup-group-heading"><Icon size={19} strokeWidth={1.65} aria-hidden="true" /><h2>{risks[risk]}</h2>
+    <div className="cleanup-group-heading"><Icon size={20} strokeWidth={1.5} aria-hidden="true" /><h2>{risks[risk]}</h2>
       <span>{number.format(items.length)} 件 · {bytes(size)}</span></div>
     <p className="cleanup-group-note">{subtitles[risk]}</p>
     <Pages items={items} label={risks[risk]}>{page =>
@@ -38,7 +38,7 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
           <span className="cleanup-size" title={`${number.format(item.size)} B`}>{bytes(item.size)}</span></div>
         <a className="cleanup-card-link" href={['image', 'video', 'audio', 'model'].includes(item.kind) ? href('assets', { path: item.path, preview: 1 }) : href('tree', { path: item.path })}>
           <span className="cleanup-thumb">{item.kind === 'image' || item.kind === 'video' ?
-            <ContactImage path={item.path} kind={item.kind} mtime={item.sha256} w={160} /> : <File size={25} aria-hidden="true" />}</span>
+            <ContactImage path={item.path} kind={item.kind} mtime={item.sha256} w={160} /> : <File size={24} aria-hidden="true" />}</span>
           <div><h3 title={item.path.split('/').at(-1)}>{item.path.split('/').at(-1)}</h3><code className="cleanup-path" title={item.path}>{item.path}</code></div></a>
         <details className="cleanup-card-details"><summary>核對細節</summary><div className="cleanup-card-facts">
           <code className="cleanup-path">{item.path}</code>

@@ -22,7 +22,7 @@
 .settings-order > li { display: flex; gap: var(--space-2); align-items: center; min-block-size: 74px; padding: var(--space-2) var(--space-3); border: 1px solid transparent; }
 .settings-order > li { position: relative; border-block-end-color: var(--line); }
 .settings-order > li[data-dragging] { opacity: .45; }
-.settings-drop-slot { display: none; position: absolute; inset-inline: 0; z-index: 1; align-items: center; pointer-events: none; }
+.settings-drop-slot { display: none; position: absolute; inset-inline: 0; z-index: var(--z-local); align-items: center; pointer-events: none; }
 .settings-order > li[data-pointer-over] > .settings-drop-slot { display: flex; }
 .settings-drop-slot[data-side='before'] { inset-block-start: 0; translate: 0 -50%; }
 .settings-drop-slot[data-side='after'] { inset-block-end: 0; translate: 0 50%; }
@@ -62,7 +62,7 @@
 .settings-empty .message { margin: 0; padding: 0; background: transparent; }
 .settings-empty .message > div { display: grid; justify-items: start; gap: var(--space-3); }
 .settings-picker { position: relative; flex: none; }
-.settings-menu { position: absolute; z-index: 4; inset-inline-end: 0; inset-block-start: calc(100% + var(--space-1)); inline-size: min(24rem, calc(100vw - 2 * var(--gutter) - var(--space-6))); padding: var(--space-2); background: var(--raised); box-shadow: var(--float-shadow); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.settings-menu { position: absolute; z-index: var(--z-popover); inset-inline-end: 0; inset-block-start: calc(100% + var(--space-1)); inline-size: min(24rem, calc(100vw - 2 * var(--gutter) - var(--space-6))); padding: var(--space-2); background: var(--raised); box-shadow: var(--float-shadow); border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .settings-search { display: flex; align-items: center; gap: var(--space-2); border-block-end: 1px solid var(--line); padding: var(--space-2); color: var(--muted); }
 .settings-search input { flex: 1; color: var(--ink); border: 0; background: transparent; }
 .settings-options { position: relative; max-block-size: min(17rem, 35vh); overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }

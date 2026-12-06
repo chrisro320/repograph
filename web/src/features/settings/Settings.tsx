@@ -54,7 +54,7 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
         <label className="settings-choose">判讀外掛 <select value={judge.id} onChange={event => { window.location.hash = href('settings', { section: 'models', tool: event.target.value }); }}>
           {judges.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</header>
         <ToolSettings key={`${judge.id}:${judge.revision}`} id={judge.id} readOnly={readOnly} /></>
-      : <div className="settings-empty"><ScanLine size={26} aria-hidden="true" /><Empty title="本專案還沒有啟用判讀外掛">
+      : <div className="settings-empty"><ScanLine size={24} aria-hidden="true" /><Empty title="本專案還沒有啟用判讀外掛">
         <p>先在「外掛」安裝或啟用判讀外掛，即可調整模型順序與測試連線。</p>
         <a href={href('settings')} className="button">查看本專案外掛</a></Empty></div>;
 }

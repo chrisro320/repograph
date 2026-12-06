@@ -20,7 +20,7 @@ export function BinaryDiff({ diff }: { diff: FileDiff }) {
       <div className="git-compare-tools"><h2>{pair ? '變更前後' : diff.before ? '刪除前的圖片' : '新增的圖片'}</h2>
         {pair && <ComparisonTrigger items={images} differences label="開啟大圖比較" />}</div>
       <ImageComparison items={images} differences={pair} />
-    </> : <div className="git-raw"><File size={28} aria-hidden="true" /><div><h2>{kinds[diff.kind]}檔案</h2>
+    </> : <div className="git-raw"><File size={32} aria-hidden="true" /><div><h2>{kinds[diff.kind]}檔案</h2>
       <p>這類檔案不能直接預覽差異。你可以下載並分別打開兩個版本。</p></div></div>}
     <div className="git-sides">{sides.map(({ id, source, url }) => <div key={id} className="git-side-info">
       <div className="git-side-line"><b>{labels[id]}</b>{source && <code title={source.rev}>{version(source.rev)}</code>}

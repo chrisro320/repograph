@@ -86,7 +86,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
         <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}>選擇新版位置</Button>
         <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => setReplacement(null)}>不再指向新版</Button>
       </div></div>
-    </aside> : <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}><ArrowRightLeft size={15} aria-hidden="true" />改以這份為準</Button>}
+    </aside> : <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}><ArrowRightLeft size={16} aria-hidden="true" />改以這份為準</Button>}
     {choices && <ReplacementPicker doc={doc} docs={choices} close={() => setChoices(null)} select={setReplacement} />}
     {suggestion && <section className="doc-suggestion" aria-label="待確認建議"><div className="doc-suggestion-title"><b>待確認建議</b>
       {suggestion.needs_vision && <span>需看圖</span>}</div>
@@ -96,7 +96,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
       <div className="doc-suggestion-footer"><small>來自 {suggestion.by} · <span title={`信心：${suggestion.confidence}`}>信心：{suggestion.confidence >= .8 ? '高' : suggestion.confidence >= .5 ? '中' : '低'}</span></small>
         <div><Button className="primary" disabled={disabled} onClick={() => resolveSuggestion(true)}>接受</Button><Button disabled={disabled} onClick={() => resolveSuggestion(false)}>忽略</Button></div></div>
     </section>}
-    {accessIssue && <small className="doc-source"><Lock size={12} aria-hidden="true" />{accessIssue}，僅能檢視分類。</small>}
+    {accessIssue && <small className="doc-source"><Lock size={14} aria-hidden="true" />{accessIssue}，僅能檢視分類。</small>}
     {notice && <p className="doc-warning" role="alert">{notice}</p>}
   </div>;
 }

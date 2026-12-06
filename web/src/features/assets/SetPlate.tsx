@@ -42,7 +42,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
         if (!event.shiftKey || (event.key !== ' ' && event.key !== 'Enter')) return;
         event.preventDefault();
         if (!event.repeat) toggle(true);
-      }}><Check size={15} strokeWidth={3} aria-hidden="true" /></button>
+      }}><Check size={16} strokeWidth={2.5} aria-hidden="true" /></button>
     {!selecting && <div className="plate-actions"><PlateCommands name={item.name} menu={trigger => {
       const rect = trigger.getBoundingClientRect(); open({ x: rect.left, y: rect.bottom, trigger });
     }} /></div>}
@@ -82,13 +82,13 @@ function SetPlateFace({ set, cover, href, previewHref, current, rememberOrigin, 
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card">
         <SetThumb item={cover} kind={cover.kind} width={320} eager />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}
-        {!!basket && <span className="set-plate-basket"><ShoppingBasket size={12} aria-hidden="true" />清理籃 {number.format(basket)} 件</span>}
+        {!!basket && <span className="set-plate-basket"><ShoppingBasket size={14} aria-hidden="true" />清理籃 {number.format(basket)} 件</span>}
       </span>
       <span className="plate-caption"><span className="plate-name" title={set.title}>{set.title}</span>
         <small className="set-plate-count">{proposed ? statusLabel : '素材組'} · {countText}</small>
         <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
-    <div className="plate-actions"><a href={previewHref} onClick={rememberOrigin} title="快看" aria-label={`快看 ${set.title}`} tabIndex={tab}><Eye size={15} /></a>
+    <div className="plate-actions"><a href={previewHref} onClick={rememberOrigin} title="快看" aria-label={`快看 ${set.title}`} tabIndex={tab}><Eye size={16} /></a>
       <PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>
   </StackPlate>;
 }

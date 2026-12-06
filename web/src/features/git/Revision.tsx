@@ -40,7 +40,7 @@ function useDiffImagesPending(resource: Resource<FileDiff>) {
 
 function CommitNotes({ commit, skip }: { commit: CommitDetail; skip: number }) {
   return <><PanelHeading kicker="已提交的版本">{commit.subject || '（沒有版本標題）'}</PanelHeading>
-    <p className="git-commit-id"><GitCommitHorizontal size={17} aria-hidden="true" /><code title={commit.sha}>{commit.short}</code></p>
+    <p className="git-commit-id"><GitCommitHorizontal size={16} aria-hidden="true" /><code title={commit.sha}>{commit.short}</code></p>
     <p className="git-notes">{commit.author} · <time dateTime={commit.date}>{fullDate.format(new Date(commit.date))}</time></p>
     <div className="git-totals"><span>{number.format(commit.files_changed)} 個變更檔案
       {commit.files.length < commit.files_changed && `（清單列出 ${number.format(commit.files.length)} 個）`}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
@@ -99,14 +99,14 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   useSwitchMotion(notes, shownRevision);
   useSwitchMotion(content, shownComparison, position >= 0 ? position : undefined);
   return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label="版本導覽"><a href={gitHref({ skip: route.skip })}>
-    <ArrowLeft size={15} aria-hidden="true" />所有版本</a><span>/</span><span>{working ? '尚未提交' : '已提交的版本'}</span>
+    <ArrowLeft size={16} aria-hidden="true" />所有版本</a><span>/</span><span>{working ? '尚未提交' : '已提交的版本'}</span>
     {!!files?.length && <Button className="git-mobile-index" onClick={() => {
       const nav = document.getElementById('git-files'); nav?.scrollIntoView({ block: 'start' }); nav?.focus({ preventScroll: true });
-    }}><List size={15} aria-hidden="true" />變更清單</Button>}</nav>
+    }}><List size={16} aria-hidden="true" />變更清單</Button>}</nav>
     {file && files && <nav className="git-file-steps" aria-label="依序比對檔案">
-      {files[position - 1] ? <a href={toFile(files[position - 1].path)}><ChevronLeft size={15} aria-hidden="true" />上一個檔案</a> : <span aria-disabled="true"><ChevronLeft size={15} aria-hidden="true" />上一個檔案</span>}
+      {files[position - 1] ? <a href={toFile(files[position - 1].path)}><ChevronLeft size={16} aria-hidden="true" />上一個檔案</a> : <span aria-disabled="true"><ChevronLeft size={16} aria-hidden="true" />上一個檔案</span>}
       <span>第 {number.format(position + 1)} / {number.format(files.length)} 檔</span>
-      {files[position + 1] ? <a href={toFile(files[position + 1].path)}>下一個檔案<ChevronRight size={15} aria-hidden="true" /></a> : <span aria-disabled="true">下一個檔案<ChevronRight size={15} aria-hidden="true" /></span>}
+      {files[position + 1] ? <a href={toFile(files[position + 1].path)}>下一個檔案<ChevronRight size={16} aria-hidden="true" /></a> : <span aria-disabled="true">下一個檔案<ChevronRight size={16} aria-hidden="true" /></span>}
     </nav>}
     <div ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} />
       <Pending resource={resource} retry={retry} label="讀取檔案變更…"

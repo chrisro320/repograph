@@ -42,7 +42,7 @@ export function PanelHeading({ children, kicker, onClose }: { children: ReactNod
   const heading = useRef<HTMLDivElement>(null);
   useOutsideDismiss(heading, onClose);
   return <div ref={heading} className="panel-heading"><div>{kicker && <div className="kicker">{kicker}</div>}<h2>{children}</h2></div>
-    {onClose && <button type="button" className="icon-button" aria-label="關閉面板" onClick={onClose}><X size={18} /></button>}
+    {onClose && <button type="button" className="icon-button" aria-label="關閉面板" onClick={onClose}><X size={20} /></button>}
   </div>;
 }
 
@@ -57,7 +57,7 @@ export function VolumeBar({ size, max }: { size: number; max: number }) {
 }
 
 export function ArrowLink({ to, children }: { to: string; children: ReactNode }) {
-  return <a href={to} className="arrow-link">{children}<ArrowRight size={15} aria-hidden="true" /></a>;
+  return <a href={to} className="arrow-link">{children}<ArrowRight size={16} aria-hidden="true" /></a>;
 }
 
 export function ResizeHandle({ label, property, storageKey, min, max, reserve, edge = 'end', scope = 'parent', className = '' }: {
@@ -166,6 +166,6 @@ export function Dialog({ title, open, onClose, onKeyDown, children }: { title: s
       backdropPressed.current = false;
       if (dismiss) onClose();
     }}><div className="dialog-inner"><div className="dialog-title"><h2 id={id}>{title}</h2>
-    <button type="button" className="icon-button" aria-label="關閉" onClick={onClose}><X size={19} /></button>
+    <button type="button" className="icon-button" aria-label="關閉" onClick={onClose}><X size={20} /></button>
   </div>{children}</div></dialog>;
 }

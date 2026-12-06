@@ -23,9 +23,9 @@
   background: linear-gradient(95deg, var(--skeleton-base) 20%, var(--skeleton-sheen) 50%, var(--skeleton-base) 80%) 0 0 / 220% 100%;
   animation: skeleton-flow 1.65s ease-in-out infinite;
 }
-.skeleton-line { block-size: 13px; border-radius: 4px; }
-.skeleton-line-sm { block-size: 10px; border-radius: 4px; }
-.skeleton-line-lg { block-size: 20px; border-radius: 5px; }
+.skeleton-line { block-size: 13px; border-radius: var(--radius-sm); }
+.skeleton-line-sm { block-size: 10px; border-radius: var(--radius-sm); }
+.skeleton-line-lg { block-size: 20px; border-radius: var(--radius-sm); }
 .skeleton-rows { gap: var(--space-2); padding-block: var(--space-1); }
 .skeleton-row {
   display: grid;
@@ -42,7 +42,7 @@
 .skeleton-row-lines { display: grid; gap: 7px; min-inline-size: 0; }
 .skeleton-tree { gap: 8px; padding: var(--space-2) var(--space-1); }
 .skeleton-tree-row { display: flex; align-items: center; gap: 8px; padding-inline-start: calc(var(--depth, 0) * 16px); }
-.skeleton-tree-dot { inline-size: 12px; block-size: 12px; border-radius: 3px; flex: none; }
+.skeleton-tree-dot { inline-size: 12px; block-size: 12px; border-radius: var(--radius-xs); flex: none; }
 .skeleton-cards {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
   gap: var(--space-4);
@@ -97,7 +97,7 @@
 }
 .skeleton-gallery-main { display: grid; gap: var(--space-4); min-inline-size: 0; }
 .skeleton-gallery-bar { display: flex; gap: var(--space-2); align-items: center; }
-.skeleton-gallery-pill { block-size: 30px; border-radius: 999px; flex: none; }
+.skeleton-gallery-pill { block-size: 30px; border-radius: var(--radius-pill); flex: none; }
 @media (max-width: 900px) {
   .skeleton-gallery { grid-template-columns: minmax(0, 1fr); }
   .skeleton-gallery-side { display: none; }

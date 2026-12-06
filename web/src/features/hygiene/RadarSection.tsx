@@ -73,7 +73,7 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
             const key = identify(item);
             return <li key={key}><a className="radar-grid radar-row select-row" href={radarHref(current, { selected: key })} aria-current={key === selected ? 'true' : undefined}
               aria-controls="radar-inspector" data-radar-row={key}>
-              <span className="radar-number" aria-hidden="true">{String(list.start + i + 1).padStart(2, '0')}</span>{row(item)}<ChevronRight className="radar-chevron" size={15} aria-hidden="true" />
+              <span className="radar-number" aria-hidden="true">{String(list.start + i + 1).padStart(2, '0')}</span>{row(item)}<ChevronRight className="radar-chevron" size={16} aria-hidden="true" />
             </a></li>;
           })}
         </ol>

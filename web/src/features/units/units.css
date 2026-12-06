@@ -30,7 +30,7 @@
 .unit-move-trigger:is(:hover, :focus-visible) { color: var(--accent); background: var(--accent-wash); }
 .unit-move-menu { position: fixed; position-anchor: var(--unit-move-anchor); position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; inset: auto; margin: 4px 0; min-inline-size: 10rem; max-block-size: min(20rem, 50dvh); overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: var(--space-1); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); background: var(--panel); box-shadow: var(--float-shadow); }
 .unit-directory [data-dragging] { opacity: .45; anchor-name: --dragging-unit; }
-.unit-drop-dock { position: fixed; z-index: 40; inset: auto 0 var(--space-5); margin-inline: auto; inline-size: max-content; max-inline-size: calc(100vw - 2 * var(--space-4)); display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--card-radius); box-shadow: var(--float-shadow); }
+.unit-drop-dock { position: fixed; z-index: var(--z-toast); inset: auto 0 var(--space-5); margin-inline: auto; inline-size: max-content; max-inline-size: calc(100vw - 2 * var(--space-4)); display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--card-radius); box-shadow: var(--float-shadow); }
 .unit-drop-dock[data-entering] { animation: unit-dock-enter var(--motion-snappy); }
 .unit-drop-dock[data-leaving] { animation: unit-dock-exit var(--motion-snappy) forwards; }
 @supports (anchor-name: --a) {
@@ -38,7 +38,7 @@
 }
 .unit-drop-target { display: flex; align-items: center; gap: var(--space-2); min-block-size: 3rem; padding: var(--space-2) var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius); font-weight: 600; transition: background-color var(--motion-snappy), color var(--motion-snappy), border-color var(--motion-snappy), box-shadow var(--motion-snappy); }
 .unit-drop-target small { color: var(--muted); font: var(--xs)/1.2 var(--font-code); }
-.unit-drop-target[data-pointer-over] { border-style: solid; border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.unit-drop-target[data-pointer-over] { border-style: solid; border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); box-shadow: var(--elevation-2); }
 .unit-drop-target[data-pointer-over] small { color: inherit; opacity: .8; }
 .unit-directory .unit-drag-card { block-size: 100%; min-block-size: 0; }
 .unit-drag-card .unit-card-arrow { display: none; }
@@ -62,7 +62,7 @@
 .units-page :is(.unit-cards h3, .page-heading h1) { text-wrap: balance; overflow-wrap: anywhere; }
 .units-page :is(.unit-cards h3, .page-heading h1) > span { display: inline-block; max-inline-size: 100%; }
 .units-page .unit-manifest small { display: block; margin-block-start: 3px; color: var(--muted); overflow-wrap: anywhere; }
-.units-page .unit-status { display: inline-flex; width: fit-content; padding: 2px 7px; border-radius: 1em; background: var(--wash); white-space: normal; overflow-wrap: anywhere; }
+.units-page .unit-status { display: inline-flex; width: fit-content; padding: 2px 7px; border-radius: var(--radius-pill); background: var(--wash); white-space: normal; overflow-wrap: anywhere; }
 .units-page .unit-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); margin-block: var(--space-3) var(--space-5); color: var(--muted); font-size: var(--sm); }
 .units-page .unit-manifest { display: flex; align-items: center; gap: var(--space-3); width: fit-content; max-width: 100%; padding: var(--space-3) var(--space-4); color: var(--accent); background: var(--accent-wash); border-inline-start: 2px solid var(--accent); }
 .units-page .unit-member-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }

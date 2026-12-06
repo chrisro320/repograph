@@ -250,7 +250,7 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
           <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label="預覽底色">
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
               <i data-swatch={key} />{grounds[key]}</button>)}</SlidingSelection>
-            <Button className="bench-zoom" disabled={!originalSize || showContact} aria-pressed={!!actual} title="切換適合視窗或 100% 原圖" onClick={() => setZoom(!zoom)}><ZoomIn size={15} />100%</Button>
+            <Button className="bench-zoom" disabled={!originalSize || showContact} aria-pressed={!!actual} title="切換適合視窗或 100% 原圖" onClick={() => setZoom(!zoom)}><ZoomIn size={16} />100%</Button>
           </div></header>
         <div className="bench-canvas" data-ground={ground}>
           <div className="bench-image-area" ref={imageArea} data-actual={actual || undefined} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}>
@@ -271,7 +271,7 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
               <SetThumb item={item} kind={item.kind} /><span>{item.name}</span></button>)}</div>
           </section>)}</SlidingSelection>}
         </div>
-        <footer className="bench-film"><div className="bench-film-label"><Film size={15} /><strong>{walking ? '組內素材' : inbox ? '相鄰待辦' : '相鄰素材'}</strong>
+        <footer className="bench-film"><div className="bench-film-label"><Film size={16} /><strong>{walking ? '組內素材' : inbox ? '相鄰待辦' : '相鄰素材'}</strong>
           <small>{walking && ix >= 0 ? `${ix + 1} / ${set ? members.length : walking.size} · ← → 切換` : '← → 切換'}</small>
           {membership && <button type="button" ref={gridButton} className="button quiet bench-index-button" aria-expanded={showContact} disabled={!set || locked}
             onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? '返回單張' : `總覽 ${number.format(membership.size)} 件`}</button>}
@@ -287,8 +287,8 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
         <header className="bench-title"><span className="kicker">{inbox?.label ?? '中央審閱台'}</span><h2 title={heading}>{heading}</h2></header>
         {inbox && <div className="bench-queue">
           <p>{inbox.position !== null && <strong>第 {number.format(inbox.position)}{round ? `／${number.format(round.total)}` : ' 筆'}</strong>}<span>剩 {number.format(inbox.remaining)} 筆待處理</span></p>
-          <div><button type="button" className="button quiet" title="上一筆待辦（↑）" aria-label="上一筆待辦" aria-keyshortcuts="ArrowUp" disabled={locked || !inbox.previous} onClick={() => step(-1, true)}><ChevronLeft size={15} /></button>
-            <button type="button" className="button quiet" title="下一筆待辦（↓）" aria-label="下一筆待辦" aria-keyshortcuts="ArrowDown" disabled={locked || !inbox.next} onClick={() => step(1, true)}><ChevronRight size={15} /></button></div>
+          <div><button type="button" className="button quiet" title="上一筆待辦（↑）" aria-label="上一筆待辦" aria-keyshortcuts="ArrowUp" disabled={locked || !inbox.previous} onClick={() => step(-1, true)}><ChevronLeft size={16} /></button>
+            <button type="button" className="button quiet" title="下一筆待辦（↓）" aria-label="下一筆待辦" aria-keyshortcuts="ArrowDown" disabled={locked || !inbox.next} onClick={() => step(1, true)}><ChevronRight size={16} /></button></div>
         </div>}
         <div className="bench-info" ref={info}>
           {membership && <p className="bench-member-role"><StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} /> · {roleLabels[membership.role]}</p>}
@@ -335,13 +335,13 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
               {end === membership.id ? '已到最後一套' : '下一套'}<ArrowRight size={16} /></Button>}
             <div ref={decisionRail} />
             {inbox?.remaining === 0 && <div className="bench-complete"><p role="status"><Check size={16} />{round ? '這一輪審完了' : '這個清單已處理完'}</p>
-              {round && (round.nextLabel ? <Button className="primary" disabled={round.starting || locked} onClick={round.startNext}>{round.nextLabel}<ArrowRight size={15} /></Button>
+              {round && (round.nextLabel ? <Button className="primary" disabled={round.starting || locked} onClick={round.startNext}>{round.nextLabel}<ArrowRight size={16} /></Button>
                 : <Button onClick={onClose}>返回收件匣</Button>)}</div>}
           </div>
           <div className="bench-receipt" data-error={!!error || notice?.tone === 'error' || undefined}>
             <span role={error || notice?.tone === 'error' ? 'alert' : 'status'} title={receipt}>{receipt || (dirty ? '請先返回檔案頁儲存草稿' : !writable ? '唯讀：可以瀏覽，不能修改' : '尚未進行任何變更')}</span>
             <Button className="quiet" disabled={locked || !writable || !notice?.undoable} title={`復原（${shortcutLabel('Z')}）`} onClick={onUndo}><Undo2 size={14} />復原</Button>
-            {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? '前往審閱'}<ArrowRight size={13} /></a>}
+            {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? '前往審閱'}<ArrowRight size={14} /></a>}
             {notice?.basket && <SelectionOutcome outcome={notice.basket} />}
           </div>
           <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {round ? '返回收件匣' : '返回檔案頁'}</span><span><kbd>?</kbd> 所有快捷鍵</span></p>

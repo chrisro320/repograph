@@ -174,13 +174,13 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     const Icon = action.icon;
     return <button type="button" key={action.id} className={`button object-command${action.id === 'approve' ? ' primary' : ''}`} data-object-action={action.id}
       aria-keyshortcuts={action.key} disabled={!!action.reason} title={action.reason} onClick={event => action.select(event.currentTarget)}>
-      <Icon size={15} aria-hidden="true" />{action.label}{action.key && action.key !== 'Space' && <kbd>{action.key}</kbd>}</button>;
+      <Icon size={16} aria-hidden="true" />{action.label}{action.key && action.key !== 'Space' && <kbd>{action.key}</kbd>}</button>;
   }
   return <div ref={root} className={`object-actions${location ? ' object-context' : ''}`} aria-label={label}>
     {!location && <div className="object-command-row">{actions.filter(a => a.primary).map(button)}
       {!!more.length && <button type="button" className="button quiet object-more" aria-haspopup="menu" aria-expanded={!!menu} onClick={event => {
         const trigger = event.currentTarget, rect = trigger.getBoundingClientRect(); setMenu({ trigger, x: rect.left, y: rect.bottom + 3 });
-      }}><MoreHorizontal size={15} aria-hidden="true" />更多操作</button>}</div>}
+      }}><MoreHorizontal size={16} aria-hidden="true" />更多操作</button>}</div>}
     {!location && protectedHint && <p className="object-protection">{protectedHint}</p>}
     {menu && createPortal(<ContextMenu label={label} x={menu.x} y={menu.y} testId={group ? 'set' : 'asset'} items={more.map(action => ({
       id: action.id, label: action.label, icon: <action.icon size={15} aria-hidden="true" />, shortcut: action.key, disabled: !!action.reason, title: action.reason,

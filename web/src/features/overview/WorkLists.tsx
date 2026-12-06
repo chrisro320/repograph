@@ -85,9 +85,9 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
         </a>
         <div className="work-list-actions">
           <button type="button" className="icon-button" aria-label={`重新命名「${view.name}」`} title="重新命名"
-            onClick={() => setEdit(view)}><Pencil size={13} aria-hidden="true" /></button>
+            onClick={() => setEdit(view)}><Pencil size={14} aria-hidden="true" /></button>
           <button type="button" className="icon-button" aria-label={`刪除「${view.name}」`} title="刪除"
-            onClick={() => remove(view)}><Trash2 size={13} aria-hidden="true" /></button>
+            onClick={() => remove(view)}><Trash2 size={14} aria-hidden="true" /></button>
         </div>
       </li>;
     })}</ul>}

@@ -29,13 +29,13 @@ export function TextDiff({ diff, route }: { diff: FileDiff; route: GitLocation }
           <td>{row.before}</td><td>{row.after}</td><td><code>{row.text}</code></td></tr>)}</tbody></table>
     </div> : <Empty title="沒有文字差異">兩個版本之間沒有可顯示的文字補丁。</Empty>}</div>
     {pages > 1 && <nav className="git-chunks" aria-label="差異分段"><span>第 {number.format((page - 1) * PATCH_PAGE_SIZE + 1)}–{number.format((page - 1) * PATCH_PAGE_SIZE + rows.length)} 列，共 {number.format(index.total)} 列</span>
-      <div className="git-pages">{page > 1 && <a href={link(page - 1)}><ChevronLeft size={15} aria-hidden="true" />上一段</a>}
+      <div className="git-pages">{page > 1 && <a href={link(page - 1)}><ChevronLeft size={16} aria-hidden="true" />上一段</a>}
         <form onSubmit={e => {
           e.preventDefault();
           const next = Number(new FormData(e.currentTarget).get('part'));
           if (Number.isInteger(next) && next >= 1 && next <= pages) window.location.hash = link(next);
         }}><label>分段 <input type="number" key={page} name="part" min={1} max={pages} required defaultValue={page} aria-label="跳至第幾段差異" /> / {number.format(pages)}</label>
           <Button type="submit" className="quiet">前往</Button></form>
-        {page < pages && <a href={link(page + 1)}>下一段<ChevronRight size={15} aria-hidden="true" /></a>}</div></nav>}
+        {page < pages && <a href={link(page + 1)}>下一段<ChevronRight size={16} aria-hidden="true" /></a>}</div></nav>}
   </section>;
 }

@@ -185,7 +185,7 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
       return {
         payload: target, count: set?.size ?? target.count,
         preview: <div className="gallery-drag-plate">
-          <span>{image?.naturalWidth ? <img src={image.currentSrc} alt="" /> : <Cover size={36} strokeWidth={1.3} />}</span>
+          <span>{image?.naturalWidth ? <img src={image.currentSrc} alt="" /> : <Cover size={32} strokeWidth={1.5} />}</span>
           <strong>{title}</strong>
         </div>,
       };
@@ -201,7 +201,7 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   return <><AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }} tabbable={tabbable}
     previewHref={assetUrl(asset.path, true)} choice={chunk ? { picked: checked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
     drag={drag} menu={menu} {...cardContext(context, move)} />
-    {!chunk && checked && <span className="marquee-pick" aria-hidden="true"><span className="plate-check"><Check size={13} strokeWidth={3} /></span></span>}</>;
+    {!chunk && checked && <span className="marquee-pick" aria-hidden="true"><span className="plate-check"><Check size={14} strokeWidth={2.5} /></span></span>}</>;
 });
 
 export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,

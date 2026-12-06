@@ -31,10 +31,10 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
     <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`} data-shared-media={asset.path} data-shared-role="card">
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} eager />
         : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} eager
-          fallback={<span className="media-token"><Box size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />
-          : <span className="media-token"><AudioLines size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.audio}</span></span>}
-      {choice && reason && <span className="plate-lock" data-selection="lock" role="img" aria-label={reason} title={reason}><Lock size={13} aria-hidden="true" /></span>}
-      {choice && <span className="plate-check" aria-hidden="true"><Check size={13} strokeWidth={3} /></span>}
+          fallback={<span className="media-token"><Box size={32} strokeWidth={1.5} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />
+          : <span className="media-token"><AudioLines size={32} strokeWidth={1.5} aria-hidden="true" /><span>{kindOptions.audio}</span></span>}
+      {choice && reason && <span className="plate-lock" data-selection="lock" role="img" aria-label={reason} title={reason}><Lock size={14} aria-hidden="true" /></span>}
+      {choice && <span className="plate-check" aria-hidden="true"><Check size={14} strokeWidth={2.5} /></span>}
       {stamp?.path === asset.path && stamp.status === asset.status && <Stamp key={stamp.revision} label={statusOptions[asset.status]} positive={asset.status === 'approved'} />}
     </span>
     {reason && <span id={id} className={choice ? 'plate-lock-note' : 'visually-hidden'}>{reason}</span>}
@@ -55,19 +55,19 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
         data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
         aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
     {!choice && <div className="plate-actions"><a href={previewHref} onClick={navigation.rememberOrigin} tabIndex={tab}
-      title="快看" aria-label={`快看 ${asset.name}`}><Eye size={15} /></a>
+      title="快看" aria-label={`快看 ${asset.name}`}><Eye size={16} /></a>
       <PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
   </StackPlate>;
 }
 
 export function PlateCommands({ name, menu, tabIndex }: { name: string; menu: (trigger: HTMLElement) => void; tabIndex?: number }) {
   return <button type="button" title="更多操作" aria-label={`更多操作：${name}`} aria-haspopup="menu" tabIndex={tabIndex}
-    onClick={event => menu(event.currentTarget)}><MoreHorizontal size={15} aria-hidden="true" /></button>;
+    onClick={event => menu(event.currentTarget)}><MoreHorizontal size={16} aria-hidden="true" /></button>;
 }
 
 export function PlannedPlate({ plan, navigation, selecting, tabbable }: { plan: PlannedItem; navigation: Navigation; selecting: boolean; tabbable?: boolean }) {
   const status = plan.fulfilled ? '已產出檔案' : '待生需求';
-  const body = <><span className="plate-image planned-image"><FilePlus2 size={29} strokeWidth={1.3} />待生需求</span>
+  const body = <><span className="plate-image planned-image"><FilePlus2 size={32} strokeWidth={1.5} />待生需求</span>
     <span className="plate-caption"><span className="plate-name" title={plan.title}>{plan.title}</span><StatusDot quiet label={status} tone={plan.fulfilled ? 'good' : 'warm'} /></span></>;
   return <article role="listitem" className="atlas-card plate planned-plate">
     {selecting ? <button type="button" className="plate-link" disabled aria-label={`待生需求「${plan.title}」不列入選取`}>{body}</button>

@@ -19,8 +19,8 @@ export function DocumentRows({ docs, maturity, shelf, view, linkParams, currentP
     <a className="select-row" href={href('docs', { path: doc.path, maturity, shelf, view, ...linkParams })} aria-current={doc.path === currentPath ? 'page' : undefined}>
       <div className="document-name"><strong>{doc.title}</strong><div className="document-location"><code>{doc.path}</code>
         {!compact && !doc.broken && <small>{number.format(doc.headings)} 個標題</small>}</div>
-        {doc.category_unknown && <span className="document-warning"><CircleAlert size={13} aria-hidden="true" />類別已移除：{doc.category}</span>}
-        {doc.broken > 0 && <span className="document-warning"><CircleAlert size={13} aria-hidden="true" />{number.format(doc.broken)} 處斷鏈</span>}</div>
-      <MaturityBadge value={doc.maturity} /><ArrowRight className="document-arrow" size={15} aria-hidden="true" />
+        {doc.category_unknown && <span className="document-warning"><CircleAlert size={14} aria-hidden="true" />類別已移除：{doc.category}</span>}
+        {doc.broken > 0 && <span className="document-warning"><CircleAlert size={14} aria-hidden="true" />{number.format(doc.broken)} 處斷鏈</span>}</div>
+      <MaturityBadge value={doc.maturity} /><ArrowRight className="document-arrow" size={16} aria-hidden="true" />
     </a></li>)}</ul></SlidingSelection>;
 }

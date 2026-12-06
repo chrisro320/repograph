@@ -19,9 +19,9 @@ export function DocPagination({ total, location, path }: { total: number; locati
   const current = location.page ?? 1, last = Math.ceil(total / docPageSize);
   if (last <= 1) return null;
   return <nav className="doc-pagination" aria-label="文件分頁">
-    {current > 1 && <a className="button quiet" href={href('docs', { ...location, path, page: current > 2 ? current - 1 : null })}><ChevronLeft size={15} />上一頁</a>}
+    {current > 1 && <a className="button quiet" href={href('docs', { ...location, path, page: current > 2 ? current - 1 : null })}><ChevronLeft size={16} />上一頁</a>}
     <span>第 {number.format(current)}／{number.format(last)} 頁</span>
-    {current < last && <a className="button quiet" href={href('docs', { ...location, path, page: current + 1 })}>下一頁<ChevronRight size={15} /></a>}
+    {current < last && <a className="button quiet" href={href('docs', { ...location, path, page: current + 1 })}>下一頁<ChevronRight size={16} /></a>}
   </nav>;
 }
 
@@ -79,8 +79,8 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
   useSwitchMotion(results, showingResults ? `${sectionKey}:${current}:${compact}` : undefined, current);
   return <>
     <nav className="doc-breadcrumb" aria-label="書架位置"><a href={href('docs')}>文件書架</a>
-      {ancestors.map(key => <Fragment key={key}><ChevronRight size={13} /><a href={href('docs', { shelf: key, maturity })}>{shelfSection(sections, key)?.label ?? '上一層'}</a></Fragment>)}
-      <ChevronRight size={13} /><span aria-current="page">{selected?.label ?? (shelf ? '原分類' : '全部文件')}</span></nav>
+      {ancestors.map(key => <Fragment key={key}><ChevronRight size={14} /><a href={href('docs', { shelf: key, maturity })}>{shelfSection(sections, key)?.label ?? '上一層'}</a></Fragment>)}
+      <ChevronRight size={14} /><span aria-current="page">{selected?.label ?? (shelf ? '原分類' : '全部文件')}</span></nav>
     <PageHeading title={selected?.label ?? (shelf ? '找不到這個分類' : '全部文件')} name={counts ? `${number.format(shelfCount(counts, maturity))} 份文件` : ''} />
     {counts && <div className="doc-filter-bar"><SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
       <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
@@ -92,7 +92,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
     <div ref={visibleChildren.length || suggestedTotal ? children : undefined}>
     {visibleChildren.length > 0 && <section className="doc-subsection"><h2 className="doc-section-label">{scope?.scope === 'uncategorized' ? '分類建議' : '子分類'}</h2>
       <ul className="doc-subcategories">{visibleChildren.map(child => <li key={child.id}><a href={href('docs', { shelf: shelfKey(shelf, child.id), maturity })}>
-        <Folder size={16} strokeWidth={1.5} aria-hidden="true" /><span>{child.label}</span><small>{number.format(shelfCount(child.counts, maturity))} 份</small><ChevronRight size={13} /></a></li>)}</ul></section>}
+        <Folder size={16} strokeWidth={1.5} aria-hidden="true" /><span>{child.label}</span><small>{number.format(shelfCount(child.counts, maturity))} 份</small><ChevronRight size={14} /></a></li>)}</ul></section>}
     {scope?.scope === 'category' && suggestedTotal > 0 && <a className="doc-group-link" href={href('docs', { shelf: shelfKey('uncategorized', `suggested:${scope.id}`), maturity })}>
       查看建議歸入此類的 {number.format(suggestedTotal)} 份文件<ArrowUpRight size={14} /></a>}
     </div>
@@ -104,8 +104,8 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
           {scope.scope === 'suggested' && <AcceptGroup id={scope.id} data={data} location={shownLocation}
             disabled={current !== requestedPage ? '請等下一頁讀取完成。' : accessIssue} onNotice={onNotice} />}
           <SlidingSelection className="atlas-switch" role="group" aria-label="文件版面">
-            <button type="button" onClick={() => chooseLayout(true)} aria-pressed={compact}><List size={15} />精簡清單</button>
-            <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={15} />閱讀卡</button></SlidingSelection>
+            <button type="button" onClick={() => chooseLayout(true)} aria-pressed={compact}><List size={16} />精簡清單</button>
+            <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={16} />閱讀卡</button></SlidingSelection>
         </div>}</div>}
       <div ref={showingResults ? results : undefined}>{scope ?
         held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Skeleton variant={compact ? 'rows' : 'cards'} count={6} label="讀取這一頁文件…" />

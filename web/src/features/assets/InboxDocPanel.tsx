@@ -97,8 +97,8 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
         <code className="panel-path">{shownPath}</code>
       </div>
       {round && progress && <div className="inbox-doc-progress"><span>第 {number.format(shownPosition ?? 1)}／{number.format(progress.total)} · 剩 {number.format(round.remaining)} 筆</span>
-        <Button className="quiet" aria-label="上一份文件" disabled={disabled || !round.previous} onClick={() => step(-1)}><ChevronLeft size={15} /></Button>
-        <Button className="quiet" aria-label="下一份文件" disabled={disabled || !round.next} onClick={() => step(1)}><ChevronRight size={15} /></Button>
+        <Button className="quiet" aria-label="上一份文件" disabled={disabled || !round.previous} onClick={() => step(-1)}><ChevronLeft size={16} /></Button>
+        <Button className="quiet" aria-label="下一份文件" disabled={disabled || !round.next} onClick={() => step(1)}><ChevronRight size={16} /></Button>
       </div>}
     {held.state === 'error' ? <Failure error={held.error} retry={retry} /> : !doc ? <Skeleton variant="article" label="讀取文件…" /> : <>
       {doc.suggestion ? <section className="inbox-doc-suggestion" aria-label="待確認建議">
@@ -109,13 +109,13 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
       <div className="inbox-doc-body" ref={body} tabIndex={0} aria-label="文件內文">{/\S/.test(doc.markdown) ? <MarkdownPreview key={doc.path} path={doc.path} text={doc.markdown} linkHref={documentHref} />
         : <Empty title="這份文件沒有內文" />}</div>
       <footer className="inbox-doc-actions">
-        {complete && progress ? <><strong role="status"><Check size={15} />這一輪審完了</strong>
-          {progress.nextLabel ? <Button className="primary" disabled={progress.starting || disabled} onClick={progress.startNext}>{progress.nextLabel}<ArrowRight size={15} /></Button>
+        {complete && progress ? <><strong role="status"><Check size={16} />這一輪審完了</strong>
+          {progress.nextLabel ? <Button className="primary" disabled={progress.starting || disabled} onClick={progress.startNext}>{progress.nextLabel}<ArrowRight size={16} /></Button>
             : <Button onClick={onClose}>返回收件匣</Button>}</> : doc.suggestion && <>
           <Button className="primary" disabled={disabled || transitioning} aria-keyshortcuts="Enter" onClick={() => onDecide('accept')}><Check size={14} />接受建議 <kbd>Enter</kbd></Button>
           <Button className="quiet" disabled={disabled || transitioning} aria-keyshortcuts="X" onClick={() => onDecide('dismiss')}>忽略 <kbd>X</kbd></Button>
         </>}
-        <a href={href('docs', { path: shownPath })}>在文件閱覽開啟<ArrowUpRight size={13} aria-hidden="true" /></a>
+        <a href={href('docs', { path: shownPath })}>在文件閱覽開啟<ArrowUpRight size={14} aria-hidden="true" /></a>
       </footer>
       <div className="inbox-receipt">{receipt}</div>
     </>}

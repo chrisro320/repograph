@@ -40,8 +40,8 @@ function Timeline({ data, skip, head }: { data: GitLog; skip: number; head?: str
         </li>;
       })}</ol>}
     {(skip > 0 || data.has_more) && <nav className="git-pages" aria-label="提交分頁">
-      {skip > 0 && <a data-git="newer" href={gitHref({ skip: Math.max(0, skip - HISTORY_LIMIT) })}><ArrowLeft size={15} aria-hidden="true" />較新的提交</a>}
-      {data.has_more && <a data-git="older" href={gitHref({ skip: skip + HISTORY_LIMIT })}>較舊的提交<ArrowRight size={15} aria-hidden="true" /></a>}
+      {skip > 0 && <a data-git="newer" href={gitHref({ skip: Math.max(0, skip - HISTORY_LIMIT) })}><ArrowLeft size={16} aria-hidden="true" />較新的提交</a>}
+      {data.has_more && <a data-git="older" href={gitHref({ skip: skip + HISTORY_LIMIT })}>較舊的提交<ArrowRight size={16} aria-hidden="true" /></a>}
     </nav>}
   </>;
 }
@@ -51,14 +51,14 @@ function BranchInfo({ summary, skip }: { summary: GitSummary; skip: number }) {
   return <><PanelHeading kicker="版本記錄">目前的專案版本</PanelHeading>
     <section className="git-tip"><div className="kicker">最近一次提交</div>{head ? <>
       <a className="git-tip-link" data-git="tip" data-sha={head.sha} href={gitHref({ rev: head.sha, skip })}><GitCommitHorizontal size={16} aria-hidden="true" />查看這次變更
-        <ArrowRight size={15} aria-hidden="true" /></a><h3>{head.subject || '（沒有提交標題）'}</h3>
+        <ArrowRight size={16} aria-hidden="true" /></a><h3>{head.subject || '（沒有提交標題）'}</h3>
       <p className="git-notes">{head.author} · <time dateTime={head.date}>{fullDate.format(new Date(head.date))}</time></p>
     </> : <p className="git-notes">還沒有提交的版本。</p>}</section>
     <details className="git-details"><summary>查看 Git 分支資訊</summary>
-      <div className="git-branch"><GitBranch size={21} aria-hidden="true" />{branch ? <code>{branch}</code> : <strong>正在看指定版本</strong>}</div>
+      <div className="git-branch"><GitBranch size={20} aria-hidden="true" />{branch ? <code>{branch}</code> : <strong>正在看指定版本</strong>}</div>
       <dl className="git-facts"><div><dt>對應的遠端分支</dt><dd>{upstream ? <code>{upstream}</code> : '未設定'}</dd></div>
-        {upstream && <div><dt>和遠端相比</dt><dd className="git-tracking"><span><ArrowUp size={13} aria-hidden="true" />多 {number.format(ahead)} 筆</span>
-          <span><ArrowDown size={13} aria-hidden="true" />少 {number.format(behind)} 筆</span></dd></div>}</dl>
+        {upstream && <div><dt>和遠端相比</dt><dd className="git-tracking"><span><ArrowUp size={14} aria-hidden="true" />多 {number.format(ahead)} 筆</span>
+          <span><ArrowDown size={14} aria-hidden="true" />少 {number.format(behind)} 筆</span></dd></div>}</dl>
     </details>
   </>;
 }
@@ -89,7 +89,7 @@ export function History({ skip, returnPoint }: { skip: number; returnPoint: RefO
   if (summary.resource.state === 'error' && unavailable(summary.resource.error)) return <section className="work-main git-view" id="git-start">
     <PageHeading name="專案版本" title="Git 變更" /><Unavailable retry={summary.retry} /></section>;
   return <><section ref={page} className="work-main git-view" id="git-start"><PageHeading name="專案版本" title="Git 變更" />
-    <a data-git="worktree" href={gitHref({ rev: WORKTREE, skip: shownSkip ?? skip })} className="git-worktree-link"><FolderGit2 size={21} aria-hidden="true" />
+    <a data-git="worktree" href={gitHref({ rev: WORKTREE, skip: shownSkip ?? skip })} className="git-worktree-link"><FolderGit2 size={20} aria-hidden="true" />
       <div><strong>尚未提交的變更</strong>
         <span>{repo ? repo.changed || repo.untracked ? `${number.format(repo.changed)} 檔有修改 · ${number.format(repo.untracked)} 個新檔案` : '目前檔案和最新版本相同' : '比較現在的檔案與最新版本'}</span></div>
       <ArrowRight size={16} aria-hidden="true" /></a>

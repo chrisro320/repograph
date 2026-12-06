@@ -128,7 +128,7 @@ function NoticeBar({ notice, held = false, onDismiss, rehome, undo }: {
       }}
     >
       <span className="manage-undo-text">
-        {error && <CircleAlert size={15} aria-hidden="true" />}
+        {error && <CircleAlert size={16} aria-hidden="true" />}
         {notice.message}
       </span>
       <div className="manage-undo-actions">
@@ -141,7 +141,7 @@ function NoticeBar({ notice, held = false, onDismiss, rehome, undo }: {
         )}
         {undo}
         <button type="button" className="icon-button manage-undo-close" aria-label="關閉提示" onClick={onDismiss}>
-          <X size={15} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
       {notice.basket && <SelectionOutcome outcome={notice.basket} />}

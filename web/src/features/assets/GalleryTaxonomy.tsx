@@ -277,7 +277,7 @@ export function GalleryCategoryRail({
     )}
     <div className="category-rail-guide" aria-live="polite">
       {canDropRoot ? <div className="category-root-drop" data-pointer-drop="root">
-        <ArrowUpToLine size={13} aria-hidden="true" /><span data-pointer-feedback>{pointerDropLabel({ action: 'top' })}</span></div> :
+        <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{pointerDropLabel({ action: 'top' })}</span></div> :
         editable && drag?.kind === 'category' ? <span className="category-drag-hint">拖到另一類，成為子類別</span> :
         drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> :
         <span>類別 <small>素材件數</small></span>}
@@ -310,7 +310,7 @@ export function GalleryCategoryRail({
                 setContextMenu(null);
                 return {
                   payload: { kind: 'category', id: row.id, label: row.label },
-                  preview: <><GripVertical size={13} aria-hidden="true" />
+                  preview: <><GripVertical size={14} aria-hidden="true" />
                     <span className="pointer-drag-name">{row.label}</span><CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} /></>,
                 };
               });
@@ -324,7 +324,7 @@ export function GalleryCategoryRail({
           >
             {editable && (
               <span className="category-rail-grip" aria-hidden="true" title="拖曳調整階層">
-                <GripVertical size={13} />
+                <GripVertical size={14} />
               </span>
             )}
             {row.expandable && <button type="button" className="category-rail-chevron" aria-label={`${row.expanded ? '收合' : '展開'} ${row.label}`} aria-expanded={row.expanded}
@@ -341,7 +341,7 @@ export function GalleryCategoryRail({
                 <span className="category-rail-text">{row.label}</span>
                 {activeJob && (
                   <span className="category-rail-job" title="模型正在背景重新歸位">
-                    <LoaderCircle size={11} className="spinning" aria-hidden="true" />
+                    <LoaderCircle size={14} className="spinning" aria-hidden="true" />
                     {activeJob.total > 0 ? `${activeJob.done}/${activeJob.total}` : '歸位中'}
                   </span>
                 )}
@@ -362,7 +362,7 @@ export function GalleryCategoryRail({
                   setContextMenu({ node, depth: row.depth, x: rect.left, y: rect.bottom, trigger: event.currentTarget });
                 }}
               >
-                <MoreHorizontal size={15} aria-hidden="true" />
+                <MoreHorizontal size={16} aria-hidden="true" />
               </button>
             )}
             {dropLabel && <span className="category-drop-label" data-pointer-feedback>{dropLabel}</span>}

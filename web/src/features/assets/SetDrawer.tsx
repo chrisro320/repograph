@@ -181,7 +181,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
             onClick={() => openPreview(cover.path)}>
             <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />放大</span></button>}
           <div>
-            <p className="set-drawer-meta"><Layers3 size={15} aria-hidden="true" />{set.missing.length
+            <p className="set-drawer-meta"><Layers3 size={16} aria-hidden="true" />{set.missing.length
               ? `${number.format(set.items.length)} 件 · ${number.format(set.missing.length)} 件缺檔` : `${number.format(set.members.length)} 件素材`}
               <StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} />
               {basketCount(set.items) > 0 && <span className="object-basket-count"><ShoppingBasket size={14} aria-hidden="true" />清理籃 {number.format(basketCount(set.items))} 件</span>}</p>
@@ -251,7 +251,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
                 <option value="">自動判斷{set.roles[item.path] ? '' : ` · ${roleLabels[item.role]}`}</option>
                 {roleOrder.map(role => <option key={role} value={role}>{roleLabels[role]}</option>)}
               </select>
-              {item.path === set.cover_path && <span className="set-cover-label"><Check size={13} aria-hidden="true" />組封面</span>}
+              {item.path === set.cover_path && <span className="set-cover-label"><Check size={14} aria-hidden="true" />組封面</span>}
             </div>
           </li>)}</MemberList>
           {set.missing.length > 0 && <ul className="set-missing-list">{set.missing.map(path => <li key={path}>

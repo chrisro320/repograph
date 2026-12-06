@@ -184,8 +184,8 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
           {hits.map(hit => {
             const index = row++;
             const Icon = hit.icon ?? GroupIcon;
-            const body = <><Icon size={18} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{hit.detail}</small></span>
-              <span className="project-search-action">{action}<ArrowRight size={15} aria-hidden="true" /></span></>;
+            const body = <><Icon size={20} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{hit.detail}</small></span>
+              <span className="project-search-action">{action}<ArrowRight size={16} aria-hidden="true" /></span></>;
             return 'to' in hit
               ? <a className="project-search-hit select-row" key={hit.to} id={resultId(index)} href={hit.to} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>

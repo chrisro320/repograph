@@ -23,7 +23,7 @@ export function RefSection({ refs, direction, sourceHref, targetHref, footer }: 
       return <li key={`${ref.from}:${ref.line}:${ref.col}:${i}`}>
         <a className="ref-source" href={sourceHref(ref)} title={`${ref.from}:${ref.line}`}>{ref.from}:{ref.line}</a>
         <div className="ref-detail">
-          {ref.broken && <span className="broken"><CircleAlert size={13} aria-hidden="true" />斷鏈</span>}
+          {ref.broken && <span className="broken"><CircleAlert size={14} aria-hidden="true" />斷鏈</span>}
           {'match' in ref && <span className="match-label">{refMatches[ref.match]}</span>}
           {target ? <a href={target} title={ref.target ?? ref.raw}><code>{ref.raw}</code></a>
             : <code title={ref.raw}>{ref.raw}</code>}

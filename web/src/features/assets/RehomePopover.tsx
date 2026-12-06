@@ -96,7 +96,7 @@ export function RehomePopover({
         <div className="rehome-actions">
           <Button className="quiet" disabled={busy} onClick={onClose}>取消</Button>
           <Button type="submit" className="primary" disabled={busy || !selected.size} data-rehome-start="true">
-            <Sparkles size={15} aria-hidden="true" />
+            <Sparkles size={16} aria-hidden="true" />
             {busy ? '啟動中…' : '開始'}
           </Button>
         </div>

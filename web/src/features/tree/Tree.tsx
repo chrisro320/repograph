@@ -221,7 +221,7 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
     if (current) item.current?.firstElementChild?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [current]);
   const content = <>
-    <span className="tree-chevron" aria-hidden="true">{expandable && <ChevronRight size={15} className="disclosure" data-open={open || undefined} />}</span>
+    <span className="tree-chevron" aria-hidden="true">{expandable && <ChevronRight size={16} className="disclosure" data-open={open || undefined} />}</span>
     <Icon size={16} aria-hidden="true" className="tree-icon" />
     <span className="tree-name" title={path || name}>{name}</span>
     {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
@@ -285,9 +285,9 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
         {node.zone && <span>{labels.get(node.zone) ?? node.zone}</span>}
         {node.git && <span>{gitState[node.git]}</span>}</div>
       <div className="tree-file-actions">
-        {markdown && <a className="button primary" href={href('docs', { path, heading })}><FileText size={15} aria-hidden="true" />閱讀文件<ArrowUpRight size={14} aria-hidden="true" /></a>}
-        {media && <a className="button primary" href={href('assets', { path })}><FileImage size={15} aria-hidden="true" />在資產畫廊查看<ArrowUpRight size={14} aria-hidden="true" /></a>}
-        <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={15} aria-hidden="true" />下載原檔</a>
+        {markdown && <a className="button primary" href={href('docs', { path, heading })}><FileText size={16} aria-hidden="true" />閱讀文件<ArrowUpRight size={14} aria-hidden="true" /></a>}
+        {media && <a className="button primary" href={href('assets', { path })}><FileImage size={16} aria-hidden="true" />在資產畫廊查看<ArrowUpRight size={14} aria-hidden="true" /></a>}
+        <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={16} aria-hidden="true" />下載原檔</a>
       </div>
     </>}
     <SlidingSelection look="underline" className="panel-tabs" role="group" aria-label="檔案檢視方式">

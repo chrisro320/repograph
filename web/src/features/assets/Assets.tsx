@@ -496,7 +496,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const tools = <>
     <FilterText initial={query.q ?? ''} hash={hash} snapshot={requestedHash} />
     <button type="button" className="button filter-trigger" popoverTarget="gallery-filters">
-      <SlidersHorizontal size={15} aria-hidden="true" />篩選{filterCount > 0 && <span>{filterCount}</span>}</button>
+      <SlidersHorizontal size={16} aria-hidden="true" />篩選{filterCount > 0 && <span>{filterCount}</span>}</button>
     {(filterCount > 0 || query.q) && <button type="button" className="clear-filters" onClick={() => navigateFilters(resetSearch)}>
       <X size={14} aria-hidden="true" />清除篩選</button>}
     <SavedViewControls repoRoot={meta.repo_root} target="assets" params={filterParams} activeId={params.get('view')}
@@ -535,7 +535,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       const value = key === 'suggestion' ? categoryPath(categories, raw) : filterChoices[key] && raw ? raw.split(',').map(part => filterChoices[key][part]).filter(Boolean).join('、') : '';
       const label = value ? `${filterLabels[key]}：${value}` : filterLabels[key];
       return <button type="button" key={key} title={`移除${label}`} aria-label={`移除${label}`}
-        onClick={() => navigateFilters(key === 'ref' ? { ref: null, orphan: null, view: null } : { [key]: null, view: null })}>{label}<X size={13} aria-hidden="true" /></button>;
+        onClick={() => navigateFilters(key === 'ref' ? { ref: null, orphan: null, view: null } : { [key]: null, view: null })}>{label}<X size={14} aria-hidden="true" /></button>;
   })}</div>;
   return <div className="atlas-layout gallery-feature">
     <PointerDragOverlay drag={dragSession} ghost={ghost} className="gallery-feature" />
@@ -575,7 +575,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               startDrag={startDrag}
               onManageAction={showNotice} />
         </StackGallery>
-      {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
+      {accessIssue && <p className="gallery-readonly"><Lock size={14} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     {drawer && <div className="asset-aside" ref={asideExit}>
       {drawerError ? <Panel label={`無法讀取${drawerLabel(drawerError.target)}`} className="asset-review">

@@ -18,7 +18,7 @@ export function PurgeConfirm({ sheet, blocked, close, refresh, submit }: Actions
   return <Dialog title="永久清除這個批次？" open onClose={close}>
     <div className="cleanup-confirm" data-cleanup="purge-dialog">
       <div className="cleanup-confirm-scroll" tabIndex={0} aria-label="永久清除的範圍">
-        <p className="cleanup-caution"><ShieldAlert size={18} aria-hidden="true" />此動作無法撤銷。已還原的檔案不受影響；仍在回收區的檔案與附屬檔將永久刪除。</p>
+        <p className="cleanup-caution"><ShieldAlert size={20} aria-hidden="true" />此動作無法撤銷。已還原的檔案不受影響；仍在回收區的檔案與附屬檔將永久刪除。</p>
         <p className="cleanup-confirm-total">尚存 {number.format(sheet.held.length)} 件 · <Size value={sheet.bytes} /></p>
         {sheet.held.length > 0 && <ul className="cleanup-manifest">{sheet.held.map(item => <li key={item.path}><code>{item.path}</code>
           <Paths title="一併清除的附屬檔" paths={item.sidecars} />

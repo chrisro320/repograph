@@ -38,7 +38,7 @@ export function ShelfHome({ index, sections, repoRoot, location }: {
         event.preventDefault();
         if (results?.[0]) window.location.hash = href('docs', { path: results[0].path, q: term, maturity });
       }}>
-        <Search size={19} aria-hidden="true" />
+        <Search size={20} aria-hidden="true" />
         <input type="search" aria-label="搜尋文件" value={text} placeholder="搜尋文件標題、檔名或摘要…" onFocus={() => setTouched(true)}
           onChange={event => { setTouched(true); setText(event.target.value); }} />
         {term && <button type="button" className="icon-button" aria-label="清除搜尋" onClick={event => {
@@ -56,10 +56,10 @@ export function ShelfHome({ index, sections, repoRoot, location }: {
     </section> : <>
     <div className="doc-shelf-top">
       <section className="doc-current" aria-label="目前可採用的定案文件">
-        <div className="doc-current-heading"><h2 className="doc-section-label"><BookOpen size={17} aria-hidden="true" />目前可採用</h2>
+        <div className="doc-current-heading"><h2 className="doc-section-label"><BookOpen size={16} aria-hidden="true" />目前可採用</h2>
           <a href={href('docs', { all: 1, maturity: 'settled' })}>只看定案 <span>{number.format(index.counts.settled)} 份</span><ArrowRight size={14} /></a></div>
         {index.current?.length ? <ul>{index.current.map(doc => <li key={doc.path}><a className="select-row" data-doc-path={doc.path} title={doc.path} href={href('docs', { path: doc.path, all: 1, maturity: 'settled' })}>
-          <span>{doc.title}</span><ChevronRight size={15} aria-hidden="true" /></a></li>)}</ul> : <p className="doc-empty-note">{index.counts.settled ? '從「只看定案」查看已定案的文件。' : '還沒有定案文件。'}</p>}
+          <span>{doc.title}</span><ChevronRight size={16} aria-hidden="true" /></a></li>)}</ul> : <p className="doc-empty-note">{index.counts.settled ? '從「只看定案」查看已定案的文件。' : '還沒有定案文件。'}</p>}
       </section>
       <section aria-label="最近更新"><h2 className="doc-section-label"><Clock3 size={16} aria-hidden="true" />最近更新</h2>
         {index.recent.length ? <ul className="doc-recent">{index.recent.map(doc => <li key={doc.path}>
@@ -68,18 +68,18 @@ export function ShelfHome({ index, sections, repoRoot, location }: {
         </li>)}</ul> : <p className="doc-empty-note">目前沒有收錄的 Markdown 文件。</p>}
       </section>
       {!!saved.length && <nav aria-label="文件已存篩選"><h2 className="doc-section-label"><Bookmark size={16} aria-hidden="true" />已存篩選</h2>
-        <ul className="doc-saved-links">{saved.map(view => <li key={view.id}><a href={savedViewHref(view)}>{view.name}<ChevronRight size={13} aria-hidden="true" /></a></li>)}</ul>
+        <ul className="doc-saved-links">{saved.map(view => <li key={view.id}><a href={savedViewHref(view)}>{view.name}<ChevronRight size={14} aria-hidden="true" /></a></li>)}</ul>
       </nav>}
     </div>
-    {categories.length > 0 && <section aria-label="分類書架" className="doc-shelf-collection"><h2 className="doc-section-label"><LibraryBig size={17} aria-hidden="true" />依類別瀏覽</h2>
+    {categories.length > 0 && <section aria-label="分類書架" className="doc-shelf-collection"><h2 className="doc-section-label"><LibraryBig size={16} aria-hidden="true" />依類別瀏覽</h2>
       <ul className="atlas-cards doc-bookcases">{categories.map(group => <li key={group.id}>
         <a className="atlas-card doc-bookcase" href={href('docs', { shelf: shelfKey('', group.id) })}>
           <div><BookOpen className="doc-bookcase-mark" size={20} strokeWidth={1.5} aria-hidden="true" />
             <span className="doc-bookcase-count">{number.format(shelfCount(group.counts))} 份</span></div>
           <h3>{group.label}</h3>{group.latest && <p title={group.latest}>最近更新：{group.latest}</p>}
         </a></li>)}</ul></section>}
-    {uncategorized > 0 && <a className="doc-uncategorized-link" href={href('docs', { shelf: 'uncategorized' })}><FolderOpen size={17} aria-hidden="true" />
-      未分類與分類建議 <small>{number.format(uncategorized)} 份</small><ChevronRight size={15} aria-hidden="true" /></a>}
+    {uncategorized > 0 && <a className="doc-uncategorized-link" href={href('docs', { shelf: 'uncategorized' })}><FolderOpen size={16} aria-hidden="true" />
+      未分類與分類建議 <small>{number.format(uncategorized)} 份</small><ChevronRight size={16} aria-hidden="true" /></a>}
     </>}</div>
   </>;
 }

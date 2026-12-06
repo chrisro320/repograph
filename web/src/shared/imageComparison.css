@@ -20,7 +20,7 @@
 .image-compare-heading select { inline-size: 100%; min-inline-size: 0; min-block-size: 32px; padding-inline: var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--sm); }
 .image-compare-stage { isolation: isolate; min-block-size: 0; overflow: clip; }
 .image-compare-pane { position: relative; display: grid; place-items: center; min-inline-size: 0; min-block-size: 0; overflow: clip; isolation: isolate; border-radius: var(--radius); background: repeating-conic-gradient(#282c34 0% 25%, #21252c 0% 50%) 0 0 / 22px 22px; touch-action: none; }
-.image-compare-pane:focus-visible { outline-offset: -3px; z-index: 1; }
+.image-compare-pane:focus-visible { outline-offset: -3px; z-index: var(--z-local); }
 .image-compare-pane > img { position: absolute; inset: 50% auto auto 50%; max-inline-size: none; max-block-size: none; transform: translate(calc(-50% + var(--compare-x)), calc(-50% + var(--compare-y))); pointer-events: none; user-select: none; }
 [data-pan] .image-compare-pane { cursor: grab; }
 [data-pan] .image-compare-pane:active { cursor: grabbing; }

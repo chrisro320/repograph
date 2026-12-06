@@ -83,7 +83,7 @@ export function OverviewSearch({ zones, taxonomy, keyDocs }: { zones: ZoneSummar
         else if (!loading) root.current?.querySelector<HTMLAnchorElement>('a.bd2-path-jump')?.click();
       }
     }}>
-    <label className="bd2-search-box"><Search size={17} aria-hidden="true" />
+    <label className="bd2-search-box"><Search size={16} aria-hidden="true" />
       <input ref={input} type="search" value={text} placeholder="搜尋分區、分類或文件" aria-label="搜尋分區、分類、文件、資產或完整路徑"
         aria-controls={show ? resultsId : undefined} autoComplete="off" onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
         onChange={e => { setText(e.target.value); setOpen(true); }} />
@@ -97,7 +97,7 @@ export function OverviewSearch({ zones, taxonomy, keyDocs }: { zones: ZoneSummar
       {enabled && assets.resource.state === 'error' && <Failure error={assets.resource.error} retry={assets.retry} />}
       {!visibleHits.length && enabled && docs.resource.state === 'ready' && assets.resource.state === 'ready' && <p role="status">沒有相符的結果。</p>}
       <a className="bd2-path-jump" href={href('tree', { path: typed.replace(/^\.\//, '').replace(/\/$/, '') })} onClick={() => setOpen(false)}>
-        <FolderTree size={15} aria-hidden="true" /><span>前往完整路徑<small>{typed}</small></span><ArrowRight size={15} aria-hidden="true" />
+        <FolderTree size={16} aria-hidden="true" /><span>前往完整路徑<small>{typed}</small></span><ArrowRight size={16} aria-hidden="true" />
       </a>
     </div>}
   </div>;

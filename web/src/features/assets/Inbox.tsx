@@ -571,7 +571,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
             </select></label>}
           <Button className="primary" disabled={disabled || undoing || changingRoute} onClick={() => void startRound(queue, category,
             queue === 'assets' ? groupCount >= count ? 'set' : groupCount > 0 ? kindChoice : 'suggestion' : undefined)}>
-            開始審閱這批<ArrowRight size={15} /></Button>
+            開始審閱這批<ArrowRight size={16} /></Button>
         </>}
         {queue === 'assets' && !!snapshot?.counts.assets.none && <a href={href('assets', { category: UNCATEGORIZED })}>整理未分類素材</a>}
         {queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
@@ -588,8 +588,8 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
         <span><strong>{number.format(count)}</strong> 筆待處理</span>
         <span className="inbox-list-controls">
           <span title="按方向鍵切換待辦"><kbd>↑</kbd> <kbd>↓</kbd></span>
-          <Button className="quiet" title="上一筆（↑）" aria-label="上一筆" disabled={!previous || busy || undoing || changingRoute} onClick={() => stepQueue(-1)}><ChevronLeft size={15} /></Button>
-          <Button className="quiet" title="下一筆（↓）" aria-label="下一筆" disabled={!next || busy || undoing || changingRoute} onClick={() => stepQueue(1)}><ChevronRight size={15} /></Button>
+          <Button className="quiet" title="上一筆（↑）" aria-label="上一筆" disabled={!previous || busy || undoing || changingRoute} onClick={() => stepQueue(-1)}><ChevronLeft size={16} /></Button>
+          <Button className="quiet" title="下一筆（↓）" aria-label="下一筆" disabled={!next || busy || undoing || changingRoute} onClick={() => stepQueue(1)}><ChevronRight size={16} /></Button>
         </span>
       </header>
       <div className="inbox-list" ref={scrollList}>
@@ -602,7 +602,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
           return <li key={key} className="select-row" data-row-surface="external" data-key={key} data-leaving={leaving ? '' : undefined} inert={leaving} aria-hidden={leaving || undefined}
             aria-current={!leaving && row.id === openId ? 'true' : undefined}>
             <a className="inbox-item" data-row-primary href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}${disagreement ? '，兩個模型意見不同' : ''}`}>
-              <span className="inbox-thumb" data-shared-media={row.media?.path} data-shared-role={row.media ? 'card' : undefined}>{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
+              <span className="inbox-thumb" data-shared-media={row.media?.path} data-shared-role={row.media ? 'card' : undefined}>{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.5} />}</span>
               <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>
                 {disagreement ? <small className="inbox-disagreement">兩個模型意見不同</small> : row.reason && <small title={row.reason}>{row.reason}</small>}</span>
             </a>
@@ -611,10 +611,10 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
                 : <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button>}</div>
           </li>;
         })}</ul></div>
-        : <div className="inbox-clear"><InboxIcon size={30} strokeWidth={1.3} /><Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{counts?.total ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty></div>}
+        : <div className="inbox-clear"><InboxIcon size={32} strokeWidth={1.5} /><Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{counts?.total ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty></div>}
       </div>
-      {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={15} />上一頁</a>}
-        <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={15} /></a>}</nav>}
+      {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={16} />上一頁</a>}
+        <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={16} /></a>}</nav>}
       {split && (queue !== 'docs' || !openPath) && <div className="inbox-receipt">{undoBar}</div>}
       </div>
       {drawer && <div className="gallery-feature inbox-detail" ref={detailExit}><div className="asset-aside" ref={detailContent}>{drawer}</div></div>}

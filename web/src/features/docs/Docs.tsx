@@ -41,8 +41,8 @@ function Reader({ doc, location, categories, accessIssue, onSaved }: DocControls
     <header className="doc-masthead">
       <h1 className="doc-title" id="doc-reader-title" tabIndex={-1}>{doc.title}</h1>
       <div className="doc-imprint">
-        <a className="doc-file" href={href('tree', { path: doc.path })} title={doc.path}><FolderTree size={15} aria-hidden="true" />在專案結構查看<ArrowUpRight size={13} aria-hidden="true" /></a>
-        {doc.unit && <a className="doc-unit-link" href={href('units', { type: doc.unit.type, id: doc.unit.id })}>{doc.unit.title}<ArrowUpRight size={13} aria-hidden="true" /></a>}
+        <a className="doc-file" href={href('tree', { path: doc.path })} title={doc.path}><FolderTree size={16} aria-hidden="true" />在專案結構查看<ArrowUpRight size={14} aria-hidden="true" /></a>
+        {doc.unit && <a className="doc-unit-link" href={href('units', { type: doc.unit.type, id: doc.unit.id })}>{doc.unit.title}<ArrowUpRight size={14} aria-hidden="true" /></a>}
       </div>
       <DocControls doc={doc} categories={categories} accessIssue={accessIssue} onSaved={onSaved} />
     </header>
@@ -65,7 +65,7 @@ function ReaderSwitch({ docs, total, location, path, onClick }: { docs: DocSumma
   const page = !location.q && docs ? location.page ?? 1 : undefined;
   useSwitchMotion(list, page, page);
   return <details className="doc-switch" onClick={onClick} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><ChevronRight size={15} aria-hidden="true" /><strong>{location.q ? '同一批搜尋結果' : '切換文件'}</strong><small>{number.format(total)} 份</small></summary>
+    <summary><ChevronRight size={16} aria-hidden="true" /><strong>{location.q ? '同一批搜尋結果' : '切換文件'}</strong><small>{number.format(total)} 份</small></summary>
     {open && <><div ref={docs ? list : undefined}>
       {docs?.length ? <nav aria-label="切換文件"><DocumentRows compact docs={docs} {...location}
         linkParams={linkParams} currentPath={path} /></nav> : <p className="doc-note">這份清單裡沒有其他文件。</p>}
@@ -196,13 +196,13 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
       : directoryStatus}</AtlasDirectory>
     <div className="atlas-workspace docs-workspace" data-reading={!!path || undefined}>
     <section className="work-main docs-page" ref={main} onClick={followCurrent}>
-      {path && <nav className="doc-reading-bar" aria-label="閱讀導覽"><a href={listHref}><ArrowLeft size={15} aria-hidden="true" />{q ? '返回搜尋結果' : selected?.label ?? (home ? '文件書架' : '全部文件')}</a>
+      {path && <nav className="doc-reading-bar" aria-label="閱讀導覽"><a href={listHref}><ArrowLeft size={16} aria-hidden="true" />{q ? '返回搜尋結果' : selected?.label ?? (home ? '文件書架' : '全部文件')}</a>
           <div className="doc-reading-actions">
-            {previous && <a href={readingHref(previous)} title={previous.doc.title}><ChevronLeft size={15} aria-hidden="true" />上一篇</a>}
-            {next && <a href={readingHref(next)} title={next.doc.title}>下一篇<ChevronRight size={15} aria-hidden="true" /></a>}
+            {previous && <a href={readingHref(previous)} title={previous.doc.title}><ChevronLeft size={16} aria-hidden="true" />上一篇</a>}
+            {next && <a href={readingHref(next)} title={next.doc.title}>下一篇<ChevronRight size={16} aria-hidden="true" /></a>}
             <Button className="doc-mobile-nav" onClick={() => {
               panelStart.current?.scrollIntoView({ block: 'start' }); panelStart.current?.focus({ preventScroll: true });
-            }}><List size={15} aria-hidden="true" />章節導覽</Button>
+            }}><List size={16} aria-hidden="true" />章節導覽</Button>
         </div></nav>}
       <div ref={shownContent ? content : undefined}>{path ?
         shown ? <Reader key={shown.doc.path} doc={shown.doc} categories={categories} location={shown.location} accessIssue={accessIssue} onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
@@ -214,7 +214,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
       <PanelHeading kicker="閱讀工具">閱讀導覽</PanelHeading></div>
         <ReaderSwitch docs={readingList} total={readingTotal} location={location} path={path} onClick={followCurrent} />
         <div ref={shown ? outline : undefined}>
-          {broken.length > 0 && <details className="doc-issues"><summary><CircleAlert size={15} aria-hidden="true" /><strong>{number.format(broken.length)} 處斷鏈</strong></summary>
+          {broken.length > 0 && <details className="doc-issues"><summary><CircleAlert size={16} aria-hidden="true" /><strong>{number.format(broken.length)} 處斷鏈</strong></summary>
             <ul>{broken.map(ref => <li key={`${ref.line}:${ref.col}:${ref.kind}`}><a href={href('tree', { path: ref.from, line: ref.line })}>
               <span>第 {ref.line} 行</span><code>{ref.raw}</code></a></li>)}</ul></details>}
           <div className="doc-outline-heading"><h3>本頁目錄</h3>{doc && <small>{number.format(doc.headings.length)} 個標題</small>}</div>

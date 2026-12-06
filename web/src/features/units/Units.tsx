@@ -30,7 +30,7 @@ interface UnitDrag { id: string; group: string }
 function CardBody({ unit, status, movable }: { unit: Unit; status: string | null; movable?: boolean }) {
   return <>
     <div className="unit-card-top"><h3><UnitTitle title={unit.title} /></h3>
-      <ArrowRight size={15} className="unit-card-arrow" aria-hidden="true" />{movable && <GripVertical size={15} className="unit-grip" aria-hidden="true" />}</div>
+      <ArrowRight size={16} className="unit-card-arrow" aria-hidden="true" />{movable && <GripVertical size={16} className="unit-grip" aria-hidden="true" />}</div>
     {status && <StatusDot tone="warm" label={status} />}
     <div className="atlas-card-meta"><span><FileText size={14} aria-hidden="true" />{number.format(unit.docs)} 份文件</span>
       <span><FileImage size={14} aria-hidden="true" />{number.format(unit.media)} 件素材</span>
@@ -124,7 +124,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
     <PointerDragOverlay drag={drag} ghost={ghost} className="unit-directory" />
     {dock.length > 0 && <div className="unit-drop-dock" ref={dockExit} role="group" aria-label="移到分組">{dock.map(group =>
       <div key={group.id} className="unit-drop-target" data-pointer-drop={`dock:${group.id}`}>
-        <ArrowDownToLine size={15} aria-hidden="true" /><span data-pointer-feedback>{pointerDropLabel({ action: 'move', target: group.label })}</span><small>{number.format(group.units.length)}</small></div>
+        <ArrowDownToLine size={16} aria-hidden="true" /><span data-pointer-feedback>{pointerDropLabel({ action: 'move', target: group.label })}</span><small>{number.format(group.units.length)}</small></div>
     )}</div>}
   </div>;
 }
@@ -191,7 +191,7 @@ function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
       {group && group.label !== status && <span>{group.label}</span>}
       <span>{number.format(unit.files)} 個檔案 · {bytes(unit.bytes)}</span><time dateTime={unit.mtime}>更新 {fullDate.format(new Date(unit.mtime))}</time></div>
     <div className="unit-member-actions">
-      <a className="unit-manifest" href={href(manifestView, { path: unit.manifest })}><FileText size={18} aria-hidden="true" /><span><strong>{manifest ? '閱讀單元主文件' : '開啟單元主檔案'}</strong><small>{unit.manifest.split('/').at(-1)}</small></span>{manifest && <MaturityBadge value={manifest.maturity} />}<ArrowUpRight size={16} aria-hidden="true" /></a>
+      <a className="unit-manifest" href={href(manifestView, { path: unit.manifest })}><FileText size={20} aria-hidden="true" /><span><strong>{manifest ? '閱讀單元主文件' : '開啟單元主檔案'}</strong><small>{unit.manifest.split('/').at(-1)}</small></span>{manifest && <MaturityBadge value={manifest.maturity} />}<ArrowUpRight size={16} aria-hidden="true" /></a>
       {manifest?.replaced_by && <NewerDocument link={manifest.replaced_by} />}
       <a className="button quiet" href={href('tree', { path: unit.id })}><FolderTree size={16} aria-hidden="true" />在專案結構查看資料夾</a>
     </div>
@@ -207,8 +207,8 @@ function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
       {unit.media.length > 0 && <section aria-label="單元素材" data-unit-section="media"><header className="unit-section-heading"><h2 tabIndex={-1}>素材</h2><small>{number.format(unit.media.length)} 件</small></header>
         <ul className="unit-media">{unit.media.map(asset => <li key={asset.path}><a href={href('assets', { path: asset.path })} title={asset.path}>
           <div className="unit-thumbnail">{asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} />
-            : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} fallback={<Box size={28} aria-hidden="true" />} />
-              : <AudioLines size={28} aria-hidden="true" />}</div>
+            : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} fallback={<Box size={32} aria-hidden="true" />} />
+              : <AudioLines size={32} aria-hidden="true" />}</div>
           <strong>{asset.name}</strong><small>{kinds[asset.kind]} · {bytes(asset.size)}</small></a></li>)}</ul></section>}
       {other.length > 0 && <section aria-label="單元其他檔案" data-unit-section="other"><header className="unit-section-heading"><h2 tabIndex={-1}>其他檔案</h2><small>{number.format(other.length)} 件</small></header>
         <ul className="unit-files">{other.map(file => <li key={file.path}><a className="select-row" href={href('tree', { path: file.path })} title={file.path}>
@@ -249,7 +249,7 @@ export default function Units({ params }: { params: URLSearchParams }) {
     const item = event.target.closest('.unit-cards li > a')?.closest<HTMLElement>('[data-unit-id]');
     if (item?.dataset.unitId) boardPosition.current = { type: type.id, id: item.dataset.unitId, top: window.scrollY };
   }}>
-    {id && type && <a className="unit-back" href={href('units', { type: type.id })}><ArrowLeft size={15} aria-hidden="true" />{type.label}目錄</a>}
+    {id && type && <a className="unit-back" href={href('units', { type: type.id })}><ArrowLeft size={16} aria-hidden="true" />{type.label}目錄</a>}
     <PageHeading name={id && type ? type.label : '單元目錄'} title={unit ? <UnitTitle title={unit.title} /> : id && type ? id : type?.label ?? '專案單元'} />
     {list.resource.state === 'error' ? <Failure error={list.resource.error} retry={list.retry} /> : !types ? <Skeleton variant="cards" count={6} label="讀取單元目錄…" />
       : !type ? <Empty title={typeId ? '找不到這個單元類型' : types.length ? '請選擇單元類型' : '尚未設定單元類型'}>

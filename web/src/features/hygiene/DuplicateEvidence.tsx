@@ -119,7 +119,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
     <div className="radar-duplicate-summary">
       <div className="radar-duplicate-thumb" role="img" aria-label={cover ? `代表縮圖：${cover.name}` : data ? '沒有可顯示的縮圖' : '代表縮圖準備中'}>
         {cover?.kind === 'image' || cover?.kind === 'video'
-          ? <ContactImage path={cover.path} kind={cover.kind} mtime={cover.mtime} w={duplicateThumb} eager /> : <Files size={25} aria-hidden="true" />}
+          ? <ContactImage path={cover.path} kind={cover.kind} mtime={cover.mtime} w={duplicateThumb} eager /> : <Files size={24} aria-hidden="true" />}
       </div>
       <div className="radar-duplicate-measures">
         <div>每份大小 <strong title={exactBytes(group.size)}>{bytes(group.size)}</strong></div>
@@ -151,7 +151,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
       <div className="radar-duplicate-action-line">
         <div aria-live="polite" aria-atomic="true"><span>清除 {number.format(selected.paths.length)} 份可回收</span>
           <strong title={exactBytes(selected.bytes)}>{bytes(selected.bytes)}</strong></div>
-        <Button className="primary" aria-disabled={!canAdd} onClick={() => void add()}><Archive size={15} aria-hidden="true" />加入清理籃</Button>
+        <Button className="primary" aria-disabled={!canAdd} onClick={() => void add()}><Archive size={16} aria-hidden="true" />加入清理籃</Button>
       </div>
       <p>{selected.valid ? '只計選取的副本，不含附屬檔。永久清除後才會釋出空間。' : '至少留一份在清理籃之外，請取消勾選。'}</p>
       {writable && selected.valid && selected.eligible.size > selected.limit && <p>至少留一份在清理籃之外。</p>}
