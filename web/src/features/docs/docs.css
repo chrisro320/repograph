@@ -6,13 +6,11 @@
 .doc-directory-all, .doc-directory-row { border-radius: var(--radius); color: var(--muted); }
 .doc-directory-all, .doc-directory-row a { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-block-size: 34px; padding: 5px 7px; font-size: var(--sm); }
 .doc-directory-all { margin-block-end: 4px; }
-.doc-directory-all[aria-current], .doc-directory-row[data-current] { background: var(--surface); color: var(--accent); font-weight: 650; box-shadow: var(--card-shadow); }
 .doc-directory-row { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; }
 .doc-directory-row a { grid-column: 2; padding-inline-start: 2px; }
 .doc-directory-row a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-directory small { font: var(--xs)/1 var(--font-code); }
 .doc-directory-row button { display: grid; place-items: center; min-block-size: 30px; border: 0; padding: 0; background: transparent; color: inherit; }
-.doc-directory-row:hover, .doc-directory-all:hover { color: var(--accent); background: var(--raised); }
 .docs-page, .docs-panel .doc-panel-start, .docs-page .doc-branch-heading button, .docs-page .doc-reader [id] {
   scroll-margin-block-start: calc(var(--header-height) + var(--space-4));
 }
@@ -103,9 +101,7 @@
 .docs-panel .doc-issues a span { color: var(--accent); font-size: var(--xs); }
 .docs-panel .doc-outline-heading { margin-block: var(--space-5) var(--space-2); }
 .docs-panel .doc-outline-heading h3 { font-size: var(--body); font-weight: 600; }
-.docs-panel .doc-outline a { display: block; padding: 6px var(--space-2); padding-inline-start: calc(var(--space-2) + var(--doc-depth) * 10px); border-inline-start: 2px solid var(--line); color: var(--muted); font-size: var(--sm); overflow-wrap: anywhere; }
-.docs-panel .doc-outline a:hover { background: var(--wash); color: var(--ink); }
-.docs-panel .doc-outline a[aria-current] { background: var(--accent-wash); border-inline-start-color: var(--accent); color: var(--accent); font-weight: 600; }
+.docs-panel .doc-outline a { display: block; padding: 6px var(--space-2); padding-inline-start: calc(var(--space-2) + var(--doc-depth) * 10px); color: var(--muted); font-size: var(--sm); overflow-wrap: anywhere; }
 
 .doc-section-label { display: flex; align-items: center; gap: var(--space-2); font: 600 1.08rem/1.4 var(--font-display); }
 .doc-section-label svg, .doc-section-label small { color: var(--muted); }

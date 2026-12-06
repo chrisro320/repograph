@@ -28,7 +28,7 @@ export function FileList({ groups, route, selected }: { groups: FileGroup[]; rou
       return <section key={group.label}><div className="git-file-heading"><h3>{group.label}</h3><small>{number.format(group.files.length)} 個檔案</small></div>
         <ul>{visible.map(file => {
           const name = filename(file.path), dir = file.path.slice(0, file.path.length - name.length);
-          return <li key={file.path}><a data-git="file" data-path={file.path} aria-current={file.path === selected ? 'page' : undefined}
+          return <li key={file.path}><a className="select-row" data-git="file" data-path={file.path} aria-current={file.path === selected ? 'page' : undefined}
             href={gitHref({ ...route, path: file.path, part: 1, filePage: 0 })} title={file.path}>
             <strong><code>{name}</code></strong>{dir && <code className="git-file-dir">{dir}</code>}
             {file.old_path && <span className="git-old-path">原路徑 <code>{file.old_path}</code></span>}

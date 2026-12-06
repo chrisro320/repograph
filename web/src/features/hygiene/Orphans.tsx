@@ -28,7 +28,7 @@ export function Orphans(props: SectionProps) {
     </>}
     filters={<div className="radar-orphan-filters"><NoiseToggle route={route} count={groups.noise} unit="件" />
       <nav className="radar-partition" aria-label="依孤立素材的引用情況篩選">
-        {(['silent', 'indirect'] as const).map(key => <a key={key} data-radar-orphan={key} href={radarHref(route, { orphan: key })} aria-current={key === route.orphan ? 'true' : undefined}>
+        {(['silent', 'indirect'] as const).map(key => <a className="select-row" key={key} data-radar-orphan={key} href={radarHref(route, { orphan: key })} aria-current={key === route.orphan ? 'true' : undefined}>
           {orphanLabels[key]} <b>{number.format(groups[key].length)} 件</b></a>)}
       </nav></div>}
     row={item => <><PathLabel path={item.path} noise={item.noise} />

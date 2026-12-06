@@ -66,7 +66,7 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
     {list ? <><div className="cleanup-total"><span>目前占用</span><strong>{bytes(list.bytes)}</strong>
       <small>{number.format(batches.length)} 批 · 最新在前</small></div>
       {batches.length > 0 && <nav aria-label="選擇回收批次"><Pages items={batches} label="回收批次">{page => <ol className="cleanup-batch-index">
-        {page.map(entry => <li key={entry.id}><a data-cleanup-select={entry.id} aria-current={entry.id === batch?.id ? 'page' : undefined}
+        {page.map(entry => <li key={entry.id}><a className="select-row" data-cleanup-select={entry.id} aria-current={entry.id === batch?.id ? 'page' : undefined}
           href={href('cleanup', { tab: 'trash', batch: entry.id })}><time dateTime={entry.created_at}>{fullDate.format(new Date(entry.created_at))}</time>
           <b>{entry.reason || '清理籃整理'}</b><span>{number.format(entry.items.length - entry.restored.length)} 件仍在回收區 · {bytes(entry.bytes)}</span></a></li>)}
       </ol>}</Pages></nav>}

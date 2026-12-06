@@ -408,7 +408,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   return <section className="work-main inbox-page">
     <PageHeading name="待處理收件匣" title="待處理收件匣" />
     <div className="inbox-toolbar"><nav className="inbox-queues" aria-label="待辦種類">{(Object.entries(queues) as [Queue, string][]).map(([key, label]) =>
-      <a key={key} href={url(key)} aria-current={key === queue ? 'page' : undefined}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}</nav>
+      <a className="select-row" key={key} href={url(key)} aria-current={key === queue ? 'page' : undefined}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}</nav>
       <div className="inbox-scope-tools">
       {queue !== 'review' && (scopes.length > 0 || category || !!counts?.[queue]) && <label className="inbox-scope">建議類別<select value={category} onChange={event => { window.location.hash = url(queue, event.target.value); }}>
         <option value="">全部類別</option>{scopes.map(node => <option key={node.id} value={node.id}>{categoryPath(categories, node.id)}（{node.suggested}）</option>)}
@@ -444,12 +444,12 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       </header>
       <div className="inbox-list" ref={scrollList}>
       {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Loading>讀取待辦…</Loading> : shown.length ? <div className="inbox-rows-frame">
-        <span className="inbox-selection" aria-hidden="true" data-glide={highlight?.glide ? '' : undefined}
+        <span className="inbox-selection select-row" aria-hidden="true" data-row-selected data-glide={highlight?.glide ? '' : undefined}
           style={highlight ? { transform: `translateY(${highlight.top}px)`, blockSize: highlight.height } : { opacity: 0 }} />
         <ul ref={listRef} className="inbox-rows" aria-label={`${queues[queue]}，以 ↑ ↓ 切換`}>{shown.map(({ item: row, key, leaving }) =>
-        <li key={key} data-key={key} data-leaving={leaving ? '' : undefined} inert={leaving} aria-hidden={leaving || undefined}
+        <li key={key} className="select-row" data-row-surface="external" data-key={key} data-leaving={leaving ? '' : undefined} inert={leaving} aria-hidden={leaving || undefined}
           aria-current={!leaving && row.id === openId ? 'true' : undefined}>
-        <a className="inbox-item" href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}`}><span className="inbox-thumb">{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
+        <a className="inbox-item" data-row-primary href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}`}><span className="inbox-thumb">{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
           <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>{row.reason && <small title={row.reason}>{row.reason}</small>}</span></a>
         <div className="inbox-actions"><Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
           <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button></div></li>)}</ul></div>

@@ -12,6 +12,22 @@ button, input { min-inline-size: 0; }
 svg { flex-shrink: 0; }
 code, kbd, pre { font-family: var(--font-code); }
 [tabindex='-1']:focus { outline: none; }
+.select-row { border-radius: var(--selection-radius); }
+.select-row:is(:hover, [data-menu-open]):not(:disabled, [aria-disabled='true']) { background-color: var(--selection-hover); }
+.select-row:is([aria-current]:not([aria-current='false']), [aria-selected='true'], [data-row-selected], :has(> [aria-current]:not([aria-current='false']))),
+.select-row-host[aria-current]:not([aria-current='false']) > .select-row {
+  background-color: var(--selection-fill);
+  color: var(--selection-ink);
+  box-shadow: inset var(--selection-marker-size) 0 var(--selection-marker);
+}
+.select-row[aria-current][data-row-surface='external'] { background-color: transparent; box-shadow: none; }
+.select-row:is(:focus-visible, [data-row-focus], :has(> [data-row-primary]:focus-visible)),
+.select-row-host:focus-visible > .select-row {
+  outline: 2px solid var(--selection-focus);
+  outline-offset: -4px;
+}
+.select-row :focus-visible { outline-color: var(--selection-focus); }
+.select-row > [data-row-primary]:focus-visible { outline: none; }
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .button, .icon-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; gap: 7px; border-radius: var(--radius); }
 .button { padding: 6px var(--space-3); min-block-size: 34px; background: transparent; border: 1px solid var(--line-strong); }

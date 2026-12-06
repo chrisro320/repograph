@@ -34,15 +34,13 @@
 .scan-progress { display: grid; gap: var(--space-2); color: var(--muted); }
 .scan-progress progress { inline-size: min(360px, 100%); accent-color: var(--accent); }
 .primary-nav { flex: none; align-self: stretch; gap: var(--space-1); }
-.primary-nav > :is(a, button) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; align-self: stretch; padding: 2px clamp(6px, .75vw, 14px) 0; border: 0; border-block-end: 2px solid transparent; background: transparent; color: var(--muted); font-weight: 650; white-space: nowrap; }
-.primary-nav > :is(a, button):hover { color: var(--ink); background: var(--wash); }
-.primary-nav > :is([aria-current], [data-active]) { color: var(--accent); border-block-end-color: currentColor; background: var(--accent-wash); }
+.primary-nav > :is(a, button) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; align-self: stretch; padding: 2px clamp(6px, .75vw, 14px) 0; border: 0; color: var(--muted); font-weight: 650; white-space: nowrap; }
+.primary-nav > :where(button) { background-color: transparent; }
 .header-controls { flex: none; margin-inline-start: auto; gap: 6px; }
 .header-action { justify-content: center; min-inline-size: 34px; min-block-size: 34px; gap: 6px; border: 1px solid transparent; border-radius: var(--radius); padding: 5px 9px; background: transparent; color: var(--muted); white-space: nowrap; font: 550 var(--sm)/1.4 var(--font-ui); }
-.header-action:not(:disabled):hover { color: var(--ink); background: var(--wash); }
-.header-action[aria-current], .header-action[aria-expanded='true'] { background: var(--wash); color: var(--ink); border-color: var(--line); }
+.header-action:not(.select-row, :disabled):hover { color: var(--ink); background: var(--wash); }
+.header-action[aria-expanded='true'] { background: var(--wash); color: var(--ink); border-color: var(--line); }
 .header-action.inbox-trigger { color: var(--ink); background: var(--wash); border-color: var(--line); }
-.header-action.inbox-trigger[aria-current] { color: var(--accent); border-color: var(--accent); background: var(--accent-wash); }
 .directory-trigger[hidden] { display: none; }
 .inbox-badge { min-inline-size: 1.5em; border-radius: 999px; padding: 2px 5px; text-align: center; color: var(--pending); background: color-mix(in srgb, var(--pending) 13%, var(--surface)); font: 650 var(--xs)/1.2 var(--font-code); }
 .header-popover { --menu-width: 230px; position: fixed; inset: var(--header-height) auto auto var(--gutter); margin: 4px 0 0; inline-size: min(var(--menu-width), calc(100vw - 16px)); max-block-size: calc(100dvh - var(--header-height) - 16px); overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: var(--space-2); color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--float-shadow); }
@@ -58,8 +56,6 @@
 .maintenance-links a + .menu-label { margin-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
 .maintenance-links a { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); }
 .maintenance-links a svg { color: var(--subtle); }
-.maintenance-links a:hover { background: var(--wash); }
-.maintenance-links a[aria-current] { color: var(--accent); background: var(--accent-wash); }
 .project-info { --menu-width: 334px; padding: var(--space-4); }
 .project-info > strong, .project-info > small { display: block; overflow-wrap: anywhere; }
 .project-info > strong { margin-block-start: var(--space-1); font: 650 var(--lead)/1.4 var(--font-display); }
@@ -98,7 +94,6 @@
 .project-search-results section + section { margin-block-start: var(--space-3); }
 .project-search-results h3 { margin: var(--space-1) var(--space-2); color: var(--muted); font-size: var(--xs); font-weight: 650; letter-spacing: .1em; }
 .project-search-hit { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-block-size: 47px; padding: var(--space-1) var(--space-2); border: 1px solid transparent; border-radius: var(--radius); }
-.project-search-hit:hover, .project-search-hit[aria-selected='true'] { background: var(--accent-wash); border-color: var(--line); }
 .project-search-hit > svg, .project-search-action { color: var(--accent); }
 .project-search-hit strong, .project-search-hit small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-search-hit small { color: var(--muted); font-size: var(--xs); }

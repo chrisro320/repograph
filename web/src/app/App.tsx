@@ -97,7 +97,7 @@ export function App() {
     const key = href(entry.view, { type: entry.type });
     const active = entry.type ? activeTool === entry : entry.view === view;
     const Icon = entry.section.icon;
-    return <a key={key} href={active ? currentHash ?? key : rememberedHref(key)} aria-current={active ? 'page' : undefined}
+    return <a className="select-row" key={key} href={active ? currentHash ?? key : rememberedHref(key)} aria-current={active ? 'page' : undefined}
       onClick={inMenu ? event => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover() : undefined}>
       {inMenu && <Icon size={16} aria-hidden="true" />}{entry.section.label}
     </a>;
@@ -124,7 +124,7 @@ export function App() {
       </div>
       <nav aria-label="主要導覽" className="primary-nav">
         {primary.map(entry => navLink(entry))}
-        <button type="button" className="maintenance-trigger" popoverTarget="maintenance-links" data-active={!!activeTool || view === 'units' || undefined}>
+        <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links" data-row-selected={!!activeTool || view === 'units' || undefined}>
           任務與工具<ChevronDown size={13} aria-hidden="true" /></button>
         <div id="maintenance-links" className="header-popover maintenance-links" popover="auto">
           {!!unitTypes?.length && <><span className="menu-label">工作追蹤</span>
@@ -136,13 +136,13 @@ export function App() {
       <div className="header-controls">
         <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
           aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={17} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
-        <a className="header-action inbox-trigger" href={href('inbox')} aria-current={view === 'inbox' ? 'page' : undefined}
+        <a className="header-action inbox-trigger select-row" href={href('inbox')} aria-current={view === 'inbox' ? 'page' : undefined}
           aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
           <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
         <button type="button" className="header-action directory-trigger" hidden={!hasDirectory} aria-expanded={hasDirectory ? directoryOpen : undefined}
           aria-label={directoryOpen ? '收合目錄樹' : '展開目錄樹'} aria-controls={hasDirectory && active ? `${view}-directory` : undefined}
           title={directoryOpen ? '收合目錄樹' : '展開目錄樹'} onClick={toggleDirectory}><PanelLeft size={16} /><span>目錄樹</span></button>
-        <a className="header-action" href={rememberedHref(href('settings'))} aria-current={view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
+        <a className="header-action select-row" href={rememberedHref(href('settings'))} aria-current={view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
         <button type="button" className="header-action" onClick={toggle} title={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}
           aria-label={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}><ThemeIcon size={16} /><span>{themeNames[theme]}</span></button>
       </div>

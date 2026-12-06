@@ -15,7 +15,7 @@ export function DocumentRows({ docs, maturity, shelf, view, linkParams, currentP
   linkParams?: { page?: number; all?: number };
 }) {
   return <ul className={`document-rows${compact ? ' compact' : ''}`}>{docs.map(doc => <li key={doc.path}>
-    <a href={href('docs', { path: doc.path, maturity, shelf, view, ...linkParams })} aria-current={doc.path === currentPath ? 'page' : undefined}>
+    <a className="select-row" href={href('docs', { path: doc.path, maturity, shelf, view, ...linkParams })} aria-current={doc.path === currentPath ? 'page' : undefined}>
       <div className="document-name"><strong>{doc.title}</strong><div className="document-location"><code>{doc.path}</code>
         {!compact && !doc.broken && <small>{number.format(doc.headings)} 個標題</small>}</div>
         {doc.category_unknown && <span className="document-warning"><CircleAlert size={13} aria-hidden="true" />類別已移除：{doc.category}</span>}

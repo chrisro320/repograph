@@ -103,8 +103,8 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
       <PageHeading name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
         <RefreshCw size={15} aria-hidden="true" />重新讀取</Button>} />
       <nav className="cleanup-tabs" aria-label="清理工作區">
-        <a href={href('cleanup')} aria-current={tab === 'basket' ? 'page' : undefined}><ListChecks size={16} aria-hidden="true" />清理籃</a>
-        <a href={href('cleanup', { tab: 'trash' })} aria-current={tab === 'trash' ? 'page' : undefined}><ArchiveRestore size={16} aria-hidden="true" />回收區</a>
+        <a className="select-row" href={href('cleanup')} aria-current={tab === 'basket' ? 'page' : undefined}><ListChecks size={16} aria-hidden="true" />清理籃</a>
+        <a className="select-row" href={href('cleanup', { tab: 'trash' })} aria-current={tab === 'trash' ? 'page' : undefined}><ArchiveRestore size={16} aria-hidden="true" />回收區</a>
       </nav>
       {lock && <p className="cleanup-lock" data-cleanup="read-only"><LockKeyhole size={16} aria-hidden="true" />{lock}</p>}
       <div className={action ? 'cleanup-toolbox' : undefined}>

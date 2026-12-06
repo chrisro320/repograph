@@ -208,17 +208,17 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
 
   const renderRow = (row: CategoryRow) => {
     if (row.id === CREATE_CATEGORY || row.id === NEW_CATEGORY) {
-      return <div role="treeitem" className="taxonomy-picker-row taxonomy-picker-create" key={row.id} id={rowId(row.id)}
-        aria-level={1} aria-selected={false} data-active={activeId === row.id || undefined} data-create="true"
+      return <div role="treeitem" className="taxonomy-picker-row taxonomy-picker-create select-row" key={row.id} id={rowId(row.id)}
+        aria-level={1} aria-selected={false} data-row-focus={activeId === row.id || undefined} data-create="true"
         onPointerDown={event => event.preventDefault()} onClick={() => select(row.id)}>
         <Plus size={14} aria-hidden="true" />
         <span className="taxonomy-picker-label">{row.label}</span>
       </div>;
     }
     const rowLabel = inlineSearch && needle && row.node ? categoryPath(index, row.id) : row.label;
-    return <div role="treeitem" className="taxonomy-picker-row" key={row.id} id={rowId(row.id)}
+    return <div role="treeitem" className="taxonomy-picker-row select-row" key={row.id} id={rowId(row.id)}
       aria-level={row.depth + 1} aria-selected={(value ?? ALL_CATEGORIES) === row.id}
-      aria-expanded={row.expandable ? row.expanded : undefined} data-active={activeId === row.id || undefined} data-node={!!row.node}
+      aria-expanded={row.expandable ? row.expanded : undefined} data-row-focus={activeId === row.id || undefined} data-node={!!row.node}
       title={row.node?.note || undefined} style={{ '--category-depth': row.depth } as CSSProperties}
       onPointerDown={event => event.preventDefault()} onClick={() => select(row.id)}>
       {row.node && (row.expandable ? <span className="taxonomy-picker-chevron" aria-hidden="true" onClick={event => {

@@ -40,7 +40,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
     <PageHeading name="專案維護" title="健檢雷達" tools={progress.state === 'ready' ?
       <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={15} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}</Button> : undefined} />
     <nav className="radar-sections" aria-label="健檢分類">{sectionKeys.map(key =>
-      <a key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-current={route.section === key ? 'page' : undefined}>
+      <a className="select-row" key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-current={route.section === key ? 'page' : undefined}>
         {sections[key]}{counts && <span>{!counts[key] && progress.state !== 'ready' ? '—' : number.format(counts[key])}</span>}
       </a>)}
     </nav>

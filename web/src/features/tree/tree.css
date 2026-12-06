@@ -15,8 +15,7 @@
 .tree-page .zone-prefixes { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; }
 .tree-page .zone-prefixes { color: var(--muted); font: var(--xs)/1.6 var(--font-code); }
 .tree-page .zone-prefixes { margin-block-start: var(--space-2); }
-.tree-page .zone-prefixes a { overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: .2em; }
-.tree-page .zone-prefixes a:is(:hover, [aria-current]) { color: var(--accent); }
+.tree-page .zone-prefixes a { padding-inline: var(--space-2); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: .2em; }
 .tree-page .tree-frame {
   --tree-step: 26px;
   --tree-row-size: 34px;
@@ -57,9 +56,6 @@
   text-decoration: none;
 }
 .tree-page a.tree-row, .tree-page .tree-item[aria-expanded] > .tree-row { cursor: pointer; }
-.tree-page .tree-row:hover { background: var(--wash); }
-.tree-page .tree-item[aria-current] > .tree-row { background: var(--accent-wash); box-shadow: inset 2px 0 var(--accent); }
-.tree-page .tree-item:focus-visible > .tree-row { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--wash); }
 .tree-page .tree-chevron { display: grid; place-items: center; flex: 0 0 22px; color: var(--muted); }
 .tree-page .tree-icon { flex: none; color: var(--muted); }
 .tree-page .tree-item[data-directory] > .tree-row .tree-icon { color: var(--accent); }

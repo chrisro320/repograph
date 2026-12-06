@@ -103,7 +103,7 @@ function ProjectTree({ params, meta, root, overview }: {
         <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneLabel(zoneMeta)}</strong>
           {zoneMeta.inferred && <span>{inferredZoneLabel}</span>}<span>{number.format(zoneMeta.files)} 個檔案 / {bytes(zoneMeta.bytes)}</span></div>
         {zoneMeta.files > 0 && zoneMeta.paths.length > 1 && <nav className="zone-prefixes" aria-label="分區路徑">
-          {zoneMeta.paths.map(path => <a key={path} href={href('tree', { path, zone, noise: includeNoise ? 1 : null })}
+          {zoneMeta.paths.map(path => <a className="select-row" key={path} href={href('tree', { path, zone, noise: includeNoise ? 1 : null })}
             aria-current={target && isUnder(target, path) ? 'location' : undefined}>{path}</a>)}
         </nav>}
       </div>}
@@ -209,14 +209,14 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
     <span className="tree-name" title={path || name}>{name}</span>
     {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
   </>;
-  return <li ref={item} className="tree-item" role="treeitem" data-path={path} data-directory={folder || undefined}
+  return <li ref={item} className="tree-item select-row-host" role="treeitem" data-path={path} data-directory={folder || undefined}
     aria-label={`${name}${annotation ? `，${annotation.text}` : ''}${noise ? '（雜訊）' : ''}`} aria-level={level}
     aria-expanded={expandable ? open : undefined} aria-current={current ? 'location' : undefined} tabIndex={props.focusPath === path ? 0 : -1}>
-    {folder ? <div className="tree-row" onClick={() => {
+    {folder ? <div className="tree-row select-row" onClick={() => {
       item.current?.focus({ preventScroll: true });
       if (expandable) props.toggle(path);
     }}>{content}</div> :
-      <a className="tree-row" href={props.link(path)} tabIndex={-1} onClick={() => { item.current?.focus({ preventScroll: true }); }}>{content}</a>}
+      <a className="tree-row select-row" href={props.link(path)} tabIndex={-1} onClick={() => { item.current?.focus({ preventScroll: true }); }}>{content}</a>}
     {open && (children ?? <TreeBranch {...props} path={path} level={level + 1} parentZone={zone ?? null} />)}
   </li>;
 }

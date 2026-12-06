@@ -40,7 +40,7 @@ export function GalleryTags({ tags, selected = [], params }: { tags: Taxonomy['t
     <span>標籤</span>{available.map(tag => {
       const active = selected.includes(tag.id);
       const next = active ? selected.filter(id => id !== tag.id) : [...selected, tag.id];
-      return <a key={tag.id} href={galleryUrl(params, { tag: next.join(',') })} aria-current={active ? 'true' : undefined}
+      return <a className="select-row" key={tag.id} href={galleryUrl(params, { tag: next.join(',') })} aria-current={active ? 'true' : undefined}
         title={`${active ? '移除' : '篩選'}標籤：${tag.label}`}>{tag.label} <small>全倉 {number.format(tag.count)}</small></a>;
     })}
   </nav>;

@@ -39,6 +39,13 @@
   --space-6: 32px;
   --space-7: 40px;
   --radius: 6px;
+  --selection-radius: var(--radius);
+  --selection-fill: var(--accent-wash);
+  --selection-marker: var(--accent);
+  --selection-ink: var(--ink);
+  --selection-hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  --selection-focus: #285d77;
+  --selection-marker-size: 3px;
   --card-radius: 10px;
   --card-aspect: 1.65;
   --card-min: 17.5rem;
@@ -71,6 +78,7 @@
   --accent: #e79a81;
   --accent-wash: #3b2d2c;
   --accent-contrast: #201510;
+  --selection-focus: #a4c9e6;
   --torch: #c4742c;
   --pending: #e9a363;
   --ok: #a5c5a3;

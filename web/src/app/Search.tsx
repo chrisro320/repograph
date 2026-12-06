@@ -117,7 +117,7 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
           <h3 aria-hidden="true">{label}</h3>
           {hits.map(hit => {
             const index = row++;
-            return <a className="project-search-hit" key={hit.to} id={resultId(index)} href={hit.to} role="option"
+            return <a className="project-search-hit select-row" key={hit.to} id={resultId(index)} href={hit.to} role="option"
               aria-selected={selected === index} tabIndex={-1} onClick={close}>
               <Icon size={18} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{hit.detail}</small></span>
               <span className="project-search-action">{action}<ArrowRight size={15} aria-hidden="true" /></span>

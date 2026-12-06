@@ -70,7 +70,7 @@ export function SavedViewControls({ repoRoot, target, params, activeId, labels, 
       <button type="button" className="button saved-view-trigger" ref={trigger} popoverTarget={pickerId} aria-label={match ? `已存篩選：${match.name}` : '已存篩選'}>
         <Bookmark size={14} aria-hidden="true" /><span>{match?.name ?? '已存篩選'}</span><ChevronDown size={13} aria-hidden="true" /></button>
       <div className="saved-view-picker-sheet" id={pickerId} ref={picker} popover="auto">
-        <nav aria-label="已存篩選"><ul>{lists.map(view => <li key={view.id}><a href={savedViewHref(view)}
+        <nav aria-label="已存篩選"><ul>{lists.map(view => <li key={view.id}><a className="select-row" href={savedViewHref(view)}
           aria-current={view.id === match?.id ? 'page' : undefined} onClick={closePicker}>
           {view.name}{view.id === match?.id && <Check size={14} aria-hidden="true" />}</a></li>)}</ul></nav>
         {match && <div className="saved-view-picker-actions">

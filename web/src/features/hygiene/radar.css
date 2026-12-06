@@ -1,10 +1,8 @@
 .hygiene-radar { display: contents; }
 .hygiene-radar .radar-page { container-type: inline-size; }
 .hygiene-radar .radar-sections { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-block: var(--space-4) var(--space-5); border-bottom: 1px solid var(--line); }
-.hygiene-radar .radar-sections a { display: grid; place-items: center; gap: 2px; text-align: center; padding: var(--space-2) var(--space-1); border-block-end: 2px solid transparent; color: var(--muted); }
+.hygiene-radar .radar-sections a { display: grid; place-items: center; gap: 2px; text-align: center; padding: var(--space-2) var(--space-1); color: var(--muted); }
 .hygiene-radar .radar-sections a span { font-variant-numeric: tabular-nums; font-size: var(--xs); }
-.hygiene-radar .radar-sections a:hover, .hygiene-radar .radar-sections a[aria-current] { color: var(--accent); }
-.hygiene-radar .radar-sections a[aria-current] { border-color: var(--accent); font-weight: 650; }
 .hygiene-radar .radar-job { margin-block-end: var(--space-4); }
 .hygiene-radar .radar-job progress { display: block; inline-size: 100%; block-size: 5px; accent-color: var(--accent); margin-block-start: calc(-1 * var(--space-3)); }
 .hygiene-radar .radar-section-head, .hygiene-radar .radar-section-head > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
@@ -26,8 +24,6 @@
 .hygiene-radar .radar-noise-control input { accent-color: var(--accent); inline-size: 15px; block-size: 15px; margin: 0; }
 .hygiene-radar .radar-partition { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-block-end: var(--space-3); }
 .hygiene-radar .radar-partition a { padding: 5px var(--space-2); color: var(--muted); font-size: var(--sm); }
-.hygiene-radar .radar-partition a[aria-current] { color: var(--accent); background: var(--accent-wash); }
-.hygiene-radar .radar-partition a:hover { text-decoration: underline; }
 .hygiene-radar .radar-partition b { font-family: var(--font-code); font-weight: 550; }
 .hygiene-radar .radar-table ol { padding: 0; list-style: none; margin: 0; }
 .hygiene-radar .radar-grid { display: grid; align-items: center; grid-template-columns: 2.2rem minmax(0, 1fr) var(--radar-middle, minmax(4.5rem, .24fr)) var(--radar-last, minmax(5.5rem, .29fr)) 15px; gap: var(--space-3); padding-inline: var(--space-2); }
@@ -37,11 +33,7 @@
 .hygiene-radar .radar-table[data-radar-list='orphans'] { --radar-middle: minmax(6rem, .25fr); }
 .hygiene-radar .radar-columns { min-block-size: 33px; color: var(--subtle); font-size: var(--xs); border-block-end: 1px solid var(--line-strong); }
 .hygiene-radar .radar-row { position: relative; min-block-size: 63px; padding-block: var(--space-2); border-block-end: 1px solid var(--line); }
-.hygiene-radar .radar-row:hover { background: var(--wash); }
-.hygiene-radar .radar-row[aria-current] { background: color-mix(in srgb, var(--accent-wash) 55%, var(--paper)); }
-.hygiene-radar .radar-row[aria-current]::before { content: ''; position: absolute; inset: 0 auto 0 0; inline-size: 2px; background: var(--accent); }
 .hygiene-radar .radar-number { color: var(--subtle); font: 400 1.35rem/1 var(--font-display); }
-.hygiene-radar .radar-row[aria-current] :is(.radar-number, .radar-chevron), .hygiene-radar .radar-row:hover .radar-chevron { color: var(--accent); }
 .hygiene-radar .radar-path-label, .hygiene-radar .radar-value, .hygiene-radar .radar-meta { min-inline-size: 0; overflow-wrap: anywhere; }
 .hygiene-radar .radar-path-label { display: grid; gap: 2px; }
 .hygiene-radar .radar-path-label > code { font-size: var(--body); font-weight: 550; line-height: 1.45; }
@@ -54,7 +46,6 @@
 .hygiene-radar .radar-volume { display: grid; gap: 6px; }
 .hygiene-radar .radar-volume .volume-bar { block-size: 5px; border-radius: 0; }
 .hygiene-radar .radar-volume .volume-bar > span { background: color-mix(in srgb, var(--accent) 52%, var(--line-strong)); }
-.hygiene-radar .radar-row[aria-current] .volume-bar > span { background: var(--accent); }
 .hygiene-radar .radar-chevron { color: var(--subtle); }
 .hygiene-radar .radar-format { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 5px; }
 .hygiene-radar .radar-format > :last-child { color: var(--accent); font-weight: 600; }

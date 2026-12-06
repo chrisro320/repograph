@@ -11,9 +11,7 @@
 .cleanup-room .cleanup-trash-file > .cleanup-row-action { min-inline-size: 5.6rem; justify-content: center; }
 .cleanup-room .cleanup-trash-file-details summary { width: fit-content; color: var(--muted); font-size: var(--xs); cursor: pointer; }
 .cleanup-room .cleanup-tabs { display: flex; align-items: center; gap: var(--space-5); border-bottom: 1px solid var(--line); margin: var(--space-4) 0 var(--space-5); }
-.cleanup-room .cleanup-tabs a { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 2px; color: var(--muted); border-bottom: 2px solid transparent; }
-.cleanup-room .cleanup-tabs a[aria-current], .cleanup-room .cleanup-tabs a:hover { color: var(--accent); }
-.cleanup-room .cleanup-tabs a[aria-current] { border-color: currentColor; font-weight: 600; }
+.cleanup-room .cleanup-tabs a { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--muted); }
 .cleanup-room .cleanup-lock, .cleanup-room .cleanup-caution { display: flex; align-items: baseline; gap: var(--space-2); background: var(--wash); padding: var(--space-3); color: var(--muted); font-size: var(--sm); }
 .cleanup-room .cleanup-lock { margin-block-end: var(--space-4); }
 .cleanup-room .cleanup-lock svg, .cleanup-room .cleanup-caution svg { align-self: flex-start; margin-top: 2px; color: var(--pending); }
@@ -78,11 +76,8 @@
 .cleanup-room .cleanup-trash-file > div { flex: 1 1 12rem; min-width: 0; }
 .cleanup-room .cleanup-trash-file > .cleanup-size { text-align: end; }
 .cleanup-room .cleanup-batch-index li { border-top: 1px solid var(--line); }
-.cleanup-room .cleanup-batch-index a { display: grid; gap: 2px; padding: var(--space-3); border-inline-start: 2px solid transparent; }
-.cleanup-room .cleanup-batch-index a:hover { background: var(--wash); }
-.cleanup-room .cleanup-batch-index a[aria-current] { background: var(--accent-wash); border-inline-start-color: var(--accent); }
+.cleanup-room .cleanup-batch-index a { display: grid; gap: 2px; padding: var(--space-3); }
 .cleanup-room .cleanup-batch-index :is(time,code,span) { font-size: var(--xs); color: var(--muted); }
-.cleanup-room .cleanup-batch-index a[aria-current] b { color: var(--accent); }
 .cleanup-room .cleanup-receipt { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-block-size: 44px; padding: var(--space-1) var(--space-3); background: var(--ok-wash); border-inline-start: 3px solid var(--ok); }
 .cleanup-room .cleanup-receipt.failure { display: block; background: var(--accent-wash); }
 .cleanup-room .cleanup-receipt.failure, .cleanup-room .cleanup-stale { border-inline-start: 3px solid var(--accent); }

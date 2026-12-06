@@ -5,8 +5,6 @@
 .document-maturity[data-maturity='none'] { border-color: var(--line-strong); background: transparent; }
 .document-rows { list-style: none; margin: 0; padding: 0; }
 .document-rows a { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-1); border-block-end: 1px solid var(--line); }
-.document-rows a:hover, .document-rows a[aria-current] { background: var(--accent-wash); }
-.document-rows a[aria-current] { box-shadow: inset 2px 0 var(--accent); }
 .document-rows .document-name { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .document-rows strong { font: 400 1.14rem/1.45 var(--font-display); }
 .document-rows code { color: var(--muted); font-size: var(--xs); }
