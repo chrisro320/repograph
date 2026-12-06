@@ -305,6 +305,10 @@ label = "非互動道具"
 note = "僅提供佈景或靜態阻擋、沒有物件專屬玩法的獨立小物，如墓碑、屍骨和贓物堆。"
 
 [[taxonomy.assets]]
+id = "props/cat-ca63c62f"
+label = "狀態道具"
+
+[[taxonomy.assets]]
 id = "character"
 label = "角色"
 note = "非敵方人物或友軍的本體、人設、立繪或動作展示；多種角色合圖留在本層。"
@@ -395,9 +399,18 @@ label = "環境與地形"
 note = "關卡的地貌、水體、植被、天然屏障、場景組合或地圖構形；不含可分離的單體建築或小道具。"
 
 [[taxonomy.assets]]
+id = "environment/cat-1dbc10e2"
+label = "樹木"
+
+[[taxonomy.assets]]
 id = "reference"
 label = "參考與比對"
 note = "只用來比對方向的外部素材、整體風格參考、跨類審圖聯絡表或勘誤對照，不是無法辨識時的兜底類。"
+
+[[taxonomy.assets]]
+id = "cat-9ae13d92"
+label = "單體"
+note = "建築與道具之間的層級"
 
 [[taxonomy.docs]]
 id = "design"
