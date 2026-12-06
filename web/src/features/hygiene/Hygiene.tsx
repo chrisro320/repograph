@@ -25,6 +25,11 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   const zones = useMemo(() => zoneLabels(zoneList ?? []), [zoneList]);
   const { rescan, rescanning } = useRescan();
   const route = readRoute(params);
+  const planned = useRead('planned', route.section === 'duplicates' ? [] : null);
+  const duplicateAccess = {
+    scanVersion: meta.scan.version, revision: planned.resource.state === 'ready' ? planned.resource.data.revision : null,
+    writable: meta.catalog_writable && !meta.read_only, reviewFields: meta.review_fields,
+  };
   const progress = jobProgress(resource.state === 'ready' ? resource.data.progress : undefined, meta.hygiene);
   const report = resource.state === 'ready' ? resource.data : null;
   const counts = useMemo(() => report && ({
@@ -48,7 +53,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}
   </>;
   return <div className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
-    {resource.state === 'ready' ? <Screen report={resource.data} route={route} header={header} zones={zones} /> : <>
+    {resource.state === 'ready' ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} /> : <>
       <section className="work-main radar-page" aria-label="健檢雷達">{header}
         {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取健檢報告…</Loading>}
       </section>

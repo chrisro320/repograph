@@ -206,7 +206,7 @@ impl Registry {
             Ok(l) => {
                 for (id, p) in &l.tools {
                     if s.installed.contains_key(id) { continue; }
-                    list.push(PluginInfo { id: id.clone(), name: id.clone(), description: "提供本機登記的判讀模型與設定。".into(), author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions: vec![Extension { point: Point::Judge, version: 1 }], permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)) });
+                    list.push(PluginInfo { id: id.clone(), name: format!("本機判讀工具（{id}）"), description: "提供本機登記的判讀模型與設定。".into(), author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions: vec![Extension { point: Point::Judge, version: 1 }], permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)) });
                 }
                 l.warning.map(str::to_owned)
             }

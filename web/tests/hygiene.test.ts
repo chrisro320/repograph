@@ -1,15 +1,26 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { createElement } from 'react';
+import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { BrokenRef, FormatMismatch, Hygiene, JobState, Orphan } from '@contract';
 import { parseHash } from '../src/routes/index';
 import { Broken, Formats, Naming } from '../src/features/hygiene/IssueSections';
 import { Orphans } from '../src/features/hygiene/Orphans';
-import { Duplicates, Hotspots } from '../src/features/hygiene/StorageSections';
+import { duplicateSelection, suggestedCopy } from '../src/features/hygiene/duplicateData';
+import type { DuplicateCopy } from '../src/features/hygiene/duplicateData';
+import type { DuplicateAccess } from '../src/features/hygiene/DuplicateEvidence';
 import { DETAIL_SIZE, eligibleFormats, groupBroken, jobProgress, LIST_SIZE, paginate, partitionOrphans, selectPage } from '../src/features/hygiene/model';
+import type { SectionProps } from '../src/features/hygiene/RadarSection';
 import { radarHref, readRoute } from '../src/features/hygiene/route';
+
+const css = registerHooks({ load(url, context, next) {
+  return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
+} });
+const { Duplicates, Hotspots } = await import('../src/features/hygiene/StorageSections');
+css.deregister();
 
 const real: Hygiene = JSON.parse(readFileSync(new URL('../mock/hygiene.json', import.meta.url), 'utf8'));
 const route = (hash: string) => readRoute(parseHash(hash).params);
@@ -26,8 +37,11 @@ const empty = (state: JobState): Hygiene => ({
   ref_scope: { analysed: [], skipped: [] },
 });
 
-function render(screen: typeof Broken, report: Hygiene, hash: string) {
-  return renderToStaticMarkup(createElement(screen, { report, route: route(hash), header: null, zones: new Map() }));
+function render(screen: ComponentType<SectionProps & { duplicateAccess: DuplicateAccess }>, report: Hygiene, hash: string) {
+  return renderToStaticMarkup(createElement(screen, {
+    report, route: route(hash), header: null, zones: new Map(),
+    duplicateAccess: { writable: false, reviewFields: [], revision: null, scanVersion: 0 },
+  }));
 }
 
 test('the real scan keeps the same byte totals, group membership and diagnostic headline eligibility', t => {
@@ -130,6 +144,36 @@ test('duplicates have bounded group and copy pages, exact byte counts and a non-
   assert.match(html, /24,588 位元組/);
   assert.match(html, /不等於可刪除/);
   assert.match(html, /重複路徑分頁：上一頁/);
+});
+
+test('the only suggested copy is supported by stronger evidence than the rest', () => {
+  const group = real.duplicates[0];
+  const [art, build, original] = group.paths;
+  const copy = (path: string, protect: NonNullable<DuplicateCopy['asset']>['protect']): DuplicateCopy => ({
+    path, asset: { path, name: path, kind: 'image', mtime: '2026-12-01', zone: null, dup_group: group.hash, cleanup: null, protect },
+  });
+  const copies = new Map([[art, copy(art, ['approved'])], [build, copy(build, [])], [original, copy(original, ['used', 'protected_zone'])]]);
+  assert.equal(suggestedCopy(copies), original);
+  copies.set(art, copy(art, ['used']));
+  assert.equal(suggestedCopy(copies), undefined);
+  copies.set(art, { path: art });
+  assert.equal(suggestedCopy(copies), undefined);
+});
+
+test('reclaimable bytes count only marked candidates and always leave a known copy outside the basket', () => {
+  const group = real.duplicates[0];
+  const [first, second, third] = group.paths;
+  const copy = (path: string, cleanup: NonNullable<DuplicateCopy['asset']>['cleanup'], protect: NonNullable<DuplicateCopy['asset']>['protect'] = []): DuplicateCopy => ({
+    path, asset: { path, name: path, kind: 'image', mtime: '2026-12-01', zone: null, dup_group: group.hash, cleanup, protect },
+  });
+  const copies = new Map([[first, copy(first, 'to_clean')], [second, copy(second, null)], [third, copy(third, null, ['protected_zone'])]]);
+  const result = duplicateSelection(group, copies, new Set([first, second, third]));
+  assert.deepEqual(result.paths, [second]);
+  assert.equal(result.bytes, group.size);
+  copies.set(third, { path: third });
+  const incompleteGroup = duplicateSelection(group, copies, new Set([second]));
+  assert.equal(incompleteGroup.valid, false);
+  assert.equal(incompleteGroup.bytes, 0);
 });
 
 test('pending, running and failed jobs pass through usable sections and never call an unfinished empty result clean', () => {
