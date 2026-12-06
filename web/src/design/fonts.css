@@ -5,12 +5,19 @@
   src: url('./fonts/InstrumentSerif-Regular.ttf') format('truetype');
   font-style: normal;
   font-weight: 400 500;
-  font-display: swap;
+  font-display: block;
 }
 @font-face {
   font-family: 'Instrument Serif';
   src: local('Noto Serif TC Bold'), local('NotoSerifTC-Bold'), local('Noto Serif CJK TC Bold'), local('NotoSerifCJKtc-Bold');
   font-style: normal;
   font-weight: 600 900;
-  font-display: swap;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Instrument Serif Fallback';
+  src: local('Georgia'), local('DejaVu Serif'), local('Noto Serif');
+  size-adjust: 70%;
+  ascent-override: 120%;
+  descent-override: 30%;
 }

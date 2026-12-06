@@ -12,6 +12,7 @@
 .header-identity, .wordmark, .project-trigger, .primary-nav, .header-controls, .header-action, .header-search { display: flex; align-items: center; }
 .header-identity { min-inline-size: 0; gap: var(--space-3); }
 .wordmark { flex: none; gap: var(--space-2); font: 400 21px/1 var(--font-display); }
+.wordmark > span:last-child { display: inline-block; inline-size: 78px; }
 .brand-seal { display: grid; place-items: center; inline-size: 29px; block-size: 29px; border: 1.5px solid currentColor; border-radius: var(--radius); color: var(--accent); font: 650 17px/1 var(--font-display); }
 .project-trigger { min-inline-size: 0; max-inline-size: 15rem; gap: var(--space-2); padding: 3px var(--space-2); border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--muted); text-align: start; }
 .project-trigger:hover, .project-trigger:has(+ :popover-open) { background: var(--wash); border-color: var(--line); }
@@ -26,6 +27,7 @@
 .header-search { flex: none; justify-content: center; min-block-size: 34px; gap: 7px; padding: 4px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--muted); white-space: nowrap; font: 550 var(--sm)/1.4 var(--font-ui); }
 .header-search:hover { color: var(--ink); border-color: var(--control-border); background: var(--wash); }
 :is(.header-search, .project-search-keys, .shortcut-map) kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--panel); color: var(--muted); font-size: var(--xs); }
+.header-search kbd { min-inline-size: 53px; text-align: center; }
 .scan-tag { display: flex; align-items: center; gap: 6px; flex: none; color: var(--ok); font-size: var(--xs); }
 .scan-tag.failed { color: var(--accent); }
 .scan-dot { background: var(--ok); border-radius: 50%; inline-size: 7px; block-size: 7px; }
@@ -40,9 +42,9 @@
 .header-action { justify-content: center; min-inline-size: 34px; min-block-size: 34px; gap: 6px; border: 1px solid transparent; border-radius: var(--radius); padding: 5px 9px; background: transparent; color: var(--muted); white-space: nowrap; font: 550 var(--sm)/1.4 var(--font-ui); }
 .header-action:not(.select-row, :disabled):hover { color: var(--ink); background: var(--wash); }
 .header-action[aria-expanded='true'] { background: var(--wash); color: var(--ink); border-color: var(--line); }
-.header-action.inbox-trigger { color: var(--ink); background: var(--wash); border-color: var(--line); }
+.header-action.inbox-trigger { position: relative; color: var(--ink); background: var(--wash); border-color: var(--line); }
 .directory-trigger[hidden] { display: none; }
-.inbox-badge { min-inline-size: 1.5em; border-radius: var(--radius-pill); padding: 2px 5px; text-align: center; color: var(--pending); background: color-mix(in srgb, var(--pending) 13%, var(--surface)); font: 650 var(--xs)/1.2 var(--font-code); }
+.inbox-badge { position: absolute; inset: -6px -6px auto auto; min-inline-size: 1.5em; border: 1.5px solid var(--panel); border-radius: var(--radius-pill); padding: 1px 5px; text-align: center; color: var(--pending); background: color-mix(in srgb, var(--pending) 16%, var(--surface)); font: 650 var(--xs)/1.2 var(--font-code); pointer-events: none; }
 .header-popover { --menu-width: 230px; position: fixed; inset: var(--header-height) auto auto var(--gutter); margin: 4px 0 0; inline-size: min(var(--menu-width), calc(100vw - 16px)); max-block-size: calc(100dvh - var(--header-height) - 16px); overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: var(--space-2); color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--float-shadow); }
 @supports (anchor-name: --a) {
   .project-trigger { anchor-name: --project-trigger; }
