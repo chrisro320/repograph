@@ -119,7 +119,7 @@ export function GalleryScroller({ scroller, children }: { scroller: RefObject<HT
   }, [scroller]);
 
   return <div className="gallery-scroll-frame">
-    <div id={id} className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版">
+    <div id={id} className="gallery-scroller" ref={scroller} tabIndex={0} aria-label="資產圖版" data-pointer-scroll="">
       <div className="gallery-scroll-content" ref={content}>{children}</div>
     </div>
     <div className="gallery-scrollbar" ref={track} hidden role="scrollbar" aria-label="資產圖版捲軸"

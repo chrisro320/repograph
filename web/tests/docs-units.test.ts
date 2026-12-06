@@ -43,14 +43,13 @@ test('movable unit cards offer an explicit destination, including an empty group
     ] };
     const html = renderToStaticMarkup(createElement(Directory, { type }));
     assert.match(html, /data-count="2" aria-label="整理中"/);
-    assert.match(html, /<h2 tabindex="-1">整理中<\/h2><small>2 項<\/small>/);
+    assert.match(html, /<h2\b[^>]*>整理中<\/h2><small\b[^>]*>2 項<\/small>/);
     assert.doesNotMatch(html, /結案/);
-    assert.match(html, /draggable="false"/);
     assert.doesNotMatch(html, /移到分組/);
     const move = { revision: 'r1', drop: () => {} };
     const writable = renderToStaticMarkup(createElement(Directory, { type, move }));
     assert.match(writable, /移動「海岸紀錄」/);
-    assert.match(writable, /aria-label="移到分組"><button type="button">結案/);
+    assert.match(writable, /aria-label="移到分組"><button\b[^>]*>結案/);
     assert.match(writable, /aria-label="結案"[^>]*>.*這組目前沒有單元/);
     const unconfigured = renderToStaticMarkup(createElement(Directory, { type: types[0], move }));
     assert.doesNotMatch(unconfigured, /移到分組/);

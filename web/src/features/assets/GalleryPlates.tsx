@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { DragEventHandler, KeyboardEventHandler, MouseEventHandler } from 'react';
+import type { KeyboardEventHandler, MouseEventHandler, PointerEventHandler } from 'react';
 import { AudioLines, Box, Check, Eye, FilePlus2, FolderInput, Lock, MoreHorizontal } from 'lucide-react';
 import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@contract';
 import { Stamp, StatusDot } from '../../design/ui';
@@ -13,7 +13,7 @@ import { StackPlate } from './StackDrag';
 export interface CardStamp { path: string; revision: string; status: EffectiveStatus }
 interface Navigation { href: string; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement> }
 interface Choice { picked: boolean; disabled: boolean; toggle: (range: boolean) => void }
-export interface PlateDrag { onStart: DragEventHandler<HTMLElement>; onEnd: () => void; dragging?: boolean }
+export interface PlateDrag { start: PointerEventHandler<HTMLElement>; dragging: boolean }
 const tones = { approved: 'good', in_review: 'warm', rejected: 'alert', unreviewed: 'empty', archived: 'neutral', planned: 'warm', draft: 'neutral' } as const;
 
 export function AssetPlate({ asset, stamp, navigation, previewHref, choice, reviewFields, drag, move, menu, onContextMenu, onContextKeyDown }: {
@@ -40,8 +40,8 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
   </>;
   return <StackPlate card={{ path: asset.path, title: asset.name }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
     {choice ? <button type="button" className="plate-link" data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
-      aria-describedby={description} disabled={choice.disabled} draggable={!!drag && !choice.disabled}
-      onDragStart={drag?.onStart} onDragEnd={drag?.onEnd} onContextMenu={onContextMenu}
+      aria-describedby={description} disabled={choice.disabled} data-pointer-source={!!drag && !choice.disabled || undefined}
+      onPointerDown={choice.disabled ? undefined : drag?.start} onContextMenu={onContextMenu}
       onClick={event => choice.toggle(event.shiftKey)} onKeyDown={event => {
         onContextKeyDown?.(event);
         if (event.defaultPrevented) return;
@@ -50,7 +50,7 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
           if (!event.repeat) choice.toggle(true);
         }
       }}>{body}</button> : <a className="plate-link" data-plate-path={asset.path} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}
-        draggable={!!drag} onDragStart={drag?.onStart} onDragEnd={drag?.onEnd} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
+        data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
         aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
     {!choice && <div className="plate-actions"><a href={previewHref} onClick={navigation.rememberOrigin}
       title="快看" aria-label={`快看 ${asset.name}`}><Eye size={15} /></a>

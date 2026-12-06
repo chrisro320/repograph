@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, DragEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpToLine, ChevronDown, ChevronRight, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
@@ -10,6 +10,8 @@ import type { CategoryIndex } from '../../shared/taxonomy';
 import { ContextMenu } from '../../shared/ContextMenu';
 import { isContextMenuKey, shouldUseNativeContextMenu } from '../../shared/contextMenu';
 import { number } from '../../shared/format';
+import { usePointerDrop } from '../../shared/pointerDrag';
+import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { galleryUrl } from './galleryRoutes';
 import { resolveCategoryDropParent } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
@@ -34,8 +36,7 @@ interface RailProps extends BaseProps {
   canJudge: boolean;
   drag: DragPayload | null;
   judgeJob: JudgeJob | null;
-  onStartCategoryDrag: (id: string, label: string) => void;
-  onEndDrag: () => void;
+  startDrag: StartPointerDrag<DragPayload>;
   onCreateCategory: (parent: string | null, label: string, note: string) => Promise<void>;
   onRenameCategory: (node: TaxNode, label: string, note: string) => Promise<void>;
   onReparentCategory: (id: string, label: string, parent: string | null) => Promise<void>;
@@ -142,8 +143,7 @@ export function GalleryCategoryRail({
   canJudge,
   drag,
   judgeJob,
-  onStartCategoryDrag,
-  onEndDrag,
+  startDrag,
   onCreateCategory,
   onRenameCategory,
   onReparentCategory,
@@ -159,7 +159,6 @@ export function GalleryCategoryRail({
   >(null);
   const [moveCategory, setMoveCategory] = useState<{ node: TaxNode; trigger: HTMLElement } | null>(null);
   const [contextMenu, setContextMenu] = useState<{ node: TaxNode; depth: number; x: number; y: number; trigger: HTMLElement | null } | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const expandTimer = useRef<{ id: string; timer: number } | null>(null);
   const railRef = useRef<HTMLElement>(null);
   const dismissMoveCategory = useCallback(() => setMoveCategory(null), []);
@@ -171,12 +170,6 @@ export function GalleryCategoryRail({
   }, [value, categories]);
   useEffect(() => { try { sessionStorage.setItem(expansionKey, JSON.stringify([...expanded])); } catch {} }, [expanded]);
   useEffect(() => { if (!editable) { setEditor(null); setMoveCategory(null); setContextMenu(null); } }, [editable]);
-  useEffect(() => {
-    if (!drag) {
-      setDropTarget(null);
-      clearExpandTimer();
-    }
-  }, [drag]);
   useEffect(() => () => clearExpandTimer(), []);
 
   const closeContextMenu = useCallback((restoreFocus: boolean) => {
@@ -207,120 +200,46 @@ export function GalleryCategoryRail({
     }
   }
 
-  function scheduleExpand(id: string, canExpand: boolean) {
-    if (!canExpand) {
+  function scheduleExpand(id: string | null) {
+    const row = id && rows.find(entry => entry.id === id);
+    if (!row || !row.expandable || row.expanded) {
       clearExpandTimer();
       return;
     }
-    if (expandTimer.current?.id === id) return;
+    if (expandTimer.current?.id === row.id) return;
     clearExpandTimer();
     const timer = window.setTimeout(() => {
-      setExpanded(previous => previous.has(id) ? previous : new Set([...previous, id]));
+      setExpanded(previous => previous.has(row.id) ? previous : new Set([...previous, row.id]));
       expandTimer.current = null;
     }, 500);
-    expandTimer.current = { id, timer };
+    expandTimer.current = { id: row.id, timer };
   }
 
-  function handleRowDragOver(event: DragEvent<HTMLElement>, rowId: string, expandable: boolean, isExpanded: boolean) {
-    if (!drag) return;
-    if (drag.kind === 'assets') {
-      if (!writable) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      if (dropTarget !== rowId) setDropTarget(rowId);
-      scheduleExpand(rowId, expandable && !isExpanded);
-      return;
+  function dropOn(key: string) {
+    if (drag?.kind === 'assets' && writable) {
+      void onDropAssets(key === UNCATEGORIZED ? null : key, drag);
+    } else if (drag?.kind === 'category' && editable) {
+      const parent = resolveCategoryDropParent(drag.id, key);
+      if (parent === undefined) return;
+      if (parent !== null) setExpanded(previous => new Set([...previous, parent]));
+      void onReparentCategory(drag.id, drag.label, parent);
     }
-    if (!editable) return;
-    if (resolveCategoryDropParent(drag.id, rowId) === undefined) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    if (dropTarget !== rowId) setDropTarget(rowId);
-    scheduleExpand(rowId, expandable && !isExpanded);
-  }
-
-  function handleRowDragLeave(event: DragEvent<HTMLElement>, rowId: string) {
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    if (dropTarget === rowId) setDropTarget(null);
-    if (expandTimer.current?.id === rowId) clearExpandTimer();
-  }
-
-  function handleRowDrop(event: DragEvent<HTMLElement>, rowId: string) {
-    if (!drag) return;
-    event.preventDefault();
-    clearExpandTimer();
-    setDropTarget(null);
-    if (drag.kind === 'assets') {
-      if (!writable) return;
-      const payload = drag;
-      onEndDrag();
-      void onDropAssets(rowId, payload);
-      return;
-    }
-    if (!editable) return;
-    const nextParent = resolveCategoryDropParent(drag.id, rowId);
-    const { id, label } = drag;
-    onEndDrag();
-    if (nextParent === undefined) return;
-    setExpanded(previous => new Set([...previous, rowId]));
-    void onReparentCategory(id, label, nextParent);
-  }
-
-  function handleRootDragOver(event: DragEvent<HTMLElement>) {
-    if (!editable || drag?.kind !== 'category') return;
-    if (resolveCategoryDropParent(drag.id, 'root') === undefined) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    if (dropTarget !== 'root') setDropTarget('root');
-  }
-
-  function handleRootDrop(event: DragEvent<HTMLElement>) {
-    if (!editable || drag?.kind !== 'category') return;
-    event.preventDefault();
-    setDropTarget(null);
-    const nextParent = resolveCategoryDropParent(drag.id, 'root');
-    const { id, label } = drag;
-    onEndDrag();
-    if (nextParent === undefined) return;
-    void onReparentCategory(id, label, null);
-  }
-
-  function handleUncatDragOver(event: DragEvent<HTMLElement>) {
-    if (!writable || drag?.kind !== 'assets') return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    if (dropTarget !== UNCATEGORIZED) setDropTarget(UNCATEGORIZED);
-  }
-
-  function handleUncatDrop(event: DragEvent<HTMLElement>) {
-    if (!writable || drag?.kind !== 'assets') return;
-    event.preventDefault();
-    setDropTarget(null);
-    const payload = drag;
-    onEndDrag();
-    void onDropAssets(null, payload);
   }
   const counts = taxonomy.counts.assets;
   const rows = categoryRows(taxonomy.assets, '', expanded);
-  const canDropRoot = drag?.kind === 'category' && resolveCategoryDropParent(drag.id, 'root') !== undefined;
+  const canDropRoot = editable && drag?.kind === 'category' && resolveCategoryDropParent(drag.id, 'root') !== undefined;
+  const assetHint = writable && drag?.kind === 'assets' ? `移入 ${number.format(drag.count)} 件` : undefined;
+  usePointerDrop(railRef, dropOn, scheduleExpand);
 
-  const option = (id: string | null, label: string, count: number, extraProps?: {
-    onDragOver?: (event: DragEvent<HTMLAnchorElement>) => void;
-    onDragLeave?: (event: DragEvent<HTMLAnchorElement>) => void;
-    onDrop?: (event: DragEvent<HTMLAnchorElement>) => void;
-    dropLabel?: string;
-  }) => <a
-    className="category-rail-choice"
+  const option = (id: string | null, label: string, count: number, dropLabel?: string) => <a
+    className="category-rail-choice select-row"
     href={categoryUrl(params, id)}
     aria-current={value === id ? 'true' : undefined}
-    data-drop={extraProps?.dropLabel ? 'assets' : undefined}
-    data-drop-label={extraProps?.dropLabel}
-    onDragOver={extraProps?.onDragOver}
-    onDragLeave={extraProps?.onDragLeave}
-    onDrop={extraProps?.onDrop}
+    data-pointer-drop={dropLabel && id !== null ? id : undefined}
   >
     <span className="category-rail-label" title={label}>{label}</span>
     <span className="category-rail-confirmed"><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span>
+    {dropLabel && <span className="category-drop-label" data-pointer-feedback>{dropLabel}</span>}
   </a>;
 
   return <AtlasDirectory id="assets-directory" open={open} action={editable && (
@@ -333,7 +252,7 @@ export function GalleryCategoryRail({
           新增類別
         </button>
       )}>
-    <nav ref={railRef} className="category-rail" aria-label="資產類別" data-editable={editable || undefined}>
+    <nav ref={railRef} className="category-rail" aria-label="資產類別" data-editable={editable || undefined} data-pointer-zone="">
     {taxonomy.assets.length > 0 && <div className="gallery-category-picker"><TreePicker label="資產類別" nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
       inlineSearch value={value} filter={{ none: counts.none }} onChange={id => { window.location.hash = categoryUrl(params, id); }} /></div>}
     {editable && editor?.kind === 'create' && editor.parent === null && (
@@ -349,22 +268,19 @@ export function GalleryCategoryRail({
       />
     )}
     <div className="category-rail-guide" aria-live="polite">
-      {editable && drag?.kind === 'category' ? <div className="category-root-drop" data-drop-active={dropTarget === 'root' || undefined}
-        onDragOver={handleRootDragOver} onDragLeave={() => setDropTarget(null)} onDrop={handleRootDrop}>
-        <ArrowUpToLine size={13} aria-hidden="true" />{canDropRoot ? '放這裡移到最上層' : '放到另一類，成為子類別'}</div> :
+      {canDropRoot ? <div className="category-root-drop" data-pointer-drop="root">
+        <ArrowUpToLine size={13} aria-hidden="true" /><span data-pointer-feedback>放這裡移到最上層</span></div> :
+        editable && drag?.kind === 'category' ? <span className="category-drag-hint">拖到另一類，成為子類別</span> :
         drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> :
         <span>類別 <small>素材件數</small></span>}
     </div>
-    <div className="category-rail-tree">
+    <div className="category-rail-tree" data-pointer-scroll="">
       {option(null, '全部素材', counts.total)}
       {rows.map(row => {
         const node = row.node!;
         const isDraggingSelf = drag?.kind === 'category' && drag.id === row.id;
-        const isDropTarget = dropTarget === row.id;
-        const dropKind = !isDropTarget || !drag ? undefined : drag.kind === 'assets' ? 'assets' : 'category';
-        const dropLabel = dropKind === 'assets' && drag?.kind === 'assets'
-          ? `移入（${number.format(drag.count)}）`
-          : dropKind === 'category' ? '成為子類' : undefined;
+        const acceptsCategory = editable && drag?.kind === 'category' && resolveCategoryDropParent(drag.id, row.id) !== undefined;
+        const dropLabel = assetHint ?? (acceptsCategory ? '成為子類別' : undefined);
         const activeJob = judgeJob?.state === 'running' && judgeJob.target === row.id ? judgeJob : null;
         const isMenuOpen = contextMenu?.node.id === row.id;
         const editingHere = editor?.kind === 'rename' && editor.node.id === row.id;
@@ -372,29 +288,24 @@ export function GalleryCategoryRail({
 
         return <Fragment key={row.id}>
           <div
-            className="category-rail-row"
+            className="category-rail-row select-row"
             style={{ '--category-depth': row.depth } as CSSProperties}
             data-category-id={row.id}
             data-dragging={isDraggingSelf || undefined}
-            data-drop={dropKind}
-            data-drop-label={dropLabel}
+            data-pointer-drop={dropLabel ? row.id : undefined}
             data-menu-open={isMenuOpen || undefined}
-            draggable={editable && !editingHere}
-            onDragStart={editable && !editingHere ? event => {
-              if (event.target instanceof HTMLElement && event.target.closest('button, input')) {
-                event.preventDefault();
-                return;
-              }
-              setContextMenu(null);
-              event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData('application/x-repograph-category', row.id);
-              event.dataTransfer.setData('text/plain', row.label);
-              onStartCategoryDrag(row.id, row.label);
+            data-pointer-source={editable && !editingHere || undefined}
+            onPointerDown={editable && !editingHere ? event => {
+              if (event.target instanceof Element && event.target.closest('button, input')) return;
+              startDrag(event, () => {
+                setContextMenu(null);
+                return {
+                  payload: { kind: 'category', id: row.id, label: row.label },
+                  preview: <div className="gallery-drag-category"><GripVertical size={13} aria-hidden="true" />
+                    <span>{row.label}</span><CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} /></div>,
+                };
+              });
             } : undefined}
-            onDragEnd={editable ? () => { clearExpandTimer(); setDropTarget(null); onEndDrag(); } : undefined}
-            onDragOver={event => handleRowDragOver(event, row.id, !!row.expandable, !!row.expanded)}
-            onDragLeave={event => handleRowDragLeave(event, row.id)}
-            onDrop={event => handleRowDrop(event, row.id)}
             onContextMenu={editable && !editingHere ? event => {
               if (shouldUseNativeContextMenu(event.target)) return;
               event.preventDefault();
@@ -413,7 +324,7 @@ export function GalleryCategoryRail({
                 if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
                 return next;
               })}>{row.expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}</button>}
-            <a className="category-rail-name" draggable={false} href={categoryUrl(params, row.id)}
+            <a className="category-rail-name" data-row-primary draggable={false} href={categoryUrl(params, row.id)}
               onKeyDown={editable && !editingHere ? event => handleNodeContextKey(event, node, row.depth) : undefined}
               aria-current={value === row.id ? 'true' : undefined} title={node.note ? `${row.label} — ${node.note}` : row.label}>
               <span className="category-rail-label">
@@ -444,6 +355,7 @@ export function GalleryCategoryRail({
                 <MoreHorizontal size={15} aria-hidden="true" />
               </button>
             )}
+            {dropLabel && <span className="category-drop-label" data-pointer-feedback>{dropLabel}</span>}
           </div>
           {editable && editingHere && (
             <InlineCategoryForm
@@ -478,14 +390,7 @@ export function GalleryCategoryRail({
       })}
       {!rows.length && <p className="category-rail-empty">此專案尚未設定類別。</p>}
       <div className="category-rail-footer">
-        {option(UNCATEGORIZED, '未分類', counts.none, {
-          onDragOver: handleUncatDragOver,
-          onDragLeave: event => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropTarget === UNCATEGORIZED) setDropTarget(null);
-          },
-          onDrop: handleUncatDrop,
-          dropLabel: dropTarget === UNCATEGORIZED && drag?.kind === 'assets' ? `移入（${number.format(drag.count)}）` : undefined,
-        })}
+        {option(UNCATEGORIZED, '未分類', counts.none, assetHint)}
       </div>
     </div>
     {editable && moveCategory && <TreePicker label={`將「${moveCategory.node.label}」移到另一類`}

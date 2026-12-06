@@ -3,12 +3,12 @@ import { docs, headings } from '../../../mock/snapshot/documents';
 import { docNodes, settings } from '../../../mock/snapshot/taxonomy';
 import { unitSeeds, unitTypes } from '../../../mock/snapshot/units';
 import type { Client } from '../client';
-import { RequestError } from '../client';
 import { assetItem } from './assetFacts';
 import { authorize, docEntries, entries, revision } from './catalog';
 import { assets, missing, nodes, pathRefs, sourceOf, textFile } from './files';
 import { hygieneState, waitForScan } from './jobs';
 import { assetRuleCategory, classified, coverage } from './taxonomy';
+import { acceptsMockUnitMoves, mockUnitStatus, moveMockUnit } from './unitMoves';
 
 const docIndex = new Map(docs.map(doc => [doc.path, doc]));
 function docFields(doc: DocSummary) {
@@ -104,21 +104,22 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
   },
   units: async signal => {
     await waitForScan(signal);
-    const summaries = unitSeeds.filter(seed => nodes.has(seed.manifest)).map(summarize);
+    const summaries = unitSeeds.filter(seed => nodes.has(seed.manifest)).map(seed => mockUnitStatus(summarize(seed)));
     return { types: unitTypes.map(type => ({ ...type, groups: type.groups.map(group => ({ ...group,
+      ...(acceptsMockUnitMoves(type.id, group.id) ? { accepts_moves: true as const } : {}),
       units: summaries.filter(unit => unit.type === type.id && unit.group === group.id) })) })) };
   },
-  moveUnit: async ({ type, id }, match) => {
+  moveUnit: async ({ type, id, group }, match) => {
     await waitForScan();
     const failure = authorize(match);
     if (failure) return failure;
-    if (!unitSeeds.some(seed => seed.type === type && seed.id === id && nodes.has(seed.manifest))) return missing(id);
-    throw new RequestError(400, 'bad_request', '這一組未設定搬移規則');
+    const seed = unitSeeds.find(unit => unit.type === type && unit.id === id && nodes.has(unit.manifest)) ?? missing(id);
+    return moveMockUnit(seed, group);
   },
   unit: async (type, id, signal) => {
     await waitForScan(signal);
     const seed = unitSeeds.find(unit => unit.type === type && unit.id === id && nodes.has(unit.manifest)) ?? missing(id);
-    const detail: UnitDetail = { ...summarize(seed), manifest: seed.manifest, docs: [], media: [], other: [] };
+    const detail: UnitDetail = { ...mockUnitStatus(summarize(seed)), manifest: seed.manifest, docs: [], media: [], other: [] };
     const ready = hygieneState() === 'ready';
     for (const { path } of seed.members) {
       const node = nodes.get(path);

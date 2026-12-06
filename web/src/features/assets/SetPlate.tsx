@@ -1,4 +1,4 @@
-import type { DragEventHandler, KeyboardEventHandler, MouseEventHandler } from 'react';
+import type { KeyboardEventHandler, MouseEventHandler } from 'react';
 import { Check, Eye } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
 import { useRead } from '../../api/hooks';
@@ -7,6 +7,7 @@ import { number } from '../../shared/format';
 import { SetThumb } from '../../shared/SetThumb';
 import { StackPlate } from './StackDrag';
 import { PlateCommands } from './GalleryPlates';
+import type { PlateDrag } from './GalleryPlates';
 
 export function SetMemberCard({ item, caption, href, picked, selecting, disabled, toggle, preview, onFollow }: {
   item: AssetItem; caption: string; href: string; picked: boolean; selecting: boolean; disabled: boolean; toggle: (range: boolean) => void; preview: () => void;
@@ -41,7 +42,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
 
 interface PlateProps {
   set: SetRef; cover: AssetItem; href: string; previewHref: string; approve?: () => void; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement>;
-  drag?: { onStart: DragEventHandler<HTMLElement>; onEnd: () => void; dragging?: boolean };
+  drag?: PlateDrag;
   move?: (trigger: HTMLElement) => void; menu: (trigger: HTMLElement) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }
@@ -67,7 +68,7 @@ function SetPlateFace({ set, cover, href, previewHref, approve, current, remembe
   return <StackPlate card={{ set: set.id, size: set.size, title: set.title }} className={`atlas-card plate set-plate${drag?.dragging ? ' is-dragging' : ''}`}>
     <a className="plate-link" data-set-plate={set.id} href={href} aria-current={current ? 'true' : undefined} onClick={rememberOrigin}
       aria-label={`${set.title}，${statusLabel}，${countText}`}
-      draggable={!!drag} onDragStart={drag?.onStart} onDragEnd={drag?.onEnd} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}>
+      data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}>
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length}>
         <SetThumb item={cover} kind={cover.kind} width={320} eager />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}

@@ -1,10 +1,11 @@
-import { createContext, useContext, useMemo, useState } from 'react';
-import type { DragEvent, ReactNode } from 'react';
+import { createContext, useContext, useMemo, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { Layers3 } from 'lucide-react';
 import type { StackItem } from '@contract';
 import { api } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import type { ManageNotice } from '../../shared/manageNotice';
+import { usePointerDrop } from '../../shared/pointerDrag';
 import type { AssetDragPayload } from './taxonomyManage';
 import './stack.css';
 
@@ -29,18 +30,17 @@ function hint(source: Card, target: Card) {
   }
   if ('path' in target) return `併入「${source.title}」`;
   if (source.set === target.set) return null;
-  return source.size > target.size ? `「${source.title}」吃掉「${target.title}」` : `「${target.title}」吃掉「${source.title}」`;
+  return source.size > target.size ? `併入「${source.title}」` : `併入「${target.title}」`;
 }
 const StackContext = createContext<{ source: Card; receive: (card: Card) => void } | null>(null);
 
-export function StackGallery({ session, finish, notice, children }: {
-  session?: StackSession; finish: () => void; notice: (value: ManageNotice) => void; children: ReactNode;
+export function StackGallery({ session, notice, children }: {
+  session?: StackSession; notice: (value: ManageNotice) => void; children: ReactNode;
 }) {
   const active = useMemo(() => {
     if (!session) return null;
     const source = session.card;
     return { source, async receive(target: Card) {
-      finish();
       try {
         const { item } = await api.stackSet({ source: ref(source), target: ref(target) }, session.revision);
         const absorbed = 'set' in source && source.set === item.id ? target.title : source.title;
@@ -49,7 +49,7 @@ export function StackGallery({ session, finish, notice, children }: {
         notice({ message: errorMessage(error), undoable: false, tone: 'error' });
       }
     } };
-  }, [session, finish, notice]);
+  }, [session, notice]);
   return <StackContext.Provider value={active}>
     <div className="gallery-grid">{children}</div>
   </StackContext.Provider>;
@@ -57,29 +57,12 @@ export function StackGallery({ session, finish, notice, children }: {
 
 export function StackPlate({ card, className, children }: { card: Card; className: string; children: ReactNode }) {
   const active = useContext(StackContext);
-  const [over, setOver] = useState<Card | null>(null);
+  const plate = useRef<HTMLElement>(null);
   const label = active && hint(active.source, card);
-  const hovering = !!label && over === active?.source;
-  function accept(event: DragEvent<HTMLElement>) {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    if (active && over !== active.source) setOver(active.source);
-  }
-  return <article role="listitem" className={className} data-stack-target={!!label || undefined} data-stack-over={hovering || undefined}
-    onDragStart={event => {
-      if (event.dataTransfer.types.includes('application/x-repograph-assets')) {
-        event.dataTransfer.clearData('text/uri-list');
-        event.dataTransfer.clearData('text/html');
-      }
-    }}
-    onDragOver={label ? accept : undefined} onDragLeave={label ? event => {
-      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOver(null);
-    } : undefined} onDrop={label && active ? event => {
-      event.preventDefault();
-      setOver(null);
-      active.receive(card);
-    } : undefined}>
+  usePointerDrop(plate, () => { if (label) active?.receive(card); });
+  return <article ref={plate} role="listitem" className={className} data-pointer-zone=""
+    data-pointer-drop={label ? 'stack' : undefined}>
     {children}
-    {hovering && <span className="stack-drop-hint" role="status"><Layers3 size={15} aria-hidden="true" /><span>{label}</span></span>}
+    {label && <span className="stack-drop-hint" role="status" data-pointer-feedback><Layers3 size={15} aria-hidden="true" /><span>{label}</span></span>}
   </article>;
 }

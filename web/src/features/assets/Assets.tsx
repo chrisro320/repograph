@@ -26,7 +26,7 @@ import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, gall
 import { onlyPlans } from './gallerySelection';
 import { SetDrawer } from './SetDrawer';
 import { StackGallery, stackSession } from './StackDrag';
-import type { StackSession } from './StackDrag';
+import { PointerDragOverlay, usePointerDrag } from '../../shared/pointerDrag';
 import { RehomePopover } from './RehomePopover';
 import { UndoBar } from '../../shared/UndoBar';
 import { rewriteCategoryPrefix } from './taxonomyManage';
@@ -71,7 +71,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const [creating, setCreating] = useState<string | null>(null);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
   const opener = useRef<HTMLAnchorElement | null>(null);
-  const [drag, setDrag] = useState<(DragPayload & { stack?: StackSession }) | null>(null);
+  const { drag: dragSession, start: startDrag, ghost, cancel: cancelDrag } = usePointerDrag<DragPayload>();
+  const drag = dragSession?.payload ?? null;
   const [selectionActive, setSelectionActive] = useState(false);
   const [clearSelectionSignal, setClearSelectionSignal] = useState(0);
   const [notice, setNotice] = useState<ManageNotice | null>(null);
@@ -88,9 +89,9 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   useEffect(() => { if (catalog) lastCatalog.current = catalog; }, [catalog]);
   useLayoutEffect(() => {
     opener.current = null;
-    setDrag(null);
+    cancelDrag();
     setSelectionActive(false);
-  }, [filterKey]);
+  }, [cancelDrag, filterKey]);
   const overview = useRead('overview', []);
   const zones = overview.resource.state === 'ready' ? overview.resource.data.zones : emptyZones;
   const taxonomyResult = useRead('taxonomy', []);
@@ -227,11 +228,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const rememberOrigin = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
     opener.current = event.currentTarget;
   }, []);
-  const endDrag = useCallback(() => setDrag(null), []);
   const dragRevision = catalog?.revision;
-  const startAssetDrag = useCallback((payload: AssetDragPayload) => {
-    setDrag({ ...payload, stack: stackSession(payload, dragRevision) });
-  }, [dragRevision]);
+  const stackDrag = useMemo(() => drag?.kind === 'assets' ? stackSession(drag, dragRevision) : undefined, [drag, dragRevision]);
   const onSaved = (path: string, result: AssetMeta, revision: string, stamped: boolean) => {
     setStamp(stamped ? { path, revision, status: result.status } : null);
     showNotice({ message: stamped ? '已更新素材審閱狀態' : '已儲存審閱資料', undoable: true });
@@ -492,12 +490,11 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       return <button type="button" key={key} title={`移除${label}`} aria-label={`移除${label}`}
         onClick={() => navigateFilters(key === 'ref' ? { ref: null, orphan: null, view: null } : { [key]: null, view: null })}>{label}<X size={13} aria-hidden="true" /></button>;
   })}</div>;
-  return <div className="atlas-layout gallery-feature" onDrop={event => {
-    if (drag?.kind === 'assets') event.preventDefault();
-  }}>
+  return <div className="atlas-layout gallery-feature">
+    <PointerDragOverlay drag={dragSession} ghost={ghost} className="gallery-feature" />
     {taxonomy ? <GalleryCategoryRail open={directoryOpen} taxonomy={taxonomy} categories={categories} params={params} value={category}
       editable={taxonomyEditable} writable={writable} canJudge={canJudge} drag={drag} judgeJob={judgeJob}
-      onStartCategoryDrag={(id, label) => setDrag({ kind: 'category', id, label })} onEndDrag={() => setDrag(null)}
+      startDrag={startDrag}
       onCreateCategory={handleCreateCategory} onRenameCategory={handleRenameCategory} onReparentCategory={handleReparentCategory}
       onDeleteCategory={handleDeleteCategory} onDropAssets={handleDropAssets} onOpenRehome={openRehomeFor} />
       : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Loading>讀取圖鑑目錄…</Loading>}</AtlasDirectory>}
@@ -514,7 +511,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {catalogResult.resource.state === 'error' && !catalog && <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />}
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
-        <StackGallery session={writable ? drag?.stack : undefined} finish={endDrag} notice={showNotice}>
+        <StackGallery session={writable ? stackDrag : undefined} notice={showNotice}>
             <GalleryWall hash={hash} filterKey={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
               stamp={stamp} page={page} pages={pages}
               categories={categories} nodes={nodes} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields}
@@ -528,7 +525,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
                 return galleryUrl(params, changes);
               }}
               taxonomyEditable={taxonomyEditable} drag={drag} clearSelectionSignal={clearSelectionSignal}
-              onStartAssetDrag={startAssetDrag} onEndDrag={endDrag}
+              startDrag={startDrag}
               onSelectionActiveChange={setSelectionActive} onManageAction={showNotice} />
         </StackGallery>
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}

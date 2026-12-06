@@ -139,7 +139,7 @@ test('the directory shows the effective count, never a second proposal count or 
   const noop = () => {}, unusedWrite = async () => assert.fail('no writes during render');
   const render = () => renderToStaticMarkup(createElement(GalleryCategoryRail, { taxonomy, categories: new Map(), open: true,
     editable: false, writable: false, canJudge: false, drag: null, judgeJob: null, params: new URLSearchParams(), value: null,
-    onStartCategoryDrag: noop, onEndDrag: noop, onCreateCategory: unusedWrite, onRenameCategory: unusedWrite,
+    startDrag: noop, onCreateCategory: unusedWrite, onRenameCategory: unusedWrite,
     onReparentCategory: unusedWrite, onDeleteCategory: unusedWrite, onDropAssets: unusedWrite, onOpenRehome: noop }));
   assert.match(render(), /此專案尚未設定類別。/);
   taxonomy.assets = [{ id: 'a', label: '素材', note: '', children: [], count: 11, suggested: 57, oversized: false, cover: null }];

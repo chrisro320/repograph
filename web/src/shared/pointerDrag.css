@@ -1,0 +1,7 @@
+[data-pointer-source], [data-pointer-source] :is(a, img) { -webkit-user-drag: none; user-select: none; }
+[data-pointer-source] { cursor: grab; }
+.pointer-drag-layer { position: fixed; inset: 0; z-index: 50; overflow: clip; pointer-events: none; }
+.pointer-drag-ghost { position: absolute; inset: 0 auto auto 0; opacity: .6; isolation: isolate; }
+.pointer-drag-ghost[data-pointer-stack]::before, .pointer-drag-ghost[data-pointer-stack]::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--card-radius); border: 1px solid var(--line-strong); background: var(--raised); translate: 7px 8px; }
+.pointer-drag-ghost[data-pointer-stack]::before { translate: 14px 16px; }
+.pointer-drag-count { position: absolute; inset: var(--space-2) var(--space-2) auto auto; padding: 4px 9px; border-radius: 99px; color: var(--accent-contrast); background: var(--accent); font-weight: 700; }

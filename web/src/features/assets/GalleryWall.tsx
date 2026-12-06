@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { observeElementOffset, useVirtualizer } from '@tanstack/react-virtual';
-import { Copy, FolderInput, FolderOpen, FolderPlus, Layers3, ListChecks } from 'lucide-react';
+import { Box, Copy, FolderInput, FolderOpen, FolderPlus, Layers3, ListChecks } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
 import { assetPageSize, errorMessage, useAssetWindow, useMeta } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
@@ -14,6 +14,7 @@ import { number } from '../../shared/format';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { categoryPath, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
+import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { isMoveShortcut } from '../../shared/shortcuts';
 import { ContextMenu } from '../../shared/ContextMenu';
 import type { ContextMenuItem } from '../../shared/ContextMenu';
@@ -25,7 +26,7 @@ import type { Arrangement, Density } from './galleryLayout';
 import { prepareGalleryThumbnail } from './galleryPreparation';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
-import type { CardStamp } from './GalleryPlates';
+import type { CardStamp, PlateDrag } from './GalleryPlates';
 import { GalleryScroller } from './GalleryScrollbar';
 import { GallerySelection, onlyPlans } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
@@ -63,11 +64,6 @@ function cardContext(
   };
 }
 
-function startCardDrag(event: DragEvent<HTMLElement>, payload: AssetDragPayload) {
-  event.dataTransfer.effectAllowed = 'move';
-  event.dataTransfer.setData('application/x-repograph-assets', JSON.stringify({ paths: payload.paths, sets: payload.sets }));
-  event.dataTransfer.setData('text/plain', payload.singleLabel ?? `${payload.count} 件素材`);
-}
 
 type TileActions = {
   assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string;
@@ -77,8 +73,7 @@ type TileActions = {
   openAssetContextMenu: (asset: AssetItem, x: number, y: number, trigger: HTMLElement) => void;
   openSetContextMenu: (set: SetRef, x: number, y: number, trigger: HTMLElement) => void;
   assetDrag: (asset: AssetItem) => AssetDragPayload;
-  onStartAssetDrag: (payload: AssetDragPayload) => void;
-  onEndDrag: () => void;
+  startDrag: StartPointerDrag<DragPayload>;
   openMove: (payload: AssetDragPayload, trigger: HTMLElement) => void;
   toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
 };
@@ -89,16 +84,26 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   current: boolean; writable: boolean; canApprove: boolean; dragging: boolean; index: number;
   chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; actions: TileActions;
 }) {
-  const { assetUrl, setUrl, rememberOrigin, openAssetContextMenu, openSetContextMenu, confirm, assetDrag, onStartAssetDrag, onEndDrag, toggleAsset, openMove } = actions;
+  const { assetUrl, setUrl, rememberOrigin, openAssetContextMenu, openSetContextMenu, confirm, assetDrag, startDrag, toggleAsset, openMove } = actions;
   const payload = (): AssetDragPayload => set ? {
     kind: 'assets',
     ...buildMovePayload({ sets: [set.id], singleLabel: set.title, sourceOfSet: () => asset.category ?? UNCATEGORIZED }),
     setSize: set.size,
   } : assetDrag(asset);
-  const drag = writable ? { dragging, onEnd: onEndDrag, onStart(event: DragEvent<HTMLElement>) {
-    const target = payload();
-    startCardDrag(event, target);
-    onStartAssetDrag(target);
+  const drag: PlateDrag | undefined = writable ? { dragging, start(event) {
+    startDrag(event, source => {
+      const target = payload();
+      const title = set?.title ?? asset.name;
+      const image = source.querySelector('img');
+      const Cover = set ? Layers3 : Box;
+      return {
+        payload: target, count: target.count,
+        preview: <div className="gallery-drag-plate">
+          <span>{image?.naturalWidth ? <img src={image.currentSrc} alt="" /> : <Cover size={36} strokeWidth={1.3} />}</span>
+          <strong>{title}</strong>
+        </div>,
+      };
+    });
   } } : undefined;
   const move = writable && !chunk ? (trigger: HTMLElement) => openMove(payload(), trigger) : undefined;
   const menu = (trigger: HTMLElement) => {
@@ -118,7 +123,7 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
 
 export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
   categories, nodes, maxLeaf, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, pages, onOpenSet,
-  taxonomyEditable, drag, clearSelectionSignal, onStartAssetDrag, onEndDrag, onSelectionActiveChange, onManageAction, onSelectFiles, hash, filterKey }: {
+  taxonomyEditable, drag, clearSelectionSignal, startDrag, onSelectionActiveChange, onManageAction, onSelectFiles, hash, filterKey }: {
   hash: string; filterKey: string; onSelectFiles: () => string;
   tools: ReactNode; filterPanel: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   nodes: TaxNode[]; maxLeaf: number | null;
@@ -132,8 +137,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   taxonomyEditable: boolean;
   drag: DragPayload | null;
   clearSelectionSignal: number;
-  onStartAssetDrag: (payload: AssetDragPayload) => void;
-  onEndDrag: () => void;
+  startDrag: StartPointerDrag<DragPayload>;
   onSelectionActiveChange: (active: boolean) => void;
   onManageAction: (notice: ManageNotice) => void;
 }) {
@@ -447,8 +451,8 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     }) };
   }, [selection, selectionPayload]);
   const actions = useMemo<TileActions>(() => ({
-    assetUrl, setUrl, rememberOrigin, confirm, openAssetContextMenu, openSetContextMenu, assetDrag, onStartAssetDrag, onEndDrag, toggleAsset, openMove,
-  }), [assetUrl, setUrl, rememberOrigin, confirm, openAssetContextMenu, openSetContextMenu, assetDrag, onStartAssetDrag, onEndDrag, toggleAsset, openMove]);
+    assetUrl, setUrl, rememberOrigin, confirm, openAssetContextMenu, openSetContextMenu, assetDrag, startDrag, toggleAsset, openMove,
+  }), [assetUrl, setUrl, rememberOrigin, confirm, openAssetContextMenu, openSetContextMenu, assetDrag, startDrag, toggleAsset, openMove]);
   const writable = readonlyReason === null;
   const assetDragging = drag?.kind === 'assets' ? drag : null;
 
