@@ -191,6 +191,12 @@ CLI 和桌面啟動參數 `--judge ID` 只從已啟用的判讀外掛中選擇�
 
 主程式對來源子樹中未成組的點陣圖製作縮圖。一次工作啟動一次 `rehome --image FILE`；每張圖在 stdin 寫一行 `JudgeRehomeItem`，該檔只含本張縮圖。stdout 必須回一行 `JudgeRehomeReply`，收到回答才換圖；各張單獨計時，結束時關閉 stdin。不給專案根路徑、伺服器網址或清冊。`suggest` 的信心須在 0–1 且理由不可空白。工作正常結束後，主程式只將信心 ≥ 0.8、仍未成組且內容指紋未變的項目一次存成待確認建議，不直接改分類；可用 `/api/undo` 一步復原。外掛不能指定其他寫入路徑、執行 Git 或刪除原檔。
 
+### 單張素材的獨立複核
+
+`judge@1` 版號與 `rehome` 命令不變。獨立複核是判讀器的離線 `run`／`apply`，不是 `rehome`：不讓模型看到原建議，分開回答類別和一句理由。結果檔新增選填的 `judgement_reason` 與 `judged_at`（單筆完成時間）；舊工具未提供就留空，不以紀錄的 `reason`（失敗原因）或整批時間代替。
+
+`GET /api/assets` 保留原有的 `suggestion`，複核只加 `disagreement` 布林值，不附第二方明細。`GET /api/asset` 的 `meta.second_opinion` 為 `SecondOpinion`，只回與當前素材指紋及原建議時間相符者。待確認時第一方在 `suggestion`；兩方同類且第二方信心達門檻時，原建議完整移到 `second_opinion.accepted_first`，不再列入待辦。沒有第二方、換圖或換建議時不傳第二方。舊服務可能不傳清單標記。
+
 ## Units
 
 Unit types are opt-in data. Each `roots` glob matches repo-relative **directories**; a match becomes a unit only when its `manifest` file exists directly inside it.
@@ -430,6 +436,7 @@ Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` d
 | `repograph trash list [PATH] [--json]` / `trash restore [PATH] <batch-id> [paths…]` / `trash purge [PATH] <batch-id> --confirm <batch-id>` | Trash management with the same rules as HTTP. |
 | `repograph classify pending [PATH] --scope assets\|docs [--roles ROLE,…] [--limit 40] [--offset 0] --json` | One `ClassifyBatch`: scoped flat tree, tag vocabulary, guide text, remaining count and paged file clues (including `sha256`). Without `--json`, prints each hash and path. |
 | `repograph classify submit [PATH] --by LABEL < ClassifySubmission.json` | Requires the work order's `sha256` per item. Prints `ClassifySubmitResult` with written count, paths to judge again and invalid rows. Exit 0 if ≥ 1 written, 2 if none. |
+| `repograph classify judge [PATH] --expected REV --threshold F` | Reads an array of `{path,suggested,sha256,suggestion_at,category,provider,model,confidence,reason?,judged_at?}`. The runner backs up the expected revision first. Rechecks the pending suggestion and live content under the catalog lock, records a distinct opinion, and accepts only matching categories at or above `F`. Same per-item result as submit. |
 | `repograph classify accept [PATH] (--all \| PATHS…) [--scope assets\|docs] [--min-confidence F]` | Human-run bulk accept: same per-path rules and one catalog transaction as HTTP, restricted to named/all paths and optional scope/confidence floor. |
 | `repograph classify status [PATH] --json` | `ClassifyStatus`: `assets` and `docs` coverage as in `Taxonomy.counts`, plus `oversized: string[]` (distinct oversized leaf ids across both scopes; empty when disabled). No write. |
 | `repograph sets candidates [PATH] [--include-noise] --json` | `SetCandidateBatch`: asset taxonomy, guide and clusters of ungrouped media with structural or visual clues. Defaults to the same non-noise population as `/api/assets?include_noise=0`; `--include-noise` includes hidden media before grouping. This filter does not restrict `sets propose`. Reads/warm-fills the fingerprint cache; never changes the catalog or repository. |

@@ -1,11 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, GripVertical, KeyRound, PlugZap, Undo2, X } from 'lucide-react';
 import type { JudgeModel, JudgeToolConfig } from '@contract';
 import { judgeTools, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { Button, Tag } from '../../design/ui';
 import type { ManageNotice } from '../../shared/manageNotice';
+import { PointerDragOverlay, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import { shortcutLabel } from '../../shared/shortcuts';
 import { UndoBar } from '../../shared/UndoBar';
 import { ModelPicker, Price } from './ModelPicker';
@@ -22,11 +22,14 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
   const [previous, setPrevious] = useState(() => readUndo(tool, initial.model_order)), [busy, setBusy] = useState<Action | null>(null);
   const [notice, setNotice] = useState<WriteNotice | null>(null), [connection, setConnection] = useState<Connection | null>(null);
   const lastRead = useRef(initial);
-  const [over, setOver] = useState(''), working = useRef(false);
-  const drag = useRef<{ id: string; pointer: number; x: number; y: number } | null>(null);
+  const working = useRef(false);
+  const list = useRef<HTMLOListElement>(null);
+  const { drag, start, ghost } = usePointerDrag<{ id: string; row: HTMLLIElement }>();
   const refocus = useRef<HTMLLIElement | null>(null);
   const help = useId(), modelMap = useMemo(() => new Map(models.map(m => [m.id, m])), [models]);
   const dirty = !sameOrder(saved.model_order, draft), locked = readOnly || !!busy;
+  const sortable = !locked && draft.length > 1;
+  const dragFrom = drag ? draft.indexOf(drag.payload.id) : -1;
   const primary = modelMap.get(saved.model_order[0]);
   useEffect(() => {
     if (lastRead.current === initial) return;
@@ -62,48 +65,47 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
     } finally { working.current = false; setBusy(null); }
   }
   useLayoutEffect(() => { refocus.current?.focus({ preventScroll: true }); refocus.current = null; }, [draft]);
-  function targetRow(e: PointerEvent<HTMLLIElement>) {
-    const from = drag.current;
-    if (!from || from.pointer !== e.pointerId || Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4) return '';
-    const row = document.elementFromPoint(e.clientX, e.clientY)?.closest('li');
-    return row?.parentElement === e.currentTarget.parentElement ? row?.dataset.modelId ?? '' : '';
-  }
-  function endDrag() { drag.current = null; setOver(''); }
   function moveRow(row: HTMLLIElement | null, model: string, to: number) {
     refocus.current = row;
     edit(order => moveModel(order, model, to));
   }
+  usePointerDrop(list, key => {
+    if (sortable && drag) moveRow(drag.payload.row, drag.payload.id, draft.indexOf(key));
+  });
   const canUndo = !!previous && !dirty && !readOnly;
   return <div className="settings-workbench">
     <section className="settings-card" aria-label="判讀順序">
       <header className="settings-card-head"><div><h2>判讀順序</h2><p>每次先用第一個模型；判讀不成功才會依序嘗試備用模型。</p></div>
         {!readOnly && <ModelPicker models={models} order={draft} disabled={locked || !catalogReady} onAdd={id => edit(order => order.includes(id) ? order : [...order, id])} />}
       </header>
-      <ol className="settings-order" aria-label="主要與備援模型">{draft.map((id, i) => {
+      <ol ref={list} className="settings-order" aria-label="主要與備援模型" data-pointer-zone>{draft.map((id, i) => {
         const m = modelMap.get(id), label = m?.label ?? id, rank = i === 0 ? '優先使用' : `備用 ${i}`;
-        const sortable = !locked && draft.length > 1;
-        return <li key={id} className="select-row" data-model-id={id} data-sortable={sortable || undefined} data-row-selected={i === 0 || undefined}
-          data-drop={over === id && drag.current && drag.current.id !== id ? (draft.indexOf(drag.current.id) > i ? 'before' : 'after') : undefined}
+        const source = dragFrom === i, destination = sortable && dragFrom !== -1 && !source;
+        const modelName = <span className="settings-model-name">
+          <span className="settings-model-title"><b>{label}</b>{m && <Price model={m} />}</span>{m && <small>{m.api}</small>}
+          {i > 0 && m?.is_free === false && <small className="settings-billing">如果用到這個模型，供應商會計費</small>}
+        </span>;
+        return <li key={id} className="select-row" data-pointer-source={sortable || undefined} data-row-selected={i === 0 || undefined}
+          data-pointer-drop={destination ? id : undefined} data-dragging={source || undefined}
           tabIndex={sortable ? 0 : -1} aria-label={`${rank}：${label}`} aria-describedby={sortable ? help : undefined}
           onKeyDown={e => {
             if (!sortable || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
             e.preventDefault();
             const to = i + (e.key === 'ArrowUp' ? -1 : 1);
             if (to >= 0 && to < draft.length) moveRow(e.currentTarget, id, to);
-          }} onPointerDown={e => {
-            if (!sortable || !e.isPrimary || e.button !== 0 || (e.target instanceof Element && e.target.closest('button'))) return;
-            e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.focus({ preventScroll: true });
-            drag.current = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY };
-          }} onPointerMove={e => { if (drag.current) setOver(targetRow(e)); }}
-          onPointerUp={e => {
-            const to = targetRow(e);
-            if (to && drag.current?.id === id) edit(order => moveModel(order, id, order.indexOf(to)));
-            endDrag();
-          }} onLostPointerCapture={endDrag}>
+          }} onPointerDown={sortable ? e => {
+            if (e.target instanceof Element && e.target.closest('button')) return;
+            const row = e.currentTarget;
+            start(e, () => ({
+              payload: { id, row },
+              preview: <div className="settings-drag-row">
+                <GripVertical aria-hidden="true" size={16} className="settings-grip" />
+                <span className="settings-position">{rank}</span>{modelName}
+              </div>,
+            }));
+          } : undefined}>
           {!readOnly && <GripVertical aria-hidden="true" size={16} className="settings-grip" />}
-          <span className="settings-position">{rank}</span><span className="settings-model-name">
-            <span className="settings-model-title"><b>{label}</b>{m && <Price model={m} />}</span>{m && <small>{m.api}</small>}
-            {i > 0 && m?.is_free === false && <small className="settings-billing">如果用到這個模型，供應商會計費</small>}</span>
+          <span className="settings-position">{rank}</span>{modelName}
           {!readOnly && <div className="settings-row-actions">
             <Button className="quiet settings-row-action" disabled={!sortable || i === 0}
               title="往上移" aria-label={`向上移動 ${label}`} onClick={event => moveRow(event.currentTarget.closest('li'), id, i - 1)}>
@@ -122,6 +124,9 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
                 edit(order => order.length > 1 ? order.filter(key => key !== id) : order);
               }}><X size={16} aria-hidden="true" /></Button>
           </div>}
+          {destination && <span className="settings-drop-slot" data-side={dragFrom > i ? 'before' : 'after'} aria-hidden="true">
+            <span className="settings-drop-rank" data-pointer-feedback>放到第 {i + 1} 位</span>
+          </span>}
         </li>;
       })}</ol>
       {!readOnly && <p className="settings-help" id={help}>可拖曳、點箭頭，或用 Tab 選到一列後按 ↑／↓。</p>}
@@ -154,6 +159,7 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
         </>}
       </section>
     </aside>
+    <PointerDragOverlay drag={drag} ghost={ghost} />
     <UndoBar notice={notice?.tone === 'error' ? null : notice} canUndo={canUndo} canJudge={false} undoing={!!busy}
       onUndo={() => void act('undo')} onDismiss={() => setNotice(null)} />
   </div>;

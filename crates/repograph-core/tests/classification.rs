@@ -399,3 +399,66 @@ fn old_catalog_is_refused_before_decoding_entries_and_catalog_keys_are_sorted() 
     let rev = store.read().unwrap().0;
     assert_eq!(store.update(None, |_| Ok(())).unwrap().0, rev);
 }
+
+#[test]
+fn second_opinion_preserves_evidence_checks_content_and_version_and_undoes_the_batch() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    let paths = ["agree.png", "differ.png", "low.png", "changed.png", "revised.png"];
+    put(r, "repograph.toml", CFG);
+    for path in paths { put(r, path, "original"); }
+    let i = index(r);
+    let store = CatalogStore::new(r, &i.repo.settings.config.scan, None).unwrap().with_history(
+        std::sync::Arc::new(repograph_core::catalog::UndoHistory::new(r, None).unwrap()));
+    let hash = sha256("original");
+    let proposals = paths.map(|path| json!({"path":path,"sha256":hash,"category":"art",
+        "tags":["flat"],"reason":"first reason","confidence":0.71}));
+    let submission = serde_json::from_value(json!({"items":proposals})).unwrap();
+    let first = suggestions::submit_batch(&store, None, &i.repo, &submission, "first author").unwrap();
+    let before = fs::read(&store.path).unwrap();
+    let snapshot = store.read().unwrap().1;
+    put(r, "changed.png", "replacement");
+    let rows = paths.map(|path| {
+        let at = &snapshot.assets[path].suggestion.as_ref().unwrap().at;
+        serde_json::from_value(json!({"path":path, "sha256":hash, "suggested":"art",
+            "suggestion_at":if path == "revised.png" { "different version" } else { at },
+            "category":if path == "differ.png" { "artist" } else { "art" },
+            "reason":"second reason","provider":"local","model":"second","judged_at":"2026-12-05T11:09:12Z",
+            "confidence":if path == "low.png" { 0.4 } else { 0.8 }})).unwrap()
+    });
+    let result = suggestions::judge_batch(&store, &first.revision, &i.repo, &rows, 0.8).unwrap();
+    assert_eq!(result.report.written, 3);
+    assert_eq!(result.report.requeued, ["changed.png"]);
+    assert_eq!(result.report.rejected.len(), 1);
+    let mut c = store.read().unwrap().1;
+    let h = HygieneView::default();
+    let detail = |idx: &Index, catalog: &CatalogFile, path| serde_json::to_value(
+        assets::detail(idx, &h, catalog, path, None).unwrap()).unwrap();
+    let agree = detail(&i, &c, "agree.png");
+    assert_eq!(agree["category"], "art");
+    assert_eq!(agree["tags"], json!(["flat"]));
+    assert!(agree["suggestion"].is_null());
+    assert_eq!(agree["meta"]["second_opinion"]["accepted_first"], serde_json::to_value(&snapshot.assets["agree.png"].suggestion).unwrap());
+    let differ = detail(&i, &c, "differ.png");
+    assert_eq!(differ["suggestion"], serde_json::to_value(&snapshot.assets["differ.png"].suggestion).unwrap());
+    assert_eq!(differ["meta"]["second_opinion"]["model"], "second");
+    assert_eq!(differ["meta"]["second_opinion"]["confidence"], 0.8);
+    assert_eq!(differ["disagreement"], true);
+    let list = assets::page(&i, &h, &c, &AssetQuery { suggested:true, ..Default::default() }).unwrap();
+    assert!(!list.items.iter().any(|r| r.path == "agree.png"));
+    let row = serde_json::to_value(list.items.iter().find(|r| r.path == "differ.png").unwrap()).unwrap();
+    assert_eq!(row["disagreement"], true);
+    assert!(row.get("second_opinion").is_none() && row.get("meta").is_none());
+    let low = detail(&i, &c, "low.png");
+    assert!(low["suggestion"].is_object());
+    assert_eq!(low["disagreement"], false);
+    assert_eq!(low["meta"]["second_opinion"]["confidence"], 0.4);
+    c.assets.get_mut("differ.png").unwrap().suggestion.as_mut().unwrap().at = "new version".into();
+    let revised = detail(&i, &c, "differ.png");
+    assert!(revised["suggestion"].is_object() && revised["meta"].get("second_opinion").is_none());
+    assert_eq!(revised["disagreement"], false);
+    put(r, "agree.png", "replaced after acceptance");
+    assert!(detail(&index(r), &c, "agree.png")["meta"].get("second_opinion").is_none());
+    store.undo(|_| Ok(())).unwrap();
+    assert_eq!(fs::read(&store.path).unwrap(), before);
+}

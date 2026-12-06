@@ -112,6 +112,16 @@ impl<'a> Row<'a> {
         !self.used && self.indirect == matches!(class, OrphanClass::Indirect)
     }
 
+    fn second_opinion(&self, i: &Index) -> Option<&'a SecondOpinion> {
+        let meta = self.meta?;
+        let second = meta.second_opinion.as_ref()?;
+        let first = match &meta.suggestion {
+            Some(_) => self.classification.suggestion?,
+            None => second.accepted_first.as_ref()?,
+        };
+        (first.at == second.suggestion_at && first.sha256 == Some(second.sha256)
+            && i.repo.hash(self.file) == Some(second.sha256)).then_some(second)
+    }
     fn item(&self, i: &Index, set: Option<SetRef<'a>>) -> AssetItem<'a> {
         let f = self.file;
         AssetItem {
@@ -126,6 +136,8 @@ impl<'a> Row<'a> {
             height: f.height,
             status: self.status,
             content_changed: self.meta.is_some_and(|m| m.status.as_str() != self.status),
+            disagreement: self.classification.suggestion.is_some_and(|s|
+                self.second_opinion(i).is_some_and(|o| s.category.as_ref() != Some(&o.category))),
             classification: self.classification,
             fields: self.meta.map_or_else(
                 || {
@@ -391,7 +403,13 @@ pub fn detail<'a>(
         .collect();
     Ok(AssetDetail {
         item: r.item(i, reference),
-        meta: r.meta.map(|m| m.visible(r.classification.suggestion)),
+        meta: r.meta.map(|m| {
+            let mut visible = m.visible(r.classification.suggestion);
+            if m.second_opinion.is_some() && r.second_opinion(i).is_none() {
+                visible.to_mut().second_opinion = None;
+            }
+            visible
+        }),
         refs: i.refs.query(&i.repo, path).inbound,
         duplicates,
         git_last: last,

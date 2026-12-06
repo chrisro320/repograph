@@ -16,6 +16,67 @@ const blue = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQV
 const runner = fileURLToPath(new URL('judge.mjs', import.meta.url));
 const isolated = home => ({ ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, 'data'), XDG_CACHE_HOME: join(home, 'cache') });
 
+test('blind second judgements keep the original proposal and make agreement reviewable outside the queue', async t => {
+  const tmp = mkdtempSync(join(tmpdir(), 'repograph-second-'));
+  const repo = join(tmp, 'repo');
+  mkdirSync(repo);
+  const config = join(repo, 'repograph.toml');
+  writeFileSync(config, "[taxonomy]\nassets=[{id='art',label='美術'},{id='ref',label='參考'}]\n");
+  const catalog = join(tmp, 'catalog.json'), results = join(tmp, 'results.jsonl'), settings = join(tmp, 'settings.json');
+  const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
+  const env = { ...isolated(tmp), REPOGRAPH_BIN: bin };
+  const sha256 = createHash('sha256').update(red).digest('hex');
+  const paths = ['a.png', 'b.png'];
+  for (const path of paths) writeFileSync(join(repo, path), red);
+  const proposals = paths.map(path => ({ path, sha256, category: 'art', confidence: 0.74, reason: 'original-only' }));
+  const submit = spawnSync(bin, ['classify', 'submit', '--catalog', catalog, '--by', 'first-only', repo],
+    { input: JSON.stringify({ items: proposals }), encoding: 'utf8', env });
+  assert.equal(submit.status, 0, submit.stderr);
+  const original = JSON.parse(readFileSync(catalog));
+  const items = paths.map(path => ({ path, name: path, ext: 'png', suggestion: original.assets[path].suggestion,
+    mtime: new Date(Math.floor(statSync(join(repo, path)).mtimeMs)).toISOString() }));
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    const send = data => res.end(JSON.stringify(data));
+    if (req.url.startsWith('/api/assets?')) return send({ items, total: items.length });
+    if (req.url === '/api/taxonomy') return send({ assets: ['art', 'ref'].map(id => ({ id, label: id, children: [] })) });
+    if (req.method === 'GET') { res.setHeader('Content-Type', 'image/png'); return res.end(red); }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const payload = JSON.parse(Buffer.concat(chunks));
+    requests.push(payload);
+    const older = payload.state[1].includes('b.png');
+    const answer = choice => ({ type: 'choice', choice, confidence: 0.91, probabilities: { [choice]: 1 } });
+    send({ model: 'vision-test', answers: { category: answer(older ? 'art' : 'ref'), ...(!older && { basis: answer('reference') }) } });
+  });
+  t.after(() => { server.close(); rmSync(tmp, { recursive: true, force: true }); });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  writeFileSync(join(tmp, 'key'), 'sk-or-test');
+  writeFileSync(settings, JSON.stringify({ providers: [{ api: 'openrouter', model: 'vision:free', key_file: 'key', base }] }));
+  const start = Date.now();
+  const run = await runNode([runner, 'run', '--settings', settings, '--server', base, '--out', results], env);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(requests.length, 2);
+  for (const { state, questions } of requests) {
+    assert.doesNotMatch(JSON.stringify(state), /original-only|first-only|suggestion/);
+    assert.ok(questions.category && questions.basis);
+  }
+  const result = await runNode([runner, 'apply', '--repo', repo, '--catalog', catalog, '--config', config, '--results', results, '--yes'], env);
+  assert.equal(result.status, 0, result.stderr);
+  const { assets } = JSON.parse(readFileSync(catalog));
+  const second = assets['a.png'].second_opinion;
+  assert.deepEqual(assets['a.png'].suggestion, original.assets['a.png'].suggestion);
+  assert.equal(second.category, 'ref');
+  assert.equal(second.model, 'vision-test');
+  assert.equal(second.reason, requests[0].questions.basis.criteria.reference);
+  assert.ok(Date.parse(second.judged_at) >= start && Date.parse(second.judged_at) <= Date.now());
+  assert.equal(assets['b.png'].second_opinion.reason, null);
+  assert.deepEqual(assets['b.png'].second_opinion.accepted_first, original.assets['b.png'].suggestion);
+  assert.equal(assets['b.png'].suggestion, null);
+  assert.equal(assets['b.png'].category, 'art');
+});
+
 test('a gallery judgment is not attached to a replaced image; the next suggestion still lands', { timeout: 15_000 }, async t => {
   const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
   accessSync(bin, constants.X_OK);
@@ -188,9 +249,10 @@ test('offline review does not restamp a legacy or stale judgment with the latest
   const rows = ['legacy.png', 'stale.png', 'current.png'].map(path => {
     const file = join(tmp, path);
     writeFileSync(file, red);
-    assets[path] = { suggestion: { category: 'old', sha256 } };
+    const at = '2026-01-02T15:00:00Z';
+    assets[path] = { suggestion: { category: 'old', sha256, at } };
     const mtime = new Date(Math.floor(statSync(file).mtimeMs)).toISOString();
-    const row = { path, mtime, suggested: 'old', choice: 'art', confidence: 1, status: 'ok' };
+    const row = { path, mtime, suggestion_at: at, provider: 'openrouter', model: 'test', suggested: 'old', choice: 'art', confidence: 1, status: 'ok' };
     if (path !== 'legacy.png') row.sha256 = path === 'stale.png' ? createHash('sha256').update(blue).digest('hex') : sha256;
     return JSON.stringify(row);
   });
@@ -200,7 +262,7 @@ test('offline review does not restamp a legacy or stale judgment with the latest
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stderr, /legacy\.png.*缺少工單的 sha256/);
   assert.match(run.stderr, /stale\.png.*內容已變更/);
-  assert.match(run.stdout, /重送人工審閱 1 筆、維持原樣 2 筆/, run.stderr);
+  assert.match(run.stdout, /保留兩方意見 1 筆、維持原樣 2 筆/, run.stderr);
 });
 
 function runNode(args, env) {
@@ -276,7 +338,7 @@ test('run-candidates inspects all 5 images of a small subject folder, splits sub
       { api: 'openai', model: 'gpt-6-luna', key_file: 'paid.env', base: `http://127.0.0.1:${model.address().port}` },
     ],
   }));
-  app = spawn(bin, ['serve', repo, '--catalog', catalog, '--no-open', '--port', '0'], {
+  app = spawn(bin, ['serve', repo, '--catalog', catalog, '--read-only', '--no-open', '--port', '0'], {
     env: isolated(tmp), stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });
@@ -368,7 +430,7 @@ test('run-candidates free-only mode reports retryable failure without falling ba
       { api: 'openai', model: 'gpt-6-luna', key_file: 'paid.env', base: `http://127.0.0.1:${model.address().port}` },
     ],
   }));
-  app = spawn(bin, ['serve', repo, '--catalog', catalog, '--no-open', '--port', '0'], {
+  app = spawn(bin, ['serve', repo, '--catalog', catalog, '--read-only', '--no-open', '--port', '0'], {
     env: isolated(tmp), stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });
@@ -446,7 +508,7 @@ test('run-candidates verifies server repo_root and config, works without asset t
       { api: 'openrouter', model: 'perplexity/pplx-decider-v1.3:free', key_file: 'free.env', base: `http://127.0.0.1:${model.address().port}` },
     ],
   }));
-  app = spawn(bin, ['serve', repo, '--catalog', catalog, '--no-open', '--port', '0'], {
+  app = spawn(bin, ['serve', repo, '--catalog', catalog, '--read-only', '--no-open', '--port', '0'], {
     env: isolated(tmp), stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });

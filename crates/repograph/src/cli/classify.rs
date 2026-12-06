@@ -38,6 +38,14 @@ pub(super) enum Action {
         #[arg(long)]
         by: String,
     },
+    Judge {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long, default_value_t = 0.8)]
+        threshold: f64,
+        #[arg(long)]
+        expected: String,
+    },
     Accept {
         #[arg(value_name = "[PATH] [FILES]...")]
         args: Vec<String>,
@@ -65,6 +73,7 @@ pub(super) fn run(
     let path = match &action {
         Action::Pending { path, .. }
         | Action::Submit { path, .. }
+        | Action::Judge { path, .. }
         | Action::Status { path, .. } => path.as_path(),
         Action::Accept { args, .. } => {
             if let Some(r) = args.first().filter(|p| Path::new(p).is_dir()) {
@@ -90,6 +99,13 @@ pub(super) fn run(
             };
             super::json(out, &result)?;
             return Ok(code);
+        }
+        Action::Judge { threshold, expected, .. } => {
+            let rows: Vec<_> = serde_json::from_reader(io::stdin().lock())?;
+            let repo = Repo::scan(root, settings)?;
+            let result = suggestions::judge_batch(&store, &expected, &repo, &rows, threshold)?;
+            super::json(out, &result)?;
+            return Ok(if result.report.written == 0 { ExitCode::from(2) } else { ExitCode::SUCCESS });
         }
         Action::Accept {
             args,

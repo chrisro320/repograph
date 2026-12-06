@@ -75,6 +75,7 @@ pub struct AssetItem<'a> {
     pub height: Option<usize>,
     pub status: &'static str,
     pub content_changed: bool,
+    pub disagreement: bool,
     #[serde(flatten)]
     pub classification: Classification<'a>,
     pub fields: &'a Fields,

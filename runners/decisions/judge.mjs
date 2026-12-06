@@ -11,6 +11,14 @@ import { DEFAULT_OPENAI, DEFAULT_SETTINGS, ToolError, apiKey, httpUrl, loadSetti
 import { imageUrl, toolCommand } from './tool.mjs';
 
 const QUESTION = '依素材用途與主體選擇一個最合適的類別。';
+const BASES = [
+  { value: 'subject', description: '畫面以單一主體為中心，按它的身分歸類。' },
+  { value: 'use', description: '圖中呈現的遊戲用途比外形更能區分類別。' },
+  { value: 'reference', description: '畫面用來比對造型或製作細節，不是遊戲中直接使用的圖。' },
+  { value: 'scene', description: '多個主體一起呈現情節，應看整張圖的用途。' },
+  { value: 'context', description: '縮圖中的細節與檔名或位置提供的線索相符。' },
+  { value: 'insufficient', description: '看不出足以區分類別的特徵。' },
+];
 const SET_ROLES = ['concept', 'render', 'screenshot', 'wireframe', 'image', 'texture', 'reference'];
 const SUBJECT_CHOICES = [
   { value: 'yes', description: '都是同一個遊戲內主體的不同視角、版本或衍生檔' },
@@ -37,6 +45,7 @@ const HELP = `用法：
     [--guide FILE] [--free-only | --allow-paid]
   node judge.mjs rehome --image FILE
   node judge.mjs apply --results FILE --repo DIR --config FILE --catalog FILE [--threshold 0.8] [--yes]
+  node recover.mjs --catalog FILE --repo DIR [--dry-run | --out NEW_FILE]
   node judge.mjs apply-sets --results FILE --repo DIR --config FILE --catalog FILE [--threshold 0.8] [--yes]
   node judge.mjs apply-candidates --results FILE --repo DIR --catalog FILE [--config FILE] [--threshold 0.8] [--yes]`;
 
@@ -330,10 +339,11 @@ async function decide(provider, context, evidence, images) {
     }
     if (questions.some(({ name }) => answerFor(name)?.type === 'refusal')) return { ...report, status: 'refusal' };
     if (!report.model) throw new RequestError('Decisions 未回傳有效的模型名稱');
-    const byName = new Map(questions.map(item => [item.name, parseChoice(answerFor(item.name), item, router)]));
+    const answered = questions.filter(q => q.name !== 'basis' || answerFor(q.name) != null);
+    const byName = new Map(answered.map(item => [item.name, parseChoice(answerFor(item.name), item, router)]));
     const category = byName.get('category') ?? { choice: null, confidence: null, probabilities: [] };
     const details = Object.fromEntries(
-      questions
+      answered
         .filter(({ name }) => name !== 'category')
         .map(({ name }) => {
           const { choice, confidence } = byName.get(name);
@@ -431,7 +441,10 @@ async function classify(asset, context) {
     return failedRead(record, error, context.signal);
   }
   const evidence = `素材：${JSON.stringify({ path: asset.path, name: asset.name })}`;
-  return askProviders(record, evidence, [image], context);
+  const result = await askProviders(record, evidence, [image], context);
+  if (result.status !== 'ok') return result;
+  const { basis, ...rest } = result;
+  return { ...rest, judgement_reason: basis ? BASES.find(b => b.value === basis.choice).description : null, judged_at: new Date().toISOString() };
 }
 
 function setPreviewItems(detail) {
@@ -478,9 +491,9 @@ async function classifySet(summary, context) {
 
 function planAction(row, threshold) {
   if (row.status !== 'ok' || typeof row.choice !== 'string' || !row.choice || row.choice === UNCLEAR
-    || !probability(row.confidence) || row.confidence < threshold
+    || !probability(row.confidence)
     || (row.suggested !== null && typeof row.suggested !== 'string')) return 'keep';
-  return row.choice === row.suggested ? 'accept' : 'submit';
+  return row.choice === row.suggested && row.confidence >= threshold ? 'accept' : 'submit';
 }
 
 function planSetAction(row, threshold) {
@@ -504,6 +517,7 @@ async function decisionContext(settings, server, signal, guide, mode = false, { 
   if (mode !== 'candidates' || hasCategories) {
     questions.push(question('category', QUESTION, choiceList(assetTaxonomy)));
   }
+  if (!sets) questions.push(question('basis', '選一句最能說明你為何選這個類別的理由。', BASES));
   if (sets) {
     questions.push(question(
       'same_subject',
@@ -544,6 +558,7 @@ async function run(opts, sets = false) {
       if (sets) return previous.get(item.id)?.updated_at !== item.updated_at;
       const saved = previous.get(item.path);
       return saved?.mtime !== item.mtime || saved.sha256 !== item.suggestion.sha256
+        || saved.suggestion_at !== item.suggestion.at
         || (saved.skip_reason === 'set_proposed' && item.set?.state !== 'proposed');
     });
     count = assets.length;
@@ -599,11 +614,12 @@ async function checkCurrent(row, catalog, repo) {
   if (row.path.split('/').some(segment => !segment || segment === '.' || segment === '..')
     || row.path.includes('\\') || row.path.includes('\0')) return '路徑不是清冊使用的相對路徑';
   const current = catalog.assets?.[row.path]?.suggestion;
-  if (!current || current.category !== row.suggested || (row.suggestion_at && current.at !== row.suggestion_at)) {
+  if (!current || current.category !== row.suggested || !row.suggestion_at || current.at !== row.suggestion_at) {
     return '待確認建議已變更或不存在';
   }
   if (!row.sha256) return '複核結果缺少工單的 sha256，請重新判讀';
   if (row.sha256 !== current.sha256) return '待確認建議所依據的內容已變更';
+  if (!row.provider || !modelName(row.model)) return '沒有留下供應商或模型，不能補猜';
   try {
     const path = join(repo, row.path);
     const file = statSync(path);
@@ -640,86 +656,57 @@ async function apply(opts) {
   const rows = readResults(readFileSync(opts.results, 'utf8'));
   const repo = resolve(opts.repo);
   const catalogPath = resolve(opts.catalog);
-  const catalog = JSON.parse(readFileSync(catalogPath, 'utf8'));
+  const original = readFileSync(catalogPath);
+  const catalog = JSON.parse(original);
   if (![2, 3].includes(catalog.version) || !catalog.assets) throw new Error('清冊不是支援的 v2／v3 格式');
   const plan = { accept: [], submit: [], keep: [] };
   for (const row of rows.values()) {
     const proposed = planAction(row, opts.threshold);
-    const reason = proposed === 'keep' ? '未達門檻、無法判斷或未成功判斷' : await checkCurrent(row, catalog, repo);
+    const reason = proposed === 'keep' ? '無法判斷或未成功判斷' : await checkCurrent(row, catalog, repo);
     if (proposed !== 'keep' && reason) console.error(`略過 ${JSON.stringify(row.path)}：${reason}`);
     const action = reason ? 'keep' : proposed;
     plan[action].push({ ...row, action, outcome: reason ? 'unchanged' : 'not_run', ...(reason && { reason }) });
   }
-  const submissions = new Map();
-  for (const row of plan.submit) {
-    const by = submitter(row);
-    row.by = by;
-    if (!submissions.has(by)) submissions.set(by, []);
-    submissions.get(by).push(row);
-  }
-  console.log(`${opts.yes ? '套用計畫' : '預覽（不寫入）'}：接受 ${plan.accept.length} 筆、重送人工審閱 ${plan.submit.length} 筆、維持原樣 ${plan.keep.length} 筆`);
+  console.log(`${opts.yes ? '套用計畫' : '預覽（不寫入）'}：接受 ${plan.accept.length} 筆、保留兩方意見 ${plan.submit.length} 筆、維持原樣 ${plan.keep.length} 筆`);
   for (const row of plan.accept) console.log(`接受 ${JSON.stringify(row.path)} → ${row.choice}`);
-  for (const row of plan.submit) console.log(`標記意見不同 ${JSON.stringify(row.path)}：原建議 ${row.suggested ?? '未分類'}；決策模型 ${row.choice}`);
+  for (const row of plan.submit) console.log(`留待確認 ${JSON.stringify(row.path)}：原建議 ${row.suggested ?? '未分類'}；複核 ${row.choice}`);
   if (!opts.yes) return;
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backup = `${catalogPath}.before-judge-${stamp}.json`;
   const audit = join(dirname(catalogPath), `judge-applied-${stamp}.jsonl`);
-  copyFileSync(catalogPath, backup, constants.COPYFILE_EXCL);
+  const expected = createHash('sha256').update(original).digest('hex').slice(0, 16);
+  const backupFd = openSync(backup, 'wx', 0o600);
+  try { appendFileSync(backupFd, original); } finally { closeSync(backupFd); }
   console.log(`清冊備份：${backup}`);
   const fd = openSync(audit, 'wx');
   const flags = ['--config', resolve(opts.config), '--catalog', catalogPath];
   let failed = false;
-  function writeGroup(rows, label, command) {
-    if (!rows.length) return;
-    try {
-      const errors = command();
-      for (const row of rows) {
-        const reason = errors.get(row.path);
-        row.outcome = reason ? 'not_applied' : label;
-        if (reason) {
-          row.reason = reason;
-          failed = true;
-        }
-      }
-    } catch (error) {
-      for (const row of rows) {
-        row.outcome = 'error';
-        row.reason = error.message;
-      }
-      throw error;
-    }
-  }
+  const applying = [...plan.accept, ...plan.submit];
   try {
-    writeGroup(plan.accept, 'accepted', () => {
-      const { item } = cli(['classify', 'accept', ...flags, '--scope', 'assets', '--', repo, ...plan.accept.map(row => row.path)]);
-      const accepted = new Set(item.accepted);
-      const skipped = new Map(item.skipped.map(({ path, reason }) => [path, reason]));
-      return new Map(plan.accept.filter(row => !accepted.has(row.path)).map(row => [row.path, skipped.get(row.path) ?? 'CLI 未回報已接受']));
-    });
-    for (const [by, rows] of submissions) writeGroup(rows, 'submitted', () => {
-      const items = rows.map(row => {
-        const current = catalog.assets[row.path].suggestion;
-        const opinion = `決策模型認為是 ${row.choice}（信心 ${row.confidence}）`;
-        return {
-          path: row.path, sha256: row.sha256, category: current.category ?? row.choice, confidence: 0.5,
-          reason: current.category ? `兩個模型意見不同，保留原建議；${opinion}。原理由：${current.reason ?? ''}` : `原建議未給類別；${opinion}`,
-          tags: current.tags, needs_vision: current.needs_vision,
-        };
-      });
-      const result = cli(['classify', 'submit', ...flags, '--by', by, '--', repo], JSON.stringify({ items }), [0, 2]);
-      const rejected = new Map(result.rejected.map(({ path, error }) => [path, error]));
-      for (const path of result.requeued) rejected.set(path, '素材內容已變更，請重新判讀');
-      if (result.written !== items.length - rejected.size) throw new Error('重送筆數與 CLI 回報不符');
-      return rejected;
-    });
+    if (applying.length) {
+      const input = applying.map(({ path, sha256, suggestion_at, suggested, choice: category, provider, model, confidence, judgement_reason, judged_at }) =>
+        ({ path, sha256, suggestion_at, suggested, category, provider, model, confidence, reason: judgement_reason ?? null, judged_at: judged_at ?? null }));
+      const result = cli(['classify', 'judge', ...flags, '--expected', expected, '--threshold', String(opts.threshold), '--', repo], JSON.stringify(input), [0, 2]);
+      const errors = new Map(result.rejected.map(({ path, error }) => [path, error]));
+      for (const path of result.requeued) errors.set(path, '素材內容已變更，請重新判讀');
+      if (result.written !== applying.length - errors.size) throw new Error('寫入筆數與清冊回報不符');
+      for (const row of applying) {
+        const error = errors.get(row.path);
+        row.outcome = error ? 'not_applied' : row.action === 'accept' ? 'accepted' : 'recorded';
+        if (error) { row.reason = error; failed = true; }
+      }
+    }
+  } catch (error) {
+    for (const row of applying) { row.outcome = 'error'; row.reason = error.message; }
+    throw error;
   } finally {
     try {
       const actions = [...plan.accept, ...plan.submit, ...plan.keep];
       appendFileSync(fd, `${actions.map(row => JSON.stringify(row)).join('\n')}\n`);
       const accepted = plan.accept.filter(row => row.outcome === 'accepted').length;
-      const submitted = plan.submit.filter(row => row.outcome === 'submitted').length;
-      console.log(`實際結果：接受 ${accepted} 筆、重送 ${submitted} 筆、未套用 ${actions.length - accepted - submitted} 筆。`);
+      const recorded = plan.submit.filter(row => row.outcome === 'recorded').length;
+      console.log(`實際結果：接受 ${accepted} 筆、保留兩方意見 ${recorded} 筆、未套用 ${actions.length - accepted - recorded} 筆。`);
       console.log(`套用紀錄：${audit}`);
     } finally {
       closeSync(fd);

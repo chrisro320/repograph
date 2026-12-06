@@ -46,13 +46,13 @@ function evidence(text, images, questions) {
   for (const url of images) verifyImage(url);
   const category = questions.get('category');
   assert.ok(category);
-  if (questions.size === 1) {
+  if (questions.has('basis')) {
     assert.equal(images.length, 1);
     assert.ok(text.startsWith('素材：'));
     const { path, name } = JSON.parse(text.slice('素材：'.length));
     assert.equal(text, `素材：${JSON.stringify({ path, name })}`);
     assert.equal(path.split('/').at(-1), name);
-    return { path, category };
+    return { path, category, basis: questions.get('basis') };
   }
   assert.equal(questions.size, 2);
   const subject = questions.get('same_subject');
@@ -139,7 +139,7 @@ createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const payload = JSON.parse(Buffer.concat(chunks).toString());
-    const { common, path, category, subject, ...members } = requestParts(payload, router);
+    const { common, path, category, subject, basis, ...members } = requestParts(payload, router);
     assert.match(common, subject ? /^你要獨立判斷一組素材的主類別/ : /^你要獨立判斷單一素材的主類別/);
     assert.equal(category.size, 47);
     assert.match(category.get(BUILD_COMMAND), /^建築 › 功能建築 › 基地指揮與領地 — /);
@@ -164,12 +164,13 @@ createServer(async (request, response) => {
     const subjectChoice = scenario.subject ?? 'yes';
     const subjectAnswer = subject && mockAnswer('choice', 'same_subject', subjectChoice, scenario.subjectConfidence ?? 0.93,
       { yes: subjectChoice === 'yes' ? 0.8 : 0.2, no: subjectChoice === 'no' ? 0.8 : 0.2 }, router);
+    const basisAnswer = basis && mockAnswer('choice', 'basis', 'subject', 0.9, { subject: 1 }, router);
     if (router) {
-      const answers = { category: answer, ...(subjectAnswer && { same_subject: subjectAnswer }) };
+      const answers = { category: answer, ...(subjectAnswer && { same_subject: subjectAnswer }), ...(basisAnswer && { basis: basisAnswer }) };
       json(response, 200, { model: ROUTER_MODEL, provider: 'Perplexity', answers,
         usage: { input_tokens: 2396, output_tokens: 1, cost: 0 } });
     } else {
-      const answers = subjectAnswer ? [subjectAnswer, answer] : [answer];
+      const answers = [answer, subjectAnswer ?? basisAnswer];
       json(response, 200, { model: OPENAI_MODEL, answers, usage: {
         input_tokens: 2000, input_tokens_details: { cached_tokens: 1024, cache_write_tokens: 0 },
         output_tokens: 0, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 2000,

@@ -41,6 +41,14 @@ for (const records of [entries, docEntries]) {
     if (m.suggestion) m.suggestion.sha256 = hash;
   }
 }
+for (const [path, category, reason] of [
+  ['art-lab/buildings-v1/previews/barracks-d1.jpg', 'reference', '正面與側面並列，是用來比對建模比例的圖。'],
+  ['docs/art/review-batch/key-art/candidate-B-lone-fire.jpg', 'illustration/story', '畫面以夜裡的火光交代劇情，重點不是標題構圖。'],
+]) {
+  const m = entries.get(path);
+  if (m?.suggestion?.sha256) m.second_opinion = { sha256: m.suggestion.sha256, suggestion_at: m.suggestion.at,
+    category, reason, provider: 'openrouter', model: 'sample-visual-review', confidence: 0.86, judged_at: '2026-12-02T09:42:07Z' };
+}
 
 export function trackMember(path: string, clear: boolean, now: string) {
   const current = entries.get(path);

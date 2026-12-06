@@ -126,6 +126,7 @@ fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str
     let (slot, stamp) = match scope {
         Scope::Assets => {
             let m = c.assets.entry(path.into_owned()).or_default();
+            m.second_opinion = None;
             m.sha256 = hash;
             (&mut m.suggestion, &mut m.updated_at)
         }
@@ -176,6 +177,55 @@ pub fn submit(
         changed: out.written > 0,
         item: out,
     })
+}
+#[derive(Deserialize)]
+pub struct Judgement {
+    path: String,
+    suggested: Option<String>,
+    #[serde(flatten)]
+    opinion: SecondOpinion,
+}
+
+pub fn judge_batch(store: &super::CatalogStore, expected: &str, repo: &Repo, rows: &[Judgement], threshold: f64) -> Result<SubmitResult> {
+    ensure!((0.0..=1.0).contains(&threshold), "invalid threshold");
+    let now = timestamp(SystemTime::now());
+    let (revision, report) = store.patch(Some(expected), |c| {
+        let mut report = Submitted::default();
+        for row in rows {
+            let o = &row.opinion;
+            let mut apply = || -> Result<()> {
+                let path = normalize(&row.path)?;
+                let m = c.assets.get_mut(path.as_ref()).context("no pending asset suggestion")?;
+                let first = m.suggestion.as_ref().context("no pending asset suggestion")?;
+                ensure!(first.at == o.suggestion_at && first.category == row.suggested, "original suggestion has changed");
+                ensure!(first.sha256 == Some(o.sha256) && repo.live_hash(&path)? == o.sha256,
+                    DomainError::SourceChanged(path.into_owned()));
+                ensure!(o.accepted_first.is_none() && (0.0..=1.0).contains(&o.confidence)
+                    && !o.model.trim().is_empty() && !o.provider.trim().is_empty()
+                    && o.reason.as_ref().is_none_or(|s| !s.trim().is_empty() && !s.contains(['\n', '\r']) && s.len() <= 4096)
+                    && o.judged_at.as_ref().is_none_or(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok()), "invalid second opinion");
+                repo.settings.config.taxonomy.check_category(Scope::Assets, Some(&o.category))?;
+                let mut second = o.clone();
+                if first.category.as_ref() == Some(&o.category) && o.confidence >= threshold {
+                    m.category.clone_from(&first.category);
+                    m.category_source = Some(CatalogSource::Agent);
+                    if !first.tags.is_empty() { m.tags.clone_from(&first.tags); }
+                    second.accepted_first = m.suggestion.take();
+                }
+                m.sha256 = Some(o.sha256);
+                m.second_opinion = Some(second);
+                m.updated_at.clone_from(&now);
+                Ok(())
+            };
+            match apply() {
+                Ok(()) => report.written += 1,
+                Err(e) if matches!(e.downcast_ref::<DomainError>(), Some(DomainError::SourceChanged(_))) => report.requeued.push(row.path.clone()),
+                Err(e) => report.rejected.push(Rejection { path: row.path.clone(), error: e.to_string() }),
+            }
+        }
+        Ok(Edit { changed: report.written > 0, item: report })
+    })?;
+    Ok(SubmitResult { revision, report })
 }
 #[derive(Serialize)]
 pub struct Skipped {

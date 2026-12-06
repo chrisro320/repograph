@@ -65,6 +65,19 @@ pub struct Suggestion {
     pub by: String,
     pub at: String,
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SecondOpinion {
+    pub sha256: crate::scan::ContentHash,
+    pub suggestion_at: String,
+    pub category: String,
+    pub provider: String,
+    pub model: String,
+    pub confidence: f64,
+    pub reason: Option<String>,
+    pub judged_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_first: Option<Suggestion>,
+}
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Classification<'a> {
     pub category: Option<&'a str>,

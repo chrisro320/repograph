@@ -312,6 +312,18 @@ export interface Suggestion {
   sha256: string | null; // original work-order content, verified on submission; served as null if the suggestion is no longer current
 }
 
+export interface SecondOpinion {
+  sha256: string;
+  suggestion_at: string;
+  category: string;
+  reason: string | null;
+  provider: string;
+  model: string;
+  confidence: number;
+  judged_at: string | null;
+  accepted_first?: Suggestion;
+}
+
 interface FileClassification {
   category: string | null; // accepted file category, else confirmed set category, else matching rule
   category_source: CategorySource | null;
@@ -527,6 +539,7 @@ export interface AssetItem extends FileClassification {
   inbound: number; // inbound ref count incl. via_dir
   dup_group: string | null; // sha256 hex of the duplicate group once hygiene is ready
   content_changed: boolean; // stored status is approved but the content differs from status_sha256 → effective status in_review (「內容已變，待複核」)
+  disagreement?: boolean;
   has_provenance: boolean;
   protect: ProtectReason[]; // empty = may enter the cleanup basket (API.md §Cleanup)
   set: SetRef | null; // the asset set this file belongs to (proposed or confirmed)
@@ -560,6 +573,7 @@ export interface AssetMeta {
   provenance: Provenance | null;
   fields: Record<string, boolean | string>;
   suggestion: Suggestion | null;
+  second_opinion?: SecondOpinion;
   sha256: string | null; // content this record describes; finds the file again after a move
   status_sha256: string | null; // content when the status was last set
   updated_at: string;

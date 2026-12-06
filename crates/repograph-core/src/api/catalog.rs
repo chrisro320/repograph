@@ -19,6 +19,8 @@ pub struct AssetMeta {
     pub category_source: Option<CatalogSource>,
     pub fields: Fields,
     pub suggestion: Option<Suggestion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_opinion: Option<SecondOpinion>,
     pub review_note: String,
     pub tags: Vec<String>,
     pub cleanup: Option<Cleanup>,
@@ -35,6 +37,7 @@ impl Default for AssetMeta {
             category_source: None,
             fields: Fields::new(),
             suggestion: None,
+            second_opinion: None,
             review_note: String::new(),
             tags: Vec::new(),
             cleanup: None,
