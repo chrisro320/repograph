@@ -30,6 +30,7 @@ import './workbench.css';
 const grounds = { dark: '深色', light: '淺色', check: '棋盤格' } as const;
 type Ground = keyof typeof grounds;
 interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 'onUndo' | 'notice' | 'undoing' | 'writable' | 'onOpenSet' | 'onDetach'> {
+  path: string;
   revision: string | null;
   asset?: AssetDetail; original?: HTMLImageElement | null; originalSize?: boolean; pending: boolean; dirty: boolean; transitioning: boolean; fallback: ReactNode; openOrigin?: SharedMediaRole;
   onClose: () => void; step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void;
@@ -37,7 +38,7 @@ interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 
   opinionRail: (node: HTMLDivElement | null) => void;
 }
 
-export function ReviewWorkbench({ asset, revision, original, originalSize, fallback, transitioning, pending, dirty, openOrigin = 'card', navigation, onClose, step, accept, dismiss,
+export function ReviewWorkbench({ path, asset, revision, original, originalSize, fallback, transitioning, pending, dirty, openOrigin = 'card', navigation, onClose, step, accept, dismiss,
   inspector, actionRail, opinionRail, onManageAction, onOpenSet, onDetach, notice, undoing, writable, onUndo }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
   const inspectorRail = useEnteredRail(inspector), decisionRail = useEnteredRail(actionRail), opinionsRail = useEnteredRail(opinionRail);
@@ -75,6 +76,7 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   const captions = useMemo(() => memberCaptions(members), [members]);
   const roles = useMemo(() => set ? membersByRole(set.items) : [], [set]);
   const displayedPath = asset?.path;
+  const openPath = displayedPath ?? path;
   const ix = members.findIndex(item => item.path === displayedPath);
   const shownImage = asset?.kind === 'image' ? original : displayedPath;
   const upcoming = ix < 0 ? [] : [1, -1, 2, -2, 3, 4].flatMap(offset => {
@@ -112,24 +114,24 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
     stageSnapshot.current = { path: displayedPath ?? '', area: imageArea.current, visible: !showContact && !actual && !roundComplete };
   });
   useLayoutEffect(() => {
-    if (launchedOpen.current || !displayedPath || !imageArea.current || actual || showContact) return;
-    const isImage = asset?.kind === 'image';
+    if (launchedOpen.current || !openPath || !imageArea.current || actual || showContact) return;
+    const isImage = !asset || asset.kind === 'image';
     if (!isImage && !shownImage) return;
     launchedOpen.current = true;
     const launched = launchSharedOpen(
-      displayedPath,
+      openPath,
       imageArea.current,
       openOrigin,
-      isImage ? { width: asset.width, height: asset.height } : undefined,
+      isImage ? { width: asset?.width, height: asset?.height } : undefined,
     );
-    if (launched) openFlightPath.current = displayedPath;
-  }, [displayedPath, asset?.kind, asset?.width, asset?.height, shownImage, openOrigin, actual, showContact]);
+    if (launched) openFlightPath.current = openPath;
+  }, [openPath, asset?.kind, asset?.width, asset?.height, shownImage, openOrigin, actual, showContact]);
   useLayoutEffect(() => {
-    if (openFlightPath.current && displayedPath && displayedPath !== openFlightPath.current) {
+    if (openFlightPath.current && openPath && openPath !== openFlightPath.current) {
       openFlightPath.current = null;
       cancelSharedMediaFlight();
     }
-  }, [displayedPath]);
+  }, [openPath]);
   useLayoutEffect(() => {
     if (actual || showContact) {
       openFlightPath.current = null;

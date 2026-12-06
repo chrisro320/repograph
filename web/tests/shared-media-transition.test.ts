@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from '../src/shared/sharedMediaGeometry.ts';
+import { flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from '../src/shared/sharedMediaGeometry.ts';
 
 test('renderedImageRect computes exact painted bounds for contain, cover, fill and scale-down', () => {
   const box = { left: 100, top: 50, width: 300, height: 200 };
@@ -49,4 +49,13 @@ test('stageImageRect computes destination rect from intrinsic size or source fal
     { left: 198, top: 80, width: 700, height: 700 },
   );
   assert.equal(stageImageRect({ left: 0, top: 0, width: 2, height: 2 }, { width: 100, height: 100 }, 100, 100), null);
+});
+
+test('flightCanvasSize bounds bitmap buffer by larger flight rect and caps dpr at 2', () => {
+  const card = { left: 0, top: 0, width: 300, height: 200 };
+  const stage = { left: 100, top: 100, width: 1000, height: 700 };
+  assert.deepEqual(flightCanvasSize(4000, 2000, card, stage, 1), { width: 1000, height: 500 });
+  assert.deepEqual(flightCanvasSize(4000, 2000, stage, card, 1), { width: 1000, height: 500 });
+  assert.deepEqual(flightCanvasSize(4000, 2000, card, stage, 3), { width: 2000, height: 1000 });
+  assert.deepEqual(flightCanvasSize(320, 240, card, stage, 2), { width: 320, height: 240 });
 });

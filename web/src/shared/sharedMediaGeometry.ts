@@ -69,3 +69,20 @@ export function flightKeyframes(from: Rect, to: Rect, fromRadius: string, toRadi
     { transform: 'translate(0px, 0px) scale(1, 1)', borderRadius: toRadius },
   ];
 }
+
+export function flightCanvasSize(
+  naturalWidth: number,
+  naturalHeight: number,
+  from: Rect,
+  to: Rect,
+  devicePixelRatio = 1,
+): { width: number; height: number } {
+  const dpr = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
+  const maxEdge = Math.max(from.width, from.height, to.width, to.height) * dpr;
+  const sourceEdge = Math.max(naturalWidth, naturalHeight, 1);
+  const scale = Math.min(1, maxEdge / sourceEdge);
+  return {
+    width: Math.max(1, Math.round(naturalWidth * scale)),
+    height: Math.max(1, Math.round(naturalHeight * scale)),
+  };
+}

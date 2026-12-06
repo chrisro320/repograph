@@ -1,6 +1,6 @@
 import { spring } from '../design/motion';
 import type { SpringName } from '../design/motion';
-import { flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from './sharedMediaGeometry';
+import { flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from './sharedMediaGeometry';
 import type { MediaDimensions, Rect } from './sharedMediaGeometry';
 
 export type SharedMediaRole = 'drawer' | 'card';
@@ -15,6 +15,7 @@ export interface SharedMediaMatch {
 export interface SharedMediaSnapshot {
   path: string;
   src: string;
+  image?: HTMLImageElement;
   rect: Rect;
   radius: string;
 }
@@ -87,10 +88,31 @@ export function snapshotStageImage(container: HTMLElement | null, path: string):
   if (!image) return null;
   const rect = imageRect(image);
   if (!rect) return null;
-  return { path, src: image.currentSrc || image.src, rect, radius: imageRadius(container, image) };
+  return { path, src: image.currentSrc || image.src, image, rect, radius: imageRadius(container, image) };
 }
 
-function mountFlightLayer(src: string, to: Rect): HTMLDivElement {
+function createFlightMedia(bitmap: HTMLImageElement | undefined, src: string, from: Rect, to: Rect): HTMLElement {
+  if (bitmap && bitmap.complete && bitmap.naturalWidth > 0 && bitmap.naturalHeight > 0) {
+    try {
+      const size = flightCanvasSize(bitmap.naturalWidth, bitmap.naturalHeight, from, to, window.devicePixelRatio || 1);
+      const canvas = document.createElement('canvas');
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        return canvas;
+      }
+    } catch {}
+  }
+  const img = document.createElement('img');
+  img.decoding = 'sync';
+  img.alt = '';
+  img.src = src;
+  return img;
+}
+
+function mountFlightLayer(media: HTMLElement, to: Rect): HTMLDivElement {
   const layer = document.createElement('div');
   layer.className = 'shared-media-flight';
   layer.popover = 'manual';
@@ -99,11 +121,7 @@ function mountFlightLayer(src: string, to: Rect): HTMLDivElement {
   layer.style.top = `${to.top}px`;
   layer.style.width = `${to.width}px`;
   layer.style.height = `${to.height}px`;
-  const img = document.createElement('img');
-  img.decoding = 'sync';
-  img.alt = '';
-  img.src = src;
-  layer.append(img);
+  layer.append(media);
   document.body.append(layer);
   if (typeof layer.showPopover === 'function') {
     try { layer.showPopover(); } catch {}
@@ -111,7 +129,8 @@ function mountFlightLayer(src: string, to: Rect): HTMLDivElement {
   return layer;
 }
 
-function runFlight({ src, from, to, fromRadius, toRadius, hideDuring, motion, deferLayer = false }: {
+function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideDuring, motion, deferLayer = false }: {
+  bitmap?: HTMLImageElement;
   src: string;
   from: Rect;
   to: Rect;
@@ -124,6 +143,7 @@ function runFlight({ src, from, to, fromRadius, toRadius, hideDuring, motion, de
   cancelSharedMediaFlight();
   const distance = Math.hypot(from.left - to.left, from.top - to.top) + Math.abs(from.width - to.width) + Math.abs(from.height - to.height);
   if (distance < 4) return false;
+  const media = createFlightMedia(bitmap, src, from, to);
   const saved = hideDuring.map(el => [el, el.style.opacity] as const);
   for (const el of hideDuring) el.style.opacity = '0';
   let finished = false;
@@ -148,7 +168,7 @@ function runFlight({ src, from, to, fromRadius, toRadius, hideDuring, motion, de
   };
   const start = () => {
     if (finished) return;
-    layer = mountFlightLayer(src, to);
+    layer = mountFlightLayer(media, to);
     animation = layer.animate(flightKeyframes(from, to, fromRadius, toRadius), spring(motion));
     void animation.finished.then(cleanup, cleanup);
   };
@@ -177,10 +197,10 @@ export function launchSharedOpen(
     ) ?? (target ? imageRect(target) : null)
     : target ? imageRect(target) : null;
   if (!to) return false;
-  const src = target && target.naturalWidth > source.image.naturalWidth
-    ? (target.currentSrc || target.src)
-    : (source.image.currentSrc || source.image.src);
+  const bitmap = target && target.naturalWidth > source.image.naturalWidth ? target : source.image;
+  const src = bitmap.currentSrc || bitmap.src;
   return runFlight({
+    bitmap,
     src,
     from: source.rect,
     to,
@@ -196,6 +216,7 @@ export function launchSharedClose(snapshot: SharedMediaSnapshot, preferRole: Sha
   const destination = findSharedMedia(snapshot.path, preferRole);
   if (!destination) return false;
   return runFlight({
+    bitmap: snapshot.image,
     src: snapshot.src,
     from: snapshot.rect,
     to: destination.rect,

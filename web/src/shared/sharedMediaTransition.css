@@ -23,7 +23,7 @@
     scale: none;
   }
 }
-.shared-media-flight > img {
+.shared-media-flight > :is(img, canvas) {
   display: block;
   inline-size: 100%;
   block-size: 100%;

@@ -108,7 +108,7 @@ export function ReviewDrawer(props: FileReviewProps) {
     rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning} motionStep={motionStep}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
   return <>{props.setPage ? content : <Panel className="asset-review" label="素材審閱"><div ref={body}>{content}</div></Panel>}
-    {expanded && <ReviewWorkbench asset={observed?.asset} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
+    {expanded && <ReviewWorkbench path={shownPath} asset={observed?.asset} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
       fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} openOrigin={openOrigin.current} onClose={() => props.onExpand(false)}
       step={(direction, queue) => keys.current?.step(direction, queue)} accept={() => keys.current?.accept()} inspector={setRail}
       dismiss={() => keys.current?.dismiss()} actionRail={setActionRail} opinionRail={setOpinionRail} onOpenSet={props.onOpenSet} onDetach={props.onDetach}
