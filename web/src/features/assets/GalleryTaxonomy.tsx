@@ -9,8 +9,7 @@ import { categoryRows, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { ContextMenu } from '../../shared/ContextMenu';
 import { isContextMenuKey, shouldUseNativeContextMenu } from '../../shared/contextMenu';
-import { number } from '../../shared/format';
-import { usePointerDrop } from '../../shared/pointerDrag';
+import { pointerDropLabel, usePointerDrop } from '../../shared/pointerDrag';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { galleryUrl } from './galleryRoutes';
 import { resolveCategoryDropParent } from './taxonomyManage';
@@ -228,7 +227,7 @@ export function GalleryCategoryRail({
   const counts = taxonomy.counts.assets;
   const rows = categoryRows(taxonomy.assets, '', expanded);
   const canDropRoot = editable && drag?.kind === 'category' && resolveCategoryDropParent(drag.id, 'root') !== undefined;
-  const assetHint = writable && drag?.kind === 'assets' ? `移入 ${number.format(drag.count)} 件` : undefined;
+  const assetCount = writable && drag?.kind === 'assets' ? drag.count : undefined;
   usePointerDrop(railRef, dropOn, scheduleExpand);
 
   const option = (id: string | null, label: string, count: number, dropLabel?: string) => <a
@@ -269,7 +268,7 @@ export function GalleryCategoryRail({
     )}
     <div className="category-rail-guide" aria-live="polite">
       {canDropRoot ? <div className="category-root-drop" data-pointer-drop="root">
-        <ArrowUpToLine size={13} aria-hidden="true" /><span data-pointer-feedback>放這裡移到最上層</span></div> :
+        <ArrowUpToLine size={13} aria-hidden="true" /><span data-pointer-feedback>{pointerDropLabel({ action: 'top' })}</span></div> :
         editable && drag?.kind === 'category' ? <span className="category-drag-hint">拖到另一類，成為子類別</span> :
         drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> :
         <span>類別 <small>素材件數</small></span>}
@@ -280,7 +279,8 @@ export function GalleryCategoryRail({
         const node = row.node!;
         const isDraggingSelf = drag?.kind === 'category' && drag.id === row.id;
         const acceptsCategory = editable && drag?.kind === 'category' && resolveCategoryDropParent(drag.id, row.id) !== undefined;
-        const dropLabel = assetHint ?? (acceptsCategory ? '成為子類別' : undefined);
+        const dropLabel = assetCount !== undefined ? pointerDropLabel({ action: 'rehome', target: row.label, count: assetCount })
+          : acceptsCategory ? pointerDropLabel({ action: 'nest', target: row.label }) : undefined;
         const activeJob = judgeJob?.state === 'running' && judgeJob.target === row.id ? judgeJob : null;
         const isMenuOpen = contextMenu?.node.id === row.id;
         const editingHere = editor?.kind === 'rename' && editor.node.id === row.id;
@@ -301,8 +301,8 @@ export function GalleryCategoryRail({
                 setContextMenu(null);
                 return {
                   payload: { kind: 'category', id: row.id, label: row.label },
-                  preview: <div className="gallery-drag-category"><GripVertical size={13} aria-hidden="true" />
-                    <span>{row.label}</span><CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} /></div>,
+                  preview: <><GripVertical size={13} aria-hidden="true" />
+                    <span className="pointer-drag-name">{row.label}</span><CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} /></>,
                 };
               });
             } : undefined}
@@ -390,7 +390,8 @@ export function GalleryCategoryRail({
       })}
       {!rows.length && <p className="category-rail-empty">此專案尚未設定類別。</p>}
       <div className="category-rail-footer">
-        {option(UNCATEGORIZED, '未分類', counts.none, assetHint)}
+        {option(UNCATEGORIZED, '未分類', counts.none, assetCount === undefined ? undefined
+          : pointerDropLabel({ action: 'rehome', target: '未分類', count: assetCount }))}
       </div>
     </div>
     {editable && moveCategory && <TreePicker label={`將「${moveCategory.node.label}」移到另一類`}

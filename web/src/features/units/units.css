@@ -15,8 +15,9 @@
 .unit-groups > section:only-child .unit-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr)); }
 .unit-groups > section[data-pointer-over] { background: var(--accent-wash); box-shadow: inset 0 0 0 2px var(--accent); }
 .unit-groups > section[data-pointer-over] .unit-section-heading { color: var(--accent); }
-.unit-section-drop, .unit-groups > section[data-pointer-over] .unit-section-count { display: none; }
-.unit-groups > section[data-pointer-over] .unit-section-drop { display: inline; color: var(--accent); }
+.unit-section-drop { display: none; position: absolute; inset: 2px 0 auto auto; max-inline-size: 100%; padding: 2px var(--space-2); border-radius: var(--radius); color: var(--accent-contrast); background: var(--accent); font: 600 var(--xs)/1.4 var(--font-ui); overflow-wrap: anywhere; pointer-events: none; }
+.unit-groups > section[data-pointer-over] .unit-section-count { visibility: hidden; }
+.unit-groups > section[data-pointer-over] .unit-section-drop { display: block; }
 .unit-directory .unit-cards > li { display: grid; grid-template-rows: 1fr auto; min-inline-size: 0; }
 .unit-directory .atlas-card-body { min-block-size: 6.25rem; aspect-ratio: auto; }
 .unit-directory .atlas-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-3); }
@@ -33,17 +34,18 @@
 @supports (anchor-name: --a) {
   .unit-drop-dock { position-anchor: --dragging-unit; inset: auto; margin: var(--space-2) 0; position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
 }
-.unit-drop-target { display: flex; align-items: center; gap: var(--space-2); min-block-size: 3rem; padding: var(--space-2) var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius); font-weight: 600; transition: background-color var(--motion-snappy), color var(--motion-snappy), border-color var(--motion-snappy), scale var(--motion-snappy), box-shadow var(--motion-snappy); }
+.unit-drop-target { display: flex; align-items: center; gap: var(--space-2); min-block-size: 3rem; padding: var(--space-2) var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius); font-weight: 600; transition: background-color var(--motion-snappy), color var(--motion-snappy), border-color var(--motion-snappy), box-shadow var(--motion-snappy); }
 .unit-drop-target small { color: var(--muted); font: var(--xs)/1.2 var(--font-code); }
-.unit-drop-target[data-pointer-over] { border-style: solid; border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); scale: 1.06; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.unit-drop-target[data-pointer-over] { border-style: solid; border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
 .unit-drop-target[data-pointer-over] small { color: inherit; opacity: .8; }
-.unit-directory .unit-drag-card { inline-size: 100%; block-size: 100%; margin: 0; min-block-size: 0; box-shadow: var(--float-shadow); border-color: var(--line-strong); }
+.unit-directory .unit-drag-card { block-size: 100%; min-block-size: 0; }
+.unit-drag-card .unit-card-arrow { display: none; }
 @keyframes unit-dock-enter { from { translate: 0 -4px; } }
 .unit-directory .unit-grip { color: var(--muted); }
 @media (max-width: 40rem) {
   .units-page .manage-undo-bar { inline-size: max-content; }
 }
-.units-page .unit-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding-block-end: var(--space-2); border-block-end: 1px solid var(--line-strong); }
+.units-page .unit-section-heading { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding-block-end: var(--space-2); border-block-end: 1px solid var(--line-strong); }
 .units-page .unit-section-heading h2 { font: 500 var(--section)/1.3 var(--font-display); overflow-wrap: anywhere; }
 .units-page small { color: var(--muted); font-size: var(--xs); }
 .units-page .unit-section-heading small { flex: none; font-family: var(--font-code); }

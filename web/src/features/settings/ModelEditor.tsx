@@ -5,7 +5,7 @@ import { judgeTools, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { Button, Tag } from '../../design/ui';
 import type { ManageNotice } from '../../shared/manageNotice';
-import { PointerDragOverlay, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
+import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import { shortcutLabel } from '../../shared/shortcuts';
 import { UndoBar } from '../../shared/UndoBar';
 import { ModelPicker, Price } from './ModelPicker';
@@ -98,10 +98,10 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
             const row = e.currentTarget;
             start(e, () => ({
               payload: { id, row },
-              preview: <div className="settings-drag-row">
-                <GripVertical aria-hidden="true" size={16} className="settings-grip" />
-                <span className="settings-position">{rank}</span>{modelName}
-              </div>,
+              preview: <>
+                <GripVertical aria-hidden="true" size={16} />
+                <span className="pointer-drag-name">{label}</span><small className="pointer-drag-detail">{rank}</small>
+              </>,
             }));
           } : undefined}>
           {!readOnly && <GripVertical aria-hidden="true" size={16} className="settings-grip" />}
@@ -124,8 +124,8 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
                 edit(order => order.length > 1 ? order.filter(key => key !== id) : order);
               }}><X size={16} aria-hidden="true" /></Button>
           </div>}
-          {destination && <span className="settings-drop-slot" data-side={dragFrom > i ? 'before' : 'after'} aria-hidden="true">
-            <span className="settings-drop-rank" data-pointer-feedback>放到第 {i + 1} 位</span>
+          {destination && <span className="settings-drop-slot" data-side={dragFrom > i ? 'before' : 'after'} data-pointer-feedback aria-hidden="true">
+            <span className="settings-drop-rank">{pointerDropLabel({ action: 'position', target: i + 1 })}</span>
           </span>}
         </li>;
       })}</ol>

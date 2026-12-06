@@ -10,7 +10,7 @@ import { DocumentRows, MaturityBadge } from '../../shared/DocumentRows';
 import { bytes, fullDate, kinds, number, shortDate } from '../../shared/format';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { ModelThumbnail } from '../../shared/ModelThumbnail';
-import { PointerDragOverlay, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
+import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
@@ -95,7 +95,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
       return <section key={group.id} data-count={group.units.length} aria-label={group.label} data-unit-group={group.id}
         data-pointer-drop={dock.includes(group) ? group.id : undefined}>
         <header className="unit-section-heading"><h2 tabIndex={-1}>{group.label}</h2><small className="unit-section-count">{number.format(group.units.length)} 項</small>
-          <small className="unit-section-drop" data-pointer-feedback>放開移到這裡</small></header>
+          <span className="unit-section-drop" data-pointer-feedback>{pointerDropLabel({ action: 'move', target: group.label })}</span></header>
         {group.units.length ? <ul className="atlas-cards unit-cards">{group.units.map((unit, i) => {
           const status = unit.status_label ?? (unit.status !== group.id ? unit.status : null);
           const shownStatus = status && status !== group.label ? status : null;
@@ -103,7 +103,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
             draggable={false} data-pointer-source={movable || undefined} data-dragging={drag?.payload.id === unit.id || undefined}
             onPointerDown={movable ? event => start(event, () => ({
               payload: { id: unit.id, group: group.id },
-              preview: <div className="atlas-card atlas-card-body unit-drag-card"><CardBody unit={unit} status={shownStatus} /></div>,
+              preview: <div className="atlas-card-body unit-drag-card"><CardBody unit={unit} status={shownStatus} /></div>,
             })) : undefined}>
             <CardBody unit={unit} status={shownStatus} movable={destinations.length > 0} />
           </a>
@@ -120,7 +120,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
     <PointerDragOverlay drag={drag} ghost={ghost} className="unit-directory" />
     {dock.length > 0 && <div className="unit-drop-dock" role="group" aria-label="移到分組">{dock.map(group =>
       <div key={group.id} className="unit-drop-target" data-pointer-drop={`dock:${group.id}`}>
-        <ArrowDownToLine size={15} aria-hidden="true" /><span data-pointer-feedback>{group.label}</span><small>{number.format(group.units.length)}</small></div>
+        <ArrowDownToLine size={15} aria-hidden="true" /><span data-pointer-feedback>{pointerDropLabel({ action: 'move', target: group.label })}</span><small>{number.format(group.units.length)}</small></div>
     )}</div>}
   </div>;
 }

@@ -97,7 +97,7 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
       const image = source.querySelector('img');
       const Cover = set ? Layers3 : Box;
       return {
-        payload: target, count: target.count,
+        payload: target, count: set?.size ?? target.count,
         preview: <div className="gallery-drag-plate">
           <span>{image?.naturalWidth ? <img src={image.currentSrc} alt="" /> : <Cover size={36} strokeWidth={1.3} />}</span>
           <strong>{title}</strong>

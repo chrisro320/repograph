@@ -1,19 +1,39 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { reducedMotion, spring } from './motion';
+import { number } from './format';
 import './pointerDrag.css';
 
-const scale = 0.6;
+const cardScale = 0.6;
+const compactHeight = 96;
 const threshold = 5;
 
 interface Point { x: number; y: number }
 interface DragPreview<T> { payload: T; preview: ReactNode; count?: number }
-interface Drag<T> extends DragPreview<T> { rect: DOMRect; grab: Point; position: Point }
+interface Drag<T> extends DragPreview<T> { compact: boolean; rect: DOMRect; grab: Point; position: Point }
 export type StartPointerDrag<T> = (event: ReactPointerEvent<HTMLElement>, prepare: (source: HTMLElement) => DragPreview<T>) => void;
 
 interface DropZone { drop: (key: string) => void; hover?: (key: string | null) => void }
 const zones = new WeakMap<HTMLElement, DropZone>();
+
+type DropMessage =
+  | { action: 'nest' | 'move' | 'group'; target: string }
+  | { action: 'merge'; target: string; item?: string }
+  | { action: 'rehome'; target: string; count: number }
+  | { action: 'position'; target: number }
+  | { action: 'top' };
+
+export function pointerDropLabel(message: DropMessage): string {
+  switch (message.action) {
+    case 'nest': return `成為「${message.target}」的子類別`;
+    case 'move': return `移到「${message.target}」`;
+    case 'group': return `和「${message.target}」組成一組`;
+    case 'merge': return `${message.item === undefined ? '' : `將「${message.item}」`}併入「${message.target}」`;
+    case 'rehome': return `移入「${message.target}」（${number.format(message.count)} 件）`;
+    case 'position': return `放到第 ${number.format(message.target)} 位`;
+    case 'top': return '移到頂層';
+  }
+}
 
 export function usePointerDrop(ref: RefObject<HTMLElement | null>, drop: DropZone['drop'], hover?: DropZone['hover']) {
   useLayoutEffect(() => {
@@ -102,7 +122,9 @@ export function usePointerDrag<T>() {
       if (!active) {
         if (Math.hypot(moved.clientX - origin.x, moved.clientY - origin.y) < threshold) return;
         const rect = source.getBoundingClientRect();
-        active = { ...prepare(source), rect, grab: { x: origin.x - rect.left, y: origin.y - rect.top },
+        const compact = source.classList.contains('select-row') || (rect.height < compactHeight && rect.width >= 3 * rect.height);
+        const scale = compact ? 1 : cardScale;
+        active = { ...prepare(source), compact, rect, grab: { x: (origin.x - rect.left) * scale, y: (origin.y - rect.top) * scale },
           position: { x: moved.clientX, y: moved.clientY } };
         capture.setPointerCapture(pointer);
         setDrag(active);
@@ -173,18 +195,22 @@ export function PointerDragOverlay({ drag, ghost, className = '' }: {
   drag: Drag<unknown> | null; ghost: RefObject<HTMLDivElement | null>; className?: string;
 }) {
   useLayoutEffect(() => {
-    if (!drag || !ghost.current) return;
-    place(ghost.current, drag);
-    if (reducedMotion()) return;
-    const { easing, duration } = spring('snappy');
-    ghost.current.animate([{ scale: '0.85' }, { scale: String(scale) }], { duration, easing });
+    const element = ghost.current;
+    if (!drag || !element) return;
+    if (drag.compact) {
+      const { width, height } = element.getBoundingClientRect();
+      drag.grab.x = Math.max(0, Math.min(drag.grab.x, width - 1));
+      drag.grab.y = Math.max(0, Math.min(drag.grab.y, height - 1));
+    }
+    place(element, drag);
   }, [drag, ghost]);
   if (!drag) return null;
+  const stacked = drag.count !== undefined && drag.count > 1;
   return createPortal(<div className={`pointer-drag-layer ${className}`} aria-hidden="true" inert>
-    <div className="pointer-drag-ghost" ref={ghost} data-pointer-stack={drag.count !== undefined && drag.count > 1 || undefined}
-      style={{ inlineSize: drag.rect.width, blockSize: drag.rect.height, transformOrigin: `${drag.grab.x}px ${drag.grab.y}px`, scale }}>
-      {drag.preview}
-      {drag.count !== undefined && drag.count > 1 && <span className="pointer-drag-count">{drag.count} 件</span>}
+    <div className="pointer-drag-ghost" ref={ghost} data-pointer-compact={drag.compact || undefined} data-pointer-stack={stacked || undefined}
+      style={drag.compact ? undefined : { inlineSize: drag.rect.width, blockSize: drag.rect.height, scale: cardScale }}>
+      <div className="pointer-drag-card">{drag.preview}</div>
+      {stacked && <span className="pointer-drag-count">{drag.count} 件</span>}
     </div>
   </div>, document.body);
 }

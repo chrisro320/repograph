@@ -5,7 +5,7 @@ import type { StackItem } from '@contract';
 import { api } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import type { ManageNotice } from '../../shared/manageNotice';
-import { usePointerDrop } from '../../shared/pointerDrag';
+import { pointerDropLabel, usePointerDrop } from '../../shared/pointerDrag';
 import type { AssetDragPayload } from './taxonomyManage';
 import './stack.css';
 
@@ -26,11 +26,13 @@ export function stackSession(drag: AssetDragPayload, revision?: string): StackSe
 function ref(card: Card): StackItem { return 'set' in card ? { set: card.set } : { path: card.path }; }
 function hint(source: Card, target: Card) {
   if ('path' in source) {
-    return 'set' in target ? `併入「${target.title}」` : source.path === target.path ? null : '疊成新組';
+    return 'set' in target ? pointerDropLabel({ action: 'merge', target: target.title })
+      : source.path === target.path ? null : pointerDropLabel({ action: 'group', target: target.title });
   }
-  if ('path' in target) return `併入「${source.title}」`;
+  if ('path' in target) return pointerDropLabel({ action: 'merge', item: target.title, target: source.title });
   if (source.set === target.set) return null;
-  return source.size > target.size ? `併入「${source.title}」` : `併入「${target.title}」`;
+  return source.size > target.size ? pointerDropLabel({ action: 'merge', item: target.title, target: source.title })
+    : pointerDropLabel({ action: 'merge', target: target.title });
 }
 const StackContext = createContext<{ source: Card; receive: (card: Card) => void } | null>(null);
 
