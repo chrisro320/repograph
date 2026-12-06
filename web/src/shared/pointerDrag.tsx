@@ -123,9 +123,7 @@ export function usePointerDrag<T>() {
         if (Math.hypot(moved.clientX - origin.x, moved.clientY - origin.y) < threshold) return;
         const rect = source.getBoundingClientRect();
         const compact = source.classList.contains('select-row') || (rect.height < compactHeight && rect.width >= 3 * rect.height);
-        const scale = compact ? 1 : cardScale;
-        active = { ...prepare(source), compact, rect, grab: { x: (origin.x - rect.left) * scale, y: (origin.y - rect.top) * scale },
-          position: { x: moved.clientX, y: moved.clientY } };
+        active = { ...prepare(source), compact, rect, grab: { x: 0, y: 0 }, position: { x: moved.clientX, y: moved.clientY } };
         capture.setPointerCapture(pointer);
         setDrag(active);
         frame = requestAnimationFrame(update);
@@ -197,11 +195,9 @@ export function PointerDragOverlay({ drag, ghost, className = '' }: {
   useLayoutEffect(() => {
     const element = ghost.current;
     if (!drag || !element) return;
-    if (drag.compact) {
-      const { width, height } = element.getBoundingClientRect();
-      drag.grab.x = Math.max(0, Math.min(drag.grab.x, width - 1));
-      drag.grab.y = Math.max(0, Math.min(drag.grab.y, height - 1));
-    }
+    const { width, height } = element.getBoundingClientRect();
+    drag.grab.x = width / 2;
+    drag.grab.y = height / 2;
     place(element, drag);
   }, [drag, ghost]);
   if (!drag) return null;
