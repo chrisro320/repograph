@@ -150,6 +150,7 @@ function run() {
       event.returnValue = fromLauncher(event) ? { launcher: true, theme: store.state.prefs['repograph.theme'] } :
         page && isProject(page.server, event.senderFrame.url) ? {
           prefs: { ...store.state.prefs, ...store.getProjectPrefs(page.profile.root) }, views: store.getViews(page.profile.root),
+          version: app.getVersion(),
         } : null;
     });
     ipcMain.on('project:pref', (event, key, value) => {

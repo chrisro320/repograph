@@ -7,6 +7,7 @@ export const permissionLabels: Record<PluginPermission['kind'], string> = { read
 export const isJudge = (p: PluginDetail) => p.extensions.some(e => e.point === 'judge');
 export const featureNames = (p: PluginDetail) => p.extensions.map(e => features[e.point] + (e.point === 'judge' ? '' : '（尚未開放）')).join('、');
 export function settingsView(params: URLSearchParams) {
+  if (params.get('section') === 'about') return 'about';
   return params.get('section') === 'models' || params.has('tool') ? 'models' : 'plugins';
 }
 export function chooseJudge(installed: PluginDetail[], requested: string | null) {

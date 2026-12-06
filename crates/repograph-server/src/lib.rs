@@ -14,6 +14,9 @@ use axum::{
 use repograph_core::config::Settings;
 use state::App;
 use std::path::{Path, PathBuf};
+
+pub const BUILD_VERSION_LABEL: &str = env!("REPOGRAPH_VERSION_LABEL");
+
 pub fn router(
     root: PathBuf,
     config: Option<&Path>,

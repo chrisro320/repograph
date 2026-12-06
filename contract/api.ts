@@ -56,6 +56,9 @@ export type JobState = "pending" | "running" | "ready" | "error";
 /** GET /api/meta — never waits for the scan. */
 export interface Meta {
   version: string;
+  build_commit: string | null;
+  build_dirty: boolean | null;
+  build_date: string;
   repo_root: string; // absolute path on disk
   repo_name: string; // directory name
   project_name: string; // config `[project].name`, else repo_name — the name shown to people (window titles, recent list)

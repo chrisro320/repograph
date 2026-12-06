@@ -30,7 +30,7 @@ function initialDirectoryOpen() {
   return window.matchMedia('(min-width: 961px)').matches;
 }
 
-declare global { interface Window { repographDesktop?: { ready(): void } } }
+declare global { interface Window { repographDesktop?: { ready(): void; readonly version?: string } } }
 
 export function App() {
   const destination = useRoute();

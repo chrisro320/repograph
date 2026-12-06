@@ -320,7 +320,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 
 | Method | Path | Returns | Notes |
 |---|---|---|---|
-| GET | `/api/meta` | `Meta` | never waits |
+| GET | `/api/meta` | `Meta` | Never waits. `version` is the crate version; `build_commit` (short Git commit), `build_dirty` (whether the source tree had uncommitted changes), and `build_date` (UTC, `YYYY-MM-DD`) identify the executable. Unavailable Git information is `null`. |
 | POST | `/api/rescan` | `Meta` | |
 | GET | `/api/overview` | `Overview` | includes per-zone `cover` preview and `ephemeral_hotspots` |
 | GET | `/api/tree?path=&include_noise=0` | `TreeResponse` | one level |

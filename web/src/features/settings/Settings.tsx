@@ -1,5 +1,5 @@
 import type { JudgeToolDescription, Meta } from '@contract';
-import { Boxes, ScanLine, SlidersHorizontal } from 'lucide-react';
+import { Boxes, Info, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { useRead } from '../../api/hooks';
 import { Empty, Loading, PageHeading, Tag } from '../../design/ui';
 import { Failure } from '../../shared/ui';
@@ -35,20 +35,15 @@ function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
       ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <Empty title="這個工具的模型順序無法在這裡調整。" />}</>;
 }
 
-export function SettingsScreen({ meta, params }: { meta: Meta; params: URLSearchParams }) {
+type SettingsProps = { meta: Meta; params: URLSearchParams };
+
+function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins' | 'models' }) {
   const { resource, retry } = useRead('plugins', []);
-  const view = settingsView(params);
   const registry = resource.state === 'ready' ? resource.data : null;
   const readOnly = meta.read_only || !!registry?.read_only;
   const judge = registry && chooseJudge(registry.installed, params.get('tool'));
   const judges = view === 'models' ? registry?.installed.filter(p => p.enabled && isJudge(p)) : undefined;
-  return <section className="work-main settings-feature"><div className="settings-page">
-    <PageHeading name="設定" title="設定" />
-    <nav className="settings-tabs" aria-label="設定分類">
-      <a href={href('settings')} aria-current={view === 'plugins' ? 'page' : undefined}><Boxes size={16} />外掛</a>
-      <a href={href('settings', { section: 'models' })} aria-current={view === 'models' ? 'page' : undefined}><SlidersHorizontal size={16} />判讀模型</a>
-    </nav>
-    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !registry ? <Loading>讀取本機外掛…</Loading>
+  return resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !registry ? <Loading>讀取本機外掛…</Loading>
       : view === 'plugins' ? <Plugins list={registry} readOnly={readOnly} project={meta.project_name || meta.repo_name} reload={retry} />
       : judge ? <><header className="plugin-heading"><h2>判讀模型</h2>{judges && judges.length > 1 &&
         <label className="settings-choose">判讀外掛 <select value={judge.id} onChange={event => { window.location.hash = href('settings', { section: 'models', tool: event.target.value }); }}>
@@ -56,6 +51,32 @@ export function SettingsScreen({ meta, params }: { meta: Meta; params: URLSearch
         <ToolSettings key={`${judge.id}:${judge.revision}`} id={judge.id} readOnly={readOnly} /></>
       : <div className="settings-empty"><ScanLine size={26} aria-hidden="true" /><Empty title="本專案還沒有啟用判讀外掛">
         <p>先在「外掛」安裝或啟用判讀外掛，即可調整模型順序與測試連線。</p>
-        <a href={href('settings')} className="button">查看本專案外掛</a></Empty></div>}
+        <a href={href('settings')} className="button">查看本專案外掛</a></Empty></div>;
+}
+
+function About({ meta }: { meta: Meta }) {
+  const desktopVersion = window.repographDesktop?.version;
+  return <section className="settings-card settings-about" aria-labelledby="settings-about-title">
+    <h2 id="settings-about-title">關於 Repograph</h2>
+    <dl>
+      <div><dt>程式版本</dt><dd>{meta.version}</dd></div>
+      <div><dt>版本識別碼</dt><dd>{meta.build_commit ?? '未提供'}</dd></div>
+      <div><dt>製作日期</dt><dd>{meta.build_date ? <time dateTime={meta.build_date}>{meta.build_date}</time> : '未提供'}</dd></div>
+      {desktopVersion && <div><dt>桌面版版本</dt><dd>{desktopVersion}</dd></div>}
+    </dl>
+    {meta.build_dirty && <p>製作時還有未記錄的修改。</p>}
+  </section>;
+}
+
+export function SettingsScreen({ meta, params }: SettingsProps) {
+  const view = settingsView(params);
+  return <section className="work-main settings-feature"><div className="settings-page">
+    <PageHeading name="設定" title="設定" />
+    <nav className="settings-tabs" aria-label="設定分類">
+      <a href={href('settings')} aria-current={view === 'plugins' ? 'page' : undefined}><Boxes size={16} />外掛</a>
+      <a href={href('settings', { section: 'models' })} aria-current={view === 'models' ? 'page' : undefined}><SlidersHorizontal size={16} />判讀模型</a>
+      <a href={href('settings', { section: 'about' })} aria-current={view === 'about' ? 'page' : undefined}><Info size={16} />關於</a>
+    </nav>
+    {view === 'about' ? <About meta={meta} /> : <PluginSettings meta={meta} params={params} view={view} />}
   </div></section>;
 }

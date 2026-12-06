@@ -16,4 +16,6 @@ repograph-desktop [專案資料夾] [--config 設定檔] [--catalog 清冊] [--r
 
 從原始碼建置：在專案根目錄執行 `./desktop/build-deb.sh`；需要 Node.js 22.12 以上、npm 及 Rust 工具鏈。套件輸出到 `desktop/dist/`。
 
+每次交付前，從專案根目錄執行 `node desktop/check-delivery.mjs desktop/dist/實際產出的套件.deb`，並且等所有項目都通過才交付。檢查會直接解開該套件、不安裝，使用包內的執行檔開啟一個臨時專案，核對版本、外掛清單和文件頁的「目前可採用」。本機開發也可以用 `node desktop/check-delivery.mjs --binary target/release/repograph` 做相同檢查，但不能代替檢查實際交付的套件。
+
 僅供開發量測：以獨立的 `XDG_CONFIG_HOME` 和 `REPOGRAPH_DESKTOP_DEVTOOLS=1` 啟動測試實例，Chromium 會在隨機的本機連接埠提供 DevTools（網址見 stderr）。連線者可以控制該實例；一般使用不必設定此變數。

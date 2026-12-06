@@ -20,6 +20,7 @@ if (process.isMainFrame) {
     });
     contextBridge.exposeInMainWorld('repographPickPluginFolder', () => ipcRenderer.invoke('project:pick-plugin-folder'));
     contextBridge.exposeInMainWorld('repographDesktop', {
+      version: bootstrap.version,
       ready: () => ipcRenderer.send('project:ready'),
     });
     contextBridge.exposeInMainWorld('repographProjectViews', {

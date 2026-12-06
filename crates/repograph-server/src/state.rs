@@ -461,7 +461,9 @@ impl App {
         let (version, revision) = store.as_ref().and_then(|s| clock.sample(s).ok())
             .map_or((version, None), |(v, r)| (v, Some(r)));
         ok(
-            &json!({"version":env!("CARGO_PKG_VERSION"),"repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,
+            &json!({"version":env!("CARGO_PKG_VERSION"),"build_commit":option_env!("REPOGRAPH_BUILD_COMMIT"),
+          "build_dirty":option_env!("REPOGRAPH_BUILD_DIRTY").map(|dirty| dirty == "true"),"build_date":env!("REPOGRAPH_BUILD_DATE"),
+          "repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,
           "project_name":if project_name.trim().is_empty() { &self.0.name } else { project_name.trim() },
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "catalog_version":version,"catalog_revision":revision,

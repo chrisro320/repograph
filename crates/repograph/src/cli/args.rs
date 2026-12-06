@@ -4,7 +4,7 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(
     name = "repograph",
-    version,
+    version = repograph_server::BUILD_VERSION_LABEL,
     about = "Read a repository as zones, references, assets and review decisions"
 )]
 pub(super) struct Cli {
