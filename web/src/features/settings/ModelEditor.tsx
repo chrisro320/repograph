@@ -8,6 +8,7 @@ import type { ManageNotice } from '../../shared/manageNotice';
 import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import { shortcutLabel } from '../../shared/shortcuts';
 import { UndoBar } from '../../shared/UndoBar';
+import { useReflow } from '../../shared/listMotion';
 import { ModelPicker, Price } from './ModelPicker';
 import { changeOrder, moveModel, readUndo, rememberUndo, sameOrder } from './order';
 
@@ -24,6 +25,7 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
   const lastRead = useRef(initial);
   const working = useRef(false);
   const list = useRef<HTMLOListElement>(null);
+  useReflow(list, ':scope > li');
   const { drag, start, ghost } = usePointerDrag<{ id: string; row: HTMLLIElement }>();
   const refocus = useRef<HTMLLIElement | null>(null);
   const help = useId(), modelMap = useMemo(() => new Map(models.map(m => [m.id, m])), [models]);
@@ -85,7 +87,7 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
           <span className="settings-model-title"><b>{label}</b>{m && <Price model={m} />}</span>{m && <small>{m.api}</small>}
           {i > 0 && m?.is_free === false && <small className="settings-billing">如果用到這個模型，供應商會計費</small>}
         </span>;
-        return <li key={id} className="select-row" data-pointer-source={sortable || undefined} data-row-selected={i === 0 || undefined}
+        return <li key={id} className="select-row" data-flip={id} data-pointer-source={sortable || undefined} data-row-selected={i === 0 || undefined}
           data-pointer-drop={destination ? id : undefined} data-dragging={source || undefined}
           tabIndex={sortable ? 0 : -1} aria-label={`${rank}：${label}`} aria-describedby={sortable ? help : undefined}
           onKeyDown={e => {

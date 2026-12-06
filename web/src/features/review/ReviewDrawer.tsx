@@ -4,8 +4,9 @@ import { createPortal } from 'react-dom';
 import type { TaxNode } from '@contract';
 import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
 import { api } from '../../api';
-import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
+import { errorMessage, useHeld, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
+import { switchIn, useSwitchMotion } from '../../design/motion';
 import { href, parseHash } from '../../routes';
 import { changedContentLabel, fullDate, statuses } from '../../shared/format';
 import { RefSection } from '../../shared/RefSection';
@@ -31,6 +32,7 @@ import './review.css';
 
 interface ReviewKeys { step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void }
 interface EditorGate { dirty: boolean; pending: boolean }
+interface ReviewStep { from: string; to: string; direction: -1 | 1 }
 interface DossierNavigation extends EventTarget { traverseTo: (key: string) => unknown }
 interface DossierNavigateEvent extends Event { destination: { url: string; key: string }; navigationType: string; hashChange: boolean }
 const stampIcons = { approved: Check, rejected: RotateCcw, archived: Archive, in_review: ListChecks, draft: FilePenLine };
@@ -52,22 +54,47 @@ export function ReviewDrawer(props: FileReviewProps) {
   const { path, expanded } = props;
   const { resource, retry } = useReview(path);
   const snapshot = resource.state === 'ready' ? resource.data : null;
+  const held = useHeld(resource);
   const frame = usePreviewFrame(expanded, snapshot);
-  const observed = expanded ? frame?.snapshot ?? snapshot : snapshot;
-  const shownPath = observed?.asset.path ?? path;
+  const observed = expanded ? frame?.snapshot ?? snapshot : held.state === 'ready' ? held.data : null;
+  const displayedPath = observed?.asset.path;
+  const shownPath = displayedPath ?? path;
   const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
   const [rail, setRail] = useState<HTMLDivElement | null>(null);
   const [actionRail, setActionRail] = useState<HTMLDivElement | null>(null);
   const [opinionRail, setOpinionRail] = useState<HTMLDivElement | null>(null);
   const [gate, setGate] = useState<EditorGate>({ dirty: false, pending: false });
   const keys = useRef<ReviewKeys | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const motionStep = useRef<ReviewStep | null>(null);
+  const previousAsset = useRef<{ path: string; position: number | null } | null>(null);
   const lastNavigation = useRef(props.navigation);
   useLayoutEffect(() => { if (shownPath === path) lastNavigation.current = props.navigation; }, [props.navigation, shownPath, path]);
   const navigation = shownPath === path ? props.navigation : lastNavigation.current;
+  const position = navigation.inbox?.position ?? null;
+  useLayoutEffect(() => {
+    const content = body.current?.parentElement;
+    if (content) content.scrollTop = 0;
+    const panel = content?.parentElement;
+    if (panel) panel.scrollTop = 0;
+  }, [shownPath]);
+  useLayoutEffect(() => {
+    if (!displayedPath) return;
+    const previous = previousAsset.current;
+    if (previous?.path === displayedPath && previous.position === position) return;
+    previousAsset.current = { path: displayedPath, position };
+    if (!previous || previous.path === displayedPath) return;
+    const step = motionStep.current;
+    motionStep.current = null;
+    const direction = previous.position !== null && position !== null && previous.position !== position
+      ? Math.sign(position - previous.position) : step?.from === previous.path && step.to === displayedPath ? step.direction : 0;
+    if (body.current) switchIn(body.current, direction);
+  }, [displayedPath, position]);
   const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
-  return <><ReviewDrawerContent key={shownPath} {...props} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
-    rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning}
-    transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />
+  const content = <ReviewDrawerContent key={shownPath} {...props} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
+    rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning} motionStep={motionStep}
+    transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
+  return <>{props.setPage ? content : <Panel className="asset-review" label="素材審閱"><div ref={body}>{content}</div></Panel>}
     {expanded && <ReviewWorkbench asset={observed?.asset} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
       fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
       step={(direction, queue) => keys.current?.step(direction, queue)} accept={() => keys.current?.accept()} inspector={setRail}
@@ -77,10 +104,11 @@ export function ReviewDrawer(props: FileReviewProps) {
 }
 
 function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navigation, onClose, onOpenSet, onDetach, onSaved, moveShortcutBlocked, onManageAction, undoing,
-  observed, fallback, rail, actionRail, opinionRail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
+  observed, fallback, rail, actionRail, opinionRail, keys, setGate, transitioning, transitionError, retryTransition, motionStep }: FileReviewProps & {
     observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; actionRail: HTMLDivElement | null;
     opinionRail: HTMLDivElement | null;
     keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
+    motionStep: RefObject<ReviewStep | null>;
     transitioning: boolean; transitionError: string; retryTransition: () => void;
   }) {
   const { meta } = useMeta();
@@ -106,6 +134,8 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const categoryLocked = locked || taxonomy.state !== 'ready';
   const canAccept = !!asset?.suggestion && !categoryLocked && !editor.dirty;
   const [tab, setTab] = useState<(typeof tabs)[number]>('review');
+  const tabContent = useRef<HTMLDivElement>(null);
+  useSwitchMotion(tabContent, tab, tabs.indexOf(tab));
   const [question, setQuestion] = useState<'close' | 'busy' | null>(null);
   const closeTarget = useRef<HTMLElement | null>(null);
   const leave = useRef(onClose);
@@ -159,7 +189,14 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       if (window.location.hash !== routeAtRender || (write && !await write())) return;
       if (window.location.hash !== routeAtRender) return;
       advancing.current = true;
-      try { go?.(); } finally { advancing.current = false; }
+      try {
+        if (go) {
+          go();
+          const next = parseHash(window.location.hash).params;
+          const to = next.get('path') || next.get('preview');
+          if (to && to !== path) motionStep.current = { from: path, to, direction };
+        }
+      } finally { advancing.current = false; }
     } catch (error) {
       setStepError(errorMessage(error));
     } finally {
@@ -232,13 +269,14 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     };
   }, [guardEdits, path, editor.pending, suggestion.writing, routeAtRender]);
   const changed = asset?.content_changed === true;
+  const docked = expanded && !!rail;
   const status = changed ? 'in_review' : copy?.status ?? asset?.status;
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
   const feedback = <ReviewFeedback editor={editor} reviewFields={reviewFields} />;
   const classification = asset && copy && <ReviewClassification asset={asset}
     openSet={id => requestLeave(() => onOpenSet(id))}
     nodes={categories} disagreement={disagreement} maxLeaf={maxLeaf}
-    compact={expanded} acceptKey={!setQueue && !reviewQueue && (expanded || navigation.suggestionQueue)}
+    compact={docked} acceptKey={!setQueue && !reviewQueue && (expanded || navigation.suggestionQueue)}
     actionRail={expanded && !setQueue && !reviewQueue ? actionRail : null}
     disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
     accept={() => decideSuggestion('accept')} dismiss={() => decideSuggestion('dismiss')} choose={category => decideSuggestion({ category })}
@@ -260,11 +298,11 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         <div className="review-section-head"><h3>審閱狀態</h3>
           <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{changed ? changedContentLabel : statuses[copy.status]}</Tag>
         </div>
-        <div className="review-status-actions">{stampActions.filter(action => !reviewDecisions || (action !== 'approved' && action !== 'rejected')).map(action => {
+        <SlidingSelection look="chip" className="review-status-actions" role="group" aria-label="變更審閱狀態">{stampActions.filter(action => !reviewDecisions || (action !== 'approved' && action !== 'rejected')).map(action => {
           const Icon = stampIcons[action];
-          return <Button data-review={action} key={action} className={`review-action action-${action}`} disabled={locked}
+          return <Button data-review={action} data-tone={action} key={action} className={`review-action action-${action}`} disabled={locked}
             aria-pressed={status === action} onClick={() => stamp(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
-        })}</div>
+        })}</SlidingSelection>
       </section>
       {copy.base.cleanup !== 'to_clean' && <label className="review-check"><input type="checkbox" checked={copy.draft.cleanup === 'to_archive'} disabled={locked}
         onChange={event => editor.edit({ ...copy.draft, cleanup: event.target.checked ? 'to_archive' : null }, copy.tagInput)} />標記為待封存</label>}
@@ -292,34 +330,34 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     </div>
   </Dialog>;
   if (setPage) return <>{comparison}{inspector}{questionDialog}</>;
-  return <Panel className="asset-review" label="素材審閱">
-    <div onKeyDown={handleKeys}>
-      <div ref={heading} tabIndex={-1}><PanelHeading kicker="館藏檔案 / 素材" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
-      <code className="panel-path">{path}</code>
-      {!expanded && reviewDecisions}
-      {!expanded && stepError && <p className="review-step-error" role="alert">無法載入相鄰素材：{stepError}</p>}
-      {editor.readOnly && !expanded && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
-      {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
-      {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
-        open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}
-      {asset && !expanded && <ObjectActions target={{ kind: 'asset', item: asset }} revision={copy?.revision ?? null} writable={writable}
-        blocked={editor.dirty ? '請先儲存審閱資料。' : locked ? '請等目前的操作完成。' : undefined} shortcuts={!moveShortcutBlocked}
-        onNotice={onManageAction} onBusy={setActing} onOpenSet={id => requestLeave(() => onOpenSet(id))} onReview={() => onExpand(true)}
-        beforeChange={async (kind, dissolves) => kind === 'remove' ? afterMemberRemoval(navigation, dissolves, onDetach, onClose)
-          : kind === 'move' && inbox?.kind === 'suggestion' ? inbox.afterDecision() : null} />}
-      {asset && !expanded && <AssetTags item={asset} />}
-      {!expanded && classification}{comparison}{inspector}
-      {copy && !expanded && <>
-        {feedback}
-        <SlidingSelection look="underline" className="panel-tabs" role="group" aria-label="素材檢視方式">
-          {tabs.map(id => <button type="button" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id}
-            onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
-        </SlidingSelection>
+  return <div onKeyDown={handleKeys}>
+    <div ref={heading} tabIndex={-1}><PanelHeading kicker="館藏檔案 / 素材" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
+    <code className="panel-path">{path}</code>
+    {!docked && reviewDecisions}
+    {!docked && stepError && <p className="review-step-error" role="alert">無法載入相鄰素材：{stepError}</p>}
+    {editor.readOnly && !docked && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
+    {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
+    {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={docked}
+      open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}
+    {asset && !docked && <ObjectActions target={{ kind: 'asset', item: asset }} revision={copy?.revision ?? null} writable={writable}
+      blocked={editor.dirty ? '請先儲存審閱資料。' : locked ? '請等目前的操作完成。' : undefined} shortcuts={!moveShortcutBlocked && !expanded}
+      onNotice={onManageAction} onBusy={setActing} onOpenSet={id => requestLeave(() => onOpenSet(id))} onReview={() => onExpand(true)}
+      beforeChange={async (kind, dissolves) => kind === 'remove' ? afterMemberRemoval(navigation, dissolves, onDetach, onClose)
+        : kind === 'move' && inbox?.kind === 'suggestion' ? inbox.afterDecision() : null} />}
+    {asset && !docked && <AssetTags item={asset} />}
+    {!docked && classification}{comparison}{inspector}
+    {copy && !docked && <>
+      {feedback}
+      <SlidingSelection look="underline" className="panel-tabs" role="group" aria-label="素材檢視方式">
+        {tabs.map(id => <button type="button" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id}
+          onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
+      </SlidingSelection>
+      <div ref={tabContent}>
         {tab === 'review' ? reviewDetails : asset && <div className="panel-section" data-review="refs">
           <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
         </div>}
-      </>}
-      {questionDialog}
-    </div>
-  </Panel>;
+      </div>
+    </>}
+    {questionDialog}
+  </div>;
 }

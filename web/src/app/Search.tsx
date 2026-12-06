@@ -7,6 +7,7 @@ import { Dialog } from '../design/ui';
 import { indexCategories } from '../shared/taxonomy';
 import { findShelfDocs } from '../features/docs/groups';
 import { maturityLabels } from '../shared/documentMaturity';
+import { SlidingSelection } from '../shared/SlidingSelection';
 
 type Hit = { name: string; detail: string; to: string };
 type Group = { label: string; action: string; icon: LucideIcon; hits: Hit[] };
@@ -123,7 +124,7 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
         }} />只看定案</label>
         {!!failed.length && <button type="button" className="button quiet" onClick={() => failed.forEach(read => read.retry())}>重新搜尋</button>}
       </div>
-      <div className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label="搜尋結果" inert={pending} aria-busy={pending}>
+      <SlidingSelection className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label="搜尋結果" inert={pending} aria-busy={pending} options=".select-row">
         {shown.map(({ label, action, icon: Icon, hits }) => <section key={label} role="group" aria-label={label}>
           <h3 aria-hidden="true">{label}</h3>
           {hits.map(hit => {
@@ -135,7 +136,7 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
             </a>;
           })}
         </section>)}
-      </div>
+      </SlidingSelection>
     </div>
     <div className="project-search-keys" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> 選取</span><span><kbd>Enter</kbd> 開啟</span><span><kbd>Esc</kbd> 關閉</span></div>
   </Dialog>;

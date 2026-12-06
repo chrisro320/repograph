@@ -1,27 +1,30 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { ArrowDownToLine, ArrowUpRight, ChevronDown, ChevronRight, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderOpen, Package } from 'lucide-react';
-import type { Meta, Overview, Ref, TreeNode, TreeResponse } from '@contract';
+import { ArrowDownToLine, ArrowUpRight, ChevronRight, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderOpen, Package } from 'lucide-react';
+import type { Meta, Overview, Ref, TextFile, TreeNode, TreeResponse } from '@contract';
 import { fileUrl, loadRead } from '../../api';
-import { useRead } from '../../api/hooks';
+import { useHeld, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { switchIn } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
 import { bytes, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { href } from '../../routes';
-import { TreeMediaPreview } from './TreeMediaPreview';
+import { TreeMediaPreview, useTreeMediaPreview } from './TreeMediaPreview';
+import type { TreeMediaRead } from './TreeMediaPreview';
 import { firstOpenFolders, folderTrail, isTreeText, isUnder, nodeAnnotation, parentPath, readOpenFolders, readTreeLocation, saveOpenFolders, visibleTreeNode, zoneAnnotations } from './treeState';
 import type { ZoneAnnotations } from './treeState';
 import './tree.css';
 
 const iconForKind = { image: FileImage, video: FileVideo, audio: FileAudio, model: Package, doc: FileText, code: FileCode, data: FileCode, other: File };
 const gitState = { tracked: '已納入版本管理', ignored: '不納入版本管理', untracked: '尚未納入版本管理' };
-type FileTab = 'preview' | 'inbound' | 'outbound';
+const fileTabs = ['preview', 'inbound', 'outbound'] as const;
+type FileTab = (typeof fileTabs)[number];
 
 function sourceHref(ref: Ref) {
   return href('tree', { path: ref.from, line: ref.line });
@@ -109,19 +112,19 @@ function ProjectTree({ params, meta, root, overview }: {
         </nav>}
       </div>}
       {zoneMeta?.files === 0 ? <Empty title="空分區">這個分區還沒有檔案。</Empty> :
-        <ul ref={tree} className="tree-frame tree-list" role="tree" aria-label="專案目錄" aria-describedby="tree-keys" onKeyDown={moveInTree} onFocus={event => {
+        <SlidingSelection className="tree-frame" options=".tree-row" reflow=".tree-row"><ul ref={tree} className="tree-list" role="tree" aria-label="專案目錄" aria-describedby="tree-keys" onKeyDown={moveInTree} onFocus={event => {
           if (event.target instanceof HTMLElement && event.target.matches('[role="treeitem"]')) setFocusPath(event.target.dataset.path ?? '');
         }}>
           <TreeItem {...branch} name={meta.repo_name} path="" level={1} folder expandable>
             <TreeChildren {...branch} nodes={root} level={2} parentZone={null} unzoned={zone === UNZONED} />
           </TreeItem>
-        </ul>}
+        </ul></SlidingSelection>}
       <p className="tree-keys" id="tree-keys"><kbd>↑</kbd><kbd>↓</kbd> 選取項目　<kbd>←</kbd><kbd>→</kbd> 收合・展開　<kbd>Enter</kbd> 開啟</p>
     </section>
-    <Panel label="檔案詳情" className="tree-panel" key={`${selected}:${line ?? ''}:${heading ?? ''}`}>
+    <Panel label="檔案詳情" className="tree-panel">
       {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} heading={heading} node={node} tab={fileView.tab}
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }} />
-        : <><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。</Empty></>}
+        : <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。</Empty></div>}
     </Panel>
   </div>;
 }
@@ -205,7 +208,7 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
     if (current) item.current?.firstElementChild?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [current]);
   const content = <>
-    <span className="tree-chevron" aria-hidden="true">{expandable && (open ? <ChevronDown size={15} /> : <ChevronRight size={15} />)}</span>
+    <span className="tree-chevron" aria-hidden="true">{expandable && <ChevronRight size={15} className="disclosure" data-open={open || undefined} />}</span>
     <Icon size={16} aria-hidden="true" className="tree-icon" />
     <span className="tree-name" title={path || name}>{name}</span>
     {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
@@ -222,17 +225,47 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </li>;
 }
 
-function TreeSelection({ path, labels, line, heading, node, tab, chooseTab, resource, retry, onClose }: {
+function TreeSelection({ path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, resource: tree, retry, onClose }: {
   path: string; labels: ReadonlyMap<string, string>; line: number | null; heading: string | null; node: TreeNode | undefined;
   tab: FileTab; chooseTab: (tab: FileTab) => void; resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
 }) {
-  const refs = useRead('refs', [path]);
-  const available = refs.resource.state === 'ready' ? refs.resource.data : null;
+  const refs = useRead('refs', [requestedPath]);
+  const isText = requestedNode ? isTreeText(requestedNode) : false;
+  const previewPath = requestedTab === 'preview' && requestedNode?.type === 'file' ? requestedNode.path : null;
+  const text = useRead('text', previewPath && isText ? [previewPath] : null);
+  const asset = useTreeMediaPreview(isText ? null : previewPath);
+  const active = tree.state !== 'ready' ? tree : requestedTab !== 'preview' ? refs.resource
+    : !previewPath ? tree : isText ? text.resource : asset.resource;
+  const request = { path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode,
+    tab: requestedTab, tree, refs: refs.resource, text: text.resource, media: asset.resource };
+  const held = useHeld(active.state === 'ready' ? { state: 'ready', data: request } : active);
+  const shown = held.state === 'ready' ? held.data : request;
+  const { path, node, line, heading, tab } = shown;
+  const available = shown.refs.state === 'ready' ? shown.refs.data : null;
+  const panelContent = useRef<HTMLDivElement>(null);
+  const tabContent = useRef<HTMLDivElement>(null);
+  const displayed = useRef<{ path: string; tab: FileTab } | null>(null);
+  const ready = held.state === 'ready';
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const previous = displayed.current;
+    displayed.current = { path, tab };
+    if (previous && previous.path !== path && panelContent.current) switchIn(panelContent.current);
+    else if (previous && previous.tab !== tab && tabContent.current) {
+      switchIn(tabContent.current, Math.sign(fileTabs.indexOf(tab) - fileTabs.indexOf(previous.tab)));
+    }
+  }, [ready, path, tab]);
+  useLayoutEffect(() => {
+    const content = panelContent.current?.parentElement;
+    if (content) content.scrollTop = 0;
+    const panel = content?.parentElement;
+    if (panel) panel.scrollTop = 0;
+  }, [path, line, heading]);
   const inbound = useMemo(() => available?.inbound.filter(ref => ref.from !== path)
     .sort((a, b) => Number(b.match === 'exact') - Number(a.match === 'exact')), [available, path]);
   const markdown = node?.kind === 'doc' && /\.(md|markdown)$/i.test(path);
   const media = node && !isTreeText(node);
-  return <>
+  return <div ref={panelContent}>
     <PanelHeading onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
     <code className="panel-path">{path}</code>
     {node && <>
@@ -250,25 +283,26 @@ function TreeSelection({ path, labels, line, heading, node, tab, chooseTab, reso
       <button type="button" className={tab === 'inbound' ? 'active' : ''} aria-pressed={tab === 'inbound'} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
       <button type="button" className={tab === 'outbound' ? 'active' : ''} aria-pressed={tab === 'outbound'} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
     </SlidingSelection>
-    {tab === 'preview' ? <div className="panel-section">
-      {resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : node
-        ? <FilePreview node={node} line={line} heading={heading} referenceMode={line !== null || heading !== null} />
-        : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。</Empty>}
-    </div> : <div className="panel-section refs-panel">
-      {refs.resource.state === 'error' ? <Failure error={refs.resource.error} retry={refs.retry} />
+    <div ref={tabContent} className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'}>
+      {tab === 'preview'
+        ? shown.tree.state === 'loading' ? <Loading /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
+          ? <FilePreview key={path} node={node} line={line} heading={heading} resource={shown.text} retry={text.retry}
+            media={{ resource: shown.media, retry: asset.retry }} />
+          : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。</Empty>
+        : shown.refs.state === 'error' ? <Failure error={shown.refs.error} retry={refs.retry} />
         : !available ? <Loading />
-        : tab === 'inbound' ? <RefSection key={tab} refs={inbound ?? []} direction="inbound" sourceHref={sourceHref} />
-        : <RefSection key={tab} refs={available.outbound} direction="outbound" sourceHref={sourceHref}
+        : tab === 'inbound' ? <RefSection key={`${path}:${tab}`} refs={inbound ?? []} direction="inbound" sourceHref={sourceHref} />
+        : <RefSection key={`${path}:${tab}`} refs={available.outbound} direction="outbound" sourceHref={sourceHref}
           targetHref={ref => ref.target !== null && !ref.broken ? href('tree', { path: ref.target, heading: ref.anchor }) : null}
           footer={available.outbound.some(ref => ref.broken) && <ArrowLink to={href('hygiene', { section: 'broken', selected: path, noise: node?.noise ? 1 : null })}>查看失效連結</ArrowLink>} />}
-    </div>}
-  </>;
+    </div>
+  </div>;
 }
 
-function FilePreview({ node, line, heading, referenceMode }: { node: TreeNode; line: number | null; heading: string | null; referenceMode: boolean }) {
+function FilePreview({ node, line, heading, resource, retry, media }: { node: TreeNode; line: number | null; heading: string | null;
+  resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead }) {
   const isText = isTreeText(node);
-  const { resource, retry } = useRead('text', isText ? [node.path] : null);
-  const media = useRead('asset', node.type === 'file' && !isText ? [node.path] : null);
+  const referenceMode = line !== null || heading !== null;
   const root = useRef<HTMLDivElement>(null);
   const text = resource.state === 'ready' ? resource.data : null;
   const targetLine = line ?? (heading && text ? text.content.split('\n').findIndex(value => {
@@ -277,7 +311,7 @@ function FilePreview({ node, line, heading, referenceMode }: { node: TreeNode; l
   }) + 1 : null);
   useEffect(() => { if (referenceMode) root.current?.focus({ preventScroll: true }); }, [referenceMode, targetLine]);
   return <div ref={root} className="file-preview" tabIndex={-1}>
-    {!isText && <TreeMediaPreview resource={media.resource} retry={media.retry} />}
+    {!isText && <TreeMediaPreview {...media} />}
     {isText && (resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
       {resource.data.truncated && <p className="inline-note">只顯示檔案的開頭。</p>}
       {resource.data.language === 'markdown' && !referenceMode ? <MarkdownPreview text={resource.data.content} path={node.path} linkHref={treeHref} />

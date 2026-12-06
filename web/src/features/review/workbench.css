@@ -20,9 +20,11 @@
 .bench-grounds i { width: 11px; height: 11px; border-radius: 3px; border: 1px solid #888; }
 [data-swatch='dark'], .bench-canvas[data-ground='dark'] { background: #171a20; }
 [data-swatch='light'], .bench-canvas[data-ground='light'] { background: #f8f6f1; }
-[data-swatch='check'], .bench-canvas[data-ground='check'] { background: repeating-conic-gradient(#d4d1cb 0% 25%, #f6f4ee 0% 50%) 0 0 / 24px 24px; }
+[data-swatch='check'], .bench-canvas::before { background: repeating-conic-gradient(#d4d1cb 0% 25%, #f6f4ee 0% 50%) 0 0 / 24px 24px; }
 .bench-grounds i[data-swatch='check'] { background-size: 6px 6px; }
-.bench-canvas { position: relative; min-width: 0; min-height: 0; isolation: isolate; overflow: clip; }
+.bench-canvas { position: relative; min-width: 0; min-height: 0; isolation: isolate; overflow: clip; background-color: #f6f4ee; transition: background-color var(--motion-smooth); }
+.bench-canvas::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity var(--motion-smooth); }
+.bench-canvas[data-ground='check']::before { opacity: 1; }
 .bench-image-area { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; }
 .bench-image-area > :is(.bench-original, .media-preview, .model-preview) { width: 100%; height: 100%; min-width: 0; min-height: 0; max-block-size: none; background: transparent; object-fit: contain; }
 .bench-original > img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -45,10 +47,15 @@
 .bench-frames > .sliding-capsule { border-radius: var(--radius); background: transparent; box-shadow: 0 0 0 var(--frame-ring) var(--selection-marker); }
 .bench-frames button { position: relative; flex: 0 0 126px; display: grid; grid-template-rows: 52px 38px; overflow: hidden; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); background: var(--bench-trim, var(--surface)); text-align: start; }
 .bench-frames button:disabled { opacity: 1; }
-.bench-contact button[aria-current] { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; color: var(--ink); }
+.bench-contact button[aria-current] { color: var(--ink); }
+.bench-contact > .sliding-capsule { box-shadow: inset 0 0 0 2px var(--accent); }
 .bench-caption { align-self: center; padding: 0 5px; font-size: var(--sm); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bench-frames .set-thumb > img { object-fit: contain; }
 .bench-contact { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; background: var(--surface); padding: var(--space-4); }
+.bench-contact[data-entering] { animation: contact-enter var(--motion-smooth); }
+.bench-contact[data-leaving] { animation: contact-exit var(--motion-snappy) forwards; }
+@keyframes contact-enter { from { opacity: 0; scale: .985; } }
+@keyframes contact-exit { to { opacity: 0; scale: .985; } }
 .bench-contact section + section { margin-block-start: var(--space-5); }
 .bench-contact h3 { margin: 0 0 var(--space-2); font-size: var(--body); }
 .bench-contact h3 small { font-size: var(--xs); color: var(--muted); }

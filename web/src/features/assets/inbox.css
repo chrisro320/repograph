@@ -44,6 +44,10 @@
 .inbox-receipt { flex: none; min-block-size: 54px; margin-block-start: var(--space-1); }
 .inbox-receipt .manage-undo-bar { position: static; inset: auto; transform: none; max-inline-size: none; min-block-size: 46px; padding-block: 4px; box-shadow: inset 3px 0 var(--accent); animation: none; }
 .inbox-receipt .manage-undo-bar.is-error { box-shadow: inset 3px 0 var(--pending); }
+.inbox-receipt .manage-undo-bar[data-entering] { overflow: clip; animation: receipt-open var(--motion-smooth); }
+.inbox-receipt .manage-undo-bar[data-leaving] { overflow: clip; animation: receipt-close var(--motion-snappy) forwards; }
+@keyframes receipt-open { from { block-size: 0; min-block-size: 0; padding-block: 0; border-block-width: 0; } }
+@keyframes receipt-close { to { block-size: 0; min-block-size: 0; padding-block: 0; border-block-width: 0; } }
 .inbox-receipt .manage-undo-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .dialog:has(.inbox-doc-round) { inline-size: min(900px, 94vw); block-size: 88dvh; max-block-size: none; overflow: hidden; }
 .dialog:has(.inbox-doc-round) > .dialog-inner { display: grid; grid-template-rows: auto minmax(0, 1fr); block-size: 100%; }
@@ -70,6 +74,7 @@
   .inbox-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; padding-block-end: var(--space-5); }
   .inbox-list .inbox-rows-frame { margin-block-start: 0; }
   .inbox-body .inbox-detail { min-height: 0; overflow: clip; }
+  .inbox-body .inbox-detail[data-leaving] { display: none; }
   .inbox-body .inbox-detail .asset-aside { position: static; inline-size: auto; block-size: 100%; z-index: auto; background: none; box-shadow: none; animation: none; }
   .inbox-body .inbox-detail .panel-content { scrollbar-gutter: stable; }
   .inbox-body .inbox-detail .asset-aside > .panel { block-size: 100%; border: 1px solid var(--line); border-block-end: 0; border-radius: var(--card-radius) var(--card-radius) 0 0; }

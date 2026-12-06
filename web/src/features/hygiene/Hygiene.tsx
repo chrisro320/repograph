@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { Meta } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
+import { switchIn } from '../../design/motion';
 import { Button, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
@@ -33,6 +34,17 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   };
   const progress = jobProgress(resource.state === 'ready' ? resource.data.progress : undefined, meta.hygiene);
   const report = resource.state === 'ready' ? resource.data : null;
+  const root = useRef<HTMLDivElement>(null);
+  const shownSection = report ? route.section : undefined;
+  const previous = useRef(shownSection);
+  useLayoutEffect(() => {
+    if (!shownSection || previous.current === shownSection) return;
+    const before = previous.current;
+    previous.current = shownSection;
+    if (!before) return;
+    const direction = Math.sign(sectionKeys.indexOf(shownSection) - sectionKeys.indexOf(before));
+    for (const element of root.current?.querySelectorAll<HTMLElement>(':scope > .radar-page > .radar-section-body, :scope > .radar-panel > .panel-content') ?? []) switchIn(element, direction);
+  }, [shownSection]);
   const counts = useMemo(() => report && ({
     broken: report.broken.reduce((sum, ref) => sum + Number(!ref.source_noise), 0),
     formats: report.format_mismatches.reduce((sum, item) => sum + Number(!item.noise), 0),
@@ -53,7 +65,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
     {progress.state !== 'ready' && <div className="radar-job" data-radar-job={progress.state}><HygieneJob progress={progress} />
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}
   </>;
-  return <div className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
+  return <div ref={root} className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
     {resource.state === 'ready' ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} /> : <>
       <section className="work-main radar-page" aria-label="健檢雷達">{header}
         {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取健檢報告…</Loading>}

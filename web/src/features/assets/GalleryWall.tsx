@@ -1,15 +1,18 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, MouseEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from 'react';
 import { observeElementOffset, useVirtualizer } from '@tanstack/react-virtual';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Box, Layers3, ListChecks } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
 import { assetPageSize, useAssetWindow, useMeta } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
 import { api } from '../../api';
 import type { AssetQuery } from '../../api';
+import { spring, switchIn } from '../../design/motion';
+import type { Timing } from '../../design/motion';
 import { Empty, Loading } from '../../design/ui';
 import { Failure } from '../../shared/ui';
-import { href } from '../../routes';
+import { href, parseHash } from '../../routes';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
@@ -18,9 +21,9 @@ import { cardContext, resolveAssetContextTarget } from '../../shared/contextMenu
 import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { plannedKind } from './galleryQuery';
-import { captionHeight, columnCount, galleryGap, plateHeight } from './galleryLayout';
+import { captionHeight, columnCount, densityLabels, galleryGap, plateHeight } from './galleryLayout';
 import type { Arrangement, Density } from './galleryLayout';
-import { prepareGalleryThumbnail } from './galleryPreparation';
+import { prepareFileDetail, prepareGalleryThumbnail, prepareSetDetail } from './galleryPreparation';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp, PlateDrag } from './GalleryPlates';
@@ -43,6 +46,8 @@ type TileActions = {
   startDrag: StartPointerDrag<DragPayload>;
   toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
 };
+
+const measured = { width: 0, aspect: 1.65 };
 
 const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, dragging, index,
   chunk, picked, disabled, actions }: {
@@ -103,6 +108,15 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const [contextMenu, setContextMenu] = useState<CardMenu | null>(null);
   const serial = useRef(0);
   const { meta } = useMeta();
+  const warmDetail = (event: PointerEvent<HTMLElement>) => {
+    const link = event.button === 0 && meta ? (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]') : null;
+    if (!link || !meta) return;
+    const { view, params } = parseHash(link.getAttribute('href')!);
+    const path = params.get('path'), set = params.get('set');
+    if (view !== 'assets') return;
+    if (path) void prepareFileDetail(path, meta.repo_root, undefined, !!params.get('preview'));
+    else if (set) void prepareSetDetail(set, false, meta.repo_root);
+  };
   const selectionScope = useRef(filterKey);
   const selectionToggle = useRef<HTMLButtonElement>(null);
   const pendingSelection = useRef<{ hash: string; offset: number } | null>(null);
@@ -138,18 +152,55 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     setContextMenu({ target, location, draft: batch || undefined, serial: ++serial.current });
   }, [selection]);
   const scroller = useRef<HTMLDivElement>(null);
+  const wall = useRef<HTMLDivElement>(null);
+  const placed = useRef<{ columns: number; cellWidth: number; layout: unknown; until: number; cells: Map<string, { x: number; y: number; width: number; height: number; plate: string }> } | null>(null);
+  const planned = onlyPlans(query);
+  const wallView = useMemo(() => {
+    const filters = new URLSearchParams(filterKey);
+    filters.delete('q');
+    filters.delete('sets');
+    filters.delete('orphan');
+    if (planned) filters.delete('status');
+    return {
+      filters: filters.toString(),
+      order: [Number(planned), Number(!query.sets), densityLabels.findIndex(([value]) => value === density),
+        Number(arrange === 'masonry'), query.orphan_class === 'silent' ? 1 : query.orphan_class === 'indirect' ? 2 : 0],
+    };
+  }, [filterKey, planned, query.sets, density, arrange, query.orphan_class]);
+  const shownWall = useRef<typeof wallView>(null);
+  useLayoutEffect(() => {
+    if (!page || !scroller.current) return;
+    const previous = shownWall.current;
+    shownWall.current = wallView;
+    if (!previous || previous === wallView) return;
+    let changes = Number(previous.filters !== wallView.filters);
+    let direction = 0;
+    for (let i = 0; i < wallView.order.length; i++) {
+      if (i === 2 || i === 3 || (i === 1 && (previous.order[0] || wallView.order[0]))) continue;
+      const delta = wallView.order[i] - previous.order[i];
+      if (!delta) continue;
+      changes++;
+      direction = Math.sign(delta);
+    }
+    if (changes) switchIn(scroller.current, changes === 1 ? direction : 0, false);
+  }, [page, wallView]);
   const readOffset = useRef<(offset: number, scrolling: boolean) => void>(null);
   const lastFilter = useRef(filterKey);
   const [initialRect] = useState(() => ({ width: 0, height: window.innerHeight }));
-  const [width, setWidth] = useState(0);
-  const [aspect, setAspect] = useState(1.65);
+  const [width, setWidth] = useState(measured.width);
+  const [aspect, setAspect] = useState(measured.aspect);
   const columns = columnCount(width, density);
   const cellWidth = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
   useLayoutEffect(() => {
     const host = scroller.current;
     if (!host) return;
-    setAspect(Number(getComputedStyle(host).getPropertyValue('--card-aspect')));
-    const adjust = () => setWidth(host.clientWidth);
+    measured.aspect = Number(getComputedStyle(host).getPropertyValue('--card-aspect'));
+    setAspect(measured.aspect);
+    const adjust = () => {
+      if (!host.clientWidth) return;
+      measured.width = host.clientWidth;
+      setWidth(measured.width);
+    };
     adjust();
     const observer = new ResizeObserver(adjust);
     observer.observe(host);
@@ -170,6 +221,51 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     },
     useFlushSync: false, overscan: 2 });
   useLayoutEffect(() => { grid.measure(); }, [grid, cellWidth, aspect, arrange, layout]);
+  useLayoutEffect(() => {
+    const root = wall.current;
+    if (!root) { placed.current = null; return; }
+    const before = placed.current;
+    const now = performance.now();
+    const shape = layout ?? arrange;
+    const relayout = !!before?.cells.size && (before.columns !== columns || Math.abs(before.cellWidth - cellWidth) > .5 || before.layout !== shape || before.until > now);
+    const reach = 1.5 * (scroller.current?.clientHeight ?? window.innerHeight);
+    const cells = new Map<string, { x: number; y: number; width: number; height: number; plate: string }>();
+    let frame: DOMRect | null = null, motion: Timing | null = null;
+    for (const element of root.querySelectorAll<HTMLElement>(':scope > .plate-cell[data-flip]')) {
+      const { m41: x, m42: y } = new DOMMatrixReadOnly(element.style.transform);
+      const key = element.dataset.flip!, width = element.offsetWidth, height = parseFloat(element.style.height), plate = element.style.getPropertyValue('--plate-height');
+      cells.set(key, { x, y, width, height, plate });
+      const previous = before?.cells.get(key);
+      if (previous && Math.abs(previous.width - width) <= .5 && Math.abs(previous.height - height) > .5) {
+        motion ??= spring('smooth');
+        const growing = element.getAnimations().find(animation => animation.id === 'resize');
+        const start = growing ? getComputedStyle(element) : null;
+        const from = { height: start?.height ?? `${previous.height}px`, '--plate-height': start?.getPropertyValue('--plate-height') ?? previous.plate };
+        growing?.cancel();
+        element.animate([from, { height: `${height}px`, '--plate-height': plate }], { ...motion, id: 'resize' });
+      }
+      const moved = !!previous && (Math.abs(previous.x - x) > .5 || Math.abs(previous.y - y) > .5 || Math.abs(previous.width - width) > .5);
+      const running = element.getAnimations().find(animation => animation.id === 'reflow');
+      if (!moved && !(relayout && !previous)) continue;
+      frame ??= root.getBoundingClientRect();
+      motion ??= spring('smooth');
+      let from = previous;
+      if (running && previous) {
+        const box = element.getBoundingClientRect();
+        const shrink = box.width / width;
+        from = { x: box.left - frame.left - shrink * (x - previous.x), y: box.top - frame.top - shrink * (y - previous.y), width: shrink * previous.width, height, plate };
+        running.cancel();
+      }
+      if (!from || Math.abs(from.y - y) > reach) {
+        element.animate([{ opacity: 0 }, { opacity: 1 }], motion);
+        continue;
+      }
+      const scale = from.width / width;
+      element.animate([{ translate: `${from.x - scale * x}px ${from.y - scale * y}px`, scale, transformOrigin: 'top left' },
+        { translate: '0 0', scale: 1, transformOrigin: 'top left' }], { ...motion, id: 'reflow' });
+    }
+    placed.current = { columns, cellWidth, layout: shape, cells, until: before && relayout && before.until <= now ? now + 120 : before?.until ?? 0 };
+  });
   useLayoutEffect(() => {
     if (lastFilter.current === filterKey) return;
     lastFilter.current = filterKey;
@@ -263,23 +359,26 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       {page && !plates && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
-      <div className="plate-wall" role="list" data-layout={arrange} style={{ height: grid.getTotalSize(), ...gridBackdrop } as CSSProperties}>
+      <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" data-layout={arrange} onPointerDownCapture={warmDetail} style={{ height: grid.getTotalSize(), ...gridBackdrop } as CSSProperties}>
         {visible.map(cell => {
           const i = cell.index;
           const asset = assetWindow.get(i);
           const plan = i >= assetCount ? plans[i - assetCount] : undefined;
           let plate: ReactNode;
+          let current = false;
           if (asset) {
             const set = query.sets ? asset.set : null;
+            current = selected === (set ? set.id : asset.path);
             plate = <GalleryTile asset={asset} set={set} stamp={stamp?.path === asset.path ? stamp : null} reviewFields={reviewFields}
-              current={selected === (set ? set.id : asset.path)} writable={writable}
+              current={current} writable={writable}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
               index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
               disabled={!!state.working} actions={actions} />;
           } else if (plan) {
+            current = selected === (plan.fulfilled ? plan.target_path : plan.id);
             plate = <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} navigation={{ rememberOrigin,
               href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
-              current: selected === (plan.fulfilled ? plan.target_path : plan.id) }} />;
+              current }} />;
           } else {
             const error = assetWindow.error(i);
             const offset = Math.floor(i / assetPageSize);
@@ -292,12 +391,12 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
               plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><span className="plate-image" /><span className="plate-caption" /></div>;
             }
           }
-          return <div key={asset?.path ?? plan?.id ?? i} role="presentation" className="plate-cell" style={{ width: cellWidth, height: cell.size,
+          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cellWidth, height: cell.size,
             transform: `translate(${cell.lane * (cellWidth + galleryGap)}px, ${cell.start}px)`, '--plate-height': `${cell.size - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
         })}
-      </div>
+      </SlidingSelection>
     </GalleryScroller>
-    {!onlyPlans(query) && <div className="gallery-sort-dock">
+    {!planned && <div className="gallery-sort-dock">
       {!state.draft && !state.notice && <span className="gallery-sort-help">{readonlyReason ? '選取素材以查看範圍。' : '拖到左側改類別，拖到另一張卡上成組。'}</span>}
       <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} actions={batch && renderActions(batch)}
         collect={() => void selection.collect(query)} clear={() => selection.clear()} />

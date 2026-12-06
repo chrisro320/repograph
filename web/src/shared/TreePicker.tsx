@@ -6,6 +6,8 @@ import { errorMessage } from '../api/hooks';
 import { number } from './format';
 import { ALL_CATEGORIES, categoryPath, categoryRows, CREATE_CATEGORY, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, UNCATEGORIZED } from './taxonomy';
 import type { CategoryRow, PickerAction } from './taxonomy';
+import { SlidingSelection } from './SlidingSelection';
+import { usePresenceMotion } from '../design/motion';
 
 const all: CategoryRow = { id: ALL_CATEGORIES, label: '所有類別', depth: 0, parent: null };
 const NEW_CATEGORY = '@new';
@@ -54,6 +56,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
+  const popoverExit = usePresenceMotion(popover);
   const input = useRef<HTMLInputElement>(null);
   const branchRef = useRef<HTMLDivElement>(null);
   const session = useRef(0);
@@ -292,7 +295,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       title={row.node?.note || undefined} style={{ '--category-depth': row.depth } as CSSProperties}
       onPointerDown={event => event.preventDefault()} onClick={() => activate(row)}>
       {addRow ? <Plus size={14} aria-hidden="true" /> : (row.node || row.target) && <span className="taxonomy-picker-chevron" aria-hidden="true">
-        {row.expandable && (row.expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />)}
+        {row.expandable && <ChevronRight size={15} className="disclosure" data-open={row.expanded || undefined} />}
       </span>}
       <span className="taxonomy-picker-label">{addRow ? rowLabel : <Highlight text={rowLabel} needle={needle} />}
         {row.node && needle && !rowLabel.toLocaleLowerCase().includes(needle) && row.id.includes(needle) && <small><Highlight text={row.id} needle={needle} /></small>}</span>
@@ -329,14 +332,14 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       {clearable && value !== null && <button type="button" disabled={disabled} className="taxonomy-picker-clear" aria-label={`清除${label}`} title={`清除${label}`}
         onClick={() => select(all)}><X size={15} aria-hidden="true" /></button>}
     </div>}
-    {open && <div className="taxonomy-picker-popup" ref={popover} popover="manual">
+    {open && <div className="taxonomy-picker-popup" ref={popoverExit} popover="manual">
       {!inlineSearch && <label className="taxonomy-picker-search">{creating ? <Plus size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
         {creating && <span className="taxonomy-picker-scope">{creating.parent ? `新增到「${creating.label}」` : '新增類別'}</span>}{search}</label>}
       {error && <p role="alert" className="taxonomy-picker-error">{error}</p>}
       <div role="tree" id={`${id}-tree`} aria-label={label} aria-disabled={disabled || undefined} className="taxonomy-picker-tree" onKeyDown={useKey}>
         {head && <div className="taxonomy-picker-fixed">{renderRow(head)}</div>}
-        <div className="taxonomy-picker-branch" ref={branchRef}>{branch.length ? branch.map(renderRow)
-          : <p role="status">{needle ? '沒有符合搜尋的類別。' : '此專案尚未設定類別。'}</p>}</div>
+        <SlidingSelection className="taxonomy-picker-branch" ref={branchRef} options=".taxonomy-picker-row" reflow=".taxonomy-picker-row">{branch.length ? branch.map(renderRow)
+          : <p role="status">{needle ? '沒有符合搜尋的類別。' : '此專案尚未設定類別。'}</p>}</SlidingSelection>
         {!!tail.length && <div className="taxonomy-picker-fixed taxonomy-picker-bottom">{tail.map(renderRow)}</div>}
       </div>
     </div>}

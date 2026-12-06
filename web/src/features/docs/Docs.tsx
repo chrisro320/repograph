@@ -3,8 +3,9 @@ import type { CSSProperties, MouseEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, FolderTree, List } from 'lucide-react';
 import type { DocSummary, Meta } from '@contract';
 import { api, loadRead } from '../../api';
-import { errorMessage, useRead } from '../../api/hooks';
+import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { href, parseHash } from '../../routes';
+import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { number } from '../../shared/format';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
@@ -13,13 +14,14 @@ import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { Failure } from '../../shared/ui';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { docAnnotations } from './annotations';
 import { DocControls } from './DocControls';
 import type { DocControlsProps } from './DocControls';
 import { DocDirectory } from './DocDirectory';
 import { DocPagination, ShelfBrowse } from './ShelfBrowse';
 import { ShelfHome } from './ShelfHome';
-import { directorySections, docPageQuery, findShelfDocs, isDocHome, readDocLocation, shelfCount, shelfSection } from './groups';
+import { directorySections, docPageQuery, docPageSize, findShelfDocs, isDocHome, readDocLocation, shelfCount, shelfSection } from './groups';
 import type { DocLocation } from './groups';
 import './docs.css';
 
@@ -55,12 +57,15 @@ function ReaderSwitch({ docs, total, location, path, onClick }: { docs: DocSumma
   onClick: (event: MouseEvent<HTMLElement>) => void }) {
   const [open, setOpen] = useState(false);
   const linkParams = { page: location.page, all: location.all, q: location.q };
+  const list = useRef<HTMLDivElement>(null);
+  const page = !location.q && docs ? location.page ?? 1 : undefined;
+  useSwitchMotion(list, page, page);
   return <details className="doc-switch" onClick={onClick} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><ChevronRight size={15} aria-hidden="true" /><strong>{location.q ? '同一批搜尋結果' : '切換文件'}</strong><small>{number.format(total)} 份</small></summary>
-    {open && (docs?.length ? <><nav aria-label="切換文件"><DocumentRows compact docs={docs} {...location}
-      linkParams={linkParams} currentPath={path} /></nav>
-      {!location.q && <DocPagination total={total} location={location} path={path} />}</>
-      : <p className="doc-note">這份清單裡沒有其他文件。</p>)}
+    {open && <><div ref={docs ? list : undefined}>
+      {docs?.length ? <nav aria-label="切換文件"><DocumentRows compact docs={docs} {...location}
+        linkParams={linkParams} currentPath={path} /></nav> : <p className="doc-note">這份清單裡沒有其他文件。</p>}
+    </div>{!!docs?.length && !location.q && <DocPagination total={total} location={location} path={path} />}</>}
   </details>;
 }
 
@@ -76,7 +81,10 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const categories = useRead('taxonomy', path ? [] : null);
   const directory = useRead('units', []);
   const index = shelves.resource.state === 'ready' ? shelves.resource.data : null;
-  const doc = detail.resource.state === 'ready' ? detail.resource.data : null;
+  const held = useHeld(!path ? { state: 'ready', data: null }
+    : detail.resource.state === 'ready' ? { state: 'ready', data: { doc: detail.resource.data, location, heading } } : detail.resource);
+  const shown = held.state === 'ready' ? held.data : null;
+  const doc = shown?.doc;
   const types = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const sections = useMemo(() => index && types ? directorySections(index, types) : null, [index, types]);
   const selected = sections ? shelfSection(sections, shelf) : undefined;
@@ -105,9 +113,9 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     catch (error) { setNotice({ message: errorMessage(error), tone: 'error', undoable: false }); }
     finally { undoPending.current = false; setUndoing(false); }
   }
-  async function saveReceipt(message: string) {
+  async function saveReceipt(savedPath: string, message: string) {
     onNotice(message, true);
-    if (position < 0 || q || !readerScope || (!maturity && (readerScope.scope === 'all' || readerScope.scope === 'unit'))) return;
+    if (savedPath !== path || position < 0 || q || !readerScope || (!maturity && (readerScope.scope === 'all' || readerScope.scope === 'unit'))) return;
     const from = window.location.hash;
     const active = parseHash(from);
     if (active.view !== 'docs' || active.params.get('path') !== path || (active.params.get('shelf') ?? '') !== shelf) return;
@@ -130,6 +138,8 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const broken = useMemo(() => doc?.links.filter(ref => ref.from === doc.path && ref.broken) ?? [], [doc]);
   const main = useRef<HTMLElement>(null);
   const panelStart = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const outline = useRef<HTMLDivElement>(null);
   const scrollToLocation = useCallback(() => {
     const root = main.current;
     if (!root) return;
@@ -143,12 +153,17 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     }
   }, [path, heading]);
   const shownPath = doc?.path;
+  const shownPosition = shownPath === path ? position : readingList?.findIndex(item => item.path === shownPath) ?? -1;
+  const order = shownPosition < 0 ? undefined : shownPosition + (q ? 0 : ((location.page ?? 1) - 1) * docPageSize);
+  const shownContent = shownPath ? `doc:${shownPath}` : !path && index && sections ? home ? `home:${q ?? ''}` : 'browse' : undefined;
   useLayoutEffect(() => {
     if (path && shownPath === path) scrollToLocation();
   }, [path, shownPath, scrollToLocation]);
+  useSwitchMotion(content, shownContent, order);
+  useSwitchMotion(outline, shownPath, order);
   function followCurrent(event: MouseEvent<HTMLElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !(event.target instanceof Element)) return;
-    if (path && event.target.closest('a')?.getAttribute('href') === href('docs', { ...location, path, heading })) {
+    if (path && shownPath === path && event.target.closest('a')?.getAttribute('href') === href('docs', { ...location, path, heading })) {
       event.preventDefault();
       scrollToLocation();
     }
@@ -160,31 +175,33 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
       : indexStatus}</AtlasDirectory>
     <div className="atlas-workspace docs-workspace" data-reading={!!path || undefined}>
     <section className="work-main docs-page" ref={main} onClick={followCurrent}>
-      {path ? <>
-        <nav className="doc-reading-bar" aria-label="閱讀導覽"><a href={href('docs', location)}><ArrowLeft size={15} aria-hidden="true" />{q ? '返回搜尋結果' : selected?.label ?? (home ? '文件書架' : '全部文件')}</a>
+      {path && <nav className="doc-reading-bar" aria-label="閱讀導覽"><a href={href('docs', location)}><ArrowLeft size={15} aria-hidden="true" />{q ? '返回搜尋結果' : selected?.label ?? (home ? '文件書架' : '全部文件')}</a>
           <div className="doc-reading-actions">
             {previous && <a href={href('docs', { ...location, path: previous.path })} title={previous.title}><ChevronLeft size={15} aria-hidden="true" />上一篇</a>}
             {next && <a href={href('docs', { ...location, path: next.path })} title={next.title}>下一篇<ChevronRight size={15} aria-hidden="true" /></a>}
             <Button className="doc-mobile-nav" onClick={() => {
               panelStart.current?.scrollIntoView({ block: 'start' }); panelStart.current?.focus({ preventScroll: true });
             }}><List size={15} aria-hidden="true" />章節導覽</Button>
-          </div></nav>
-        {doc ? <Reader key={doc.path} doc={doc} categories={categories} location={location} accessIssue={accessIssue} onSaved={text => void saveReceipt(text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
-          {detail.resource.state === 'error' ? <Failure error={detail.resource.error} retry={detail.retry} /> : <Loading>讀取文件內文…</Loading>}</>}
-      </> : !index || !sections ? indexStatus : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} />
-        : <ShelfBrowse sections={sections} index={index} location={location} params={params} meta={meta} accessIssue={accessIssue} onNotice={onNotice} />}
+        </div></nav>}
+      <div ref={shownContent ? content : undefined}>{path ?
+        shown ? <Reader key={shown.doc.path} doc={shown.doc} categories={categories} location={shown.location} accessIssue={accessIssue} onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
+          {held.state === 'error' ? <Failure error={held.error} retry={detail.retry} /> : <Loading>讀取文件內文…</Loading>}</>
+        : !index || !sections ? indexStatus : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} />
+        : <ShelfBrowse sections={sections} index={index} location={location} params={params} meta={meta} accessIssue={accessIssue} onNotice={onNotice} />}</div>
     </section>
     {path && <Panel label="文件與章節導覽" className="docs-panel"><div ref={panelStart} className="doc-panel-start" tabIndex={-1}>
       <PanelHeading kicker="閱讀工具">閱讀導覽</PanelHeading></div>
         <ReaderSwitch docs={readingList} total={readingTotal} location={location} path={path} onClick={followCurrent} />
-        {broken.length > 0 && <details className="doc-issues"><summary><CircleAlert size={15} aria-hidden="true" /><strong>{number.format(broken.length)} 處斷鏈</strong></summary>
-          <ul>{broken.map(ref => <li key={`${ref.line}:${ref.col}:${ref.kind}`}><a href={href('tree', { path: ref.from, line: ref.line })}>
-            <span>第 {ref.line} 行</span><code>{ref.raw}</code></a></li>)}</ul></details>}
-        <div className="doc-outline-heading"><h3>本頁目錄</h3>{doc && <small>{number.format(doc.headings.length)} 個標題</small>}</div>
-        {detail.resource.state === 'error' ? <p className="doc-note">無法取得這份文件的目錄。可重試讀取，或切換文件。</p> : !doc ? <Loading>讀取章節…</Loading>
-          : !doc.headings.length ? <p className="doc-note">這份文件沒有章節標題。</p> : <nav aria-label="本頁目錄" onClick={followCurrent}>
-            <ol className="doc-outline">{doc.headings.map(h => <li key={h.line} style={{ '--doc-depth': h.level - 1 } as CSSProperties}>
-              <a className="select-row" href={href('docs', { ...location, path, heading: h.slug })} aria-current={heading && heading === h.slug ? 'location' : undefined}>{h.text}</a></li>)}</ol></nav>}
+        <div ref={shown ? outline : undefined}>
+          {broken.length > 0 && <details className="doc-issues"><summary><CircleAlert size={15} aria-hidden="true" /><strong>{number.format(broken.length)} 處斷鏈</strong></summary>
+            <ul>{broken.map(ref => <li key={`${ref.line}:${ref.col}:${ref.kind}`}><a href={href('tree', { path: ref.from, line: ref.line })}>
+              <span>第 {ref.line} 行</span><code>{ref.raw}</code></a></li>)}</ul></details>}
+          <div className="doc-outline-heading"><h3>本頁目錄</h3>{doc && <small>{number.format(doc.headings.length)} 個標題</small>}</div>
+          {held.state === 'error' ? <p className="doc-note">無法取得這份文件的目錄。可重試讀取，或切換文件。</p> : !shown ? <Loading>讀取章節…</Loading>
+            : !shown.doc.headings.length ? <p className="doc-note">這份文件沒有章節標題。</p> : <SlidingSelection as="nav" aria-label="本頁目錄" onClick={followCurrent} options=".select-row">
+              <ol className="doc-outline">{shown.doc.headings.map(h => <li key={h.line} style={{ '--doc-depth': h.level - 1 } as CSSProperties}>
+                <a className="select-row" href={href('docs', { ...shown.location, path: shown.doc.path, heading: h.slug })} aria-current={shown.heading === h.slug ? 'location' : undefined}>{h.text}</a></li>)}</ol></SlidingSelection>}
+        </div>
     </Panel>}
     </div>
     <UndoBar notice={notice} canUndo={!accessIssue} canJudge={false} undoing={undoing} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />

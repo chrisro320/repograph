@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowRight, LoaderCircle, X } from 'lucide-react';
+import { usePresenceMotion } from './motion';
 
 export function Button({ className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type={type} className={`button ${className}`} {...props} />;
@@ -145,9 +146,10 @@ function onDialogBackdrop(event: ReactMouseEvent<HTMLDialogElement>) {
 export function Dialog({ title, open, onClose, onKeyDown, children }: { title: string; open: boolean; onClose: () => void;
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDialogElement>) => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const exit = usePresenceMotion(ref);
   const backdropPressed = useRef(false);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -157,7 +159,7 @@ export function Dialog({ title, open, onClose, onKeyDown, children }: { title: s
       if (opener?.isConnected) opener.focus();
     };
   }, [open]);
-  return <dialog className="dialog" ref={ref} aria-labelledby={id} onKeyDown={onKeyDown} onCancel={event => { event.preventDefault(); onClose(); }}
+  return <dialog className="dialog" ref={exit} aria-labelledby={id} onKeyDown={onKeyDown} onCancel={event => { event.preventDefault(); onClose(); }}
     onPointerDownCapture={event => { backdropPressed.current = event.isPrimary && event.button === 0 && onDialogBackdrop(event); }}
     onClick={event => {
       const dismiss = backdropPressed.current && onDialogBackdrop(event);

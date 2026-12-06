@@ -1,21 +1,12 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import type { ComponentPropsWithoutRef, MouseEvent } from 'react';
-import { slideMotion } from './motion';
+import type { ComponentPropsWithoutRef, MouseEvent, Ref } from 'react';
+import { useReflow } from './listMotion';
+import { layoutBox, slideMotion, spring } from '../design/motion';
+import type { Box } from '../design/motion';
 
-const optionSelector = ':scope > :is(button, a)';
-const selectedState = ':is([aria-pressed="true"], [aria-current]:not([aria-current="false"]), [data-row-selected])';
+const selectedState = ':is([aria-pressed="true"], [aria-current]:not([aria-current="false"]), [aria-selected="true"], [data-row-selected], [data-selected], :has(> [aria-current]:not([aria-current="false"])), .select-row-host[aria-current]:not([aria-current="false"]) > *)';
+const selectionAttributes = ['aria-pressed', 'aria-current', 'aria-selected', 'data-row-selected', 'data-selected'];
 const confirmationLimit = 3000;
-
-interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-function layoutBox(option: HTMLElement): Box {
-  return { x: option.offsetLeft, y: option.offsetTop, width: option.offsetWidth, height: option.offsetHeight };
-}
 
 function sameBox(a: Box, b: Box) {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -38,7 +29,6 @@ interface Placement {
   box: Box;
   count: number;
   trackWidth: number;
-  trackHeight: number;
 }
 
 interface Choice {
@@ -47,78 +37,134 @@ interface Choice {
   timer: number;
 }
 
-type Look = 'row' | 'chip' | 'underline';
+type Look = 'row' | 'chip' | 'underline' | 'ring';
 
-type SlidingSelectionProps = ComponentPropsWithoutRef<'div'> & { as?: 'div' | 'nav'; look?: Look; scrollSelection?: boolean };
+function transformedBox(element: HTMLElement, track: HTMLElement): Box {
+  const box = layoutBox(element, track);
+  const { m41, m42 } = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+  return { ...box, x: box.x + m41, y: box.y + m42 };
+}
 
-export function SlidingSelection({ as: Track = 'div', look = 'row', className, children, scrollSelection = false, onClick, ...props }: SlidingSelectionProps) {
+function halt(animations: Animation[]) {
+  for (const running of animations) running.cancel();
+  animations.length = 0;
+}
+
+type SlidingSelectionProps = ComponentPropsWithoutRef<'div'> & {
+  as?: 'div' | 'nav';
+  look?: Look;
+  options?: string;
+  reflow?: string;
+  measure?: 'layout' | 'transform';
+  scrollSelection?: boolean;
+  ref?: Ref<HTMLDivElement>;
+};
+
+export function SlidingSelection({ as: Track = 'div', look = 'row', options, reflow, measure = 'layout', className, children, scrollSelection = false, onClick, ref,
+  ...props }: SlidingSelectionProps) {
   const track = useRef<HTMLElement | null>(null);
   const capsule = useRef<HTMLSpanElement>(null);
   const previous = useRef<Placement | null>(null);
-  const animation = useRef<Animation | null>(null);
+  const animation = useRef<Animation[]>([]);
   const choice = useRef<Choice | null>(null);
-  const attach = useCallback((node: HTMLElement | null) => { track.current = node; }, []);
+  const attach = useCallback((node: HTMLElement | null) => {
+    track.current = node;
+    if (!node) return;
+    const release = typeof ref === 'function' ? ref(node as HTMLDivElement) : undefined;
+    if (ref && typeof ref !== 'function') ref.current = node as HTMLDivElement;
+    return () => {
+      track.current = null;
+      if (typeof ref !== 'function') {
+        if (ref) ref.current = null;
+      } else if (typeof release === 'function') release();
+      else ref(null);
+    };
+  }, [ref]);
+  useReflow(track, reflow);
+  const boxOf = useCallback((element: HTMLElement) => measure === 'transform' ? transformedBox(element, track.current!) : layoutBox(element, track.current!), [measure]);
+
+  const isOption = useCallback((element: Element | null) => {
+    const container = track.current!;
+    if (!(element instanceof HTMLElement)) return false;
+    if (!options) return element.parentElement === container && element.matches('button, a');
+    return element.matches(options) && element.closest('.sliding-selection') === container;
+  }, [options]);
+
+  const allOptions = useCallback(() => {
+    const container = track.current!;
+    const found = options ? container.querySelectorAll<HTMLElement>(options) : container.children;
+    return [...found].filter((element): element is HTMLElement => isOption(element));
+  }, [isOption, options]);
 
   const release = useCallback(() => {
     if (choice.current) window.clearTimeout(choice.current.timer);
     choice.current = null;
   }, []);
 
-  const place = useCallback((slide: boolean, settle = false) => {
+  const place = useCallback((animate: boolean, settle = false) => {
     const container = track.current!;
     const indicator = capsule.current!;
-    const current = container.querySelector<HTMLElement>(`${optionSelector}${selectedState}`);
+    const list = allOptions();
+    const current = list.find(option => option.matches(selectedState)) ?? null;
     const chosen = choice.current;
-    if (chosen && (chosen.option === current || chosen.option.parentElement !== container || (current && !chosen.passed.has(current)))) release();
+    if (chosen && (chosen.option === current || !chosen.option.isConnected || !container.contains(chosen.option) || (current && !chosen.passed.has(current)))) release();
     const option = choice.current?.option ?? current;
     const last = previous.current;
-    const box = option && layoutBox(option);
+    const box = option && boxOf(option);
     if (!option || !box?.width || !box.height) {
       indicator.hidden = true;
       previous.current = null;
-      animation.current?.cancel();
-      animation.current = null;
+      halt(animation.current);
       return;
     }
 
-    const count = container.childElementCount;
+    const count = list.length;
     const trackWidth = container.clientWidth;
-    const trackHeight = container.clientHeight;
-    const sameLayout = last && last.count === count && last.trackWidth === trackWidth && last.trackHeight === trackHeight;
-    if (sameLayout && last.option === option && sameBox(last.box, box)) {
+    if (last && last.option === option && sameBox(last.box, box) && last.trackWidth === trackWidth) {
       if (settle) {
-        animation.current?.cancel();
-        animation.current = null;
+        halt(animation.current);
       }
       return;
     }
 
     const next = capsuleStyle(box);
-    if (slide && sameLayout && last.option !== option && last.option.parentElement === container &&
-      sameBox(last.box, layoutBox(last.option)) && !sameBox(last.box, box)) {
-      const running = animation.current?.playState === 'running';
-      const style = running ? getComputedStyle(indicator) : capsuleStyle(last.box);
+    const steady = !!last && last.trackWidth === trackWidth && (!!options || last.count === count);
+    const switched = !!last && last.option !== option && last.option.isConnected && container.contains(last.option) &&
+      (!!options || sameBox(last.box, boxOf(last.option)));
+    const shifted = !!last && last.option === option && !!reflow;
+    const follow = last && last.option === option && !sameBox(last.box, box) ? option.getAnimations().find(running => running.id === 'reflow') : undefined;
+    const timing = follow?.effect?.getTiming();
+    const motion = timing ? { duration: Number(timing.duration), easing: timing.easing }
+      : animate && steady && !sameBox(last!.box, box) ? switched ? slideMotion() : shifted ? spring('snappy') : null : null;
+    if (motion) {
+      const running = animation.current.some(current => current.playState === 'running');
+      const style = running ? getComputedStyle(indicator) : capsuleStyle(last!.box);
       const from = { translate: style.translate, width: style.width, height: style.height };
-      animation.current?.cancel();
-      animation.current = indicator.animate([from, next], slideMotion());
+      halt(animation.current);
+      animation.current.push(indicator.animate([{ translate: from.translate }, { translate: next.translate }], motion),
+        indicator.animate([{ width: from.width, height: from.height }, { width: next.width, height: next.height }], motion));
+      if (follow?.currentTime != null) for (const current of animation.current) current.currentTime = follow.currentTime;
     } else {
-      animation.current?.cancel();
-      animation.current = null;
+      halt(animation.current);
     }
     Object.assign(indicator.style, next);
+    indicator.dataset.tone = option.dataset.tone ?? '';
     indicator.hidden = false;
-    previous.current = { option, box, count, trackWidth, trackHeight };
+    previous.current = { option, box, count, trackWidth };
     if (scrollSelection) reveal(container, box);
-  }, [release, scrollSelection]);
+  }, [allOptions, boxOf, options, reflow, release, scrollSelection]);
 
   const choose = (event: MouseEvent<HTMLDivElement>) => {
     onClick?.(event);
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const container = track.current!;
-    const option = (event.target as Element).closest<HTMLElement>('button, a');
-    if (!option || option.parentElement !== container || option.matches(`${selectedState}, :disabled, [aria-disabled="true"], [popovertarget]`)) return;
+    const hit = (event.target as Element).closest<HTMLElement>('a[href], button');
+    if (!hit || !container.contains(hit)) return;
+    const owner = options && hit.matches('a[href], [data-row-primary]') ? hit.parentElement?.closest(options) ?? null : null;
+    const option = isOption(hit) ? hit : isOption(owner) ? owner as HTMLElement : null;
+    if (!option || option.matches(`${selectedState}, :disabled, [aria-disabled="true"], [popovertarget]`)) return;
     const passed = new Set(choice.current?.passed);
-    const settled = container.querySelector<HTMLElement>(`${optionSelector}${selectedState}`);
+    const settled = allOptions().find(item => item.matches(selectedState));
     if (settled) passed.add(settled);
     if (choice.current) passed.add(choice.current.option);
     release();
@@ -132,31 +178,30 @@ export function SlidingSelection({ as: Track = 'div', look = 'row', className, c
     const observeOptions = () => {
       resize.disconnect();
       resize.observe(container);
-      for (const option of container.children) {
-        if (option !== capsule.current) resize.observe(option, { box: 'border-box' });
-      }
+      if (measure === 'transform') return;
+      for (const option of allOptions()) resize.observe(option, { box: 'border-box' });
     };
-    const options = new MutationObserver(() => {
-      observeOptions();
-      place(false);
+    const changes = new MutationObserver(records => {
+      if (records.some(record => record.type === 'childList')) observeOptions();
+      place(true);
     });
     observeOptions();
-    options.observe(container, { childList: true });
+    changes.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: selectionAttributes });
     const settle = () => place(false, true);
     window.addEventListener('resize', settle);
     return () => {
       resize.disconnect();
-      options.disconnect();
+      changes.disconnect();
       window.removeEventListener('resize', settle);
-      animation.current?.cancel();
+      halt(animation.current);
       release();
     };
-  }, [place, release]);
+  }, [allOptions, measure, place, release]);
 
   useLayoutEffect(() => place(true));
 
   return <Track {...props} className={className ? `sliding-selection ${className}` : 'sliding-selection'} data-look={look === 'row' ? undefined : look}
-    ref={attach} onClick={choose}>
+    data-nested={options ? '' : undefined} ref={attach} onClick={choose}>
     <span className="sliding-capsule" ref={capsule} aria-hidden="true" hidden />
     {children}
   </Track>;

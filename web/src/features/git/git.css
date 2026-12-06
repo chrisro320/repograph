@@ -1,3 +1,5 @@
+.git-screen { display: contents; }
+.git-screen > .work-main:only-child { grid-column: 1 / -1; }
 .git-view {
   --git-rule: 1px solid var(--line); --git-rail: 2px; --git-node: 8px;
   --git-type: var(--sm)/1.55 var(--font-code); --git-small-type: var(--xs)/1.5 var(--font-code);

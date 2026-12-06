@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowRight, Bookmark, BookOpen, ChevronRight, Clock3, FolderOpen, LibraryBig, Search, X } from 'lucide-react';
 import type { DocShelves } from '@contract';
 import { useRead } from '../../api/hooks';
+import { useSwitchMotion } from '../../design/motion';
 import { Empty, PageHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { fullDate, number, shortDate } from '../../shared/format';
@@ -28,6 +29,8 @@ export function ShelfHome({ index, sections, repoRoot, location }: {
   const categories = sections.filter(node => node.scope?.scope === 'category' && shelfCount(node.counts) > 0);
   const uncategorized = shelfCount(index.uncategorized);
   const searching = !!term && (results !== null || search.resource.state === 'error');
+  const content = useRef<HTMLDivElement>(null);
+  useSwitchMotion(content, searching ? settledOnly ? 'settled' : 'search' : 'home');
   return <>
     <PageHeading title="文件書架" name={`${number.format(shelfCount(index.counts))} 份文件`} />
     <div className="doc-home-tools">
@@ -44,7 +47,7 @@ export function ShelfHome({ index, sections, repoRoot, location }: {
       </form>
       <a className="doc-home-all" href={href('docs', { all: 1 })}>瀏覽全部文件<ArrowRight size={16} aria-hidden="true" /></a>
     </div>
-    {searching ? <section className="doc-search-results" aria-label="搜尋結果">
+    <div ref={content}>{searching ? <section className="doc-search-results" aria-label="搜尋結果">
       <div className="doc-list-heading"><h2 className="doc-section-label">搜尋結果{results && <small role="status">{number.format(results.length)} 份</small>}</h2>
         <label className="doc-only-settled"><input type="checkbox" checked={settledOnly} onChange={event => setSettledOnly(event.target.checked)} />只看定案</label></div>
       {search.resource.state === 'error' ? <Failure error={search.resource.error} retry={search.retry} />
@@ -77,6 +80,6 @@ export function ShelfHome({ index, sections, repoRoot, location }: {
         </a></li>)}</ul></section>}
     {uncategorized > 0 && <a className="doc-uncategorized-link" href={href('docs', { shelf: 'uncategorized' })}><FolderOpen size={17} aria-hidden="true" />
       未分類與分類建議 <small>{number.format(uncategorized)} 份</small><ChevronRight size={15} aria-hidden="true" /></a>}
-    </>}
+    </>}</div>
   </>;
 }

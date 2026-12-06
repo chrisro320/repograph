@@ -107,7 +107,7 @@
 .docs-panel .doc-switch summary, .docs-panel .doc-issues summary { display: flex; align-items: center; gap: var(--space-2); min-block-size: 41px; cursor: pointer; }
 .docs-panel .doc-switch summary::-webkit-details-marker, .docs-panel .doc-issues summary::-webkit-details-marker { display: none; }
 .docs-panel .doc-switch summary:hover, .docs-panel .doc-issues summary, .docs-panel .doc-switch a:hover, .docs-panel .doc-issues a:hover { color: var(--accent); }
-.docs-panel .doc-switch[open] > summary svg { transform: rotate(90deg); }
+.docs-panel .doc-switch[open] > summary svg { rotate: 90deg; }
 .docs-panel .doc-switch nav { max-block-size: min(34dvh, 19rem); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-block-end: var(--space-3); }
 .docs-panel .doc-issues a { display: block; padding: var(--space-2); overflow-wrap: anywhere; font-size: var(--sm); }
 .docs-panel .doc-issues code { display: block; font-size: var(--xs); color: var(--muted); }

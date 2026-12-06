@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, ChevronDown, FileImage, FileText, FolderTree, GripVertical } from 'lucide-react';
 import type { DocSummary, UnitDetail, UnitType } from '@contract';
 import { api, RequestError } from '../../api';
-import { errorMessage, useMeta, useRead } from '../../api/hooks';
+import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
 import { Empty, Loading, PageHeading, StatusDot, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { DocumentRows, MaturityBadge } from '../../shared/DocumentRows';
@@ -11,9 +11,11 @@ import { bytes, fullDate, kinds, number, shortDate } from '../../shared/format';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
+import { usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
+import { useReflow } from '../../shared/listMotion';
 import './units.css';
 
 function UnitTitle({ title }: { title: string }) {
@@ -60,6 +62,7 @@ function MoveUnit({ unit, destinations, busy, onMove }: { unit: Unit; destinatio
 export function Directory({ type, move, busy = false }: { type: UnitType; move?: { revision: string; drop: (input: Drop) => void }; busy?: boolean }) {
   const { drag, start, ghost } = usePointerDrag<UnitDrag>();
   const board = useRef<HTMLDivElement>(null);
+  useReflow(board, '.unit-cards > li');
   const afterMove = useRef<{ id: string; nextId?: string; group: string } | null>(null);
   useLayoutEffect(() => {
     if (busy || !afterMove.current) return;
@@ -74,6 +77,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
   const groups = type.groups.filter(group => group.units.length > 0 || (move && group.accepts_moves));
   const targets = move ? type.groups.filter(group => group.accepts_moves) : [];
   const dock = drag ? targets.filter(group => group.id !== drag.payload.group) : [];
+  const dockExit = usePresenceMotion<HTMLDivElement>();
   usePointerDrop(board, key => {
     const group = dock.find(item => item.id === key.replace(/^dock:/, ''));
     if (drag && move && !busy && group) move.drop({ id: drag.payload.id, group, revision: move.revision });
@@ -99,7 +103,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
         {group.units.length ? <ul className="atlas-cards unit-cards">{group.units.map((unit, i) => {
           const status = unit.status_label ?? (unit.status !== group.id ? unit.status : null);
           const shownStatus = status && status !== group.label ? status : null;
-          return <li key={unit.id} data-unit-id={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}
+          return <li key={unit.id} data-unit-id={unit.id} data-flip={unit.id}><a className="atlas-card atlas-card-body" href={href('units', { type: type.id, id: unit.id })}
             draggable={false} data-pointer-source={movable || undefined} data-dragging={drag?.payload.id === unit.id || undefined}
             onPointerDown={movable ? event => start(event, () => ({
               payload: { id: unit.id, group: group.id },
@@ -118,7 +122,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
     })}
     </div>
     <PointerDragOverlay drag={drag} ghost={ghost} className="unit-directory" />
-    {dock.length > 0 && <div className="unit-drop-dock" role="group" aria-label="移到分組">{dock.map(group =>
+    {dock.length > 0 && <div className="unit-drop-dock" ref={dockExit} role="group" aria-label="移到分組">{dock.map(group =>
       <div key={group.id} className="unit-drop-target" data-pointer-drop={`dock:${group.id}`}>
         <ArrowDownToLine size={15} aria-hidden="true" /><span data-pointer-feedback>{pointerDropLabel({ action: 'move', target: group.label })}</span><small>{number.format(group.units.length)}</small></div>
     )}</div>}
@@ -221,20 +225,26 @@ export default function Units({ params }: { params: URLSearchParams }) {
   const list = useRead('units', []);
   const detail = useRead('unit', typeId && id ? [typeId, id] : null);
   const types = list.resource.state === 'ready' ? list.resource.data.types : null;
-  const type = types?.find(item => item.id === typeId);
-  const unit = detail.resource.state === 'ready' ? detail.resource.data : null;
+  const held = useHeld<UnitDetail | null>(typeId && id ? detail.resource : { state: 'ready', data: null });
+  const requestedType = types?.find(item => item.id === typeId);
+  const unit = id && requestedType && held.state === 'ready' ? held.data : null;
+  const type = unit ? types?.find(item => item.id === unit.type) : requestedType;
   const boardPosition = useRef<{ type: string; id: string; top: number } | null>(null);
   const page = useRef<HTMLElement>(null);
+  const members = useRef<HTMLDivElement>(null);
+  const shownUnit = unit ? `${unit.type}:${unit.id}` : held.state === 'error' ? id : null;
+  useSwitchMotion(members, shownUnit);
   const shownType = type?.id;
+  const detailOpen = !!id;
   useLayoutEffect(() => {
-    if (!shownType) return;
+    if (!shownType || (detailOpen && !shownUnit)) return;
     const saved = boardPosition.current;
-    const returning = !id && saved?.type === shownType;
+    const returning = !detailOpen && saved?.type === shownType;
     window.scrollTo(0, returning ? saved.top : 0);
     if (returning) {
       page.current?.querySelector<HTMLElement>(`[data-unit-id="${CSS.escape(saved.id)}"] > a`)?.focus({ preventScroll: true });
     }
-  }, [id, shownType]);
+  }, [detailOpen, shownType, shownUnit]);
   return <section className="work-main units-page" ref={page} onClickCapture={event => {
     if (!type || id || !(event.target instanceof Element) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     const item = event.target.closest('.unit-cards li > a')?.closest<HTMLElement>('[data-unit-id]');
@@ -245,7 +255,7 @@ export default function Units({ params }: { params: URLSearchParams }) {
     {list.resource.state === 'error' ? <Failure error={list.resource.error} retry={list.retry} /> : !types ? <Loading>讀取單元目錄…</Loading>
       : !type ? <><Empty title={typeId ? '找不到這個單元類型' : types.length ? '請選擇單元類型' : '尚未設定單元類型'} />
         {types.length > 0 && <nav className="unit-types" aria-label="單元類型">{types.map(item => <a key={item.id} href={href('units', { type: item.id })}>{item.label}<ArrowRight size={14} aria-hidden="true" /></a>)}</nav>}</>
-      : !id ? <UnitBoard key={type.id} type={type} /> : detail.resource.state === 'error' ? <Failure error={detail.resource.error} retry={detail.retry} />
-      : unit ? <Members unit={unit} type={type} /> : <Loading>讀取單元檔案…</Loading>}
+      : !id ? <UnitBoard key={type.id} type={type} /> : held.state === 'error' ? <Failure error={held.error} retry={detail.retry} />
+      : unit ? <div ref={members}><Members key={shownUnit} unit={unit} type={type} /></div> : <Loading>讀取單元檔案…</Loading>}
   </section>;
 }

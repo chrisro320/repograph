@@ -1,10 +1,11 @@
-import { Activity, Suspense, useEffect, useMemo, useState } from 'react';
-import type { ComponentType } from 'react';
+import { Activity, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentType, RefObject } from 'react';
 import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import { mockControls } from '../api';
 import { errorMessage, useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
 import { Button, Loading, PageHeading } from '../design/ui';
+import { switchIn, usePresenceMotion } from '../design/motion';
 import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
 import { shortcutLabel } from '../shared/shortcuts';
@@ -39,10 +40,10 @@ export function App() {
   const { active, slots, load, waiting, error: screenError, retry, shown, firstShown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
   const hash = active ? slots[active]!.hash : destination.hash;
   const { view, params } = useMemo(() => parseHash(hash), [hash]);
-  const currentHash = navigationKey(hash) ? hash : null;
   const { rescan, rescanning, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
   const [search, setSearch] = useState(false);
+  const notice = usePresenceMotion<HTMLDivElement>();
   const [directoryOpen, setDirectoryOpen] = useState(initialDirectoryOpen);
   const hasDirectory = view === 'assets' || view === 'docs';
   function toggleDirectory() {
@@ -64,10 +65,25 @@ export function App() {
   }, [settled]);
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const { primary, maintenance } = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
+  const activeSlot = useRef<HTMLDivElement>(null);
+  const previousView = useRef<View | null>(null);
+  useLayoutEffect(() => {
+    const previous = previousView.current;
+    previousView.current = active;
+    if (!previous || !active || previous === active || !activeSlot.current) return;
+    const from = primary.findIndex(entry => entry.view === previous);
+    const to = primary.findIndex(entry => entry.view === active);
+    const direction = from < 0 || to < 0 ? 0 : Math.sign(to - from);
+    for (const child of activeSlot.current.children) {
+      if (child instanceof HTMLElement) switchIn(child, direction, active !== 'assets');
+    }
+  }, [active, primary]);
   const activeTool = maintenance.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
   const section = activeTool?.section ?? sections[view];
-  const requestedLabel = maintenance.find(entry => entry.view === destination.view &&
-    (entry.view !== 'units' || entry.type === destination.params.get('type')))?.section.label ?? sections[destination.view].label;
+  const requestedTool = maintenance.find(entry => entry.view === destination.view &&
+    (entry.view !== 'units' || entry.type === destination.params.get('type')));
+  const requestedLabel = requestedTool?.section.label ?? sections[destination.view].label;
+  const requestedHash = navigationKey(destination.hash) ? destination.hash : null;
   const projectStatus = !meta ? error ? '無法連線' : '正在開啟專案' : meta.watch.state === 'paused' ? '自動更新暫停'
     : meta.watch.state === 'recovering' ? '正在恢復自動更新'
     : meta.scan.state === 'error' ? '掃描未完成' : meta.scan.state === 'ready' ? '自動更新已開啟' : '正在核對檔案';
@@ -96,9 +112,9 @@ export function App() {
   const access = meta?.read_only ? '唯讀' : meta?.catalog_writable ? '可寫入' : '無法寫入';
   function navLink(entry: (typeof primary)[number], inMenu = false) {
     const key = href(entry.view, { type: entry.type });
-    const active = entry.type ? activeTool === entry : entry.view === view;
+    const active = entry.type ? requestedTool === entry : entry.view === destination.view;
     const Icon = entry.section.icon;
-    return <a className="select-row" key={key} href={active ? currentHash ?? key : rememberedHref(key)} aria-current={active ? 'page' : undefined}
+    return <a className="select-row" key={key} href={active ? requestedHash ?? key : rememberedHref(key)} aria-current={active ? 'page' : undefined}
       onClick={inMenu ? event => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover() : undefined}>
       {inMenu && <Icon size={16} aria-hidden="true" />}{entry.section.label}
     </a>;
@@ -125,7 +141,7 @@ export function App() {
       </div>
       <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav">
         {primary.map(entry => navLink(entry))}
-        <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links" data-row-selected={!!activeTool || view === 'units' || undefined}>
+        <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links" data-row-selected={!!requestedTool || destination.view === 'units' || undefined}>
           任務與工具<ChevronDown size={13} aria-hidden="true" /></button>
         <div id="maintenance-links" className="header-popover maintenance-links" popover="auto">
           {!!unitTypes?.length && <><span className="menu-label">工作追蹤</span>
@@ -137,13 +153,13 @@ export function App() {
       <div className="header-controls">
         <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
           aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={17} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
-        <a className="header-action inbox-trigger select-row" href={href('inbox')} aria-current={view === 'inbox' ? 'page' : undefined}
+        <a className="header-action inbox-trigger select-row" href={href('inbox')} aria-current={destination.view === 'inbox' ? 'page' : undefined}
           aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
           <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
         <button type="button" className="header-action directory-trigger" hidden={!hasDirectory} aria-expanded={hasDirectory ? directoryOpen : undefined}
           aria-label={directoryOpen ? '收合目錄樹' : '展開目錄樹'} aria-controls={hasDirectory && active ? `${view}-directory` : undefined}
           title={directoryOpen ? '收合目錄樹' : '展開目錄樹'} onClick={toggleDirectory}><PanelLeft size={16} /><span>目錄樹</span></button>
-        <a className="header-action select-row" href={rememberedHref(href('settings'))} aria-current={view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
+        <a className="header-action select-row" href={rememberedHref(href('settings'))} aria-current={destination.view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
         <button type="button" className="header-action" onClick={toggle} title={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}
           aria-label={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}><ThemeIcon size={16} /><span>{themeNames[theme]}</span></button>
       </div>
@@ -152,35 +168,35 @@ export function App() {
       <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={requestedLabel}>
         {meta && (Object.entries(slots) as [View, { hash: string; screen: ComponentType<ScreenProps> }][]).map(([kept, slot]) => <KeptScreen
           key={kept} view={kept} hash={slot.hash} requestedHash={kept === destination.view ? destination.hash : slot.hash}
-          screen={slot.screen} active={kept === active} meta={meta} directoryOpen={directoryOpen} shown={shown} />)}
+          screen={slot.screen} active={kept === active} slotRef={kept === active ? activeSlot : undefined} meta={meta} directoryOpen={directoryOpen} shown={shown} />)}
         {!active && (screenError || load) && <section className="work-main workspace-start">
           <PageHeading name={repo} title={requestedLabel} />
           {screenError ? <Failure error={screenError.error} retry={retry} /> : <Loading>正在開啟{requestedLabel}…</Loading>}
         </section>}
       </ScanContent>
     </main>
-    {active && screenError ? <div className="workspace-notice is-error" role="alert">
+    {active && screenError ? <div className="workspace-notice is-error" role="alert" ref={notice}>
       <CircleAlert size={18} aria-hidden="true" /><span><strong>暫時無法開啟{requestedLabel}</strong><small>{errorMessage(screenError.error)}</small></span>
       <Button onClick={retry}>重試</Button>
-    </div> : active && rescanError ? <div className="workspace-notice is-error" role="alert">
+    </div> : active && rescanError ? <div className="workspace-notice is-error" role="alert" ref={notice}>
       <CircleAlert size={18} aria-hidden="true" /><span><strong>未能重新掃描</strong><small>{errorMessage(rescanError)}</small></span>
       <Button onClick={() => void rescan()}>再掃描一次</Button>
-    </div> : active && error ? <div className="workspace-notice is-error" role="alert">
+    </div> : active && error ? <div className="workspace-notice is-error" role="alert" ref={notice}>
       <CircleAlert size={18} aria-hidden="true" /><span><strong>專案暫時無法更新</strong><small>目前的畫面會保留，可以繼續閱讀。</small></span>
       <Button onClick={refresh}>重新連線</Button>
-    </div> : active && waiting ? <div className="workspace-notice" role="status">
+    </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
       <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>
     </div> : null}
     <Search open={search} onClose={() => setSearch(false)} />
   </>;
 }
 
-function KeptScreen({ view, active, screen: Screen, shown, ...props }: Omit<ScreenProps, 'params'> & {
-  view: View; active: boolean; screen: ComponentType<ScreenProps>; shown: (view: View) => void;
+function KeptScreen({ view, active, slotRef, screen: Screen, shown, ...props }: Omit<ScreenProps, 'params'> & {
+  view: View; active: boolean; slotRef?: RefObject<HTMLDivElement | null>; screen: ComponentType<ScreenProps>; shown: (view: View) => void;
 }) {
   const params = useMemo(() => parseHash(props.hash).params, [props.hash]);
   return <Activity mode={active ? 'visible' : 'hidden'}>
-    <div className="screen-slot">
+    <div className="screen-slot" ref={slotRef}>
       <Suspense fallback={<section className="work-main"><Loading>讀取頁面…</Loading></section>}>
         <Screen {...props} params={params} />
         <ScreenShown view={view} shown={shown} />

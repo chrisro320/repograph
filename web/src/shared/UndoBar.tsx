@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePresenceMotion } from '../design/motion';
 import { ArrowRight, CircleAlert, Sparkles, Undo2, X } from 'lucide-react';
 import type { ManageNotice } from './manageNotice';
 import { isUndoShortcut, shortcutLabel } from './shortcuts';
@@ -29,6 +30,7 @@ export function UndoBar({
   onUndoRef.current = onUndo;
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
+  const exit = usePresenceMotion<HTMLDivElement>();
 
   useEffect(() => {
     if (!canUndo || notice?.basket && !notice.undoable) return;
@@ -52,6 +54,7 @@ export function UndoBar({
 
   return (
     <div
+      ref={exit}
       className={`manage-undo-bar${notice.tone === 'error' ? ' is-error' : ''}`}
       role={notice.tone === 'error' ? 'alert' : 'status'}
       aria-live="polite"

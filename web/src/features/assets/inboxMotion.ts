@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { reducedMotion, spring } from '../../shared/motion';
+import { spring } from '../../design/motion';
 
 export interface Shown<T> { item: T; key: string; leaving: boolean }
 interface Presence<T> { scope: string; signature: string; shown: Shown<T>[] }
@@ -54,14 +54,13 @@ export function useListMotion(list: RefObject<HTMLElement | null>, scope: string
     const memory = tops.current;
     if (!root) { memory.positions = new Map(); return; }
     const settled = memory.scope === scope && memory.positions.size > 0;
-    const still = reducedMotion();
     const move = spring('snappy'), enter = spring('smooth');
     const positions = new Map<string, number>();
     for (const row of root.querySelectorAll<HTMLElement>(':scope > li[data-key]')) {
       const key = row.dataset.key!;
       const top = row.offsetTop;
       positions.set(key, top);
-      if (!settled || still) continue;
+      if (!settled) continue;
       const before = memory.positions.get(key);
       if (before === undefined) {
         row.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], enter);
@@ -81,7 +80,7 @@ export function useListMotion(list: RefObject<HTMLElement | null>, scope: string
       if (!selected) return null;
       const top = departing.reduce((settledTop, row) => settledTop - row.offsetHeight, selected.offsetTop), height = selected.offsetHeight;
       if (previous && previous.top === top && previous.height === height) return previous;
-      return { top, height, glide: !!previous && settled && !still };
+      return { top, height, glide: !!previous && settled };
     });
   });
   return highlight;

@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode, Ref } from 'react';
 import { Check, Expand, Layers3, ShoppingBasket } from 'lucide-react';
 import type { ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
 import { api } from '../../api';
-import { errorMessage, useRead } from '../../api/hooks';
+import { errorMessage, useHeld, useRead } from '../../api/hooks';
+import { useSwitchMotion } from '../../design/motion';
 import { Button, Loading, Panel, PanelHeading, StatusDot } from '../../design/ui';
 import { memberCaptions, membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
 import { number } from '../../shared/format';
+import { useReflow } from '../../shared/listMotion';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
 import { basketCount } from '../../shared/objectBasket';
@@ -31,14 +33,32 @@ type Props = {
   covered?: boolean;
 };
 
-export function SetDrawer({ id, writable, moveShortcutBlocked, categories, memberUrl, onClose, openPreview, findNext, advanceOnConfirm = true, onManageAction, covered = false }: Props) {
+export function SetDrawer(props: Props) {
+  const { id, covered } = props;
   const { resource, retry } = useRead('set', [id]);
-  const set = resource.state === 'ready' ? resource.data : null;
+  const held = useHeld(resource.state === 'ready' ? { state: 'ready', data: {
+    set: resource.data, openPreview: props.openPreview, memberUrl: props.memberUrl,
+  } } : resource);
+  const displayed = held.state === 'ready' ? held.data : null;
+  const layout = useRef<HTMLDivElement>(null);
+  useSwitchMotion(layout, displayed?.set.id);
+  return <Panel label="素材組審閱" className={`asset-review set-drawer${covered ? ' is-covered' : ''}`}>
+    <SetDrawerContent key={displayed?.set.id ?? id} {...props} {...displayed} set={displayed?.set ?? null}
+      layout={displayed ? layout : undefined} transitioning={!!displayed && displayed.set.id !== id}
+      fallback={held.state === 'error' ? <Failure error={held.error} retry={retry} /> : <Loading>讀取素材組…</Loading>} />
+  </Panel>;
+}
+
+function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl, onClose, openPreview, findNext, advanceOnConfirm = true,
+  onManageAction, covered = false, set, layout, transitioning, fallback }: Props & {
+  set: SetDetail | null; layout: Ref<HTMLDivElement> | undefined; transitioning: boolean; fallback: ReactNode;
+}) {
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const roleGrid = useRef<HTMLDivElement>(null);
   const memberOpener = useRef<HTMLAnchorElement>(null);
   const wasCovered = useRef(covered);
   const [error, setError] = useState('');
@@ -49,7 +69,8 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
   const [term, setTerm] = useState('');
   const [section, setSection] = useState<'members' | 'manage'>('members');
   const proposed = set?.state === 'proposed';
-  const locked = !writable || working;
+  const blocked = working ? '請等目前的操作完成。' : transitioning ? '請等下一個素材組讀取完成。' : undefined;
+  const locked = !writable || !!blocked;
   const roles = useMemo(() => set ? membersByRole(set.items) : [], [set?.items]);
   const captions = useMemo(() => set ? memberCaptions(set.items) : new Map<string, string>(), [set?.items]);
   const needle = term.trim().toLocaleLowerCase();
@@ -59,6 +80,8 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
     return members.length ? [{ ...group, members }] : [];
   }) : roles, [roles, captions, needle]);
   const filteredRole = roleTab !== 'all' && roles.some(group => group.role === roleTab) ? roleTab : 'all';
+  useSwitchMotion(list, section, Number(section === 'manage'));
+  useSwitchMotion(roleGrid, filteredRole, filteredRole === 'all' ? 0 : roleOrder.indexOf(filteredRole) + 1);
   const visibleRoles = filteredRole === 'all' ? matchingRoles : matchingRoles.filter(group => group.role === filteredRole);
   const visibleMembers = visibleRoles.flatMap(group => group.members);
   const cover = set?.items.find(item => item.path === set.cover_path) ?? set?.items[0];
@@ -96,7 +119,7 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
     const origin = document.activeElement;
     if (!covered && !document.querySelector('dialog[open]')) heading.current?.focus({ preventScroll: true });
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
-  }, [id]);
+  }, []);
   async function afterChange(kind: ObjectChange, dissolves: boolean) {
     if (dissolves || (proposed && advanceOnConfirm && (kind === 'approve' || kind === 'move'))) return (await findNext?.()) ?? onClose;
   }
@@ -105,14 +128,14 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
   }
 
   function patch(changes: SetPatch, message?: string, revisionOverride?: string) {
-    if (!set || !writable || busy.current) return;
+    if (!set || locked || busy.current) return;
     busy.current = true;
     setWorking(true); setError('');
     const route = window.location.hash;
     void (async () => {
       const next = changes.remove && set.members.length - changes.remove.length < 2 ? await afterChange('remove', true) : null;
       if (route !== window.location.hash) return;
-      const result = await api.patchSet(id, changes, revisionOverride ?? set.revision);
+      const result = await api.patchSet(set.id, changes, revisionOverride ?? set.revision);
       onManageAction({ message: result.item ? message ?? `已更新素材組「${set.title}」` : `已解散素材組「${set.title}」`, undoable: result.revision !== set.revision });
       if (!result.item && route === window.location.hash) next?.();
     })().catch(reason => setError(errorMessage(reason))).finally(() => { busy.current = false; setWorking(false); });
@@ -130,11 +153,10 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
     }
   }
 
-  return <Panel label="素材組審閱" className={`asset-review set-drawer${covered ? ' is-covered' : ''}`}>
-    <div className="set-drawer-layout" tabIndex={-1} onKeyDown={handleKeys} aria-busy={working || undefined}>
+  return <div ref={layout} className="set-drawer-layout" tabIndex={-1} onKeyDown={handleKeys} aria-busy={working || undefined}>
       <div className="set-drawer-top">
       <div tabIndex={-1} ref={heading}><PanelHeading kicker="素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading></div>
-      {!set ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材組…</Loading> : <>
+      {!set ? fallback : <>
         <div className="set-drawer-overview">
           {cover && <button className="set-cover" type="button" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space" onClick={() => openPreview(cover.path)}>
             <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />放大</span></button>}
@@ -147,8 +169,7 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
           </div>
         </div>
         <div className="set-group-actions"><ObjectActions target={{ kind: 'set', set }} revision={set.revision} writable={writable} onNotice={onManageAction}
-          onBusy={setWorking} blocked={working ? '請等目前的操作完成。' : undefined}
-          shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} /></div>
+          onBusy={setWorking} blocked={blocked} shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} /></div>
         {!writable && <p className="review-access">目前為唯讀，仍可瀏覽組內素材。</p>}
         {error && <p className="review-warning" role="alert">{error}</p>}
         <SlidingSelection as="nav" look="underline" className="set-drawer-tabs" aria-label="素材組內容">
@@ -169,7 +190,7 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
       {set && <>
         <div className="set-members-scroll" ref={list}>
         {section === 'members' ? <>
-        <div className="set-roles" aria-label="組內素材" data-selecting={selecting || undefined}>
+        <div className="set-roles" ref={roleGrid} aria-label="組內素材" data-selecting={selecting || undefined}>
           {visibleMembers.length ? <div className="set-role-head">
             <h3>{number.format(visibleMembers.length)} 件可選</h3><Button className="quiet set-quick-select" disabled={working}
               onClick={() => selectMembers(visibleMembers)}>全選目前結果</Button>
@@ -180,13 +201,13 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
               <Button className="quiet set-quick-select" disabled={working}
                 aria-label={`選這類：${roleLabels[role]}`} onClick={() => selectMembers(members)}>選這類</Button>
             </div>
-            <ul>{members.map(item => <SetMemberCard key={item.path} item={item} caption={captions.get(item.path)!} href={memberUrl(item.path)} selecting={selecting}
+            <MemberList>{members.map(item => <SetMemberCard key={item.path} item={item} caption={captions.get(item.path)!} href={memberUrl(item.path)} selecting={selecting}
               picked={selection.paths.has(item.path)} disabled={working} toggle={range => toggleMember(item.path, range)} preview={() => openPreview(item.path)}
               onFollow={event => { memberOpener.current = event.currentTarget; }}
-              open={location => setMemberMenu({ path: item.path, location, serial: ++serial.current, revision: set.revision })} />)}</ul>
+              open={location => setMemberMenu({ path: item.path, location, serial: ++serial.current, revision: set.revision })} />)}</MemberList>
           </section>)}
         </div>
-        <SimilarMembers id={id} locked={locked} onAdd={(paths, similarRevision) => patch({ add: paths }, `已加入 ${number.format(paths.length)} 件素材`, similarRevision)} />
+        <SimilarMembers id={set.id} locked={locked} onAdd={(paths, similarRevision) => patch({ add: paths }, `已加入 ${number.format(paths.length)} 件素材`, similarRevision)} />
         </> : <section className="set-edit" aria-label="管理素材組">
           {(set.reason || set.confidence !== null) && <div className="set-reason">
             <h3>提案依據</h3>{set.reason && <p>{set.reason}</p>}
@@ -194,7 +215,7 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
           </div>}
           <h3>管理成員</h3>
           <p className="set-join-hint">加入檔案：在畫廊多選後選擇「加入素材組…」。</p>
-          <ul className="set-edit-list">{set.items.map(item => <li key={item.path}>
+          <MemberList className="set-edit-list">{set.items.map(item => <li key={item.path} data-flip={item.path}>
             <span title={item.path}>{item.name}</span>
             <div className="suggestion-actions">
               <select aria-label={`${item.name} 的角色`} value={set.roles[item.path] ?? ''} disabled={locked}
@@ -204,7 +225,7 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
               </select>
               {item.path === set.cover_path && <span className="set-cover-label"><Check size={13} aria-hidden="true" />組封面</span>}
             </div>
-          </li>)}</ul>
+          </li>)}</MemberList>
           {set.missing.length > 0 && <ul className="set-missing-list">{set.missing.map(path => <li key={path}>
             <code>{path}</code> · 檔案不存在 <Button className="quiet" disabled={locked} onClick={() => patch({ remove: [path] })}>移出</Button>
           </li>)}</ul>}
@@ -214,7 +235,7 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
           ? { kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }
           : { kind: 'asset', item: menuItem }} revision={set.revision} location={memberMenu.location} writable={writable}
           onMenuDone={() => setMemberMenu(null)}
-          onBusy={setWorking} blocked={working ? '請等目前的操作完成。' : undefined} onNotice={onManageAction}
+          onBusy={setWorking} blocked={blocked} onNotice={onManageAction}
           beforeChange={afterMemberChange} onChanged={clearSelection} onReview={() => openPreview(menuItem.path)} />}
         {section === 'members' && <div className="set-drawer-footer" ref={footer}>
           <section className="selection-bar" aria-label="批次選取組內素材">
@@ -222,7 +243,7 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
               <strong role="status">{selecting ? `已選 ${number.format(selection.paths.size)} 件` : '勾選縮圖可一次整理多件'}</strong>
               {selecting && <>
                 <ObjectActions target={{ kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }}
-                  revision={set.revision} writable={writable} onBusy={setWorking} blocked={working ? '請等目前的操作完成。' : undefined}
+                  revision={set.revision} writable={writable} onBusy={setWorking} blocked={blocked}
                   shortcuts={!covered && !moveShortcutBlocked} onNotice={onManageAction} beforeChange={afterMemberChange} onChanged={clearSelection} />
                 <Button className="quiet" aria-keyshortcuts="Escape" disabled={working} onClick={clearSelection}>清除</Button>
               </>}
@@ -230,8 +251,13 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
           </section>
         </div>}
       </>}
-    </div>
-  </Panel>;
+    </div>;
+}
+
+function MemberList({ children, className }: { children: ReactNode; className?: string }) {
+  const list = useRef<HTMLUListElement>(null);
+  useReflow(list, ':scope > li');
+  return <ul ref={list} className={className}>{children}</ul>;
 }
 
 function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; onAdd: (paths: string[], revision: string) => void }) {

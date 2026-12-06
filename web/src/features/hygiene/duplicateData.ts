@@ -5,7 +5,7 @@ import { imageState, prepareImage } from '../../shared/imagePreparation';
 type CopyAsset = Pick<AssetDetail, 'path' | 'name' | 'kind' | 'mtime' | 'zone' | 'protect' | 'dup_group' | 'cleanup'>;
 export interface DuplicateCopy { path: string; asset?: CopyAsset; file?: TreeNode; refs?: RefHit[] }
 export interface DuplicateContext { scanVersion: number; revision: string | null }
-interface Evidence { copies: ReadonlyMap<string, DuplicateCopy>; cover?: CopyAsset }
+export interface Evidence { copies: ReadonlyMap<string, DuplicateCopy>; cover?: CopyAsset }
 interface Prepared { key: string; data?: Evidence; pending?: Promise<void> }
 
 const retained = new WeakMap<DuplicateGroup, Prepared>();

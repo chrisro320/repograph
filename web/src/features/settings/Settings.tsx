@@ -1,7 +1,9 @@
+import { useRef } from 'react';
 import type { JudgeToolDescription, Meta } from '@contract';
 import { Boxes, Info, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { useRead } from '../../api/hooks';
 import { Empty, Loading, PageHeading, Tag } from '../../design/ui';
+import { useSwitchMotion } from '../../design/motion';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { href } from '../../routes';
@@ -11,6 +13,8 @@ import { Plugins } from './Plugins';
 import { chooseJudge, isJudge, settingsView } from './pluginPresentation';
 import './settings.css';
 import './plugins.css';
+
+const tabs = ['plugins', 'models', 'about'] as const;
 
 function OrderForm({ id, description, readOnly }: { id: string; description: JudgeToolDescription; readOnly: boolean }) {
   const config = useRead('judgeConfig', [id]);
@@ -71,6 +75,8 @@ function About({ meta }: { meta: Meta }) {
 
 export function SettingsScreen({ meta, params }: SettingsProps) {
   const view = settingsView(params);
+  const content = useRef<HTMLDivElement>(null);
+  useSwitchMotion(content, view, tabs.indexOf(view));
   return <section className="work-main settings-feature"><div className="settings-page">
     <PageHeading name="設定" title="設定" />
     <SlidingSelection as="nav" look="underline" className="settings-tabs" aria-label="設定分類">
@@ -78,6 +84,6 @@ export function SettingsScreen({ meta, params }: SettingsProps) {
       <a href={href('settings', { section: 'models' })} aria-current={view === 'models' ? 'page' : undefined}><SlidersHorizontal size={16} />判讀模型</a>
       <a href={href('settings', { section: 'about' })} aria-current={view === 'about' ? 'page' : undefined}><Info size={16} />關於</a>
     </SlidingSelection>
-    {view === 'about' ? <About meta={meta} /> : <PluginSettings meta={meta} params={params} view={view} />}
+    <div ref={content}>{view === 'about' ? <About meta={meta} /> : <PluginSettings meta={meta} params={params} view={view} />}</div>
   </div></section>;
 }

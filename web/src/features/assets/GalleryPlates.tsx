@@ -32,7 +32,7 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
           fallback={<span className="media-token"><Box size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />
           : <span className="media-token"><AudioLines size={35} strokeWidth={1.3} aria-hidden="true" /><span>{kindOptions.audio}</span></span>}
       {choice && reason && <span className="plate-lock" data-selection="lock" role="img" aria-label={reason} title={reason}><Lock size={13} aria-hidden="true" /></span>}
-      {choice && <span className="plate-check" aria-hidden="true">{choice.picked && <Check size={13} strokeWidth={3} />}</span>}
+      {choice && <span className="plate-check" aria-hidden="true"><Check size={13} strokeWidth={3} /></span>}
       {stamp?.path === asset.path && stamp.status === asset.status && <Stamp key={stamp.revision} label={statusOptions[asset.status]} positive={asset.status === 'approved'} />}
     </span>
     {reason && <span id={id} className={choice ? 'plate-lock-note' : 'visually-hidden'}>{reason}</span>}

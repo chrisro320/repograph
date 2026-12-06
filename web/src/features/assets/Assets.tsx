@@ -3,10 +3,11 @@ import type { ComponentType, MouseEvent } from 'react';
 import { Columns3, ChevronDown, Grid2X2, Layers3, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
-import { errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
+import { errorMessage, useAssetPage, useAssetWindow, useRead, useReview } from '../../api/hooks';
 import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { switchIn, usePresenceMotion } from '../../design/motion';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number, orphanLabels } from '../../shared/format';
@@ -117,6 +118,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const preview = params.get('preview');
   const expanded = !!preview && !!(selected || setId);
   const aside = useRef<HTMLDivElement>(null);
+  const asideExit = usePresenceMotion(aside);
   const wasExpanded = useRef(expanded);
   useEffect(() => {
     if (wasExpanded.current && !expanded && aside.current && !aside.current.contains(document.activeElement)) {
@@ -128,7 +130,17 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const setPage = expanded && !selected && !!setId;
   const planId = params.get('plan') || '';
   const plan = planId ? catalog?.items.find(item => item.id === planId) : null;
-  const drawer = !!(selected || planId || setId);
+  const drawerWanted = !!(selected || planId || setId);
+  const openingSet = useRead('set', setId ? [setId] : null).resource.state === 'loading' && !!setId;
+  const openingFile = useReview(selected && !setId ? selected : null).resource.state === 'loading' && !!selected && !setId;
+  const [drawerOpened, setDrawerOpened] = useState(drawerWanted);
+  const drawerWaiting = !drawerOpened && (openingSet || openingFile);
+  useLayoutEffect(() => {
+    if (!drawerWanted || !drawerWaiting) { setDrawerOpened(drawerWanted); return; }
+    const overdue = window.setTimeout(() => setDrawerOpened(true), 350);
+    return () => window.clearTimeout(overdue);
+  }, [drawerWanted, drawerWaiting]);
+  const drawer = drawerWanted && !drawerWaiting;
   const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
   const galleryBase = useMemo(() => galleryUrl(params, { path: null, plan: null, set: null, preview: null }), [params]);
   const { assetUrl, setUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
@@ -143,7 +155,17 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const firstPage = resource.state === 'ready' ? resource.data : null;
   const plansReady = catalogResult.resource.state !== 'loading' && (!query.zone?.length || overview.resource.state !== 'loading');
   const page = plansReady ? plannedOnly ? emptyPage : firstPage : null;
-  const parentSet = useRead('set', expanded && setId ? [setId] : null);
+  const parentSet = useRead('set', setId ? [setId] : null);
+  const asideAsset = useReview(selected || null);
+  const asideKind = selected ? 'asset' : setId ? 'set' : planId ? 'plan' : null;
+  const asideReady = asideKind === 'asset' ? asideAsset.resource.state === 'ready'
+    : asideKind === 'set' ? parentSet.resource.state === 'ready' : asideKind === 'plan' && !!catalog;
+  const previousAside = useRef<typeof asideKind>(null);
+  useLayoutEffect(() => {
+    const previous = previousAside.current;
+    if (!asideKind || asideReady) previousAside.current = asideKind;
+    if (asideReady && aside.current && previous && previous !== asideKind) switchIn(aside.current);
+  }, [asideKind, asideReady]);
   const inSet = expanded && !!setId;
   const reviewPath = setPage ? preview === '1' ? parentSet.resource.state === 'ready' ? parentSet.resource.data.cover_path : '' : preview! : selected;
   const sequence = parentSet.resource.state === 'ready' ? parentSet.resource.data.items : emptyAssets;
@@ -506,8 +528,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         tools={activeFilterStrip || undefined} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
-          <div>{([['', '全部', orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
-            <button type="button" key={label} aria-pressed={(orphanClass ?? '') === key} onClick={() => navigateFilters({ orphan: key })}>{label} <span>{number.format(count)}</span></button>)}</div>}
+          <SlidingSelection look="chip" role="group" aria-label="依引用情況篩選孤立素材">{([['', '全部', orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
+            <button type="button" key={label} aria-pressed={(orphanClass ?? '') === key} onClick={() => navigateFilters({ orphan: key })}>{label} <span>{number.format(count)}</span></button>)}</SlidingSelection>}
       </section>}
       {catalogResult.resource.state === 'error' && !catalog && <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />}
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
@@ -531,8 +553,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         </StackGallery>
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
-    {drawer && <div className="asset-aside" ref={aside}>
-      {setId && <SetDrawer key={setId} id={setId} covered={!!selected} writable={writable} taxonomyEditable={taxonomyEditable}
+    {drawer && <div className="asset-aside" ref={asideExit}>
+      {setId && <SetDrawer id={setId} covered={!!selected} writable={writable} taxonomyEditable={taxonomyEditable}
           openPreview={path => navigateFilters(setPreviewChanges(setId, path), true)}
           moveShortcutBlocked={expanded} onManageAction={showNotice} nodes={nodes} categories={categories}
           taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}

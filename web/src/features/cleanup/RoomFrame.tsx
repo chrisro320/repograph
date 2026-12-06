@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { CleanupSkip, ReviewField } from '@contract';
 import { ArchiveRestore, ArrowRight, ListChecks, LockKeyhole, RefreshCw, RotateCcw } from 'lucide-react';
 import { errorMessage, useMeta } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
+import { switchIn } from '../../design/motion';
 import { Button, PageHeading } from '../../design/ui';
 import { href, parseHash } from '../../routes';
 import { number } from '../../shared/format';
@@ -80,6 +81,19 @@ export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt:
   </section>;
 }
 
+export function CleanupRoom({ tab, children }: { tab: 'basket' | 'trash'; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  const order = tab === 'basket' ? 0 : 1;
+  const previous = useRef(order);
+  useLayoutEffect(() => {
+    if (previous.current === order) return;
+    const direction = Math.sign(order - previous.current);
+    previous.current = order;
+    for (const element of root.current?.querySelectorAll<HTMLElement>(':scope > .cleanup-page > .cleanup-content, :scope > .cleanup-panel > .panel-content') ?? []) switchIn(element, direction);
+  }, [order]);
+  return <div ref={root} className="cleanup-room" data-cleanup={tab}>{children}</div>;
+}
+
 export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, action }: {
   tab: 'basket' | 'trash'; lock: string | null; state: OperationState; retry: () => void; children: ReactNode; panel: ReactNode; onUndo?: () => void; action?: ReactNode;
 }) {
@@ -99,7 +113,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
   }, [onUndo, undoable]);
-  return <div className="cleanup-room" data-cleanup={tab}>
+  return <>
     <section className="work-main cleanup-page" aria-label="清理與回收">
       <PageHeading name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
         <RefreshCw size={15} aria-hidden="true" />重新讀取</Button>} />
@@ -116,7 +130,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
         </div>
         {action}
       </div>
-      {children}
+      <div className="cleanup-content">{children}</div>
     </section>{panel}
-  </div>;
+  </>;
 }

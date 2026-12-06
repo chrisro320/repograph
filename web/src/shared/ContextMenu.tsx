@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { clampMenuPosition } from './contextMenu';
+import { usePresenceMotion } from '../design/motion';
 
 export interface ContextMenuItem {
   id: string;
@@ -24,6 +25,7 @@ export interface ContextMenuProps {
 
 export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const exit = usePresenceMotion(menuRef);
 
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -98,7 +100,7 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
 
   return (
     <div
-      ref={menuRef}
+      ref={exit}
       className="context-menu"
       role="menu"
       aria-label={label}

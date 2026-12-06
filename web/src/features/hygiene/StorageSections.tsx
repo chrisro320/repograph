@@ -34,6 +34,6 @@ export function Duplicates(props: SectionProps & { duplicateAccess: DuplicateAcc
     row={group => <>{group.paths.length ? <PathLabel path={group.paths[0]} /> : <code className="radar-path-label">{group.hash}</code>}
       <span className="radar-meta">{number.format(group.paths.length)} 份</span>
       <strong className="radar-value" title={exactBytes(group.wasted)}>{bytes(group.wasted)}</strong></>}
-    detail={(group, route) => <DuplicateEvidence key={group.hash} group={group} route={route} zones={props.zones} access={props.duplicateAccess} />} />;
+    detailMotion={false} detail={(group, route, position) => <DuplicateEvidence group={group} route={route} position={position} zones={props.zones} access={props.duplicateAccess} />} />;
 }
 

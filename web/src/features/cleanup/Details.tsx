@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useSwitchMotion } from '../../design/motion';
 import { Button } from '../../design/ui';
 import { bytes, number } from '../../shared/format';
 import { cleanupPageSize } from './model';
@@ -13,13 +14,14 @@ export function Size({ value }: { value: number }) {
 export function Pages<T>({ items, label, children }: { items: readonly T[]; label: string; children: (page: readonly T[]) => ReactNode }) {
   const [requested, setPage] = useState(0);
   const perPage = cleanupPageSize, pages = Math.ceil(items.length / perPage), page = Math.min(requested, Math.max(0, pages - 1));
-  if (pages <= 1) return children(items);
-  return <>{children(items.slice(page * perPage, (page + 1) * perPage))}
-    <nav className="cleanup-pages" aria-label={`${label}分頁`}>
+  const content = useRef<HTMLDivElement>(null);
+  useSwitchMotion(content, page, page);
+  return <><div ref={content}>{children(pages <= 1 ? items : items.slice(page * perPage, (page + 1) * perPage))}</div>
+    {pages > 1 && <nav className="cleanup-pages" aria-label={`${label}分頁`}>
       <Button className="quiet" aria-label={`${label}上一頁`} disabled={page === 0} onClick={() => setPage(page - 1)}><ChevronLeft size={16} /></Button>
       <span aria-live="polite">{page + 1} / {pages} 頁</span>
       <Button className="quiet" aria-label={`${label}下一頁`} disabled={page === pages - 1} onClick={() => setPage(page + 1)}><ChevronRight size={16} /></Button>
-    </nav></>;
+    </nav>}</>;
 }
 
 export function Paths({ title, paths }: { title: string; paths: readonly string[] }) {

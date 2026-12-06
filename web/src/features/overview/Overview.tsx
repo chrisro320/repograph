@@ -5,6 +5,7 @@ import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Tax
 import { loadRead, thumbUrl } from '../../api';
 import { useRead, useRescan } from '../../api/hooks';
 import { ArrowLink, Empty, Loading } from '../../design/ui';
+import { usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { bytes, number, roles } from '../../shared/format';
 import { HygieneJob } from '../../shared/HygieneJob';
@@ -155,6 +156,7 @@ function ActiveSpace({ data, space, mode }: { data: OverviewData; space: Overvie
 
 function EphemeralStrip({ zones, hotspots, totalBytes }: { zones: ZoneSummary[]; hotspots: SizeEntry[]; totalBytes: number }) {
   const [open, setOpen] = useState(false);
+  const drawerExit = usePresenceMotion<HTMLDivElement>();
   const files = zones.reduce((sum, z) => sum + z.files, 0);
   if (!files) return null;
   const size = zones.reduce((sum, z) => sum + z.bytes, 0);
@@ -173,7 +175,7 @@ function EphemeralStrip({ zones, hotspots, totalBytes }: { zones: ZoneSummary[];
       <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-space-detail" onClick={() => setOpen(!open)}>
         {open ? '收合空間明細 ▴' : '展開空間明細 ▾'}</button>
     </div>
-    {open && <div className="eph-drawer" id="overview-space-detail">
+    {open && <div className="eph-drawer" id="overview-space-detail" ref={drawerExit}>
       <div className="eph-drawer-head">
         <span>{partial
           ? `顯示前 ${number.format(folders.length)} 大${hotspots.length ? '目錄' : '分區'}（共 ${number.format(shownFiles)} / ${number.format(files)} 檔 · ${bytes(shownBytes)} / ${bytes(size)}）`

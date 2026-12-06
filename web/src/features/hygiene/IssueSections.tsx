@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type { FormatMismatch } from '@contract';
 import { href } from '../../routes';
+import { useSwitchMotion } from '../../design/motion';
 import { ArrowLink } from '../../design/ui';
 import { bytes, number } from '../../shared/format';
 import { zoneName } from '../../shared/zones';
@@ -20,16 +21,18 @@ export function Broken(props: SectionProps) {
     filters={<NoiseToggle route={route} count={noise} unit="處" />} columns={['來源檔案', '分區', '失效連結']} empty="目前範圍沒有斷鏈"
     row={source => <><PathLabel path={source.path} noise={source.refs[0].source_noise} />
       <span className="radar-meta">{zoneName(zones, source.refs[0].source_zone)}</span><strong className="radar-value">{number.format(source.refs.length)} 處</strong></>}
-    detail={(source, current) => <BrokenEvidence source={source} route={current} zones={zones} />} />;
+    detail={(source, current) => <BrokenEvidence key={source.path} source={source} route={current} zones={zones} />} />;
 }
 
 function BrokenEvidence({ source, route, zones }: { source: BrokenSource; route: RadarRoute; zones: ReadonlyMap<string, string> }) {
   const refs = paginate(source.refs, route.detailPage, DETAIL_SIZE);
+  const list = useRef<HTMLOListElement>(null);
+  useSwitchMotion(list, `${route.noise}:${refs.page}`, refs.page);
   return <><PathHeading label="斷鏈來源" path={source.path} />
     <p className="radar-next-step">打開出錯的那一行，確認檔案移到哪裡，再把連結改成新位置。</p>
     <Facts entries={[['來源分區', zoneName(zones, source.refs[0].source_zone)], ['來源範圍', source.refs[0].source_noise ? '過程檔、第三方或預設隱藏' : '一般來源']]} />
     <DetailHeading count={`${number.format(refs.total)} 處`}>前往出錯的連結</DetailHeading>
-    <ol className="radar-reference-list" start={refs.start + 1} data-radar-refs>
+    <ol ref={list} className="radar-reference-list" start={refs.start + 1} data-radar-refs>
       {refs.items.map((ref, i) => <li key={refs.start + i}>
         <span className="radar-target"><span>找不到</span><code>{ref.raw}</code></span>
         <a className="radar-file-link" href={href('tree', { path: ref.from, line: ref.line, noise: ref.source_noise ? 1 : null })}

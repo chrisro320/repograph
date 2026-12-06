@@ -11,6 +11,11 @@
   display: grid;
   gap: 2px;
 }
+.context-menu { transform-origin: top left; }
+.context-menu[data-entering] { animation: menu-enter var(--motion-snappy); }
+.context-menu[data-leaving] { animation: menu-exit var(--motion-snappy) forwards; }
+@keyframes menu-enter { from { opacity: 0; translate: 0 -4px; scale: .96; } }
+@keyframes menu-exit { to { opacity: 0; translate: 0 -4px; scale: .96; } }
 
 .context-menu-item {
   display: flex;

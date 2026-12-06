@@ -5,6 +5,7 @@ import type { AssetDetail } from '@contract';
 import { fileUrl } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui';
+import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { memberCaptions, membersByRole, roleLabels } from '../../shared/assetSets';
 import { bytes, kinds, number } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
@@ -35,6 +36,7 @@ interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 
 export function ReviewWorkbench({ asset, revision, original, originalSize, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, dismiss,
   inspector, actionRail, opinionRail, onManageAction, onOpenSet, onDetach, notice, undoing, writable, onUndo }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
+  const inspectorRail = useEnteredRail(inspector), decisionRail = useEnteredRail(actionRail), opinionsRail = useEnteredRail(opinionRail);
   const [zoom, setZoom] = useState(false);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
@@ -44,7 +46,10 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   const [contact, setContact] = useState<string>();
   const [scope, setScope] = useState<{ id: string; group: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const imageArea = useRef<HTMLDivElement>(null);
+  const previousImage = useRef<{ key: unknown; path?: string }>({ key: undefined });
   const info = useRef<HTMLDivElement>(null);
+  const scopeContent = useRef<HTMLDivElement>(null);
   const gridButton = useRef<HTMLButtonElement>(null);
   const contactMember = useRef<HTMLButtonElement>(null);
   const inbox = navigation.inbox;
@@ -60,8 +65,20 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   const comparison = useMemo(() => set?.items.filter(item => item.kind === 'image').map(assetComparisonImage) ?? [], [set]);
   const captions = useMemo(() => memberCaptions(members), [members]);
   const roles = useMemo(() => set ? membersByRole(set.items) : [], [set]);
-  const ix = members.findIndex(item => item.path === asset?.path);
+  const displayedPath = asset?.path;
+  const ix = members.findIndex(item => item.path === displayedPath);
+  const shownImage = asset?.kind === 'image' ? original : displayedPath;
+  useLayoutEffect(() => {
+    const previous = previousImage.current;
+    if (!shownImage || previous.key === shownImage) return;
+    previousImage.current = { key: shownImage, path: displayedPath };
+    if (!previous.key || !imageArea.current) return;
+    const from = members.findIndex(item => item.path === previous.path);
+    switchIn(imageArea.current, from < 0 || ix < 0 ? 0 : Math.sign(ix - from));
+  }, [shownImage, displayedPath, ix, members]);
+  useSwitchMotion(scopeContent, groupActions, Number(groupActions));
   const showContact = !!set && contact === set.id;
+  const contactExit = usePresenceMotion<HTMLDivElement>();
   const locked = pending || dirty || busy || undoing || transitioning;
   const actual = zoom && originalSize;
   const src = asset && fileUrl(asset.path, asset.mtime);
@@ -147,7 +164,7 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
             <Button className="bench-zoom" disabled={!originalSize || showContact} aria-pressed={!!actual} title="切換適合視窗或 100% 原圖" onClick={() => setZoom(!zoom)}><ZoomIn size={15} />100%</Button>
           </div></header>
         <div className="bench-canvas" data-ground={ground}>
-          <div className="bench-image-area" data-actual={actual || undefined} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}>
+          <div className="bench-image-area" ref={imageArea} data-actual={actual || undefined} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}>
             {!asset ? fallback : failed === src || (asset.kind === 'image' && original === null) ? <Empty title="無法載入原檔預覽">可下載原檔檢視。</Empty>
               : asset.kind === 'model' && asset.ext !== 'glb' ? <Empty title="此模型格式不支援預覽">可下載原檔，在製作工具中檢視。</Empty>
                 : asset.kind === 'image' && original ? <OriginalImage image={original} name={asset.name} />
@@ -158,19 +175,19 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
             <button type="button" aria-label="上一張" title="上一張（←）" aria-keyshortcuts="ArrowLeft" disabled={locked || !navigation.previous} onClick={() => step(-1)}><ChevronLeft /></button>
             <button type="button" aria-label="下一張" title="下一張（→）" aria-keyshortcuts="ArrowRight" disabled={locked || !navigation.next} onClick={() => step(1)}><ChevronRight /></button>
           </nav>}
-          {showContact && <div className="bench-contact" aria-label="全部組內素材">{roles.map(({ role, members: items }) => <section key={role}>
+          {showContact && <SlidingSelection look="ring" className="bench-contact" ref={contactExit} aria-label="全部組內素材" options="section > div > button">{roles.map(({ role, members: items }) => <section key={role}>
             <h3>{roleLabels[role]} <small>{number.format(items.length)}</small></h3>
             <div>{items.map(item => <button type="button" key={item.path} ref={item.path === asset?.path ? contactMember : undefined}
               aria-current={item.path === asset?.path ? 'true' : undefined} title={item.name} disabled={locked} onClick={() => choose(item.path)}>
               <SetThumb item={item} kind={item.kind} /><span>{item.name}</span></button>)}</div>
-          </section>)}</div>}
+          </section>)}</SlidingSelection>}
         </div>
         <footer className="bench-film"><div className="bench-film-label"><Film size={15} /><strong>{membership ? '組內素材' : inbox ? '相鄰待辦' : '相鄰素材'}</strong>
           <small>{membership && ix >= 0 ? `${ix + 1} / ${set ? members.length : membership.size} · ← → 切換` : '← → 切換'}</small>
           {membership && <button type="button" ref={gridButton} className="button quiet bench-index-button" aria-expanded={showContact} disabled={!set || locked}
             onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? '返回單張' : `總覽 ${number.format(membership.size)} 件`}</button>}
           {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
-          <SlidingSelection className="bench-frames" aria-label={membership ? '組內素材縮圖' : '相鄰素材縮圖'} scrollSelection>{members.map(item => <button type="button" key={item.path}
+          <SlidingSelection className="bench-frames" options="button" aria-label={membership ? '組內素材縮圖' : '相鄰素材縮圖'} scrollSelection>{members.map(item => <button type="button" key={item.path}
             aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
             aria-label={`檢視 ${item.name}`} title={item.name} onClick={() => choose(item.path)}>
             <SetThumb item={item} kind={item.kind} /><span className="bench-caption">{captions.get(item.path)}</span>
@@ -191,32 +208,34 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
             {proposed && set.reason && <p>{set.reason}</p>}
           </section>}
           {group.resource.state === 'error' && <Failure error={group.resource.error} retry={group.retry} />}
-          {asset && !roundComplete && <>
-            {membership && <SlidingSelection className="atlas-switch bench-object-scope" role="group" aria-label="操作對象">
-              <button type="button" aria-pressed={!groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: false })}>這張素材</button>
-              <button type="button" aria-pressed={groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: true })}>整個素材組</button></SlidingSelection>}
-            <div className="bench-opinion-rail" ref={opinionRail} hidden={groupActions} />
-            <strong className="bench-object-title">{groupActions ? `${membership!.title}${set && basketCount(set.items) > 0 ? ` · 清理籃 ${number.format(basketCount(set.items))} 件` : ''}` : asset.name}</strong>
-            <ObjectActions key={groupActions ? membership!.id : asset.path} target={groupActions ? { kind: 'set', set: set ?? membership! } : { kind: 'asset', item: asset }}
-              revision={revision} writable={writable} blocked={dirty ? '請先儲存審閱資料。' : locked ? '請等目前的操作完成。' : undefined}
-              shortcuts={!showContact} onNotice={onManageAction} onOpenSet={onOpenSet} onBusy={setBusy}
-              beforeChange={async (kind, dissolves) => {
-                if (groupActions && set && (dissolves || proposed && (kind === 'approve' || kind === 'move'))) {
-                  const next = await navigation.findNextSet(set.id);
-                  return next ?? (dissolves ? onDetach ?? onClose : () => setEnd(set.id));
-                }
-                if (kind === 'remove') return afterMemberRemoval(navigation, dissolves, onDetach, onClose);
-                if (kind === 'move' && inbox?.kind === 'suggestion') return inbox.afterDecision();
-              }} />
-          </>}
-          <div ref={inspector} hidden={groupActions} />
-          {asset && !groupActions && <details className="bench-location"><summary>檔案位置</summary><code>{asset.path}</code></details>}
+          {asset && !roundComplete && membership && <SlidingSelection className="atlas-switch bench-object-scope" role="group" aria-label="操作對象">
+            <button type="button" aria-pressed={!groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: false })}>這張素材</button>
+            <button type="button" aria-pressed={groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: true })}>整個素材組</button></SlidingSelection>}
+          <div ref={scopeContent}>
+            {asset && !roundComplete && <>
+              <div className="bench-opinion-rail" ref={opinionsRail} hidden={groupActions} />
+              <strong className="bench-object-title">{groupActions ? `${membership!.title}${set && basketCount(set.items) > 0 ? ` · 清理籃 ${number.format(basketCount(set.items))} 件` : ''}` : asset.name}</strong>
+              <ObjectActions key={groupActions ? membership!.id : asset.path} target={groupActions ? { kind: 'set', set: set ?? membership! } : { kind: 'asset', item: asset }}
+                revision={revision} writable={writable} blocked={dirty ? '請先儲存審閱資料。' : locked ? '請等目前的操作完成。' : undefined}
+                shortcuts={!showContact} onNotice={onManageAction} onOpenSet={onOpenSet} onBusy={setBusy}
+                beforeChange={async (kind, dissolves) => {
+                  if (groupActions && set && (dissolves || proposed && (kind === 'approve' || kind === 'move'))) {
+                    const next = await navigation.findNextSet(set.id);
+                    return next ?? (dissolves ? onDetach ?? onClose : () => setEnd(set.id));
+                  }
+                  if (kind === 'remove') return afterMemberRemoval(navigation, dissolves, onDetach, onClose);
+                  if (kind === 'move' && inbox?.kind === 'suggestion') return inbox.afterDecision();
+                }} />
+            </>}
+            <div ref={inspectorRail} hidden={groupActions} />
+            {asset && !groupActions && <details className="bench-location"><summary>檔案位置</summary><code>{asset.path}</code></details>}
+          </div>
         </div>
         <footer className="bench-decision">
           <div className="bench-choices" data-complete={inbox?.remaining === 0 || undefined}>
             {!inbox && membership && !proposed && <Button className="bench-confirm" disabled={!set || locked || end === membership.id} onClick={() => void nextSet()}>
               {end === membership.id ? '已到最後一套' : '下一套'}<ArrowRight size={16} /></Button>}
-            <div ref={actionRail} />
+            <div ref={decisionRail} />
             {inbox?.remaining === 0 && <div className="bench-complete"><p role="status"><Check size={16} />{round ? '這一輪審完了' : '這個清單已處理完'}</p>
               {round && (round.nextLabel ? <Button className="primary" disabled={round.starting || locked} onClick={round.startNext}>{round.nextLabel}<ArrowRight size={15} /></Button>
                 : <Button onClick={onClose}>返回收件匣</Button>)}</div>}
@@ -234,12 +253,31 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   </Dialog>;
 }
 
+function useEnteredRail(attach: (node: HTMLDivElement | null) => void) {
+  return useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    let live = true;
+    queueMicrotask(() => {
+      const entering = node.closest('dialog')?.getAnimations().filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity) ?? [];
+      void Promise.allSettled(entering.map(animation => animation.finished)).then(() => {
+        if (!live) return;
+        attach(node);
+        switchIn(node);
+      });
+    });
+    return () => {
+      live = false;
+      node.append(...Array.from(node.childNodes, child => child.cloneNode(true)));
+      attach(null);
+    };
+  }, [attach]);
+}
+
 function OriginalImage({ image, name }: { image: HTMLImageElement; name: string }) {
   const attach = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
     image.alt = name;
-    node.append(image);
-    return () => image.remove();
+    node.replaceChildren(image);
   }, [image, name]);
   return <div className="bench-original" ref={attach} />;
 }

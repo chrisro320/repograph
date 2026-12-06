@@ -132,7 +132,11 @@
 .eph-summary { overflow-wrap: anywhere; }
 .eph-summary a:hover, .bd2-zone-list a:hover, .eph-drawer-head a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: .18em; }
 .eph-strip .bd2-quiet { margin-inline-start: auto; color: var(--accent); }
-.eph-drawer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; margin-block-start: 6px; padding: 14px 18px; border-radius: var(--tile-radius); background: var(--surface); }
+.eph-drawer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; margin-block-start: 6px; padding: 14px 18px; border-radius: var(--tile-radius); background: var(--surface); overflow: clip; }
+.eph-drawer[data-entering] { animation: eph-open var(--motion-smooth); }
+.eph-drawer[data-leaving] { animation: eph-close var(--motion-smooth) forwards; }
+@keyframes eph-open { from { block-size: 0; padding-block: 0; margin-block-start: 0; } }
+@keyframes eph-close { to { block-size: 0; padding-block: 0; margin-block-start: 0; } }
 .eph-drawer-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding-block-end: 8px; border-block-end: 1px solid var(--line); color: var(--muted); font-size: var(--xs); }
 .eph-drawer-head a { color: var(--accent); font-weight: 550; white-space: nowrap; }
 .eph-drawer > a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; font: 500 var(--xs)/1.4 var(--font-code); }

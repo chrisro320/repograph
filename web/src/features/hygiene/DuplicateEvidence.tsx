@@ -2,8 +2,9 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Archive, Files, LockKeyhole } from 'lucide-react';
 import type { DuplicateGroup, ReviewField } from '@contract';
 import { api } from '../../api';
-import { errorMessage } from '../../api/hooks';
-import { ArrowLink, Button, PanelHeading } from '../../design/ui';
+import { errorMessage, useHeld } from '../../api/hooks';
+import { useSwitchMotion } from '../../design/motion';
+import { ArrowLink, Button, Loading, PanelHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, number, roles } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
@@ -13,7 +14,7 @@ import { protectionText } from '../../shared/protection';
 import { UndoBar } from '../../shared/UndoBar';
 import { zoneName } from '../../shared/zones';
 import { duplicateSelection, duplicateThumb, prepareDuplicates, preparedDuplicates, suggestedCopy } from './duplicateData';
-import type { DuplicateContext, DuplicateCopy } from './duplicateData';
+import type { DuplicateContext, DuplicateCopy, Evidence } from './duplicateData';
 import { DetailHeading, exactBytes } from './evidence';
 import { DETAIL_SIZE, paginate } from './model';
 import { Pager } from './RadarSection';
@@ -22,8 +23,29 @@ import type { RadarRoute } from './route';
 
 export interface DuplicateAccess extends DuplicateContext { writable: boolean; reviewFields: ReviewField[] }
 
-export function DuplicateEvidence({ group, route, zones, access }: {
-  group: DuplicateGroup; route: RadarRoute; zones: ReadonlyMap<string, string>; access: DuplicateAccess;
+type EvidenceProps = { group: DuplicateGroup; route: RadarRoute; zones: ReadonlyMap<string, string>; access: DuplicateAccess };
+
+export function DuplicateEvidence({ group, route, zones, access, position }: EvidenceProps & { position: number | undefined }) {
+  const { revision, scanVersion } = access;
+  const [, redraw] = useReducer((value: number) => value + 1, 0);
+  const { data, fresh } = preparedDuplicates(group, access);
+  useEffect(() => {
+    let active = true;
+    void prepareDuplicates(group, { scanVersion, revision })?.then(() => { if (active) redraw(); });
+    return () => { active = false; };
+  }, [group, revision, scanVersion]);
+  const requested = { group, route, position, data };
+  const held = useHeld(data ? { state: 'ready', data: requested } : { state: 'loading' });
+  const shown = held.state === 'ready' ? held.data : requested;
+  const transitioning = shown.group.hash !== group.hash;
+  const content = useRef<HTMLDivElement>(null);
+  useSwitchMotion(content, held.state === 'ready' ? shown.group.hash : undefined, shown.position);
+  return <div ref={held.state === 'ready' ? content : undefined}><DuplicateContent key={shown.group.hash} group={shown.group} route={shown.route} zones={zones}
+    access={access} data={shown.data} fresh={!transitioning && fresh} transitioning={transitioning} redraw={redraw} /></div>;
+}
+
+function DuplicateContent({ group, route, zones, access, data, fresh, transitioning, redraw }: EvidenceProps & {
+  data: Evidence | undefined; fresh: boolean; transitioning: boolean; redraw: () => void;
 }) {
   const { revision, scanVersion, writable, reviewFields } = access;
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
@@ -31,8 +53,6 @@ export function DuplicateEvidence({ group, route, zones, access }: {
   const [action, setAction] = useState<'add' | 'undo' | null>(null);
   const busy = useRef(false);
   const revisionToUndo = useRef<string>(undefined);
-  const [, redraw] = useReducer((value: number) => value + 1, 0);
-  const { data, fresh } = preparedDuplicates(group, access);
   const { copies, cover } = data ?? {};
   const keep = useMemo(() => copies && suggestedCopy(copies), [copies]);
   const comparison = useMemo(() => {
@@ -48,14 +68,10 @@ export function DuplicateEvidence({ group, route, zones, access }: {
     return images;
   }, [copies, keep]);
 
-  useEffect(() => {
-    let active = true;
-    void prepareDuplicates(group, { scanVersion, revision })?.then(() => { if (active) redraw(); });
-    return () => { active = false; };
-  }, [group, revision, scanVersion]);
-
   const selected = duplicateSelection(group, copies, picked);
   const page = paginate(group.paths, route.detailPage, DETAIL_SIZE);
+  const list = useRef<HTMLOListElement>(null);
+  useSwitchMotion(list, page.page, page.page);
   const canEdit = writable && !!revision && fresh && !action;
   const canAdd = canEdit && selected.valid && selected.paths.length > 0;
 
@@ -81,7 +97,7 @@ export function DuplicateEvidence({ group, route, zones, access }: {
   }
 
   async function undo() {
-    if (!notice?.undoable || !writable || busy.current) return;
+    if (transitioning || !notice?.undoable || !writable || busy.current) return;
     busy.current = true;
     setAction('undo');
     try {
@@ -101,7 +117,7 @@ export function DuplicateEvidence({ group, route, zones, access }: {
   return <div className="radar-duplicates">
     <PanelHeading kicker="重複檔案">同一份內容，{number.format(group.paths.length)} 個位置</PanelHeading>
     <div className="radar-duplicate-summary">
-      <div className="radar-duplicate-thumb" role="img" aria-label={cover ? `代表縮圖：${cover.name}` : '沒有可顯示的縮圖'}>
+      <div className="radar-duplicate-thumb" role="img" aria-label={cover ? `代表縮圖：${cover.name}` : data ? '沒有可顯示的縮圖' : '代表縮圖準備中'}>
         {cover?.kind === 'image' || cover?.kind === 'video'
           ? <ContactImage path={cover.path} kind={cover.kind} mtime={cover.mtime} w={duplicateThumb} eager /> : <Files size={25} aria-hidden="true" />}
       </div>
@@ -112,8 +128,9 @@ export function DuplicateEvidence({ group, route, zones, access }: {
       </div>
     </div>
     <DetailHeading count={`${number.format(page.total)} 份`}>各份檔案</DetailHeading>
-    <p className="radar-duplicate-tip">{keep ? '優先保留有明確用途的檔案，再勾選要清理的副本。' : '沒有足夠依據建議保留哪一份，請先核對各位置。'}</p>
-    <ol className="radar-duplicate-copies" start={page.start + 1} data-radar-copies>
+    {data ? <p className="radar-duplicate-tip">{keep ? '優先保留有明確用途的檔案，再勾選要清理的副本。' : '沒有足夠依據建議保留哪一份，請先核對各位置。'}</p>
+      : <Loading>讀取重複檔案明細…</Loading>}
+    <ol ref={list} className="radar-duplicate-copies" start={page.start + 1} data-radar-copies>
       {page.items.map(path => {
         const copy = copies?.get(path);
         const checked = picked.has(path) && selected.eligible.has(path);
@@ -142,7 +159,7 @@ export function DuplicateEvidence({ group, route, zones, access }: {
       <ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink>
     </div>
     <details className="radar-technical"><summary>查看比對依據</summary><div className="radar-hash"><b>SHA-256</b><code>{group.hash}</code></div></details>
-    <UndoBar notice={notice} canUndo={!!notice?.undoable && writable} canJudge={false} undoing={action === 'undo'}
+    <UndoBar notice={notice} canUndo={!transitioning && !!notice?.undoable && writable} canJudge={false} undoing={action === 'undo'}
       onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
   </div>;
 }
@@ -177,7 +194,7 @@ function CopyDetails({ path, copy, keep, zones, reviewFields }: {
     {exact + folders > 0 && <p className="radar-duplicate-ref">{[
       exact ? `直接提及 ${number.format(exact)} 筆` : '', folders ? `資料夾提及 ${number.format(folders)} 筆` : '',
     ].filter(Boolean).join(' · ')}</p>}
-    {!asset && (file ? !reasons : true) && <p className="radar-duplicate-ref">{file ? '無法確認為可清理的素材。' : '無法核對這個位置，不加入清理籃。'}</p>}
+    {copy && !asset && (file ? !reasons : true) && <p className="radar-duplicate-ref">{file ? '無法確認為可清理的素材。' : '無法核對這個位置，不加入清理籃。'}</p>}
     {asset && !reasons && !exact && !folders && <p className="radar-duplicate-ref">已分析來源未找到引用。</p>}
   </div>;
 }

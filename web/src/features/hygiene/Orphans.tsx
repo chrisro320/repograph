@@ -1,6 +1,9 @@
-import { useMemo } from 'react';
-import type { Orphan } from '@contract';
-import { useRead } from '../../api/hooks';
+import { useMemo, useRef } from 'react';
+import type { ReactNode } from 'react';
+import type { Orphan, RefsResponse } from '@contract';
+import { useHeld, useRead } from '../../api/hooks';
+import type { Resource } from '../../api/hooks';
+import { useSwitchMotion } from '../../design/motion';
 import { Empty, Loading } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, kinds, number, orphanLabels, refMatches } from '../../shared/format';
@@ -35,10 +38,26 @@ export function Orphans(props: SectionProps) {
     row={item => <><PathLabel path={item.path} noise={item.noise} />
       <span className="radar-meta radar-mentions">資料夾 {number.format(item.via_dir)} 筆<small>過程檔 {number.format(item.ephemeral_refs)} 筆</small></span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}
-    detail={(item, current) => <OrphanEvidence item={item} route={current} zones={zones} />} />;
+    detailMotion={route.orphan === 'silent'} detail={(item, current, position) => current.orphan === 'silent'
+      ? <OrphanFacts item={item} zones={zones} />
+      : <OrphanEvidence item={item} route={current} position={position} zones={zones} />} />;
 }
 
-function OrphanEvidence({ item, route, zones }: { item: Orphan; route: RadarRoute; zones: ReadonlyMap<string, string> }) {
+function OrphanEvidence({ item, route, position, zones }: { item: Orphan; route: RadarRoute; position: number | undefined; zones: ReadonlyMap<string, string> }) {
+  const { resource, retry } = useRead('refs', [item.path]);
+  const requested = { item, route, position, resource };
+  const held = useHeld(resource.state === 'ready' ? { state: 'ready', data: requested } : resource);
+  const shown = held.state === 'ready' ? held.data : requested;
+  const content = useRef<HTMLDivElement>(null);
+  useSwitchMotion(content, held.state === 'ready' ? shown.item.path : undefined, shown.position);
+  return <div ref={held.state === 'ready' ? content : undefined}>
+    <OrphanFacts item={shown.item} zones={zones}>
+      <DetailHeading>可追查的引用來源</DetailHeading><OrphanReferences key={shown.item.path} resource={shown.resource} route={shown.route} retry={retry} />
+    </OrphanFacts>
+  </div>;
+}
+
+function OrphanFacts({ item, zones, children }: { item: Orphan; zones: ReadonlyMap<string, string>; children?: ReactNode }) {
   const indirect = item.via_dir > 0 || item.ephemeral_refs > 0;
   return <><PathHeading label="孤立素材" path={item.path} />
     <Facts entries={[
@@ -48,18 +67,19 @@ function OrphanEvidence({ item, route, zones }: { item: Orphan; route: RadarRout
       ['檔案範圍', item.noise ? '過程檔、第三方或預設隱藏' : '一般素材'],
     ]} />
     <PathLinks path={item.path} noise={item.noise} asset />
-    {indirect && <><DetailHeading>可追查的引用來源</DetailHeading><OrphanReferences path={item.path} route={route} /></>}
+    {children}
     <DetailHeading>孤立素材如何判定</DetailHeading><p className="radar-panel-note">在已分析的非過程檔中找不到直接引用，即列為孤立素材；這不代表素材沒有被使用。資料夾指向與過程檔引用仍可追查。</p>
   </>;
 }
 
-function OrphanReferences({ path, route }: { path: string; route: RadarRoute }) {
-  const { resource, retry } = useRead('refs', [path]);
+function OrphanReferences({ resource, route, retry }: { resource: Resource<RefsResponse>; route: RadarRoute; retry: () => void }) {
+  const list = useRef<HTMLOListElement>(null);
+  const refs = resource.state === 'ready' ? paginate(resource.data.inbound, route.detailPage, DETAIL_SIZE) : null;
+  useSwitchMotion(list, refs?.page, refs?.page);
   if (resource.state === 'loading') return <Loading>讀取入站引用…</Loading>;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
-  const refs = paginate(resource.data.inbound, route.detailPage, DETAIL_SIZE);
-  if (!refs.total) return <Empty title="沒有列出的入站位置" />;
-  return <><ol className="radar-reference-list" start={refs.start + 1} data-radar-inbound>{refs.items.map((ref, i) => <li key={refs.start + i}>
+  if (!refs?.total) return <Empty title="沒有列出的入站位置" />;
+  return <><ol ref={list} className="radar-reference-list" start={refs.start + 1} data-radar-inbound>{refs.items.map((ref, i) => <li key={refs.start + i}>
     <a className="radar-file-link" href={href('tree', { path: ref.from, line: ref.line })}><code>{ref.from}:{ref.line}</code></a>
     <span className="radar-target"><span>{refMatches[ref.match]}</span><code>{ref.raw}</code></span></li>)}</ol>
     <Pager {...refs} label="素材引用分頁" link={detailPage => radarHref(route, { detailPage })} /></>;

@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpToLine, ChevronDown, ChevronRight, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { SlidingSelection } from '../../shared/SlidingSelection';
+import { ArrowUpToLine, ChevronRight, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { CategoryCounts, TreePicker } from '../../shared/TreePicker';
@@ -274,7 +275,7 @@ export function GalleryCategoryRail({
         drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> :
         <span>類別 <small>素材件數</small></span>}
     </div>
-    <div className="category-rail-tree" data-pointer-scroll="">
+    <SlidingSelection className="category-rail-tree" data-pointer-scroll="" options=".select-row" reflow=":scope > *">
       {option(null, '全部素材', counts.total)}
       {rows.map(row => {
         const node = row.node!;
@@ -324,7 +325,7 @@ export function GalleryCategoryRail({
                 const next = new Set(previous);
                 if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
                 return next;
-              })}>{row.expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}</button>}
+              })}><ChevronRight size={14} aria-hidden="true" className="disclosure" data-open={row.expanded || undefined} /></button>}
             <a className="category-rail-name" data-row-primary draggable={false} href={categoryUrl(params, row.id)}
               onKeyDown={editable && !editingHere ? event => handleNodeContextKey(event, node, row.depth) : undefined}
               aria-current={value === row.id ? 'true' : undefined} title={node.note ? `${row.label} — ${node.note}` : row.label}>
@@ -394,7 +395,7 @@ export function GalleryCategoryRail({
         {option(UNCATEGORIZED, '未分類', counts.none, assetCount === undefined ? undefined
           : pointerDropLabel({ action: 'rehome', target: '未分類', count: assetCount }))}
       </div>
-    </div>
+    </SlidingSelection>
     {editable && moveCategory && <TreePicker label={`將「${moveCategory.node.label}」移到另一類`}
       nodes={withoutBranch(taxonomy.assets, moveCategory.node.id)} maxLeaf={taxonomy.max_leaf} value={null}
       anchor={moveCategory.trigger} clearable={moveCategory.node.id.includes('/')} clearLabel="移到最上層" onDismiss={dismissMoveCategory} onCreate={createInPicker}

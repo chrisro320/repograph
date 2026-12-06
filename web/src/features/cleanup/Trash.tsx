@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowUpLeft, Check, RotateCcw, Trash2 } from 'lucide-react';
 import type { TrashBatch } from '@contract';
 import { api } from '../../api';
 import { useRead } from '../../api/hooks';
+import { useSwitchMotion } from '../../design/motion';
 import { ArrowLink, Button, Empty, Loading, Panel, PanelHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, fullDate, number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { PurgeConfirm } from './Confirm';
 import { Pages, Paths, Size } from './Details';
 import { freezePurge, gitStates, newestFirst, purgeInput, restoreInput } from './model';
@@ -44,7 +46,10 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
   const { resource, retry } = useRead('trash', []);
   const list = useCleanupRead(resource);
   const batches = useMemo(() => list ? newestFirst(list.batches) : [], [list]);
-  const batch = batchId ? batches.find(entry => entry.id === batchId) : batches[0];
+  const index = batchId ? batches.findIndex(entry => entry.id === batchId) : 0;
+  const batch = batches[index];
+  const content = useRef<HTMLDivElement>(null);
+  useSwitchMotion(content, batch?.id ?? (list ? batches.length ? `missing:${batchId}` : 'empty' : undefined), batch ? index : undefined);
   const version = resource.state === 'ready' ? readVersion(resource.data, generation) : null;
   const [confirmation, confirm] = useState<{ version: string; sheet: PurgeSheet } | null>(null);
   const enabled = !lock && session.canStart(version);
@@ -65,20 +70,20 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
   const panel = <Panel label="回收紀錄" className="cleanup-panel"><PanelHeading kicker="回收區">依時間找檔案</PanelHeading>
     {list ? <><div className="cleanup-total"><span>目前占用</span><strong>{bytes(list.bytes)}</strong>
       <small>{number.format(batches.length)} 批 · 最新在前</small></div>
-      {batches.length > 0 && <nav aria-label="選擇回收批次"><Pages items={batches} label="回收批次">{page => <ol className="cleanup-batch-index">
+      {batches.length > 0 && <SlidingSelection as="nav" aria-label="選擇回收批次" options=".select-row"><Pages items={batches} label="回收批次">{page => <ol className="cleanup-batch-index">
         {page.map(entry => <li key={entry.id}><a className="select-row" data-cleanup-select={entry.id} aria-current={entry.id === batch?.id ? 'page' : undefined}
           href={href('cleanup', { tab: 'trash', batch: entry.id })}><time dateTime={entry.created_at}>{fullDate.format(new Date(entry.created_at))}</time>
           <b>{entry.reason || '清理籃整理'}</b><span>{number.format(entry.items.length - entry.restored.length)} 件仍在回收區 · {bytes(entry.bytes)}</span></a></li>)}
-      </ol>}</Pages></nav>}
+      </ol>}</Pages></SlidingSelection>}
       <p className="cleanup-fine">可還原單一檔案，不必把同批的檔案全部放回去。</p></> :
       <p className="cleanup-fine">讀取回收區後，這裡會依時間列出批次。</p>}
     </Panel>;
   return <RoomFrame tab="trash" lock={lock} state={state} retry={retry} panel={panel}>
-    {!list ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取回收區…</Loading> :
+    <div ref={list ? content : undefined}>{!list ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取回收區…</Loading> :
       batch ? <BatchFiles key={batch.id} batch={batch} enabled={enabled} restore={restore} requestPurge={() => {
         if (enabled && version) confirm({ version, sheet: freezePurge(batch) });
       }} /> : batches.length ? <Empty title="找不到這個回收批次">它可能已被永久清除。<br /><ArrowLink to={href('cleanup', { tab: 'trash' })}>查看最新批次</ArrowLink></Empty> :
-      <Empty title="回收區是空的">從清理籃移過來的檔案會留在這裡，直到你還原或永久清除。<br /><ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink></Empty>}
+      <Empty title="回收區是空的">從清理籃移過來的檔案會留在這裡，直到你還原或永久清除。<br /><ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink></Empty>}</div>
     {confirmation && <PurgeConfirm sheet={confirmation.sheet} blocked={blocked} close={() => confirm(null)} submit={purge} refresh={() => { confirm(null); retry(); }} />}
   </RoomFrame>;
 }

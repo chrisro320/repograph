@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Archive, File, LockKeyhole, ShieldCheck, TriangleAlert } from 'lucide-react';
 import type { CleanupCandidate, CleanupRisk, ReviewField } from '@contract';
 import { api } from '../../api';
@@ -6,6 +6,7 @@ import { useMeta, useRead } from '../../api/hooks';
 import { ArrowLink, Button, Empty, Loading, Panel, PanelHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { bytes, kinds, number, roles } from '../../shared/format';
+import { useReflow } from '../../shared/listMotion';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
 import { Failure } from '../../shared/ui';
@@ -23,12 +24,14 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
 }) {
   const Icon = icons[risk];
   const size = useMemo(() => items.reduce((sum, item) => sum + item.size, 0), [items]);
+  const cards = useRef<HTMLUListElement>(null);
+  useReflow(cards, ':scope > li');
   return <section className="cleanup-group" data-cleanup-risk={risk} aria-label={risks[risk]}>
     <div className="cleanup-group-heading"><Icon size={19} strokeWidth={1.65} aria-hidden="true" /><h2>{risks[risk]}</h2>
       <span>{number.format(items.length)} 件 · {bytes(size)}</span></div>
     <p className="cleanup-group-note">{subtitles[risk]}</p>
     <Pages items={items} label={risks[risk]}>{page =>
-      <ul className="atlas-cards cleanup-cards">{page.map(item => <li className="atlas-card atlas-card-body cleanup-card" key={item.path} data-cleanup-path={item.path}>
+      <ul ref={cards} className="atlas-cards cleanup-cards">{page.map(item => <li className="atlas-card atlas-card-body cleanup-card" key={item.path} data-flip={item.path} data-cleanup-path={item.path}>
         <div className="cleanup-card-head">{risk === 'protected' ? <span className="cleanup-protection">不會移動</span> :
           <label className="cleanup-pick"><input type="checkbox" data-cleanup-pick={item.path} checked={picked.has(item.path)}
             disabled={!enabled} onChange={event => toggle(item, event.target.checked)} aria-label={`選擇移入 ${item.path}`} />移入回收區</label>}

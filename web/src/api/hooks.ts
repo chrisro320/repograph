@@ -1,7 +1,7 @@
 import { hashKey } from '@tanstack/query-core';
 import type { QueryObserverResult } from '@tanstack/query-core';
 import type { CatalogPage } from './cache';
-import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { RequestError } from './client';
 import type { AssetQuery, ReadArgs, ReadData, ReadMethod } from './client';
 import { state } from './runtime';
@@ -42,6 +42,12 @@ export function useReview(path: string | null) {
   const result = useResult(observer);
   const retry = useCallback(() => { void observer?.refetch({ cancelRefetch: false }); }, [observer]);
   return { resource: resource(result), retry };
+}
+
+export function useHeld<T>(value: Resource<T>): Resource<T> {
+  const last = useRef<T | null>(null);
+  useLayoutEffect(() => { if (value.state === 'ready') last.current = value.data; });
+  return value.state === 'loading' && last.current !== null ? { state: 'ready', data: last.current } : value;
 }
 
 export const assetPageSize = 120;

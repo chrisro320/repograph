@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import type { JudgeModel } from '@contract';
 import { Button, Tag } from '../../design/ui';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { availableModels } from './order';
 
 export function Price({ model }: { model: JudgeModel }) {
@@ -48,12 +49,12 @@ export function ModelPicker({ models, order, disabled, onAdd }: {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIndex(Math.max(0, Math.min(options.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)))); }
           if (e.key === 'Enter' && options[active]) { e.preventDefault(); add(options[active]); }
         }} /></label>
-      <div ref={list} role="listbox" id={id} aria-label="可新增的模型" className="settings-options">{options.map((m, i) =>
+      <SlidingSelection ref={list} role="listbox" id={id} aria-label="可新增的模型" className="settings-options" options=".select-row">{options.map((m, i) =>
         <div className="select-row" key={m.id} id={`${id}-${i}`} role="option" aria-selected={i === active}
           onPointerDown={e => e.preventDefault()} onClick={() => add(m)}>
           <span className="settings-model-name"><span className="settings-model-title"><b>{m.label}</b><Price model={m} /></span><small>{m.api}</small></span>
         </div>)}
-      </div>{!options.length && <p className="settings-no-options" role="status">{term.trim() ? '沒有符合搜尋的模型。' : '清單裡的模型都已加入。'}</p>}
+      </SlidingSelection>{!options.length && <p className="settings-no-options" role="status">{term.trim() ? '沒有符合搜尋的模型。' : '清單裡的模型都已加入。'}</p>}
     </div>}
   </div>;
 }

@@ -19,7 +19,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
   const inBasket = item.cleanup === 'to_clean';
   const name = inBasket ? `${item.name}，已在清理籃` : item.name;
   const context = cardContext((x, y, trigger) => open({ x, y, trigger }), !disabled && !selecting ? trigger => open({ x: 0, y: 0, trigger, move: true }) : undefined);
-  return <li className="set-member" data-picked={picked || undefined}>
+  return <li className="set-member" data-flip={item.path} data-picked={picked || undefined}>
     <a href={selecting ? undefined : href} role={selecting ? 'button' : undefined} tabIndex={selecting ? 0 : undefined}
       aria-pressed={selecting ? picked : undefined} aria-disabled={selecting && disabled || undefined} title={item.name}
       aria-label={`${selecting ? '選取' : '審閱'} ${name}`}
@@ -42,7 +42,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
         if (!event.shiftKey || (event.key !== ' ' && event.key !== 'Enter')) return;
         event.preventDefault();
         if (!event.repeat) toggle(true);
-      }}>{picked && <Check size={15} strokeWidth={3} aria-hidden="true" />}</button>
+      }}><Check size={15} strokeWidth={3} aria-hidden="true" /></button>
     {!selecting && <div className="plate-actions"><PlateCommands name={item.name} menu={trigger => {
       const rect = trigger.getBoundingClientRect(); open({ x: rect.left, y: rect.bottom, trigger });
     }} /></div>}

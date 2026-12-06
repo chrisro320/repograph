@@ -4,6 +4,7 @@ import { Button, Dialog } from '../design/ui';
 import { href, parseHash } from '../routes';
 import { findMatchingSavedView, hasSavableFilters, normalizeSavedParams, savedViewHref, savedViewNameError, suggestSavedViewName, summarizeSavedView, useSavedViews } from './savedViews';
 import type { SavedView, SavedViewLabels, SavedViewTarget } from './savedViews';
+import { SlidingSelection } from './SlidingSelection';
 import './savedViews.css';
 
 export function SaveViewDialog({ name, summary, rename = false, onSave, onClose }: {
@@ -70,9 +71,9 @@ export function SavedViewControls({ repoRoot, target, params, activeId, labels, 
       <button type="button" className="button saved-view-trigger" ref={trigger} popoverTarget={pickerId} aria-label={match ? `已存篩選：${match.name}` : '已存篩選'}>
         <Bookmark size={14} aria-hidden="true" /><span>{match?.name ?? '已存篩選'}</span><ChevronDown size={13} aria-hidden="true" /></button>
       <div className="saved-view-picker-sheet" id={pickerId} ref={picker} popover="auto">
-        <nav aria-label="已存篩選"><ul>{lists.map(view => <li key={view.id}><a className="select-row" href={savedViewHref(view)}
+        <SlidingSelection as="nav" aria-label="已存篩選" options=".select-row"><ul>{lists.map(view => <li key={view.id}><a className="select-row" href={savedViewHref(view)}
           aria-current={view.id === match?.id ? 'page' : undefined} onClick={closePicker}>
-          {view.name}{view.id === match?.id && <Check size={14} aria-hidden="true" />}</a></li>)}</ul></nav>
+          {view.name}{view.id === match?.id && <Check size={14} aria-hidden="true" />}</a></li>)}</ul></SlidingSelection>
         {match && <div className="saved-view-picker-actions">
           <Button className="quiet" onClick={() => { closePicker(); setEdit({ view: match, name: match.name, id: match.id }); }}><Pencil size={13} aria-hidden="true" />重新命名</Button>
           <Button className="quiet" onClick={() => { closePicker(); create(); }}><Plus size={14} aria-hidden="true" />另存篩選條件</Button>

@@ -3,8 +3,9 @@ import type { ComponentType } from 'react';
 import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode } from '@contract';
 import { api, loadRead } from '../../api';
-import { errorMessage, useRead } from '../../api/hooks';
+import { errorMessage, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Empty, Loading, PageHeading } from '../../design/ui';
+import { switchIn, usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { number, statuses } from '../../shared/format';
 import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
@@ -28,6 +29,7 @@ import './gallery.css';
 import './inbox.css';
 
 const noNodes: TaxNode[] = [];
+const queueTabs = Object.entries(queues) as [Queue, string][];
 function scopedNodes(nodes: TaxNode[]): TaxNode[] {
   return nodes.flatMap(node => node.suggested ? [node, ...scopedNodes(node.children)] : []);
 }
@@ -89,6 +91,8 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const disabled = !writable || !revision || busy;
 
   const split = useSyncExternalStore(watchSplit, splitLayout);
+  const detailExit = usePresenceMotion<HTMLDivElement>();
+  const detailContent = useRef<HTMLDivElement>(null);
   const scope = `${queue}|${category}`;
   const pageScope = `${scope}|${page}`;
   const selection = useRef({ scope: pageScope, index: 0 });
@@ -100,7 +104,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const { expanded, inSet } = address;
   const openId = openSet || openPath;
   const current = rows.findIndex(row => row.id === openId);
-  const members = useRead('set', inSet ? [openSet] : null);
+  const members = useRead('set', openSet && queue !== 'docs' ? [openSet] : null);
   const sequence = members.resource.state === 'ready' ? members.resource.data.items : [];
   const memberIndex = inSet ? sequence.findIndex(item => item.path === openPath) : -1;
   const position = current < 0 ? null : pageStart + current + 1;
@@ -331,6 +335,27 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       startNext: () => { if (otherKind) void startRound(queue, category, otherKind); else if (laterQueue) void startRound(laterQueue, ''); },
     } : undefined,
   };
+  const detailScope = `${scope}|${activeRound?.kind ?? ''}`;
+  const detailKind = queue === 'docs' ? null : openPath ? 'file' : openSet ? 'set' : null;
+  const detailAsset = useReview(detailKind === 'file' && !expanded ? openPath : null);
+  const detailSet = detailKind === 'set' ? openSet : '';
+  const detailOrder = inbox.position || null;
+  const detailReady = detailKind === 'set' ? members.resource.state === 'ready'
+    : detailKind === 'file' && (expanded || detailAsset.resource.state === 'ready');
+  const shownDetail = useRef<{ kind: NonNullable<typeof detailKind>; set: string; scope: string; order: number | null }>(null);
+  useLayoutEffect(() => {
+    if (!detailKind) {
+      shownDetail.current = null;
+      return;
+    }
+    if (!detailReady) return;
+    const previous = shownDetail.current;
+    shownDetail.current = { kind: detailKind, set: detailSet, scope: detailScope, order: detailOrder };
+    if (!previous || (previous.kind === detailKind && previous.set === detailSet) || (detailKind === 'file' && expanded) || !detailContent.current) return;
+    const direction = previous.scope === detailScope && previous.order !== null && detailOrder !== null
+      ? Math.sign(detailOrder - previous.order) : 0;
+    switchIn(detailContent.current, direction);
+  }, [detailKind, detailSet, detailOrder, detailScope, detailReady, expanded]);
   const adjacentFiles = rows.slice(Math.max(0, current - 2), Math.max(0, current + 3))
     .flatMap(row => row.kind !== 'set' && row.media && (!activeRound ||
       (!activeRound.completed.has(row.id) && activeRound.entries.some(entry => entry.id === row.id))) ? [row.media] : []);
@@ -353,7 +378,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   };
   const undoBar = <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={undoing}
     onUndo={() => void undo()} onDismiss={() => setNotice(null)} />;
-  const docPanel = openPath && queue === 'docs' ? <InboxDocPanel path={openPath} categories={categories} disabled={disabled || undoing || changingRoute}
+  const docPanel = openPath && queue === 'docs' ? <InboxDocPanel path={openPath} position={inbox.position} categories={categories} disabled={disabled || undoing || changingRoute}
     onDecide={action => { if (activeRound) void process({ id: openPath, kind: 'suggestion', title: openPath.split('/').at(-1) ?? openPath }, action);
       else { const row = rows[current]; if (row) void process(row, action); } }} onClose={close} receipt={undoBar}
     round={activeRound ? inbox : undefined} onUndo={notice?.undoable ? () => void undo() : undefined} /> : null;
@@ -366,13 +391,16 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       }} onOpenSet={id => navigate({ set: id, path: null, preview: null })}
       onSaved={saved} navigation={navigation} moveShortcutBlocked={false} onManageAction={setNotice}
       notice={notice} undoing={undoing} onUndo={() => void undo()} />
-    : openSet && <SetDrawer key={openSet} id={openSet} writable={writable} taxonomyEditable={meta.taxonomy_editable}
+    : openSet && <SetDrawer id={openSet} writable={writable} taxonomyEditable={meta.taxonomy_editable}
       openPreview={path => navigate({ set: openSet, path, preview: '1' })} moveShortcutBlocked={false} onManageAction={setNotice}
       nodes={tree} categories={categories} taxonomyReady={!!snapshot} maxLeaf={snapshot?.max_leaf ?? null} reviewFields={meta.review_fields}
       onClose={close} memberUrl={path => itemUrl({ set: openSet, path, preview: null })} findNext={async () => (await afterDecision()) ?? close} />;
 
   const failed = [taxonomy, review, catalog, ...(queue === 'docs' ? [docs] : queue === 'assets' ? [assets, proposed] : [assets])].find(r => r.resource.state === 'error');
   const scrollList = useRef<HTMLDivElement>(null);
+  const listReady = ready && !failed;
+  const queueOrder = queueTabs.findIndex(([id]) => id === queue);
+  const shownList = useRef<{ queue: number; category: string; page: number }>(null);
   const shown = usePresence(ready ? rows : null, row => `${row.kind}:${row.id}`, pageScope);
   const listRef = useRef<HTMLUListElement>(null);
   const highlight = useListMotion(listRef, pageScope, openSet ? `set:${openSet}` : openPath ? `${queue === 'review' ? 'review' : 'suggestion'}:${openPath}` : '');
@@ -401,6 +429,15 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     if (row.top < view.top) list.scrollTop -= view.top - row.top;
     else if (row.bottom > view.bottom) list.scrollTop += row.bottom - view.bottom;
   }, [openId, pageScope]);
+  useLayoutEffect(() => {
+    if (!listReady || !scrollList.current) return;
+    const previous = shownList.current;
+    shownList.current = { queue: queueOrder, category, page };
+    if (!previous) return;
+    if (previous.queue !== queueOrder) switchIn(scrollList.current, Math.sign(queueOrder - previous.queue));
+    else if (previous.category !== category) switchIn(scrollList.current);
+    else if (previous.page !== page) switchIn(scrollList.current, Math.sign(page - previous.page));
+  }, [listReady, queueOrder, category, page]);
   useEffect(() => {
     if (expanded) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -417,7 +454,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
 
   return <section className="work-main inbox-page">
     <PageHeading name="待處理收件匣" title="待處理收件匣" />
-    <div className="inbox-toolbar"><SlidingSelection as="nav" className="inbox-queues" aria-label="待辦種類">{(Object.entries(queues) as [Queue, string][]).map(([key, label]) =>
+    <div className="inbox-toolbar"><SlidingSelection as="nav" className="inbox-queues" aria-label="待辦種類">{queueTabs.map(([key, label]) =>
       <a className="select-row" key={key} href={url(key)} aria-current={key === queue ? 'page' : undefined}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}</SlidingSelection>
       <div className="inbox-scope-tools">
       {queue !== 'review' && (scopes.length > 0 || category || !!counts?.[queue]) && <label className="inbox-scope">建議類別<select value={category} onChange={event => { window.location.hash = url(queue, event.target.value); }}>
@@ -477,7 +514,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
         <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={15} /></a>}</nav>}
       {split && (queue !== 'docs' || !openPath) && <div className="inbox-receipt">{undoBar}</div>}
       </div>
-      {drawer && <div className="gallery-feature inbox-detail"><div className="asset-aside">{drawer}</div></div>}
+      {drawer && <div className="gallery-feature inbox-detail" ref={detailExit}><div className="asset-aside" ref={detailContent}>{drawer}</div></div>}
     </div>
     {!split && (queue !== 'docs' || !openPath) && undoBar}
   </section>;

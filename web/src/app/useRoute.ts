@@ -1,12 +1,13 @@
-import { useSyncExternalStore } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import { parseHash } from '../routes';
 
-function subscribe(update: () => void) {
-  window.addEventListener('hashchange', update);
-  return () => window.removeEventListener('hashchange', update);
-}
-const snapshot = () => window.location.hash;
 export function useRoute() {
-  const hash = useSyncExternalStore(subscribe, snapshot);
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const update = () => startTransition(() => setHash(window.location.hash));
+    window.addEventListener('hashchange', update);
+    update();
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
   return { hash, ...parseHash(hash) };
 }

@@ -2,9 +2,11 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { number } from './format';
+import { spring, usePresenceMotion } from '../design/motion';
 import './pointerDrag.css';
 
 const cardScale = 0.6;
+const dropScale = 0.5;
 const compactHeight = 96;
 const threshold = 5;
 
@@ -60,6 +62,25 @@ function scrollAt(element: Element | null, y: number) {
 
 function place(element: HTMLDivElement, drag: Drag<unknown>) {
   element.style.translate = `${drag.position.x - drag.grab.x}px ${drag.position.y - drag.grab.y}px`;
+}
+
+function lift(element: HTMLDivElement, drag: Drag<unknown>, home: DOMRect) {
+  const scale = drag.compact ? 1 : cardScale;
+  const width = element.offsetWidth, height = element.offsetHeight;
+  const fit = drag.compact ? 1 : home.width / (width * scale);
+  const x = (home.left + home.width / 2 - drag.position.x + drag.grab.x) / scale - fit * width / 2;
+  const y = (home.top + home.height / 2 - drag.position.y + drag.grab.y) / scale - fit * height / 2;
+  return `translate(${x}px, ${y}px) scale(${fit})`;
+}
+
+function settle(element: HTMLDivElement | null, drag: Drag<unknown>, home: DOMRect | null) {
+  if (!element) return;
+  const from = getComputedStyle(element).transform;
+  for (const animation of element.getAnimations()) animation.cancel();
+  const width = element.offsetWidth, height = element.offsetHeight;
+  const end = home ? { transform: lift(element, drag, home) }
+    : { transform: `translate(${width * (1 - dropScale) / 2}px, ${height * (1 - dropScale) / 2}px) scale(${dropScale})`, opacity: 0 };
+  element.animate([{ transform: from }, end], { ...spring(home ? 'smooth' : 'snappy'), fill: 'forwards' });
 }
 
 export function usePointerDrag<T>() {
@@ -144,6 +165,9 @@ export function usePointerDrag<T>() {
       setTarget(null);
       gesture.current = null;
     }
+    function home() {
+      return source.isConnected ? source.getBoundingClientRect() : null;
+    }
     function release(up: PointerEvent) {
       if (up.pointerId !== pointer) return;
       const destination = active && !cancelled ? document.elementFromPoint(up.clientX, up.clientY)?.closest<HTMLElement>('[data-pointer-drop]') : null;
@@ -157,6 +181,7 @@ export function usePointerDrag<T>() {
         };
         window.addEventListener('click', swallow, true);
         window.setTimeout(() => window.removeEventListener('click', swallow, true));
+        if (!cancelled) settle(ghost.current, active, key !== undefined && drop ? null : home());
         stop();
       }
       detach();
@@ -164,6 +189,7 @@ export function usePointerDrag<T>() {
     }
     function cancel(lost: PointerEvent) {
       if (lost.pointerId !== pointer) return;
+      if (active && !cancelled) settle(ghost.current, active, home());
       stop();
       detach();
     }
@@ -175,6 +201,7 @@ export function usePointerDrag<T>() {
     }
     function dismiss() {
       if (!active) { detach(); return; }
+      settle(ghost.current, active, home());
       cancelled = true;
       stop();
     }
@@ -192,6 +219,7 @@ export function usePointerDrag<T>() {
 export function PointerDragOverlay({ drag, ghost, className = '' }: {
   drag: Drag<unknown> | null; ghost: RefObject<HTMLDivElement | null>; className?: string;
 }) {
+  const layer = usePresenceMotion<HTMLDivElement>();
   useLayoutEffect(() => {
     const element = ghost.current;
     if (!drag || !element) return;
@@ -199,10 +227,11 @@ export function PointerDragOverlay({ drag, ghost, className = '' }: {
     drag.grab.x = width / 2;
     drag.grab.y = height / 2;
     place(element, drag);
+    element.animate([{ transform: lift(element, drag, drag.rect) }, { transform: 'none' }], spring('snappy'));
   }, [drag, ghost]);
   if (!drag) return null;
   const stacked = drag.count !== undefined && drag.count > 1;
-  return createPortal(<div className={`pointer-drag-layer ${className}`} aria-hidden="true" inert>
+  return createPortal(<div className={`pointer-drag-layer ${className}`} ref={layer} aria-hidden="true" inert>
     <div className="pointer-drag-ghost" ref={ghost} data-pointer-compact={drag.compact || undefined} data-pointer-stack={stacked || undefined}
       style={drag.compact ? undefined : { inlineSize: drag.rect.width, blockSize: drag.rect.height, scale: cardScale }}>
       <div className="pointer-drag-card">{drag.preview}</div>

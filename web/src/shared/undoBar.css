@@ -1,5 +1,8 @@
-.manage-undo-bar { position: fixed; inset-block-end: 20px; inset-inline-start: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); max-inline-size: min(740px, calc(100vw - 32px)); padding: 8px 10px 8px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: inset 3px 0 var(--accent), 0 12px 34px var(--shadow); font-size: var(--sm); animation: undo-enter var(--motion-bouncy); }
+.manage-undo-bar { position: fixed; inset-block-end: 20px; inset-inline-start: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); max-inline-size: min(740px, calc(100vw - 32px)); padding: 8px 10px 8px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: inset 3px 0 var(--accent), 0 12px 34px var(--shadow); font-size: var(--sm); }
+.manage-undo-bar[data-entering] { animation: undo-enter var(--motion-bouncy); }
+.manage-undo-bar[data-leaving] { animation: undo-exit var(--motion-snappy) forwards; }
 @keyframes undo-enter { from { opacity: 0; translate: 0 18px; scale: .96; } }
+@keyframes undo-exit { to { opacity: 0; translate: 0 18px; scale: .96; } }
 .manage-undo-bar.is-error { box-shadow: inset 3px 0 var(--pending), 0 12px 34px var(--shadow); }
 .manage-undo-text { display: inline-flex; align-items: center; gap: 7px; min-inline-size: 0; font-weight: 500; }
 .manage-undo-text svg { color: var(--pending); flex: none; }

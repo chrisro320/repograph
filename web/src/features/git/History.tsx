@@ -1,6 +1,8 @@
+import { useLayoutEffect, useRef } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, FolderGit2, GitBranch, GitCommitHorizontal } from 'lucide-react';
 import type { GitLog, GitSummary } from '@contract';
-import { useRead } from '../../api/hooks';
+import { useHeld, useRead } from '../../api/hooks';
+import { useSwitchMotion } from '../../design/motion';
 import { Empty, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { dayKey, fullDate, number, shortDate } from '../../shared/format';
 import { Delta, Pending, Unavailable, unavailable } from './GitState';
@@ -52,16 +54,23 @@ function BranchInfo({ summary, skip }: { summary: GitSummary; skip: number }) {
 export function History({ skip }: { skip: number }) {
   const summary = useRead('gitSummary', []);
   const log = useRead('gitLog', [{ skip, limit: HISTORY_LIMIT }]);
+  const held = useHeld(log.resource.state === 'ready' ? { state: 'ready', data: { log: log.resource.data, skip } } : log.resource);
+  const shown = held.state === 'ready' ? held.data : null;
   const repo = summary.resource.state === 'ready' ? summary.resource.data : null;
+  const page = useRef<HTMLElement>(null);
+  const timeline = useRef<HTMLDivElement>(null);
+  const shownSkip = shown?.skip;
+  useLayoutEffect(() => { page.current?.scrollIntoView({ block: 'start' }); }, [shownSkip]);
+  useSwitchMotion(timeline, shownSkip, shownSkip === undefined ? undefined : shownSkip / HISTORY_LIMIT);
   if (summary.resource.state === 'error' && unavailable(summary.resource.error)) return <section className="work-main git-view" id="git-start">
     <PageHeading name="專案版本" title="Git 變更" /><Unavailable retry={summary.retry} /></section>;
-  return <><section className="work-main git-view" id="git-start"><PageHeading name="專案版本" title="Git 變更" />
-    <a data-git="worktree" href={gitHref({ rev: WORKTREE, skip })} className="git-worktree-link"><FolderGit2 size={21} aria-hidden="true" />
+  return <><section ref={page} className="work-main git-view" id="git-start"><PageHeading name="專案版本" title="Git 變更" />
+    <a data-git="worktree" href={gitHref({ rev: WORKTREE, skip: shownSkip ?? skip })} className="git-worktree-link"><FolderGit2 size={21} aria-hidden="true" />
       <div><strong>尚未提交的變更</strong>
         <span>{repo ? repo.changed || repo.untracked ? `${number.format(repo.changed)} 檔有修改 · ${number.format(repo.untracked)} 個新檔案` : '目前檔案和最新版本相同' : '比較現在的檔案與最新版本'}</span></div>
       <ArrowRight size={16} aria-hidden="true" /></a>
-    {log.resource.state === 'ready' ? <Timeline data={log.resource.data} skip={skip} head={repo?.head?.sha} />
-      : <Pending resource={log.resource} retry={log.retry} label="讀取提交時間軸…" />}</section>
-    <Panel label="Git 分支資訊" className="git-view git-panel">{summary.resource.state === 'ready' ? <BranchInfo summary={summary.resource.data} skip={skip} />
+    <div ref={shown ? timeline : undefined}>{held.state === 'ready' ? <Timeline data={held.data.log} skip={held.data.skip} head={repo?.head?.sha} />
+      : <Pending resource={held} retry={log.retry} label="讀取提交時間軸…" />}</div></section>
+    <Panel label="Git 分支資訊" className="git-view git-panel">{summary.resource.state === 'ready' ? <BranchInfo summary={summary.resource.data} skip={shownSkip ?? skip} />
       : <Pending resource={summary.resource} retry={summary.retry} label="讀取分支資訊…" />}</Panel></>;
 }

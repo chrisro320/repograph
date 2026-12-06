@@ -5,7 +5,11 @@
   display: flex; flex-direction: column; min-inline-size: 180px; block-size: calc(100dvh - var(--header-height));
   padding: var(--space-4) var(--space-3); background: var(--side); border-inline-end: 1px solid var(--line);
 }
-.atlas-directory[hidden] { display: none; }
+.atlas-directory { transition: translate var(--motion-smooth), display var(--motion-smooth) allow-discrete; }
+.atlas-directory[hidden] { display: none; translate: calc(-100% - 8px) 0; transition: translate var(--motion-snappy), display var(--motion-snappy) allow-discrete; }
+@media (min-width: 961px) {
+  .atlas-directory[hidden] { position: fixed; inset: var(--header-height) auto 0 0; z-index: 7; inline-size: min(var(--atlas-width, 264px), calc(100vw - 560px)); block-size: auto; }
+}
 .atlas-directory-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: 34px; padding-inline: 5px; margin-block-end: var(--space-3); }
 .atlas-directory-heading h2 { font: 600 1.04rem/1.4 var(--font-display); letter-spacing: .035em; }
 @media (max-width: 960px) {
