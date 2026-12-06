@@ -217,7 +217,10 @@ export const api: Client = {
       ? items.findIndex((item, i) => i > position && !!item.set) : -1;
     return {
       total: items.length, offset, items: items.slice(offset, offset + Math.min(500, query.limit ?? 120)),
-      ...(query.layout ? { layout: items.map(({ width, height }) => width && height ? Math.max(1, Math.round(height / width * 1000)) : 0) } : {}),
+      ...(query.layout ? {
+        layout: items.map(({ width, height }) => width && height ? Math.max(1, Math.round(height / width * 1000)) : 0),
+        layout_width: items.map(({ width, height }) => width && height ? width : 0),
+      } : {}),
       ...(position >= 0 ? { position } : {}), ...(nextSet >= 0 ? { next_set: nextSet } : {}),
     };
   },

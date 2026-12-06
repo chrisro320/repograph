@@ -139,6 +139,7 @@ fn asset_orphan_classes_match_the_previous_post_filter_including_collapsed_sets(
                 before
             );
             assert_eq!(after.layout.unwrap().len(), before.len());
+            assert_eq!(after.layout_width.unwrap().len(), before.len());
             let jump = page(
                 &index,
                 &view,

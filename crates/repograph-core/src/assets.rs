@@ -344,10 +344,19 @@ pub fn page<'a>(
             })
             .collect()
     });
+    let layout_width = q.layout.then(|| {
+        rows.iter()
+            .map(|r| match (r.file.width, r.file.height) {
+                (Some(w), Some(h)) if w != 0 && h != 0 => u32::try_from(w).unwrap_or(u32::MAX),
+                _ => 0,
+            })
+            .collect()
+    });
     Ok(AssetPage {
         total,
         offset: q.offset,
         layout,
+        layout_width,
         position,
         next_set,
         items: rows

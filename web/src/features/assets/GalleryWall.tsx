@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from 'react';
-import { observeElementOffset, useVirtualizer } from '@tanstack/react-virtual';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Box, Layers3, ListChecks } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
@@ -22,7 +21,7 @@ import { useHoverIntent } from '../../shared/hoverIntent';
 import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { plannedKind } from './galleryQuery';
-import { captionHeight, columnCount, densityLabels, galleryGap, plateHeight } from './galleryLayout';
+import { captionHeight, densityLabels, galleryGap, plateHeight, usePixelRatio, wallLayout } from './galleryLayout';
 import type { Arrangement, Density } from './galleryLayout';
 import { prepareFileDetail, prepareGalleryThumbnail, prepareSetDetail } from './galleryPreparation';
 
@@ -49,7 +48,7 @@ type TileActions = {
   toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
 };
 
-const measured = { width: 0, aspect: 1.65 };
+const measured = { width: 0, height: 0, aspect: 1.65 };
 const hoverSignal = new AbortController().signal;
 
 const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, dragging, index,
@@ -175,7 +174,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   }, [selection]);
   const scroller = useRef<HTMLDivElement>(null);
   const wall = useRef<HTMLDivElement>(null);
-  const placed = useRef<{ columns: number; cellWidth: number; layout: unknown; until: number; cells: Map<string, { x: number; y: number; width: number; height: number; plate: string }> } | null>(null);
+  const placed = useRef<{ lanes: number; unit: number; layout: unknown; pixelRatio: number; until: number; cells: Map<string, { x: number; y: number; width: number; height: number; plate: string }> } | null>(null);
   const planned = onlyPlans(query);
   const wallView = useMemo(() => {
     const filters = new URLSearchParams(filterKey);
@@ -206,13 +205,11 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     }
     if (changes) switchIn(scroller.current, changes === 1 ? direction : 0, false);
   }, [page, wallView]);
-  const readOffset = useRef<(offset: number, scrolling: boolean) => void>(null);
   const lastFilter = useRef(filterKey);
-  const [initialRect] = useState(() => ({ width: 0, height: window.innerHeight }));
   const [width, setWidth] = useState(measured.width);
+  const [viewport, setViewport] = useState(measured.height || window.innerHeight);
   const [aspect, setAspect] = useState(measured.aspect);
-  const columns = columnCount(width, density);
-  const cellWidth = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
+  const pixelRatio = usePixelRatio();
   useLayoutEffect(() => {
     const host = scroller.current;
     if (!host) return;
@@ -221,7 +218,9 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     const adjust = () => {
       if (!host.clientWidth) return;
       measured.width = host.clientWidth;
+      measured.height = host.clientHeight;
       setWidth(measured.width);
+      setViewport(measured.height);
     };
     adjust();
     const observer = new ResizeObserver(adjust);
@@ -232,24 +231,31 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const assetCount = page?.total ?? 0;
   const plates = page ? assetCount + plans.length : 0;
   const layout = arrange === 'masonry' ? page?.layout : undefined;
-  const getItemKey = useMemo(() => (i: number) => i, [cellWidth, aspect, arrange, layout]);
-  const grid = useVirtualizer({ count: width ? plates : 0, lanes: columns, gap: galleryGap, laneAssignmentMode: 'estimate', getScrollElement: () => scroller.current,
-    initialRect, getItemKey,
-    estimateSize: i => plateHeight(cellWidth, aspect, arrange, layout?.[i]),
-    observeElementOffset(instance, update) {
-      readOffset.current = update;
-      const release = observeElementOffset(instance, update);
-      return () => { release?.(); readOffset.current = null; };
-    },
-    useFlushSync: false, overscan: 2 });
-  useLayoutEffect(() => { grid.measure(); }, [grid, cellWidth, aspect, arrange, layout]);
+  const nativeWidths = arrange === 'masonry' ? page?.layout_width : undefined;
+  const wallShape = useMemo(() => wallLayout({ width, density, arrange, aspect, count: width ? plates : 0, ratios: layout, widths: nativeWidths, pixelRatio }),
+    [width, density, arrange, aspect, plates, layout, nativeWidths, pixelRatio]);
+  const band = Math.max(160, Math.round(viewport / 4));
+  const [scrolled, setScrolled] = useState({ start: 0, forward: true });
+  const showOffset = useCallback((offset: number) => {
+    const start = Math.floor(offset / band) * band;
+    setScrolled(current => current.start === start ? current : { start, forward: start > current.start });
+  }, [band]);
+  useLayoutEffect(() => {
+    const host = scroller.current;
+    if (!host) return;
+    showOffset(host.scrollTop);
+    const scroll = () => showOffset(host.scrollTop);
+    host.addEventListener('scroll', scroll, { passive: true });
+    return () => host.removeEventListener('scroll', scroll);
+  }, [showOffset]);
   useLayoutEffect(() => {
     const root = wall.current;
     if (!root) { placed.current = null; return; }
     const before = placed.current;
     const now = performance.now();
     const shape = layout ?? arrange;
-    const relayout = !!before?.cells.size && (before.columns !== columns || Math.abs(before.cellWidth - cellWidth) > .5 || before.layout !== shape || before.until > now);
+    const relayout = !!before?.cells.size && (before.lanes !== wallShape.lanes || Math.abs(before.unit - wallShape.unit) > .5 || before.layout !== shape
+      || before.pixelRatio !== pixelRatio || before.until > now);
     const reach = 1.5 * (scroller.current?.clientHeight ?? window.innerHeight);
     const cells = new Map<string, { x: number; y: number; width: number; height: number; plate: string }>();
     let frame: DOMRect | null = null, motion: Timing | null = null;
@@ -286,22 +292,29 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       element.animate([{ translate: `${from.x - scale * x}px ${from.y - scale * y}px`, scale, transformOrigin: 'top left' },
         { translate: '0 0', scale: 1, transformOrigin: 'top left' }], { ...motion, id: 'reflow' });
     }
-    placed.current = { columns, cellWidth, layout: shape, cells, until: before && relayout && before.until <= now ? now + 120 : before?.until ?? 0 };
+    placed.current = { lanes: wallShape.lanes, unit: wallShape.unit, layout: shape, pixelRatio, cells, until: before && relayout && before.until <= now ? now + 120 : before?.until ?? 0 };
   });
   useLayoutEffect(() => {
     if (lastFilter.current === filterKey) return;
     lastFilter.current = filterKey;
     const offset = pendingSelection.current?.hash === hash ? pendingSelection.current.offset : 0;
     if (scroller.current) scroller.current.scrollTop = offset;
-    readOffset.current?.(offset, false);
-  }, [filterKey, hash]);
+    showOffset(offset);
+  }, [filterKey, hash, showOffset]);
   useLayoutEffect(() => {
     if (pendingSelection.current?.hash !== hash || !revision || !page) return;
     pendingSelection.current = null;
     selection.enter(revision);
     selectionToggle.current?.focus({ preventScroll: true });
   }, [hash, revision, page, selection]);
-  const visible = grid.getVirtualItems();
+  const overscan = viewport / 2;
+  const windowTop = scrolled.start - overscan, windowBottom = scrolled.start + band + viewport + overscan;
+  const visible = useMemo(() => {
+    const shown: number[] = [];
+    wallShape.cells.forEach((cell, i) => { if (cell.y < windowBottom && cell.y + cell.height > windowTop) shown.push(i); });
+    return shown;
+  }, [wallShape, windowTop, windowBottom]);
+  const columns = wallShape.lanes, cellWidth = wallShape.unit;
   const rowHeight = arrange === 'grid' ? plateHeight(cellWidth, aspect, arrange) : 0;
   const gridBackdrop = arrange === 'grid' && width > 0 && plates >= columns ? {
     '--grid-tile': `${cellWidth}px`,
@@ -310,12 +323,11 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     '--grid-image': `${rowHeight - captionHeight}px`,
     '--grid-rows': `${Math.floor(plates / columns) * (rowHeight + galleryGap) - galleryGap}px`,
   } : undefined;
-  const direction = grid.scrollDirection;
-  const first = visible[0]?.index ?? 0;
-  const last = visible.at(-1)?.index ?? -1;
-  const ahead = columns * 6;
-  const from = Math.max(0, direction === 'forward' ? first : first - ahead);
-  const to = Math.min(assetCount - 1, direction === 'backward' ? last : last + ahead);
+  const first = visible[0] ?? 0;
+  const last = visible.at(-1) ?? -1;
+  const ahead = wallShape.rowCapacity * 6;
+  const from = Math.max(0, scrolled.forward ? first : first - ahead);
+  const to = Math.min(assetCount - 1, scrolled.forward ? last + ahead : last);
   const indices = useMemo(() => {
     if (last < 0 || to < from) return [];
     const result = [from];
@@ -381,9 +393,9 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       {page && !plates && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
-      <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" data-layout={arrange} onPointerDownCapture={warmDetail} style={{ height: grid.getTotalSize(), ...gridBackdrop } as CSSProperties}>
-        {visible.map(cell => {
-          const i = cell.index;
+      <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" data-layout={arrange} onPointerDownCapture={warmDetail} style={{ height: wallShape.height, ...gridBackdrop } as CSSProperties}>
+        {visible.map(i => {
+          const cell = wallShape.cells[i];
           const asset = assetWindow.get(i);
           const plan = i >= assetCount ? plans[i - assetCount] : undefined;
           let plate: ReactNode;
@@ -413,8 +425,8 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
               plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><span className="plate-image" /><span className="plate-caption" /></div>;
             }
           }
-          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cellWidth, height: cell.size,
-            transform: `translate(${cell.lane * (cellWidth + galleryGap)}px, ${cell.start}px)`, '--plate-height': `${cell.size - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
+          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cell.width, height: cell.height,
+            transform: `translate(${cell.x}px, ${cell.y}px)`, '--plate-height': `${cell.height - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
         })}
       </SlidingSelection>
     </GalleryScroller>

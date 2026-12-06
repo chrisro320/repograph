@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 export const densityLabels = [['small', '小'], ['medium', '中'], ['large', '大']] as const;
 export type Density = typeof densityLabels[number][0];
@@ -15,6 +15,82 @@ export function plateHeight(width: number, aspect: number, arrange: Arrangement,
   return arrange === 'masonry' && ratio
     ? Math.max(1, Math.round((width - 2) * ratio / 1000)) + captionHeight + 2
     : Math.max(captionHeight + 40, Math.round(width / aspect));
+}
+
+const fullSpan: Record<Density, number> = { small: 2, medium: 3, large: 4 };
+const smallestSpan = 2;
+const upscaleLimit = 1.1;
+
+export interface WallCell { x: number; y: number; width: number; height: number }
+export interface Wall { cells: WallCell[]; height: number; lanes: number; unit: number; rowCapacity: number }
+
+export function wallLayout({ width, density, arrange, aspect, count, ratios, widths, pixelRatio }: { width: number; density: Density;
+  arrange: Arrangement; aspect: number; count: number; ratios?: readonly number[]; widths?: readonly number[]; pixelRatio: number }): Wall {
+  const columns = columnCount(width, density);
+  const cells: WallCell[] = new Array(count);
+  if (arrange === 'grid' || !ratios) {
+    const unit = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
+    const tops = new Array<number>(columns).fill(0);
+    for (let i = 0; i < count; i++) {
+      let lane = 0;
+      for (let n = 1; n < columns; n++) if (tops[n] < tops[lane]) lane = n;
+      const height = plateHeight(unit, aspect, arrange, ratios?.[i]);
+      cells[i] = { x: lane * (unit + galleryGap), y: tops[lane], width: unit, height };
+      tops[lane] += height + galleryGap;
+    }
+    return { cells, height: count ? Math.max(...tops) - galleryGap : 0, lanes: columns, unit, rowCapacity: columns };
+  }
+  const full = fullSpan[density];
+  const tile = (span: number, unit: number) => span * unit + (span - 1) * galleryGap;
+  const unitFor = (lanes: number) => Math.max(1, (width - (lanes - 1) * galleryGap) / lanes);
+  const fit = (i: number, unit: number, limit: number) => {
+    const native = widths?.[i] ?? 0;
+    let span = limit;
+    if (native) while (span > smallestSpan && tile(span, unit) * pixelRatio > native * upscaleLimit) span--;
+    return span;
+  };
+  let lanes = columns * full, unit = unitFor(lanes);
+  let small = 0;
+  for (let i = 0; i < count; i++) if (fit(i, unit, full) === smallestSpan) small++;
+  const smallView = full > smallestSpan && small * 2 > count;
+  if (smallView) {
+    lanes = Math.max(smallestSpan, smallestSpan * Math.round(lanes / smallestSpan));
+    unit = unitFor(lanes);
+  }
+  const feature = smallestSpan * Math.ceil(full / smallestSpan);
+  const tops = new Array<number>(lanes).fill(0);
+  for (let i = 0; i < count; i++) {
+    const fitted = !smallView ? fit(i, unit, full) : widths?.[i] ? fit(i, unit, feature) : smallestSpan;
+    const slot = Math.min(lanes, smallView ? fitted - fitted % smallestSpan : full);
+    const drawn = Math.min(slot, fitted);
+    let at = 0, top = Infinity;
+    for (let x = 0; x + slot <= lanes; x++) {
+      let y = 0;
+      for (let n = x; n < x + slot; n++) if (tops[n] > y) y = tops[n];
+      if (y < top - .5) { top = y; at = x; }
+    }
+    const cellWidth = tile(drawn, unit);
+    const height = plateHeight(cellWidth, aspect, arrange, ratios[i]);
+    cells[i] = { x: at * (unit + galleryGap) + (tile(slot, unit) - cellWidth) / 2, y: top, width: cellWidth, height };
+    for (let n = at; n < at + slot; n++) tops[n] = top + height + galleryGap;
+  }
+  return { cells, height: count ? Math.max(...tops) - galleryGap : 0, lanes, unit, rowCapacity: smallView ? Math.floor(lanes / smallestSpan) : columns };
+}
+
+function watchPixelRatio(notify: () => void) {
+  let query: MediaQueryList | null = null;
+  const change = () => { watch(); notify(); };
+  const watch = () => {
+    query?.removeEventListener('change', change);
+    query = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query.addEventListener('change', change);
+  };
+  watch();
+  return () => query?.removeEventListener('change', change);
+}
+
+export function usePixelRatio() {
+  return useSyncExternalStore(watchPixelRatio, () => window.devicePixelRatio);
 }
 
 export function galleryLayoutPreference(): { density: Density; arrange: Arrangement } {

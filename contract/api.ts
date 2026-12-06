@@ -521,6 +521,7 @@ export interface AssetPage {
   offset: number;
   items: AssetItem[];
   layout?: number[]; // full sorted result, height / width in thousandths; 0 = unknown
+  layout_width?: number[]; // full sorted result, native pixel width; 0 = unknown
   position?: number; // matched ordinal for path_at or set_at
   next_set?: number; // ordinal of the next collapsed set after set_at
 }

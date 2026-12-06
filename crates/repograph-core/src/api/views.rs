@@ -101,6 +101,8 @@ pub struct AssetPage<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<Vec<u32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout_width: Option<Vec<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub position: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_set: Option<usize>,

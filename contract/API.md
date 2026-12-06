@@ -401,7 +401,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 - `ref` (`referenced` = used, `orphan` = not used, `duplicate`), `cleanup` (`to_clean` / `to_archive` / `any`), `include_noise` (HTTP default `1`; the gallery initially requests `0`).
 - `q` (case-insensitive substring over path, category, tags, review_note), `sort` (`path` / `size` / `mtime` / `inbound`, prefix `-` for desc; default `path`), `offset` (default 0), `limit` (default 120, max 500).
 - `orphan_class` (`silent` = no reference, `indirect` = only directory or ephemeral references) filters before pagination. In `sets=collapse` a set qualifies through its matching files, even if its cover is referenced.
-- `layout=1` includes `layout`, a compact list of height/width ratios in thousandths (`0` for unknown) in the full result's sorted order. Use it once to size a virtual wall before loading the remaining pages by `offset`.
+- `layout=1` includes `layout`, a compact list of height/width ratios in thousandths (`0` for unknown), and `layout_width`, the native pixel widths (`0` for unknown), both in the full result's sorted order. Use them once to size a virtual wall before loading the remaining pages by `offset`.
 - `path_at` or `set_at` returns the matching zero-based `position`, if present, without changing the page; `set_at` takes precedence. In collapsed mode `set_at` also returns `next_set` when a later set exists. `limit=0` returns metadata without items.
 
 ### Thumbnails

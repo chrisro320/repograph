@@ -3,7 +3,7 @@ import { fileUrl, loadRead, loadReview, loadAssetPage, thumbUrl } from '../../ap
 import { assetPageSize } from '../../api/hooks';
 import { prepareImage } from '../../shared/imagePreparation';
 import { modelThumbnailKey, prepareModelThumbnail } from '../../shared/modelThumbnailCache';
-import { columnCount, galleryGap, galleryLayoutPreference, minCardWidth, plateHeight } from './galleryLayout';
+import { columnCount, galleryGap, galleryLayoutPreference, minCardWidth, wallLayout } from './galleryLayout';
 import { galleryPageQuery, readQuery } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 
@@ -113,18 +113,13 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     const width = document.body.clientWidth;
     const aspect = Number(getComputedStyle(document.documentElement).getPropertyValue('--card-aspect'));
     const maxColumns = columnCount(width, density);
+    const masonry = arrange === 'masonry';
     let count = 0;
     for (let columns = 1; columns <= maxColumns; columns++) {
-      const ends = Array<number>(columns).fill(0);
-      const cell = columns === 1 ? Math.max(1, Math.min(width - 64, minCardWidth[density])) : minCardWidth[density];
-      let i = 0;
-      for (; i < page.total; i++) {
-        let lane = 0;
-        for (let n = 1; n < columns; n++) if (ends[n] < ends[lane]) lane = n;
-        if (ends[lane] >= height) break;
-        ends[lane] += plateHeight(cell, aspect, arrange, page.layout?.[i]) + galleryGap;
-      }
-      count = Math.max(count, i);
+      const wallWidth = columns === 1 ? Math.max(1, Math.min(width - 64, minCardWidth[density])) : columns * minCardWidth[density] + (columns - 1) * galleryGap;
+      const { cells } = wallLayout({ width: wallWidth, density, arrange, aspect, count: page.total, pixelRatio: window.devicePixelRatio,
+        ratios: masonry ? page.layout : undefined, widths: masonry ? page.layout_width : undefined });
+      for (let i = cells.length - 1; i >= count; i--) if (cells[i].y < height) { count = i + 1; break; }
     }
     const prepare = (items: AssetItem[], offset: number) => signal.aborted ? undefined :
       Promise.all(items.slice(0, count - offset).map(item => prepareGalleryThumbnail(item, !!query.sets, repoRoot, signal)));
