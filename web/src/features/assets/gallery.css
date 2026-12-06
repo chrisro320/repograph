@@ -50,7 +50,12 @@
 :where(.gallery-feature) .gallery-tag-shortcuts small { color: var(--subtle); font-size: var(--xs); }
 :where(.gallery-feature) .gallery-scroll-frame { --gallery-scrollbar-gutter: 10px; position: relative; display: flex; flex: 1; min-block-size: 140px; padding-inline-end: var(--gallery-scrollbar-gutter); }
 :where(.gallery-feature) .gallery-scroller { flex: 1; min-inline-size: 0; padding-block-start: 2px; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: none; }
-:where(.gallery-feature) .gallery-scroll-content { display: flow-root; }
+:where(.gallery-feature) .gallery-scroll-content { display: flow-root; position: relative; min-block-size: 100%; overflow: clip; overflow-clip-margin: 2px; }
+:where(.gallery-feature) .wall-marquee { position: absolute; z-index: 2; inset: 0 auto auto 0; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); opacity: 0; visibility: hidden; transition: opacity var(--motion-snappy), visibility var(--motion-snappy); }
+:where(.gallery-feature) .wall-marquee[data-active] { opacity: 1; visibility: visible; }
+:where(.gallery-feature) .marquee-pick { position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: var(--card-radius); pointer-events: none; }
+:where(.gallery-feature) .marquee-pick .plate-check { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
+:where(.gallery-feature) .marquee-pick .plate-check > svg { scale: 1; }
 :where(.gallery-feature) .gallery-scrollbar { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: var(--gallery-scrollbar-gutter); touch-action: none; user-select: none; }
 :where(.gallery-feature) .gallery-scroll-thumb { border-radius: var(--radius); background: var(--subtle); will-change: transform; }
 :where(.gallery-feature) .gallery-scroll-thumb:hover { background: var(--muted); }
@@ -119,6 +124,7 @@
 :where(.gallery-feature) .plan-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 :where(.gallery-feature) .plan-form label > span { margin-inline-start: 3px; font-size: var(--xs); color: var(--accent); }
 :where(.gallery-feature) .plan-form .code-input { font-family: var(--font-code); }
+:where(.gallery-feature) .plan-form .plan-field-error { display: block; margin-block-start: 3px; min-block-size: 1lh; font-size: var(--xs); }
 :where(.gallery-feature) .plan-actions { justify-content: flex-end; gap: var(--space-2); position: sticky; bottom: 0; background: var(--panel); padding-block: var(--space-2); }
 :where(.gallery-feature) .plan-feedback { color: var(--accent); }
 :where(.gallery-feature) .plan-file { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: var(--space-2); height: 132px; margin-block: var(--space-5); color: var(--muted); }

@@ -11,7 +11,7 @@ import { comparePath } from './order';
 import { scenario } from './scenario';
 
 export const isUnder = (path: string, parent: string) => path === parent || !parent || path.startsWith(`${parent}/`);
-export const missing = (path: string): never => { throw new RequestError(404, 'not_found', `找不到 ${path}`); };
+export const missing = (path: string): never => { throw new RequestError(404, 'not_found', path); };
 const extra = scenario === 'paging' ? pagingNodes : scenario === 'cleanup' ? cleanupNodes : {};
 export const originalNodes = new Map(Object.entries({ ...curatedNodes, ...extra }));
 export const nodes = new Map(originalNodes);

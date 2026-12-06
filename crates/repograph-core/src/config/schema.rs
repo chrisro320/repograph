@@ -118,9 +118,7 @@ impl TaxonomyConfig {
         if let Some(id) = id
             && !self.known(scope, id)
         {
-            return Err(crate::error::invalid(format!(
-                "unknown {scope} category {id:?}"
-            )));
+            return Err(crate::error::invalid(format!("找不到類別「{id}」，可能已被移動或刪除，請重新整理後再選一次。")));
         }
         Ok(())
     }

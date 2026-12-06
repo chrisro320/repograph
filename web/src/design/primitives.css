@@ -97,7 +97,11 @@ code, kbd, pre { font-family: var(--font-code); }
 .message.empty > div { margin-block-start: var(--space-1); }
 .message.failure > div, .message.loading { display: flex; gap: var(--space-2); align-items: center; }
 .message.failure svg { color: var(--accent); }
-.message.failure p, .message.failure .button { margin-block-start: var(--space-2); }
+.message.failure > .button, .message.failure > details { margin-block-start: var(--space-2); }
+.message.failure summary { inline-size: fit-content; font-size: var(--xs); cursor: pointer; }
+.message.failure pre { max-block-size: 8em; margin: var(--space-1) 0 0; overflow: auto; white-space: pre-wrap; font-size: var(--xs); }
+.plate-retry > .message.failure { align-self: stretch; inline-size: 100%; min-block-size: 0; margin: 0; padding: var(--space-2); overflow: auto; scrollbar-gutter: stable; }
+.plate-retry > .message.failure pre { max-block-size: none; overflow: visible; }
 .loading svg, .spinning { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 .arrow-link { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--accent); font-weight: 600; padding-block: var(--space-1); }

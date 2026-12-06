@@ -733,7 +733,7 @@ fn propose_unowned_protects_existing_proposed_sets_under_lock() {
         .unwrap();
     assert_eq!(overlap.written, 0);
     assert_eq!(overlap.rejected.len(), 1);
-    assert!(overlap.rejected[0].error.contains("already in an existing set"));
+    assert!(overlap.rejected[0].error.contains("已在其他素材組裡"));
     assert_eq!(c2.sets.len(), 1);
     assert_eq!(
         c2.sets.values().next().unwrap().members,
@@ -774,7 +774,7 @@ fn propose_unowned_rejects_stale_content_hashes_under_lock() {
         .unwrap();
     assert_eq!(res.written, 0);
     assert_eq!(res.rejected.len(), 1);
-    assert!(res.rejected[0].error.contains("file changed since review"));
+    assert!(res.rejected[0].error.contains("在審閱後已變更"));
     assert!(c.sets.is_empty());
 }
 
@@ -798,4 +798,7 @@ fn stacking_two_files_uses_only_a_shared_subject_folder_and_the_drop_targets_cat
     let (_, c, new) = stack(paths[0], paths[3]);
     assert_eq!(c.sets[&new].info.category.as_deref(), Some("art"));
     assert_eq!(c.sets.len(), 1, "the old two-member groups cannot keep a single member");
+    let request = input(json!({"source":{"path":paths[0]},"target":{"set":new}}));
+    let repeated = store.patch_snapshot(None, |c| sets::stack(&index, c, &request)).unwrap_err();
+    assert_eq!(repeated.to_string(), "這個檔案已在這個素材組裡，不需要再加入。");
 }

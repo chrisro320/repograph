@@ -4,7 +4,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, 
 import type { DocSummary, UnitDetail, UnitType } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
-import { Empty, Loading, PageHeading, StatusDot, Tag } from '../../design/ui';
+import { ArrowLink, Empty, Loading, PageHeading, StatusDot, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { DocumentRows, MaturityBadge } from '../../shared/DocumentRows';
 import { bytes, fullDate, kinds, number, shortDate } from '../../shared/format';
@@ -82,7 +82,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
     const group = dock.find(item => item.id === key.replace(/^dock:/, ''));
     if (drag && move && !busy && group) move.drop({ id: drag.payload.id, group, revision: move.revision });
   });
-  if (!groups.length) return <Empty title="尚無單元">這裡目前沒有單元可瀏覽。</Empty>;
+  if (!groups.length) return <Empty title="尚無單元">這裡目前沒有單元可瀏覽。<br /><ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink></Empty>;
   const total = groups.reduce((count, group) => count + group.units.length, 0);
 
   return <div ref={board} className="unit-directory" data-pointer-zone="">
@@ -252,8 +252,10 @@ export default function Units({ params }: { params: URLSearchParams }) {
     {id && type && <a className="unit-back" href={href('units', { type: type.id })}><ArrowLeft size={15} aria-hidden="true" />{type.label}目錄</a>}
     <PageHeading name={id && type ? type.label : '單元目錄'} title={unit ? <UnitTitle title={unit.title} /> : id && type ? id : type?.label ?? '專案單元'} />
     {list.resource.state === 'error' ? <Failure error={list.resource.error} retry={list.retry} /> : !types ? <Loading>讀取單元目錄…</Loading>
-      : !type ? <><Empty title={typeId ? '找不到這個單元類型' : types.length ? '請選擇單元類型' : '尚未設定單元類型'} />
-        {types.length > 0 && <nav className="unit-types" aria-label="單元類型">{types.map(item => <a key={item.id} href={href('units', { type: item.id })}>{item.label}<ArrowRight size={14} aria-hidden="true" /></a>)}</nav>}</>
+      : !type ? <Empty title={typeId ? '找不到這個單元類型' : types.length ? '請選擇單元類型' : '尚未設定單元類型'}>
+        {types.length > 0 ? <nav className="unit-types" aria-label="單元類型">{types.map(item => <a key={item.id} href={href('units', { type: item.id })}>{item.label}<ArrowRight size={14} aria-hidden="true" /></a>)}</nav>
+          : <ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink>}
+      </Empty>
       : !id ? <UnitBoard key={type.id} type={type} /> : held.state === 'error' ? <Failure error={held.error} retry={detail.retry} />
       : unit ? <div ref={members}><Members key={shownUnit} unit={unit} type={type} /></div> : <Loading>讀取單元檔案…</Loading>}
   </section>;

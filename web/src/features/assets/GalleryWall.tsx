@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { Box, Layers3, ListChecks } from 'lucide-react';
+import { Box, Check, Layers3, ListChecks } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
 import { assetPageSize, useAssetWindow, useMeta } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
-import { api } from '../../api';
+import { api, loadAssetPage } from '../../api';
 import type { AssetQuery } from '../../api';
 import { spring, switchIn } from '../../design/motion';
 import type { Timing } from '../../design/motion';
@@ -23,7 +23,7 @@ import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { plannedKind } from './galleryQuery';
 import { captionHeight, densityLabels, galleryGap, plateHeight, usePixelRatio, wallLayout } from './galleryLayout';
-import type { Arrangement, Density } from './galleryLayout';
+import type { Arrangement, Density, WallCell } from './galleryLayout';
 import { prepareFileDetail, prepareGalleryThumbnail, prepareSetDetail } from './galleryPreparation';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
@@ -37,6 +37,8 @@ import { buildMovePayload } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import { prepareDrawerTarget } from './useDrawerPresentation';
 import { stepCell, wallMoves } from './wallKeys';
+import { edgeVelocity, intersectsMarquee, marqueeBounds, marqueeItems } from './wallMarquee';
+import type { MarqueeBounds } from './wallMarquee';
 
 type CardMenu = { target: ActionTarget; location: ActionLocation; serial: number; draft?: PathSelection };
 
@@ -53,13 +55,122 @@ type TileActions = {
 const measured = { width: 0, height: 0, aspect: 1.65 };
 const hoverSignal = new AbortController().signal;
 
+class MarqueePreview {
+  private area: MarqueeBounds | null = null;
+  private add = false;
+  private listeners = new Set<() => void>();
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  picked(cell: WallCell, previous: boolean) {
+    return this.area ? (this.add && previous) || intersectsMarquee(this.area, cell) : previous;
+  }
+  show(area: MarqueeBounds | null, add = false) {
+    this.area = area;
+    this.add = add;
+    this.listeners.forEach(notify => notify());
+  }
+}
+
+function trackMarquee(event: PointerEvent, viewport: HTMLElement, wall: HTMLElement, frame: HTMLElement, preview: MarqueePreview,
+  consumed: () => void, commit: (area: MarqueeBounds, add: boolean) => Promise<void>) {
+  const { pointerId, clientX: startX, clientY: startY } = event;
+  const base = wall.getBoundingClientRect();
+  const start = { x: startX - base.left, y: startY - base.top };
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  let x = startX, y = startY, add = event.shiftKey || event.ctrlKey || event.metaKey;
+  let active = false, raf = 0, last = performance.now(), remainder = 0;
+  function areaAtPointer(box = viewport.getBoundingClientRect()) {
+    const base = wall.getBoundingClientRect();
+    const area = marqueeBounds(start.x, start.y, Math.min(box.right, Math.max(box.left, x)) - base.left,
+      Math.min(box.bottom, Math.max(box.top, y)) - base.top);
+    const ratio = window.devicePixelRatio;
+    const snap = (v: number) => Math.round(v * ratio) / ratio;
+    const left = snap(base.left + area.left), top = snap(base.top + area.top);
+    frame.style.left = `${left - base.left}px`;
+    frame.style.top = `${top - base.top}px`;
+    frame.style.width = `${snap(base.left + area.right) - left}px`;
+    frame.style.height = `${snap(base.top + area.bottom) - top}px`;
+    preview.show(area, add);
+    return area;
+  }
+  function paint(now: number) {
+    raf = 0;
+    const box = viewport.getBoundingClientRect();
+    const speed = edgeVelocity(y, box.top, box.bottom);
+    const scrolling = speed < 0 ? viewport.scrollTop > 0 : speed > 0 && viewport.scrollTop < viewport.scrollHeight - viewport.clientHeight - 1;
+    if (scrolling) {
+      const delta = speed * Math.min(32, now - last) + remainder;
+      viewport.scrollTop += Math.trunc(delta);
+      remainder = delta - Math.trunc(delta);
+      raf = requestAnimationFrame(paint);
+    } else remainder = 0;
+    last = now;
+    areaAtPointer(box);
+    frame.setAttribute('data-active', '');
+  }
+  function schedule() {
+    if (active && !raf) { last = performance.now(); raf = requestAnimationFrame(paint); }
+  }
+  function stop() {
+    controller.abort();
+    cancelAnimationFrame(raf);
+    frame.removeAttribute('data-active');
+  }
+  function cancel() {
+    stop();
+    preview.show(null);
+  }
+  function point(e: globalThis.PointerEvent) {
+    x = e.clientX; y = e.clientY;
+    add = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (!active && Math.hypot(x - startX, y - startY) > 6) {
+      active = true;
+      consumed();
+    }
+  }
+  viewport.setPointerCapture(pointerId);
+  viewport.addEventListener('pointermove', e => {
+    if (e.pointerId !== pointerId) return;
+    point(e);
+    schedule();
+  }, options);
+  viewport.addEventListener('scroll', schedule, { ...options, passive: true });
+  viewport.addEventListener('pointerup', e => {
+    if (e.pointerId !== pointerId) return;
+    point(e);
+    stop();
+    if (active) void commit(areaAtPointer(), add);
+  }, options);
+  viewport.addEventListener('lostpointercapture', e => { if (e.pointerId === pointerId) cancel(); }, options);
+  viewport.addEventListener('pointercancel', e => { if (e.pointerId === pointerId) cancel(); }, options);
+  window.addEventListener('blur', cancel, options);
+  const key = (e: globalThis.KeyboardEvent) => {
+    if (e.key === 'Escape' && active) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cancel();
+    } else if (add !== (e.shiftKey || e.ctrlKey || e.metaKey)) {
+      add = e.shiftKey || e.ctrlKey || e.metaKey;
+      schedule();
+    }
+  };
+  window.addEventListener('keydown', key, { ...options, capture: true });
+  window.addEventListener('keyup', key, { ...options, capture: true });
+  return cancel;
+}
+
 const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, dragging, index,
-  chunk, picked, disabled, tabbable, actions }: {
+  chunk, picked, disabled, tabbable, actions, marquee, cell }: {
   asset: AssetItem; set: SetRef | null; stamp: CardStamp | null; reviewFields: ReviewField[];
   current: boolean; writable: boolean; dragging: boolean; index: number;
   chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; tabbable: boolean; actions: TileActions;
+  marquee: MarqueePreview; cell: WallCell;
 }) {
   const { assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset } = actions;
+  const checked = useSyncExternalStore(marquee.subscribe, () => marquee.picked(cell, picked));
   const payload = (): AssetDragPayload => set ? {
     kind: 'assets',
     ...buildMovePayload({ sets: [set.id], singleLabel: set.title, sourceOfSet: () => asset.category ?? UNCATEGORIZED }),
@@ -87,9 +198,10 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
     return <SetPlate set={set} cover={asset} href={setUrl(set.id)} previewHref={assetUrl(asset.path, true, set.id)} tabbable={tabbable}
       current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />;
   }
-  return <AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }} tabbable={tabbable}
-    previewHref={assetUrl(asset.path, true)} choice={chunk ? { picked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
-    drag={drag} menu={menu} {...cardContext(context, move)} />;
+  return <><AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }} tabbable={tabbable}
+    previewHref={assetUrl(asset.path, true)} choice={chunk ? { picked: checked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
+    drag={drag} menu={menu} {...cardContext(context, move)} />
+    {!chunk && checked && <span className="marquee-pick" aria-hidden="true"><span className="plate-check"><Check size={13} strokeWidth={3} /></span></span>}</>;
 });
 
 export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
@@ -349,6 +461,35 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   }, [last, from, to, shownCursor]);
   const assetWindow = useAssetWindow(query, page, indices);
   const { get } = assetWindow;
+  const [marquee] = useState(() => new MarqueePreview());
+  const marqueeFrame = useRef<HTMLDivElement>(null);
+  const cancelMarquee = useRef<(() => void) | null>(null);
+  const consumed = useRef(false);
+  const marqueeSource = useRef({ wallShape, page, assetCount, revision, query, items: assetWindow.items });
+  useLayoutEffect(() => { marqueeSource.current = { wallShape, page, assetCount, revision, query, items: assetWindow.items }; });
+  useLayoutEffect(() => () => { cancelMarquee.current?.(); cancelMarquee.current = null; }, [filterKey, clearSelectionSignal]);
+  function startMarquee(event: PointerEvent<HTMLDivElement>) {
+    consumed.current = false;
+    const host = scroller.current, root = wall.current, frame = marqueeFrame.current;
+    if (!host || !root || !frame || !page || !revision || page.revision !== revision || !assetCount || query.sets || planned || state.working || revalidating ||
+      event.button !== 0 || !event.isPrimary || (event.pointerType !== 'mouse' && event.pointerType !== 'pen') ||
+      (event.target !== root && event.target !== host && event.target !== root.parentElement)) return;
+    event.preventDefault();
+    cancelMarquee.current?.();
+    const cancel = trackMarquee(event, host, root, frame, marquee, () => { consumed.current = true; }, async (area, add) => {
+      const source = marqueeSource.current;
+      const { page: shown, revision: current } = source;
+      if (shown && current) await selection.selectArea(current, add, signal => marqueeItems(area, source.wallShape.cells, source.assetCount, assetPageSize,
+        source.items, async offset => {
+          const chunk = await loadAssetPage(source.query, { offset });
+          if (cancelMarquee.current !== cancel || chunk.generation !== shown.generation || chunk.total !== source.assetCount || chunk.offset !== offset ||
+            chunk.revision !== shown.revision) throw new Error('素材清單已變更，請重新框選。');
+          return chunk.items;
+        }, signal));
+      if (cancelMarquee.current === cancel) { cancelMarquee.current = null; marquee.show(null); }
+    });
+    cancelMarquee.current = cancel;
+  }
   useEffect(() => {
     if (last < 0) return;
     for (let i = from; i <= to; i++) {
@@ -528,7 +669,9 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       onOpenSet={id => onOpenSet(id, window.location.hash)} onNotice={onManageAction} />;
   };
 
-  return <div className="wall-host">
+  return <div className="wall-host" onPointerDown={startMarquee} onClickCapture={event => {
+    if (consumed.current && event.detail) { consumed.current = false; event.preventDefault(); event.stopPropagation(); }
+  }}>
     <div className="wall-caption" aria-label="畫廊工具列">{tools}</div>
     {filterPanel}
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
@@ -550,7 +693,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
             const set = query.sets ? asset.set : null;
             current = selected === (set ? set.id : asset.path);
             plate = <GalleryTile asset={asset} set={set} stamp={stamp?.path === asset.path ? stamp : null} reviewFields={reviewFields}
-              current={current} writable={writable}
+              current={current} writable={writable} marquee={marquee} cell={cell}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
               index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
               disabled={!!state.working} tabbable={shownCursor === i} actions={actions} />;
@@ -575,9 +718,13 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
             transform: `translate(${cell.x}px, ${cell.y}px)`, '--plate-height': `${cell.height - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
         })}
       </SlidingSelection>
+      <div className="wall-marquee" aria-hidden="true" ref={marqueeFrame} />
     </GalleryScroller>
     {!planned && <div className="gallery-sort-dock">
-      {!state.draft && !state.notice && <span className="gallery-sort-help">{readonlyReason ? '選取素材以查看範圍。' : '拖到左側改類別，拖到另一張卡上成組。'}</span>}
+      {!state.draft && !state.notice && <span className="gallery-sort-help">
+        {!query.sets && !!assetCount && '從空白處拖曳可框選，按住 Shift 可加選。'}
+        {readonlyReason ? query.sets && '選取素材以查看範圍。' : '拖到左側改類別，拖到另一張卡上成組。'}
+      </span>}
       <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} actions={batch && renderActions(batch)}
         collect={() => void selection.collect(query)} clear={() => selection.clear()} />
       <button ref={selectionToggle} type="button" className={`button selection-toggle${state.draft ? ' quiet' : ' primary'}`} data-selection={state.draft ? 'cancel' : 'enter'}

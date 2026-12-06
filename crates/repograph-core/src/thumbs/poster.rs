@@ -18,7 +18,7 @@ fn capture(mut command: Command, timeout: Duration, max: usize) -> Result<Vec<u8
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| missing(format!("video poster unavailable: {e}")))?;
+        .map_err(|e| missing(format!("無法產生影片封面：{e}")))?;
     let run = (|| {
         let mut pipe = child.stdout.take().expect("configured piped stdout");
         fcntl_setfl(&pipe, fcntl_getfl(&pipe)? | OFlags::NONBLOCK)?;

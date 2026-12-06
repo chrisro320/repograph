@@ -2,7 +2,6 @@ import { hashKey } from '@tanstack/query-core';
 import type { QueryObserverResult } from '@tanstack/query-core';
 import type { CatalogPage } from './cache';
 import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { RequestError } from './client';
 import type { AssetQuery, ReadArgs, ReadData, ReadMethod } from './client';
 import { state } from './runtime';
 
@@ -121,16 +120,4 @@ export function useRescan() {
   return { rescan: state.scan.rescan, rescanning, error: rescanError };
 }
 
-export function errorMessage(error: unknown) {
-  if (error instanceof RequestError) {
-    const labels: Partial<Record<RequestError['code'], string>> = {
-      read_only: '目前為唯讀模式，無法寫入圖錄。',
-      conflict: '圖錄已被更新。請重新讀取後再試一次。',
-      scanning: '仍在掃描專案，請稍候再試。',
-      git_unavailable: '這個專案沒有可用的 Git 資料。',
-    };
-    return labels[error.code] ?? error.message;
-  }
-  if (error instanceof TypeError) return '無法連線到本機服務。';
-  return error instanceof Error ? error.message : '未能完成操作。';
-}
+export { errorDetails, errorMessage } from './errors';

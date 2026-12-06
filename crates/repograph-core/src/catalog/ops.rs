@@ -37,7 +37,7 @@ pub fn fulfilled(root: &Path, rules: &ScanRules, path: &str) -> Result<bool> {
 }
 fn title(t: &str) -> Result<()> {
     if t.trim().is_empty() {
-        Err(crate::error::invalid("planned title is empty"))
+        Err(crate::error::invalid("請填寫需求標題。"))
     } else {
         Ok(())
     }
@@ -45,7 +45,7 @@ fn title(t: &str) -> Result<()> {
 fn target<'a>(root: &Path, rules: &ScanRules, p: &'a str) -> Result<Cow<'a, str>> {
     let p = normalize(p)?;
     if p.is_empty() || checked(root, rules, &p)?.is_dir() {
-        return Err(crate::error::invalid("target must be a file path"));
+        return Err(crate::error::invalid("預計存放位置要填專案內的檔案路徑，不能是資料夾。"));
     }
     Ok(p)
 }

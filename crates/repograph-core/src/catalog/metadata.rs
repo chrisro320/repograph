@@ -30,14 +30,14 @@ pub(super) fn validate_asset(c: &Config, patch: &AssetMetaPatch) -> Result<()> {
             .fields
             .iter()
             .find(|f| f.id == *id)
-            .ok_or_else(|| invalid(format!("unknown review field {id:?}")))?;
+            .ok_or_else(|| invalid(format!("找不到審閱欄位「{id}」，請重新整理後再試。")))?;
         if !matches!(
             (value, f.ty),
             (None, _)
                 | (Some(FieldValue::Bool(_)), FieldType::Bool)
                 | (Some(FieldValue::Text(_)), FieldType::Text)
         ) {
-            return Err(invalid(format!("fields.{id}: expected {}", f.ty)));
+            return Err(invalid(format!("審閱欄位「{id}」的值類型不符，應為 {}。", f.ty)));
         }
     }
     Ok(())

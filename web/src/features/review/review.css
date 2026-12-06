@@ -27,7 +27,8 @@
 .asset-review .review-stage-audio { padding: var(--space-3); }
 .asset-review .review-stage .message { margin: 0; align-self: center; }
 .asset-review .review-stage .review-stamp { pointer-events: none; }
-.asset-review .review-media-error { font-size: var(--xs); color: var(--accent); }
+.asset-review .review-preview-download { display: none; }
+.asset-review .review-plate:has(.media-missing, .model-message[role='alert']) .review-preview-download { display: inline-flex; }
 .asset-review .panel-tabs { margin-block-start: var(--space-4); }
 .asset-review .review-more { margin-block-start: var(--space-3); }
 .asset-review .review-more > summary {

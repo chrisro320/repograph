@@ -67,7 +67,7 @@ pub fn commit_id(root: &Path, rev: &str) -> Result<String> {
     if rev != "HEAD"
         && (!(4..=40).contains(&rev.len()) || !rev.bytes().all(|b| b.is_ascii_hexdigit()))
     {
-        return Err(invalid("expected HEAD or a 4–40 digit hex commit"));
+        return Err(invalid("提交編號要填 HEAD 或 4 到 40 位十六進位編號。"));
     }
     require(root)?;
     let r = git_cmd(
@@ -84,7 +84,7 @@ pub fn commit_id(root: &Path, rev: &str) -> Result<String> {
     if r.status.success() {
         Ok(String::from_utf8(r.stdout)?.trim_end().into())
     } else {
-        Err(missing(format!("commit {rev} not found")))
+        Err(missing(format!("找不到提交 {rev}。")))
     }
 }
 pub(crate) fn head_exists(root: &Path) -> Result<bool> {

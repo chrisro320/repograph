@@ -48,7 +48,7 @@ impl Thumbnails {
     pub fn get(&self, repo: &Repo, cache: &Path, p: &str, w: usize) -> Result<Thumbnail> {
         let f = repo.file(p).ok_or_else(|| missing(p))?;
         if !matches!(f.kind, FileKind::Image | FileKind::Video) {
-            return Err(missing("no preview for this media kind"));
+            return Err(missing("這種檔案沒有預覽圖。"));
         }
         let input = repo.open(p)?;
         let format = Format::probe(&input)?;

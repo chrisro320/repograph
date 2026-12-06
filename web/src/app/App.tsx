@@ -7,6 +7,7 @@ import { Search } from './Search';
 import { ShortcutMap } from './ShortcutMap';
 import { Button, Loading, PageHeading } from '../design/ui';
 import { switchIn, usePresenceMotion } from '../design/motion';
+import { AnchorTooltip } from '../design/tooltip';
 import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
 import { isTypingTarget, shortcutLabel } from '../shared/shortcuts';
@@ -221,6 +222,7 @@ export function App() {
     </div> : null}
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
+    <AnchorTooltip />
   </>;
 }
 

@@ -18,23 +18,19 @@ pub(crate) fn validate_catalog(c: &CatalogFile) -> Result<()> {
     let mut owners = HashMap::new();
     for (id, set) in &c.sets {
         if id != &set.info.id || set.members.len() < 2 {
-            return Err(invalid(format!(
-                "invalid set id or fewer than two members: {id}"
-            )));
+            return Err(invalid(format!("素材組 {id} 的編號不符或成員少於兩個")));
         }
         for path in &set.members {
             if normalize(path)?.as_ref() != path || !FileKind::of(path).media() {
-                return Err(invalid(format!("{id}: invalid media path {path:?}")));
+                return Err(invalid(format!("素材組 {id} 含有無效的媒體路徑「{path}」")));
             }
             if owners.insert(path, id).is_some() {
-                return Err(invalid(format!("duplicate set member: {path:?}")));
+                return Err(invalid(format!("「{path}」同時屬於多個素材組")));
             }
         }
         for path in set.cover.iter().chain(set.roles.keys()) {
             if owners.get(path) != Some(&id) {
-                return Err(invalid(format!(
-                    "{id}: cover or role is not a member: {path:?}"
-                )));
+                return Err(invalid(format!("素材組 {id} 的封面或角色「{path}」不是成員")));
             }
         }
     }
@@ -49,9 +45,7 @@ pub(crate) fn require_media(repo: &Repo, path: &str) -> Result<()> {
         || !repo.file(path).is_some_and(|f| f.kind.media())
         || !repo.disk(path)?.is_file()
     {
-        return Err(invalid(format!(
-            "not an existing indexed media path: {path:?}"
-        )));
+        return Err(invalid(format!("「{path}」不是已索引的媒體檔，可能已移動或刪除，請重新整理後再試")));
     }
     Ok(())
 }
@@ -64,7 +58,7 @@ fn check_input(
 ) -> Result<()> {
     let mut errors = Vec::new();
     if input.title.trim().is_empty() {
-        errors.push("title must not be blank".into());
+        errors.push("請填寫素材組名稱".into());
     }
     if let Err(e) = category(&repo.settings.config, input.category.as_deref()) {
         errors.push(e.to_string());
@@ -72,30 +66,26 @@ fn check_input(
     let mut unique = HashSet::with_capacity(input.paths.len());
     for path in &input.paths {
         if !unique.insert(path) {
-            errors.push(format!("duplicate member: {path:?}"));
+            errors.push(format!("「{path}」重複列入"));
         }
         if let Err(e) = require_media(repo, path) {
             errors.push(e.to_string());
         }
         if protected.contains(path.as_str()) {
-            let kind = if protect_proposed {
-                "an existing set"
-            } else {
-                "a confirmed set"
-            };
-            errors.push(format!("already in {kind}: {path:?}"));
+            let kind = if protect_proposed { "其他素材組" } else { "已確認的素材組" };
+            errors.push(format!("「{path}」已在{kind}裡"));
         }
     }
     if unique.len() < 2 {
-        errors.push("a set needs at least two distinct members".into());
+        errors.push("素材組至少需要兩個不同的檔案".into());
     }
     for p in roles.keys().filter(|p| !unique.contains(p)) {
-        errors.push(format!("role is not a member: {p:?}"));
+        errors.push(format!("角色「{p}」不是成員"));
     }
     if errors.is_empty() {
         Ok(())
     } else {
-        Err(invalid(errors.join("; ")))
+        Err(invalid(errors.join("；")))
     }
 }
 pub(super) fn new_id(c: &CatalogFile) -> String {
@@ -209,7 +199,7 @@ pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Resul
     match (&input.source, &input.target) {
         (StackItem::Path(from), StackItem::Path(to)) => {
             if from == to {
-                return Err(invalid("cannot stack a file onto itself"));
+                return Err(invalid("不能把檔案疊到自己身上，請拖到另一張卡。"));
             }
             require_media(repo, from)?;
             require_media(repo, to)?;
@@ -228,7 +218,7 @@ pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Resul
         (StackItem::Path(path), StackItem::Set(id)) | (StackItem::Set(id), StackItem::Path(path)) => {
             let set = c.sets.get(id).ok_or_else(|| missing(id))?;
             if set.members.contains(path) {
-                return Err(invalid("file is already in the receiving set"));
+                return Err(invalid("這個檔案已在這個素材組裡，不需要再加入。"));
             }
             require_media(repo, path)?;
             let now = timestamp(SystemTime::now());
@@ -241,7 +231,7 @@ pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Resul
         }
         (StackItem::Set(from), StackItem::Set(to)) => {
             if from == to {
-                return Err(invalid("cannot stack a set onto itself"));
+                return Err(invalid("不能把素材組疊到自己身上，請拖到另一張卡。"));
             }
             let size = |id: &str| c.sets.get(id).map(|s| s.members.len()).ok_or_else(|| missing(id));
             let (keep, remove) = if size(from)? > size(to)? { (from, to) } else { (to, from) };
@@ -301,7 +291,7 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     if let Change::Set(title) = &patch.title
         && title.trim().is_empty()
     {
-        return Err(invalid("title must not be blank"));
+        return Err(invalid("請填寫素材組名稱。"));
     }
     if let Change::Set(new) = &patch.category {
         category(&repo.settings.config, new.as_deref())?;
@@ -316,7 +306,7 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     let mut add = Vec::new();
     for path in &patch.add {
         if remove.contains(path.as_str()) {
-            return Err(invalid(format!("cannot add and remove {path:?}")));
+            return Err(invalid(format!("「{path}」不能同時加入又移除")));
         }
         if members.insert(path) {
             require_media(repo, path)?;
@@ -334,7 +324,7 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
         })
     {
         if !members.contains(p) {
-            return Err(invalid(format!("cover or role is not a member: {p:?}")));
+            return Err(invalid(format!("封面或角色「{p}」必須是這組的成員")));
         }
     }
     let dissolves = members.len() < 2;
@@ -418,7 +408,7 @@ fn propose_inner(
     protect_proposed: bool,
 ) -> Result<Edit<SetProposalResult>> {
     if by.trim().is_empty() {
-        return Err(invalid("by must not be blank"));
+        return Err(invalid("請填寫提案來源（by）。"));
     }
     let protected: HashSet<_> = c
         .sets
@@ -434,29 +424,23 @@ fn propose_inner(
             .and_then(|p| {
                 check_input(repo, &p.input, &p.roles, &protected, protect_proposed)?;
                 if p.reason.trim().is_empty() || !(0.0..=1.0).contains(&p.confidence) {
-                    return Err(invalid(
-                        "a nonblank reason and confidence in [0,1] are required",
-                    ));
+                    return Err(invalid("每筆提案都要填寫理由，信心值須介於 0 到 1。"));
                 }
                 let mut verified = BTreeMap::new();
                 if !p.hashes.is_empty() {
                     for path in &p.input.paths {
                         let Some(expected) = p.hashes.get(path) else {
-                            return Err(invalid(format!(
-                                "missing content hash for member: {path:?}"
-                            )));
+                            return Err(invalid(format!("缺少成員「{path}」的內容指紋")));
                         };
                         let actual = repo.live_hash(path)?;
                         if actual != *expected {
-                            return Err(invalid(format!(
-                                "file changed since review: {path:?}"
-                            )));
+                            return Err(invalid(format!("「{path}」在審閱後已變更")));
                         }
                         verified.insert(path.clone(), actual);
                     }
                     for path in p.hashes.keys() {
                         if !p.input.paths.contains(path) {
-                            return Err(invalid(format!("hash path is not a member: {path:?}")));
+                            return Err(invalid(format!("內容指紋的路徑「{path}」不是成員")));
                         }
                     }
                 }

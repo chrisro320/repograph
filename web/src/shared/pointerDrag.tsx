@@ -75,12 +75,18 @@ function lift(element: HTMLDivElement, drag: Drag<unknown>, home: DOMRect) {
 
 function settle(element: HTMLDivElement | null, drag: Drag<unknown>, home: DOMRect | null) {
   if (!element) return;
-  const from = getComputedStyle(element).transform;
+  const { transform: from, opacity } = getComputedStyle(element);
   for (const animation of element.getAnimations()) animation.cancel();
   const width = element.offsetWidth, height = element.offsetHeight;
-  const end = home ? { transform: lift(element, drag, home) }
-    : { transform: `translate(${width * (1 - dropScale) / 2}px, ${height * (1 - dropScale) / 2}px) scale(${dropScale})`, opacity: 0 };
-  element.animate([{ transform: from }, end], { ...spring(home ? 'smooth' : 'snappy'), fill: 'forwards' });
+  const timing = spring(home ? 'smooth' : 'snappy');
+  element.animate(home
+    ? [{ transform: from, opacity }, { opacity, offset: 0.7 }, { transform: lift(element, drag, home), opacity: 0 }]
+    : [{ transform: from }, { transform: `translate(${width * (1 - dropScale) / 2}px, ${height * (1 - dropScale) / 2}px) scale(${dropScale})`, opacity: 0 }],
+  { ...timing, fill: 'forwards' });
+  for (const dimmed of document.querySelectorAll<HTMLElement>('[data-dragging], .is-dragging')) {
+    const faded = getComputedStyle(dimmed).opacity;
+    if (Number(faded) < 1) dimmed.animate(home ? [{ opacity: faded }, { opacity: faded, offset: 0.7 }] : [{ opacity: faded }], timing);
+  }
 }
 
 export function usePointerDrag<T>() {

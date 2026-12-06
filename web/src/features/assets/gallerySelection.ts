@@ -32,7 +32,7 @@ export function extendPathSelection(selection: PathSelection, members: readonly 
 
 interface Draft extends PathSelection { route: string; revision: string }
 type Operation = 'collect' | 'submit';
-type Notice = { kind: 'stale' | 'error'; text: string };
+type Notice = { kind: 'stale' | 'error' | 'marquee'; text: string };
 type SelectedItem = Pick<AssetItem, 'path' | 'cleanup' | 'protect' | 'category'>;
 export interface SelectionState { draft: Draft | null; working: Operation | null; notice: Notice | null }
 const idle: SelectionState = { draft: null, working: null, notice: null };
@@ -122,6 +122,27 @@ export class GallerySelection {
     else if (!range) this.facts.set(item.path, item);
     else for (const row of ordered) if (picked.paths.has(row.path)) this.facts.set(row.path, row);
     this.set({ ...idle, draft: { ...draft, ...picked } });
+  }
+  async selectArea(revision: string, add: boolean, resolve: (signal: AbortSignal) => Promise<readonly SelectedItem[]>) {
+    this.enter(revision);
+    const draft = this.writeDraft(revision);
+    if (!draft) return;
+    const controller = this.collection = new AbortController();
+    const pending: SelectionState = { draft, working: 'collect', notice: null };
+    this.set(pending);
+    try {
+      const items = await resolve(controller.signal);
+      if (this.state !== pending || !this.currentDraft()) return;
+      if (!add) this.facts.clear();
+      for (const item of items) this.facts.set(item.path, item);
+      const picked = extendPathSelection(add ? draft : emptyPathSelection, items);
+      this.set({ ...idle, draft: { ...draft, ...picked } });
+    } catch (error) {
+      if (this.state === pending && this.currentDraft()) this.set({ draft, working: null,
+        notice: { kind: 'marquee', text: `未能完成框選，原本的選取未變更。${errorMessage(error)}` } });
+    } finally {
+      if (this.collection === controller) this.collection = null;
+    }
   }
   private failed(error: unknown, draft: Draft) {
     if (error instanceof Error && error.name === 'AbortError') {

@@ -7,7 +7,7 @@ import { useHeld, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
-import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { ArrowLink, Button, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { switchIn, useSwitchMotion } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
@@ -123,7 +123,7 @@ function ProjectTree({ params, meta, root, overview }: {
             aria-current={target && isUnder(target, path) ? 'location' : undefined}>{path}</a>)}
         </nav>}
       </div>}
-      {zoneMeta?.files === 0 ? <Empty title="空分區">這個分區還沒有檔案。</Empty> :
+      {zoneMeta?.files === 0 ? <Empty title="空分區">這個分區還沒有檔案。<br /><ArrowLink to={href('overview', { zones: 'all' })}>查看其他分區</ArrowLink></Empty> :
         <SlidingSelection className="tree-frame" options=".tree-row" reflow=".tree-row"><ul ref={tree} className="tree-list" role="tree" aria-label="專案目錄" aria-describedby="tree-keys" onKeyDown={moveInTree} onFocus={event => {
           if (event.target instanceof HTMLElement && event.target.matches('[role="treeitem"]')) setFocusPath(event.target.dataset.path ?? '');
         }}>
@@ -136,7 +136,8 @@ function ProjectTree({ params, meta, root, overview }: {
     <Panel label="檔案詳情" className="tree-panel"><div ref={panelBody}>
       {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} heading={heading} node={node} tab={fileView.tab}
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }} />
-        : <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。</Empty></div>}
+        : <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。<br />
+          <ArrowLink to={href('docs')}>前往文件書架</ArrowLink></Empty></div>}
     </div></Panel>
   </div>;
 }
@@ -256,6 +257,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
   const available = shown.refs.state === 'ready' ? shown.refs.data : null;
   const panelContent = useRef<HTMLDivElement>(null);
   const tabContent = useRef<HTMLDivElement>(null);
+  const inboundTab = useRef<HTMLButtonElement>(null);
   const displayed = useRef<{ path: string; tab: FileTab } | null>(null);
   const ready = held.state === 'ready';
   useLayoutEffect(() => {
@@ -290,7 +292,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
     </>}
     <SlidingSelection look="underline" className="panel-tabs" role="group" aria-label="檔案檢視方式">
       <button type="button" className={tab === 'preview' ? 'active' : ''} aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>預覽</button>
-      <button type="button" className={tab === 'inbound' ? 'active' : ''} aria-pressed={tab === 'inbound'} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
+      <button type="button" ref={inboundTab} className={tab === 'inbound' ? 'active' : ''} aria-pressed={tab === 'inbound'} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
       <button type="button" className={tab === 'outbound' ? 'active' : ''} aria-pressed={tab === 'outbound'} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
     </SlidingSelection>
     <div ref={tabContent} className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'}>
@@ -298,7 +300,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
         ? shown.tree.state === 'loading' ? <Loading /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
           ? <FilePreview key={path} node={node} line={line} heading={heading} resource={shown.text} retry={text.retry}
             media={{ resource: shown.media, retry: asset.retry }} />
-          : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。</Empty>
+          : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
+            <Button onClick={() => { chooseTab('inbound'); inboundTab.current?.focus(); }}>查看誰用到它</Button></Empty>
         : shown.refs.state === 'error' ? <Failure error={shown.refs.error} retry={refs.retry} />
         : !available ? <Loading />
         : tab === 'inbound' ? <RefSection key={`${path}:${tab}`} refs={inbound ?? []} direction="inbound" sourceHref={sourceHref} />

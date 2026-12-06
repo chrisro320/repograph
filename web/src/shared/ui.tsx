@@ -1,12 +1,15 @@
 import { AlertCircle } from 'lucide-react';
 import type { ZoneRole } from '@contract';
-import { errorMessage } from '../api/hooks';
+import { errorDetails, errorMessage } from '../api/hooks';
 import { Button, Tag } from '../design/ui';
 import { roles } from './format';
 
-export function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
-  return <div className="message failure" role="alert"><div><AlertCircle size={17} aria-hidden="true" /> <b>無法讀取</b></div>
-    <p>{errorMessage(error)}</p>{retry && <Button onClick={retry}>重試</Button>}
+export function Failure({ error, retry, operation }: { error: unknown; retry?: () => void; operation?: string }) {
+  const details = errorDetails(error);
+  return <div className="message failure">
+    <div role="alert"><AlertCircle size={17} aria-hidden="true" /><b>{operation && `${operation}：`}{errorMessage(error)}</b></div>
+    {retry && <Button onClick={retry}>重試</Button>}
+    {details && <details key={details}><summary>技術細節</summary><pre tabIndex={0}>{details}</pre></details>}
   </div>;
 }
 

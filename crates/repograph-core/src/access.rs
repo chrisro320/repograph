@@ -9,7 +9,7 @@ pub fn open(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<fs::F
     let canonical = checked(root, rules, input)?;
     let rel = canonical.strip_prefix(root)?;
     if rel.as_os_str().is_empty() {
-        return Err(crate::error::missing("not a regular file"));
+        return Err(crate::error::missing("這個位置不是一般檔案。"));
     }
     let dir = fs::File::open(root)?;
     let fd = openat2(
@@ -28,7 +28,7 @@ pub fn open(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<fs::F
     })?;
     let file = fs::File::from(fd);
     if !file.metadata()?.is_file() {
-        return Err(crate::error::missing("not a regular file"));
+        return Err(crate::error::missing("這個位置不是一般檔案。"));
     }
     Ok(file)
 }

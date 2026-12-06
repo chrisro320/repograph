@@ -83,7 +83,7 @@ pub fn move_selection(
         let set = c
             .sets
             .get_mut(id)
-            .ok_or_else(|| invalid(format!("unknown set {id:?}")))?;
+            .ok_or_else(|| invalid(format!("找不到素材組 {id}，請重新整理後再試。")))?;
         let confirmed = set.info.state == SetState::Proposed
             && sets::confirm_members(repo, &mut c.assets, set, &now)?;
         if set.info.category == *dest && !confirmed {
@@ -198,7 +198,7 @@ fn rows<T>(
         for item in items {
             array.push_formatted(
                 item.into_value()
-                    .map_err(|_| invalid("invalid inline taxonomy entry"))?,
+                    .map_err(|_| invalid("設定檔裡的類別格式不正確，請檢查 repograph.toml。"))?,
             );
         }
         Ok(result)
@@ -239,7 +239,7 @@ fn joined(parent: Option<&str>, segment: &str) -> String {
 fn label(s: &str) -> Result<&str> {
     let s = s.trim();
     if s.is_empty() {
-        Err(invalid("category label must not be blank"))
+        Err(invalid("請填寫類別名稱。"))
     } else {
         Ok(s)
     }
@@ -296,7 +296,7 @@ pub fn edit(
     let id = rows(table, "assets", |entries| {
         let working = |id: &str| -> Result<usize> {
             if !tax.known(Scope::Assets, id) {
-                return Err(missing(format!("unknown asset category {id:?}")));
+                return Err(missing(format!("找不到類別「{id}」，可能已被移動或刪除，請重新整理後再試。")));
             }
             entries
                 .iter()
@@ -335,7 +335,7 @@ pub fn edit(
                 let p = p.as_deref();
                 pick_parent(p)?;
                 if p.is_some_and(|p| below(p, id)) {
-                    return Err(invalid("a category cannot be moved into itself"));
+                    return Err(invalid("不能把類別搬進它自己或它的子類別。"));
                 }
                 let new = joined(p, name(id));
                 if new == *id {

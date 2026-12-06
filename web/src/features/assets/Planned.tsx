@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { AlertCircle, ArrowRight, Check, FilePlus2, Lock } from 'lucide-react';
 import type { PlannedInput, PlannedItem, TaxNode } from '@contract';
 import { api, RequestError } from '../../api';
@@ -12,25 +13,58 @@ import { categoryPath } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { plannedKind, statusOptions } from './galleryQuery';
 import { href } from '../../routes';
+import { plannedPath, plannedTitleError } from './plannedValidation';
 
 const priorities = { high: '高', normal: '一般', low: '低' } as const;
+type RequiredField = 'title' | 'target_path';
+type FieldErrors = Partial<Record<RequiredField, string>>;
+
 export function CreatePlan({ revision, writable, categories, maxLeaf, onCreateCategory, initialCategory, onClose, onSaved }: {
   revision: string; writable: boolean; categories: TaxNode[]; maxLeaf: number | null; initialCategory: string | null; onClose: () => void;
   onCreateCategory?: (label: string, parent: string | null) => Promise<string>;
   onSaved: (item: PlannedItem) => void;
 }) {
+  const id = useId();
+  const titleField = useRef<HTMLInputElement>(null);
+  const pathField = useRef<HTMLInputElement>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [reloaded, setReloaded] = useState(false);
   const [category, chooseCategory] = useState(initialCategory);
   const token = useRef(revision);
   const conflict = error instanceof RequestError && error.code === 'conflict';
+  const validateField = (field: RequiredField, input: HTMLInputElement, normalize: boolean) => {
+    const target = field === 'target_path' ? plannedPath(input.value) : null;
+    const message = target ? target.error : plannedTitleError(input.value);
+    if (normalize && target?.path !== undefined) input.value = target.path;
+    setFieldErrors(current => current[field] === message ? current : { ...current, [field]: message });
+  };
+  const requiredProps = (field: RequiredField) => ({
+    id: `${id}-${field}`,
+    name: field,
+    required: true,
+    'aria-invalid': !!fieldErrors[field] || undefined,
+    'aria-describedby': fieldErrors[field] ? `${id}-${field}-error` : undefined,
+    onBlur: (event: FormEvent<HTMLInputElement>) => validateField(field, event.currentTarget, true),
+    onChange: (event: FormEvent<HTMLInputElement>) => {
+      if (fieldErrors[field]) validateField(field, event.currentTarget, false);
+    },
+  });
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!writable || working || conflict) return;
     const data = new FormData(event.currentTarget);
     const value = (key: string) => String(data.get(key) ?? '').trim();
-    const input: Omit<PlannedInput, 'category'> = { title: value('title'), target_path: value('target_path'),
+    const title = value('title');
+    const target = plannedPath(value('target_path'));
+    const titleError = plannedTitleError(title);
+    if (titleError || target.error !== undefined) {
+      flushSync(() => setFieldErrors({ title: titleError, target_path: target.error }));
+      (titleError ? titleField : pathField).current?.focus();
+      return;
+    }
+    const input: Omit<PlannedInput, 'category'> = { title, target_path: target.path,
       used_in_hint: value('used_in_hint'), priority: value('priority') as PlannedItem['priority'], prompt_brief: value('prompt_brief'), note: value('note') };
     setWorking(true);
     setError(null);
@@ -51,10 +85,20 @@ export function CreatePlan({ revision, writable, categories, maxLeaf, onCreateCa
     finally { setWorking(false); }
   };
   return <Dialog title="新增待生圖片需求" open onClose={() => { if (!working) onClose(); }}>
-    <form className="plan-form" onSubmit={event => void submit(event)}>
+    <form className="plan-form" onSubmit={event => void submit(event)} noValidate>
       <fieldset disabled={!writable || working}>
-        <label>需求標題 <span>必填</span><input name="title" required maxLength={300} placeholder="例如：第一章夜間渡口概念圖" /></label>
-        <label>預計存放位置 <span>必填</span><input name="target_path" required className="code-input" placeholder="art/chapter-01/river-ford.png" title="請填專案內的資料夾和檔名，例如 art/chapter-01/river-ford.png" /></label>
+        <div>
+          <label htmlFor={`${id}-title`}>需求標題 <span>必填</span>
+            <input {...requiredProps('title')} ref={titleField} maxLength={300} placeholder="例如：第一章夜間渡口概念圖" />
+          </label>
+          <small className="plan-feedback plan-field-error" id={`${id}-title-error`} aria-live="polite">{fieldErrors.title}</small>
+        </div>
+        <div>
+          <label htmlFor={`${id}-target_path`}>預計存放位置 <span>必填</span>
+            <input {...requiredProps('target_path')} ref={pathField} className="code-input" placeholder="art/chapter-01/river-ford.png" />
+          </label>
+          <small className="plan-feedback plan-field-error" id={`${id}-target_path-error`} aria-live="polite">{fieldErrors.target_path}</small>
+        </div>
         <div className="plan-pair"><CategoryDraft label="需求類別" nodes={categories} maxLeaf={maxLeaf}
           value={category} onChange={chooseCategory} disabled={!writable || working} onCreate={onCreateCategory} />
           <label>優先序<select name="priority" defaultValue="normal">{Object.entries(priorities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>

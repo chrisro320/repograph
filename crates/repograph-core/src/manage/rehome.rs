@@ -51,14 +51,14 @@ pub fn order(
         .collect();
     let target = *nodes
         .get(input.target.as_str())
-        .ok_or_else(|| invalid("unknown target category"))?;
+        .ok_or_else(|| invalid("找不到目標類別，請重新整理後再選一次。"))?;
     if input.sources.is_empty()
         || input
             .sources
             .iter()
             .any(|s| s != "_none" && !nodes.contains_key(s.as_str()))
     {
-        return Err(invalid("choose source asset categories (or _none)"));
+        return Err(invalid("請選擇要重新歸位的來源類別。"));
     }
     let owners = sets::ownership(c);
     let items = index
