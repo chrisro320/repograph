@@ -1,25 +1,22 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { observeElementOffset, useVirtualizer } from '@tanstack/react-virtual';
-import { Box, Copy, FolderInput, FolderOpen, FolderPlus, Layers3, ListChecks } from 'lucide-react';
-import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
-import { assetPageSize, errorMessage, useAssetWindow, useMeta } from '../../api/hooks';
+import { Box, Layers3, ListChecks } from 'lucide-react';
+import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
+import { assetPageSize, useAssetWindow, useMeta } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
 import { api } from '../../api';
 import type { AssetQuery } from '../../api';
 import { Empty, Loading } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { href } from '../../routes';
-import { number } from '../../shared/format';
 import type { CategoryIndex } from '../../shared/taxonomy';
-import { categoryPath, UNCATEGORIZED } from '../../shared/taxonomy';
+import { UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
-import { isMoveShortcut } from '../../shared/shortcuts';
-import { ContextMenu } from '../../shared/ContextMenu';
-import type { ContextMenuItem } from '../../shared/ContextMenu';
-import { TreePicker } from '../../shared/TreePicker';
-import { copyRelativePaths, isContextMenuKey, resolveAssetContextTarget, shouldUseNativeContextMenu } from '../../shared/contextMenu';
+import { cardContext, resolveAssetContextTarget } from '../../shared/contextMenu';
+import { ObjectActions } from '../../shared/ObjectActions';
+import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { plannedKind } from './galleryQuery';
 import { captionHeight, columnCount, galleryGap, plateHeight } from './galleryLayout';
 import type { Arrangement, Density } from './galleryLayout';
@@ -31,60 +28,29 @@ import { GalleryScroller } from './GalleryScrollbar';
 import { GallerySelection, onlyPlans } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
-import { CreateSet } from './CreateSet';
-import type { FolderSetSeed } from './CreateSet';
-import { AddToSet } from './AddToSet';
 import { SetPlate } from './SetPlate';
 import { buildMovePayload } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 
-type CardMove = { payload: AssetDragPayload; revision: string; trigger: HTMLElement };
-
-function cardContext(
-  open: (x: number, y: number, el: HTMLElement) => void, move?: (el: HTMLElement) => void,
-) {
-  return {
-    onContextMenu(event: MouseEvent<HTMLElement>) {
-      if (shouldUseNativeContextMenu(event.target)) return;
-      event.preventDefault();
-      open(event.clientX, event.clientY, event.currentTarget);
-    },
-    onContextKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
-      const el = event.currentTarget;
-      if (move && isMoveShortcut(event)) {
-        event.preventDefault();
-        move(el);
-        return;
-      }
-      if (!isContextMenuKey(event)) return;
-      event.preventDefault();
-      const rect = el.getBoundingClientRect();
-      open(rect.left + Math.min(rect.width * 0.5, 120), rect.bottom, el);
-    },
-  };
-}
-
+type CardMenu = { target: ActionTarget; location: ActionLocation; serial: number; draft?: PathSelection };
 
 type TileActions = {
   assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string;
   setUrl: (id: string) => string;
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
-  confirm: (set: SetRef) => Promise<void>;
-  openAssetContextMenu: (asset: AssetItem, x: number, y: number, trigger: HTMLElement) => void;
-  openSetContextMenu: (set: SetRef, x: number, y: number, trigger: HTMLElement) => void;
+  open: (item: AssetItem, set: SetRef | null, location: ActionLocation) => void;
   assetDrag: (asset: AssetItem) => AssetDragPayload;
   startDrag: StartPointerDrag<DragPayload>;
-  openMove: (payload: AssetDragPayload, trigger: HTMLElement) => void;
   toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
 };
 
-const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, canApprove, dragging, index,
+const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, dragging, index,
   chunk, picked, disabled, actions }: {
   asset: AssetItem; set: SetRef | null; stamp: CardStamp | null; reviewFields: ReviewField[];
-  current: boolean; writable: boolean; canApprove: boolean; dragging: boolean; index: number;
+  current: boolean; writable: boolean; dragging: boolean; index: number;
   chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; actions: TileActions;
 }) {
-  const { assetUrl, setUrl, rememberOrigin, openAssetContextMenu, openSetContextMenu, confirm, assetDrag, startDrag, toggleAsset, openMove } = actions;
+  const { assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset } = actions;
   const payload = (): AssetDragPayload => set ? {
     kind: 'assets',
     ...buildMovePayload({ sets: [set.id], singleLabel: set.title, sourceOfSet: () => asset.category ?? UNCATEGORIZED }),
@@ -105,28 +71,23 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
       };
     });
   } } : undefined;
-  const move = writable && !chunk ? (trigger: HTMLElement) => openMove(payload(), trigger) : undefined;
-  const menu = (trigger: HTMLElement) => {
-    const rect = trigger.getBoundingClientRect();
-    if (set) openSetContextMenu(set, rect.left, rect.bottom, trigger);
-    else openAssetContextMenu(asset, rect.left, rect.bottom, trigger);
-  };
+  const context = (x: number, y: number, trigger: HTMLElement, move = false) => open(asset, set, { x, y, trigger, move });
+  const menu = (trigger: HTMLElement) => { const rect = trigger.getBoundingClientRect(); context(rect.left, rect.bottom, trigger); };
+  const move = writable && !chunk ? (el: HTMLElement) => context(0, 0, el, true) : undefined;
   if (set) {
     return <SetPlate set={set} cover={asset} href={setUrl(set.id)} previewHref={assetUrl(asset.path, true, set.id)}
-      approve={canApprove ? () => void confirm(set) : undefined} current={current} rememberOrigin={rememberOrigin} drag={drag} move={move} menu={menu}
-      {...cardContext((x, y, el) => openSetContextMenu(set, x, y, el), move)} />;
+      current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />;
   }
   return <AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }}
     previewHref={assetUrl(asset.path, true)} choice={chunk ? { picked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
-    drag={drag} move={move} menu={menu} {...cardContext((x, y, el) => openAssetContextMenu(asset, x, y, el), move)} />;
+    drag={drag} menu={menu} {...cardContext(context, move)} />;
 });
 
 export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
-  categories, nodes, maxLeaf, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, pages, onOpenSet,
-  taxonomyEditable, drag, clearSelectionSignal, startDrag, onSelectionActiveChange, onManageAction, onSelectFiles, hash, filterKey }: {
+  categories, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, pages, onOpenSet,
+  drag, clearSelectionSignal, startDrag, onManageAction, onSelectFiles, hash, filterKey }: {
   hash: string; filterKey: string; onSelectFiles: () => string;
   tools: ReactNode; filterPanel: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
-  nodes: TaxNode[]; maxLeaf: number | null;
   tagClearHref: string | null;
   query: AssetQuery; plans: PlannedItem[];
   stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string; planUrl: (id: string) => string;
@@ -134,25 +95,14 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   page: CatalogPage | null;
   pages: AssetPageRead;
   rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
-  taxonomyEditable: boolean;
   drag: DragPayload | null;
   clearSelectionSignal: number;
   startDrag: StartPointerDrag<DragPayload>;
-  onSelectionActiveChange: (active: boolean) => void;
   onManageAction: (notice: ManageNotice) => void;
 }) {
-  const [setDialog, setSetDialog] = useState<'create' | 'join' | { kind: 'folder'; seed: FolderSetSeed } | { kind: 'join'; paths: string[] } | null>(null);
-  const [moveOpenSignal, setMoveOpenSignal] = useState(0);
-  const [moving, setMoving] = useState(false);
-  const [contextMenu, setContextMenu] = useState<
-    | { kind: 'asset'; x: number; y: number; paths: string[]; asset: AssetItem; trigger: HTMLElement; batch: boolean }
-    | { kind: 'set'; x: number; y: number; set: SetRef; trigger: HTMLElement }
-    | null
-  >(null);
-  const [cardMove, setCardMove] = useState<CardMove | null>(null);
-  const dismissCardMove = useCallback(() => setCardMove(null), []);
-  const openSelectionMove = useCallback(() => setMoveOpenSignal(count => count + 1), []);
-  const { meta, refresh } = useMeta();
+  const [contextMenu, setContextMenu] = useState<CardMenu | null>(null);
+  const serial = useRef(0);
+  const { meta } = useMeta();
   const selectionScope = useRef(filterKey);
   const selectionToggle = useRef<HTMLButtonElement>(null);
   const pendingSelection = useRef<{ hash: string; offset: number } | null>(null);
@@ -164,15 +114,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     selectionScope.current = filterKey;
     selection.reset();
   }, [filterKey, selection]);
-  useLayoutEffect(dismissCardMove, [dismissCardMove, revision, selected, clearSelectionSignal]);
-  useLayoutEffect(() => {
-    setContextMenu(null);
-    setSetDialog(null);
-  }, [filterKey]);
-  useEffect(() => { if (state.notice?.kind === 'denied') refresh(); }, [state.notice, refresh]);
-  useEffect(() => {
-    if (!state.draft) setSetDialog(current => current === 'create' || current === 'join' ? null : current);
-  }, [state.draft]);
+  useLayoutEffect(() => { setContextMenu(null); }, [filterKey, selected, revision, clearSelectionSignal]);
   const lastClearSignal = useRef(clearSelectionSignal);
   useLayoutEffect(() => {
     if (clearSelectionSignal !== lastClearSignal.current) {
@@ -180,24 +122,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       selection.clear();
     }
   }, [clearSelectionSignal, selection]);
-  const hasSelectedItems = !!state.draft && state.draft.paths.size > 0;
-  useEffect(() => {
-    onSelectionActiveChange(hasSelectedItems);
-    return () => onSelectionActiveChange(false);
-  }, [hasSelectedItems, onSelectionActiveChange]);
   const revalidating = state.draft !== null && state.draft.revision !== revision;
-  const selectionWritable = readonlyReason === null && !revalidating;
-  const canMove = selectionWritable && state.working === null && !moving && revision !== null;
-  useEffect(() => {
-    if (!hasSelectedItems || !canMove) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isMoveShortcut(event)) return;
-      event.preventDefault();
-      openSelectionMove();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hasSelectedItems, canMove, openSelectionMove]);
   const firstByPath = useMemo(() => new Map(page?.items.map(item => [item.path, item])), [page]);
   useLayoutEffect(() => {
     if (!state.draft || state.working === 'submit' || !revision || state.draft.revision === revision || page?.revision !== revision) return;
@@ -205,147 +130,13 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     void selection.reconcile(revision, firstByPath, page.total > page.items.length, query, controller.signal);
     return () => controller.abort();
   }, [selection, state.draft, state.working, revision, page, firstByPath, query]);
-  const generation = page?.generation;
-  const { cached } = pages;
-  const selectionPayload = useCallback(({ paths }: PathSelection) => {
-    const onlyPath = paths.size === 1 ? paths.values().next().value : undefined;
-    const found = new Map<string, AssetItem>();
-    if (generation !== undefined) for (const chunk of cached(generation)) {
-      for (const item of chunk.items) if (paths.has(item.path)) found.set(item.path, item);
-    }
-    return buildMovePayload({
-      paths,
-      sourceOfPath: path => found.get(path)?.category ?? UNCATEGORIZED,
-      singleLabel: onlyPath === undefined ? undefined : found.get(onlyPath)?.name,
-    });
-  }, [cached, generation]);
-  const openMove = useCallback((payload: AssetDragPayload, trigger: HTMLElement) => {
-    if (canMove && revision !== null) setCardMove({ payload, revision, trigger });
-  }, [canMove, revision]);
-  async function handleMove(destination: { category: string | null } | { label: string; parent: string | null }, direct?: CardMove) {
-    const target = direct ?? selection.moveDraft();
-    if (!canMove || !target || target.revision !== revision || ('label' in destination && !taxonomyEditable)) return;
-    setMoving(true);
-    try {
-      const payload = 'payload' in target ? target.payload : selectionPayload(target);
-      const { paths, sets, count, singleLabel, sourceCategories } = payload;
-      const subject = singleLabel ? `「${singleLabel}」` : ` ${number.format(count)} 件`;
-      let notice: ManageNotice;
-      if ('label' in destination) {
-        const { label, parent } = destination;
-        const { item } = await api.createAssetCategory({ parent, label, paths, sets }, target.revision);
-        notice = {
-          message: `已建立「${label}」並移入${subject}`,
-          undoable: true,
-          rehomeTarget: { id: item.id, label, sources: sourceCategories },
-        };
-      } else {
-        const { category } = destination;
-        await api.moveAssets({ category, paths, sets }, target.revision);
-        const targetLabel = category ? categoryPath(categories, category) : '未分類';
-        notice = { message: `已將${subject}移至「${targetLabel}」`, undoable: true };
-      }
-      if (!direct) {
-        selection.clear();
-        selectionToggle.current?.focus({ preventScroll: true });
-      }
-      onManageAction(notice);
-    } catch (error) {
-      onManageAction({ message: errorMessage(error), undoable: false, tone: 'error', durationMs: 5000 });
-    } finally {
-      setMoving(false);
-    }
-  }
-  const openAssetContextMenu = useCallback((asset: AssetItem, x: number, y: number, trigger: HTMLElement) => {
-    const resolved = resolveAssetContextTarget(asset.path, selection.snapshot().draft?.paths);
-    setContextMenu({ kind: 'asset', x, y, paths: resolved.paths, asset, trigger,
-      batch: resolved.preserveSelection });
+  const open = useCallback((asset: AssetItem, set: SetRef | null, location: ActionLocation) => {
+    const draft = selection.snapshot().draft;
+    const batch = !set && resolveAssetContextTarget(asset.path, draft?.paths).preserveSelection && draft;
+    const target: ActionTarget = set ? { kind: 'set', set } : batch
+      ? { kind: 'selection', items: selection.selectedItems(batch) } : { kind: 'asset', item: asset };
+    setContextMenu({ target, location, draft: batch || undefined, serial: ++serial.current });
   }, [selection]);
-  const openSetContextMenu = useCallback((set: SetRef, x: number, y: number, trigger: HTMLElement) => {
-    setContextMenu({ kind: 'set', x, y, set, trigger });
-  }, []);
-  const closeContextMenu = useCallback((restoreFocus: boolean) => {
-    setContextMenu(current => {
-      if (restoreFocus && current) {
-        window.requestAnimationFrame(() => {
-          if (current.trigger?.isConnected) {
-            current.trigger.focus({ preventScroll: true });
-            return;
-          }
-          const selector = current.kind === 'asset'
-            ? `[data-plate-path="${CSS.escape(current.asset.path)}"]`
-            : `[data-set-plate="${CSS.escape(current.set.id)}"]`;
-          scroller.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
-        });
-      }
-      return null;
-    });
-  }, []);
-  const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
-    if (!contextMenu) return [];
-    if (contextMenu.kind === 'set') {
-      const { set: targetSet, trigger } = contextMenu;
-      return [
-        {
-          id: 'open-set',
-          label: '開啟素材組',
-          icon: <FolderOpen size={15} aria-hidden="true" />,
-          onSelect: () => onOpenSet(targetSet.id, window.location.hash),
-        },
-        {
-          id: 'move-set',
-          label: '移到類別…',
-          icon: <FolderInput size={15} aria-hidden="true" />,
-          disabled: !canMove,
-          title: readonlyReason ?? undefined,
-          onSelect: () => openMove({ kind: 'assets', ...buildMovePayload({
-            sets: [targetSet.id], singleLabel: targetSet.title,
-          }) }, trigger),
-        },
-      ];
-    }
-    const { paths, asset, trigger, batch } = contextMenu;
-    const count = paths.length;
-    const canFolderSet = asset.path.includes('/') && !asset.set;
-    return [
-      {
-        id: 'move-assets',
-        label: count > 1 ? `移動 ${number.format(count)} 件到類別…` : '移到類別…',
-        icon: <FolderInput size={15} aria-hidden="true" />,
-        disabled: !canMove,
-        title: readonlyReason ?? undefined,
-        onSelect: () => {
-          if (batch) openSelectionMove();
-          else openMove({ kind: 'assets', ...buildMovePayload({
-            paths: [asset.path], singleLabel: asset.name, sourceOfPath: () => asset.category ?? UNCATEGORIZED,
-          }) }, trigger);
-        },
-      },
-      ...(canFolderSet ? [{
-        id: 'create-folder-set',
-        label: '從同資料夾建立素材組…',
-        icon: <Layers3 size={15} aria-hidden="true" />,
-        disabled: !canMove,
-        title: readonlyReason ?? undefined,
-        onSelect: () => setSetDialog({ kind: 'folder', seed: { path: asset.path, selectedPaths: paths } }),
-      }] : []),
-      {
-        id: 'join-set',
-        label: count > 1 ? `將 ${number.format(count)} 件加入素材組…` : '加入素材組…',
-        icon: <FolderPlus size={15} aria-hidden="true" />,
-        disabled: !canMove,
-        title: readonlyReason ?? undefined,
-        onSelect: () => setSetDialog(batch ? 'join' : { kind: 'join', paths }),
-      },
-      {
-        id: 'copy-path',
-        label: count > 1 ? `複製相對路徑（${number.format(count)} 筆）` : '複製相對路徑',
-        icon: <Copy size={15} aria-hidden="true" />,
-        separated: true,
-        onSelect: () => { void copyRelativePaths(paths); },
-      },
-    ];
-  }, [contextMenu, canMove, onOpenSet, openMove, openSelectionMove, readonlyReason]);
   const scroller = useRef<HTMLDivElement>(null);
   const readOffset = useRef<(offset: number, scrolling: boolean) => void>(null);
   const lastFilter = useRef(filterKey);
@@ -354,17 +145,6 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const [aspect, setAspect] = useState(1.65);
   const columns = columnCount(width, density);
   const cellWidth = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
-  const confirming = useRef(false);
-  const confirm = useCallback(async (set: SetRef) => {
-    if (!revision || readonlyReason || confirming.current || set.state !== 'proposed') return;
-    confirming.current = true;
-    try {
-      await api.confirmSet(set.id, {}, revision);
-      onManageAction({ message: `已核准整套「${set.title}」`, undoable: true });
-    } catch (error) {
-      onManageAction({ message: errorMessage(error), undoable: false, tone: 'error' });
-    } finally { confirming.current = false; }
-  }, [revision, readonlyReason, onManageAction]);
   useLayoutEffect(() => {
     const host = scroller.current;
     if (!host) return;
@@ -445,84 +225,39 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   }, [query, selection]);
   const assetDrag = useCallback((asset: AssetItem): AssetDragPayload => {
     const { draft } = selection.snapshot();
-    if (draft?.paths.has(asset.path)) return { kind: 'assets', fromSelection: true, ...selectionPayload(draft) };
+    if (draft?.paths.has(asset.path)) return { kind: 'assets', fromSelection: true, ...buildMovePayload({
+      paths: draft.paths, singleLabel: draft.paths.size === 1 ? asset.name : undefined, sourceOfPath: path => selection.categoryOf(path) ?? UNCATEGORIZED,
+    }) };
     return { kind: 'assets', ...buildMovePayload({
       paths: [asset.path], singleLabel: asset.name, sourceOfPath: () => asset.category ?? UNCATEGORIZED,
     }) };
-  }, [selection, selectionPayload]);
+  }, [selection]);
   const actions = useMemo<TileActions>(() => ({
-    assetUrl, setUrl, rememberOrigin, confirm, openAssetContextMenu, openSetContextMenu, assetDrag, startDrag, toggleAsset, openMove,
-  }), [assetUrl, setUrl, rememberOrigin, confirm, openAssetContextMenu, openSetContextMenu, assetDrag, startDrag, toggleAsset, openMove]);
+    assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset,
+  }), [assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset]);
   const writable = readonlyReason === null;
   const assetDragging = drag?.kind === 'assets' ? drag : null;
 
-  const activeCardMove = canMove && cardMove?.revision === revision ? cardMove : null;
-  const movePicker = (direct?: CardMove) => <TreePicker
-    label="移到類別" placeholder="移到類別…" shortcut="M" triggerClassName="button"
-    nodes={nodes} maxLeaf={maxLeaf} value={null} clearLabel="未分類"
-    disabled={!canMove || (!direct && !hasSelectedItems)} openSignal={direct ? undefined : moveOpenSignal}
-    anchor={direct?.trigger} onDismiss={direct ? dismissCardMove : undefined}
-    onChange={category => void handleMove({ category }, direct)}
-    onCreate={taxonomyEditable ? (label, parent) => void handleMove({ label, parent }, direct) : undefined}
-  />;
+  const batch = useMemo<ActionTarget | null>(() => {
+    const draft = state.draft;
+    if (!draft) return null;
+    return { kind: 'selection', items: selection.selectedItems(draft) };
+  }, [state.draft, selection]);
+  const renderActions = (target: ActionTarget, context?: CardMenu) => {
+    const draft = target.kind === 'selection' ? context?.draft ?? state.draft : null;
+    return <ObjectActions key={context?.serial} target={target} location={context?.location} revision={revision} writable={writable}
+      onMenuDone={context ? () => setContextMenu(null) : undefined}
+      blocked={readonlyReason ?? (state.working || revalidating ? '請等選取結果更新。' : undefined)} shortcuts={!selected && !!draft?.paths.size}
+      initialCategory={query.category?.length === 1 && categories.has(query.category[0]) ? query.category[0] : null}
+      guardWrite={draft ? (token, operation) => selection.perform(token, draft, operation) : undefined}
+      onReview={target.kind === 'asset' ? () => { window.location.hash = assetUrl(target.item.path, true); } : undefined}
+      onOpenSet={id => onOpenSet(id, window.location.hash)} onNotice={onManageAction} />;
+  };
 
   return <div className="wall-host">
     <div className="wall-caption" aria-label="畫廊工具列">{tools}</div>
     {filterPanel}
-    {setDialog === 'create' && state.draft && <CreateSet count={state.draft.paths.size} nodes={nodes} maxLeaf={maxLeaf} writable={selectionWritable && !moving}
-      taxonomyEditable={taxonomyEditable} initialCategory={query.category?.length === 1 && categories.has(query.category[0]) ? query.category[0] : null}
-      onClose={() => setSetDialog(null)} onCreate={async (title, resolve) => {
-        const snapshot = window.location.hash;
-        const set = await selection.create(title, null, revision, async (input, token) => {
-          const { category, revision: current } = await resolve(token!);
-          return api.createSet({ ...input, category }, current);
-        });
-        if (set) {
-          setSetDialog(null);
-          selection.enter(set.revision);
-          onManageAction({ message: `已建立素材組「${set.title}」（${number.format(set.members.length)} 件）`, undoable: true });
-          onOpenSet(set.id, snapshot);
-        }
-      }} />}
-    {setDialog && typeof setDialog === 'object' && setDialog.kind === 'folder' && <CreateSet key={setDialog.seed.path} count={setDialog.seed.selectedPaths.length}
-      folder={setDialog.seed} nodes={nodes} maxLeaf={maxLeaf} writable={canMove} taxonomyEditable={taxonomyEditable}
-      initialCategory={query.category?.length === 1 && categories.has(query.category[0]) ? query.category[0] : null}
-      onClose={() => setSetDialog(null)} onCreate={async (title, resolve, pickedPaths, previewRevision) => {
-        if (!previewRevision) throw new Error('正在讀取圖錄版本，請稍候再試。');
-        if (!pickedPaths || pickedPaths.length < 2) throw new Error('請至少勾選 2 件素材。');
-        const snapshot = window.location.hash;
-        const { category, revision: current } = await resolve(previewRevision);
-        const { item: set } = await api.createSet({ title, category, paths: pickedPaths }, current);
-        setSetDialog(null);
-        selection.clear();
-        onManageAction({ message: `已建立素材組「${set.title}」（${number.format(set.members.length)} 件）`, undoable: true });
-        onOpenSet(set.id, snapshot);
-      }} />}
-    {(setDialog === 'join' && state.draft || setDialog && typeof setDialog === 'object' && setDialog.kind === 'join') && <AddToSet
-      count={typeof setDialog === 'object' ? setDialog.paths.length : state.draft!.paths.size} writable={canMove}
-      onClose={() => setSetDialog(null)} onAdd={async id => {
-        const snapshot = window.location.hash;
-        const set = typeof setDialog === 'object'
-          ? revision && (await api.patchSet(id, { add: setDialog.paths }, revision)).item
-          : await selection.join(id, revision, api.patchSet);
-        if (set) {
-          setSetDialog(null);
-          if (setDialog === 'join') selection.enter(set.revision);
-          onManageAction({ message: `已加入素材組「${set.title}」`, undoable: true });
-          onOpenSet(set.id, snapshot);
-        }
-      }} />}
-    {activeCardMove && movePicker(activeCardMove)}
-    {contextMenu && (
-      <ContextMenu
-        label={contextMenu.kind === 'set' ? `${contextMenu.set.title} 素材組操作` : '素材操作'}
-        x={contextMenu.x}
-        y={contextMenu.y}
-        items={contextMenuItems}
-        onClose={closeContextMenu}
-        testId={contextMenu.kind === 'set' ? 'set' : 'asset'}
-      />
-    )}
+    {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
     <GalleryScroller scroller={scroller}>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取資產…</Loading>)}
       {page && !plates && (tagClearHref
@@ -537,7 +272,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
           if (asset) {
             const set = query.sets ? asset.set : null;
             plate = <GalleryTile asset={asset} set={set} stamp={stamp?.path === asset.path ? stamp : null} reviewFields={reviewFields}
-              current={selected === (set ? set.id : asset.path)} writable={writable} canApprove={writable && revision !== null}
+              current={selected === (set ? set.id : asset.path)} writable={writable}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
               index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
               disabled={!!state.working} actions={actions} />;
@@ -564,13 +299,11 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     </GalleryScroller>
     {!onlyPlans(query) && <div className="gallery-sort-dock">
       {!state.draft && !state.notice && <span className="gallery-sort-help">{readonlyReason ? '選取素材以查看範圍。' : '拖到左側改類別，拖到另一張卡上成組。'}</span>}
-      <SelectionBar state={state} readonlyReason={readonlyReason} revalidating={revalidating || moving} hasMedia={!!page?.total} reviewFields={reviewFields}
-        collect={() => void selection.collect(query)} clear={() => selection.clear()}
-        submit={() => void selection.submit(selectionWritable, revision)} dismiss={selection.reset}
-        create={() => setSetDialog('create')} join={() => setSetDialog('join')} move={movePicker()} />
+      <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} actions={batch && renderActions(batch)}
+        collect={() => void selection.collect(query)} clear={() => selection.clear()} />
       <button ref={selectionToggle} type="button" className={`button selection-toggle${state.draft ? ' quiet' : ' primary'}`} data-selection={state.draft ? 'cancel' : 'enter'}
         aria-expanded={!!state.draft} aria-controls={state.draft ? 'gallery-selection' : undefined}
-        disabled={!!state.working || moving || (!state.draft && (!revision || !page?.total))}
+        disabled={!!state.working || (!state.draft && (!revision || !page?.total))}
         onClick={() => {
           if (state.draft) selection.reset();
           else if (query.sets) {

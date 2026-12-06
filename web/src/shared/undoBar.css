@@ -9,3 +9,10 @@
 .manage-undo-rehome { color: var(--pending); }
 .manage-undo-rehome:hover { background: var(--wash); color: var(--pending); }
 .manage-undo-close { color: var(--muted); padding: 4px; }
+.manage-undo-bar:has(.selection-outcome) { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(610px, calc(100vw - 32px)); }
+.manage-undo-bar .selection-outcome, .bench-receipt .selection-outcome { grid-column: 1 / -1; margin: 0; padding: 0; background: transparent; color: var(--muted); font-size: var(--sm); }
+.selection-outcome summary { cursor: pointer; color: var(--accent); }
+.selection-outcome .selection-rejections { display: grid; gap: 4px; max-block-size: 19vh; overflow: auto; scrollbar-gutter: stable; list-style: none; padding: 0; margin: 4px 0; }
+.selection-outcome .selection-rejections li { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; overflow-wrap: anywhere; font-size: var(--xs); }
+.selection-outcome .selection-rejections code { color: var(--ink); }
+.selection-outcome .rejection-pages { display: flex; align-items: center; justify-content: end; gap: 6px; }

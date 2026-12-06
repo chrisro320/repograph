@@ -1,0 +1,9 @@
+.object-actions { min-inline-size: 0; }
+.object-command-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.object-command-row .button { min-block-size: 32px; padding: 4px 8px; gap: 4px; font-size: var(--sm); white-space: nowrap; }
+.object-command-row .object-command svg, .object-command-row .object-more svg { flex: none; }
+.object-command kbd, .context-menu-item kbd { margin-inline-start: 2px; font: var(--xs) var(--font-code); color: var(--muted); }
+.object-command.primary kbd { color: inherit; }
+.context-menu-item kbd { margin-inline-start: auto; }
+.object-context { display: contents; }
+.object-protection { margin-block: 5px 0; color: var(--muted); font-size: var(--xs); line-height: 1.45; }

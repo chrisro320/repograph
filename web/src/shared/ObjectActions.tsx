@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, Copy, Download, Expand, FolderInput, FolderOpen, FolderPlus, Image, Layers3, ListMinus, MoreHorizontal, Pencil, ShoppingBasket, Ungroup } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { AssetItem, SetDetail, SetRef } from '@contract';
+import { api, fileUrl } from '../api';
+import { errorMessage, useMeta, useRead } from '../api/hooks';
+import { Button, Dialog } from '../design/ui';
+import { ContextMenu } from './ContextMenu';
+import { copyRelativePaths } from './contextMenu';
+import { number } from './format';
+import type { ManageNotice } from './manageNotice';
+import { basketChoices, basketNotice, changeBasket } from './objectBasket';
+import type { BasketItem } from './objectBasket';
+import { protectionGuidance, protectionText } from './protection';
+import { isTypingTarget } from './shortcuts';
+import { categoryPath, indexCategories, UNCATEGORIZED } from './taxonomy';
+import { TreePicker } from './TreePicker';
+import { AddToSet } from './AddToSet';
+import { CreateSet } from './CreateSet';
+import './objectActions.css';
+
+export type ActionTarget = { kind: 'asset'; item: AssetItem } | { kind: 'set'; set: SetRef | SetDetail } |
+  { kind: 'selection'; items: readonly (BasketItem & Pick<AssetItem, 'category'>)[]; parent?: SetDetail };
+export type ObjectChange = 'approve' | 'dissolve' | 'remove' | 'move' | 'edit';
+export interface ActionLocation { x: number; y: number; trigger: HTMLElement; move?: boolean }
+type Action = { id: string; label: string; icon: LucideIcon; select: (anchor: HTMLElement) => void; reason?: string; key?: string; primary?: boolean };
+type Result = { revision: string; message: string; notice?: ManageNotice; open?: string };
+type Operation = () => Promise<Result>;
+interface Props {
+  target: ActionTarget; revision: string | null; writable: boolean; blocked?: string; shortcuts?: boolean; location?: ActionLocation;
+  onNotice: (notice: ManageNotice) => void; onOpenSet?: (id: string) => void; onReview?: () => void;
+  beforeChange?: (kind: ObjectChange, dissolves: boolean) => Promise<(() => void) | null | undefined>;
+  guardWrite?: (token: string, operation: Operation) => Promise<Result | null>;
+  onChanged?: () => void; onBusy?: (busy: boolean) => void; onMenuDone?: () => void; initialCategory?: string | null;
+}
+
+export function ObjectActions({ target, revision, writable, blocked, shortcuts = true, location, onNotice, onOpenSet, onReview,
+  beforeChange, guardWrite, onChanged, onBusy, onMenuDone, initialCategory }: Props) {
+  const { meta } = useMeta();
+  const fields = meta?.review_fields ?? [];
+  const taxonomy = useRead('taxonomy', []).resource;
+  const tree = taxonomy.state === 'ready' ? taxonomy.data : null;
+  const asset = target.kind === 'asset' ? target.item : null;
+  const group = target.kind === 'set';
+  const membership = group ? target.set : asset?.set;
+  const supplied = membership && 'items' in membership ? membership : target.kind === 'selection' ? target.parent : null;
+  const detail = useRead('set', membership && !supplied ? [membership.id] : null).resource;
+  const set = supplied ?? (detail.state === 'ready' ? detail.data : null);
+  const token = group ? set?.revision : revision;
+  const items = group ? set?.items : target.kind === 'selection' ? target.items : [target.item];
+  const count = group ? set?.items.length ?? 0 : target.kind === 'selection' ? target.items.length : 1;
+  const paths = () => target.kind === 'selection' ? target.items.map(item => item.path) : asset ? [asset.path] : [];
+  const title = group ? `素材組「${membership!.title}」` : asset ? `「${asset.name}」` : `${number.format(count)} 件素材`;
+  const root = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<ActionLocation | null>(!location?.move ? location ?? null : null);
+  const [picker, setPicker] = useState<HTMLElement | null>(location?.move ? location.trigger : null);
+  const [form, setForm] = useState<'rename' | 'join' | 'group' | 'folder' | null>(null);
+  const [name, setName] = useState('');
+  const [working, setWorking] = useState(false);
+  const busy = useRef(false);
+  useEffect(() => {
+    if (location && !menu && !picker && !form && !working) onMenuDone?.();
+  }, [location, menu, picker, form, working, onMenuDone]);
+  const previous = useRef(token);
+  useLayoutEffect(() => {
+    if (previous.current && token !== previous.current && !busy.current) { setMenu(null); setPicker(null); setForm(null); }
+    previous.current = token;
+  }, [token]);
+  const dismissPicker = useCallback(() => setPicker(null), []);
+  const readOnly = !writable ? '目前為唯讀，不能修改。' : blocked || (!token || working ? '請等目前的操作完成。' : undefined);
+  const needItems = readOnly || (!count ? group ? '這組沒有可用的檔案。' : '請先選取素材。' : undefined);
+  const { removeFirst, both } = basketChoices(items ?? []);
+  const protectedHint = asset && asset.cleanup !== 'to_clean' && asset.protect.length ? `${protectionText(asset.protect, fields)}。${protectionGuidance(asset.protect, fields)}` : undefined;
+  const hasParent = !!(asset?.set || target.kind === 'selection' && target.parent);
+
+  async function run(operation: Operation, kind: ObjectChange = 'edit', dissolves = false) {
+    if (readOnly || !token || busy.current) return;
+    const route = window.location.hash;
+    busy.current = true; setWorking(true); onBusy?.(true);
+    try {
+      const next = await beforeChange?.(kind, dissolves);
+      if (route !== window.location.hash) return;
+      const result = guardWrite ? await guardWrite(token, operation) : await operation();
+      if (!result) return;
+      onNotice(result.notice ?? { message: result.message, undoable: result.revision !== token });
+      setForm(null); onChanged?.();
+      if (window.location.hash === route) { if (result.open) onOpenSet?.(result.open); else next?.(); }
+    } catch (error) {
+      if (form && form !== 'rename') throw error;
+      setForm(null); onNotice({ message: errorMessage(error), undoable: false, tone: 'error' });
+    }
+    finally { busy.current = false; setWorking(false); onBusy?.(false); }
+  }
+  const actions: Action[] = [];
+  const add = (id: string, label: string, icon: LucideIcon, select: Action['select'], reason?: string, primary = false, key?: string) => actions.push({ id, label, icon, select, reason, primary, key });
+  if (group && onOpenSet) add('open-set', '開啟素材組', FolderOpen, () => onOpenSet(membership!.id));
+  if (group && membership?.state === 'proposed') add('approve', '核准素材組', Check, () => void run(async () => ({
+    ...await api.confirmSet(membership.id, {}, token!), message: `已核准${title}`,
+  }), 'approve'), readOnly, true, 'Enter');
+  add('move', '移到類別', FolderInput, setPicker, readOnly || (!group && !count ? '請先選取素材。' : !tree ? '尚未取得類別。' : undefined), true, 'M');
+  function basket(remove: boolean, primary: boolean) {
+    add(remove ? 'basket-remove' : 'basket-add', `${group ? '整組' : ''}${remove ? '移出' : '加入'}清理籃`, remove ? ListMinus : ShoppingBasket, () => void run(async () => {
+      const result = await changeBasket(api, items!, remove, token!);
+      const notice = basketNotice(result.item, remove, result.revision !== token, fields);
+      return { ...result, message: notice.message, notice };
+    }), needItems || (!remove ? protectedHint : undefined), primary);
+  }
+  basket(removeFirst, true);
+  if (both) basket(true, false);
+  if (hasParent) {
+    add('remove', '移出組', Ungroup, () => void run(async () => {
+      const result = await api.patchSet(set!.id, { remove: paths() }, token!);
+      return { ...result, message: `已將${title}移出「${set!.title}」${result.item ? '' : '，素材組已解散'}` };
+    }, 'remove', !!set && set.members.length - count < 2), needItems || (!set ? '尚未取得組內素材。' : undefined), true);
+    if (asset) add('cover', '設為組封面', Image, () => void run(async () => ({ ...await api.patchSet(set!.id, { cover: asset.path }, token!),
+      message: `已將${title}設為「${set!.title}」的封面` })), readOnly || (!set ? '尚未取得組內素材。' : set.cover_path === asset.path ? '目前就是組封面。' : undefined), !onReview);
+  } else if (!group) {
+    add('join-set', '加入素材組…', FolderPlus, () => setForm('join'), readOnly || (!count ? '請先選取素材。' : undefined), target.kind === 'selection');
+    if (target.kind === 'selection') add('group', '組成一組', Layers3, () => setForm('group'), readOnly || (count < 2 ? '請至少選取兩件素材。' : undefined), true);
+    if (asset?.path.includes('/')) add('folder', '從同資料夾建立素材組…', Layers3, () => setForm('folder'), readOnly);
+  }
+  if (group) {
+    add('rename', '改名', Pencil, () => { setName(membership!.title); setForm('rename'); }, readOnly);
+    add('dissolve', '解散素材組', Ungroup, () => void run(async () => ({ ...await api.deleteSet(membership!.id, token!), message: `已解散${title}，檔案仍在原處` }), 'dissolve', true), readOnly, false, membership?.state === 'proposed' ? 'X' : undefined);
+  } else {
+    if (asset && onReview) add('review', '審閱台', Expand, onReview, undefined, true, 'Space');
+    if (asset) add('download', '下載原檔', Download, () => {
+      const a = document.createElement('a'); a.href = fileUrl(asset.path, asset.mtime); a.download = asset.name; a.click();
+    });
+    add('copy', '複製相對路徑', Copy, () => { void copyRelativePaths(paths()).then(ok => onNotice({ message: ok ? '已複製相對路徑' : '無法複製路徑', undoable: false, tone: ok ? 'default' : 'error' })); }, !count ? '請先選取素材。' : undefined);
+  }
+  const latest = useRef(actions);
+  useLayoutEffect(() => { latest.current = actions; });
+  useEffect(() => {
+    if (!shortcuts || location || menu || picker || form) return;
+    function keydown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isTypingTarget(event.target)) return;
+      const dialog = root.current?.closest('dialog[open]');
+      const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1);
+      if (top !== (dialog ?? undefined) || document.querySelector('[role="menu"]')) return;
+      const key = event.key === ' ' ? 'Space' : event.key.toLowerCase();
+      const action = latest.current.find(a => a.key?.toLowerCase() === key.toLowerCase());
+      if (!action || action.reason || (['Space', 'enter'].includes(key) && event.target instanceof Element && event.target.closest('a,button,summary,video,audio'))) return;
+      const anchor = root.current?.querySelector<HTMLElement>(`[data-object-action="${action.id}"]`) ?? root.current;
+      if (anchor) { event.preventDefault(); action.select(anchor); }
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, [shortcuts, location, menu, picker, form]);
+  const label = group ? '整組操作' : target.kind === 'selection' ? '選取素材操作' : '素材操作';
+  const more = location ? actions : actions.filter(a => !a.primary);
+  function button(action: Action) {
+    const Icon = action.icon;
+    return <button type="button" key={action.id} className={`button object-command${action.id === 'approve' ? ' primary' : ''}`} data-object-action={action.id}
+      aria-keyshortcuts={action.key} disabled={!!action.reason} title={action.reason} onClick={event => action.select(event.currentTarget)}>
+      <Icon size={15} aria-hidden="true" />{action.label}{action.key && action.key !== 'Space' && <kbd>{action.key}</kbd>}</button>;
+  }
+  return <div ref={root} className={`object-actions${location ? ' object-context' : ''}`} aria-label={label}>
+    {!location && <div className="object-command-row">{actions.filter(a => a.primary).map(button)}
+      {!!more.length && <button type="button" className="button quiet object-more" aria-haspopup="menu" aria-expanded={!!menu} onClick={event => {
+        const trigger = event.currentTarget, rect = trigger.getBoundingClientRect(); setMenu({ trigger, x: rect.left, y: rect.bottom + 3 });
+      }}><MoreHorizontal size={15} aria-hidden="true" />更多操作</button>}</div>}
+    {!location && protectedHint && <p className="object-protection">{protectedHint}</p>}
+    {menu && createPortal(<ContextMenu label={label} x={menu.x} y={menu.y} testId={group ? 'set' : 'asset'} items={more.map(action => ({
+      id: action.id, label: action.label, icon: <action.icon size={15} aria-hidden="true" />, shortcut: action.key, disabled: !!action.reason, title: action.reason,
+      onSelect: () => { menu.trigger.focus({ preventScroll: true }); action.select(menu.trigger); },
+    }))} onClose={restore => { setMenu(null); if (restore) menu.trigger.focus({ preventScroll: true }); }} />, menu.trigger.closest('dialog') ?? document.body)}
+    {picker && tree && <TreePicker label="移到類別" nodes={tree.assets} maxLeaf={tree.max_leaf} value={null} anchor={picker} onDismiss={dismissPicker}
+      clearLabel={group ? '清除組類別' : hasParent || target.kind === 'selection' ? '沿用組類別或規則' : '沿用分類規則'} onChange={category => void run(async () => ({
+        ...await api.moveAssets({ paths: paths(), sets: group ? [membership!.id] : [], category }, token!),
+        message: `${category ? `已將${title}移至「${categoryPath(indexCategories(tree.assets), category)}」` : `已清除${title}指定的類別`}${group && membership?.state === 'proposed' ? '並核准' : ''}`,
+      }), 'move')} onCreate={meta?.taxonomy_editable ? (label, parent) => void run(async () => {
+        const result = await api.createAssetCategory({ paths: paths(), sets: group ? [membership!.id] : [], label, parent }, token!);
+        const sources = target.kind === 'selection' ? [...new Set(target.items.map(item => item.category ?? UNCATEGORIZED))] : [(group ? set : asset)?.category ?? UNCATEGORIZED];
+        const message = `已建立「${label}」並移入${title}`;
+        return { ...result, message, notice: { message, undoable: true, rehomeTarget: { id: result.item.id, label, sources } } };
+      }, 'move') : undefined} />}
+    {form === 'rename' && <Dialog title="素材組改名" open onClose={() => { if (!working) setForm(null); }}><form className="set-rename" onSubmit={event => {
+      event.preventDefault(); if (name.trim() && name.trim() !== membership?.title) void run(async () => ({ ...await api.patchSet(membership!.id, { title: name.trim() }, token!), message: `已將${title}改名為「${name.trim()}」` }));
+    }}><label className="gallery-field">組名<input autoFocus value={name} onChange={event => setName(event.target.value)} disabled={working} /></label>
+      <Button type="submit" disabled={!!readOnly || !name.trim() || name.trim() === membership?.title}>儲存組名</Button></form></Dialog>}
+    {form === 'join' && <AddToSet count={count} writable={!readOnly} onClose={() => setForm(null)} onAdd={id => run(async () => {
+      const result = await api.patchSet(id, { add: paths() }, token!);
+      return { ...result, message: `已加入素材組「${result.item!.title}」`, open: target.kind === 'selection' || location ? id : undefined };
+    })} />}
+    {(form === 'group' || form === 'folder' && asset) && tree && <CreateSet count={count} nodes={tree.assets} maxLeaf={tree.max_leaf} writable={!readOnly}
+      initialCategory={initialCategory ?? asset?.category ?? null} taxonomyEditable={!!meta?.taxonomy_editable}
+      folder={form === 'folder' ? { path: asset!.path, selectedPaths: paths() } : undefined} onClose={() => setForm(null)} onCreate={(title, resolve, selected, revision) => run(async () => {
+        const choice = await resolve(revision ?? token!);
+        const result = await api.createSet({ title, paths: selected ?? paths(), category: choice.category }, choice.revision);
+        return { ...result, message: `已建立素材組「${result.item.title}」（${number.format(result.item.members.length)} 件）`, open: result.item.id };
+      })} />}
+  </div>;
+}

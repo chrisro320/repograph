@@ -8,6 +8,7 @@ export interface ContextMenuItem {
   icon?: ReactNode;
   disabled?: boolean;
   title?: string;
+  shortcut?: string;
   separated?: boolean;
   onSelect: () => void;
 }
@@ -29,7 +30,7 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
     if (!el) return;
     const width = el.offsetWidth || 210;
     const height = el.offsetHeight || Math.max(44, items.length * 36 + 8);
-    const pos = clampMenuPosition(x, y, width, height, window.innerWidth, window.innerHeight);
+    const pos = clampMenuPosition(x, y, width, height, document.documentElement.clientWidth, document.documentElement.clientHeight);
     el.style.left = `${pos.left}px`;
     el.style.top = `${pos.top}px`;
     const first = el.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)');
@@ -70,6 +71,10 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const el = menuRef.current;
     if (!el) return;
+    if (event.key.length === 1 && event.key !== ' ' && !event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat) {
+      const action = items.find(item => !item.disabled && item.shortcut?.toLowerCase() === event.key.toLowerCase());
+      if (action) { event.preventDefault(); onClose(false); action.onSelect(); return; }
+    }
     const buttons = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')];
     if (!buttons.length) return;
     const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -109,6 +114,7 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
           data-context-action={item.id}
           className={`context-menu-item${item.separated ? ' is-separated' : ''}`}
           disabled={item.disabled}
+          aria-keyshortcuts={item.shortcut}
           title={item.title}
           onClick={() => {
             if (item.disabled) return;
@@ -118,6 +124,7 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
         >
           {item.icon}
           <span>{item.label}</span>
+          {item.shortcut && <kbd>{item.shortcut}</kbd>}
         </button>
       ))}
     </div>

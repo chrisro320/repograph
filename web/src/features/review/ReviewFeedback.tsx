@@ -28,13 +28,10 @@ export function ReviewFeedback({ editor, reviewFields }: { editor: ReviewEditor;
   const { notice, conflict, copy } = editor;
   const box = useRef<HTMLDivElement>(null);
   const kind = conflict?.kind ?? notice?.kind;
-  useEffect(() => { if (kind === 'conflict' || kind === 'failed' || kind === 'readonly' || kind === 'protected') box.current?.focus(); }, [kind]);
+  useEffect(() => { if (kind === 'conflict' || kind === 'failed' || kind === 'readonly') box.current?.focus(); }, [kind]);
   if (notice?.kind === 'saving') return <p className="review-feedback" role="status">正在{actionName(notice.action)}…</p>;
   if (notice?.kind === 'readonly') return <div className="review-feedback review-warning" role="alert" ref={box} tabIndex={-1}>
     圖錄拒絕寫入，沒有套用變更。草稿已保留，請先恢復圖錄的寫入權限。
-  </div>;
-  if (notice?.kind === 'protected') return <div className="review-feedback review-warning" data-review="protected" role="alert" ref={box} tabIndex={-1}>
-    <h3>沒有加入清理籃</h3><p>{notice.reason}</p>
   </div>;
   if (conflict && copy) {
     const latest = conflict.latest;
@@ -65,14 +62,12 @@ export function ReviewFeedback({ editor, reviewFields }: { editor: ReviewEditor;
   }
   if (notice?.kind === 'failed') return <div className="review-feedback review-warning" data-review="write-error" role="alert" ref={box} tabIndex={-1}>
     <h3>未能{actionName(notice.action)}</h3><p>{notice.error} 草稿已保留。</p>
-    <Button data-review="retry" disabled={editor.locked || (notice.action === 'fields' && !editor.metadataDirty) ||
-      (notice.action === 'category' && copy?.draft.category === copy?.base.category) || (notice.action === 'basket' && !!editor.basketReason)}
+    <Button data-review="retry" disabled={editor.locked || (notice.action === 'fields' && !editor.dirty)}
       onClick={() => void editor.save(notice.action)}>重試{actionName(notice.action)}</Button>
   </div>;
   if (notice?.kind === 'reviewed') return <p className="review-feedback" role="status">已確認最新圖錄。{notice.action ? `如仍需變更，請再按「${actionName(notice.action)}」。` : '可繼續編輯或選擇新的審閱狀態。'}</p>;
   if (notice?.kind === 'saved') return <p className="review-feedback review-success" role="status" data-review="saved">
-    {notice.action && isStamp(notice.action) ? `已標記為「${actions[notice.action]}」。` : notice.action === 'basket' ? '已加入清理籃，檔案仍在原處。'
-      : notice.action === 'category' ? '類別已儲存。' : '審閱資料已儲存。'}
+    {notice.action && isStamp(notice.action) ? `已標記為「${actions[notice.action]}」。` : '審閱資料已儲存。'}
     {editor.dirty && '其他修改尚未儲存。'}
   </p>;
   return null;

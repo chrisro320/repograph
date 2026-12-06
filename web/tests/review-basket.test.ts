@@ -1,28 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import type { Cleanup } from '@contract';
-import { ReviewBasket } from '../src/features/review/ReviewBasket';
-import { protectionText } from '../src/shared/protection';
-import { href, parseHash } from '../src/routes';
+import { basketChoices, basketCount, basketNotice, changeBasket } from '../src/shared/objectBasket';
+import { openCleanup } from './mockCleanupFixture';
 
-const base = { value: null as Cleanup | null, inBasket: false, disabled: false, readOnly: false, reason: null, change: assert.fail };
-test('review explains all protections and never offers a bypass', () => {
-  const reason = protectionText(['used', 'approved', 'field:retained', 'protected_zone'],
-    [{ id: 'retained', label: '內部副本', type: 'bool', protects: true, protect_label: '內部副本必須保留' }]);
-  const html = renderToStaticMarkup(createElement(ReviewBasket, { ...base, reason }));
-  for (const words of ['直接引用', '審閱已通過', '內部副本必須保留', '正式文件區']) assert.ok(html.includes(words));
-  assert.match(html, /<option[^>]*value="to_clean"[^>]*disabled="">待清理（加入清理籃）<\/option>/);
-  assert.match(html, /<option value="to_archive">待封存<\/option>/);
-});
-test('adding is a catalog marker, readonly disables it, and existing markers navigate to the basket', () => {
-  const render = (overrides: Partial<typeof base>) => renderToStaticMarkup(createElement(ReviewBasket, { ...base, ...overrides }));
-  assert.doesNotMatch(render({}), /<select[^>]*disabled=/);
-  assert.match(render({}), /不會移動檔案/);
-  assert.match(render({ readOnly: true }), /唯讀模式下無法更動清理標記/);
-  assert.match(render({ readOnly: true }), /<select[^>]*disabled=""/);
-  assert.match(render({ value: 'to_clean', inBasket: true }), /href="#\/cleanup"/);
-  assert.match(render({ value: 'to_clean', inBasket: true }), /value="to_clean" selected=""/);
-  assert.equal(parseHash(href('cleanup', { tab: 'trash' })).params.get('tab'), 'trash');
+test('one undo restores the exact basket, including prior archive and protected marks', async t => {
+  const { api } = await openCleanup(t, 'mockReadOnly=0');
+  const files = ['art-lab/buildings-v1/previews/beacon-d1.jpg', 'art-lab/buildings-v1/previews/barricade-d1.jpg', 'art-lab/buildings-v1/overview.jpg'];
+  const items = () => Promise.all(files.map(path => api.asset(path)));
+  await api.patchAsset(files[0], { cleanup: 'to_clean' });
+  await api.patchAsset(files[1], { cleanup: 'to_archive' });
+  const original = await items(), revision = (await api.planned()).revision;
+  assert.deepEqual(basketChoices(original), { removeFirst: false, both: true });
+  const added = await changeBasket(api, original, false, revision);
+  assert.deepEqual(added.item, { updated: [files[1]], rejected: [{ path: files[2], reasons: ['used'] }] });
+  assert.equal(basketCount(await items()), 2);
+  assert.deepEqual(basketChoices(await items()), { removeFirst: true, both: false });
+  await api.undo();
+  assert.deepEqual(await items(), original);
+  const removed = await changeBasket(api, original, true, revision);
+  assert.deepEqual(removed.item, { updated: [files[0]], rejected: [] });
+  assert.deepEqual((await items()).map(item => item.cleanup), [null, 'to_archive', original[2].cleanup]);
+  await api.undo();
+  assert.deepEqual(await items(), original);
+  const blocked = await changeBasket(api, [original[2]], false, revision);
+  const notice = basketNotice(blocked.item, false, blocked.revision !== revision, []);
+  assert.equal(notice.undoable, false);
+  assert.deepEqual(notice.basket?.rejected, [{ path: files[2], reasons: ['used'] }]);
 });

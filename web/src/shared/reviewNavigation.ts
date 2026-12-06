@@ -33,6 +33,12 @@ export interface ReviewNavigation {
   retry: () => void;
 }
 
+export async function afterMemberRemoval(navigation: ReviewNavigation, dissolves: boolean, detach: (() => void) | undefined, close: () => void) {
+  if (detach || !navigation.inSet || !navigation.inbox) return detach;
+  if (dissolves) return (await navigation.inbox.afterDecision()) ?? close;
+  return (await navigation.find(1)) ?? (await navigation.find(-1)) ?? close;
+}
+
 export interface FileReviewProps {
   path: string;
   writable: boolean;
@@ -41,6 +47,7 @@ export interface FileReviewProps {
   onClose: () => void;
   onExpand: (open: boolean) => void;
   onOpenSet: (id: string) => void;
+  onDetach?: () => void;
   onSaved: (path: string, meta: AssetMeta, revision: string, stamped: boolean) => void;
   navigation: ReviewNavigation;
   moveShortcutBlocked: boolean;

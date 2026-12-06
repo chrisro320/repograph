@@ -14,3 +14,13 @@ export function protectionText(reasons: readonly ProtectReason[], fields: readon
     return field?.protect_label || field?.label || `欄位 ${id} 啟用了保護`;
   }).join('；');
 }
+
+export function protectionGuidance(reasons: readonly ProtectReason[], fields: readonly ReviewField[]): string {
+  return reasons.map(reason => {
+    if (reason === 'used') return '請先移除正式內容對此檔案的引用。';
+    if (reason === 'approved') return '請先在審閱資料中將「通過」改為其他狀態。';
+    if (reason === 'protected_zone') return '正式分區的檔案不能清理；若是工作稿，請先移到實驗或過程資料夾。';
+    const id = reason.slice('field:'.length);
+    return `請先在審閱資料中清除「${fields.find(field => field.id === id)?.label ?? id}」。`;
+  }).join('');
+}

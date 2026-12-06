@@ -8,7 +8,7 @@ use crate::{
     paths::normalize,
 };
 use anyhow::{Context, Result};
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::{BTreeSet, HashSet}, fs, path::Path};
 pub fn list(root: &Path) -> Result<TrashList> {
     let dir = match store::trash_dir(root, false) {
         Err(e) if disk::missing(&e) => return Ok(TrashList::default()),
@@ -46,6 +46,14 @@ pub fn list(root: &Path) -> Result<TrashList> {
             .then_with(|| b.id.cmp(&a.id))
     });
     Ok(out)
+}
+pub(crate) fn held_paths(root: &Path) -> Result<HashSet<String>> {
+    let mut paths = HashSet::new();
+    for batch in list(root)?.batches {
+        let restored: HashSet<_> = batch.restored.into_iter().collect();
+        paths.extend(batch.items.into_iter().map(|item| item.path).filter(|path| !restored.contains(path)));
+    }
+    Ok(paths)
 }
 pub fn restore(
     root: &Path,

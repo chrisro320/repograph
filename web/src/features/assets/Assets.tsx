@@ -73,7 +73,6 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const opener = useRef<HTMLAnchorElement | null>(null);
   const { drag: dragSession, start: startDrag, ghost, cancel: cancelDrag } = usePointerDrag<DragPayload>();
   const drag = dragSession?.payload ?? null;
-  const [selectionActive, setSelectionActive] = useState(false);
   const [clearSelectionSignal, setClearSelectionSignal] = useState(0);
   const [notice, setNotice] = useState<ManageNotice | null>(null);
   const [undoing, setUndoing] = useState(false);
@@ -90,7 +89,6 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   useLayoutEffect(() => {
     opener.current = null;
     cancelDrag();
-    setSelectionActive(false);
   }, [cancelDrag, filterKey]);
   const overview = useRead('overview', []);
   const zones = overview.resource.state === 'ready' ? overview.resource.data.zones : emptyZones;
@@ -121,7 +119,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const wasExpanded = useRef(expanded);
   useEffect(() => {
     if (wasExpanded.current && !expanded && aside.current && !aside.current.contains(document.activeElement)) {
-      const target = aside.current.querySelector<HTMLElement>('.set-cover, [data-review="open-workbench"]') ?? aside.current.querySelector<HTMLElement>('.panel-heading button');
+      const target = aside.current.querySelector<HTMLElement>('.set-drawer:not(.is-covered) .set-cover, [data-object-action="review"]') ?? aside.current.querySelector<HTMLElement>('.panel-heading button');
       target?.focus({ preventScroll: true });
     }
     wasExpanded.current = expanded;
@@ -514,7 +512,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         <StackGallery session={writable ? stackDrag : undefined} notice={showNotice}>
             <GalleryWall hash={hash} filterKey={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
               stamp={stamp} page={page} pages={pages}
-              categories={categories} nodes={nodes} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields}
+              categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null}
               revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法修改圖錄。` : null}
               selected={selected || planId || setId} assetUrl={assetUrl} planUrl={planUrl} setUrl={setUrl} rememberOrigin={rememberOrigin}
@@ -524,16 +522,16 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
                 navigateFilters(changes, true);
                 return galleryUrl(params, changes);
               }}
-              taxonomyEditable={taxonomyEditable} drag={drag} clearSelectionSignal={clearSelectionSignal}
+              drag={drag} clearSelectionSignal={clearSelectionSignal}
               startDrag={startDrag}
-              onSelectionActiveChange={setSelectionActive} onManageAction={showNotice} />
+              onManageAction={showNotice} />
         </StackGallery>
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     {drawer && <div className="asset-aside" ref={aside}>
       {setId && <SetDrawer key={setId} id={setId} covered={!!selected} writable={writable} taxonomyEditable={taxonomyEditable}
           openPreview={path => navigateFilters(setPreviewChanges(setId, path), true)}
-          moveShortcutBlocked={selectionActive || expanded} onManageAction={showNotice} nodes={nodes} categories={categories}
+          moveShortcutBlocked={expanded} onManageAction={showNotice} nodes={nodes} categories={categories}
           taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}
           memberUrl={path => assetUrl(path, false, setId)} advanceOnConfirm={suggestionMode}
           findNext={query.sets ? () => findStep(1, setId, true) : undefined} />}
@@ -542,7 +540,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
           : null)}
       {(selected || setPage) && reviewPath && <ReviewDrawer path={reviewPath} setPage={setPage} writable={writable} expanded={expanded} onClose={close}
         onOpenSet={id => navigateFilters(setChanges(id))} onExpand={open => navigateFilters({ preview: open ? '1' : null }, true)}
-        moveShortcutBlocked={selectionActive} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
+        onDetach={() => navigateFilters({ path: reviewPath, set: null, preview: expanded ? '1' : null }, true)}
+        moveShortcutBlocked={false} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
         notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
     </div>}
     {creating !== null && <CreatePlan revision={creating} writable={writable} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
@@ -567,7 +566,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       />
     )}
     <UndoBar
-      notice={notice}
+      notice={expanded ? null : notice}
       canUndo={writable}
       canJudge={canJudge}
       undoing={undoing}

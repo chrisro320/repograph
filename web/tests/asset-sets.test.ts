@@ -5,9 +5,9 @@ import { archivedSetScenarioAsset, setSamples, similarSetSamples } from '../mock
 import { createApiState } from '../src/api/cache';
 import { api as http } from '../src/api/fetch';
 import { galleryRequest } from '../src/features/assets/galleryQuery';
-import { emptyPathSelection, extendPathSelection, GallerySelection, initialFolderSetSelection, togglePathSelection } from '../src/features/assets/gallerySelection';
+import { emptyPathSelection, extendPathSelection, GallerySelection, togglePathSelection } from '../src/features/assets/gallerySelection';
 import { applySuggestionBatch, splitSuggestionBatch } from '../src/features/assets/suggestionBatch';
-import { memberCaptions, membersByRole } from '../src/shared/assetSets';
+import { initialFolderSetSelection, memberCaptions, membersByRole } from '../src/shared/assetSets';
 
 const [barracks, keyArt, beacon] = setSamples;
 
@@ -191,12 +191,12 @@ test('the sets scenario returns covers for matching non-cover members and dispat
   const selected = [barracks.members[0], beacon.members[0]];
   const selection = new GallerySelection(state.api, () => '#/assets');
   const revision = (await mock.planned()).revision;
-  const ordered = selected.map(path => ({ path }));
+  const ordered = await Promise.all(selected.map(path => mock.asset(path)));
   selection.enter(revision);
   selection.toggle(ordered, 0, false);
-  assert.equal(await selection.create('  重新分組  ', 'building', revision, async () => assert.fail('requires two files')), null);
   selection.toggle(ordered, 1, false);
-  const created = await selection.create('  重新分組  ', 'building', revision, state.api.createSet);
+  const selectionDraft = selection.snapshot().draft!;
+  const created = (await selection.perform(revision, selectionDraft, () => state.api.createSet({ title: '重新分組', category: 'building', paths: [...selectionDraft.paths] }, revision)))?.item;
   assert.ok(created);
   assert.equal(created.title, '重新分組');
   assert.equal(created.state, 'confirmed');
@@ -218,15 +218,11 @@ test('the sets scenario returns covers for matching non-cover members and dispat
   assert.deepEqual(matches.items.map(item => item.id), [beacon.id]);
   const path = barracks.members[1];
   selection.enter(matches.revision);
-  assert.equal(await selection.join(beacon.id, matches.revision, async () => assert.fail('requires a selected file')), null);
-  selection.toggle([{ path }], 0, false);
-  const joined = await selection.join(beacon.id, matches.revision, (id, patch, revision) => {
-    assert.equal(id, beacon.id);
-    assert.deepEqual(patch, { add: [path] });
-    assert.equal(revision, matches.revision);
-    return state.api.patchSet(id, patch, revision);
-  });
-  assert.equal(joined?.id, beacon.id);
+  assert.equal(await selection.perform(matches.revision, selection.snapshot().draft!, assert.fail), null);
+  selection.toggle([await mock.asset(path)], 0, false);
+  const next = selection.snapshot().draft!;
+  const joined = (await selection.perform(matches.revision, next, () => state.api.patchSet(beacon.id, { add: [...next.paths] }, next.revision)))?.item;
+  assert.ok(joined && joined.id === beacon.id);
   assert.ok(joined.members.includes(path));
   assert.equal(selection.snapshot().draft, null);
   assert.equal((await mock.asset(path)).set?.id, beacon.id);

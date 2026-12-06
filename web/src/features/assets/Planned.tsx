@@ -6,7 +6,7 @@ import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { ArrowLink, Dialog, Panel, PanelHeading } from '../../design/ui';
 import { shortDate } from '../../shared/format';
-import { CategoryDraft, useCategoryDraft } from './CategoryDraft';
+import { CategoryDraft, useCategoryDraft } from '../../shared/CategoryDraft';
 import { categoryPath } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { plannedKind, statusOptions } from './galleryQuery';

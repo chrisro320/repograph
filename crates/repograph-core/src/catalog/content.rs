@@ -103,7 +103,8 @@ fn backfill(c: &mut CatalogFile, repo: &Repo) -> bool {
     changed
 }
 
-fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> usize {
+fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> Result<usize> {
+    let mut held = None;
     let mut missing = HashMap::new();
     for (scope, path, hash) in c
         .assets
@@ -114,6 +115,15 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> usize {
         if let Some(hash) = hash
             && repo.file(path).is_none()
         {
+            if scope == Scope::Assets {
+                let paths = match &held {
+                    Some(paths) => paths,
+                    None => held.insert(crate::cleanup::held_paths(&repo.root)?),
+                };
+                if paths.contains(path) {
+                    continue;
+                }
+            }
             missing
                 .entry((scope, hash))
                 .and_modify(|old| *old = None)
@@ -121,7 +131,7 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> usize {
         }
     }
     if missing.is_empty() {
-        return 0;
+        return Ok(0);
     }
     let mut destinations = HashMap::new();
     let assets = missing.keys().any(|(s, _)| *s == Scope::Assets);
@@ -176,7 +186,7 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> usize {
             }
         }
     }
-    moves.len()
+    Ok(moves.len())
 }
 
 impl CatalogStore {
@@ -184,10 +194,11 @@ impl CatalogStore {
         let repo = &index.repo;
         self.patch(None, |c| {
             let filled = backfill(c, repo);
-            let carried = carry(c, repo, previous);
+            let carried = carry(c, repo, previous)?;
+            let cleared = c.clear_missing_doc_replacements(repo);
             let proposals = crate::sets::propose_folders(index, c)?;
             Ok(Edit {
-                changed: filled || carried != 0 || proposals.changed,
+                changed: filled || carried != 0 || cleared || proposals.changed,
                 item: carried,
             })
         })

@@ -104,7 +104,7 @@ test('catalog polls refresh mounted gallery, review and plans once; current matc
   version++; await poll();
   const fresh = wall.getCurrentResult().data!;
   assert.equal(fresh.revision, plans.getCurrentResult().data?.revision);
-  await selection.reconcile(fresh.revision!, new Set(fresh.items.map(i => i.path)), false, {}, new AbortController().signal);
+  await selection.reconcile(fresh.revision!, new Map(fresh.items.map(i => [i.path, i])), false, {}, new AbortController().signal);
   assert.deepEqual(selection.snapshot().draft, {
     route: '#/assets', revision: '2', anchor: 'keep.png', paths: new Set(['keep.png']),
   });

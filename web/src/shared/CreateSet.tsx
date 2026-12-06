@@ -1,15 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { TaxNode } from '@contract';
-import { errorMessage, useRead } from '../../api/hooks';
-import { Button, Dialog, Loading } from '../../design/ui';
-import { number } from '../../shared/format';
+import { errorMessage, useRead } from '../api/hooks';
+import { Button, Dialog, Loading } from '../design/ui';
+import { number } from './format';
 import { CategoryDraft, useCategoryDraft } from './CategoryDraft';
 import type { ResolveCategory } from './CategoryDraft';
-import { Failure } from '../../shared/ui';
-import { initialFolderSetSelection } from './gallerySelection';
-import { SetThumb } from '../../shared/SetThumb';
+import { Failure } from './ui';
+import { initialFolderSetSelection } from './assetSets';
+import { SetThumb } from './SetThumb';
 
-export type FolderSetSeed = {
+type FolderSetSeed = {
   path: string;
   selectedPaths: string[];
 };

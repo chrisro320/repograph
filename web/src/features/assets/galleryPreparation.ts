@@ -41,7 +41,8 @@ export async function prepareFileDetail(path: string, repoRoot: string, signal?:
   if (signal?.aborted) return;
   await Promise.allSettled([loadReview(path).then(async ({ asset }) => {
     if (signal?.aborted) return;
-    if (!expanded) return asset.kind === 'image' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined;
+    if (!expanded) return Promise.allSettled([asset.kind === 'image' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined,
+      asset.set ? loadRead('set', [asset.set.id]) : undefined]);
     const filmstrip = asset.set ? loadRead('set', [asset.set.id]).then(
       set => prepareMemberThumbnails(set.items, repoRoot, signal),
       () => prepareMediaThumbnail(asset, 160, repoRoot, signal),
@@ -84,8 +85,9 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     if (!path) return;
     const { asset } = await loadReview(path);
     if (signal.aborted) return;
-    if (preview && asset.kind === 'image') await prepareImage(fileUrl(asset.path, asset.mtime));
-    else if (asset.kind === 'image' || (preview && asset.kind === 'model')) await prepareMediaThumbnail(asset, 640, repoRoot, signal);
+    await Promise.allSettled([asset.set && asset.set.id !== setId ? loadRead('set', [asset.set.id]) : undefined,
+      preview && asset.kind === 'image' ? prepareImage(fileUrl(asset.path, asset.mtime))
+        : asset.kind === 'image' || preview && asset.kind === 'model' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined]);
   }
   const support = Promise.allSettled([
     loadRead('taxonomy', []), loadRead('overview', []),

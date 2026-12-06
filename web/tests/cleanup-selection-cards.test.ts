@@ -7,6 +7,8 @@ import type { AssetItem, BulkAssetResult, PlannedItem, ReviewField, SetRef } fro
 import { SelectionBar } from '../src/features/assets/SelectionBar';
 import type { SelectionState } from '../src/features/assets/gallerySelection';
 import { protectionText } from '../src/shared/protection';
+import { SelectionOutcome } from '../src/shared/SelectionOutcome';
+import { basketNotice } from '../src/shared/objectBasket';
 
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
@@ -28,8 +30,8 @@ const navigation = { href: '#/assets?path=art%2Fhero.png', current: false, remem
 const previewHref = `${navigation.href}&preview=1`;
 
 function bar(state: SelectionState, readonlyReason: string | null = null) {
-  return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, reviewFields,
-    collect: unexpected, clear: unexpected, submit: unexpected, dismiss: unexpected, create: unexpected, join: unexpected, move: null }));
+  return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, actions: null,
+    collect: unexpected, clear: unexpected }));
 }
 
 test('a replaced approval shows the reason for review on its plate', () => {
@@ -70,10 +72,10 @@ test('classification, pending proposals, and their reasons stay off browsing car
   }
 });
 
-test('group cards offer quick preview and enable approval only for writable proposed sets', () => {
+test('group cards show their available member count and the number already in the basket', () => {
   const set: SetRef = { id: 'set-00000001', title: '風車', size: 2, state: 'proposed', role: 'concept', previews: [], kinds: ['image'] };
-  const render = (value: SetRef, writable: boolean) => renderToStaticMarkup(createElement(SetPlate, {
-    set: value, cover: asset, href: '#/assets?set=set-00000001', previewHref, current: false, rememberOrigin: unexpected, approve: writable ? unexpected : undefined,
+  const render = (value: SetRef, marked: boolean) => renderToStaticMarkup(createElement(SetPlate, {
+    set: value, cover: { ...asset, cleanup: marked ? 'to_clean' : null }, href: '#/assets?set=set-00000001', previewHref, current: false, rememberOrigin: unexpected,
     menu: unexpected,
   }));
   assert.match(render(set, true), /aria-label="快看 風車"/);
@@ -81,9 +83,9 @@ test('group cards offer quick preview and enable approval only for writable prop
   assert.match(render({ ...set, state: 'confirmed' }, true), /class="set-plate-count">素材組 · 1 件可閱/);
   assert.doesNotMatch(render(set, true), /set-more-count/);
   assert.match(render(set, true), /class="atlas-status" data-tone="warm" title="待核准素材組"/);
-  assert.match(render(set, true), /<button\b(?![^>]* disabled=)[^>]* aria-label="整套核准 風車"/);
-  assert.match(render(set, false), /<button\b[^>]* disabled=""[^>]* aria-label="整套核准 風車"/);
-  assert.doesNotMatch(render({ ...set, state: 'confirmed' }, true), /aria-label="(?:整套核准|已核准) 風車"/);
+  assert.match(render(set, true), /清理籃 1 件/);
+  assert.doesNotMatch(render(set, false), /set-plate-basket|清理籃 0 件/);
+  assert.match(render({ ...set, state: 'confirmed' }, true), /aria-label="更多操作：風車"/);
 });
 
 test('even a fulfilled demand remains a disabled, non-navigating demand card during selection', () => {
@@ -93,12 +95,10 @@ test('even a fulfilled demand remains a disabled, non-navigating demand card dur
   assert.match(renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: false })), /<a [^>]*href=/);
 });
 
-test('read-only and unwritable keep selection available but disable and explain the basket write', () => {
+test('read-only sessions keep nonwriting selection controls and explain the restriction', () => {
   const state: SelectionState = { draft: { route: '#/assets', revision: 'r1', paths: new Set([asset.path]), anchor: asset.path }, working: null, notice: null };
   for (const reason of ['唯讀模式，無法加入清理籃。', '型錄無法寫入，無法加入清理籃。']) {
     const html = bar(state, reason);
-    assert.match(html, /<button [^>]*data-selection="submit"[^>]*disabled=""[^>]*aria-describedby="gallery-selection-hint">(?:<svg\b.*?<\/svg>)?加入清理籃<\/button>/);
-    assert.match(html, /data-selection="join-set"[^>]*disabled=""/);
     assert.match(html, /role="status">已選 1 件<\/strong>/);
     assert.match(html, /data-selection="all"[^>]*>全選結果<\/button>/);
     assert.doesNotMatch(html, /data-selection="(?:all|clear)"[^>]*disabled=/);
@@ -106,18 +106,8 @@ test('read-only and unwritable keep selection available but disable and explain 
   }
 });
 
-test('joining an existing set requires a selected file, not the minimum for creating a set', () => {
-  const draft = { route: '#/assets', revision: 'r1', paths: new Set([asset.path]), anchor: asset.path };
-  const state: SelectionState = { draft, working: null, notice: null };
-  const html = bar(state);
-  assert.match(html, /data-selection="join-set"[^>]*>.*加入素材組…<\/button>/);
-  assert.doesNotMatch(html, /data-selection="join-set"[^>]*disabled=/);
-  assert.match(html, /<button [^>]*disabled=""[^>]*aria-describedby="gallery-selection-hint"[^>]*>[^<]*(?:<svg\b.*?<\/svg>)?組成一組<\/button>/);
-  assert.match(bar({ ...state, draft: { ...draft, paths: new Set() } }), /data-selection="join-set"[^>]*disabled=""/);
-});
-
 test('member cards retain their review link until selecting and identify files in the basket', () => {
-  const props = { item: { ...asset, cleanup: 'to_clean' as const }, caption: '概念圖 v1', href: navigation.href, picked: false, selecting: false, disabled: false, toggle: unexpected, preview: unexpected };
+  const props = { item: { ...asset, cleanup: 'to_clean' as const }, caption: '概念圖 v1', href: navigation.href, picked: false, selecting: false, disabled: false, toggle: unexpected, preview: unexpected, onFollow: unexpected, open: unexpected };
   const browsing = renderToStaticMarkup(createElement(SetMemberCard, props));
   assert.match(browsing, /<a href="#\/assets\?path=art%2Fhero\.png".+審閱 hero\.png/);
   assert.match(browsing, /role="checkbox" aria-checked="false"/);
@@ -140,12 +130,13 @@ test('partial receipt reports both counts and every rejected path with all its s
   const result: BulkAssetResult = { updated: ['art/draft.png'], rejected: [
     { path: 'art/hero.png', reasons: ['used', 'approved'] }, { path: 'release/key.png', reasons: ['protected_zone', 'field:keep'] },
   ] };
-  const html = bar({ draft: null, working: null, notice: { kind: 'result', result } });
+  const notice = basketNotice(result, false, true, reviewFields);
+  const html = renderToStaticMarkup(createElement(SelectionOutcome, { outcome: notice.basket! }));
   assert.match(html, /data-selection="outcome"/);
-  assert.match(html, /已列入清理籃 1 件；未加入 2 件/);
+  assert.equal(notice.message, '已加入清理籃 1 件；未加入 2 件');
   for (const { path, reasons } of result.rejected) {
-    assert.ok(html.includes(`data-selection-rejected="${path}"><code>${path}</code><span>${protectionText(reasons, reviewFields)}</span>`));
+    assert.ok(html.includes(`data-selection-rejected="${path}"><code>${path}</code><span>${protectionText(reasons, reviewFields)}。`));
   }
-  assert.match(html, /href="#\/cleanup"/);
-  assert.doesNotMatch(html, /data-selection="submit"/);
+  assert.equal(notice.queueHref, '#/cleanup');
+  assert.equal(notice.undoable, true);
 });

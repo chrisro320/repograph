@@ -257,6 +257,8 @@ export function createApiState(transport: Client) {
       enablePlugin: pluginWrite(transport.enablePlugin), rollbackPlugin: pluginWrite(transport.rollbackPlugin),
       collectAssetPaths: async (query: AssetQuery, signal: AbortSignal) =>
         (await collectAssets(query, signal, item => item.path)).items,
+      collectAssetSelection: async (query: AssetQuery, signal: AbortSignal) =>
+        (await collectAssets(query, signal, ({ path, cleanup, protect, category }) => ({ path, cleanup, protect, category }))).items,
       collectAssetSuggestions: (query: AssetQuery, signal: AbortSignal) =>
         collectAssets({ ...query, suggested: true }, signal, ({ path, suggestion, set }) => ({ path, suggestion, set })),
       collectAssetMemberships: async (query: AssetQuery, signal: AbortSignal) =>

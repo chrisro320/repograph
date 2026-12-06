@@ -1,3 +1,4 @@
+.asset-review .object-actions { margin-block: var(--space-2); }
 .asset-review .review-plate {
   margin: var(--space-4) 0 0;
 }
@@ -13,7 +14,6 @@
   font-size: var(--xs);
 }
 .asset-review .review-plate figcaption code { font-size: inherit; }
-.asset-review .review-media-actions { display: flex; align-items: center; gap: var(--space-1); }
 .asset-review .review-stage {
   position: relative; display: grid; align-content: center; gap: var(--space-3);
   aspect-ratio: 4 / 3; overflow: hidden; color: var(--muted); background: var(--wash);
@@ -77,10 +77,7 @@
 .asset-review .review-check input { accent-color: var(--accent); }
 .asset-review .review-save-row { align-items: center; }
 .asset-review .review-save-row small, .asset-review .review-field small { color: var(--subtle); font-size: var(--xs); }
-.asset-review .review-basket { display: grid; gap: var(--space-1); }
 .asset-review .review-action:disabled { color: var(--muted); border-color: var(--line); }
-.asset-review .review-basket p { color: var(--muted); font-size: var(--sm); }
-.asset-review .review-basket .arrow-link { justify-self: start; font-size: var(--sm); }
 .asset-review .review-feedback { padding: var(--space-3); margin-block-start: var(--space-3); border-inline-start: 2px solid var(--line-strong); background: var(--wash); font-size: var(--sm); overflow-wrap: anywhere; }
 .asset-review .review-feedback h3 { display: flex; align-items: center; gap: var(--space-2); }
 .asset-review .review-feedback :is(p, .button, .review-compare) { margin-block-start: var(--space-2); }

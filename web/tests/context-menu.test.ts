@@ -52,34 +52,22 @@ test('resolveAssetContextTarget preserves multi-selection when right-clicking a 
 });
 
 test('the context-menu move uses the same current draft as M and cannot resume after invalidation', async () => {
-  const client = {
-    collectAssetPaths: async () => [],
-    patchAssets: async () => ({ item: { updated: [], rejected: [] }, revision: 'r2' }),
-  };
-  const sel = new GallerySelection(client, () => '#/assets');
-  sel.selectOnly('art/one.png', 'rev-1');
-  assert.deepEqual([...(sel.snapshot().draft?.paths ?? [])], ['art/one.png']);
-
-  const ordered = [{ path: 'art/one.png' }, { path: 'art/two.png' }, { path: 'art/three.png' }];
+  const sel = new GallerySelection({ collectAssetSelection: async () => [] }, () => '#/assets');
+  const ordered = ['art/one.png', 'art/two.png', 'art/three.png'].map(path => ({ path, cleanup: null, protect: [], category: null }));
+  sel.enter('rev-1');
+  sel.toggle(ordered, 0, false);
   sel.toggle(ordered, 2, true);
   assert.deepEqual([...(sel.snapshot().draft?.paths ?? [])], ['art/one.png', 'art/two.png', 'art/three.png']);
 
   const multi = sel.snapshot().draft;
   assert.ok(multi);
-  assert.equal(sel.moveDraft(multi), sel.moveDraft());
-
-  sel.selectOnly('art/other.png', 'rev-1');
-  const single = sel.snapshot().draft;
-  assert.ok(single);
-  assert.deepEqual([...(single?.paths ?? [])], ['art/other.png']);
-  assert.equal(single?.anchor, 'art/other.png');
-  assert.equal(sel.moveDraft(multi), null);
-  assert.equal(sel.moveDraft(single), sel.moveDraft());
-
-  await sel.reconcile('rev-2', new Set(), false, {}, new AbortController().signal);
-  assert.equal(sel.moveDraft(single), null);
-  assert.equal(sel.moveDraft(), null);
-  sel.selectOnly('art/other.png', 'rev-2');
-  assert.equal(sel.moveDraft(single), null);
-  assert.equal(sel.moveDraft()?.revision, 'rev-2');
+  sel.clear();
+  sel.toggle(ordered, 0, false);
+  const single = sel.snapshot().draft!;
+  assert.equal(await sel.perform('rev-1', multi, assert.fail), null);
+  assert.deepEqual([...single.paths], ['art/one.png']);
+  await sel.reconcile('rev-2', new Map([[ordered[0].path, ordered[0]]]), false, {}, new AbortController().signal);
+  assert.equal(await sel.perform('rev-2', single, assert.fail), null);
+  const fresh = sel.snapshot().draft!;
+  assert.deepEqual(await sel.perform('rev-2', fresh, async () => [...fresh.paths]), ['art/one.png']);
 });

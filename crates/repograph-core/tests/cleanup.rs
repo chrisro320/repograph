@@ -127,6 +127,74 @@ fn confirm(plan: CleanupPlan) -> CleanupApplyInput {
     }
 }
 #[test]
+fn restored_set_member_keeps_its_cover_role_and_basket_despite_an_identical_copy() {
+    use repograph_core::{hygiene::HygieneView, index::Index, sets};
+    let f = Fixture::new();
+    let cover = "lab/cover.png";
+    let other = "lab/side.png";
+    let copy = "lab/copy.png";
+    f.asset(cover, "cover");
+    f.asset(other, "other");
+    let (repo, _) = f.index();
+    let store = f.store();
+    let (_, id) = store
+        .patch(None, |c| {
+            sets::create(
+                &repo,
+                c,
+                &SetCreateInput {
+                    title: "風車".into(),
+                    paths: vec![other.into(), cover.into()],
+                    category: None,
+                },
+            )
+        })
+        .unwrap();
+    let cover_and_role = serde_json::from_value(serde_json::json!({
+        "cover": cover, "roles": {(cover): "concept"}
+    }))
+    .unwrap();
+    store
+        .patch(None, |c| sets::patch(&repo, c, &id, &cover_and_role))
+        .unwrap();
+    f.basket(&[cover]);
+    let plan = f.plan();
+    assert_eq!(plan.protected, 0);
+    let batch = f.apply(confirm(plan)).unwrap().batch.unwrap();
+    f.asset(copy, "cover");
+    let h = HygieneView::default();
+    let scan = || Index::build(f.root().into(), f.cfg()).unwrap();
+    let absent = scan();
+    assert_eq!(store.reconcile(&absent, None).unwrap(), 0);
+    let (rev, cat) = store.read().unwrap();
+    let set = sets::detail(&absent, &h, &cat, &rev, &id).unwrap();
+    assert_eq!(set.missing, [cover]);
+    assert_eq!(set.items.len(), 1);
+    assert_eq!(set.cover_path, other);
+    assert!(!cat.assets.contains_key(copy));
+    f.basket(&[other]);
+    let last = f.apply(confirm(f.plan())).unwrap().batch.unwrap();
+    let empty = scan();
+    assert_eq!(store.reconcile(&empty, None).unwrap(), 0);
+    let (rev, cat) = store.read().unwrap();
+    let set = sets::detail(&empty, &h, &cat, &rev, &id).unwrap();
+    assert_eq!(set.missing, [other, cover]);
+    assert!(set.items.is_empty());
+    assert_eq!(set.cover_path, cover);
+    assert_eq!(f.restore(&last.id, None).unwrap().restored, [other]);
+    assert_eq!(f.restore(&batch.id, None).unwrap().restored, [cover]);
+    let returned = scan();
+    store.reconcile(&returned, Some(&absent.repo)).unwrap();
+    let (rev, cat) = store.read().unwrap();
+    let set = sets::detail(&returned, &h, &cat, &rev, &id).unwrap();
+    assert!(set.missing.is_empty());
+    assert_eq!(set.items.len(), 2);
+    assert_eq!(set.cover_path, cover);
+    assert_eq!(set.items[1].role, SetRole::Concept);
+    assert_eq!(cat.assets[cover].cleanup, Some(Cleanup::ToClean));
+}
+
+#[test]
 fn apply_rescans_and_skips_changed_protected_missing_and_not_in_basket() {
     let f = Fixture::new();
     let paths = ["lab/a.png", "lab/b.png", "lab/c.png", "lab/d.png"];

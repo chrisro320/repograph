@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Check, Expand, Layers3, ShoppingBasket } from 'lucide-react';
-import type { AssetMetaPatch, BulkAssetResult, ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
+import type { ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Loading, Panel, PanelHeading, StatusDot } from '../../design/ui';
@@ -9,16 +9,14 @@ import { memberCaptions, membersByRole, roleLabels, roleOrder } from '../../shar
 import { number } from '../../shared/format';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
-import { categoryPath } from '../../shared/taxonomy';
-import { UNCATEGORIZED } from '../../shared/taxonomy';
+import { basketCount } from '../../shared/objectBasket';
 import type { ManageNotice } from '../../shared/manageNotice';
-import { isMoveShortcut } from '../../shared/shortcuts';
 import type { CategoryIndex } from '../../shared/taxonomy';
-import { TreePicker } from '../../shared/TreePicker';
 import { Failure } from '../../shared/ui';
 import { emptyPathSelection, extendPathSelection, togglePathSelection } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
-import { SelectionOutcome } from './SelectionBar';
+import { ObjectActions } from '../../shared/ObjectActions';
+import type { ActionLocation, ObjectChange } from '../../shared/ObjectActions';
 import { SetMemberCard } from './SetPlate';
 
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
@@ -28,11 +26,11 @@ type Props = {
   nodes: TaxNode[]; categories: CategoryIndex; maxLeaf: number | null; taxonomyReady: boolean;
   openPreview: (path: string) => void;
   reviewFields: ReviewField[]; memberUrl: (path: string) => string; onClose: () => void; findNext?: () => Promise<(() => void) | null>; advanceOnConfirm?: boolean;
-  onManageAction?: (notice: ManageNotice) => void;
+  onManageAction: (notice: ManageNotice) => void;
   covered?: boolean;
 };
 
-export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked, nodes, categories, maxLeaf, taxonomyReady, reviewFields, memberUrl, onClose, openPreview, findNext, advanceOnConfirm = true, onManageAction, covered = false }: Props) {
+export function SetDrawer({ id, writable, moveShortcutBlocked, categories, memberUrl, onClose, openPreview, findNext, advanceOnConfirm = true, onManageAction, covered = false }: Props) {
   const { resource, retry } = useRead('set', [id]);
   const set = resource.state === 'ready' ? resource.data : null;
   const [working, setWorking] = useState(false);
@@ -42,11 +40,10 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
   const list = useRef<HTMLDivElement>(null);
   const memberOpener = useRef<HTMLAnchorElement>(null);
   const wasCovered = useRef(covered);
-  const [error, setError] = useState<{ message: string; batch: boolean } | null>(null);
+  const [error, setError] = useState('');
   const [draft, setDraft] = useState<(PathSelection & { revision: string }) | null>(null);
-  const [receipt, setReceipt] = useState<BulkAssetResult | null>(null);
-  const [moveOpenSignal, setMoveOpenSignal] = useState(0);
-  const [memberMoveSignal, setMemberMoveSignal] = useState(0);
+  const [memberMenu, setMemberMenu] = useState<{ path: string; location: ActionLocation; serial: number; revision: string } | null>(null);
+  const serial = useRef(0);
   const [roleTab, setRoleTab] = useState<SetRole | 'all'>('all');
   const [term, setTerm] = useState('');
   const [section, setSection] = useState<'members' | 'manage'>('members');
@@ -66,6 +63,8 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
   const cover = set?.items.find(item => item.path === set.cover_path) ?? set?.items[0];
   const selection = draft && draft.revision === set?.revision ? draft : emptyPathSelection;
   const selecting = selection.paths.size > 0;
+  const menuItem = !covered && memberMenu?.revision === set?.revision ? set?.items.find(item => item.path === memberMenu?.path) : null;
+  useLayoutEffect(() => { setMemberMenu(null); }, [covered, draft, section, set?.revision]);
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [section, filteredRole, needle]);
   useLayoutEffect(() => {
     if (wasCovered.current && !covered) memberOpener.current?.focus({ preventScroll: true });
@@ -81,14 +80,12 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
 
   function selectMembers(members: readonly Pick<SetDetail['items'][number], 'path'>[]) {
     if (set && !busy.current) {
-      if (!selecting) setReceipt(null);
       setDraft({ ...extendPathSelection(selection, members), revision: set.revision });
     }
   }
 
   function toggleMember(path: string, range: boolean) {
     if (set && !busy.current) {
-      if (!selecting) setReceipt(null);
       const index = visibleMembers.findIndex(item => item.path === path);
       setDraft({ ...togglePathSelection(selection, visibleMembers, index, range), revision: set.revision });
     }
@@ -99,105 +96,25 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
     if (!covered && !document.querySelector('dialog[open]')) heading.current?.focus({ preventScroll: true });
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [id]);
-  useEffect(() => {
-    if (moveShortcutBlocked || covered || locked || !taxonomyReady || !set) return;
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (!isMoveShortcut(event)) return;
-      event.preventDefault();
-      if (selecting) setMemberMoveSignal(count => count + 1);
-      else setMoveOpenSignal(count => count + 1);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [moveShortcutBlocked, covered, locked, taxonomyReady, set, selecting]);
+  async function afterChange(kind: ObjectChange, dissolves: boolean) {
+    if (dissolves || (proposed && advanceOnConfirm && (kind === 'approve' || kind === 'move'))) return (await findNext?.()) ?? onClose;
+  }
+  async function afterMemberChange(_kind: ObjectChange, dissolves: boolean) {
+    if (dissolves) return (await findNext?.()) ?? onClose;
+  }
 
-  function run(operation: (current: SetDetail, snapshot: string) => Promise<void>, batch = false) {
+  function patch(changes: SetPatch, message?: string, revisionOverride?: string) {
     if (!set || !writable || busy.current) return;
     busy.current = true;
-    setWorking(true);
-    setError(null);
-    setReceipt(null);
-    const snapshot = window.location.hash;
-    void operation(set, snapshot).catch(reason => setError({ message: errorMessage(reason), batch })).finally(() => {
-      busy.current = false;
-      setWorking(false);
-    });
-  }
-
-  function confirm(category?: string | null, onDone?: () => void) {
-    run(async (current, snapshot) => {
-      const next = advanceOnConfirm ? await findNext?.() : null;
-      if (window.location.hash !== snapshot) return;
-      await api.confirmSet(id, category === undefined ? {} : { category }, current.revision);
-      if (!onDone) onManageAction?.({ message: `已核准整套「${current.title}」`, undoable: true });
-      onDone?.();
-      if (findNext && advanceOnConfirm && window.location.hash === snapshot) (next ?? onClose)();
-    });
-  }
-
-  function patch(changes: SetPatch, batch = false, message?: string, revisionOverride?: string) {
-    run(async (current, snapshot) => {
-      const willDissolve = changes.remove && current.members.length - changes.remove.length < 2;
-      const next = willDissolve ? await findNext?.() : null;
-      if (snapshot !== window.location.hash) return;
-      const result = await api.patchSet(id, changes, revisionOverride ?? current.revision);
-      if (batch) clearSelection();
-      if (result.item) onManageAction?.({ message: message ?? `已更新素材組「${result.item.title}」`, undoable: true });
-      if (!result.item) {
-        onManageAction?.({ message: `已解散素材組「${current.title}」`, undoable: true });
-        if (snapshot === window.location.hash) (next ?? onClose)();
-      }
-    }, batch);
-  }
-
-  function patchMembers(changes: AssetMetaPatch) {
-    const paths = [...selection.paths];
-    run(async current => {
-      const { item } = await api.patchAssets({ paths, patch: changes }, current.revision);
-      clearSelection();
-      if (changes.cleanup === 'to_clean') setReceipt(item);
-      if (item.updated.length) onManageAction?.({
-        message: changes.cleanup === 'to_clean' ? `已將 ${number.format(item.updated.length)} 件加入清理籃` : `已移動 ${number.format(item.updated.length)} 件組內素材`,
-        undoable: true,
-      });
-    }, true);
-  }
-
-  function dissolve() {
-    run(async (current, snapshot) => {
-      const next = await findNext?.();
-      if (window.location.hash !== snapshot) return;
-      await api.deleteSet(id, current.revision);
-      onManageAction?.({ message: `已解散素材組「${current.title}」`, undoable: true });
-      if (snapshot === window.location.hash) (next ?? onClose)();
-    });
-  }
-  function createForSet(label: string, parent: string | null) {
-    run(async (current, snapshot) => {
-      const next = proposed && advanceOnConfirm ? await findNext?.() : null;
-      if (snapshot !== window.location.hash) return;
-      const { item } = await api.createAssetCategory({ parent, label, sets: [id] }, current.revision);
-      onManageAction?.({
-        message: `已建立「${label}」並移入素材組「${current.title}」`,
-        undoable: true,
-        rehomeTarget: { id: item.id, label, sources: [current.category ?? UNCATEGORIZED] },
-      });
-      if (proposed && findNext && advanceOnConfirm && snapshot === window.location.hash) (next ?? onClose)();
-    });
-  }
-
-  function createForMembers(label: string, parent: string | null) {
-    const paths = [...selection.paths];
-    if (!paths.length) return;
-    run(async current => {
-      const { item } = await api.createAssetCategory({ parent, label, paths }, current.revision);
-      clearSelection();
-      onManageAction?.({
-        message: `已建立「${label}」並移入 ${number.format(paths.length)} 件`,
-        undoable: true,
-        rehomeTarget: { id: item.id, label, sources: [current.category ?? UNCATEGORIZED] },
-      });
-    }, true);
+    setWorking(true); setError('');
+    const route = window.location.hash;
+    void (async () => {
+      const next = changes.remove && set.members.length - changes.remove.length < 2 ? await afterChange('remove', true) : null;
+      if (route !== window.location.hash) return;
+      const result = await api.patchSet(id, changes, revisionOverride ?? set.revision);
+      onManageAction({ message: result.item ? message ?? `已更新素材組「${set.title}」` : `已解散素材組「${set.title}」`, undoable: result.revision !== set.revision });
+      if (!result.item && route === window.location.hash) next?.();
+    })().catch(reason => setError(errorMessage(reason))).finally(() => { busy.current = false; setWorking(false); });
   }
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
@@ -209,11 +126,6 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
     if (event.key === 'Escape' && !working) {
       event.preventDefault();
       if (selecting) clearSelection(); else onClose();
-    }
-    if (event.key === 'Enter' && !event.repeat && !locked && proposed &&
-        !(event.target as HTMLElement).closest('a, button, input, select, textarea, summary, [contenteditable]')) {
-      event.preventDefault();
-      confirm();
     }
   }
 
@@ -228,25 +140,16 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
           <div>
             <p className="set-drawer-meta"><Layers3 size={15} aria-hidden="true" />{set.missing.length
               ? `${number.format(set.items.length)} 件 · ${number.format(set.missing.length)} 件缺檔` : `${number.format(set.members.length)} 件素材`}
-              <StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} /></p>
+              <StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} />
+              {basketCount(set.items) > 0 && <span className="object-basket-count"><ShoppingBasket size={14} aria-hidden="true" />清理籃 {number.format(basketCount(set.items))} 件</span>}</p>
             <SetIdentity set={set} categories={categories} />
           </div>
         </div>
-        <div className="suggestion-actions set-group-actions" aria-label="整組操作">
-          {proposed && <Button className="primary" disabled={locked} onClick={() => confirm()} aria-keyshortcuts="Enter">整套核准 <kbd>Enter</kbd></Button>}
-          <TreePicker label={proposed ? '改類別並核准' : '移到類別'} placeholder={proposed ? '改類別並核准…' : '移到類別…'} shortcut="M" nodes={nodes} maxLeaf={maxLeaf} value={null}
-            disabled={locked || !taxonomyReady} clearLabel="未分類" openSignal={moveOpenSignal}
-            onChange={category => {
-              const label = category ? categoryPath(categories, category) : '未分類';
-              const message = `已將素材組「${set.title}」移至「${label}」${proposed ? '並核准' : ''}`;
-              if (proposed) confirm(category, () => onManageAction?.({ message, undoable: true }));
-              else patch({ category }, false, message);
-            }}
-            onCreate={taxonomyEditable ? createForSet : undefined} />
-          {proposed && <Button className="quiet" disabled={locked} onClick={dissolve}>解散素材組</Button>}
-        </div>
+        <div className="set-group-actions"><ObjectActions target={{ kind: 'set', set }} revision={set.revision} writable={writable} onNotice={onManageAction}
+          onBusy={setWorking} blocked={working ? '請等目前的操作完成。' : undefined}
+          shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} /></div>
         {!writable && <p className="review-access">目前為唯讀，仍可瀏覽組內素材。</p>}
-        {error && !error.batch && <p className="review-warning" role="alert">{error.message}</p>}
+        {error && <p className="review-warning" role="alert">{error}</p>}
         <nav className="set-drawer-tabs" aria-label="素材組內容">
           <button type="button" aria-pressed={section === 'members'} onClick={() => setSection('members')}>組內素材</button>
           <button type="button" aria-pressed={section === 'manage'} onClick={() => { clearSelection(); setSection('manage'); }}>管理素材組</button>
@@ -278,12 +181,12 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
             </div>
             <ul>{members.map(item => <SetMemberCard key={item.path} item={item} caption={captions.get(item.path)!} href={memberUrl(item.path)} selecting={selecting}
               picked={selection.paths.has(item.path)} disabled={working} toggle={range => toggleMember(item.path, range)} preview={() => openPreview(item.path)}
-              onFollow={event => { memberOpener.current = event.currentTarget; }} />)}</ul>
+              onFollow={event => { memberOpener.current = event.currentTarget; }}
+              open={location => setMemberMenu({ path: item.path, location, serial: ++serial.current, revision: set.revision })} />)}</ul>
           </section>)}
         </div>
-        <SimilarMembers id={id} locked={locked} onAdd={(paths, similarRevision) => patch({ add: paths }, false, `已加入 ${number.format(paths.length)} 件素材`, similarRevision)} />
+        <SimilarMembers id={id} locked={locked} onAdd={(paths, similarRevision) => patch({ add: paths }, `已加入 ${number.format(paths.length)} 件素材`, similarRevision)} />
         </> : <section className="set-edit" aria-label="管理素材組">
-          <SetName key={set.title} title={set.title} disabled={locked} save={title => patch({ title })} />
           {(set.reason || set.confidence !== null) && <div className="set-reason">
             <h3>提案依據</h3>{set.reason && <p>{set.reason}</p>}
             <small>{set.by}{set.confidence !== null ? ` · 信心 ${percent.format(set.confidence)}` : ''}</small>
@@ -298,34 +201,32 @@ export function SetDrawer({ id, writable, taxonomyEditable, moveShortcutBlocked,
                 <option value="">自動判斷{set.roles[item.path] ? '' : ` · ${roleLabels[item.role]}`}</option>
                 {roleOrder.map(role => <option key={role} value={role}>{roleLabels[role]}</option>)}
               </select>
-              {item.path === set.cover_path ? <span className="set-cover-label"><Check size={13} aria-hidden="true" />封面</span>
-                : <Button disabled={locked} aria-label={`設為封面：${item.name}`} onClick={() => patch({ cover: item.path })}>設為封面</Button>}
+              {item.path === set.cover_path && <span className="set-cover-label"><Check size={13} aria-hidden="true" />組封面</span>}
             </div>
           </li>)}</ul>
           {set.missing.length > 0 && <ul className="set-missing-list">{set.missing.map(path => <li key={path}>
             <code>{path}</code> · 檔案不存在 <Button className="quiet" disabled={locked} onClick={() => patch({ remove: [path] })}>移出</Button>
           </li>)}</ul>}
-          {!proposed && <Button className="quiet" disabled={locked} onClick={dissolve}>解散素材組</Button>}
         </section>}
         </div>
+        {memberMenu && menuItem && <ObjectActions key={memberMenu.serial} target={selection.paths.has(menuItem.path)
+          ? { kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }
+          : { kind: 'asset', item: menuItem }} revision={set.revision} location={memberMenu.location} writable={writable}
+          onMenuDone={() => setMemberMenu(null)}
+          onBusy={setWorking} blocked={working ? '請等目前的操作完成。' : undefined} onNotice={onManageAction}
+          beforeChange={afterMemberChange} onChanged={clearSelection} onReview={() => openPreview(menuItem.path)} />}
         {section === 'members' && <div className="set-drawer-footer" ref={footer}>
           <section className="selection-bar" aria-label="批次選取組內素材">
             <div className="selection-actions">
               <strong role="status">{selecting ? `已選 ${number.format(selection.paths.size)} 件` : '勾選縮圖可一次整理多件'}</strong>
               {selecting && <>
-                <TreePicker label="成員移到類別" placeholder="移到類別…" shortcut="M" nodes={nodes} maxLeaf={maxLeaf}
-                  value={null} clearLabel="沿用組類別" disabled={locked || !taxonomyReady} openSignal={memberMoveSignal}
-                  onChange={category => patchMembers({ category })}
-                  onCreate={taxonomyEditable ? createForMembers : undefined} />
-                <Button disabled={locked} onClick={() => patch({ remove: [...selection.paths] }, true, `已移出 ${number.format(selection.paths.size)} 件素材`)}>移出組</Button>
-                <Button className="quiet" disabled={locked} onClick={() => patchMembers({ cleanup: 'to_clean' })}>
-                  <ShoppingBasket size={15} aria-hidden="true" />加入清理籃</Button>
+                <ObjectActions target={{ kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }}
+                  revision={set.revision} writable={writable} onBusy={setWorking} blocked={working ? '請等目前的操作完成。' : undefined}
+                  shortcuts={!covered && !moveShortcutBlocked} onNotice={onManageAction} beforeChange={afterMemberChange} onChanged={clearSelection} />
                 <Button className="quiet" aria-keyshortcuts="Escape" disabled={working} onClick={clearSelection}>清除</Button>
               </>}
             </div>
           </section>
-          {error?.batch && <p className="review-warning" role="alert">{error.message}</p>}
-          {receipt && <SelectionOutcome result={receipt} dismiss={() => setReceipt(null)} reviewFields={reviewFields} />}
         </div>}
       </>}
     </div>
@@ -367,10 +268,3 @@ function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; on
   </section>;
 }
 
-function SetName({ title, disabled, save }: { title: string; disabled: boolean; save: (title: string) => void }) {
-  const [name, setName] = useState(title);
-  return <form className="set-rename" onSubmit={event => { event.preventDefault(); if (!disabled && name.trim() && name.trim() !== title) save(name.trim()); }}>
-    <label className="gallery-field">組名<input value={name} disabled={disabled} onChange={event => setName(event.target.value)} /></label>
-    <Button type="submit" disabled={disabled || !name.trim() || name.trim() === title}>儲存組名</Button>
-  </form>;
-}

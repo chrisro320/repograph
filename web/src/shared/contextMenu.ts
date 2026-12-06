@@ -1,4 +1,5 @@
-import { hasOpenDialog, isTypingTarget } from './shortcuts';
+import type { KeyboardEvent, MouseEvent } from 'react';
+import { hasOpenDialog, isMoveShortcut, isTypingTarget } from './shortcuts';
 import type { ShortcutEventLike } from './shortcuts';
 
 export interface MenuPosition {
@@ -23,6 +24,24 @@ export function isContextMenuKey(event: ShortcutEventLike): boolean {
   if (isTypingTarget(event.target) || hasOpenDialog(event.target)) return false;
   if (event.key === 'ContextMenu') return !event.ctrlKey && !event.metaKey && !event.altKey;
   return event.shiftKey && event.key === 'F10' && !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
+export function cardContext(open: (x: number, y: number, trigger: HTMLElement) => void, move?: (trigger: HTMLElement) => void) {
+  return {
+    onContextMenu(event: MouseEvent<HTMLElement>) {
+      if (shouldUseNativeContextMenu(event.target)) return;
+      event.preventDefault();
+      open(event.clientX, event.clientY, event.currentTarget);
+    },
+    onContextKeyDown(event: KeyboardEvent<HTMLElement>) {
+      const el = event.currentTarget;
+      if (move && isMoveShortcut(event)) { event.preventDefault(); move(el); return; }
+      if (!isContextMenuKey(event)) return;
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      open(rect.left + Math.min(rect.width * .5, 120), rect.bottom, el);
+    },
+  };
 }
 
 export function clampMenuPosition(

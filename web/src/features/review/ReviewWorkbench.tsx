@@ -1,34 +1,37 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Download, Film, Grid2X2, Undo2, ZoomIn } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Film, Grid2X2, Undo2, ZoomIn } from 'lucide-react';
 import type { AssetDetail } from '@contract';
-import { api, fileUrl } from '../../api';
-import { errorMessage, useMeta, useRead } from '../../api/hooks';
+import { fileUrl } from '../../api';
+import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui';
 import { memberCaptions, membersByRole, roleLabels } from '../../shared/assetSets';
 import { bytes, kinds, number } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import { MediaPreview } from '../../shared/previews';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
+import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
 import { isTypingTarget, shortcutLabel } from '../../shared/shortcuts';
-import { TreePicker } from '../../shared/TreePicker';
-import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
+import { indexCategories } from '../../shared/taxonomy';
+import { basketCount } from '../../shared/objectBasket';
+import { SelectionOutcome } from '../../shared/SelectionOutcome';
+import { ObjectActions } from '../../shared/ObjectActions';
 import { Failure } from '../../shared/ui';
 import './workbench.css';
 
 const grounds = { dark: '深色', light: '淺色', check: '棋盤格' } as const;
 type Ground = keyof typeof grounds;
-type SetDecision = { kind: 'approve'; category?: string | null } | { kind: 'dissolve' } | { kind: 'create'; label: string; parent: string | null };
-interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 'onUndo' | 'notice' | 'undoing' | 'writable'> {
+interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 'onUndo' | 'notice' | 'undoing' | 'writable' | 'onOpenSet' | 'onDetach'> {
+  revision: string | null;
   asset?: AssetDetail; original?: HTMLImageElement | null; originalSize?: boolean; pending: boolean; dirty: boolean; transitioning: boolean; fallback: ReactNode;
-  onClose: () => void; step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void; move: () => void;
+  onClose: () => void; step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void;
   inspector: (node: HTMLDivElement | null) => void; actionRail: (node: HTMLDivElement | null) => void;
 }
 
-export function ReviewWorkbench({ asset, original, originalSize, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, dismiss, move,
-  inspector, actionRail, onManageAction, notice, undoing, writable, onUndo }: Props) {
+export function ReviewWorkbench({ asset, revision, original, originalSize, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, dismiss,
+  inspector, actionRail, onManageAction, onOpenSet, onDetach, notice, undoing, writable, onUndo }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
   const [zoom, setZoom] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +40,7 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
   const [end, setEnd] = useState('');
   const [failed, setFailed] = useState<string | null>(null);
   const [contact, setContact] = useState<string>();
-  const [moveSignal, setMoveSignal] = useState(0);
+  const [scope, setScope] = useState<{ id: string; group: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const info = useRef<HTMLDivElement>(null);
   const film = useRef<HTMLDivElement>(null);
@@ -49,8 +52,7 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
   const group = useRead('set', membership ? [membership.id] : null);
   const set = group.resource.state === 'ready' && group.resource.data.id === membership?.id ? group.resource.data : null;
   const proposed = (set?.state ?? membership?.state) === 'proposed';
-  const setDecision = !!membership && proposed;
-  const { meta } = useMeta();
+  const groupActions = !!membership && (scope?.id === membership.id ? scope.group : proposed);
   const taxonomy = useRead('taxonomy', []);
   const tree = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const categories = useMemo(() => indexCategories(tree?.assets ?? []), [tree]);
@@ -61,7 +63,6 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
   const ix = members.findIndex(item => item.path === asset?.path);
   const showContact = !!set && contact === set.id;
   const locked = pending || dirty || busy || undoing || transitioning;
-  const canDecideSet = !!set && writable && !locked;
   const actual = zoom && originalSize;
   const src = asset && fileUrl(asset.path, asset.mtime);
   const decisionId = membership?.id ?? asset?.path;
@@ -97,37 +98,25 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
     if (showContact) closeContact();
     if (path !== asset?.path) navigation.choose(path, set?.id);
   }
-  async function handleSet(decision?: SetDecision) {
-    if (!set || locked || writing.current || (decision && !writable)) return;
+  async function nextSet() {
+    if (!set || locked || writing.current) return;
     writing.current = true; setBusy(true); setError('');
     const route = window.location.hash;
     try {
       const go = await navigation.findNextSet(set.id);
       if (window.location.hash !== route) return;
-      if (decision?.kind === 'approve') {
-        await api.confirmSet(set.id, decision.category === undefined ? {} : { category: decision.category }, set.revision);
-        const label = decision.category && categoryPath(categories, decision.category);
-        onManageAction({ message: label ? `已將整套「${set.title}」歸入「${label}」` : `已核准整套「${set.title}」`, undoable: true });
-      } else if (decision?.kind === 'dissolve') {
-        await api.deleteSet(set.id, set.revision);
-        onManageAction({ message: `已解散「${set.title}」`, undoable: true });
-      } else if (decision?.kind === 'create') {
-        const { item } = await api.createAssetCategory({ parent: decision.parent, label: decision.label, sets: [set.id] }, set.revision);
-        onManageAction({
-          message: `已建立「${decision.label}」並移入整套「${set.title}」`, undoable: true,
-          rehomeTarget: { id: item.id, label: decision.label, sources: [set.category ?? UNCATEGORIZED] },
-        });
-      }
-      if (window.location.hash === route) { if (go) go(); else setEnd(set.id); }
+      if (go) go(); else setEnd(set.id);
     } catch (reason) { setError(errorMessage(reason)); }
     finally { writing.current = false; setBusy(false); }
   }
-  function keys(event: KeyboardEvent<HTMLDialogElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || isTypingTarget(event.target) || !(event.target instanceof HTMLElement) ||
-        event.target.closest('audio, video, [role="tree"], [role="treeitem"], [role="separator"]')) return;
+  function keys(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || isTypingTarget(event.target) || !(event.target instanceof HTMLElement) ||
+        event.target.closest('audio, video, [role="menu"], [role="tree"], [role="treeitem"], [role="separator"]')) return;
+    const dialog = root.current?.closest('dialog[open]');
+    if (!dialog || (event.target === document.body ? Array.from(document.querySelectorAll('dialog[open]')).at(-1) : event.target.closest('dialog')) !== dialog) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
-      event.preventDefault(); if (!locked && writable && !event.repeat && (!round || notice?.undoable)) onUndo(); return;
+      event.preventDefault(); if (!locked && writable && !event.repeat && (notice?.undoable || !round && !notice?.basket)) onUndo(); return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || roundComplete) return;
     if (event.repeat) {
@@ -140,24 +129,21 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
       event.preventDefault();
       const movement = acrossQueue ? inbox : navigation;
       if (!locked && (direction === -1 ? movement?.previous : movement?.next)) step(direction, acrossQueue);
-    } else if (!locked && key === 'm') {
-      event.preventDefault();
-      if (setDecision) { if (!round && canDecideSet && tree) setMoveSignal(value => value + 1); }
-      else if (inbox?.kind !== 'review' || !round) move();
-    } else if (!locked && key === 'x') {
-      event.preventDefault();
-      if (setDecision) { if (canDecideSet) void handleSet({ kind: 'dissolve' }); }
-      else dismiss();
-    } else if (!locked && key === 'enter' && !event.target.closest('button, a, summary, [role="button"]')) {
+    } else if (!groupActions && !locked && key === 'x') {
+      event.preventDefault(); dismiss();
+    } else if (!groupActions && !locked && key === 'enter' && !event.target.closest('button, a, summary, [role="button"]')) {
       if (showContact) return;
       event.preventDefault();
-      if (setDecision) { if (canDecideSet) void handleSet({ kind: 'approve' }); }
-      else accept();
+      accept();
     }
   }
+  useLayoutEffect(() => {
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
+  });
   const heading = membership?.title ?? (inbox?.kind === 'review' ? '決定是否通過' : inbox?.kind === 'suggestion' ? '核對分類建議' : '素材檔案');
   const receipt = error || notice?.message;
-  return <Dialog title="中央審閱台" open onKeyDown={keys} onClose={() => { if (showContact) closeContact(); else if (!pending && !writing.current) onClose(); }}>
+  return <Dialog title="中央審閱台" open onClose={() => { if (showContact) closeContact(); else if (!pending && !busy && !writing.current) onClose(); }}>
     <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1}>
       <div className="bench-main">
         <header className="bench-tools"><div className="bench-file"><strong title={asset?.path}>{asset?.name ?? '素材預覽'}</strong>
@@ -212,21 +198,29 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
             {proposed && set.reason && <p>{set.reason}</p>}
           </section>}
           {group.resource.state === 'error' && <Failure error={group.resource.error} retry={group.retry} />}
-          <div ref={inspector} />
-          {asset && <details className="bench-location"><summary>檔案位置與下載</summary><code>{asset.path}</code>
-            <a href={src} download={asset.name}><Download size={14} />下載原檔</a></details>}
+          {asset && !roundComplete && <>
+            {membership && <div className="atlas-switch bench-object-scope" role="group" aria-label="操作對象">
+              <button type="button" aria-pressed={!groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: false })}>這張素材</button>
+              <button type="button" aria-pressed={groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: true })}>整個素材組</button></div>}
+            <strong className="bench-object-title">{groupActions ? `${membership!.title}${set && basketCount(set.items) > 0 ? ` · 清理籃 ${number.format(basketCount(set.items))} 件` : ''}` : asset.name}</strong>
+            <ObjectActions key={groupActions ? membership!.id : asset.path} target={groupActions ? { kind: 'set', set: set ?? membership! } : { kind: 'asset', item: asset }}
+              revision={revision} writable={writable} blocked={dirty ? '請先儲存審閱資料。' : locked ? '請等目前的操作完成。' : undefined}
+              shortcuts={!showContact} onNotice={onManageAction} onOpenSet={onOpenSet} onBusy={setBusy}
+              beforeChange={async (kind, dissolves) => {
+                if (groupActions && set && (dissolves || proposed && (kind === 'approve' || kind === 'move'))) {
+                  const next = await navigation.findNextSet(set.id);
+                  return next ?? (dissolves ? onDetach ?? onClose : () => setEnd(set.id));
+                }
+                if (kind === 'remove') return afterMemberRemoval(navigation, dissolves, onDetach, onClose);
+                if (kind === 'move' && inbox?.kind === 'suggestion') return inbox.afterDecision();
+              }} />
+          </>}
+          <div ref={inspector} hidden={groupActions} />
+          {asset && !groupActions && <details className="bench-location"><summary>檔案位置</summary><code>{asset.path}</code></details>}
         </div>
         <footer className="bench-decision">
           <div className="bench-choices" data-complete={inbox?.remaining === 0 || undefined}>
-            {setDecision && <div className="suggestion-actions">
-              <Button className="primary bench-confirm" disabled={!canDecideSet} aria-keyshortcuts="Enter" onClick={event => { if (event.detail < 2) void handleSet({ kind: 'approve' }); }}><Check size={16} />整套核准 <kbd>Enter</kbd></Button>
-              {!round && <TreePicker label="改組類別" placeholder="移到類別…" shortcut="M" nodes={tree?.assets ?? []} maxLeaf={tree?.max_leaf ?? null} value={null}
-                disabled={!canDecideSet || !tree} openSignal={moveSignal} clearable={!!set?.category} clearLabel="不設定組類別"
-                onChange={category => void handleSet({ kind: 'approve', category })}
-                onCreate={meta?.taxonomy_editable ? (label, parent) => void handleSet({ kind: 'create', label, parent }) : undefined} />}
-              <Button className="quiet" disabled={!canDecideSet} aria-keyshortcuts="X" onClick={() => void handleSet({ kind: 'dissolve' })}>解散提案 <kbd>X</kbd></Button>
-            </div>}
-            {!inbox && membership && !setDecision && <Button className="bench-confirm" disabled={!set || locked || end === membership.id} onClick={() => void handleSet()}>
+            {!inbox && membership && !proposed && <Button className="bench-confirm" disabled={!set || locked || end === membership.id} onClick={() => void nextSet()}>
               {end === membership.id ? '已到最後一套' : '下一套'}<ArrowRight size={16} /></Button>}
             <div ref={actionRail} />
             {inbox?.remaining === 0 && <div className="bench-complete"><p role="status"><Check size={16} />{round ? '這一輪審完了' : '這個清單已處理完'}</p>
@@ -236,6 +230,8 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
           <div className="bench-receipt" data-error={!!error || notice?.tone === 'error' || undefined}>
             <span role={error || notice?.tone === 'error' ? 'alert' : 'status'} title={receipt}>{receipt || (dirty ? '請先返回檔案頁儲存草稿' : !writable ? '唯讀：可以瀏覽，不能修改' : '尚未進行任何變更')}</span>
             <Button className="quiet" disabled={locked || !writable || !notice?.undoable} title={`復原（${shortcutLabel('Z')}）`} onClick={onUndo}><Undo2 size={14} />復原</Button>
+            {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? '前往審閱'}<ArrowRight size={13} /></a>}
+            {notice?.basket && <SelectionOutcome outcome={notice.basket} />}
           </div>
           <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {round ? '返回收件匣' : '返回檔案頁'}</span></p>
         </footer>

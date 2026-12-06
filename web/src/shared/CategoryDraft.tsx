@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { TaxNode } from '@contract';
-import { api } from '../../api';
-import { categoryPath, indexCategories } from '../../shared/taxonomy';
-import { TreePicker } from '../../shared/TreePicker';
+import { api } from '../api';
+import { categoryPath, indexCategories } from './taxonomy';
+import { TreePicker } from './TreePicker';
 
 type NewCategory = { label: string; parent: string | null };
 export type ResolveCategory = (revision: string) => Promise<{ category: string | null; revision: string }>;

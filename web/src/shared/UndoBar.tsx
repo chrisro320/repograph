@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, Sparkles, Undo2, X } from 'lucide-react';
 import type { ManageNotice } from './manageNotice';
 import { isUndoShortcut, shortcutLabel } from './shortcuts';
+import { SelectionOutcome } from './SelectionOutcome';
 import './undoBar.css';
 
 const DEFAULT_DURATION_MS = 8000;
@@ -30,7 +31,7 @@ export function UndoBar({
   onDismissRef.current = onDismiss;
 
   useEffect(() => {
-    if (!canUndo) return;
+    if (!canUndo || notice?.basket && !notice.undoable) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isUndoShortcut(event)) return;
       event.preventDefault();
@@ -38,10 +39,10 @@ export function UndoBar({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [canUndo]);
+  }, [canUndo, notice]);
 
   useEffect(() => {
-    if (!notice || paused || undoing) return;
+    if (!notice || notice.basket || paused || undoing) return;
     const ms = notice.durationMs ?? DEFAULT_DURATION_MS;
     const timer = window.setTimeout(() => onDismissRef.current(), ms);
     return () => window.clearTimeout(timer);
@@ -100,6 +101,7 @@ export function UndoBar({
           <X size={15} aria-hidden="true" />
         </button>
       </div>
+      {notice.basket && <SelectionOutcome outcome={notice.basket} />}
     </div>
   );
 }

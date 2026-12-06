@@ -11,41 +11,38 @@ test('each stamp only writes status, even when notes and tags are dirty', () => 
     assert.deepEqual(reviewPatch(action, base, draft), { status: action });
   }
   assert.deepEqual(reviewPatch('fields', base, draft), { tags: ['背景'], review_note: '保留草稿' });
-  assert.deepEqual(reviewPatch('basket', base, draft), { cleanup: 'to_clean' });
 });
 
-test('category decisions and other review edits never submit each other', () => {
+test('review notes and stamps never submit a category change', () => {
   const draft = { ...base, category: 'building', review_note: '保留草稿' };
-  assert.deepEqual(reviewPatch('category', base, draft), { category: 'building' });
   assert.deepEqual(reviewPatch('fields', base, draft), { review_note: '保留草稿' });
-  assert.deepEqual(reviewPatch('category', draft, base), { category: null });
-  assert.deepEqual(reviewPatch('category', base, base), {});
+  assert.deepEqual(reviewPatch('approved', base, draft), { status: 'approved' });
 });
 
 test('more stays collapsed for untouched material but opens for other recorded review work', () => {
   assert.equal(hasReviewDetails('unreviewed', base), false);
-  assert.equal(hasReviewDetails('unreviewed', { ...base, category: 'building', fields: { keep: false, owner: '' } }), false);
+  assert.equal(hasReviewDetails('unreviewed', { ...base, cleanup: 'to_clean', fields: { keep: false, owner: '' } }), false);
   for (const status of ['planned', 'in_review', 'rejected', 'approved', 'archived', 'draft'] as const) {
     assert.equal(hasReviewDetails(status, base), true);
   }
-  for (const patch of [{ review_note: '等候校修' }, { tags: ['城鎮'] }, { cleanup: 'to_clean' as const },
+  for (const patch of [{ review_note: '等候校修' }, { tags: ['城鎮'] },
     { cleanup: 'to_archive' as const }, { fields: { keep: true } }, { fields: { owner: '美術' } }, { provenance: emptyProvenance }]) {
     assert.equal(hasReviewDetails('unreviewed', { ...base, ...patch }), true);
   }
 });
 
 test('rebasing retains the latest unrelated fields, never PATCHing them back', () => {
-  const mine = { ...base, review_note: '校修', category: '介面' };
+  const mine = { ...base, review_note: '校修', provenance: emptyProvenance };
   const latest = { ...base, cleanup: 'to_clean' as const, tags: ['icon', 'A, B'] };
   const result = reconcile(base, mine, latest);
   assert.deepEqual(result.conflicts, []);
-  assert.deepEqual(result.draft, { ...latest, review_note: '校修', category: '介面' });
-  assert.deepEqual(changes(latest, result.draft), { review_note: '校修', category: '介面' });
+  assert.deepEqual(result.draft, { ...latest, review_note: '校修', provenance: emptyProvenance });
+  assert.deepEqual(changes(latest, result.draft), { review_note: '校修', provenance: emptyProvenance });
 });
 
 test('overlapping edits require a choice; equivalent changes do not', () => {
-  const mine = { ...base, review_note: '保留', category: '新', tags: ['甲'] };
-  const latest = { ...base, review_note: '重製', category: '新', tags: ['乙'] };
+  const mine = { ...base, review_note: '保留', cleanup: 'to_archive' as const, tags: ['甲'] };
+  const latest = { ...base, review_note: '重製', cleanup: 'to_archive' as const, tags: ['乙'] };
   const { conflicts, draft } = reconcile(base, mine, latest);
   assert.deepEqual(conflicts, ['review_note', 'tags']);
   assert.deepEqual(draft, mine);

@@ -9,8 +9,8 @@ import { api as http } from '../src/api/fetch';
 const items: AssetItem[] = Array.from({ length: 623 }, (_, i) => {
   const size = 623 - i, path = `草稿/第 ${size} 張.png`;
   return { path, name: path, kind: 'image', ext: 'png', size, mtime: '2026-12-03T12:00:00Z', zone: 'art',
-    width: 1, height: 1, status: 'unreviewed', category: null, tags: [], cleanup: null, inbound: 0,
-    dup_group: null, has_provenance: false, protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null, set: null };
+    width: 1, height: 1, status: 'unreviewed', content_changed: false, category: null, tags: [], cleanup: i === 502 ? 'to_clean' : null, inbound: 0,
+    dup_group: null, has_provenance: false, protect: i === 505 ? ['used'] : [], category_unknown: false, category_source: null, fields: {}, suggestion: null, unit: null, set: null };
 });
 const query: AssetQuery = { kind: ['image'], zone: ['art', 'archive'], q: '草稿', ref: ['orphan'],
   include_noise: false, sort: '-size', limit: 120, offset: 120 };
@@ -27,8 +27,8 @@ test('select all starts at zero, preserves every filter and server order, reques
     asset: async () => assert.fail('not one detail request per checked path'),
     patchAssets: async () => assert.fail('enumeration does not write'),
   });
-  const selected = await state.api.collectAssetPaths(query, new AbortController().signal);
-  assert.deepEqual(selected, items.map(item => item.path));
+  const selected = await state.api.collectAssetSelection(query, new AbortController().signal);
+  assert.deepEqual(selected, items.map(({ path, cleanup, protect, category }) => ({ path, cleanup, protect, category })));
   assert.deepEqual(calls, ['revision', { ...query, limit: 500, offset: 0 }, { ...query, limit: 500, offset: 500 }, 'revision']);
   assert.equal(query.offset, 120); assert.equal(query.limit, 120);
 });

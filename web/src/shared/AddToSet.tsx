@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from 'react';
-import { errorMessage, useRead } from '../../api/hooks';
-import { Button, Dialog, Empty, Loading } from '../../design/ui';
-import { number } from '../../shared/format';
-import { Failure } from '../../shared/ui';
+import { errorMessage, useRead } from '../api/hooks';
+import { Button, Dialog, Empty, Loading } from '../design/ui';
+import { number } from './format';
+import { Failure } from './ui';
 
 export function AddToSet({ count, writable, onClose, onAdd }: {
   count: number; writable: boolean; onClose: () => void; onAdd: (id: string) => Promise<void>;
