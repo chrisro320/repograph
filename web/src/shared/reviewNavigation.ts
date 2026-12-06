@@ -1,11 +1,19 @@
 import type { AssetItem, AssetMeta } from '@contract';
 import type { ManageNotice } from './manageNotice';
 
+export interface ReviewRoundProgress {
+  total: number;
+  nextLabel: string | null;
+  starting: boolean;
+  startNext: () => void;
+}
+
 export interface ReviewQueue {
   kind: 'suggestion' | 'set' | 'review';
   label: string;
   position: number | null;
   remaining: number;
+  round?: ReviewRoundProgress;
   previous: boolean;
   next: boolean;
   find: (direction: -1 | 1) => Promise<(() => void) | null>;

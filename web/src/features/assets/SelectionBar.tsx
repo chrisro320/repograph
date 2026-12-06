@@ -2,11 +2,21 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, FolderPlus, Layers3, Lock, ShoppingBasket, X } from 'lucide-react';
 import type { BulkAssetResult, ReviewField } from '@contract';
+import { useRead } from '../../api/hooks';
 import { ArrowLink } from '../../design/ui';
 import { href } from '../../routes';
+import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import { number } from '../../shared/format';
 import { protectionText } from '../../shared/protection';
 import type { SelectionState } from './gallerySelection';
+
+function SelectedComparison({ paths }: { paths: ReadonlySet<string> }) {
+  const [left, right] = paths;
+  const first = useRead('asset', [left]).resource;
+  const second = useRead('asset', [right]).resource;
+  if (first.state !== 'ready' || second.state !== 'ready' || first.data.kind !== 'image' || second.data.kind !== 'image') return null;
+  return <ComparisonTrigger key={`${left}\n${right}`} items={[assetComparisonImage(first.data), assetComparisonImage(second.data)]} />;
+}
 
 export function SelectionBar({ state, readonlyReason, revalidating = false, hasMedia, collect, clear, submit, dismiss, reviewFields, create, join, move }: {
   state: SelectionState; readonlyReason: string | null; revalidating?: boolean; hasMedia: boolean; reviewFields: ReviewField[];
@@ -18,6 +28,7 @@ export function SelectionBar({ state, readonlyReason, revalidating = false, hasM
   return <>
     {draft && <section className="selection-bar gallery-selection-bar" id="gallery-selection" aria-label="批次選取素材">
       <div className="selection-actions"><strong role="status">{draft.paths.size ? `已選 ${number.format(draft.paths.size)} 件` : '勾選要整理的素材'}</strong>
+        {draft.paths.size === 2 && <SelectedComparison paths={draft.paths} />}
         <div className="selection-move-picker" data-selection="move">{move}</div>
         <button type="button" className="button quiet" data-selection="all" onClick={collect} disabled={working !== null || !hasMedia}>
           {working === 'collect' ? '正在選取…' : '全選結果'}</button>

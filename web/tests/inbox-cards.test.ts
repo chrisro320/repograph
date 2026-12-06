@@ -4,6 +4,8 @@ import type { AssetItem, CoverageCounts, DocSummary, SetSummary, Taxonomy } from
 import { api as http } from '../src/api/fetch';
 import { captionHeight, columnCount, plateHeight } from '../src/features/assets/galleryLayout';
 import { assetRow, decide, docRow } from '../src/features/assets/inboxItems';
+import { pendingRoundEntry } from '../src/features/assets/inboxRound';
+import type { ReviewRound } from '../src/features/assets/inboxRound';
 import { inboxCounts } from '../src/shared/inboxCounts';
 
 const count: CoverageCounts = { total: 51, none: 20, suggested_sets: 2, suggested: 19, needs_vision: 7, agent: 0, human: 10, rule: 21, set: 0 };
@@ -53,4 +55,13 @@ test('three densities use increasing cell sizes; masonry follows each original a
   assert.equal(plateHeight(202, 1.65, 'grid', 1000), plateHeight(202, 1.65, 'grid', 1500));
   assert.equal(plateHeight(202, 1.65, 'masonry', 1500), 300 + captionHeight + 2);
   assert.equal(plateHeight(202, 1.65, 'masonry', 0), plateHeight(202, 1.65, 'grid'));
+});
+
+test('a review round skips finished entries and returns to an earlier unfinished entry at the end', () => {
+  const entries = ['draft.png', 'pose.png', 'cover.png', 'detail.png'].map(path => ({ path, id: path, kind: 'suggestion' as const }));
+  const round: ReviewRound = { scope: 'assets|character', kind: 'suggestion', entries, completed: new Set(['pose.png']) };
+  assert.equal(pendingRoundEntry(round, 'draft.png', 1)?.path, 'cover.png');
+  assert.equal(pendingRoundEntry(round, 'detail.png', 1), null);
+  assert.equal(pendingRoundEntry(round, 'detail.png', 1, true)?.path, 'draft.png');
+  assert.equal(pendingRoundEntry({ ...round, completed: new Set(['draft.png', 'pose.png', 'cover.png']) }, 'detail.png', 1, true), null);
 });

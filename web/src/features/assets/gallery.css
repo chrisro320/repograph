@@ -1,3 +1,5 @@
+@import '../../shared/imageComparison.css';
+
 :where(.gallery-feature) .gallery-workspace { min-inline-size: 0; }
 .gallery-feature .asset-aside { position: fixed; z-index: 8; inset: var(--header-height) 0 0 auto; inline-size: min(100%, var(--drawer-user, clamp(350px, 27vw, 484px))); background: var(--panel); box-shadow: -8px 10px 38px var(--shadow); overflow: clip; animation: dossier-enter var(--motion-smooth); }
 .gallery-feature .asset-aside:has(> .set-drawer) { inline-size: min(100%, var(--drawer-user, clamp(410px, 34vw, 565px))); }

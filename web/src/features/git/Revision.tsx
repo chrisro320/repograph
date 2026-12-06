@@ -32,7 +32,7 @@ function Comparison({ route, path, file }: { route: GitLocation; path: string; f
     <div className="git-comparison-file"><code data-git="path">{path}</code>{file && <span className={`git-status status-${file.status}`}>{changeLabel[file.status]}</span>}</div>
     {file?.old_path && <p className="git-old-path">原路徑 <code>{file.old_path}</code></p>}
     {!file && <p className="git-notes">這個路徑不在目前的變更清單中。</p>}
-    {resource.state === 'ready' ? resource.data.binary ? <BinaryDiff diff={resource.data} route={route} /> : <TextDiff diff={resource.data} route={route} />
+    {resource.state === 'ready' ? resource.data.binary ? <BinaryDiff diff={resource.data} /> : <TextDiff diff={resource.data} route={route} />
       : <Pending resource={resource} retry={retry} label="讀取檔案差異…" missing="找不到這個版本的檔案差異。請從變更清單選擇其他檔案，或重新讀取。" />}
   </>;
 }

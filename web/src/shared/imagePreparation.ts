@@ -10,6 +10,10 @@ export function imageState(src: string) {
   return result === undefined ? 'pending' : result === null ? 'failed' : 'ready';
 }
 
+export function preparedImage(src: string): Result | undefined {
+  return retained.get(src);
+}
+
 export function watchImage(src: string, listener: () => void) {
   let subscribed = listeners.get(src);
   if (!subscribed) listeners.set(src, subscribed = new Set());

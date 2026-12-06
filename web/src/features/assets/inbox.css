@@ -49,6 +49,16 @@
 .inbox-receipt .manage-undo-bar { position: static; inset: auto; transform: none; max-inline-size: none; min-block-size: 46px; padding-block: 4px; box-shadow: inset 3px 0 var(--accent); animation: none; }
 .inbox-receipt .manage-undo-bar.is-error { box-shadow: inset 3px 0 var(--pending); }
 .inbox-receipt .manage-undo-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.dialog:has(.inbox-doc-round) { inline-size: min(900px, 94vw); block-size: 88dvh; max-block-size: none; overflow: hidden; }
+.dialog:has(.inbox-doc-round) > .dialog-inner { display: grid; grid-template-rows: auto minmax(0, 1fr); block-size: 100%; }
+.inbox-doc-round { min-block-size: 0; overflow: clip; }
+.inbox-doc-round > .inbox-doc { position: static; display: flex; block-size: 100%; min-block-size: 0; }
+.inbox-doc-round .panel-content { flex: 1; padding: 0; }
+.inbox-doc-round .panel-heading > .icon-button { display: none; }
+.inbox-doc-progress { display: flex; align-items: center; gap: var(--space-2); margin-block-start: var(--space-2); color: var(--muted); font-size: var(--sm); }
+.inbox-doc-progress span { margin-inline-end: auto; }
+.inbox-doc-progress button { min-block-size: 29px; padding: 3px 6px; }
+.inbox-doc-actions strong { display: flex; align-items: center; gap: var(--space-2); color: var(--ok); font-size: var(--sm); }
 .inbox-doc .panel-content { display: flex; min-height: 0; overflow: hidden; }
 .inbox-doc-layout { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .inbox-doc-suggestion { flex: none; display: grid; gap: var(--space-2); margin-block: var(--space-3); padding: var(--space-3); background: var(--wash); border-radius: var(--radius); max-block-size: 28dvh; overflow: auto; scrollbar-gutter: stable; }

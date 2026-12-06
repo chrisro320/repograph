@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType } from 'react';
-import { BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode } from '@contract';
 import { api, loadRead } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
-import { Button, Empty, Loading, PageHeading } from '../../design/ui';
+import { Button, Dialog, Empty, Loading, PageHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { number, statuses } from '../../shared/format';
-import { useInboxCounts } from '../../shared/inboxCounts';
+import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { FileReviewProps, ReviewNavigation, ReviewQueue } from '../../shared/reviewNavigation';
 import { categoryMatches, categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
@@ -18,6 +18,8 @@ import type { Decision, InboxRow, Queue } from './inboxItems';
 import { InboxDocPanel } from './InboxDocPanel';
 import { prepareInboxItem } from './inboxItemPreparation';
 import { useListMotion, usePresence } from './inboxMotion';
+import { pendingRoundEntry, roundNames } from './inboxRound';
+import type { ReviewRound, RoundEntry, RoundKind } from './inboxRound';
 import { SetDrawer } from './SetDrawer';
 import { SetThumb } from '../../shared/SetThumb';
 import { applySuggestionBatch, splitSuggestionBatch } from './suggestionBatch';
@@ -42,6 +44,16 @@ const splitLayout = () => window.matchMedia(inboxSplitQuery).matches;
 function prepareRow(row: InboxRow, queue: Queue, members: boolean, repoRoot: string, signal: AbortSignal) {
   return prepareInboxItem(queue, row.kind === 'set' ? { set: row.id } : { path: row.id }, members, repoRoot, signal);
 }
+
+function prepareRoundEntry(entry: RoundEntry, queue: Queue, repoRoot: string, signal: AbortSignal) {
+  return prepareInboxItem(queue, { path: entry.path, expanded: true }, true, repoRoot, signal);
+}
+
+function roundAddress(entry: RoundEntry, queue: Queue, category: string): Changes {
+  return { queue, category, path: entry.path, set: entry.kind === 'set' ? entry.id : null, preview: queue === 'docs' ? null : '1', round: entry.kind };
+}
+
+const queueLabel = (queue: Queue, kind: RoundKind) => queue === 'docs' ? '核對文件建議' : roundNames[kind];
 
 export default function Inbox({ params, meta, review: ReviewDrawer }: { params: URLSearchParams; meta: Meta; review: ComponentType<FileReviewProps> }) {
   const { counts, taxonomy, review } = useInboxCounts();
@@ -70,6 +82,8 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const [notice, setNotice] = useState<ManageNotice | null>(null);
   const undoingRef = useRef(false);
   const [undoing, setUndoing] = useState(false);
+  const [session, setSession] = useState<{ current: ReviewRound; previous?: ReviewRound } | null>(null);
+  const [kindChoice, setKindChoice] = useState<RoundKind>('set');
   const writable = meta.catalog_writable && !meta.read_only;
   const disabled = !writable || !revision || busy;
 
@@ -93,6 +107,28 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const next = current < 0 ? rows.length > 0 : current + 1 < rows.length || page < last;
   const route = href('inbox', params);
   const changingRoute = window.location.hash !== route;
+  const roundKind = params.get('round');
+  const activeRound = session?.current.scope === scope && session.current.kind === roundKind ? session.current
+    : session?.previous?.scope === scope && session.previous.kind === roundKind ? session.previous : null;
+  const roundPending = activeRound && pendingRoundEntry(activeRound, openId, 1, true);
+  const groupCount = useMemo(() => {
+    let count = 0;
+    if (queue === 'assets') for (const set of sets.values()) {
+      if (!category || (category === UNCATEGORIZED ? !set.category : !!set.category && categoryMatches(set.category, category))) count++;
+    }
+    return count;
+  }, [queue, sets, category]);
+  const otherKind = activeRound?.kind === 'set' && count > groupCount ? 'suggestion' :
+    activeRound?.kind === 'suggestion' && groupCount > 0 ? 'set' : null;
+  const laterQueue = category && !!counts?.[queue] ? queue : (['assets', 'docs', 'review'] as const)
+    .find(candidate => candidate !== queue && !!counts?.[candidate]);
+
+  useEffect(() => {
+    if (!roundPending) return;
+    const controller = new AbortController();
+    void prepareRoundEntry(roundPending, queue, meta.repo_root, controller.signal);
+    return () => controller.abort();
+  }, [roundPending, queue, meta.repo_root]);
 
   useEffect(() => {
     if (ready && page > last && !openId) window.location.replace(url(queue, category, last));
@@ -111,6 +147,44 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     if (next === route) return;
     if (replace) window.location.replace(next); else window.location.hash = next;
   }
+  async function startRound(target: Queue, targetCategory: string, preferred?: RoundKind) {
+    await run(async token => {
+      const signal = new AbortController().signal;
+      const entries: RoundEntry[] = [];
+      if (target === 'docs') {
+        const all = await loadRead('docs', []);
+        for (const doc of all.docs) {
+          if (doc.suggestion && (!targetCategory || categoryMatches(doc.suggestion.category, targetCategory))) {
+            entries.push({ id: doc.path, path: doc.path, kind: 'suggestion' });
+          }
+        }
+      } else if (target === 'review') {
+        const paths = await api.collectAssetPaths(reviewQuery, signal);
+        for (const path of paths) entries.push({ id: path, path, kind: 'review' });
+      } else {
+        const all = await api.collectAssetSuggestions({ ...suggestions, suggestion: targetCategory || undefined }, signal);
+        if (all.revision !== token) throw new Error('收件匣已更新，請再試一次。');
+        for (const item of all.items) {
+          if (item.set?.state === 'proposed') entries.push({ id: item.set.id, path: item.path, kind: 'set' });
+          else if (!item.set && item.suggestion) entries.push({ id: item.path, path: item.path, kind: 'suggestion' });
+        }
+      }
+      const kind = preferred ?? entries[0]?.kind;
+      const selected = entries.filter(item => item.kind === kind);
+      if (!kind || !selected.length) return { message: '這一輪已沒有待辦。', undoable: false };
+      await prepareRoundEntry(selected[0], target, meta.repo_root, signal);
+      if (window.location.hash !== route) return null;
+      setSession({ current: { scope: `${target}|${targetCategory}`, kind, entries: selected, completed: new Set() }, previous: activeRound ?? undefined });
+      navigate({ ...roundAddress(selected[0], target, targetCategory), page: target === queue && targetCategory === category ? params.get('page') : null });
+      return null;
+    });
+  }
+
+  function updateRound(round: ReviewRound, completed: ReadonlySet<string>) {
+    const updated = { ...round, completed };
+    setSession(session => session?.current === round ? { ...session, current: updated }
+      : session?.previous === round ? { ...session, previous: updated } : session);
+  }
   async function loadPage(index: number) {
     const offset = index * pageSize;
     if (queue === 'docs') return pendingDocs.slice(offset, offset + pageSize)
@@ -123,6 +197,12 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     return () => navigate({ ...opened(row, expand), page: index ? String(index) : null }, true);
   }
   async function neighbour(direction: -1 | 1) {
+    if (activeRound) {
+      const row = pendingRoundEntry(activeRound, openId, direction);
+      if (!row) return null;
+      await prepareRoundEntry(row, queue, meta.repo_root, new AbortController().signal);
+      return () => navigate(roundAddress(row, queue, category), true);
+    }
     const index = current < 0 ? remembered + (direction === -1 ? -1 : 0) : current + direction;
     const row = rows[index];
     if (row) return visit(row, page);
@@ -133,6 +213,14 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     return target ? visit(target, targetPage) : null;
   }
   async function afterDecision() {
+    if (activeRound) {
+      if (roundPending) await prepareRoundEntry(roundPending, queue, meta.repo_root, new AbortController().signal);
+      return () => {
+        if (window.location.hash !== route) return;
+        updateRound(activeRound, new Set(activeRound.completed).add(openId));
+        if (roundPending) navigate(roundAddress(roundPending, queue, category), true);
+      };
+    }
     if (current < 0) return null;
     if (rows[current + 1]) return visit(rows[current + 1], page);
     if (page < last) {
@@ -143,6 +231,10 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   }
   function close() {
     const pageParam = page > last ? last ? String(last) : null : params.get('page');
+    if (activeRound) {
+      navigate({ round: null, set: null, path: null, preview: null, page: pageParam });
+      return;
+    }
     navigate(inSet && sets.has(openSet) ? { path: null, preview: null } : { set: null, path: null, preview: null, page: pageParam });
   }
 
@@ -190,6 +282,15 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     setUndoing(true);
     try {
       await api.undo();
+      if (activeRound?.completed.size) {
+        const completed = [...activeRound.completed];
+        const id = completed.pop();
+        const row = activeRound.entries.find(entry => entry.id === id);
+        if (row && window.location.hash === route) {
+          updateRound(activeRound, new Set(completed));
+          navigate(roundAddress(row, queue, category), true);
+        }
+      }
       setNotice({ message: '已復原上一步', undoable: false, durationMs: 4000 });
     } catch (reason) {
       setNotice({ message: errorMessage(reason), undoable: false, tone: 'error', durationMs: 5000 });
@@ -206,10 +307,23 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   }
   const inbox: ReviewQueue = {
     kind: queue === 'review' ? 'review' : openSet ? 'set' : 'suggestion',
-    label: queues[queue], position, remaining: count, previous, next, find: neighbour, afterDecision,
+    label: activeRound ? queueLabel(queue, activeRound.kind) : queues[queue],
+    position: activeRound ? activeRound.entries.findIndex(item => item.id === openId) + 1 : position,
+    remaining: activeRound ? activeRound.entries.length - activeRound.completed.size : count,
+    previous: activeRound ? !!pendingRoundEntry(activeRound, openId, -1) : previous,
+    next: activeRound ? !!pendingRoundEntry(activeRound, openId, 1) : next,
+    find: neighbour, afterDecision,
+    round: activeRound ? {
+      total: activeRound.entries.length,
+      nextLabel: otherKind ? `接著${queueLabel(queue, otherKind)}` :
+        laterQueue ? laterQueue === queue ? `審閱其他${queues[queue]}` : `接著審閱${queues[laterQueue]}` : null,
+      starting: busy,
+      startNext: () => { if (otherKind) void startRound(queue, category, otherKind); else if (laterQueue) void startRound(laterQueue, ''); },
+    } : undefined,
   };
   const adjacentFiles = rows.slice(Math.max(0, current - 2), Math.max(0, current + 3))
-    .flatMap(row => row.kind !== 'set' && row.media ? [row.media] : []);
+    .flatMap(row => row.kind !== 'set' && row.media && (!activeRound ||
+      (!activeRound.completed.has(row.id) && activeRound.entries.some(entry => entry.id === row.id))) ? [row.media] : []);
 
   const navigation: ReviewNavigation = inSet ? {
     previous: memberIndex > 0, next: memberIndex >= 0 && memberIndex + 1 < sequence.length, neighbours: [], inSet: true, suggestionQueue: false, inbox,
@@ -221,7 +335,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     choose: (path, id) => navigate({ path, set: id ?? openSet }, true),
     retry: members.retry,
   } : {
-    previous, next, neighbours: adjacentFiles, inSet: false, suggestionQueue: queue === 'assets', inbox,
+    previous: inbox.previous, next: inbox.next, neighbours: adjacentFiles, inSet: false, suggestionQueue: queue === 'assets', inbox,
     find: neighbour,
     findNextSet: afterDecision,
     choose: (path, id) => navigate({ path, set: id ?? null, preview: '1' }, true),
@@ -229,10 +343,14 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   };
   const undoBar = <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={undoing}
     onUndo={() => void undo()} onDismiss={() => setNotice(null)} />;
-  const drawer = queue === 'docs' ? openPath && <InboxDocPanel key={openPath} path={openPath} categories={categories} disabled={disabled || undoing || changingRoute}
-      onDecide={action => { const row = rows[current]; if (row) void process(row, action); }} onClose={close} receipt={undoBar} />
+  const docPanel = openPath && queue === 'docs' ? <InboxDocPanel path={openPath} categories={categories} disabled={disabled || undoing || changingRoute}
+    onDecide={action => { if (activeRound) void process({ id: openPath, kind: 'suggestion', title: openPath.split('/').at(-1) ?? openPath }, action);
+      else { const row = rows[current]; if (row) void process(row, action); } }} onClose={close} receipt={undoBar}
+    round={activeRound ? inbox : undefined} onUndo={notice?.undoable ? () => void undo() : undefined} /> : null;
+  const drawer = queue === 'docs' ? activeRound && docPanel ? <Dialog title="文件審閱" open onClose={close}><div className="inbox-doc-round">{docPanel}</div></Dialog> : docPanel
     : openPath ? <ReviewDrawer path={openPath} writable={writable} expanded={expanded} setPage={false} onClose={close}
       onExpand={open => {
+        if (!open && activeRound) { close(); return; }
         if (!open && (count === 0 || (inSet && !sets.has(openSet)))) { close(); return; }
         navigate({ path: openPath, set: openSet || null, preview: open ? '1' : null }, true);
       }} onOpenSet={id => navigate({ set: id, path: null, preview: null })}
@@ -296,6 +414,15 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
         <option value="">全部類別</option>{scopes.map(node => <option key={node.id} value={node.id}>{categoryPath(categories, node.id)}（{node.suggested}）</option>)}
         {category && category !== UNCATEGORIZED && !scopes.some(node => node.id === category) && <option value={category}>{categoryPath(categories, category)}</option>}
         <option value={UNCATEGORIZED}>未提出類別變更</option></select></label>}
+        {ready && count > 0 && <>
+          {queue === 'assets' && groupCount > 0 && groupCount < count && <label className="inbox-scope">這一輪
+            <select value={kindChoice} onChange={event => setKindChoice(event.currentTarget.value === 'set' ? 'set' : 'suggestion')}>
+              <option value="set">確認素材組</option><option value="suggestion">核對分類建議</option>
+            </select></label>}
+          <Button className="primary" disabled={disabled || undoing || changingRoute} onClick={() => void startRound(queue, category,
+            queue === 'assets' ? groupCount >= count ? 'set' : groupCount > 0 ? kindChoice : 'suggestion' : undefined)}>
+            開始審閱這批<ArrowRight size={15} /></Button>
+        </>}
         {queue === 'assets' && !!snapshot?.counts.assets.none && <a href={href('assets', { category: UNCATEGORIZED })}>整理未分類素材</a>}
         {queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
           <a href={href('docs', { shelf: 'uncategorized' })}>整理未分類文件</a>}

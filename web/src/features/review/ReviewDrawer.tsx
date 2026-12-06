@@ -277,8 +277,9 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     <Button className="quiet" disabled={locked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">退修 <kbd>X</kbd></Button>
   </div>;
   const inspector = expanded && rail && createPortal(<>
-    {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={15} /></summary>{classification}{asset && <AssetTags item={asset} />}</details>
-      : <>{classification}{asset && <AssetTags item={asset} />}</>}
+    {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={15} /></summary>{!inbox.round && classification}{asset && <AssetTags item={asset} />}
+        {inbox.round && asset && <p>{categoryPath(indexCategories(categories), asset.category)}</p>}</details>
+      : <>{(!inbox?.round || !reviewQueue) && classification}{asset && <AssetTags item={asset} />}</>}
     {feedback}
     {actionRail && reviewDecisions && createPortal(reviewDecisions, actionRail)}
     {(transitionError || stepError) && <p className="review-step-error" role="alert">無法載入相鄰素材：{transitionError || stepError}

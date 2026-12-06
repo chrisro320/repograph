@@ -7,6 +7,7 @@ import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui';
 import { memberCaptions, membersByRole, roleLabels } from '../../shared/assetSets';
 import { bytes, kinds, number } from '../../shared/format';
+import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import { MediaPreview } from '../../shared/previews';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { SetIdentity } from '../../shared/SetIdentity';
@@ -54,6 +55,7 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
   const tree = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const categories = useMemo(() => indexCategories(tree?.assets ?? []), [tree]);
   const members = set?.items ?? (membership || !navigation.neighbours.length ? asset ? [asset] : [] : navigation.neighbours);
+  const comparison = useMemo(() => set?.items.filter(item => item.kind === 'image').map(assetComparisonImage) ?? [], [set]);
   const captions = useMemo(() => memberCaptions(members), [members]);
   const roles = useMemo(() => set ? membersByRole(set.items) : [], [set]);
   const ix = members.findIndex(item => item.path === asset?.path);
@@ -63,6 +65,11 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
   const actual = zoom && originalSize;
   const src = asset && fileUrl(asset.path, asset.mtime);
   const decisionId = membership?.id ?? asset?.path;
+  const round = inbox?.round;
+  const roundComplete = !!round && inbox.remaining === 0;
+  const currentImage = comparison.find(image => image.id === asset?.path);
+  const compareFirst = currentImage ?? comparison[0];
+  const compareSecond = comparison.find(image => image.id !== compareFirst?.id);
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {
@@ -120,9 +127,9 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
         event.target.closest('audio, video, [role="tree"], [role="treeitem"], [role="separator"]')) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
-      event.preventDefault(); if (!locked && writable && !event.repeat) onUndo(); return;
+      event.preventDefault(); if (!locked && writable && !event.repeat && (!round || notice?.undoable)) onUndo(); return;
     }
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || roundComplete) return;
     if (event.repeat) {
       if (key === 'enter' || key === ' ') event.preventDefault();
       return;
@@ -135,8 +142,8 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
       if (!locked && (direction === -1 ? movement?.previous : movement?.next)) step(direction, acrossQueue);
     } else if (!locked && key === 'm') {
       event.preventDefault();
-      if (setDecision) { if (canDecideSet && tree) setMoveSignal(value => value + 1); }
-      else move();
+      if (setDecision) { if (!round && canDecideSet && tree) setMoveSignal(value => value + 1); }
+      else if (inbox?.kind !== 'review' || !round) move();
     } else if (!locked && key === 'x') {
       event.preventDefault();
       if (setDecision) { if (canDecideSet) void handleSet({ kind: 'dissolve' }); }
@@ -182,7 +189,8 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
         <footer className="bench-film"><div className="bench-film-label"><Film size={15} /><strong>{membership ? '組內素材' : inbox ? '相鄰待辦' : '相鄰素材'}</strong>
           <small>{membership && ix >= 0 ? `${ix + 1} / ${set ? members.length : membership.size} · ← → 切換` : '← → 切換'}</small>
           {membership && <button type="button" ref={gridButton} className="button quiet bench-index-button" aria-expanded={showContact} disabled={!set || locked}
-            onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? '返回單張' : `總覽 ${number.format(membership.size)} 件`}</button>}</div>
+            onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? '返回單張' : `總覽 ${number.format(membership.size)} 件`}</button>}
+          {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
           <div ref={film} className="bench-frames" aria-label={membership ? '組內素材縮圖' : '相鄰素材縮圖'}>{members.map(item => <button type="button" key={item.path}
             ref={item.path === asset?.path ? activeThumb : undefined} aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
             aria-label={`檢視 ${item.name}`} title={item.name} onClick={() => choose(item.path)}>
@@ -193,7 +201,7 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
         <ResizeHandle edge="start" property="--bench-rail" storageKey="repograph.bench-rail-width" min={260} max={590} reserve={460} label="調整審閱資訊欄寬度" />
         <header className="bench-title"><span className="kicker">{inbox?.label ?? '中央審閱台'}</span><h2 title={heading}>{heading}</h2></header>
         {inbox && <div className="bench-queue">
-          <p>{inbox.position !== null && <strong>第 {number.format(inbox.position)} 筆</strong>}<span>剩 {number.format(inbox.remaining)} 筆待處理</span></p>
+          <p>{inbox.position !== null && <strong>第 {number.format(inbox.position)}{round ? `／${number.format(round.total)}` : ' 筆'}</strong>}<span>剩 {number.format(inbox.remaining)} 筆待處理</span></p>
           <div><button type="button" className="button quiet" title="上一筆待辦（↑）" aria-label="上一筆待辦" aria-keyshortcuts="ArrowUp" disabled={locked || !inbox.previous} onClick={() => step(-1, true)}><ChevronLeft size={15} /></button>
             <button type="button" className="button quiet" title="下一筆待辦（↓）" aria-label="下一筆待辦" aria-keyshortcuts="ArrowDown" disabled={locked || !inbox.next} onClick={() => step(1, true)}><ChevronRight size={15} /></button></div>
         </div>}
@@ -212,22 +220,24 @@ export function ReviewWorkbench({ asset, original, originalSize, fallback, trans
           <div className="bench-choices" data-complete={inbox?.remaining === 0 || undefined}>
             {setDecision && <div className="suggestion-actions">
               <Button className="primary bench-confirm" disabled={!canDecideSet} aria-keyshortcuts="Enter" onClick={event => { if (event.detail < 2) void handleSet({ kind: 'approve' }); }}><Check size={16} />整套核准 <kbd>Enter</kbd></Button>
-              <TreePicker label="改組類別" placeholder="移到類別…" shortcut="M" nodes={tree?.assets ?? []} maxLeaf={tree?.max_leaf ?? null} value={null}
+              {!round && <TreePicker label="改組類別" placeholder="移到類別…" shortcut="M" nodes={tree?.assets ?? []} maxLeaf={tree?.max_leaf ?? null} value={null}
                 disabled={!canDecideSet || !tree} openSignal={moveSignal} clearable={!!set?.category} clearLabel="不設定組類別"
                 onChange={category => void handleSet({ kind: 'approve', category })}
-                onCreate={meta?.taxonomy_editable ? (label, parent) => void handleSet({ kind: 'create', label, parent }) : undefined} />
+                onCreate={meta?.taxonomy_editable ? (label, parent) => void handleSet({ kind: 'create', label, parent }) : undefined} />}
               <Button className="quiet" disabled={!canDecideSet} aria-keyshortcuts="X" onClick={() => void handleSet({ kind: 'dissolve' })}>解散提案 <kbd>X</kbd></Button>
             </div>}
             {!inbox && membership && !setDecision && <Button className="bench-confirm" disabled={!set || locked || end === membership.id} onClick={() => void handleSet()}>
               {end === membership.id ? '已到最後一套' : '下一套'}<ArrowRight size={16} /></Button>}
             <div ref={actionRail} />
-            {inbox?.remaining === 0 && <p className="bench-complete"><Check size={16} /> 這個清單已處理完</p>}
+            {inbox?.remaining === 0 && <div className="bench-complete"><p role="status"><Check size={16} />{round ? '這一輪審完了' : '這個清單已處理完'}</p>
+              {round && (round.nextLabel ? <Button className="primary" disabled={round.starting || locked} onClick={round.startNext}>{round.nextLabel}<ArrowRight size={15} /></Button>
+                : <Button onClick={onClose}>返回收件匣</Button>)}</div>}
           </div>
           <div className="bench-receipt" data-error={!!error || notice?.tone === 'error' || undefined}>
             <span role={error || notice?.tone === 'error' ? 'alert' : 'status'} title={receipt}>{receipt || (dirty ? '請先返回檔案頁儲存草稿' : !writable ? '唯讀：可以瀏覽，不能修改' : '尚未進行任何變更')}</span>
             <Button className="quiet" disabled={locked || !writable || !notice?.undoable} title={`復原（${shortcutLabel('Z')}）`} onClick={onUndo}><Undo2 size={14} />復原</Button>
           </div>
-          <p className="bench-hint">{inbox && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> 返回檔案頁</span></p>
+          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {round ? '返回收件匣' : '返回檔案頁'}</span></p>
         </footer>
       </aside>
     </div>

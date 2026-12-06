@@ -1,3 +1,5 @@
+@import '../../shared/imageComparison.css';
+
 .dialog:has(.review-workbench) { inline-size: min(1512px, 94vw); block-size: min(940px, 90dvh); max-block-size: none; border-radius: var(--card-radius); overflow: hidden; }
 .dialog:has(.review-workbench)::backdrop { background: rgb(10 11 14 / 88%); backdrop-filter: blur(7px); }
 :root:not([data-theme='stone']) .dialog:has(.review-workbench) { --bench-trim: var(--side); --bench-film: #ded5c5; }
@@ -35,9 +37,10 @@
 .bench-arrows button:disabled { opacity: .35; }
 .bench-arrows button:hover:not(:disabled) { background: #14171c; }
 .bench-film { min-width: 0; padding: var(--space-2) var(--space-3); background: var(--bench-film, var(--wash)); }
-.bench-film-label { min-block-size: 30px; font-size: var(--sm); margin-block-end: 5px; }
+.bench-film-label { min-block-size: 30px; font-size: var(--sm); margin-block-end: 5px; flex-wrap: wrap; }
 .bench-film-label small { font-variant-numeric: tabular-nums; }
 .bench-film-label .bench-index-button { margin-inline-start: auto; min-block-size: 29px; padding: 3px 8px; font-size: var(--xs); }
+.bench-film-label .bench-compare { min-block-size: 29px; padding: 3px 8px; font-size: var(--xs); }
 .bench-frames { position: relative; display: flex; gap: 6px; overflow-x: scroll; overscroll-behavior-inline: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: 2px 0 4px; }
 .bench-frames button { position: relative; flex: 0 0 126px; display: grid; grid-template-rows: 52px 38px; overflow: hidden; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); background: var(--bench-trim, var(--surface)); text-align: start; }
 :is(.bench-frames, .bench-contact) button[aria-current] { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; color: var(--ink); }
@@ -73,7 +76,8 @@
 .bench-decision { flex: none; display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--line); background: var(--surface); }
 .bench-choices { block-size: 5.5rem; }
 .bench-choices[data-complete] > :not(.bench-complete) { display: none; }
-.bench-complete { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-2); color: var(--ok); font-size: var(--sm); }
+.bench-complete { display: grid; justify-items: start; gap: var(--space-2); color: var(--ok); font-size: var(--sm); }
+.bench-complete p { display: flex; align-items: center; gap: var(--space-2); }
 .bench-choices .suggestion-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); }
 .bench-choices .suggestion-actions > .primary { grid-column: 1 / -1; justify-content: space-between; }
 .bench-choices .suggestion-actions > .primary svg { margin-inline-end: auto; order: -1; }

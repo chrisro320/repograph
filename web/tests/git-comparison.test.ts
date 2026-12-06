@@ -11,7 +11,7 @@ import { gitHref, HISTORY_LIMIT, readGitLocation } from '../src/features/git/git
 import { parseHash } from '../src/routes';
 
 const route = (hash: string) => readGitLocation(parseHash(hash).params);
-const working = route('#/git?worktree=1&mode=wipe');
+const working = route('#/git?worktree=1');
 
 test('each descriptor chooses its own URL helper, revision and path; null calls neither helper', () => {
   const calls: string[][] = [];
@@ -55,26 +55,15 @@ test('historical and dirty-worktree comparisons read four real images from their
   }
 });
 
-test('image modes use a labelled native range only for a pair; absent sides have no image or download', () => {
+test('added and deleted images name the one available version; binary files can be downloaded on both sides', () => {
   const diff: FileDiff = { path: 'new.png', rev: 'WORKTREE', kind: 'image', binary: true, diff: '', truncated: false,
     before: { rev: 'HEAD', path: 'old.png' }, after: { rev: 'WORKTREE', path: 'new.png' } };
-  const render = (value: FileDiff, mode: 'split' | 'wipe' = 'wipe') => renderToStaticMarkup(createElement(BinaryDiff, { diff: value, route: { ...working, mode } }));
-  const wipe = render(diff);
-  assert.equal((wipe.match(/<img\b/g) ?? []).length, 2);
-  assert.match(wipe, /data-git="slider"[^>]*type="range"/);
-  assert.match(wipe, /aria-valuetext="變更前 50%，變更後 50%"/);
-  const id = wipe.match(/<input id="([^"]+)"/u)?.[1];
-  assert.ok(id && wipe.includes(`<label for="${id}">`));
-  assert.match(wipe, /data-layout="wipe"/);
-  assert.match(wipe, /old\.png/);
-  assert.match(render(diff, 'split'), /data-layout="split"/);
+  const render = (value: FileDiff) => renderToStaticMarkup(createElement(BinaryDiff, { diff: value }));
   for (const absent of ['before', 'after'] as const) {
     const html = render({ ...diff, [absent]: null });
-    assert.equal((html.match(/<img\b/g) ?? []).length, 1);
+    assert.match(html, absent === 'before' ? /新增的圖片/ : /刪除前的圖片/);
     assert.ok(!html.includes(`data-git="download-${absent}"`));
     assert.match(html, /此版本沒有這個檔案/);
-    assert.doesNotMatch(html, /type="range"/);
-    assert.match(html, /data-layout="single"/);
   }
   const neither = render({ ...diff, before: null, after: null });
   assert.match(neither, /沒有可檢視的版本/);
@@ -85,12 +74,11 @@ test('image modes use a labelled native range only for a pair; absent sides have
   assert.doesNotMatch(binary, /<img|type="range"/);
 });
 
-test('file links round-trip exact paths, revision, skip and mode; worktree entries retain their groups and rename source', () => {
+test('file links round-trip exact paths, revision and skip; worktree entries retain their groups and rename source', () => {
   const path = 'art/新增 #?&.png';
   const selected = { ...working, rev: '9f5dbb6', path, skip: HISTORY_LIMIT, part: 3, filePage: 2, imagesOnly: true };
   assert.deepEqual(route(gitHref(selected)), selected);
   assert.equal(route(gitHref({ rev: 'unmapped' })).rev, 'unmapped');
-  assert.equal(route('#/git?skip=-3&mode=typo').mode, 'split');
   assert.equal(route('#/git?skip=3.5').skip, 0);
   assert.deepEqual(route(gitHref(working)), working);
   const base: ChangeEntry = { path, kind: 'image', staged: true, old_path: 'art/舊名稱.png', status: 'renamed' };

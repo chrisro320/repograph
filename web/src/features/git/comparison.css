@@ -1,45 +1,9 @@
+@import '../../shared/imageComparison.css';
+
 .git-view .git-binary, .git-view .git-text { margin-block-start: var(--space-5); min-inline-size: 0; }
 .git-view .git-compare-tools { align-items: center; flex-wrap: wrap; padding-block-end: var(--space-3); }
 .git-view .git-compare-tools h2 { font-size: var(--lead); font-family: var(--font-ui); font-weight: 600; }
-.git-view .git-modes { display: inline-flex; gap: var(--space-1); }
-.git-view .git-modes .button { font-size: var(--sm); }
-.git-view .git-modes [aria-pressed='true'] { color: var(--accent); border-color: var(--accent); background: var(--accent-wash); }
-.git-view .git-stage {
-  --git-board: color-mix(in srgb, var(--panel), var(--line) 16%); --git-cell: calc(var(--space-2) * 2);
-  position: relative; isolation: isolate; display: grid; min-inline-size: 0; overflow: hidden;
-  block-size: clamp(220px, 43dvh, 470px); background-color: var(--panel);
-  background-image: conic-gradient(var(--git-board) 25%, transparent 0 50%, var(--git-board) 0 75%, transparent 0);
-  background-size: var(--git-cell) var(--git-cell);
-}
-.git-view .git-stage[data-layout='split'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.git-view .git-stage[data-layout='split'] .git-art + .git-art { border-inline-start: var(--git-rule); }
-.git-view .git-art { position: relative; display: grid; place-items: center; min-block-size: 0; min-inline-size: 0; }
-.git-view .git-art img { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; object-fit: contain; object-position: center; }
-.git-view .git-art-label { position: absolute; z-index: 1; inset: var(--space-2) auto auto var(--space-2); padding: 4px var(--space-2); border-radius: var(--radius); background: var(--raised); font-size: var(--xs); font-weight: 650; }
-.git-view .git-stage[data-layout='wipe'] .git-art { position: absolute; inset: 0; }
-.git-view .git-stage[data-layout='wipe'] [data-side='before'] { clip-path: inset(0 calc(100% - var(--git-cut)) 0 0); }
-.git-view .git-stage[data-layout='wipe'] [data-side='after'] { clip-path: inset(0 0 0 var(--git-cut)); }
-.git-view .git-image-state {
-  position: relative; margin: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--panel); color: var(--muted); text-align: center; font-size: var(--sm);
-}
-.git-view .git-image-state .button { margin-block-start: var(--space-2); }
-.git-view .git-cut {
-  position: absolute; pointer-events: none; inset: 0 auto 0 var(--git-cut); transform: translateX(-50%); inline-size: var(--git-rail);
-  background: var(--accent-contrast); box-shadow: 0 0 0 1px var(--accent);
-}
-.git-view .git-cut i { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center;
-  inline-size: var(--space-6); block-size: var(--space-6); border-radius: 50%; background: var(--accent); color: var(--accent-contrast); }
-.git-view .git-slider {
-  position: absolute; inset: 0; box-sizing: border-box; appearance: none; margin: 0; padding: 0; border: 0;
-  inline-size: 100%; block-size: 100%; background: transparent; cursor: ew-resize; touch-action: pan-y;
-}
-.git-view .git-slider:focus-visible { outline-offset: -3px; }
-.git-view .git-slider::-webkit-slider-runnable-track { block-size: 100%; background: transparent; }
-.git-view .git-slider::-webkit-slider-thumb { appearance: none; inline-size: 0; block-size: 100%; border: 0; background: transparent; }
-.git-view .git-slider::-moz-range-track { block-size: 100%; background: transparent; }
-.git-view .git-slider::-moz-range-thumb { inline-size: 0; block-size: 100%; border: 0; background: transparent; }
-.git-view .git-wipe-caption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding-block: var(--space-2); color: var(--muted); font-size: var(--xs); }
-.git-view .git-wipe-caption output { font: var(--git-small-type); color: var(--accent); }
+.git-binary > .image-comparison > .image-compare-stage { block-size: clamp(220px, 43dvh, 470px); }
 .git-view .git-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-block-start: var(--space-3); }
 .git-view .git-side-info { min-inline-size: 0; padding-block-start: var(--space-2); border-block-start: var(--git-rule); }
 .git-view .git-side-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
@@ -76,7 +40,7 @@
 .git-view .git-chunks input { inline-size: 7ch; border: 1px solid var(--line-strong); background: var(--surface); font: var(--git-type); border-radius: var(--radius); }
 @media (max-width: 540px) {
   .git-view .git-sides { gap: var(--space-2); }
-  .git-view .git-stage { block-size: clamp(155px, 46vw, 225px); }
+  .git-binary > .image-comparison > .image-compare-stage { block-size: clamp(155px, 46vw, 225px); }
   .git-view .git-side-line a { margin-inline-start: 0; }
   .git-view .git-chunks input { font-size: var(--lead); }
 }
