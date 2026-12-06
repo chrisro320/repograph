@@ -20,12 +20,11 @@ const grounds = { dark: '深色', light: '淺色', check: '棋盤格' } as const
 type Ground = keyof typeof grounds;
 interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 'onUndo' | 'notice' | 'undoing' | 'writable'> {
   asset?: AssetDetail; original?: HTMLImageElement | null; pending: boolean; dirty: boolean; transitioning: boolean; fallback: ReactNode;
-  previewAction: ReactNode;
   onClose: () => void; step: (direction: -1 | 1) => void; accept: () => void; inspector: (node: HTMLDivElement | null) => void;
 }
 
 export function ReviewWorkbench({ asset, original, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, inspector,
-  onManageAction, notice, undoing, writable, onUndo, previewAction }: Props) {
+  onManageAction, notice, undoing, writable, onUndo }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
   const [zoom, setZoom] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -91,7 +90,6 @@ export function ReviewWorkbench({ asset, original, fallback, transitioning, pend
           <div className="bench-views"><div className="atlas-switch bench-grounds" role="group" aria-label="預覽底色">
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
               <i data-swatch={key} />{grounds[key]}</button>)}</div>
-            {previewAction}
             {asset?.kind === 'image' && <Button className="bench-zoom" aria-pressed={zoom} title="切換適合視窗或 100% 原圖" onClick={() => setZoom(!zoom)}><ZoomIn size={15} />100%</Button>}
           </div></header>
         <div className="bench-canvas" data-ground={ground}>

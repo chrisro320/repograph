@@ -12,13 +12,4 @@ repograph-desktop [專案資料夾] [--config 設定檔] [--catalog 清冊] [--r
 
 從原始碼建置：在專案根目錄執行 `./desktop/build-deb.sh`；需要 Node.js 22.12 以上、npm 及 Rust 工具鏈。套件輸出到 `desktop/dist/`。
 
-場景預覽外掛（在「專案結構」對 Godot 場景試換素材）隨安裝檔附在 `/opt/Repograph/resources/runners/godot-preview/`。需要 Node.js、Godot 4（`godot` 在 `PATH` 上，或用環境變數 `REPOGRAPH_GODOT` 指定）和 Xvfb（`sudo apt install xvfb`）。在 `~/.config/repograph/tools.toml` 登記：
-
-```toml
-[previewers.godot]
-path = "/opt/Repograph/resources/runners/godot-preview/preview.mjs"
-```
-
-再到 Repograph 的「設定」頁，為要使用的專案打開「場景預覽外掛」。
-
 僅供開發量測：以獨立的 `XDG_CONFIG_HOME` 和 `REPOGRAPH_DESKTOP_DEVTOOLS=1` 啟動測試實例，Chromium 會在隨機的本機連接埠提供 DevTools（網址見 stderr）。連線者可以控制該實例；一般使用不必設定此變數。

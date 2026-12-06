@@ -12,7 +12,6 @@ import { hygieneState, meta, progress, registerScanCatalog, rescan, toggleMockRe
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
 import { comparePath } from './mock/order';
-import { previewConflictEnabled, previewMethods, setPreviewConflict } from './mock/preview';
 import { scenario } from './mock/scenario';
 import { scanCatalog } from './mock/scanCatalog';
 import { setFacts, setOf } from './mock/setFacts';
@@ -147,7 +146,7 @@ function overview(): Overview {
 }
 
 registerScanCatalog(scanCatalog);
-export const mockControls = { toggleReadOnly: toggleMockReadOnly, previewConflictEnabled, setPreviewConflict };
+export const mockControls = { toggleReadOnly: toggleMockReadOnly };
 const unregistered = async () => missing('未登記判讀工具');
 export const api: Client = {
   meta: async signal => meta(signal),
@@ -255,7 +254,6 @@ export const api: Client = {
   },
   judgeTools: async signal => ({ tools: [], read_only: meta(signal).read_only }),
   judgeTool: unregistered, judgeModels: unregistered, judgeConfig: unregistered,
-  ...previewMethods,
   fileUrl,
   fileBlob: async (path, signal) => (await fetch(fileUrl(path), { signal })).blob(),
   thumbUrl: (path, _w, mtime) => `${mediaUrl(path, '.webp')}?v=${encodeURIComponent(mtime)}`,

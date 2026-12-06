@@ -289,49 +289,6 @@ Two steps: the catalog's `cleanup: "to_clean"` marks the **basket**; applying mo
 - **Log**: every apply/restore/purge appends `{"ts","action","batch_id","paths","bytes"}` to `cleanup-log.jsonl` beside the catalog file.
 - Read-only mode refuses every cleanup and trash write (`403 read_only`); plan and trash listing stay readable.
 
-## Scene preview
-
-Product rules: DECISIONS.md「場景試換」. The trunk knows no engine: every engine word, file name and extension comes from a registered previewer's `describe`. Types: `Preview*` in `api.ts`.
-
-**Registration.** `~/.config/repograph/tools.toml` gains `[previewers.<id>]` with absolute `path` and optional `timeout_ms` (default 15000, 100–120000, bounds `describe` only); id rules as `[tools.*]`. `/api/tools` keeps listing judge tools only. Enabling is personal: `$XDG_CONFIG_HOME/repograph/previewers.json` (default `~/.config/…`), `{ "version": 1, "enabled": { "<canonical repo root>": ["<id>"] } }`, written atomically, allowed in read-only mode, never inside the repo.
-
-**Previewer protocol.** UTF-8 JSON; working dir `/`; stderr appended to `<cache_dir>/preview/<id>.log`; the process runs in its own process group (the trunk sets it, plus `PR_SET_PDEATHSIG=SIGTERM`) and everything it starts stays in that group, so killing the group cleans up.
-
-- `<path> describe` → `PreviewerDescription` on stdout, exit 0 within `timeout_ms`, no side effects. `requirements` are checked live (`ok`, and `fix` in user words when not ok). `width`/`height` are the frame size in px. `keep` lists root-relative directories that belong to the engine's cache: created by the engine inside the workspace, never synced from the original after the first copy.
-- `<path> scenes <root> <target>` (`root` absolute, `target` root-relative) → `{"scenes":["<root-relative>", …]}` on stdout, exit 0 within `timeout_ms`, read-only, no side effects. Lists the scenes whose rendering depends on `target`, directly or through other project files, best match first; `[]` when none is found.
-- `<path> session` → long-running; one JSON object per line on stdin (trunk → previewer) and stdout (previewer → trunk); unknown fields are ignored on both sides.
-  - in `{"op":"open","workspace":"<abs>","scene":"<workspace-relative>","frames":"<abs empty dir>"}`, first and once.
-  - in `{"op":"show","trial":n,"changed":["<workspace-relative>"]}`: the trunk has already written trial `n`'s content into the workspace; `changed` lists files rewritten since the previous show (`[]` for trial 0, the original). The previewer brings the engine to that content (re-import only what needs it, reload or relaunch the scene) and abandons every older trial.
-  - in `{"op":"close"}` or stdin EOF or SIGTERM: stop everything it started and exit within 5 s.
-  - out `{"trial":n,"state":"importing"}` / `"loading"` while working; `{"trial":n,"state":"ready"}` only once `frames/<n>/still.jpg` holds a frame rendered from trial `n`'s content (never an earlier trial's); after `ready` it keeps replacing `frames/<n>/live.jpg` (temp + rename) at ≤ 10 fps until the next `show` or `close`; `{"trial":n,"state":"failed","message":"…"}` in user words (import error, scene error, timeout); `{"state":"fatal","message":"…"}` ends the session.
-  - The previewer may write inside the workspace (for example a capture script it injects); the next sync restores those files from the original.
-
-**Workspace.** `<cache_dir>/preview/<id>/<8 hex of sha256(root path relative to repo)>/`, where the preview root is the nearest ancestor directory of the scene holding `root_marker`. The first open copies the root (regular files; symlinks only when their target resolves inside the root; skip `.git` and `.repograph`); later opens sync: copy files whose size or mtime differ, delete files gone from the original, never touch `keep` directories. One session per server; opening another closes the current one.
-
-**Lookup.** Starting point is the file to replace. Its previewer is the first enabled previewer (registered, `describe` ok, every requirement ok) whose `target_extensions` contain the file's extension and whose `root_marker` sits in an ancestor directory; none → `503 unavailable` with the reason in user words, a file outside any such project → `400 bad_request` 「這個檔案不在可預覽的專案裡」.
-
-- `GET /api/preview/scenes?path=` → `PreviewScenes`: `using` = the previewer's `scenes` answer mapped to repo paths, keeping only existing files with a `scene_extensions` extension. Answers are cached per path until the next scan finishes, so panels can ask on every selection.
-- `GET /api/preview/candidates?target=` → `PreviewCandidateList`, at most 24 indexed regular files of the same extension (case-insensitive), excluding the target and anything under `.repograph/`, deduplicated in this order: file stem contains the target's stem or the reverse (case-insensitive), then visually close pictures (the `/api/set/similar` visual rule), then the target's folder; within each group nearest first by folder distance (steps up from the target's folder to the common ancestor plus steps down to the file's folder), then by path. With `q` (may be empty) it returns instead every such file whose repo path contains `q` (case-insensitive), sorted the same way, at most 100.
-
-**Session.**
-
-- `POST /api/preview/session` `{ previewer, scene }`: `503 unavailable` (message says why and how to fix) unless the previewer is registered, enabled for this repo, `describe` succeeds and every requirement is ok; `400 bad_request` when the scene extension is not in `scene_extensions` or no ancestor holds `root_marker`. Syncs the workspace, starts the previewer, sends `open` and `show` trial 0, and returns without waiting for `ready`.
-- `POST /api/preview/trial` `{ candidate, target }` (repo paths): `target` a regular file inside the preview root and `candidate` a regular file anywhere in the repo (both after resolving symlinks), extensions equal (case-insensitive) and in `target_extensions`, candidate ≠ target, else `400 bad_request` in user words (「只能換成 .png 檔」). The first trial fixes `target`; another target → `409 conflict` 「這次比較的目標是 X，要換目標請先重新開始」. The trunk reads the candidate once, keeps the bytes as the session snapshot for its key (`A`, `B`, … by first drop; the same content reuses its key), writes them over the workspace target (temp + rename) and sends `show` with a new trial number.
-- `POST /api/preview/select` `{ key }`, key `"original"` or a candidate key: writes that snapshot (or the original bytes) over the workspace target and starts a new trial. Returning to B is a new trial; B is applicable only after it reaches `ready`.
-- `GET /api/preview/session?after=<version>`: long poll; returns as soon as `version` > `after`, else after 15 s; `null` when no session. Events for any trial other than `current.trial` are dropped. `shown` is the latest trial that reached `ready`; its frames stay displayable while a newer trial loads or fails.
-- `DELETE /api/preview/session`: sends `close`, kills the group after 5 s, restores the workspace target to the original bytes and deletes the session directory (snapshots, frames); the workspace and the engine cache stay. The same happens when no session request arrives for 30 s, when the server exits, and when the previewer dies (`fatal` is set first so the UI can say so).
-- `GET /api/preview/frame?trial=&kind=still|live` → JPEG, `Cache-Control: no-store`, `404` until written. `original.still_trial` is the latest trial with key `"original"` that reached `ready` while current (trial 0 on a normal start; selecting 「原版」 later refreshes it); each candidate's `still_trial` is its latest ready trial. Those stills stay available for comparison until the session closes. The trunk does not block early drops.
-- `applicable` = not read-only, `current.state == "ready"`, `current.key != "original"`, and the current trial has not been applied yet.
-
-**Apply and undo.**
-
-- `POST /api/preview/apply` `{ trial }`: `409 conflict` unless `trial == current.trial` and `applicable`. Read the real target; if its sha256 differs from `original.sha256` → `409 conflict` 「目標已更新，請以新版重新試換」, nothing written. Otherwise create `<repo>/.repograph/swaps/<swap-id>/` with `original` (the bytes) and `manifest.json` (`PreviewSwap`, `state: "pending"`), fsync; write the candidate snapshot to a temp file beside the target and `rename` it over the target, fsync the directory; set the manifest to `applied`; append `{"ts","action":"apply","swap_id","target","from_sha","to_sha"}` to `swap-log.jsonl` beside the catalog; rescan. A failed backup writes nothing to the target (`500 internal`). A rescan failure after a successful write still returns `200` with `refreshed: false` and `refresh_error`.
-- `POST /api/preview/undo` `{ swap_id }`: `409 conflict` 「目標在套用後又被修改，保留現有內容」 unless the swap is `applied` and the target's sha256 equals `to_sha`. Writes `original` back the same way, sets `restored`, logs `"undo"`, rescans.
-- `GET /api/preview/swaps?target=` → `PreviewSwapList`, newest first, at most 20. Listing reconciles `pending` manifests against the disk: target sha equals `to_sha` → `applied`; equals `from_sha` → `aborted`; else `unknown`. `undoable` = `applied`, target sha equals `to_sha`, not read-only.
-- `.repograph/swaps/.gitignore` contains `*`; the scan excludes `.repograph/swaps/` like the trash. Read-only mode allows sessions, trials, selection and the enable switch, and refuses apply and undo (`403 read_only`).
-
-**Status.** `GET /api/preview` → `PreviewStatus`; `PUT /api/preview/enabled` `{ previewer, enabled }` → `PreviewStatus`.
-
 ## HTTP API
 
 Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/json`. Query `path` values are repo-relative.
@@ -395,19 +352,6 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/git/commit?sha=` | `CommitDetail` | |
 | GET | `/api/git/diff?path=&rev=WORKTREE` | `FileDiff` | `rev` = `WORKTREE` (vs HEAD) or a sha (vs first parent) |
 | GET | `/api/git/blob?rev=&path=` | raw bytes | `git show rev:path`; same headers as `/api/file` |
-| GET | `/api/preview` | `PreviewStatus` | see Scene preview |
-| PUT | `/api/preview/enabled` | `PreviewStatus` | `PreviewEnableInput`; personal setting, allowed in read-only |
-| POST | `/api/preview/session` | `PreviewSession` | `PreviewOpenInput` |
-| GET | `/api/preview/session?after=` | `PreviewSession \| null` | long poll ≤ 15 s |
-| DELETE | `/api/preview/session` | `{ "closed": boolean }` | |
-| POST | `/api/preview/trial` | `PreviewSession` | `PreviewTrialInput` |
-| POST | `/api/preview/select` | `PreviewSession` | `PreviewSelectInput` |
-| GET | `/api/preview/frame?trial=&kind=` | JPEG | `kind` = `still` or `live` |
-| POST | `/api/preview/apply` | `PreviewWriteResult` | `PreviewApplyInput`; `403 read_only` |
-| POST | `/api/preview/undo` | `PreviewWriteResult` | `PreviewUndoInput`; `403 read_only` |
-| GET | `/api/preview/swaps?target=` | `PreviewSwapList` | |
-| GET | `/api/preview/scenes?path=` | `PreviewScenes` | see Scene preview, Lookup |
-| GET | `/api/preview/candidates?target=&q=` | `PreviewCandidateList` | `q` optional |
 | GET | anything else | embedded UI | unknown non-`/api` paths serve `index.html` |
 
 `/api/assets` query (all optional; comma lists on `kind`, `zone`, `status`, `category`, `ref`, `cleanup`):
@@ -439,7 +383,7 @@ The fingerprint crops transparent padding or a uniform corner matte and compares
 
 ### Errors
 
-`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `422 protected`, `503 scanning`, `503 unavailable`, `501 git_unavailable`, `500 internal`.
+`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `422 protected`, `503 scanning`, `501 git_unavailable`, `500 internal`.
 
 ### Security
 
@@ -447,7 +391,7 @@ The fingerprint crops transparent padding or a uniform corner matte and compares
 - Every `path`: reject absolute paths, backslashes, NUL, and `..` segments that leave the root (`400 bad_path`); resolve under the root, canonicalise, and reject if the canonical path is outside the canonical root (symlink escape → `400 bad_path`). Excluded paths (`scan.exclude`) and `.git/` are `404`.
 - Raw responses (`/api/file`, `/api/git/blob`, SVG thumbs) send `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`, so repo HTML/SVG can never run script in the app origin.
 - Requests whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` get `403` (DNS rebinding). Write methods additionally require `Content-Type: application/json` and, when an `Origin` header is present, that it matches the host (CSRF).
-- `--read-only`: every POST/PATCH/DELETE except `/api/rescan` and the preview session, trial, select and enable routes → `403 read_only`; the catalog file is never opened for writing. Outside read-only mode the only writes inside the repo are the catalog at its configured path, the project config file when the asset tree is edited (§Taxonomy editing), the cleanup moves into/out of `.repograph/trash/` (§Cleanup), configured unit moves (§Units), and preview apply/undo with its backups under `.repograph/swaps/` (§Scene preview); thumbnails, caches, preview workspaces and judge work orders live in `cache_dir`.
+- `--read-only`: every POST/PATCH/DELETE except `/api/rescan` → `403 read_only`; the catalog file is never opened for writing. Outside read-only mode the only writes inside the repo are the catalog at its configured path, the project config file when the asset tree is edited (§Taxonomy editing), and the cleanup moves into/out of `.repograph/trash/` (§Cleanup); thumbnails, caches and judge work orders live in `cache_dir`.
 - Git runs as `git -C <root> …` with fixed argument vectors (`--` before paths, revs validated as `WORKTREE`, 4–40 hex chars, or `HEAD`), `GIT_OPTIONAL_LOCKS=0`, and never with a shell. Git endpoints are enabled only when `git rev-parse --show-toplevel` canonicalises to the served root, so a served subdirectory of a larger checkout never reads paths outside it.
 
 ## CLI
@@ -517,11 +461,3 @@ interface CliDir  { path: string; bytes: number; files: number; collapsed: boole
 **Units view.** One nav entry per configured unit type, with its label; none if unconfigured. Groups (進行中 first in the work-unit example) → cards with title, status label, docs/media counts and mtime. The unit page lists docs with maturity, media as a thumbnail grid, other files, and a link to the manifest doc.
 
 **Five lookup walkthrough (preset acceptance, not trunk defaults).** From overview, ≤ 3 clicks each, no typing: 塔樓類建築素材；可拾取的裝備道具；英雄角色圖；任務 `11-26-ch1-map-feedback-r2` 的全部檔案；仍在討論中的 GDD 文件。
-
-**Try in game.** The gallery picture side panel (prominent, under the picture), the central review workbench and the 專案結構 file detail pane offer 「在遊戲裡試看」 only for a file the game actually uses: an enabled previewer handles its extension and `/api/preview/scenes?path=` returns a non-empty `using`. The lookup is part of loading the panel (the previous panel stays until it is ready), so the button never pops in later; with no scene, an error or no previewer, nothing shows. Clicking opens a full-screen layer over the app on `using[0]` (✕, `Esc` and 「不換了」 delete the session and return to the same page and scroll).
-
-- Header: 「在遊戲裡試換：<scene name>」 (scene file name without extension); when `using` holds more than one scene, a 「換場景」 menu over `using` reopens the session on the chosen scene and keeps the candidate list.
-- Game view: aspect ratio from `width`/`height`, reserved at first paint, as large as the space allows; frames are decoded and drawn on a canvas, so once a frame was shown the view never goes blank. Before the original's still exists it says 「正在打開遊戲畫面…（第一次會久一點）」 and candidates are disabled. While a candidate is loading the previous frame stays with the label 「正在換上 B…」; when ready the label reads 「現在看到：B <file name>」. 「按住看原本的樣子」 (pointer, touch, `Space`/`Enter`) shows the original still while held.
-- Right column: 「要換的東西」 card (thumbnail or file icon, name, 「遊戲現在用的這個」, and when the latest swap for this target is `undoable`: 「之前換成了 <candidate>」 with 「還原」); 「點一下，換上去看看」 grid from `/api/preview/candidates?target=`, cards labelled by session key once tried (non-picture cards use their still once they have one); clicking posts `trial`, or `select` for a tried card. A failed card dims and says 「遊戲讀不了這個檔」, the previewer's message shows under the grid, and clicking it retries. The last cell 「＋ 加別的檔案」 opens a search picker over `/api/preview/candidates?target=&q=`; choosing a file adds and tries it.
-- Bottom bar: 「換上去之後，隨時可以一鍵還原」; 「就用 B」 enabled only when `applicable` for the shown candidate (read-only adds 「唯讀模式不能換上去」); after apply 「已換上 B，專案裡的檔案已更新」 with 「還原」 and 「完成」; after undo 「已還原成原本的」. Conflicts and server errors appear in the bar in the server's words. No engineering words (就緒, 載入中, trial, session, 目標) appear anywhere.
-- Settings page section 「場景預覽外掛」: each registered previewer with its requirements (ok or the `fix` text) and an enable switch for this project; with none registered, how to register one (`[previewers.名稱]`, `path = "外掛執行檔的絕對路徑"`) without naming any engine.

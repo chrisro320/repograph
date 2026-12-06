@@ -23,12 +23,7 @@
     "files": ["*.cjs", "launcher/**", "icons/icon.png"],
     "extraResources": [
       { "from": "../target/release/repograph", "to": "repograph" },
-      { "from": "README.md", "to": "README.md" },
-      {
-        "from": "../runners/godot-preview",
-        "to": "runners/godot-preview",
-        "filter": ["preview.mjs", "preview-engine.mjs", "capture.gd"]
-      }
+      { "from": "README.md", "to": "README.md" }
     ],
     "linux": {
       "target": "deb",

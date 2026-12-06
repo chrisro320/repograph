@@ -19,7 +19,6 @@ pub mod media;
 pub mod outline;
 pub mod overview;
 pub mod paths;
-pub mod preview;
 pub mod refs;
 pub mod scan;
 pub mod sets;

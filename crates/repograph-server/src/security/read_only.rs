@@ -10,13 +10,7 @@ pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fa
             .strip_prefix("/api/tools/")
             .and_then(|tail| tail.strip_suffix("/test"))
             .is_some_and(|id| !id.is_empty() && !id.contains('/'));
-        let preview = matches!(
-            (req.method(), path),
-            (&Method::POST, "/api/preview/session" | "/api/preview/trial" | "/api/preview/select")
-                | (&Method::DELETE, "/api/preview/session")
-                | (&Method::PUT, "/api/preview/enabled")
-        );
-        if read_only && !(preview || req.method() == Method::POST && (path == "/api/rescan" || tool_test)) {
+        if read_only && !(req.method() == Method::POST && (path == "/api/rescan" || tool_test)) {
             return Err(Fault(
                 StatusCode::FORBIDDEN,
                 "read_only",

@@ -75,7 +75,6 @@ pub(crate) struct Inner {
     pub(crate) read_only: bool,
     history: Arc<UndoHistory>,
     pub(crate) judge: crate::judge::Judge,
-    pub(crate) preview: crate::preview::Preview,
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
     recover_watch: watch::Sender<u64>,
@@ -146,7 +145,6 @@ impl App {
         Ok(Self(Arc::new(Inner {
             history: Arc::new(UndoHistory::new(&root, settings.path.as_deref())?),
             judge: crate::judge::Judge::new(judge)?,
-            preview: crate::preview::Preview::new(root.canonicalize()?),
             taxonomy_gate: Default::default(),
             root,
             initial_project_name: (settings.config.project.name != name)
@@ -198,19 +196,6 @@ impl App {
         let mut rx = self.0.scan.subscribe();
         let generation = self.start_scan(None);
         let _ = rx.wait_for(|p| p.completed >= generation).await;
-    }
-    pub(crate) fn catalog_path(&self) -> &Path {
-        &self.0.catalog_path
-    }
-    pub(crate) async fn refresh_after_swap(&self) -> Result<()> {
-        let mut rx = self.0.scan.subscribe();
-        let generation = self.start_scan(None);
-        let phase = rx.wait_for(|p| p.completed >= generation).await?;
-        match &phase.status.error {
-            Some(error) => Err(anyhow::anyhow!("無法重新掃描專案：{error}")),
-            None if phase.last_failed == generation => Err(anyhow::anyhow!("無法重新掃描專案")),
-            None => Ok(()),
-        }
     }
     pub(crate) fn start_scan(&self, initial: Option<Settings>) -> u64 {
         self.scan_after(Instant::now(), initial)
@@ -382,10 +367,6 @@ impl App {
         }
         Ok(())
     }
-    pub(crate) fn completed_scans(&self) -> u64 {
-        self.0.scan.borrow().completed
-    }
-
     pub(crate) async fn index(&self) -> Result<Arc<Generation>> {
         let mut rx = self.0.scan.subscribe();
         tokio::time::timeout(Duration::from_secs(30), async {

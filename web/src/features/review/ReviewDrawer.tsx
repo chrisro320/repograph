@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentType, KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { TaxNode } from '@contract';
 import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
-import type { PreviewTarget } from '../../api';
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
 import { href, parseHash } from '../../routes';
@@ -45,9 +44,8 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
   </details>;
 }
 
-export function ReviewDrawer(props: FileReviewProps & { previewTarget?: PreviewTarget;
-  PreviewAction?: ComponentType<{ target: PreviewTarget; image: boolean; mtime?: string; prominent?: boolean }> }) {
-  const { path, expanded, previewTarget, PreviewAction, ...contentProps } = props;
+export function ReviewDrawer(props: FileReviewProps) {
+  const { path, expanded } = props;
   const { resource, retry } = useReview(path);
   const snapshot = resource.state === 'ready' ? resource.data : null;
   const frame = usePreviewFrame(expanded, snapshot);
@@ -58,26 +56,19 @@ export function ReviewDrawer(props: FileReviewProps & { previewTarget?: PreviewT
   const [gate, setGate] = useState<EditorGate>({ dirty: false, pending: false });
   const keys = useRef<ReviewKeys | null>(null);
   const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
-  const asset = observed?.asset;
-  const [previousTarget, setPreviousTarget] = useState(previewTarget);
-  if (shownPath === path && previousTarget !== previewTarget) setPreviousTarget(previewTarget);
-  const target = shownPath === path ? previewTarget : previousTarget;
-  const previewAction = asset?.kind === 'image' && target?.path === asset.path && PreviewAction
-    ? <PreviewAction key={asset.path} target={target} image mtime={asset.mtime} prominent={!expanded} /> : null;
-  return <><ReviewDrawerContent key={shownPath} {...contentProps} expanded={expanded} path={shownPath} observed={observed} fallback={fallback}
-    rail={rail} keys={keys} setGate={setGate} transitioning={transitioning} previewAction={!expanded && previewAction}
+  return <><ReviewDrawerContent key={shownPath} {...props} path={shownPath} observed={observed} fallback={fallback}
+    rail={rail} keys={keys} setGate={setGate} transitioning={transitioning}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />
     {expanded && <ReviewWorkbench asset={observed?.asset} original={frame?.original?.image} fallback={fallback} transitioning={transitioning}
       pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
       step={direction => keys.current?.step(direction)} accept={() => keys.current?.accept()} inspector={setRail}
       navigation={props.navigation} onManageAction={props.onManageAction} writable={props.writable}
-      notice={props.notice} undoing={props.undoing} onUndo={props.onUndo}
-      previewAction={previewAction} />}</>;
+      notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}</>;
 }
 
 function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navigation, onClose, onOpenSet, onSaved, moveShortcutBlocked, onManageAction, undoing,
-  observed, fallback, rail, keys, setGate, transitioning, transitionError, retryTransition, previewAction }: FileReviewProps & {
-    observed: Snapshot | null; fallback: ReactNode; previewAction: ReactNode; rail: HTMLDivElement | null; keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
+  observed, fallback, rail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
+    observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
     transitioning: boolean; transitionError: string; retryTransition: () => void;
   }) {
   const { meta } = useMeta();
@@ -269,7 +260,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       <code className="panel-path">{path}</code>
       {editor.readOnly && !expanded && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
       {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
-      {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded} previewAction={previewAction}
+      {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
         open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}
       {asset && !expanded && <AssetTags item={asset} />}
       {!expanded && classification}{inspector}

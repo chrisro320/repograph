@@ -11,7 +11,7 @@ chrono.workspace = true
 mime_guess.workspace = true
 notify.workspace = true
 rust-embed.workspace = true
-rustix = { workspace = true, features = ["process"] }
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
@@ -22,4 +22,3 @@ toml.workspace = true
 [dev-dependencies]
 image.workspace = true
 rayon.workspace = true
-tokio = { workspace = true, features = ["test-util"] }

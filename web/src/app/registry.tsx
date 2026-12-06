@@ -1,15 +1,14 @@
-import type { ComponentProps, ComponentType } from 'react';
+import type { ComponentType } from 'react';
 import { Activity, ArchiveRestore, BookOpen, Folders, FolderTree, GitCommitHorizontal, Images, Inbox, Library, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Meta, UnitType } from '@contract';
-import type { PreviewTarget } from '../api';
 import type { View } from '../routes';
 
-export interface ScreenProps { params: URLSearchParams; hash: string; requestedHash: string; meta: Meta; directoryOpen: boolean; previewTarget?: PreviewTarget }
+export interface ScreenProps { params: URLSearchParams; hash: string; requestedHash: string; meta: Meta; directoryOpen: boolean }
 interface Section { label: string; icon: LucideIcon }
 interface PreparableScreen {
   screen: ComponentType<ScreenProps>;
-  prepare: (params: URLSearchParams, repoRoot: string, signal: AbortSignal, detailOnly?: boolean) => Promise<void | PreviewTarget | null>;
+  prepare: (params: URLSearchParams, repoRoot: string, signal: AbortSignal) => Promise<void>;
 }
 
 function screenLoader(load: () => Promise<PreparableScreen>) {
@@ -23,25 +22,18 @@ export const preparableScreens = {
     return { screen, prepare: (_params, repoRoot, signal) => prepareOverview(repoRoot, signal) };
   }),
   assets: screenLoader(async () => {
-    const [{ Assets }, { ReviewDrawer }, { prepareGallery }, { SceneSwapEntry }] = await Promise.all([
+    const [{ Assets }, { ReviewDrawer }, { prepareGallery }] = await Promise.all([
       import('../features/assets/Assets'), import('../features/review/ReviewDrawer'), import('../features/assets/galleryPreparation'),
-      import('../features/scene-swap/SceneSwapEntry'),
     ]);
-    return { screen: Gallery, prepare: prepareGallery };
+    return { screen: Gallery, prepare: (params, repoRoot, signal) => prepareGallery(params, repoRoot, signal) };
 
     function Gallery(props: ScreenProps) {
-      return <Assets {...props} review={GalleryReview} />;
-    }
-
-    function GalleryReview(props: ComponentProps<typeof ReviewDrawer>) {
-      return <ReviewDrawer {...props} PreviewAction={SceneSwapEntry} />;
+      return <Assets {...props} review={ReviewDrawer} />;
     }
   }),
   tree: screenLoader(async () => {
-    const [{ default: Tree }, { prepareTree }, { SceneSwapEntry }] = await Promise.all([
-      import('../features/tree/Tree'), import('../features/tree/treePreparation'), import('../features/scene-swap/SceneSwapEntry'),
-    ]);
-    return { screen: props => <Tree {...props} PreviewAction={SceneSwapEntry} />, prepare: prepareTree };
+    const [{ default: screen }, { prepareTree }] = await Promise.all([import('../features/tree/Tree'), import('../features/tree/treePreparation')]);
+    return { screen, prepare: prepareTree };
   }),
   docs: screenLoader(async () => {
     const [{ default: screen }, { prepareDocs }] = await Promise.all([import('../features/docs/Docs'), import('../features/docs/docsPreparation')]);

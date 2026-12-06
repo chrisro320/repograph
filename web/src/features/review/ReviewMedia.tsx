@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { Download, Expand, Music2 } from 'lucide-react';
 import type { AssetDetail } from '@contract';
 import { fileUrl } from '../../api';
@@ -9,8 +8,8 @@ import { MediaPreview } from '../../shared/previews';
 import { actions } from './catalog';
 import type { StampAction } from './catalog';
 
-export function ReviewMedia({ asset, stamp, open, expanded, previewAction }: { asset: AssetDetail; stamp: { action: StampAction; revision: string } | null;
-  open: () => void; expanded: boolean; previewAction: ReactNode }) {
+export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDetail; stamp: { action: StampAction; revision: string } | null;
+  open: () => void; expanded: boolean }) {
   const [mediaError, setMediaError] = useState(false);
   const supported = asset.kind !== 'model' || asset.ext === 'glb';
   const player = !expanded && <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={640} />;
@@ -21,7 +20,6 @@ export function ReviewMedia({ asset, stamp, open, expanded, previewAction }: { a
         : <>{asset.kind === 'audio' && <Music2 size={32} aria-hidden="true" />}{player}</>}
       {stamp && <Stamp key={stamp.revision} label={actions[stamp.action]} positive={stamp.action === 'approved'} />}
     </div>
-    {previewAction}
     <figcaption><span>{kinds[asset.kind]} · <code>{asset.ext.toUpperCase()}</code> · {bytes(asset.size)}
       {asset.width !== null && asset.height !== null && <> · {asset.width} × {asset.height}</>}</span>
       <span className="review-media-actions"><button className="button quiet" type="button" data-review="open-workbench" title="進入中央審閱台（空白鍵）" aria-keyshortcuts="Space"

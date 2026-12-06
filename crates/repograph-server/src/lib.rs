@@ -1,7 +1,6 @@
 mod embed;
 mod error;
 mod judge;
-mod preview;
 mod routes;
 mod security;
 mod state;
@@ -80,20 +79,6 @@ pub fn router(
             get(routes::tools::config).put(routes::tools::save),
         )
         .route("/api/tools/{id}/test", post(routes::tools::test))
-        .route("/api/preview", get(preview::status))
-        .route("/api/preview/enabled", axum::routing::put(preview::enable))
-        .route("/api/preview/scenes", get(preview::scenes))
-        .route("/api/preview/candidates", get(preview::candidates))
-        .route(
-            "/api/preview/session",
-            get(preview::get).post(preview::open).delete(preview::close),
-        )
-        .route("/api/preview/trial", post(preview::trial))
-        .route("/api/preview/select", post(preview::select))
-        .route("/api/preview/frame", get(preview::frame))
-        .route("/api/preview/apply", post(preview::apply))
-        .route("/api/preview/undo", post(preview::undo))
-        .route("/api/preview/swaps", get(preview::swaps))
         .route("/api/units", get(routes::classification::units))
         .route("/api/unit", get(routes::classification::unit))
         .route("/api/unit/move", post(routes::classification::move_unit))

@@ -82,18 +82,16 @@ fn tool_failure(bytes: &[u8]) -> Fault {
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Registry {
+pub(super) struct Registry {
     #[serde(default)]
     pub tools: BTreeMap<String, Program>,
-    #[serde(default)]
-    pub previewers: BTreeMap<String, Program>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Program {
-    pub(crate) path: PathBuf,
+pub(super) struct Program {
+    path: PathBuf,
     #[serde(default = "default_timeout")]
-    pub(crate) timeout_ms: u64,
+    timeout_ms: u64,
 }
 fn default_timeout() -> u64 {
     15_000
@@ -115,11 +113,11 @@ impl Registry {
             fault(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
-                "tools.toml 格式錯誤：請使用 [tools.名稱] 或 [previewers.名稱]、絕對路徑 path，以及選填的 timeout_ms（100–120000）。",
+                "tools.toml 格式錯誤：請使用 [tools.名稱]、絕對路徑 path，以及選填的 timeout_ms（100–120000）。",
             )
         };
         let registry: Self = toml::from_str(&text).map_err(|_| invalid())?;
-        for (id, program) in registry.tools.iter().chain(&registry.previewers) {
+        for (id, program) in &registry.tools {
             if id.is_empty()
                 || id.len() > 64
                 || !id
@@ -143,14 +141,14 @@ pub(super) enum Action<'a> {
     Test(&'a Path),
 }
 impl Program {
-    pub(super) async fn registered(id: &str) -> Result<Self> {
+    pub async fn registered(id: &str) -> Result<Self> {
         Registry::load()
             .await?
             .tools
             .remove(id)
             .ok_or_else(|| fault(StatusCode::NOT_FOUND, "not_found", "本機未登記這個工具。"))
     }
-    pub(super) async fn call<T: DeserializeOwned>(&self, action: Action<'_>, input: &[u8]) -> Result<T> {
+    pub async fn call<T: DeserializeOwned>(&self, action: Action<'_>, input: &[u8]) -> Result<T> {
         const MAX_BYTES: u64 = 1024 * 1024;
         let mut cmd = Command::new(&self.path);
         match action {

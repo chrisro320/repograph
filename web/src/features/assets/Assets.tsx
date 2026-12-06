@@ -3,7 +3,6 @@ import type { ComponentType, MouseEvent } from 'react';
 import { Columns3, ChevronDown, Grid2X2, Layers3, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
-import type { PreviewTarget } from '../../api';
 import { errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
 import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
@@ -56,9 +55,8 @@ function findTaxNode(nodes: readonly TaxNode[], id: string): TaxNode | null {
   return null;
 }
 
-export function Assets({ meta, params, hash, requestedHash, directoryOpen, previewTarget, review: ReviewDrawer }: {
-  meta: Meta; params: URLSearchParams; hash: string; requestedHash: string; directoryOpen: boolean;
-  previewTarget?: PreviewTarget; review: ComponentType<FileReviewProps & { previewTarget?: PreviewTarget }>;
+export function Assets({ meta, params, hash, requestedHash, directoryOpen, review: ReviewDrawer }: {
+  meta: Meta; params: URLSearchParams; hash: string; requestedHash: string; directoryOpen: boolean; review: ComponentType<FileReviewProps>;
 }) {
   const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '型錄無法寫入' : null;
   const writable = accessIssue === null;
@@ -522,7 +520,6 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, previ
           : planId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading>{catalog ? <Empty title="找不到這筆需求" /> : <Loading />}</Panel>
             : null)}
       {(selected || setPage) && reviewPath && <ReviewDrawer path={reviewPath} setPage={setPage} writable={writable} expanded={expanded} onClose={close}
-        previewTarget={previewTarget}
         onOpenSet={id => navigateFilters(setChanges(id))} onExpand={open => navigateFilters({ preview: open ? '1' : null }, true)}
         moveShortcutBlocked={selectionActive} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
         notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}

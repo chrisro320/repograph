@@ -11,11 +11,6 @@ impl Fingerprint {
             .max((self.1 ^ other.1).count_ones())
     }
 
-    pub(crate) fn visual_distance(self, other: Self) -> Option<u32> {
-        let distance = self.distance(other);
-        (distance <= 8).then_some(distance)
-    }
-
     pub(crate) fn distinctive(self) -> bool {
         (4..=60).contains(&self.1.count_ones())
     }

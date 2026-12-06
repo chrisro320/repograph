@@ -1,4 +1,4 @@
-import type { CoverPreview, Ref, RefHit, RefsResponse, TextFile, TreeNode } from '@contract';
+import type { CoverPreview, Ref, RefHit, RefsResponse, TreeNode } from '@contract';
 import { cleanupAssets, cleanupNodes } from '../../../mock/snapshot/cleanup';
 import { texts } from '../../../mock/snapshot/documents';
 import { assets as curatedAssets, nodes as curatedNodes } from '../../../mock/snapshot/files';
@@ -14,27 +14,10 @@ export const isUnder = (path: string, parent: string) => path === parent || !par
 export const missing = (path: string): never => { throw new RequestError(404, 'not_found', `找不到 ${path}`); };
 const extra = scenario === 'paging' ? pagingNodes : scenario === 'cleanup' ? cleanupNodes : {};
 export const originalNodes = new Map(Object.entries({ ...curatedNodes, ...extra }));
-const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-const previewTexts = new Map<string, TextFile>();
-if (scenario === 'scene-swap') {
-  const folder = 'docs/art/ui-kit/c-kit/bars';
-  const configs = { default: '#caa575', forest: '#64988a', night: '#778bba', sunset: '#a36750' };
-  for (const [variant, roof] of Object.entries(configs)) {
-    const name = `village-look-${variant}.json`, path = `${folder}/${name}`;
-    const content = `${JSON.stringify({ roof }, null, 2)}\n`;
-    previewTexts.set(path, { path, content, truncated: false, language: 'json', size: content.length });
-    originalNodes.set(path, { name, path, type: 'file', size: content.length, files: null,
-      kind: 'data', zone: 'ui-kit', role: 'production', noise: false, git: 'tracked', has_children: false });
-    for (let dir = folder;; dir = parent(dir)) {
-      const node = originalNodes.get(dir)!;
-      originalNodes.set(dir, { ...node, size: node.size + content.length, files: node.files! + 1 });
-      if (!dir) break;
-    }
-  }
-}
 export const nodes = new Map(originalNodes);
 export const assets = new Map([...curatedAssets, ...(scenario === 'paging' ? pagingAssets : scenario === 'cleanup' ? cleanupAssets : [])]
   .map(asset => [asset.path, asset]));
+const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const dirChildren = new Map<string, TreeNode[]>();
 for (const node of originalNodes.values()) {
   if (!node.path) continue;
@@ -87,7 +70,7 @@ export function treeChildren(path: string, includeNoise: boolean) {
 export function textFile(path: string) {
   const source = sourceOf(path);
   if (source === null || !nodes.has(path)) return missing(path);
-  const text = previewTexts.get(source) ?? texts[source];
+  const text = texts[source];
   if (!text) throw new RequestError(415, 'bad_request', '此檔案沒有文字預覽。');
   return source === path ? text : { ...text, path };
 }
@@ -118,7 +101,7 @@ export function mediaUrl(path: string, suffix: string) {
 export function capturedUrl(source: string) {
   const kind = originalNodes.get(source)?.kind;
   if (kind === 'image' || kind === 'model' || kind === 'video') return localUrl(`file/${source}${kind === 'image' ? '.webp' : ''}`);
-  const text = previewTexts.get(source) ?? texts[source];
+  const text = texts[source];
   return text ? `data:text/plain;charset=utf-8,${encodeURIComponent(text.content)}` : localUrl(`file/${source}`);
 }
 export function fileUrl(path: string) {

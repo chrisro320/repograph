@@ -6,7 +6,7 @@ export function orderable(tool: JudgeToolDescription) {
 }
 
 export async function prepareSettings(_params: URLSearchParams, _repoRoot: string, signal: AbortSignal) {
-  const [list] = await Promise.all([loadRead('judgeTools', []).catch(() => null), loadRead('previewStatus', []).catch(() => null)]);
+  const list = await loadRead('judgeTools', []).catch(() => null);
   const id = list?.tools[0];
   if (!id || signal.aborted) return;
   const tool = await loadRead('judgeTool', [id]).catch(() => null);

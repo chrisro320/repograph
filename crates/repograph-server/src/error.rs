@@ -48,7 +48,6 @@ pub(crate) fn classify(e: anyhow::Error) -> Fault {
         }
         Some(DomainError::Protected(_)) => (StatusCode::UNPROCESSABLE_ENTITY, "protected"),
         Some(DomainError::NoGit) => (StatusCode::NOT_IMPLEMENTED, "git_unavailable"),
-        Some(DomainError::Unavailable(_)) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
         None => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
     };
     Fault(s, k, format!("{e:#}"))

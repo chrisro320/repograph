@@ -27,16 +27,10 @@ export function PageHeading({ name, title, tools }: { name: string; title: React
   </div>{tools && <div className="heading-tools">{tools}</div>}</header>;
 }
 
-type PanelResize = Pick<Parameters<typeof ResizeHandle>[0], 'property' | 'storageKey' | 'min' | 'max' | 'reserve' | 'scope' | 'label'>;
-
-const defaultPanelResize: PanelResize = { property: '--drawer-user', storageKey: 'repograph.drawer-width',
-  min: 280, max: 720, reserve: 560, scope: 'root', label: '調整右側面板寬度' };
-
-export function Panel({ children, className = '', label, resize = defaultPanelResize }: {
-  children: ReactNode; className?: string; label: string; resize?: PanelResize;
-}) {
+export function Panel({ children, className = '', label }: { children: ReactNode; className?: string; label: string }) {
   return <aside className={`panel ${className}`} aria-label={label}>
-    <ResizeHandle key={resize.storageKey} edge="start" {...resize} />
+    <ResizeHandle edge="start" scope="root" property="--drawer-user" storageKey="repograph.drawer-width"
+      min={280} max={720} reserve={560} label="調整右側面板寬度" />
     <div className="panel-content">{children}</div>
   </aside>;
 }
@@ -65,8 +59,8 @@ export function ArrowLink({ to, children }: { to: string; children: ReactNode })
   return <a href={to} className="arrow-link">{children}<ArrowRight size={15} aria-hidden="true" /></a>;
 }
 
-export function ResizeHandle({ label, property, storageKey, min, max = Infinity, reserve, edge = 'end', scope = 'parent', className = '' }: {
-  label: string; property: `--${string}`; storageKey: string; min: number; max?: number;
+export function ResizeHandle({ label, property, storageKey, min, max, reserve, edge = 'end', scope = 'parent', className = '' }: {
+  label: string; property: `--${string}`; storageKey: string; min: number; max: number;
   reserve: number; edge?: 'start' | 'end'; scope?: 'parent' | 'root'; className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -74,30 +68,23 @@ export function ResizeHandle({ label, property, storageKey, min, max = Infinity,
   const [saved, setSaved] = useState<number | null>(() => {
     try {
       const value = Number(localStorage.getItem(storageKey));
-      if (Number.isFinite(value) && value >= min && value <= max) return value;
+      if (value >= min && value <= max) return value;
     } catch {}
     return null;
   });
   const [measured, setMeasured] = useState<number | null>(null);
-  const [available, setAvailable] = useState(min);
   const target = () => scope === 'root' ? document.documentElement : ref.current?.parentElement?.parentElement ?? null;
   const panelWidth = () => Math.round(ref.current?.parentElement?.getBoundingClientRect().width ?? 0);
-  const limit = () => Math.round(Math.max(min, Math.min(max, (scope === 'root' ? window.innerWidth : target()?.clientWidth ?? min + reserve) - reserve)));
   useLayoutEffect(() => {
     const element = target();
     if (saved === null) element?.style.removeProperty(property);
     else element?.style.setProperty(property, `${saved}px`);
-    const measure = () => {
-      setMeasured(panelWidth());
-      if (max === Infinity) setAvailable(limit());
-    };
-    measure();
-    if (max !== Infinity || !element) return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [property, saved, scope, min, max, reserve]);
-  const clamp = (value: number) => Math.round(Math.max(min, Math.min(value, limit())));
+    setMeasured(panelWidth());
+  }, [property, saved, scope]);
+  const clamp = (value: number) => {
+    const room = (scope === 'root' ? window.innerWidth : target()?.clientWidth ?? Infinity) - reserve;
+    return Math.round(Math.max(min, Math.min(value, max, room)));
+  };
   const commit = (value: number | null) => {
     const next = value === null ? null : clamp(value);
     setSaved(next);
@@ -136,17 +123,16 @@ export function ResizeHandle({ label, property, storageKey, min, max = Infinity,
     handle.addEventListener('pointermove', move);
     handle.addEventListener('lostpointercapture', end);
   };
-  const width = (max === Infinity ? measured : saved ?? measured) ?? min;
-  const maximum = max === Infinity ? available : max;
+  const width = saved ?? measured ?? min;
   const key = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = (event.shiftKey ? 48 : 16) * sign;
-    const keys: Record<string, number | null> = { ArrowLeft: width - step, ArrowRight: width + step, Home: min, End: maximum, Enter: null };
+    const keys: Record<string, number | null> = { ArrowLeft: width - step, ArrowRight: width + step, Home: min, End: max, Enter: null };
     if (!(event.key in keys)) return;
     event.preventDefault();
     commit(keys[event.key]);
   };
   return <div ref={ref} className={`resize-handle ${className}`} data-edge={edge} role="separator" aria-orientation="vertical" aria-label={label}
-    aria-valuenow={width} aria-valuemin={min} aria-valuemax={maximum} tabIndex={0} title={`${label}：拖曳調整，雙擊還原`}
+    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0} title={`${label}：拖曳調整，雙擊還原`}
     onPointerDown={drag} onKeyDown={key} />;
 }
 

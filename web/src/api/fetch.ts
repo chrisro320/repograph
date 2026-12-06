@@ -30,7 +30,7 @@ function write(method: string, body?: object, revision?: string): RequestInit {
   return { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
 }
 
-export const mockControls: { toggleReadOnly: () => void; previewConflictEnabled: () => boolean; setPreviewConflict: (enabled: boolean) => void } | null = null;
+export const mockControls: { toggleReadOnly: () => void } | null = null;
 export const api: Client = {
   meta: signal => read('meta', undefined, signal),
   rescan: () => request('rescan', undefined, write('POST')),
@@ -89,23 +89,6 @@ export const api: Client = {
   judgeTool: (id, signal) => read(tool(id), undefined, signal),
   judgeModels: (id, signal) => read(`${tool(id)}/models`, undefined, signal),
   judgeConfig: (id, signal) => read(`${tool(id)}/config`, undefined, signal),
-  previewStatus: signal => read('preview', undefined, signal),
-  previewScenes: (path, signal) => read('preview/scenes', { path }, signal),
-  previewCandidates: (target, q, signal) => read('preview/candidates', { target, q }, signal),
-  enablePreviewer: input => request('preview/enabled', undefined, write('PUT', input)),
-  openPreview: input => request('preview/session', undefined, write('POST', input)),
-  previewSession: (after, signal) => read('preview/session', { after }, signal),
-  closePreview: () => request('preview/session', undefined, write('DELETE')),
-  previewTrial: input => request('preview/trial', undefined, write('POST', input)),
-  selectPreview: input => request('preview/select', undefined, write('POST', input)),
-  applyPreview: input => request('preview/apply', undefined, write('POST', input)),
-  undoPreview: input => request('preview/undo', undefined, write('POST', input)),
-  previewSwaps: (target, signal) => read('preview/swaps', { target }, signal),
-  previewFrame: async (trial, kind, signal) => {
-    const response = await fetch(url('preview/frame', { trial, kind }), { signal, cache: 'no-store' });
-    if (!response.ok) throw new RequestError(response.status, response.status === 404 ? 'not_found' : 'internal', '無法取得場景畫面。');
-    return response.blob();
-  },
   fileUrl: (path, v) => url('file', { path, v }),
   fileBlob: async (path, signal) => {
     const response = await fetch(url('file', { path }), { signal, redirect: 'error' });

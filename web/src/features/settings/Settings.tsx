@@ -4,7 +4,6 @@ import { useRead } from '../../api/hooks';
 import { Button, Empty, Loading, PageHeading, Tag } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { ModelEditor } from './ModelEditor';
-import { PreviewerSettings } from './PreviewerSettings';
 import { orderable } from './settingsPreparation';
 import './settings.css';
 
@@ -49,6 +48,5 @@ export function SettingsScreen() {
         <pre className="settings-example">{'[tools.local]\npath = "/絕對路徑/工具執行檔"'}</pre>
         <Button onClick={retry}>重新讀取工具</Button>
       </Empty>}
-    <PreviewerSettings />
   </div></section>;
 }

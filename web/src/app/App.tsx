@@ -153,9 +153,9 @@ export function App() {
     <main id="main-content" className="workspace" tabIndex={-1}>
       {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}
       <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label}>
-        {meta && (Object.entries(slots) as [View, Pick<ScreenProps, 'hash' | 'previewTarget'> & { screen: ComponentType<ScreenProps> }][]).map(([kept, slot]) => <KeptScreen
+        {meta && (Object.entries(slots) as [View, { hash: string; screen: ComponentType<ScreenProps> }][]).map(([kept, slot]) => <KeptScreen
           key={kept} view={kept} hash={slot.hash} requestedHash={kept === destination.view ? destination.hash : slot.hash}
-          screen={slot.screen} active={kept === active} meta={meta} directoryOpen={directoryOpen} previewTarget={slot.previewTarget} shown={shown} />)}
+          screen={slot.screen} active={kept === active} meta={meta} directoryOpen={directoryOpen} shown={shown} />)}
         {screenError ? <section className="work-main"><Failure error={screenError.error} retry={retry} /></section>
           : load ? <section className="work-main"><Loading>讀取頁面…</Loading></section> : null}
       </ScanContent>

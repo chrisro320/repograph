@@ -1,11 +1,11 @@
 import type { TreeNode } from '@contract';
-import { loadPreviewTarget, loadRead, thumbUrl } from '../../api';
+import { loadRead, thumbUrl } from '../../api';
 import { prepareImage } from '../../shared/imagePreparation';
 import { prepareMarkdownImages } from '../../shared/MarkdownPreview';
 import { UNZONED } from '../../shared/zones';
 import { firstOpenFolders, folderTrail, isTreeText, parentPath, readOpenFolders, readTreeLocation, visibleTreeNode } from './treeState';
 
-export async function prepareTree(params: URLSearchParams, repoRoot: string, signal: AbortSignal) {
+export async function prepareTree(params: URLSearchParams, repoRoot: string, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return;
   const [overviewResult, rootResult] = await Promise.allSettled([loadRead('overview', []), loadRead('tree', ['', true])]);
   if (signal.aborted || rootResult.status !== 'fulfilled') return;
@@ -46,11 +46,9 @@ export async function prepareTree(params: URLSearchParams, repoRoot: string, sig
   }
 
   const selected = node?.type !== 'dir' ? path : '';
-  const eligibility = selected && node?.type === 'file' ? loadPreviewTarget(selected, signal) : null;
   await Promise.allSettled([
     zoneMeta?.files !== 0 && open.has('') ? prepareBranches(root.children, zone === UNZONED) : undefined,
     selected ? loadRead('refs', [selected]) : undefined,
     selected && node?.type === 'file' ? preparePreview(node) : undefined,
   ]);
-  return eligibility;
 }
