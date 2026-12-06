@@ -6,6 +6,7 @@ const APPLY: &str = "/api/preview/apply";
 const UNDO: &str = "/api/preview/undo";
 const SWAPS: &str = "/api/preview/swaps?target=demo/target.img";
 const TARGET: &str = "demo/target.img";
+const SHARED_B: &str = "library/b.IMG";
 
 #[test]
 fn preview_apply_frozen_b_then_reopen_and_undo() {
@@ -24,13 +25,18 @@ async fn roundtrip(f: Fixture) {
     let intact = sidecars.map(|path| fs::read(f.repo.join(path)).unwrap());
     let original = b"target \0\xff contents";
     fs::write(f.repo.join(TARGET), original).unwrap();
+    fs::create_dir(f.repo.join("library")).unwrap();
+    fs::rename(f.repo.join("demo/b.IMG"), f.repo.join(SHARED_B)).unwrap();
     server.wait_for(server.open(200).await, "ready").await;
+    let outside_target = server.call("POST", "/api/preview/trial", json!({ "target": SHARED_B, "candidate": "demo/c.img" }), 400).await;
+    assert_eq!(outside_target["error"]["code"], "bad_request");
     server.trial("a.img", "target.img", 200).await;
     assert_eq!(server.call("POST", APPLY, json!({ "trial": 1 }), 409).await["error"]["code"], "conflict");
-    server.wait_for(server.trial("b.IMG", "target.img", 200).await, "ready").await;
+    let trial_b = server.call("POST", "/api/preview/trial", json!({ "target": TARGET, "candidate": SHARED_B }), 200).await;
+    server.wait_for(trial_b, "ready").await;
     server.wait_for(server.trial("c.img", "target.img", 200).await, "ready").await;
     assert_eq!(server.call("POST", APPLY, json!({ "trial": 2 }), 409).await["error"]["code"], "conflict");
-    fs::write(f.repo.join("demo/b.IMG"), b"changed source B").unwrap();
+    fs::write(f.repo.join(SHARED_B), b"changed source B").unwrap();
     let b = server.call("POST", "/api/preview/select", json!({ "key": "B" }), 200).await;
     let b = server.wait_for(b, "ready").await;
     assert_eq!(b["applicable"], true);
@@ -45,11 +51,11 @@ async fn roundtrip(f: Fixture) {
     assert_eq!(applied["refreshed"], true, "{applied}");
     assert!(applied["refresh_error"].is_null());
     assert_eq!(applied["swap"]["state"], "applied");
-    assert_eq!(applied["swap"]["candidate"], "demo/b.IMG");
+    assert_eq!(applied["swap"]["candidate"], SHARED_B);
     assert_eq!(applied["swap"]["from_sha"], b["original"]["sha256"]);
     assert_eq!(applied["swap"]["to_sha"], b["candidates"][1]["sha256"]);
     assert_eq!(fs::read(f.repo.join(TARGET)).unwrap(), b"candidate B");
-    assert_eq!(fs::read(f.repo.join("demo/b.IMG")).unwrap(), b"changed source B");
+    assert_eq!(fs::read(f.repo.join(SHARED_B)).unwrap(), b"changed source B");
     assert_eq!(sidecars.map(|path| fs::read(f.repo.join(path)).unwrap()), intact);
     let current = server.call("GET", "/api/preview/session", Value::Null, 200).await;
     assert_eq!(current["applicable"], false);

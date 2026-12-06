@@ -53,17 +53,16 @@ impl TrialFiles {
     }
 
     pub fn trial(&mut self, target: &str, candidate: &str, allowed: &[String]) -> Result<PreparedTrial> {
-        let bad_path = |_| invalid("請選擇預覽範圍內的一般檔案。");
-        let target = normalize(target).map_err(bad_path)?;
+        let target = normalize(target).map_err(|_| invalid("請選擇預覽範圍內要換的檔案。"))?;
         let target_disk = checked_file(&self.repo, &target)?;
         let rel = target_disk.strip_prefix(&self.preview_root)
-            .map_err(|_| invalid("目標檔案不在這次的預覽範圍內。"))?;
+            .map_err(|_| invalid("要換的檔案不在這次的預覽範圍內。"))?;
         if let Some(current) = &self.target
             && current.relative != rel
         {
             return Err(conflict(format!("這次比較的目標是 {}，要換目標請先重新開始", current.path)));
         }
-        let candidate = normalize(candidate).map_err(bad_path)?;
+        let candidate = normalize(candidate).map_err(|_| invalid("請選擇專案內的一般檔案。"))?;
         let ext = extension(&target);
         if !matches_extension(ext, allowed) {
             return Err(invalid(format!("只能試換這些格式的檔案：{}。", allowed.iter().map(|x| format!(".{}", x.trim_start_matches('.'))).collect::<Vec<_>>().join("、"))));
@@ -72,11 +71,8 @@ impl TrialFiles {
             return Err(invalid(format!("只能換成 .{ext} 檔")));
         }
         let candidate_disk = checked_file(&self.repo, &candidate)?;
-        if !candidate_disk.starts_with(&self.preview_root) {
-            return Err(invalid("候選檔案不在這次的預覽範圍內。"));
-        }
         if candidate_disk == target_disk {
-            return Err(invalid("請拖放不同的檔案來試換。"));
+            return Err(invalid("請選擇不同的檔案來試換。"));
         }
         let (sha, bytes) = self.snapshot(&candidate_disk)?;
         let first_target = if self.target.is_none() {

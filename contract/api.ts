@@ -473,6 +473,18 @@ export interface PreviewOpenInput {
   scene: string;
 }
 
+export interface PreviewScenes {
+  previewer: string;
+  target: string;
+  using: string[];
+  others: string[];
+}
+
+export interface PreviewCandidateList {
+  target: string;
+  files: string[];
+}
+
 export interface PreviewTrialInput {
   candidate: string;
   target: string;

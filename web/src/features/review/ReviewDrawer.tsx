@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { ComponentType, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { TaxNode } from '@contract';
 import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
@@ -44,7 +44,7 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
   </details>;
 }
 
-export function ReviewDrawer(props: FileReviewProps) {
+export function ReviewDrawer(props: FileReviewProps & { PreviewAction?: ComponentType<{ path: string; image: boolean; mtime?: string; prominent?: boolean }> }) {
   const { path, expanded } = props;
   const { resource, retry } = useReview(path);
   const snapshot = resource.state === 'ready' ? resource.data : null;
@@ -56,19 +56,24 @@ export function ReviewDrawer(props: FileReviewProps) {
   const [gate, setGate] = useState<EditorGate>({ dirty: false, pending: false });
   const keys = useRef<ReviewKeys | null>(null);
   const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
+  const asset = observed?.asset;
+  const { PreviewAction } = props;
+  const previewAction = asset?.kind === 'image' && PreviewAction
+    ? <PreviewAction key={asset.path} path={asset.path} image mtime={asset.mtime} prominent={!expanded} /> : null;
   return <><ReviewDrawerContent key={shownPath} {...props} path={shownPath} observed={observed} fallback={fallback}
-    rail={rail} keys={keys} setGate={setGate} transitioning={transitioning}
+    rail={rail} keys={keys} setGate={setGate} transitioning={transitioning} previewAction={!expanded && previewAction}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />
     {expanded && <ReviewWorkbench asset={observed?.asset} original={frame?.original?.image} fallback={fallback} transitioning={transitioning}
       pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
       step={direction => keys.current?.step(direction)} accept={() => keys.current?.accept()} inspector={setRail}
       navigation={props.navigation} onManageAction={props.onManageAction} writable={props.writable}
-      notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}</>;
+      notice={props.notice} undoing={props.undoing} onUndo={props.onUndo}
+      previewAction={previewAction} />}</>;
 }
 
 function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navigation, onClose, onOpenSet, onSaved, moveShortcutBlocked, onManageAction, undoing,
-  observed, fallback, rail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
-    observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
+  observed, fallback, rail, keys, setGate, transitioning, transitionError, retryTransition, previewAction }: FileReviewProps & {
+    observed: Snapshot | null; fallback: ReactNode; previewAction: ReactNode; rail: HTMLDivElement | null; keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
     transitioning: boolean; transitionError: string; retryTransition: () => void;
   }) {
   const { meta } = useMeta();
@@ -260,7 +265,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       <code className="panel-path">{path}</code>
       {editor.readOnly && !expanded && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
       {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
-      {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
+      {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded} previewAction={previewAction}
         open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}
       {asset && !expanded && <AssetTags item={asset} />}
       {!expanded && classification}{inspector}

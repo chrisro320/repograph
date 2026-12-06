@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { rgb, runner, start } from './preview-probe.mjs';
 
 const fixture = new URL('./fixtures/swatch/', import.meta.url);
+const folderFixture = new URL('./fixtures/folder-pack/', import.meta.url);
 
 async function temp(t) {
   const path = await mkdtemp(join(tmpdir(), 'repograph-preview-test-'));
@@ -17,6 +19,14 @@ async function temp(t) {
 
 function describe(env = process.env) {
   const result = spawnSync(process.execPath, [runner, 'describe'], { cwd: '/', env, encoding: 'utf8', timeout: 3000 });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  return JSON.parse(result.stdout);
+}
+
+function scenes(root, target) {
+  const result = spawnSync(process.execPath, [runner, 'scenes', root, target], {
+    cwd: '/', env: { ...process.env, PATH: '', REPOGRAPH_GODOT: '' }, encoding: 'utf8', timeout: 3000,
+  });
   assert.equal(result.status, 0, result.stderr || result.error?.message);
   return JSON.parse(result.stdout);
 }
@@ -48,6 +58,44 @@ test('describe probes Godot 4 and Xvfb without requiring a project', async t => 
   await fakeExecutable(override, '4.2.stable.fake');
   await rm(join(bin, 'godot'));
   assert.deepEqual(describe({ ...env, REPOGRAPH_GODOT: override }).requirements.map(({ ok }) => ok), [true, true]);
+});
+
+test('scenes finds a scene that directly references an image without starting Godot', () => {
+  assert.deepEqual(scenes(fileURLToPath(fixture), 'target.png'), { scenes: ['main.tscn'] });
+});
+
+test('scenes follows directory references without treating the project root or entry point as dependencies', async t => {
+  const root = await temp(t);
+  await cp(folderFixture, root, { recursive: true });
+  const before = await readdir(root, { recursive: true });
+  assert.deepEqual(scenes(root, 'terrain/manifest.json'), { scenes: ['main.tscn'] });
+  assert.deepEqual(await readdir(root, { recursive: true }), before);
+});
+
+test('scenes returns no matches for missing or unused files', () => {
+  const root = fileURLToPath(fixture);
+  for (const target of ['missing.png', 'red.png']) assert.deepEqual(scenes(root, target), { scenes: [] });
+});
+
+test('scenes ranks exact paths before folder matches at the same depth and breaks ties with the main scene then path', async t => {
+  const root = await temp(t);
+  await cp(folderFixture, root, { recursive: true });
+  await mkdir(join(root, '.hidden'));
+  const target = 'terrain/manifest.json';
+  const exact = `"res://${target}"`;
+  const uid = 'uid://czxv7ykmp8hum';
+  await Promise.all([
+    writeFile(join(root, 'project.godot'), `[application]\nrun/main_scene="${uid}"\n`),
+    writeFile(join(root, 'z-main.tscn'), `[gd_scene format=3 uid="${uid}"]\npath = ${exact}\n`),
+    writeFile(join(root, 'a-direct.scn'), `RSRC\0res://${target}\0`),
+    writeFile(join(root, 'b-direct.tscn'), exact),
+    writeFile(join(root, 'z-through.tscn'), '"res://index.json"'),
+    writeFile(join(root, 'index.json'), `{"manifest":${exact},"scene":"res://z-through.tscn"}`),
+    writeFile(join(root, 'near-miss.tscn'), `"res://${target}.bak"\n"res://terrain-copy/"`),
+    writeFile(join(root, 'oversized.tscn'), exact + ' '.repeat(2 * 1024 * 1024)),
+    writeFile(join(root, '.hidden', 'ignored.tscn'), exact),
+  ]);
+  assert.deepEqual(scenes(root, target), { scenes: ['z-main.tscn', 'a-direct.scn', 'b-direct.tscn', 'z-through.tscn', 'main.tscn'] });
 });
 
 test('session ignores malformed lines, invalid operations, and show before open', async t => {

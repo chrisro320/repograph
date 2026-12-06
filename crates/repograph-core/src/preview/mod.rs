@@ -1,4 +1,5 @@
 mod files;
+mod lookup;
 mod settings;
 mod swap_disk;
 mod swaps;
@@ -7,6 +8,7 @@ mod workspace;
 mod swap_tests;
 
 pub use files::{PreparedTrial, TrialFiles, read_frame};
+pub use lookup::{LookupTarget, OUTSIDE_PROJECT, PreviewCandidateList, PreviewProject, PreviewScenes};
 pub use settings::EnabledPreviewers;
 pub use swaps::{PreviewSwap, PreviewSwapList, SwapCommit, list_swaps, undo_swap};
 pub use workspace::{Scene, cache_directory};

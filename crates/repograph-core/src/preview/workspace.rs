@@ -25,18 +25,7 @@ impl Scene {
             return Err(invalid("這個檔案格式不支援場景預覽，請選擇其他場景檔。"));
         }
         let disk = checked_file(repo, &path)?;
-        let disk_root = disk
-            .parent()
-            .unwrap()
-            .ancestors()
-            .take_while(|dir| dir.starts_with(repo))
-            .find(|dir| {
-                dir.join(&desc.root_marker)
-                    .canonicalize()
-                    .is_ok_and(|marker| {
-                        marker.strip_prefix(dir).is_ok_and(|rel| !skipped(rel)) && marker.is_file()
-                    })
-            })
+        let disk_root = project_root(repo, &disk, &desc.root_marker)
             .ok_or_else(|| invalid(format!("找不到場景所屬的預覽根目錄（缺少 {}）。", desc.root_marker)))?;
         Ok(Self {
             path: path.into_owned(),
@@ -73,8 +62,19 @@ impl Scene {
     }
 }
 
+pub(super) fn project_root<'a>(repo: &Path, disk: &'a Path, marker: &str) -> Option<&'a Path> {
+    disk.parent()?
+        .ancestors()
+        .take_while(|dir| dir.starts_with(repo))
+        .find(|dir| {
+            dir.join(marker).canonicalize().is_ok_and(|marker| {
+                marker.strip_prefix(dir).is_ok_and(|rel| !skipped(rel)) && marker.is_file()
+            })
+        })
+}
+
 pub(crate) fn checked_file(repo: &Path, path: &str) -> Result<PathBuf> {
-    let bad_file = || invalid(format!("請選擇預覽範圍內的一般檔案：{path}"));
+    let bad_file = || invalid(format!("請選擇專案內的一般檔案：{path}"));
     if skipped(Path::new(path)) {
         return Err(bad_file());
     }

@@ -114,13 +114,16 @@ export function createApiState(transport: Client) {
     judgeModels: ([id], signal) => transport.judgeModels(id, signal),
     judgeConfig: ([id], signal) => transport.judgeConfig(id, signal),
     previewStatus: (_, signal) => transport.previewStatus(signal),
+    previewScenes: ([path], signal) => transport.previewScenes(path, signal),
+    previewCandidates: ([target, q], signal) => transport.previewCandidates(target, q, signal),
     previewSwaps: ([target], signal) => transport.previewSwaps(target, signal),
   };
 
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
       name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
-      name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig' || name === 'previewStatus' || name === 'previewSwaps';
+      name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig' || name === 'previewStatus' ||
+      name === 'previewScenes' || name === 'previewCandidates' || name === 'previewSwaps';
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
       staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity };
   }

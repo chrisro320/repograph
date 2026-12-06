@@ -1,7 +1,9 @@
+mod lookup;
 mod process;
 mod session;
 mod writes;
 
+pub(crate) use lookup::{candidates, scenes};
 pub(crate) use writes::{apply, swaps, undo};
 
 use crate::{error::{Fault, classify, ok}, routes::tools::protocol::Registry, state::App};
@@ -15,7 +17,7 @@ use axum::{
 use process::Process;
 use repograph_core::{
     error::{invalid, missing, unavailable},
-    preview::{EnabledPreviewers, PreviewRun, PreviewRunState, PreviewSession, PreviewStatus, PreviewerInfo, Scene, TrialFiles, cache_directory, read_frame},
+    preview::{EnabledPreviewers, PreviewRun, PreviewRunState, PreviewSession, PreviewStatus, PreviewerDescription, PreviewerInfo, Scene, TrialFiles, cache_directory, read_frame},
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
@@ -154,9 +156,8 @@ async fn open_session(app: App, request: OpenInput) -> Result<Response> {
         }
         let cache = cache_directory(&preview.root, &app.0.cache_dir)?;
         let desc = Process::describe(&cache, &request.previewer, &program).await?;
-        if let Some(requirement) = desc.requirements.iter().find(|requirement| !requirement.ok) {
-            let fix = requirement.fix.as_deref().unwrap_or("請確認外掛需要的元件都已安裝。");
-            return Err(unavailable(format!("缺少場景預覽所需的「{}」。{fix}", requirement.label)));
+        if let Some(error) = missing_requirement(&desc) {
+            return Err(error);
         }
         let root = preview.root.clone();
         let (root, scene, desc) = tokio::task::spawn_blocking(move || {
@@ -263,6 +264,12 @@ pub(crate) async fn frame(State(app): State<App>, query: Result<Query<FrameQuery
             .await?.map_err(|_| missing("場景預覽畫面尚未就緒。"))?;
         Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response())
     }.await.map_err(classify)
+}
+
+fn missing_requirement(desc: &PreviewerDescription) -> Option<anyhow::Error> {
+    let requirement = desc.requirements.iter().find(|requirement| !requirement.ok)?;
+    let fix = requirement.fix.as_deref().unwrap_or("請確認外掛需要的元件都已安裝。");
+    Some(unavailable(format!("缺少場景預覽所需的「{}」。{fix}", requirement.label)))
 }
 
 fn unregistered() -> anyhow::Error {

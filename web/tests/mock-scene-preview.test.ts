@@ -20,6 +20,18 @@ async function ready(session: PreviewSession) {
   return session;
 }
 
+test('the demo finds a scene from its asset and searches for compatible files across folders', async () => {
+  const matching = await api.previewScenes(target);
+  assert.equal(matching.using[0], scene);
+  assert.equal(matching.others.includes(scene), false);
+  assert.deepEqual((await api.previewCandidates(target)).files, [b, a, `${dir}/bar-fill-gold.png`]);
+  assert.deepEqual((await api.previewCandidates(target, 'ART/REVIEW-BATCH/FIXES')).files, ['docs/art/review-batch/fixes/fix-build-mine-reserve.png']);
+  const every = (await api.previewCandidates(target, '')).files;
+  assert.ok(every.includes(a));
+  assert.ok(every.includes('docs/art/review-batch/fixes/fix-build-mine-reserve.png'));
+  assert.equal(every.includes(target), false);
+});
+
 test('apply writes only the chosen snapshot; conflicts protect the target and a later session can undo the write', async t => {
   t.after(async () => { mockControls.setPreviewConflict(false); await api.closePreview(); });
   const { children } = await api.tree(dir, true);

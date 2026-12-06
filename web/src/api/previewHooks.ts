@@ -15,62 +15,83 @@ function pause(ms: number, signal: AbortSignal) {
   return promise;
 }
 
-export function usePreviewSession(scene: string | null) {
+let previewCommands = Promise.resolve();
+
+function enqueue<T>(command: () => Promise<T>) {
+  const result = previewCommands.then(command);
+  previewCommands = result.then(() => {}, () => {});
+  return result;
+}
+
+export function usePreviewSession(previewer: string | undefined, scene: string | undefined, restart: number) {
   const current = useRef<PreviewSession | null>(null);
   const [snapshot, setSnapshot] = useState<PreviewSession | null>(null);
-  const [openedId, setOpenedId] = useState<string>();
-  const [issue, setIssue] = useState<{ scene: string; error?: unknown; ended?: boolean }>();
+  const [issue, setIssue] = useState<{ error?: unknown; ended?: boolean }>();
 
-  const accept = useCallback((next: PreviewSession, opened = false) => {
-    if (!opened && (next.id !== current.current?.id || next.version <= current.current.version)) return;
+  const accept = useCallback((next: PreviewSession) => {
     current.current = next;
     setSnapshot(next);
-    if (opened) {
-      setOpenedId(next.id);
-      setIssue(undefined);
-    }
-  }, []);
-
-  const forget = useCallback(() => {
-    current.current = null;
-    setSnapshot(null);
-    setIssue(undefined);
   }, []);
 
   useLayoutEffect(() => {
-    if (!scene) return;
+    current.current = null;
+    setSnapshot(null);
+    setIssue(undefined);
+    if (!previewer || !scene) return;
     const controller = new AbortController();
-    const signal = controller.signal;
-    async function poll(path: string) {
-      while (!signal.aborted) {
-        const prior = current.current;
-        const before = prior?.scene === path ? prior : null;
-        if (before?.fatal) return;
+    const { signal } = controller;
+    let owned: string | undefined;
+
+    async function poll(id: string) {
+      while (!signal.aborted && current.current?.id === id && !current.current.fatal) {
         try {
-          const next = await state.api.previewSession(before?.version, signal);
-          if (signal.aborted || current.current?.id !== prior?.id) return;
-          if (!next || next.scene !== path || (before && next.id !== before.id)) {
-            setIssue({ scene: path, ended: true });
+          const next = await state.api.previewSession(current.current.version, signal);
+          if (signal.aborted) return;
+          if (next?.id !== id) {
+            owned = undefined;
+            setIssue({ ended: true });
             return;
           }
-          if (!before) {
-            current.current = next;
-            setSnapshot(next);
-          } else accept(next);
+          if (next.version > current.current.version) accept(next);
           setIssue(undefined);
         } catch (error) {
-          if (signal.aborted || current.current?.id !== prior?.id) return;
-          setIssue({ scene: path, error });
+          if (signal.aborted) return;
+          setIssue({ error });
           await pause(1000, signal);
         }
       }
     }
-    void poll(scene);
-    return () => controller.abort();
-  }, [scene, openedId, accept]);
 
-  return { current, accept, forget, snapshot,
-    issue: issue?.scene === scene ? issue : undefined };
+    void enqueue(async () => {
+      if (signal.aborted) return;
+      try {
+        const next = await state.api.openPreview({ previewer, scene });
+        owned = next.id;
+        if (!signal.aborted) {
+          accept(next);
+          void poll(next.id);
+        }
+      } catch (error) {
+        if (!signal.aborted) setIssue({ error });
+      }
+    });
+    return () => {
+      controller.abort();
+      current.current = null;
+      void enqueue(async () => { if (owned) await state.api.closePreview(); }).catch(() => {});
+    };
+  }, [previewer, scene, restart, accept]);
+
+  const trial = (command: (session: PreviewSession) => Promise<PreviewSession>) => enqueue(async () => {
+    const before = current.current;
+    if (!snapshot || before?.id !== snapshot.id || before.fatal) return;
+    const next = await command(before);
+    const latest = current.current;
+    if (latest?.id === next.id && latest.version < next.version) accept(next);
+    if (latest?.id === next.id) return next;
+  });
+
+  return { snapshot, issue, trial, write: enqueue };
 }
 
 export type PreviewStillSource = (trial: number) => Promise<Blob>;
@@ -92,14 +113,14 @@ export function usePreviewStills(sessionId: string, kept: readonly number[]): Pr
   }, [stills]);
 }
 
-export function usePreviewFrame(trial: number | null, live: boolean, visible: boolean,
-  still: PreviewStillSource, draw: (frame: ImageBitmap) => void, failure?: (error: unknown) => void) {
+export function usePreviewFrame(trial: number | null, live: boolean, still: PreviewStillSource,
+  draw: (frame: ImageBitmap) => void, failure?: (error: unknown) => void) {
   const receive = useEffectEvent(draw);
   const report = useEffectEvent((error: unknown) => failure?.(error));
   const lastLive = useRef(-Infinity);
   const painted = useRef<{ still: PreviewStillSource; trial: number }>(null);
   useLayoutEffect(() => {
-    if (trial === null || !visible) return;
+    if (trial === null) return;
     const controller = new AbortController();
     const signal = controller.signal;
     async function decode(n: number, blob: Promise<Blob>) {
@@ -128,5 +149,5 @@ export function usePreviewFrame(trial: number | null, live: boolean, visible: bo
     }
     void render(trial);
     return () => controller.abort();
-  }, [trial, live, visible, still]);
+  }, [trial, live, still]);
 }

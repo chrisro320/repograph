@@ -4,8 +4,8 @@ import type {
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PlannedInput, PlannedItem,
-  PreviewApplyInput, PreviewEnableInput, PreviewOpenInput, PreviewSelectInput, PreviewSession, PreviewStatus, PreviewSwapList,
-  PreviewTrialInput, PreviewUndoInput, PreviewWriteResult,
+  PreviewApplyInput, PreviewCandidateList, PreviewEnableInput, PreviewOpenInput, PreviewScenes, PreviewSelectInput, PreviewSession,
+  PreviewStatus, PreviewSwapList, PreviewTrialInput, PreviewUndoInput, PreviewWriteResult,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
   TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
@@ -73,6 +73,8 @@ interface ReadEndpoints {
   judgeModels(id: string): Promise<JudgeModels>;
   judgeConfig(id: string): Promise<JudgeToolConfig>;
   previewStatus(): Promise<PreviewStatus>;
+  previewScenes(path: string): Promise<PreviewScenes>;
+  previewCandidates(target: string, q?: string): Promise<PreviewCandidateList>;
   previewSwaps(target: string): Promise<PreviewSwapList>;
 }
 

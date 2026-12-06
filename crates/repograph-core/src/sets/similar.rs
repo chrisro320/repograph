@@ -11,8 +11,6 @@ use crate::{
 use anyhow::Result;
 use std::collections::HashMap;
 
-const MAX_DISTANCE: u32 = 8;
-
 pub fn similar<'a>(
     i: &'a Index,
     h: &'a HygieneView,
@@ -69,9 +67,9 @@ pub fn similar<'a>(
             let &fp = prints.hashes.get(f.path.as_ref())?;
             let (distance, member) = members
                 .iter()
-                .map(|&(p, m)| (fp.distance(m), p))
+                .filter_map(|&(p, m)| fp.visual_distance(m).map(|distance| (distance, p)))
                 .min_by_key(|&(d, _)| d)?;
-            (distance <= MAX_DISTANCE).then_some((1u8, Some(distance), f, member, SimilarSource::Visual))
+            Some((1u8, Some(distance), f, member, SimilarSource::Visual))
         })
         .collect();
     let order = |a: &(u8, Option<u32>, &crate::scan::FileEntry, &str, SimilarSource),

@@ -5,7 +5,7 @@ use rustix::{
     fs::{Mode, OFlags, open},
     process::{Pid, Signal, getpid, getppid, kill_process_group, set_parent_process_death_signal},
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs::File, io, path::Path, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
@@ -42,7 +42,7 @@ pub enum Event {
 }
 
 impl Process {
-    fn spawn(cache: &Path, id: &str, program: &Program, mode: &str) -> Result<Self> {
+    fn spawn(cache: &Path, id: &str, program: &Program, mode: &str, args: &[&Path]) -> Result<Self> {
         let log = File::from(open(
             cache.join(format!("{id}.log")),
             OFlags::CREATE | OFlags::APPEND | OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
@@ -65,6 +65,7 @@ impl Process {
         }
         let mut child = command
             .arg(mode)
+            .args(args)
             .current_dir("/")
             .stdin(if mode == "session" { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
@@ -77,8 +78,30 @@ impl Process {
     }
 
     pub async fn describe(cache: &Path, id: &str, program: &Program) -> Result<PreviewerDescription> {
-        let mut process = Self::spawn(cache, id, program, "describe")?;
         let malformed = || unavailable("場景預覽外掛未回傳有效的說明，請檢查外掛版本與執行環境。");
+        let description: PreviewerDescription = Self::response(cache, id, program, "describe", &[], malformed).await?;
+        if !description.valid() {
+            return Err(malformed());
+        }
+        Ok(description)
+    }
+
+    pub async fn scenes(cache: &Path, id: &str, program: &Program, root: &Path, target: &Path) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Scenes {
+            scenes: Vec<String>,
+        }
+        let response: Scenes = Self::response(cache, id, program, "scenes", &[root, target], || {
+            unavailable("場景預覽外掛無法找出用到這個檔案的場景，請檢查外掛版本與執行環境。")
+        }).await?;
+        Ok(response.scenes)
+    }
+
+    async fn response<T: DeserializeOwned>(
+        cache: &Path, id: &str, program: &Program, mode: &str, args: &[&Path],
+        malformed: impl Fn() -> anyhow::Error,
+    ) -> Result<T> {
+        let mut process = Self::spawn(cache, id, program, mode, args)?;
         let result = timeout(Duration::from_millis(program.timeout_ms), async {
             const MAX: u64 = 1024 * 1024;
             let mut output = Vec::new();
@@ -86,11 +109,7 @@ impl Process {
             if output.len() as u64 > MAX || !process.child.wait().await.map_err(|_| malformed())?.success() {
                 return Err(malformed());
             }
-            let description: PreviewerDescription = serde_json::from_slice(&output).map_err(|_| malformed())?;
-            if !description.valid() {
-                return Err(malformed());
-            }
-            Ok(description)
+            serde_json::from_slice(&output).map_err(|_| malformed())
         }).await;
         process.kill_group();
         let _ = process.child.wait().await;
@@ -98,7 +117,7 @@ impl Process {
     }
 
     pub fn session(cache: &Path, id: &str, program: &Program) -> Result<(Self, Events)> {
-        let mut process = Self::spawn(cache, id, program, "session")?;
+        let mut process = Self::spawn(cache, id, program, "session", &[])?;
         let events = BufReader::new(process.child.stdout.take().unwrap()).lines();
         Ok((process, events))
     }

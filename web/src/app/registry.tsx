@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import type { ComponentProps, ComponentType } from 'react';
 import { Activity, ArchiveRestore, BookOpen, Folders, FolderTree, GitCommitHorizontal, Images, Inbox, Library, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Meta, UnitType } from '@contract';
@@ -22,18 +22,25 @@ export const preparableScreens = {
     return { screen, prepare: (_params, repoRoot, signal) => prepareOverview(repoRoot, signal) };
   }),
   assets: screenLoader(async () => {
-    const [{ Assets }, { ReviewDrawer }, { prepareGallery }] = await Promise.all([
+    const [{ Assets }, { ReviewDrawer }, { prepareGallery }, { SceneSwapEntry }] = await Promise.all([
       import('../features/assets/Assets'), import('../features/review/ReviewDrawer'), import('../features/assets/galleryPreparation'),
+      import('../features/scene-swap/SceneSwapEntry'),
     ]);
     return { screen: Gallery, prepare: (params, repoRoot, signal) => prepareGallery(params, repoRoot, signal) };
 
     function Gallery(props: ScreenProps) {
-      return <Assets {...props} review={ReviewDrawer} />;
+      return <Assets {...props} review={GalleryReview} />;
+    }
+
+    function GalleryReview(props: ComponentProps<typeof ReviewDrawer>) {
+      return <ReviewDrawer {...props} PreviewAction={SceneSwapEntry} />;
     }
   }),
   tree: screenLoader(async () => {
-    const [{ default: screen }, { prepareTree }] = await Promise.all([import('../features/tree/Tree'), import('../features/tree/treePreparation')]);
-    return { screen, prepare: prepareTree };
+    const [{ default: Tree }, { prepareTree }, { SceneSwapEntry }] = await Promise.all([
+      import('../features/tree/Tree'), import('../features/tree/treePreparation'), import('../features/scene-swap/SceneSwapEntry'),
+    ]);
+    return { screen: props => <Tree {...props} PreviewAction={SceneSwapEntry} />, prepare: prepareTree };
   }),
   docs: screenLoader(async () => {
     const [{ default: screen }, { prepareDocs }] = await Promise.all([import('../features/docs/Docs'), import('../features/docs/docsPreparation')]);

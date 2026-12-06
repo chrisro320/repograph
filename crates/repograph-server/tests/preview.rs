@@ -33,6 +33,14 @@ if (process.argv[2] === 'describe') {
         fix: mode === 'missing' ? '請安裝測試元件。' : null }], width: 2, height: 2,
       future_description_field: true });
   }
+} else if (process.argv[2] === 'scenes') {
+  const [, , , root, target] = process.argv;
+  if (root !== path.join(__dirname, 'repo', 'demo') || !fs.existsSync(path.join(root, target))) process.exit(8);
+  process.stderr.write('preview scenes fixture\n');
+  emit({ scenes: target === 'target.img' ? [
+    'sub/z.SCENE', 'main.scene', 'sub/./z.SCENE', 'missing.scene', 'other.txt',
+    '../outside.scene', 'escape.scene', 'dir.scene'
+  ] : [] });
 } else if (process.argv[2] === 'session') {
   const child = spawn('sleep', ['60'], { stdio: 'ignore' });
   fs.writeFileSync(path.join(__dirname, 'pids'), `${process.pid} ${child.pid}`);
@@ -259,6 +267,107 @@ async fn registry_and_enable(f: Fixture) {
     assert_eq!(server.call("POST", "/api/preview/session", json!({ "previewer": "fixture", "scene": "demo/other.txt" }), 400).await["error"]["code"], "bad_request");
     assert_eq!(server.call("PUT", "/api/preview/enabled", json!({ "previewer": "fixture", "enabled": false }), 200).await["previewers"][0]["enabled"], false);
     assert_eq!(server.open(503).await["error"]["code"], "unavailable");
+}
+
+#[test]
+fn preview_looks_up_scenes_in_read_only_projects() {
+    isolated("preview_looks_up_scenes_in_read_only_projects", lookup_scenes);
+}
+
+async fn lookup_scenes(f: Fixture) {
+    for path in ["sub/z.SCENE", "sub/a.scene", "sub-a.scene", "cache/c.scene", ".hidden/h.scene"] {
+        let path = f.repo.join("demo").join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "scene").unwrap();
+    }
+    fs::create_dir(f.repo.join("demo/dir.scene")).unwrap();
+    fs::write(f.repo.join("outside.img"), "outside the project").unwrap();
+    fs::write(f.repo.join("outside.scene"), "outside the project").unwrap();
+    symlink("../outside.scene", f.repo.join("demo/escape.scene")).unwrap();
+    let server = Server::start(&f.repo, true).await;
+    let lookup = "/api/preview/scenes?path=demo/target.img";
+    assert_eq!(server.call("GET", lookup, Value::Null, 503).await["error"]["code"], "unavailable");
+    f.register("");
+    assert_eq!(server.call("GET", lookup, Value::Null, 503).await["error"]["code"], "unavailable");
+    enable(&server).await;
+    f.mode("missing");
+    let missing = server.call("GET", lookup, Value::Null, 503).await;
+    assert!(missing["error"]["message"].as_str().unwrap().contains("請安裝測試元件。"));
+    f.mode("ok");
+    assert_eq!(server.call("GET", lookup, Value::Null, 200).await, json!({
+        "previewer": "fixture", "target": "demo/target.img",
+        "using": ["demo/sub/z.SCENE", "demo/main.scene"],
+        "others": ["demo/sub-a.scene", "demo/sub/a.scene"],
+    }));
+    let unused = server.call("GET", "/api/preview/scenes?path=demo/other.img", Value::Null, 200).await;
+    assert_eq!(unused["using"], json!([]));
+    assert_eq!(unused["others"], json!(["demo/main.scene", "demo/sub-a.scene", "demo/sub/a.scene", "demo/sub/z.SCENE"]));
+    for query in ["outside.img", "demo/escape.img", "%2Foutside.img"] {
+        let response = server.call("GET", &format!("/api/preview/scenes?path={query}"), Value::Null, 400).await;
+        assert_eq!(response["error"], json!({ "code": "bad_request", "message": "這個檔案不在可預覽的專案裡" }));
+    }
+}
+
+#[test]
+fn preview_ranks_candidates_and_searches_across_the_repo() {
+    isolated("preview_ranks_candidates_and_searches_across_the_repo", lookup_candidates);
+}
+
+async fn lookup_candidates(f: Fixture) {
+    for dir in ["lib", ".repograph", "demo/z-near", "a-remote/sub"] {
+        fs::create_dir_all(f.repo.join(dir)).unwrap();
+    }
+    let pattern = image::RgbImage::from_fn(48, 48, |x, y| {
+        if (x + 2 * y) % 17 < 8 { image::Rgb([190, 110, 12]) } else { image::Rgb([30, 20, 2]) }
+    });
+    for path in [
+        "demo/Tower.png", "demo/tower-copy.png", "demo/bravo.png",
+        "demo/z-near/a-view.png", "lib/a-view.png", "a-remote/sub/a-view.png",
+    ] {
+        pattern.save(f.repo.join(path)).unwrap();
+    }
+    for path in [
+        "lib/tow.PNG", "lib/tower-next.png", "demo/alpha.png", "demo/zulu.png",
+        "a-remote/sub/tower-far.png", "demo/z-near/tower-near.png", "tower-root.png",
+        "lib/neutral.png", "lib/tower.jpg", ".repograph/tower-notes.png",
+    ] {
+        fs::write(f.repo.join(path), "no fingerprint").unwrap();
+    }
+    symlink("../demo/Tower.png", f.repo.join("lib/alias.png")).unwrap();
+    let server = f.serve(true).await;
+    let url = "/api/preview/candidates?target=demo/Tower.png";
+    let result = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let result = server.call("GET", url, Value::Null, 200).await;
+            if result["files"].as_array().unwrap().contains(&json!("lib/a-view.png")) {
+                break result;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(result, json!({
+        "target": "demo/Tower.png",
+        "files": [
+            "demo/tower-copy.png", "demo/z-near/tower-near.png", "tower-root.png",
+            "lib/tow.PNG", "lib/tower-next.png", "a-remote/sub/tower-far.png",
+            "demo/bravo.png", "demo/z-near/a-view.png", "lib/a-view.png", "a-remote/sub/a-view.png",
+            "demo/alpha.png", "demo/zulu.png",
+        ],
+    }));
+    let found = server.call("GET", &format!("{url}&q=LiB%2F"), Value::Null, 200).await;
+    assert_eq!(found["files"], json!(["lib/a-view.png", "lib/neutral.png", "lib/tow.PNG", "lib/tower-next.png"]));
+    let tower = server.call("GET", &format!("{url}&q=TOWER"), Value::Null, 200).await;
+    assert_eq!(tower["files"], json!([
+        "demo/tower-copy.png", "demo/z-near/tower-near.png", "tower-root.png",
+        "lib/tower-next.png", "a-remote/sub/tower-far.png",
+    ]));
+    let all = server.call("GET", &format!("{url}&q="), Value::Null, 200).await;
+    assert_eq!(all["files"], json!([
+        "demo/alpha.png", "demo/bravo.png", "demo/tower-copy.png", "demo/zulu.png",
+        "demo/z-near/a-view.png", "demo/z-near/tower-near.png", "tower-root.png",
+        "lib/a-view.png", "lib/neutral.png", "lib/tow.PNG", "lib/tower-next.png",
+        "a-remote/sub/a-view.png", "a-remote/sub/tower-far.png",
+    ]));
 }
 
 #[test]

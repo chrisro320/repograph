@@ -82,6 +82,8 @@ pub fn router(
         .route("/api/tools/{id}/test", post(routes::tools::test))
         .route("/api/preview", get(preview::status))
         .route("/api/preview/enabled", axum::routing::put(preview::enable))
+        .route("/api/preview/scenes", get(preview::scenes))
+        .route("/api/preview/candidates", get(preview::candidates))
         .route(
             "/api/preview/session",
             get(preview::get).post(preview::open).delete(preview::close),
