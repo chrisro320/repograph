@@ -13,6 +13,7 @@ import { DocumentRows } from '../../shared/DocumentRows';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { Failure } from '../../shared/ui';
 import { useHoverIntent } from '../../shared/hoverIntent';
+import { useVisit } from '../../shared/recentVisits';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -92,6 +93,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     : detail.resource.state === 'ready' ? { state: 'ready', data: { doc: detail.resource.data, location, heading } } : detail.resource);
   const shown = held.state === 'ready' ? held.data : null;
   const doc = shown?.doc;
+  useVisit(doc?.path === path ? { kind: 'doc', id: path, title: doc.title } : null);
   const types = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const sections = useMemo(() => index && types ? directorySections(index, types) : null, [index, types]);
   const selected = sections ? shelfSection(sections, shelf) : undefined;

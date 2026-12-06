@@ -5,6 +5,7 @@ import { ArrowRight, CircleAlert, Sparkles, Undo2, X } from 'lucide-react';
 import type { ManageNotice } from './manageNotice';
 import { useReflow } from './listMotion';
 import { isUndoShortcut, shortcutLabel } from './shortcuts';
+import { sectionLevel, useCommandSection } from './commandRegistry';
 import { SelectionOutcome } from './SelectionOutcome';
 import './undoBar.css';
 
@@ -59,6 +60,7 @@ export function UndoBar({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [canUndo, notice]);
+  useCommandSection(canUndo && !(notice?.basket && !notice.undoable) ? { title: '編輯', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] } : null, sectionLevel.page);
 
   return (
     <div ref={stack} className="manage-undo-stack">

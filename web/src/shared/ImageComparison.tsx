@@ -8,6 +8,7 @@ import { prepareImage, preparedImage } from './imagePreparation';
 import { fitComparison, fittedView, positionComparison, sameImageSize, zoomComparison } from './comparisonView';
 import type { ImageSize } from './comparisonView';
 import { number } from './format';
+import { sectionLevel, useCommandSection } from './commandRegistry';
 import { useHoverIntent } from './hoverIntent';
 
 export interface ComparisonImage { id: string; name: string; src: string; fallback?: string; label?: string }
@@ -181,6 +182,15 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
       style={{ width: image.naturalWidth * scale, height: image.naturalHeight * scale }} />;
   }
 
+  useCommandSection({
+    title: '圖片比對',
+    shortcuts: [
+      { keys: ['←', '↑', '→', '↓'], label: '平移圖片' },
+      { keys: ['+', '−'], label: '放大或縮小' },
+      { keys: ['0'], label: '適合畫面' },
+      ...paired ? [{ keys: ['S'], label: '交換左右' }] : [],
+    ],
+  }, sectionLevel.overlay, stage);
   return <div className="image-comparison" onKeyDown={keys} data-paired={paired || undefined} aria-label="圖片比對">
     <div className="image-compare-tools">
       <div className="image-compare-zoom" role="group" aria-label="同步縮放">

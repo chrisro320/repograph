@@ -51,7 +51,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
 
 interface PlateProps {
   set: SetRef; cover: AssetItem; href: string; previewHref: string; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement>;
-  drag?: PlateDrag;
+  drag?: PlateDrag; tabbable?: boolean;
   menu: (trigger: HTMLElement) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }
@@ -69,13 +69,14 @@ function ResolvedSetPlate(props: PlateProps) {
     count={items?.length ?? (set.previews.length < 3 ? 1 + set.previews.length : null)} />;
 }
 
-function SetPlateFace({ set, cover, href, previewHref, current, rememberOrigin, drag, menu, onContextMenu, onContextKeyDown, previews, count, basket }:
+function SetPlateFace({ set, cover, href, previewHref, current, rememberOrigin, drag, tabbable, menu, onContextMenu, onContextKeyDown, previews, count, basket }:
   PlateProps & { previews: (AssetItem | undefined)[]; count: number | null; basket: number | null }) {
   const proposed = set.state === 'proposed';
   const statusLabel = proposed ? '待核准素材組' : '已核准素材組';
   const countText = `${number.format(count ?? set.size)} 件${count !== null && count < set.size ? '可閱' : ''}`;
+  const tab = tabbable === false ? -1 : undefined;
   return <StackPlate card={{ set: set.id, size: set.size, title: set.title }} className={`atlas-card plate set-plate${drag?.dragging ? ' is-dragging' : ''}`}>
-    <a className="plate-link" data-set-plate={set.id} href={href} aria-current={current ? 'true' : undefined} onClick={rememberOrigin}
+    <a className="plate-link" tabIndex={tab} data-set-plate={set.id} href={href} aria-current={current ? 'true' : undefined} onClick={rememberOrigin}
       aria-label={`${set.title}，${statusLabel}，${countText}${basket ? `，清理籃 ${number.format(basket)} 件` : ''}`}
       data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}>
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length}>
@@ -87,7 +88,7 @@ function SetPlateFace({ set, cover, href, previewHref, current, rememberOrigin, 
         <small className="set-plate-count">{proposed ? statusLabel : '素材組'} · {countText}</small>
         <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
-    <div className="plate-actions"><a href={previewHref} onClick={rememberOrigin} title="快看" aria-label={`快看 ${set.title}`}><Eye size={15} /></a>
-      <PlateCommands name={set.title} menu={menu} /></div>
+    <div className="plate-actions"><a href={previewHref} onClick={rememberOrigin} title="快看" aria-label={`快看 ${set.title}`} tabIndex={tab}><Eye size={15} /></a>
+      <PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>
   </StackPlate>;
 }

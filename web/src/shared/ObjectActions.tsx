@@ -15,6 +15,7 @@ import { basketChoices, basketNotice, changeBasket } from './objectBasket';
 import type { BasketItem } from './objectBasket';
 import { protectionGuidance, protectionText } from './protection';
 import { isTypingTarget } from './shortcuts';
+import { sectionLevel, useCommandSection } from './commandRegistry';
 import { categoryPath, indexCategories } from './taxonomy';
 import { TreePicker } from './TreePicker';
 import { AddToSet } from './AddToSet';
@@ -164,6 +165,10 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     return () => window.removeEventListener('keydown', keydown);
   }, [shortcuts, location, menu, picker, form]);
   const label = group ? '整組操作' : target.kind === 'selection' ? '選取素材操作' : '素材操作';
+  useCommandSection(shortcuts && !location && !menu && !picker && !form ? {
+    title: label,
+    shortcuts: actions.flatMap(action => action.key && !action.reason ? [{ keys: [action.key], label: action.label }] : []),
+  } : null, sectionLevel.panel, root);
   const more = location ? actions : actions.filter(a => !a.primary);
   function button(action: Action) {
     const Icon = action.icon;

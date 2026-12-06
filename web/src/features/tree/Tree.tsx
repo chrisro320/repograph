@@ -14,6 +14,7 @@ import { RefSection } from '../../shared/RefSection';
 import { bytes, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href } from '../../routes';
 import { TreeMediaPreview, useTreeMediaPreview } from './TreeMediaPreview';
 import type { TreeMediaRead } from './TreeMediaPreview';
@@ -93,6 +94,15 @@ function ProjectTree({ params, meta, root, overview }: {
   const noiseFolder = path && node?.type === 'dir' && node.noise ? target : undefined;
   const branch: BranchProps = { includeNoise, target, noiseFolder, open: layout.open, focusPath, annotations, toggle, link };
   const location = target ? target.split('/') : [];
+  useCommandSection({
+    title: '專案結構',
+    shortcuts: [
+      { keys: ['↑', '↓'], label: '上一個或下一個項目' },
+      { keys: ['←', '→'], label: '收合或展開資料夾' },
+      { keys: ['Home', 'End'], label: '第一個或最後一個項目' },
+      { keys: ['Enter', 'Space'], label: '開啟項目' },
+    ],
+  }, sectionLevel.page);
   return <div className="tree-workspace">
     <section className="work-main tree-page">
       <PageHeading name="" title="專案結構" tools={

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentType, MouseEvent } from 'react';
+import type { ComponentType } from 'react';
 import { Columns3, ChevronDown, Grid2X2, Layers3, LoaderCircle, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
@@ -16,6 +16,7 @@ import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { SavedViewControls } from '../../shared/SaveViewDialog';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import type { FileReviewProps, ReviewNavigation } from '../../shared/reviewNavigation';
 import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
@@ -257,7 +258,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     else request.resolve(null);
     setRequest(null);
   }, [request, target, stepError, stepPending, query.sets, expanded, setPage]);
-  const rememberOrigin = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
+  const rememberOrigin = useCallback((event: { currentTarget: HTMLAnchorElement }) => {
     opener.current = event.currentTarget;
   }, []);
   const dragRevision = catalog?.revision;
@@ -480,6 +481,18 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const filterFields = filters.filter(key => key !== 'category' && (!plannedOnly || key !== 'status'));
   const resetSearch = { q: null, kind: null, zone: null, status: plannedOnly ? 'planned' : null, tag: null, ref: null, cleanup: null, orphan: null, archived: null, suggested: null, suggestion: null, view: null };
   const filterCount = filterFields.length + Number(showArchived);
+  useCommandSection({
+    title: '畫廊檢視',
+    commands: [
+      ...densityLabels.filter(([value]) => value !== density).map(([value, label]) => ({ label: `卡片改為${label}`, run: () => setDensity(value) })),
+      arrange === 'grid' ? { label: '改用瀑布流', run: () => setArrange('masonry'), frequent: true } : { label: '改用標準卡', run: () => setArrange('grid'), frequent: true },
+      ...plannedOnly ? [] : [query.sets ? { label: '攤開成單檔', detail: '素材組裡的檔案一件一件列出', run: () => navigateFilters({ sets: 'files' }), frequent: true }
+        : { label: '疊成素材組', run: () => navigateFilters({ sets: 'collapse' }), frequent: true }],
+      plannedOnly ? { label: '改看素材', run: () => navigateFilters({ status: null, plan: null, view: null }) }
+        : { label: '改看待生需求', run: () => navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }) },
+      ...filterCount > 0 || query.q ? [{ label: '清除篩選', run: () => navigateFilters(resetSearch) }] : [],
+    ],
+  }, sectionLevel.page);
   const tools = <>
     <FilterText initial={query.q ?? ''} hash={hash} snapshot={requestedHash} />
     <button type="button" className="button filter-trigger" popoverTarget="gallery-filters">

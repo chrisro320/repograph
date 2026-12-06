@@ -15,6 +15,7 @@ import { categoryMatches, categoryPath, indexCategories, UNCATEGORIZED } from '.
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { assetRow, decide, decisions, defaultInboxQueue, docRow, inboxItemAddress, inboxListQuery, inboxPageSize as pageSize, inboxSplitQuery, proposedSetsArgs, queues, requestedInboxQueue } from './inboxItems';
 import type { Decision, InboxRow, Queue } from './inboxItems';
 import { InboxDocPanel } from './InboxDocPanel';
@@ -552,6 +553,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+  useCommandSection(expanded ? null : { title: '收件匣', shortcuts: [{ keys: ['↑', '↓'], label: '上一筆或下一筆待辦' }] }, sectionLevel.page);
 
   return <section className="work-main inbox-page">
     <PageHeading name="待處理收件匣" title="待處理收件匣" />

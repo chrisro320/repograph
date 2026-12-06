@@ -1,37 +1,90 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, FileImage, FileText, FolderTree, Search as SearchIcon, Tags } from 'lucide-react';
+import { ArrowRight, FileImage, FileText, FolderTree, Layers3, Search as SearchIcon, Tags, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRead } from '../api/hooks';
 import { href } from '../routes';
 import { Dialog } from '../design/ui';
+import { switchIn } from '../design/motion';
 import { indexCategories } from '../shared/taxonomy';
 import { findShelfDocs } from '../features/docs/groups';
 import { maturityLabels } from '../shared/documentMaturity';
 import { SlidingSelection } from '../shared/SlidingSelection';
+import { currentSections, sectionLevel } from '../shared/commandRegistry';
+import type { RegisteredSection } from '../shared/commandRegistry';
+import { readVisits, returnableVisits } from '../shared/recentVisits';
+import type { Visit, VisitKind } from '../shared/recentVisits';
 
-type Hit = { name: string; detail: string; to: string };
+type Hit = { name: string; detail: string; icon?: LucideIcon } & ({ to: string } | { run: () => void });
 type Group = { label: string; action: string; icon: LucideIcon; hits: Hit[] };
 const noGroups: Group[] = [];
 const resultsId = 'project-search-results';
+const keysId = 'project-search-keys';
+const visitIcons: Record<VisitKind, LucideIcon> = { doc: FileText, asset: FileImage, set: Layers3 };
+const visitKinds: Record<VisitKind, string> = { doc: '文件', asset: '素材', set: '素材組' };
+const shownVisits = 8;
+const shownActions = 4;
 
-export function Search({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: () => void; repoRoot: string | null }) {
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [settledOnly, setSettledOnly] = useState(false);
   const [previous, setPrevious] = useState(noGroups);
+  const [opened, setOpened] = useState(false);
+  const [sections, setSections] = useState<readonly RegisteredSection[]>([]);
+  const [visits, setVisits] = useState<readonly Visit[]>([]);
+  if (open !== opened) {
+    setOpened(open);
+    if (open) {
+      setText(''); setQuery(''); setPrevious(noGroups); setActive(0); setSettledOnly(false);
+      setSections(currentSections());
+      setVisits(repoRoot ? returnableVisits(readVisits(repoRoot), window.location.hash).slice(0, shownVisits) : []);
+    }
+  }
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const lastQuery = useRef('');
   const typed = text.trim();
+  const command = /^[>＞]/.test(typed);
+  const mode = command ? 'command' : typed ? 'search' : 'home';
+  const home = mode === 'home';
   useEffect(() => { if (open) input.current?.focus({ preventScroll: true }); }, [open]);
   useEffect(() => {
-    if (!open || !typed) return;
+    if (!open || !typed || command) return;
     const timer = window.setTimeout(() => setQuery(typed), 180);
     return () => window.clearTimeout(timer);
-  }, [open, typed]);
+  }, [open, typed, command]);
+  const shownMode = useRef({ mode, open });
+  useLayoutEffect(() => {
+    const previous = shownMode.current;
+    shownMode.current = { mode, open };
+    if (!open || !list.current || (previous.mode === mode && previous.open)) return;
+    list.current.scrollTop = 0;
+    if (previous.open) switchIn(list.current);
+  }, [open, mode]);
 
-  const searching = open && !!typed;
+  const homeGroups = useMemo<Group[]>(() => {
+    if (!home) return noGroups;
+    const actions = sections.flatMap(entry => entry.level === sectionLevel.site ? [] : entry.section.commands?.filter(item => item.frequent) ?? [])
+      .slice(0, shownActions).map(item => ({ name: item.label, detail: item.detail ?? '', run: item.run }));
+    return [
+      { label: '最近造訪', action: '返回', icon: FileText, hits: visits.map(visit => ({ name: visit.title, icon: visitIcons[visit.kind],
+        detail: visit.kind === 'set' ? visitKinds.set : `${visitKinds[visit.kind]} · ${visit.id}`, to: visit.hash })) },
+      { label: '本頁動作', action: '執行', icon: Zap, hits: actions },
+    ].filter(group => group.hits.length > 0);
+  }, [home, sections, visits]);
+  const needle = command ? typed.slice(1).trim().toLocaleLowerCase() : '';
+  const commandGroups = useMemo<Group[]>(() => {
+    if (!command) return noGroups;
+    return [...sections].sort((a, b) => b.level - a.level).flatMap(entry => {
+      const { title, commands } = entry.section;
+      const hits = (commands ?? []).filter(item => !needle || `${title} ${item.label} ${item.detail ?? ''}`.toLocaleLowerCase().includes(needle))
+        .map(item => ({ name: item.label, detail: item.detail ?? title, run: item.run }));
+      return hits.length ? [{ label: title, action: '執行', icon: Zap, hits }] : [];
+    });
+  }, [command, sections, needle]);
+
+  const searching = !!typed && !command;
   const enabled = searching && typed === query;
   const taxonomy = useRead('taxonomy', searching && !settledOnly ? [] : null);
   const documents = useRead('docs', searching ? [] : null);
@@ -50,7 +103,7 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
       const trail = crumbs.map(crumb => crumb.label).join(' › ');
       return { name: node.label, detail: `${scope === 'assets' ? '素材' : '文件'} · ${trail}`, trail, to };
     })), [tax]);
-  const groups = useMemo(() => {
+  const groups = useMemo<Group[]>(() => {
     if (!query) return noGroups;
     const needle = query.toLocaleLowerCase();
     const matchingCategories = categories.filter(category => category.trail.toLocaleLowerCase().includes(needle)).slice(0, 5);
@@ -82,22 +135,25 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
     }
   }, [enabled, groups, pending, query]);
 
-  const shown = !typed ? noGroups : pending ? previous : groups;
+  const shown = command ? commandGroups : home ? homeGroups : pending ? previous : groups;
   const count = shown.reduce((total, group) => total + group.hits.length, 0);
   const selected = !pending && count ? Math.min(active, count - 1) : -1;
   const resultId = (index: number) => `${resultsId}-${index}`;
+  const partial = failed.length ? '部分內容暫時無法搜尋。' : '';
+  const summary = command ? count ? `${count} 個指令` : `找不到「${typed.slice(1).trim()}」相關的指令。`
+    : home ? visits.length ? `按 Enter 回到「${visits[0].title}」。` : '不用離開現在的頁面，就能找到要看的東西。'
+    : pending ? '正在搜尋…'
+    : count ? `找到 ${count} 個入口。${partial}` : partial ? '暫時無法搜尋所有內容。'
+    : settledOnly ? '找不到相符的定案文件。取消「只看定案」可查其他內容。' : `找不到「${typed}」。試試較短的名稱。`;
   function move(index: number) {
     setActive(index);
     document.getElementById(resultId(index))?.scrollIntoView({ block: 'nearest' });
   }
-  function close() {
-    setText(''); setQuery(''); setPrevious(noGroups); setActive(0); setSettledOnly(false); onClose();
-  }
   let row = 0;
-  return <Dialog title="搜尋專案" open={open} onClose={close}
+  return <Dialog title="搜尋專案" open={open} onClose={onClose}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
       if (event.target !== input.current || selected < 0) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -108,36 +164,38 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
       }
     }}>
     <div className="project-search-input"><SearchIcon size={20} aria-hidden="true" />
-      <input ref={input} type="search" role="combobox" autoComplete="off" aria-label="搜尋素材、文件或分類"
-        aria-controls={resultsId} aria-expanded={open && count > 0 && !pending}
+      <input ref={input} type="search" role="combobox" autoComplete="off" aria-label="搜尋素材、文件或分類，或輸入 > 執行指令"
+        aria-controls={resultsId} aria-expanded={open && count > 0 && !pending} aria-describedby={keysId}
         aria-activedescendant={selected >= 0 ? resultId(selected) : undefined}
-        placeholder="輸入素材、文件或分類的名稱" value={text}
+        placeholder="搜尋素材、文件或分類，或輸入 > 執行指令" value={text}
         onChange={event => { setText(event.target.value); setActive(0); }} />
     </div>
     <div className="project-search-content">
       <div className="project-search-summary" role="status">
-        {!typed ? '不用離開現在的頁面，就能找到要看的東西。'
-          : pending ? '正在搜尋…'
-          : count ? `找到 ${count} 個入口` : failed.length ? '暫時無法搜尋所有內容。' : settledOnly ? '找不到相符的定案文件。取消「只看定案」可查其他內容。' : `找不到「${typed}」。試試較短的名稱。`}
-        <label className="search-settled"><input type="checkbox" checked={settledOnly} onChange={event => {
+        {summary}
+        {!command && <label className="search-settled"><input type="checkbox" checked={settledOnly} onChange={event => {
           setSettledOnly(event.target.checked); setActive(0); if (list.current) list.current.scrollTop = 0;
-        }} />只看定案</label>
+        }} />只看定案</label>}
         {!!failed.length && <button type="button" className="button quiet" onClick={() => failed.forEach(read => read.retry())}>重新搜尋</button>}
       </div>
-      <SlidingSelection className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label="搜尋結果" inert={pending} aria-busy={pending} options=".select-row">
-        {shown.map(({ label, action, icon: Icon, hits }) => <section key={label} role="group" aria-label={label}>
+      <SlidingSelection className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label={command ? '指令' : '搜尋結果'} inert={pending} aria-busy={pending} options=".select-row">
+        {shown.map(({ label, action, icon: GroupIcon, hits }) => <section key={label} role="group" aria-label={label}>
           <h3 aria-hidden="true">{label}</h3>
           {hits.map(hit => {
             const index = row++;
-            return <a className="project-search-hit select-row" key={hit.to} id={resultId(index)} href={hit.to} role="option"
-              aria-selected={selected === index} tabIndex={-1} onClick={close}>
-              <Icon size={18} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{hit.detail}</small></span>
-              <span className="project-search-action">{action}<ArrowRight size={15} aria-hidden="true" /></span>
-            </a>;
+            const Icon = hit.icon ?? GroupIcon;
+            const body = <><Icon size={18} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{hit.detail}</small></span>
+              <span className="project-search-action">{action}<ArrowRight size={15} aria-hidden="true" /></span></>;
+            return 'to' in hit
+              ? <a className="project-search-hit select-row" key={hit.to} id={resultId(index)} href={hit.to} role="option"
+                aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>
+              : <div className="project-search-hit select-row" key={hit.name} id={resultId(index)} role="option"
+                aria-selected={selected === index} tabIndex={-1} onClick={() => { onClose(); hit.run(); }}>{body}</div>;
           })}
         </section>)}
       </SlidingSelection>
     </div>
-    <div className="project-search-keys" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> 選取</span><span><kbd>Enter</kbd> 開啟</span><span><kbd>Esc</kbd> 關閉</span></div>
+    <div className="project-search-keys" id={keysId}><span><kbd>↑</kbd> <kbd>↓</kbd> 選取</span><span><kbd>Enter</kbd> {command ? '執行' : '開啟'}</span>
+      <span><kbd>&gt;</kbd> 指令</span><span><kbd>Esc</kbd> 關閉</span></div>
   </Dialog>;
 }

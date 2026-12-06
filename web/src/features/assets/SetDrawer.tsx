@@ -16,6 +16,8 @@ import type { ManageNotice } from '../../shared/manageNotice';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
+import { useVisit } from '../../shared/recentVisits';
 import { emptyPathSelection, extendPathSelection, togglePathSelection } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
 import { ObjectActions } from '../../shared/ObjectActions';
@@ -87,6 +89,16 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   const cover = set?.items.find(item => item.path === set.cover_path) ?? set?.items[0];
   const selection = draft && draft.revision === set?.revision ? draft : emptyPathSelection;
   const selecting = selection.paths.size > 0;
+  useVisit(set && !covered ? { kind: 'set', id: set.id, title: set.title } : null);
+  useCommandSection(covered || !set ? null : {
+    title: '素材組',
+    shortcuts: [
+      { keys: ['Space'], label: '快看聚焦的成員；不在成員上時開啟封面' },
+      { keys: ['Shift+Space'], label: '連續勾選成員' },
+      ...writable && !selecting ? [{ keys: ['M'], label: '把聚焦的成員移到類別' }] : [],
+      { keys: ['Esc'], label: selecting ? '清除勾選' : '關閉素材組' },
+    ],
+  }, sectionLevel.panel, heading);
   const menuItem = !covered && memberMenu?.revision === set?.revision ? set?.items.find(item => item.path === memberMenu?.path) : null;
   useLayoutEffect(() => { setMemberMenu(null); }, [covered, draft, section, set?.revision]);
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [section, filteredRole, needle]);

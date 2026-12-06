@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { clampMenuPosition } from './contextMenu';
 import { usePresenceMotion } from '../design/motion';
+import { sectionLevel, useCommandSection } from './commandRegistry';
 
 export interface ContextMenuItem {
   id: string;
@@ -26,6 +27,15 @@ export interface ContextMenuProps {
 export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const exit = usePresenceMotion(menuRef);
+  useCommandSection({
+    title: `${label}選單`,
+    shortcuts: [
+      { keys: ['↑', '↓'], label: '上一個或下一個項目' },
+      { keys: ['Home', 'End'], label: '第一個或最後一個項目' },
+      ...items.flatMap(item => item.shortcut && !item.disabled ? [{ keys: [item.shortcut], label: item.label }] : []),
+      { keys: ['Esc'], label: '關閉選單' },
+    ],
+  }, sectionLevel.overlay, menuRef);
 
   useLayoutEffect(() => {
     const el = menuRef.current;

@@ -17,6 +17,7 @@ import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { isTypingTarget, shortcutLabel } from '../../shared/shortcuts';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { indexCategories } from '../../shared/taxonomy';
 import { basketCount } from '../../shared/objectBasket';
 import { SelectionOutcome } from '../../shared/SelectionOutcome';
@@ -112,6 +113,10 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   useLayoutEffect(() => { if (info.current) info.current.scrollTop = 0; }, [decisionId]);
   useLayoutEffect(() => { if (showContact) contactMember.current?.focus(); }, [showContact]);
 
+  function requestClose() {
+    if (showContact) closeContact();
+    else if (!pending && !busy && !writing.current) onClose();
+  }
   function closeContact() {
     setContact(undefined);
     gridButton.current?.focus({ preventScroll: true });
@@ -140,11 +145,17 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
       event.preventDefault(); if (!locked && writable && !event.repeat && (notice?.undoable || !round && !notice?.basket)) onUndo(); return;
     }
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || roundComplete) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.repeat) {
       if (key === 'enter' || key === ' ') event.preventDefault();
       return;
     }
+    if (key === ' ' && !event.target.closest('button, a, summary, [role="button"]')) {
+      event.preventDefault();
+      requestClose();
+      return;
+    }
+    if (roundComplete) return;
     const acrossQueue = key === 'arrowup' || key === 'arrowdown';
     const direction = key === 'arrowleft' || key === 'arrowup' ? -1 : key === 'arrowright' || key === 'arrowdown' ? 1 : 0;
     if (direction && (!acrossQueue || inbox) && !showContact) {
@@ -163,9 +174,21 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
   });
+  const reviewing = inbox?.kind === 'review' && (asset?.content_changed || asset?.status === 'in_review');
+  const decision = groupActions || roundComplete ? null : reviewing ? ['通過', '退修'] : inbox?.kind !== 'review' && asset?.suggestion ? ['接受分類建議', '忽略分類建議'] : null;
+  useCommandSection({
+    title: '中央審閱台',
+    shortcuts: [
+      ...showContact ? [] : [{ keys: ['←', '→'], label: walking ? '組內上一張或下一張' : '上一張或下一張' }],
+      ...inbox && !roundComplete ? [{ keys: ['↑', '↓'], label: '上一筆或下一筆待辦' }] : [],
+      ...decision ? [{ keys: ['Enter'], label: decision[0] }, { keys: ['X'], label: decision[1] }] : [],
+      ...writable ? [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] : [],
+      { keys: ['Space', 'Esc'], label: showContact ? '返回單張' : round ? '返回收件匣' : '返回檔案頁' },
+    ],
+  }, sectionLevel.overlay, root);
   const heading = membership?.title ?? (inbox?.kind === 'review' ? '決定是否通過' : inbox?.kind === 'suggestion' ? '核對分類建議' : '素材檔案');
   const receipt = error || notice?.message;
-  return <Dialog title="中央審閱台" open onClose={() => { if (showContact) closeContact(); else if (!pending && !busy && !writing.current) onClose(); }}>
+  return <Dialog title="中央審閱台" open onClose={requestClose}>
     <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1}>
       <div className="bench-main">
         <header className="bench-tools"><div className="bench-file"><strong title={asset?.path}>{asset?.name ?? '素材預覽'}</strong>
@@ -267,7 +290,7 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
             {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? '前往審閱'}<ArrowRight size={13} /></a>}
             {notice?.basket && <SelectionOutcome outcome={notice.basket} />}
           </div>
-          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {round ? '返回收件匣' : '返回檔案頁'}</span></p>
+          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {round ? '返回收件匣' : '返回檔案頁'}</span><span><kbd>?</kbd> 所有快捷鍵</span></p>
         </footer>
       </aside>
     </div>

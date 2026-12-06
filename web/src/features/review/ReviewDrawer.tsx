@@ -15,6 +15,8 @@ import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { AssetTags } from '../../shared/SetIdentity';
 import { isTypingTarget } from '../../shared/shortcuts';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
+import { useVisit } from '../../shared/recentVisits';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -120,6 +122,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const maxLeaf = taxonomy.state === 'ready' ? taxonomy.data.max_leaf : null;
   const reviewFields = meta?.review_fields ?? [];
   const asset = observed?.asset;
+  useVisit(asset?.path === path ? { kind: 'asset', id: path, title: asset.name } : null);
   const disagreement = asset ? pendingDisagreement(asset) : null;
   const agreement = !asset?.suggestion && asset?.meta?.second_opinion?.accepted_first ? asset.meta.second_opinion : null;
   const editor = useReviewEditor(path, observed, writable, onSaved);
@@ -291,6 +294,14 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const changed = asset?.content_changed === true;
   const docked = expanded && !!rail;
   const status = changed ? 'in_review' : copy?.status ?? asset?.status;
+  useCommandSection(setPage || expanded ? null : {
+    title: '檔案頁',
+    shortcuts: [
+      ...reviewQueue ? status === 'in_review' ? [{ keys: ['Enter'], label: '通過' }, { keys: ['X'], label: '退修' }] : []
+        : navigation.suggestionQueue && asset?.suggestion ? [...disagreement ? [] : [{ keys: ['Enter'], label: '接受分類建議' }], { keys: ['X'], label: '忽略分類建議' }] : [],
+      { keys: ['Esc'], label: '關閉檔案頁' },
+    ],
+  }, sectionLevel.panel, heading);
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
   const feedback = <ReviewFeedback editor={editor} reviewFields={reviewFields} />;
   const classification = asset && copy && <ReviewClassification asset={asset}

@@ -9,7 +9,8 @@ import { maturityLabels } from '../../shared/documentMaturity';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { number } from '../../shared/format';
 import type { ReviewQueue } from '../../shared/reviewNavigation';
-import { isTypingTarget } from '../../shared/shortcuts';
+import { isTypingTarget, shortcutLabel } from '../../shared/shortcuts';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { categoryPath } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
@@ -78,6 +79,15 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
       event.preventDefault(); onDecide('accept');
     }
   }
+  useCommandSection({
+    title: '文件建議',
+    shortcuts: [
+      ...round ? [{ keys: ['↑', '↓'], label: '上一份或下一份文件' }] : [],
+      ...doc?.suggestion && !complete ? [{ keys: ['Enter'], label: '接受建議' }, { keys: ['X'], label: '忽略建議' }] : [],
+      ...round && onUndo ? [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] : [],
+      { keys: ['Esc'], label: '關閉文件建議' },
+    ],
+  }, sectionLevel.panel, head);
   const documentHref = useCallback((target: string, heading: string, directory: boolean) =>
     !directory && /\.(md|markdown)$/i.test(target) ? href('docs', { path: target, heading }) : href('tree', { path: target, heading }), []);
   return <Panel className="inbox-doc" label="文件建議">

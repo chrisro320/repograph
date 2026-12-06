@@ -4,11 +4,14 @@ import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Lock, LockOpen, Moon, Pa
 import { mockControls } from '../api';
 import { errorMessage, useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
+import { ShortcutMap } from './ShortcutMap';
 import { Button, Loading, PageHeading } from '../design/ui';
 import { switchIn, usePresenceMotion } from '../design/motion';
 import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
-import { shortcutLabel } from '../shared/shortcuts';
+import { isTypingTarget, shortcutLabel } from '../shared/shortcuts';
+import { sectionLevel, shortcutsFor, useCommandSection } from '../shared/commandRegistry';
+import type { ShortcutGroup } from '../shared/commandRegistry';
 import { SlidingSelection } from '../shared/SlidingSelection';
 import { ScanContent, ScanIndicator, WatchDetails } from './Scan';
 import { href, parseHash } from '../routes';
@@ -43,6 +46,7 @@ export function App() {
   const { rescan, rescanning, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
   const [search, setSearch] = useState(false);
+  const [shortcutMap, setShortcutMap] = useState<{ open: boolean; groups: readonly ShortcutGroup[] }>({ open: false, groups: [] });
   const notice = usePresenceMotion<HTMLDivElement>();
   const [directoryOpen, setDirectoryOpen] = useState(initialDirectoryOpen);
   const hasDirectory = view === 'assets' || view === 'docs';
@@ -91,12 +95,40 @@ export function App() {
     const handler = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        setShortcutMap(map => map.open ? { ...map, open: false } : map);
         setSearch(true);
+      } else if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.defaultPrevented
+          && !isTypingTarget(event.target)) {
+        event.preventDefault();
+        const groups = shortcutsFor(Array.from(document.querySelectorAll('dialog[open]')).at(-1) ?? null);
+        setShortcutMap(map => map.open ? { ...map, open: false } : { open: true, groups });
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
+  const otherTheme = themeNames[theme === 'paper' ? 'stone' : 'paper'];
+  useCommandSection({
+    title: '全站',
+    shortcuts: [
+      { keys: [searchShortcut], label: '搜尋，或輸入 > 執行指令' },
+      { keys: ['?'], label: '這一頁的快捷鍵' },
+      { keys: ['Esc'], label: '關閉對話框或面板' },
+      { keys: ['←', '→'], label: '聚焦分隔線時調整欄寬，Enter 還原' },
+    ],
+    commands: [
+      { label: `切換為${otherTheme}主題`, run: toggle },
+      ...hasDirectory ? [{ label: directoryOpen ? '收合目錄樹' : '展開目錄樹', run: toggleDirectory }] : [],
+      ...meta && !rescanning ? [{ label: '重新掃描專案', detail: '重新核對專案裡的檔案', run: () => void rescan() }] : [],
+      { label: '查看這一頁的快捷鍵', detail: '也可以按 ?', run: () => {
+        const dialogs = Array.from(document.querySelectorAll('dialog[open]'));
+        setShortcutMap({ open: true, groups: shortcutsFor(dialogs.at(search ? -2 : -1) ?? null) });
+      } },
+      ...maintenance.map(entry => ({ label: /^[A-Za-z]/.test(entry.section.label) ? `前往 ${entry.section.label}` : `前往${entry.section.label}`,
+        detail: entry.view === 'units' ? '工作追蹤' : '專案維護',
+        run: () => { window.location.hash = rememberedHref(href(entry.view, { type: entry.type })); } })),
+    ],
+  }, sectionLevel.site);
   useEffect(() => {
     const remember = (event: HashChangeEvent) => rememberNavigation(new URL(event.newURL).hash);
     rememberNavigation(window.location.hash);
@@ -187,7 +219,8 @@ export function App() {
     </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
       <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>
     </div> : null}
-    <Search open={search} onClose={() => setSearch(false)} />
+    <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
+    <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
   </>;
 }
 

@@ -7,6 +7,7 @@ import { number } from './format';
 import { ALL_CATEGORIES, categoryPath, categoryRows, CREATE_CATEGORY, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, UNCATEGORIZED } from './taxonomy';
 import type { CategoryRow, PickerAction } from './taxonomy';
 import { SlidingSelection } from './SlidingSelection';
+import { sectionLevel, useCommandSection } from './commandRegistry';
 import { usePresenceMotion } from '../design/motion';
 
 const all: CategoryRow = { id: ALL_CATEGORIES, label: '所有類別', depth: 0, parent: null };
@@ -284,6 +285,16 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     handleAction(action);
   }
 
+  useCommandSection(open ? {
+    title: label,
+    shortcuts: [
+      { keys: ['↑', '↓'], label: '上一個或下一個類別' },
+      { keys: ['←', '→'], label: '收合或展開' },
+      { keys: ['Enter'], label: '選擇這個類別' },
+      ...onCreate ? [{ keys: ['Alt+Enter'], label: '在目前類別下新增子類別' }] : [],
+      { keys: ['Esc'], label: '關閉' },
+    ],
+  } : null, sectionLevel.overlay, root);
   const renderRow = (row: CategoryRow) => {
     const addRow = row.id === CREATE_CATEGORY || row.id === NEW_CATEGORY;
     const rowLabel = inlineSearch && needle && row.node ? categoryPath(index, row.id) : row.label;

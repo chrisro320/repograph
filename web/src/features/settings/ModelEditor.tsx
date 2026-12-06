@@ -7,6 +7,7 @@ import { Button, Tag } from '../../design/ui';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import { shortcutLabel } from '../../shared/shortcuts';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { UndoBar } from '../../shared/UndoBar';
 import { useReflow } from '../../shared/listMotion';
 import { ModelPicker, Price } from './ModelPicker';
@@ -75,6 +76,7 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
     if (sortable && drag) moveRow(drag.payload.row, drag.payload.id, draft.indexOf(key));
   });
   const canUndo = !!previous && !dirty && !readOnly;
+  useCommandSection(sortable && !readOnly ? { title: '判讀順序', shortcuts: [{ keys: ['↑', '↓'], label: '把聚焦的模型往上或往下移' }] } : null, sectionLevel.page);
   return <div className="settings-workbench">
     <section className="settings-card" aria-label="判讀順序">
       <header className="settings-card-head"><div><h2>判讀順序</h2><p>每次先用第一個模型；判讀不成功才會依序嘗試備用模型。</p></div>

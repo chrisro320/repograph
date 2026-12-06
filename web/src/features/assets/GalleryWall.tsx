@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Box, Layers3, ListChecks } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
@@ -11,6 +11,7 @@ import { spring, switchIn } from '../../design/motion';
 import type { Timing } from '../../design/motion';
 import { Empty, Loading } from '../../design/ui';
 import { Failure } from '../../shared/ui';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href, parseHash } from '../../routes';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { UNCATEGORIZED } from '../../shared/taxonomy';
@@ -35,13 +36,14 @@ import { SetPlate } from './SetPlate';
 import { buildMovePayload } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import { prepareDrawerTarget } from './useDrawerPresentation';
+import { stepCell, wallMoves } from './wallKeys';
 
 type CardMenu = { target: ActionTarget; location: ActionLocation; serial: number; draft?: PathSelection };
 
 type TileActions = {
   assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string;
   setUrl: (id: string) => string;
-  rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
+  rememberOrigin: (event: { currentTarget: HTMLAnchorElement }) => void;
   open: (item: AssetItem, set: SetRef | null, location: ActionLocation) => void;
   assetDrag: (asset: AssetItem) => AssetDragPayload;
   startDrag: StartPointerDrag<DragPayload>;
@@ -52,10 +54,10 @@ const measured = { width: 0, height: 0, aspect: 1.65 };
 const hoverSignal = new AbortController().signal;
 
 const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, dragging, index,
-  chunk, picked, disabled, actions }: {
+  chunk, picked, disabled, tabbable, actions }: {
   asset: AssetItem; set: SetRef | null; stamp: CardStamp | null; reviewFields: ReviewField[];
   current: boolean; writable: boolean; dragging: boolean; index: number;
-  chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; actions: TileActions;
+  chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; tabbable: boolean; actions: TileActions;
 }) {
   const { assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset } = actions;
   const payload = (): AssetDragPayload => set ? {
@@ -82,10 +84,10 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   const menu = (trigger: HTMLElement) => { const rect = trigger.getBoundingClientRect(); context(rect.left, rect.bottom, trigger); };
   const move = writable && !chunk ? (el: HTMLElement) => context(0, 0, el, true) : undefined;
   if (set) {
-    return <SetPlate set={set} cover={asset} href={setUrl(set.id)} previewHref={assetUrl(asset.path, true, set.id)}
+    return <SetPlate set={set} cover={asset} href={setUrl(set.id)} previewHref={assetUrl(asset.path, true, set.id)} tabbable={tabbable}
       current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />;
   }
-  return <AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }}
+  return <AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }} tabbable={tabbable}
     previewHref={assetUrl(asset.path, true)} choice={chunk ? { picked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
     drag={drag} menu={menu} {...cardContext(context, move)} />;
 });
@@ -101,7 +103,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   setUrl: (id: string) => string; onOpenSet: (id: string, snapshot: string) => void;
   page: CatalogPage | null;
   pages: AssetPageRead;
-  rememberOrigin: (event: MouseEvent<HTMLAnchorElement>) => void;
+  rememberOrigin: (event: { currentTarget: HTMLAnchorElement }) => void;
   drag: DragPayload | null;
   clearSelectionSignal: number;
   startDrag: StartPointerDrag<DragPayload>;
@@ -174,6 +176,9 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   }, [selection]);
   const scroller = useRef<HTMLDivElement>(null);
   const wall = useRef<HTMLDivElement>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const lastCursor = useRef<number | null>(null);
+  const pendingFocus = useRef<number | null>(null);
   const placed = useRef<{ lanes: number; unit: number; layout: unknown; pixelRatio: number; until: number; cells: Map<string, { x: number; y: number; width: number; height: number; plate: string }> } | null>(null);
   const planned = onlyPlans(query);
   const wallView = useMemo(() => {
@@ -297,6 +302,9 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   useLayoutEffect(() => {
     if (lastFilter.current === filterKey) return;
     lastFilter.current = filterKey;
+    setCursor(null);
+    lastCursor.current = null;
+    pendingFocus.current = null;
     const offset = pendingSelection.current?.hash === hash ? pendingSelection.current.offset : 0;
     if (scroller.current) scroller.current.scrollTop = offset;
     showOffset(offset);
@@ -314,6 +322,8 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     wallShape.cells.forEach((cell, i) => { if (cell.y < windowBottom && cell.y + cell.height > windowTop) shown.push(i); });
     return shown;
   }, [wallShape, windowTop, windowBottom]);
+  const shownCursor = cursor !== null && cursor < wallShape.cells.length ? cursor : null;
+  const rendered = shownCursor === null || visible.includes(shownCursor) ? visible : [...visible, shownCursor];
   const columns = wallShape.lanes, cellWidth = wallShape.unit;
   const rowHeight = arrange === 'grid' ? plateHeight(cellWidth, aspect, arrange) : 0;
   const gridBackdrop = arrange === 'grid' && width > 0 && plates >= columns ? {
@@ -329,11 +339,14 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const from = Math.max(0, scrolled.forward ? first : first - ahead);
   const to = Math.min(assetCount - 1, scrolled.forward ? last + ahead : last);
   const indices = useMemo(() => {
-    if (last < 0 || to < from) return [];
-    const result = [from];
-    for (let offset = from - from % assetPageSize + assetPageSize; offset <= to; offset += assetPageSize) result.push(offset);
+    const result: number[] = [];
+    if (last >= 0 && to >= from) {
+      result.push(from);
+      for (let offset = from - from % assetPageSize + assetPageSize; offset <= to; offset += assetPageSize) result.push(offset);
+    }
+    if (shownCursor !== null && (!result.length || shownCursor < from || shownCursor > to)) result.push(shownCursor);
     return result;
-  }, [last, from, to]);
+  }, [last, from, to, shownCursor]);
   const assetWindow = useAssetWindow(query, page, indices);
   const { get } = assetWindow;
   useEffect(() => {
@@ -367,6 +380,137 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   }), [assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset]);
   const writable = readonlyReason === null;
   const assetDragging = drag?.kind === 'assets' ? drag : null;
+  const usable = (index: number) => index < plates && (index < assetCount || !state.draft);
+  function reveal(index: number) {
+    const host = scroller.current, root = wall.current, cell = wallShape.cells[index];
+    if (!host || !root || !cell) return;
+    const offset = root.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
+    const top = offset + cell.y - galleryGap, bottom = offset + cell.y + cell.height + galleryGap;
+    const next = top < host.scrollTop ? top : bottom > host.scrollTop + host.clientHeight ? Math.min(top, bottom - host.clientHeight) : host.scrollTop;
+    if (Math.abs(next - host.scrollTop) >= 1) host.scrollTo({ top: next, behavior: 'smooth' });
+  }
+  function focusCell(index: number) {
+    const target = wall.current?.querySelector<HTMLElement>(`:scope > .plate-cell[data-index="${index}"] .plate-link`);
+    if (!target || target.matches(':disabled')) { pendingFocus.current = index; return; }
+    pendingFocus.current = null;
+    if (document.activeElement !== target) target.focus({ preventScroll: true });
+  }
+  function go(index: number) {
+    lastCursor.current = index;
+    setCursor(index);
+    reveal(index);
+    focusCell(index);
+  }
+  useLayoutEffect(() => { if (pendingFocus.current !== null) focusCell(pendingFocus.current); });
+  function enterWall() {
+    const host = scroller.current, root = wall.current;
+    if (!host || !root) return;
+    const frame = host.getBoundingClientRect(), base = root.getBoundingClientRect();
+    const top = frame.top - base.top, bottom = frame.bottom - base.top;
+    const inside = (index: number) => { const cell = wallShape.cells[index]; return !!cell && cell.y + cell.height > top && cell.y < bottom; };
+    const whole = (index: number) => { const cell = wallShape.cells[index]; return !!cell && cell.y >= top - 1 && cell.y + cell.height <= bottom + 1; };
+    const remembered = lastCursor.current;
+    if (remembered !== null && usable(remembered) && inside(remembered)) { go(remembered); return; }
+    let chosen: number | null = null;
+    for (const index of visible) {
+      if (!usable(index) || !inside(index)) continue;
+      if (chosen === null) { chosen = index; continue; }
+      const cell = wallShape.cells[index], best = wallShape.cells[chosen];
+      const fits = whole(index), bestFits = whole(chosen);
+      if (fits !== bestFits ? fits : cell.y < best.y - .5 || (Math.abs(cell.y - best.y) <= .5 && cell.x < best.x)) chosen = index;
+    }
+    if (chosen !== null) go(chosen);
+  }
+  const focusEvents = useRef<{ enter: (target: EventTarget | null) => void; leave: () => void } | null>(null);
+  useLayoutEffect(() => {
+    focusEvents.current = {
+      enter(target) {
+        if (target === wall.current) { enterWall(); return; }
+        const cell = target instanceof HTMLElement ? target.closest<HTMLElement>('.plate-cell') : null;
+        if (!cell) return;
+        lastCursor.current = Number(cell.dataset.index);
+        setCursor(lastCursor.current);
+      },
+      leave() {
+        requestAnimationFrame(() => {
+          if (!wall.current || wall.current.contains(document.activeElement)) return;
+          pendingFocus.current = null;
+          setCursor(null);
+        });
+      },
+    };
+  });
+  useEffect(() => {
+    const root = wall.current;
+    if (!root) return;
+    const enter = (event: FocusEvent) => focusEvents.current?.enter(event.target);
+    const leave = () => focusEvents.current?.leave();
+    root.addEventListener('focusin', enter);
+    root.addEventListener('focusout', leave);
+    return () => {
+      root.removeEventListener('focusin', enter);
+      root.removeEventListener('focusout', leave);
+    };
+  }, []);
+  function wallKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    const target = event.target as HTMLElement;
+    const cell = target.closest<HTMLElement>('.plate-cell');
+    if (!cell || !target.closest('.plate-link, .plate-actions')) return;
+    const from = Number(cell.dataset.index);
+    if (wallMoves[event.key]) {
+      if (event.shiftKey) return;
+      event.preventDefault();
+      const to = stepCell(wallShape.cells, from, event.key, scroller.current?.clientHeight ?? viewport, usable);
+      if (to !== null) go(to);
+      return;
+    }
+    if (event.repeat || !target.matches('.plate-link')) return;
+    if (event.key === ' ' && !event.shiftKey && !state.draft) {
+      const preview = cell.querySelector<HTMLAnchorElement>('.plate-actions a[href]')?.getAttribute('href');
+      if (!preview || !(target instanceof HTMLAnchorElement)) return;
+      event.preventDefault();
+      rememberOrigin({ currentTarget: target });
+      window.location.hash = preview;
+    } else if (event.key.toLowerCase() === 'x' && !query.sets && !planned && !state.working) {
+      const asset = from < assetCount ? assetWindow.get(from) : undefined;
+      const chunk = assetWindow.items(from);
+      if (!asset || !chunk || (!state.draft && !revision)) return;
+      event.preventDefault();
+      if (!state.draft) selection.enter(revision);
+      toggleAsset(asset.path, from, chunk, event.shiftKey);
+      pendingFocus.current = from;
+    }
+  }
+  function toggleSelection() {
+    if (state.draft) selection.reset();
+    else if (query.sets) {
+      const offset = scroller.current?.scrollTop ?? 0;
+      pendingSelection.current = { hash: onSelectFiles(), offset };
+    }
+    else selection.enter(revision);
+  }
+  const selectionLocked = !!state.working || (!state.draft && (!revision || !page?.total));
+  useCommandSection({
+    title: '畫廊',
+    shortcuts: plates ? [
+      { keys: ['←', '↑', '→', '↓'], label: '在卡片間移動' },
+      { keys: ['Home', 'End'], label: '跳到第一張或最後一張' },
+      { keys: ['Page Up', 'Page Down'], label: '往上或往下約一頁' },
+      ...state.draft ? [
+        { keys: ['Space', 'X'], label: '勾選或取消這件素材' },
+        { keys: ['Shift+Space', 'Shift+X'], label: '連續勾選到這一件' },
+      ] : [
+        { keys: ['Enter'], label: '開啟檔案頁' },
+        { keys: ['Space'], label: '快看（中央審閱台）' },
+        ...!query.sets && !planned && revision ? [{ keys: ['X'], label: '勾選這件素材，開始選取' }] : [],
+        ...writable ? [{ keys: ['M'], label: '移到類別' }] : [],
+      ],
+      { keys: ['Shift+F10'], label: '開啟操作選單' },
+    ] : [],
+    commands: planned || selectionLocked ? [] : [{ label: state.draft ? '完成選取' : query.sets ? '選取單檔' : '選取素材',
+      detail: state.draft ? undefined : '勾選多件後一起移動、成組或加入清理籃', run: toggleSelection, frequent: true }],
+  }, sectionLevel.page);
 
   const batch = useMemo<ActionTarget | null>(() => {
     const draft = state.draft;
@@ -393,8 +537,10 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
       {page && !plates && (tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
-      <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" data-layout={arrange} onPointerDownCapture={warmDetail} style={{ height: wallShape.height, ...gridBackdrop } as CSSProperties}>
-        {visible.map(i => {
+      <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" aria-label="素材卡片" data-layout={arrange}
+        tabIndex={plates ? shownCursor === null ? 0 : -1 : undefined} onKeyDown={wallKeys}
+        onPointerDownCapture={warmDetail} style={{ height: wallShape.height, ...gridBackdrop } as CSSProperties}>
+        {rendered.map(i => {
           const cell = wallShape.cells[i];
           const asset = assetWindow.get(i);
           const plan = i >= assetCount ? plans[i - assetCount] : undefined;
@@ -407,10 +553,10 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
               current={current} writable={writable}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
               index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
-              disabled={!!state.working} actions={actions} />;
+              disabled={!!state.working} tabbable={shownCursor === i} actions={actions} />;
           } else if (plan) {
             current = selected === (plan.fulfilled ? plan.target_path : plan.id);
-            plate = <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} navigation={{ rememberOrigin,
+            plate = <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} tabbable={shownCursor === i} navigation={{ rememberOrigin,
               href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
               current }} />;
           } else {
@@ -425,7 +571,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
               plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><span className="plate-image" /><span className="plate-caption" /></div>;
             }
           }
-          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cell.width, height: cell.height,
+          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} data-index={i} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cell.width, height: cell.height,
             transform: `translate(${cell.x}px, ${cell.y}px)`, '--plate-height': `${cell.height - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
         })}
       </SlidingSelection>
@@ -436,15 +582,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
         collect={() => void selection.collect(query)} clear={() => selection.clear()} />
       <button ref={selectionToggle} type="button" className={`button selection-toggle${state.draft ? ' quiet' : ' primary'}`} data-selection={state.draft ? 'cancel' : 'enter'}
         aria-expanded={!!state.draft} aria-controls={state.draft ? 'gallery-selection' : undefined}
-        disabled={!!state.working || (!state.draft && (!revision || !page?.total))}
-        onClick={() => {
-          if (state.draft) selection.reset();
-          else if (query.sets) {
-            const offset = scroller.current?.scrollTop ?? 0;
-            pendingSelection.current = { hash: onSelectFiles(), offset };
-          }
-          else selection.enter(revision);
-        }}>
+        disabled={selectionLocked} onClick={toggleSelection}>
         <ListChecks size={16} aria-hidden="true" />{state.draft ? '完成選取' : query.sets ? '選取單檔' : '選取素材'}</button>
     </div>}
   </div>;

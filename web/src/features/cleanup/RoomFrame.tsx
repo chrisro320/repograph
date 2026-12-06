@@ -10,6 +10,8 @@ import { href, parseHash } from '../../routes';
 import { number } from '../../shared/format';
 import { protectionText } from '../../shared/protection';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
+import { shortcutLabel } from '../../shared/shortcuts';
 import { skipReasons } from './model';
 import type { Action, CleanupSession, OperationState, Receipt } from './session';
 
@@ -113,6 +115,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
   }, [onUndo, undoable]);
+  useCommandSection(onUndo && undoable && tab === 'basket' ? { title: '清理籃', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步清理' }] } : null, sectionLevel.page);
   return <>
     <section className="work-main cleanup-page" aria-label="清理與回收">
       <PageHeading name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>

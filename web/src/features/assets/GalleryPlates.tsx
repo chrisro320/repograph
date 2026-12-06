@@ -16,12 +16,14 @@ interface Choice { picked: boolean; disabled: boolean; toggle: (range: boolean) 
 export interface PlateDrag { start: PointerEventHandler<HTMLElement>; dragging: boolean }
 const tones = { approved: 'good', in_review: 'warm', rejected: 'alert', unreviewed: 'empty', archived: 'neutral', planned: 'warm', draft: 'neutral' } as const;
 
-export function AssetPlate({ asset, stamp, navigation, previewHref, choice, reviewFields, drag, menu, onContextMenu, onContextKeyDown }: {
+export function AssetPlate({ asset, stamp, navigation, previewHref, choice, reviewFields, drag, menu, tabbable, onContextMenu, onContextKeyDown }: {
   asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; previewHref: string; choice: Choice | null; reviewFields: ReviewField[]; drag?: PlateDrag;
+  tabbable?: boolean;
   menu: (trigger: HTMLElement) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   const id = useId();
+  const tab = tabbable === false ? -1 : undefined;
   const reason = asset.protect.length ? `受保護：${protectionText(asset.protect, reviewFields)}` : null;
   const description = reason ? id : undefined;
   const status = asset.content_changed ? changedContentLabel : statusOptions[asset.status];
@@ -39,7 +41,7 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
     <span className="plate-caption"><span className="plate-name" title={asset.path}>{asset.name}</span><StatusDot quiet label={status} tone={tones[asset.status]} /></span>
   </>;
   return <StackPlate card={{ path: asset.path, title: asset.name }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
-    {choice ? <button type="button" className="plate-link" data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
+    {choice ? <button type="button" className="plate-link" tabIndex={tab} data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
       aria-describedby={description} disabled={choice.disabled} data-pointer-source={!!drag && !choice.disabled || undefined}
       onPointerDown={choice.disabled ? undefined : drag?.start} onContextMenu={onContextMenu}
       onClick={event => choice.toggle(event.shiftKey)} onKeyDown={event => {
@@ -49,26 +51,26 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
           event.preventDefault();
           if (!event.repeat) choice.toggle(true);
         }
-      }}>{body}</button> : <a className="plate-link" data-plate-path={asset.path} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}
+      }}>{body}</button> : <a className="plate-link" tabIndex={tab} data-plate-path={asset.path} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}
         data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
         aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
-    {!choice && <div className="plate-actions"><a href={previewHref} onClick={navigation.rememberOrigin}
+    {!choice && <div className="plate-actions"><a href={previewHref} onClick={navigation.rememberOrigin} tabIndex={tab}
       title="快看" aria-label={`快看 ${asset.name}`}><Eye size={15} /></a>
-      <PlateCommands name={asset.name} menu={menu} /></div>}
+      <PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
   </StackPlate>;
 }
 
-export function PlateCommands({ name, menu }: { name: string; menu: (trigger: HTMLElement) => void }) {
-  return <button type="button" title="更多操作" aria-label={`更多操作：${name}`} aria-haspopup="menu"
+export function PlateCommands({ name, menu, tabIndex }: { name: string; menu: (trigger: HTMLElement) => void; tabIndex?: number }) {
+  return <button type="button" title="更多操作" aria-label={`更多操作：${name}`} aria-haspopup="menu" tabIndex={tabIndex}
     onClick={event => menu(event.currentTarget)}><MoreHorizontal size={15} aria-hidden="true" /></button>;
 }
 
-export function PlannedPlate({ plan, navigation, selecting }: { plan: PlannedItem; navigation: Navigation; selecting: boolean }) {
+export function PlannedPlate({ plan, navigation, selecting, tabbable }: { plan: PlannedItem; navigation: Navigation; selecting: boolean; tabbable?: boolean }) {
   const status = plan.fulfilled ? '已產出檔案' : '待生需求';
   const body = <><span className="plate-image planned-image"><FilePlus2 size={29} strokeWidth={1.3} />待生需求</span>
     <span className="plate-caption"><span className="plate-name" title={plan.title}>{plan.title}</span><StatusDot quiet label={status} tone={plan.fulfilled ? 'good' : 'warm'} /></span></>;
   return <article role="listitem" className="atlas-card plate planned-plate">
     {selecting ? <button type="button" className="plate-link" disabled aria-label={`待生需求「${plan.title}」不列入選取`}>{body}</button>
-      : <a className="plate-link" href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}>{body}</a>}
+      : <a className="plate-link" tabIndex={tabbable === false ? -1 : undefined} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}>{body}</a>}
   </article>;
 }

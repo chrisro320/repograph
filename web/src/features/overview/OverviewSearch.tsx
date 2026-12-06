@@ -7,6 +7,7 @@ import { bytes, number } from '../../shared/format';
 import { indexCategories } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { zoneLabel } from '../../shared/zones';
+import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { zoneHref } from './treemap';
 
 export function categoryHref(scope: ClassifyScope, ancestry: readonly { id: string }[]) {
@@ -62,6 +63,14 @@ export function OverviewSearch({ zones, taxonomy, keyDocs }: { zones: ZoneSummar
   }
   const visibleHits = hits.slice(0, 7);
   const loading = !enabled || docs.resource.state === 'loading' || assets.resource.state === 'loading';
+  useCommandSection({
+    title: '總覽搜尋',
+    shortcuts: [
+      { keys: ['↓'], label: '從搜尋框移到結果' },
+      { keys: ['Enter'], label: '開啟第一筆結果' },
+      { keys: ['Esc'], label: '收起結果' },
+    ],
+  }, sectionLevel.page);
   return <div className="bd2-search" role="search" ref={root} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
     onKeyDown={e => {
       if (!show || e.nativeEvent.isComposing) return;
