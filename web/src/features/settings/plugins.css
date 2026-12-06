@@ -1,6 +1,6 @@
 .settings-tabs { display: flex; gap: var(--space-5); border-block-end: 1px solid var(--line); margin-block: var(--space-2) var(--space-5); }
 .settings-tabs a { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-block-end: 2px solid transparent; color: var(--muted); font-weight: 600; text-decoration: none; }
-.settings-tabs a[aria-current='page'] { border-color: var(--accent); color: var(--accent); }
+.settings-tabs a[aria-current='page'] { color: var(--accent); }
 .plugin-heading, .plugin-row, .plugin-controls, .plugin-detail > header, .plugin-packs summary, .plugin-form footer, .plugin-result { display: flex; align-items: center; gap: var(--space-3); }
 .plugin-heading { justify-content: space-between; margin-block-end: var(--space-4); }
 .plugin-heading h2, .plugin-detail h2 { font: 600 var(--section)/1.35 var(--font-display); }

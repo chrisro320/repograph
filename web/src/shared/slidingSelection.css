@@ -1,2 +1,6 @@
 .sliding-selection { position: relative; isolation: isolate; }
-.sliding-capsule { position: absolute; top: 0; left: 0; z-index: -1; pointer-events: none; border-radius: 999px; background: var(--selection-fill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--selection-marker) 28%, transparent); }
+.sliding-capsule { position: absolute; top: 0; left: 0; z-index: -1; pointer-events: none; border-radius: var(--selection-radius); background: var(--selection-fill); box-shadow: inset var(--selection-marker-size) 0 var(--selection-marker); }
+.atlas-switch > .sliding-capsule { border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--selection-marker) 28%, transparent); }
+.sliding-selection[data-look='chip'] > .sliding-capsule { border-radius: var(--radius); background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent); }
+.sliding-selection[data-look='underline'] > .sliding-capsule { border-radius: 0; background: transparent; box-shadow: inset 0 -2px var(--accent); }
+.sliding-selection > .select-row:is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [data-row-selected]) { background-color: transparent; box-shadow: none; }

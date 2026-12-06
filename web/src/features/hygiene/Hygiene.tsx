@@ -7,6 +7,7 @@ import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
 import { zoneLabels } from '../../shared/zones';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Broken, Formats, Naming } from './IssueSections';
 import { jobProgress } from './model';
 import { Orphans } from './Orphans';
@@ -44,11 +45,11 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   const header = <>
     <PageHeading name="專案維護" title="健檢雷達" tools={progress.state === 'ready' ?
       <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={15} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}</Button> : undefined} />
-    <nav className="radar-sections" aria-label="健檢分類">{sectionKeys.map(key =>
+    <SlidingSelection as="nav" className="radar-sections" aria-label="健檢分類">{sectionKeys.map(key =>
       <a className="select-row" key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-current={route.section === key ? 'page' : undefined}>
         {sections[key]}{counts && <span>{!counts[key] && progress.state !== 'ready' ? '—' : number.format(counts[key])}</span>}
       </a>)}
-    </nav>
+    </SlidingSelection>
     {progress.state !== 'ready' && <div className="radar-job" data-radar-job={progress.state}><HygieneJob progress={progress} />
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}
   </>;

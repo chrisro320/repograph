@@ -15,6 +15,7 @@ import { AssetTags } from '../../shared/SetIdentity';
 import { isTypingTarget } from '../../shared/shortcuts';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { actions, hasReviewDetails } from './catalog';
 import type { Snapshot, StampAction } from './catalog';
 import { ObjectActions } from '../../shared/ObjectActions';
@@ -310,10 +311,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       {!expanded && classification}{comparison}{inspector}
       {copy && !expanded && <>
         {feedback}
-        <div className="panel-tabs" role="group" aria-label="素材檢視方式">
+        <SlidingSelection look="underline" className="panel-tabs" role="group" aria-label="素材檢視方式">
           {tabs.map(id => <button type="button" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id}
             onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
-        </div>
+        </SlidingSelection>
         {tab === 'review' ? reviewDetails : asset && <div className="panel-section" data-review="refs">
           <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
         </div>}

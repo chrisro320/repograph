@@ -4,6 +4,7 @@ import type { CommitDetail } from '@contract';
 import { useRead } from '../../api/hooks';
 import { Button, Empty, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { fullDate, number } from '../../shared/format';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { BinaryDiff } from './BinaryDiff';
 import { changeLabel, filename, revisionFiles, selectedRevisionPath, version, worktreeGroups } from './changes';
 import type { ChangedFile } from './changes';
@@ -74,10 +75,10 @@ export function Revision({ route }: { route: GitLocation }) {
     </section><Panel label="版本與變更檔案" className="git-view git-panel git-revision-panel">
       {commit ? <CommitNotes key={commit.sha} commit={commit} skip={route.skip} /> : <><PanelHeading kicker="現在的專案">{working ? '尚未提交的變更' : '選取的版本'}</PanelHeading>
         {working && <p className="git-notes">比較最新提交與你現在的檔案。</p>}</>}
-      {allFiles && allFiles.length > 0 && <nav className="git-file-filters" aria-label="篩選變更檔案">
+      {allFiles && allFiles.length > 0 && <SlidingSelection as="nav" className="git-file-filters" aria-label="篩選變更檔案">
         <a className="select-row" href={gitHref({ ...route, path: selected, imagesOnly: false, filePage: 0 })} aria-current={!route.imagesOnly || undefined}>全部檔案 <b>{number.format(allFiles.length)}</b></a>
         <a className="select-row" href={gitHref({ ...route, path: file?.kind === 'image' ? selected : null, imagesOnly: true, part: 1, filePage: 0 })} aria-current={route.imagesOnly || undefined}>只看圖片 <b>{number.format(imageCount)}</b></a>
-      </nav>}
+      </SlidingSelection>}
       {files?.length ? <FileList groups={groups} route={route} selected={selected} /> : <p className="git-list-note">{resource.state === 'loading' ? '正在讀取檔案清單…' :
         resource.state === 'error' ? '無法取得這個版本的檔案清單。' : '沒有變更檔案。'}</p>}
     </Panel></>;

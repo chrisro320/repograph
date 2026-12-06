@@ -12,6 +12,7 @@ import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
 import { bytes, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { href } from '../../routes';
 import { TreeMediaPreview } from './TreeMediaPreview';
 import { firstOpenFolders, folderTrail, isTreeText, isUnder, nodeAnnotation, parentPath, readOpenFolders, readTreeLocation, saveOpenFolders, visibleTreeNode, zoneAnnotations } from './treeState';
@@ -244,11 +245,11 @@ function TreeSelection({ path, labels, line, heading, node, tab, chooseTab, reso
         <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={15} aria-hidden="true" />下載原檔</a>
       </div>
     </>}
-    <div className="panel-tabs" role="group" aria-label="檔案檢視方式">
+    <SlidingSelection look="underline" className="panel-tabs" role="group" aria-label="檔案檢視方式">
       <button type="button" className={tab === 'preview' ? 'active' : ''} aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>預覽</button>
       <button type="button" className={tab === 'inbound' ? 'active' : ''} aria-pressed={tab === 'inbound'} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
       <button type="button" className={tab === 'outbound' ? 'active' : ''} aria-pressed={tab === 'outbound'} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
-    </div>
+    </SlidingSelection>
     {tab === 'preview' ? <div className="panel-section">
       {resource.state === 'loading' ? <Loading /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : node
         ? <FilePreview node={node} line={line} heading={heading} referenceMode={line !== null || heading !== null} />

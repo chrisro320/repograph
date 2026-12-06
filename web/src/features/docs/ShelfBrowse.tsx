@@ -67,10 +67,10 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
       {parent && <><ChevronRight size={13} /><a href={href('docs', { shelf: parent, maturity })}>{shelfSection(sections, parent)?.label ?? '上一層'}</a></>}
       <ChevronRight size={13} /><span>{selected?.label ?? (shelf ? '原分類' : '全部文件')}</span></nav>
     <PageHeading title={selected?.label ?? (shelf ? '找不到這個分類' : '全部文件')} name={counts ? `${number.format(shelfCount(counts, maturity))} 份文件` : ''} />
-    {counts && <div className="doc-filter-bar"><div className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
+    {counts && <div className="doc-filter-bar"><SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
       <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
         onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1, maturity: maturity === key ? null : key }); }}>
-        {key === 'settled' ? '只看定案' : maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}</div>
+        {key === 'settled' ? '只看定案' : maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}</SlidingSelection>
       {selected?.unit && <a className="doc-unit-link" href={href('units', selected.unit)}>查看單元檔案<ArrowUpRight size={14} /></a>}
       <SavedViewControls repoRoot={meta.repo_root} target="docs" params={params} activeId={view}
         labels={{ shelf: key => shelfSection(sections, key)?.label }} onNotice={onNotice} /></div>}

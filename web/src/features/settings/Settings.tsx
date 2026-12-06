@@ -3,6 +3,7 @@ import { Boxes, Info, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { useRead } from '../../api/hooks';
 import { Empty, Loading, PageHeading, Tag } from '../../design/ui';
 import { Failure } from '../../shared/ui';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { href } from '../../routes';
 import { ModelEditor } from './ModelEditor';
 import { orderable } from './settingsPreparation';
@@ -72,11 +73,11 @@ export function SettingsScreen({ meta, params }: SettingsProps) {
   const view = settingsView(params);
   return <section className="work-main settings-feature"><div className="settings-page">
     <PageHeading name="設定" title="設定" />
-    <nav className="settings-tabs" aria-label="設定分類">
+    <SlidingSelection as="nav" look="underline" className="settings-tabs" aria-label="設定分類">
       <a href={href('settings')} aria-current={view === 'plugins' ? 'page' : undefined}><Boxes size={16} />外掛</a>
       <a href={href('settings', { section: 'models' })} aria-current={view === 'models' ? 'page' : undefined}><SlidersHorizontal size={16} />判讀模型</a>
       <a href={href('settings', { section: 'about' })} aria-current={view === 'about' ? 'page' : undefined}><Info size={16} />關於</a>
-    </nav>
+    </SlidingSelection>
     {view === 'about' ? <About meta={meta} /> : <PluginSettings meta={meta} params={params} view={view} />}
   </div></section>;
 }

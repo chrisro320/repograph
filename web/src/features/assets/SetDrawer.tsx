@@ -13,6 +13,7 @@ import { basketCount } from '../../shared/objectBasket';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { emptyPathSelection, extendPathSelection, togglePathSelection } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
 import { ObjectActions } from '../../shared/ObjectActions';
@@ -150,18 +151,18 @@ export function SetDrawer({ id, writable, moveShortcutBlocked, categories, membe
           shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} /></div>
         {!writable && <p className="review-access">目前為唯讀，仍可瀏覽組內素材。</p>}
         {error && <p className="review-warning" role="alert">{error}</p>}
-        <nav className="set-drawer-tabs" aria-label="素材組內容">
+        <SlidingSelection as="nav" look="underline" className="set-drawer-tabs" aria-label="素材組內容">
           <button type="button" aria-pressed={section === 'members'} onClick={() => setSection('members')}>組內素材</button>
           <button type="button" aria-pressed={section === 'manage'} onClick={() => { clearSelection(); setSection('manage'); }}>管理素材組</button>
-        </nav>
+        </SlidingSelection>
         {section === 'members' && <div className="set-member-tools">
           <label className="gallery-field"><span className="visually-hidden">搜尋組內素材</span>
             <input type="search" placeholder="搜尋組內素材" value={term} onChange={event => setTerm(event.target.value)} /></label>
-          {roles.length > 1 && <div className="set-role-tabs" role="group" aria-label="按角色檢視成員">
+          {roles.length > 1 && <SlidingSelection look="chip" className="set-role-tabs" role="group" aria-label="按角色檢視成員">
             <button type="button" aria-pressed={filteredRole === 'all'} onClick={() => setRoleTab('all')}>全部 {set.items.length}</button>
             {roles.map(group => <button key={group.role} type="button" aria-pressed={filteredRole === group.role}
               onClick={() => setRoleTab(group.role)}>{roleLabels[group.role]} {group.members.length}</button>)}
-          </div>}
+          </SlidingSelection>}
         </div>}
       </>}
       </div>

@@ -8,6 +8,7 @@ import { Button, Loading, PageHeading } from '../design/ui';
 import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
 import { shortcutLabel } from '../shared/shortcuts';
+import { SlidingSelection } from '../shared/SlidingSelection';
 import { ScanContent, ScanIndicator, WatchDetails } from './Scan';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
@@ -122,7 +123,7 @@ export function App() {
           {meta && <small>Repograph {meta.version}</small>}
         </div>
       </div>
-      <nav aria-label="主要導覽" className="primary-nav">
+      <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav">
         {primary.map(entry => navLink(entry))}
         <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links" data-row-selected={!!activeTool || view === 'units' || undefined}>
           任務與工具<ChevronDown size={13} aria-hidden="true" /></button>
@@ -132,7 +133,7 @@ export function App() {
           <span className="menu-label">專案維護</span>
           {maintenance.filter(entry => entry.view !== 'units').map(entry => navLink(entry, true))}
         </div>
-      </nav>
+      </SlidingSelection>
       <div className="header-controls">
         <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
           aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={17} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
