@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode, Ref } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import { Check, Expand, Layers3, ShoppingBasket } from 'lucide-react';
 import type { ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
 import { api } from '../../api';
-import { errorMessage, useHeld, useRead } from '../../api/hooks';
+import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Loading, Panel, PanelHeading, StatusDot } from '../../design/ui';
 import { memberCaptions, membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
@@ -21,6 +21,7 @@ import type { PathSelection } from './gallerySelection';
 import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ObjectChange } from '../../shared/ObjectActions';
 import { SetMemberCard } from './SetPlate';
+import { prepareFileDetail } from './galleryPreparation';
 
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 
@@ -36,16 +37,13 @@ type Props = {
 export function SetDrawer(props: Props) {
   const { id, covered } = props;
   const { resource, retry } = useRead('set', [id]);
-  const held = useHeld(resource.state === 'ready' ? { state: 'ready', data: {
-    set: resource.data, openPreview: props.openPreview, memberUrl: props.memberUrl,
-  } } : resource);
-  const displayed = held.state === 'ready' ? held.data : null;
+  const set = resource.state === 'ready' ? resource.data : null;
   const layout = useRef<HTMLDivElement>(null);
-  useSwitchMotion(layout, displayed?.set.id);
+  useSwitchMotion(layout, set?.id);
   return <Panel label="素材組審閱" className={`asset-review set-drawer${covered ? ' is-covered' : ''}`}>
-    <SetDrawerContent key={displayed?.set.id ?? id} {...props} {...displayed} set={displayed?.set ?? null}
-      layout={displayed ? layout : undefined} transitioning={!!displayed && displayed.set.id !== id}
-      fallback={held.state === 'error' ? <Failure error={held.error} retry={retry} /> : <Loading>讀取素材組…</Loading>} />
+    <SetDrawerContent key={set?.id ?? id} {...props} set={set}
+      layout={set ? layout : undefined} transitioning={false}
+      fallback={resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材組…</Loading>} />
   </Panel>;
 }
 
@@ -53,6 +51,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   onManageAction, covered = false, set, layout, transitioning, fallback }: Props & {
   set: SetDetail | null; layout: Ref<HTMLDivElement> | undefined; transitioning: boolean; fallback: ReactNode;
 }) {
+  const { meta } = useMeta();
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
@@ -158,7 +157,9 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
       <div tabIndex={-1} ref={heading}><PanelHeading kicker="素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading></div>
       {!set ? fallback : <>
         <div className="set-drawer-overview">
-          {cover && <button className="set-cover" type="button" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space" onClick={() => openPreview(cover.path)}>
+          {cover && <button className="set-cover" type="button" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space"
+            onPointerDown={event => { if (event.button === 0 && meta) void prepareFileDetail(cover.path, meta.repo_root, undefined, true, cover); }}
+            onClick={() => openPreview(cover.path)}>
             <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />放大</span></button>}
           <div>
             <p className="set-drawer-meta"><Layers3 size={15} aria-hidden="true" />{set.missing.length
@@ -190,7 +191,15 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
       {set && <>
         <div className="set-members-scroll" ref={list}>
         {section === 'members' ? <>
-        <div className="set-roles" ref={roleGrid} aria-label="組內素材" data-selecting={selecting || undefined}>
+        <div className="set-roles" ref={roleGrid} aria-label="組內素材" data-selecting={selecting || undefined}
+          onPointerDownCapture={(event: PointerEvent<HTMLDivElement>) => {
+            if (event.button !== 0 || selecting || !meta || !set) return;
+            const row = (event.target as Element).closest<HTMLElement>('.set-member');
+            const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
+            if (!row || !link) return;
+            const member = set.items.find(item => item.path === row.dataset.flip);
+            if (member) void prepareFileDetail(member.path, meta.repo_root, undefined, false, member);
+          }}>
           {visibleMembers.length ? <div className="set-role-head">
             <h3>{number.format(visibleMembers.length)} 件可選</h3><Button className="quiet set-quick-select" disabled={working}
               onClick={() => selectMembers(visibleMembers)}>全選目前結果</Button>

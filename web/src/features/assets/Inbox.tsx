@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType } from 'react';
-import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon, LoaderCircle } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode } from '@contract';
 import { api, loadRead } from '../../api';
-import { errorMessage, useRead, useReview } from '../../api/hooks';
-import { Button, Dialog, Empty, Loading, PageHeading } from '../../design/ui';
+import { errorMessage, useRead } from '../../api/hooks';
+import { Button, Dialog, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { switchIn, usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { number, statuses } from '../../shared/format';
@@ -24,6 +24,8 @@ import { pendingRoundEntry, roundNames } from './inboxRound';
 import type { ReviewRound, RoundEntry, RoundKind } from './inboxRound';
 import { SetDrawer } from './SetDrawer';
 import { SetThumb } from '../../shared/SetThumb';
+import { drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
+import type { DrawerTarget } from './useDrawerPresentation';
 import { applySuggestionBatch, splitSuggestionBatch } from './suggestionBatch';
 import './gallery.css';
 import './inbox.css';
@@ -335,27 +337,35 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       startNext: () => { if (otherKind) void startRound(queue, category, otherKind); else if (laterQueue) void startRound(laterQueue, ''); },
     } : undefined,
   };
+  const requestedDrawer: DrawerTarget | null = queue === 'docs' || (!openPath && !openSet)
+    ? null : { path: openPath, setId: openSet, planId: '', preview: expanded ? '1' : null };
+  const findInboxAsset = (path: string) => rows.find(row => row.media?.path === path)?.media
+    ?? sequence.find(item => item.path === path);
+  const drawerPresentation = useDrawerPresentation(requestedDrawer, meta.repo_root, findInboxAsset);
+  const shownDrawer = drawerPresentation.presented;
+  const drawerError = drawerPresentation.error;
+  const drawerWaiting = drawerPresentation.waiting;
+  const shownDrawerPath = shownDrawer?.path || '';
+  const shownDrawerSet = shownDrawer?.setId || '';
+  const shownExpanded = !!(shownDrawer?.preview && (shownDrawerPath || shownDrawerSet));
+  const waitingNotice = usePresenceMotion<HTMLDivElement>();
   const detailScope = `${scope}|${activeRound?.kind ?? ''}`;
-  const detailKind = queue === 'docs' ? null : openPath ? 'file' : openSet ? 'set' : null;
-  const detailAsset = useReview(detailKind === 'file' && !expanded ? openPath : null);
-  const detailSet = detailKind === 'set' ? openSet : '';
+  const detailKind = queue === 'docs' ? null : drawerError ? 'error' : shownDrawerPath ? 'file' : shownDrawerSet ? 'set' : null;
+  const detailSet = detailKind === 'set' ? shownDrawerSet : '';
   const detailOrder = inbox.position || null;
-  const detailReady = detailKind === 'set' ? members.resource.state === 'ready'
-    : detailKind === 'file' && (expanded || detailAsset.resource.state === 'ready');
   const shownDetail = useRef<{ kind: NonNullable<typeof detailKind>; set: string; scope: string; order: number | null }>(null);
   useLayoutEffect(() => {
     if (!detailKind) {
       shownDetail.current = null;
       return;
     }
-    if (!detailReady) return;
     const previous = shownDetail.current;
     shownDetail.current = { kind: detailKind, set: detailSet, scope: detailScope, order: detailOrder };
-    if (!previous || (previous.kind === detailKind && previous.set === detailSet) || (detailKind === 'file' && expanded) || !detailContent.current) return;
+    if (!previous || (previous.kind === detailKind && previous.set === detailSet) || (detailKind === 'file' && shownExpanded) || !detailContent.current) return;
     const direction = previous.scope === detailScope && previous.order !== null && detailOrder !== null
       ? Math.sign(detailOrder - previous.order) : 0;
-    switchIn(detailContent.current, direction);
-  }, [detailKind, detailSet, detailOrder, detailScope, detailReady, expanded]);
+    switchIn(detailContent.current.querySelector<HTMLElement>(':scope > .panel:not(.is-covered) > .panel-content') ?? detailContent.current, direction);
+  }, [detailKind, detailSet, detailOrder, detailScope, shownExpanded]);
   const adjacentFiles = rows.slice(Math.max(0, current - 2), Math.max(0, current + 3))
     .flatMap(row => row.kind !== 'set' && row.media && (!activeRound ||
       (!activeRound.completed.has(row.id) && activeRound.entries.some(entry => entry.id === row.id))) ? [row.media] : []);
@@ -383,19 +393,22 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       else { const row = rows[current]; if (row) void process(row, action); } }} onClose={close} receipt={undoBar}
     round={activeRound ? inbox : undefined} onUndo={notice?.undoable ? () => void undo() : undefined} /> : null;
   const drawer = queue === 'docs' ? activeRound && docPanel ? <Dialog title="文件審閱" open onClose={close}><div className="inbox-doc-round">{docPanel}</div></Dialog> : docPanel
-    : openPath ? <ReviewDrawer path={openPath} writable={writable} expanded={expanded} setPage={false} onClose={close}
+    : drawerError ? <Panel label={`無法讀取${drawerLabel(drawerError.target)}`} className="asset-review">
+      <PanelHeading kicker={drawerLabel(drawerError.target)} onClose={close}>無法讀取{drawerLabel(drawerError.target)}</PanelHeading>
+      <Failure error={drawerError.error} retry={drawerPresentation.retry} />
+    </Panel>
+    : shownDrawerPath ? <ReviewDrawer path={shownDrawerPath} writable={writable} expanded={shownExpanded} setPage={false} onClose={close}
       onExpand={open => {
         if (!open && activeRound) { close(); return; }
         if (!open && (count === 0 || (inSet && !sets.has(openSet)))) { close(); return; }
-        navigate({ path: openPath, set: openSet || null, preview: open ? '1' : null }, true);
+        navigate({ path: shownDrawerPath, set: shownDrawerSet || null, preview: open ? '1' : null }, true);
       }} onOpenSet={id => navigate({ set: id, path: null, preview: null })}
       onSaved={saved} navigation={navigation} moveShortcutBlocked={false} onManageAction={setNotice}
       notice={notice} undoing={undoing} onUndo={() => void undo()} />
-    : openSet && <SetDrawer id={openSet} writable={writable} taxonomyEditable={meta.taxonomy_editable}
-      openPreview={path => navigate({ set: openSet, path, preview: '1' })} moveShortcutBlocked={false} onManageAction={setNotice}
+    : shownDrawerSet && <SetDrawer id={shownDrawerSet} writable={writable} taxonomyEditable={meta.taxonomy_editable}
+      openPreview={path => navigate({ set: shownDrawerSet, path, preview: '1' })} moveShortcutBlocked={false} onManageAction={setNotice}
       nodes={tree} categories={categories} taxonomyReady={!!snapshot} maxLeaf={snapshot?.max_leaf ?? null} reviewFields={meta.review_fields}
-      onClose={close} memberUrl={path => itemUrl({ set: openSet, path, preview: null })} findNext={async () => (await afterDecision()) ?? close} />;
-
+      onClose={close} memberUrl={path => itemUrl({ set: shownDrawerSet, path, preview: null })} findNext={async () => (await afterDecision()) ?? close} />;
   const failed = [taxonomy, review, catalog, ...(queue === 'docs' ? [docs] : queue === 'assets' ? [assets, proposed] : [assets])].find(r => r.resource.state === 'error');
   const scrollList = useRef<HTMLDivElement>(null);
   const listReady = ready && !failed;
@@ -516,6 +529,9 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       </div>
       {drawer && <div className="gallery-feature inbox-detail" ref={detailExit}><div className="asset-aside" ref={detailContent}>{drawer}</div></div>}
     </div>
+    {drawerWaiting && <div className="workspace-notice" role="status" ref={waitingNotice}>
+      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{drawerLabel(requestedDrawer)}…</span>
+    </div>}
     {!split && (queue !== 'docs' || !openPath) && undoBar}
   </section>;
 }

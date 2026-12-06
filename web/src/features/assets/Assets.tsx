@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, MouseEvent } from 'react';
-import { Columns3, ChevronDown, Grid2X2, Layers3, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Columns3, ChevronDown, Grid2X2, Layers3, LoaderCircle, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
-import { errorMessage, useAssetPage, useAssetWindow, useRead, useReview } from '../../api/hooks';
+import { errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
 import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
@@ -32,6 +32,8 @@ import { PointerDragOverlay, usePointerDrag } from '../../shared/pointerDrag';
 import { RehomePopover } from './RehomePopover';
 import { UndoBar } from '../../shared/UndoBar';
 import { rewriteCategoryPrefix } from './taxonomyManage';
+import { drawerKind, drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
+import type { DrawerTarget } from './useDrawerPresentation';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import './gallery.css';
 const emptyZones: ZoneSummary[] = [];
@@ -116,9 +118,43 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const selected = params.get('path') || '';
   const setId = params.get('set') || '';
   const preview = params.get('preview');
-  const expanded = !!preview && !!(selected || setId);
+  const planId = params.get('plan') || '';
+  const requestedDrawer: DrawerTarget | null = selected || planId || setId ? { path: selected, setId, planId, preview } : null;
+  const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
+  const galleryBase = useMemo(() => galleryUrl(params, { path: null, plan: null, set: null, preview: null }), [params]);
+  const { assetUrl, setUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
+  const plannedOnly = onlyPlans(query);
+  const pages = useAssetPage(plannedOnly ? null : assetQuery, { layout: true });
+  const { resource, retry } = pages;
+  const firstPage = resource.state === 'ready' ? resource.data : null;
+  const plansReady = catalogResult.resource.state !== 'loading' && (!query.zone?.length || overview.resource.state !== 'loading');
+  const page = plansReady ? plannedOnly ? emptyPage : firstPage : null;
+  const generation = firstPage?.generation;
+  const parentSetRef = useRef<readonly AssetItem[]>(emptyAssets);
+  const findKnownAsset = (path: string) => {
+    if (generation !== undefined) {
+      for (const chunk of pages.cached(generation)) {
+        const found = chunk.items.find(item => item.path === path);
+        if (found) return found;
+      }
+    }
+    return parentSetRef.current.find(item => item.path === path);
+  };
+  const drawerPresentation = useDrawerPresentation(requestedDrawer, meta.repo_root, findKnownAsset);
+  const shown = drawerPresentation.presented;
+  const drawerError = drawerPresentation.error;
+  const drawerWaiting = drawerPresentation.waiting;
+  const shownPath = shown?.path || '';
+  const shownSetId = shown?.setId || '';
+  const shownPlanId = shown?.planId || '';
+  const shownPreview = shown?.preview ?? null;
+  const expanded = !!shownPreview && !!(shownPath || shownSetId);
+  const setPage = expanded && !shownPath && !!shownSetId;
+  const plan = shownPlanId ? catalog?.items.find(item => item.id === shownPlanId) : null;
+  const drawer = !!shown || !!drawerError;
   const aside = useRef<HTMLDivElement>(null);
   const asideExit = usePresenceMotion(aside);
+  const waitingNotice = usePresenceMotion<HTMLDivElement>();
   const wasExpanded = useRef(expanded);
   useEffect(() => {
     if (wasExpanded.current && !expanded && aside.current && !aside.current.contains(document.activeElement)) {
@@ -127,60 +163,35 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     }
     wasExpanded.current = expanded;
   }, [expanded]);
-  const setPage = expanded && !selected && !!setId;
-  const planId = params.get('plan') || '';
-  const plan = planId ? catalog?.items.find(item => item.id === planId) : null;
-  const drawerWanted = !!(selected || planId || setId);
-  const openingSet = useRead('set', setId ? [setId] : null).resource.state === 'loading' && !!setId;
-  const openingFile = useReview(selected && !setId ? selected : null).resource.state === 'loading' && !!selected && !setId;
-  const [drawerOpened, setDrawerOpened] = useState(drawerWanted);
-  const drawerWaiting = !drawerOpened && (openingSet || openingFile);
-  useLayoutEffect(() => {
-    if (!drawerWanted || !drawerWaiting) { setDrawerOpened(drawerWanted); return; }
-    const overdue = window.setTimeout(() => setDrawerOpened(true), 350);
-    return () => window.clearTimeout(overdue);
-  }, [drawerWanted, drawerWaiting]);
-  const drawer = drawerWanted && !drawerWaiting;
-  const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
-  const galleryBase = useMemo(() => galleryUrl(params, { path: null, plan: null, set: null, preview: null }), [params]);
-  const { assetUrl, setUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
   const close = () => {
-    const parent = selected && setId ? setId : null;
+    const parent = (shownPath || selected) && (shownSetId || setId) ? shownSetId || setId : null;
     navigateFilters({ path: null, plan: null, set: parent, preview: null });
     if (!parent) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
-  const plannedOnly = onlyPlans(query);
-  const pages = useAssetPage(plannedOnly ? null : assetQuery, { layout: true });
-  const { resource, retry } = pages;
-  const firstPage = resource.state === 'ready' ? resource.data : null;
-  const plansReady = catalogResult.resource.state !== 'loading' && (!query.zone?.length || overview.resource.state !== 'loading');
-  const page = plansReady ? plannedOnly ? emptyPage : firstPage : null;
-  const parentSet = useRead('set', setId ? [setId] : null);
-  const asideAsset = useReview(selected || null);
-  const asideKind = selected ? 'asset' : setId ? 'set' : planId ? 'plan' : null;
-  const asideReady = asideKind === 'asset' ? asideAsset.resource.state === 'ready'
-    : asideKind === 'set' ? parentSet.resource.state === 'ready' : asideKind === 'plan' && !!catalog;
+  const parentSet = useRead('set', shownSetId ? [shownSetId] : null);
+  const sequence = parentSet.resource.state === 'ready' ? parentSet.resource.data.items : emptyAssets;
+  parentSetRef.current = sequence;
+  const asideKind = drawerError ? 'error' : drawerKind(shown);
   const previousAside = useRef<typeof asideKind>(null);
   useLayoutEffect(() => {
     const previous = previousAside.current;
-    if (!asideKind || asideReady) previousAside.current = asideKind;
-    if (asideReady && aside.current && previous && previous !== asideKind) switchIn(aside.current);
-  }, [asideKind, asideReady]);
-  const inSet = expanded && !!setId;
-  const reviewPath = setPage ? preview === '1' ? parentSet.resource.state === 'ready' ? parentSet.resource.data.cover_path : '' : preview! : selected;
-  const sequence = parentSet.resource.state === 'ready' ? parentSet.resource.data.items : emptyAssets;
+    previousAside.current = asideKind;
+    if (!aside.current || !previous || !asideKind || previous === asideKind) return;
+    switchIn(aside.current.querySelector<HTMLElement>(':scope > .panel:not(.is-covered) > .panel-content') ?? aside.current);
+  }, [asideKind]);
+  const inSet = expanded && !!shownSetId;
+  const reviewPath = setPage ? shownPreview === '1' ? parentSet.resource.state === 'ready' ? parentSet.resource.data.cover_path : '' : shownPreview! : shownPath;
   const [request, setRequest] = useState<StepRequest | null>(null);
-  const generation = firstPage?.generation;
   const cachedIndex = useMemo(() => {
-    if (!selected || inSet || generation === undefined) return -1;
+    if (!shownPath || inSet || generation === undefined) return -1;
     for (const chunk of pages.cached(generation)) {
-      const index = chunk.items.findIndex(item => item.path === selected);
+      const index = chunk.items.findIndex(item => item.path === shownPath);
       if (index >= 0) return chunk.offset + index;
     }
     return -1;
-  }, [selected, inSet, generation, pages.cached]);
-  const setAt = request?.afterSet ?? (!inSet && !selected && suggestionMode ? setId : '');
-  const pathAt = !setAt && !inSet && cachedIndex < 0 ? selected : '';
+  }, [shownPath, inSet, generation, pages.cached]);
+  const setAt = request?.afterSet ?? (!inSet && !shownPath && suggestionMode ? shownSetId : '');
+  const pathAt = !setAt && !inSet && cachedIndex < 0 ? shownPath : '';
   const cursor = useAssetPage(firstPage && (setAt || pathAt) ? assetQuery : null, {
     limit: 0, set_at: setAt || undefined, path_at: pathAt || undefined,
   });
@@ -220,7 +231,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     retry: () => { if (inSet) parentSet.retry(); retry(); cursor.retry(); reviewPages.retry(); },
     find: findStep,
     findNextSet: id => findStep(1, id),
-    choose: (path, id) => navigateFilters(id && !(selected && setId === id)
+    choose: (path, id) => navigateFilters(id && !(shownPath && shownSetId === id)
       ? setPreviewChanges(id, path) : { path, set: id ?? null, preview: '1', plan: null }, true),
   };
   useEffect(() => {
@@ -554,20 +565,28 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     {drawer && <div className="asset-aside" ref={asideExit}>
-      {setId && <SetDrawer id={setId} covered={!!selected} writable={writable} taxonomyEditable={taxonomyEditable}
-          openPreview={path => navigateFilters(setPreviewChanges(setId, path), true)}
-          moveShortcutBlocked={expanded} onManageAction={showNotice} nodes={nodes} categories={categories}
-          taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}
-          memberUrl={path => assetUrl(path, false, setId)} advanceOnConfirm={suggestionMode}
-          findNext={query.sets ? () => findStep(1, setId, true) : undefined} />}
-      {!selected && !setId && (plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
-        : planId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading>{catalog ? <Empty title="找不到這筆需求" /> : <Loading />}</Panel>
-          : null)}
-      {(selected || setPage) && reviewPath && <ReviewDrawer path={reviewPath} setPage={setPage} writable={writable} expanded={expanded} onClose={close}
-        onOpenSet={id => navigateFilters(setChanges(id))} onExpand={open => navigateFilters({ preview: open ? '1' : null }, true)}
-        onDetach={() => navigateFilters({ path: reviewPath, set: null, preview: expanded ? '1' : null }, true)}
-        moveShortcutBlocked={false} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
-        notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
+      {drawerError ? <Panel label={`無法讀取${drawerLabel(drawerError.target)}`} className="asset-review">
+        <PanelHeading kicker={drawerLabel(drawerError.target)} onClose={close}>無法讀取{drawerLabel(drawerError.target)}</PanelHeading>
+        <Failure error={drawerError.error} retry={drawerPresentation.retry} />
+      </Panel> : <>
+        {shownSetId && <SetDrawer id={shownSetId} covered={!!shownPath} writable={writable} taxonomyEditable={taxonomyEditable}
+            openPreview={path => navigateFilters(setPreviewChanges(shownSetId, path), true)}
+            moveShortcutBlocked={expanded} onManageAction={showNotice} nodes={nodes} categories={categories}
+            taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}
+            memberUrl={path => assetUrl(path, false, shownSetId)} advanceOnConfirm={suggestionMode}
+            findNext={query.sets ? () => findStep(1, shownSetId, true) : undefined} />}
+        {!shownPath && !shownSetId && (plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
+          : shownPlanId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading><Empty title="找不到這筆需求" /></Panel>
+            : null)}
+        {(shownPath || setPage) && reviewPath && <ReviewDrawer path={reviewPath} setPage={setPage} writable={writable} expanded={expanded} onClose={close}
+          onOpenSet={id => navigateFilters(setChanges(id))} onExpand={open => navigateFilters({ preview: open ? '1' : null }, true)}
+          onDetach={() => navigateFilters({ path: reviewPath, set: null, preview: expanded ? '1' : null }, true)}
+          moveShortcutBlocked={false} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
+          notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
+      </>}
+    </div>}
+    {drawerWaiting && <div className="workspace-notice" role="status" ref={waitingNotice}>
+      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{drawerLabel(requestedDrawer)}…</span>
     </div>}
     {creating !== null && <CreatePlan revision={creating} writable={writable} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
       onCreateCategory={taxonomyEditable ? (label, parent) => handleCreateCategory(parent, label) : undefined}

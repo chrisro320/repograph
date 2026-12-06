@@ -490,3 +490,32 @@ test('a fulfilled old GET queued for cache publication cannot win a concurrent w
   assets.calls[1].resolve(page(0, 'current')); await settle();
   assert.deepEqual(published, ['current']);
 });
+
+test('a prefetched review is reused without refetching until catalog invalidation clears cachedReview', async t => {
+  let version = 1, plannedGets = 0, assetGets = 0;
+  const state = createApiState({ ...http,
+    planned: async () => { plannedGets++; return { revision: String(version), items: [] }; },
+    asset: async path => { assetGets++; return detail(path, String(version)); },
+    patchAsset: async () => ({ revision: String(++version), item: metadata }),
+  });
+  assert.equal(state.cachedReview('a.png'), undefined);
+  await state.loadReview('a.png');
+  assert.equal(plannedGets, 1);
+  assert.equal(assetGets, 1);
+  assert.equal(state.cachedReview('a.png')?.revision, '1');
+
+  const observer = state.review('a.png');
+  const unsubscribe = observer.subscribe(() => {});
+  await settle();
+  assert.equal(plannedGets, 1);
+  assert.equal(assetGets, 1);
+  assert.deepEqual(observer.getCurrentResult().data?.asset.tags, ['1']);
+  unsubscribe();
+
+  await state.api.patchAsset('a.png', { status: 'approved' }, '1');
+  assert.equal(state.cachedReview('a.png'), undefined);
+  await state.loadReview('a.png');
+  assert.equal(plannedGets, 2);
+  assert.equal(assetGets, 2);
+  assert.deepEqual(state.cachedReview('a.png')?.asset.tags, ['2']);
+});

@@ -23,7 +23,8 @@ export function CodePreview({ text, line }: { text: TextFile; line: number | nul
 export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path: string; kind: MediaKind; w?: number; mtime: string; modelPoster?: ReactNode }) {
   if (kind === 'image') {
     const src = thumbUrl(path, w, mtime);
-    return <PreviewImage key={src} path={path} src={src} />;
+    const fallbacks = [fileUrl(path, mtime), ...(w > 640 ? [thumbUrl(path, 640, mtime)] : []), ...(w > 320 ? [thumbUrl(path, 320, mtime)] : []), ...(w > 160 ? [thumbUrl(path, 160, mtime)] : [])];
+    return <PreviewImage key={src} path={path} src={src} fallbacks={fallbacks} />;
   }
   if (kind === 'video') return <video className="media-preview" key={path} controls preload="metadata" src={fileUrl(path, mtime)} aria-label={path} />;
   if (kind === 'audio') return <audio className="audio-preview" key={path} controls preload="metadata" src={fileUrl(path, mtime)} aria-label={path} />;
@@ -34,28 +35,47 @@ export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path
   return <Empty title="沒有適用的預覽" />;
 }
 
-function PreviewImage({ path, src }: { path: string; src: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <div className="media-missing"><FileImage size={24} aria-hidden="true" />無法載入圖片</div>;
-  return <img className="media-preview" src={src} decoding={imageState(src) === 'ready' ? 'sync' : undefined}
-    alt={path.split('/').at(-1) ?? path} onError={() => setFailed(true)} />;
-}
-
-function PreparedContactImage({ src, kind }: { src: string; kind: 'image' | 'video' }) {
+function PreviewImage({ path, src, fallbacks = [] }: { path: string; src: string; fallbacks?: readonly string[] }) {
   const [status, setStatus] = useState(() => imageState(src));
   useLayoutEffect(() => {
-    if (status !== 'pending') return;
+    const current = imageState(src);
+    setStatus(current);
+    if (current !== 'pending') return;
     const update = () => setStatus(imageState(src));
     const unwatch = watchImage(src, update);
     if (imageState(src) === 'pending') void prepareImage(src);
     else update();
     return unwatch;
-  }, [src, status]);
+  }, [src]);
+  if (status === 'failed') return <div className="media-missing"><FileImage size={24} aria-hidden="true" />無法載入圖片</div>;
+  const readyFallback = status === 'pending' ? fallbacks.find(candidate => imageState(candidate) === 'ready') : undefined;
+  const displaySrc = status === 'ready' ? src : readyFallback;
+  if (!displaySrc) {
+    return <img className="media-preview" src={src} alt={path.split('/').at(-1) ?? path} onError={() => setStatus('failed')} />;
+  }
+  return <img className="media-preview" src={displaySrc} decoding="sync"
+    alt={path.split('/').at(-1) ?? path} onError={() => { if (displaySrc === src) setStatus('failed'); }} />;
+}
+
+function PreparedContactImage({ src, kind, fallbacks = [] }: { src: string; kind: 'image' | 'video'; fallbacks?: readonly string[] }) {
+  const [status, setStatus] = useState(() => imageState(src));
+  useLayoutEffect(() => {
+    const current = imageState(src);
+    setStatus(current);
+    if (current !== 'pending') return;
+    const update = () => setStatus(imageState(src));
+    const unwatch = watchImage(src, update);
+    if (imageState(src) === 'pending') void prepareImage(src);
+    else update();
+    return unwatch;
+  }, [src]);
   if (status === 'failed') return <MissingContactImage kind={kind} />;
-  const pending = status === 'pending';
+  const readyFallback = status === 'pending' ? fallbacks.find(candidate => imageState(candidate) === 'ready') : undefined;
+  const displaySrc = status === 'ready' ? src : readyFallback;
+  const pending = !displaySrc;
   return <>
-    <img src={pending ? undefined : src} hidden={pending} className={pending ? 'contact-pending-image' : undefined}
-      alt="" decoding="sync" onError={() => setStatus('failed')} />
+    <img src={pending ? undefined : displaySrc} hidden={pending} className={pending ? 'contact-pending-image' : undefined}
+      alt="" decoding="sync" onError={() => { if (displaySrc === src) setStatus('failed'); }} />
     {pending && <span className="contact-missing" aria-busy="true">讀取縮圖…</span>}
   </>;
 }
@@ -68,7 +88,10 @@ function MissingContactImage({ kind }: { kind: 'image' | 'video' }) {
 export function ContactImage({ path, kind, mtime, w = 320, eager = false }: { path: string; kind: 'image' | 'video'; mtime: string; w?: number; eager?: boolean }) {
   const [failedSrc, setFailedSrc] = useState<string>();
   const src = thumbUrl(path, w, mtime);
-  if (eager) return <PreparedContactImage key={src} src={src} kind={kind} />;
+  if (eager) {
+    const fallbacks = [...(w > 640 ? [thumbUrl(path, 640, mtime)] : []), ...(w > 320 ? [thumbUrl(path, 320, mtime)] : []), ...(w > 160 ? [thumbUrl(path, 160, mtime)] : [])];
+    return <PreparedContactImage key={src} src={src} kind={kind} fallbacks={fallbacks} />;
+  }
   const status = imageState(src);
   return failedSrc === src || status === 'failed' ? <MissingContactImage kind={kind} />
     : <img key={src} src={src} alt="" loading={status === 'ready' ? undefined : 'lazy'}

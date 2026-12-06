@@ -22,9 +22,12 @@ function prepareMemberThumbnails(items: AssetItem[], repoRoot: string, signal?: 
   if (!signal?.aborted) return Promise.allSettled(items.map(item => prepareMediaThumbnail(item, 160, repoRoot, signal)));
 }
 
-export async function prepareSetDetail(id: string, members: boolean, repoRoot: string, signal?: AbortSignal) {
+export type KnownMediaAsset = Pick<AssetItem, 'path' | 'kind' | 'mtime' | 'size'>;
+
+export async function prepareSetDetail(id: string, members: boolean, repoRoot: string, signal?: AbortSignal, knownCover?: KnownMediaAsset) {
   if (signal?.aborted) return;
   await Promise.allSettled([
+    knownCover ? prepareMediaThumbnail(knownCover, 640, repoRoot, signal) : undefined,
     loadRead('setSimilar', [id, 24]).then(similar => members ? prepareMemberThumbnails(similar.items, repoRoot, signal) : undefined),
     loadRead('set', [id]).then(set => {
       if (signal?.aborted) return;
@@ -37,26 +40,35 @@ export async function prepareSetDetail(id: string, members: boolean, repoRoot: s
   ]);
 }
 
-export async function prepareFileDetail(path: string, repoRoot: string, signal?: AbortSignal, expanded = false) {
+export async function prepareFileDetail(path: string, repoRoot: string, signal?: AbortSignal, expanded = false, known?: KnownMediaAsset) {
   if (signal?.aborted) return;
-  await Promise.allSettled([loadReview(path).then(async ({ asset }) => {
-    if (signal?.aborted) return;
-    if (!expanded) return Promise.allSettled([asset.kind === 'image' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined,
-      asset.set ? loadRead('set', [asset.set.id]) : undefined]);
-    const filmstrip = asset.set ? loadRead('set', [asset.set.id]).then(
-      set => prepareMemberThumbnails(set.items, repoRoot, signal),
-      () => prepareMediaThumbnail(asset, 160, repoRoot, signal),
-    ) : prepareMediaThumbnail(asset, 160, repoRoot, signal);
-    const photo = asset.kind === 'image';
-    await Promise.allSettled([
-      filmstrip,
-      photo ? prepareImage(fileUrl(asset.path, asset.mtime)) : undefined,
-      photo || (asset.kind === 'model' && asset.ext === 'glb') ? prepareMediaThumbnail(asset, 1024, repoRoot, signal) : undefined,
-    ]);
-  })]);
+  const knownThumb = known && !expanded && known.kind === 'image' ? prepareMediaThumbnail(known, 640, repoRoot, signal) : undefined;
+  const knownFull = known && expanded && known.kind === 'image' ? prepareImage(fileUrl(known.path, known.mtime)) : undefined;
+  const knownLarge = known && expanded && (known.kind === 'image' || (known.kind === 'model' && /\.(glb|gltf)$/i.test(known.path)))
+    ? prepareMediaThumbnail(known, 1024, repoRoot, signal) : undefined;
+  await Promise.allSettled([
+    knownThumb,
+    knownFull,
+    knownLarge,
+    loadReview(path).then(async ({ asset }) => {
+      if (signal?.aborted) return;
+      if (!expanded) return Promise.allSettled([asset.kind === 'image' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined,
+        asset.set ? loadRead('set', [asset.set.id]) : undefined]);
+      const filmstrip = asset.set ? loadRead('set', [asset.set.id]).then(
+        set => prepareMemberThumbnails(set.items, repoRoot, signal),
+        () => prepareMediaThumbnail(asset, 160, repoRoot, signal),
+      ) : prepareMediaThumbnail(asset, 160, repoRoot, signal);
+      const photo = asset.kind === 'image';
+      await Promise.allSettled([
+        filmstrip,
+        photo ? prepareImage(fileUrl(asset.path, asset.mtime)) : undefined,
+        photo || (asset.kind === 'model' && asset.ext === 'glb') ? prepareMediaThumbnail(asset, 1024, repoRoot, signal) : undefined,
+      ]);
+    }),
+  ]);
 }
 
-export function prepareMediaThumbnail(item: AssetItem, size: number, repoRoot: string, signal?: AbortSignal) {
+export function prepareMediaThumbnail(item: KnownMediaAsset, size: number, repoRoot: string, signal?: AbortSignal) {
   if (signal?.aborted) return;
   if (item.kind === 'image' || item.kind === 'video') return prepareImage(thumbUrl(item.path, size, item.mtime));
   if (item.kind === 'model' && /\.(glb|gltf)$/i.test(item.path)) {

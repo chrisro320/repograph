@@ -1,6 +1,6 @@
 import { hashKey, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
 import type { QueryFunctionContext, QueryKey } from '@tanstack/query-core';
-import type { AssetItem, AssetPage } from '@contract';
+import type { AssetDetail, AssetItem, AssetPage } from '@contract';
 import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
@@ -142,7 +142,7 @@ export function createApiState(transport: Client) {
   }
 
   function reviewOptions(path: string) {
-    return { queryKey: ['review', path], staleTime: 0, queryFn: async ({ signal, queryKey }: QueryFunctionContext) => {
+    return { queryKey: ['review', path], staleTime: 15_000, queryFn: async ({ signal, queryKey }: QueryFunctionContext) => {
       samplingRevision.set(queryKey, signal);
       let base: string;
       try {
@@ -238,6 +238,14 @@ export function createApiState(transport: Client) {
     loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: name === 'plugins' ? 0 : Infinity }),
     review: (path: string) => new QueryObserver(cache, reviewOptions(path)),
     loadReview: (path: string) => cache.fetchQuery({ ...reviewOptions(path), staleTime: Infinity }),
+    cachedRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => {
+      const query = queries.get<ReadData<M>>(hashKey([name, ...args]));
+      return query && !query.state.isInvalidated ? query.state.data : undefined;
+    },
+    cachedReview: (path: string) => {
+      const query = queries.get<{ revision: string; asset: AssetDetail }>(hashKey(['review', path]));
+      return query && !query.state.isInvalidated ? query.state.data : undefined;
+    },
     assetPage: (query: AssetQuery, address: PageAddress = {}) => new QueryObserver(cache, assetPageOptions(query, address)),
     loadAssetPage: (query: AssetQuery, address: PageAddress) => cache.fetchQuery(assetPageOptions(query, address)),
     assetWindow: (query: AssetQuery) => {

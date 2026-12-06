@@ -5,6 +5,7 @@ import type { PlannedInput, PlannedItem, TaxNode } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { ArrowLink, Dialog, Panel, PanelHeading } from '../../design/ui';
+import { useSwitchMotion } from '../../design/motion';
 import { shortDate } from '../../shared/format';
 import { CategoryDraft } from '../../shared/CategoryDraft';
 import { categoryPath } from '../../shared/taxonomy';
@@ -74,17 +75,21 @@ export function CreatePlan({ revision, writable, categories, maxLeaf, onCreateCa
 }
 
 export function PlanPanel({ plan, categories, assetUrl, onClose }: { plan: PlannedItem; categories: CategoryIndex; assetUrl: (path: string) => string; onClose: () => void }) {
+  const body = useRef<HTMLDivElement>(null);
+  useSwitchMotion(body, plan.id);
   return <Panel label="待生需求詳情" className="planned-panel">
-    <PanelHeading kicker="待生 / 需求單" onClose={onClose}>{plan.title}</PanelHeading>
-    <div className="plan-file"><FilePlus2 size={30} strokeWidth={1.3} /><span>{plan.fulfilled ? '已產出檔案' : '待生'}</span></div>
-    <dl className="plan-summary">
-      <dt>預計存放位置</dt><dd><code>{plan.target_path}</code></dd><dt>狀態</dt><dd>{statusOptions[plan.status]}</dd>
-      <dt>類別</dt><dd>{categoryPath(categories, plan.category)}</dd><dt>優先序</dt><dd>{priorities[plan.priority]}</dd>
-      <dt>使用位置</dt><dd>{plan.used_in_hint || '未填寫'}</dd><dt>建立日期</dt><dd>{shortDate.format(new Date(plan.created_at))}</dd>
-    </dl>
-    {plan.fulfilled && <p className="fulfilled-link"><Check size={16} /><ArrowLink to={plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })}>開啟已產出檔案</ArrowLink></p>}
-    {plan.prompt_brief && <section className="panel-section"><h3>生成簡述</h3><p className="preserve-lines">{plan.prompt_brief}</p></section>}
-    {plan.note && <section className="panel-section"><h3>備註</h3><p className="preserve-lines">{plan.note}</p></section>}
-    <a className="arrow-link" href={href('tree', { path: plan.target_path.split('/').slice(0, -1).join('/') })}>查看目標資料夾 <ArrowRight size={15} /></a>
+    <div ref={body}>
+      <PanelHeading kicker="待生 / 需求單" onClose={onClose}>{plan.title}</PanelHeading>
+      <div className="plan-file"><FilePlus2 size={30} strokeWidth={1.3} /><span>{plan.fulfilled ? '已產出檔案' : '待生'}</span></div>
+      <dl className="plan-summary">
+        <dt>預計存放位置</dt><dd><code>{plan.target_path}</code></dd><dt>狀態</dt><dd>{statusOptions[plan.status]}</dd>
+        <dt>類別</dt><dd>{categoryPath(categories, plan.category)}</dd><dt>優先序</dt><dd>{priorities[plan.priority]}</dd>
+        <dt>使用位置</dt><dd>{plan.used_in_hint || '未填寫'}</dd><dt>建立日期</dt><dd>{shortDate.format(new Date(plan.created_at))}</dd>
+      </dl>
+      {plan.fulfilled && <p className="fulfilled-link"><Check size={16} /><ArrowLink to={plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })}>開啟已產出檔案</ArrowLink></p>}
+      {plan.prompt_brief && <section className="panel-section"><h3>生成簡述</h3><p className="preserve-lines">{plan.prompt_brief}</p></section>}
+      {plan.note && <section className="panel-section"><h3>備註</h3><p className="preserve-lines">{plan.note}</p></section>}
+      <a className="arrow-link" href={href('tree', { path: plan.target_path.split('/').slice(0, -1).join('/') })}>查看目標資料夾 <ArrowRight size={15} /></a>
+    </div>
   </Panel>;
 }

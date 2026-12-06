@@ -1,7 +1,7 @@
 import { state } from './runtime';
 
 export const api = state.api;
-export const { loadRead, loadReview, loadAssetPage } = state;
+export const { loadRead, loadReview, loadAssetPage, cachedRead, cachedReview } = state;
 export const currentMeta = () => state.scan.getSnapshot().meta;
 export { judgeTools, mockControls } from '@implementation';
 export const { fileUrl, thumbUrl, blobUrl, fileBlob } = api;

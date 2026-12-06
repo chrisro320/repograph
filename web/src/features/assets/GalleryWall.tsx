@@ -108,15 +108,6 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   const [contextMenu, setContextMenu] = useState<CardMenu | null>(null);
   const serial = useRef(0);
   const { meta } = useMeta();
-  const warmDetail = (event: PointerEvent<HTMLElement>) => {
-    const link = event.button === 0 && meta ? (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]') : null;
-    if (!link || !meta) return;
-    const { view, params } = parseHash(link.getAttribute('href')!);
-    const path = params.get('path'), set = params.get('set');
-    if (view !== 'assets') return;
-    if (path) void prepareFileDetail(path, meta.repo_root, undefined, !!params.get('preview'));
-    else if (set) void prepareSetDetail(set, false, meta.repo_root);
-  };
   const selectionScope = useRef(filterKey);
   const selectionToggle = useRef<HTMLButtonElement>(null);
   const pendingSelection = useRef<{ hash: string; offset: number } | null>(null);
@@ -138,6 +129,27 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   }, [clearSelectionSignal, selection]);
   const revalidating = state.draft !== null && state.draft.revision !== revision;
   const firstByPath = useMemo(() => new Map(page?.items.map(item => [item.path, item])), [page]);
+  const warmDetail = (event: PointerEvent<HTMLElement>) => {
+    const link = event.button === 0 && meta ? (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]') : null;
+    if (!link || !meta) return;
+    const { view, params } = parseHash(link.getAttribute('href')!);
+    const path = params.get('path'), set = params.get('set');
+    if (view !== 'assets') return;
+    const lookup = (match: (item: AssetItem) => boolean) => {
+      if (page?.generation === undefined) return undefined;
+      for (const chunk of pages.cached(page.generation)) {
+        const found = chunk.items.find(match);
+        if (found) return found;
+      }
+    };
+    if (path) {
+      const known = firstByPath.get(path) ?? lookup(item => item.path === path);
+      void prepareFileDetail(path, meta.repo_root, undefined, !!params.get('preview'), known);
+    } else if (set) {
+      const cover = lookup(item => item.set?.id === set);
+      void prepareSetDetail(set, !!params.get('preview'), meta.repo_root, undefined, cover);
+    }
+  };
   useLayoutEffect(() => {
     if (!state.draft || state.working === 'submit' || !revision || state.draft.revision === revision || page?.revision !== revision) return;
     const controller = new AbortController();
