@@ -27,10 +27,19 @@ export function createApiState(transport: Client) {
     refetchOnMount: query => queries.get(query.queryHash) === query ? true : 'always',
   } } });
   let revision: string | null = null;
+  let head: string | null = null;
+  let lineage = new Set<string>();
+  let writing: Promise<unknown> = Promise.resolve();
   let assetGeneration = 0;
   let plannedEpoch = new AbortController();
   let detailEpoch = new AbortController();
   const samplingRevision = new Map<QueryKey, AbortSignal>();
+
+  function observe(next: string) {
+    if (lineage.has(next)) return;
+    lineage = new Set([next]);
+    head = next;
+  }
 
   function invalidate(scope: Scope | 'scan', { observedPlan = false, hygiene = false } = {}) {
     if (scope !== 'trash') {
@@ -68,7 +77,10 @@ export function createApiState(transport: Client) {
     const catalog = (meta.catalog_version !== previous?.catalog_version || meta.catalog_revision !== previous?.catalog_revision)
       && meta.catalog_revision !== revision;
     const hygiene = !!previous && previous.hygiene.state !== meta.hygiene.state;
-    if (catalog) revision = meta.catalog_revision;
+    if (catalog) {
+      revision = meta.catalog_revision;
+      if (meta.catalog_revision) observe(meta.catalog_revision);
+    }
     if (meta.scan.version !== (previous?.scan.version ?? 0)) invalidate('scan');
     else if (catalog) invalidate('catalog', { hygiene });
     else if (hygiene) invalidate('hygiene');
@@ -88,6 +100,7 @@ export function createApiState(transport: Client) {
     planned: async (_, signal) => {
       const list = await transport.planned(signal);
       signal.throwIfAborted();
+      observe(list.revision);
       if (revision !== list.revision) {
         revision = list.revision;
         invalidate('catalog', { observedPlan: true });
@@ -155,20 +168,29 @@ export function createApiState(transport: Client) {
     } };
   }
 
-  function write<A extends unknown[], T extends { revision: string }>(operation: (...args: A) => Promise<T>, editsConfig = false) {
-    return async (...args: A) => {
-      try {
-        const before = revision;
-        const result = await operation(...args);
-        if (revision !== result.revision || (editsConfig && before === revision)) {
-          revision = result.revision;
-          invalidate('catalog');
+  function write<A extends unknown[], T extends { revision: string }>(operation: (...args: A) => Promise<T>, token: number | null, editsConfig = false) {
+    return (...args: A) => {
+      const run = writing.then(async () => {
+        const sent = [...args] as A;
+        const requested = token === null ? undefined : sent[token];
+        if (token !== null && head && typeof requested === 'string' && lineage.has(requested)) sent[token] = head;
+        try {
+          const before = revision;
+          const result = await operation(...sent);
+          lineage.add(result.revision);
+          head = result.revision;
+          if (revision !== result.revision || (editsConfig && before === revision)) {
+            revision = result.revision;
+            invalidate('catalog');
+          }
+          return result;
+        } catch (error) {
+          if (error instanceof RequestError && (error.status === 409 || error.code === 'protected')) invalidate('catalog');
+          throw error;
         }
-        return result;
-      } catch (error) {
-        if (error instanceof RequestError && (error.status === 409 || error.code === 'protected')) invalidate('catalog');
-        throw error;
-      }
+      });
+      writing = run.catch(() => undefined);
+      return run;
     };
   }
 
@@ -184,6 +206,7 @@ export function createApiState(transport: Client) {
       const list = await transport.planned(signal);
       checkScan();
       const changed = revision !== null && revision !== list.revision;
+      observe(list.revision);
       revision = list.revision;
       if (changed) {
         invalidate('catalog');
@@ -280,25 +303,25 @@ export function createApiState(transport: Client) {
         return asset;
       },
       set: (id: string) => cache.fetchQuery(options('set', [id])),
-      addPlan: write(transport.addPlan), patchPlan: write(transport.patchPlan),
-      createSet: write(transport.createSet), patchSet: write(transport.patchSet),
-      stackSet: write(transport.stackSet),
-      confirmSet: write(transport.confirmSet), deleteSet: write(transport.deleteSet),
-      deletePlan: write(transport.deletePlan), patchAsset: write(transport.patchAsset),
-      patchAssets: write(transport.patchAssets),
-      patchDoc: write(transport.patchDoc),
+      addPlan: write(transport.addPlan, 1), patchPlan: write(transport.patchPlan, 2),
+      createSet: write(transport.createSet, 1), patchSet: write(transport.patchSet, 2),
+      stackSet: write(transport.stackSet, 1),
+      confirmSet: write(transport.confirmSet, 2), deleteSet: write(transport.deleteSet, 1),
+      deletePlan: write(transport.deletePlan, 1), patchAsset: write(transport.patchAsset, 2),
+      patchAssets: write(transport.patchAssets, 1),
+      patchDoc: write(transport.patchDoc, 2),
       docSuggestionPaths: transport.docSuggestionPaths,
       moveUnit: async (...args: Parameters<Client['moveUnit']>) => {
         const result = await transport.moveUnit(...args);
         await scan.filesChanged();
         return result;
       },
-      acceptSuggestions: write(transport.acceptSuggestions), dismissSuggestions: write(transport.dismissSuggestions),
-      createAssetCategory: write(transport.createAssetCategory, true),
-      patchAssetCategory: write(transport.patchAssetCategory, true),
-      deleteAssetCategory: write(transport.deleteAssetCategory, true),
-      moveAssets: write(transport.moveAssets),
-      undo: write(transport.undo, true),
+      acceptSuggestions: write(transport.acceptSuggestions, 1), dismissSuggestions: write(transport.dismissSuggestions, 1),
+      createAssetCategory: write(transport.createAssetCategory, 1, true),
+      patchAssetCategory: write(transport.patchAssetCategory, 2, true),
+      deleteAssetCategory: write(transport.deleteAssetCategory, 1, true),
+      moveAssets: write(transport.moveAssets, 1),
+      undo: write(transport.undo, null, true),
       startRehome: transport.startRehome,
       judge: transport.judge,
       refreshCatalog: () => invalidate('catalog'),

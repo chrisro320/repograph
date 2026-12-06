@@ -58,12 +58,12 @@ export function ShelfHome({ index, sections, repoRoot, location }: {
       <section className="doc-current" aria-label="目前可採用的定案文件">
         <div className="doc-current-heading"><h2 className="doc-section-label"><BookOpen size={17} aria-hidden="true" />目前可採用</h2>
           <a href={href('docs', { all: 1, maturity: 'settled' })}>只看定案 <span>{number.format(index.counts.settled)} 份</span><ArrowRight size={14} /></a></div>
-        {index.current?.length ? <ul>{index.current.map(doc => <li key={doc.path}><a className="select-row" title={doc.path} href={href('docs', { path: doc.path, all: 1, maturity: 'settled' })}>
+        {index.current?.length ? <ul>{index.current.map(doc => <li key={doc.path}><a className="select-row" data-doc-path={doc.path} title={doc.path} href={href('docs', { path: doc.path, all: 1, maturity: 'settled' })}>
           <span>{doc.title}</span><ChevronRight size={15} aria-hidden="true" /></a></li>)}</ul> : <p className="doc-empty-note">{index.counts.settled ? '從「只看定案」查看已定案的文件。' : '還沒有定案文件。'}</p>}
       </section>
       <section aria-label="最近更新"><h2 className="doc-section-label"><Clock3 size={16} aria-hidden="true" />最近更新</h2>
         {index.recent.length ? <ul className="doc-recent">{index.recent.map(doc => <li key={doc.path}>
-          <a href={href('docs', { path: doc.path })} title={doc.path}><span>{doc.title}</span>
+          <a data-doc-path={doc.path} href={href('docs', { path: doc.path })} title={doc.path}><span>{doc.title}</span>
             <time dateTime={doc.mtime} title={fullDate.format(new Date(doc.mtime))}>{shortDate.format(new Date(doc.mtime))}</time></a>
         </li>)}</ul> : <p className="doc-empty-note">目前沒有收錄的 Markdown 文件。</p>}
       </section>

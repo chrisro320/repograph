@@ -201,8 +201,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const locating = !plannedOnly && resource.state !== 'error' && useCursor && !located && !cursor.error;
   const neighbours: number[] = [];
   if (!inSet && selectedIndex >= 0 && firstPage) {
-    const radius = expanded ? 3 : 1;
-    for (let i = Math.max(0, selectedIndex - radius); i <= Math.min(firstPage.total - 1, selectedIndex + radius); i++) {
+    const [before, after] = expanded ? [3, 4] : [1, 1];
+    for (let i = Math.max(0, selectedIndex - before); i <= Math.min(firstPage.total - 1, selectedIndex + after); i++) {
       if (expanded || i !== selectedIndex) neighbours.push(i);
     }
   }

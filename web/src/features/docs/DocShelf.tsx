@@ -28,7 +28,7 @@ export function DocShelf({ docs, maturity, shelf, view, list, page, all, q }: { 
   return <ul className={list ? 'doc-list' : 'atlas-cards doc-cards'}>{docs.map(doc => {
     const state = doc.maturity ?? 'none';
     const date = new Date(doc.mtime);
-    return <li key={doc.path}><a className={list ? 'doc-list-row' : 'atlas-card atlas-card-body'} title={doc.path} href={href('docs', { path: doc.path, maturity, shelf, view, page, all, q })}>
+    return <li key={doc.path}><a className={list ? 'doc-list-row' : 'atlas-card atlas-card-body'} data-doc-path={doc.path} title={doc.path} href={href('docs', { path: doc.path, maturity, shelf, view, page, all, q })}>
       <StatusDot label={maturityLabels[state]} tone={tones[state]} />
       <div className="doc-card-name"><h3>{doc.title}</h3>{doc.replaced_by && <small>已有新版：{doc.replaced_by.title}</small>}{parents.has(doc.path) && <small>{parents.get(doc.path)}</small>}</div>
       {!list && doc.excerpt && <p className="doc-excerpt">{doc.excerpt}</p>}

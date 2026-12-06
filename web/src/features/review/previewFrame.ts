@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fileUrl, thumbUrl } from '../../api';
 import { useMeta } from '../../api/hooks';
+import { imageState } from '../../shared/imagePreparation';
 import { modelThumbnailKey, subscribeModelThumbnail } from '../../shared/modelThumbnailCache';
 import type { Snapshot } from './catalog';
 
@@ -58,6 +59,12 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
       }
     };
   }, [source, thumbnail, modelPath, decoded?.src]);
+  if (source && !modelPath && source !== decoded?.src && imageState(source) === 'ready') {
+    const image = new Image();
+    image.decoding = 'sync';
+    image.src = source;
+    setDecoded({ src: source, image, fullSize: true });
+  }
   const frame = expanded ? selectPreviewFrame(previous, snapshot, source, decoded) : null;
   if (frame !== previous) setPrevious(frame);
   if (!expanded && decoded) setDecoded(null);

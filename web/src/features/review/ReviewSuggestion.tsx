@@ -28,6 +28,17 @@ export function pendingDisagreement({ suggestion, meta }: AssetDetail) {
     suggestion.category !== other.category ? other : null;
 }
 
+export async function writeSuggestion(path: string, action: SuggestionDecision, revision: string) {
+  if (typeof action === 'object') {
+    const { item } = await api.moveAssets({ paths: [path], sets: [], category: action.category }, revision);
+    if (!item.moved) throw new Error('沒有任何檔案被歸類。');
+    return;
+  }
+  const { item } = await (action === 'accept' ? api.acceptSuggestions : api.dismissSuggestions)([path], revision);
+  const first = item.skipped[0];
+  if (first) throw new Error(skipped[first.reason]);
+}
+
 export function useReviewSuggestion(path: string, revision: string | undefined) {
   const [error, setError] = useState('');
   const [writing, setWriting] = useState(false);
@@ -38,18 +49,8 @@ export function useReviewSuggestion(path: string, revision: string | undefined) 
     setWriting(true);
     setError('');
     try {
-      if (action === 'accept') {
-        const { item } = await api.acceptSuggestions([path], revision);
-        if (item.skipped[0]) setError(skipped[item.skipped[0].reason]);
-        return item.accepted.includes(path);
-      } else if (typeof action === 'object') {
-        const { item } = await api.moveAssets({ paths: [path], sets: [], category: action.category }, revision);
-        return item.moved > 0;
-      } else {
-        const { item } = await api.dismissSuggestions([path], revision);
-        if (item.skipped[0]) setError(skipped[item.skipped[0].reason]);
-        return !item.skipped.length;
-      }
+      await writeSuggestion(path, action, revision);
+      return true;
     } catch (reason) {
       setError(errorMessage(reason));
       return false;

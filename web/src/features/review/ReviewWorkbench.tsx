@@ -10,6 +10,7 @@ import { memberCaptions, membersByRole, roleLabels } from '../../shared/assetSet
 import { bytes, kinds, number } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import { MediaPreview } from '../../shared/previews';
+import { prepareImage } from '../../shared/imagePreparation';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { SetIdentity } from '../../shared/SetIdentity';
@@ -68,6 +69,16 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   const displayedPath = asset?.path;
   const ix = members.findIndex(item => item.path === displayedPath);
   const shownImage = asset?.kind === 'image' ? original : displayedPath;
+  const upcoming = ix < 0 ? [] : [1, -1, 2, -2, 3, 4].flatMap(offset => {
+    const item = members[ix + offset];
+    return item?.kind === 'image' ? [fileUrl(item.path, item.mtime)] : [];
+  });
+  const upcomingKey = upcoming.join('\n');
+  useEffect(() => {
+    let live = true;
+    void upcoming.reduce<Promise<void>>((chain, source) => chain.then(() => live ? prepareImage(source) : undefined), Promise.resolve());
+    return () => { live = false; };
+  }, [upcomingKey]);
   useLayoutEffect(() => {
     const previous = previousImage.current;
     if (!shownImage || previous.key === shownImage) return;
@@ -187,7 +198,7 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
           {membership && <button type="button" ref={gridButton} className="button quiet bench-index-button" aria-expanded={showContact} disabled={!set || locked}
             onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? '返回單張' : `總覽 ${number.format(membership.size)} 件`}</button>}
           {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
-          <SlidingSelection className="bench-frames" options="button" aria-label={membership ? '組內素材縮圖' : '相鄰素材縮圖'} scrollSelection>{members.map(item => <button type="button" key={item.path}
+          <SlidingSelection className="bench-frames" options="button" reflow=":scope > button" aria-label={membership ? '組內素材縮圖' : '相鄰素材縮圖'} scrollSelection>{members.map(item => <button type="button" key={item.path}
             aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
             aria-label={`檢視 ${item.name}`} title={item.name} onClick={() => choose(item.path)}>
             <SetThumb item={item} kind={item.kind} /><span className="bench-caption">{captions.get(item.path)}</span>
@@ -225,6 +236,15 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
                   }
                   if (kind === 'remove') return afterMemberRemoval(navigation, dissolves, onDetach, onClose);
                   if (kind === 'move' && inbox?.kind === 'suggestion') return inbox.afterDecision();
+                }}
+                detach={(kind, dissolves, write) => {
+                  if (inbox?.kind === 'set' && groupActions && set && (dissolves || proposed && (kind === 'approve' || kind === 'move'))) {
+                    inbox.settle({ id: set.id, kind: 'set', title: set.title }, write);
+                    return true;
+                  }
+                  if (inbox?.kind !== 'suggestion' || kind !== 'move' || groupActions) return false;
+                  inbox.settle({ id: asset.path, kind: 'suggestion', title: asset.name }, write);
+                  return true;
                 }} />
             </>}
             <div ref={inspectorRail} hidden={groupActions} />

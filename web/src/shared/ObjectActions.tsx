@@ -32,12 +32,13 @@ interface Props {
   target: ActionTarget; revision: string | null; writable: boolean; blocked?: string; shortcuts?: boolean; location?: ActionLocation;
   onNotice: (notice: ManageNotice) => void; onOpenSet?: (id: string) => void; onReview?: () => void;
   beforeChange?: (kind: ObjectChange, dissolves: boolean) => Promise<(() => void) | null | undefined>;
+  detach?: (kind: ObjectChange, dissolves: boolean, write: () => Promise<ManageNotice>) => boolean;
   guardWrite?: (token: string, operation: Operation) => Promise<Result | null>;
   onChanged?: () => void; onBusy?: (busy: boolean) => void; onMenuDone?: () => void; initialCategory?: string | null;
 }
 
 export function ObjectActions({ target, revision, writable, blocked, shortcuts = true, location, onNotice, onOpenSet, onReview,
-  beforeChange, guardWrite, onChanged, onBusy, onMenuDone, initialCategory }: Props) {
+  beforeChange, detach, guardWrite, onChanged, onBusy, onMenuDone, initialCategory }: Props) {
   const { meta } = useMeta();
   const fields = meta?.review_fields ?? [];
   const taxonomy = useRead('taxonomy', []).resource;
@@ -82,6 +83,14 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
 
   async function run(operation: Operation, kind: ObjectChange = 'edit', dissolves = false) {
     if (readOnly || !token || busy.current) return;
+    const base = token;
+    if (!guardWrite && detach?.(kind, dissolves, async () => {
+      const result = await operation();
+      return result.notice ?? { message: result.message, undoable: result.revision !== base };
+    })) {
+      setPicker(null); setForm(null);
+      return;
+    }
     const route = window.location.hash;
     busy.current = true; setWorking(true); onBusy?.(true);
     try {

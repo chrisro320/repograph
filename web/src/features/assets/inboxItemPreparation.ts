@@ -11,5 +11,9 @@ export function prepareInboxItem(queue: Queue, { path, set, expanded }: { path?:
       prepareMarkdownImages(doc.markdown, doc.path, signal))]) : undefined;
   }
   if (path) return prepareFileDetail(path, repoRoot, signal, expanded);
-  if (set) return prepareSetDetail(set, members, repoRoot, signal);
+  if (set) return prepareSetDetail(set, members, repoRoot, signal).then(() => {
+    if (!expanded || signal.aborted) return;
+    return loadRead('set', [set]).then(detail => detail.cover_path && !signal.aborted
+      ? prepareFileDetail(detail.cover_path, repoRoot, signal, true) : undefined, () => undefined);
+  });
 }

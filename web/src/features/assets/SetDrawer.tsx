@@ -31,6 +31,7 @@ type Props = {
   openPreview: (path: string) => void;
   reviewFields: ReviewField[]; memberUrl: (path: string) => string; onClose: () => void; findNext?: () => Promise<(() => void) | null>; advanceOnConfirm?: boolean;
   onManageAction: (notice: ManageNotice) => void;
+  settle?: (write: () => Promise<ManageNotice>) => void;
   covered?: boolean;
 };
 
@@ -48,7 +49,7 @@ export function SetDrawer(props: Props) {
 }
 
 function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl, onClose, openPreview, findNext, advanceOnConfirm = true,
-  onManageAction, covered = false, set, layout, transitioning, fallback }: Props & {
+  onManageAction, settle, covered = false, set, layout, transitioning, fallback }: Props & {
   set: SetDetail | null; layout: Ref<HTMLDivElement> | undefined; transitioning: boolean; fallback: ReactNode;
 }) {
   const { meta } = useMeta();
@@ -119,8 +120,14 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
     if (!covered && !document.querySelector('dialog[open]')) heading.current?.focus({ preventScroll: true });
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, []);
+  const leavesQueue = (kind: ObjectChange, dissolves: boolean) => dissolves || (proposed && advanceOnConfirm && (kind === 'approve' || kind === 'move'));
   async function afterChange(kind: ObjectChange, dissolves: boolean) {
-    if (dissolves || (proposed && advanceOnConfirm && (kind === 'approve' || kind === 'move'))) return (await findNext?.()) ?? onClose;
+    if (leavesQueue(kind, dissolves)) return (await findNext?.()) ?? onClose;
+  }
+  function detach(kind: ObjectChange, dissolves: boolean, write: () => Promise<ManageNotice>) {
+    if (!settle || !leavesQueue(kind, dissolves)) return false;
+    settle(write);
+    return true;
   }
   async function afterMemberChange(_kind: ObjectChange, dissolves: boolean) {
     if (dissolves) return (await findNext?.()) ?? onClose;
@@ -170,7 +177,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
           </div>
         </div>
         <div className="set-group-actions"><ObjectActions target={{ kind: 'set', set }} revision={set.revision} writable={writable} onNotice={onManageAction}
-          onBusy={setWorking} blocked={blocked} shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} /></div>
+          onBusy={setWorking} blocked={blocked} shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} detach={detach} /></div>
         {!writable && <p className="review-access">目前為唯讀，仍可瀏覽組內素材。</p>}
         {error && <p className="review-warning" role="alert">{error}</p>}
         <SlidingSelection as="nav" look="underline" className="set-drawer-tabs" aria-label="素材組內容">

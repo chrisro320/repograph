@@ -168,6 +168,41 @@ test('writes, 409s and externally observed revisions update mounted classificati
   assert.equal(docGets, refreshedDocGets, 'fresh document classifications are shared on a new mount');
 });
 
+test('rapid writes from one client run in order and chain revisions; an outside change still conflicts', async () => {
+  let server = 'r1';
+  const sent: (string | undefined)[] = [];
+  const replies: PromiseWithResolvers<void>[] = [];
+  const state = createApiState({ ...http,
+    planned: async () => ({ revision: server, items: [] }),
+    patchAsset: async (_path, _patch, base) => {
+      sent.push(base);
+      const reply = Promise.withResolvers<void>();
+      replies.push(reply);
+      await reply.promise;
+      if (base !== server) throw new RequestError(409, 'conflict', '衝突');
+      server = `r${Number(server.slice(1)) + 1}`;
+      return { revision: server, item: metadata };
+    },
+  });
+  await state.api.planned();
+  const first = state.api.patchAsset('a.png', { status: 'approved' }, 'r1');
+  const second = state.api.patchAsset('b.png', { status: 'rejected' }, 'r1');
+  await settle();
+  assert.deepEqual(sent, ['r1'], 'the second write waits for the first');
+  replies[0].resolve();
+  assert.equal((await first).revision, 'r2');
+  await settle();
+  assert.deepEqual(sent, ['r1', 'r2'], 'a revision this client superseded itself is sent as its newest one');
+  replies[1].resolve();
+  assert.equal((await second).revision, 'r3');
+  server = 'r9';
+  const stale = state.api.patchAsset('c.png', { status: 'approved' }, 'r3');
+  await settle();
+  replies[2].resolve();
+  await assert.rejects(stale, { status: 409 });
+  assert.equal(sent[2], 'r3', 'an outside change is never hidden');
+});
+
 test('doc conflict reloads the displayed revision and suggestion without replaying the decision', async t => {
   let revision = 'viewed';
   let docGets = 0;

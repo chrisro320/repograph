@@ -12,6 +12,7 @@ import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { DocumentRows } from '../../shared/DocumentRows';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { Failure } from '../../shared/ui';
+import { useHoverIntent } from '../../shared/hoverIntent';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -19,6 +20,7 @@ import { docAnnotations } from './annotations';
 import { DocControls } from './DocControls';
 import type { DocControlsProps } from './DocControls';
 import { DocDirectory } from './DocDirectory';
+import { prepareDocs } from './docsPreparation';
 import { DocPagination, ShelfBrowse } from './ShelfBrowse';
 import { ShelfHome } from './ShelfHome';
 import { directorySections, docPageQuery, docPageSize, findShelfDocs, isDocHome, readDocLocation, shelfCount, shelfSection } from './groups';
@@ -26,6 +28,7 @@ import type { DocLocation } from './groups';
 import './docs.css';
 
 const mediaLink = /\.(png|jpe?g|webp|gif|bmp|tga|svg|avif|glb|gltf|fbx|obj|blend|mp4|webm|mov|m4v|wav|mp3|ogg|flac|m4a)$/i;
+const hoverSignal = new AbortController().signal;
 
 function Reader({ doc, location, categories, accessIssue, onSaved }: DocControlsProps & { location: DocLocation }) {
   const annotations = useMemo(() => docAnnotations(doc), [doc]);
@@ -70,6 +73,10 @@ function ReaderSwitch({ docs, total, location, path, onClick }: { docs: DocSumma
 }
 
 export default function Docs({ params, meta, directoryOpen }: { params: URLSearchParams; meta: Meta; directoryOpen: boolean }) {
+  useHoverIntent('a[data-doc-path]', element => {
+    const { params } = parseHash(element.getAttribute('href')!);
+    void prepareDocs(params, meta.repo_root, hoverSignal);
+  });
   const path = params.get('path') ?? '';
   const heading = params.get('heading') ?? '';
   const location = useMemo(() => readDocLocation(params), [params]);

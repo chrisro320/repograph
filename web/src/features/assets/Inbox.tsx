@@ -10,7 +10,7 @@ import { href } from '../../routes';
 import { number, statuses } from '../../shared/format';
 import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
 import type { ManageNotice } from '../../shared/manageNotice';
-import type { FileReviewProps, ReviewNavigation, ReviewQueue } from '../../shared/reviewNavigation';
+import type { FileReviewProps, QueueItem, ReviewNavigation, ReviewQueue } from '../../shared/reviewNavigation';
 import { categoryMatches, categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
@@ -20,7 +20,7 @@ import type { Decision, InboxRow, Queue } from './inboxItems';
 import { InboxDocPanel } from './InboxDocPanel';
 import { prepareInboxItem } from './inboxItemPreparation';
 import { useListMotion, usePresence } from './inboxMotion';
-import { pendingRoundEntry, roundNames } from './inboxRound';
+import { pendingRoundEntry, roundNames, roundWindow } from './inboxRound';
 import type { ReviewRound, RoundEntry, RoundKind } from './inboxRound';
 import { SetDrawer } from './SetDrawer';
 import { SetThumb } from '../../shared/SetThumb';
@@ -36,6 +36,8 @@ function scopedNodes(nodes: TaxNode[]): TaxNode[] {
   return nodes.flatMap(node => node.suggested ? [node, ...scopedNodes(node.children)] : []);
 }
 type Changes = Record<string, string | null>;
+type Settling = 'pending' | 'done';
+const itemKey = (kind: InboxRow['kind'], id: string) => `${kind}:${id}`;
 function opened(row: InboxRow, expanded = false): Changes {
   if (expanded && row.media) return { set: row.kind === 'set' ? row.id : null, path: row.media.path, preview: '1' };
   return row.kind === 'set' ? { set: row.id, path: null, preview: null } : { path: row.id, set: null, preview: null };
@@ -46,8 +48,8 @@ function watchSplit(change: () => void) {
   return () => query.removeEventListener('change', change);
 }
 const splitLayout = () => window.matchMedia(inboxSplitQuery).matches;
-function prepareRow(row: InboxRow, queue: Queue, members: boolean, repoRoot: string, signal: AbortSignal) {
-  return prepareInboxItem(queue, row.kind === 'set' ? { set: row.id } : { path: row.id }, members, repoRoot, signal);
+function prepareRow(row: InboxRow, queue: Queue, members: boolean, expanded: boolean, repoRoot: string, signal: AbortSignal) {
+  return prepareInboxItem(queue, row.kind === 'set' ? { set: row.id, expanded } : { path: row.id, expanded }, members, repoRoot, signal);
 }
 
 function prepareRoundEntry(entry: RoundEntry, queue: Queue, repoRoot: string, signal: AbortSignal) {
@@ -73,18 +75,27 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const proposed = useRead('sets', queue === 'assets' ? proposedSetsArgs : null);
   const sets = useMemo(() => new Map(proposed.resource.state === 'ready' ? proposed.resource.data.items.map(set => [set.id, set]) : []), [proposed.resource.state === 'ready' && proposed.resource.data]);
   const docs = useRead('docs', queue === 'docs' ? [] : null);
-  const pendingDocs = docs.resource.state === 'ready' ? docs.resource.data.docs.filter(doc => doc.suggestion && (!category || categoryMatches(doc.suggestion.category, category))) : [];
-  const count = queue === 'docs' ? pendingDocs.length : assets.resource.state === 'ready' ? assets.resource.data.total : 0;
+  const [settling, setSettling] = useState<ReadonlyMap<string, Settling>>(() => new Map());
+  const settlingRef = useRef(settling);
+  const writes = useRef(new Set<Promise<void>>());
+  const requestedDocs = docs.resource.state === 'ready' ? docs.resource.data.docs.filter(doc => doc.suggestion && (!category || categoryMatches(doc.suggestion.category, category))) : [];
+  const pendingDocs = requestedDocs.filter(doc => !settling.has(itemKey('suggestion', doc.path)));
   const ready = counts && (queue === 'docs' ? docs.resource.state === 'ready' : assets.resource.state === 'ready' && (queue === 'review' || proposed.resource.state === 'ready'));
-  const last = Math.max(0, Math.ceil(count / pageSize) - 1);
-  const rows = (queue === 'docs' ? pendingDocs.slice(page * pageSize, (page + 1) * pageSize).map(doc => docRow(doc, categories))
+  const listed = (queue === 'docs' ? pendingDocs.slice(page * pageSize, (page + 1) * pageSize).map(doc => docRow(doc, categories))
     : assets.resource.state === 'ready' ? assets.resource.data.items.map(asset => assetRow(asset, queue, categories, sets)) : []).filter((row): row is InboxRow => row !== null);
+  const rows = queue === 'docs' ? listed : listed.filter(row => !settling.has(itemKey(row.kind, row.id)));
+  const count = queue === 'docs' ? pendingDocs.length : assets.resource.state === 'ready' ? assets.resource.data.total - (listed.length - rows.length) : 0;
+  const last = Math.max(0, Math.ceil(count / pageSize) - 1);
+  const presentKeys = (queue === 'docs' ? requestedDocs.map(doc => itemKey('suggestion', doc.path)) : listed.map(row => itemKey(row.kind, row.id))).join('\n');
   const pageStart = page * pageSize;
   const catalog = useRead('planned', []);
   const revision = catalog.resource.state === 'ready' ? catalog.resource.data.revision : null;
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<ManageNotice | null>(null);
+  const noticeRef = useRef<ManageNotice | null>(null);
+  const lastDecision = useRef<{ key: string; id: string; round: Pick<ReviewRound, 'scope' | 'kind'> | null; notice: ManageNotice } | null>(null);
+  const latestDecision = useRef(0);
   const undoingRef = useRef(false);
   const [undoing, setUndoing] = useState(false);
   const [session, setSession] = useState<{ current: ReviewRound; previous?: ReviewRound } | null>(null);
@@ -130,12 +141,25 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const laterQueue = category && !!counts?.[queue] ? queue : (['assets', 'docs', 'review'] as const)
     .find(candidate => candidate !== queue && !!counts?.[candidate]);
 
+  const upcoming = activeRound ? [...new Set([roundPending, ...roundWindow(activeRound, openId, 4, 2)])].filter((entry): entry is RoundEntry => !!entry) : [];
+  const upcomingKey = upcoming.map(entry => entry.id).join('\n');
   useEffect(() => {
-    if (!roundPending) return;
+    if (!upcoming.length) return;
     const controller = new AbortController();
-    void prepareRoundEntry(roundPending, queue, meta.repo_root, controller.signal);
+    void (async () => {
+      for (const entry of upcoming) {
+        if (controller.signal.aborted) return;
+        await prepareRoundEntry(entry, queue, meta.repo_root, controller.signal);
+      }
+    })();
     return () => controller.abort();
-  }, [roundPending, queue, meta.repo_root]);
+  }, [upcomingKey, queue, meta.repo_root]);
+
+  useEffect(() => {
+    const present = new Set(presentKeys.split('\n'));
+    const confirmed = [...settlingRef.current].filter(([key, state]) => state === 'done' && !present.has(key));
+    if (confirmed.length) changeSettling(map => { for (const [key] of confirmed) map.delete(key); });
+  }, [presentKeys]);
 
   useEffect(() => {
     if (ready && page > last && !openId) window.location.replace(url(queue, category, last));
@@ -191,6 +215,29 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     const updated = { ...round, completed };
     setSession(session => session?.current === round ? { ...session, current: updated }
       : session?.previous === round ? { ...session, previous: updated } : session);
+  }
+  function reviseRound({ scope, kind }: Pick<ReviewRound, 'scope' | 'kind'>, id: string, done: boolean) {
+    const revise = (round: ReviewRound | undefined) => {
+      if (!round || round.scope !== scope || round.kind !== kind || round.completed.has(id) === done) return round;
+      const completed = new Set(round.completed);
+      if (done) completed.add(id); else completed.delete(id);
+      return { ...round, completed };
+    };
+    setSession(session => {
+      if (!session) return session;
+      const current = revise(session.current)!, previous = revise(session.previous);
+      return current === session.current && previous === session.previous ? session : { current, previous };
+    });
+  }
+  function changeSettling(change: (map: Map<string, Settling>) => void) {
+    const next = new Map(settlingRef.current);
+    change(next);
+    settlingRef.current = next;
+    setSettling(next);
+  }
+  function report(next: ManageNotice | null) {
+    noticeRef.current = next;
+    setNotice(next);
   }
   async function loadPage(index: number) {
     const offset = index * pageSize;
@@ -250,21 +297,52 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     busyRef.current = true;
     setBusy(true);
     try {
-      const result = await operation(revision);
-      if (result) setNotice(result);
+      await Promise.allSettled(writes.current);
+      const result = await operation((await api.planned()).revision);
+      if (result) report(result);
     } catch (reason) {
-      setNotice({ message: errorMessage(reason), undoable: false, tone: 'error' });
+      report({ message: errorMessage(reason), undoable: false, tone: 'error' });
     } finally { busyRef.current = false; setBusy(false); }
   }
-  function process(row: Pick<InboxRow, 'kind' | 'id' | 'title'>, action: Decision) {
-    return run(async token => {
-      const go = row.id === openId ? await afterDecision() : null;
-      if (window.location.hash !== route) return null;
-      await decide(api, row, action, token);
-      go?.();
-      if (!go && row.kind === 'set' && row.id === openId) close();
-      return { message: `已${decisions[row.kind][action === 'accept' ? 0 : 1]}：${row.title}`, undoable: true };
+  function settle(item: QueueItem, write: () => Promise<ManageNotice>, expected?: ManageNotice) {
+    const key = itemKey(item.kind, item.id);
+    if (!writable || undoingRef.current || settlingRef.current.has(key)) return;
+    const route = window.location.hash;
+    const round = activeRound && { scope: activeRound.scope, kind: activeRound.kind };
+    const serial = ++latestDecision.current;
+    changeSettling(map => map.set(key, 'pending'));
+    if (round) reviseRound(round, item.id, true);
+    if (expected) {
+      lastDecision.current = { key, id: item.id, round, notice: expected };
+      report(expected);
+    }
+    if (item.id === openId) {
+      void afterDecision().then(go => {
+        if (window.location.hash !== route) return;
+        if (go) go(); else if (item.kind === 'set' && !round && !expanded) close();
+      }, reason => report({ message: errorMessage(reason), undoable: false, tone: 'error' }));
+    }
+    const pending = write().then(result => {
+      if (settlingRef.current.get(key) === 'pending') changeSettling(map => map.set(key, 'done'));
+      if (serial !== latestDecision.current || (expected && noticeRef.current !== expected)) return;
+      lastDecision.current = { key, id: item.id, round, notice: result };
+      report(result);
+    }, reason => {
+      changeSettling(map => map.delete(key));
+      if (round) reviseRound(round, item.id, false);
+      report({ message: `「${item.title}」未完成，已放回清單：${errorMessage(reason)}`, undoable: false, tone: 'error' });
     });
+    writes.current.add(pending);
+    void pending.finally(() => writes.current.delete(pending));
+  }
+  function process(row: QueueItem, action: Decision) {
+    const token = revision;
+    if (!token) return;
+    const notice = { message: `已${decisions[row.kind][action === 'accept' ? 0 : 1]}：${row.title}`, undoable: true };
+    settle(row, async () => {
+      await decide(api, row, action, token);
+      return notice;
+    }, notice);
   }
   function batch(action: Decision) {
     if (!category || !count || queue === 'review') return;
@@ -298,7 +376,15 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     setUndoing(true);
     try {
       await api.undo();
-      if (notice?.affectsItem !== false && activeRound?.completed.size) {
+      const decided = lastDecision.current;
+      if (decided && noticeRef.current === decided.notice) {
+        lastDecision.current = null;
+        changeSettling(map => map.delete(decided.key));
+        const entry = decided.round && activeRound?.scope === decided.round.scope && activeRound.kind === decided.round.kind
+          ? activeRound.entries.find(item => item.id === decided.id) : undefined;
+        if (decided.round) reviseRound(decided.round, decided.id, false);
+        if (entry && window.location.hash === route) navigate(roundAddress(entry, queue, category), true);
+      } else if (noticeRef.current?.affectsItem !== false && activeRound?.completed.size) {
         const completed = [...activeRound.completed];
         const id = completed.pop();
         const row = activeRound.entries.find(entry => entry.id === id);
@@ -307,19 +393,19 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
           navigate(roundAddress(row, queue, category), true);
         }
       }
-      setNotice({ message: '已復原上一步', undoable: false, durationMs: 4000 });
+      report({ message: '已復原上一步', undoable: false, durationMs: 4000 });
     } catch (reason) {
-      setNotice({ message: errorMessage(reason), undoable: false, tone: 'error', durationMs: 5000 });
+      report({ message: errorMessage(reason), undoable: false, tone: 'error', durationMs: 5000 });
     } finally { undoingRef.current = false; setUndoing(false); }
   }
   function saved(path: string, result: AssetMeta, _revision: string, stamped: boolean) {
     const title = path.split('/').at(-1);
-    setNotice({ message: stamped ? `已更新「${title}」：${statuses[result.status]}` : `已儲存「${title}」的審閱資料`, undoable: true });
+    report({ message: stamped ? `已更新「${title}」：${statuses[result.status]}` : `已儲存「${title}」的審閱資料`, undoable: true });
   }
 
   function stepQueue(direction: -1 | 1) {
     if (busyRef.current || undoingRef.current || changingRoute) return;
-    void neighbour(direction).then(go => go?.()).catch(error => setNotice({ message: errorMessage(error), undoable: false, tone: 'error' }));
+    void neighbour(direction).then(go => go?.()).catch(error => report({ message: errorMessage(error), undoable: false, tone: 'error' }));
   }
   const inbox: ReviewQueue = {
     kind: queue === 'review' ? 'review' : openSet ? 'set' : 'suggestion',
@@ -328,7 +414,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     remaining: activeRound ? activeRound.entries.length - activeRound.completed.size : count,
     previous: activeRound ? !!pendingRoundEntry(activeRound, openId, -1) : previous,
     next: activeRound ? !!pendingRoundEntry(activeRound, openId, 1) : next,
-    find: neighbour, afterDecision,
+    find: neighbour, afterDecision, settle,
     round: activeRound ? {
       total: activeRound.entries.length,
       nextLabel: otherKind ? `接著${queueLabel(queue, otherKind)}` :
@@ -387,7 +473,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     retry: () => { assets.retry(); proposed.retry(); },
   };
   const undoBar = <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={undoing}
-    onUndo={() => void undo()} onDismiss={() => setNotice(null)} />;
+    onUndo={() => void undo()} onDismiss={() => report(null)} />;
   const docPanel = openPath && queue === 'docs' ? <InboxDocPanel path={openPath} position={inbox.position} categories={categories} disabled={disabled || undoing || changingRoute}
     onDecide={action => { if (activeRound) void process({ id: openPath, kind: 'suggestion', title: openPath.split('/').at(-1) ?? openPath }, action);
       else { const row = rows[current]; if (row) void process(row, action); } }} onClose={close} receipt={undoBar}
@@ -403,12 +489,13 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
         if (!open && (count === 0 || (inSet && !sets.has(openSet)))) { close(); return; }
         navigate({ path: shownDrawerPath, set: shownDrawerSet || null, preview: open ? '1' : null }, true);
       }} onOpenSet={id => navigate({ set: id, path: null, preview: null })}
-      onSaved={saved} navigation={navigation} moveShortcutBlocked={false} onManageAction={setNotice}
+      onSaved={saved} navigation={navigation} moveShortcutBlocked={false} onManageAction={report}
       notice={notice} undoing={undoing} onUndo={() => void undo()} />
     : shownDrawerSet && <SetDrawer id={shownDrawerSet} writable={writable} taxonomyEditable={meta.taxonomy_editable}
-      openPreview={path => navigate({ set: shownDrawerSet, path, preview: '1' })} moveShortcutBlocked={false} onManageAction={setNotice}
+      openPreview={path => navigate({ set: shownDrawerSet, path, preview: '1' })} moveShortcutBlocked={false} onManageAction={report}
       nodes={tree} categories={categories} taxonomyReady={!!snapshot} maxLeaf={snapshot?.max_leaf ?? null} reviewFields={meta.review_fields}
-      onClose={close} memberUrl={path => itemUrl({ set: shownDrawerSet, path, preview: null })} findNext={async () => (await afterDecision()) ?? close} />;
+      onClose={close} memberUrl={path => itemUrl({ set: shownDrawerSet, path, preview: null })} findNext={async () => (await afterDecision()) ?? close}
+      settle={write => { const set = sets.get(shownDrawerSet); settle({ id: shownDrawerSet, kind: 'set', title: set?.title ?? shownDrawerSet }, write); }} />;
   const failed = [taxonomy, review, catalog, ...(queue === 'docs' ? [docs] : queue === 'assets' ? [assets, proposed] : [assets])].find(r => r.resource.state === 'error');
   const scrollList = useRef<HTMLDivElement>(null);
   const listReady = ready && !failed;
@@ -424,15 +511,16 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   useEffect(() => {
     if (!ready || !rows.length) return;
     const controller = new AbortController();
-    const order = rows.map((row, index) => ({ row, distance: current < 0 ? index : Math.abs(index - current) })).sort((a, b) => a.distance - b.distance);
+    const order = rows.map((row, index) => ({ row, offset: current < 0 ? index : index - current }))
+      .sort((a, b) => Math.abs(a.offset) - Math.abs(b.offset) || b.offset - a.offset);
     void (async () => {
-      for (const { row, distance } of order) {
+      for (const { row, offset } of order) {
         if (controller.signal.aborted) return;
-        await prepareRow(row, queue, distance <= 1, meta.repo_root, controller.signal);
+        await prepareRow(row, queue, Math.abs(offset) <= 1, expanded && current >= 0 && offset >= -2 && offset <= 4, meta.repo_root, controller.signal);
       }
     })();
     return () => controller.abort();
-  }, [ready, rowKeys, current, queue, meta.repo_root]);
+  }, [ready, rowKeys, current, queue, meta.repo_root, expanded]);
   useLayoutEffect(() => {
     const list = scrollList.current;
     const selected = listRef.current?.querySelector(':scope > li[aria-current]');

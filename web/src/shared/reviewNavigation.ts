@@ -8,6 +8,12 @@ export interface ReviewRoundProgress {
   startNext: () => void;
 }
 
+export interface QueueItem {
+  id: string;
+  kind: 'set' | 'suggestion' | 'review';
+  title: string;
+}
+
 export interface ReviewQueue {
   kind: 'suggestion' | 'set' | 'review';
   label: string;
@@ -18,6 +24,7 @@ export interface ReviewQueue {
   next: boolean;
   find: (direction: -1 | 1) => Promise<(() => void) | null>;
   afterDecision: () => Promise<(() => void) | null>;
+  settle: (item: QueueItem, write: () => Promise<ManageNotice>, expected?: ManageNotice) => void;
 }
 
 export interface ReviewNavigation {

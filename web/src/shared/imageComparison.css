@@ -1,3 +1,6 @@
+.image-compare-trigger-label { display: inline-grid; justify-items: start; }
+.image-compare-trigger-label > span { grid-area: 1 / 1; }
+.image-compare-trigger-label > [aria-hidden='true'] { visibility: hidden; }
 .dialog:has(.image-comparison) { inline-size: min(1512px, 94vw); block-size: min(940px, 90dvh); max-block-size: none; overflow: hidden; border-radius: var(--card-radius); }
 .dialog:has(.image-comparison) > .dialog-inner { display: grid; grid-template-rows: auto minmax(0, 1fr); block-size: 100%; gap: var(--space-3); }
 .dialog:has(.image-comparison) .dialog-title { margin: 0; }

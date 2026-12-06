@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
-import { ArrowLeftRight, Contrast, Scan, SplitSquareHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeftRight, Contrast, LoaderCircle, Scan, SplitSquareHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetItem } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
 import { Button, Dialog } from '../design/ui';
@@ -8,6 +8,7 @@ import { prepareImage, preparedImage } from './imagePreparation';
 import { fitComparison, fittedView, positionComparison, sameImageSize, zoomComparison } from './comparisonView';
 import type { ImageSize } from './comparisonView';
 import { number } from './format';
+import { useHoverIntent } from './hoverIntent';
 
 export interface ComparisonImage { id: string; name: string; src: string; fallback?: string; label?: string }
 
@@ -17,9 +18,12 @@ export function assetComparisonImage(item: Pick<AssetItem, 'path' | 'name' | 'mt
 
 type Picture = { item: ComparisonImage; image: HTMLImageElement | null | undefined };
 
-function readPicture(item: ComparisonImage): Picture {
+function readComparisonImage(item: ComparisonImage) {
   const original = preparedImage(item.src);
-  return { item, image: original === null && item.fallback ? preparedImage(item.fallback) : original };
+  return original === null && item.fallback ? preparedImage(item.fallback) : original;
+}
+function readPicture(item: ComparisonImage): Picture {
+  return { item, image: readComparisonImage(item) };
 }
 async function preparePicture(item: ComparisonImage) {
   await prepareImage(item.src);
@@ -33,23 +37,44 @@ interface Props { items: readonly ComparisonImage[]; initial?: readonly Comparis
 export function ComparisonTrigger({ items, initial, differences, disabled, className, label = '並排比較' }: Props & {
   disabled?: boolean; className?: string; label?: string;
 }) {
-  const [requested, setRequested] = useState<readonly ComparisonImage[] | null>(null);
-  const [open, setOpen] = useState(false);
-  function close() { setOpen(false); setRequested(null); }
-  useEffect(() => {
-    if (!requested) return;
-    let current = true;
-    void Promise.all(requested.map(preparePicture)).then(() => { if (current) setOpen(true); });
-    return () => { current = false; };
-  }, [requested]);
-  return <><Button className={className} disabled={disabled} aria-disabled={!!requested && !open || undefined} aria-haspopup="dialog"
-    onClick={() => { if (!requested) setRequested(initial ?? items.slice(0, 2)); }}>
-    <SplitSquareHorizontal size={16} aria-hidden="true" />{label}</Button>
-    {open && requested && <Dialog title="並排比較" open onClose={close} onKeyDown={event => {
+  const [request, setRequest] = useState<{ pair: readonly ComparisonImage[]; preparing: boolean } | null>(null);
+  const triggerId = `image-compare-trigger-${useId()}`;
+  const preparing = request?.preparing ?? false;
+  useHoverIntent(`#${CSS.escape(triggerId)}:not(:disabled)`, () => {
+    if (request) return;
+    for (const item of initial ?? items.slice(0, 2)) void preparePicture(item);
+  });
+  function close() { setRequest(null); }
+  function toggle() {
+    if (request) {
+      if (preparing) close();
+      return;
+    }
+    const pair = initial ?? items.slice(0, 2);
+    const next = { pair, preparing: pair.some(item => readComparisonImage(item) === undefined) };
+    setRequest(next);
+    if (next.preparing) void Promise.all(pair.map(preparePicture)).then(() => {
+      setRequest(current => current === next ? { pair, preparing: false } : current);
+    });
+  }
+  return <><Button id={triggerId} className={className} disabled={disabled} aria-busy={preparing || undefined} aria-haspopup="dialog"
+    onClick={toggle} onKeyDown={event => {
+      if (!preparing || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }}>
+    {preparing ? <LoaderCircle size={16} className="spinning" aria-hidden="true" /> : <SplitSquareHorizontal size={16} aria-hidden="true" />}
+    <span className="image-compare-trigger-label">
+      <span aria-hidden={preparing}>{label}</span>
+      <span aria-hidden={!preparing}>準備中…</span>
+    </span>
+  </Button>
+    {request && !preparing && <Dialog title="並排比較" open onClose={close} onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close(); }
     }}>
-      <ImageComparison items={items} initial={requested} differences={differences} />
+      <ImageComparison items={items} initial={request.pair} differences={differences} />
     </Dialog>}</>;
 }
 

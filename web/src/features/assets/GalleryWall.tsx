@@ -18,6 +18,7 @@ import { UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { cardContext, resolveAssetContextTarget } from '../../shared/contextMenu';
+import { useHoverIntent } from '../../shared/hoverIntent';
 import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { plannedKind } from './galleryQuery';
@@ -34,6 +35,7 @@ import { SelectionBar } from './SelectionBar';
 import { SetPlate } from './SetPlate';
 import { buildMovePayload } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
+import { prepareDrawerTarget } from './useDrawerPresentation';
 
 type CardMenu = { target: ActionTarget; location: ActionLocation; serial: number; draft?: PathSelection };
 
@@ -48,6 +50,7 @@ type TileActions = {
 };
 
 const measured = { width: 0, aspect: 1.65 };
+const hoverSignal = new AbortController().signal;
 
 const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, dragging, index,
   chunk, picked, disabled, actions }: {
@@ -129,19 +132,26 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
   }, [clearSelectionSignal, selection]);
   const revalidating = state.draft !== null && state.draft.revision !== revision;
   const firstByPath = useMemo(() => new Map(page?.items.map(item => [item.path, item])), [page]);
+  const lookup = (match: (item: AssetItem) => boolean) => {
+    if (page?.generation === undefined) return undefined;
+    for (const chunk of pages.cached(page.generation)) {
+      const found = chunk.items.find(match);
+      if (found) return found;
+    }
+  };
+  useHoverIntent('.plate-wall a[data-plate-path], .plate-wall a[data-set-plate]', element => {
+    if (!meta) return;
+    const { platePath = '', setPlate = '' } = element.dataset;
+    const target = { path: platePath, setId: setPlate, planId: '', preview: null };
+    void prepareDrawerTarget(target, meta.repo_root, hoverSignal, path =>
+      firstByPath.get(path) ?? lookup(item => item.path === path)).catch(() => {});
+  });
   const warmDetail = (event: PointerEvent<HTMLElement>) => {
     const link = event.button === 0 && meta ? (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]') : null;
     if (!link || !meta) return;
     const { view, params } = parseHash(link.getAttribute('href')!);
     const path = params.get('path'), set = params.get('set');
     if (view !== 'assets') return;
-    const lookup = (match: (item: AssetItem) => boolean) => {
-      if (page?.generation === undefined) return undefined;
-      for (const chunk of pages.cached(page.generation)) {
-        const found = chunk.items.find(match);
-        if (found) return found;
-      }
-    };
     if (path) {
       const known = firstByPath.get(path) ?? lookup(item => item.path === path);
       void prepareFileDetail(path, meta.repo_root, undefined, !!params.get('preview'), known);

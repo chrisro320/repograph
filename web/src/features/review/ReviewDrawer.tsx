@@ -26,7 +26,7 @@ import { ReviewFields } from './ReviewFields';
 import { ReviewMedia } from './ReviewMedia';
 import { ReviewWorkbench } from './ReviewWorkbench';
 import { usePreviewFrame } from './previewFrame';
-import { pendingDisagreement, ReviewClassification, useReviewSuggestion } from './ReviewSuggestion';
+import { pendingDisagreement, ReviewClassification, useReviewSuggestion, writeSuggestion } from './ReviewSuggestion';
 import type { SuggestionDecision } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
@@ -148,7 +148,9 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   useEffect(() => {
     const origin = document.activeElement;
     if (!document.querySelector('dialog[open]')) heading.current?.focus({ preventScroll: true });
-    return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
+    return () => {
+      if (origin instanceof HTMLElement && origin.isConnected && !document.querySelector('dialog[open]')) origin.focus({ preventScroll: true });
+    };
   }, [path]);
   useEffect(() => {
     if (!expanded && !editor.pending && !suggestion.writing && !undoing && !document.querySelector('dialog[open]') &&
@@ -180,7 +182,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       if (event.key.toLowerCase() === 'x' && (navigation.suggestionQueue || reviewQueue)) { event.preventDefault(); dismiss(); }
     }
   }
-  async function previewStep(direction: -1 | 1, queue = false, write?: () => Promise<boolean>) {
+  async function previewStep(direction: -1 | 1, queue = false, commit?: () => void) {
     if (previewBusy.current || transitioning || undoing || editor.pending || suggestion.writing || editor.dirty) return;
     previewBusy.current = true;
     setStepping(true);
@@ -188,9 +190,9 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     try {
       const movement = queue && inbox ? inbox : navigation;
       const mayStep = direction === -1 ? movement.previous : movement.next;
-      const go = write && inbox && !setQueue ? await inbox.afterDecision() : mayStep ? await movement.find(direction) : null;
-      if (window.location.hash !== routeAtRender || (write && !await write())) return;
+      const go = mayStep ? await movement.find(direction) : null;
       if (window.location.hash !== routeAtRender) return;
+      commit?.();
       advancing.current = true;
       try {
         if (go) {
@@ -208,23 +210,38 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     }
   }
   function decideSuggestion(action: SuggestionDecision) {
-    if (!canAccept) return;
-    const write = async () => {
-      const ok = await suggestion.write(action);
-      if (ok && asset) {
-        const message = typeof action === 'object'
-          ? `已將「${asset.name}」歸到「${categoryPath(indexCategories(categories), action.category)}」`
-          : `已${action === 'accept' ? '接受' : '忽略'}「${asset.name}」的建議`;
-        onManageAction({ message, undoable: true });
-      }
-      return ok;
-    };
-    if (!setQueue && (expanded || navigation.suggestionQueue)) void previewStep(1, false, write); else void write();
+    if (!canAccept || !asset || !copy) return;
+    const token = copy.revision, name = asset.name;
+    const message = typeof action === 'object'
+      ? `已將「${name}」歸到「${categoryPath(indexCategories(categories), action.category)}」`
+      : `已${action === 'accept' ? '接受' : '忽略'}「${name}」的建議`;
+    if (inbox?.kind === 'suggestion') {
+      const notice = { message, undoable: true };
+      inbox.settle({ id: path, kind: 'suggestion', title: name }, async () => {
+        await writeSuggestion(path, action, token);
+        return notice;
+      }, notice);
+      return;
+    }
+    if (!setQueue && (expanded || navigation.suggestionQueue)) {
+      void previewStep(1, false, () => {
+        void writeSuggestion(path, action, token).then(() => onManageAction({ message, undoable: true }),
+          reason => onManageAction({ message: `「${name}」未完成：${errorMessage(reason)}`, undoable: false, tone: 'error' }));
+      });
+      return;
+    }
+    void suggestion.write(action).then(ok => { if (ok) onManageAction({ message, undoable: true }); });
   }
   function stamp(action: StampAction) {
     if (locked) return;
-    if (reviewQueue && action !== 'in_review' && !editor.dirty) void previewStep(1, false, () => editor.save(action));
-    else void editor.save(action);
+    if (reviewQueue && inbox && action !== 'in_review' && !editor.dirty && copy && asset) {
+      const token = copy.revision, name = asset.name;
+      const notice = { message: `已${actions[action]}：${name}`, undoable: true };
+      inbox.settle({ id: path, kind: 'review', title: name }, async () => {
+        await api.patchAsset(path, { status: action }, token);
+        return notice;
+      }, notice);
+    } else void editor.save(action);
   }
   function accept() { if (!reviewQueue) { if (!disagreement) decideSuggestion('accept'); } else if (status === 'in_review') stamp('approved'); }
   function dismiss() { if (!reviewQueue) decideSuggestion('dismiss'); else if (status === 'in_review') stamp('rejected'); }
@@ -346,7 +363,12 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       blocked={editor.dirty ? '請先儲存審閱資料。' : locked ? '請等目前的操作完成。' : undefined} shortcuts={!moveShortcutBlocked && !expanded}
       onNotice={onManageAction} onBusy={setActing} onOpenSet={id => requestLeave(() => onOpenSet(id))} onReview={() => onExpand(true)}
       beforeChange={async (kind, dissolves) => kind === 'remove' ? afterMemberRemoval(navigation, dissolves, onDetach, onClose)
-        : kind === 'move' && inbox?.kind === 'suggestion' ? inbox.afterDecision() : null} />}
+        : kind === 'move' && inbox?.kind === 'suggestion' ? inbox.afterDecision() : null}
+      detach={(kind, _dissolves, write) => {
+        if (kind !== 'move' || inbox?.kind !== 'suggestion') return false;
+        inbox.settle({ id: path, kind: 'suggestion', title: asset.name }, write);
+        return true;
+      }} />}
     {asset && !docked && <AssetTags item={asset} />}
     {!docked && classification}{comparison}{inspector}
     {copy && !docked && <>
