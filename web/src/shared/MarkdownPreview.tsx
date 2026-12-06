@@ -1,4 +1,5 @@
-import { memo } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
+import type { ComponentProps } from 'react';
 import Markdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown';
 import type { Element, Root as HtmlRoot } from 'hast';
 import type { Root } from 'mdast';
@@ -72,6 +73,24 @@ export async function prepareMarkdownImages(text: string, path: string, signal: 
   await Promise.allSettled(pending);
 }
 
+function TableRegion(props: ComponentProps<'table'>) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  useLayoutEffect(() => {
+    const element = scroller.current!;
+    const measure = () => setOverflowing(element.scrollWidth > element.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(element.firstElementChild!);
+    return () => observer.disconnect();
+  }, []);
+  return <div className="markdown-table">
+    <div ref={scroller} className="markdown-table-scroll" tabIndex={overflowing ? 0 : undefined} role={overflowing ? 'region' : undefined}
+      aria-label={overflowing ? '表格，可左右捲動' : undefined}><table {...props} /></div>
+  </div>;
+}
+
 export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkHref, annotations }: MarkdownProps) {
   const version = useScanVersion();
   return <div className="markdown">
@@ -90,6 +109,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkH
         const prepared = imageState(source) === 'ready';
         return <img src={source} alt={alt ?? ''} title={title} loading={prepared ? undefined : 'lazy'} decoding={prepared ? 'sync' : undefined} />;
       },
+      table: ({ node, ...attrs }) => <TableRegion {...attrs} />,
     }}>{markdownText(text)}</Markdown>
   </div>;
 });

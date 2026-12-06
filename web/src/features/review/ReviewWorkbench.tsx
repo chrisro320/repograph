@@ -62,7 +62,8 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   const taxonomy = useRead('taxonomy', []);
   const tree = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const categories = useMemo(() => indexCategories(tree?.assets ?? []), [tree]);
-  const members = set?.items ?? (membership || !navigation.neighbours.length ? asset ? [asset] : [] : navigation.neighbours);
+  const walking = navigation.inSet ? membership : undefined;
+  const members = walking ? set?.items ?? (asset ? [asset] : []) : navigation.neighbours.length ? navigation.neighbours : asset ? [asset] : [];
   const comparison = useMemo(() => set?.items.filter(item => item.kind === 'image').map(assetComparisonImage) ?? [], [set]);
   const captions = useMemo(() => memberCaptions(members), [members]);
   const roles = useMemo(() => set ? membersByRole(set.items) : [], [set]);
@@ -115,9 +116,9 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
     setContact(undefined);
     gridButton.current?.focus({ preventScroll: true });
   }
-  function choose(path: string) {
+  function choose(path: string, id?: string) {
     if (showContact) closeContact();
-    if (path !== asset?.path) navigation.choose(path, set?.id);
+    if (path !== asset?.path) navigation.choose(path, id);
   }
   async function nextSet() {
     if (!set || locked || writing.current) return;
@@ -182,25 +183,25 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
                   : <MediaPreview path={asset.path} kind={asset.kind} mtime={asset.mtime} w={1024}
                     modelPoster={asset.kind === 'model' && original ? <OriginalImage image={original} name={asset.name} /> : undefined} />}
           </div>
-          {!showContact && <nav className="bench-arrows" aria-label={membership ? '依組內成員順序切換' : inbox ? '依待辦順序切換' : '依畫廊順序切換'}>
+          {!showContact && <nav className="bench-arrows" aria-label={walking ? '依組內成員順序切換' : inbox ? '依待辦順序切換' : '依畫廊順序切換'}>
             <button type="button" aria-label="上一張" title="上一張（←）" aria-keyshortcuts="ArrowLeft" disabled={locked || !navigation.previous} onClick={() => step(-1)}><ChevronLeft /></button>
             <button type="button" aria-label="下一張" title="下一張（→）" aria-keyshortcuts="ArrowRight" disabled={locked || !navigation.next} onClick={() => step(1)}><ChevronRight /></button>
           </nav>}
           {showContact && <SlidingSelection look="ring" className="bench-contact" ref={contactExit} aria-label="全部組內素材" options="section > div > button">{roles.map(({ role, members: items }) => <section key={role}>
             <h3>{roleLabels[role]} <small>{number.format(items.length)}</small></h3>
             <div>{items.map(item => <button type="button" key={item.path} ref={item.path === asset?.path ? contactMember : undefined}
-              aria-current={item.path === asset?.path ? 'true' : undefined} title={item.name} disabled={locked} onClick={() => choose(item.path)}>
+              aria-current={item.path === asset?.path ? 'true' : undefined} title={item.name} disabled={locked} onClick={() => choose(item.path, set?.id)}>
               <SetThumb item={item} kind={item.kind} /><span>{item.name}</span></button>)}</div>
           </section>)}</SlidingSelection>}
         </div>
-        <footer className="bench-film"><div className="bench-film-label"><Film size={15} /><strong>{membership ? '組內素材' : inbox ? '相鄰待辦' : '相鄰素材'}</strong>
-          <small>{membership && ix >= 0 ? `${ix + 1} / ${set ? members.length : membership.size} · ← → 切換` : '← → 切換'}</small>
+        <footer className="bench-film"><div className="bench-film-label"><Film size={15} /><strong>{walking ? '組內素材' : inbox ? '相鄰待辦' : '相鄰素材'}</strong>
+          <small>{walking && ix >= 0 ? `${ix + 1} / ${set ? members.length : walking.size} · ← → 切換` : '← → 切換'}</small>
           {membership && <button type="button" ref={gridButton} className="button quiet bench-index-button" aria-expanded={showContact} disabled={!set || locked}
             onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? '返回單張' : `總覽 ${number.format(membership.size)} 件`}</button>}
           {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
-          <SlidingSelection className="bench-frames" options="button" reflow=":scope > button" aria-label={membership ? '組內素材縮圖' : '相鄰素材縮圖'} scrollSelection>{members.map(item => <button type="button" key={item.path}
+          <SlidingSelection className="bench-frames" options="button" reflow=":scope > button" aria-label={walking ? '組內素材縮圖' : inbox ? '相鄰待辦縮圖' : '相鄰素材縮圖'} scrollSelection>{members.map(item => <button type="button" key={item.path}
             aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
-            aria-label={`檢視 ${item.name}`} title={item.name} onClick={() => choose(item.path)}>
+            aria-label={`檢視 ${item.name}`} title={item.name} onClick={() => choose(item.path, walking && set ? set.id : undefined)}>
             <SetThumb item={item} kind={item.kind} /><span className="bench-caption">{captions.get(item.path)}</span>
             <span className="member-fullname" aria-hidden="true">{item.name}</span></button>)}</SlidingSelection></footer>
       </div>

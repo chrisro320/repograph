@@ -1,12 +1,24 @@
 import { useLayoutEffect, useRef } from 'react';
+import type { RefObject } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, FolderGit2, GitBranch, GitCommitHorizontal } from 'lucide-react';
 import type { GitLog, GitSummary } from '@contract';
 import { useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Empty, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { dayKey, fullDate, number, shortDate } from '../../shared/format';
+import { parseHash } from '../../routes';
 import { Delta, Pending, Unavailable, unavailable } from './GitState';
-import { gitHref, HISTORY_LIMIT, WORKTREE } from './gitRoutes';
+import { gitHref, HISTORY_LIMIT, readGitLocation, WORKTREE } from './gitRoutes';
+
+export interface HistoryReturn { skip: number; target: string; top: number }
+
+export function historyReturn(target: EventTarget): HistoryReturn | null {
+  const link = target instanceof Element ? target.closest<HTMLAnchorElement>('a[data-git="commit"], a[data-git="worktree"], a[data-git="tip"]') : null;
+  if (!link) return null;
+  const sha = link.dataset.sha;
+  return { skip: readGitLocation(parseHash(link.getAttribute('href')!).params).skip, top: window.scrollY,
+    target: `a[data-git="${link.dataset.git}"]${sha ? `[data-sha="${CSS.escape(sha)}"]` : ''}` };
+}
 
 const clock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -38,7 +50,7 @@ function BranchInfo({ summary, skip }: { summary: GitSummary; skip: number }) {
   const { branch, upstream, ahead, behind, head } = summary;
   return <><PanelHeading kicker="版本記錄">目前的專案版本</PanelHeading>
     <section className="git-tip"><div className="kicker">最近一次提交</div>{head ? <>
-      <a className="git-tip-link" href={gitHref({ rev: head.sha, skip })}><GitCommitHorizontal size={16} aria-hidden="true" />查看這次變更
+      <a className="git-tip-link" data-git="tip" data-sha={head.sha} href={gitHref({ rev: head.sha, skip })}><GitCommitHorizontal size={16} aria-hidden="true" />查看這次變更
         <ArrowRight size={15} aria-hidden="true" /></a><h3>{head.subject || '（沒有提交標題）'}</h3>
       <p className="git-notes">{head.author} · <time dateTime={head.date}>{fullDate.format(new Date(head.date))}</time></p>
     </> : <p className="git-notes">還沒有提交的版本。</p>}</section>
@@ -51,7 +63,7 @@ function BranchInfo({ summary, skip }: { summary: GitSummary; skip: number }) {
   </>;
 }
 
-export function History({ skip }: { skip: number }) {
+export function History({ skip, returnPoint }: { skip: number; returnPoint: RefObject<HistoryReturn | null> }) {
   const summary = useRead('gitSummary', []);
   const log = useRead('gitLog', [{ skip, limit: HISTORY_LIMIT }]);
   const held = useHeld(log.resource.state === 'ready' ? { state: 'ready', data: { log: log.resource.data, skip } } : log.resource);
@@ -60,7 +72,19 @@ export function History({ skip }: { skip: number }) {
   const page = useRef<HTMLElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
   const shownSkip = shown?.skip;
-  useLayoutEffect(() => { page.current?.scrollIntoView({ block: 'start' }); }, [shownSkip]);
+  const handledSkip = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (shownSkip === undefined || handledSkip.current === shownSkip) return;
+    const first = handledSkip.current === undefined;
+    handledSkip.current = shownSkip;
+    const point = returnPoint.current;
+    if (first && point?.skip === shownSkip) {
+      window.scrollTo(0, point.top);
+      page.current?.parentElement?.querySelector<HTMLElement>(point.target)?.focus({ preventScroll: true });
+      return;
+    }
+    page.current?.scrollIntoView({ block: 'start' });
+  }, [shownSkip, returnPoint]);
   useSwitchMotion(timeline, shownSkip, shownSkip === undefined ? undefined : shownSkip / HISTORY_LIMIT);
   if (summary.resource.state === 'error' && unavailable(summary.resource.error)) return <section className="work-main git-view" id="git-start">
     <PageHeading name="專案版本" title="Git 變更" /><Unavailable retry={summary.retry} /></section>;

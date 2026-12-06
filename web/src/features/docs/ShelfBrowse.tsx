@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Folder, LayoutGrid, List } from 'lucide-react';
 import type { DocPage, DocScope, DocShelves, Meta } from '@contract';
 import { api } from '../../api';
@@ -66,7 +66,8 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
   }
   useEffect(() => { if (lastHref) window.location.replace(lastHref); }, [lastHref]);
   useListPosition(meta.repo_root, href('docs', location), !scope || (page.resource.state === 'ready' && !lastHref));
-  const parent = shelf.slice(0, Math.max(0, shelf.lastIndexOf('/')));
+  const shelfParts = shelf ? shelf.split('/') : [];
+  const ancestors = shelfParts.slice(0, -1).map((_, i) => shelfParts.slice(0, i + 1).join('/'));
   const visibleChildren = selected?.children.filter(child => !maturity || shelfCount(child.counts, maturity) > 0) ?? [];
   const suggestion = scope?.scope === 'category' ? index.suggestions[scope.id] : null;
   const suggestedTotal = suggestion ? shelfCount(suggestion, maturity) : 0;
@@ -78,8 +79,8 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
   useSwitchMotion(results, showingResults ? `${sectionKey}:${current}:${compact}` : undefined, current);
   return <>
     <nav className="doc-breadcrumb" aria-label="書架位置"><a href={href('docs')}>文件書架</a>
-      {parent && <><ChevronRight size={13} /><a href={href('docs', { shelf: parent, maturity })}>{shelfSection(sections, parent)?.label ?? '上一層'}</a></>}
-      <ChevronRight size={13} /><span>{selected?.label ?? (shelf ? '原分類' : '全部文件')}</span></nav>
+      {ancestors.map(key => <Fragment key={key}><ChevronRight size={13} /><a href={href('docs', { shelf: key, maturity })}>{shelfSection(sections, key)?.label ?? '上一層'}</a></Fragment>)}
+      <ChevronRight size={13} /><span aria-current="page">{selected?.label ?? (shelf ? '原分類' : '全部文件')}</span></nav>
     <PageHeading title={selected?.label ?? (shelf ? '找不到這個分類' : '全部文件')} name={counts ? `${number.format(shelfCount(counts, maturity))} 份文件` : ''} />
     {counts && <div className="doc-filter-bar"><SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
       <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}

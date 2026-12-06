@@ -23,7 +23,7 @@ import { DocDirectory } from './DocDirectory';
 import { prepareDocs } from './docsPreparation';
 import { DocPagination, ShelfBrowse } from './ShelfBrowse';
 import { ShelfHome } from './ShelfHome';
-import { directorySections, docPageQuery, docPageSize, findShelfDocs, isDocHome, readDocLocation, shelfCount, shelfSection } from './groups';
+import { adjacentDocPages, directorySections, docPageQuery, docPageSize, findShelfDocs, isDocHome, readDocLocation, rememberReading, shelfCount, shelfSection } from './groups';
 import type { DocLocation } from './groups';
 import './docs.css';
 
@@ -104,8 +104,15 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const readingList = q ? searchResults : readingPage?.docs;
   const readingTotal = q ? searchResults?.length ?? 0 : readingPage?.total ?? 0;
   const position = readingList?.findIndex(item => item.path === path) ?? -1;
-  const previous = position > 0 ? readingList?.[position - 1] : undefined;
-  const next = position >= 0 ? readingList?.[position + 1] : undefined;
+  const pageNumber = location.page ?? 1;
+  const edges = !q && readingPage ? adjacentDocPages(readingPage.docs.length, readingPage.total, position, pageNumber) : null;
+  const earlierPage = useRead('docPage', edges?.earlier && readerScope ? [docPageQuery(readerScope, { ...location, page: edges.earlier })] : null);
+  const laterPage = useRead('docPage', edges?.later && readerScope ? [docPageQuery(readerScope, { ...location, page: edges.later })] : null);
+  const earlierDoc = edges?.earlier && earlierPage.resource.state === 'ready' ? earlierPage.resource.data.docs.at(-1) : undefined;
+  const laterDoc = edges?.later && laterPage.resource.state === 'ready' ? laterPage.resource.data.docs[0] : undefined;
+  const previous = position > 0 ? { doc: readingList![position - 1], page: pageNumber } : earlierDoc ? { doc: earlierDoc, page: pageNumber - 1 } : undefined;
+  const next = position >= 0 && readingList![position + 1] ? { doc: readingList![position + 1], page: pageNumber } : laterDoc ? { doc: laterDoc, page: pageNumber + 1 } : undefined;
+  const readingHref = (target: { doc: DocSummary; page: number }) => href('docs', { ...location, page: target.page > 1 ? target.page : null, path: target.doc.path });
 
   const [notice, setNotice] = useState<ManageNotice | null>(null);
   const [undoing, setUndoing] = useState(false);
@@ -161,11 +168,15 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   }, [path, heading]);
   const shownPath = doc?.path;
   const shownPosition = shownPath === path ? position : readingList?.findIndex(item => item.path === shownPath) ?? -1;
-  const order = shownPosition < 0 ? undefined : shownPosition + (q ? 0 : ((location.page ?? 1) - 1) * docPageSize);
+  const order = shownPosition < 0 ? undefined : shownPosition + (q ? 0 : (pageNumber - 1) * docPageSize);
   const shownContent = shownPath ? `doc:${shownPath}` : !path && index && sections ? home ? `home:${q ?? ''}` : 'browse' : undefined;
+  const listHref = href('docs', location);
   useLayoutEffect(() => {
     if (path && shownPath === path) scrollToLocation();
   }, [path, shownPath, scrollToLocation]);
+  useLayoutEffect(() => {
+    if (shownPath && shownPath === path) rememberReading(meta.repo_root, listHref, shownPath);
+  }, [meta.repo_root, listHref, shownPath, path]);
   useSwitchMotion(content, shownContent, order);
   useSwitchMotion(outline, shownPath, order);
   function followCurrent(event: MouseEvent<HTMLElement>) {
@@ -182,10 +193,10 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
       : indexStatus}</AtlasDirectory>
     <div className="atlas-workspace docs-workspace" data-reading={!!path || undefined}>
     <section className="work-main docs-page" ref={main} onClick={followCurrent}>
-      {path && <nav className="doc-reading-bar" aria-label="閱讀導覽"><a href={href('docs', location)}><ArrowLeft size={15} aria-hidden="true" />{q ? '返回搜尋結果' : selected?.label ?? (home ? '文件書架' : '全部文件')}</a>
+      {path && <nav className="doc-reading-bar" aria-label="閱讀導覽"><a href={listHref}><ArrowLeft size={15} aria-hidden="true" />{q ? '返回搜尋結果' : selected?.label ?? (home ? '文件書架' : '全部文件')}</a>
           <div className="doc-reading-actions">
-            {previous && <a href={href('docs', { ...location, path: previous.path })} title={previous.title}><ChevronLeft size={15} aria-hidden="true" />上一篇</a>}
-            {next && <a href={href('docs', { ...location, path: next.path })} title={next.title}>下一篇<ChevronRight size={15} aria-hidden="true" /></a>}
+            {previous && <a href={readingHref(previous)} title={previous.doc.title}><ChevronLeft size={15} aria-hidden="true" />上一篇</a>}
+            {next && <a href={readingHref(next)} title={next.doc.title}>下一篇<ChevronRight size={15} aria-hidden="true" /></a>}
             <Button className="doc-mobile-nav" onClick={() => {
               panelStart.current?.scrollIntoView({ block: 'start' }); panelStart.current?.focus({ preventScroll: true });
             }}><List size={15} aria-hidden="true" />章節導覽</Button>

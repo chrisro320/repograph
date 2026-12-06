@@ -32,12 +32,39 @@ export function docPageQuery(scope: DocScope, { maturity, page }: DocLocation): 
   return { ...scope, maturity: maturity ?? undefined, page: page ?? 1 };
 }
 
+export function adjacentDocPages(count: number, total: number, position: number, page = 1) {
+  return {
+    earlier: position === 0 && page > 1 ? page - 1 : null,
+    later: count > 0 && position === count - 1 && page * docPageSize < total ? page + 1 : null,
+  };
+}
+
 const listPositions = new Map<string, number>();
+const readingFrom = new Map<string, { list: string; path: string }>();
+
+function listKey(url: string) {
+  const [view, query = ''] = url.split('?');
+  const params = new URLSearchParams(query);
+  params.sort();
+  return `${view}?${params}`;
+}
+
+export function rememberReading(repo: string, list: string, path: string) {
+  readingFrom.set(repo, { list: listKey(list), path });
+}
+
 export function useListPosition(repo: string, url: string, ready: boolean) {
   useLayoutEffect(() => {
     if (!ready) return;
     const key = `${repo}\n${url}`;
     window.scrollTo(0, listPositions.get(key) ?? 0);
+    const reading = readingFrom.get(repo);
+    readingFrom.delete(repo);
+    const row = reading?.list === listKey(url) ? document.querySelector<HTMLElement>(`.docs-page a[data-doc-path="${CSS.escape(reading.path)}"]`) : null;
+    if (row) {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: 'nearest' });
+    }
     const hash = window.location.hash;
     const remember = () => {
       if (window.location.hash === hash) listPositions.set(key, window.scrollY);

@@ -1,7 +1,8 @@
+import type { DocScope } from '@contract';
 import { loadRead } from '../../api';
 import { prepareMarkdownImages } from '../../shared/MarkdownPreview';
 import { docAnnotations } from './annotations';
-import { directorySections, docPageQuery, isDocHome, readDocLocation, shelfSection } from './groups';
+import { adjacentDocPages, directorySections, docPageQuery, isDocHome, readDocLocation, shelfSection } from './groups';
 
 export async function prepareDocs(params: URLSearchParams, _repoRoot: string, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return;
@@ -21,10 +22,16 @@ export async function prepareDocs(params: URLSearchParams, _repoRoot: string, si
   }
 
   const { shelf } = location;
-  const page = !shelf ? loadRead('docPage', [docPageQuery({ scope: 'all' }, location)]) : index.then(([shelves, units]) => {
-    if (signal.aborted || shelves.status !== 'fulfilled' || units.status !== 'fulfilled') return;
-    const scope = shelfSection(directorySections(shelves.value, units.value.types), shelf)?.scope;
-    if (scope) return loadRead('docPage', [docPageQuery(scope, location)]);
+  const scope: Promise<DocScope | undefined> = !shelf ? Promise.resolve({ scope: 'all' }) : index.then(([shelves, units]) => {
+    if (signal.aborted || shelves.status !== 'fulfilled' || units.status !== 'fulfilled') return undefined;
+    return shelfSection(directorySections(shelves.value, units.value.types), shelf)?.scope;
+  });
+  const page = scope.then(async found => {
+    if (!found || signal.aborted) return;
+    const data = await loadRead('docPage', [docPageQuery(found, location)]);
+    if (!path || signal.aborted) return;
+    const { earlier, later } = adjacentDocPages(data.docs.length, data.total, data.docs.findIndex(doc => doc.path === path), location.page);
+    await Promise.allSettled([earlier, later].flatMap(edge => edge ? [loadRead('docPage', [docPageQuery(found, { ...location, page: edge })])] : []));
   });
   await Promise.allSettled([index, page, detail, taxonomy]);
 }
