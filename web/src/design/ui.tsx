@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowRight, LoaderCircle, X } from 'lucide-react';
 import { usePresenceMotion } from './motion';
+import { useOutsideDismiss } from './outsideDismiss';
 
 export function Button({ className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type={type} className={`button ${className}`} {...props} />;
@@ -37,7 +38,9 @@ export function Panel({ children, className = '', label }: { children: ReactNode
 }
 
 export function PanelHeading({ children, kicker, onClose }: { children: ReactNode; kicker?: string; onClose?: () => void }) {
-  return <div className="panel-heading"><div>{kicker && <div className="kicker">{kicker}</div>}<h2>{children}</h2></div>
+  const heading = useRef<HTMLDivElement>(null);
+  useOutsideDismiss(heading, onClose);
+  return <div ref={heading} className="panel-heading"><div>{kicker && <div className="kicker">{kicker}</div>}<h2>{children}</h2></div>
     {onClose && <button type="button" className="icon-button" aria-label="關閉面板" onClick={onClose}><X size={18} /></button>}
   </div>;
 }

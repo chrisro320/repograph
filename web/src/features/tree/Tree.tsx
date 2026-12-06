@@ -8,7 +8,7 @@ import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { ArrowLink, Empty, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
-import { switchIn } from '../../design/motion';
+import { switchIn, useSwitchMotion } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
 import { bytes, kinds, number } from '../../shared/format';
@@ -70,6 +70,8 @@ function ProjectTree({ params, meta, root, overview }: {
   const annotations = useMemo(() => zoneAnnotations(overview?.zones ?? []), [overview]);
   const tree = useRef<HTMLUListElement>(null);
   const pendingFolders = useRef(new Set<string>());
+  const panelBody = useRef<HTMLDivElement>(null);
+  useSwitchMotion(panelBody, selected ? 'selection' : 'empty');
   const [focusPath, setFocusPath] = useState('');
   useLayoutEffect(() => {
     if (focusPath && !tree.current?.querySelector('[role="treeitem"][tabindex="0"]')) setFocusPath('');
@@ -121,11 +123,11 @@ function ProjectTree({ params, meta, root, overview }: {
         </ul></SlidingSelection>}
       <p className="tree-keys" id="tree-keys"><kbd>↑</kbd><kbd>↓</kbd> 選取項目　<kbd>←</kbd><kbd>→</kbd> 收合・展開　<kbd>Enter</kbd> 開啟</p>
     </section>
-    <Panel label="檔案詳情" className="tree-panel">
+    <Panel label="檔案詳情" className="tree-panel"><div ref={panelBody}>
       {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} heading={heading} node={node} tab={fileView.tab}
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }} />
         : <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。</Empty></div>}
-    </Panel>
+    </div></Panel>
   </div>;
 }
 
@@ -256,9 +258,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
     }
   }, [ready, path, tab]);
   useLayoutEffect(() => {
-    const content = panelContent.current?.parentElement;
-    if (content) content.scrollTop = 0;
-    const panel = content?.parentElement;
+    const panel = panelContent.current?.closest('.panel');
     if (panel) panel.scrollTop = 0;
   }, [path, line, heading]);
   const inbound = useMemo(() => available?.inbound.filter(ref => ref.from !== path)
