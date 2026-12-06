@@ -43,7 +43,8 @@
 .inbox-clear .message { text-align: center; }
 .inbox-pages { justify-content: flex-end; min-block-size: 42px; padding-block: var(--space-1); }
 .inbox-receipt { flex: none; min-block-size: 54px; margin-block-start: var(--space-1); }
-.inbox-receipt .manage-undo-bar { position: static; inset: auto; transform: none; max-inline-size: none; min-block-size: 46px; padding-block: 4px; box-shadow: inset 3px 0 var(--accent); animation: none; }
+.inbox-receipt .manage-undo-stack { position: static; align-items: stretch; gap: var(--space-1); }
+.inbox-receipt .manage-undo-bar { max-inline-size: none; min-block-size: 46px; padding-block: 4px; box-shadow: inset 3px 0 var(--accent); animation: none; }
 .inbox-receipt .manage-undo-bar.is-error { box-shadow: inset 3px 0 var(--pending); }
 .inbox-receipt .manage-undo-bar[data-entering] { overflow: clip; animation: receipt-open var(--motion-smooth); }
 .inbox-receipt .manage-undo-bar[data-leaving] { overflow: clip; animation: receipt-close var(--motion-snappy) forwards; }

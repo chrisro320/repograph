@@ -142,7 +142,6 @@ function UnitBoard({ type }: { type: UnitType }) {
     setBusy(true);
     try {
       if (input) {
-        setNotice(null);
         await api.moveUnit({ type: type.id, id: input.id, group: input.group.id }, input.revision);
         setNotice({ message: `已移到「${input.group.label}」`, undoable: true });
       } else {

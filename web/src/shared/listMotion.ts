@@ -20,7 +20,7 @@ function measure(root: HTMLElement, rows: string) {
   return boxes;
 }
 
-export function useReflow(ref: RefObject<HTMLElement | null>, rows: string | undefined) {
+export function useReflow(ref: RefObject<HTMLElement | null>, rows: string | undefined, enter = true) {
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root || !rows) return;
@@ -41,11 +41,11 @@ export function useReflow(ref: RefObject<HTMLElement | null>, rows: string | und
       const steady = root.clientWidth === width && now.size <= largestList;
       const kept = [...now.keys()].some(key => last.has(key));
       if (steady && kept) {
-        const move = spring('snappy'), enter = spring('smooth');
+        const move = spring('snappy'), arrive = spring('smooth');
         for (const [key, { element, box }] of now) {
           const before = last.get(key);
           if (!before) {
-            element.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], { ...enter, id: 'enter' });
+            if (enter) element.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], { ...arrive, id: 'enter' });
             continue;
           }
           const running = element.getAnimations().find(animation => animation.id === 'reflow');
@@ -66,5 +66,5 @@ export function useReflow(ref: RefObject<HTMLElement | null>, rows: string | und
       changes.disconnect();
       sizes.disconnect();
     };
-  }, [ref, rows]);
+  }, [ref, rows, enter]);
 }

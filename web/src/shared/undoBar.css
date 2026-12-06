@@ -1,4 +1,5 @@
-.manage-undo-bar { position: fixed; inset-block-end: 20px; inset-inline-start: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); max-inline-size: min(740px, calc(100vw - 32px)); padding: 8px 10px 8px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: inset 3px 0 var(--accent), 0 12px 34px var(--shadow); font-size: var(--sm); }
+.manage-undo-stack { position: fixed; inset: auto 16px 20px; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); pointer-events: none; }
+.manage-undo-bar { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); max-inline-size: min(740px, 100%); padding: 8px 10px 8px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: inset 3px 0 var(--accent), 0 12px 34px var(--shadow); font-size: var(--sm); }
 .manage-undo-bar[data-entering] { animation: undo-enter var(--motion-bouncy); }
 .manage-undo-bar[data-leaving] { animation: undo-exit var(--motion-snappy) forwards; }
 @keyframes undo-enter { from { opacity: 0; translate: 0 18px; scale: .96; } }
@@ -12,7 +13,7 @@
 .manage-undo-rehome { color: var(--pending); }
 .manage-undo-rehome:hover { background: var(--wash); color: var(--pending); }
 .manage-undo-close { color: var(--muted); padding: 4px; }
-.manage-undo-bar:has(.selection-outcome) { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(610px, calc(100vw - 32px)); }
+.manage-undo-bar:has(.selection-outcome) { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(610px, 100%); }
 .manage-undo-bar .selection-outcome, .bench-receipt .selection-outcome { grid-column: 1 / -1; margin: 0; padding: 0; background: transparent; color: var(--muted); font-size: var(--sm); }
 .selection-outcome summary { cursor: pointer; color: var(--accent); }
 .selection-outcome .selection-rejections { display: grid; gap: 4px; max-block-size: 19vh; overflow: auto; scrollbar-gutter: stable; list-style: none; padding: 0; margin: 4px 0; }
