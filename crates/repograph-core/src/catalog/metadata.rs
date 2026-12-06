@@ -70,6 +70,18 @@ pub(super) fn apply_asset(m: &mut AssetMeta, p: &AssetMetaPatch) -> bool {
     changed
 }
 impl CatalogFile {
+    pub(super) fn clear_missing_doc_replacements(&mut self, repo: &Repo) -> bool {
+        let exists = |p: &str| repo.file(p).is_some_and(|f| f.kind == FileKind::Doc);
+        let mut changed = false;
+        for (path, meta) in &mut self.docs {
+            if meta.replaced_by.as_deref().is_some_and(|target| !exists(path) || !exists(target)) {
+                meta.replaced_by = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+
     pub fn patch_doc(
         &mut self,
         repo: &Repo,
@@ -88,9 +100,22 @@ impl CatalogFile {
                 .taxonomy
                 .check_category(Scope::Docs, id.as_deref())?;
         }
+        if let Change::Set(Some(target)) = &p.replaced_by {
+            if !repo.file(target).is_some_and(|f| f.kind == FileKind::Doc) || !repo.disk(target)?.is_file() {
+                return Err(missing(target));
+            }
+            let mut next = Some(target.as_str());
+            let mut visited = std::collections::HashSet::from([path.as_ref()]);
+            while let Some(p) = next {
+                if !visited.insert(p) {
+                    return Err(invalid("不能讓文件互相取代，請選另一份文件。"));
+                }
+                next = self.docs.get(p).and_then(|m| m.replaced_by.as_deref());
+            }
+        }
         if matches!(
-            (&p.category, &p.maturity, &p.note),
-            (Change::Keep, Change::Keep, Change::Keep)
+            (&p.category, &p.maturity, &p.note, &p.replaced_by),
+            (Change::Keep, Change::Keep, Change::Keep, Change::Keep)
         ) {
             static EMPTY: std::sync::LazyLock<DocMeta> = std::sync::LazyLock::new(DocMeta::default);
             return Ok(Edit {
@@ -104,6 +129,7 @@ impl CatalogFile {
         changed |= human(&p.category, &mut m.category, &mut m.category_source);
         changed |= human(&p.maturity, &mut m.maturity, &mut m.maturity_source);
         changed |= p.note.apply(&mut m.note);
+        changed |= p.replaced_by.apply(&mut m.replaced_by);
         if (!matches!(p.category, Change::Keep) || !matches!(p.maturity, Change::Keep))
             && m.suggestion.as_ref().is_some_and(|s| {
                 (s.category.is_none() || s.category == m.category)

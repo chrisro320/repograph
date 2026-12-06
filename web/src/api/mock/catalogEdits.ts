@@ -43,7 +43,10 @@ export function patchAssetMeta(current: AssetMeta, patch: AssetMetaPatch): Asset
 export function patchDocMeta(current: DocMeta, patch: DocMetaPatch): DocMeta {
   validateCategory('docs', patch.category);
   if (patch.maturity != null && !['discussing', 'settled', 'archived'].includes(patch.maturity)) invalid(`無效的成熟度：${patch.maturity}`);
-  const next = { ...current, ...patch };
+  const { replaced_by, ...fields } = patch;
+  const next = { ...current, ...fields };
+  if (replaced_by === null) delete next.replaced_by;
+  else if (replaced_by !== undefined) next.replaced_by = replaced_by;
   if (patch.category !== undefined) next.category_source = patch.category === null ? null : 'human';
   if (patch.maturity !== undefined) next.maturity_source = patch.maturity === null ? null : 'human';
   if (patch.category !== undefined || patch.maturity !== undefined) reconcile(next);

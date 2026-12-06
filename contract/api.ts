@@ -585,6 +585,7 @@ export interface DocMeta {
   category_source: CatalogSource | null;
   maturity: Maturity | null;
   maturity_source: CatalogSource | null;
+  replaced_by?: string;
   note: string;
   suggestion: Suggestion | null;
   sha256: string | null; // content this record describes; finds the file again after a move
@@ -660,6 +661,7 @@ export interface AssetMetaPatch {
 export interface DocMetaPatch {
   category?: string | null;
   maturity?: Maturity | null;
+  replaced_by?: string | null;
   note?: string;
 }
 
@@ -701,6 +703,7 @@ export interface DocShelfCategory {
 export interface DocShelves {
   counts: DocMaturityCounts;
   recent: Pick<DocSummary, "path" | "title" | "mtime">[]; // at most five, newest first
+  current: Pick<DocSummary, "path" | "title">[];
   categories: DocShelfCategory[]; // project order, parents before children, including empty categories
   uncategorized: DocMaturityCounts;
   removed: Record<string, DocMaturityCounts>;
@@ -725,6 +728,7 @@ interface ClassifiedDoc extends FileClassification {
   title: string;
   maturity: Maturity | null; // null = 未判定
   maturity_source: CatalogSource | null;
+  replaced_by?: { path: string; title: string };
 }
 
 export interface DocSummary extends ClassifiedDoc {
@@ -739,6 +743,7 @@ export interface DocSummary extends ClassifiedDoc {
 
 /** GET /api/doc?path= */
 export interface DocDetail extends ClassifiedDoc {
+  replaces: { path: string; title: string }[];
   markdown: string;
   headings: Heading[];
   links: Ref[]; // outbound refs of this file, all kinds
@@ -787,6 +792,7 @@ export interface UnitSummary extends UnitRef {
 export interface UnitDetail extends Omit<UnitSummary, "docs" | "media"> {
   manifest: string; // repo-relative file path
   docs: DocSummary[];
+  linked_docs: DocSummary[];
   media: AssetItem[];
   other: { path: string; size: number }[];
 }

@@ -9,6 +9,11 @@ pub struct Heading {
     pub line: usize,
 }
 #[derive(Serialize)]
+pub struct DocLink<'a> {
+    pub path: &'a str,
+    pub title: &'a str,
+}
+#[derive(Serialize)]
 pub struct DocSummary<'a> {
     pub path: &'a str,
     pub title: &'a str,
@@ -29,6 +34,7 @@ pub struct DocDetail<'a> {
     #[serde(flatten)]
     pub classification: ClassifiedDoc<'a>,
     pub revision: &'a str,
+    pub replaces: Vec<DocLink<'a>>,
     pub markdown: &'a str,
     pub headings: &'a [Heading],
     pub links: Vec<&'a Ref>,

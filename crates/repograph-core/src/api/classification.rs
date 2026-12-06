@@ -92,6 +92,8 @@ pub struct ClassifiedDoc<'a> {
     pub classification: Classification<'a>,
     pub maturity: Option<Maturity>,
     pub maturity_source: Option<CatalogSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<DocLink<'a>>,
 }
 #[derive(Debug, Default, Serialize)]
 pub struct Coverage {

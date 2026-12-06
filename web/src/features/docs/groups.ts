@@ -13,16 +13,17 @@ export function readDocLocation(params: URLSearchParams): DocLocation {
     all: params.get('all') === '1' ? 1 : undefined, page: Number.isSafeInteger(page) && page > 1 ? page : undefined };
 }
 
-export function isDocHome({ shelf, maturity, all, view }: DocLocation) {
-  return !shelf && !maturity && !all && !view;
+export function isDocHome({ shelf, maturity, all, view, q }: DocLocation) {
+  return !shelf && (!maturity || !!q) && !all && !view;
 }
 
-export function findShelfDocs(docs: DocSummary[], term: string) {
+export function findShelfDocs(docs: DocSummary[], term: string, settledOnly = false) {
   const words = term.toLocaleLowerCase().split(/\s+/);
   return docs.filter(doc => {
+    if (settledOnly && doc.maturity !== 'settled') return false;
     const searchable = `${doc.title} ${doc.path} ${doc.excerpt}`.toLocaleLowerCase();
     return words.every(word => searchable.includes(word));
-  });
+  }).sort((a, b) => Number(b.maturity === 'settled') - Number(a.maturity === 'settled') || Number(!!a.replaced_by) - Number(!!b.replaced_by));
 }
 
 export const docPageSize = 50;

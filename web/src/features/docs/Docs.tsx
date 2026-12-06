@@ -40,6 +40,12 @@ function Reader({ doc, location, categories, accessIssue, onSaved }: DocControls
       </div>
       <DocControls doc={doc} categories={categories} accessIssue={accessIssue} onSaved={onSaved} />
     </header>
+    {doc.replaced_by && <aside className="doc-relation" aria-label="目前採用的文件">
+      <strong>這份文件已有新版</strong>
+      <a href={href('docs', { path: doc.replaced_by.path })}>{doc.replaced_by.title}<ArrowUpRight size={16} /></a>
+    </aside>}
+    {!!doc.replaces?.length && <aside className="doc-relation" aria-label="被取代的文件"><strong>這份文件取代了</strong>
+      {doc.replaces.map(old => <a key={old.path} href={href('docs', { path: old.path })}>{old.title}<ArrowUpRight size={16} /></a>)}</aside>}
     {/\S/.test(doc.markdown) ? <MarkdownPreview path={doc.path} text={doc.markdown} linkHref={documentHref} annotations={annotations} />
       : <Empty title="這份文件沒有內文">可從文件書架繼續瀏覽。</Empty>}
   </article>;
@@ -78,7 +84,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const readerPage = useRead('docPage', path && !q && readerScope ? [docPageQuery(readerScope, location)] : null);
   const searchIndex = useRead('docs', path && q ? [] : null);
   const searchableDocs = searchIndex.resource.state === 'ready' ? searchIndex.resource.data.docs : null;
-  const searchResults = useMemo(() => q && searchableDocs ? findShelfDocs(searchableDocs, q) : undefined, [q, searchableDocs]);
+  const searchResults = useMemo(() => q && searchableDocs ? findShelfDocs(searchableDocs, q, maturity === 'settled') : undefined, [q, searchableDocs, maturity]);
   const readingPage = readerPage.resource.state === 'ready' ? readerPage.resource.data : null;
   const readingList = q ? searchResults : readingPage?.docs;
   const readingTotal = q ? searchResults?.length ?? 0 : readingPage?.total ?? 0;

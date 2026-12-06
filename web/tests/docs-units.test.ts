@@ -60,7 +60,7 @@ test('movable unit cards offer an explicit destination, including an empty group
 });
 
 test('shelf metadata alone builds the directory, with descendants, unit groups and pending counts kept separate', () => {
-  const summary: DocShelves = { counts: { ...none, none: 7, settled: 1 }, recent: [],
+  const summary: DocShelves = { counts: { ...none, none: 7, settled: 1 }, recent: [], current: [],
     categories: [
       { id: 'methods', label: '方法', direct: { ...none, none: 1 }, latest: '訪談' },
       { id: 'methods/field', label: '田野', direct: { ...none, settled: 1 } },

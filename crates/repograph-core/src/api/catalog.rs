@@ -53,6 +53,8 @@ pub struct DocMeta {
     pub category_source: Option<CatalogSource>,
     pub maturity: Option<Maturity>,
     pub maturity_source: Option<CatalogSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<String>,
     pub note: String,
     pub suggestion: Option<Suggestion>,
     pub updated_at: String,
@@ -175,6 +177,7 @@ pub struct AssetMetaPatch {
 pub struct DocMetaPatch {
     pub category: Change<Option<String>>,
     pub maturity: Change<Option<Maturity>>,
+    pub replaced_by: Change<Option<String>>,
     pub note: Change<String>,
 }
 #[derive(Serialize)]

@@ -11,9 +11,14 @@ import { assetRuleCategory, classified, coverage } from './taxonomy';
 import { acceptsMockUnitMoves, mockUnitStatus, moveMockUnit } from './unitMoves';
 
 const docIndex = new Map(docs.map(doc => [doc.path, doc]));
+function docLink(path: string) {
+  const doc = docIndex.get(path);
+  return doc && nodes.has(path) ? { path, title: doc.title } : undefined;
+}
 function docFields(doc: DocSummary) {
   const entry = docEntries.get(doc.path);
-  return { ...classified('docs', doc.path, doc.category, entry), unit: doc.unit, maturity: entry?.maturity ?? null, maturity_source: entry?.maturity_source ?? null };
+  return { ...classified('docs', doc.path, doc.category, entry), unit: doc.unit, maturity: entry?.maturity ?? null,
+    maturity_source: entry?.maturity_source ?? null, replaced_by: entry?.replaced_by ? docLink(entry.replaced_by) : undefined };
 }
 const docSummary = (doc: DocSummary): DocSummary => ({ ...doc, ...docFields(doc) });
 const recentDocs = [...docs].sort((a, b) => b.mtime.localeCompare(a.mtime) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -25,10 +30,12 @@ function docShelves(): DocShelves {
   const categories: DocShelfCategory[] = docNodes.map(({ id, label }) => ({ id, label, direct: emptyCounts() }));
   const byId = new Map(categories.map(node => [node.id, node]));
   const summary: DocShelves = { counts: emptyCounts(), categories, recent: documents.slice(0, 5).map(({ title, path, mtime }) => ({ title, path, mtime })),
+    current: [],
     units: Object.create(null), uncategorized: emptyCounts(), suggestions: Object.create(null), removed: Object.create(null) };
   for (const doc of documents) {
     const key = doc.maturity ?? 'none';
     summary.counts[key]++;
+    if (key === 'settled' && !doc.replaced_by && summary.current.length < 3) summary.current.push({ path: doc.path, title: doc.title });
     if (doc.unit) (summary.units[doc.unit.id] ??= emptyCounts())[key]++;
     else if (doc.category === null) {
       summary.uncategorized[key]++;
@@ -90,6 +97,8 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
   docPage: async (query, signal) => {
     await waitForScan(signal);
     const matches = matchingDocs(query), offset = ((query.page ?? 1) - 1) * 50;
+    matches.sort((a, b) => Number(b.maturity === 'settled') - Number(a.maturity === 'settled')
+      || (a.maturity === 'settled' ? Number(!!a.replaced_by) - Number(!!b.replaced_by) : 0));
     return { total: matches.length, docs: matches.slice(offset, offset + 50), revision: revision() };
   },
   docSuggestionPaths: async (id, maturity) => {
@@ -100,7 +109,8 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
     await waitForScan(signal);
     const doc = docIndex.get(path) ?? missing(path);
     const { inbound, outbound: links } = pathRefs(path);
-    return { path, title: doc.title, revision: revision(), ...docFields(doc), markdown: textFile(path).content, headings: headings[path], links, inbound };
+    const replaces = Array.from(docEntries).flatMap(([old, meta]) => meta.replaced_by === path ? docLink(old) ?? [] : []);
+    return { path, title: doc.title, revision: revision(), ...docFields(doc), replaces, markdown: textFile(path).content, headings: headings[path], links, inbound };
   },
   units: async signal => {
     await waitForScan(signal);
@@ -119,7 +129,9 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
   unit: async (type, id, signal) => {
     await waitForScan(signal);
     const seed = unitSeeds.find(unit => unit.type === type && unit.id === id && nodes.has(unit.manifest)) ?? missing(id);
-    const detail: UnitDetail = { ...mockUnitStatus(summarize(seed)), manifest: seed.manifest, docs: [], media: [], other: [] };
+    const linked = new Set(pathRefs(seed.manifest).outbound.map(ref => ref.target));
+    const linked_docs = docs.filter(doc => linked.has(doc.path) && nodes.has(doc.path) && doc.unit?.id !== id).map(docSummary);
+    const detail: UnitDetail = { ...mockUnitStatus(summarize(seed)), manifest: seed.manifest, docs: [], linked_docs, media: [], other: [] };
     const ready = hygieneState() === 'ready';
     for (const { path } of seed.members) {
       const node = nodes.get(path);

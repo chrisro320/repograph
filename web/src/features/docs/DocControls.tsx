@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { CircleAlert, Lock } from 'lucide-react';
-import type { DocDetail, Taxonomy } from '@contract';
-import { api, RequestError } from '../../api';
+import { ArrowRightLeft, CircleAlert, Lock } from 'lucide-react';
+import type { DocDetail, DocSummary, Taxonomy } from '@contract';
+import { api, loadRead, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { Button, Loading } from '../../design/ui';
@@ -9,6 +9,7 @@ import { TreePicker } from '../../shared/TreePicker';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
+import { ReplacementPicker } from './ReplacementPicker';
 
 export interface DocControlsProps {
   doc: DocDetail;
@@ -21,6 +22,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
   const [saving, setSaving] = useState(false);
   const [awaiting, setAwaiting] = useState<DocDetail | null>(null);
   const [notice, setNotice] = useState('');
+  const [choices, setChoices] = useState<DocSummary[] | null>(null);
   const refreshing = awaiting === doc;
   const disabled = !!accessIssue || saving || refreshing;
   const taxonomy = categories.resource.state === 'ready' ? categories.resource.data : null;
@@ -44,6 +46,13 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
       }
     } finally { setSaving(false); }
   }
+  async function chooseReplacement() {
+    if (disabled) return;
+    setSaving(true); setNotice('');
+    try { setChoices((await loadRead('docs', [])).docs); }
+    catch (error) { setNotice(errorMessage(error)); }
+    finally { setSaving(false); }
+  }
   function resolveSuggestion(accept: boolean) {
     void write(async revision => {
       const { item } = accept ? await api.acceptSuggestions([doc.path], revision) : await api.dismissSuggestions([doc.path], revision);
@@ -65,6 +74,11 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
       const key = maturityKeys.find(item => item === event.target.value);
       if (key) void write(revision => api.patchDoc(doc.path, { maturity: key === 'none' ? null : key }, revision), '已更新文件成熟度。');
     }}>{maturityKeys.map(key => <option key={key} value={key}>{maturityLabels[key]}</option>)}</select></label>
+    <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}><ArrowRightLeft size={15} aria-hidden="true" />改以這份為準</Button>
+    {choices && <ReplacementPicker doc={doc} docs={choices} close={() => setChoices(null)} select={path => {
+      setChoices(null);
+      void write(revision => api.patchDoc(doc.path, { replaced_by: path }, revision), path ? '已連到新版文件。' : '已取消取代關係。');
+    }} />}
     {suggestion && <section className="doc-suggestion" aria-label="待確認建議"><div className="doc-suggestion-title"><b>待確認建議</b>
       {suggestion.needs_vision && <span>需看圖</span>}</div>
       {suggestion.category && <p>建議類別：<strong>{proposed ?? suggestion.category}</strong>{taxonomy && !proposed && <span className="doc-warning">（類別已移除）</span>}</p>}

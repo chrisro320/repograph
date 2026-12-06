@@ -1,12 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, ChevronDown, FileImage, FileText, FolderTree, GripVertical } from 'lucide-react';
-import type { UnitDetail, UnitType } from '@contract';
+import type { DocSummary, UnitDetail, UnitType } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { Empty, Loading, PageHeading, StatusDot, Tag } from '../../design/ui';
 import { href } from '../../routes';
-import { DocumentRows } from '../../shared/DocumentRows';
+import { DocumentRows, MaturityBadge } from '../../shared/DocumentRows';
 import { bytes, fullDate, kinds, number, shortDate } from '../../shared/format';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { ModelThumbnail } from '../../shared/ModelThumbnail';
@@ -159,14 +159,26 @@ function UnitBoard({ type }: { type: UnitType }) {
     <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={busy} onUndo={() => void change()} onDismiss={() => setNotice(null)} /></>;
 }
 
+function NewerDocument({ link }: { link: NonNullable<DocSummary['replaced_by']> }) {
+  return <a className="unit-newer-doc" href={href('docs', { path: link.path })}>改看新版：{link.title}<ArrowUpRight size={14} aria-hidden="true" /></a>;
+}
+
+function UnitDocuments({ docs }: { docs: DocSummary[] }) {
+  if (!docs.some(doc => doc.replaced_by)) return <DocumentRows docs={docs} />;
+  return <>{docs.map(doc => <div key={doc.path}><DocumentRows docs={[doc]} />
+    {doc.replaced_by && <NewerDocument link={doc.replaced_by} />}</div>)}</>;
+}
+
 function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
   const members = useRef<HTMLDivElement>(null);
   const group = type.groups.find(item => item.id === unit.group);
   const status = unit.status_label ?? group?.label;
-  const manifestView = unit.docs.some(doc => doc.path === unit.manifest) ? 'docs' : 'tree';
+  const manifest = unit.docs.find(doc => doc.path === unit.manifest);
+  const manifestView = manifest ? 'docs' : 'tree';
   const docs = unit.docs.filter(doc => doc.path !== unit.manifest);
   const other = unit.other.filter(file => file.path !== unit.manifest);
   const sections = [
+    { key: 'linked', label: '主文件引用', count: unit.linked_docs?.length ?? 0 },
     { key: 'docs', label: '其他文件', count: docs.length },
     { key: 'media', label: '素材', count: unit.media.length },
     { key: 'other', label: '其他檔案', count: other.length },
@@ -176,7 +188,8 @@ function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
       {group && group.label !== status && <span>{group.label}</span>}
       <span>{number.format(unit.files)} 個檔案 · {bytes(unit.bytes)}</span><time dateTime={unit.mtime}>更新 {fullDate.format(new Date(unit.mtime))}</time></div>
     <div className="unit-member-actions">
-      <a className="unit-manifest" href={href(manifestView, { path: unit.manifest })}><FileText size={18} aria-hidden="true" /><span><strong>{manifestView === 'docs' ? '閱讀單元主文件' : '開啟單元主檔案'}</strong><small>{unit.manifest.split('/').at(-1)}</small></span><ArrowUpRight size={16} aria-hidden="true" /></a>
+      <a className="unit-manifest" href={href(manifestView, { path: unit.manifest })}><FileText size={18} aria-hidden="true" /><span><strong>{manifest ? '閱讀單元主文件' : '開啟單元主檔案'}</strong><small>{unit.manifest.split('/').at(-1)}</small></span>{manifest && <MaturityBadge value={manifest.maturity} />}<ArrowUpRight size={16} aria-hidden="true" /></a>
+      {manifest?.replaced_by && <NewerDocument link={manifest.replaced_by} />}
       <a className="button quiet" href={href('tree', { path: unit.id })}><FolderTree size={16} aria-hidden="true" />在專案結構查看資料夾</a>
     </div>
     {sections.length > 0 && <nav className="unit-jumps unit-member-jumps" aria-label="瀏覽單元內容"><div>{sections.map(section =>
@@ -184,8 +197,10 @@ function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
         {section.label}<small>{number.format(section.count)}</small>
       </button>)}</div></nav>}
     <div className="unit-members" ref={members}>
+      {!!unit.linked_docs?.length && <section aria-label="主文件引用" data-unit-section="linked"><header className="unit-section-heading"><h2 tabIndex={-1}>主文件引用</h2><small>{number.format(unit.linked_docs.length)} 份</small></header>
+        <UnitDocuments docs={unit.linked_docs} /></section>}
       {docs.length > 0 && <section aria-label="其他文件" data-unit-section="docs"><header className="unit-section-heading"><h2 tabIndex={-1}>其他文件</h2><small>{number.format(docs.length)} 份</small></header>
-        <DocumentRows docs={docs} /></section>}
+        <UnitDocuments docs={docs} /></section>}
       {unit.media.length > 0 && <section aria-label="單元素材" data-unit-section="media"><header className="unit-section-heading"><h2 tabIndex={-1}>素材</h2><small>{number.format(unit.media.length)} 件</small></header>
         <ul className="unit-media">{unit.media.map(asset => <li key={asset.path}><a href={href('assets', { path: asset.path })} title={asset.path}>
           <div className="unit-thumbnail">{asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} />

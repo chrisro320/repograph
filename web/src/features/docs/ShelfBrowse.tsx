@@ -69,7 +69,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
     {counts && <div className="doc-filter-bar"><div className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
       <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
         onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1, maturity: maturity === key ? null : key }); }}>
-        {maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}</div>
+        {key === 'settled' ? '只看定案' : maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}</div>
       {selected?.unit && <a className="doc-unit-link" href={href('units', selected.unit)}>查看單元檔案<ArrowUpRight size={14} /></a>}
       <SavedViewControls repoRoot={meta.repo_root} target="docs" params={params} activeId={view}
         labels={{ shelf: key => shelfSection(sections, key)?.label }} onNotice={onNotice} /></div>}
@@ -81,7 +81,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
     {scope ? <section aria-label={directLabel}>
       <div className="doc-list-heading"><h2 className="doc-section-label">{directLabel}{data && <small>{data.total > docPageSize
         ? `第 ${number.format((current - 1) * docPageSize + 1)}–${number.format(Math.min(current * docPageSize, data.total))} 份／共 ${number.format(data.total)} 份`
-        : `${number.format(data.total)} 份`}</small>}</h2>
+        : `${number.format(data.total)} 份`}{!maturity && !!counts?.settled && ' · 定案優先'}</small>}</h2>
         {data && data.total > 0 && <div className="doc-list-tools">
           {scope.scope === 'suggested' && <AcceptGroup id={scope.id} data={data} location={location} disabled={accessIssue} onNotice={onNotice} />}
           <div className="atlas-switch" role="group" aria-label="文件版面">

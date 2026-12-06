@@ -275,6 +275,7 @@ struct ShelfCategory<'a> {
 pub struct DocShelves<'a> {
     counts: MaturityCounts,
     recent: Vec<RecentDoc<'a>>,
+    current: Vec<DocLink<'a>>,
     categories: Vec<ShelfCategory<'a>>,
     uncategorized: MaturityCounts,
     removed: BTreeMap<&'a str, MaturityCounts>,
@@ -321,7 +322,11 @@ impl Index {
             classification: self.classification(c, f, Scope::Docs, None),
             maturity: meta.and_then(|m| m.maturity),
             maturity_source: meta.and_then(|m| m.maturity_source),
+            replaced_by: meta.and_then(|m| self.doc_link(m.replaced_by.as_deref()?)),
         }
+    }
+    fn doc_link<'a>(&'a self, path: &'a str) -> Option<DocLink<'a>> {
+        Some(DocLink { path, title: self.docs.title(path)? })
     }
     pub(crate) fn doc_summary<'a>(
         &'a self,
@@ -368,6 +373,11 @@ impl Index {
             let doc = self.doc_classification(c, f);
             let entry = doc.classification;
             shelves.counts.count(doc.maturity);
+            if shelves.current.len() < 3 && doc.maturity == Some(Maturity::Settled) && doc.replaced_by.is_none()
+                && let Some(link) = self.doc_link(&f.path)
+            {
+                shelves.current.push(link);
+            }
             if shelves.recent.len() < 5 {
                 shelves.recent.push(RecentDoc {
                     path: &f.path, title: self.docs.title(&f.path).unwrap(), mtime: timestamp(f.mtime),
@@ -409,19 +419,28 @@ impl Index {
         maturity: Option<Option<Maturity>>, page: usize,
     ) -> DocPage<'a> {
         let offset = page.saturating_sub(1).saturating_mul(DOC_PAGE_SIZE);
-        if matches!(scope, DocScope::All) && maturity.is_none() {
-            let docs = self.docs.recent.iter().skip(offset).take(DOC_PAGE_SIZE)
-                .filter_map(|&i| self.doc_summary(c, &self.repo.files[i])).collect();
-            return DocPage { docs, total: self.docs.recent.len(), revision };
-        }
-        let mut result = DocPage { docs: Vec::new(), total: 0, revision };
-        for (f, doc) in self.matching_docs(c, scope, maturity) {
-            if result.total >= offset && result.docs.len() < DOC_PAGE_SIZE {
-                result.docs.push(self.summarize(f, self.docs.get(&f.path).unwrap(), doc));
+        let mut groups = [Vec::new(), Vec::new(), Vec::new()];
+        let mut total = 0;
+        let end = offset.saturating_add(DOC_PAGE_SIZE);
+        for &i in &self.docs.recent {
+            let f = &self.repo.files[i];
+            let meta = c.docs.get(f.path.as_ref());
+            let state = meta.and_then(|m| m.maturity);
+            if maturity.is_some_and(|m| m != state) || (!matches!(scope, DocScope::All)
+                && !scope.matches(self.classification(c, f, Scope::Docs, None))) {
+                continue;
             }
-            result.total += 1;
+            total += 1;
+            let rank = if state == Some(Maturity::Settled) {
+                usize::from(meta.and_then(|m| m.replaced_by.as_ref()).is_some())
+            } else { 2 };
+            if groups[rank].len() < end {
+                groups[rank].push(i);
+            }
         }
-        result
+        let docs = groups.into_iter().flatten().skip(offset).take(DOC_PAGE_SIZE)
+            .filter_map(|i| self.doc_summary(c, &self.repo.files[i])).collect();
+        DocPage { docs, total, revision }
     }
 
     pub fn doc_suggestion_paths<'a>(
@@ -444,6 +463,8 @@ impl Index {
             title: &d.title,
             classification: self.doc_classification(c, f),
             revision,
+            replaces: c.docs.iter().filter(|(_, m)| m.replaced_by.as_deref() == Some(path))
+                .filter_map(|(p, _)| self.doc_link(p)).collect(),
             markdown: &d.markdown,
             headings: &d.headings,
             links: r.outbound,
@@ -535,5 +556,15 @@ mod shelf_tests {
         assert_eq!(i.doc_suggestion_paths(&c, "notes", None), ["pending.md"]);
         assert_eq!(i.doc_page(&c, "r", DocScope::Suggested("notes"), None, 1).docs[0].path, "pending.md");
         assert!(i.doc_suggestion_paths(&c, "notes", Some(Some(Maturity::Settled))).is_empty());
+        c.docs.entry("note-51.md".into()).or_default().maturity = Some(Maturity::Settled);
+        let old = c.docs.entry("note-50.md".into()).or_default();
+        old.maturity = Some(Maturity::Settled);
+        old.replaced_by = Some("note-51.md".into());
+        let first = i.doc_page(&c, "r", DocScope::Category("notes"), None, 1);
+        assert_eq!((first.docs[0].path, first.docs[1].path), ("note-51.md", "note-50.md"));
+        let second = i.doc_page(&c, "r", DocScope::Category("notes"), None, 2);
+        assert_eq!((second.docs[0].path, second.docs[1].path), ("note-48.md", "note-49.md"));
+        let current = i.doc_shelves(&c).current;
+        assert_eq!(current.iter().map(|d| d.path).collect::<Vec<_>>(), ["note-51.md"]);
     }
 }

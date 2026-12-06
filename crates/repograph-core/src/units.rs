@@ -230,6 +230,7 @@ pub struct UnitDetail<'a> {
     common: Common<'a>,
     manifest: &'a str,
     docs: Vec<DocSummary<'a>>,
+    linked_docs: Vec<DocSummary<'a>>,
     media: Vec<AssetItem<'a>>,
     other: Vec<Other<'a>>,
 }
@@ -300,9 +301,22 @@ impl Index {
             common: u.common(),
             manifest: &u.manifest,
             docs: Vec::with_capacity(u.docs),
+            linked_docs: Vec::new(),
             media: Vec::with_capacity(u.media),
             other: Vec::new(),
         };
+        let mut seen = std::collections::HashSet::new();
+        for link in self.refs.outbound_file(&u.manifest) {
+            if let Some(path) = link.target.as_deref()
+                && let Some(f) = self.repo.file(path)
+                && f.kind == FileKind::Doc
+                && self.units.owner(f).is_none_or(|owner| owner.id != u.identity.unit.id)
+                && seen.insert(path)
+                && let Some(doc) = self.doc_summary(c, f)
+            {
+                d.linked_docs.push(doc);
+            }
+        }
         let owners = crate::sets::ownership(c);
         let mut views = std::collections::HashMap::new();
         for &i in &u.members {

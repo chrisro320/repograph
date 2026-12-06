@@ -5,6 +5,8 @@ import { useRead } from '../api/hooks';
 import { href } from '../routes';
 import { Dialog } from '../design/ui';
 import { indexCategories } from '../shared/taxonomy';
+import { findShelfDocs } from '../features/docs/groups';
+import { maturityLabels } from '../shared/documentMaturity';
 
 type Hit = { name: string; detail: string; to: string };
 type Group = { label: string; action: string; icon: LucideIcon; hits: Hit[] };
@@ -15,6 +17,7 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const [settledOnly, setSettledOnly] = useState(false);
   const [previous, setPrevious] = useState(noGroups);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -29,14 +32,15 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
 
   const searching = open && !!typed;
   const enabled = searching && typed === query;
-  const taxonomy = useRead('taxonomy', searching ? [] : null);
+  const taxonomy = useRead('taxonomy', searching && !settledOnly ? [] : null);
   const documents = useRead('docs', searching ? [] : null);
-  const assets = useRead('assets', enabled ? [{ q: query, include_noise: false, limit: 6 }] : null);
+  const assets = useRead('assets', enabled && !settledOnly ? [{ q: query, include_noise: false, limit: 6 }] : null);
   const tax = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const docs = documents.resource.state === 'ready' ? documents.resource.data.docs : null;
   const images = assets.resource.state === 'ready' ? assets.resource.data.items : null;
-  const pending = searching && (!enabled || [taxonomy, documents, assets].some(read => read.resource.state === 'loading'));
-  const failed = enabled ? [taxonomy, documents, assets].filter(read => read.resource.state === 'error') : [];
+  const sources = settledOnly ? [documents] : [taxonomy, documents, assets];
+  const pending = searching && (!enabled || sources.some(read => read.resource.state === 'loading'));
+  const failed = enabled ? sources.filter(read => read.resource.state === 'error') : [];
   const categories = useMemo(() => (['assets', 'docs'] as const).flatMap(scope =>
     Array.from(indexCategories(tax?.[scope] ?? []).values(), crumbs => {
       const node = crumbs[crumbs.length - 1];
@@ -49,12 +53,16 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
     if (!query) return noGroups;
     const needle = query.toLocaleLowerCase();
     const matchingCategories = categories.filter(category => category.trail.toLocaleLowerCase().includes(needle)).slice(0, 5);
-    const matchingDocs = docs?.filter(doc => `${doc.title} ${doc.path}`.toLocaleLowerCase().includes(needle)).slice(0, 5) ?? [];
+    const matchingDocs = docs ? findShelfDocs(docs, query, settledOnly) : [];
+    const hits = matchingDocs.slice(0, 5).map(doc => ({ name: doc.title,
+      detail: `${maturityLabels[doc.maturity ?? 'none']} · ${doc.replaced_by ? '已有新版 · ' : ''}${doc.path}`, to: href('docs', { path: doc.path }) }));
+    if (matchingDocs.length > hits.length) hits.push({ name: `查看全部 ${matchingDocs.length} 份文件`, detail: `搜尋「${query}」`,
+      to: href('docs', { q: query, maturity: settledOnly ? 'settled' : undefined }) });
     const path = query.replace(/^\.\//, '').replace(/\/$/, '');
     const directPath = path.includes('/') || /\.[^.\s]+$/.test(path);
     return [
+      { label: '文件', action: '開啟', icon: FileText, hits },
       { label: '分類', action: '打開分類', icon: Tags, hits: matchingCategories },
-      { label: '文件', action: '開始閱讀', icon: FileText, hits: matchingDocs.map(doc => ({ name: doc.title, detail: doc.path, to: href('docs', { path: doc.path }) })) },
       { label: '素材', action: '開啟審閱', icon: FileImage, hits: images?.map(asset => ({
         name: asset.name, detail: asset.path, to: href('assets', { path: asset.path, preview: 1 }),
       })) ?? [] },
@@ -62,8 +70,8 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
         ...(images?.length ? [{ name: '在畫廊查看全部素材', detail: `搜尋「${query}」`, to: href('assets', { q: query }) }] : []),
         ...(directPath ? [{ name: '在專案結構中開啟檔案位置', detail: path, to: href('tree', { path }) }] : []),
       ] },
-    ].filter(group => group.hits.length > 0);
-  }, [categories, docs, images, query]);
+    ].filter(group => group.hits.length > 0 && (!settledOnly || group.label === '文件'));
+  }, [categories, docs, images, query, settledOnly]);
   useLayoutEffect(() => {
     if (!enabled || pending) return;
     setPrevious(groups);
@@ -82,7 +90,7 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
     document.getElementById(resultId(index))?.scrollIntoView({ block: 'nearest' });
   }
   function close() {
-    setText(''); setQuery(''); setPrevious(noGroups); setActive(0); onClose();
+    setText(''); setQuery(''); setPrevious(noGroups); setActive(0); setSettledOnly(false); onClose();
   }
   let row = 0;
   return <Dialog title="搜尋專案" open={open} onClose={close}
@@ -109,7 +117,10 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
       <div className="project-search-summary" role="status">
         {!typed ? '不用離開現在的頁面，就能找到要看的東西。'
           : pending ? '正在搜尋…'
-          : count ? `找到 ${count} 個入口` : failed.length ? '暫時無法搜尋所有內容。' : `找不到「${typed}」。試試較短的名稱。`}
+          : count ? `找到 ${count} 個入口` : failed.length ? '暫時無法搜尋所有內容。' : settledOnly ? '找不到相符的定案文件。取消「只看定案」可查其他內容。' : `找不到「${typed}」。試試較短的名稱。`}
+        <label className="search-settled"><input type="checkbox" checked={settledOnly} onChange={event => {
+          setSettledOnly(event.target.checked); setActive(0); if (list.current) list.current.scrollTop = 0;
+        }} />只看定案</label>
         {!!failed.length && <button type="button" className="button quiet" onClick={() => failed.forEach(read => read.retry())}>重新搜尋</button>}
       </div>
       <div className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label="搜尋結果" inert={pending} aria-busy={pending}>

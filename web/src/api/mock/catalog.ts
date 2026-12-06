@@ -202,6 +202,16 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     const failure = authorize(match);
     if (failure) return failure;
     if (nodes.get(path)?.kind !== 'doc') return missing(path);
+    if (typeof patch.replaced_by === 'string') {
+      if (nodes.get(patch.replaced_by)?.kind !== 'doc') return missing(patch.replaced_by);
+      const seen = new Set([path]);
+      let next: string | undefined = patch.replaced_by;
+      while (next !== undefined) {
+        if (seen.has(next)) throw new RequestError(400, 'bad_request', '不能讓文件互相取代，請選另一份文件。');
+        seen.add(next);
+        next = docEntries.get(next)?.replaced_by;
+      }
+    }
     const current = docEntries.get(path);
     const item = patchDocMeta(current ?? docMeta(), patch);
     if (current && equal(current, item)) return { revision: revision(), item: visibleMeta(path, current) };

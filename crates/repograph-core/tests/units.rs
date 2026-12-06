@@ -35,7 +35,7 @@ status='frontmatter:status'
     for (p, content) in [
         (
             "work/one/index.md",
-            "---\ntitle: 'Outer: title'\nstatus: open\n---\n# Body",
+            "---\ntitle: 'Outer: title'\nstatus: open\n---\n# Body\n[Notes](nested/two/a.md) · [Read again](nested/two/a.md)",
         ),
         ("work/one/video.mp4", "film"),
         (
@@ -77,8 +77,17 @@ status='frontmatter:status'
     let bundles = &list["types"][1]["groups"][0]["units"];
     assert_eq!(bundles.as_array().unwrap().len(), 1);
     assert_eq!(bundles[0]["title"], "H1 title");
-    let c = CatalogFile::default();
+    let mut c = CatalogFile::default();
+    let cited = c.docs.entry("work/one/nested/two/a.md".into()).or_default();
+    cited.maturity = Some(repograph_core::api::Maturity::Settled);
+    cited.replaced_by = Some("extras/b/index.md".into());
     let h = HygieneView::default();
+    let outer = serde_json::to_value(i.unit_detail(&c, &h, "collection", "work/one").unwrap()).unwrap();
+    let links = outer["linked_docs"].as_array().unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0]["path"], "work/one/nested/two/a.md");
+    assert_eq!(links[0]["maturity"], "settled");
+    assert_eq!(links[0]["replaced_by"], json!({"path":"extras/b/index.md","title":"H1 title"}));
     let detail = serde_json::to_value(
         i.unit_detail(&c, &h, "collection", "work/one/nested/two")
             .unwrap(),

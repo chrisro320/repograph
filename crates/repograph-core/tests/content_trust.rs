@@ -37,6 +37,52 @@ fn setup() -> (tempfile::TempDir, CatalogStore) {
     (d, store)
 }
 
+#[test]
+fn doc_replacement_is_undoable_survives_edits_and_clears_if_either_file_disappears() {
+    for removed in ["old.md", "new.md"] {
+        let (dir, store) = setup();
+        let root = dir.path();
+        let store = store.with_history(std::sync::Arc::new(
+            repograph_core::catalog::UndoHistory::new(root, None).unwrap(),
+        ));
+        fs::write(root.join("old.md"), "# Earlier rules").unwrap();
+        fs::write(root.join("new.md"), "# Current rules").unwrap();
+        let first = scan(root);
+        let old = "old.md";
+        let patch = |path: &str, fields: Value| {
+            let input = serde_json::from_value(fields).unwrap();
+            store.patch(None, |c| c.patch_doc(&first.repo, path, &input).map(|e| e.map(|_| ())))
+        };
+        patch(old, json!({"maturity":"settled"})).unwrap();
+        patch(old, json!({"replaced_by":"new.md"})).unwrap();
+        assert!(patch("new.md", json!({"replaced_by":old})).is_err());
+        let (_, c) = store.read().unwrap();
+        assert_eq!(c.docs[old].replaced_by.as_deref(), Some("new.md"));
+        assert_eq!(first.doc_detail(&c, "", "new.md").unwrap().replaces[0].path, old);
+        assert_eq!(fs::read_to_string(root.join(old)).unwrap(), "# Earlier rules");
+        assert_eq!(fs::read_to_string(root.join("new.md")).unwrap(), "# Current rules");
+        store.undo(|_| Ok(())).unwrap();
+        assert!(store.read().unwrap().1.docs[old].replaced_by.is_none());
+        patch(old, json!({"replaced_by":"new.md"})).unwrap();
+        fs::write(root.join(old), "# Earlier rules\nA correction").unwrap();
+        fs::write(root.join("new.md"), "# Revised rules").unwrap();
+        let edited = scan(root);
+        store.reconcile(&edited, Some(&first.repo)).unwrap();
+        let (_, c) = store.read().unwrap();
+        let detail = edited.doc_detail(&c, "", old).unwrap();
+        assert_eq!(detail.classification.maturity, Some(Maturity::Settled));
+        assert_eq!(detail.classification.replaced_by.unwrap().title, "Revised rules");
+        fs::remove_file(root.join(removed)).unwrap();
+        let remaining = scan(root);
+        store.reconcile(&remaining, Some(&edited.repo)).unwrap();
+        let (_, c) = store.read().unwrap();
+        assert!(c.docs[old].replaced_by.is_none());
+        if removed == old {
+            assert!(remaining.doc_detail(&c, "", "new.md").unwrap().replaces.is_empty());
+        }
+    }
+}
+
 fn claim_docs(i: &Index, c: &CatalogFile) -> Value {
     serde_json::to_value(classify::pending(i, c, Scope::Docs, &[], 0, 40).unwrap()).unwrap()
 }
