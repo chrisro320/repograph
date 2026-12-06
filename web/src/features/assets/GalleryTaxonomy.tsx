@@ -163,11 +163,18 @@ export function GalleryCategoryRail({
   const railRef = useRef<HTMLElement>(null);
   const dismissMoveCategory = useCallback(() => setMoveCategory(null), []);
 
+  const expandedFor = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     const path = categories.get(value ?? '');
-    if (!path?.length) return;
+    if (!path?.length || expandedFor.current === value) return;
+    expandedFor.current = value;
     setExpanded(previous => path.every(crumb => previous.has(crumb.id)) ? previous : new Set([...previous, ...path.map(crumb => crumb.id)]));
   }, [value, categories]);
+  const toggleRow = (id: string) => setExpanded(previous => {
+    const next = new Set(previous);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   useEffect(() => { try { sessionStorage.setItem(expansionKey, JSON.stringify([...expanded])); } catch {} }, [expanded]);
   useEffect(() => { if (!editable) { setEditor(null); setMoveCategory(null); setContextMenu(null); } }, [editable]);
   useEffect(() => () => clearExpandTimer(), []);
@@ -321,12 +328,13 @@ export function GalleryCategoryRail({
               </span>
             )}
             {row.expandable && <button type="button" className="category-rail-chevron" aria-label={`${row.expanded ? '收合' : '展開'} ${row.label}`} aria-expanded={row.expanded}
-              onClick={() => setExpanded(previous => {
-                const next = new Set(previous);
-                if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
-                return next;
-              })}><ChevronRight size={14} aria-hidden="true" className="disclosure" data-open={row.expanded || undefined} /></button>}
+              onClick={() => toggleRow(row.id)}><ChevronRight size={14} aria-hidden="true" className="disclosure" data-open={row.expanded || undefined} /></button>}
             <a className="category-rail-name" data-row-primary draggable={false} href={categoryUrl(params, row.id)}
+              onClick={event => {
+                if (!row.expandable || event.currentTarget.hash !== window.location.hash || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                toggleRow(row.id);
+              }}
               onKeyDown={editable && !editingHere ? event => handleNodeContextKey(event, node, row.depth) : undefined}
               aria-current={value === row.id ? 'true' : undefined} title={node.note ? `${row.label} — ${node.note}` : row.label}>
               <span className="category-rail-label">

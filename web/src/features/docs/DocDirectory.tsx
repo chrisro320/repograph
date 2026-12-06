@@ -18,7 +18,12 @@ function Branch({ group, parent, maturity, shelf }: Scope & { group: DocSection;
   return <li><div className="doc-directory-row select-row">
     {group.children.length > 0 && <button type="button" aria-expanded={expanded} aria-label={`${expanded ? '收合' : '展開'}${group.label}`} onClick={() => setExpanded(open => !open)}>
       <ChevronRight size={14} className="disclosure" data-open={expanded || undefined} /></button>}
-    <a data-row-primary href={href('docs', { maturity, shelf: key })} aria-current={selected ? 'location' : undefined} title={group.label}>
+    <a data-row-primary href={href('docs', { maturity, shelf: key })} aria-current={selected ? 'location' : undefined} title={group.label}
+      onClick={event => {
+        if (!group.children.length || event.currentTarget.hash !== window.location.hash || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        setExpanded(open => !open);
+      }}>
       <span>{group.label}</span><small>{number.format(shelfCount(group.counts, maturity))}</small></a>
   </div>{expanded && group.children.length > 0 && <ul>{group.children.map(child => <Branch key={child.id} group={child} parent={key} maturity={maturity} shelf={shelf} />)}</ul>}</li>;
 }

@@ -113,7 +113,7 @@ test('static, type-query, re-export, literal dynamic and CommonJS edges resolve 
 test('external packages (including scoped packages, deep assets and CSS) remain legal; unknown aliases fail closed', async () => {
   await allow('design/ui.tsx', `import 'react'; import 'react-dom/client'; import type { ESLint } from 'eslint'; import '@tanstack/query-core'`,
     `import 'three/addons/libs/basis/basis_transcoder.wasm?url'`);
-  await allow('design/fonts.css', `@import '@fontsource/inter/latin-400.css';`);
+  await allow('design/fonts.css', `@import '@fontsource-variable/inter/opsz.css';`);
   await deny(feature, boundary, /Unresolved import/, `import '@unknown/b'`, `import 'new-alias/b'`);
 });
 
@@ -122,7 +122,7 @@ test('Vite globs expand braces, wildcards, alias and root paths before checking 
     `import.meta.glob(['/src/features/{a,b}/*.ts', '!@v/features/b/**'])`,
     `import.meta.glob(['../*/*.css', '!../b/*.css'])`, `import.meta.glob('./card.*', { base: '/src/features/a' })`);
   await allow(feature, `import.meta.glob(['./*.ts', '!../../../node_modules/**', '!../../../../contract/**'])`,
-    `import.meta.glob('@fontsource/inter/latin-400.css')`);
+    `import.meta.glob('@fontsource-variable/inter/opsz.css')`);
   await deny(feature, boundary, /features\/a → features\/b\/card/, `import.meta.glob('@v/features/{a,b}/*.ts')`,
     `import.meta.glob('../?/*.css')`, `import.meta.glob(['../**/*.ts', '!../b/*.css'])`,
     "import.meta.glob(`screen/b/*.ts`)", `import.meta.glob('./*.ts', { base: '../b' })`);

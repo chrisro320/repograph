@@ -1,11 +1,16 @@
-@import '@fontsource/inter/latin-400.css';
-@import '@fontsource/inter/latin-500.css';
-@import '@fontsource/inter/latin-600.css';
-@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource-variable/inter/opsz.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
 @font-face {
   font-family: 'Instrument Serif';
   src: url('./fonts/InstrumentSerif-Regular.ttf') format('truetype');
   font-style: normal;
-  font-weight: 400;
+  font-weight: 400 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  src: local('Noto Serif TC Bold'), local('NotoSerifTC-Bold'), local('Noto Serif CJK TC Bold'), local('NotoSerifCJKtc-Bold');
+  font-style: normal;
+  font-weight: 600 900;
   font-display: swap;
 }
