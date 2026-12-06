@@ -125,3 +125,10 @@
   padding: 0; border: 0; background: transparent; text-align: start; color: var(--accent);
   text-decoration: underline; text-underline-offset: .18em;
 }
+.review-comparison { display: grid; gap: var(--space-2); margin: 0; }
+.review-comparison > div { display: grid; grid-template-columns: minmax(4em, max-content) minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
+.review-comparison dt { color: var(--muted); font-size: var(--xs); }
+.review-comparison dd { margin: 0; overflow-wrap: anywhere; }
+.review-comparison > div:last-child dd { font-weight: 650; color: var(--accent); }
+.review-queue-actions { margin-block-start: var(--space-2); }
+.asset-review .review-value { scrollbar-gutter: stable; }

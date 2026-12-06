@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { DragEventHandler, KeyboardEventHandler, MouseEventHandler } from 'react';
-import { AudioLines, Box, Check, Eye, FilePlus2, Lock } from 'lucide-react';
+import { AudioLines, Box, Check, Eye, FilePlus2, FolderInput, Lock, MoreHorizontal } from 'lucide-react';
 import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@contract';
 import { Stamp, StatusDot } from '../../design/ui';
 import { changedContentLabel } from '../../shared/format';
@@ -16,8 +16,9 @@ interface Choice { picked: boolean; disabled: boolean; toggle: (range: boolean) 
 export interface PlateDrag { onStart: DragEventHandler<HTMLElement>; onEnd: () => void; dragging?: boolean }
 const tones = { approved: 'good', in_review: 'warm', rejected: 'alert', unreviewed: 'empty', archived: 'neutral', planned: 'warm', draft: 'neutral' } as const;
 
-export function AssetPlate({ asset, stamp, navigation, previewHref, choice, reviewFields, drag, onContextMenu, onContextKeyDown }: {
+export function AssetPlate({ asset, stamp, navigation, previewHref, choice, reviewFields, drag, move, menu, onContextMenu, onContextKeyDown }: {
   asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; previewHref: string; choice: Choice | null; reviewFields: ReviewField[]; drag?: PlateDrag;
+  move?: (trigger: HTMLElement) => void; menu: (trigger: HTMLElement) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   const id = useId();
@@ -52,8 +53,20 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
         draggable={!!drag} onDragStart={drag?.onStart} onDragEnd={drag?.onEnd} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
         aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
     {!choice && <div className="plate-actions"><a href={previewHref} onClick={navigation.rememberOrigin}
-      title="快看" aria-label={`快看 ${asset.name}`}><Eye size={15} />快看</a></div>}
+      title="快看" aria-label={`快看 ${asset.name}`}><Eye size={15} /></a>
+      <PlateCommands name={asset.name} move={move} menu={menu} /></div>}
   </StackPlate>;
+}
+
+export function PlateCommands({ name, move, menu, moveLabel = '移到類別' }: {
+  name: string; move?: (trigger: HTMLElement) => void; menu: (trigger: HTMLElement) => void; moveLabel?: string;
+}) {
+  return <>
+    {move && <button type="button" title={`${moveLabel}（M）`} aria-label={`${moveLabel}：${name}`} aria-keyshortcuts="M"
+      onClick={event => move(event.currentTarget)}><FolderInput size={15} aria-hidden="true" /></button>}
+    <button type="button" title="更多操作" aria-label={`更多操作：${name}`} aria-haspopup="menu"
+      onClick={event => menu(event.currentTarget)}><MoreHorizontal size={15} aria-hidden="true" /></button>
+  </>;
 }
 
 export function PlannedPlate({ plan, navigation, selecting }: { plan: PlannedItem; navigation: Navigation; selecting: boolean }) {

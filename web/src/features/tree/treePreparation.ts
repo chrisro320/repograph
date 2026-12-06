@@ -21,12 +21,13 @@ export async function prepareTree(params: URLSearchParams, repoRoot: string, sig
   const saved = readOpenFolders(repoRoot);
   const open = target ? folderTrail(node?.type === 'dir' ? target : parent) : saved ?? firstOpenFolders(root.children, overview, includeNoise);
   if (target && saved) for (const folder of saved) open.add(folder);
+  const visibility = { ...route, noiseFolder: path && node?.type === 'dir' && node.noise ? target : undefined };
 
   async function prepareBranches(nodes: TreeNode[], unzoned?: boolean) {
     if (signal.aborted) return;
     const pending = [];
     for (const child of nodes) {
-      if (!child.has_children || !open.has(child.path) || !visibleTreeNode(child, route, unzoned)) continue;
+      if (!child.has_children || !open.has(child.path) || !visibleTreeNode(child, visibility, unzoned)) continue;
       const branch = child.path === parent ? listing : loadRead('tree', [child.path, true]);
       pending.push(branch.then(data => prepareBranches(data.children)));
     }

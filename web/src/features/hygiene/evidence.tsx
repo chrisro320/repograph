@@ -21,7 +21,7 @@ function breakable(text: string) {
 
 export function PathHeading({ path, label }: { path: string; label: string }) {
   const i = path.lastIndexOf('/'), name = path.slice(i + 1);
-  return <><PanelHeading kicker={`檢視筆記 / ${label}`}><code>{name ? breakable(name) : '專案根目錄'}</code></PanelHeading>
+  return <><PanelHeading kicker={label}><code>{name ? breakable(name) : '專案根目錄'}</code></PanelHeading>
     {i >= 0 ? <code className="radar-full-path">{breakable(path)}</code> : <span className="radar-full-path">專案根目錄</span>}</>;
 }
 
@@ -30,8 +30,8 @@ export function Facts({ entries }: { entries: [string, ReactNode][] }) {
 }
 
 export function PathLinks({ path, noise = false, asset = false }: { path: string; noise?: boolean; asset?: boolean }) {
-  return <div className="radar-links"><ArrowLink to={href('tree', { path, noise: noise ? 1 : null })}>在專案結構檢視</ArrowLink>
-    {asset && <ArrowLink to={href('assets', { path })}>在資產畫廊檢視</ArrowLink>}</div>;
+  return <div className="radar-links"><ArrowLink to={href('tree', { path, noise: noise ? 1 : null })}>開啟專案中的位置</ArrowLink>
+    {asset && <ArrowLink to={href('assets', { path, preview: 1 })}>開啟素材審閱</ArrowLink>}</div>;
 }
 
 export function NoiseToggle({ route, count, unit }: { route: RadarRoute; count: number; unit: string }) {

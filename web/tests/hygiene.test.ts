@@ -82,7 +82,7 @@ test('groups by source before paging; raw targets and same-line positions are no
   const html = render(Broken, { ...empty('running'), broken: refs }, radarHref(route('#/hygiene?section=broken&detailPage=2'), { detailPage: 2 }));
   assert.equal((html.match(/data-radar-row=/g) ?? []).length, 1);
   assert.match(html, /href="#\/tree\?path=%E5%90%8C%E4%B8%80%E4%BB%BD\+%26\+note.md&amp;line=10"/);
-  assert.match(html, /同一份 &amp; note.md:10/);
+  assert.match(html, /打開第 10 行/);
   assert.match(html, /\.\.\/assets\/target#8/);
   assert.doesNotMatch(html, /\.\.\/assets\/target#0/);
 });
@@ -162,7 +162,7 @@ test('large orphan and naming lists stay bounded with full paths, measures and r
   assert.match(html, /未分析：py 12（副檔名未設定）、json 1（超過 2 MiB）/);
   assert.match(html, /僅被資料夾或過程檔提到/);
   assert.match(html, /含過程檔與第三方（1 件）/);
-  assert.match(html, /href="#\/assets\?path=art%2Funused-8.png"/);
+  assert.match(html, /href="#\/assets\?path=art%2Funused-8.png&amp;preview=1"/);
   assert.match(html, /href="#\/tree\?path=art%2Funused-8.png"/);
   const end = render(Naming, report, '#/hygiene?section=naming&selected=art%2Funused-16.png');
   assert.equal((end.match(/data-radar-row=/g) ?? []).length, 1);

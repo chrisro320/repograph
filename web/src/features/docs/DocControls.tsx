@@ -7,29 +7,20 @@ import type { Resource } from '../../api/hooks';
 import { Button, Loading } from '../../design/ui';
 import { TreePicker } from '../../shared/TreePicker';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
-import type { MaturityKey } from '../../shared/documentMaturity';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
-
-function MaturityChoices({ label, selected, disabled, onSelect }: {
-  label: string; selected: MaturityKey; disabled: boolean; onSelect: (value: MaturityKey) => void;
-}) {
-  return <div role="group" aria-label={label} className="doc-maturity-options">{maturityKeys.map(key =>
-    <button type="button" key={key} data-maturity={key} aria-pressed={selected === key} disabled={disabled} onClick={() => onSelect(key)}>
-      <i aria-hidden="true" />{maturityLabels[key]}
-    </button>)}</div>;
-}
 
 export interface DocControlsProps {
   doc: DocDetail;
   categories: { resource: Resource<Taxonomy>; retry: () => void };
   accessIssue: string | null;
+  onSaved: (text: string) => void;
 }
 
-export function DocControls({ doc, categories, accessIssue }: DocControlsProps) {
+export function DocControls({ doc, categories, accessIssue, onSaved }: DocControlsProps) {
   const [saving, setSaving] = useState(false);
   const [awaiting, setAwaiting] = useState<DocDetail | null>(null);
-  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [notice, setNotice] = useState('');
   const refreshing = awaiting === doc;
   const disabled = !!accessIssue || saving || refreshing;
   const taxonomy = categories.resource.state === 'ready' ? categories.resource.data : null;
@@ -42,14 +33,14 @@ export function DocControls({ doc, categories, accessIssue }: DocControlsProps) 
   }, [taxonomy, proposedId]);
   async function write(action: (revision: string) => Promise<unknown>, confirmation: string) {
     if (disabled) return;
-    setSaving(true); setAwaiting(doc); setNotice(null);
-    try { await action(doc.revision); setNotice({ text: confirmation, error: false }); }
+    setSaving(true); setAwaiting(doc); setNotice('');
+    try { await action(doc.revision); onSaved(confirmation); }
     catch (error) {
       if (error instanceof RequestError && error.status === 409) {
-        setNotice({ text: '圖錄已變更，請核對重新讀取的文件與建議，再決定是否操作。', error: true });
+        setNotice('文件資料已變更，請查看更新後的類別與建議再試一次。');
       } else {
         setAwaiting(null);
-        setNotice({ text: errorMessage(error), error: true });
+        setNotice(errorMessage(error));
       }
     } finally { setSaving(false); }
   }
@@ -63,15 +54,17 @@ export function DocControls({ doc, categories, accessIssue }: DocControlsProps) 
   return <div className="doc-classification" aria-busy={saving || refreshing}>
     <div className="doc-field"><span className="doc-field-label">類別</span><div>
       {taxonomy ? <TreePicker label="文件類別" nodes={taxonomy.docs} value={doc.category} maxLeaf={taxonomy.max_leaf} disabled={disabled}
-        onChange={category => void write(revision => api.patchDoc(doc.path, { category }, revision), '已更新文件類別。')} />
+        placeholder="選擇類別" clearLabel="未分類"
+        onChange={category => {
+          if (category !== doc.category) void write(revision => api.patchDoc(doc.path, { category }, revision), '已更新文件類別。');
+        }} />
         : categories.resource.state === 'error' ? <Failure error={categories.resource.error} retry={categories.retry} /> : <Loading>讀取文件類別…</Loading>}
-      {doc.category_unknown ? <p className="doc-warning"><CircleAlert size={14} aria-hidden="true" />類別已移除：<code>{doc.category}</code></p>
-        : doc.category_source === 'rule' && <small className="doc-source">依專案規則歸類</small>}
+      {doc.category_unknown && <p className="doc-warning"><CircleAlert size={14} aria-hidden="true" />原類別已移除，請選擇新的類別。</p>}
     </div></div>
-    <div className="doc-field"><span className="doc-field-label">成熟度</span><MaturityChoices label="設定文件成熟度" selected={doc.maturity ?? 'none'} disabled={disabled} onSelect={key => {
-      const maturity = key === 'none' ? null : key;
-      if (doc.maturity !== maturity || (maturity && doc.maturity_source !== 'human')) void write(revision => api.patchDoc(doc.path, { maturity }, revision), '已更新文件成熟度。');
-    }} /></div>
+    <label className="doc-field"><span className="doc-field-label">成熟度</span><select value={doc.maturity ?? 'none'} disabled={disabled} onChange={event => {
+      const key = maturityKeys.find(item => item === event.target.value);
+      if (key) void write(revision => api.patchDoc(doc.path, { maturity: key === 'none' ? null : key }, revision), '已更新文件成熟度。');
+    }}>{maturityKeys.map(key => <option key={key} value={key}>{maturityLabels[key]}</option>)}</select></label>
     {suggestion && <section className="doc-suggestion" aria-label="待確認建議"><div className="doc-suggestion-title"><b>待確認建議</b>
       {suggestion.needs_vision && <span>需看圖</span>}</div>
       {suggestion.category && <p>建議類別：<strong>{proposed ?? suggestion.category}</strong>{taxonomy && !proposed && <span className="doc-warning">（類別已移除）</span>}</p>}
@@ -81,6 +74,6 @@ export function DocControls({ doc, categories, accessIssue }: DocControlsProps) 
         <div><Button className="primary" disabled={disabled} onClick={() => resolveSuggestion(true)}>接受</Button><Button disabled={disabled} onClick={() => resolveSuggestion(false)}>忽略</Button></div></div>
     </section>}
     {accessIssue && <small className="doc-source"><Lock size={12} aria-hidden="true" />{accessIssue}，僅能檢視分類。</small>}
-    {notice && <p className={notice.error ? 'doc-warning' : 'doc-saved'} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+    {notice && <p className="doc-warning" role="alert">{notice}</p>}
   </div>;
 }

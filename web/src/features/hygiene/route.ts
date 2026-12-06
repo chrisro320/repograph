@@ -1,7 +1,7 @@
 import { href } from '../../routes';
 
 export const sections = {
-  hotspots: '體積熱區', duplicates: '重複檔案', orphans: '孤立素材', broken: '斷鏈引用', formats: '格式不符', naming: '命名違規',
+  hotspots: '大型資料夾', duplicates: '重複檔案', orphans: '未找到引用', broken: '失效連結', formats: '格式不符', naming: '命名問題',
 } as const;
 export type Section = keyof typeof sections;
 export type OrphanFilter = 'silent' | 'indirect';

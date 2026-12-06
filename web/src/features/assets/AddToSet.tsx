@@ -13,9 +13,9 @@ export function AddToSet({ count, writable, onClose, onAdd }: {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const busy = useRef(false);
-  const q = search.trim();
-  const { resource, retry } = useRead('sets', [q ? { q } : {}]);
-  const items = resource.state === 'ready' ? resource.data.items : null;
+  const q = search.trim().toLocaleLowerCase();
+  const { resource, retry } = useRead('sets', [{}]);
+  const items = resource.state === 'ready' ? (q ? resource.data.items.filter(set => set.title.toLocaleLowerCase().includes(q)) : resource.data.items) : null;
   const target = items?.find(set => set.id === selected);
   const close = () => { if (!busy.current) onClose(); };
 
@@ -30,8 +30,8 @@ export function AddToSet({ count, writable, onClose, onAdd }: {
   }
 
   return <Dialog title="加入素材組…" open onClose={close}>
-    <div className="set-picker">
-      <p>將 {number.format(count)} 件素材加入選取的組。已屬於其他組的素材會移入這一組，不會搬動原始檔案。</p>
+    <form className="set-picker" onSubmit={event => { event.preventDefault(); void add(); }}>
+      <p>選擇要接收 {number.format(count)} 件素材的組。原始檔案不會搬動。</p>
       <label className="gallery-field">搜尋組名<input type="search" placeholder="輸入組名" value={search} disabled={working}
         onChange={event => { setSearch(event.target.value); setSelected(null); setError(''); }} /></label>
       {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !items ? <Loading>搜尋素材組…</Loading> : !items.length
@@ -44,7 +44,8 @@ export function AddToSet({ count, writable, onClose, onAdd }: {
         </fieldset>}
       {error && <p className="review-warning" role="alert">{error}</p>}
       <div className="plan-actions"><Button disabled={working} onClick={close}>取消</Button>
-        <Button className="primary" disabled={!writable || working || !target || !count} onClick={() => void add()}>{working ? '加入中…' : '加入素材組'}</Button></div>
-    </div>
+        <Button type="submit" className="primary" disabled={!writable || working || !target || !count}>
+          {working ? '加入中…' : target ? `加入「${target.title}」` : '加入素材組'}</Button></div>
+    </form>
   </Dialog>;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fileUrl } from '../../api';
+import { fileUrl, thumbUrl } from '../../api';
 import { useMeta } from '../../api/hooks';
 import { modelThumbnailKey, subscribeModelThumbnail } from '../../shared/modelThumbnailCache';
 import type { Snapshot } from './catalog';
@@ -7,6 +7,7 @@ import type { Snapshot } from './catalog';
 interface DecodedOriginal {
   src: string;
   image: HTMLImageElement | null;
+  fullSize: boolean;
 }
 
 interface PreviewFrame {
@@ -29,22 +30,26 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
   const modelPath = asset?.kind === 'model' && asset.ext === 'glb' ? asset.path : null;
   const source = asset?.kind === 'image' ? fileUrl(asset.path, asset.mtime)
     : modelPath && meta && asset ? modelThumbnailKey(meta.repo_root, modelPath, asset.mtime, asset.size) : null;
+  const thumbnail = asset?.kind === 'image' ? thumbUrl(asset.path, 1024, asset.mtime) : null;
   useEffect(() => {
     if (!source || source === decoded?.src) return;
     const image = new Image();
     let pending = true;
-    const finish = (image: HTMLImageElement | null) => {
+    const finish = (image: HTMLImageElement | null, fullSize = false) => {
       if (!pending) return;
       pending = false;
-      setDecoded({ src: source, image });
+      setDecoded({ src: source, image, fullSize });
     };
-    const decode = (url: string | null) => {
-      if (!url) { finish(null); return; }
+    const decode = (url: string | null, fullSize = false) => {
+      if (!url || !pending) { finish(null); return; }
       image.src = url;
-      void image.decode().then(() => finish(image), () => finish(null));
+      void image.decode().then(() => finish(image, fullSize), () => {
+        if (fullSize && thumbnail && thumbnail !== url) decode(thumbnail);
+        else finish(null);
+      });
     };
     const release = modelPath ? subscribeModelThumbnail(source, modelPath, decode) : undefined;
-    if (!modelPath) decode(source);
+    if (!modelPath) decode(source, true);
     return () => {
       release?.();
       if (pending) {
@@ -52,7 +57,7 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
         image.removeAttribute('src');
       }
     };
-  }, [source, modelPath, decoded?.src]);
+  }, [source, thumbnail, modelPath, decoded?.src]);
   const frame = expanded ? selectPreviewFrame(previous, snapshot, source, decoded) : null;
   if (frame !== previous) setPrevious(frame);
   if (!expanded && decoded) setDecoded(null);

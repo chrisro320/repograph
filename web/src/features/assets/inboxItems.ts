@@ -41,7 +41,7 @@ export function inboxItemAddress(params: URLSearchParams) {
   return { set, path, expanded: !!path && params.get('preview') === '1', inSet: !!set && !!path };
 }
 
-export const decisions = { set: ['整套核准', '解散提案'], suggestion: ['接受建議', '忽略'], review: ['通過', '退回'] };
+export const decisions = { set: ['整套核准', '解散提案'], suggestion: ['接受建議', '忽略'], review: ['通過', '退修'] };
 const skipped = { no_suggestion: '已沒有這筆建議', unknown_category: '建議的類別已不存在', not_found: '找不到檔案' };
 
 export function proposal(s: Suggestion, categories: CategoryIndex) {

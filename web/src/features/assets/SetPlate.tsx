@@ -6,9 +6,11 @@ import { StatusDot } from '../../design/ui';
 import { number } from '../../shared/format';
 import { SetThumb } from '../../shared/SetThumb';
 import { StackPlate } from './StackDrag';
+import { PlateCommands } from './GalleryPlates';
 
-export function SetMemberCard({ item, caption, href, picked, selecting, disabled, toggle, preview }: {
+export function SetMemberCard({ item, caption, href, picked, selecting, disabled, toggle, preview, onFollow }: {
   item: AssetItem; caption: string; href: string; picked: boolean; selecting: boolean; disabled: boolean; toggle: (range: boolean) => void; preview: () => void;
+  onFollow: MouseEventHandler<HTMLAnchorElement>;
 }) {
   const inBasket = item.cleanup === 'to_clean';
   const name = inBasket ? `${item.name}，已在清理籃` : item.name;
@@ -16,7 +18,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
     <a href={selecting ? undefined : href} role={selecting ? 'button' : undefined} tabIndex={selecting ? 0 : undefined}
       aria-pressed={selecting ? picked : undefined} aria-disabled={selecting && disabled || undefined} title={item.name}
       aria-label={`${selecting ? '選取' : '審閱'} ${name}`}
-      onClick={selecting ? event => { if (!disabled) toggle(event.shiftKey); } : undefined}
+      onClick={selecting ? event => { if (!disabled) toggle(event.shiftKey); } : onFollow}
       onKeyDown={event => {
         if (event.key !== ' ' && (!selecting || event.key !== 'Enter')) return;
         event.preventDefault();
@@ -40,6 +42,7 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
 interface PlateProps {
   set: SetRef; cover: AssetItem; href: string; previewHref: string; approve?: () => void; current: boolean; rememberOrigin: MouseEventHandler<HTMLAnchorElement>;
   drag?: { onStart: DragEventHandler<HTMLElement>; onEnd: () => void; dragging?: boolean };
+  move?: (trigger: HTMLElement) => void; menu: (trigger: HTMLElement) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }
 
@@ -56,7 +59,7 @@ function ResolvedSetPlate(props: PlateProps) {
     count={items?.length ?? (set.previews.length < 3 ? 1 + set.previews.length : null)} />;
 }
 
-function SetPlateFace({ set, cover, href, previewHref, approve, current, rememberOrigin, drag, onContextMenu, onContextKeyDown, previews, count }:
+function SetPlateFace({ set, cover, href, previewHref, approve, current, rememberOrigin, drag, move, menu, onContextMenu, onContextKeyDown, previews, count }:
   PlateProps & { previews: (AssetItem | undefined)[]; count: number | null }) {
   const proposed = set.state === 'proposed';
   const statusLabel = proposed ? '待核准素材組' : '已核准素材組';
@@ -73,8 +76,9 @@ function SetPlateFace({ set, cover, href, previewHref, approve, current, remembe
         <small className="set-plate-count">{proposed ? statusLabel : '素材組'} · {countText}</small>
         <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
-    <div className="plate-actions"><a href={previewHref} onClick={rememberOrigin} aria-label={`快看 ${set.title}`}><Eye size={15} />快看</a>
-      <button type="button" disabled={!proposed || !approve} onClick={approve} aria-label={`${proposed ? '整套核准' : '已核准'} ${set.title}`}>
-        <Check size={15} />{proposed ? '整套核准' : '已核准'}</button></div>
+    <div className="plate-actions"><a href={previewHref} onClick={rememberOrigin} title="快看" aria-label={`快看 ${set.title}`}><Eye size={15} /></a>
+      <PlateCommands name={set.title} move={move} menu={menu} moveLabel={proposed ? '改類別並核准' : undefined} />
+      {proposed && <button type="button" disabled={!approve} onClick={approve} aria-label={`整套核准 ${set.title}`}>
+        <Check size={15} />核准</button>}</div>
   </StackPlate>;
 }

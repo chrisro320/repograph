@@ -15,7 +15,7 @@ import type { RadarRoute } from './route';
 export function Hotspots(props: SectionProps) {
   const { report: { hotspots }, zones } = props;
   const ranked = useMemo(() => [...hotspots].sort((a, b) => b.bytes - a.bytes), [hotspots]);
-  return <RadarSection {...props} items={ranked} identify={item => item.path} title="目錄體積排行" count={`${number.format(ranked.length)} 個目錄`}
+  return <RadarSection {...props} items={ranked} identify={item => item.path} title="哪些資料夾占空間" count={`${number.format(ranked.length)} 個資料夾`}
     columns={['目錄路徑', '檔案數', '相對體積']} empty="沒有體積熱區"
     row={item => <><PathLabel path={item.path} /><span className="radar-meta">{number.format(item.files)} 檔</span>
       <span className="radar-value radar-volume"><strong>{bytes(item.bytes)}</strong><VolumeBar size={item.bytes} max={ranked[0].bytes} /></span></>}
@@ -31,8 +31,8 @@ export function Hotspots(props: SectionProps) {
 
 export function Duplicates(props: SectionProps) {
   const { duplicates, duplicate_wasted_bytes: wasted, state } = props.report;
-  return <RadarSection {...props} items={duplicates} identify={item => item.hash} title="位元組相同的檔案" count={`${number.format(duplicates.length)} 組`}
-    note={duplicates.length || state === 'ready' ? <>重複占用合計 <strong>{bytes(wasted)}</strong>（{exactBytes(wasted)}）</> : undefined}
+  return <RadarSection {...props} items={duplicates} identify={item => item.hash} title="找出內容完全相同的檔案" count={`${number.format(duplicates.length)} 組`}
+    note={duplicates.length || state === 'ready' ? <>重複占用 <strong>{bytes(wasted)}</strong>（{exactBytes(wasted)}），不等於可刪除空間。</> : undefined}
     columns={['群組代表路徑', '相同檔案', '重複占用']} empty="沒有內容相同的非空檔案"
     row={group => <>{group.paths.length ? <PathLabel path={group.paths[0]} /> : <code className="radar-path-label">{group.hash}</code>}
       <span className="radar-meta">{number.format(group.paths.length)} 份</span>
@@ -42,7 +42,8 @@ export function Duplicates(props: SectionProps) {
 
 function DuplicateEvidence({ group, route }: { group: DuplicateGroup; route: RadarRoute }) {
   const copies = paginate(group.paths, route.detailPage, DETAIL_SIZE);
-  return <><PanelHeading kicker="檢視筆記 / 重複檔案">同一份內容，{number.format(group.paths.length)} 個位置</PanelHeading>
+  return <><PanelHeading kicker="重複檔案">同一份內容，{number.format(group.paths.length)} 個位置</PanelHeading>
+    <p className="radar-next-step">先打開每份檔案，確認哪些正在使用，再把不需要的素材放入清理籃。</p>
     <Facts entries={[
       ['每份大小', <><strong>{bytes(group.size)}</strong><small>{exactBytes(group.size)}</small></>],
       ['重複占用', <><strong>{bytes(group.wasted)}</strong><small>{exactBytes(group.wasted)}</small></>],
@@ -50,10 +51,11 @@ function DuplicateEvidence({ group, route }: { group: DuplicateGroup; route: Rad
     <DetailHeading count={`${number.format(copies.total)} 個檔案`}>相同內容的路徑</DetailHeading>
     {copies.total ? <ol className="radar-evidence-list" start={copies.start + 1} data-radar-copies>
       {copies.items.map((path, i) => <li key={path}><span className="radar-evidence-number">{String(copies.start + i + 1).padStart(2, '0')}</span>
-        <a className="radar-file-link" href={href('tree', { path })}><code>{path}</code></a></li>)}
+        <a className="radar-file-link" href={href('tree', { path })} title={path}><strong>{path.slice(path.lastIndexOf('/') + 1)}</strong>
+          <code>{path}</code><span>開啟檔案與引用 →</span></a></li>)}
     </ol> : <Empty title="這個群組尚未列出路徑" />}
     <Pager {...copies} label="重複路徑分頁" link={detailPage => radarHref(route, { detailPage })} />
-    <DetailHeading>比對依據</DetailHeading><div className="radar-hash"><b>SHA-256</b><code>{group.hash}</code></div>
-    <p className="radar-panel-note">重複占用不等於可刪除空間。不同路徑可能分別供原始素材、建置或發佈使用；請先追查每一份的引用。</p>
+    <details className="radar-technical"><summary>查看比對依據</summary><div className="radar-hash"><b>SHA-256</b><code>{group.hash}</code></div></details>
+    <p className="radar-panel-note">重複占用不等於可刪除空間。不同位置的檔案可能各有用途。</p>
   </>;
 }

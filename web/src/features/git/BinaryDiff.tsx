@@ -31,14 +31,15 @@ export function BinaryDiff({ diff, route }: { diff: FileDiff; route: GitLocation
   const wipe = comparable && route.mode === 'wipe';
   const switchMode = (mode: GitLocation['mode']) => { window.location.hash = gitHref({ ...route, path: diff.path, mode }); };
   if (!diff.before && !diff.after) return <Empty title="沒有可檢視的版本">這個差異未提供變更前或變更後的檔案。</Empty>;
-  return <section className="git-binary" aria-label={image ? '圖片版本對照' : '二進位版本對照'}>
+  return <section className="git-binary" aria-label={image ? '圖片版本對照' : '檔案版本對照'}>
     {image ? <>
-      <div className="git-compare-tools"><h2>{pair ? '版本對照' : '單一版本'}</h2>{pair &&
+      <div className="git-compare-tools"><h2>{pair ? '變更前後' : diff.before ? '刪除前的圖片' : '新增的圖片'}</h2>{pair &&
         <div className="git-modes" role="group" aria-label="圖片對照方式"><Button data-git="split" aria-pressed={!wipe} onClick={() => switchMode('split')}>
           <Columns2 size={15} aria-hidden="true" />並排</Button><Button data-git="wipe" aria-pressed={wipe} disabled={!comparable} onClick={() => switchMode('wipe')}>
-          <PanelLeftClose size={15} aria-hidden="true" />滑桿</Button></div>}</div>
+          <PanelLeftClose size={15} aria-hidden="true" />疊圖比較</Button></div>}</div>
       <div className="git-stage" data-layout={wipe ? 'wipe' : pair ? 'split' : 'single'} style={{ '--git-cut': `${cut}%` } as CSSProperties}>
         {sides.map(({ id, source, url }) => source && url && <div className="git-art" data-side={id} key={id}>
+          {!wipe && <span className="git-art-label">{labels[id]}</span>}
           {images[id] !== 'error' && <img data-git={id} src={url} alt={`${labels[id]}：${source.path}`} draggable={false}
             onLoad={() => update(id, 'ready')} onError={() => update(id, 'error')} />}
           {images[id] === 'loading' && <span className="git-image-state" role="status">讀取{labels[id]}圖片…</span>}
@@ -49,9 +50,10 @@ export function BinaryDiff({ diff, route }: { diff: FileDiff; route: GitLocation
           <input id={sliderId} data-git="slider" className="git-slider" type="range" min="0" max="100" step="1" value={cut}
             aria-valuetext={`變更前 ${cut}%，變更後 ${100 - cut}%`} onChange={e => setCut(Number(e.currentTarget.value))} /></>}
       </div>
-      {wipe && <div className="git-wipe-caption"><label htmlFor={sliderId}>分界位置 <output>{cut}%</output></label><span>拖曳分界線，或使用左右方向鍵</span></div>}
-    </> : <div className="git-raw"><File size={28} aria-hidden="true" /><div><h2>{kinds[diff.kind]} · 二進位檔</h2>
-      <p>無法顯示文字或圖片差異。可分別下載下列版本。</p></div></div>}
+      {pair && <div className="git-wipe-caption">{wipe ? <><label htmlFor={sliderId}>分界位置 <output>{cut}%</output></label>
+        <span>拖曳分界線，或使用 ←／→</span></> : <span>想看細微差異？切到「疊圖比較」。</span>}</div>}
+    </> : <div className="git-raw"><File size={28} aria-hidden="true" /><div><h2>{kinds[diff.kind]}檔案</h2>
+      <p>這類檔案不能直接預覽差異。你可以下載並分別打開兩個版本。</p></div></div>}
     <div className="git-sides">{sides.map(({ id, source, url }) => <div key={id} className="git-side-info">
       <div className="git-side-line"><b>{labels[id]}</b>{source && <code title={source.rev}>{version(source.rev)}</code>}
         {source && url && <a data-git={`download-${id}`} href={url} download={filename(source.path)} aria-label={`下載${labels[id]}檔案：${source.path}`}>

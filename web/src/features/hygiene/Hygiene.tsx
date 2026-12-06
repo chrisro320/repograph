@@ -4,6 +4,7 @@ import type { Meta } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { Button, Loading, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
+import { number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
 import { zoneLabels } from '../../shared/zones';
 import { Broken, Formats, Naming } from './IssueSections';
@@ -15,7 +16,7 @@ import { Duplicates, Hotspots } from './StorageSections';
 import './radar.css';
 
 const screens = { hotspots: Hotspots, duplicates: Duplicates, orphans: Orphans, broken: Broken, formats: Formats, naming: Naming };
-const sectionKeys = Object.keys(sections) as Section[];
+const sectionKeys: readonly Section[] = ['broken', 'formats', 'duplicates', 'orphans', 'naming', 'hotspots'];
 
 export default function Hygiene({ params, meta }: { params: URLSearchParams; meta: Meta }) {
   const { resource, retry } = useRead('hygiene', []);
@@ -25,12 +26,23 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   const { rescan, rescanning } = useRescan();
   const route = readRoute(params);
   const progress = jobProgress(resource.state === 'ready' ? resource.data.progress : undefined, meta.hygiene);
+  const report = resource.state === 'ready' ? resource.data : null;
+  const counts = useMemo(() => report && ({
+    broken: report.broken.reduce((sum, ref) => sum + Number(!ref.source_noise), 0),
+    formats: report.format_mismatches.reduce((sum, item) => sum + Number(!item.noise), 0),
+    duplicates: report.duplicates.length,
+    orphans: report.orphans.reduce((sum, item) => sum + Number(!item.noise), 0),
+    naming: report.naming.length,
+    hotspots: report.hotspots.length,
+  }), [report]);
   const Screen = screens[route.section];
   const header = <>
-    <PageHeading name="重構線索" title="健檢雷達" tools={progress.state === 'ready' ?
+    <PageHeading name="專案維護" title="健檢雷達" tools={progress.state === 'ready' ?
       <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={15} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}</Button> : undefined} />
     <nav className="radar-sections" aria-label="健檢分類">{sectionKeys.map(key =>
-      <a key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-current={route.section === key ? 'page' : undefined}>{sections[key]}</a>)}
+      <a key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-current={route.section === key ? 'page' : undefined}>
+        {sections[key]}{counts && <span>{!counts[key] && progress.state !== 'ready' ? '—' : number.format(counts[key])}</span>}
+      </a>)}
     </nav>
     {progress.state !== 'ready' && <div className="radar-job" data-radar-job={progress.state}><HygieneJob progress={progress} />
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}

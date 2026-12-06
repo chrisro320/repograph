@@ -7,14 +7,14 @@ const raw = { fileUrl, blobUrl };
 
 export async function prepareGit(params: URLSearchParams, _repoRoot: string, signal: AbortSignal): Promise<void> {
   if (signal.aborted || currentMeta()?.git_available === false) return;
-  const { rev, path, skip } = readGitLocation(params);
+  const { rev, path, skip, imagesOnly } = readGitLocation(params);
   if (!rev) {
     await Promise.allSettled([loadRead('gitSummary', []), loadRead('gitLog', [{ skip, limit: HISTORY_LIMIT }])]);
     return;
   }
   const [revision] = await Promise.allSettled([rev === WORKTREE ? loadRead('gitStatus', []) : loadRead('gitCommit', [rev])]);
   if (signal.aborted || revision.status !== 'fulfilled') return;
-  const selected = selectedRevisionPath(path, revisionFiles(revision.value));
+  const selected = selectedRevisionPath(path, revisionFiles(revision.value, imagesOnly), imagesOnly);
   if (!selected) return;
   const [comparison] = await Promise.allSettled([loadRead('gitDiff', [selected, rev])]);
   if (signal.aborted || comparison.status !== 'fulfilled') return;

@@ -5,6 +5,7 @@ import { api, loadRead } from '../../api';
 import { useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { Button } from '../../design/ui';
+import { href } from '../../routes';
 import { number } from '../../shared/format';
 import { SaveViewDialog } from '../../shared/SaveViewDialog';
 import { assetQueryFromSavedParams, countMatchingDocs, countMatchingOrphans, countMatchingPlans, includesSavedPlans, savedDocShelfLabel, savedViewHref, savedViewsSnapshot, summarizeSavedView, useSavedViews } from '../../shared/savedViews';
@@ -34,9 +35,8 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
   const [edit, setEdit] = useState<SavedView | null>(null);
   const [undo, setUndo] = useState<{ view: SavedView; index: number } | null>(null);
   const [error, setError] = useState('');
-  const section = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), undoBox = useRef<HTMLDivElement>(null);
-  const timeout = useRef<number | undefined>(undefined), viewCount = useRef(views.length);
-  viewCount.current = views.length;
+  const heading = useRef<HTMLHeadingElement>(null), undoBox = useRef<HTMLDivElement>(null);
+  const timeout = useRef<number | undefined>(undefined);
   const docs = views.some(view => view.target === 'docs');
   const { resource: documents } = useRead('docs', docs ? [] : null);
   const shelves = views.some(view => view.target === 'docs' && !!view.params.shelf);
@@ -50,15 +50,12 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
     shelf: key => savedDocShelfLabel(key, data?.docs ?? [], types ?? []),
   };
   useEffect(() => () => window.clearTimeout(timeout.current), []);
-  useEffect(() => { if (undo) heading.current?.focus(); }, [undo]);
+  useEffect(() => { if (undo) undoBox.current?.querySelector('button')?.focus({ preventScroll: true }); }, [undo]);
 
   function scheduleDismiss() {
     window.clearTimeout(timeout.current);
     timeout.current = window.setTimeout(() => {
       if (undoBox.current?.contains(document.activeElement)) { scheduleDismiss(); return; }
-      if (section.current?.contains(document.activeElement) && !viewCount.current) {
-        document.querySelector<HTMLElement>('.overview-bd2 h1')?.focus();
-      }
       setUndo(null);
     }, 6000);
   }
@@ -72,9 +69,9 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
       scheduleDismiss();
     } catch (failure) { setError(failure instanceof Error ? failure.message : '無法刪除篩選條件。'); }
   }
-  if (!views.length && !undo && !error) return null;
-  return <section className="overview-work-lists" ref={section} aria-labelledby="overview-work-lists">
-    <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>已存篩選</h2>
+  return <section className="overview-work-lists" aria-labelledby="overview-work-lists">
+    <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>我的工作清單</h2>
+    {!views.length && !undo && <p className="work-list-empty">常用的素材或文件篩選條件，可在 <a href={href('assets')}>資產畫廊</a> 或 <a href={href('docs')}>文件閱覽</a> 儲存，之後從這裡直接開啟。</p>}
     {views.length > 0 && <ul className="work-list-chips">{views.map(view => {
       const asset = view.target === 'assets';
       const summary = `${asset ? '資產畫廊' : '文件閱覽'} · ${summarizeSavedView(view, labels)}`;
@@ -100,7 +97,7 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
           setError('');
           window.clearTimeout(timeout.current);
           setUndo(null);
-          heading.current?.focus();
+          heading.current?.focus({ preventScroll: true });
         }, failure => { setError(failure instanceof Error ? failure.message : '無法復原篩選條件。'); });
       }}>復原</Button>
     </div>}

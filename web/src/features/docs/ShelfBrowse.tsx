@@ -10,12 +10,11 @@ import { number } from '../../shared/format';
 import { SavedViewControls } from '../../shared/SaveViewDialog';
 import { Failure } from '../../shared/ui';
 import { DocShelf } from './DocShelf';
-import { docPageQuery, shelfCount, shelfKey, shelfSection, useListPosition } from './groups';
+import { docPageQuery, docPageSize, shelfCount, shelfKey, shelfSection, useListPosition } from './groups';
 import type { DocLocation, DocSection } from './groups';
 
-const perPage = 50;
 export function DocPagination({ total, location, path }: { total: number; location: DocLocation; path?: string }) {
-  const current = location.page ?? 1, last = Math.ceil(total / perPage);
+  const current = location.page ?? 1, last = Math.ceil(total / docPageSize);
   if (last <= 1) return null;
   return <nav className="doc-pagination" aria-label="文件分頁">
     {current > 1 && <a className="button quiet" href={href('docs', { ...location, path, page: current > 2 ? current - 1 : null })}><ChevronLeft size={15} />上一頁</a>}
@@ -25,19 +24,17 @@ export function DocPagination({ total, location, path }: { total: number; locati
 }
 
 function AcceptGroup({ id, data, location, disabled, onNotice }: { id: string; data: DocPage; location: DocLocation;
-  disabled: string | null; onNotice: (text: string) => void }) {
+  disabled: string | null; onNotice: (text: string, undoable?: boolean) => void }) {
   const [busy, setBusy] = useState(false), inFlight = useRef(false);
   async function accept() {
     if (disabled || inFlight.current) return;
     inFlight.current = true; setBusy(true);
-    const from = window.location.hash;
     try {
       const batch = await api.docSuggestionPaths(id, location.maturity ?? undefined);
       if (batch.revision !== data.revision || batch.paths.length !== data.total) throw new Error('這批建議已變更，請重新核對。');
       const { item } = await api.acceptSuggestions(batch.paths, batch.revision);
-      onNotice(`已接受 ${number.format(item.accepted.length)} 份文件建議${item.skipped.length ? `，略過 ${number.format(item.skipped.length)} 份` : ''}。`);
-      if (item.accepted.length && window.location.hash === from) window.location.hash = href('docs', { shelf: 'uncategorized', maturity: location.maturity });
-    } catch (error) { onNotice(errorMessage(error)); }
+      onNotice(`已接受 ${number.format(item.accepted.length)} 份文件建議${item.skipped.length ? `，略過 ${number.format(item.skipped.length)} 份` : ''}。`, item.accepted.length > 0);
+    } catch (error) { onNotice(errorMessage(error), false); }
     finally { inFlight.current = false; setBusy(false); }
   }
   return <Button disabled={!!disabled || busy} title={disabled ?? undefined} onClick={() => void accept()}>
@@ -45,7 +42,7 @@ function AcceptGroup({ id, data, location, disabled, onNotice }: { id: string; d
 }
 
 export function ShelfBrowse({ sections, index, location, params, meta, accessIssue, onNotice }: { sections: DocSection[];
-  index: DocShelves; location: DocLocation; params: URLSearchParams; meta: Meta; accessIssue: string | null; onNotice: (s: string) => void }) {
+  index: DocShelves; location: DocLocation; params: URLSearchParams; meta: Meta; accessIssue: string | null; onNotice: (s: string, undoable?: boolean) => void }) {
   const { shelf, maturity, view } = location;
   const selected = shelfSection(sections, shelf);
   const scope: DocScope | undefined = shelf ? selected?.scope : { scope: 'all' };
@@ -56,7 +53,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
   function chooseLayout(list: boolean) {
     setCompact(list); localStorage.setItem('repograph.docs.layout', list ? 'list' : 'cards');
   }
-  const current = location.page ?? 1, last = data ? Math.max(1, Math.ceil(data.total / perPage)) : null;
+  const current = location.page ?? 1, last = data ? Math.max(1, Math.ceil(data.total / docPageSize)) : null;
   const lastHref = last !== null && current > last ? href('docs', { ...location, page: last > 1 ? last : null }) : null;
   useEffect(() => { if (lastHref) window.location.replace(lastHref); }, [lastHref]);
   useListPosition(meta.repo_root, href('docs', location), !scope || (!!data && !lastHref));
@@ -82,8 +79,8 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
     {scope?.scope === 'category' && suggestion && shelfCount(suggestion, maturity) > 0 && <a className="doc-group-link" href={href('docs', { shelf: shelfKey('uncategorized', `suggested:${scope.id}`), maturity })}>
       查看建議歸入此類的 {number.format(shelfCount(suggestion, maturity))} 份文件<ArrowUpRight size={14} /></a>}
     {scope ? <section aria-label={directLabel}>
-      <div className="doc-list-heading"><h2 className="doc-section-label">{directLabel}{data && <small>{data.total > perPage
-        ? `第 ${number.format((current - 1) * perPage + 1)}–${number.format(Math.min(current * perPage, data.total))} 份／共 ${number.format(data.total)} 份`
+      <div className="doc-list-heading"><h2 className="doc-section-label">{directLabel}{data && <small>{data.total > docPageSize
+        ? `第 ${number.format((current - 1) * docPageSize + 1)}–${number.format(Math.min(current * docPageSize, data.total))} 份／共 ${number.format(data.total)} 份`
         : `${number.format(data.total)} 份`}</small>}</h2>
         {data && data.total > 0 && <div className="doc-list-tools">
           {scope.scope === 'suggested' && <AcceptGroup id={scope.id} data={data} location={location} disabled={accessIssue} onNotice={onNotice} />}
@@ -93,6 +90,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
         </div>}</div>
       {page.resource.state === 'error' ? <Failure error={page.resource.error} retry={page.retry} /> : !data ? <Loading>讀取這一頁文件…</Loading>
         : data.total ? <><DocShelf docs={data.docs} {...location} list={compact} /><DocPagination total={data.total} location={location} /></>
+        : scope.scope === 'suggested' ? <Empty title="這批建議已處理完畢"><a href={href('docs', { shelf: 'uncategorized', maturity })}>查看其他待分類文件</a></Empty>
         : selected?.children.length && visibleChildren.length ? <p className="doc-empty-note">本層沒有直接收錄的文件，可從上方子分類繼續瀏覽。</p>
         : <Empty title={maturity ? '沒有符合此成熟度的文件' : '目前沒有文件'}>{maturity ? <a href={href('docs', { shelf, all: shelf ? undefined : 1 })}>清除成熟度篩選</a> : '可以從目錄或書架選擇其他分類。'}</Empty>}
     </section> : !visibleChildren.length && <Empty title={selected ? '目前沒有符合條件的文件' : '這個分類已不存在或沒有文件'}>

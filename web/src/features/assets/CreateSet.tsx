@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { TaxNode } from '@contract';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Dialog, Loading } from '../../design/ui';
 import { number } from '../../shared/format';
-import { TreePicker } from '../../shared/TreePicker';
+import { CategoryDraft, useCategoryDraft } from './CategoryDraft';
+import type { ResolveCategory } from './CategoryDraft';
 import { Failure } from '../../shared/ui';
 import { initialFolderSetSelection } from './gallerySelection';
 import { SetThumb } from '../../shared/SetThumb';
@@ -13,14 +14,16 @@ export type FolderSetSeed = {
   selectedPaths: string[];
 };
 
-export function CreateSet({ count, folder, nodes, maxLeaf, writable, onClose, onCreate }: {
+export function CreateSet({ count, folder, nodes, maxLeaf, taxonomyEditable, initialCategory, writable, onClose, onCreate }: {
   count: number;
   folder?: FolderSetSeed | null;
   nodes: TaxNode[];
   maxLeaf: number | null;
+  taxonomyEditable: boolean;
+  initialCategory: string | null;
   writable: boolean;
   onClose: () => void;
-  onCreate: (title: string, category: string | null, paths?: string[], previewRevision?: string) => Promise<void>;
+  onCreate: (title: string, resolve: ResolveCategory, paths?: string[], previewRevision?: string) => Promise<void>;
 }) {
   const folderRead = useRead('setFolder', folder ? [folder.path] : null);
   const preview = folder && folderRead.resource.state === 'ready' ? folderRead.resource.data : null;
@@ -28,12 +31,12 @@ export function CreateSet({ count, folder, nodes, maxLeaf, writable, onClose, on
   const titleEdited = useRef(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const initializedFor = useRef<string | null>(null);
-  const [category, setCategory] = useState<string | null>(null);
+  const category = useCategoryDraft(initialCategory);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const busy = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!folder || !preview) return;
     const valid = new Set(preview.items.map(item => item.path));
     if (initializedFor.current !== folder.path) {
@@ -79,7 +82,7 @@ export function CreateSet({ count, folder, nodes, maxLeaf, writable, onClose, on
       busy.current = true;
       setWorking(true);
       setError('');
-      void onCreate(title.trim(), category, selectedPaths, preview?.revision).catch(reason => setError(errorMessage(reason))).finally(() => {
+      void onCreate(title.trim(), category.resolve, selectedPaths, preview?.revision).catch(reason => setError(errorMessage(reason))).finally(() => {
         busy.current = false;
         setWorking(false);
       });
@@ -121,8 +124,7 @@ export function CreateSet({ count, folder, nodes, maxLeaf, writable, onClose, on
         <p>將 {number.format(count)} 件素材組在一起。已屬於其他組的素材會移入新組，不會搬動原始檔案。</p>
       )}
       <label className="gallery-field">組名<input required value={title} onChange={event => { titleEdited.current = true; setTitle(event.target.value); }} disabled={locked} /></label>
-      {nodes.length > 0 && <TreePicker label="組類別（選填）" placeholder="選擇組類別（選填）" nodes={nodes} maxLeaf={maxLeaf}
-        value={category} onChange={setCategory} disabled={locked} clearable={category !== null} clearLabel="不設定組類別" />}
+      <CategoryDraft label="素材組類別" nodes={nodes} maxLeaf={maxLeaf} draft={category} disabled={locked} editable={taxonomyEditable} />
       {error && <p className="review-warning" role="alert">{error}</p>}
       <div className="plan-actions"><Button disabled={working} onClick={close}>取消</Button>
         <Button type="submit" className="primary" disabled={locked || effectiveCount < 2 || !title.trim()}>{working ? '建立中…' : '建立素材組'}</Button></div>

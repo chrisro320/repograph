@@ -80,7 +80,6 @@ test('image modes use a labelled native range only for a pair; absent sides have
   assert.match(neither, /沒有可檢視的版本/);
   assert.doesNotMatch(neither, /<img|download=|type="range"/);
   const binary = render({ ...diff, kind: 'model' });
-  assert.match(binary, /二進位檔/);
   assert.match(binary, /data-git="download-before"/);
   assert.match(binary, /data-git="download-after"/);
   assert.doesNotMatch(binary, /<img|type="range"/);
@@ -88,7 +87,7 @@ test('image modes use a labelled native range only for a pair; absent sides have
 
 test('file links round-trip exact paths, revision, skip and mode; worktree entries retain their groups and rename source', () => {
   const path = 'art/新增 #?&.png';
-  const selected = { ...working, rev: '9f5dbb6', path, skip: HISTORY_LIMIT, part: 3, filePage: 2 };
+  const selected = { ...working, rev: '9f5dbb6', path, skip: HISTORY_LIMIT, part: 3, filePage: 2, imagesOnly: true };
   assert.deepEqual(route(gitHref(selected)), selected);
   assert.equal(route(gitHref({ rev: 'unmapped' })).rev, 'unmapped');
   assert.equal(route('#/git?skip=-3&mode=typo').mode, 'split');
@@ -97,10 +96,10 @@ test('file links round-trip exact paths, revision, skip and mode; worktree entri
   const base: ChangeEntry = { path, kind: 'image', staged: true, old_path: 'art/舊名稱.png', status: 'renamed' };
   const groups = worktreeGroups([base, { ...base, path: 'b.png', old_path: null, staged: false, status: 'deleted' },
     { ...base, path: 'c.png', old_path: null, staged: false, status: 'untracked' }]);
-  assert.deepEqual(groups.map(g => [g.label, g.files.map(f => f.path)]), [['已暫存', [path]], ['未暫存', ['b.png']], ['未追蹤', ['c.png']]]);
+  assert.deepEqual(groups.map(g => g.files.map(f => f.path)), [[path], ['b.png'], ['c.png']]);
   const html = renderToStaticMarkup(createElement(FileList, { groups, route: working, selected: path }));
   assert.match(html, /aria-current="page"/);
   assert.match(html, /art\/舊名稱\.png/);
   assert.match(html, /重新命名/);
-  assert.match(html, /已暫存/); assert.match(html, /未暫存/); assert.match(html, /未追蹤/);
+  assert.match(html, /已選入下次提交/); assert.match(html, /尚未加入版本記錄的新檔/);
 });

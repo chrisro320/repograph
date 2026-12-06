@@ -22,6 +22,7 @@ interface Props {
   placeholder?: string;
   inlineSearch?: boolean;
   onCreate?: (label: string, parent: string | null) => void;
+  createForDraft?: boolean;
   openSignal?: number;
   triggerClassName?: string;
   shortcut?: string;
@@ -46,7 +47,7 @@ export function CategoryCounts({ node, count, maxLeaf, parenthesized }: {
   </span>;
 }
 
-export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, clearLabel, filter, placeholder = all.label, inlineSearch, onCreate, openSignal, triggerClassName, shortcut, anchor, onDismiss }: Props) {
+export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, clearable = true, clearLabel, filter, placeholder = all.label, inlineSearch, onCreate, createForDraft, openSignal, triggerClassName, shortcut, anchor, onDismiss }: Props) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -67,7 +68,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     ...(onCreate ? [{ id: NEW_CATEGORY, label: '新增類別…', depth: 0, parent: null }] : []),
   ];
   const createRow: CategoryRow | null = onCreate && trimmed
-    ? { id: CREATE_CATEGORY, label: creating?.parent ? `在「${creating.label}」下建立「${trimmed}」並移入` : `建立「${trimmed}」並移入`, depth: 0, parent: null }
+    ? { id: CREATE_CATEGORY, label: `${creating?.parent ? `在「${creating.label}」下` : ''}${createForDraft ? '預定新增' : '建立'}「${trimmed}」${createForDraft ? '' : '並移入'}`, depth: 0, parent: null }
     : null;
   const createRows = createRow ? [createRow] : [];
   const { head, tail, rows } = creating ? { head: null, tail: createRows, rows: createRows }
@@ -183,6 +184,15 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       }
       return;
     }
+    if (createForDraft && onCreate && event.altKey && event.key === 'Enter') {
+      const parent = branch.find(row => row.id === activeId);
+      if (parent) {
+        event.preventDefault();
+        event.stopPropagation();
+        startCreate(parent);
+        return;
+      }
+    }
     const action = activeId === undefined ? event.key === 'Escape' ? { kind: 'close' as const } : null : pickerKey(event.key, rows, activeId);
     if (!action && !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
@@ -253,10 +263,11 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       <div role="tree" id={`${id}-tree`} aria-label={label} className="taxonomy-picker-tree">
         {head && <div className="taxonomy-picker-fixed">{renderRow(head)}</div>}
         <div className="taxonomy-picker-branch">{branch.length ? branch.map(renderRow)
-          : creating ? <p role="status">{creating.parent ? `輸入名稱後按 Enter，建立在「${creating.label}」底下。` : '輸入名稱後按 Enter 建立。'}</p>
-          : createRow ? <p role="status">沒有相符類別，按 Enter 建立並移入。</p>
+          : creating ? <p role="status">{createForDraft ? '按 Enter 選定名稱，送出表單時才會建立。' : creating.parent ? `輸入名稱後按 Enter，建立在「${creating.label}」底下。` : '輸入名稱後按 Enter 建立。'}</p>
+          : createRow ? <p role="status">{createForDraft ? '沒有相符類別，按 Enter 選定要新增的名稱。' : '沒有相符類別，按 Enter 建立並移入。'}</p>
             : <p role="status">{needle ? '沒有符合搜尋的類別。' : '此專案尚未設定類別。'}</p>}</div>
         {!!tail.length && <div className="taxonomy-picker-fixed taxonomy-picker-bottom">{tail.map(renderRow)}</div>}
+        {createForDraft && onCreate && !creating && !needle && <p className="taxonomy-picker-draft-hint">Alt + Enter：在目前類別下新增</p>}
       </div>
     </div>}
   </div>;

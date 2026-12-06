@@ -54,8 +54,8 @@ const metadata: AssetMeta = { status: 'approved', sha256: null, status_sha256: n
 test('expanded preview retains the full previous frame until both target detail and image are ready', () => {
   const first = { revision: '1', asset: { ...detail('first.png', '1'), category: 'illustration' } };
   const target = { revision: '2', asset: { ...detail('target.png', '2'), category: 'icons' } };
-  const firstImage = { src: '/first.png', image: {} as HTMLImageElement };
-  const targetImage = { src: '/target.png', image: {} as HTMLImageElement };
+  const firstImage = { src: '/first.png', image: {} as HTMLImageElement, fullSize: true };
+  const targetImage = { src: '/target.png', image: {} as HTMLImageElement, fullSize: true };
   const frame = selectPreviewFrame(null, first, firstImage.src, firstImage);
   assert.deepEqual(frame, { snapshot: first, original: firstImage });
 
@@ -66,7 +66,7 @@ test('expanded preview retains the full previous frame until both target detail 
 
   const audio = { revision: '2', asset: { ...detail('sound.ogg', '2'), kind: 'audio' as const, category: 'music' } };
   assert.deepEqual(selectPreviewFrame(updated, audio, null, targetImage), { snapshot: audio, original: null });
-  const brokenOriginal = { ...targetImage, image: null };
+  const brokenOriginal = { ...targetImage, image: null, fullSize: false };
   assert.deepEqual(selectPreviewFrame(updated, target, targetImage.src, brokenOriginal), { snapshot: target, original: brokenOriginal });
 });
 
@@ -410,8 +410,8 @@ test('the index loader is only rendered before the first published version', asy
   try {
     const { ScanContent, ScanIndicator, WatchDetails } = await import('../src/app/Scan');
     const pane = (meta: Meta) => renderToStaticMarkup(createElement(ScanContent,
-      { meta, refresh() {}, rescan() {}, error: null, title: '文件閱覽', index: '04', children: '目前閱讀中的文件' }));
-    assert.match(pane(meta('running', 'pending', 0)), /正在建立專案索引/);
+      { meta, refresh() {}, rescan() {}, error: null, title: '文件閱覽', children: '目前閱讀中的文件' }));
+    assert.match(pane(meta('running', 'pending', 0)), /<progress aria-label="掃描進度"/);
     for (const state of ['running', 'ready', 'error'] as const) {
       assert.equal(pane(meta(state, 'ready', 1)), '目前閱讀中的文件');
     }
@@ -419,13 +419,12 @@ test('the index loader is only rendered before the first published version', asy
     const moved = meta('ready', 'ready', 2);
     moved.scan.carried = 3;
     assert.match(renderToStaticMarkup(createElement(ScanIndicator, { meta: moved })), /已延續 3 件搬移檔案的原紀錄/);
-    const details = () => renderToStaticMarkup(createElement(WatchDetails, { meta: moved, rescan() {}, rescanning: true }));
-    assert.match(details(), /最後核對.*<time[^>]+title="2026-12-03T12:00:00Z"[^>]*>\d\d:\d\d:\d\d/s);
-    assert.doesNotMatch(details(), /立即重試/);
+    const details = (rescanning = false) => renderToStaticMarkup(createElement(WatchDetails, { meta: moved, rescan() {}, rescanning, error: null }));
+    assert.match(details(), /<time[^>]+datetime="2026-12-03T12:00:00Z"[^>]*>\d\d:\d\d:\d\d.*<button[^>]*>立即掃描<\/button>/is);
     moved.watch = { state: 'paused', error: '監看已中斷。', since: moved.scan.completed_at };
-    assert.match(details(), /自動更新暫停.*監看已中斷。.*自 <time.*起.*最後成功掃描.*disabled="".*立即重試/s);
+    assert.match(details(true), /自動更新暫停.*繼續查看上次掃描.*<details><summary>查看原因<\/summary><p>監看已中斷。.*<button[^>]+disabled=""[^>]*>掃描中/s);
     moved.watch.state = 'recovering';
-    assert.match(details(), /正在恢復自動更新並核對…/);
+    assert.match(details(), /正在恢復自動更新.*繼續查看上次掃描/s);
   } finally { css.deregister(); }
 });
 

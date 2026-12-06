@@ -3,6 +3,7 @@ import type { BulkAssetResult, CleanupApplyResult, RestoreResult } from '@contra
 export type Outcome =
   | { kind: 'apply'; result: CleanupApplyResult }
   | { kind: 'remove'; result: BulkAssetResult }
+  | { kind: 'relabel'; result: BulkAssetResult }
   | { kind: 'restore'; batch: string; result: RestoreResult }
   | { kind: 'purge'; batch: string };
 export type Action = Outcome['kind'];

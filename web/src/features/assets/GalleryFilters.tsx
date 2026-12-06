@@ -24,7 +24,7 @@ export function FilterText({ initial, hash, snapshot }: { initial: string; hash:
     else cancel.current = deferFilterEdit(snapshot, () => window.location.hash, window, apply);
   };
   return <label className="gallery-search"><Search size={16} aria-hidden="true" />
-    <input type="search" aria-label="搜尋資產關鍵字" placeholder="搜尋資產" value={value} onChange={event => {
+    <input type="search" aria-label="搜尋資產關鍵字" placeholder="搜尋檔名或關鍵字" value={value} onChange={event => {
         const text = event.target.value;
         setValue(text);
         if (!composing.current) commit(text);

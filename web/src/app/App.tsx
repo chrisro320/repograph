@@ -1,10 +1,10 @@
-import { Activity, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Activity, Suspense, useEffect, useMemo, useState } from 'react';
 import type { ComponentType } from 'react';
-import { ChevronDown, Inbox, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
+import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import { mockControls } from '../api';
-import { useMeta, useRead, useRescan } from '../api/hooks';
+import { errorMessage, useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
-import { Loading } from '../design/ui';
+import { Button, Loading, PageHeading } from '../design/ui';
 import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
 import { shortcutLabel } from '../shared/shortcuts';
@@ -35,7 +35,7 @@ declare global { interface Window { repographDesktop?: { ready(): void } } }
 export function App() {
   const destination = useRoute();
   const { meta, error, refresh } = useMeta();
-  const { active, slots, load, error: screenError, retry, shown, firstShown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
+  const { active, slots, load, waiting, error: screenError, retry, shown, firstShown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
   const hash = active ? slots[active]!.hash : destination.hash;
   const { view, params } = useMemo(() => parseHash(hash), [hash]);
   const currentHash = navigationKey(hash) ? hash : null;
@@ -43,18 +43,6 @@ export function App() {
   const { theme, toggle } = useTheme();
   const [search, setSearch] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(initialDirectoryOpen);
-  const projectTrigger = useRef<HTMLButtonElement>(null);
-  const projectInfo = useRef<HTMLDivElement>(null);
-  const watchFocused = useRef(false);
-  const watchDegraded = !!meta && meta.watch.state !== 'active';
-  useLayoutEffect(() => {
-    if (watchDegraded) return;
-    const openDetails = projectInfo.current?.matches(':popover-open');
-    if (!openDetails && !watchFocused.current) return;
-    if (openDetails) projectInfo.current?.hidePopover();
-    watchFocused.current = false;
-    projectTrigger.current?.focus({ preventScroll: true });
-  }, [watchDegraded]);
   const hasDirectory = view === 'assets' || view === 'docs';
   function toggleDirectory() {
     const next = !directoryOpen;
@@ -77,6 +65,11 @@ export function App() {
   const { primary, maintenance } = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
   const activeTool = maintenance.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
   const section = activeTool?.section ?? sections[view];
+  const requestedLabel = maintenance.find(entry => entry.view === destination.view &&
+    (entry.view !== 'units' || entry.type === destination.params.get('type')))?.section.label ?? sections[destination.view].label;
+  const projectStatus = !meta ? error ? '無法連線' : '正在開啟專案' : meta.watch.state === 'paused' ? '自動更新暫停'
+    : meta.watch.state === 'recovering' ? '正在恢復自動更新'
+    : meta.scan.state === 'error' ? '掃描未完成' : meta.scan.state === 'ready' ? '自動更新已開啟' : '正在核對檔案';
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -114,52 +107,69 @@ export function App() {
     <header className="app-header">
       <div className="header-identity">
         <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽"><span className="brand-seal" aria-hidden="true">圖</span><span>Repograph</span></a>
-        <button type="button" ref={projectTrigger} className="project-trigger" popoverTarget="project-info" aria-label={`專案資訊：${repo}`} title={repo}>
-          <i className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} /><strong>{repo}</strong><ChevronDown size={13} aria-hidden="true" />
+        <button type="button" className="project-trigger" popoverTarget="project-info" aria-label={`專案資訊：${repo}`} aria-description={projectStatus} title={repo}>
+          <span className="project-name"><strong>{repo}</strong>
+            <span className="project-status" role="status"><i className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} />{projectStatus}</span>
+          </span><ChevronDown size={14} aria-hidden="true" />
         </button>
-        {watchDegraded && <button type="button" className="header-action watch-trigger" popoverTarget="project-info"
-          onFocus={() => { watchFocused.current = true; }} onBlur={() => { watchFocused.current = false; }}>
-          {meta.watch.state === 'paused' ? '自動更新暫停' : '恢復核對中…'}</button>}
-        <div className="header-popover project-info" ref={projectInfo} id="project-info" popover="auto">
-          <strong>{repo}</strong>{meta && <code>{meta.repo_root}</code>}
+        <div className="header-popover project-info" id="project-info" popover="auto">
+          <span className="menu-label">目前開啟的專案</span>
+          <strong>{repo}</strong>{meta && <p className="project-location">{meta.repo_root}</p>}
           <div className="project-facts"><ScanIndicator meta={meta} />
             {meta && (changeMockMode ? <button type="button" className="access-tag" onClick={changeMockMode} aria-label={meta.read_only ? '切換為可寫入模式' : '切換為唯讀模式'}>
               <ModeIcon size={13} />{access}</button> : <span className="access-tag"><ModeIcon size={13} />{access}</span>)}</div>
-          {meta && <WatchDetails meta={meta} rescan={rescan} rescanning={rescanning} />}
-          {meta && <small>Repograph / v{meta.version}</small>}
+          {meta && <WatchDetails meta={meta} rescan={rescan} rescanning={rescanning} error={rescanError} />}
+          {meta && <small>Repograph {meta.version}</small>}
         </div>
-        <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label="搜尋專案（Ctrl 或 Command + K）" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={17} /></button>
       </div>
       <nav aria-label="主要導覽" className="primary-nav">
         {primary.map(entry => navLink(entry))}
         <button type="button" className="maintenance-trigger" popoverTarget="maintenance-links" data-active={!!activeTool || view === 'units' || undefined}>
-          維護與任務<ChevronDown size={13} aria-hidden="true" /></button>
+          任務與工具<ChevronDown size={13} aria-hidden="true" /></button>
         <div id="maintenance-links" className="header-popover maintenance-links" popover="auto">
-          {maintenance.map(entry => navLink(entry, true))}
+          {!!unitTypes?.length && <><span className="menu-label">工作追蹤</span>
+            {maintenance.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}</>}
+          <span className="menu-label">專案維護</span>
+          {maintenance.filter(entry => entry.view !== 'units').map(entry => navLink(entry, true))}
         </div>
       </nav>
       <div className="header-controls">
+        <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
+          aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={17} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
         <a className="header-action inbox-trigger" href={href('inbox')} aria-current={view === 'inbox' ? 'page' : undefined}
           aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
           <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
-        <button type="button" className="header-action" disabled={!hasDirectory} aria-expanded={hasDirectory ? directoryOpen : undefined}
-          aria-label={hasDirectory && directoryOpen ? '收合目錄樹' : '展開目錄樹'} aria-controls={hasDirectory && active ? `${view}-directory` : undefined}
-          title={hasDirectory ? (directoryOpen ? '收合目錄樹' : '展開目錄樹') : '畫廊與文件閱覽提供目錄樹'} onClick={toggleDirectory}><PanelLeft size={16} /><span>目錄樹</span></button>
-        <a className="header-action" href={href('settings')} aria-current={view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
+        <button type="button" className="header-action directory-trigger" hidden={!hasDirectory} aria-expanded={hasDirectory ? directoryOpen : undefined}
+          aria-label={directoryOpen ? '收合目錄樹' : '展開目錄樹'} aria-controls={hasDirectory && active ? `${view}-directory` : undefined}
+          title={directoryOpen ? '收合目錄樹' : '展開目錄樹'} onClick={toggleDirectory}><PanelLeft size={16} /><span>目錄樹</span></button>
+        <a className="header-action" href={rememberedHref(href('settings'))} aria-current={view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
         <button type="button" className="header-action" onClick={toggle} title={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}
           aria-label={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}><ThemeIcon size={16} /><span>{themeNames[theme]}</span></button>
       </div>
     </header>
     <main id="main-content" className="workspace" tabIndex={-1}>
-      {rescanError != null && <div className="workspace-error"><Failure error={rescanError} retry={() => void rescan()} /></div>}
-      <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={section.label}>
+      <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={requestedLabel}>
         {meta && (Object.entries(slots) as [View, { hash: string; screen: ComponentType<ScreenProps> }][]).map(([kept, slot]) => <KeptScreen
           key={kept} view={kept} hash={slot.hash} requestedHash={kept === destination.view ? destination.hash : slot.hash}
           screen={slot.screen} active={kept === active} meta={meta} directoryOpen={directoryOpen} shown={shown} />)}
-        {screenError ? <section className="work-main"><Failure error={screenError.error} retry={retry} /></section>
-          : load ? <section className="work-main"><Loading>讀取頁面…</Loading></section> : null}
+        {!active && (screenError || load) && <section className="work-main workspace-start">
+          <PageHeading name={repo} title={requestedLabel} />
+          {screenError ? <Failure error={screenError.error} retry={retry} /> : <Loading>正在開啟{requestedLabel}…</Loading>}
+        </section>}
       </ScanContent>
     </main>
+    {active && screenError ? <div className="workspace-notice is-error" role="alert">
+      <CircleAlert size={18} aria-hidden="true" /><span><strong>暫時無法開啟{requestedLabel}</strong><small>{errorMessage(screenError.error)}</small></span>
+      <Button onClick={retry}>重試</Button>
+    </div> : active && rescanError ? <div className="workspace-notice is-error" role="alert">
+      <CircleAlert size={18} aria-hidden="true" /><span><strong>未能重新掃描</strong><small>{errorMessage(rescanError)}</small></span>
+      <Button onClick={() => void rescan()}>再掃描一次</Button>
+    </div> : active && error ? <div className="workspace-notice is-error" role="alert">
+      <CircleAlert size={18} aria-hidden="true" /><span><strong>專案暫時無法更新</strong><small>目前的畫面會保留，可以繼續閱讀。</small></span>
+      <Button onClick={refresh}>重新連線</Button>
+    </div> : active && waiting ? <div className="workspace-notice" role="status">
+      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>
+    </div> : null}
     <Search open={search} onClose={() => setSearch(false)} />
   </>;
 }

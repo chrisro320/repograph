@@ -10,13 +10,12 @@ import type { PreparableView, ScreenProps } from './registry';
 type Screen = ComponentType<ScreenProps>;
 type Slot = { hash: string; screen: Screen };
 const primaryPrepared = ['overview', 'assets'] as const;
-const waitLimit = 2000;
 const initial: { view: View | null; slots: Partial<Record<View, Slot>> } = { view: null, slots: {} };
 
 export function useScreenPresentation(hash: string, scanVersion: number, repoRoot: string) {
   const [frame, setFrame] = useState(initial);
   const [firstShown, setFirstShown] = useState<View | null>(null);
-  const [deferred, setDeferred] = useState<string>();
+  const [waiting, setWaiting] = useState<string>();
   const [failure, setFailure] = useState<{ hash: string; error: unknown }>();
   const [attempt, setAttempt] = useState(0);
   const shown = useCallback((view: View) => setFirstShown(first => first ?? view), []);
@@ -27,40 +26,32 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
     const { view, params } = parseHash(hash);
     const existing = frame.slots[view];
     if (frame.view === view && existing?.hash === hash) return;
-    setDeferred(undefined);
+    const previous = existing && parseHash(existing.hash).params;
+    setWaiting(undefined);
     setFailure(undefined);
     function present(screen: Screen) {
       setFrame(current => ({ view, slots: { ...current.slots, [view]: { hash, screen } } }));
-      setDeferred(undefined);
+      setWaiting(undefined);
       setFailure(undefined);
     }
-    if (existing && frame.view === view && (view === 'overview' || (view === 'assets' &&
-      galleryFilterParams(params).toString() === galleryFilterParams(parseHash(existing.hash).params).toString()))) {
+    if (existing && previous && frame.view === view && (view === 'overview' || (view === 'assets' &&
+      galleryFilterParams(params).toString() === galleryFilterParams(previous).toString() &&
+      (!params.get('preview') || previous.get('preview'))))) {
       present(existing.screen);
       return;
     }
     const controller = new AbortController();
     const { signal } = controller;
-    let screen: Screen | undefined;
-    let expired = false;
-    const deadline = window.setTimeout(() => {
-      expired = true;
-      if (screen) present(screen);
-      else setDeferred(hash);
-    }, waitLimit);
-    void preparableScreens[view]().then(async loaded => {
+    const deadline = window.setTimeout(() => setWaiting(hash), 350);
+    void preparableScreens[view]().then(async ({ screen, prepare }) => {
       if (signal.aborted) return;
-      screen = loaded.screen;
-      if (expired) present(screen);
-      else {
-        try {
-          await loaded.prepare(params, repoRoot, signal);
-        } finally {
-          if (!expired && !signal.aborted) present(screen);
-        }
-      }
+      await prepare(params, repoRoot, signal);
+      if (!signal.aborted) present(screen);
     }).catch(error => {
-      if (!screen && !signal.aborted) setFailure({ hash, error });
+      if (!signal.aborted) {
+        setWaiting(undefined);
+        setFailure({ hash, error });
+      }
     }).finally(() => window.clearTimeout(deadline));
     return () => { controller.abort(); window.clearTimeout(deadline); };
   }, [hash, scanVersion, repoRoot, attempt]);
@@ -94,8 +85,7 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
     };
   }, [firstShown, repoRoot]);
 
-  const load = !!scanVersion && (deferred === hash || (!frame.view && failure?.hash !== hash));
+  const load = !!scanVersion && !frame.view && failure?.hash !== hash;
   const error = failure?.hash === hash ? failure : undefined;
-  const active = load || error ? null : frame.view;
-  return { active, slots: frame.slots, load, error, retry, shown, firstShown };
+  return { active: frame.view, slots: frame.slots, load, waiting: waiting === hash, error, retry, shown, firstShown };
 }

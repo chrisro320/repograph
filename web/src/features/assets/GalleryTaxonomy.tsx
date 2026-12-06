@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowUpToLine, ChevronDown, ChevronRight, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowUpToLine, ChevronDown, ChevronRight, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { CategoryCounts, TreePicker } from '../../shared/TreePicker';
@@ -126,83 +127,8 @@ function InlineCategoryForm({
   );
 }
 
-function CategoryRowMenu({
-  node,
-  anchor,
-  canJudge,
-  onClose,
-  onAddChild,
-  onRename,
-  onRehome,
-  onDelete,
-}: {
-  node: TaxNode;
-  anchor: DOMRect;
-  canJudge: boolean;
-  onClose: () => void;
-  onAddChild: () => void;
-  onRename: () => void;
-  onRehome: () => void;
-  onDelete: () => void;
-}) {
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = menuRef.current;
-    if (!el) return;
-    const margin = 8;
-    const width = el.offsetWidth || 192;
-    const height = el.offsetHeight || 160;
-    const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - width - margin));
-    const below = window.innerHeight - anchor.bottom - margin;
-    const top = below >= height ? anchor.bottom + 4 : Math.max(margin, anchor.top - height - 4);
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    el.querySelector<HTMLButtonElement>('button')?.focus();
-  }, [anchor]);
-
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) onClose();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('scroll', onClose, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('scroll', onClose, true);
-    };
-  }, [onClose]);
-
-  return (
-    <div ref={menuRef} className="category-row-menu" role="menu" aria-label={`${node.label} 類別操作`} data-category-menu={node.id}>
-      <button type="button" role="menuitem" onClick={onAddChild}>
-        <Plus size={14} aria-hidden="true" />
-        新增子類
-      </button>
-      <button type="button" role="menuitem" onClick={onRename}>
-        <Pencil size={14} aria-hidden="true" />
-        改名與說明
-      </button>
-      {canJudge && (
-        <button type="button" role="menuitem" className="is-judge" onClick={onRehome}>
-          <Sparkles size={14} aria-hidden="true" />
-          請模型重新歸位
-        </button>
-      )}
-      <button type="button" role="menuitem" className="is-danger" onClick={onDelete}>
-        <Trash2 size={14} aria-hidden="true" />
-        刪除（內容移回上層）
-      </button>
-    </div>
-  );
+function withoutBranch(nodes: TaxNode[], id: string): TaxNode[] {
+  return nodes.flatMap(node => node.id === id ? [] : node.children.length ? [{ ...node, children: withoutBranch(node.children, id) }] : [node]);
 }
 
 export function GalleryCategoryRail({
@@ -231,18 +157,20 @@ export function GalleryCategoryRail({
     | { kind: 'rename'; node: TaxNode; depth: number }
     | null
   >(null);
-  const [menu, setMenu] = useState<{ node: TaxNode; depth: number; rect: DOMRect } | null>(null);
+  const [moveCategory, setMoveCategory] = useState<{ node: TaxNode; trigger: HTMLElement } | null>(null);
   const [contextMenu, setContextMenu] = useState<{ node: TaxNode; depth: number; x: number; y: number; trigger: HTMLElement | null } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const expandTimer = useRef<{ id: string; timer: number } | null>(null);
   const railRef = useRef<HTMLElement>(null);
+  const dismissMoveCategory = useCallback(() => setMoveCategory(null), []);
 
   useEffect(() => {
     const path = categories.get(value ?? '');
-    if (path) setExpanded(previous => new Set([...previous, ...path.map(crumb => crumb.id)]));
+    if (!path?.length) return;
+    setExpanded(previous => path.every(crumb => previous.has(crumb.id)) ? previous : new Set([...previous, ...path.map(crumb => crumb.id)]));
   }, [value, categories]);
   useEffect(() => { try { sessionStorage.setItem(expansionKey, JSON.stringify([...expanded])); } catch {} }, [expanded]);
-  useEffect(() => { if (!editable) { setEditor(null); setMenu(null); setContextMenu(null); } }, [editable]);
+  useEffect(() => { if (!editable) { setEditor(null); setMoveCategory(null); setContextMenu(null); } }, [editable]);
   useEffect(() => {
     if (!drag) {
       setDropTarget(null);
@@ -270,7 +198,6 @@ export function GalleryCategoryRail({
     event.preventDefault();
     const el = event.currentTarget;
     const rect = el.getBoundingClientRect();
-    setMenu(null);
     setContextMenu({ node, depth, x: rect.left + Math.min(rect.width * 0.5, 110), y: rect.bottom + 2, trigger: el });
   }
   function clearExpandTimer() {
@@ -400,10 +327,10 @@ export function GalleryCategoryRail({
         <button type="button"
           className="button quiet category-rail-add"
           data-category-add="root"
-          onClick={() => { setMenu(null); setEditor({ kind: 'create', parent: null, depth: 0 }); }}
+          onClick={() => { setContextMenu(null); setEditor({ kind: 'create', parent: null, depth: 0 }); }}
         >
           <Plus size={14} aria-hidden="true" />
-          新增
+          新增類別
         </button>
       )}>
     <nav ref={railRef} className="category-rail" aria-label="資產類別" data-editable={editable || undefined}>
@@ -421,23 +348,15 @@ export function GalleryCategoryRail({
         }}
       />
     )}
+    <div className="category-rail-guide" aria-live="polite">
+      {editable && drag?.kind === 'category' ? <div className="category-root-drop" data-drop-active={dropTarget === 'root' || undefined}
+        onDragOver={handleRootDragOver} onDragLeave={() => setDropTarget(null)} onDrop={handleRootDrop}>
+        <ArrowUpToLine size={13} aria-hidden="true" />{canDropRoot ? '放這裡移到最上層' : '放到另一類，成為子類別'}</div> :
+        drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> :
+        <span>類別 <small>素材件數</small></span>}
+    </div>
     <div className="category-rail-tree">
-      {editable && drag?.kind === 'category' && (
-        <div
-          className={`category-root-drop${canDropRoot ? '' : ' is-disabled'}`}
-          data-drop-active={dropTarget === 'root' || undefined}
-          data-root-drop="true"
-          onDragOver={handleRootDragOver}
-          onDragLeave={event => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropTarget === 'root') setDropTarget(null);
-          }}
-          onDrop={handleRootDrop}
-        >
-          <ArrowUpToLine size={13} aria-hidden="true" />
-          {canDropRoot ? '放開移至頂層大類' : '已是頂層大類'}
-        </div>
-      )}
-      {option(null, '全部', counts.total)}
+      {option(null, '全部素材', counts.total)}
       {rows.map(row => {
         const node = row.node!;
         const isDraggingSelf = drag?.kind === 'category' && drag.id === row.id;
@@ -447,7 +366,7 @@ export function GalleryCategoryRail({
           ? `移入（${number.format(drag.count)}）`
           : dropKind === 'category' ? '成為子類' : undefined;
         const activeJob = judgeJob?.state === 'running' && judgeJob.target === row.id ? judgeJob : null;
-        const isMenuOpen = menu?.node.id === row.id;
+        const isMenuOpen = contextMenu?.node.id === row.id;
         const editingHere = editor?.kind === 'rename' && editor.node.id === row.id;
         const creatingChildHere = editor?.kind === 'create' && editor.parent === row.id;
 
@@ -466,7 +385,7 @@ export function GalleryCategoryRail({
                 event.preventDefault();
                 return;
               }
-              setMenu(null);
+              setContextMenu(null);
               event.dataTransfer.effectAllowed = 'move';
               event.dataTransfer.setData('application/x-repograph-category', row.id);
               event.dataTransfer.setData('text/plain', row.label);
@@ -479,7 +398,6 @@ export function GalleryCategoryRail({
             onContextMenu={editable && !editingHere ? event => {
               if (shouldUseNativeContextMenu(event.target)) return;
               event.preventDefault();
-              setMenu(null);
               const focusTarget = event.currentTarget.querySelector<HTMLElement>('.category-rail-name') ?? event.currentTarget;
               setContextMenu({ node, depth: row.depth, x: event.clientX, y: event.clientY, trigger: focusTarget });
             } : undefined}
@@ -495,7 +413,7 @@ export function GalleryCategoryRail({
                 if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
                 return next;
               })}>{row.expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}</button>}
-            <a className="category-rail-name" draggable={false} href={categoryUrl(params, value === row.id ? null : row.id)}
+            <a className="category-rail-name" draggable={false} href={categoryUrl(params, row.id)}
               onKeyDown={editable && !editingHere ? event => handleNodeContextKey(event, node, row.depth) : undefined}
               aria-current={value === row.id ? 'true' : undefined} title={node.note ? `${row.label} — ${node.note}` : row.label}>
               <span className="category-rail-label">
@@ -519,8 +437,8 @@ export function GalleryCategoryRail({
                 data-category-more={row.id}
                 onClick={event => {
                   event.stopPropagation();
-                  if (isMenuOpen) { setMenu(null); return; }
-                  setMenu({ node, depth: row.depth, rect: event.currentTarget.getBoundingClientRect() });
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setContextMenu({ node, depth: row.depth, x: rect.left, y: rect.bottom, trigger: event.currentTarget });
                 }}
               >
                 <MoreHorizontal size={15} aria-hidden="true" />
@@ -570,40 +488,18 @@ export function GalleryCategoryRail({
         })}
       </div>
     </div>
-    {editable && menu && (
-      <CategoryRowMenu
-        node={menu.node}
-        anchor={menu.rect}
-        canJudge={canJudge}
-        onClose={() => setMenu(null)}
-        onAddChild={() => {
-          const target = menu.node;
-          const depth = menu.depth;
-          setMenu(null);
-          setExpanded(previous => new Set([...previous, target.id]));
-          setEditor({ kind: 'create', parent: target.id, parentLabel: target.label, depth: depth + 1 });
-        }}
-        onRename={() => {
-          const target = menu.node;
-          const depth = menu.depth;
-          setMenu(null);
-          setEditor({ kind: 'rename', node: target, depth });
-        }}
-        onRehome={() => {
-          const target = menu.node;
-          setMenu(null);
-          onOpenRehome(target);
-        }}
-        onDelete={() => {
-          const target = menu.node;
-          setMenu(null);
-          void onDeleteCategory(target);
-        }}
-      />
-    )}
-    {editable && contextMenu && (
+    {editable && moveCategory && <TreePicker label={`將「${moveCategory.node.label}」移到另一類`}
+      nodes={withoutBranch(taxonomy.assets, moveCategory.node.id)} maxLeaf={taxonomy.max_leaf} value={null}
+      anchor={moveCategory.trigger} clearable={moveCategory.node.id.includes('/')} clearLabel="移到最上層" onDismiss={dismissMoveCategory}
+      onChange={parent => {
+        const next = resolveCategoryDropParent(moveCategory.node.id, parent ?? 'root');
+        if (next === undefined) return;
+        if (next) setExpanded(previous => new Set([...previous, next]));
+        void onReparentCategory(moveCategory.node.id, moveCategory.node.label, next);
+      }} />}
+    {open && editable && contextMenu && createPortal(
       <ContextMenu
-        label={`${contextMenu.node.label} 類別右鍵選單`}
+        label={`${contextMenu.node.label} 類別操作`}
         x={contextMenu.x}
         y={contextMenu.y}
         testId={`category-${contextMenu.node.id}`}
@@ -622,7 +518,7 @@ export function GalleryCategoryRail({
           },
           {
             id: 'rename',
-            label: '重新命名',
+            label: '改名與說明',
             icon: <Pencil size={14} aria-hidden="true" />,
             onSelect: () => {
               const { node: target, depth } = contextMenu;
@@ -630,8 +526,27 @@ export function GalleryCategoryRail({
               setEditor({ kind: 'rename', node: target, depth });
             },
           },
+          {
+            id: 'move-category',
+            label: '移到另一類…',
+            icon: <FolderInput size={14} aria-hidden="true" />,
+            onSelect: () => { if (contextMenu.trigger) setMoveCategory({ node: contextMenu.node, trigger: contextMenu.trigger }); },
+          },
+          ...(canJudge ? [{
+            id: 'rehome',
+            label: '請模型重新歸位',
+            icon: <Sparkles size={14} aria-hidden="true" />,
+            onSelect: () => onOpenRehome(contextMenu.node),
+          }] : []),
+          {
+            id: 'delete',
+            label: '刪除類別（素材移回上層）',
+            separated: true,
+            icon: <Trash2 size={14} aria-hidden="true" />,
+            onSelect: () => void onDeleteCategory(contextMenu.node),
+          },
         ]}
-      />
+      />, document.body
     )}
     </nav>
   </AtlasDirectory>;

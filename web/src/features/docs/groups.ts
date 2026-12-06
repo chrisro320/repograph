@@ -1,21 +1,31 @@
 import { useLayoutEffect } from 'react';
-import type { DocMaturityCounts, DocPageQuery, DocScope, DocShelves, UnitType } from '@contract';
+import type { DocMaturityCounts, DocPageQuery, DocScope, DocShelves, DocSummary, UnitType } from '@contract';
 import { maturityKeys } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 
 export const readMaturity = (value: string | null) => maturityKeys.find(key => key === value) ?? null;
 
-export type DocLocation = { shelf: string; maturity: MaturityKey | null; view: string | null; all?: number; page?: number };
+export type DocLocation = { shelf: string; maturity: MaturityKey | null; view: string | null; all?: number; page?: number; q?: string };
 
 export function readDocLocation(params: URLSearchParams): DocLocation {
   const page = Number(params.get('page'));
-  return { shelf: params.get('shelf') ?? '', maturity: readMaturity(params.get('maturity')), view: params.get('view'),
+  return { shelf: params.get('shelf') ?? '', maturity: readMaturity(params.get('maturity')), view: params.get('view'), q: params.get('q')?.trim() || undefined,
     all: params.get('all') === '1' ? 1 : undefined, page: Number.isSafeInteger(page) && page > 1 ? page : undefined };
 }
 
 export function isDocHome({ shelf, maturity, all, view }: DocLocation) {
   return !shelf && !maturity && !all && !view;
 }
+
+export function findShelfDocs(docs: DocSummary[], term: string) {
+  const words = term.toLocaleLowerCase().split(/\s+/);
+  return docs.filter(doc => {
+    const searchable = `${doc.title} ${doc.path} ${doc.excerpt}`.toLocaleLowerCase();
+    return words.every(word => searchable.includes(word));
+  });
+}
+
+export const docPageSize = 50;
 
 export function docPageQuery(scope: DocScope, { maturity, page }: DocLocation): DocPageQuery {
   return { ...scope, maturity: maturity ?? undefined, page: page ?? 1 };
@@ -55,14 +65,29 @@ export function shelfKey(parent: string, id: string) {
   return parent ? `${parent}/${part}` : part;
 }
 
+function findCategory(sections: DocSection[], id: string): DocSection | undefined {
+  for (const node of sections) {
+    if (node.scope?.scope !== 'category') continue;
+    if (node.scope.id === id) return node;
+    if (id.startsWith(`${node.scope.id}/`)) return findCategory(node.children, id);
+  }
+}
+
 export function shelfSection(roots: DocSection[], key: string): DocSection | undefined {
   if (!key) return undefined;
   let children = roots;
   let found: DocSection | undefined;
-  for (const part of key.split('/')) {
+  const parts = key.split('/');
+  for (const [i, part] of parts.entries()) {
     let id: string;
     try { id = decodeURIComponent(part); } catch { return undefined; }
+    const parent = found;
     found = children.find(group => group.id === id);
+    if (!found && parent?.id === 'uncategorized' && i === parts.length - 1 && id.startsWith('suggested:')) {
+      const categoryId = id.slice('suggested:'.length);
+      const category = findCategory(roots, categoryId);
+      if (category) return section(id, `建議歸入 ${category.label}`, undefined, { scope: 'suggested', id: categoryId });
+    }
     if (!found) return undefined;
     children = found.children;
   }

@@ -15,8 +15,11 @@ export function readTreeLocation(params: URLSearchParams, overview: Overview | n
   return { zone, zoneMeta, path, target, includeNoise, line, heading };
 }
 
-export function visibleTreeNode(node: TreeNode, { includeNoise, target }: { includeNoise: boolean; target: string }, unzoned?: boolean) {
-  return (!unzoned || node.zone === null) && (includeNoise || !node.noise || (!!target && isUnder(target, node.path)));
+export function visibleTreeNode(node: TreeNode, { includeNoise, target, noiseFolder }: {
+  includeNoise: boolean; target: string; noiseFolder?: string;
+}, unzoned?: boolean) {
+  return (!unzoned || node.zone === null) && (includeNoise || !node.noise ||
+    (!!target && isUnder(target, node.path)) || (!!noiseFolder && isUnder(node.path, noiseFolder)));
 }
 
 export function isTreeText(node: TreeNode) {

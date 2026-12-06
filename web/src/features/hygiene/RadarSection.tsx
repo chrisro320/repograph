@@ -70,10 +70,10 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
         </ol>
       </div>}
     </section>
-    <Panel key={selected} label="線索明細" className="radar-panel">
+    <Panel label="檢查明細" className="radar-panel">
       <div id="radar-inspector" data-radar-inspect={selected ?? ''} ref={panelTop} tabIndex={-1}>
         {list.selection !== undefined ? detail(list.selection, { ...current, selected }) : <>
-          <PanelHeading kicker="檢視筆記 / 06">線索明細</PanelHeading>
+          <PanelHeading kicker="專案健檢">檢查明細</PanelHeading>
           {route.selected ? <Empty title="目前清單沒有這筆線索"><code>{route.selected}</code><br />
             <a className="arrow-link" href={radarHref(current, { selected: null })}>返回目前清單</a></Empty> : <p className="radar-panel-note">此節有檢查結果時，可在這裡查看依據與對應路徑。</p>}
         </>}

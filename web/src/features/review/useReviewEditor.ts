@@ -36,7 +36,7 @@ export interface ReviewEditor {
   locked: boolean;
   basketReason: string | null;
   edit: (fields: Fields, tagInput: string) => void;
-  save: (action: SaveAction, category?: Fields['category']) => Promise<void>;
+  save: (action: SaveAction, category?: Fields['category']) => Promise<boolean>;
   refreshConflict: () => Promise<void>;
   resolve: (field: Field, useLatest: boolean) => void;
   confirm: () => void;
@@ -92,17 +92,17 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
   }
 
   async function save(action: SaveAction, category?: Fields['category']) {
-    if (!copy || !draft || locked || busy.current) return;
-    if (action === 'basket' && copy.base.cleanup === 'to_clean') return;
+    if (!copy || !draft || locked || busy.current) return false;
+    if (action === 'basket' && copy.base.cleanup === 'to_clean') return false;
     const working = action === 'category' && category !== undefined ? { ...copy, draft: { ...copy.draft, category } } : copy;
     const patch = reviewPatch(action, copy.base, action === 'category' ? working.draft : draft);
-    if (patch.cleanup === 'to_clean' && basketReason) { setNotice({ kind: 'protected', reason: basketReason }); return; }
+    if (patch.cleanup === 'to_clean' && basketReason) { setNotice({ kind: 'protected', reason: basketReason }); return false; }
     if (!Object.keys(patch).length) {
       if (working !== copy && copy.draft.category !== working.draft.category) {
         setLocal(working);
         setNotice(null);
       }
-      return;
+      return false;
     }
     busy.current = true;
     setLocal(working);
@@ -117,7 +117,7 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
         else if (error instanceof RequestError && error.code === 'protected') setNotice({ kind: 'protected', reason: error.message });
         else setNotice({ kind: 'failed', action, error: errorMessage(error) });
       }
-      return;
+      return false;
     } finally { busy.current = false; }
     const { item, revision } = result;
     if (alive.current) {
@@ -131,6 +131,7 @@ export function useReviewEditor(path: string, observed: Snapshot | null, writabl
       setStamp(isStamp(action) ? { action, revision } : null);
     }
     onSaved(path, item, revision, isStamp(action));
+    return true;
   }
 
   async function refreshConflict() {

@@ -22,7 +22,7 @@ import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
 import { adjacentAssetChanges, galleryCardLinks, galleryUrl, navigateFilters, setChanges, setPreviewChanges } from './galleryRoutes';
-import { activeFilters, cleanupOptions, filteredPlans, filterKeys, galleryFilterParams, galleryPageQuery, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
+import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 import { SetDrawer } from './SetDrawer';
 import { StackGallery, stackSession } from './StackDrag';
@@ -34,13 +34,13 @@ import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import './gallery.css';
 const emptyZones: ZoneSummary[] = [];
 const emptyCategories: TaxNode[] = [];
-const clearFilters = Object.fromEntries(filterKeys.map(key => [key, null]));
 const emptyAssets: AssetItem[] = [];
 const emptyPage = { items: emptyAssets, total: 0, offset: 0, generation: -1, revision: null };
 
 interface StepRequest {
   direction: -1 | 1;
   afterSet?: string;
+  panel?: boolean;
   snapshot: string;
   resolve: (go: (() => void) | null) => void;
   reject: (error: unknown) => void;
@@ -67,7 +67,6 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const query = useMemo(() => readQuery(new URLSearchParams(filterKey)), [filterKey]);
   const showArchived = filterParams.get('archived') === '1';
   const filters = activeFilters(query);
-  const [showFilters, setShowFilters] = useState(false);
   const { density, arrange, setDensity, setArrange } = useGalleryLayout();
   const [creating, setCreating] = useState<string | null>(null);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
@@ -185,9 +184,9 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     ? resource.state === 'error' ? resource.error : (!located ? cursor.error : null) ?? (targetIndex === undefined ? null : reviewPages.error(targetIndex))
     : parentSet.resource.state === 'error' ? parentSet.resource.error : null;
   const stepPending = galleryStep && (locating || (targetIndex !== undefined && targetIndex >= 0 && targetIndex < (firstPage?.total ?? 0)));
-  function findStep(direction: -1 | 1, afterSet?: string) {
+  function findStep(direction: -1 | 1, afterSet?: string, panel?: boolean) {
     const { promise, resolve, reject } = Promise.withResolvers<(() => void) | null>();
-    setRequest({ direction, afterSet, snapshot: window.location.hash, resolve, reject });
+    setRequest({ direction, afterSet, panel, snapshot: window.location.hash, resolve, reject });
     return promise;
   }
   const navigation: ReviewNavigation = {
@@ -216,7 +215,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     if (request.snapshot !== window.location.hash) request.resolve(null);
     else if (request.afterSet && target?.set) {
       const { id } = target.set, { path } = target;
-      request.resolve(() => navigateFilters(setPreviewChanges(id, path), true, request.snapshot));
+      request.resolve(() => navigateFilters(request.panel ? setChanges(id) : setPreviewChanges(id, path), true, request.snapshot));
     } else if (!request.afterSet && target) {
       const changes = setPage ? { preview: target.path } : adjacentAssetChanges(target.path, expanded, query.sets && target.set?.id);
       request.resolve(() => navigateFilters(changes, expanded, request.snapshot));
@@ -385,7 +384,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   async function handleDropAssets(targetCategory: string | null, payload: AssetDragPayload) {
     try {
       await api.moveAssets({ category: targetCategory, paths: payload.paths, sets: payload.sets }, catalog?.revision);
-      if (selectionActive) setClearSelectionSignal(count => count + 1);
+      if (payload.fromSelection) setClearSelectionSignal(count => count + 1);
       const targetLabel = targetCategory ? categoryPath(categories, targetCategory) : '未分類';
       showNotice({
         message: payload.count === 1 && payload.singleLabel
@@ -442,20 +441,32 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       setRehomeBusy(false);
     }
   }
+  const zoneChoices = Object.fromEntries(zones.map(zone => [zone.id, zone.inferred ? `${zoneLabel(zone)}（${inferredZoneLabel}）` : zoneLabel(zone)]));
+  const filterLabels: Record<string, string> = { status: '審閱', kind: '種類', zone: '分區', ref: '使用情況', cleanup: '整理', tag: '標籤', suggested: '待確認建議', suggestion: '建議類別', archived: '含封存' };
+  const filterChoices: Record<string, Record<string, string>> = { status: statusOptions, kind: kindOptions, zone: zoneChoices, ref: refOptions, cleanup: cleanupOptions,
+    tag: Object.fromEntries(taxonomy?.tags.map(tag => [tag.id, tag.label]) ?? []) };
+  const filterFields = filters.filter(key => key !== 'category' && (!plannedOnly || key !== 'status'));
+  const resetSearch = { q: null, kind: null, zone: null, status: plannedOnly ? 'planned' : null, tag: null, ref: null, cleanup: null, orphan: null, archived: null, suggested: null, suggestion: null, view: null };
+  const filterCount = filterFields.length + Number(showArchived);
   const tools = <>
     <FilterText initial={query.q ?? ''} hash={hash} snapshot={requestedHash} />
-    <button type="button" className={`button filter-trigger${showFilters ? ' active' : ''}`} aria-expanded={showFilters} aria-controls="gallery-filters" onClick={() => setShowFilters(v => !v)}>
-      <SlidersHorizontal size={15} />篩選{filters.length > 0 && <span>{filters.length}</span>}</button>
-    {(filters.length > 0 || query.q) && <button type="button" className="clear-filters" title="清除篩選" aria-label="清除篩選" onClick={() => navigateFilters(clearFilters)}><X size={15} /></button>}
+    <button type="button" className="button filter-trigger" popoverTarget="gallery-filters">
+      <SlidersHorizontal size={15} aria-hidden="true" />篩選{filterCount > 0 && <span>{filterCount}</span>}</button>
+    {(filterCount > 0 || query.q) && <button type="button" className="clear-filters" onClick={() => navigateFilters(resetSearch)}>
+      <X size={14} aria-hidden="true" />清除篩選</button>}
     <SavedViewControls repoRoot={meta.repo_root} target="assets" params={filterParams} activeId={params.get('view')}
       labels={{ category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }) }}
       onNotice={message => showNotice({ message, undoable: false, durationMs: 4500 })} />
+    <div className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
+      <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
+      <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }); }}>待生需求</button>
+    </div>
     {plannedOnly && <button type="button" className="button add-plan-button"
       disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
       onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增待生需求</button>}
-    <div className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
-      <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} />素材組</button>
-      <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></div>
+    {!plannedOnly && <div className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
+      <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} aria-hidden="true" />疊成組</button>
+      <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></div>}
     <div className="atlas-switch" role="group" aria-label="卡片密度">{densityLabels.map(([value, label]) =>
       <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}</div>
     <div className="atlas-switch" role="group" aria-label="排列方式">
@@ -465,16 +476,22 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {Object.entries(sortOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select><ChevronDown size={14} aria-hidden="true" /></label>
   </>;
-  const filterPanel = showFilters && <div className="gallery-filters" id="gallery-filters">
-    <FilterSelect name="status" label="審閱狀態" all={showArchived ? '所有狀態' : '所有狀態（不含封存）'} value={query.status?.join(',') ?? ''} choices={statusOptions} />
-    <FilterSelect name="kind" label="媒體種類" all="所有種類" value={query.kind?.join(',') ?? ''} choices={kindOptions} />
-    <FilterSelect name="zone" label="分區" all="所有分區" value={query.zone?.join(',') ?? ''} choices={Object.fromEntries(zones.map(zone =>
-      [zone.id, zone.inferred ? `${zoneLabel(zone)}（${inferredZoneLabel}）` : zoneLabel(zone)]))} />
-    <FilterSelect name="ref" label="使用情況" all="所有引用" value={query.ref?.join(',') ?? ''} choices={refOptions} />
-    <FilterSelect name="cleanup" label="整理標記" all="所有標記" value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
-    <label className="gallery-show-archived"><input type="checkbox" checked={showArchived} onChange={event => navigateFilters({ archived: event.target.checked ? '1' : null })} />顯示封存</label>
-    {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
+  const filterPanel = <div className="gallery-filters" popover="auto" id="gallery-filters" aria-label="篩選條件">
+      <FilterSelect name="status" label="審閱狀態" all="不限審閱狀態" value={query.status?.join(',') ?? ''} choices={statusOptions} />
+      <FilterSelect name="kind" label="檔案種類" all="不限檔案種類" value={query.kind?.join(',') ?? ''} choices={kindOptions} />
+      <FilterSelect name="zone" label="專案區域" all="不限專案區域" value={query.zone?.join(',') ?? ''} choices={zoneChoices} />
+      <FilterSelect name="ref" label="使用情況" all="不限使用情況" value={query.ref?.join(',') ?? ''} choices={refOptions} />
+      <FilterSelect name="cleanup" label="整理標記" all="不限整理標記" value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
+      <label className="gallery-show-archived"><input type="checkbox" checked={showArchived} onChange={event => navigateFilters({ archived: event.target.checked ? '1' : null })} />一併顯示已封存</label>
+      {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
   </div>;
+  const activeFilterStrip = filterCount > 0 && <div className="gallery-active-filters" aria-label="目前的篩選條件">{[...filterFields, ...(showArchived ? ['archived'] : [])].map(key => {
+      const raw = filterParams.get(key);
+      const value = key === 'suggestion' ? categoryPath(categories, raw) : filterChoices[key] && raw ? raw.split(',').map(part => filterChoices[key][part]).filter(Boolean).join('、') : '';
+      const label = value ? `${filterLabels[key]}：${value}` : filterLabels[key];
+      return <button type="button" key={key} title={`移除${label}`} aria-label={`移除${label}`}
+        onClick={() => navigateFilters(key === 'ref' ? { ref: null, orphan: null, view: null } : { [key]: null, view: null })}>{label}<X size={13} aria-hidden="true" /></button>;
+  })}</div>;
   return <div className="atlas-layout gallery-feature" onDrop={event => {
     if (drag?.kind === 'assets') event.preventDefault();
   }}>
@@ -486,8 +503,9 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Loading>讀取圖鑑目錄…</Loading>}</AtlasDirectory>}
     <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label="資產畫廊">
-      <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆` : page ? `${number.format(page.total)} ${query.sets ? '筆館藏' : '件媒體'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
-        title={category ? categoryPath(categories, category) : plannedOnly ? '待生需求' : '資產畫廊'} />
+      <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆待生需求` : page ? `${number.format(page.total)} ${query.sets ? '張素材卡' : '件素材'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
+        title={plannedOnly ? category ? `${categoryPath(categories, category)} · 待生需求` : '待生需求' : category ? categoryPath(categories, category) : '資產畫廊'}
+        tools={activeFilterStrip || undefined} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
           <div>{([['', '全部', orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
@@ -504,6 +522,11 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法修改圖錄。` : null}
               selected={selected || planId || setId} assetUrl={assetUrl} planUrl={planUrl} setUrl={setUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
+              onSelectFiles={() => {
+                const changes = { sets: 'files', path: null, plan: null, set: null, preview: null };
+                navigateFilters(changes, true);
+                return galleryUrl(params, changes);
+              }}
               taxonomyEditable={taxonomyEditable} drag={drag} clearSelectionSignal={clearSelectionSignal}
               onStartAssetDrag={startAssetDrag} onEndDrag={endDrag}
               onSelectionActiveChange={setSelectionActive} onManageAction={showNotice} />
@@ -511,23 +534,25 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {accessIssue && <p className="gallery-readonly"><Lock size={13} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     {drawer && <div className="asset-aside" ref={aside}>
-      {!selected && (setId ? <SetDrawer key={setId} id={setId} writable={writable} taxonomyEditable={taxonomyEditable}
+      {setId && <SetDrawer key={setId} id={setId} covered={!!selected} writable={writable} taxonomyEditable={taxonomyEditable}
           openPreview={path => navigateFilters(setPreviewChanges(setId, path), true)}
           moveShortcutBlocked={selectionActive || expanded} onManageAction={showNotice} nodes={nodes} categories={categories}
           taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}
-          memberUrl={path => assetUrl(path, false, setId)} findNext={suggestionMode && query.sets ? () => navigation.find(1) : undefined} />
-        : plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
-          : planId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading>{catalog ? <Empty title="找不到這筆需求" /> : <Loading />}</Panel>
-            : null)}
+          memberUrl={path => assetUrl(path, false, setId)} advanceOnConfirm={suggestionMode}
+          findNext={query.sets ? () => findStep(1, setId, true) : undefined} />}
+      {!selected && !setId && (plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
+        : planId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading>{catalog ? <Empty title="找不到這筆需求" /> : <Loading />}</Panel>
+          : null)}
       {(selected || setPage) && reviewPath && <ReviewDrawer path={reviewPath} setPage={setPage} writable={writable} expanded={expanded} onClose={close}
         onOpenSet={id => navigateFilters(setChanges(id))} onExpand={open => navigateFilters({ preview: open ? '1' : null }, true)}
         moveShortcutBlocked={selectionActive} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
         notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
     </div>}
     {creating !== null && <CreatePlan revision={creating} writable={writable} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
+      taxonomyEditable={taxonomyEditable} initialCategory={category && categories.has(category) ? category : null}
       onClose={() => setCreating(null)} onSaved={item => {
         setCreating(null);
-        navigateFilters({ ...clearFilters, status: 'planned', path: null, plan: item.id, set: null, preview: null });
+        navigateFilters({ path: null, plan: item.id, set: null, preview: null });
         showNotice({ message: `已新增待生需求「${item.title}」`, undoable: true });
       }} />}
     {rehome && (

@@ -57,7 +57,7 @@ export function OverviewSearch({ zones, taxonomy, keyDocs }: { zones: ZoneSummar
       }
     }
     if (enabled && assets.resource.state === 'ready') {
-      for (const a of assets.resource.data.items.slice(0, 3)) hits.push({ name: a.name, scope: '資產', detail: a.path, to: href('assets', { path: a.path }) });
+      for (const a of assets.resource.data.items.slice(0, 3)) hits.push({ name: a.name, scope: '素材', detail: a.path, to: href('assets', { path: a.path, preview: 1 }) });
     }
   }
   const visibleHits = hits.slice(0, 7);

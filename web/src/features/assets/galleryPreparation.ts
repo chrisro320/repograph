@@ -75,7 +75,10 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     if (signal.aborted || selected) return;
     const cover = set.items.find(item => item.path === set.cover_path) ?? set.items[0];
     if (preview) await prepareReview(preview === '1' ? set.cover_path : preview);
-    else if (cover) await prepareMediaThumbnail(cover, 640, repoRoot, signal);
+    else await Promise.allSettled([
+      cover && prepareMediaThumbnail(cover, 640, repoRoot, signal),
+      prepareMemberThumbnails(set.items.slice(0, 12), repoRoot, signal),
+    ]);
   }) : undefined;
   async function prepareReview(path: string) {
     if (!path) return;
@@ -93,7 +96,7 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     if (signal.aborted) return;
     const { density, arrange } = galleryLayoutPreference();
     const height = window.innerHeight;
-    const width = document.documentElement.clientWidth;
+    const width = document.body.clientWidth;
     const aspect = Number(getComputedStyle(document.documentElement).getPropertyValue('--card-aspect'));
     const maxColumns = columnCount(width, density);
     let count = 0;

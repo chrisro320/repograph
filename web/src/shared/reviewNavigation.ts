@@ -1,12 +1,24 @@
 import type { AssetItem, AssetMeta } from '@contract';
 import type { ManageNotice } from './manageNotice';
 
+export interface ReviewQueue {
+  kind: 'suggestion' | 'set' | 'review';
+  label: string;
+  position: number | null;
+  remaining: number;
+  previous: boolean;
+  next: boolean;
+  find: (direction: -1 | 1) => Promise<(() => void) | null>;
+  afterDecision: () => Promise<(() => void) | null>;
+}
+
 export interface ReviewNavigation {
   previous: boolean;
   next: boolean;
   neighbours: AssetItem[];
   inSet: boolean;
   suggestionQueue: boolean;
+  inbox?: ReviewQueue;
   find: (direction: -1 | 1) => Promise<(() => void) | null>;
   findNextSet: (id: string) => Promise<(() => void) | null>;
   choose: (path: string, setId?: string) => void;

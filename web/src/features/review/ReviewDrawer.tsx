@@ -10,7 +10,7 @@ import { changedContentLabel, statuses } from '../../shared/format';
 import { RefSection } from '../../shared/RefSection';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { AssetTags } from '../../shared/SetIdentity';
-import { isMoveShortcut } from '../../shared/shortcuts';
+import { isMoveShortcut, isTypingTarget } from '../../shared/shortcuts';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { actions, hasReviewDetails } from './catalog';
@@ -25,7 +25,7 @@ import { ReviewClassification, useReviewSuggestion } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
 
-interface ReviewKeys { step: (direction: -1 | 1) => void; accept: () => void }
+interface ReviewKeys { step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void; move: () => void }
 interface EditorGate { dirty: boolean; pending: boolean }
 interface DossierNavigation extends EventTarget { traverseTo: (key: string) => unknown }
 interface DossierNavigateEvent extends Event { destination: { url: string; key: string }; navigationType: string; hashChange: boolean }
@@ -53,22 +53,28 @@ export function ReviewDrawer(props: FileReviewProps) {
   const shownPath = observed?.asset.path ?? path;
   const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
   const [rail, setRail] = useState<HTMLDivElement | null>(null);
+  const [actionRail, setActionRail] = useState<HTMLDivElement | null>(null);
   const [gate, setGate] = useState<EditorGate>({ dirty: false, pending: false });
   const keys = useRef<ReviewKeys | null>(null);
+  const lastNavigation = useRef(props.navigation);
+  useLayoutEffect(() => { if (shownPath === path) lastNavigation.current = props.navigation; }, [props.navigation, shownPath, path]);
+  const navigation = shownPath === path ? props.navigation : lastNavigation.current;
   const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
-  return <><ReviewDrawerContent key={shownPath} {...props} path={shownPath} observed={observed} fallback={fallback}
-    rail={rail} keys={keys} setGate={setGate} transitioning={transitioning}
+  return <><ReviewDrawerContent key={shownPath} {...props} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
+    rail={rail} actionRail={actionRail} keys={keys} setGate={setGate} transitioning={transitioning}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />
-    {expanded && <ReviewWorkbench asset={observed?.asset} original={frame?.original?.image} fallback={fallback} transitioning={transitioning}
-      pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
-      step={direction => keys.current?.step(direction)} accept={() => keys.current?.accept()} inspector={setRail}
-      navigation={props.navigation} onManageAction={props.onManageAction} writable={props.writable}
+    {expanded && <ReviewWorkbench asset={observed?.asset} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
+      fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
+      step={(direction, queue) => keys.current?.step(direction, queue)} accept={() => keys.current?.accept()} inspector={setRail}
+      dismiss={() => keys.current?.dismiss()} move={() => keys.current?.move()} actionRail={setActionRail}
+      navigation={navigation} onManageAction={props.onManageAction} writable={props.writable}
       notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}</>;
 }
 
 function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navigation, onClose, onOpenSet, onSaved, moveShortcutBlocked, onManageAction, undoing,
-  observed, fallback, rail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
-    observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
+  observed, fallback, rail, actionRail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
+    observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; actionRail: HTMLDivElement | null;
+    keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
     transitioning: boolean; transitionError: string; retryTransition: () => void;
   }) {
   const { meta } = useMeta();
@@ -84,7 +90,11 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const [stepping, setStepping] = useState(false);
   const [stepError, setStepError] = useState('');
   const [moveOpenSignal, setMoveOpenSignal] = useState(0);
-  const locked = editor.locked || suggestion.writing || stepping || transitioning;
+  const inbox = navigation.inbox;
+  const reviewQueue = inbox?.kind === 'review';
+  const setQueue = inbox?.kind === 'set' && !!asset?.set;
+  const routeAtRender = window.location.hash;
+  const locked = editor.locked || suggestion.writing || stepping || transitioning || undoing;
   const categoryLocked = locked || taxonomy.state !== 'ready';
   const canAccept = !!asset?.suggestion && !categoryLocked && !editor.dirty;
   const taxonomyEditable = !!meta?.taxonomy_editable;
@@ -93,6 +103,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const closeTarget = useRef<HTMLElement | null>(null);
   const leave = useRef(onClose);
   const discarding = useRef(false);
+  const advancing = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const origin = document.activeElement;
@@ -100,12 +111,13 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
   }, [path]);
   useEffect(() => {
-    if (!expanded && !editor.pending && !suggestion.writing && !undoing && document.activeElement === document.body && !document.querySelector('dialog[open]')) {
+    if (!expanded && !editor.pending && !suggestion.writing && !undoing && !document.querySelector('dialog[open]') &&
+        (document.activeElement === document.body || !document.activeElement?.closest('.asset-review'))) {
       heading.current?.focus({ preventScroll: true });
     }
   }, [expanded, editor.pending, suggestion.writing, undoing]);
   useEffect(() => {
-    if (moveShortcutBlocked || categoryLocked || (asset?.suggestion && editor.dirty)) return;
+    if (moveShortcutBlocked || expanded || categoryLocked || (asset?.suggestion && editor.dirty)) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!isMoveShortcut(event)) return;
       event.preventDefault();
@@ -113,7 +125,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [moveShortcutBlocked, categoryLocked, asset?.suggestion, editor.dirty]);
+  }, [moveShortcutBlocked, expanded, categoryLocked, asset?.suggestion, editor.dirty]);
   function requestLeave(action = onClose) {
     if (editor.pending || suggestion.writing || editor.dirty) {
       closeTarget.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -134,22 +146,27 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         !event.altKey && !event.shiftKey && !(event.target as HTMLElement).closest('dialog, a, button, input, select, textarea, summary, [contenteditable], audio, video')) {
       event.preventDefault(); onExpand(true);
     }
-    if (event.key === 'Enter' && navigation.suggestionQueue && !expanded && !event.repeat && !event.nativeEvent.isComposing &&
-        !(event.target as HTMLElement).closest('dialog, a, button, input, select, textarea, summary, [contenteditable]')) {
-      event.preventDefault(); accept();
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).closest('.suggestion-actions')) event.preventDefault();
+    if (!expanded && !event.defaultPrevented && !event.repeat && !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey &&
+        !event.shiftKey && !isTypingTarget(event.target) && !(event.target as HTMLElement).closest('dialog')) {
+      if (event.key === 'Enter' && (navigation.suggestionQueue || reviewQueue) &&
+          !(event.target as HTMLElement).closest('a, button, summary')) { event.preventDefault(); accept(); }
+      if (event.key.toLowerCase() === 'x' && (navigation.suggestionQueue || reviewQueue)) { event.preventDefault(); dismiss(); }
     }
   }
-  async function previewStep(direction: -1 | 1, decision?: 'accept' | 'dismiss') {
-    if (previewBusy.current || editor.pending || suggestion.writing || editor.dirty) return;
+  async function previewStep(direction: -1 | 1, queue = false, write?: () => Promise<boolean>) {
+    if (previewBusy.current || transitioning || undoing || editor.pending || suggestion.writing || editor.dirty) return;
     previewBusy.current = true;
+    setStepping(true);
     setStepError('');
-    const snapshot = window.location.hash;
     try {
-      const mayStep = direction === -1 ? navigation.previous : navigation.next;
-      if (mayStep) setStepping(true);
-      const go = mayStep ? await navigation.find(direction) : null;
-      setStepping(false);
-      if (window.location.hash === snapshot && (!decision || await suggestion.write(decision))) go?.();
+      const movement = queue && inbox ? inbox : navigation;
+      const mayStep = direction === -1 ? movement.previous : movement.next;
+      const go = write && inbox && !setQueue ? await inbox.afterDecision() : mayStep ? await movement.find(direction) : null;
+      if (window.location.hash !== routeAtRender || (write && !await write())) return;
+      if (window.location.hash !== routeAtRender) return;
+      advancing.current = true;
+      try { go?.(); } finally { advancing.current = false; }
     } catch (error) {
       setStepError(errorMessage(error));
     } finally {
@@ -157,14 +174,29 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       setStepping(false);
     }
   }
-  const accept = () => {
+  function decideSuggestion(action: 'accept' | 'dismiss') {
     if (!canAccept) return;
-    if (expanded || navigation.suggestionQueue) void previewStep(1, 'accept'); else void suggestion.write('accept');
-  };
+    const write = async () => {
+      const ok = await suggestion.write(action);
+      if (ok && asset) onManageAction({ message: `已${action === 'accept' ? '接受' : '忽略'}「${asset.name}」的建議`, undoable: true });
+      return ok;
+    };
+    if (!setQueue && (expanded || navigation.suggestionQueue)) void previewStep(1, false, write); else void write();
+  }
+  function stamp(action: StampAction) {
+    if (locked) return;
+    if (reviewQueue && action !== 'in_review' && !editor.dirty) void previewStep(1, false, () => editor.save(action));
+    else void editor.save(action);
+  }
+  function accept() { if (!reviewQueue) decideSuggestion('accept'); else if (status === 'in_review') stamp('approved'); }
+  function dismiss() { if (!reviewQueue) decideSuggestion('dismiss'); else if (status === 'in_review') stamp('rejected'); }
+  function move() {
+    if (!categoryLocked && !(asset?.suggestion && editor.dirty)) setMoveOpenSignal(count => count + 1);
+  }
   const pending = editor.pending || suggestion.writing || stepping;
   useLayoutEffect(() => { setGate({ dirty: editor.dirty, pending }); }, [editor.dirty, pending, setGate]);
   useLayoutEffect(() => {
-    keys.current = { step: direction => { void previewStep(direction); }, accept };
+    keys.current = { step: (direction, queue) => { void previewStep(direction, queue); }, accept, dismiss, move };
     return () => { keys.current = null; };
   });
   const guardEdits = editor.dirty || editor.pending || suggestion.writing;
@@ -173,11 +205,12 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     const navigation = (window as Window & { navigation?: DossierNavigation }).navigation;
     const leavingFile = (hash: string) => {
       const next = parseHash(hash);
-      return next.view !== 'assets' || next.params.get('path') !== path || next.params.get('set') !== parseHash(window.location.hash).params.get('set');
+      const current = parseHash(routeAtRender);
+      return next.view !== current.view || next.params.get('path') !== path || next.params.get('set') !== current.params.get('set');
     };
     const navigate = (event: Event) => {
       const move = event as DossierNavigateEvent;
-      if (discarding.current || !move.hashChange || !move.cancelable) return;
+      if (advancing.current || discarding.current || !move.hashChange || !move.cancelable) return;
       const hash = new URL(move.destination.url).hash;
       if (!leavingFile(hash)) return;
       event.preventDefault();
@@ -202,7 +235,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       document.removeEventListener('click', protectLink, true);
       window.removeEventListener('beforeunload', unload);
     };
-  }, [guardEdits, path, editor.pending, suggestion.writing]);
+  }, [guardEdits, path, editor.pending, suggestion.writing, routeAtRender]);
   const changed = asset?.content_changed === true;
   const status = changed ? 'in_review' : copy?.status ?? asset?.status;
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
@@ -210,40 +243,44 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const classification = asset && copy && <ReviewClassification asset={asset}
     category={copy.base.category ?? asset.category} openSet={id => requestLeave(() => onOpenSet(id))}
     stored={copy.base.category !== null || copy.draft.category !== null} nodes={categories} maxLeaf={maxLeaf}
-    compact={expanded} acceptKey={expanded || navigation.suggestionQueue} disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
+    compact={expanded} acceptKey={!setQueue && !reviewQueue && (expanded || navigation.suggestionQueue)}
+    actionRail={expanded && !setQueue && !reviewQueue ? actionRail : null}
+    disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
     taxonomyEditable={taxonomyEditable} openMoveSignal={moveOpenSignal}
-    accept={accept} dismiss={() => {
-      if (categoryLocked || editor.dirty) return;
-      if (navigation.suggestionQueue) void previewStep(1, 'dismiss'); else void suggestion.write('dismiss');
-    }}
+    accept={() => decideSuggestion('accept')} dismiss={() => decideSuggestion('dismiss')}
     change={category => {
       if (categoryLocked) return;
       const label = category ? categoryPath(indexCategories(categories), category) : '未分類';
-      if (!asset.suggestion) {
-        void editor.save('category', category).then(() => {
-          onManageAction?.({ message: `已將「${asset.name}」移至「${label}」`, undoable: true });
-        });
-      } else if (!editor.dirty) {
-        void suggestion.write('replace', category).then(ok => {
-          if (ok) onManageAction?.({ message: `已將「${asset.name}」移至「${label}」`, undoable: true });
-        });
-      }
+      const write = async () => {
+        const ok = !asset.suggestion ? await editor.save('category', category) : await suggestion.write('replace', category);
+        if (ok) onManageAction({ message: `已將「${asset.name}」移至「${label}」`, undoable: true });
+        return ok;
+      };
+      if (asset.suggestion && editor.dirty) return;
+      if (inbox?.kind === 'suggestion') void previewStep(1, false, write); else void write();
     }}
     createAndMove={(label, parent) => {
       if (categoryLocked || (asset.suggestion && editor.dirty)) return;
       const priorSource = asset.category ?? UNCATEGORIZED;
-      void suggestion.createAndMove(label, parent).then(createdId => {
-        if (createdId) {
-          onManageAction?.({
-            message: `已建立「${label}」並移入「${asset.name}」`,
-            undoable: true,
-            rehomeTarget: { id: createdId, label, sources: [priorSource] },
-          });
-        }
-      });
+      const write = async () => {
+        const id = await suggestion.createAndMove(label, parent);
+        if (id) onManageAction({
+          message: `已建立「${label}」並移入「${asset.name}」`, undoable: true,
+          rehomeTarget: { id, label, sources: [priorSource] },
+        });
+        return !!id;
+      };
+      if (inbox?.kind === 'suggestion') void previewStep(1, false, write); else void write();
     }} />;
+  const reviewDecisions = reviewQueue && status === 'in_review' && <div className="suggestion-actions review-queue-actions">
+    <Button className="primary" disabled={locked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={15} />通過 <kbd>Enter</kbd></Button>
+    <Button className="quiet" disabled={locked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">退修 <kbd>X</kbd></Button>
+  </div>;
   const inspector = expanded && rail && createPortal(<>
-    {asset && <AssetTags item={asset} />}{classification}{feedback}
+    {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={15} /></summary>{classification}{asset && <AssetTags item={asset} />}</details>
+      : <>{classification}{asset && <AssetTags item={asset} />}</>}
+    {feedback}
+    {actionRail && reviewDecisions && createPortal(reviewDecisions, actionRail)}
     {(transitionError || stepError) && <p className="review-step-error" role="alert">無法載入相鄰素材：{transitionError || stepError}
       <Button onClick={() => { if (transitionError) retryTransition(); else { setStepError(''); navigation.retry(); } }}>重新載入</Button></p>}
   </>, rail);
@@ -258,6 +295,8 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     <div onKeyDown={handleKeys}>
       <div ref={heading} tabIndex={-1}><PanelHeading kicker="館藏檔案 / 素材" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
       <code className="panel-path">{path}</code>
+      {!expanded && reviewDecisions}
+      {!expanded && stepError && <p className="review-step-error" role="alert">無法載入相鄰素材：{stepError}</p>}
       {editor.readOnly && !expanded && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
       {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
       {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
@@ -276,10 +315,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
               <div className="review-section-head"><h3>審閱狀態</h3>
                 <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{changed ? changedContentLabel : statuses[copy.status]}</Tag>
               </div>
-              <div className="review-status-actions">{stampActions.map(action => {
+              <div className="review-status-actions">{stampActions.filter(action => !reviewDecisions || (action !== 'approved' && action !== 'rejected')).map(action => {
                 const Icon = stampIcons[action];
                 return <Button data-review={action} key={action} className={`review-action action-${action}`} disabled={locked}
-                  aria-pressed={status === action} onClick={() => void editor.save(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
+                  aria-pressed={status === action} onClick={() => stamp(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
               })}</div>
             </section>
             <ReviewBasket value={copy.draft.cleanup} reason={editor.basketReason} disabled={locked}

@@ -6,21 +6,21 @@ import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { ArrowLink, Dialog, Panel, PanelHeading } from '../../design/ui';
 import { shortDate } from '../../shared/format';
-import { TreePicker } from '../../shared/TreePicker';
+import { CategoryDraft, useCategoryDraft } from './CategoryDraft';
 import { categoryPath } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { plannedKind, statusOptions } from './galleryQuery';
 import { href } from '../../routes';
 
 const priorities = { high: '高', normal: '一般', low: '低' } as const;
-export function CreatePlan({ revision, writable, categories, maxLeaf, onClose, onSaved }: {
-  revision: string; writable: boolean; categories: TaxNode[]; maxLeaf: number | null; onClose: () => void;
+export function CreatePlan({ revision, writable, categories, maxLeaf, taxonomyEditable, initialCategory, onClose, onSaved }: {
+  revision: string; writable: boolean; categories: TaxNode[]; maxLeaf: number | null; taxonomyEditable: boolean; initialCategory: string | null; onClose: () => void;
   onSaved: (item: PlannedItem) => void;
 }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [reloaded, setReloaded] = useState(false);
-  const [category, setCategory] = useState<string | null>(null);
+  const category = useCategoryDraft(initialCategory);
   const token = useRef(revision);
   const conflict = error instanceof RequestError && error.code === 'conflict';
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -28,12 +28,14 @@ export function CreatePlan({ revision, writable, categories, maxLeaf, onClose, o
     if (!writable || working || conflict) return;
     const data = new FormData(event.currentTarget);
     const value = (key: string) => String(data.get(key) ?? '').trim();
-    const input: PlannedInput = { title: value('title'), target_path: value('target_path'), category,
+    const input: Omit<PlannedInput, 'category'> = { title: value('title'), target_path: value('target_path'),
       used_in_hint: value('used_in_hint'), priority: value('priority') as PlannedItem['priority'], prompt_brief: value('prompt_brief'), note: value('note') };
     setWorking(true);
     setError(null);
     try {
-      const result = await api.addPlan(input, token.current);
+      const resolved = await category.resolve(token.current);
+      token.current = resolved.revision;
+      const result = await api.addPlan({ ...input, category: resolved.category }, token.current);
       onSaved(result.item);
     } catch (reason) { setError(reason); }
     finally { setWorking(false); }
@@ -52,9 +54,9 @@ export function CreatePlan({ revision, writable, categories, maxLeaf, onClose, o
     <form className="plan-form" onSubmit={event => void submit(event)}>
       <fieldset disabled={!writable || working}>
         <label>需求標題 <span>必填</span><input name="title" required maxLength={300} placeholder="例如：第一章夜間渡口概念圖" /></label>
-        <label>目標路徑 <span>必填</span><input name="target_path" required className="code-input" placeholder="art/chapter-01/river-ford.png" title="請輸入倉庫內的相對路徑" /></label>
-        <div className="plan-pair"><div className="plan-category"><span>類別</span><TreePicker label="需求類別" nodes={categories}
-          maxLeaf={maxLeaf} value={category} onChange={setCategory} disabled={!writable || working} /></div>
+        <label>預計存放位置 <span>必填</span><input name="target_path" required className="code-input" placeholder="art/chapter-01/river-ford.png" title="請填專案內的資料夾和檔名，例如 art/chapter-01/river-ford.png" /></label>
+        <div className="plan-pair"><CategoryDraft label="需求類別" nodes={categories} maxLeaf={maxLeaf}
+          draft={category} editable={taxonomyEditable} disabled={!writable || working} />
           <label>優先序<select name="priority" defaultValue="normal">{Object.entries(priorities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
         <label>使用位置<input name="used_in_hint" placeholder="將用在哪個場景或畫面？" /></label>
         <label>生成簡述<textarea name="prompt_brief" rows={2} placeholder="需求、構圖與參考方向" /></label>
@@ -75,10 +77,9 @@ export function CreatePlan({ revision, writable, categories, maxLeaf, onClose, o
 export function PlanPanel({ plan, categories, assetUrl, onClose }: { plan: PlannedItem; categories: CategoryIndex; assetUrl: (path: string) => string; onClose: () => void }) {
   return <Panel label="待生需求詳情" className="planned-panel">
     <PanelHeading kicker="待生 / 需求單" onClose={onClose}>{plan.title}</PanelHeading>
-    <code className="panel-path">{plan.id}</code>
     <div className="plan-file"><FilePlus2 size={30} strokeWidth={1.3} /><span>{plan.fulfilled ? '已產出檔案' : '待生'}</span></div>
     <dl className="plan-summary">
-      <dt>目標路徑</dt><dd><code>{plan.target_path}</code></dd><dt>狀態</dt><dd>{statusOptions[plan.status]}</dd>
+      <dt>預計存放位置</dt><dd><code>{plan.target_path}</code></dd><dt>狀態</dt><dd>{statusOptions[plan.status]}</dd>
       <dt>類別</dt><dd>{categoryPath(categories, plan.category)}</dd><dt>優先序</dt><dd>{priorities[plan.priority]}</dd>
       <dt>使用位置</dt><dd>{plan.used_in_hint || '未填寫'}</dd><dt>建立日期</dt><dd>{shortDate.format(new Date(plan.created_at))}</dd>
     </dl>

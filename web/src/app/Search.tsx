@@ -1,53 +1,131 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, FileImage, FileText, FolderTree, Search as SearchIcon } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, FileImage, FileText, FolderTree, Search as SearchIcon, Tags } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useRead } from '../api/hooks';
 import { href } from '../routes';
-import { Dialog, Loading } from '../design/ui';
-import { Failure } from '../shared/ui';
+import { Dialog } from '../design/ui';
+import { indexCategories } from '../shared/taxonomy';
+
+type Hit = { name: string; detail: string; to: string };
+type Group = { label: string; action: string; icon: LucideIcon; hits: Hit[] };
+const noGroups: Group[] = [];
+const resultsId = 'project-search-results';
 
 export function Search({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const [previous, setPrevious] = useState(noGroups);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (open) input.current?.focus(); }, [open]);
-  useEffect(() => {
-    const id = setTimeout(() => setQuery(text.trim()), 180);
-    return () => clearTimeout(id);
-  }, [text]);
-  const enabled = !!(open && query);
-  const docResult = useRead('docs', enabled ? [] : null);
-  const assetResult = useRead('assets', enabled ? [{ q: query, include_noise: false, limit: 8 }] : null);
-  const needle = query.toLocaleLowerCase();
-  const docs = docResult.resource.state === 'ready' ? docResult.resource.data.docs.filter(doc =>
-    `${doc.title} ${doc.path}`.toLocaleLowerCase().includes(needle)).slice(0, 6) : [];
-  const assets = assetResult.resource.state === 'ready' ? assetResult.resource.data.items : [];
+  const list = useRef<HTMLDivElement>(null);
+  const lastQuery = useRef('');
   const typed = text.trim();
-  const looksLikePath = typed.includes('/') || /\.[^.\s]+$/.test(typed);
-  const loading = docResult.resource.state === 'loading' || assetResult.resource.state === 'loading';
-  const noMatches = docResult.resource.state === 'ready' && assetResult.resource.state === 'ready' && !docs.length && !assets.length;
-  return <Dialog title="搜尋專案" open={open} onClose={onClose}>
-    <div className="search-input"><SearchIcon size={19} aria-hidden="true" />
-      <input ref={input} type="search" aria-label="搜尋文件、資產或輸入完整路徑" placeholder="文件、資產或完整路徑" value={text} onChange={e => setText(e.target.value)} />
+  useEffect(() => { if (open) input.current?.focus({ preventScroll: true }); }, [open]);
+  useEffect(() => {
+    if (!open || !typed) return;
+    const timer = window.setTimeout(() => setQuery(typed), 180);
+    return () => window.clearTimeout(timer);
+  }, [open, typed]);
+
+  const searching = open && !!typed;
+  const enabled = searching && typed === query;
+  const taxonomy = useRead('taxonomy', searching ? [] : null);
+  const documents = useRead('docs', searching ? [] : null);
+  const assets = useRead('assets', enabled ? [{ q: query, include_noise: false, limit: 6 }] : null);
+  const tax = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
+  const docs = documents.resource.state === 'ready' ? documents.resource.data.docs : null;
+  const images = assets.resource.state === 'ready' ? assets.resource.data.items : null;
+  const pending = searching && (!enabled || [taxonomy, documents, assets].some(read => read.resource.state === 'loading'));
+  const failed = enabled ? [taxonomy, documents, assets].filter(read => read.resource.state === 'error') : [];
+  const categories = useMemo(() => (['assets', 'docs'] as const).flatMap(scope =>
+    Array.from(indexCategories(tax?.[scope] ?? []).values(), crumbs => {
+      const node = crumbs[crumbs.length - 1];
+      const to = scope === 'assets' ? href('assets', { category: node.id })
+        : href('docs', { shelf: crumbs.map(crumb => encodeURIComponent(`category:${crumb.id}`)).join('/') });
+      const trail = crumbs.map(crumb => crumb.label).join(' › ');
+      return { name: node.label, detail: `${scope === 'assets' ? '素材' : '文件'} · ${trail}`, trail, to };
+    })), [tax]);
+  const groups = useMemo(() => {
+    if (!query) return noGroups;
+    const needle = query.toLocaleLowerCase();
+    const matchingCategories = categories.filter(category => category.trail.toLocaleLowerCase().includes(needle)).slice(0, 5);
+    const matchingDocs = docs?.filter(doc => `${doc.title} ${doc.path}`.toLocaleLowerCase().includes(needle)).slice(0, 5) ?? [];
+    const path = query.replace(/^\.\//, '').replace(/\/$/, '');
+    const directPath = path.includes('/') || /\.[^.\s]+$/.test(path);
+    return [
+      { label: '分類', action: '打開分類', icon: Tags, hits: matchingCategories },
+      { label: '文件', action: '開始閱讀', icon: FileText, hits: matchingDocs.map(doc => ({ name: doc.title, detail: doc.path, to: href('docs', { path: doc.path }) })) },
+      { label: '素材', action: '開啟審閱', icon: FileImage, hits: images?.map(asset => ({
+        name: asset.name, detail: asset.path, to: href('assets', { path: asset.path, preview: 1 }),
+      })) ?? [] },
+      { label: '其他入口', action: '前往', icon: FolderTree, hits: [
+        ...(images?.length ? [{ name: '在畫廊查看全部素材', detail: `搜尋「${query}」`, to: href('assets', { q: query }) }] : []),
+        ...(directPath ? [{ name: '在專案結構中開啟檔案位置', detail: path, to: href('tree', { path }) }] : []),
+      ] },
+    ].filter(group => group.hits.length > 0);
+  }, [categories, docs, images, query]);
+  useLayoutEffect(() => {
+    if (!enabled || pending) return;
+    setPrevious(groups);
+    if (lastQuery.current !== query) {
+      if (list.current) list.current.scrollTop = 0;
+      lastQuery.current = query;
+    }
+  }, [enabled, groups, pending, query]);
+
+  const shown = !typed ? noGroups : pending ? previous : groups;
+  const count = shown.reduce((total, group) => total + group.hits.length, 0);
+  const selected = !pending && count ? Math.min(active, count - 1) : -1;
+  const resultId = (index: number) => `${resultsId}-${index}`;
+  function move(index: number) {
+    setActive(index);
+    document.getElementById(resultId(index))?.scrollIntoView({ block: 'nearest' });
+  }
+  function close() {
+    setText(''); setQuery(''); setPrevious(noGroups); setActive(0); onClose();
+  }
+  let row = 0;
+  return <Dialog title="搜尋專案" open={open} onClose={close}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+      if (event.target !== input.current || selected < 0) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        move((selected + (event.key === 'ArrowDown' ? 1 : count - 1)) % count);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        document.getElementById(resultId(selected))?.click();
+      }
+    }}>
+    <div className="project-search-input"><SearchIcon size={20} aria-hidden="true" />
+      <input ref={input} type="search" role="combobox" autoComplete="off" aria-label="搜尋素材、文件或分類"
+        aria-controls={resultsId} aria-expanded={open && count > 0 && !pending}
+        aria-activedescendant={selected >= 0 ? resultId(selected) : undefined}
+        placeholder="輸入素材、文件或分類的名稱" value={text}
+        onChange={event => { setText(event.target.value); setActive(0); }} />
     </div>
-    <div className="search-results">
-      {!typed ? <p className="muted">依文件標題、資產名稱搜尋，或輸入倉庫內的完整相對路徑。</p> :
-        typed !== query || loading ? <Loading>搜尋中…</Loading> : <>
-          {docResult.resource.state === 'error' && <Failure error={docResult.resource.error} retry={docResult.retry} />}
-          {assetResult.resource.state === 'error' && <Failure error={assetResult.resource.error} retry={assetResult.retry} />}
-          {noMatches && <p className="muted">沒有相符的文件或資產。</p>}
-          {docs.map(doc => <a className="search-result" key={doc.path} onClick={onClose} href={href('docs', { path: doc.path })}>
-            <FileText size={17} aria-hidden="true" /><span>{doc.title}<code>{doc.path}</code></span><ArrowRight size={15} aria-hidden="true" />
-          </a>)}
-          {assets.map(asset => <a className="search-result" key={asset.path} onClick={onClose} href={href('assets', { path: asset.path })}>
-            <FileImage size={17} aria-hidden="true" /><span>{asset.name}<code>{asset.path}</code></span><ArrowRight size={15} aria-hidden="true" />
-          </a>)}
-          {assets.length > 0 && <a className="search-result" onClick={onClose} href={href('assets', { q: query })}>
-            <FileImage size={17} aria-hidden="true" /><span>在資產畫廊查看全部結果<code>含過程檔與第三方</code></span><ArrowRight size={15} aria-hidden="true" />
-          </a>}
-        </>}
-      {typed && (looksLikePath || noMatches) && <a className="search-result" href={href('tree', { path: typed.replace(/^\.\//, '').replace(/\/$/, '') })} onClick={onClose}>
-        <FolderTree size={18} aria-hidden="true" /><span>前往完整路徑<code>{typed}</code></span><ArrowRight size={16} aria-hidden="true" />
-      </a>}
+    <div className="project-search-content">
+      <div className="project-search-summary" role="status">
+        {!typed ? '不用離開現在的頁面，就能找到要看的東西。'
+          : pending ? '正在搜尋…'
+          : count ? `找到 ${count} 個入口` : failed.length ? '暫時無法搜尋所有內容。' : `找不到「${typed}」。試試較短的名稱。`}
+        {!!failed.length && <button type="button" className="button quiet" onClick={() => failed.forEach(read => read.retry())}>重新搜尋</button>}
+      </div>
+      <div className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label="搜尋結果" inert={pending} aria-busy={pending}>
+        {shown.map(({ label, action, icon: Icon, hits }) => <section key={label} role="group" aria-label={label}>
+          <h3 aria-hidden="true">{label}</h3>
+          {hits.map(hit => {
+            const index = row++;
+            return <a className="project-search-hit" key={hit.to} id={resultId(index)} href={hit.to} role="option"
+              aria-selected={selected === index} tabIndex={-1} onClick={close}>
+              <Icon size={18} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{hit.detail}</small></span>
+              <span className="project-search-action">{action}<ArrowRight size={15} aria-hidden="true" /></span>
+            </a>;
+          })}
+        </section>)}
+      </div>
     </div>
+    <div className="project-search-keys" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> 選取</span><span><kbd>Enter</kbd> 開啟</span><span><kbd>Esc</kbd> 關閉</span></div>
   </Dialog>;
 }

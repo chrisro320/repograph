@@ -7,6 +7,7 @@ export interface AssetDragPayload {
   paths: string[];
   sets: string[];
   count: number;
+  fromSelection?: boolean;
   singleLabel?: string;
   setSize?: number;
   sourceCategories: string[];

@@ -12,7 +12,7 @@ export function cleanupLock(meta: Pick<Meta, 'read_only' | 'catalog_writable'>) 
 }
 
 export const riskOrder = ['safe', 'review', 'protected'] as const;
-export const risks = { safe: '安全', review: '需確認', protected: '受保護' } satisfies Record<CleanupRisk, string>;
+export const risks = { safe: '可移到回收區', review: '請先看過', protected: '受保護' } satisfies Record<CleanupRisk, string>;
 export const gitStates = { tracked: 'Git 已追蹤', untracked: 'Git 未追蹤', ignored: 'Git 已忽略' } satisfies Record<GitFileState, string>;
 export const skipReasons = {
   changed: '檔案內容已變更，與核對的指紋不同。', protected: '檔案目前受保護，不能移動。',
@@ -22,30 +22,18 @@ export const skipReasons = {
 
 interface GroupedPlan {
   groups: Record<CleanupRisk, CleanupCandidate[]>;
-  eligible: number;
-  bytes: number;
-  sidecars: number;
 }
 export function groupPlan(plan: CleanupPlan): GroupedPlan {
   const groups: Record<CleanupRisk, CleanupCandidate[]> = { safe: [], review: [], protected: [] };
-  let bytes = 0, sidecars = 0;
   for (const item of plan.items) {
     const risk = item.reasons.length ? 'protected' : item.risk;
     groups[risk].push(item);
-    if (risk !== 'protected') { bytes += item.size; sidecars += item.sidecars.length; }
   }
-  return { groups, eligible: groups.safe.length + groups.review.length, bytes, sidecars };
+  return { groups };
 }
 
-export interface MoveSheet { items: CleanupCandidate[]; bytes: number; sidecars: number; protectedCount: number }
-export function freezeMove(plan: GroupedPlan): MoveSheet {
-  const items = structuredClone([...plan.groups.safe, ...plan.groups.review]);
-  return { items, bytes: plan.bytes, sidecars: plan.sidecars, protectedCount: plan.groups.protected.length };
-}
-
-export function moveInput(sheet: MoveSheet, reason: string, chosen?: ReadonlySet<string>): CleanupApplyInput {
-  const items = chosen ? sheet.items.filter(item => chosen.has(item.path)) : sheet.items;
-  return { items: items.map(({ path, sha256 }) => ({ path, sha256 })), reason: reason.trim() || '清理籃整理' };
+export function moveInput(items: readonly CleanupCandidate[]): CleanupApplyInput {
+  return { items: items.map(({ path, sha256 }) => ({ path, sha256 })), reason: '清理籃整理' };
 }
 
 export function newestFirst(batches: TrashBatch[]) {

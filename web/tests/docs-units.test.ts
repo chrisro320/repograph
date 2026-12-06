@@ -30,7 +30,7 @@ const types: UnitType[] = [
   { id: 'albums', label: '照片集', groups: [{ id: 'other', label: '其他', units: [] }] },
 ];
 
-test('the directory hides empty groups, offers move targets only while dragging, and drops redundant status labels', async () => {
+test('movable unit cards offer an explicit destination, including an empty group', async () => {
   const css = registerHooks({ load(url, context, next) {
     return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
   } });
@@ -43,18 +43,18 @@ test('the directory hides empty groups, offers move targets only while dragging,
     ] };
     const html = renderToStaticMarkup(createElement(Directory, { type }));
     assert.match(html, /data-count="2" aria-label="整理中"/);
-    assert.match(html, /<h2>整理中<\/h2><small>2 項<\/small>/);
+    assert.match(html, /<h2 tabindex="-1">整理中<\/h2><small>2 項<\/small>/);
     assert.doesNotMatch(html, /結案/);
     assert.match(html, /draggable="false"/);
-    assert.doesNotMatch(html, /data-draggable|將卡片拖到這裡|unit-grip/);
-    const move = { revision: 'r1', drop: () => assert.fail('rendering must not move a unit') };
+    assert.doesNotMatch(html, /移到分組/);
+    const move = { revision: 'r1', drop: () => {} };
     const writable = renderToStaticMarkup(createElement(Directory, { type, move }));
-    assert.equal(writable.match(/data-draggable="true"/g)?.length, 3);
-    assert.doesNotMatch(writable, /將卡片拖到這裡|結案|unit-drop-dock/);
+    assert.match(writable, /移動「海岸紀錄」/);
+    assert.match(writable, /aria-label="移到分組"><button type="button">結案/);
+    assert.match(writable, /aria-label="結案"[^>]*>.*這組目前沒有單元/);
     const unconfigured = renderToStaticMarkup(createElement(Directory, { type: types[0], move }));
-    assert.doesNotMatch(unconfigured, /data-draggable|unit-grip/);
+    assert.doesNotMatch(unconfigured, /移到分組/);
     assert.match(html, /等候校對/);
-    assert.doesNotMatch(html.split('</header>')[1], /整理中/);
     assert.doesNotMatch(html, /封存|未設定狀態/);
     assert.match(renderToStaticMarkup(createElement(Directory, { type: types[1] })), /尚無單元/);
   } finally { css.deregister(); }
@@ -89,6 +89,9 @@ test('shelf metadata alone builds the directory, with descendants, unit groups a
     assert.equal(location.view, 'kept');
   }
   assert.equal(shelfSection(sections, 'missing'), undefined);
+  const finished = shelfKey('uncategorized', 'suggested:findings');
+  assert.equal(shelfSection(sections, finished)?.label, '建議歸入 發現');
+  assert.equal(shelfCount(shelfSection(sections, finished)!.counts), 0);
 });
 
 test('reading links from page two retain the result scope, and a default route does not impersonate all documents', () => {

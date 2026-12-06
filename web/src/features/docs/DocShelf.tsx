@@ -9,8 +9,8 @@ import { distinctTails } from '../../shared/nameTails';
 
 const tones = { discussing: 'warm', settled: 'good', archived: 'neutral', none: 'empty' } as const;
 
-export function DocShelf({ docs, maturity, shelf, view, list, page, all }: { docs: DocSummary[]; maturity: MaturityKey | null; shelf: string;
-  view?: string | null; list: boolean; page?: number; all?: number }) {
+export function DocShelf({ docs, maturity, shelf, view, list, page, all, q }: { docs: DocSummary[]; maturity: MaturityKey | null; shelf: string;
+  view?: string | null; list: boolean; page?: number; all?: number; q?: string }) {
   const parents = useMemo(() => {
     const groups = new Map<string, string[]>();
     for (const doc of docs) {
@@ -28,7 +28,7 @@ export function DocShelf({ docs, maturity, shelf, view, list, page, all }: { doc
   return <ul className={list ? 'doc-list' : 'atlas-cards doc-cards'}>{docs.map(doc => {
     const state = doc.maturity ?? 'none';
     const date = new Date(doc.mtime);
-    return <li key={doc.path}><a className={list ? 'doc-list-row' : 'atlas-card atlas-card-body'} title={doc.path} href={href('docs', { path: doc.path, maturity, shelf, view, page, all })}>
+    return <li key={doc.path}><a className={list ? 'doc-list-row' : 'atlas-card atlas-card-body'} title={doc.path} href={href('docs', { path: doc.path, maturity, shelf, view, page, all, q })}>
       <StatusDot label={maturityLabels[state]} tone={tones[state]} />
       <div className="doc-card-name"><h3>{doc.title}</h3>{parents.has(doc.path) && <small>{parents.get(doc.path)}</small>}</div>
       {!list && doc.excerpt && <p className="doc-excerpt">{doc.excerpt}</p>}

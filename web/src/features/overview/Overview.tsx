@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ArrowRight, ChevronDown, FileText, List, RefreshCw, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, FileText, Images, List, RefreshCw, Search } from 'lucide-react';
 import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
 import { loadRead, thumbUrl } from '../../api';
 import { useRead, useRescan } from '../../api/hooks';
@@ -71,32 +71,22 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       </div>
       <div className="bd2-right">
         <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
-        <a className={`bd2-inbox${counts?.total ? ' pending' : ''}`} href={href('inbox')}
-          title={counts?.total ? `前往待處理收件匣（${number.format(counts.total)} 件）` : '前往收件匣'}>
-          {counts?.total ? `待辦 ${number.format(counts.total)}` : '收件匣'}<ArrowRight size={15} aria-hidden="true" />
-        </a>
+        <a className="bd2-inbox" href={href('units', { type: 'task' })}>任務看板<ArrowRight size={15} aria-hidden="true" /></a>
       </div>
     </header>
+    <NextActions counts={counts} health={health} git={data.git}
+      failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
+    {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
     <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy.resource} />
     <ActiveSpace space={space} data={data} mode={params.get('zones')} />
     <div className="bd2-split">
       <section>
         {taxonomy.resource.state === 'error' ? <Failure error={taxonomy.resource.error} retry={taxonomy.retry} /> :
           tax ? <CategoryCatalog taxonomy={tax} active={space.active} /> : <Loading>正在讀取分類圖錄…</Loading>}
-        <a className="health-inline" href={href('hygiene')}>
-          <span>專案健檢</span>
-          <span>斷鏈 <strong className={health.broken_refs ? 'accent-ink' : ''}>{number.format(health.broken_refs)}</strong></span>
-          <span>格式不符 <strong className={health.format_mismatches ? 'accent-ink' : ''}>{number.format(health.format_mismatches)}</strong></span>
-          <span>重複群組 <strong>{health.duplicate_groups === null ? (health.hygiene_state === 'error' ? '未完成' : '偵測中') : number.format(health.duplicate_groups)}</strong></span>
-          <span>可回收 <strong>{health.duplicate_wasted_bytes === null ? '—' : bytes(health.duplicate_wasted_bytes)}</strong></span>
-          <ArrowRight size={14} aria-hidden="true" />
-        </a>
-        {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
+        <a className="health-inline" href={href('hygiene')}>查看完整健檢報告<ArrowRight size={14} aria-hidden="true" /></a>
       </section>
       <section>
-        <div className="bd2-section-head"><h2>核心文件與待辦</h2><ArrowLink to={href('docs')}>全部文件</ArrowLink></div>
-        {review.resource.state === 'error' && <Failure error={review.resource.error} retry={review.retry} />}
-        <TodoList counts={counts} health={health} failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
+        <div className="bd2-section-head"><h2>核心文件</h2><ArrowLink to={href('docs')}>全部文件</ArrowLink></div>
         <KeyDocuments docs={project.key_docs} />
       </section>
     </div>
@@ -256,22 +246,40 @@ function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: Zon
   </>;
 }
 
-function TodoList({ counts, health, failed }: { counts: PendingCounts | null; health: OverviewData['health']; failed: boolean }) {
-  const todos = [];
-  if (counts?.total) todos.push({ title: '審核收件匣待辦', desc: `素材建議 ${number.format(counts.assets)} 組 · 文件建議 ${number.format(counts.docs)} 份 · 待審 ${number.format(counts.review)} 件`,
-    value: `${number.format(counts.total)} 件`, to: href('inbox') });
-  if (health.duplicate_wasted_bytes) todos.push({ title: '回收重複檔案', desc: `${number.format(health.duplicate_groups ?? 0)} 組重複檔案可檢視`,
-    value: bytes(health.duplicate_wasted_bytes), to: href('hygiene', { section: 'duplicates' }) });
-  const issues = health.broken_refs + health.format_mismatches;
-  if (issues) todos.push({ title: health.broken_refs && health.format_mismatches ? '修復斷鏈與格式不符' : health.broken_refs ? '修復斷鏈引用' : '檢查檔案格式',
-    desc: [health.broken_refs && `失效引用 ${number.format(health.broken_refs)} 筆`, health.format_mismatches && `格式不符 ${number.format(health.format_mismatches)} 件`].filter(Boolean).join(' · '),
-    value: `${number.format(issues)} 項`, to: href('hygiene', { section: health.broken_refs ? 'broken' : 'formats' }) });
-  if (!todos.length) return <p className="bd2-calm" role="status">{failed || health.hygiene_state === 'error' ? '部分待辦或健檢資料尚未取得' :
-    !counts || health.duplicate_groups === null ? '正在整理待辦與健檢結果…' : '目前沒有待處理或異常項目'}</p>;
-  return <ul className="d-todo-list">{todos.map(t => <li key={t.to}><a className="d-todo-item" href={t.to}>
-    <span><strong>{t.title}</strong><small>{t.desc}</small></span>
-    <b className={t.to === href('inbox') ? 'pending-ink' : undefined}>{t.value}<ArrowRight size={15} aria-hidden="true" /></b>
-  </a></li>)}</ul>;
+const inboxQueues = [
+  { key: 'assets', title: '確認素材分類', unit: '組', icon: Images },
+  { key: 'docs', title: '確認文件分類', unit: '份', icon: FileText },
+  { key: 'review', title: '審閱素材', unit: '件', icon: List },
+] as const;
+
+function NextActions({ counts, health, git, failed }: { counts: PendingCounts | null; health: OverviewData['health']; git: OverviewData['git']; failed: boolean }) {
+  const maintenance = [
+    { title: '修正失效連結', value: health.broken_refs ? `${number.format(health.broken_refs)} 處` : '未發現', to: href('hygiene', { section: 'broken' }) },
+    { title: '核對檔案格式', value: health.format_mismatches ? `${number.format(health.format_mismatches)} 檔` : '未發現', to: href('hygiene', { section: 'formats' }) },
+    { title: '檢查重複檔案', value: health.duplicate_groups === null ? health.hygiene_state === 'error' ? '健檢未完成' : '檢查中' : `${number.format(health.duplicate_groups)} 組`, to: href('hygiene', { section: 'duplicates' }) },
+  ];
+  return <section className="overview-next" aria-labelledby="overview-next-title">
+    <div className="bd2-section-head"><h2 id="overview-next-title">接下來做什麼</h2><ArrowLink to={href('inbox')}>全部收件匣</ArrowLink></div>
+    <div className="overview-next-grid">
+      <div className="overview-next-review">
+        <h3>待你確認 {counts && <span>{counts.total ? `共 ${number.format(counts.total)} 筆` : '都處理完了'}</span>}</h3>
+        {!counts && <p className="bd2-calm">{failed ? '待辦數量暫時無法取得，可直接開啟收件匣。' : '正在確認待辦數量…'}</p>}
+        <ul>{inboxQueues.map(({ key, title, unit, icon: Icon }) =>
+          <li key={key}><a href={href('inbox', { queue: key })} data-pending={!!counts?.[key]}>
+            <Icon size={17} aria-hidden="true" /><strong>{title}</strong>
+            <small>{counts ? counts[key] ? `${number.format(counts[key])} ${unit}` : '沒有待辦' : '查看'}</small><ArrowRight size={15} aria-hidden="true" />
+          </a></li>)}</ul>
+      </div>
+      <div className="overview-next-maintenance">
+        <h3>專案維護 <a href={href('cleanup')}>清理與回收<ArrowRight size={14} aria-hidden="true" /></a></h3>
+        <ul>{maintenance.map(item => <li key={item.to}><a href={item.to}><strong>{item.title}</strong><small>{item.value}</small><ArrowRight size={15} aria-hidden="true" /></a></li>)}</ul>
+      </div>
+    </div>
+    {git && <div className="overview-next-git"><strong>最近變更</strong>
+      {git.head && <a href={href('git', { sha: git.head.sha })} title={git.head.subject}>{git.head.subject || '沒有標題的版本'}</a>}
+      <ArrowLink to={href('git', { worktree: 1 })}>{git.changed || git.untracked ? `${number.format(git.changed + git.untracked)} 檔尚未提交` : '沒有尚未提交的改動'}</ArrowLink>
+    </div>}
+  </section>;
 }
 
 function KeyDocuments({ docs }: { docs: KeyDoc[] }) {

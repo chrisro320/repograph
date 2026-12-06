@@ -29,7 +29,7 @@ const previewHref = `${navigation.href}&preview=1`;
 
 function bar(state: SelectionState, readonlyReason: string | null = null) {
   return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, reviewFields,
-    collect: unexpected, clear: unexpected, submit: unexpected, dismiss: unexpected, create: unexpected, join: unexpected, expandedForSelection: false }));
+    collect: unexpected, clear: unexpected, submit: unexpected, dismiss: unexpected, create: unexpected, join: unexpected, move: null }));
 }
 
 test('a replaced approval shows the reason for review on its plate', () => {
@@ -74,15 +74,16 @@ test('group cards offer quick preview and enable approval only for writable prop
   const set: SetRef = { id: 'set-00000001', title: '風車', size: 2, state: 'proposed', role: 'concept', previews: [], kinds: ['image'] };
   const render = (value: SetRef, writable: boolean) => renderToStaticMarkup(createElement(SetPlate, {
     set: value, cover: asset, href: '#/assets?set=set-00000001', previewHref, current: false, rememberOrigin: unexpected, approve: writable ? unexpected : undefined,
+    menu: unexpected,
   }));
   assert.match(render(set, true), /aria-label="快看 風車"/);
   assert.match(render(set, true), /待核准素材組 · 1 件可閱/);
   assert.match(render({ ...set, state: 'confirmed' }, true), /class="set-plate-count">素材組 · 1 件可閱/);
   assert.doesNotMatch(render(set, true), /set-more-count/);
   assert.match(render(set, true), /class="atlas-status" data-tone="warm" title="待核准素材組"/);
-  assert.doesNotMatch(render(set, true), /disabled=/);
-  assert.match(render(set, false), /disabled="" aria-label="整套核准 風車"/);
-  assert.match(render({ ...set, state: 'confirmed' }, true), /disabled="" aria-label="已核准 風車"/);
+  assert.match(render(set, true), /<button\b(?![^>]* disabled=)[^>]* aria-label="整套核准 風車"/);
+  assert.match(render(set, false), /<button\b[^>]* disabled=""[^>]* aria-label="整套核准 風車"/);
+  assert.doesNotMatch(render({ ...set, state: 'confirmed' }, true), /aria-label="(?:整套核准|已核准) 風車"/);
 });
 
 test('even a fulfilled demand remains a disabled, non-navigating demand card during selection', () => {
@@ -96,12 +97,12 @@ test('read-only and unwritable keep selection available but disable and explain 
   const state: SelectionState = { draft: { route: '#/assets', revision: 'r1', paths: new Set([asset.path]), anchor: asset.path }, working: null, notice: null };
   for (const reason of ['唯讀模式，無法加入清理籃。', '型錄無法寫入，無法加入清理籃。']) {
     const html = bar(state, reason);
-    assert.match(html, /data-selection="submit"[^>]*disabled=""[^>]*aria-describedby="gallery-selection-hint"/);
+    assert.match(html, /<button [^>]*data-selection="submit"[^>]*disabled=""[^>]*aria-describedby="gallery-selection-hint">(?:<svg\b.*?<\/svg>)?加入清理籃<\/button>/);
     assert.match(html, /data-selection="join-set"[^>]*disabled=""/);
-    assert.match(html, /加入清理籃（1）<\/button>/);
-    assert.match(html, /data-selection="all"[^>]*>全選目前篩選/);
+    assert.match(html, /role="status">已選 1 件<\/strong>/);
+    assert.match(html, /data-selection="all"[^>]*>全選結果<\/button>/);
     assert.doesNotMatch(html, /data-selection="(?:all|clear)"[^>]*disabled=/);
-    assert.ok(html.includes(reason));
+    assert.ok(html.match(/<p id="gallery-selection-hint">([^]*?)<\/p>/)?.[1].endsWith(reason));
   }
 });
 

@@ -3,9 +3,9 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { CleanupCandidate, CleanupPlan, CleanupSkip, TrashBatch } from '@contract';
-import { MoveConfirm, PurgeConfirm } from '../src/features/cleanup/Confirm';
+import { PurgeConfirm } from '../src/features/cleanup/Confirm';
 import { ReceiptView } from '../src/features/cleanup/RoomFrame';
-import { freezeMove, freezePurge, groupPlan, moveInput, newestFirst, purgeInput, restoreInput, skipReasons } from '../src/features/cleanup/model';
+import { freezePurge, groupPlan, moveInput, newestFirst, purgeInput, restoreInput, skipReasons } from '../src/features/cleanup/model';
 import { readVersion, sessionFor } from '../src/features/cleanup/session';
 import type { Outcome } from '../src/features/cleanup/session';
 
@@ -20,27 +20,21 @@ function batch(): TrashBatch {
 }
 const unexpected = () => assert.fail('rendering a confirmation or receipt must not perform an action');
 
-test('the move sheet freezes what was reviewed, excludes all protection reasons and submits only those exact path/hash pairs', () => {
+test('protected files stay out of the movable groups; a move sends only the selected original path and hash', () => {
   const first = item('lab/甲 #1.png', { sidecars: ['lab/甲 #1.png.import', 'lab/甲 #1.png.uid'] });
   const second = item('lab/乙.png', { sha256: b, risk: 'review', size: 4321, duplicates: ['art/乙.png'] });
   const plan: CleanupPlan = { items: [first, item('release/locked.png', { risk: 'protected' }), second,
     item('release/in-use.png', { reasons: ['used', 'approved', 'field:keep', 'protected_zone'] })], bytes: 5555, protected: 2 };
-  const grouped = groupPlan(plan), sheet = freezeMove(grouped);
-  assert.deepEqual([grouped.groups.safe.length, grouped.groups.review.length, grouped.groups.protected.length, grouped.eligible, sheet.bytes, sheet.sidecars], [1, 1, 2, 2, 5555, 2]);
+  const grouped = groupPlan(plan);
+  assert.deepEqual(Object.values(grouped.groups).map(items => items.map(item => item.path)),
+    [[first.path], [second.path], ['release/locked.png', 'release/in-use.png']]);
+  const input = moveInput([second]);
   const observed = readVersion(plan, 4, 'rev1');
   assert.notEqual(readVersion({ ...plan }, 4, 'rev1'), observed);
   assert.notEqual(readVersion(plan, 5, 'rev1'), observed);
   assert.notEqual(readVersion(plan, 4, 'rev2'), observed);
-  first.path = 'lab/substituted.png'; first.sha256 = c; first.sidecars.length = 0; first.notes[0] = '後來的備註';
-  plan.items.splice(0, plan.items.length, item('lab/late.png'));
-  assert.deepEqual(moveInput(sheet, ' 第一批 '), { items: [{ path: 'lab/甲 #1.png', sha256: a }, { path: 'lab/乙.png', sha256: b }], reason: '第一批' });
-  const props = { sheet, blocked: null, close: unexpected, refresh: unexpected, submit: unexpected };
-  const html = renderToStaticMarkup(createElement(MoveConfirm, props));
-  for (const text of [a, b, 'lab/甲 #1.png.import', 'lab/甲 #1.png.uid', 'lab/乙.png', 'art/乙.png', '5,555 B', '2 件素材', '不在 Git 中，永久清除後無法取回。']) assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /release\/|substituted|late\.png|後來的備註/);
-  const stale = renderToStaticMarkup(createElement(MoveConfirm, { ...props, blocked: '清單已更新' }));
-  assert.match(stale, /<button\b(?=[^>]*data-cleanup="apply")(?=[^>]*disabled)[^>]*>/);
-  assert.match(stale, /關閉並重新讀取清單/);
+  second.path = 'lab/substituted.png'; second.sha256 = c;
+  assert.deepEqual(input.items, [{ path: 'lab/乙.png', sha256: b }]);
 });
 
 test('an all-skipped apply receipt explains every path individually; restored and skipped paths both survive in a restore receipt', () => {
@@ -53,7 +47,7 @@ test('an all-skipped apply receipt explains every path individually; restored an
   assert.match(html, /未覆寫/);
   const restored = ['art/還原-1.png', 'art/還原-2.png'];
   const receipt = renderToStaticMarkup(createElement(ReceiptView, { receipt: { kind: 'restore', batch: batch().id, result: { restored, skipped } }, retry: unexpected, reviewFields: [] }));
-  for (const text of [batch().id, ...restored, ...skipped.map(item => item.path)]) assert.ok(receipt.includes(text), text);
+  for (const text of [...restored, ...skipped.map(item => item.path)]) assert.ok(receipt.includes(text), text);
   const applied = renderToStaticMarkup(createElement(ReceiptView, { receipt: { kind: 'apply', result: { batch: batch(), skipped: [] } }, retry: unexpected, reviewFields: [] }));
   assert.match(applied, /#\/cleanup\?tab=trash&amp;batch=tr-20300102-121314-abcd/);
 });

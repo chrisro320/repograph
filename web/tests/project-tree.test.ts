@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TreeNode, ZoneSummary } from '@contract';
-import { firstOpenFolders, folderTrail, nodeAnnotation, readOpenFolders, saveOpenFolders, zoneAnnotations } from '../src/features/tree/treeState';
+import { firstOpenFolders, folderTrail, nodeAnnotation, readOpenFolders, saveOpenFolders, visibleTreeNode, zoneAnnotations } from '../src/features/tree/treeState';
 
 function directory(path: string, zone: string | null = null, noise = false): TreeNode {
   return { name: path.split('/').at(-1)!, path, type: 'dir', size: 10, files: 1, kind: null, zone, role: null, git: null, noise, has_children: true };
 }
+
+test('opening a hidden task folder reveals its contents without showing other hidden folders', () => {
+  const target = '.tasks/current';
+  const route = { includeNoise: false, target, noiseFolder: target };
+  assert.equal(visibleTreeNode(directory(`${target}/research`, null, true), route), true);
+  assert.equal(visibleTreeNode(directory('.tasks/another-task', null, true), route), false);
+});
 
 function zone(id: string, label: string, paths: string[], role: ZoneSummary['role'] = 'canonical'): ZoneSummary {
   return { id, label, paths, role, files: 1, bytes: 10, inferred: false, description: '', agent_policy: 'read_first',

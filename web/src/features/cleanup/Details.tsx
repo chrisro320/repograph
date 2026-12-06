@@ -32,7 +32,3 @@ export function Paths({ title, paths }: { title: string; paths: readonly string[
     {open && <Pages items={paths} label={title}>{page => <ul>{page.map(path => <li key={path}><code>{path}</code></li>)}</ul>}</Pages>}
   </details>;
 }
-
-export function Digest({ hash }: { hash: string }) {
-  return <div className="cleanup-digest"><span>SHA-256</span> <code>{hash}</code></div>;
-}
