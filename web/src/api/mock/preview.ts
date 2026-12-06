@@ -3,7 +3,7 @@ import { RequestError } from '../client';
 import type { Client } from '../client';
 import { isUnder, nodes, pathRefs, setFileSource, sourceOf } from './files';
 import { delay, readOnly, requireWritable, scanAfterMove } from './jobs';
-import { previewFailedCandidate, previewRefreshFailure } from './scenario';
+import { previewFailedCandidate, previewRefreshFailure, scenario } from './scenario';
 
 const id = 'demo';
 const key = 'repograph.mock.preview.demo';
@@ -176,13 +176,13 @@ export const previewMethods: Pick<Client, 'previewStatus' | 'previewScenes' | 'p
   previewScenes: async (target, signal) => {
     signal?.throwIfAborted();
     requirePreviewer();
-    const ext = targetExtension(target);
+    targetExtension(target);
+    if (scenario === 'scene-swap') await delay(500, signal);
     const root = rootFor(target);
     const scenes = indexedFiles('md', root).filter(path => !path.split('/').some(part => part.startsWith('.')));
     const inbound = new Set(pathRefs(target).inbound.filter(ref => ref.match === 'exact').map(ref => ref.from));
-    if (ext === 'png' && parent(target) === demoFolder) inbound.add(demoScene);
-    const using = scenes.filter(path => inbound.has(path));
-    return { previewer: id, target, using, others: scenes.filter(path => !inbound.has(path)).slice(0, 200) };
+    if (target === `${demoFolder}/bar-frame-empty.png` || target === `${demoFolder}/village-look-default.json`) inbound.add(demoScene);
+    return { previewer: id, target, using: scenes.filter(path => inbound.has(path)) };
   },
   previewCandidates: async (target, q, signal) => {
     signal?.throwIfAborted();

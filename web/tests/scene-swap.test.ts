@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { PreviewCandidate, PreviewScenes, PreviewSession, PreviewSwap } from '@contract';
-import { sceneSelection, stageView, writeView } from '../src/features/scene-swap/sceneSwapState';
+import type { PreviewCandidate, PreviewSession, PreviewSwap } from '@contract';
+import { stageView, writeView } from '../src/features/scene-swap/sceneSwapState';
 
 const target = 'maps/landscape.json';
-const scenes: PreviewScenes = { previewer: 'demo', target, using: [], others: ['maps/village.scene', 'maps/castle.scene'] };
 const first: PreviewCandidate = { key: 'A', path: 'candidates/forest.json', sha256: 'forest', state: 'ready', message: null, still_trial: 1 };
 const second: PreviewCandidate = { key: 'B', path: 'candidates/sunset.json', sha256: 'sunset', state: 'untried', message: null, still_trial: null };
 const before = { id: 'session', trial: 1, key: 'A' };
@@ -71,11 +70,4 @@ test('only a swap predating this dialog appears in history', () => {
   assert.deepEqual(writeView({ state: 'restored' }, [{ ...swap, state: 'restored', undoable: false }, swap], false, swap.id), {
     undo: undefined, history: undefined, message: '已還原成原本的',
   });
-});
-
-test('unreferenced files let the user choose a scene instead of opening an unrelated one', () => {
-  assert.deepEqual(sceneSelection(scenes), { options: scenes.others, selected: undefined, needsChoice: true });
-  assert.deepEqual(sceneSelection(scenes, scenes.others[1]), { options: scenes.others, selected: scenes.others[1], needsChoice: false });
-  const using = ['maps/current.scene'];
-  assert.deepEqual(sceneSelection({ ...scenes, using }), { options: [...using, ...scenes.others], selected: using[0], needsChoice: false });
 });

@@ -1,6 +1,6 @@
 import { hashKey, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
 import type { QueryFunctionContext, QueryKey } from '@tanstack/query-core';
-import type { AssetItem, AssetPage, PreviewSwapList, PreviewWriteResult } from '@contract';
+import type { AssetItem, AssetPage, PreviewerDescription, PreviewSwapList, PreviewWriteResult } from '@contract';
 import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
@@ -18,6 +18,12 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
 export type CatalogPage = AssetPage & { revision: string | null; generation: number };
+export interface PreviewTarget {
+  path: string;
+  previewer: string;
+  description: PreviewerDescription;
+  scenes: [string, ...string[]];
+}
 type PageAddress = Pick<AssetQuery, 'offset' | 'limit' | 'layout' | 'path_at' | 'set_at'>;
 
 export function createApiState(transport: Client) {
@@ -241,10 +247,28 @@ export function createApiState(transport: Client) {
     return result;
   }
 
+  function loadRead<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
+    return cache.fetchQuery({ ...options(name, args), staleTime: Infinity });
+  }
+
+  async function loadPreviewTarget(path: string, signal?: AbortSignal): Promise<PreviewTarget | null> {
+    const ext = /[^/.]\.([^/.]+)$/.exec(path)?.[1].toLowerCase();
+    if (!ext || signal?.aborted) return null;
+    try {
+      const { previewers } = await loadRead('previewStatus', []);
+      const supports = (item: typeof previewers[number]) => item.enabled &&
+        item.description?.target_extensions.some(value => value.replace(/^\./, '').toLowerCase() === ext);
+      if (signal?.aborted || !previewers.some(supports)) return null;
+      const { previewer, using: [first, ...rest] } = await loadRead('previewScenes', [path]);
+      const description = previewers.find(item => item.id === previewer && supports(item))?.description;
+      return first && description && !signal?.aborted ? { path, previewer, description, scenes: [first, ...rest] } : null;
+    } catch { return null; }
+  }
+
   return {
     scan,
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
-    loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: Infinity }),
+    loadRead, loadPreviewTarget,
     review: (path: string) => new QueryObserver(cache, reviewOptions(path)),
     loadReview: (path: string) => cache.fetchQuery({ ...reviewOptions(path), staleTime: Infinity }),
     assetPage: (query: AssetQuery, address: PageAddress = {}) => new QueryObserver(cache, assetPageOptions(query, address)),
@@ -302,6 +326,7 @@ export function createApiState(transport: Client) {
         const result = await transport.enablePreviewer(input);
         await cache.cancelQueries({ queryKey, exact: true });
         cache.setQueryData(queryKey, result);
+        void cache.invalidateQueries({ queryKey: ['previewScenes'], refetchType: 'none' });
         return result;
       },
       openPreview: transport.openPreview,

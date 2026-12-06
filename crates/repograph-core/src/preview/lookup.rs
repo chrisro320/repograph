@@ -3,7 +3,7 @@ use crate::{error::invalid, paths::{normalize, parent}, scan::Repo, thumbs::fing
 use anyhow::{Context, Result};
 use indexmap::IndexSet;
 use serde::Serialize;
-use std::{borrow::Cow, collections::BinaryHeap, fs, io, path::{Path, PathBuf}};
+use std::{borrow::Cow, collections::BinaryHeap, path::{Path, PathBuf}};
 
 pub const OUTSIDE_PROJECT: &str = "這個檔案不在可預覽的專案裡";
 
@@ -12,7 +12,6 @@ pub struct PreviewScenes {
     pub previewer: String,
     pub target: String,
     pub using: Vec<String>,
-    pub others: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -118,51 +117,14 @@ impl PreviewProject {
             }
             checked_file(&self.root, &rel).ok().map(|_| rel)
         }).collect();
-        let mut others = BinaryHeap::new();
-        collect_other_scenes(&self.root, &self.root, desc, &using, &mut others)
-            .context("無法讀取可預覽的專案資料夾。")?;
         let prefix = self.root.strip_prefix(repo)?.to_str().context("無法辨識預覽專案的資料夾名稱。")?;
         let repo_path = |path: Cow<'_, str>| if prefix.is_empty() { path.into_owned() } else { format!("{prefix}/{path}") };
         Ok(PreviewScenes {
             previewer,
             target: target.path,
             using: using.into_iter().map(repo_path).collect(),
-            others: others.into_sorted_vec().into_iter().map(|path| repo_path(Cow::Owned(path))).collect(),
         })
     }
-}
-
-fn collect_other_scenes(
-    root: &Path, dir: &Path, desc: &PreviewerDescription, using: &IndexSet<Cow<'_, str>>, result: &mut BinaryHeap<String>,
-) -> io::Result<()> {
-    const LIMIT: usize = 200;
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let rel = path.strip_prefix(root).unwrap();
-        let Some(rel) = rel.to_str() else { continue };
-        if desc.keep.iter().any(|keep| Path::new(rel).starts_with(keep)) || normalize(rel).is_err() {
-            continue;
-        }
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            if !entry.file_name().as_encoded_bytes().starts_with(b".") {
-                collect_other_scenes(root, &path, desc, using, result)?;
-            }
-        } else if matches_extension(extension(rel), &desc.scene_extensions)
-            && !using.contains(rel)
-            && (kind.is_file() || kind.is_symlink() && checked_file(root, rel).is_ok())
-        {
-            if result.len() < LIMIT {
-                result.push(rel.to_owned());
-            } else if rel < result.peek().unwrap().as_str() {
-                let mut last = result.peek_mut().unwrap();
-                last.clear();
-                last.push_str(rel);
-            }
-        }
-    }
-    Ok(())
 }
 
 fn stem(path: &str) -> Cow<'_, str> {

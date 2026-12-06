@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PreviewSession } from '@contract';
+import { createApiState } from '../src/api/cache';
 import { api, mockControls } from '../src/api/mock';
 
 const scene = 'docs/art/art-bible.md';
@@ -22,14 +23,25 @@ async function ready(session: PreviewSession) {
 
 test('the demo finds a scene from its asset and searches for compatible files across folders', async () => {
   const matching = await api.previewScenes(target);
-  assert.equal(matching.using[0], scene);
-  assert.equal(matching.others.includes(scene), false);
+  assert.deepEqual(matching, { previewer: 'demo', target, using: [scene] });
   assert.deepEqual((await api.previewCandidates(target)).files, [b, a, `${dir}/bar-fill-gold.png`]);
   assert.deepEqual((await api.previewCandidates(target, 'ART/REVIEW-BATCH/FIXES')).files, ['docs/art/review-batch/fixes/fix-build-mine-reserve.png']);
   const every = (await api.previewCandidates(target, '')).files;
   assert.ok(every.includes(a));
   assert.ok(every.includes('docs/art/review-batch/fixes/fix-build-mine-reserve.png'));
   assert.equal(every.includes(target), false);
+});
+
+test('only a supported file used by a scene qualifies for the preview action', async () => {
+  const { loadPreviewTarget } = createApiState(api);
+  assert.equal(await loadPreviewTarget(b), null);
+  assert.deepEqual((await loadPreviewTarget(target))?.scenes, [scene]);
+
+  const unavailable = createApiState({ ...api, previewScenes: async () => { throw new Error('預覽查詢失敗'); } });
+  assert.equal(await unavailable.loadPreviewTarget(target), null);
+
+  const disabled = createApiState({ ...api, previewStatus: async () => ({ previewers: [], read_only: false }) });
+  assert.equal(await disabled.loadPreviewTarget(target), null);
 });
 
 test('apply writes only the chosen snapshot; conflicts protect the target and a later session can undo the write', async t => {

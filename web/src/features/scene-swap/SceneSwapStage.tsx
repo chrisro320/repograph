@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { Eye } from 'lucide-react';
 import type { PreviewSession } from '@contract';
 import { usePreviewFrame } from '../../api/hooks';
@@ -36,9 +36,9 @@ export function useFrameCanvas(trial: number | null, live: boolean, stills: Prev
   return { canvas, drawn: painted?.trial ?? null, latest: painted?.stills === stills, error: failure?.trial === trial ? failure.error : undefined };
 }
 
-export function SceneStage({ width, height, session, stills, comparing, compare, visible, caption, issue, choice, onPaint, onOriginal }: {
+export function SceneStage({ width, height, session, stills, comparing, compare, visible, caption, issue, onPaint, onOriginal }: {
   width: number; height: number; session: PreviewSession | null; stills: PreviewStillSource; comparing: boolean;
-  compare: (held: boolean) => void; visible: number | null; caption: string; issue?: string; choice?: ReactNode;
+  compare: (held: boolean) => void; visible: number | null; caption: string; issue?: string;
   onPaint: (frame: PaintedFrame) => void; onOriginal: (id: string) => void;
 }) {
   const originalTrial = session?.original.still_trial ?? null;
@@ -59,13 +59,13 @@ export function SceneStage({ width, height, session, stills, comparing, compare,
   };
   return <section className="scene-swap-stage" aria-label="遊戲畫面" style={{ '--scene-ratio': width / height } as CSSProperties}>
     <p className="scene-swap-caption" role="status" title={hasFrame ? caption : undefined}>
-      {hasFrame && (!original.latest && !choice && !issue ? '正在打開遊戲畫面…' : caption)}
+      {hasFrame && (!original.latest && !issue ? '正在打開遊戲畫面…' : caption)}
     </p>
     <figure className="scene-swap-screen">
       <canvas ref={original.canvas} className="scene-swap-frame" hidden={original.drawn === null || showCurrent} role="img" aria-label="原本的遊戲畫面" />
       <canvas ref={current.canvas} className="scene-swap-frame" hidden={!showCurrent} role="img" aria-label="目前的遊戲畫面" />
-      {choice || (!hasFrame && <p className="scene-swap-stage-message" role={stageMessage ? 'alert' : 'status'}>
-        {stageMessage ?? '正在打開遊戲畫面…（第一次會久一點）'}</p>)}
+      {!hasFrame && <p className="scene-swap-stage-message" role={stageMessage ? 'alert' : 'status'}>
+        {stageMessage ?? '正在打開遊戲畫面…（第一次會久一點）'}</p>}
       {hasFrame && stageMessage && <p className="scene-swap-stage-message scene-swap-frame-error" role="alert">{stageMessage}</p>}
     </figure>
     <div className="scene-swap-compare">
@@ -82,22 +82,12 @@ export function SceneStage({ width, height, session, stills, comparing, compare,
   </section>;
 }
 
-export function SceneChoices({ options, choose }: { options: string[]; choose: (scene: string) => void }) {
-  return <div className="scene-swap-scene-choices">
-    <p>找不到用到這個檔案的場景，選一個來看：</p>
-    <ul>{options.map(path => <li key={path}>
-      <button type="button" onClick={() => choose(path)}><strong>{sceneName(path)}</strong><small>{path}</small></button>
-    </li>)}</ul>
-  </div>;
-}
-
 export function SceneOptions({ options, selected, choose, disabled }: {
-  options: string[]; selected?: string; choose: (path: string) => void; disabled: boolean;
+  options: readonly string[]; selected: string; choose: (path: string) => void; disabled: boolean;
 }) {
   return <label className="scene-swap-select">
     <span>換場景</span>
-    <select value={selected ?? ''} disabled={disabled} onChange={event => choose(event.target.value)}>
-      {!selected && <option value="" disabled>選擇場景</option>}
+    <select value={selected} disabled={disabled} onChange={event => choose(event.target.value)}>
       {options.map(path => <option key={path} value={path} title={path}>{sceneName(path)}</option>)}
     </select>
   </label>;

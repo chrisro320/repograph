@@ -8,7 +8,7 @@ import { preparableScreens } from './registry';
 import type { PreparableView, ScreenProps } from './registry';
 
 type Screen = ComponentType<ScreenProps>;
-type Slot = { hash: string; screen: Screen };
+type Slot = { hash: string; screen: Screen; previewTarget?: ScreenProps['previewTarget']; scanVersion?: number };
 const primaryPrepared = ['overview', 'assets'] as const;
 const waitLimit = 2000;
 const initial: { view: View | null; slots: Partial<Record<View, Slot>> } = { view: null, slots: {} };
@@ -26,16 +26,19 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
     if (!scanVersion) return;
     const { view, params } = parseHash(hash);
     const existing = frame.slots[view];
-    if (frame.view === view && existing?.hash === hash) return;
+    const fileDetail = ((view === 'assets' || view === 'tree') && !!params.get('path')) ||
+      (view === 'assets' && !!params.get('set') && !!params.get('preview'));
+    if (frame.view === view && existing?.hash === hash && (!fileDetail || existing.scanVersion === scanVersion)) return;
     setDeferred(undefined);
     setFailure(undefined);
-    function present(screen: Screen) {
-      setFrame(current => ({ view, slots: { ...current.slots, [view]: { hash, screen } } }));
+    function present(screen: Screen, previewTarget?: ScreenProps['previewTarget']) {
+      setFrame(current => ({ view, slots: { ...current.slots, [view]: { hash, screen, previewTarget, scanVersion } } }));
       setDeferred(undefined);
       setFailure(undefined);
     }
-    if (existing && frame.view === view && (view === 'overview' || (view === 'assets' &&
-      galleryFilterParams(params).toString() === galleryFilterParams(parseHash(existing.hash).params).toString()))) {
+    const detailOnly = !!existing && frame.view === view && view === 'assets' &&
+      galleryFilterParams(params).toString() === galleryFilterParams(parseHash(existing.hash).params).toString();
+    if (existing && frame.view === view && (view === 'overview' || detailOnly && !fileDetail)) {
       present(existing.screen);
       return;
     }
@@ -43,7 +46,7 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
     const { signal } = controller;
     let screen: Screen | undefined;
     let expired = false;
-    const deadline = window.setTimeout(() => {
+    const deadline = fileDetail ? undefined : window.setTimeout(() => {
       expired = true;
       if (screen) present(screen);
       else setDeferred(hash);
@@ -53,10 +56,11 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
       screen = loaded.screen;
       if (expired) present(screen);
       else {
+        let previewTarget;
         try {
-          await loaded.prepare(params, repoRoot, signal);
+          previewTarget = await loaded.prepare(params, repoRoot, signal, detailOnly);
         } finally {
-          if (!expired && !signal.aborted) present(screen);
+          if (!expired && !signal.aborted) present(screen, previewTarget ?? undefined);
         }
       }
     }).catch(error => {
@@ -80,9 +84,9 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
       try {
         const { screen, prepare } = await preparableScreens[view]();
         if (signal.aborted) return;
-        await prepare(parseHash(hash).params, repoRoot, signal);
+        const previewTarget = await prepare(parseHash(hash).params, repoRoot, signal);
         if (!signal.aborted) setFrame(current => current.slots[view] ? current :
-          { ...current, slots: { ...current.slots, [view]: { hash, screen } } });
+          { ...current, slots: { ...current.slots, [view]: { hash, screen, previewTarget: previewTarget ?? undefined, scanVersion } } });
       } catch { return; }
     }
     const idle = typeof window.requestIdleCallback === 'function';

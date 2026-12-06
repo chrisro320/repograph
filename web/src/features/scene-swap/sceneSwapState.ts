@@ -1,19 +1,7 @@
-import type { PreviewScenes, PreviewSession, PreviewStatus, PreviewSwap } from '@contract';
+import type { PreviewSession, PreviewSwap } from '@contract';
 
 export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 export const sceneName = (path: string) => fileName(path).replace(/\.[^.]+$/, '');
-
-export function matchingPreviewer(path: string, status: PreviewStatus | undefined) {
-  const ext = /[^.]\.([^.]+)$/.exec(fileName(path))?.[1].toLowerCase();
-  return ext ? status?.previewers.find(item => item.enabled &&
-    item.description?.target_extensions.some(value => value.replace(/^\./, '').toLowerCase() === ext)) : undefined;
-}
-
-export function sceneSelection(scenes: PreviewScenes, choice?: string) {
-  const options = [...scenes.using, ...scenes.others];
-  const selected = choice && options.includes(choice) ? choice : scenes.using[0];
-  return { selected, options, needsChoice: !selected && options.length > 0 };
-}
 
 export interface PaintedFrame { id: string; trial: number; key: string }
 interface PreviewRequest { path: string; run?: Pick<PaintedFrame, 'id' | 'trial'> }

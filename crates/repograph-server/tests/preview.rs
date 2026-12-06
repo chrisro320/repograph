@@ -37,7 +37,8 @@ if (process.argv[2] === 'describe') {
   const [, , , root, target] = process.argv;
   if (root !== path.join(__dirname, 'repo', 'demo') || !fs.existsSync(path.join(root, target))) process.exit(8);
   process.stderr.write('preview scenes fixture\n');
-  emit({ scenes: target === 'target.img' ? [
+  fs.appendFileSync(path.join(__dirname, 'scene-targets'), `${target}\n`);
+  emit({ scenes: mode !== 'unused' && target === 'target.img' ? [
     'sub/z.SCENE', 'main.scene', 'sub/./z.SCENE', 'missing.scene', 'other.txt',
     '../outside.scene', 'escape.scene', 'dir.scene'
   ] : [] });
@@ -275,11 +276,8 @@ fn preview_looks_up_scenes_in_read_only_projects() {
 }
 
 async fn lookup_scenes(f: Fixture) {
-    for path in ["sub/z.SCENE", "sub/a.scene", "sub-a.scene", "cache/c.scene", ".hidden/h.scene"] {
-        let path = f.repo.join("demo").join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, "scene").unwrap();
-    }
+    fs::create_dir(f.repo.join("demo/sub")).unwrap();
+    fs::write(f.repo.join("demo/sub/z.SCENE"), "scene").unwrap();
     fs::create_dir(f.repo.join("demo/dir.scene")).unwrap();
     fs::write(f.repo.join("outside.img"), "outside the project").unwrap();
     fs::write(f.repo.join("outside.scene"), "outside the project").unwrap();
@@ -297,15 +295,54 @@ async fn lookup_scenes(f: Fixture) {
     assert_eq!(server.call("GET", lookup, Value::Null, 200).await, json!({
         "previewer": "fixture", "target": "demo/target.img",
         "using": ["demo/sub/z.SCENE", "demo/main.scene"],
-        "others": ["demo/sub-a.scene", "demo/sub/a.scene"],
     }));
     let unused = server.call("GET", "/api/preview/scenes?path=demo/other.img", Value::Null, 200).await;
-    assert_eq!(unused["using"], json!([]));
-    assert_eq!(unused["others"], json!(["demo/main.scene", "demo/sub-a.scene", "demo/sub/a.scene", "demo/sub/z.SCENE"]));
+    assert_eq!(unused, json!({ "previewer": "fixture", "target": "demo/other.img", "using": [] }));
     for query in ["outside.img", "demo/escape.img", "%2Foutside.img"] {
         let response = server.call("GET", &format!("/api/preview/scenes?path={query}"), Value::Null, 400).await;
         assert_eq!(response["error"], json!({ "code": "bad_request", "message": "這個檔案不在可預覽的專案裡" }));
     }
+}
+
+#[test]
+fn preview_caches_scene_answers_until_the_next_scan_finishes() {
+    isolated("preview_caches_scene_answers_until_the_next_scan_finishes", cache_scenes);
+}
+
+async fn cache_scenes(f: Fixture) {
+    async fn scan_after(server: &Server, prior: u64) -> u64 {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let meta = server.call("GET", "/api/meta", Value::Null, 200).await;
+                assert!(meta["scan"]["error"].is_null(), "{meta}");
+                let version = meta["scan"]["version"].as_u64().unwrap();
+                if version > prior {
+                    return version;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap()
+    }
+
+    let server = f.serve(true).await;
+    let initial_scan = scan_after(&server, 0).await;
+    let lookup = "/api/preview/scenes?path=demo/target.img";
+    let used = server.call("GET", lookup, Value::Null, 200).await;
+    assert_eq!(used["using"], json!(["demo/main.scene"]));
+
+    f.mode("broken");
+    let same_path = "/api/preview/scenes?path=demo%2F.%2Ftarget.img";
+    assert_eq!(server.call("GET", same_path, Value::Null, 200).await, used);
+    let calls = f.base.join("scene-targets");
+    assert_eq!(fs::read_to_string(&calls).unwrap(), "target.img\n");
+
+    f.mode("unused");
+    server.call("POST", "/api/rescan", json!({}), 200).await;
+    scan_after(&server, initial_scan).await;
+    let unused = server.call("GET", lookup, Value::Null, 200).await;
+    assert_eq!(unused, json!({ "previewer": "fixture", "target": "demo/target.img", "using": [] }));
+    assert_eq!(server.call("GET", lookup, Value::Null, 200).await, unused);
+    assert_eq!(fs::read_to_string(calls).unwrap(), "target.img\ntarget.img\n");
 }
 
 #[test]

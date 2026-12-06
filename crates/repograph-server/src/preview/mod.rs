@@ -34,6 +34,7 @@ pub(crate) struct Preview {
     transition: tokio::sync::Mutex<()>,
     session: Mutex<Option<Handle>>,
     versions: Arc<AtomicU64>,
+    scene_cache: Mutex<lookup::SceneCache>,
 }
 
 impl Preview {
@@ -43,6 +44,7 @@ impl Preview {
             transition: tokio::sync::Mutex::new(()),
             session: Mutex::new(None),
             versions: Arc::default(),
+            scene_cache: Mutex::default(),
         }
     }
 }

@@ -2,13 +2,14 @@ import type { ComponentProps, ComponentType } from 'react';
 import { Activity, ArchiveRestore, BookOpen, Folders, FolderTree, GitCommitHorizontal, Images, Inbox, Library, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Meta, UnitType } from '@contract';
+import type { PreviewTarget } from '../api';
 import type { View } from '../routes';
 
-export interface ScreenProps { params: URLSearchParams; hash: string; requestedHash: string; meta: Meta; directoryOpen: boolean }
+export interface ScreenProps { params: URLSearchParams; hash: string; requestedHash: string; meta: Meta; directoryOpen: boolean; previewTarget?: PreviewTarget }
 interface Section { label: string; icon: LucideIcon }
 interface PreparableScreen {
   screen: ComponentType<ScreenProps>;
-  prepare: (params: URLSearchParams, repoRoot: string, signal: AbortSignal) => Promise<void>;
+  prepare: (params: URLSearchParams, repoRoot: string, signal: AbortSignal, detailOnly?: boolean) => Promise<void | PreviewTarget | null>;
 }
 
 function screenLoader(load: () => Promise<PreparableScreen>) {
@@ -26,7 +27,7 @@ export const preparableScreens = {
       import('../features/assets/Assets'), import('../features/review/ReviewDrawer'), import('../features/assets/galleryPreparation'),
       import('../features/scene-swap/SceneSwapEntry'),
     ]);
-    return { screen: Gallery, prepare: (params, repoRoot, signal) => prepareGallery(params, repoRoot, signal) };
+    return { screen: Gallery, prepare: prepareGallery };
 
     function Gallery(props: ScreenProps) {
       return <Assets {...props} review={GalleryReview} />;

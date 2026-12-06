@@ -1,27 +1,25 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Undo2 } from 'lucide-react';
-import type { PreviewerDescription } from '@contract';
+import type { PreviewTarget } from '../../api';
 import { api } from '../../api';
 import { usePreviewSession, usePreviewStills, useRead, useScanVersion } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { CandidateGrid, CandidatePicker, SwapModal, SwapThumb } from './SceneSwapCards';
-import { SceneChoices, SceneOptions, SceneStage } from './SceneSwapStage';
-import { fileName, previewError, sceneName, sceneSelection, stageView, writeView } from './sceneSwapState';
+import { SceneOptions, SceneStage } from './SceneSwapStage';
+import { fileName, previewError, sceneName, stageView, writeView } from './sceneSwapState';
 import type { PaintedFrame, SwapReceipt } from './sceneSwapState';
 
-export function SceneSwapDialog({ path, image, mtime, description, readOnly, onClose }: {
-  path: string; image: boolean; mtime?: string; description: PreviewerDescription; readOnly: boolean; onClose: () => void;
+export function SceneSwapDialog({ previewTarget, image, mtime, readOnly, onClose }: {
+  previewTarget: PreviewTarget; image: boolean; mtime?: string; readOnly: boolean; onClose: () => void;
 }) {
-  const { resource: lookup } = useRead('previewScenes', [path]);
+  const { path, previewer, description, scenes } = previewTarget;
   const { resource: suggestions } = useRead('previewCandidates', [path]);
   const { resource: swaps } = useRead('previewSwaps', [path]);
   const { resource: target } = useRead('asset', image ? [path] : null);
   const thumbVersion = String(useScanVersion());
-  const [choice, setChoice] = useState<string>();
+  const [scene, setScene] = useState(scenes[0]);
   const [restart, setRestart] = useState(0);
-  const selection = lookup.state === 'ready' ? sceneSelection(lookup.data, choice) : undefined;
-  const scene = selection?.selected;
-  const { snapshot: session, issue, trial, write } = usePreviewSession(lookup.state === 'ready' ? lookup.data.previewer : undefined, scene, restart);
+  const { snapshot: session, issue, trial, write } = usePreviewSession(previewer, scene, restart);
   const [painted, setPainted] = useState<PaintedFrame>();
   const [originalId, setOriginalId] = useState<string>();
   const [held, setHeld] = useState(false);
@@ -63,15 +61,14 @@ export function SceneSwapDialog({ path, image, mtime, description, readOnly, onC
   const outcome = writeView(receipt, swaps.state === 'ready' ? swaps.data.swaps : undefined, unwritable, historyId);
   const active = !!session && !issue?.ended && !session.fatal;
   const canChoose = active && originalId === session.id && !writing && !pendingFile && receipt?.state !== 'applied';
-  const stageIssue = lookup.state === 'error' ? previewError(lookup.error) : issue?.error ? previewError(issue.error)
-    : issue?.ended ? '遊戲畫面已關閉。' : session?.fatal ?? (!scene && !selection?.needsChoice && lookup.state === 'ready'
-      ? '找不到可以開啟的場景。' : session?.current.key === 'original' && session.current.state === 'failed' ? session.current.message ?? '無法打開遊戲畫面。' : undefined);
+  const stageIssue = issue?.error ? previewError(issue.error) : issue?.ended ? '遊戲畫面已關閉。'
+    : session?.fatal ?? (session?.current.key === 'original' && session.current.state === 'failed' ? session.current.message ?? '無法打開遊戲畫面。' : undefined);
 
   function chooseScene(next: string) {
     if (busy.current) return;
     setError(undefined);
     setHeld(false);
-    setChoice(next);
+    setScene(next);
   }
 
   async function showCandidate(file: string, key = candidates.get(file)?.key) {
@@ -168,16 +165,15 @@ export function SceneSwapDialog({ path, image, mtime, description, readOnly, onC
     endWrite();
   }
 
-  const title = scene ? `在遊戲裡試換：${sceneName(scene)}` : '在遊戲裡試換';
+  const title = `在遊戲裡試換：${sceneName(scene)}`;
   const file = fileName(path);
   const candidateError = session?.current.key !== 'original' ? stage.failure : null;
   const suggestionError = suggestions.state === 'error' ? previewError(suggestions.error) : undefined;
   return <SwapModal className="scene-swap-full" title={title} onClose={onClose}
-    actions={selection && selection.options.length > 1 && <SceneOptions {...selection} choose={chooseScene} disabled={writing || !!pendingFile} />}>
+    actions={scenes.length > 1 && <SceneOptions options={scenes} selected={scene} choose={chooseScene} disabled={writing || !!pendingFile} />}>
     <div className="scene-swap-body">
       <SceneStage width={session?.width ?? description.width} height={session?.height ?? description.height}
         session={session} stills={stills} comparing={comparing} compare={setHeld} visible={stage.visible} caption={stage.caption} issue={stageIssue}
-        choice={selection?.needsChoice && <SceneChoices options={selection.options} choose={chooseScene} />}
         onPaint={setPainted} onOriginal={setOriginalId} />
       <aside className="scene-swap-rail">
         <section className="scene-swap-target">

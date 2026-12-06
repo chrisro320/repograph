@@ -104,6 +104,7 @@ function findScenes(root, target) {
   }
   for (let i = 0; i < queue.length; i++) {
     const { path, depth, viaFolder } = queue[i];
+    if (path === rootMarker) continue;
     visit(path, depth + 1, viaFolder);
     const folder = path.slice(0, path.lastIndexOf('/') + 1);
     if (folder && !expandedFolders.has(folder)) {

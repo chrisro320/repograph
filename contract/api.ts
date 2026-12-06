@@ -477,7 +477,6 @@ export interface PreviewScenes {
   previewer: string;
   target: string;
   using: string[];
-  others: string[];
 }
 
 export interface PreviewCandidateList {

@@ -382,6 +382,10 @@ impl App {
         }
         Ok(())
     }
+    pub(crate) fn completed_scans(&self) -> u64 {
+        self.0.scan.borrow().completed
+    }
+
     pub(crate) async fn index(&self) -> Result<Arc<Generation>> {
         let mut rx = self.0.scan.subscribe();
         tokio::time::timeout(Duration::from_secs(30), async {

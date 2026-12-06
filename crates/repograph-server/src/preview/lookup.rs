@@ -4,9 +4,33 @@ use anyhow::Result;
 use axum::extract::{Query, State, rejection::QueryRejection};
 use repograph_core::{
     error::{invalid, unavailable},
+    paths::normalize,
     preview::{EnabledPreviewers, LookupTarget, OUTSIDE_PROJECT, PreviewScenes, cache_directory},
 };
 use serde::Deserialize;
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
+
+#[derive(Default)]
+pub(super) struct SceneCache {
+    completed_scans: u64,
+    answers: HashMap<String, Arc<PreviewScenes>>,
+}
+
+impl SceneCache {
+    fn get(&mut self, completed_scans: u64, path: &str) -> Option<Arc<PreviewScenes>> {
+        if self.completed_scans < completed_scans {
+            self.completed_scans = completed_scans;
+            self.answers.clear();
+        }
+        self.answers.get(path).cloned()
+    }
+
+    fn insert(&mut self, completed_scans: u64, answer: PreviewScenes) {
+        if self.completed_scans == completed_scans {
+            self.answers.insert(answer.target.clone(), Arc::new(answer));
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub(crate) struct SceneQuery {
@@ -21,10 +45,24 @@ pub(crate) struct CandidateQuery {
 
 pub(crate) async fn scenes(State(app): State<App>, query: Result<Query<SceneQuery>, QueryRejection>) -> Reply {
     let Query(SceneQuery { path }) = query.map_err(|_| classify(invalid("請指定要在遊戲裡試看的檔案。")))?;
-    find_scenes(app, path).await.map(|scenes| ok(&scenes)).map_err(classify)
+    let normalized = normalize(&path).map_err(|_| classify(invalid(OUTSIDE_PROJECT)))?;
+    let completed_scans = app.completed_scans();
+    let cache = &app.0.preview.scene_cache;
+    let cached = cache.lock().unwrap().get(completed_scans, &normalized);
+    if let Some(answer) = cached {
+        return Ok(ok(answer.as_ref()));
+    }
+    let path = match normalized {
+        Cow::Borrowed(_) => path,
+        Cow::Owned(path) => path,
+    };
+    let answer = find_scenes(&app, path).await.map_err(classify)?;
+    let response = ok(&answer);
+    cache.lock().unwrap().insert(completed_scans, answer);
+    Ok(response)
 }
 
-async fn find_scenes(app: App, path: String) -> Result<PreviewScenes> {
+async fn find_scenes(app: &App, path: String) -> Result<PreviewScenes> {
     let repo = app.0.preview.root.clone();
     let (repo, target) = tokio::task::spawn_blocking(move || {
         let target = LookupTarget::locate(&repo, &path)?;

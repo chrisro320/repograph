@@ -3,6 +3,7 @@ import type { ComponentType, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { TaxNode } from '@contract';
 import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
+import type { PreviewTarget } from '../../api';
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
 import { href, parseHash } from '../../routes';
@@ -44,8 +45,9 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
   </details>;
 }
 
-export function ReviewDrawer(props: FileReviewProps & { PreviewAction?: ComponentType<{ path: string; image: boolean; mtime?: string; prominent?: boolean }> }) {
-  const { path, expanded } = props;
+export function ReviewDrawer(props: FileReviewProps & { previewTarget?: PreviewTarget;
+  PreviewAction?: ComponentType<{ target: PreviewTarget; image: boolean; mtime?: string; prominent?: boolean }> }) {
+  const { path, expanded, previewTarget, PreviewAction, ...contentProps } = props;
   const { resource, retry } = useReview(path);
   const snapshot = resource.state === 'ready' ? resource.data : null;
   const frame = usePreviewFrame(expanded, snapshot);
@@ -57,10 +59,12 @@ export function ReviewDrawer(props: FileReviewProps & { PreviewAction?: Componen
   const keys = useRef<ReviewKeys | null>(null);
   const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
   const asset = observed?.asset;
-  const { PreviewAction } = props;
-  const previewAction = asset?.kind === 'image' && PreviewAction
-    ? <PreviewAction key={asset.path} path={asset.path} image mtime={asset.mtime} prominent={!expanded} /> : null;
-  return <><ReviewDrawerContent key={shownPath} {...props} path={shownPath} observed={observed} fallback={fallback}
+  const [previousTarget, setPreviousTarget] = useState(previewTarget);
+  if (shownPath === path && previousTarget !== previewTarget) setPreviousTarget(previewTarget);
+  const target = shownPath === path ? previewTarget : previousTarget;
+  const previewAction = asset?.kind === 'image' && target?.path === asset.path && PreviewAction
+    ? <PreviewAction key={asset.path} target={target} image mtime={asset.mtime} prominent={!expanded} /> : null;
+  return <><ReviewDrawerContent key={shownPath} {...contentProps} expanded={expanded} path={shownPath} observed={observed} fallback={fallback}
     rail={rail} keys={keys} setGate={setGate} transitioning={transitioning} previewAction={!expanded && previewAction}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />
     {expanded && <ReviewWorkbench asset={observed?.asset} original={frame?.original?.image} fallback={fallback} transitioning={transitioning}

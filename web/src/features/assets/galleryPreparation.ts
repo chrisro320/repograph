@@ -1,5 +1,5 @@
 import type { AssetItem } from '@contract';
-import { fileUrl, loadRead, loadReview, loadAssetPage, thumbUrl } from '../../api';
+import { fileUrl, loadRead, loadReview, loadAssetPage, loadPreviewTarget, thumbUrl } from '../../api';
 import { assetPageSize } from '../../api/hooks';
 import { prepareImage } from '../../shared/imagePreparation';
 import { modelThumbnailKey, prepareModelThumbnail } from '../../shared/modelThumbnailCache';
@@ -63,31 +63,44 @@ export function prepareMediaThumbnail(item: AssetItem, size: number, repoRoot: s
   }
 }
 
-export async function prepareGallery(params: URLSearchParams, repoRoot: string, signal: AbortSignal) {
+async function prepareGalleryDetail(params: URLSearchParams, repoRoot: string, signal: AbortSignal) {
+  const setId = params.get('set');
+  const selected = params.get('path');
+  const preview = params.get('preview');
+  const set = setId ? loadRead('set', [setId]) : undefined;
+  async function prepareReview(path: string) {
+    if (signal.aborted || !path) return null;
+    const { asset } = await loadReview(path);
+    if (signal.aborted) return null;
+    const eligibility = asset.kind === 'image' ? loadPreviewTarget(asset.path, signal) : null;
+    if (preview && asset.kind === 'image') await prepareImage(fileUrl(asset.path, asset.mtime));
+    else if (asset.kind === 'image' || (preview && asset.kind === 'model')) await prepareMediaThumbnail(asset, 640, repoRoot, signal);
+    return eligibility;
+  }
+  try {
+    if (selected) {
+      const [review] = await Promise.allSettled([prepareReview(selected), set]);
+      return review.status === 'fulfilled' ? review.value : null;
+    }
+    const detail = await set;
+    if (signal.aborted || !detail) return null;
+    if (preview) return await prepareReview(preview === '1' ? detail.cover_path : preview);
+    const cover = detail.items.find(item => item.path === detail.cover_path) ?? detail.items[0];
+    if (cover) await prepareMediaThumbnail(cover, 640, repoRoot, signal);
+  } catch { return null; }
+  return null;
+}
+
+export async function prepareGallery(params: URLSearchParams, repoRoot: string, signal: AbortSignal, detailOnly = false) {
+  const detail = prepareGalleryDetail(params, repoRoot, signal);
+  if (detailOnly) return detail;
   const query = readQuery(params);
   const { request } = galleryPageQuery(query, params);
   await Promise.allSettled([loadRead('planned', [])]);
   if (signal.aborted) return;
-  const setId = params.get('set');
-  const selected = params.get('path');
-  const preview = params.get('preview');
-  const detail = setId ? loadRead('set', [setId]).then(async set => {
-    if (signal.aborted || selected) return;
-    const cover = set.items.find(item => item.path === set.cover_path) ?? set.items[0];
-    if (preview) await prepareReview(preview === '1' ? set.cover_path : preview);
-    else if (cover) await prepareMediaThumbnail(cover, 640, repoRoot, signal);
-  }) : undefined;
-  async function prepareReview(path: string) {
-    if (!path) return;
-    const { asset } = await loadReview(path);
-    if (signal.aborted) return;
-    if (preview && asset.kind === 'image') await prepareImage(fileUrl(asset.path, asset.mtime));
-    else if (asset.kind === 'image' || (preview && asset.kind === 'model')) await prepareMediaThumbnail(asset, 640, repoRoot, signal);
-  }
   const support = Promise.allSettled([
     loadRead('taxonomy', []), loadRead('overview', []),
     query.ref?.includes('orphan') ? loadRead('hygiene', []) : undefined,
-    detail, selected ? prepareReview(selected) : undefined,
   ]);
   const thumbnails = onlyPlans(query) ? undefined : loadAssetPage(request, { layout: true }).then(async page => {
     if (signal.aborted) return;
@@ -117,5 +130,6 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     }
     await Promise.allSettled(pending);
   });
-  await Promise.allSettled([support, thumbnails]);
+  const [previewTarget] = await Promise.all([detail, support, Promise.resolve(thumbnails).catch(() => undefined)]);
+  return previewTarget;
 }

@@ -3,6 +3,7 @@ import type { ComponentType, KeyboardEvent, ReactNode } from 'react';
 import { ArrowRight, ChevronDown, ChevronRight, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderOpen, Package } from 'lucide-react';
 import type { Meta, Overview, Ref, TreeNode, TreeResponse } from '@contract';
 import { fileUrl } from '../../api';
+import type { PreviewTarget } from '../../api';
 import { useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
@@ -20,7 +21,7 @@ import './tree.css';
 
 const iconForKind = { image: FileImage, video: FileVideo, audio: FileAudio, model: Package, doc: FileText, code: FileCode, data: FileCode, other: File };
 const gitState = { tracked: '已追蹤', ignored: 'Git 忽略', untracked: '未追蹤' };
-type PreviewAction = ComponentType<{ path: string; image: boolean }>;
+type PreviewAction = ComponentType<{ target: PreviewTarget; image: boolean }>;
 
 function sourceHref(ref: Ref) {
   return href('tree', { path: ref.from, line: ref.line });
@@ -30,7 +31,9 @@ function treeHref(path: string, heading: string) {
   return href('tree', { path, heading });
 }
 
-export default function Tree({ params, meta, PreviewAction }: { params: URLSearchParams; meta: Meta; PreviewAction: PreviewAction }) {
+export default function Tree({ params, meta, previewTarget, PreviewAction }: {
+  params: URLSearchParams; meta: Meta; previewTarget?: PreviewTarget; PreviewAction: PreviewAction;
+}) {
   const { resource: overview } = useRead('overview', []);
   const { resource, retry } = useRead('tree', ['', true]);
   if (resource.state !== 'ready' || overview.state === 'loading') return <section className="work-main tree-page">
@@ -38,11 +41,11 @@ export default function Tree({ params, meta, PreviewAction }: { params: URLSearc
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取專案結構…</Loading>}
   </section>;
   return <ProjectTree key={meta.repo_root} params={params} meta={meta} root={resource.data.children}
-    overview={overview.state === 'ready' ? overview.data : null} PreviewAction={PreviewAction} />;
+    overview={overview.state === 'ready' ? overview.data : null} previewTarget={previewTarget} PreviewAction={PreviewAction} />;
 }
 
-function ProjectTree({ params, meta, root, overview, PreviewAction }: {
-  params: URLSearchParams; meta: Meta; root: TreeNode[]; overview: Overview | null; PreviewAction: PreviewAction;
+function ProjectTree({ params, meta, root, overview, previewTarget, PreviewAction }: {
+  params: URLSearchParams; meta: Meta; root: TreeNode[]; overview: Overview | null; previewTarget?: PreviewTarget; PreviewAction: PreviewAction;
 }) {
   const { zone, zoneMeta, path, target, includeNoise, line, heading } = readTreeLocation(params, overview);
   const { resource, retry } = useRead('tree', target ? [parentPath(target), true] : null);
@@ -106,7 +109,7 @@ function ProjectTree({ params, meta, root, overview, PreviewAction }: {
     <Panel label="檔案預覽與引用" className="tree-panel">
       {selected ? <TreeSelection key={`${selected}:${line ?? ''}:${heading ?? ''}`} path={selected} labels={annotations.labels} line={line}
         heading={heading} node={node} resource={resource} retry={retry} onClose={() => { window.location.hash = link(''); }}
-        PreviewAction={PreviewAction} />
+        previewAction={previewTarget?.path === selected && <PreviewAction target={previewTarget} image={node?.kind === 'image'} />} />
         : <><PanelHeading>檔案與引用</PanelHeading><Empty title="尚未選取檔案">從左側選取檔案，就能預覽內容、檢視檔案大小與路徑引用。</Empty></>}
     </Panel>
   </>;
@@ -208,10 +211,10 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </li>;
 }
 
-function TreeSelection({ path, labels, line, heading, node, resource, retry, onClose, PreviewAction }: {
+function TreeSelection({ path, labels, line, heading, node, resource, retry, onClose, previewAction }: {
   path: string; labels: ReadonlyMap<string, string>; line: number | null; heading: string | null; node: TreeNode | undefined;
   resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
-  PreviewAction: PreviewAction;
+  previewAction: ReactNode;
 }) {
   const [tab, setTab] = useState<'preview' | 'refs'>('preview');
   const refs = useRead('refs', [path]);
@@ -225,7 +228,7 @@ function TreeSelection({ path, labels, line, heading, node, resource, retry, onC
         {node.git && <span>{gitState[node.git]}</span>}</div>
       <div className="preview-volume"><span>檔案大小 <strong>{bytes(node.size)}</strong></span><VolumeBar size={node.size} max={max} /></div>
     </>}
-    {node?.type === 'file' && <PreviewAction path={path} image={node.kind === 'image'} />}
+    {previewAction}
     <div className="panel-tabs" aria-label="檔案檢視方式">
       <button type="button" className={tab === 'preview' ? 'active' : ''} aria-pressed={tab === 'preview'} onClick={() => setTab('preview')}>預覽</button>
       <button type="button" className={tab === 'refs' ? 'active' : ''} aria-pressed={tab === 'refs'} onClick={() => setTab('refs')}>路徑引用{refCount !== null && <span>{refCount}</span>}</button>

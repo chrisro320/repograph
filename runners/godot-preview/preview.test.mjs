@@ -72,6 +72,10 @@ test('scenes follows directory references without treating the project root or e
   assert.deepEqual(await readdir(root, { recursive: true }), before);
 });
 
+test('scenes does not follow a project settings icon through to scenes that reference the settings file', () => {
+  assert.deepEqual(scenes(fileURLToPath(folderFixture), 'icon.png'), { scenes: [] });
+});
+
 test('scenes returns no matches for missing or unused files', () => {
   const root = fileURLToPath(fixture);
   for (const target of ['missing.png', 'red.png']) assert.deepEqual(scenes(root, target), { scenes: [] });
