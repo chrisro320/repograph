@@ -81,7 +81,7 @@ function snapshot(node: HTMLElement): Snapshot {
 }
 
 function finite(animation: Animation) {
-  return animation.effect?.getComputedTiming().endTime !== Infinity;
+  return (animation.timeline == null || animation.timeline === document.timeline) && animation.effect?.getComputedTiming().endTime !== Infinity;
 }
 
 function leave(node: HTMLElement, parent: Node | null, next: Node | null, saved: Snapshot) {

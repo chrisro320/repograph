@@ -192,16 +192,16 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
           onBusy={setWorking} blocked={blocked} shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} detach={detach} /></div>
         {!writable && <p className="review-access">目前為唯讀，仍可瀏覽組內素材。</p>}
         {error && <p className="review-warning" role="alert">{error}</p>}
-        <SlidingSelection as="nav" look="underline" className="set-drawer-tabs" aria-label="素材組內容">
-          <button type="button" aria-pressed={section === 'members'} onClick={() => setSection('members')}>組內素材</button>
-          <button type="button" aria-pressed={section === 'manage'} onClick={() => { clearSelection(); setSection('manage'); }}>管理素材組</button>
+        <SlidingSelection look="underline" className="set-drawer-tabs" role="tablist" aria-label="素材組內容">
+          <button type="button" role="tab" aria-selected={section === 'members'} tabIndex={section === 'members' ? 0 : -1} onClick={() => setSection('members')}>組內素材</button>
+          <button type="button" role="tab" aria-selected={section === 'manage'} tabIndex={section === 'manage' ? 0 : -1} onClick={() => { clearSelection(); setSection('manage'); }}>管理素材組</button>
         </SlidingSelection>
         {section === 'members' && <div className="set-member-tools">
           <label className="gallery-field"><span className="visually-hidden">搜尋組內素材</span>
             <input type="search" placeholder="搜尋組內素材" value={term} onChange={event => setTerm(event.target.value)} /></label>
-          {roles.length > 1 && <SlidingSelection look="chip" className="set-role-tabs" role="group" aria-label="按角色檢視成員">
-            <button type="button" aria-pressed={filteredRole === 'all'} onClick={() => setRoleTab('all')}>全部 {set.items.length}</button>
-            {roles.map(group => <button key={group.role} type="button" aria-pressed={filteredRole === group.role}
+          {roles.length > 1 && <SlidingSelection look="chip" className="set-role-tabs" role="tablist" aria-label="按角色檢視成員">
+            <button type="button" role="tab" aria-selected={filteredRole === 'all'} tabIndex={filteredRole === 'all' ? 0 : -1} onClick={() => setRoleTab('all')}>全部 {set.items.length}</button>
+            {roles.map(group => <button key={group.role} type="button" role="tab" aria-selected={filteredRole === group.role} tabIndex={filteredRole === group.role ? 0 : -1}
               onClick={() => setRoleTab(group.role)}>{roleLabels[group.role]} {group.members.length}</button>)}
           </SlidingSelection>}
         </div>}

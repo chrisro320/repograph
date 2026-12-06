@@ -79,11 +79,11 @@ export function SettingsScreen({ meta, params }: SettingsProps) {
   useSwitchMotion(content, view, tabs.indexOf(view));
   return <section className="work-main settings-feature"><div className="settings-page">
     <PageHeading name="設定" title="設定" />
-    <SlidingSelection as="nav" look="underline" className="settings-tabs" aria-label="設定分類">
-      <a href={href('settings')} aria-current={view === 'plugins' ? 'page' : undefined}><Boxes size={16} />外掛</a>
-      <a href={href('settings', { section: 'models' })} aria-current={view === 'models' ? 'page' : undefined}><SlidersHorizontal size={16} />判讀模型</a>
-      <a href={href('settings', { section: 'about' })} aria-current={view === 'about' ? 'page' : undefined}><Info size={16} />關於</a>
+    <SlidingSelection look="underline" className="settings-tabs" role="tablist" aria-label="設定分類">
+      <a role="tab" href={href('settings')} aria-selected={view === 'plugins'} tabIndex={view === 'plugins' ? 0 : -1}><Boxes size={16} />外掛</a>
+      <a role="tab" href={href('settings', { section: 'models' })} aria-selected={view === 'models'} tabIndex={view === 'models' ? 0 : -1}><SlidersHorizontal size={16} />判讀模型</a>
+      <a role="tab" href={href('settings', { section: 'about' })} aria-selected={view === 'about'} tabIndex={view === 'about' ? 0 : -1}><Info size={16} />關於</a>
     </SlidingSelection>
-    <div ref={content}>{view === 'about' ? <About meta={meta} /> : <PluginSettings meta={meta} params={params} view={view} />}</div>
+    <div ref={content} role="tabpanel">{view === 'about' ? <About meta={meta} /> : <PluginSettings meta={meta} params={params} view={view} />}</div>
   </div></section>;
 }

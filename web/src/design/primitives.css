@@ -54,8 +54,8 @@ code, kbd, pre { font-family: var(--font-code); }
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .button, .icon-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; gap: 7px; border-radius: var(--radius); }
 .button { padding: 6px var(--space-3); min-block-size: 34px; background: transparent; border: 1px solid var(--control-border); }
-.button, .icon-button { transition: background-color var(--motion-snappy), border-color var(--motion-snappy), color var(--motion-snappy); }
-.button:active:not(:disabled), .icon-button:active:not(:disabled) { background: color-mix(in srgb, var(--wash), var(--ink) 10%); }
+.button, .icon-button { transition: background-color var(--motion-snappy), border-color var(--motion-snappy), color var(--motion-snappy), scale var(--motion-snappy); }
+.button:active:not(:disabled), .icon-button:active:not(:disabled) { background: color-mix(in srgb, var(--wash), var(--ink) 10%); scale: .97; }
 .button:hover:not(:disabled), .icon-button:hover { background: var(--wash); color: var(--ink); }
 .button.quiet { border-color: transparent; }
 .button.primary { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
@@ -92,8 +92,9 @@ code, kbd, pre { font-family: var(--font-code); }
 .panel-section { margin-block-start: var(--space-5); min-inline-size: 0; }
 .panel-path { display: block; overflow-wrap: anywhere; margin-block-start: var(--space-2); color: var(--muted); font-size: var(--xs); }
 .panel-tabs { display: flex; gap: var(--space-4); border-bottom: 1px solid var(--line); margin-block-start: var(--space-5); }
-.panel-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 0 2px var(--space-2); background: transparent; color: var(--muted); }
-.panel-tabs button:hover, .panel-tabs button.active { color: var(--accent); }
+.panel-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 0 2px var(--space-2); background: transparent; color: var(--muted); transition: color var(--motion-snappy), scale var(--motion-snappy); }
+.panel-tabs button:hover, .panel-tabs button.active, .panel-tabs button[aria-selected='true'] { color: var(--accent); }
+.panel-tabs button:active:not(:disabled) { scale: .97; }
 .panel-tabs button span { margin-inline-start: var(--space-1); font: var(--xs)/1 var(--font-code); }
 .message { margin-block: var(--space-3); padding: var(--space-4); background: var(--wash); color: var(--muted); border-radius: var(--radius); overflow-wrap: anywhere; }
 .message b { color: var(--ink); font-weight: 600; }
@@ -181,3 +182,38 @@ code, kbd, pre { font-family: var(--font-code); }
 .review-stamp { position: absolute; top: 8px; right: 8px; border: 2px solid currentColor; background: var(--panel); color: var(--accent); font: 600 var(--body)/1.2 var(--font-display); padding: 5px 9px; transform: rotate(-8deg); animation: stamp var(--motion-bouncy) both; }
 .review-stamp.positive { color: var(--ok); }
 @keyframes stamp { from { opacity: 0; transform: translateY(-9px) rotate(-12deg) scale(1.3); } to { opacity: 1; transform: rotate(-8deg) scale(1); } }
+@property --scroll-fade-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --scroll-fade-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes scroll-fade-top {
+  0% { --scroll-fade-top: 0px; }
+  8%, 100% { --scroll-fade-top: 18px; }
+}
+@keyframes scroll-fade-bottom {
+  0%, 92% { --scroll-fade-bottom: 20px; }
+  100% { --scroll-fade-bottom: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  .panel,
+  .panel-content,
+  .taxonomy-picker-branch,
+  .saved-view-picker-sheet ul,
+  .selection-outcome .selection-rejections,
+  .set-members-scroll {
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--scroll-fade-top), #000 calc(100% - var(--scroll-fade-bottom)), transparent 100%);
+    animation: scroll-fade-top linear both, scroll-fade-bottom linear both;
+    animation-timeline: scroll(self y), scroll(self y);
+  }
+}
+@media (pointer: coarse) {
+  :root body :is(.button, .panel-tabs button, [role='tab']) { min-block-size: 44px; }
+  :root body :is(.icon-button, .taxonomy-picker-add, .taxonomy-picker-chevron, .category-rail-chevron, .category-rail-more, .manage-undo-close) { min-inline-size: 44px; min-block-size: 44px; }
+  :is(.plate-check, .set-member-check, .filter-options :is(a, button), .atlas-switch :is(a, button)) { position: relative; }
+  :is(.plate-check, .set-member-check, .filter-options :is(a, button), .atlas-switch :is(a, button))::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    min-inline-size: max(100%, 44px);
+    min-block-size: max(100%, 44px);
+    translate: -50% -50%;
+  }
+}

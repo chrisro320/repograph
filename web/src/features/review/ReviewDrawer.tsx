@@ -392,11 +392,11 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     {!docked && classification}{comparison}{inspector}
     {copy && !docked && <>
       {feedback}
-      <SlidingSelection look="underline" className="panel-tabs" role="group" aria-label="素材檢視方式">
-        {tabs.map(id => <button type="button" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-pressed={tab === id}
-          onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
+      <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="素材檢視方式">
+        {tabs.map(id => <button type="button" role="tab" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-selected={tab === id}
+          tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
       </SlidingSelection>
-      <div ref={tabContent}>
+      <div ref={tabContent} role="tabpanel">
         {tab === 'review' ? reviewDetails : asset && <div className="panel-section" data-review="refs">
           <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
         </div>}

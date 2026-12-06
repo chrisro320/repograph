@@ -8,6 +8,13 @@
 .sliding-selection[data-look='chip'] > .sliding-capsule:is([data-tone='archived'], [data-tone='in_review'], [data-tone='draft']) { background: var(--wash); box-shadow: inset 0 0 0 1px var(--ink); }
 .sliding-selection[data-look='underline'] > .sliding-capsule { border-radius: 0; background: transparent; box-shadow: inset 0 -2px var(--accent); }
 .sliding-selection[data-look='ring'] > .sliding-capsule { z-index: var(--z-local); border-radius: var(--radius); background: transparent; box-shadow: inset var(--selection-marker-size) 0 var(--selection-marker), inset 0 0 0 1px var(--selection-marker); }
-.sliding-selection > .select-row:is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [data-row-selected]),
+.sliding-selection > .select-row:is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-selected='true'], [data-row-selected]),
 .sliding-selection[data-nested] .select-row:is([aria-current]:not([aria-current='false']), [aria-selected='true'], [data-row-selected], :has(> [aria-current]:not([aria-current='false']))),
 .sliding-selection[data-nested] .select-row-host[aria-current]:not([aria-current='false']) > .select-row { background-color: transparent; box-shadow: none; }
+@media (forced-colors: active) {
+  .sliding-capsule { display: none; }
+  .sliding-selection > :is(a, button):is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-selected='true'], [data-row-selected]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

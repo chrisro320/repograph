@@ -236,7 +236,7 @@
 .set-cover > span:last-child { position: absolute; inset: auto 3px 3px auto; display: flex; align-items: center; gap: 4px; color: var(--ink); background: var(--surface); border-radius: var(--radius); padding: 2px 5px; font-size: var(--xs); }
 .set-role-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
 .set-role-tabs button { border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--muted); padding: 4px 8px; font-size: var(--sm); }
-.set-role-tabs button[aria-pressed='true'] { color: var(--accent); border-color: transparent; }
+.set-role-tabs button:is([aria-pressed='true'], [aria-selected='true']) { color: var(--accent); border-color: transparent; }
 .dossier-identity { display: grid; gap: 6px; font-size: var(--sm); }
 .dossier-identity > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-3); align-items: baseline; }
 .dossier-identity dt { color: var(--muted); }
@@ -274,7 +274,7 @@
 :where(.gallery-feature) .set-group-actions { margin-block-end: var(--space-3); }
 :where(.gallery-feature) .set-drawer-tabs { display: flex; gap: var(--space-3); border-block-end: 1px solid var(--line); }
 :where(.gallery-feature) .set-drawer-tabs button { padding: 4px 4px 8px; background: transparent; color: var(--muted); border: 0; border-block-end: 2px solid transparent; }
-:where(.gallery-feature) .set-drawer-tabs button[aria-pressed='true'] { color: var(--accent); }
+:where(.gallery-feature) .set-drawer-tabs button:is([aria-pressed='true'], [aria-selected='true']) { color: var(--accent); }
 :where(.gallery-feature) .set-member-tools { display: grid; gap: var(--space-2); padding-block: var(--space-2); }
 :where(.gallery-feature) .set-members-scroll { flex: 1 1 auto; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: var(--space-2) var(--space-4); }
 :where(.gallery-feature) .set-drawer-footer { position: relative; min-block-size: 80px; padding: var(--space-2) var(--space-4); display: grid; align-items: center; background: var(--panel); border-block-start: 1px solid var(--line); }

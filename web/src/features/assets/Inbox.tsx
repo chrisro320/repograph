@@ -557,8 +557,8 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
 
   return <section className="work-main inbox-page">
     <PageHeading name="待處理收件匣" title="待處理收件匣" />
-    <div className="inbox-toolbar"><SlidingSelection as="nav" className="inbox-queues" aria-label="待辦種類">{queueTabs.map(([key, label]) =>
-      <a className="select-row" key={key} href={url(key)} aria-current={key === queue ? 'page' : undefined}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}</SlidingSelection>
+    <div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label="待辦種類">{queueTabs.map(([key, label]) =>
+      <a className="select-row" role="tab" key={key} href={url(key)} aria-selected={key === queue} tabIndex={key === queue ? 0 : -1}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}</SlidingSelection>
       <div className="inbox-scope-tools">
       {queue !== 'review' && (scopes.length > 0 || category || !!counts?.[queue]) && <label className="inbox-scope">建議類別<select value={category} onChange={event => { window.location.hash = url(queue, event.target.value); }}>
         <option value="">全部類別</option>{scopes.map(node => <option key={node.id} value={node.id}>{categoryPath(categories, node.id)}（{node.suggested}）</option>)}

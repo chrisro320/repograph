@@ -120,9 +120,9 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
     <section className="work-main cleanup-page" aria-label="清理與回收">
       <PageHeading name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
         <RefreshCw size={16} aria-hidden="true" />重新讀取</Button>} />
-      <SlidingSelection as="nav" className="cleanup-tabs" aria-label="清理工作區">
-        <a className="select-row" href={href('cleanup')} aria-current={tab === 'basket' ? 'page' : undefined}><ListChecks size={16} aria-hidden="true" />清理籃</a>
-        <a className="select-row" href={href('cleanup', { tab: 'trash' })} aria-current={tab === 'trash' ? 'page' : undefined}><ArchiveRestore size={16} aria-hidden="true" />回收區</a>
+      <SlidingSelection className="cleanup-tabs" role="tablist" aria-label="清理工作區">
+        <a className="select-row" role="tab" href={href('cleanup')} aria-selected={tab === 'basket'} tabIndex={tab === 'basket' ? 0 : -1}><ListChecks size={16} aria-hidden="true" />清理籃</a>
+        <a className="select-row" role="tab" href={href('cleanup', { tab: 'trash' })} aria-selected={tab === 'trash'} tabIndex={tab === 'trash' ? 0 : -1}><ArchiveRestore size={16} aria-hidden="true" />回收區</a>
       </SlidingSelection>
       {lock && <p className="cleanup-lock" data-cleanup="read-only"><LockKeyhole size={16} aria-hidden="true" />{lock}</p>}
       <div className={action ? 'cleanup-toolbox' : undefined}>

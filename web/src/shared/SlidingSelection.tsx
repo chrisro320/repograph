@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import type { ComponentPropsWithoutRef, MouseEvent, Ref } from 'react';
+import type { ComponentPropsWithoutRef, KeyboardEvent, MouseEvent, Ref } from 'react';
 import { useReflow } from './listMotion';
+import { nextTabIndex } from './tablist';
 import { layoutBox, slideMotion, spring } from '../design/motion';
 import type { Box } from '../design/motion';
 
@@ -60,7 +61,7 @@ type SlidingSelectionProps = ComponentPropsWithoutRef<'div'> & {
   ref?: Ref<HTMLDivElement>;
 };
 
-export function SlidingSelection({ as: Track = 'div', look = 'row', options, reflow, measure = 'layout', className, children, scrollSelection = false, onClick, ref,
+export function SlidingSelection({ as: Track = 'div', look = 'row', options, reflow, measure = 'layout', className, children, scrollSelection = false, onClick, onKeyDown, ref,
   ...props }: SlidingSelectionProps) {
   const track = useRef<HTMLElement | null>(null);
   const capsule = useRef<HTMLSpanElement>(null);
@@ -171,6 +172,19 @@ export function SlidingSelection({ as: Track = 'div', look = 'row', options, ref
     choice.current = { option, passed, timer: window.setTimeout(() => { choice.current = null; place(true); }, confirmationLimit) };
     place(true);
   };
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    onKeyDown?.(event);
+    if (event.defaultPrevented || props.role !== 'tablist' || event.nativeEvent.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const enabled = allOptions().filter(option => option.getAttribute('role') === 'tab' && !option.matches(':disabled, [aria-disabled="true"]'));
+    const active = document.activeElement instanceof HTMLElement ? enabled.indexOf(document.activeElement) : -1;
+    const next = nextTabIndex(active, enabled.length, event.key, props['aria-orientation'] === 'vertical');
+    if (next === null || next === active) return;
+    event.preventDefault();
+    const target = enabled[next];
+    target.focus();
+    target.click();
+  };
 
   useLayoutEffect(() => {
     const container = track.current!;
@@ -201,7 +215,7 @@ export function SlidingSelection({ as: Track = 'div', look = 'row', options, ref
   useLayoutEffect(() => place(true));
 
   return <Track {...props} className={className ? `sliding-selection ${className}` : 'sliding-selection'} data-look={look === 'row' ? undefined : look}
-    data-nested={options ? '' : undefined} ref={attach} onClick={choose}>
+    data-nested={options ? '' : undefined} ref={attach} onClick={choose} onKeyDown={handleKeyDown}>
     <span className="sliding-capsule" ref={capsule} aria-hidden="true" hidden />
     {children}
   </Track>;

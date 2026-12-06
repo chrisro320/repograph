@@ -290,12 +290,12 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
         <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={16} aria-hidden="true" />下載原檔</a>
       </div>
     </>}
-    <SlidingSelection look="underline" className="panel-tabs" role="group" aria-label="檔案檢視方式">
-      <button type="button" className={tab === 'preview' ? 'active' : ''} aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>預覽</button>
-      <button type="button" ref={inboundTab} className={tab === 'inbound' ? 'active' : ''} aria-pressed={tab === 'inbound'} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
-      <button type="button" className={tab === 'outbound' ? 'active' : ''} aria-pressed={tab === 'outbound'} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
+    <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="檔案檢視方式">
+      <button type="button" role="tab" className={tab === 'preview' ? 'active' : ''} aria-selected={tab === 'preview'} tabIndex={tab === 'preview' ? 0 : -1} onClick={() => chooseTab('preview')}>預覽</button>
+      <button type="button" role="tab" ref={inboundTab} className={tab === 'inbound' ? 'active' : ''} aria-selected={tab === 'inbound'} tabIndex={tab === 'inbound' ? 0 : -1} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
+      <button type="button" role="tab" className={tab === 'outbound' ? 'active' : ''} aria-selected={tab === 'outbound'} tabIndex={tab === 'outbound' ? 0 : -1} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
     </SlidingSelection>
-    <div ref={tabContent} className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'}>
+    <div ref={tabContent} role="tabpanel" className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'}>
       {tab === 'preview'
         ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
           ? <FilePreview key={path} node={node} line={line} heading={heading} resource={shown.text} retry={text.retry}
