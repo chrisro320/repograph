@@ -14,7 +14,7 @@
 .image-compare-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--body); font-weight: 550; }
 .image-compare-caption { justify-content: space-between; color: var(--muted); font-size: var(--xs); }
 .image-compare-caption small { font: inherit; font-variant-numeric: tabular-nums; }
-.image-compare-heading select { inline-size: 100%; min-inline-size: 0; min-block-size: 32px; padding-inline: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--sm); }
+.image-compare-heading select { inline-size: 100%; min-inline-size: 0; min-block-size: 32px; padding-inline: var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--sm); }
 .image-compare-stage { isolation: isolate; min-block-size: 0; overflow: clip; }
 .image-compare-pane { position: relative; display: grid; place-items: center; min-inline-size: 0; min-block-size: 0; overflow: clip; isolation: isolate; border-radius: var(--radius); background: repeating-conic-gradient(#282c34 0% 25%, #21252c 0% 50%) 0 0 / 22px 22px; touch-action: none; }
 .image-compare-pane:focus-visible { outline-offset: -3px; z-index: 1; }

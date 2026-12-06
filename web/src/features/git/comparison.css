@@ -37,7 +37,7 @@
 .git-view .git-chunks { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding-block: var(--space-2); font-size: var(--xs); color: var(--muted); }
 .git-view .git-chunks .git-pages { margin: 0; }
 .git-view .git-chunks form { display: inline-flex; align-items: center; gap: var(--space-1); }
-.git-view .git-chunks input { inline-size: 7ch; border: 1px solid var(--line-strong); background: var(--surface); font: var(--git-type); border-radius: var(--radius); }
+.git-view .git-chunks input { inline-size: 7ch; border: 1px solid var(--control-border); background: var(--surface); font: var(--git-type); border-radius: var(--radius); }
 @media (max-width: 540px) {
   .git-view .git-sides { gap: var(--space-2); }
   .git-binary > .image-comparison > .image-compare-stage { block-size: clamp(155px, 46vw, 225px); }

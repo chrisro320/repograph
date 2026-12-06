@@ -8,7 +8,7 @@
 .inbox-queues a { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 3px 10px; border: 1px solid transparent; border-radius: var(--radius); color: var(--muted); }
 .inbox-queues a > span, .inbox-pages > span { color: var(--muted); font: var(--sm)/1.5 var(--font-code); }
 .inbox-scope { min-width: 0; color: var(--muted); font-size: var(--sm); }
-.inbox-scope select { min-width: 0; max-width: min(32ch, 54vw); min-height: 32px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding-inline: 6px; }
+.inbox-scope select { min-width: 0; max-width: min(32ch, 54vw); min-height: 32px; background: var(--surface); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius); padding-inline: 6px; }
 .inbox-feedback:not(:empty), .inbox-batch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-3); padding: 7px 10px; background: var(--wash); border-radius: var(--radius); font-size: var(--sm); }
 .inbox-feedback > span { display: inline-flex; align-items: center; gap: var(--space-2); }
 .inbox-feedback [role='alert'] { color: var(--accent); }

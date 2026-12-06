@@ -16,7 +16,7 @@
 :where(.gallery-feature) .orphan-filter button { border: 0; background: transparent; padding: 5px 9px; color: var(--muted); border-radius: var(--radius); }
 :where(.gallery-feature) .orphan-filter button[aria-pressed='true'] { color: var(--accent); }
 :where(.gallery-feature) .orphan-filter button:hover { color: var(--accent); }
-:where(.gallery-feature) .gallery-search { display: flex; align-items: center; gap: var(--space-2); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--muted); padding: 0 var(--space-2); }
+:where(.gallery-feature) .gallery-search { display: flex; align-items: center; gap: var(--space-2); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); color: var(--muted); padding: 0 var(--space-2); }
 :where(.gallery-feature) .gallery-search input { inline-size: clamp(99px, 9vw, 164px); min-block-size: 32px; padding: 3px 0; border: 0; outline: none; background: transparent; color: var(--ink); }
 :where(.gallery-feature) .gallery-search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 :where(.gallery-feature) .gallery-search input::placeholder, :where(.gallery-feature) .gallery-field input::placeholder, :where(.gallery-feature) .plan-form :is(input, textarea)::placeholder { color: var(--muted); }
@@ -25,7 +25,7 @@
 :where(.gallery-feature) .filter-trigger span { font: var(--xs)/1 var(--font-code); }
 :where(.gallery-feature) .gallery-filters:popover-open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 :where(.gallery-feature) .gallery-field, :where(.gallery-feature) .plan-form label { display: grid; gap: 4px; font-size: var(--sm); font-weight: 500; color: var(--muted); min-inline-size: 0; }
-:where(.gallery-feature) .gallery-field :is(input, select), :where(.gallery-feature) .plan-form :is(input, select, textarea) { min-inline-size: 0; width: 100%; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); font-size: var(--body); line-height: 1.5; }
+:where(.gallery-feature) .gallery-field :is(input, select), :where(.gallery-feature) .plan-form :is(input, select, textarea) { min-inline-size: 0; width: 100%; padding: 5px 8px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font-size: var(--body); line-height: 1.5; }
 :where(.gallery-feature) .gallery-show-archived { display: flex; align-items: center; gap: 4px; }
 :where(.gallery-feature) .gallery-show-archived { white-space: nowrap; }
 :where(.gallery-feature) .orphan-filter { margin-top: var(--space-2); font-size: var(--sm); display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-2); }
@@ -190,7 +190,7 @@
 :where(.gallery-feature) .category-root-drop[data-pointer-over] { background: var(--ok-wash); color: var(--ok); border-color: var(--ok); border-style: solid; }
 :where(.gallery-feature) .category-inline-form { display: grid; gap: 6px; padding: 8px; margin-block: 4px 6px; margin-inline-start: calc(min(var(--category-depth, 0), 5) * 14px); background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); }
 :where(.gallery-feature) .category-inline-head { font-size: var(--xs); font-weight: 600; color: var(--accent); }
-:where(.gallery-feature) .category-inline-form input { width: 100%; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: var(--sm); }
+:where(.gallery-feature) .category-inline-form input { width: 100%; padding: 5px 8px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: var(--sm); }
 :where(.gallery-feature) .category-inline-form input::placeholder { color: var(--muted); }
 :where(.gallery-feature) .category-inline-error { font-size: var(--xs); color: var(--accent); }
 :where(.gallery-feature) .category-inline-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -283,7 +283,7 @@
 :where(.gallery-feature) .set-rename { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
 :where(.gallery-feature) .set-rename label { flex: 1 1 140px; }
 :where(.gallery-feature) .set-edit-list > li { display: grid; gap: var(--space-1); padding-block: var(--space-1); border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
-:where(.gallery-feature) .set-edit-list select { padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); background: var(--surface); }
+:where(.gallery-feature) .set-edit-list select { padding: 4px; border: 1px solid var(--control-border); border-radius: var(--radius); color: var(--ink); background: var(--surface); }
 :where(.gallery-feature) .set-reason { color: var(--muted); font-size: var(--sm); overflow-wrap: anywhere; }
 :where(.gallery-feature) .set-join-hint { margin: 0; color: var(--muted); font-size: var(--sm); }
 :where(.gallery-feature) .set-picker { display: grid; gap: var(--space-3); }
@@ -313,7 +313,7 @@
 :where(.gallery-feature) .rehome-source-count { flex: none; display: inline-flex; gap: 5px; color: var(--muted); font: var(--xs)/1.3 var(--font-code); }
 :where(.gallery-feature) .rehome-source-suggested { font-style: normal; color: var(--accent); }
 :where(.gallery-feature) .rehome-note-field { display: grid; gap: 5px; font-size: var(--sm); font-weight: 500; color: var(--muted); }
-:where(.gallery-feature) .rehome-note-field input { width: 100%; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); font-size: var(--body); }
+:where(.gallery-feature) .rehome-note-field input { width: 100%; padding: 6px 9px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font-size: var(--body); }
 :where(.gallery-feature) .rehome-note-field input::placeholder { color: var(--muted); }
 :where(.gallery-feature) .rehome-hint { font-size: var(--xs); color: var(--ok); }
 :where(.gallery-feature) .rehome-error { font-size: var(--sm); color: var(--accent); }
@@ -334,3 +334,6 @@
 :where(.gallery-feature) .folder-set-row .set-thumb { aspect-ratio: 4 / 3; }
 :where(.gallery-feature) .folder-set-list .folder-set-row > span { margin: 0; color: var(--ink); font-size: inherit; }
 :where(.gallery-feature) .folder-set-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (forced-colors: active) {
+  :where(.gallery-feature) .plate-cell[data-selected] { outline: 3px solid Highlight; outline-offset: 2px; }
+}

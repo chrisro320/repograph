@@ -100,7 +100,7 @@
 .cleanup-room .cleanup-confirm-total { margin-block-start: var(--space-3); }
 .cleanup-room .cleanup-confirm footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .cleanup-room .cleanup-field { display: grid; gap: var(--space-1); margin-block-start: var(--space-2); font-size: var(--sm); }
-.cleanup-room .cleanup-field input { width: 100%; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-family: var(--font-code); }
+.cleanup-room .cleanup-field input { width: 100%; background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-family: var(--font-code); }
 .cleanup-room .cleanup-stale { background: var(--accent-wash); padding: var(--space-2) var(--space-3); font-size: var(--sm); }
 .cleanup-room .cleanup-stale .button { margin-block-start: var(--space-1); }
 @container (max-width: 610px) {

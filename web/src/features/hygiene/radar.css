@@ -14,7 +14,7 @@
 .hygiene-radar .radar-paging, .hygiene-radar .radar-paging form, .hygiene-radar .radar-paging > :is(a,span) { display: inline-flex; align-items: center; }
 .hygiene-radar .radar-paging { gap: var(--space-1); font: var(--xs)/1.5 var(--font-code); color: var(--muted); }
 .hygiene-radar .radar-paging form { gap: 5px; white-space: nowrap; }
-.hygiene-radar .radar-paging input { appearance: textfield; border: 1px solid var(--line-strong); border-radius: var(--radius); background: transparent; color: var(--ink); text-align: center; padding: 3px; inline-size: 3.3em; }
+.hygiene-radar .radar-paging input { appearance: textfield; border: 1px solid var(--control-border); border-radius: var(--radius); background: transparent; color: var(--ink); text-align: center; padding: 3px; inline-size: 3.3em; }
 .hygiene-radar .radar-paging input::-webkit-inner-spin-button { -webkit-appearance: none; }
 .hygiene-radar .radar-paging > :is(a,span) { min-block-size: 32px; min-inline-size: 28px; justify-content: center; }
 .hygiene-radar .radar-paging > span { color: var(--line-strong); }

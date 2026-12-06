@@ -24,7 +24,7 @@
 .project-signal[data-state='error'] { background: var(--accent); }
 .project-signal:is([data-watch='paused'], [data-watch='recovering']) { background: var(--torch); }
 .header-search { flex: none; justify-content: center; min-block-size: 34px; gap: 7px; padding: 4px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--muted); white-space: nowrap; font: 550 var(--sm)/1.4 var(--font-ui); }
-.header-search:hover { color: var(--ink); border-color: var(--line-strong); background: var(--wash); }
+.header-search:hover { color: var(--ink); border-color: var(--control-border); background: var(--wash); }
 :is(.header-search, .project-search-keys) kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: var(--muted); font-size: var(--xs); }
 .scan-tag { display: flex; align-items: center; gap: 6px; flex: none; color: var(--ok); font-size: var(--xs); }
 .scan-tag.failed { color: var(--accent); }
@@ -86,7 +86,7 @@
 @keyframes notice-exit { to { opacity: 0; translate: 0 -10px; } }
 .dialog:has(.project-search-input) { inset: clamp(28px, 10dvh, 96px) 0 auto; margin: 0 auto; inline-size: min(43rem, calc(100% - 28px)); max-block-size: calc(100dvh - 2 * clamp(28px, 10dvh, 96px)); overflow: hidden; }
 .dialog:has(.project-search-input) .dialog-inner { gap: var(--space-3); }
-.project-search-input { display: flex; align-items: center; gap: var(--space-2); padding-inline-start: var(--space-3); color: var(--muted); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.project-search-input { display: flex; align-items: center; gap: var(--space-2); padding-inline-start: var(--space-3); color: var(--muted); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); }
 .project-search-input:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .project-search-input input { padding: var(--space-2) var(--space-3) var(--space-2) 0; background: transparent; border: 0; inline-size: 100%; outline: 0; color: var(--ink); }
 .project-search-input input::placeholder { color: var(--muted); }
