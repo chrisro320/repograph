@@ -192,8 +192,6 @@
 :where(.gallery-feature) .category-inline-btns .button { min-block-size: 26px; padding: 2px 9px; font-size: var(--xs); }
 :where(.gallery-feature) .category-rail-footer { margin-block-start: 6px; border-block-start: 1px solid var(--line); padding-block-start: 6px; }
 :where(.gallery-feature) .category-rail-empty { font-size: var(--sm); color: var(--muted); padding: 8px 6px; }
-.gallery-feature .taxonomy-picker-add { visibility: visible; }
-.gallery-feature .taxonomy-picker-draft-hint { padding: 3px 9px; color: var(--muted); font-size: var(--xs); }
 :where(.gallery-feature) .plan-category > span { display: block; margin-block-end: 3px; color: var(--muted); font-size: var(--sm); }
 @media (max-width: 640px) {
   :where(.gallery-feature) .asset-query { flex-wrap: wrap; }

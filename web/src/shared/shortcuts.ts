@@ -14,6 +14,7 @@ interface ElementLike {
   isContentEditable?: boolean;
   getAttribute?: (name: string) => string | null;
   closest?: (selector: string) => unknown;
+  matches?: (selector: string) => boolean;
 }
 
 const TYPING_TAGS: Record<string, true> = { INPUT: true, TEXTAREA: true, SELECT: true };
@@ -49,6 +50,7 @@ export function isUndoShortcut(event: ShortcutEventLike): boolean {
   if (event.defaultPrevented || event.isComposing) return false;
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return false;
   if (event.key.toLowerCase() !== 'z') return false;
+  if ((event.target as ElementLike | null)?.matches?.('[data-picker-row]')) return true;
   return !isTypingTarget(event.target) && !hasOpenDialog(event.target);
 }
 

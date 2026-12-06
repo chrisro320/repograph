@@ -9,12 +9,13 @@ import { Button, Dialog } from '../design/ui';
 import { ContextMenu } from './ContextMenu';
 import { copyRelativePaths } from './contextMenu';
 import { number } from './format';
+import { categoryCreatedNotice } from './manageNotice';
 import type { ManageNotice } from './manageNotice';
 import { basketChoices, basketNotice, changeBasket } from './objectBasket';
 import type { BasketItem } from './objectBasket';
 import { protectionGuidance, protectionText } from './protection';
 import { isTypingTarget } from './shortcuts';
-import { categoryPath, indexCategories, UNCATEGORIZED } from './taxonomy';
+import { categoryPath, indexCategories } from './taxonomy';
 import { TreePicker } from './TreePicker';
 import { AddToSet } from './AddToSet';
 import { CreateSet } from './CreateSet';
@@ -73,6 +74,11 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   const { removeFirst, both } = basketChoices(items ?? []);
   const protectedHint = asset && asset.cleanup !== 'to_clean' && asset.protect.length ? `${protectionText(asset.protect, fields)}。${protectionGuidance(asset.protect, fields)}` : undefined;
   const hasParent = !!(asset?.set || target.kind === 'selection' && target.parent);
+  const createCategory = meta?.taxonomy_editable ? async (label: string, parent: string | null) => {
+    const { item } = await api.createAssetCategory({ label, parent }, token!);
+    onNotice(categoryCreatedNotice(item.id, label, parent));
+    return item.id;
+  } : undefined;
 
   async function run(operation: Operation, kind: ObjectChange = 'edit', dissolves = false) {
     if (readOnly || !token || busy.current) return;
@@ -170,12 +176,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
       clearLabel={group ? '清除組類別' : hasParent || target.kind === 'selection' ? '沿用組類別或規則' : '沿用分類規則'} onChange={category => void run(async () => ({
         ...await api.moveAssets({ paths: paths(), sets: group ? [membership!.id] : [], category }, token!),
         message: `${category ? `已將${title}移至「${categoryPath(indexCategories(tree.assets), category)}」` : `已清除${title}指定的類別`}${group && membership?.state === 'proposed' ? '並核准' : ''}`,
-      }), 'move')} onCreate={meta?.taxonomy_editable ? (label, parent) => void run(async () => {
-        const result = await api.createAssetCategory({ paths: paths(), sets: group ? [membership!.id] : [], label, parent }, token!);
-        const sources = target.kind === 'selection' ? [...new Set(target.items.map(item => item.category ?? UNCATEGORIZED))] : [(group ? set : asset)?.category ?? UNCATEGORIZED];
-        const message = `已建立「${label}」並移入${title}`;
-        return { ...result, message, notice: { message, undoable: true, rehomeTarget: { id: result.item.id, label, sources } } };
-      }, 'move') : undefined} />}
+      }), 'move')} onCreate={createCategory} />}
     {form === 'rename' && <Dialog title="素材組改名" open onClose={() => { if (!working) setForm(null); }}><form className="set-rename" onSubmit={event => {
       event.preventDefault(); if (name.trim() && name.trim() !== membership?.title) void run(async () => ({ ...await api.patchSet(membership!.id, { title: name.trim() }, token!), message: `已將${title}改名為「${name.trim()}」` }));
     }}><label className="gallery-field">組名<input autoFocus value={name} onChange={event => setName(event.target.value)} disabled={working} /></label>
@@ -185,10 +186,9 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
       return { ...result, message: `已加入素材組「${result.item!.title}」`, open: target.kind === 'selection' || location ? id : undefined };
     })} />}
     {(form === 'group' || form === 'folder' && asset) && tree && <CreateSet count={count} nodes={tree.assets} maxLeaf={tree.max_leaf} writable={!readOnly}
-      initialCategory={initialCategory ?? asset?.category ?? null} taxonomyEditable={!!meta?.taxonomy_editable}
-      folder={form === 'folder' ? { path: asset!.path, selectedPaths: paths() } : undefined} onClose={() => setForm(null)} onCreate={(title, resolve, selected, revision) => run(async () => {
-        const choice = await resolve(revision ?? token!);
-        const result = await api.createSet({ title, paths: selected ?? paths(), category: choice.category }, choice.revision);
+      initialCategory={initialCategory ?? asset?.category ?? null} onCreateCategory={createCategory}
+      folder={form === 'folder' ? { path: asset!.path, selectedPaths: paths() } : undefined} onClose={() => setForm(null)} onCreate={(title, category, selected, revision) => run(async () => {
+        const result = await api.createSet({ title, paths: selected ?? paths(), category }, revision ?? token!);
         return { ...result, message: `已建立素材組「${result.item.title}」（${number.format(result.item.members.length)} 件）`, open: result.item.id };
       })} />}
   </div>;

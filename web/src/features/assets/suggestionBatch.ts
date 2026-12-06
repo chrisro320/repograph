@@ -5,10 +5,11 @@ type Entry = AssetSuggestionPreview['items'][number];
 type BatchApi = Pick<typeof api, 'confirmSet' | 'deleteSet' | 'acceptSuggestions' | 'dismissSuggestions'>;
 
 export interface BatchTargets { proposals: SetRef[]; files: Map<string, Suggestion> }
-export function splitSuggestionBatch(entries: Entry[], collapsed: boolean): BatchTargets {
+export function splitSuggestionBatch(entries: Entry[], collapsed: boolean, acceptCategory?: string | null): BatchTargets {
   const proposals = new Map<string, SetRef>();
   const files = new Map<string, Suggestion>();
-  for (const { set, suggestion, path } of entries) {
+  for (const { set, suggestion, path, disagreement } of entries) {
+    if (acceptCategory !== undefined && (disagreement || ((!collapsed || !set) && suggestion?.category !== acceptCategory))) continue;
     if (!collapsed || !set) {
       if (suggestion) files.set(path, suggestion);
     } else if (set.state === 'proposed') {

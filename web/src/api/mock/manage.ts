@@ -140,6 +140,7 @@ export const manageMethods: Pick<
     const paths = input.paths ?? [];
     const setIds = input.sets ?? [];
     validateMoveTargets(paths, setIds);
+    const movesAssets = paths.length > 0 || setIds.length > 0;
     return runUndoable(() => {
       const list = [...currentAssetNodes()];
       const existingIds = new Set(list.map(node => node.id));
@@ -147,9 +148,9 @@ export const manageMethods: Pick<
       const id = input.parent ? `${input.parent}/${segment}` : segment;
       const created: AssetNodeDef = { id, label, note: (input.note ?? '').trim() };
       replaceAssetNodes(insertAfterSubtree(list, input.parent, [created]));
-      if (paths.length || setIds.length) applyMove(id, paths, setIds);
-      return { revision: changed(), item: { id } };
-    });
+      if (movesAssets) applyMove(id, paths, setIds);
+      return { revision: movesAssets ? changed() : revision(), item: { id } };
+    }, !movesAssets);
   },
 
   patchAssetCategory: async (id: string, patch: TaxPatchInput, match) => {

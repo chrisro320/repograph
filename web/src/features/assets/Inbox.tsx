@@ -263,14 +263,23 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     if (!category || !count || queue === 'review') return;
     void run(async token => {
       const verb = action === 'accept' ? '接受' : '忽略';
+      const exact = category === UNCATEGORIZED ? null : category;
       if (queue === 'docs') {
-        const result = await (action === 'accept' ? api.acceptSuggestions : api.dismissSuggestions)(pendingDocs.map(doc => doc.path), token);
+        const paths = pendingDocs.filter(doc => action === 'dismiss' || doc.suggestion?.category === exact).map(doc => doc.path);
+        if (!paths.length) return { message: '沒有可整批接受的同類別建議。', undoable: false };
+        const result = await (action === 'accept' ? api.acceptSuggestions : api.dismissSuggestions)(paths, token);
         const n = 'accepted' in result.item ? result.item.accepted.length : result.item.dismissed.length;
         return { message: `已${verb} ${n} 份文件建議${result.item.skipped.length ? `，跳過 ${result.item.skipped.length} 份` : ''}。`, undoable: n > 0 };
       }
       const all = await api.collectAssetSuggestions(suggestions, new AbortController().signal);
       if (all.revision !== token) throw new Error('收件匣已更新，請重新核對範圍。');
-      const result = await applySuggestionBatch(api, splitSuggestionBatch(all.items, true), action, token);
+      const batch = splitSuggestionBatch(all.items, true, action === 'accept' ? exact : undefined);
+      if (action === 'accept' && batch.proposals.length) {
+        const sets = await Promise.all(batch.proposals.map(({ id }) => api.set(id)));
+        batch.proposals = batch.proposals.filter((_, index) => sets[index].category === exact && !sets[index].items.some(item => item.disagreement));
+      }
+      if (!batch.files.size && !batch.proposals.length) return { message: '沒有可整批接受的同類別建議。', undoable: false };
+      const result = await applySuggestionBatch(api, batch, action, token);
       const n = result.receipt.groups + result.receipt.files;
       const skipped = result.receipt.skipped.length;
       return { message: `已${verb} ${n} 筆建議${skipped ? `，跳過 ${skipped} 筆` : ''}。${result.error ? `未全部完成：${errorMessage(result.error)}` : ''}`, undoable: n > 0 };
@@ -282,7 +291,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     setUndoing(true);
     try {
       await api.undo();
-      if (activeRound?.completed.size) {
+      if (notice?.affectsItem !== false && activeRound?.completed.size) {
         const completed = [...activeRound.completed];
         const id = completed.pop();
         const row = activeRound.entries.find(entry => entry.id === id);
@@ -431,7 +440,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     {!writable && <div className="inbox-feedback"><span>目前為唯讀，仍可開啟項目檢視。</span></div>}
     {category && count > 1 && <div className="inbox-batch"><span>{category === UNCATEGORIZED ? '未提出類別變更' : categoryPath(categories, category)} · {number.format(count)} 筆</span>
       <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
-      <Button disabled={disabled} onClick={() => batch('accept')}>整批接受</Button></div>}
+      <Button disabled={disabled} onClick={() => batch('accept')} title="只接受同一類別、沒有模型分歧的建議">整批接受</Button></div>}
     <div className="inbox-body">
       <div className="inbox-list-column">
       <header className="inbox-list-toolbar">
@@ -446,13 +455,21 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Loading>讀取待辦…</Loading> : shown.length ? <div className="inbox-rows-frame">
         <span className="inbox-selection select-row" aria-hidden="true" data-row-selected data-glide={highlight?.glide ? '' : undefined}
           style={highlight ? { transform: `translateY(${highlight.top}px)`, blockSize: highlight.height } : { opacity: 0 }} />
-        <ul ref={listRef} className="inbox-rows" aria-label={`${queues[queue]}，以 ↑ ↓ 切換`}>{shown.map(({ item: row, key, leaving }) =>
-        <li key={key} className="select-row" data-row-surface="external" data-key={key} data-leaving={leaving ? '' : undefined} inert={leaving} aria-hidden={leaving || undefined}
-          aria-current={!leaving && row.id === openId ? 'true' : undefined}>
-        <a className="inbox-item" data-row-primary href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}`}><span className="inbox-thumb">{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
-          <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>{row.reason && <small title={row.reason}>{row.reason}</small>}</span></a>
-        <div className="inbox-actions"><Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
-          <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button></div></li>)}</ul></div>
+        <ul ref={listRef} className="inbox-rows" aria-label={`${queues[queue]}，以 ↑ ↓ 切換`}>{shown.map(({ item: row, key, leaving }) => {
+          const disagreement = row.media?.disagreement;
+          const chooseOpinion = disagreement && row.kind === 'suggestion';
+          return <li key={key} className="select-row" data-row-surface="external" data-key={key} data-leaving={leaving ? '' : undefined} inert={leaving} aria-hidden={leaving || undefined}
+            aria-current={!leaving && row.id === openId ? 'true' : undefined}>
+            <a className="inbox-item" data-row-primary href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}${disagreement ? '，兩個模型意見不同' : ''}`}>
+              <span className="inbox-thumb">{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.4} />}</span>
+              <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>
+                {disagreement ? <small className="inbox-disagreement">兩個模型意見不同</small> : row.reason && <small title={row.reason}>{row.reason}</small>}</span>
+            </a>
+            <div className="inbox-actions"><Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
+              {chooseOpinion ? <a className="button" href={itemUrl(opened(row, true))}>比對意見</a>
+                : <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button>}</div>
+          </li>;
+        })}</ul></div>
         : <div className="inbox-clear"><InboxIcon size={30} strokeWidth={1.3} /><Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{counts?.total ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty></div>}
       </div>
       {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={15} />上一頁</a>}

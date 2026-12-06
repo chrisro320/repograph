@@ -41,9 +41,11 @@
 .bench-film-label small { font-variant-numeric: tabular-nums; }
 .bench-film-label .bench-index-button { margin-inline-start: auto; min-block-size: 29px; padding: 3px 8px; font-size: var(--xs); }
 .bench-film-label .bench-compare { min-block-size: 29px; padding: 3px 8px; font-size: var(--xs); }
-.bench-frames { position: relative; display: flex; gap: 6px; overflow-x: scroll; overscroll-behavior-inline: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: 2px 0 4px; }
+.bench-frames { --frame-ring: 2px; display: flex; gap: 6px; overflow-x: scroll; overscroll-behavior-inline: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: var(--frame-ring) var(--frame-ring) 4px; scroll-padding-inline: var(--frame-ring); }
+.bench-frames > .sliding-capsule { border-radius: var(--radius); background: transparent; box-shadow: 0 0 0 var(--frame-ring) var(--selection-marker); }
 .bench-frames button { position: relative; flex: 0 0 126px; display: grid; grid-template-rows: 52px 38px; overflow: hidden; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); background: var(--bench-trim, var(--surface)); text-align: start; }
-:is(.bench-frames, .bench-contact) button[aria-current] { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; color: var(--ink); }
+.bench-frames button:disabled { opacity: 1; }
+.bench-contact button[aria-current] { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; color: var(--ink); }
 .bench-caption { align-self: center; padding: 0 5px; font-size: var(--sm); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bench-frames .set-thumb > img { object-fit: contain; }
 .bench-contact { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; background: var(--surface); padding: var(--space-4); }

@@ -14,6 +14,7 @@ import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { SavedViewControls } from '../../shared/SaveViewDialog';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import type { FileReviewProps, ReviewNavigation } from '../../shared/reviewNavigation';
 import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
@@ -326,14 +327,16 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     }
   }, [writable, setId, planId, showNotice]);
 
-  async function handleCreateCategory(parent: string | null, label: string, note: string) {
+  async function handleCreateCategory(parent: string | null, label: string, note?: string) {
     const { item } = await api.createAssetCategory({ parent, label, note: note || undefined }, catalog?.revision);
     const sources = parent ? [parent] : query.category?.length === 1 ? [query.category[0]] : undefined;
     showNotice({
       message: `已建立類別「${label}」`,
       undoable: true,
+      affectsItem: false,
       rehomeTarget: { id: item.id, label, sources },
     });
+    return item.id;
   }
 
   async function handleRenameCategory(node: TaxNode, label: string, note: string) {
@@ -453,21 +456,21 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     <SavedViewControls repoRoot={meta.repo_root} target="assets" params={filterParams} activeId={params.get('view')}
       labels={{ category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }) }}
       onNotice={message => showNotice({ message, undoable: false, durationMs: 4500 })} />
-    <div className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
+    <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
       <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
       <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }); }}>待生需求</button>
-    </div>
+    </SlidingSelection>
     {plannedOnly && <button type="button" className="button add-plan-button"
       disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
       onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增待生需求</button>}
-    {!plannedOnly && <div className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
+    {!plannedOnly && <SlidingSelection className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
       <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} aria-hidden="true" />疊成組</button>
-      <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></div>}
-    <div className="atlas-switch" role="group" aria-label="卡片密度">{densityLabels.map(([value, label]) =>
-      <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}</div>
-    <div className="atlas-switch" role="group" aria-label="排列方式">
+      <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></SlidingSelection>}
+    <SlidingSelection className="atlas-switch" role="group" aria-label="卡片密度">{densityLabels.map(([value, label]) =>
+      <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}</SlidingSelection>
+    <SlidingSelection className="atlas-switch" role="group" aria-label="排列方式">
       <button type="button" aria-pressed={arrange === 'grid'} onClick={() => setArrange('grid')}><Grid2X2 size={14} />標準卡</button>
-      <button type="button" aria-pressed={arrange === 'masonry'} onClick={() => setArrange('masonry')}><Columns3 size={14} />瀑布流</button></div>
+      <button type="button" aria-pressed={arrange === 'masonry'} onClick={() => setArrange('masonry')}><Columns3 size={14} />瀑布流</button></SlidingSelection>
     <label className="sort-control">排序<select aria-label="資產排序" value={query.sort ?? '-mtime'} onChange={e => navigateFilters({ sort: e.target.value })}>
       {Object.entries(sortOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select><ChevronDown size={14} aria-hidden="true" /></label>
@@ -545,7 +548,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
     </div>}
     {creating !== null && <CreatePlan revision={creating} writable={writable} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
-      taxonomyEditable={taxonomyEditable} initialCategory={category && categories.has(category) ? category : null}
+      onCreateCategory={taxonomyEditable ? (label, parent) => handleCreateCategory(parent, label) : undefined}
+      initialCategory={category && categories.has(category) ? category : null}
       onClose={() => setCreating(null)} onSaved={item => {
         setCreating(null);
         navigateFilters({ path: null, plan: item.id, set: null, preview: null });

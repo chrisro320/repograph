@@ -13,6 +13,7 @@ import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { isTypingTarget, shortcutLabel } from '../../shared/shortcuts';
 import { indexCategories } from '../../shared/taxonomy';
 import { basketCount } from '../../shared/objectBasket';
@@ -28,10 +29,11 @@ interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 
   asset?: AssetDetail; original?: HTMLImageElement | null; originalSize?: boolean; pending: boolean; dirty: boolean; transitioning: boolean; fallback: ReactNode;
   onClose: () => void; step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void;
   inspector: (node: HTMLDivElement | null) => void; actionRail: (node: HTMLDivElement | null) => void;
+  opinionRail: (node: HTMLDivElement | null) => void;
 }
 
 export function ReviewWorkbench({ asset, revision, original, originalSize, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, dismiss,
-  inspector, actionRail, onManageAction, onOpenSet, onDetach, notice, undoing, writable, onUndo }: Props) {
+  inspector, actionRail, opinionRail, onManageAction, onOpenSet, onDetach, notice, undoing, writable, onUndo }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
   const [zoom, setZoom] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,8 +45,6 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   const [scope, setScope] = useState<{ id: string; group: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const info = useRef<HTMLDivElement>(null);
-  const film = useRef<HTMLDivElement>(null);
-  const activeThumb = useRef<HTMLButtonElement>(null);
   const gridButton = useRef<HTMLButtonElement>(null);
   const contactMember = useRef<HTMLButtonElement>(null);
   const inbox = navigation.inbox;
@@ -79,13 +79,6 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
   useLayoutEffect(() => {
     const stage = root.current;
     if (stage && !stage.closest('dialog')?.contains(document.activeElement)) stage.focus({ preventScroll: true });
-    const thumb = activeThumb.current;
-    const strip = film.current;
-    if (!thumb || !strip) return;
-    const start = thumb.offsetLeft;
-    const finish = start + thumb.offsetWidth;
-    if (start < strip.scrollLeft) strip.scrollLeft = start;
-    else if (finish > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = finish - strip.clientWidth;
   }, [asset?.path, set?.id]);
   useLayoutEffect(() => { if (info.current) info.current.scrollTop = 0; }, [decisionId]);
   useLayoutEffect(() => { if (showContact) contactMember.current?.focus(); }, [showContact]);
@@ -148,9 +141,9 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
       <div className="bench-main">
         <header className="bench-tools"><div className="bench-file"><strong title={asset?.path}>{asset?.name ?? '素材預覽'}</strong>
           <small>{asset && <>{kinds[asset.kind]} · {asset.ext.toUpperCase()} · {bytes(asset.size)}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</>}</small></div>
-          <div className="bench-views"><div className="atlas-switch bench-grounds" role="group" aria-label="預覽底色">
+          <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label="預覽底色">
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
-              <i data-swatch={key} />{grounds[key]}</button>)}</div>
+              <i data-swatch={key} />{grounds[key]}</button>)}</SlidingSelection>
             <Button className="bench-zoom" disabled={!originalSize || showContact} aria-pressed={!!actual} title="切換適合視窗或 100% 原圖" onClick={() => setZoom(!zoom)}><ZoomIn size={15} />100%</Button>
           </div></header>
         <div className="bench-canvas" data-ground={ground}>
@@ -177,11 +170,11 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
           {membership && <button type="button" ref={gridButton} className="button quiet bench-index-button" aria-expanded={showContact} disabled={!set || locked}
             onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? '返回單張' : `總覽 ${number.format(membership.size)} 件`}</button>}
           {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
-          <div ref={film} className="bench-frames" aria-label={membership ? '組內素材縮圖' : '相鄰素材縮圖'}>{members.map(item => <button type="button" key={item.path}
-            ref={item.path === asset?.path ? activeThumb : undefined} aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
+          <SlidingSelection className="bench-frames" aria-label={membership ? '組內素材縮圖' : '相鄰素材縮圖'} scrollSelection>{members.map(item => <button type="button" key={item.path}
+            aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
             aria-label={`檢視 ${item.name}`} title={item.name} onClick={() => choose(item.path)}>
             <SetThumb item={item} kind={item.kind} /><span className="bench-caption">{captions.get(item.path)}</span>
-            <span className="member-fullname" aria-hidden="true">{item.name}</span></button>)}</div></footer>
+            <span className="member-fullname" aria-hidden="true">{item.name}</span></button>)}</SlidingSelection></footer>
       </div>
       <aside className="bench-rail asset-review" aria-label="審閱資訊">
         <ResizeHandle edge="start" property="--bench-rail" storageKey="repograph.bench-rail-width" min={260} max={590} reserve={460} label="調整審閱資訊欄寬度" />
@@ -199,9 +192,10 @@ export function ReviewWorkbench({ asset, revision, original, originalSize, fallb
           </section>}
           {group.resource.state === 'error' && <Failure error={group.resource.error} retry={group.retry} />}
           {asset && !roundComplete && <>
-            {membership && <div className="atlas-switch bench-object-scope" role="group" aria-label="操作對象">
+            {membership && <SlidingSelection className="atlas-switch bench-object-scope" role="group" aria-label="操作對象">
               <button type="button" aria-pressed={!groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: false })}>這張素材</button>
-              <button type="button" aria-pressed={groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: true })}>整個素材組</button></div>}
+              <button type="button" aria-pressed={groupActions} disabled={locked} onClick={() => setScope({ id: membership.id, group: true })}>整個素材組</button></SlidingSelection>}
+            <div className="bench-opinion-rail" ref={opinionRail} hidden={groupActions} />
             <strong className="bench-object-title">{groupActions ? `${membership!.title}${set && basketCount(set.items) > 0 ? ` · 清理籃 ${number.format(basketCount(set.items))} 件` : ''}` : asset.name}</strong>
             <ObjectActions key={groupActions ? membership!.id : asset.path} target={groupActions ? { kind: 'set', set: set ?? membership! } : { kind: 'asset', item: asset }}
               revision={revision} writable={writable} blocked={dirty ? '請先儲存審閱資料。' : locked ? '請等目前的操作完成。' : undefined}

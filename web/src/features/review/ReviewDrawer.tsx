@@ -3,16 +3,17 @@ import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { TaxNode } from '@contract';
 import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
+import { api } from '../../api';
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Loading, Panel, PanelHeading, Tag } from '../../design/ui';
 import { href, parseHash } from '../../routes';
-import { changedContentLabel, statuses } from '../../shared/format';
+import { changedContentLabel, fullDate, statuses } from '../../shared/format';
 import { RefSection } from '../../shared/RefSection';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { AssetTags } from '../../shared/SetIdentity';
 import { isTypingTarget } from '../../shared/shortcuts';
-import { categoryPath, indexCategories } from '../../shared/taxonomy';
+import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { actions, hasReviewDetails } from './catalog';
 import type { Snapshot, StampAction } from './catalog';
@@ -22,7 +23,8 @@ import { ReviewFields } from './ReviewFields';
 import { ReviewMedia } from './ReviewMedia';
 import { ReviewWorkbench } from './ReviewWorkbench';
 import { usePreviewFrame } from './previewFrame';
-import { ReviewClassification, useReviewSuggestion } from './ReviewSuggestion';
+import { pendingDisagreement, ReviewClassification, useReviewSuggestion } from './ReviewSuggestion';
+import type { SuggestionDecision } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
 
@@ -55,6 +57,7 @@ export function ReviewDrawer(props: FileReviewProps) {
   const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Loading>讀取素材…</Loading>;
   const [rail, setRail] = useState<HTMLDivElement | null>(null);
   const [actionRail, setActionRail] = useState<HTMLDivElement | null>(null);
+  const [opinionRail, setOpinionRail] = useState<HTMLDivElement | null>(null);
   const [gate, setGate] = useState<EditorGate>({ dirty: false, pending: false });
   const keys = useRef<ReviewKeys | null>(null);
   const lastNavigation = useRef(props.navigation);
@@ -62,27 +65,31 @@ export function ReviewDrawer(props: FileReviewProps) {
   const navigation = shownPath === path ? props.navigation : lastNavigation.current;
   const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
   return <><ReviewDrawerContent key={shownPath} {...props} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
-    rail={rail} actionRail={actionRail} keys={keys} setGate={setGate} transitioning={transitioning}
+    rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />
     {expanded && <ReviewWorkbench asset={observed?.asset} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
       fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
       step={(direction, queue) => keys.current?.step(direction, queue)} accept={() => keys.current?.accept()} inspector={setRail}
-      dismiss={() => keys.current?.dismiss()} actionRail={setActionRail} onOpenSet={props.onOpenSet} onDetach={props.onDetach}
+      dismiss={() => keys.current?.dismiss()} actionRail={setActionRail} opinionRail={setOpinionRail} onOpenSet={props.onOpenSet} onDetach={props.onDetach}
       navigation={navigation} onManageAction={props.onManageAction} writable={props.writable}
       notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}</>;
 }
 
 function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navigation, onClose, onOpenSet, onDetach, onSaved, moveShortcutBlocked, onManageAction, undoing,
-  observed, fallback, rail, actionRail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
+  observed, fallback, rail, actionRail, opinionRail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
     observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; actionRail: HTMLDivElement | null;
+    opinionRail: HTMLDivElement | null;
     keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
     transitioning: boolean; transitionError: string; retryTransition: () => void;
   }) {
   const { meta } = useMeta();
   const { resource: taxonomy, retry: retryTaxonomy } = useRead('taxonomy', []);
   const categories = taxonomy.state === 'ready' ? taxonomy.data.assets : emptyTaxonomy;
+  const maxLeaf = taxonomy.state === 'ready' ? taxonomy.data.max_leaf : null;
   const reviewFields = meta?.review_fields ?? [];
   const asset = observed?.asset;
+  const disagreement = asset ? pendingDisagreement(asset) : null;
+  const agreement = !asset?.suggestion && asset?.meta?.second_opinion?.accepted_first ? asset.meta.second_opinion : null;
   const editor = useReviewEditor(path, observed, writable, onSaved);
   const { copy } = editor;
   const suggestion = useReviewSuggestion(path, copy?.revision);
@@ -131,10 +138,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       event.preventDefault();
       requestLeave();
     }
-    if (event.repeat && (event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).closest('.suggestion-actions')) event.preventDefault();
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).closest('.suggestion-actions, .review-opinion')) event.preventDefault();
     if (!expanded && !event.defaultPrevented && !event.repeat && !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey &&
         !event.shiftKey && !isTypingTarget(event.target) && !(event.target as HTMLElement).closest('dialog')) {
-      if (event.key === 'Enter' && (navigation.suggestionQueue || reviewQueue) &&
+      if (event.key === 'Enter' && (!disagreement || reviewQueue) && (navigation.suggestionQueue || reviewQueue) &&
           !(event.target as HTMLElement).closest('a, button, summary')) { event.preventDefault(); accept(); }
       if (event.key.toLowerCase() === 'x' && (navigation.suggestionQueue || reviewQueue)) { event.preventDefault(); dismiss(); }
     }
@@ -159,11 +166,16 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       setStepping(false);
     }
   }
-  function decideSuggestion(action: 'accept' | 'dismiss') {
+  function decideSuggestion(action: SuggestionDecision) {
     if (!canAccept) return;
     const write = async () => {
       const ok = await suggestion.write(action);
-      if (ok && asset) onManageAction({ message: `已${action === 'accept' ? '接受' : '忽略'}「${asset.name}」的建議`, undoable: true });
+      if (ok && asset) {
+        const message = typeof action === 'object'
+          ? `已將「${asset.name}」歸到「${categoryPath(indexCategories(categories), action.category)}」`
+          : `已${action === 'accept' ? '接受' : '忽略'}「${asset.name}」的建議`;
+        onManageAction({ message, undoable: true });
+      }
       return ok;
     };
     if (!setQueue && (expanded || navigation.suggestionQueue)) void previewStep(1, false, write); else void write();
@@ -173,7 +185,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     if (reviewQueue && action !== 'in_review' && !editor.dirty) void previewStep(1, false, () => editor.save(action));
     else void editor.save(action);
   }
-  function accept() { if (!reviewQueue) decideSuggestion('accept'); else if (status === 'in_review') stamp('approved'); }
+  function accept() { if (!reviewQueue) { if (!disagreement) decideSuggestion('accept'); } else if (status === 'in_review') stamp('approved'); }
   function dismiss() { if (!reviewQueue) decideSuggestion('dismiss'); else if (status === 'in_review') stamp('rejected'); }
   const pending = editor.pending || suggestion.writing || stepping || acting;
   useLayoutEffect(() => { setGate({ dirty: editor.dirty, pending }); }, [editor.dirty, pending, setGate]);
@@ -224,17 +236,25 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const feedback = <ReviewFeedback editor={editor} reviewFields={reviewFields} />;
   const classification = asset && copy && <ReviewClassification asset={asset}
     openSet={id => requestLeave(() => onOpenSet(id))}
-    nodes={categories}
+    nodes={categories} disagreement={disagreement} maxLeaf={maxLeaf}
     compact={expanded} acceptKey={!setQueue && !reviewQueue && (expanded || navigation.suggestionQueue)}
     actionRail={expanded && !setQueue && !reviewQueue ? actionRail : null}
     disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
-    accept={() => decideSuggestion('accept')} dismiss={() => decideSuggestion('dismiss')} />;
+    accept={() => decideSuggestion('accept')} dismiss={() => decideSuggestion('dismiss')} choose={category => decideSuggestion({ category })}
+    createCategory={meta?.taxonomy_editable ? async (label, parent) => {
+      const { item } = await api.createAssetCategory({ label, parent }, copy.revision);
+      onManageAction({ message: `已建立類別「${label}」`, undoable: true, affectsItem: false,
+        rehomeTarget: { id: item.id, label, sources: [parent ?? UNCATEGORIZED] } });
+      return item.id;
+    } : undefined} />;
   const reviewDecisions = reviewQueue && status === 'in_review' && <div className="suggestion-actions review-queue-actions">
     <Button className="primary" disabled={locked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={15} />通過 <kbd>Enter</kbd></Button>
     <Button className="quiet" disabled={locked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">退修 <kbd>X</kbd></Button>
   </div>;
   const reviewDetails = copy && <ReviewMore automatic={!expanded && hasReviewDetails(copy.status, copy.base)}>
     <div className="review-sheet" data-review="sheet">
+      {agreement && <p className="review-agreement">兩個模型都選了「{categoryPath(indexCategories(categories), agreement.category)}」
+        {agreement.judged_at ? <> · <time dateTime={agreement.judged_at}>{fullDate.format(new Date(agreement.judged_at))}</time></> : null}。</p>}
       <section className="review-states" aria-label="審閱狀態">
         <div className="review-section-head"><h3>審閱狀態</h3>
           <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{changed ? changedContentLabel : statuses[copy.status]}</Tag>
@@ -251,10 +271,13 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         disabled={locked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
     </div>
   </ReviewMore>;
+  const showClassification = !inbox?.round || !reviewQueue;
+  const compareAtTop = expanded && opinionRail && disagreement && !setQueue && showClassification;
+  const comparison = compareAtTop && createPortal(classification, opinionRail);
   const inspector = expanded && rail && createPortal(<>
     {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={15} /></summary>{!inbox.round && classification}{asset && <AssetTags item={asset} />}
         {inbox.round && asset && <p>{categoryPath(indexCategories(categories), asset.category)}</p>}</details>
-      : <>{(!inbox?.round || !reviewQueue) && classification}{asset && <AssetTags item={asset} />}</>}
+      : <>{!compareAtTop && showClassification && classification}{asset && <AssetTags item={asset} />}</>}
     {feedback}
     {!inbox?.round && reviewDetails}
     {actionRail && reviewDecisions && createPortal(reviewDecisions, actionRail)}
@@ -267,7 +290,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         {question === 'close' && <Button onClick={() => { discarding.current = true; setQuestion(null); leave.current(); }}>放棄並離開</Button>}</div>
     </div>
   </Dialog>;
-  if (setPage) return <>{inspector}{questionDialog}</>;
+  if (setPage) return <>{comparison}{inspector}{questionDialog}</>;
   return <Panel className="asset-review" label="素材審閱">
     <div onKeyDown={handleKeys}>
       <div ref={heading} tabIndex={-1}><PanelHeading kicker="館藏檔案 / 素材" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
@@ -284,7 +307,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         beforeChange={async (kind, dissolves) => kind === 'remove' ? afterMemberRemoval(navigation, dissolves, onDetach, onClose)
           : kind === 'move' && inbox?.kind === 'suggestion' ? inbox.afterDecision() : null} />}
       {asset && !expanded && <AssetTags item={asset} />}
-      {!expanded && classification}{inspector}
+      {!expanded && classification}{comparison}{inspector}
       {copy && !expanded && <>
         {feedback}
         <div className="panel-tabs" role="group" aria-label="素材檢視方式">

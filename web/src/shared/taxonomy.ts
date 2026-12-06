@@ -40,20 +40,23 @@ export interface CategoryRow {
   label: string;
   node?: TaxNode;
   count?: number;
+  target?: string;
   expandable?: boolean;
   expanded?: boolean;
 }
 
-export function categoryRows(nodes: readonly TaxNode[], needle: string, expanded: ReadonlySet<string>, collapsed: ReadonlySet<string> = new Set()): CategoryRow[] {
+export function categoryRows(nodes: readonly TaxNode[], needle: string, expanded: ReadonlySet<string>, searchExpansion?: ReadonlyMap<string, boolean>, levelLabel?: (label: string) => string): CategoryRow[] {
   const rows: CategoryRow[] = [];
-  const matches = new Set<string>();
-  if (needle) {
+  const matches = needle ? new Map<string, boolean>() : null;
+  if (matches) {
+    const matched = matches;
     function matchTree(branch: readonly TaxNode[]) {
       let found = false;
       for (const node of branch) {
         const childMatch = matchTree(node.children);
-        if (childMatch || node.id.toLocaleLowerCase().includes(needle) || node.label.toLocaleLowerCase().includes(needle)) {
-          matches.add(node.id);
+        const match = node.id.toLocaleLowerCase().includes(needle) || node.label.toLocaleLowerCase().includes(needle);
+        if (childMatch || match) {
+          matched.set(node.id, match);
           found = true;
         }
       }
@@ -61,16 +64,19 @@ export function categoryRows(nodes: readonly TaxNode[], needle: string, expanded
     }
     matchTree(nodes);
   }
-  function visit(branch: readonly TaxNode[], depth: number, parent: string | null) {
+  function visit(branch: readonly TaxNode[], depth: number, parent: string | null, showAll: boolean) {
     for (const node of branch) {
-      if (needle && !matches.has(node.id)) continue;
-      const expandable = needle ? node.children.some(child => matches.has(child.id)) : node.children.length > 0;
-      const open = expandable && (needle ? !collapsed.has(node.id) : expanded.has(node.id));
+      if (matches && !showAll && !matches.has(node.id)) continue;
+      const expandable = node.children.length > 0;
+      const open = expandable && (matches ? searchExpansion?.get(node.id) ?? matches.get(node.id) === false : expanded.has(node.id));
       rows.push({ id: node.id, label: node.label, node, depth, parent, expandable, expanded: open });
-      if (open) visit(node.children, depth + 1, node.id);
+      if (open) {
+        if (levelLabel) rows.push({ id: `@level/${node.id}`, label: levelLabel(node.label), target: node.id, depth: depth + 1, parent: node.id });
+        visit(node.children, depth + 1, node.id, showAll || matches?.get(node.id) === true);
+      }
     }
   }
-  visit(nodes, 0, null);
+  visit(nodes, 0, null, !needle);
   return rows;
 }
 
@@ -82,7 +88,7 @@ export function pickerOptions(branch: CategoryRow[], needle: string, all: Catego
   return { head: all, tail: shortcuts, rows: [...(all ? [all] : []), ...branch, ...shortcuts] };
 }
 
-export function pickerChange(id: string): string | null { return id || null; }
+export function pickerChange(row: CategoryRow): string | null { return (row.target ?? row.id) || null; }
 
 export type PickerAction = { kind: 'move' | 'select' | 'expand' | 'collapse'; id: string } | { kind: 'close' };
 export function pickerKey(key: string, rows: readonly CategoryRow[], active: string): PickerAction | null {
@@ -94,7 +100,7 @@ export function pickerKey(key: string, rows: readonly CategoryRow[], active: str
     case 'ArrowUp': return { kind: 'move', id: rows[Math.max(0, index - 1)].id };
     case 'Home': return { kind: 'move', id: rows[0].id };
     case 'End': return { kind: 'move', id: rows.at(-1)!.id };
-    case 'Enter': return { kind: 'select', id: row.id };
+    case 'Enter': case ' ': return { kind: row.expandable ? row.expanded ? 'collapse' : 'expand' : 'select', id: row.id };
     case 'ArrowRight': return row.expandable ? row.expanded ? { kind: 'move', id: rows[index + 1].id } : { kind: 'expand', id: row.id } : null;
     case 'ArrowLeft': return row.expanded ? { kind: 'collapse', id: row.id } : row.parent !== null ? { kind: 'move', id: row.parent } : null;
     default: return null;

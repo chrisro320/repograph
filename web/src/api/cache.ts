@@ -260,7 +260,7 @@ export function createApiState(transport: Client) {
       collectAssetSelection: async (query: AssetQuery, signal: AbortSignal) =>
         (await collectAssets(query, signal, ({ path, cleanup, protect, category }) => ({ path, cleanup, protect, category }))).items,
       collectAssetSuggestions: (query: AssetQuery, signal: AbortSignal) =>
-        collectAssets({ ...query, suggested: true }, signal, ({ path, suggestion, set }) => ({ path, suggestion, set })),
+        collectAssets({ ...query, suggested: true }, signal, ({ path, suggestion, set, disagreement }) => ({ path, suggestion, set, ...(disagreement ? { disagreement } : {}) })),
       collectAssetMemberships: async (query: AssetQuery, signal: AbortSignal) =>
         (await collectAssets({ ...query, sets: undefined, suggested: undefined, suggestion: undefined }, signal,
           ({ path, set }) => ({ path, set: set?.id ?? null }))).items,

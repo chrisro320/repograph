@@ -1,0 +1,2 @@
+.sliding-selection { position: relative; isolation: isolate; }
+.sliding-capsule { position: absolute; top: 0; left: 0; z-index: -1; pointer-events: none; border-radius: 999px; background: var(--selection-fill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--selection-marker) 28%, transparent); }

@@ -36,7 +36,7 @@ interface RailProps extends BaseProps {
   drag: DragPayload | null;
   judgeJob: JudgeJob | null;
   startDrag: StartPointerDrag<DragPayload>;
-  onCreateCategory: (parent: string | null, label: string, note: string) => Promise<void>;
+  onCreateCategory: (parent: string | null, label: string, note?: string) => Promise<string>;
   onRenameCategory: (node: TaxNode, label: string, note: string) => Promise<void>;
   onReparentCategory: (id: string, label: string, parent: string | null) => Promise<void>;
   onDeleteCategory: (node: TaxNode) => Promise<void>;
@@ -229,6 +229,7 @@ export function GalleryCategoryRail({
   const canDropRoot = editable && drag?.kind === 'category' && resolveCategoryDropParent(drag.id, 'root') !== undefined;
   const assetCount = writable && drag?.kind === 'assets' ? drag.count : undefined;
   usePointerDrop(railRef, dropOn, scheduleExpand);
+  const createInPicker = editable ? (label: string, parent: string | null) => onCreateCategory(parent, label) : undefined;
 
   const option = (id: string | null, label: string, count: number, dropLabel?: string) => <a
     className="category-rail-choice select-row"
@@ -252,8 +253,8 @@ export function GalleryCategoryRail({
         </button>
       )}>
     <nav ref={railRef} className="category-rail" aria-label="資產類別" data-editable={editable || undefined} data-pointer-zone="">
-    {taxonomy.assets.length > 0 && <div className="gallery-category-picker"><TreePicker label="資產類別" nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
-      inlineSearch value={value} filter={{ none: counts.none }} onChange={id => { window.location.hash = categoryUrl(params, id); }} /></div>}
+    <div className="gallery-category-picker"><TreePicker label="資產類別" nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
+      inlineSearch value={value} filter={{ none: counts.none }} onCreate={createInPicker} onChange={id => { window.location.hash = categoryUrl(params, id); }} /></div>
     {editable && editor?.kind === 'create' && editor.parent === null && (
       <InlineCategoryForm
         heading="新增頂層大類"
@@ -396,7 +397,7 @@ export function GalleryCategoryRail({
     </div>
     {editable && moveCategory && <TreePicker label={`將「${moveCategory.node.label}」移到另一類`}
       nodes={withoutBranch(taxonomy.assets, moveCategory.node.id)} maxLeaf={taxonomy.max_leaf} value={null}
-      anchor={moveCategory.trigger} clearable={moveCategory.node.id.includes('/')} clearLabel="移到最上層" onDismiss={dismissMoveCategory}
+      anchor={moveCategory.trigger} clearable={moveCategory.node.id.includes('/')} clearLabel="移到最上層" onDismiss={dismissMoveCategory} onCreate={createInPicker}
       onChange={parent => {
         const next = resolveCategoryDropParent(moveCategory.node.id, parent ?? 'root');
         if (next === undefined) return;

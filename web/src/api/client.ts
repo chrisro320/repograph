@@ -33,7 +33,7 @@ export interface AssetQuery {
 }
 
 export interface AssetSuggestionPreview {
-  items: Pick<AssetItem, 'path' | 'suggestion' | 'set'>[];
+  items: Pick<AssetItem, 'path' | 'suggestion' | 'set' | 'disagreement'>[];
   revision: string;
 }
 

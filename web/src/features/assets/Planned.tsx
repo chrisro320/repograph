@@ -6,21 +6,22 @@ import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { ArrowLink, Dialog, Panel, PanelHeading } from '../../design/ui';
 import { shortDate } from '../../shared/format';
-import { CategoryDraft, useCategoryDraft } from '../../shared/CategoryDraft';
+import { CategoryDraft } from '../../shared/CategoryDraft';
 import { categoryPath } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { plannedKind, statusOptions } from './galleryQuery';
 import { href } from '../../routes';
 
 const priorities = { high: '高', normal: '一般', low: '低' } as const;
-export function CreatePlan({ revision, writable, categories, maxLeaf, taxonomyEditable, initialCategory, onClose, onSaved }: {
-  revision: string; writable: boolean; categories: TaxNode[]; maxLeaf: number | null; taxonomyEditable: boolean; initialCategory: string | null; onClose: () => void;
+export function CreatePlan({ revision, writable, categories, maxLeaf, onCreateCategory, initialCategory, onClose, onSaved }: {
+  revision: string; writable: boolean; categories: TaxNode[]; maxLeaf: number | null; initialCategory: string | null; onClose: () => void;
+  onCreateCategory?: (label: string, parent: string | null) => Promise<string>;
   onSaved: (item: PlannedItem) => void;
 }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [reloaded, setReloaded] = useState(false);
-  const category = useCategoryDraft(initialCategory);
+  const [category, chooseCategory] = useState(initialCategory);
   const token = useRef(revision);
   const conflict = error instanceof RequestError && error.code === 'conflict';
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -33,9 +34,7 @@ export function CreatePlan({ revision, writable, categories, maxLeaf, taxonomyEd
     setWorking(true);
     setError(null);
     try {
-      const resolved = await category.resolve(token.current);
-      token.current = resolved.revision;
-      const result = await api.addPlan({ ...input, category: resolved.category }, token.current);
+      const result = await api.addPlan({ ...input, category }, token.current);
       onSaved(result.item);
     } catch (reason) { setError(reason); }
     finally { setWorking(false); }
@@ -56,7 +55,7 @@ export function CreatePlan({ revision, writable, categories, maxLeaf, taxonomyEd
         <label>需求標題 <span>必填</span><input name="title" required maxLength={300} placeholder="例如：第一章夜間渡口概念圖" /></label>
         <label>預計存放位置 <span>必填</span><input name="target_path" required className="code-input" placeholder="art/chapter-01/river-ford.png" title="請填專案內的資料夾和檔名，例如 art/chapter-01/river-ford.png" /></label>
         <div className="plan-pair"><CategoryDraft label="需求類別" nodes={categories} maxLeaf={maxLeaf}
-          draft={category} editable={taxonomyEditable} disabled={!writable || working} />
+          value={category} onChange={chooseCategory} disabled={!writable || working} onCreate={onCreateCategory} />
           <label>優先序<select name="priority" defaultValue="normal">{Object.entries(priorities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
         <label>使用位置<input name="used_in_hint" placeholder="將用在哪個場景或畫面？" /></label>
         <label>生成簡述<textarea name="prompt_brief" rows={2} placeholder="需求、構圖與參考方向" /></label>

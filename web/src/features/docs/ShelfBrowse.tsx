@@ -8,6 +8,7 @@ import { href } from '../../routes';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { number } from '../../shared/format';
 import { SavedViewControls } from '../../shared/SaveViewDialog';
+import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Failure } from '../../shared/ui';
 import { DocShelf } from './DocShelf';
 import { docPageQuery, docPageSize, shelfCount, shelfKey, shelfSection, useListPosition } from './groups';
@@ -84,9 +85,9 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
         : `${number.format(data.total)} 份`}{!maturity && !!counts?.settled && ' · 定案優先'}</small>}</h2>
         {data && data.total > 0 && <div className="doc-list-tools">
           {scope.scope === 'suggested' && <AcceptGroup id={scope.id} data={data} location={location} disabled={accessIssue} onNotice={onNotice} />}
-          <div className="atlas-switch" role="group" aria-label="文件版面">
+          <SlidingSelection className="atlas-switch" role="group" aria-label="文件版面">
             <button type="button" onClick={() => chooseLayout(true)} aria-pressed={compact}><List size={15} />精簡清單</button>
-            <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={15} />閱讀卡</button></div>
+            <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={15} />閱讀卡</button></SlidingSelection>
         </div>}</div>
       {page.resource.state === 'error' ? <Failure error={page.resource.error} retry={page.retry} /> : !data ? <Loading>讀取這一頁文件…</Loading>
         : data.total ? <><DocShelf docs={data.docs} {...location} list={compact} /><DocPagination total={data.total} location={location} /></>

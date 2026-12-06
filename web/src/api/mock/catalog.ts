@@ -38,6 +38,13 @@ if (scenario === 'sets') {
     if (entry?.suggestion) entries.set(path, { ...entry, suggestion: null });
   }
 }
+if (!scenario) {
+  const peer = 'docs/art/review-batch/key-art/candidates-safe-crop-check.jpg';
+  entries.set(peer, assetMeta({ suggestion: {
+    category: 'illustration/key-art', reason: '封面候選的裁切驗樣，保留了標題與主角的位置。',
+    by: '圖錄校對', confidence: 0.9, at: '2026-12-02T09:35:00Z', tags: [], needs_vision: false, maturity: null, sha256: null,
+  } }));
+}
 for (const records of [entries, docEntries]) {
   for (const [path, m] of records) {
     const hash = contentHash(path);
@@ -53,6 +60,25 @@ for (const [path, category, reason] of [
   const m = entries.get(path);
   if (m?.suggestion?.sha256) m.second_opinion = { sha256: m.suggestion.sha256, suggestion_at: m.suggestion.at,
     category, reason, provider: 'openrouter', model: 'sample-visual-review', confidence: 0.86, judged_at: '2026-12-02T09:42:07Z' };
+}
+const older = entries.get('docs/art/review-batch/key-art/candidate-C-standoff.jpg');
+if (older?.suggestion?.sha256) {
+  older.second_opinion = {
+    sha256: older.suggestion.sha256, suggestion_at: '2026-12-01T09:35:00Z', category: 'illustration/key-art',
+    reason: '前一輪把剪影當成封面構圖。', provider: 'openrouter', model: 'sample-visual-review', confidence: 0.81,
+    judged_at: '2026-12-01T09:42:07Z',
+  };
+}
+const agreed = entries.get('art-lab/model-list/thumbs/field-chest-closed.jpg');
+if (agreed?.sha256 && agreed.category) {
+  const at = '2026-12-02T09:35:00Z';
+  const reason = '封閉的箱蓋與把手是遊戲內可互動的道具。';
+  agreed.second_opinion = {
+    sha256: agreed.sha256, suggestion_at: at, category: agreed.category, reason,
+    provider: 'openrouter', model: 'sample-visual-review', confidence: 0.93, judged_at: '2026-12-02T09:42:07Z',
+    accepted_first: { category: agreed.category, reason, by: '圖錄校對', confidence: 0.92, at,
+      tags: [], needs_vision: false, maturity: null, sha256: agreed.sha256 },
+  };
 }
 
 export function trackMember(path: string, clear: boolean, now: string) {

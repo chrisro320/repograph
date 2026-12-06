@@ -22,12 +22,12 @@ export function registerUndoSource(source: UndoSource) {
   sources.push(source);
 }
 
-export function runUndoable<T>(mutate: () => T): T {
+export function runUndoable<T>(mutate: () => T, projectEdit = false): T {
   const beforeRev = revision();
   const snapshots = sources.map(source => source.capture());
   const result = mutate();
   const afterRev = revision();
-  if (afterRev !== beforeRev) {
+  if (projectEdit || afterRev !== beforeRev) {
     stack.push({ beforeRev, afterRev, snapshots });
     if (stack.length > MAX_UNDO) stack.shift();
   }

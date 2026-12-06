@@ -36,6 +36,7 @@
 .inbox-item:hover strong { text-decoration: underline; text-underline-offset: .18em; }
 .inbox-context { color: var(--muted); font-size: var(--sm); }
 .inbox-copy small { font-size: var(--xs); color: var(--subtle); }
+.inbox-copy .inbox-disagreement { color: var(--pending); font-weight: 600; }
 .inbox-actions > .button, .inbox-feedback .button, .inbox-batch .button { min-height: 32px; font-size: var(--sm); }
 .inbox-clear { display: grid; place-items: center; gap: 6px; padding: var(--space-6) 0; color: var(--muted); }
 .inbox-clear .message { text-align: center; }

@@ -134,6 +134,8 @@ test('undo and move keyboard guards ignore typing targets, IME composition, wron
   const inDialog = { tagName: 'BUTTON', closest: (sel: string) => sel === 'dialog[open]' ? {} : null } as unknown as EventTarget;
   assert.equal(isUndoShortcut(key({ ctrlKey: true, target: inDialog })), false);
   assert.equal(isMoveShortcut(key({ key: 'm', target: inDialog })), false);
+  const pickerRow = { tagName: 'DIV', matches: (selector: string) => selector === '[data-picker-row]', closest: () => true } as unknown as EventTarget;
+  assert.equal(isUndoShortcut(key({ ctrlKey: true, target: pickerRow })), true);
 
   assert.equal(isMoveShortcut(key({ key: 'm' })), true);
   assert.equal(isMoveShortcut(key({ key: 'M' })), true);
@@ -145,13 +147,13 @@ test('undo and move keyboard guards ignore typing targets, IME composition, wron
 test('TreePicker create row becomes the Enter target when no node matches and sits last when partial matches exist', () => {
   const tree = [node('building', '建築', 5, 0, [node('building/tower', '塔樓', 2)]), node('props', '道具', 3)];
   const all = { id: ALL_CATEGORIES, label: '未分類', parent: null, depth: 0 };
-  const createRow = { id: CREATE_CATEGORY, label: '建立「單體」並移入', parent: null, depth: 0 };
+  const createRow = { id: CREATE_CATEGORY, label: '新增「單體」', parent: null, depth: 0 };
 
   const none = pickerOptions(categoryRows(tree, '單體', new Set()), '單體', all, [], createRow);
   assert.deepEqual(none.rows.map(r => r.id), [CREATE_CATEGORY]);
   assert.deepEqual(pickerKey('Enter', none.rows, CREATE_CATEGORY), { kind: 'select', id: CREATE_CATEGORY });
 
-  const partialCreate = { id: CREATE_CATEGORY, label: '建立「塔」並移入', parent: null, depth: 0 };
+  const partialCreate = { id: CREATE_CATEGORY, label: '新增「塔」', parent: null, depth: 0 };
   const partial = pickerOptions(categoryRows(tree, '塔', new Set()), '塔', all, [], partialCreate);
   assert.deepEqual(partial.rows.map(r => r.id), ['building', 'building/tower', CREATE_CATEGORY]);
   assert.deepEqual(pickerKey('ArrowDown', partial.rows, 'building/tower'), { kind: 'move', id: CREATE_CATEGORY });
@@ -197,7 +199,7 @@ test('HTTP transport maps all taxonomy management, move, undo and judge endpoint
     });
   });
 
-  await http.createAssetCategory({ parent: null, label: '單體', paths: ['a.png'], sets: ['set-1'] }, 'r1');
+  await http.createAssetCategory({ parent: null, label: '單體' }, 'r1');
   await http.patchAssetCategory('solo', { label: '場景單體', note: '獨立物件', parent: 'props' }, 'r2');
   await http.deleteAssetCategory('props/solo', 'r3');
   await http.moveAssets({ category: 'props', paths: ['a.png'], sets: [] }, 'r4');
@@ -206,7 +208,7 @@ test('HTTP transport maps all taxonomy management, move, undo and judge endpoint
   await http.judge();
 
   assert.deepEqual(calls, [
-    { url: '/api/taxonomy/assets', method: 'POST', ifMatch: 'r1', body: { parent: null, label: '單體', paths: ['a.png'], sets: ['set-1'] } },
+    { url: '/api/taxonomy/assets', method: 'POST', ifMatch: 'r1', body: { parent: null, label: '單體' } },
     { url: '/api/taxonomy/assets?id=solo', method: 'PATCH', ifMatch: 'r2', body: { label: '場景單體', note: '獨立物件', parent: 'props' } },
     { url: '/api/taxonomy/assets?id=props%2Fsolo', method: 'DELETE', ifMatch: 'r3', body: null },
     { url: '/api/assets/move', method: 'POST', ifMatch: 'r4', body: { category: 'props', paths: ['a.png'], sets: [] } },
@@ -232,7 +234,16 @@ test('mock project edits and a complete judge proposal batch can each be undone'
   const sample = (await mock.assets({ limit: 2 })).items[0];
   const originalCategory = sample.category;
 
-  const created = await mock.createAssetCategory({ parent: null, label: '單體', note: '獨立大件', paths: [sample.path] });
+  const revision = (await mock.planned()).revision;
+  const created = await mock.createAssetCategory({ parent: null, label: '樹木', note: '獨立大件' }, revision);
+  const child = await mock.createAssetCategory({ parent: created.item.id, label: '枯樹' }, revision);
+  assert.equal((await mock.planned()).revision, revision);
+  assert.equal((await mock.asset(sample.path)).category, originalCategory);
+  assert.deepEqual((await mock.taxonomy()).assets.find(item => item.id === created.item.id)?.children.map(item => [item.id, item.count]),
+    [[child.item.id, 0]]);
+  await mock.undo();
+  assert.deepEqual((await mock.taxonomy()).assets.find(item => item.id === created.item.id)?.children, []);
+  await mock.moveAssets({ paths: [sample.path], sets: [], category: created.item.id });
   const movedDetail = await mock.asset(sample.path);
   assert.equal(movedDetail.category, created.item.id);
   assert.equal(movedDetail.category_source, 'human');
@@ -252,6 +263,8 @@ test('mock project edits and a complete judge proposal batch can each be undone'
   assert.equal((await mock.asset(sample.path)).category, created.item.id);
   await mock.undo();
   assert.equal((await mock.asset(sample.path)).category, originalCategory);
+  assert.ok((await mock.taxonomy()).assets.some(item => item.id === created.item.id));
+  await mock.undo();
   assert.equal((await mock.taxonomy()).assets.length, beforeTax.assets.length);
 
   await assert.rejects(mock.undo(), { status: 409, code: 'conflict' });

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AssetItem, DocSummary, TaxNode, Taxonomy } from '@contract';
+import { createApiState } from '../src/api/cache';
 import { api } from '../src/api/mock';
+import { applySuggestionBatch, splitSuggestionBatch } from '../src/features/assets/suggestionBatch';
 
 const unitId = '.tasks/11-26-ch1-map-feedback-r2';
 const portraits = 'docs/art/review-batch/portraits/';
@@ -90,6 +92,22 @@ test('v2 catalog workbench', async t => {
     assert.equal((await api.text(detail.other[0].path)).path, detail.other[0].path);
     await assert.rejects(api.unit('other-type', unit.id), notFound);
     await assert.rejects(api.unit(type.id, unit.id + '/no-manifest'), notFound);
+  });
+
+  await t.test('accepting a category in bulk leaves disagreements and child-category suggestions waiting', async () => {
+    const crop = 'docs/art/review-batch/key-art/candidates-safe-crop-check.jpg';
+    const story = 'docs/art/review-batch/prologue/prologue-01-blight-seep.jpg';
+    const { api: client } = createApiState(api);
+    const all = await client.collectAssetSuggestions({ suggestion: 'illustration', sets: 'collapse' }, new AbortController().signal);
+    const targets = splitSuggestionBatch(all.items, true, 'illustration/key-art');
+    const result = await applySuggestionBatch(client, targets, 'accept', all.revision);
+    assert.equal(result.error, undefined);
+    assert.equal((await api.asset(crop)).suggestion, null);
+    assert.equal((await api.asset(crop)).category, 'illustration/key-art');
+    assert.equal((await api.asset(keyArt)).disagreement, true);
+    assert.equal((await api.asset(story)).suggestion?.category, 'illustration/story');
+    await api.undo();
+    assert.equal((await api.asset(crop)).suggestion?.category, 'illustration/key-art');
   });
 
   await t.test('human patches retain differing proposals, clear matching ones and fall back to rules without editing source', async () => {

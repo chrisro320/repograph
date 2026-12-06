@@ -102,10 +102,10 @@ code, kbd, pre { font-family: var(--font-code); }
 .atlas-status[data-tone='warm']::before { background: var(--torch); }
 .atlas-status[data-tone='alert']::before { background: var(--accent); }
 .atlas-status[data-tone='empty']::before { border: 1px solid var(--subtle); background: transparent; }
-.atlas-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); }
-.atlas-switch > :is(button, a) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-block-size: 29px; padding: 3px 9px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); white-space: nowrap; font-size: var(--sm); }
+.atlas-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 999px; }
+.atlas-switch > :is(button, a) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; inline-size: calc-size(max-content, round(size, 1px)); min-block-size: 29px; padding: 3px 9px; border: 0; border-radius: inherit; background: transparent; color: var(--muted); white-space: nowrap; font-size: var(--sm); }
 .atlas-switch > :is(button, a):hover { color: var(--ink); }
-.atlas-switch > :is([aria-pressed='true'], [aria-current]) { background: var(--surface); color: var(--ink); box-shadow: var(--card-shadow); }
+.atlas-switch > :is([aria-pressed='true'], [aria-current]:not([aria-current='false'])) { color: var(--ink); }
 .tag { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; font-size: var(--xs); color: var(--muted); }
 .tag i { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--line-strong); }
 .tag-accent i { background: var(--accent); }

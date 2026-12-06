@@ -22,24 +22,27 @@
 .taxonomy-picker-popup:popover-open { display: flex; flex-direction: column; }
 .taxonomy-picker-popup .taxonomy-picker-search { display: flex; align-items: center; gap: 8px; padding: 8px 10px; color: var(--muted); border-block-end: 1px solid var(--line-strong); }
 .taxonomy-picker-popup .taxonomy-picker-search input { min-inline-size: 0; flex: 1; border: 0; background: transparent; color: var(--ink); padding: 4px; margin: 0; font-size: var(--body); }
-.taxonomy-picker-tree { display: flex; flex-direction: column; min-block-size: 0; }
+.taxonomy-picker-tree { display: flex; flex: 1; flex-direction: column; min-block-size: 0; }
 .taxonomy-picker-fixed { background: var(--panel); border-block-end: 1px solid var(--line); }
 .taxonomy-picker-bottom { border-block-start: 1px solid var(--line); border-block-end: 0; }
-.taxonomy-picker-branch { overflow: auto; min-block-size: 0; overscroll-behavior: contain; }
+.taxonomy-picker-branch { flex: 1; overflow: auto; min-block-size: 0; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .taxonomy-picker-branch p { color: var(--muted); margin: 0; padding: 12px; font-size: var(--sm); }
 .taxonomy-picker-row { display: flex; align-items: center; gap: 6px; min-block-size: 31px; padding: 2px 9px 2px calc(9px + min(var(--category-depth), 7) * 12px); cursor: pointer; font-size: var(--sm); }
 .taxonomy-picker-chevron { inline-size: 20px; block-size: 26px; flex-shrink: 0; display: grid; place-items: center; }
-.taxonomy-picker-row[aria-expanded] .taxonomy-picker-chevron:hover { background: var(--wash); }
 .taxonomy-picker-label { display: block; min-inline-size: 0; overflow-wrap: anywhere; }
 .taxonomy-picker-label small { display: block; color: var(--muted); font: var(--xs)/1.4 var(--font-code); }
 .taxonomy-picker-label mark { background: var(--accent-wash); color: var(--accent); text-decoration: underline; font-weight: 650; }
+.taxonomy-picker-level { color: var(--accent); font-weight: 600; }
+.taxonomy-picker-row.select-row[data-created] { background-color: var(--accent-wash); }
 .taxonomy-picker-create { color: var(--accent); font-weight: 600; padding-inline-start: 10px; min-block-size: 36px; }
+.taxonomy-picker-create[aria-disabled='true'] { color: var(--muted); cursor: default; }
+.taxonomy-picker-error { flex: none; margin: 0; padding: 6px 10px; color: var(--pending); font-size: var(--sm); }
 .taxonomy-picker-create svg { flex: none; }
-.taxonomy-picker-add { flex: none; display: grid; place-items: center; inline-size: 24px; block-size: 24px; margin-inline-start: auto; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--accent); cursor: pointer; visibility: hidden; }
+.taxonomy-picker-add { flex: none; display: grid; place-items: center; inline-size: 24px; block-size: 24px; margin-inline-start: auto; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--accent); cursor: pointer; }
 .category-counts + .taxonomy-picker-add { margin-inline-start: 2px; }
-.taxonomy-picker-row:is(:hover, [data-row-focus]) .taxonomy-picker-add { visibility: visible; }
-.taxonomy-picker-add:hover { background: var(--surface); }
-.taxonomy-picker-scope { flex: none; color: var(--accent); font-weight: 650; font-size: var(--sm); white-space: nowrap; }
+.taxonomy-picker-add:hover:not(:disabled) { background: var(--surface); }
+.taxonomy-picker-add:disabled { visibility: hidden; }
+.taxonomy-picker-scope { flex: none; max-inline-size: 48%; overflow: hidden; text-overflow: ellipsis; color: var(--accent); font-weight: 650; font-size: var(--sm); white-space: nowrap; }
 .category-counts { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 1px 6px; margin-inline-start: auto; color: var(--muted); font: var(--xs)/1.3 var(--font-code); text-align: end; white-space: nowrap; }
 .category-counts .category-overflow { color: var(--pending); background: var(--wash); outline: 1px solid var(--pending); border-radius: var(--radius); padding-inline: 3px; font-weight: 650; }
 .category-counts .category-suggested { color: var(--accent); font-family: var(--font-ui); }
