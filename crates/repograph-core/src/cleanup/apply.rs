@@ -19,7 +19,7 @@ fn prepare(
     refs: &RefIndex,
     c: &CatalogFile,
     path: String,
-    hash: &str,
+    confirmed: &ConfirmedItem,
     buf: &mut [u8],
 ) -> Result<Result<Prepared, CleanupSkip>> {
     disk::ordinary(&repo.root, &repo.settings, &path)?;
@@ -51,15 +51,18 @@ fn prepare(
         }
         r => r?,
     };
-    if !super::reasons(repo, refs, f, refs.used(&path), meta, None, || {
+    let reasons = super::reasons(repo, refs, f, meta, None, || {
         Some(crate::scan::ContentHash(digest))
-    })
-    .is_empty()
+    });
+    if reasons
+        .iter()
+        .any(|r| !confirmed.acknowledge_reasons.contains(r))
+        || super::protection::hard_refs(repo, refs, &path) > confirmed.acknowledge_hard_refs
     {
         return skip(SkipReason::Protected);
     }
     let sha256 = hex::encode(digest);
-    if sha256 != hash {
+    if sha256 != confirmed.sha256 {
         return skip(SkipReason::Changed);
     }
     let sides = super::sidecars::on_disk(repo, &path)?;
@@ -80,6 +83,7 @@ fn prepare(
             sha256,
             sidecars: names,
             git: f.git,
+            acknowledged_reasons: reasons,
         },
         identities: ids,
     }))
@@ -105,7 +109,7 @@ pub fn apply(
             if !seen.insert(path.clone()) {
                 continue;
             }
-            match prepare(&repo, &refs, c, path.into_owned(), &entry.sha256, &mut buf)? {
+            match prepare(&repo, &refs, c, path.into_owned(), entry, &mut buf)? {
                 Ok(p) => prep.push(p),
                 Err(s) => out.skipped.push(s),
             }

@@ -109,12 +109,12 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
             .collect();
         let z = repo.zone(f.zone);
         let role = z.map(|(_, z)| z.role);
-        let usage = refs.usage(&f.path);
-        let reasons = protection::reasons(repo, refs, f, usage.used, Some(m), None, || {
+        let evidence = protection::evidence(repo, refs, &f.path);
+        let reasons = protection::reasons(repo, refs, f, Some(m), None, || {
             Some(crate::scan::ContentHash(hash))
         });
         let (risk, notes) = protection::assessment(
-            &usage,
+            &evidence,
             &reasons,
             &repo.settings.config.review.fields,
             f.git,
@@ -135,6 +135,7 @@ pub fn plan(repo: &Repo, refs: &RefIndex, c: &CatalogFile) -> Result<CleanupPlan
             role,
             git: f.git,
             reasons,
+            evidence,
             risk,
             notes,
             sidecars: sides.into_iter().map(|s| s.0).collect(),

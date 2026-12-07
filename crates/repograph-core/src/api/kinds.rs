@@ -84,5 +84,19 @@ impl Serialize for ProtectReason {
         s.collect_str(self)
     }
 }
+impl<'de> Deserialize<'de> for ProtectReason {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        Ok(match text.as_str() {
+            "used" => Self::Used,
+            "approved" => Self::Approved,
+            "protected_zone" => Self::ProtectedZone,
+            _ => match text.strip_prefix("field:") {
+                Some(id) if !id.is_empty() => Self::Field(id.to_owned()),
+                _ => return Err(serde::de::Error::custom(format!("invalid protection reason {text:?}"))),
+            },
+        })
+    }
+}
 wire_enum!(CleanupRisk{Safe=>"safe",Review=>"review",Protected=>"protected"});
 wire_enum!(SkipReason{Changed=>"changed",Protected=>"protected",Missing=>"missing",NotInBasket=>"not_in_basket",Occupied=>"occupied",MissingInTrash=>"missing_in_trash"});

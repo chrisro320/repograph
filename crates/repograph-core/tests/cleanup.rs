@@ -1,5 +1,7 @@
 #[path = "cleanup/risk.rs"]
 mod risk;
+#[path = "cleanup/strength.rs"]
+mod strength;
 
 use repograph_core::{
     api::*, catalog::CatalogStore, cleanup, config::Settings, refs::index::RefIndex, scan::Repo,
@@ -121,6 +123,7 @@ fn confirm(plan: CleanupPlan) -> CleanupApplyInput {
             .map(|i| ConfirmedItem {
                 path: i.path,
                 sha256: i.sha256,
+                ..ConfirmedItem::default()
             })
             .collect(),
         reason: "人工確認".into(),
@@ -347,6 +350,7 @@ fn refuse_asset_and_ancestor_symlink_moves_and_trash_aliases() {
             items: vec![ConfirmedItem {
                 path: p.into(),
                 sha256: "0".repeat(64),
+                ..ConfirmedItem::default()
             }],
             reason: "bad path".into(),
         };
@@ -415,7 +419,8 @@ fn active_catalog_cannot_be_cleaned_even_with_a_media_suffix() {
         f.apply(CleanupApplyInput {
             items: vec![ConfirmedItem {
                 path: "lab/catalog.png".into(),
-                sha256: String::new()
+                sha256: String::new(),
+                ..ConfirmedItem::default()
             }],
             reason: String::new(),
         })

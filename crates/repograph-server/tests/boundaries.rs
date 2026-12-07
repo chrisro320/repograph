@@ -189,7 +189,9 @@ fn referenced_or_protected_zone_sidecar_guards_asset_basket_plan_and_apply() {
         .await;
         assert_eq!(
             bulk["item"]["rejected"],
-            json!([{"path":"lab/z.png","reasons":["used"]}])
+            json!([{"path":"lab/z.png","zone":"lab","role":"experiment","reasons":["used"],"evidence":{
+                "hard":[{"from":"docs/canonical.md","line":2,"kind":"md_link","source":"official"}],
+                "hard_total":1,"soft":[],"soft_total":0,"via_dir":0}}])
         );
         task.abort();
     });

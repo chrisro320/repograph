@@ -11,6 +11,12 @@ use crate::scan::CONTENT_LIMIT as LIMIT;
 struct TargetRefs {
     rows: Vec<usize>,
     ephemeral: usize,
+    hard: usize,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Grade {
+    pub source: RefSource,
+    pub hard: bool,
 }
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum SourceScan {
@@ -26,6 +32,7 @@ pub struct Usage {
 
 pub struct RefIndex {
     all: Vec<Ref>,
+    grades: Vec<Grade>,
     by_target: BTreeMap<Arc<str>, TargetRefs>,
     pub(crate) scope: Arc<RefScope>,
 }
@@ -107,6 +114,7 @@ impl RefIndex {
             .collect();
         let batches = batches?;
         let mut all = Vec::with_capacity(batches.iter().map(|(refs, _)| refs.len()).sum());
+        let mut grades = Vec::with_capacity(all.capacity());
         let mut by_target: BTreeMap<Arc<str>, TargetRefs> = BTreeMap::new();
         let mut counts = BTreeMap::new();
         for (f, (batch, scan)) in repo.files.iter().zip(batches) {
@@ -125,16 +133,24 @@ impl RefIndex {
             if batch.is_empty() {
                 continue;
             }
-            let temporary = repo.settings.noisy_path(&f.path, false)
-                || repo
-                    .zone(f.zone)
-                    .is_some_and(|(_, z)| z.role == ZoneRole::Ephemeral);
+            let role = repo.zone(f.zone).map(|(_, z)| z.role);
+            let source = if repo.settings.noisy_path(&f.path, false) || role == Some(ZoneRole::Ephemeral) {
+                RefSource::Ephemeral
+            } else if matches!(role, Some(ZoneRole::Experiment | ZoneRole::Tool | ZoneRole::Archive)) {
+                RefSource::Informal
+            } else {
+                RefSource::Official
+            };
+            let program = matches!(f.kind, FileKind::Code | FileKind::Data);
             for r in batch {
+                let hard = source == RefSource::Official && (program || r.kind != RefKind::Mention);
                 if let Some(target) = &r.target {
                     let refs = by_target.entry(target.clone()).or_default();
                     refs.rows.push(all.len());
-                    refs.ephemeral += usize::from(temporary);
+                    refs.ephemeral += usize::from(source == RefSource::Ephemeral);
+                    refs.hard += usize::from(hard);
                 }
+                grades.push(Grade { source, hard });
                 all.push(r);
             }
         }
@@ -150,24 +166,34 @@ impl RefIndex {
         scope.skipped.sort_by_key(|row| Reverse(row.files));
         Ok(Self {
             all,
+            grades,
             by_target,
             scope: Arc::new(scope),
         })
     }
 
-    pub(crate) fn used(&self, path: &str) -> bool {
+    pub(crate) fn hard(&self, path: &str) -> usize {
+        self.by_target.get(path).map_or(0, |r| r.hard)
+    }
+
+    pub(crate) fn exact<'a>(&'a self, path: &str) -> impl Iterator<Item = (&'a Ref, Grade)> + 'a {
         self.by_target
             .get(path)
-            .is_some_and(|r| r.rows.len() > r.ephemeral)
+            .into_iter()
+            .flat_map(|r| r.rows.iter().map(|&i| (&self.all[i], self.grades[i])))
+    }
+
+    pub(crate) fn via_dir(&self, path: &str) -> usize {
+        parents(path)
+            .filter(|p| !p.is_empty())
+            .filter_map(|p| self.by_target.get(p))
+            .map(|r| r.rows.len())
+            .sum()
     }
 
     pub fn usage(&self, path: &str) -> Usage {
         let exact = self.by_target.get(path);
-        let via_dir = parents(path)
-            .filter(|p| !p.is_empty())
-            .filter_map(|p| self.by_target.get(p))
-            .map(|r| r.rows.len())
-            .sum();
+        let via_dir = self.via_dir(path);
         let n = exact.map_or(0, |r| r.rows.len());
         let ephemeral_refs = exact.map_or(0, |r| r.ephemeral);
         Usage {

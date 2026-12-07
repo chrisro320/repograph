@@ -72,12 +72,16 @@ test('two-stage cleanup on the captured project', async t => {
     await assert.rejects(api.patchAssets({ paths: [a, 'not-a-file.png'], patch }, revision), notFound);
     assert.equal((await api.asset(a)).cleanup, null);
     const mixed = await api.patchAssets({ paths: [a, used, b, a, disclosed], patch }, revision);
-    assert.deepEqual(mixed.item, { updated: [a, b], rejected: [{ path: used, reasons: ['used'] }, { path: disclosed, reasons: ['protected_zone', 'field:steam_ai_disclose'] }] });
+    const brief = (rejected: typeof mixed.item.rejected) => rejected.map(({ path, reasons }) => ({ path, reasons }));
+    assert.deepEqual(mixed.item.updated, [a, b]);
+    assert.deepEqual(brief(mixed.item.rejected), [{ path: used, reasons: ['used'] }, { path: disclosed, reasons: ['protected_zone', 'field:steam_ai_disclose'] }]);
     assert.equal(BigInt(`0x${mixed.revision}`), BigInt(`0x${revision}`) + 1n);
     await assert.rejects(api.patchAssets({ paths: [a, b], patch: { cleanup: null } }, revision), { status: 409, code: 'conflict', message: new RegExp(mixed.revision) });
     assert.equal((await api.asset(a)).cleanup, 'to_clean');
     const unchanged = await api.patchAssets({ paths: [used, a, b], patch }, mixed.revision);
-    assert.deepEqual(unchanged, { revision: mixed.revision, item: { updated: [a, b], rejected: [{ path: used, reasons: ['used'] }] } });
+    assert.equal(unchanged.revision, mixed.revision);
+    assert.deepEqual(unchanged.item.updated, [a, b]);
+    assert.deepEqual(brief(unchanged.item.rejected), [{ path: used, reasons: ['used'] }]);
     assert.equal(unchanged.item.updated.length + unchanged.item.rejected.length, new Set([used, a, b]).size);
     await api.patchAsset(b, { fields: { steam_ai_disclose: true } });
     assert.deepEqual((await api.asset(b)).protect, ['field:steam_ai_disclose']);
@@ -105,7 +109,7 @@ test('two-stage cleanup on the captured project', async t => {
     assert.deepEqual(moved.skipped, skipped);
     const batch = moved.batch!;
     assert.match(batch.id, /^tr-\d{8}-\d{6}-[0-9a-f]{4}$/);
-    assert.deepEqual(batch.items[0], { path: map, sha256: mapHash, size: row(map).size, sidecars: [`${map}.import`], git: 'tracked' });
+    assert.deepEqual(batch.items[0], { path: map, sha256: mapHash, size: row(map).size, sidecars: [`${map}.import`], git: 'tracked', acknowledged_reasons: [] });
     assert.equal(batch.bytes, size);
     assert.deepEqual((await api.trash()).batches[0], batch);
     assert.equal((await api.trash()).bytes - trash.bytes, size);

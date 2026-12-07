@@ -14,7 +14,7 @@ export function basketChoices(items: readonly BasketItem[]) {
   let marked = false, available = false;
   for (const item of items) {
     if (item.cleanup === 'to_clean') marked = true;
-    else if (!item.protect.length) available = true;
+    else available = true;
     if (marked && available) break;
   }
   return { removeFirst: marked && !available, both: marked && available };
@@ -26,8 +26,8 @@ export function changeBasket(client: Pick<typeof api, 'patchAssets'>, items: rea
   return client.patchAssets({ paths, patch: { cleanup: remove ? null : 'to_clean' } }, revision);
 }
 
-export function basketNotice(item: BulkAssetResult, remove: boolean, changed: boolean, fields: ReviewField[]): ManageNotice {
+export function basketNotice(item: BulkAssetResult, remove: boolean, changed: boolean, fields: ReviewField[], admit?: (paths: string[]) => Promise<unknown>): ManageNotice {
   const message = `已${remove ? '移出' : '加入'}清理籃 ${number.format(item.updated.length)} 件` +
     (item.rejected.length ? `；未加入 ${number.format(item.rejected.length)} 件` : '');
-  return { message, undoable: changed, queueHref: href('cleanup'), queueLabel: '查看清理籃', basket: item.rejected.length ? { rejected: item.rejected, fields } : undefined };
+  return { message, undoable: changed, queueHref: href('cleanup'), queueLabel: '查看清理籃', basket: item.rejected.length ? { rejected: item.rejected, fields, admit } : undefined };
 }

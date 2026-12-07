@@ -203,7 +203,9 @@ fn mixed_bulk_patch_timestamps_only_changes_and_still_lists_all_accepted_on_repe
         assert_ne!(first["revision"], rev);
         assert_eq!(
             first["item"],
-            json!({"updated":["lab/a.png","lab/b.png"],"rejected":[{"path":"lab/protected.png","reasons":["used"]}]})
+            json!({"updated":["lab/a.png","lab/b.png"],"rejected":[{"path":"lab/protected.png","zone":"lab","role":"experiment","reasons":["used"],"evidence":{
+                "hard":[{"from":"doc.md","line":1,"kind":"md_image","source":"official"}],
+                "hard_total":1,"soft":[],"soft_total":0,"via_dir":0}}]})
         );
         let disk = f.disk();
         assert_eq!(disk["assets"]["lab/a.png"]["updated_at"], OLD);

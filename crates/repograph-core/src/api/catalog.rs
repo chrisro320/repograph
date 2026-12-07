@@ -171,6 +171,7 @@ pub struct AssetMetaPatch {
     pub cleanup: Change<Option<Cleanup>>,
     pub provenance: Change<Option<Provenance>>,
     pub fields: BTreeMap<String, Option<FieldValue>>,
+    pub allow_protected: bool,
 }
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]

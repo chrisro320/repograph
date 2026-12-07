@@ -123,12 +123,19 @@ pub(super) fn gitignore(dir: &Dir) -> Result<()> {
     dir.atomic(".gitignore", b"*\n")
 }
 #[derive(Serialize)]
+struct Acknowledged<'a> {
+    path: &'a str,
+    reasons: &'a [ProtectReason],
+}
+#[derive(Serialize)]
 struct LogEntry<'a> {
     ts: String,
     action: &'static str,
     batch_id: Option<&'a str>,
     paths: &'a [&'a str],
     bytes: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    acknowledged_reasons: Vec<Acknowledged<'a>>,
 }
 pub(super) struct Audit(File);
 impl Audit {
@@ -157,13 +164,36 @@ impl Audit {
         paths: &[&str],
         bytes: u64,
     ) -> Result<()> {
-        let mut line = serde_json::to_vec(&LogEntry {
+        self.write(&LogEntry {
             ts: timestamp(SystemTime::now()),
             action,
             batch_id: id,
             paths,
             bytes,
-        })?;
+            acknowledged_reasons: Vec::new(),
+        })
+    }
+    pub(super) fn append_batch(&mut self, action: &'static str, batch: &TrashBatch) -> Result<()> {
+        let paths: Vec<_> = batch.items.iter().map(|i| i.path.as_str()).collect();
+        self.write(&LogEntry {
+            ts: timestamp(SystemTime::now()),
+            action,
+            batch_id: Some(&batch.id),
+            paths: &paths,
+            bytes: batch.bytes,
+            acknowledged_reasons: batch
+                .items
+                .iter()
+                .filter(|i| !i.acknowledged_reasons.is_empty())
+                .map(|i| Acknowledged {
+                    path: &i.path,
+                    reasons: &i.acknowledged_reasons,
+                })
+                .collect(),
+        })
+    }
+    fn write(&mut self, entry: &LogEntry<'_>) -> Result<()> {
+        let mut line = serde_json::to_vec(entry)?;
         line.push(b'\n');
         let size = self.0.metadata()?.len();
         if let Err(e) = self.0.write_all(&line).and_then(|()| self.0.sync_data()) {

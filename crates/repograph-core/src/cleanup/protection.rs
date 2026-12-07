@@ -1,8 +1,10 @@
 use crate::{
     api::*,
-    refs::index::{RefIndex, Usage},
+    refs::index::RefIndex,
     scan::{FileEntry, Repo},
 };
+
+const SHOWN: usize = 5;
 
 fn protected_role(role: ZoneRole) -> bool {
     matches!(
@@ -11,11 +13,47 @@ fn protected_role(role: ZoneRole) -> bool {
     )
 }
 
+fn group<'a>(repo: &'a Repo, path: &'a str) -> impl Iterator<Item = &'a str> {
+    std::iter::once(path).chain(super::sidecars::indexed(repo, path).map(|s| s.path.as_ref()))
+}
+
+pub(super) fn hard_refs(repo: &Repo, refs: &RefIndex, path: &str) -> usize {
+    group(repo, path).map(|p| refs.hard(p)).sum()
+}
+
+pub(crate) fn evidence(repo: &Repo, refs: &RefIndex, path: &str) -> RefEvidence {
+    let mut e = RefEvidence {
+        via_dir: refs.via_dir(path),
+        ..RefEvidence::default()
+    };
+    for ephemeral in [false, true] {
+        for (r, grade) in group(repo, path).flat_map(|p| refs.exact(p)) {
+            if (grade.source == RefSource::Ephemeral) != ephemeral {
+                continue;
+            }
+            let (shown, total) = if grade.hard {
+                (&mut e.hard, &mut e.hard_total)
+            } else {
+                (&mut e.soft, &mut e.soft_total)
+            };
+            *total += 1;
+            if shown.len() < SHOWN {
+                shown.push(EvidenceRef {
+                    from: r.from.clone(),
+                    line: r.line,
+                    kind: r.kind.clone(),
+                    source: grade.source,
+                });
+            }
+        }
+    }
+    e
+}
+
 pub(crate) fn reasons(
     repo: &Repo,
     refs: &RefIndex,
     file: &FileEntry,
-    mut used: bool,
     meta: Option<&AssetMeta>,
     patch: Option<&AssetMetaPatch>,
     hash: impl FnOnce() -> Option<crate::scan::ContentHash>,
@@ -24,9 +62,10 @@ pub(crate) fn reasons(
         repo.zone(f.zone)
             .is_some_and(|(_, z)| protected_role(z.role))
     };
+    let mut used = refs.hard(&file.path) > 0;
     let mut zone = protected_zone(file);
     for side in super::sidecars::indexed(repo, &file.path) {
-        used |= refs.used(&side.path);
+        used |= refs.hard(&side.path) > 0;
         zone |= protected_zone(side);
     }
     let approved = meta.is_some_and(|m| {
@@ -66,7 +105,7 @@ pub(crate) fn reasons(
     v
 }
 pub(super) fn assessment(
-    usage: &Usage,
+    evidence: &RefEvidence,
     reasons: &[ProtectReason],
     fields: &[ReviewField],
     git: Option<GitFileState>,
@@ -75,27 +114,34 @@ pub(super) fn assessment(
 ) -> (CleanupRisk, Vec<String>) {
     let mut notes = Vec::new();
     for r in reasons {
-        notes.push(
-            match r {
-                ProtectReason::Used => "正式內容直接引用此檔案或其附屬檔案。",
-                ProtectReason::Approved => "此資產已通過審閱。",
-                ProtectReason::Field(id) => fields
-                    .iter()
-                    .find(|f| f.id == *id)
-                    .map_or(id.as_str(), |f| f.protect_label.as_str()),
-                ProtectReason::ProtectedZone => "此分區保存權威文件、正式素材或程式，不可清理。",
+        notes.push(match r {
+            ProtectReason::Used => format!(
+                "正式內容有 {} 處直接引用此檔案或其附屬檔；移走會讓這些引用失效。",
+                evidence.hard_total
+            ),
+            ProtectReason::Approved => "此資產已通過審閱。".into(),
+            ProtectReason::Field(id) => fields
+                .iter()
+                .find(|f| f.id == *id)
+                .map_or(id.as_str(), |f| f.protect_label.as_str())
+                .into(),
+            ProtectReason::ProtectedZone if evidence.hard_total == 0 => {
+                "沒有正式引用，只因位於正式分區（權威文件、正式素材或程式）而受保護。".into()
             }
-            .to_string(),
-        );
+            ProtectReason::ProtectedZone => "此檔案位於正式分區（權威文件、正式素材或程式）。".into(),
+        });
     }
-    if usage.via_dir > 0 {
+    if evidence.soft_total > 0 {
         notes.push(format!(
-            "有 {} 筆資料夾引用；請先確認整個目錄是否仍有用途。",
-            usage.via_dir
+            "有 {} 筆非正式引用（實驗、工具、封存區、過程檔，或文件中的文字提及），不算正式使用。",
+            evidence.soft_total
         ));
     }
-    if usage.ephemeral_refs > 0 {
-        notes.push(format!("有 {} 筆過程檔引用。", usage.ephemeral_refs));
+    if evidence.via_dir > 0 {
+        notes.push(format!(
+            "有 {} 筆資料夾引用；請先確認整個目錄是否仍有用途。",
+            evidence.via_dir
+        ));
     }
     if outside_basket > 0 {
         notes.push(format!("清理籃外另有 {outside_basket} 份相同內容。"));
@@ -114,8 +160,8 @@ pub(super) fn assessment(
     );
     let risk = if !reasons.is_empty() {
         CleanupRisk::Protected
-    } else if usage.via_dir > 0
-        || usage.ephemeral_refs > 0
+    } else if evidence.soft_total > 0
+        || evidence.via_dir > 0
         || outside_basket == 0 && (in_basket > 0 || !tracked)
     {
         CleanupRisk::Review

@@ -1,4 +1,4 @@
-import type { AssetItem, AssetMeta, CleanupCandidate, DuplicateGroup, ProtectReason } from '@contract';
+import type { AssetItem, AssetMeta, CleanupCandidate, DuplicateGroup, EvidenceRef, ProtectReason, RefEvidence, RefSource } from '@contract';
 import { fingerprints } from '../../../mock/snapshot/cleanup';
 import { configuredMeta, sidecarTemplates } from '../../../mock/snapshot/taxonomy';
 import { contentChanged, secondOpinion } from './content';
@@ -63,6 +63,20 @@ export function assetItem(asset: Omit<AssetItem, 'set'>, entry: AssetMeta | unde
     dup_group: ready ? duplicateIndex().byPath.get(asset.path)?.hash ?? null : null, inbound: inboundIndex.get(asset.path)!.length };
 }
 
+function refSource(path: string): RefSource {
+  const role = nodes.get(path)?.role;
+  return role === 'ephemeral' ? 'ephemeral' : role === 'experiment' || role === 'tool' || role === 'archive' ? 'informal' : 'official';
+}
+
+export function evidence(path: string, reasons: readonly ProtectReason[]): RefEvidence {
+  const inbound = inboundIndex.get(path)!;
+  const exact: EvidenceRef[] = inbound.filter(hit => hit.match === 'exact').map(hit => ({ from: hit.from, line: hit.line, kind: hit.kind, source: refSource(hit.from) }));
+  const hard = reasons.includes('used') ? exact : [];
+  const soft = hard.length ? [] : exact;
+  return { hard: hard.slice(0, 5), hard_total: hard.length, soft: soft.slice(0, 5), soft_total: soft.length,
+    via_dir: inbound.filter(hit => hit.match === 'via_dir').length };
+}
+
 export function candidate(path: string, entry: AssetMeta): CleanupCandidate {
   const node = nodes.get(path) ?? missing(path);
   const asset = assets.get(path) ?? missing(path);
@@ -81,5 +95,6 @@ export function candidate(path: string, entry: AssetMeta): CleanupCandidate {
   notes.push(tracked ? 'Git 歷史保留一份副本。' : '不在 Git 中，永久清除後無法從版本紀錄救回。');
   return { path, size: sidecars.reduce((size, p) => size + nodes.get(p)!.size, node.size), kind: asset.kind,
     zone: node.zone, role: node.role, git: node.git, sha256: fingerprints[sourceOf(path)!], sidecars, duplicates,
-    risk: reasons.length ? 'protected' : viaDir || ephemeralOnly || (!tracked && !duplicates.length) ? 'review' : 'safe', reasons, notes };
+    risk: reasons.length ? 'protected' : viaDir || ephemeralOnly || (!tracked && !duplicates.length) ? 'review' : 'safe', reasons,
+    evidence: evidence(path, reasons), notes };
 }

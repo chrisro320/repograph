@@ -150,15 +150,7 @@ impl<'a> Row<'a> {
             cleanup: self.meta.and_then(|m| m.cleanup),
             inbound: self.inbound,
             dup_group: self.group.map(|g| g.hash.as_str()),
-            protect: crate::cleanup::reasons(
-                &i.repo,
-                &i.refs,
-                f,
-                self.used,
-                self.meta,
-                None,
-                || i.repo.hash(f),
-            ),
+            protect: crate::cleanup::reasons(&i.repo, &i.refs, f, self.meta, None, || i.repo.hash(f)),
             has_provenance: self.meta.is_some_and(|m| m.provenance.is_some()),
             set,
         }

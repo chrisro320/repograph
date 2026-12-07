@@ -23,11 +23,10 @@ pub fn patch_one<'a>(
             .filter(|f| f.kind.media())
             .ok_or_else(|| missing(&*path))?;
         let meta = c.assets.get(path.as_ref());
-        let reasons =
-            super::protection::reasons(repo, refs, f, refs.used(&path), meta, Some(patch), || {
-                repo.live_hash(&path).ok()
-            });
-        if !reasons.is_empty() {
+        let reasons = super::protection::reasons(repo, refs, f, meta, Some(patch), || {
+            repo.live_hash(&path).ok()
+        });
+        if !reasons.is_empty() && !patch.allow_protected {
             return Err(DomainError::Protected(reasons).into());
         }
         super::disk::ordinary(&repo.root, &repo.settings, &path)?;
@@ -54,10 +53,16 @@ pub fn patch_many(
                 result.updated.push(p.into_owned());
             }
             Err(e) => match e.downcast::<DomainError>() {
-                Ok(DomainError::Protected(reasons)) => result.rejected.push(RejectedAsset {
-                    path: p.into_owned(),
-                    reasons,
-                }),
+                Ok(DomainError::Protected(reasons)) => {
+                    let zone = repo.file(&p).and_then(|f| repo.zone(f.zone));
+                    result.rejected.push(RejectedAsset {
+                        zone: zone.map(|(id, _)| id.into()),
+                        role: zone.map(|(_, z)| z.role),
+                        evidence: super::protection::evidence(repo, refs, &p),
+                        path: p.into_owned(),
+                        reasons,
+                    })
+                }
                 Ok(e) => return Err(e.into()),
                 Err(e) => return Err(e),
             },

@@ -7,7 +7,6 @@ import type { AssetItem, BulkAssetResult, PlannedItem, ReviewField, SetRef } fro
 import { SelectionBar } from '../src/features/assets/SelectionBar';
 import type { SelectionState } from '../src/features/assets/gallerySelection';
 import { protectionText } from '../src/shared/protection';
-import { SelectionOutcome } from '../src/shared/SelectionOutcome';
 import { basketNotice } from '../src/shared/objectBasket';
 
 const css = registerHooks({ load(url, context, next) {
@@ -15,6 +14,7 @@ const css = registerHooks({ load(url, context, next) {
 } });
 const { AssetPlate, PlannedPlate } = await import('../src/features/assets/GalleryPlates');
 const { SetMemberCard, SetPlate } = await import('../src/features/assets/SetPlate');
+const { SelectionOutcome } = await import('../src/shared/SelectionOutcome');
 css.deregister();
 
 const reviewFields: ReviewField[] = [{ id: 'keep', label: '保留', protects: true, type: 'bool', protect_label: '已確認保留' }];
@@ -126,17 +126,28 @@ test('cleanup rejection reasons explain protections and fall back to the field l
   ]), '有正式內容直接引用這個檔案；位於正式文件區、正式素材或程式工程分區；審閱已通過；已確認保留；典藏；欄位 gone 啟用了保護');
 });
 
-test('partial receipt reports both counts and every rejected path with all its server reasons, plus a basket deep link', () => {
+test('partial receipt reports both counts and every rejected path with its reasons and clickable evidence, plus a basket deep link', async () => {
+  const none = { hard: [], hard_total: 0, soft: [], soft_total: 0, via_dir: 0 };
   const result: BulkAssetResult = { updated: ['art/draft.png'], rejected: [
-    { path: 'art/hero.png', reasons: ['used', 'approved'] }, { path: 'release/key.png', reasons: ['protected_zone', 'field:keep'] },
+    { path: 'art/hero.png', zone: 'art', role: 'production', reasons: ['used', 'approved'],
+      evidence: { ...none, hard: [{ from: 'scenes/town.tscn', line: 5, kind: 'pattern:godot', source: 'official' }], hard_total: 1 } },
+    { path: 'release/key.png', zone: 'release', role: 'production', reasons: ['protected_zone', 'field:keep'], evidence: none },
   ] };
-  const notice = basketNotice(result, false, true, reviewFields);
+  const admitted: string[][] = [];
+  const notice = basketNotice(result, false, true, reviewFields, async paths => { admitted.push(paths); });
   const html = renderToStaticMarkup(createElement(SelectionOutcome, { outcome: notice.basket! }));
   assert.match(html, /data-selection="outcome"/);
   assert.equal(notice.message, '已加入清理籃 1 件；未加入 2 件');
   for (const { path, reasons } of result.rejected) {
     assert.ok(html.includes(`data-selection-rejected="${path}"><code>${path}</code><span>${protectionText(reasons, reviewFields)}。`));
   }
+  assert.match(html, /<a href="#\/tree\?[^"]*"[^>]*><code>scenes\/town\.tscn:5<\/code><\/a>/);
+  assert.match(html, /正式引用 1 處 · 移走會斷鏈/);
+  assert.match(html, /無正式引用 · 僅分區保護/);
+  assert.match(html, /看過證據，仍要加入這 2 件/);
+  assert.match(html, /其中共有 1 處正式引用/);
+  await notice.basket!.admit!(result.rejected.map(item => item.path));
+  assert.deepEqual(admitted, [['art/hero.png', 'release/key.png']]);
   assert.equal(notice.queueHref, '#/cleanup');
   assert.equal(notice.undoable, true);
 });

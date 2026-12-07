@@ -28,9 +28,9 @@ function manifest(batch: Batch): TrashBatch {
 
 function move(items: CleanupCandidate[], reason: string, created_at: string, id: string) {
   const files = new Map<string, string>();
-  const records = items.map(({ path, size, sha256, sidecars, git }) => {
+  const records = items.map(({ path, size, sha256, sidecars, git, reasons }) => {
     for (const file of [path, ...sidecars]) files.set(file, sourceOf(file) ?? missing(file));
-    return { path, size, sha256, sidecars, git };
+    return { path, size, sha256, sidecars, git, acknowledged_reasons: reasons };
   });
   for (const path of files.keys()) setFileSource(path, null);
   const batch: Batch = { id, created_at, reason, items: records, files, restored: new Set() };
@@ -71,7 +71,7 @@ export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'tras
     }
     const accepted: CleanupCandidate[] = [], skipped: CleanupSkip[] = [];
     const seen = new Set<string>();
-    for (const { path, sha256 } of items) {
+    for (const { path, sha256, acknowledge_reasons: acknowledged = [], acknowledge_hard_refs: links = 0 } of items) {
       if (seen.has(path)) continue;
       seen.add(path);
       const entry = entries.get(path);
@@ -79,7 +79,7 @@ export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'tras
       else if (entry?.cleanup !== 'to_clean') skipped.push({ path, reason: 'not_in_basket' });
       else {
         const current = candidate(path, entry);
-        if (current.reasons.length) skipped.push({ path, reason: 'protected' });
+        if (current.reasons.some(reason => !acknowledged.includes(reason)) || current.evidence.hard_total > links) skipped.push({ path, reason: 'protected' });
         else if (current.sha256 !== sha256) skipped.push({ path, reason: 'changed' });
         else accepted.push(current);
       }

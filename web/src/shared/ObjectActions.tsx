@@ -118,9 +118,10 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   function basket(remove: boolean, primary: boolean) {
     add(remove ? 'basket-remove' : 'basket-add', `${group ? '整組' : ''}${remove ? '移出' : '加入'}清理籃`, remove ? ListMinus : ShoppingBasket, () => void run(async () => {
       const result = await changeBasket(api, items!, remove, token!);
-      const notice = basketNotice(result.item, remove, result.revision !== token, fields);
+      const notice = basketNotice(result.item, remove, result.revision !== token, fields,
+        paths => api.patchAssets({ paths, patch: { cleanup: 'to_clean', allow_protected: true } }, result.revision));
       return { ...result, message: notice.message, notice };
-    }), needItems || (!remove ? protectedHint : undefined), primary);
+    }), needItems, primary);
   }
   basket(removeFirst, true);
   if (both) basket(true, false);

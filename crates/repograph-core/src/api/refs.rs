@@ -51,6 +51,13 @@ pub enum RefMatch {
     ViaDir,
     Inside,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefSource {
+    Official,
+    Informal,
+    Ephemeral,
+}
 #[derive(Debug, Serialize)]
 pub struct RefHit<'a> {
     #[serde(flatten)]

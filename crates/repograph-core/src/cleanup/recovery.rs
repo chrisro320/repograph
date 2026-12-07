@@ -45,6 +45,7 @@ pub(super) fn remaining(dir: &Dir, mut batch: TrashBatch) -> Result<TrashBatch> 
                     sha256: hex::encode(sha),
                     sidecars: vec![],
                     git: None,
+                    acknowledged_reasons: item.acknowledged_reasons.clone(),
                 });
                 batch.bytes += size;
             }

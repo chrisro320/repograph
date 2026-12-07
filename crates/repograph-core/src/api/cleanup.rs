@@ -1,5 +1,21 @@
 use super::*;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+#[derive(Debug, Serialize)]
+pub struct EvidenceRef {
+    pub from: Arc<str>,
+    pub line: usize,
+    pub kind: RefKind,
+    pub source: RefSource,
+}
+#[derive(Debug, Default, Serialize)]
+pub struct RefEvidence {
+    pub hard: Vec<EvidenceRef>,
+    pub hard_total: usize,
+    pub soft: Vec<EvidenceRef>,
+    pub soft_total: usize,
+    pub via_dir: usize,
+}
 #[derive(Serialize)]
 pub struct CleanupCandidate {
     pub path: String,
@@ -11,6 +27,7 @@ pub struct CleanupCandidate {
     pub sha256: String,
     pub risk: CleanupRisk,
     pub reasons: Vec<ProtectReason>,
+    pub evidence: RefEvidence,
     pub notes: Vec<String>,
     pub sidecars: Vec<String>,
     pub duplicates: Vec<String>,
@@ -21,10 +38,14 @@ pub struct CleanupPlan {
     pub bytes: u64,
     pub protected: usize,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct ConfirmedItem {
     pub path: String,
     pub sha256: String,
+    #[serde(default)]
+    pub acknowledge_reasons: Vec<ProtectReason>,
+    #[serde(default)]
+    pub acknowledge_hard_refs: usize,
 }
 #[derive(Deserialize)]
 pub struct CleanupApplyInput {
@@ -38,6 +59,8 @@ pub struct TrashItem {
     pub sha256: String,
     pub sidecars: Vec<String>,
     pub git: Option<GitFileState>,
+    #[serde(default)]
+    pub acknowledged_reasons: Vec<ProtectReason>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct TrashBatch {
@@ -86,7 +109,10 @@ pub struct BulkAssetPatch {
 #[derive(Serialize)]
 pub struct RejectedAsset {
     pub path: String,
+    pub zone: Option<String>,
+    pub role: Option<ZoneRole>,
     pub reasons: Vec<ProtectReason>,
+    pub evidence: RefEvidence,
 }
 #[derive(Default, Serialize)]
 pub struct BulkAssetResult {

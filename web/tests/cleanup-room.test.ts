@@ -5,19 +5,28 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { CleanupCandidate, CleanupPlan, CleanupSkip, TrashBatch } from '@contract';
 import { PurgeConfirm } from '../src/features/cleanup/Confirm';
 import { ReceiptView } from '../src/features/cleanup/RoomFrame';
-import { freezePurge, groupPlan, moveInput, newestFirst, purgeInput, restoreInput, skipReasons } from '../src/features/cleanup/model';
+import { freezePurge, groupPlan, moveInput, newestFirst, pickKey, purgeInput, restoreInput, skipReasons } from '../src/features/cleanup/model';
 import { readVersion, sessionFor } from '../src/features/cleanup/session';
 import type { Outcome } from '../src/features/cleanup/session';
 
 const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64);
 function item(path: string, extra: Partial<CleanupCandidate> = {}): CleanupCandidate {
   return { path, sha256: a, size: 1234, kind: 'image', zone: 'lab', role: 'experiment', git: 'untracked', risk: 'safe',
-    reasons: [], notes: ['不在 Git 中，永久清除後無法取回。'], sidecars: [], duplicates: [], ...extra };
+    reasons: [], evidence: { hard: [], hard_total: 0, soft: [], soft_total: 0, via_dir: 0 },
+    notes: ['不在 Git 中，永久清除後無法取回。'], sidecars: [], duplicates: [], ...extra };
 }
 function batch(): TrashBatch {
   return { id: 'tr-20300102-121314-abcd', created_at: '2030-01-02T12:13:14Z', reason: '退役圖版', bytes: 3456,
     items: [item('lab/甲.png', { sidecars: ['lab/甲.png.import', 'lab/甲.png.uid'] }), item('lab/乙.png'), item('lab/丙.png')], restored: ['lab/丙.png'] };
 }
+
+test('a protected pick acknowledges exactly the reasons and formal links it showed, and a new link voids the pick', () => {
+  const kept = item('release/hero.png', { risk: 'protected', reasons: ['used', 'protected_zone'],
+    evidence: { hard: [], hard_total: 2, soft: [], soft_total: 0, via_dir: 0 } });
+  assert.deepEqual(moveInput([kept]).items, [{ path: 'release/hero.png', sha256: a, acknowledge_reasons: ['used', 'protected_zone'], acknowledge_hard_refs: 2 }]);
+  assert.notEqual(pickKey(kept), pickKey({ ...kept, evidence: { ...kept.evidence, hard_total: 3 } }));
+  assert.notEqual(pickKey(kept), pickKey({ ...kept, reasons: ['used', 'approved', 'protected_zone'] }));
+});
 const unexpected = () => assert.fail('rendering a confirmation or receipt must not perform an action');
 
 test('protected files stay out of the movable groups; a move sends only the selected original path and hash', () => {

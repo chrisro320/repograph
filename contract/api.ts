@@ -677,6 +677,7 @@ export interface AssetMetaPatch {
   cleanup?: Cleanup | null;
   provenance?: Provenance | null;
   fields?: Record<string, boolean | string | null>; // null removes that key
+  allow_protected?: boolean;
 }
 
 /** PATCH /api/catalog/doc?path= */
@@ -1213,6 +1214,23 @@ export type ProtectReason = "used" | "approved" | "protected_zone" | `field:${st
 
 export type CleanupRisk = "safe" | "review" | "protected";
 
+export type RefSource = "official" | "informal" | "ephemeral";
+
+export interface EvidenceRef {
+  from: string;
+  line: number;
+  kind: RefKind;
+  source: RefSource;
+}
+
+export interface RefEvidence {
+  hard: EvidenceRef[];
+  hard_total: number;
+  soft: EvidenceRef[];
+  soft_total: number;
+  via_dir: number;
+}
+
 export interface CleanupCandidate {
   path: string;
   size: number; // including sidecars
@@ -1223,6 +1241,7 @@ export interface CleanupCandidate {
   sha256: string;
   risk: CleanupRisk;
   reasons: ProtectReason[]; // non-empty iff risk = "protected"
+  evidence: RefEvidence;
   notes: string[]; // user-facing zh-TW lines, e.g. 「另有 2 份相同內容」「只被過程檔提到」「不在 git 中，永久清除後無法救回」
   sidecars: string[]; // existing files matched by the configured sidecar templates
   duplicates: string[]; // other paths with identical content
@@ -1237,7 +1256,7 @@ export interface CleanupPlan {
 
 /** POST /api/cleanup/apply — sha256 values come from the plan the user confirmed. */
 export interface CleanupApplyInput {
-  items: { path: string; sha256: string }[];
+  items: { path: string; sha256: string; acknowledge_reasons?: ProtectReason[]; acknowledge_hard_refs?: number }[];
   reason: string;
 }
 
@@ -1247,6 +1266,7 @@ export interface TrashItem {
   sha256: string;
   sidecars: string[];
   git: GitFileState | null;
+  acknowledged_reasons: ProtectReason[];
 }
 
 export interface TrashBatch {
@@ -1297,9 +1317,17 @@ export interface BulkAssetPatch {
   patch: AssetMetaPatch;
 }
 
+export interface RejectedAsset {
+  path: string;
+  zone: string | null;
+  role: ZoneRole | null;
+  reasons: ProtectReason[];
+  evidence: RefEvidence;
+}
+
 export interface BulkAssetResult {
   updated: string[]; // every accepted unique path, including ones that already had the patched values
-  rejected: { path: string; reasons: ProtectReason[] }[]; // protected files refused for cleanup = "to_clean"
+  rejected: RejectedAsset[];
 }
 
 // ───────────────────────── git ─────────────────────────

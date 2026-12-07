@@ -10,6 +10,7 @@ fn item(path: &str, data: &[u8], side: &[&str]) -> TrashItem {
         size: data.len() as u64 + side.len() as u64 * 4,
         sidecars: side.iter().map(|s| s.to_string()).collect(),
         git: None,
+        acknowledged_reasons: vec![],
     }
 }
 

@@ -13,11 +13,6 @@ pub(super) fn seal(dir: &Dir, batch: &TrashBatch) -> Result<()> {
     dir.0.sync_all()?;
     Ok(())
 }
-fn log(audit: &mut Audit, batch: &TrashBatch) -> Result<()> {
-    let paths: Vec<_> = batch.items.iter().map(|i| i.path.as_str()).collect();
-    audit.append("apply", Some(&batch.id), &paths, batch.bytes)
-}
-
 pub(super) fn execute(
     trash: &Dir,
     batch: TrashBatch,
@@ -42,7 +37,7 @@ pub(super) fn execute(
     };
     let moved = Moves::transaction(|tx| {
         move_files(tx, &files, &batch)?;
-        log(audit, &batch)
+        audit.append_batch("apply", &batch)
     });
     if let Err(error) = moved {
         let batch = recovery::remaining(&dir, batch)
@@ -52,7 +47,7 @@ pub(super) fn execute(
         } else {
             seal(&dir, &batch)?;
             if !batch.items.is_empty() {
-                log(audit, &batch)?;
+                audit.append_batch("apply", &batch)?;
             }
         }
         anyhow::bail!("cleanup batch {} failed: {error:#}", batch.id);

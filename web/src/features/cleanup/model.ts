@@ -15,7 +15,7 @@ export const riskOrder = ['safe', 'review', 'protected'] as const;
 export const risks = { safe: '可移到回收區', review: '請先看過', protected: '受保護' } satisfies Record<CleanupRisk, string>;
 export const gitStates = { tracked: 'Git 已追蹤', untracked: 'Git 未追蹤', ignored: 'Git 已忽略' } satisfies Record<GitFileState, string>;
 export const skipReasons = {
-  changed: '檔案內容已變更，與核對的指紋不同。', protected: '檔案目前受保護，不能移動。',
+  changed: '檔案內容已變更，與核對的指紋不同。', protected: '確認後保護狀態有變（例如多了正式引用），未移動；請重新核對。',
   missing: '原路徑已找不到檔案。', not_in_basket: '檔案已不在清理籃內。',
   occupied: '原路徑已有檔案，未覆寫。', missing_in_trash: '回收區內已找不到檔案。',
 } satisfies Record<CleanupSkip['reason'], string>;
@@ -32,8 +32,13 @@ export function groupPlan(plan: CleanupPlan): GroupedPlan {
   return { groups };
 }
 
+export function pickKey({ sha256, reasons, evidence }: CleanupCandidate) {
+  return `${sha256}|${reasons.join(',')}|${evidence.hard_total}`;
+}
+
 export function moveInput(items: readonly CleanupCandidate[]): CleanupApplyInput {
-  return { items: items.map(({ path, sha256 }) => ({ path, sha256 })), reason: '清理籃整理' };
+  return { items: items.map(({ path, sha256, reasons, evidence }) => reasons.length
+    ? { path, sha256, acknowledge_reasons: reasons, acknowledge_hard_refs: evidence.hard_total } : { path, sha256 }), reason: '清理籃整理' };
 }
 
 export function newestFirst(batches: TrashBatch[]) {

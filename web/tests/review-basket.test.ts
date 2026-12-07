@@ -12,9 +12,11 @@ test('one undo restores the exact basket, including prior archive and protected 
   const original = await items(), revision = (await api.planned()).revision;
   assert.deepEqual(basketChoices(original), { removeFirst: false, both: true });
   const added = await changeBasket(api, original, false, revision);
-  assert.deepEqual(added.item, { updated: [files[1]], rejected: [{ path: files[2], reasons: ['used'] }] });
+  assert.deepEqual(added.item.updated, [files[1]]);
+  assert.deepEqual(added.item.rejected.map(({ path, reasons }) => ({ path, reasons })), [{ path: files[2], reasons: ['used'] }]);
+  assert.ok(added.item.rejected[0].evidence.hard_total > 0);
   assert.equal(basketCount(await items()), 2);
-  assert.deepEqual(basketChoices(await items()), { removeFirst: true, both: false });
+  assert.deepEqual(basketChoices(await items()), { removeFirst: false, both: true });
   await api.undo();
   assert.deepEqual(await items(), original);
   const removed = await changeBasket(api, original, true, revision);
@@ -25,5 +27,11 @@ test('one undo restores the exact basket, including prior archive and protected 
   const blocked = await changeBasket(api, [original[2]], false, revision);
   const notice = basketNotice(blocked.item, false, blocked.revision !== revision, []);
   assert.equal(notice.undoable, false);
-  assert.deepEqual(notice.basket?.rejected, [{ path: files[2], reasons: ['used'] }]);
+  assert.deepEqual(notice.basket?.rejected.map(item => item.path), [files[2]]);
+  const admitted = await api.patchAssets({ paths: [files[2]], patch: { cleanup: 'to_clean', allow_protected: true } }, blocked.revision);
+  assert.deepEqual(admitted.item, { updated: [files[2]], rejected: [] });
+  const kept = await api.asset(files[2]);
+  assert.equal(kept.cleanup, 'to_clean');
+  assert.deepEqual(kept.protect, ['used']);
+  assert.ok(kept.meta && !('allow_protected' in kept.meta));
 });

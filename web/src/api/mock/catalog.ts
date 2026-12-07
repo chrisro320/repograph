@@ -3,7 +3,7 @@ import { assetMeta, docMeta, sampleCatalog } from '../../../mock/catalog';
 import { archivedSetScenarioAsset, cleanupSample, setSamples } from '../../../mock/scenarios';
 import { RequestError } from '../client';
 import type { Client } from '../client';
-import { protection } from './assetFacts';
+import { evidence, protection } from './assetFacts';
 import { equal, patchAssetMeta, patchDocMeta, validateCategory } from './catalogEdits';
 import { contentHash, pendingSuggestion, visibleMeta } from './content';
 import { assets, missing, nodes } from './files';
@@ -127,14 +127,14 @@ function validatePlan({ title, target_path: path }: { title: string; target_path
     throw new RequestError(400, 'bad_request', '請填寫標題與有效的目標路徑。');
   }
 }
-function assetEdit(path: string, patch: AssetMetaPatch) {
+function assetEdit(path: string, { allow_protected: allowProtected = false, ...patch }: AssetMetaPatch) {
   const asset = assets.get(path);
   if (!asset || !nodes.has(path)) return missing(path);
   const current = entries.get(path);
   const proposed = patchAssetMeta(current ?? assetMeta(), patch);
   if (patch.status !== undefined && (patch.status === 'approved' || current?.status_sha256 != null
     || current?.sha256 !== contentHash(path) || !equal(current, proposed))) proposed.status_sha256 = contentHash(path);
-  const reasons = patch.cleanup === 'to_clean' ? protection(asset, current, proposed) : [];
+  const reasons = patch.cleanup === 'to_clean' && !allowProtected ? protection(asset, current, proposed) : [];
   const unchanged = current && equal(current, proposed);
   return { path, reasons, changed: !unchanged, item: unchanged ? current : { ...proposed, sha256: contentHash(path), updated_at: date() } };
 }
@@ -217,8 +217,10 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
       const item: BulkAssetResult = { updated: [], rejected: [] };
       let mutated = false;
       for (const edit of edits) {
-        if (edit.reasons.length) item.rejected.push({ path: edit.path, reasons: edit.reasons });
-        else {
+        if (edit.reasons.length) {
+          const node = nodes.get(edit.path)!;
+          item.rejected.push({ path: edit.path, zone: node.zone, role: node.role, reasons: edit.reasons, evidence: evidence(edit.path, edit.reasons) });
+        } else {
           if (edit.changed) {
             entries.set(edit.path, edit.item);
             mutated = true;

@@ -4,7 +4,7 @@ export interface ManageNotice {
   message: string;
   undoable: boolean;
   affectsItem?: false;
-  basket?: { rejected: BulkAssetResult['rejected']; fields: ReviewField[] };
+  basket?: { rejected: BulkAssetResult['rejected']; fields: ReviewField[]; admit?: (paths: string[]) => Promise<unknown> };
   rehomeTarget?: { id: string; label: string; sources?: string[] };
   queueHref?: string;
   queueLabel?: string;

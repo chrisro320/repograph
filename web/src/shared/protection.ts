@@ -17,10 +17,10 @@ export function protectionText(reasons: readonly ProtectReason[], fields: readon
 
 export function protectionGuidance(reasons: readonly ProtectReason[], fields: readonly ReviewField[]): string {
   return reasons.map(reason => {
-    if (reason === 'used') return '請先移除正式內容對此檔案的引用。';
-    if (reason === 'approved') return '請先在審閱資料中將「通過」改為其他狀態。';
-    if (reason === 'protected_zone') return '正式分區的檔案不能清理；若是工作稿，請先移到實驗或過程資料夾。';
+    if (reason === 'used') return '移走會讓正式引用失效。';
+    if (reason === 'approved') return '已通過審閱，確定不要了再加入。';
+    if (reason === 'protected_zone') return '位於正式分區，確認是用不到的工作稿再加入。';
     const id = reason.slice('field:'.length);
-    return `請先在審閱資料中清除「${fields.find(field => field.id === id)?.label ?? id}」。`;
+    return `「${fields.find(field => field.id === id)?.label ?? id}」仍標記為保留。`;
   }).join('');
 }

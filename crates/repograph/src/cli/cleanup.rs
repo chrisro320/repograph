@@ -123,6 +123,7 @@ pub(super) fn run(
                 .map(|i| ConfirmedItem {
                     path: i.path,
                     sha256: i.sha256,
+                    ..ConfirmedItem::default()
                 })
                 .collect();
             let (s, store) = settings(&root, cfg, catalog)?;
