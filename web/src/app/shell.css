@@ -11,9 +11,7 @@
 }
 .header-identity, .wordmark, .project-trigger, .primary-nav, .header-controls, .header-action, .header-search { display: flex; align-items: center; }
 .header-identity { min-inline-size: 0; gap: var(--space-3); }
-.wordmark { flex: none; gap: var(--space-2); font: 400 21px/1 var(--font-display); }
-.wordmark > span:last-child { display: inline-block; inline-size: 78px; }
-.brand-seal { display: grid; place-items: center; inline-size: 29px; block-size: 29px; border: 1.5px solid currentColor; border-radius: var(--radius); color: var(--accent); font: 650 17px/1 var(--font-display); }
+.wordmark { flex: none; inline-size: 78px; font: 400 21px/1 var(--font-display); }
 .project-trigger { min-inline-size: 0; max-inline-size: 15rem; gap: var(--space-2); padding: 3px var(--space-2); border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--muted); text-align: start; }
 .project-trigger:hover, .project-trigger:has(+ :popover-open) { background: var(--wash); border-color: var(--line); }
 .project-name { display: grid; inline-size: 11.5rem; min-inline-size: 0; }
@@ -125,7 +123,7 @@ div.project-search-hit { cursor: pointer; }
   .header-action:not(.inbox-trigger) > span { display: none; }
 }
 @media (max-width: 1150px) {
-  .wordmark > :last-child, .header-search kbd { display: none; }
+  .header-search kbd { display: none; }
 }
 @media (max-width: 900px) {
   .app-header { flex-wrap: wrap; justify-content: space-between; align-content: start; gap: 0 var(--space-2); }

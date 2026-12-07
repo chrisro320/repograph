@@ -156,7 +156,7 @@ export function App() {
     <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>跳到主要內容</a>
     <header className="app-header">
       <div className="header-identity">
-        <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽"><span className="brand-seal" aria-hidden="true">圖</span><span>Repograph</span></a>
+        <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽">Repograph</a>
         <button type="button" className="project-trigger" popoverTarget="project-info" aria-label={`專案資訊：${repo}`} aria-description={projectStatus} title={repo}>
           <span className="project-name"><strong>{repo}</strong>
             <span className="project-status" role="status"><i className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} />{projectStatus}</span>
