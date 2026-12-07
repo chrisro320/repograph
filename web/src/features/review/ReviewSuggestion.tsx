@@ -18,8 +18,7 @@ export type SuggestionDecision = 'accept' | 'dismiss' | { category: string };
 const confidenceLevel = (value: number) => value >= 0.8 ? '高' : value >= 0.5 ? '中' : '低';
 
 function modelName(value: string) {
-  return value.replace(/^[\w.-]+\//, '').replace(/[:-]/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase())
-    .replace(/\bGpt\b/g, 'GPT').replace(/\bOpenrouter\b/g, 'OpenRouter');
+  return value.replace(/^[\w.-]+\//, '').replace(/[:-]/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
 }
 
 export function pendingDisagreement({ suggestion, meta }: AssetDetail) {

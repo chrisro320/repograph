@@ -13,7 +13,26 @@ fn trunk_contains_no_project_workflow_engine_or_platform_names() {
         "art-lab",
         "res://",
         "project.godot",
+        "openrouter",
+        "openai",
+        "anthropic",
     ];
+    const WORD_TERMS: &[&str] = &["omp"];
+    fn contains_word(haystack: &str, needle: &str) -> bool {
+        let bytes = haystack.as_bytes();
+        let mut offset = 0;
+        while let Some(pos) = haystack[offset..].find(needle) {
+            let start = offset + pos;
+            let end = start + needle.len();
+            let left_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+            let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+            if left_ok && right_ok {
+                return true;
+            }
+            offset = start + 1;
+        }
+        false
+    }
     fn walk(root: &Path, dir: &Path, fail: &mut Vec<String>) {
         for e in fs::read_dir(dir).unwrap() {
             let e = e.unwrap();
@@ -39,6 +58,15 @@ fn trunk_contains_no_project_workflow_engine_or_platform_names() {
                         if lower.contains(term) {
                             fail.push(format!(
                                 "{}:{}: {term}",
+                                p.strip_prefix(root).unwrap().display(),
+                                i + 1
+                            ));
+                        }
+                    }
+                    for &word in WORD_TERMS {
+                        if contains_word(&lower, word) {
+                            fail.push(format!(
+                                "{}:{}: {word}",
                                 p.strip_prefix(root).unwrap().display(),
                                 i + 1
                             ));

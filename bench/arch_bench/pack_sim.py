@@ -76,7 +76,6 @@ def load_all_packs(repo_root: Path) -> tuple[list[LoadedPack], list[str]]:
     seen: dict[str, LoadedPack] = {}
     sources = [
         ("builtin", repo_root / "packs"),
-        ("architecture", repo_root / "docs" / "architecture" / "packs"),
     ]
     for source, folder in sources:
         if not folder.is_dir():
@@ -229,14 +228,14 @@ def _build_auxiliary_maps(
                 if isinstance(res, dict):
                     resolvers.append(res)
     resolver_kinds = {r.get("kind") for r in resolvers}
-    if "sidecar_guid" in resolver_kinds:
+    if "sidecar_key" in resolver_kinds or "sidecar_guid" in resolver_kinds:
         for rel, content in spec.files.items():
             if rel.endswith(".meta"):
                 m = re.search(r"guid:\s*([0-9a-fA-F]{16,64})", content)
                 owner = rel[:-5]
                 if m and owner in spec.files:
                     guid_map[m.group(1)] = owner
-    if "workspace_package" in resolver_kinds:
+    if "manifest_name" in resolver_kinds or "workspace_package" in resolver_kinds:
         for rel, content in spec.files.items():
             if posixpath.basename(rel) == "package.json":
                 try:
@@ -245,7 +244,7 @@ def _build_auxiliary_maps(
                         workspace_map[pkg["name"]] = rel
                 except Exception:
                     pass
-    if "tsconfig_alias" in resolver_kinds:
+    if "json_aliases" in resolver_kinds or "tsconfig_alias" in resolver_kinds:
         for rel, content in spec.files.items():
             if posixpath.basename(rel) == "tsconfig.json":
                 try:

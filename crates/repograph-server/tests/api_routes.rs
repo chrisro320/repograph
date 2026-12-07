@@ -1,0 +1,129 @@
+use std::{collections::BTreeSet, fs, path::Path};
+
+fn normalize_route(raw: &str) -> String {
+    let mut out = String::new();
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '{' {
+            for next in chars.by_ref() {
+                if next == '}' {
+                    break;
+                }
+            }
+            out.push_str("{param}");
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn extract_server_routes(source: &str) -> BTreeSet<String> {
+    let mut routes = BTreeSet::new();
+    let mut rest = source;
+    while let Some(pos) = rest.find(".route(") {
+        rest = &rest[pos + 7..];
+        if let Some(q1) = rest.find('"') {
+            let after = &rest[q1 + 1..];
+            if let Some(q2) = after.find('"') {
+                let path = &after[..q2];
+                if path.starts_with("/api/") {
+                    routes.insert(normalize_route(path));
+                }
+            }
+        }
+    }
+    routes
+}
+
+fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
+    let mut routes = BTreeSet::new();
+    for line in source.lines() {
+        let mut rest = line;
+        for marker in ["read('", "request('", "url('"] {
+            while let Some(pos) = rest.find(marker) {
+                let after = &rest[pos + marker.len()..];
+                if let Some(end) = after.find('\'') {
+                    let ep = &after[..end];
+                    if !ep.is_empty() {
+                        routes.insert(format!("/api/{ep}"));
+                    }
+                    rest = &after[end + 1..];
+                } else {
+                    break;
+                }
+            }
+            rest = line;
+        }
+        if let Some(pos) = line.find("/api/") {
+            let after = &line[pos..];
+            let end = after
+                .find(|c: char| matches!(c, '?' | '\'' | '"' | '`' | ' ' | ')'))
+                .unwrap_or(after.len());
+            let candidate = &after[..end];
+            if !candidate.contains("${") {
+                routes.insert(candidate.to_string());
+            }
+        }
+        if line.contains("${plugin(id)}") {
+            if line.contains("/enabled") {
+                routes.insert("/api/plugins/{param}/enabled".into());
+            } else if line.contains("/rollback") {
+                routes.insert("/api/plugins/{param}/rollback".into());
+            } else if line.contains("/programs/") {
+                routes.insert("/api/plugins/{param}/programs/{param}".into());
+            }
+        } else if line.contains("plugin(id)") && !line.contains("const plugin") {
+            routes.insert("/api/plugins/{param}".into());
+        }
+        if line.contains("${tool(id)}") {
+            if line.contains("/models") {
+                routes.insert("/api/tools/{param}/models".into());
+            } else if line.contains("/config") {
+                routes.insert("/api/tools/{param}/config".into());
+            } else if line.contains("/test") {
+                routes.insert("/api/tools/{param}/test".into());
+            }
+        } else if line.contains("tool(id)") && !line.contains("const tool") {
+            routes.insert("/api/tools/{param}".into());
+        }
+        if line.contains("plans/${") {
+            if line.contains("/apply") {
+                routes.insert("/api/plans/{param}/apply".into());
+            } else {
+                routes.insert("/api/plans/{param}".into());
+            }
+        }
+        if line.contains("tx/${") && line.contains("/undo") {
+            routes.insert("/api/tx/{param}/undo".into());
+        }
+        if line.contains("catalog/planned/${") {
+            routes.insert("/api/catalog/planned/{param}".into());
+        }
+    }
+    routes
+}
+
+#[test]
+fn server_routes_match_frontend_client_or_cli_allowlist() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let server_src = fs::read_to_string(root.join("crates/repograph-server/src/lib.rs")).unwrap();
+    let fetch_src = fs::read_to_string(root.join("web/src/api/fetch.ts")).unwrap();
+    let server = extract_server_routes(&server_src);
+    let mut client = extract_fetch_routes(&fetch_src);
+    for cli_only in ["/api/classify/submit"] {
+        client.insert(cli_only.into());
+    }
+    let missing_in_client: Vec<_> = server.difference(&client).cloned().collect();
+    let missing_in_server: Vec<_> = client.difference(&server).cloned().collect();
+    assert!(
+        missing_in_client.is_empty() && missing_in_server.is_empty(),
+        "server-only: {:?}\nclient-only: {:?}",
+        missing_in_client,
+        missing_in_server
+    );
+}

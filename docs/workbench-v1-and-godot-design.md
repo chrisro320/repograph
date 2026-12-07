@@ -1,6 +1,8 @@
 # RepoGraph `workbench@1` 核心擴充契約與 `godot-workbench` 獨立外掛設計方案
 
 > 設計原則：遵循 Pi / OMP Harness 分層——**主幹只做通用、安全、可複用的核心原語，絕不出現任何引擎或專案名詞；Godot 能力全部封裝為可獨立安裝、逐專案授權的外掛**，並以獨立全功能工作臺呈現，與資產畫廊徹底解耦。
+
+> **目前狀態**：P0（通用主幹、`TxEngine`、`pack@2`）與 P1（唯讀與安全變更擴充點）已落地；本文件對應的 `workbench@1` 與 `godot-workbench` 排定於 **P2**（見 `docs/architecture/roadmap.json`），前端 `web/src/features/workbench/` 尚未動工。第六節三項決策皆已拍板並收錄於 [DECISIONS.md](file:///mnt/data/Projects/repogarph/DECISIONS.md)。
 >
 > 總覽延伸：本文件聚焦 `workbench@1` 與首發 `godot-workbench` 的互動細節；跨 10 類真實代碼倉庫的通用主幹 8 大原語、8 個正交擴充點、相容與安全策略及完整外掛生態規劃見 [repograph-platform-architecture.md](file:///mnt/data/Projects/repogarph/docs/repograph-platform-architecture.md)。
 
@@ -292,14 +294,10 @@ idle_timeout_sec = 300
 
 ---
 
-## 六、開工前需拍板的三個設計決策
+## 六、已拍板的設計決策（對齊 `DECISIONS.md`）
 
-1. **工作臺分頁放哪裡？**
-   - **選項 A（推薦）**：放進頂部「工具」群組（與專案結構、Git、健檢並列），且專案僅啟用 1 個工作臺時也可直接在頂欄顯示。
-   - **選項 B**：所有已啟用的工作臺一律直接出現在主導覽列（總覽、資產、文件旁）。
-2. **「套用到專案」遇尺寸差異（例如把 1024×1024 候選套進 256×256 槽位）時怎麼處理？**
-   - **選項 A（推薦，先穩後擴）**：試換與套用列明確顯示黃色尺寸提醒徽章，套用時仍保持**逐位元組原樣覆寫**（不偷偷失真縮放，讓結果完全可預測、可比對 SHA-256）。
-   - **選項 B**：在套用列提供勾選「自動縮放到原圖尺寸」再寫入。
-3. **本機執行檔（`godot`、`Xvfb`）與 `bubblewrap` 的授權策略**
-   - **選項 A（推薦）**：資料夾安裝版一律跑在 `bubblewrap` 內（無外網、無真實專案寫權），主幹自動從系統路徑與 `~/.local/bin` 解析外掛宣告的 `exec` 工具，並在設定頁可查看／手動覆寫執行檔路徑（若本機 `bwrap` 遇到特定 GPU 驅動衝突，設定頁明確回報而不靜默裸跑）。
-   - **選項 B**：與舊版 `tools.toml` 相同，另允許本機登記模式免 `bwrap` 直接執行。
+原三項待定設計已全部拍板並鎖定於 [DECISIONS.md](file:///mnt/data/Projects/repogarph/DECISIONS.md) 與 `docs/architecture/roadmap.json`：
+
+1. **工作臺入口（採用選項 A）**：收納於頂部「工具」選單，專案僅啟用單一工作臺時直接顯示於頂欄（見 `DECISIONS.md#extensions.presentation`）。
+2. **尺寸差異套用策略（採用選項 A）**：顯示黃色尺寸提醒徽章，套用時仍維持**逐位元組原樣覆寫**，縮放改由獨立 `file_action@1` 處理（見 `DECISIONS.md#extensions.transactions`）。
+3. **沙箱與本機執行檔授權（採用選項 A）**：資料夾安裝版一律於 `bubblewrap` 執行（無外網、無真實專案寫權），於專案外解析 `exec` 並於設定頁支援覆寫與修復指引，不靜默裸跑（見 `DECISIONS.md#extensions.protocol`）。

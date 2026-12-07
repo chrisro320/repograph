@@ -2,50 +2,11 @@
 
 Shared by the Rust backend (`crates/`, Cargo workspace) and the web UI (`web/`). JSON shapes live in [`api.ts`](api.ts); this file holds endpoints, semantics and rules. Product choices: [`../DECISIONS.md`](../DECISIONS.md).
 
-## Layout
+## Layout & boundaries
 
-| Path | Owner | Contents |
-|---|---|---|
-| `Cargo.toml` (workspace), `crates/*` | backend | see Module boundaries |
-| `web/` | UI | React + TypeScript app; `web/dist/` is the build output embedded into the binary |
-| `contract/` | main | this file and `api.ts` (UI imports types via the `@contract` alias) |
-| `packs/` | backend | built-in, opt-in TOML packs embedded as data |
-| `presets/` | main | external project configs and guides, e.g. `presets/rogue-rpg/repograph.toml` and `presets/rogue-rpg/GUIDE.md` |
-
-- The binary embeds `web/dist/` (rust-embed, `allow_missing`); without a UI build it serves a plain page saying the UI is not built.
-- Dev: backend on `127.0.0.1:7878`; `cd web && npm run dev` serves on 5173 and proxies `/api` to 7878.
-
-## Module boundaries
-
-Low coupling is a product requirement: each part must be changeable without touching the others. Boundaries are enforced by the compiler (crates) and by lint (web), not by convention.
-
-Rust workspace — dependencies point down only:
-
-| Crate | Owns | May depend on | Must not depend on |
-|---|---|---|---|
-| `crates/repograph` (bin) | CLI parsing and command output, `serve` startup | core, server | — |
-| `crates/repograph-server` | Axum router, one module per endpoint group, security layer (host check, path guard, CSP, read-only), embedded UI | core | clap |
-| `crates/repograph-core` | engine: config and inference, scan, reference extraction/resolution/index, hygiene, taxonomy and classification, units, catalog, git, thumbnails, serde DTOs mirroring `api.ts` | std + data crates | axum, tokio runtime setup, clap, anything HTTP |
-
-- Core modules talk through `pub` functions and DTOs, not each other's internals; `refs` does not know about `hygiene`, `hygiene` consumes `refs::index` through its public API.
-- One concern per file; a file growing past ~400 lines is split. Tests sit next to the module they cover; HTTP behaviour is tested in `repograph-server/tests`.
-
-Web (`web/src/`):
-
-| Folder | Owns | May import |
-|---|---|---|
-| `app/` | shell, view registry (lazy feature screens), providers, composition (e.g. review drawer into assets) | everything below |
-| `routes/` | view names, typed URL builders and the hash parser — no components | `@contract` types only |
-| `api/` | the only code that knows endpoints: client interface, fetch + mock implementations, observable query state and hooks, scan generation | `@contract` |
-| `design/` | tokens, themes, fonts, primitives (buttons, tags, size bars, stamp, dialog) | nothing project-specific |
-| `shared/` | cross-feature building blocks (file preview, media viewer, refs list, markdown) that take link/annotation policy from their caller | `api`, `design`, `routes` |
-| `features/<name>/` | one folder per view or panel (overview, tree, assets, review, docs, git, hygiene), with its own components, hooks, URL-state helpers and styles | `api`, `design`, `shared`, `routes`; never another feature, never `app` |
-
-- Dependencies point down only: nothing imports `app`; `routes` sits below features so navigation never creates an `app ↔ features` cycle. Adding a view = one feature folder + one registry line + one route name.
-- `@contract` type-only imports are allowed in every layer; runtime calls to the backend live only in `api`.
-- Styles: tokens in `design/`, every feature imports its own stylesheet and scopes its selectors under its root; no feature rules in a global or shared stylesheet.
-- `npm run lint` enforces these rules for static imports, `import type`, re-exports, dynamic `import()`, `import.meta.glob` and CSS `@import` after resolving aliases, with allow/deny fixtures; it runs with `typecheck`.
-
+- Rust crates (`crates/repograph-core`, `crates/repograph-server`, `crates/repograph`): downward dependencies enforced by Cargo (`repograph-core` has no HTTP/CLI crates); `web/dist/` is embedded via `rust-embed` (`allow_missing`).
+- Frontend (`web/src/`): layered (`app`, `routes`, `api`, `design`, `shared`, `features/*`) enforced by `web/lint/`; only `api/` knows backend endpoints.
+- Built-in opt-in packs live in `packs/`; external presets live in `presets/<project>/`. Dev server: backend `127.0.0.1:7878`, Vite `5173` proxying `/api`.
 ## Scan model
 
 - Walk the repo once at startup (parallel), in the background; the server listens immediately. `.gitignore` is NOT honoured: ignored files must be visible; every file gets `git: tracked | untracked | ignored` from `git ls-files`.
@@ -357,80 +318,15 @@ Two steps: the catalog's `cleanup: "to_clean"` marks the **basket**; applying mo
 
 ## HTTP API
 
-Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/json`. Query `path` values are repo-relative.
+Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/json`; query `path` values are repo-relative. The canonical route table is `crates/repograph-server/src/lib.rs`, paired with JSON DTOs in [`api.ts`](api.ts) and verified against `web/src/api/fetch.ts` by `crates/repograph-server/tests/api_routes.rs`. Non-`/api` paths serve the embedded SPA `index.html`.
 
-| Method | Path | Returns | Notes |
-|---|---|---|---|
-| GET | `/api/meta` | `Meta` | Never waits. `version` is the crate version; `build_commit` (short Git commit), `build_dirty` (whether the source tree had uncommitted changes), and `build_date` (UTC, `YYYY-MM-DD`) identify the executable. Unavailable Git information is `null`. |
-| POST | `/api/rescan` | `Meta` | |
-| GET | `/api/overview` | `Overview` | includes per-zone `cover` preview and `ephemeral_hotspots` |
-| GET | `/api/tree?path=&include_noise=0` | `TreeResponse` | one level |
-| GET | `/api/file?path=` | raw bytes | `Content-Type` from content magic bytes for media (extension only as fallback), HTTP Range, `ETag` |
-| GET | `/api/thumb?path=&w=320` | image | see Thumbnails |
-| GET | `/api/text?path=` | `TextFile` | `415` for binary files |
-| GET | `/api/panels?path=&mount=` | `PanelList` | see 摘要卡; `mount` is `file_detail` / `review_drawer` / `unit_detail` / `overview`; `404` when the path is not an indexed file |
-| GET | `/api/preview?path=&page=` | `PreviewPage` | see 逐頁預覽; `400` for page 0, `404` when no enabled previewer matches or the path is not an indexed file, `502` when the plugin fails |
-| GET | `/api/preview/frame?path=&page=&v=` | image | the page image of `PreviewPage.frame`; `ETag`, `Cache-Control: private, max-age=31536000, immutable`; `404` for `table_grid` pages |
-| GET | `/api/refs?path=` | `RefsResponse` | file or dir |
-| GET | `/api/assets?…` | `AssetPage` | see filters |
-| GET | `/api/asset?path=` | `AssetDetail` | |
-| GET | `/api/sets?state=&q=` | `SetList` | state `proposed` or `confirmed`; substring of title, id, category or member path; ordered by title then id |
-| GET | `/api/set?id=` | `SetDetail` | includes resolved cover, items with roles, and missing paths |
-| GET | `/api/set/similar?id=&limit=24` | `SetSimilar` | ungrouped, non-noise matches: qualified subject-folder siblings (`same_folder`, nullable `distance`) first, then visual matches (`visual`), with `revision` (`If-Match` token); returns available results while indexing (`ready: false`) |
-| GET | `/api/sets/folder?path=` | `FolderSetPreview` | ungrouped, non-noise media in the same folder as `path`, with `revision` (`If-Match` token) and `subject_folder` preselection hint |
-| POST | `/api/sets` | `WriteResult<SetDetail>` | `SetCreateInput`, `201`; new confirmed set |
-| POST | `/api/sets/stack` | `WriteResult<SetStackResult>` | `SetStackInput`: `source` (dragged card) and `target` (drop card), each either `{"path":"…"}` or `{"set":"…"}`; `item` is the surviving `{id,title,size}` |
-| PATCH | `/api/set?id=` | `WriteResult<SetDetail \| null>` | `SetPatch`; `item: null` if removing members dissolved the target |
-| POST | `/api/set/confirm?id=` | `WriteResult<SetDetail>` | `SetConfirmInput` (`{}` keeps the category); one catalog transaction |
-| DELETE | `/api/set?id=` | `{ "revision": string }` | dissolves the set |
-| GET | `/api/taxonomy` | `Taxonomy` | nested asset/doc trees, tags, guide availability and coverage |
-| POST | `/api/taxonomy/assets` | `WriteResult<TaxNodeRef>` | `TaxCreateInput`, `201`; see Taxonomy editing |
-| PATCH | `/api/taxonomy/assets?id=` | `WriteResult<TaxNodeRef>` | `TaxPatchInput`; rename, note, new parent |
-| DELETE | `/api/taxonomy/assets?id=` | `WriteResult<TaxNodeRef \| null>` | subtree contents move to the parent |
-| POST | `/api/assets/move` | `WriteResult<{ moved: number }>` | `MoveInput`; files and sets in one step |
-| POST | `/api/undo` | `UndoResult` | undo the latest undoable write; `409` when none or changed elsewhere |
-| POST | `/api/classify/submit?by=` | `ClassifySubmitResult` | `ClassifySubmission`; same rules as the CLI; not undoable |
-| POST | `/api/judge/rehome` | `JudgeJob` | `RehomeInput`, `202`; see 重新歸位 |
-| GET | `/api/judge` | `JudgeJob` | current or last job; `idle` when none |
-| GET | `/api/catalog/planned` | `PlannedList` | |
-| POST | `/api/catalog/planned` | `WriteResult<PlannedItem>` | body `PlannedInput`, `201` |
-| PATCH | `/api/catalog/planned/:id` | `WriteResult<PlannedItem>` | body `PlannedPatch` |
-| DELETE | `/api/catalog/planned/:id` | `{ "revision": string }` | |
-| PATCH | `/api/catalog/asset?path=` | `WriteResult<AssetMeta>` | body `AssetMetaPatch`; creates the entry (status `unreviewed` unless the patch sets one) |
-| PATCH | `/api/catalog/assets` | `WriteResult<BulkAssetResult>` | body `BulkAssetPatch`; one catalog write for many paths |
-| PATCH | `/api/catalog/doc?path=` | `WriteResult<DocMeta>` | body `DocMetaPatch`; catalog only |
-| POST | `/api/suggestions/accept` | `WriteResult<SuggestionAcceptResult>` | body `SuggestionPaths` (`{ paths: string[] }`); accepted paths and per-path skip reasons |
-| POST | `/api/suggestions/dismiss` | `WriteResult<SuggestionDismissResult>` | same input; dismissed paths and per-path skip reasons |
-| GET | `/api/cleanup/plan` | `CleanupPlan` | |
-| POST | `/api/cleanup/apply` | `CleanupApplyResult` | body `CleanupApplyInput` |
-| POST | `/api/actions/plan` | `ChangePlan` | body `FileActionInput`; see 改檔與匯入 |
-| POST | `/api/imports/plan` | `ChangePlan` | body `ImportInput`; `404` when `source` is not an existing folder |
-| POST | `/api/plans/{id}/apply` | `AppliedChange` | `404` when the plan expired, `409` when a target changed after the preview, `403` read-only |
-| DELETE | `/api/plans/{id}` | `{ "plan_id": string }` | discards the staged plan |
-| GET | `/api/tx?path=` | `ChangeBatch \| null` | latest applied batch whose write is still the file's content |
-| POST | `/api/tx/{id}/undo` | `{ "batch_id": string }` | `409` when a target changed after the batch, `403` read-only |
-| GET | `/api/trash` | `TrashList` | |
-| POST | `/api/trash/restore` | `RestoreResult` | body `RestoreInput` |
-| POST | `/api/trash/purge` | `{ "purged": string }` | body `PurgeInput` |
-| GET | `/api/docs` | `DocList` | Full cross-feature document index; the document browser uses the shelves and page endpoints below. |
-| GET | `/api/docs/shelves` | `DocShelves` | Counts by maturity, configured shelf names, latest title per root, up to five recent titles, and up to three recently updated settled documents with no replacement in `current`. Unit documents occupy their unit shelf; proposals do not change membership. |
-| GET | `/api/docs/content?q=` | `DocContent` | see 內文擷取與內文搜尋 |
-| GET | `/api/docs/page?scope=&id=&maturity=&page=` | `DocPage` | 50 documents per page: current settled documents, other settled documents, then remaining documents. Newest first within each group (path breaks ties). Returns filtered total and catalog revision. Page starts at 1. Scope is `all` (default), `uncategorized`, or `category` / `removed` / `unit` / `suggested` with its exact id. Category shelves list directly assigned documents only. Optional maturity includes `none` for unset. |
-| GET | `/api/docs/suggestions?id=&maturity=` | `DocSuggestionPaths` | All paths in that exact unclassified proposal group and its revision, for a single revision-checked bulk decision; never includes documents with an effective category or a unit. |
-| GET | `/api/doc?path=` | `DocDetail` | |
-| GET | `/api/units` | `UnitList` | configured types and groups; no types → `types: []` |
-| GET | `/api/unit?type=&id=` | `UnitDetail` | unit type id and repo-relative directory path; `linked_docs` contains distinct indexed documents outside the unit directly referenced by its manifest |
-| POST | `/api/unit/move` | `WriteResult<{ id: string }>` | body `UnitMoveInput`, required `If-Match`; see Units |
-| GET | `/api/hygiene` | `Hygiene` | |
-| GET | `/api/hygiene/checks` | `PluginChecks` | see 健檢外掛 |
-| GET | `/api/git/summary` | `GitSummary` | `501 git_unavailable` when not a git repo, or when the served root is not exactly the git worktree root |
-| GET | `/api/git/status` | `GitStatus` | |
-| GET | `/api/git/log?limit=50&skip=0&path=` | `GitLog` | limit ≤ 200; `path` limits to a file or dir |
-| GET | `/api/git/commit?sha=` | `CommitDetail` | |
-| GET | `/api/git/diff?path=&rev=WORKTREE` | `FileDiff` | `rev` = `WORKTREE` (vs HEAD) or a sha (vs first parent) |
-| GET | `/api/git/blob?rev=&path=` | raw bytes | `git show rev:path`; same headers as `/api/file` |
-| GET | anything else | embedded UI | unknown non-`/api` paths serve `index.html` |
-
+Key HTTP invariants beyond the type signatures:
+- `GET /api/meta` never waits for the initial scan; includes `version`, `build_commit`, `build_dirty`, and `build_date` (`null` when Git info is unavailable).
+- `GET /api/file` sets `Content-Type` from content magic bytes for media (extension fallback), supports HTTP `Range` and `ETag`; `GET /api/text` returns `415` for binary files.
+- `GET /api/preview` returns `400` for page 0, `404` when unindexed or no enabled previewer matches, `502` on plugin failure; `/api/preview/frame` sends immutable cache headers and `404` for `table_grid`.
+- `GET /api/docs/page` paginates 50/page (1-based) ordered by current settled → other settled → remaining, newest first (path tiebreak); `GET /api/docs/suggestions` returns all paths in that exact unclassified proposal group (never files with an effective category or unit).
+- `POST /api/plans/{id}/apply` and `POST /api/tx/{id}/undo` return `409` if any target changed after preview/apply and `403` in read-only mode; `POST /api/undo` returns `409` when nothing is left to undo or modified externally.
+- `GET /api/git/*` returns `501 git_unavailable` unless the served root is exactly `git rev-parse --show-toplevel`.
 `/api/assets` query (all optional; comma lists on `kind`, `zone`, `status`, `category`, `ref`, `cleanup`):
 
 - `kind` (MediaKind), `zone`, `status` (EffectiveStatus; `planned` matches nothing — use `/api/catalog/planned`).
@@ -473,34 +369,7 @@ The fingerprint crops transparent padding or a uniform corner matte and compares
 
 ## CLI
 
-Global flags on every command: `--config <file>`, `--catalog <file>`. `[PATH]` defaults to the current directory. `--json` prints the matching `api.ts` type; human output is plain text without color when stdout is not a TTY.
-
-| Command | Behaviour |
-|---|---|
-| `repograph serve [PATH] [--port 7878] [--host 127.0.0.1] [--read-only] [--no-open] [--judge PLUGIN_ID]` | Starts the server and optionally selects an already-enabled judge plugin by ID. |
-| `repograph tree [PATH] [--zone ID] [--depth N] [--include-noise] [--json]` | Low-noise outline for agents (below). `--json`: `CliTree`. |
-| `repograph refs TARGET [--repo PATH] [--json]` | Inbound and outbound refs for a file or dir (`RefsResponse`). Human output groups inbound by match kind, `from:line  raw`. Exit 1 when TARGET does not exist and has no inbound refs. |
-| `repograph hygiene [PATH] [--json] [--top N]` | Waits for hashing; prints hotspots, duplicate groups, orphans, broken refs, naming. `--json`: `Hygiene`. |
-| `repograph catalog list [PATH] [--status S] [--json]` | Planned items, catalogued assets and docs (`CatalogListing`). With a status filter, the docs map is empty. |
-| `repograph catalog add [PATH] --title T --target P [--category C] [--priority high\|normal\|low] [--prompt TEXT] [--used-in TEXT]` | Adds a planned item; prints its id. |
-| `repograph catalog set-status [PATH] <asset-path\|planned-id> <status> [--note TEXT]` | Updates status (and review note). |
-| `repograph init [PATH] [--print]` | Writes the inferred config (refuses to overwrite), or prints it. Detected pack names are commented suggestions, not an active `use` list. |
-| `repograph cleanup plan [PATH] [--json]` | Prints the basket with risk, reasons and notes (`CleanupPlan`). |
-| `repograph cleanup apply [PATH] [--reason TEXT] [--yes]` | Without `--yes` prints what would move and exits 2 (dry run); with it, applies the current plan's non-protected items (`CleanupApplyResult`). |
-| `repograph trash list [PATH] [--json]` / `trash restore [PATH] <batch-id> [paths…]` / `trash purge [PATH] <batch-id> --confirm <batch-id>` | Trash management with the same rules as HTTP. |
-| `repograph classify pending [PATH] --scope assets\|docs [--roles ROLE,…] [--limit 40] [--offset 0] --json` | One `ClassifyBatch`: scoped flat tree, tag vocabulary, guide text, remaining count and paged file clues (including `sha256`). Without `--json`, prints each hash and path. |
-| `repograph classify submit [PATH] --by LABEL < ClassifySubmission.json` | Requires the work order's `sha256` per item. Prints `ClassifySubmitResult` with written count, paths to judge again and invalid rows. Exit 0 if ≥ 1 written, 2 if none. |
-| `repograph classify judge [PATH] --expected REV --threshold F` | Reads an array of `{path,suggested,sha256,suggestion_at,category,provider,model,confidence,reason?,judged_at?}`. The runner backs up the expected revision first. Rechecks the pending suggestion and live content under the catalog lock, records a distinct opinion, and accepts only matching categories at or above `F`. Same per-item result as submit. |
-| `repograph classify accept [PATH] (--all \| PATHS…) [--scope assets\|docs] [--min-confidence F]` | Human-run bulk accept: same per-path rules and one catalog transaction as HTTP, restricted to named/all paths and optional scope/confidence floor. |
-| `repograph classify status [PATH] --json` | `ClassifyStatus`: coverage of files in each ticket scope, plus `oversized: string[]` (distinct oversized leaf ids across both scopes; empty when disabled). No write. |
-| `repograph sets candidates [PATH] [--include-noise] --json` | `SetCandidateBatch`: asset taxonomy, guide and clusters of ungrouped media with structural or visual clues. Defaults to the same non-noise population as `/api/assets?include_noise=0`; `--include-noise` includes hidden media before grouping. This filter does not restrict `sets propose`. Reads/warm-fills the fingerprint cache; never changes the catalog or repository. |
-| `repograph sets propose [PATH] --by LABEL < proposals.json` | `SetProposalSubmission` → `SetProposalResult`: one transaction for valid proposals; errors indexed by input position. Exit 0 if any valid, 2 if none. Missing/non-media paths, invalid categories/roles/confidence and confirmed members are rejected; a later valid proposal can take members from earlier proposals. |
-| `repograph sets list [PATH] --json` | `SetList`, ordered by title. |
-| `repograph sets confirm ID [--category C] [--repo PATH]` | Same as HTTP: confirm the set and clear its members' pending suggestions in one write. |
-| `repograph sets dissolve ID [--repo PATH]` | Removes the set, not its files or their individual classifications. |
-
-Classification work orders are CLI-only, except model re-homing, which delegates judgments to an enabled local plugin. Repograph never binds to a model provider.
-
+Authoritative subcommands and flags are defined in `crates/repograph/src/cli.rs`. Global flags: `--config <file>`, `--catalog <file>`; `[PATH]` defaults to `.`; `--json` prints the matching [`api.ts`](api.ts) type. Classification work orders are CLI-only (except model re-homing via an enabled local judge plugin); `cleanup apply` requires `--yes` (exits `2` on dry run); `classify submit` and `sets propose` exit `0` if ≥ 1 written, `2` if none.
 - `pending` excludes files with a pending suggestion. Assets lack an **effective** category (no accepted file category, no inherited set category and no matching rule), i.e. exactly the 「未分類」 files without a suggestion; docs lack an accepted category **or** maturity (a doc rule stays a clue). By default both scopes cover exactly the coverage population (assets: every non-noise media file in any zone role; docs: every indexed doc), so the gallery's 未分類 count, `classify status` and an unfiltered `pending` agree; `--roles` narrows explicitly. Sort by path before offset/limit; `remaining` is the matching count after this page.
 - The batch gives the scoped taxonomy in parent-before-child order (`id`, `label`, `note`), tags and plain guide text. Without a usable project guide, it includes the [generic classification guide](../crates/repograph-core/guides/classification.md). If this scope has no tree, it includes the generic guide before any project instructions: draft the tree for human review first. A project with both a tree and guide keeps its guide unchanged. Each item gives path, kind, ext, zone/role, size, dimensions, unit, rule category, ≤ 8 sibling names and ≤ 5 inbound source lines (`from`, one-based `line`, `text` trimmed to ≤ 300 characters, `match` = `exact` or `via_dir`). Direct references from indexed Markdown documents come first; `repograph refs` gives the full reference list. Only indexed Markdown has an `excerpt` (title, headings and first ~1,500 characters); binary content is not parsed.
 - Return each work order's `path` **and its original `sha256`** with the judgment. Do not hash the path again to prepare a submission. `submit` compares each claim to the current file. If they differ, it does not touch that record and lists the path in `requeued`: claim a fresh work order and re-read the content; never attach the new hash to the old answer. A missing hash is an invalid submission, not permission to use the current version.
@@ -513,29 +382,3 @@ Classification work orders are CLI-only, except model re-homing, which delegates
 - Inside a directory: subdirectories first; a directory whose files are mostly media collapses to one line with counts by extension and size (`ui-kit/  143 files · 96 MB · 120 png, 23 jpg`); docs and code files list by name up to 12 per directory, then `… +N more (ext counts)`.
 - `--depth` defaults to 3 below each zone root.
 
-```ts
-// `repograph tree --json`
-interface CliTree { repo: string; bytes: number; files: number; zones: CliZone[] }
-interface CliZone { id: string; label: string; role: ZoneRole; agent_policy: AgentPolicy; description: string;
-                    paths: string[]; bytes: number; files: number; hidden: boolean; root: CliDir[] }
-interface CliDir  { path: string; bytes: number; files: number; collapsed: boolean;
-                    ext_counts: Record<string, number>; listed_files: string[]; more_files: number; dirs: CliDir[] }
-```
-
-## UI interaction spec
-
-**TreePicker.** One component in `design/` or `shared/` replaces every `<datalist>`: gallery category filter, review drawer category, planned-item dialog, doc category. Trigger = selection breadcrumb (`建築 › 塔樓`) or 「所有類別」; an inline × clears in one click, as do `Backspace`/`Delete` on the focused trigger. Open → focus search; typing matches label or id live, keeps ancestors and highlights matches. Right-align each node's `count` and `+N 建議` when `suggested > 0`; show the node note in its tooltip.
-
-- ↑/↓ move, → expands or goes to first child, ← collapses or goes to parent, `Home`/`End` move to first/last, `Enter` selects, `Esc` closes and returns focus to the trigger. Chevron toggles; row selects. A parent selection filters its subtree.
-- Fixed 「所有類別」 at the top; 「未分類（N）」 and 「待確認建議（N）」 at the bottom in filter mode only. No free-text category entry; add ids in config, never in the picker.
-- In both the picker and the gallery category rail, style an `oversized` node's **count** as a warning. Its tooltip says 「這一類超過 N 件，建議再細分」, with `N` = `Taxonomy.max_leaf`.
-
-**Gallery category rail.** Left column (≈ 220 px) shows the asset tree and counts; remember expansion per session. Click a node to filter (URL `category=`); click it again or 「全部」 to clear. Above the grid, each crumb in `全部 › 建築 › 塔樓` is clickable. Below 1100 px the rail becomes the filter-bar TreePicker. When empty, the right 審閱書籤 shelf collapses to a slim header button to preserve grid width.
-
-**Suggestions.** Cards show the effective category path as a small chip and any proposed category as a dashed 「建議：建築 › 塔樓」 chip. Drawer: reason, confidence (高／中／低 with number in tooltip), `by`, 接受／忽略／改成… (TreePicker). With pending suggestions in the current filter, toolbar 「待確認建議 N 件 · 全部接受」 opens a confirmation with counts per category **before writing**, covering the filter, not just the visible page. `needs_vision` shows 「需看圖」.
-
-**Docs index.** Group non-unit docs by top-level doc category (expandable to children), then one section per configured unit type (its label), by unit group → unit title → its docs. Each row has a maturity badge: 討論中 amber, 定案 ok-green, 封存 muted, 未判定 hollow outline. Top maturity chips filter in one click; click again to clear. Doc header: category path, maturity with one-click setter, pending suggestion with 接受／忽略.
-
-**Units view.** One nav entry per configured unit type, with its label; none if unconfigured. Groups (進行中 first in the work-unit example) → cards with title, status label, docs/media counts and mtime. The unit page lists docs with maturity, media as a thumbnail grid, other files, and a link to the manifest doc.
-
-**Five lookup walkthrough (preset acceptance, not trunk defaults).** From overview, ≤ 3 clicks each, no typing: 塔樓類建築素材；可拾取的裝備道具；英雄角色圖；任務 `11-26-ch1-map-feedback-r2` 的全部檔案；仍在討論中的 GDD 文件。

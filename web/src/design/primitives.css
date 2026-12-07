@@ -54,8 +54,8 @@ code, kbd, pre { font-family: var(--font-code); }
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .button, .icon-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; gap: 7px; border-radius: var(--radius); }
 .button { padding: 6px var(--space-3); min-block-size: 34px; background: transparent; border: 1px solid var(--control-border); }
-.button, .icon-button { transition: background-color var(--motion-snappy), border-color var(--motion-snappy), color var(--motion-snappy), scale var(--motion-snappy); }
-.button:active:not(:disabled), .icon-button:active:not(:disabled) { background: color-mix(in srgb, var(--wash), var(--ink) 10%); scale: .97; }
+.button, .icon-button { transition: background-color var(--motion-snappy), border-color var(--motion-snappy), color var(--motion-snappy); }
+.button:active:not(:disabled), .icon-button:active:not(:disabled) { background: color-mix(in srgb, var(--wash), var(--ink) 10%); }
 .button:hover:not(:disabled), .icon-button:hover { background: var(--wash); color: var(--ink); }
 .button.quiet { border-color: transparent; }
 .button.primary { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
@@ -92,9 +92,9 @@ code, kbd, pre { font-family: var(--font-code); }
 .panel-section { margin-block-start: var(--space-5); min-inline-size: 0; }
 .panel-path { display: block; overflow-wrap: anywhere; margin-block-start: var(--space-2); color: var(--muted); font-size: var(--xs); }
 .panel-tabs { display: flex; gap: var(--space-4); border-bottom: 1px solid var(--line); margin-block-start: var(--space-5); }
-.panel-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 0 2px var(--space-2); background: transparent; color: var(--muted); transition: color var(--motion-snappy), scale var(--motion-snappy); }
+.panel-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 0 2px var(--space-2); background: transparent; color: var(--muted); transition: color var(--motion-snappy); }
 .panel-tabs button:hover, .panel-tabs button.active, .panel-tabs button[aria-selected='true'] { color: var(--accent); }
-.panel-tabs button:active:not(:disabled) { scale: .97; }
+.panel-tabs button:active:not(:disabled) { color: color-mix(in srgb, var(--accent), var(--ink) 18%); }
 .panel-tabs button span { margin-inline-start: var(--space-1); font: var(--xs)/1 var(--font-code); }
 .message { margin-block: var(--space-3); padding: var(--space-4); background: var(--wash); color: var(--muted); border-radius: var(--radius); overflow-wrap: anywhere; }
 .message b { color: var(--ink); font-weight: 600; }

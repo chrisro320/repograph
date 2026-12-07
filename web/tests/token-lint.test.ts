@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import css from '@eslint/css';
 import tsParser from '@typescript-eslint/parser';
 import { Linter } from 'eslint';
-import { cssTokensRule, iconSizeRule } from '../lint/tokens.js';
+import { cssTokensRule, iconSizeRule, noActiveTransformRule } from '../lint/tokens.js';
 
 const linter = new Linter();
 
@@ -96,4 +96,26 @@ test('Lucide rejects non-designated numeric literals, including on aliased impor
   }
   const dynamic = `import { Lock } from 'lucide-react'; const ModeIcon = Lock; const view = <ModeIcon size={13} />;`;
   assert.deepEqual(lintJsx(dynamic, 'src/View.tsx').map(message => message.ruleId), ['repograph/icon-size']);
+});
+
+function lintActiveCss(source: string) {
+  return linter.verify(source, [{
+    files: ['**/*.css'],
+    language: 'css/css',
+    languageOptions: { tolerant: true },
+    plugins: { css, repograph: { rules: { 'no-active-transform': noActiveTransformRule } } },
+    rules: { 'repograph/no-active-transform': 'error' },
+  }], { filename: 'src/view.css' });
+}
+
+test('CSS rejects transform and scale on :active selectors while permitting color feedback', () => {
+  assert.deepEqual(lintActiveCss('.button:active { background: var(--wash); border-color: var(--ink); }'), []);
+  assert.deepEqual(lintActiveCss('.button:active { transform: none; }'), []);
+  assert.deepEqual(lintActiveCss('.button:hover { scale: 1.02; }'), []);
+  for (const source of [
+    '.button:active { scale: .97; }',
+    '.button:active:not(:disabled) { transform: scale(.96); }',
+    '.row:active { translate: 0 1px; }',
+    '.row:active { rotate: 2deg; }',
+  ]) assert.deepEqual(lintActiveCss(source).map(message => message.ruleId), ['repograph/no-active-transform'], source);
 });

@@ -127,3 +127,40 @@ export const iconSizeRule = {
     };
   },
 };
+
+const activeTransformProperty = /^(?:transform|scale|translate|rotate)$/;
+
+export const noActiveTransformRule = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      activeTransform: 'Do not use {{property}} on :active selectors; moving anchors shift Chromium popovers.',
+    },
+  },
+  create(context) {
+    const { filename, sourceCode } = context;
+    if (!filename.endsWith('.css')) return {};
+    const activeStack = [];
+    let activeDepth = 0;
+    return {
+      Rule(node) {
+        const prelude = node.prelude ? sourceCode.getText(node.prelude) : '';
+        const isActive = /:active\b/i.test(prelude);
+        activeStack.push(isActive);
+        if (isActive) activeDepth++;
+      },
+      'Rule:exit'() {
+        if (activeStack.pop()) activeDepth--;
+      },
+      Declaration(node) {
+        if (!activeDepth) return;
+        const property = node.property.toLowerCase();
+        if (!activeTransformProperty.test(property)) return;
+        const value = sourceCode.getText(node.value).trim().toLowerCase();
+        if (value === 'none' || cssWide.has(value)) return;
+        context.report({ node, messageId: 'activeTransform', data: { property } });
+      },
+    };
+  },
+};

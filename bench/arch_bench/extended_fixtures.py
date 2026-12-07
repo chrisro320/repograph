@@ -182,7 +182,7 @@ def materialize_extended_fixtures(base_dir: Path) -> dict[str, tuple[RepoFixture
 
 def _build_dbt_model_map(packs: list[LoadedPack], spec: RepoFixtureSpec) -> dict[str, str]:
     has_dbt = any(
-        any(r.get("kind") == "dbt_model_ref" for r in p.data.get("references", {}).get("resolvers", []) if isinstance(r, dict))
+        any(r.get("kind") in ("file_stem", "dbt_model_ref") for r in p.data.get("references", {}).get("resolvers", []) if isinstance(r, dict))
         for p in packs
     )
     if not has_dbt:
