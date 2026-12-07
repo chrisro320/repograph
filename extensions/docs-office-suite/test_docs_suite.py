@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 import zipfile
@@ -146,28 +147,62 @@ class DocsSuiteTest(unittest.TestCase):
             ("docs/report.pptx", None, "找不到相對連結所指向的檔案：docs/unknown.xlsx。"),
         ])
 
-    def test_import_stages_bytes_and_identical_duplicates_only(self):
+    def import_request(self):
         stage = self.temp / "stage"
         stage.mkdir()
         source = self.temp / "incoming"
         source.mkdir()
-        with (source / "book.pdf").open("wb") as data:
-            data.write(b"%PDF-1.4\n\xff")
-        (source / "old.csv").write_bytes(b"title\n")
-        (self.docs / "old.csv").write_bytes(b"title\n")
-        params = {"source_ref": str(source), "dest_prefix": "docs", "stage_dir": str(stage)}
-        result = suite.stage_import(self.root, params)
+        params = {"source_ref": str(source), "dest_prefix": "docs/reports", "stage_dir": str(stage),
+                  "source": {"kind": "worktree_file"}}
+        return source, stage, {"id": 2, "method": "stage_import", "params": params}
+
+    def test_import_stages_visible_regular_files_by_relative_path(self):
+        source, stage, request = self.import_request()
+        (source / "a").mkdir()
+        (source / ".hidden-dir").mkdir()
+        (source / ".hidden-dir" / "note.txt").write_bytes(b"hidden in directory")
+        (source / ".hidden").write_bytes(b"hidden file")
+        (source / "a" / "file").write_bytes(b"\xff")
+        (source / "a.cfg").write_bytes(b"\xff")
+        (source / "report.data").write_bytes(b"distinct")
+        (source / "symlink").symlink_to(source / "report.data")
+        (source / "dirlink").symlink_to(source / "a", target_is_directory=True)
+        os.mkfifo(source / "pipe")
+        existing = self.docs / "reports" / "report.data"
+        existing.parent.mkdir()
+        existing.write_bytes(b"project file")
+
+        reply = suite.handle_request(self.root, request)
+        result = reply["result"]
         self.assertEqual(result["dedup_skipped"], 1)
-        operation, = result["plan"]["operations"]
-        self.assertEqual(operation["op"], "create")
-        self.assertEqual(operation["target_path"], "docs/book.pdf")
-        self.assertEqual(operation["derived_from"], "incoming/book.pdf")
-        self.assertEqual(Path(operation["staged_file"]).read_bytes(), (source / "book.pdf").read_bytes())
-        self.assertFalse((self.docs / "book.pdf").exists())
-        (source / "old.csv").write_bytes(b"notes\n")
-        with self.assertRaisesRegex(suite.RequestError, "destination_conflict"):
-            suite.stage_import(self.root, params)
-        self.assertEqual(list(stage.iterdir()), [Path(operation["staged_file"]).parent])
+        self.assertEqual([(item["derived_from"], item["dest_path"]) for item in result["staged_items"]],
+                         [("a.cfg", "docs/reports/a.cfg"), ("report.data", "docs/reports/report.data")])
+        for item in result["staged_items"]:
+            staged = Path(item["staged_file"])
+            self.assertTrue(staged.is_absolute() and staged.is_relative_to(stage))
+            self.assertEqual(staged.read_bytes(), (source / item["derived_from"]).read_bytes())
+        self.assertEqual(existing.read_bytes(), b"project file")
+        self.assertFalse((existing.parent / "a.cfg").exists())
+
+    def test_import_rejects_empty_source_and_non_directory(self):
+        source, stage, request = self.import_request()
+        (source / ".hidden").write_bytes(b"hidden file")
+        self.assertEqual(suite.handle_request(self.root, request), {
+            "id": 2, "ok": False,
+            "error": {"code": "invalid_source", "message": "來源資料夾沒有可匯入的檔案"},
+        })
+        request["params"]["source_ref"] = str(source / ".hidden")
+        self.assertEqual(suite.handle_request(self.root, request)["error"]["code"], "invalid_source")
+        self.assertEqual(list(stage.iterdir()), [])
+
+    def test_import_quotas_count_duplicates_before_staging(self):
+        source, stage, request = self.import_request()
+        (source / "a").write_bytes(b"data")
+        (source / "b").write_bytes(b"data")
+        for limit, value in (("MAX_IMPORT_FILES", 1), ("MAX_IMPORT_BYTES", 7)):
+            with self.subTest(limit=limit), patch.object(suite, limit, value):
+                self.assertEqual(suite.handle_request(self.root, request)["error"]["code"], "quota_exceeded")
+        self.assertEqual(list(stage.iterdir()), [])
 
 
 if __name__ == "__main__":

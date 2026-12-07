@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 import csv
+import hashlib
 import json
 import os
 import posixpath
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -19,10 +21,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
-PLUGIN_ID = "docs-office-suite"
 PANEL_TITLE = "文件頁數、大綱與資料表摘要"
 RULE_ID = "docs/broken-relative-link"
-FORMAT = {"pdf", "xlsx", "pptx", "docx", "excalidraw", "csv"}
 OFFICE = {"xlsx", "pptx", "docx"}
 ROOT_PART = {"xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml", "docx": "word/document.xml"}
 CHECK_FORMAT = {"md", "docx", "pptx", "pdf"}
@@ -31,6 +31,8 @@ CAPABILITIES = {"worktree_file", "stage_write"}
 MAX_FILE_MB = 128
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
 MAX_REPLY = 4 * 1024 * 1024 - 1024
+MAX_IMPORT_FILES = 2000
+MAX_IMPORT_BYTES = 512 * 1024 * 1024
 EXCERPT_SIZE = 65536
 SUMMARY_ITEMS = 24
 TABLE_ROWS = 5
@@ -600,100 +602,74 @@ def render_preview(root, params):
     return result
 
 
-def directory_files(source):
-    for directory, dirs, names in os.walk(source):
-        dirs.sort()
-        for name in sorted(names):
+def import_files(source):
+    def fail(error):
+        raise error
+
+    files = []
+    size = 0
+    for directory, dirs, names in os.walk(source, onerror=fail):
+        dirs[:] = [name for name in dirs if not name.startswith(".")]
+        for name in names:
+            if name.startswith("."):
+                continue
             path = Path(directory) / name
-            if not path.is_symlink() and path.is_file():
-                yield path.relative_to(source).as_posix(), lambda path=path: path.open("rb")
-
-
-def zip_files(archive):
-    for entry in sorted(archive.infolist(), key=lambda item: item.filename):
-        mode = (entry.external_attr >> 16) & 0o170000
-        if not entry.is_dir() and mode in (0, 0o100000):
-            yield entry.filename, lambda entry=entry: archive.open(entry)
-
-
-def same_contents(left, right):
-    while True:
-        chunk = left.read(65536)
-        if chunk != right.read(65536):
-            return False
-        if not chunk:
-            return True
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            size += info.st_size
+            if len(files) == MAX_IMPORT_FILES or size > MAX_IMPORT_BYTES:
+                raise RequestError("quota_exceeded", "來源資料夾超過 2000 個檔案或 512 MiB，請分批匯入。")
+            relative = path.relative_to(source).as_posix()
+            if not normal_relative(relative):
+                raise RequestError("invalid_source", "來源資料夾包含無法匯入的檔名。")
+            files.append((relative, path))
+    if not files:
+        raise RequestError("invalid_source", "來源資料夾沒有可匯入的檔案")
+    files.sort()
+    return files
 
 
 def stage_import(root, params):
     stage = staging_root(root, params)
     source = Path(params["source_ref"]).resolve()
     prefix = params["dest_prefix"]
-    if inside(root, prefix) is None:
+    if not normal_relative(prefix):
         raise RequestError("invalid_source", "匯入目的地須為專案內的相對路徑。")
-    if stage.is_relative_to(source) or source.is_relative_to(stage):
-        raise RequestError("invalid_source", "來源與暫存目錄不得互相包含。")
+    if not source.is_dir() or stage.is_relative_to(source) or source.is_relative_to(stage):
+        raise RequestError("invalid_source", "請選擇可讀取且不包含暫存目錄的來源資料夾。")
+
     items = []
-    operations = []
-    seen = {}
-    skipped = 0
-    size = 0
-    session = Path(tempfile.mkdtemp(dir=stage, prefix="import-"))
-
-    def copy_files(files):
-        nonlocal skipped, size
-        for name, open_file in files:
-            if extension(name) not in FORMAT:
-                continue
-            dest = f"{prefix}/{name}"
-            if not normal_relative(name) or (target := inside(root, dest)) is None:
-                raise RequestError("invalid_source", "文件名稱超出可匯入的路徑範圍。")
-            existing = seen.get(dest)
-            if existing is None and os.path.lexists(target):
-                existing = target
-            if existing is not None:
-                if existing.is_file():
-                    with open_file() as incoming, existing.open("rb") as current:
-                        if same_contents(incoming, current):
-                            skipped += 1
-                            continue
-                raise RequestError("destination_conflict", f"匯入路徑與既有項目衝突：{dest}。")
-            relative = Path(name)
-            staged = session / relative
-            staged.parent.mkdir(parents=True, exist_ok=True)
-            lineage = f"{source.name}/{name}"
-            item = {"dest_path": dest, "staged_file": str(staged), "derived_from": lineage, "category_hint": None}
-            operation = {"op": "create", "target_path": dest, "expected_from_sha": None,
-                         "staged_file": str(staged), "derived_from": lineage, "sidecars": []}
-            size += wire_size(item) + wire_size(operation) + 2
-            if size > MAX_REPLY:
-                raise RequestError("quota_exceeded", "匯入清單過大，請分批處理。")
-            with open_file() as data, staged.open("xb") as out:
-                shutil.copyfileobj(data, out)
-            seen[dest] = staged
-            items.append(item)
-            operations.append(operation)
-
+    seen = set()
+    reply_size = 0
+    session = None
     try:
-        if source.is_dir():
-            copy_files(directory_files(source))
-        elif source.is_file():
-            with zipfile.ZipFile(source) as archive:
-                copy_files(zip_files(archive))
-        else:
-            raise RequestError("invalid_source", "請指定可讀取的資料夾或 ZIP 檔案。")
-        summary = f"暫存 {len(items)} 份文件，略過 {skipped} 個重複目的地。"
-    except RequestError:
-        shutil.rmtree(session)
-        raise
-    except (*FILE_ERRORS, RuntimeError) as error:
-        shutil.rmtree(session)
-        raise RequestError("invalid_source", "無法讀取來源或暫存匯入文件。") from error
-    if not items:
-        session.rmdir()
-    plan = {"plan_id": session.name, "producer_plugin_id": PLUGIN_ID, "summary": summary,
-            "read_only_blocked": params.get("read_only", False), "operations": operations}
-    return {"plugin_id": PLUGIN_ID, "plan": plan, "staged_items": items, "dedup_skipped": skipped}
+        files = import_files(source)
+        session = Path(tempfile.mkdtemp(dir=stage, prefix="import-"))
+        for relative, path in files:
+            with path.open("rb") as data:
+                digest = hashlib.file_digest(data, "sha256").digest()
+                if digest in seen:
+                    continue
+                staged = session / str(len(items)) / path.name
+                item = {"dest_path": f"{prefix}/{relative}", "staged_file": str(staged),
+                        "derived_from": relative}
+                reply_size += wire_size(item) + 1
+                if reply_size > MAX_REPLY:
+                    raise RequestError("quota_exceeded", "匯入清單過大，請分批匯入。")
+                staged.parent.mkdir()
+                data.seek(0)
+                with staged.open("xb") as out:
+                    shutil.copyfileobj(data, out)
+                seen.add(digest)
+                items.append(item)
+    except (OSError, RequestError) as error:
+        if session is not None:
+            shutil.rmtree(session)
+        if isinstance(error, RequestError):
+            raise
+        raise RequestError("invalid_source", "無法讀取來源資料夾或暫存匯入檔案。") from error
+    return {"staged_items": items, "dedup_skipped": len(files) - len(items)}
 
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")

@@ -81,7 +81,7 @@ match_extensions = ["pdf", "xlsx", "pptx", "excalidraw", "docx", "csv"]
 
 [importer]
 label = "匯入外部報告與文件套件"
-source_kinds = ["local_dir", "archive_file"]
+source_kinds = ["local_dir"]
 records_lineage = true
 
 [check]
