@@ -1,0 +1,153 @@
+use super::disk::Dir;
+use crate::{config::Settings, error::invalid};
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::{fs::File, path::Path};
+use files::*;
+use wal::{Journal, State};
+
+mod files;
+mod prepare;
+mod wal;
+#[cfg(test)] mod tests;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TxKind { Replace, Create, DeleteToTrash }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TxOperation {
+    pub op: TxKind,
+    pub target_path: String,
+    pub expected_from_sha: Option<String>,
+    pub staged_file: Option<String>,
+    #[serde(default)] pub sidecars: Vec<String>,
+    pub derived_from: Option<String>,
+}
+
+pub(super) fn lock(root: &Dir) -> Result<(File, Dir)> {
+    let guard = files::lock(root)?;
+    if let Some(tx) = optional(guard.1.child("tx", false))? && tx.end(wal::ACTIVE, false)?.exists()? {
+        wal::recover_all(root, &tx, false)?;
+    }
+    Ok(guard)
+}
+
+pub struct TxEngine<'a> {
+    root: &'a Path,
+    read_only: bool,
+}
+
+impl<'a> TxEngine<'a> {
+    pub fn new(root: &'a Path, read_only: bool) -> Self { Self { root, read_only } }
+
+    fn writable(&self) -> Result<()> {
+        if self.read_only { return Err(invalid("目前為唯讀模式，請以可寫模式開啟專案再操作。")); }
+        Ok(())
+    }
+
+    pub fn fingerprint(&self, path: &str, settings: &Settings) -> Result<String> {
+        let root = directory(self.root)?;
+        let file = target_file(&root, path, settings)?
+            .ok_or_else(|| crate::error::missing(format!("找不到「{path}」，請重新選擇檔案。")))?;
+        digest(&file, &mut vec![0; 64 * 1024])
+    }
+
+    pub fn preview(&self, stage_dir: &Path, operations: &[TxOperation], settings: &Settings) -> Result<()> {
+        let root = directory(self.root)?;
+        let stage = stage_directory(&root, stage_dir)?;
+        prepare::plan(&root, &stage, operations, settings, &mut vec![0; 64 * 1024])?;
+        Ok(())
+    }
+
+    pub fn recover(&self) -> Result<()> {
+        let root = directory(self.root)?;
+        let Some(tx) = optional(root.child(".repograph", false).and_then(|meta| meta.child("tx", false)))? else { return Ok(()) };
+        if self.read_only { return wal::recover_all(&root, &tx, true); }
+        let (_lock, _) = files::lock(&root)?;
+        wal::recover_all(&root, &tx, false)
+    }
+
+    pub fn commit(&self, stage_dir: &Path, operations: &[TxOperation], settings: &Settings) -> Result<String> {
+        self.writable()?;
+        let root = directory(self.root)?;
+        let (_lock, meta) = lock(&root)?;
+        #[cfg(test)] tests::checkpoint("locked");
+        let stage = stage_directory(&root, stage_dir)?;
+        let mut buf = vec![0; 64 * 1024];
+        let prepare::Plan { mut journal, staged } = prepare::plan(&root, &stage, operations, settings, &mut buf)?;
+        let tx = meta.child("tx", true)?;
+        super::store::gitignore(&tx)?;
+        wal::begin(&tx)?;
+        let id = uuid::Uuid::new_v4().to_string();
+        journal.check_scratch(&root, &id)?;
+        let preparing = format!(".preparing-{id}");
+        let batch = tx.create_new(&preparing)?;
+        let mut publish = || -> Result<()> {
+            prepare::backup(&root, &batch, &journal, &mut buf)?;
+            journal.verify(&root, true, &mut buf)?;
+            journal.save(&batch)?;
+            #[cfg(test)] tests::checkpoint("prepared");
+            tx.end(&preparing, false)?.rename_to(&tx.end(&id, false)?)?;
+            Ok(())
+        };
+        if let Err(e) = publish() {
+            tx.remove_batch(&preparing)?;
+            wal::finish(&tx)?;
+            return Err(e);
+        }
+        tx.0.sync_all()?;
+        #[cfg(test)] tests::checkpoint("pending");
+        let apply = || -> Result<()> {
+            for (n, (r, staged_path)) in journal.operations.iter().zip(staged).enumerate() {
+                let path = &r.target_path;
+                if staged_path.is_none() || r.from_sha == r.to_sha {
+                    if current(&root, path, &mut buf)? != r.from_sha { return Err(changed(path)); }
+                    if r.from_sha == r.to_sha { continue; }
+                }
+                let temp = wal::temp_name(&id, n);
+                if let Some(name) = staged_path {
+                    let src = staged_file(&stage, name)?;
+                    install(&root, r, &temp, &src, false, &mut buf)?;
+                } else {
+                    remove(&root, path, &temp)?;
+                }
+                #[cfg(test)] tests::checkpoint("applying");
+            }
+            Ok(())
+        };
+        if let Err(e) = apply() {
+            journal.reverse(&root, &batch, &id, &mut buf).with_context(|| format!("交易中斷（{e}），請重新開啟專案以復原。"))?;
+            wal::finish(&tx)?;
+            return Err(e);
+        }
+        journal.state = State::Applied;
+        journal.save(&batch).context("無法確認交易紀錄是否已儲存，請重新開啟專案。")?;
+        #[cfg(test)] tests::checkpoint("applied");
+        wal::finish(&tx)?;
+        Ok(id)
+    }
+
+    pub fn undo(&self, batch_id: &str) -> Result<()> {
+        self.writable()?;
+        if !wal::valid_id(batch_id) { return Err(invalid("請提供有效的交易批次編號。")); }
+        let root = directory(self.root)?;
+        let (_lock, meta) = lock(&root)?;
+        let tx = meta.child("tx", false)?;
+        let batch = tx.child(batch_id, false).context("找不到交易批次，請確認編號。")?;
+        let mut j = Journal::load(&batch)?;
+        if j.state != State::Applied { return Err(invalid("只有已套用且尚未復原的交易可以復原。")); }
+        let mut buf = vec![0; 64 * 1024];
+        j.verify(&root, false, &mut buf)?;
+        j.check_scratch(&root, batch_id)?;
+        j.verify_backups(&batch, &mut buf)?;
+        wal::begin(&tx)?;
+        j.undoing = true;
+        j.state = State::Pending;
+        j.save(&batch)?;
+        #[cfg(test)] tests::checkpoint("undoing");
+        j.reverse(&root, &batch, batch_id, &mut buf)?;
+        wal::finish(&tx)
+    }
+}

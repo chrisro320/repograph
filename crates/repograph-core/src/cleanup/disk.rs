@@ -62,7 +62,8 @@ impl Dir {
         let fd = match open() {
             Err(rustix::io::Errno::NOENT) if create => {
                 match mkdirat(&self.0, name, Mode::from_raw_mode(0o755)) {
-                    Ok(()) | Err(rustix::io::Errno::EXIST) => (),
+                    Ok(()) => self.0.sync_all()?,
+                    Err(rustix::io::Errno::EXIST) => (),
                     Err(e) => return Err(errno(e, name)),
                 }
                 open()
@@ -97,26 +98,38 @@ impl Dir {
     pub(super) fn atomic(&self, name: &str, bytes: &[u8]) -> Result<()> {
         component(name)?;
         let temp = format!(".tmp-{}", uuid::Uuid::new_v4().simple());
+        self.atomic_with(name, &temp, true, |f| {
+            f.write_all(bytes)?;
+            Ok(())
+        })
+    }
+    pub(super) fn atomic_with<T>(&self, name: &str, temp: &str, replace: bool, write: impl FnOnce(&mut File) -> Result<T>) -> Result<T> {
+        component(name)?;
+        component(temp)?;
         let mut f = File::from(
             openat(
                 &self.0,
-                &temp,
+                temp,
                 OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
                 Mode::from_raw_mode(0o600),
             )
             .map_err(io::Error::from)?,
         );
-        let mut write = || -> Result<()> {
-            f.write_all(bytes)?;
+        let publish = || -> Result<T> {
+            let result = write(&mut f)?;
             f.sync_all()?;
-            renameat(&self.0, &temp, &self.0, name).map_err(io::Error::from)?;
-            Ok(())
+            if replace {
+                renameat(&self.0, temp, &self.0, name)
+            } else {
+                renameat_with(&self.0, temp, &self.0, name, RenameFlags::NOREPLACE)
+            }.map_err(io::Error::from)?;
+            Ok(result)
         };
-        if let Err(e) = write() {
-            let _ = unlinkat(&self.0, &temp, AtFlags::empty());
-            return Err(e);
+        let result = publish();
+        if result.is_err() {
+            let _ = unlinkat(&self.0, temp, AtFlags::empty());
         }
-        Ok(())
+        result
     }
     pub(super) fn unlink(&self, name: &str) -> Result<()> {
         component(name)?;

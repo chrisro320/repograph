@@ -12,9 +12,12 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs::File,
-    io::Read,
+    io::{Read, Write},
 };
-pub(super) fn fingerprint(mut f: &File, buf: &mut [u8]) -> Result<([u8; 32], Identity, u64)> {
+pub(super) fn fingerprint(f: &File, buf: &mut [u8]) -> Result<([u8; 32], Identity, u64)> {
+    fingerprint_to(f, buf, std::io::sink())
+}
+pub(super) fn fingerprint_to(mut f: &File, buf: &mut [u8], mut out: impl Write) -> Result<([u8; 32], Identity, u64)> {
     let m = f.metadata()?;
     let id = Identity::of(&m);
     let mut hash = Sha256::new();
@@ -24,6 +27,7 @@ pub(super) fn fingerprint(mut f: &File, buf: &mut [u8]) -> Result<([u8; 32], Ide
             break;
         }
         hash.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
     }
     if Identity::of(&f.metadata()?) != id {
         return Err(DomainError::SourceChanged("確認內容指紋時檔案".into()).into());
