@@ -278,6 +278,10 @@ label = "地圖標記與警示圖示"
 note = "代表位置、方向、目標或危險預兆的圖符，不是實體道具或場景特效。"
 
 [[taxonomy.assets]]
+id = "icon/icon"
+label = "icon"
+
+[[taxonomy.assets]]
 id = "texture"
 label = "材質貼圖"
 note = "供模型或地表材質取樣的原始紋理、貼花或貼圖通道，不含成品預覽和 UI 面板底紋。"
@@ -404,6 +408,11 @@ note = "只用來比對方向的外部素材、整體風格參考、跨類審圖
 id = "cat-9ae13d92"
 label = "單體"
 note = "建築與道具之間的層級"
+
+[[taxonomy.assets]]
+id = "cat-adb7875b"
+label = "切圖殘片"
+note = "自動切圖產生的零散碎屑、水紋、光點與殘缺半圖，無法作為獨立資產，可供後續整批清理。"
 
 [[taxonomy.docs]]
 id = "design"
