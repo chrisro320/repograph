@@ -58,19 +58,27 @@ export function wallLayout({ width, density, arrange, aspect, count, ratios, wid
     unit = unitFor(lanes);
   }
   const feature = smallestSpan * Math.ceil(full / smallestSpan);
+  const step = smallView ? smallestSpan : full;
   const tops = new Array<number>(lanes).fill(0);
   for (let i = 0; i < count; i++) {
     const fitted = !smallView ? fit(i, unit, full) : widths?.[i] ? fit(i, unit, feature) : smallestSpan;
     const slot = Math.min(lanes, smallView ? fitted - fitted % smallestSpan : full);
     const drawn = Math.min(slot, fitted);
-    let at = 0, top = Infinity;
-    for (let x = 0; x + slot <= lanes; x++) {
-      let y = 0;
-      for (let n = x; n < x + slot; n++) if (tops[n] > y) y = tops[n];
-      if (y < top - .5) { top = y; at = x; }
-    }
     const cellWidth = tile(drawn, unit);
     const height = plateHeight(cellWidth, aspect, arrange, ratios[i]);
+    const tolerance = Math.max(24, Math.round(Math.min(height, cellWidth) * 0.5));
+    let minTop = Infinity;
+    for (let x = 0; x + slot <= lanes; x += step) {
+      let y = 0;
+      for (let n = x; n < x + slot; n++) if (tops[n] > y) y = tops[n];
+      if (y < minTop) minTop = y;
+    }
+    let at = 0, top = Infinity;
+    for (let x = 0; x + slot <= lanes; x += step) {
+      let y = 0;
+      for (let n = x; n < x + slot; n++) if (tops[n] > y) y = tops[n];
+      if (y <= minTop + tolerance) { top = y; at = x; break; }
+    }
     cells[i] = { x: at * (unit + galleryGap) + (tile(slot, unit) - cellWidth) / 2, y: top, width: cellWidth, height };
     for (let n = at; n < at + slot; n++) tops[n] = top + height + galleryGap;
   }

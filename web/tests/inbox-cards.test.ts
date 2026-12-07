@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AssetItem, CoverageCounts, DocSummary, SetSummary, Taxonomy } from '@contract';
 import { api as http } from '../src/api/fetch';
-import { captionHeight, columnCount, plateHeight } from '../src/features/assets/galleryLayout';
+import { captionHeight, columnCount, plateHeight, wallLayout } from '../src/features/assets/galleryLayout';
 import { assetRow, decide, docRow } from '../src/features/assets/inboxItems';
 import { pendingRoundEntry } from '../src/features/assets/inboxRound';
 import type { ReviewRound } from '../src/features/assets/inboxRound';
@@ -55,6 +55,42 @@ test('three densities use increasing cell sizes; masonry follows each original a
   assert.equal(plateHeight(202, 1.65, 'grid', 1000), plateHeight(202, 1.65, 'grid', 1500));
   assert.equal(plateHeight(202, 1.65, 'masonry', 1500), 300 + captionHeight + 2);
   assert.equal(plateHeight(202, 1.65, 'masonry', 0), plateHeight(202, 1.65, 'grid'));
+});
+
+test('masonry keeps left-to-right reading order across minor height differences while still balancing tall columns', () => {
+  const ratios = [1153, 1157, 1077, 1067, 1038, 1038, 1038, 1038, 1038, 1038, 1153, 1157, 1077, 1067];
+  const widths = [236, 230, 208, 208, 208, 208, 208, 208, 208, 208, 236, 230, 208, 208];
+  const icons = wallLayout({ width: 1520, density: 'medium', arrange: 'masonry', aspect: 1.65, count: ratios.length, ratios, widths, pixelRatio: 1 });
+  assert.equal(icons.rowCapacity, 9);
+  assert.deepEqual(icons.cells.slice(9).map(cell => Math.round(cell.x)), icons.cells.slice(0, 5).map(cell => Math.round(cell.x)));
+
+  const tallFirst = wallLayout({
+    width: 1000,
+    density: 'medium',
+    arrange: 'masonry',
+    aspect: 1.65,
+    count: 6,
+    ratios: [2200, 600, 600, 600, 600, 600],
+    widths: [1000, 1000, 1000, 1000, 1000, 1000],
+    pixelRatio: 1,
+  });
+  assert.equal(tallFirst.cells[3].x, tallFirst.cells[1].x);
+  assert.equal(tallFirst.cells[4].x, tallFirst.cells[2].x);
+  assert.equal(tallFirst.cells[5].x, tallFirst.cells[1].x);
+
+  const mixed = wallLayout({
+    width: 1520,
+    density: 'medium',
+    arrange: 'masonry',
+    aspect: 1.65,
+    count: 10,
+    ratios: [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 600, 1000],
+    widths: [208, 208, 208, 208, 208, 208, 208, 208, 1376, 208],
+    pixelRatio: 1,
+  });
+  const tracks = mixed.cells.slice(0, 8).map(cell => cell.x).concat(mixed.cells[9].x);
+  for (const cell of mixed.cells) assert.ok(tracks.some(track => Math.abs(cell.x - track) < 0.01));
+  assert.equal(mixed.cells[9].y, 0);
 });
 
 test('a review round skips finished entries and returns to an earlier unfinished entry at the end', () => {
