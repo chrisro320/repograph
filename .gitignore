@@ -3,3 +3,5 @@
 /web/dist/
 /web/mock/media/
 /.oil-ui/
+/.tasks/*
+!/.tasks/lessons.md
