@@ -1,9 +1,9 @@
 import type { PluginDetail, PluginPermission, PluginPoint } from '@contract';
 
 const features: Record<PluginPoint, string> = {
-  judge: '判讀模型', previewer: '檔案預覽', importer: '匯入資料', panel: '檔案頁或審閱台面板', file_action: '操作所選檔案',
+  judge: '判讀模型', extractor: '內容擷取', previewer: '檔案預覽', panel: '檔案頁或審閱台面板', check: '專案健檢', file_action: '操作所選檔案', importer: '匯入資料', workbench: '工作臺',
 };
-export const permissionLabels: Record<PluginPermission['kind'], string> = { read: '讀取內容', network: '連線對象', cost: '可能費用' };
+export const permissionLabels: Record<PluginPermission['kind'], string> = { read: '讀取內容', network: '連線對象', cost: '可能費用', exec: '執行本機程式', gpu: '使用顯示卡', stage_write: '寫入暫存區' };
 export const isJudge = (p: PluginDetail) => p.extensions.some(e => e.point === 'judge');
 export const featureNames = (p: PluginDetail) => p.extensions.map(e => features[e.point] + (e.point === 'judge' ? '' : '（尚未開放）')).join('、');
 export function settingsView(params: URLSearchParams) {

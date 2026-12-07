@@ -85,6 +85,7 @@ export interface PackInfo {
   name: string;
   label: string;
   description: string;
+  recommended_plugins: string[];
 }
 
 export interface ReviewField {
@@ -395,7 +396,7 @@ export interface JudgeJob {
   error: string | null;
 }
 
-export type PluginPoint = "judge" | "previewer" | "importer" | "panel" | "file_action";
+export type PluginPoint = "judge" | "extractor" | "previewer" | "panel" | "check" | "file_action" | "importer" | "workbench";
 
 export interface PluginExtension {
   point: PluginPoint;
@@ -403,7 +404,7 @@ export interface PluginExtension {
 }
 
 export interface PluginPermission {
-  kind: "read" | "network" | "cost";
+  kind: "read" | "network" | "cost" | "exec" | "gpu" | "stage_write";
   target: string;
   purpose: string;
 }

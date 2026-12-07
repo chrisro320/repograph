@@ -41,8 +41,13 @@ impl FileKind {
             "wav" | "mp3" | "ogg" | "flac" | "m4a" => Self::Audio,
             "md" | "markdown" => Self::Doc,
             "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "rs" | "py" | "cs" | "html"
-            | "css" | "scss" | "sh" => Self::Code,
-            "json" | "toml" | "yaml" | "yml" | "csv" | "cfg" | "txt" | "po" => Self::Data,
+            | "css" | "scss" | "sass" | "less" | "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat"
+            | "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "m" | "mm" | "swift"
+            | "java" | "kt" | "kts" | "scala" | "groovy" | "go" | "rb" | "php" | "lua" | "dart"
+            | "zig" | "ex" | "exs" | "erl" | "hs" | "ml" | "clj" | "jl" | "r" | "pl" | "sql"
+            | "vue" | "svelte" | "astro" => Self::Code,
+            "json" | "jsonl" | "ndjson" | "toml" | "yaml" | "yml" | "csv" | "tsv" | "xml"
+            | "ini" | "cfg" | "txt" | "po" => Self::Data,
             _ => Self::Other,
         }
     }

@@ -90,9 +90,17 @@ Media = image, model, video, audio.
 3. Merge id-keyed entries (zones, nodes within each taxonomy scope, tags, unit types, reference patterns, review fields) by id: a later layer replaces the **whole entry**. Order: entries the project file declares come first, in the project's order (a project entry that replaces a pack entry takes the project's slot); entries only packs declare follow, in pack order. So a project's own zones always lead the list and pack defaults never jump ahead of them. Duplicate ids within one declaration layer/scope are errors, not overrides.
 4. Resolve pack name `N` in `<config directory>/packs/N.toml`, then `<repo>/.repograph/packs/N.toml`, then embedded `packs/N.toml`; first found wins. An unknown pack fails startup with its name. Names and ids are lowercase ASCII slugs (category paths below).
 
-A pack accepts the project schema **except** `[project]` and `use`. Its `[pack]` table has `name`, `label`, `description`, `detect` (list of file markers). Markers are alternatives: a basename matches anywhere, a marker containing `/` is a repo-relative path. Only `init` uses them; it prints suggestions as comments, including the **commented** `# use = [...]` line. Opening a repo or generating a config never activates a detected pack. `Meta.packs` lists only enabled packs (`name`, `label`, `description`).
+A pack accepts the project schema **except** `[project]` and `use`. Its `[pack]` table has `name`, `label`, `description`, `detect` (list of file markers), and optionally `pack_version` (1 or 2, default 1), `extends` (parent pack names, loaded first; cycles are errors) and `recommended_plugins` (plugin ids). Markers are alternatives: a basename matches anywhere, a marker containing `/` is a repo-relative path, and `*`/`?` glob a basename (e.g. `*.ipynb`). Only `init` uses them; it prints suggestions as comments, including the **commented** `# use = [...]` line. Opening a repo or generating a config never activates a detected pack, and `recommended_plugins` never installs or enables anything. `Meta.packs` lists only enabled packs (`name`, `label`, `description`, `recommended_plugins`).
 
-**Built-in pack examples (opt-in only):** [Godot references and sidecars](../packs/godot.toml), [web public directories](../packs/web-public.toml), [Steam disclosure field](../packs/steam-ai.toml), [OMP work units](../packs/omp-tasks.toml). The same mechanisms are available in a project file without a pack.
+`pack@2` adds, all as data:
+- `[kinds]`: lowercase extension (no dot) → `FileKind`; packs apply in `use` order, the project file last. Without an override, the extension decides; only files whose extension gives no answer are sniffed from an 8 KiB header (magic bytes). An explicit `other` is never overridden by sniffing.
+- `[[families]]`: `id`, `label`, `pattern` (regex; the first capture group is the family key). Files sharing a key form a logical family of at least two members; P0 exposes them to the trunk only and does not change asset sets.
+- `[[references.resolvers]]`, each tied to a reference pattern via `pattern`: `json_aliases` (`file`, JSON `pointer`, optional `base_pointer`, `suffixes`), `manifest_name` (`file`, `pointer` naming a package), `sidecar_key` (`sidecar`, `key`) and `file_stem` (`extension`). `[[references.patterns]].try` lists candidate targets containing `{path}`; a leading `/` is repo-relative, otherwise relative to the source file.
+- `cleanup.sidecars` templates may use `{stem}` (path without its last extension) as well as `{path}`.
+
+Private keys: a file whose header is a PEM private key, or a PEM container with a private-key section anywhere within 2 MiB (larger PEM containers count as keys), stays listed but its content is never read into excerpts, references, documents, previews, work orders, `/api/git/blob` or `/api/git/diff`.
+
+**Built-in packs (opt-in only):** [Godot references and sidecars](../packs/godot.toml), [web public directories](../packs/web-public.toml), [Steam disclosure field](../packs/steam-ai.toml), [OMP work units](../packs/omp-tasks.toml), plus 12 `pack@2` packs for other repository types (`ai-ml-research`, `backend-api-iac`, `creative-3d-media`, `dbt-sql`, `docs-knowledge`, `embedded-kicad`, `frontend-design-system`, `gitops-k8s`, `mobile-crossplatform`, `oss-sdk-compliance`, `polyglot-monorepo`, `unity`). The same mechanisms are available in a project file without a pack.
 
 ```toml
 use = []
@@ -177,15 +185,18 @@ category = "building/tower"
 
 ### 本機外掛與判讀（第一版）
 
-外掛是人從設定選取的資料夾。`plugin.toml` 的欄位與型別見 `PluginManifest`；`id` 是 1–64 個 ASCII 英數、`-` 或 `_`。`description` 與權限 `purpose` 用一般人看得懂的繁體中文。`version` 是作者的版本字串；主程式 `api_version` 和每個入口的 `version` 分別核對。`source_url` 是不含帳密的 HTTP(S) 網址；`program` 是包內可執行檔的相對路徑，不是命令。`permissions` 必填，沒有權限填 `[]`：`read` 說明讀取的資料，`network` 每項列一個網域，`cost` 列可能費用，各附用途。
+外掛是人從設定選取的資料夾。`plugin.toml` 的欄位與型別見 `PluginManifest`；`id` 是 1–64 個 ASCII 英數、`-` 或 `_`。`description` 與權限 `purpose` 用一般人看得懂的繁體中文。`version` 是作者的版本字串；主程式 `api_version` 和每個入口的 `version` 分別核對。`source_url` 是不含帳密的 HTTP(S) 網址；`program` 是包內可執行檔的相對路徑，不是命令（腳本以 `#!/usr/bin/env <直譯器>` 開頭，直譯器另以 `exec` 宣告）。`permissions` 必填，沒有權限填 `[]`：`read` 說明讀取的資料（`project_readonly` 表示唯讀掛載整個專案），`network` 每項列一個網域，`cost` 列可能費用，`exec` 列要用的本機程式名稱，`gpu` 說明顯示卡用途，`stage_write`（`staged_patches`）表示只寫入暫存區，各附用途。各入口另有自己的選填區塊（如 `[extractor]`、`[check]`），以及 `required_capabilities`／`optional_capabilities`：主程式不支援某個必要能力就拒絕執行並說出名稱，不認得的選填能力略過。
 
-| 入口 | 版本 | 現況 |
-|---|---|---|
-| `judge` | 1 | 判讀模型、模型設定、連線測試與重新歸位 |
-| `previewer` | 1 | 保留：檔案預覽 |
-| `importer` | 1 | 保留：匯入資料 |
-| `panel` | 1 | 保留：檔案頁或審閱台面板 |
-| `file_action` | 1 | 保留：對已選取檔案的操作 |
+| 入口 | 版本 | 生命週期 | 現況 |
+|---|---|---|---|
+| `judge` | 1 | 單次 | 判讀模型、模型設定、連線測試與重新歸位 |
+| `extractor` | 1 | 批次串流 | 命令列 `repograph extract`；介面尚未開放 |
+| `check` | 1 | 批次串流 | 命令列 `repograph check`；介面尚未開放 |
+| `file_action` | 1 | 單次 | 命令列 `repograph action`，經交易引擎寫入；介面尚未開放 |
+| `previewer` | 1 | 單次 | 監管器可執行；介面尚未開放 |
+| `panel` | 1 | 單次 | 監管器可執行；介面尚未開放 |
+| `importer` | 1 | 批次串流 | 監管器可執行（需 `stage_write`）；介面尚未開放 |
+| `workbench` | 1 | 常駐工作階段 | 只解析格式，執行時回「尚未支援」 |
 
 只複製可讀的普通檔案；不追蹤連結，不執行安裝腳本。每份包最多 128 MiB、4,096 個項目、64 層，清單最多 64 KiB。`$XDG_DATA_HOME/repograph/plugins`（預設 `~/.local/share/repograph/plugins`）存 `packages/<版本代號>/`、`settings/<id>/` 及 `registry.json`。主程式鎖定後一次替換登記檔，現版與上一版分開；換作者、來源、用途或增加功能與權限，須各專案重新授權。移除只刪已安裝的副本與授權，不碰來源資料夾或使用者設定。所有作者皆未驗證。`[project].recommended_plugins = ["…"]` 只作推薦，不能用它安裝或開啟程式；啟用名單依實際專案根路徑存在本機，不隨專案複製。
 
@@ -196,6 +207,12 @@ category = "building/tower"
 判讀名單 `GET /api/tools` 只含本專案啟用的判讀外掛。`GET /api/tools/{id}`、`GET …/models`、`GET|PUT …/config`、`POST …/test` 分別呼叫 `describe`、`models`、`config get|set`、`test --image FILE`。沿用 `JudgeTool*` 型別、模型主備順序與 `expected_order`（存檔與復原都檢查）；測試只傳內建圖。程式每次呼叫只收一份 JSON，最多回 1 MiB，預設時限 15 秒，可設 `timeout_ms = 100…120000`。超時、退出失敗、回答不完整會中止該次子程序（`504` 或 `502`）；`last_result` 保留本服務最近一次的結果、時間、原因與處理方式，不傳回原始診斷或金鑰。
 
 Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝的程式只能取得自己的唯讀套件、執行環境、專屬設定，以及該次功能提供的資料；僅 `config set` 可寫專屬設定。重新歸位還須有讀取用途。程式沒有主機網路；有連線用途時，透過 `HTTPS_PROXY`，只准以 `CONNECT` 連到所列網域的公開位址、443 埠，不准連本機或內網。`describe`、`config get` 不開放連線。費用說明不是扣款上限。本機舊登記則沿用原本信任的個人環境與網路（包括本機模型）；主機檔案唯讀，只有儲存設定時開放本機判讀設定目錄，登記檔仍唯讀。
+
+**執行期（P0）。** 已安裝的外掛資料夾由監管器啟動：先送 `handshake`（`protocol_version: 1`、必要與選填能力），再依入口送 NDJSON 請求（`extract_batch`、`run_checks`、`plan_action`、`render_preview`、`inspect_target`、`stage_import`），每個請求帶 `source: {"kind":"worktree_file"}`；之後加入 Git 歷史版本來源時只新增 `kind`，線上格式不變。沙箱一律是 bubblewrap：專案唯讀掛在 `/repo`（需 `project_readonly`），每次執行一個專案外的暫存區（需 `stage_write`），外掛包唯讀，系統只提供 `/usr/bin/env`、`sh` 和已宣告且在專案外解析的 `exec` 程式；`exec` 在 PATH 上解析時略過相對路徑與專案內目錄，使用者可在本機為每個外掛、每個程式設定覆寫路徑，設了卻失效時報錯不退回 PATH。P0 支援單檔或依賴系統函式庫的程式，啟動失敗時說明修復方式，絕不在沙箱外執行。每次執行是獨立的行程群組，逾時（`timeout_ms`）、取消或主程式結束都會結束整個群組。同一外掛連續 3 次崩潰或回應異常就暫停 60 秒，成功一次歸零；狀態存在外掛庫 `runtime/<id>/breaker.json`，命令列與伺服器共用。
+
+**交易引擎。** `file_action`／`importer` 的外掛只寫暫存區並回傳 `operations`（`replace`／`create`／`delete_to_trash`，`replace` 與 `delete_to_trash` 必須附 `expected_from_sha`）；主程式把暫存路徑轉成暫存區內的相對路徑，拒絕 `..`、跑出暫存區與符號連結，再交給 `TxEngine`：取得 `.repograph/tx.lock`、逐檔核對前像、先備份原檔與配對附屬檔、寫入 `.repograph/tx/<批次>/journal.json`（`pending`），再以原子改名逐檔替換，完成後改為 `applied`。伺服器啟動與每次取得交易鎖時，會把中斷的 `pending` 批次逆序還原。復原（`repograph tx undo <批次>`）只在每個目標仍是當時寫入的內容時才進行，否則整批拒絕、保留較新的版本。唯讀模式只允許乾跑。清理籃與回收區共用同一把交易鎖，格式與行為不變。
+
+命令列 `repograph extract|check <外掛> [路徑…]`、`repograph action <外掛> <路徑…> [--dry-run]`、`repograph tx undo <批次>` 都接受 `--repo`、`--config`、`--catalog`、`--read-only`、`--json`；結束碼：0 成功、2 參數或格式錯誤、3 唯讀或未授權、4 前像或復原衝突、5 外掛崩潰／逾時／回應異常、6 `check` 有達到 `--severity`（預設 `error`）的診斷。
 
 ### 重新歸位
 

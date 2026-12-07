@@ -612,3 +612,17 @@ fn config_roots_use_longest_prefix_then_highest_priority_layer() {
         assert_eq!(paths, [Some(expected), Some("specific/item.png")]);
     }
 }
+
+#[test]
+fn common_languages_and_line_data_are_recognised_without_packs() {
+    use repograph_core::api::FileKind;
+    for path in ["ios/App.swift", "native/aec.c", "native/aec.H", "src/Main.java", "cmd/main.go", "ui/Card.vue", "db/schema.sql"] {
+        assert_eq!(FileKind::of(path), FileKind::Code, "{path}");
+    }
+    for path in ["logs/events.jsonl", "data/table.tsv", "Info.xml", "setup.ini"] {
+        assert_eq!(FileKind::of(path), FileKind::Data, "{path}");
+    }
+    for path in ["scripts/player.gd", "lib/libcore.so", "run.marker"] {
+        assert_eq!(FileKind::of(path), FileKind::Other, "{path}");
+    }
+}

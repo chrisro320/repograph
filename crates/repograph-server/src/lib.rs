@@ -26,6 +26,7 @@ pub fn router(
     read_only: bool,
     judge: Option<&str>,
 ) -> Result<Router> {
+    repograph_core::cleanup::TxEngine::new(&root, read_only).recover()?;
     let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
     let app = App::new(root, config, catalog, port, read_only, &settings, judge)?;
     app.start_scan(Some(settings));

@@ -107,7 +107,7 @@ pub(super) fn walk(
             let mut private_key = false;
             let mut verify_pem = false;
             let unknown = declared.is_none() && kind == FileKind::Other;
-            if (unknown && meta.len() >= 3 || meta.len() >= b"-----BEGIN PRIVATE KEY-----".len() as u64)
+            if (unknown && meta.len() >= 3 || !kind.media() && meta.len() >= b"-----BEGIN PRIVATE KEY-----".len() as u64)
                 && let Ok(fd) = header::scan(&physical)
                 && let Ok(bytes) = header::read(&fd, &mut header_buffer, meta.len())
             {

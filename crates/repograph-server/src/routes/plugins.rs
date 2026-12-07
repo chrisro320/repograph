@@ -21,7 +21,7 @@ pub async fn list(State(app): State<App>) -> Response {
         let recommended = &i.repo.settings.config.project.recommended_plugins;
         let (installed, warning) = app.0.plugins.registry.list(recommended)?;
         let recommended_missing: Vec<_> = recommended.iter().filter(|id| !installed.iter().any(|p| p.id == **id)).collect();
-        let packs: Vec<_> = builtin_packs().iter().map(|p| json!({"name": p.name, "label": p.label, "description": p.description, "enabled": i.repo.settings.packs.iter().any(|a| a.builtin && a.name == p.name)})).collect();
+        let packs: Vec<_> = builtin_packs().iter().map(|p| json!({"name": p.name, "label": p.label, "description": p.description, "recommended_plugins": p.recommended_plugins, "enabled": i.repo.settings.packs.iter().any(|a| a.builtin && a.name == p.name)})).collect();
         let installed: Vec<_> = installed.into_iter().map(|p| detail(app, p)).collect();
         Ok(ok(&json!({"installed": installed, "recommended_missing": recommended_missing, "packs": packs, "read_only": app.0.read_only, "warning": warning})))
     }).await

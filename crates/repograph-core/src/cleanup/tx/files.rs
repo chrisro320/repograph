@@ -2,7 +2,9 @@ use super::super::{disk::{self, Dir}, plan::{fingerprint, fingerprint_to}};
 use crate::error::{conflict, invalid};
 use anyhow::{Context, Result};
 use rustix::fs::{Mode, OFlags, openat};
-use std::{fs::{File, Permissions}, io, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Component, Path}};
+use std::{fs::{File, Permissions, TryLockError}, io, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Component, Path}, thread, time::{Duration, Instant}};
+
+const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 pub(super) fn safe_path(path: &str) -> Result<()> {
     if path.chars().any(char::is_control) || disk::original(path).is_err() {
@@ -44,10 +46,15 @@ pub(in crate::cleanup) fn lock(root: &Dir) -> Result<(File, Dir)> {
     if !stat.is_file() || stat.nlink() != 1 {
         return Err(invalid("交易鎖不是獨立的一般檔案，請檢查專案的交易目錄。"));
     }
-    file.try_lock().map_err(|e| match e {
-        std::fs::TryLockError::WouldBlock => conflict("另一個交易正在寫入，請稍後再試。"),
-        std::fs::TryLockError::Error(e) => anyhow::Error::from(e).context("無法取得交易鎖。"),
-    })?;
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            Err(TryLockError::WouldBlock) => return Err(conflict("另一個交易正在寫入，請稍後再試。")),
+            Err(TryLockError::Error(e)) => return Err(anyhow::Error::from(e).context("無法取得交易鎖。")),
+        }
+    }
     Ok((file, meta))
 }
 
