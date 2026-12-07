@@ -5,6 +5,7 @@ mod plugins;
 mod routes;
 mod security;
 pub use plugins::network::run_bridge;
+pub use plugins::runtime;
 mod state;
 use anyhow::Result;
 use axum::{

@@ -1,0 +1,138 @@
+mod action;
+mod breaker;
+mod sandbox;
+
+pub use action::{ActionResult, undo, valid_path};
+pub use tokio_util::sync::CancellationToken;
+use crate::{error::{Fault, classify}, plugins::{Process, malformed, stopped, storage, timed_out}};
+use anyhow::Result;
+use axum::http::StatusCode;
+use breaker::Event;
+use repograph_core::{error::DomainError, plugins::{CapabilitySet, Lifecycle, Manifest, PermissionKind, Point, PointProgram, Registry}, thumbs::cache::ensure_outside};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{path::{Path, PathBuf}, time::Duration};
+use tempfile::TempDir;
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FileSource { WorktreeFile }
+
+pub fn capabilities() -> CapabilitySet { ["worktree_file", "stage_write"].map(String::from).into() }
+pub fn invalid_reply() -> anyhow::Error { malformed().into() }
+
+fn denied(message: &str) -> Fault { Fault(StatusCode::FORBIDDEN, "not_authorized", message.into()) }
+fn invalid(message: &str) -> Fault { Fault(StatusCode::BAD_REQUEST, "bad_request", message.into()) }
+fn grant_error(e: anyhow::Error) -> Fault {
+    if matches!(e.downcast_ref::<DomainError>(), Some(DomainError::WriteConflict(_) | DomainError::Conflict(_))) { denied(&e.to_string()) } else { classify(e) }
+}
+pub fn exit_code(e: &anyhow::Error) -> u8 {
+    match e.downcast_ref::<Fault>().map(|f| f.0) {
+        Some(StatusCode::FORBIDDEN) => 3,
+        Some(StatusCode::CONFLICT) => 4,
+        Some(s) if s.is_server_error() => 5,
+        _ if matches!(e.downcast_ref::<DomainError>(), Some(DomainError::Conflict(_) | DomainError::WriteConflict(_) | DomainError::SourceChanged(_))) => 4,
+        _ => 2,
+    }
+}
+
+pub struct Prepared { root: PathBuf, registry: Registry, resolved: PointProgram, state: PathBuf }
+
+pub struct Output<T> { pub results: Vec<T>, pub ignored_optional_capabilities: CapabilitySet, pub stage: TempDir }
+
+#[derive(Serialize)]
+struct Request<'a> { id: u64, method: &'a str, params: Value }
+#[derive(Deserialize)]
+struct Envelope { id: u64, ok: bool, result: Option<Value>, error: Option<WorkerError> }
+#[derive(Deserialize)]
+struct WorkerError { code: String }
+#[derive(Deserialize)]
+struct Hello { protocol_version: u16, capabilities: CapabilitySet, #[serde(default)] ignored_optional_capabilities: CapabilitySet }
+
+async fn exchange(p: &mut Process, id: u64, method: &str, params: Value, limit: u64) -> Result<Value> {
+    let reply = p.line(&Request { id, method, params }, limit, id == 1, |r: &Envelope| id == 1 || r.id >= id).await?;
+    if reply.id != id { return Err(malformed().into()); }
+    match (reply.ok, reply.result, reply.error) {
+        (true, Some(result), None) if result.is_object() => Ok(result),
+        (false, None, Some(e)) if id == 1 && e.code == "unsupported_capability" => Err(invalid("外掛不支援握手所需的能力，請更新外掛或改用相容版本。").into()),
+        _ => Err(malformed().into()),
+    }
+}
+
+impl Prepared {
+    pub fn resolve(root: &Path, id: &str, point: Point, host: &CapabilitySet) -> Result<Self> {
+        point.lifecycle().ensure_runnable()?;
+        let root = root.canonicalize()?;
+        let registry = Registry::for_project(&root)?;
+        let resolved = registry.resolve_point(id, point, host).map_err(grant_error)?;
+        let package = resolved.program.package.as_ref().ok_or_else(|| invalid("本機登記的判讀工具請使用既有的判讀命令。"))?;
+        let store = package.parent().and_then(Path::parent).ok_or_else(storage)?;
+        let state = store.join("runtime").join(id);
+        ensure_outside(&root, &state).map_err(|_| storage())?;
+        Ok(Self { root, registry, resolved, state })
+    }
+    pub fn manifest(&self) -> &Manifest { self.resolved.manifest.as_deref().expect("installed package") }
+    pub fn point(&self) -> Point { self.resolved.point }
+    pub fn reset_breaker(&self) -> Result<()> { Ok(breaker::update(&self.state, Event::Reset)?) }
+    fn permits(&self, kind: PermissionKind, target: &str) -> bool { self.manifest().permissions.iter().any(|p| p.kind == kind && p.target == target) }
+    fn stage_write(&self) -> bool { self.permits(PermissionKind::StageWrite, "staged_patches") }
+    pub fn require_project_read(&self) -> Result<()> {
+        if !self.permits(PermissionKind::Read, "project_readonly") { return Err(denied("外掛未宣告讀取專案的權限，請選擇已授權的外掛。").into()); }
+        Ok(())
+    }
+    fn grant(&self) -> Result<()> {
+        if !self.registry.permits(&self.resolved.program)? { return Err(denied(&stopped().2).into()); }
+        Ok(())
+    }
+    pub async fn run<T>(&self, method: &str, requests: Vec<Value>, cancel: CancellationToken, decode: impl Fn(Value, &Path) -> Result<T>) -> Result<Output<T>> {
+        let point = self.point();
+        let lifecycle = point.lifecycle();
+        lifecycle.ensure_runnable()?;
+        let methods: &[&str] = match point {
+            Point::Judge => &["describe", "rehome"], Point::Extractor => &["extract_batch"], Point::Previewer => &["render_preview"], Point::Panel => &["inspect_target"], Point::Check => &["run_checks"], Point::FileAction => &["plan_action"], Point::Importer => &["stage_import"], Point::Workbench => unreachable!(),
+        };
+        if !methods.contains(&method) || requests.is_empty() || (lifecycle == Lifecycle::OneShot && requests.len() != 1) { return Err(invalid("請使用擴充點支援的方法與批次數。").into()); }
+        if matches!(point, Point::FileAction | Point::Importer) && !self.stage_write() { return Err(denied("外掛未宣告暫存寫入權限，請重新檢查外掛授權。").into()); }
+        self.grant()?;
+        breaker::update(&self.state, Event::Admit)?;
+        let stage = tempfile::Builder::new().prefix("stage-").tempdir_in(&self.state).map_err(|_| storage())?;
+        let limit = match point { Point::Judge | Point::Panel => 1, Point::Previewer | Point::FileAction => 2, _ => 4 } * 1024 * 1024;
+        let work = async {
+            let mut child = sandbox::start(self, stage.path(), cancel.clone())?;
+            let m = self.manifest();
+            let hello = exchange(&mut child, 1, "handshake", json!({"protocol_version":1,"required_capabilities":m.required_capabilities,"optional_capabilities":m.optional_capabilities}), limit).await?;
+            let hello: Hello = serde_json::from_value(hello).map_err(|_| malformed())?;
+            if hello.protocol_version != 1 || !hello.ignored_optional_capabilities.is_subset(&m.optional_capabilities) || !hello.ignored_optional_capabilities.is_disjoint(&m.required_capabilities) { return Err(malformed().into()); }
+            if let Some(missing) = m.required_capabilities.difference(&hello.capabilities).next() { return Err(invalid(&format!("外掛未提供必要能力 {missing:?}，請更新外掛或改用相容版本。")).into()); }
+            let mut ignored = self.resolved.capabilities.ignored_optional.clone();
+            ignored.extend(m.optional_capabilities.difference(&hello.capabilities).cloned());
+            ignored.extend(hello.ignored_optional_capabilities);
+            let mut results = Vec::with_capacity(requests.len());
+            for (index, mut params) in requests.into_iter().enumerate() {
+                let obj = params.as_object_mut().ok_or_else(|| invalid("外掛參數必須是物件。"))?;
+                obj.insert("source".into(), json!(FileSource::WorktreeFile));
+                obj.remove("stage_dir");
+                if self.stage_write() { obj.insert("stage_dir".into(), json!(stage.path())); }
+                results.push(exchange(&mut child, index as u64 + 2, method, params, limit).await?);
+            }
+            child.finish().await?;
+            self.grant()?;
+            let results = results.into_iter().map(|value| decode(value, stage.path())).collect::<Result<_>>()?;
+            Ok((results, ignored))
+        };
+        let watch = async { loop { tokio::time::sleep(Duration::from_millis(250)).await; self.grant()?; } };
+        let result: Result<_> = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(denied("工作已取消。").into()),
+            r = watch => r,
+            r = tokio::time::timeout(Duration::from_millis(self.resolved.program.timeout_ms), work) => r.unwrap_or_else(|_| Err(timed_out().into())),
+        };
+        match &result {
+            Ok(_) => breaker::update(&self.state, Event::Success)?,
+            Err(e) if exit_code(e) == 5 => breaker::update(&self.state, Event::Failure)?,
+            _ => (),
+        }
+        let (results, ignored_optional_capabilities) = result?;
+        Ok(Output { results, ignored_optional_capabilities, stage })
+    }
+}

@@ -868,7 +868,7 @@ def check_zero_comments(repo_root: Path) -> tuple[bool, list[str]]:
             s = raw.strip()
             if not s:
                 continue
-            if idx == 1 and lang == "sh" and s.startswith("#!"):
+            if idx == 1 and lang in ("sh", "py", "js", "mjs") and s.startswith("#!"):
                 continue
             if lang in ("py", "sh", "toml", "yaml", "yml"):
                 if s.startswith("#"):
