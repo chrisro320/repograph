@@ -1,3 +1,4 @@
+mod declarative;
 mod extract;
 pub mod index;
 #[cfg(test)]

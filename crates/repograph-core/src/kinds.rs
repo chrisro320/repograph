@@ -6,6 +6,23 @@ pub fn extension(path: &str) -> &str {
         .unwrap_or("")
 }
 
+pub(crate) fn markdown(path: &str) -> bool {
+    let ext = extension(path);
+    ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
+}
+
+impl crate::config::Config {
+    pub fn kind_override(&self, path: &str) -> Option<FileKind> {
+        if self.kinds.is_empty() { return None; }
+        let ext = extension(path);
+        if ext.bytes().any(|c| c.is_ascii_uppercase()) {
+            self.kinds.get(&ext.to_ascii_lowercase())
+        } else {
+            self.kinds.get(ext)
+        }.copied()
+    }
+}
+
 impl FileKind {
     pub fn of(path: &str) -> Self {
         let ext = extension(path);

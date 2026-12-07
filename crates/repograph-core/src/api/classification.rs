@@ -19,6 +19,8 @@ pub struct PackInfo {
     pub name: String,
     pub label: String,
     pub description: String,
+    #[serde(default)]
+    pub recommended_plugins: Vec<String>,
     #[serde(skip)]
     pub builtin: bool,
 }

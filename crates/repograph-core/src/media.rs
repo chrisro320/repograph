@@ -31,7 +31,7 @@ impl Format {
         };
         Ok(Self::detect(&buf[..n]))
     }
-    fn detect(b: &[u8]) -> Option<Self> {
+    pub(crate) fn detect(b: &[u8]) -> Option<Self> {
         use Format::*;
         if b.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Some(Png);

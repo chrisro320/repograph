@@ -35,6 +35,7 @@ pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
         None,
     )?;
     list("classification.glob", table.get("classification"), Some("glob"))?;
+    list("scan.noise_dirs", table.get("scan").and_then(|v| v.get("noise_dirs")), None)?;
     list(
         "taxonomy.rules.glob",
         table.get("taxonomy").and_then(|v| v.get("rules")),
@@ -129,6 +130,8 @@ pub struct Pattern {
     pub label: String,
     pub regex: NamingRule,
     pub extensions: Option<Vec<String>>,
+    #[serde(rename = "try", default)]
+    pub probes: Vec<String>,
 }
 impl Pattern {
     pub fn scans(&self, ext: &str, builtin: bool) -> bool {
@@ -137,6 +140,29 @@ impl Pattern {
             .map_or(builtin, |xs| xs.iter().any(|s| s.eq_ignore_ascii_case(ext)))
     }
 }
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Family {
+    pub id: String,
+    pub label: String,
+    pub pattern: NamingRule,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Resolver {
+    SidecarKey { pattern: String, sidecar: String, key: String },
+    JsonAliases {
+        file: String,
+        pointer: String,
+        #[serde(default)]
+        base_pointer: Option<String>,
+        #[serde(default)]
+        suffixes: Vec<String>,
+    },
+    ManifestName { pattern: String, file: String, pointer: String },
+    FileStem { pattern: String, extension: String },
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Base {
     pub nearest_ancestor_with: String,
@@ -159,6 +185,7 @@ pub struct ReferenceRules {
     pub extensions: Vec<String>,
     pub roots: Vec<RefRoot>,
     pub patterns: Vec<Pattern>,
+    pub resolvers: Vec<Resolver>,
 }
 impl Default for ReferenceRules {
     fn default() -> Self {
@@ -168,6 +195,7 @@ impl Default for ReferenceRules {
             ]),
             roots: Vec::new(),
             patterns: Vec::new(),
+            resolvers: Vec::new(),
         }
     }
 }

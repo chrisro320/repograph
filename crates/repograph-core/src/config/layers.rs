@@ -11,6 +11,7 @@ fn keyed(path: &str) -> bool {
             | "taxonomy.docs"
             | "taxonomy.tags"
             | "units"
+            | "families"
             | "references.patterns"
             | "review.fields"
     )
@@ -22,7 +23,7 @@ fn entries_by_id(layer: &Value) -> impl Iterator<Item = (&str, &Value)> {
         .flatten()
         .map(|item| (item["id"].as_str().expect("validated id"), item))
 }
-fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<&Value>) -> Value {
+fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<&Value>, pack_two: bool) -> Value {
     let inherited = || default.into_iter().chain(packs.iter().copied());
     let last = project
         .or_else(|| packs.last().copied())
@@ -57,6 +58,7 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
                                 default.and_then(|v| v.get(key)),
                                 &packs.iter().filter_map(|v| v.get(key)).collect::<Vec<_>>(),
                                 project.and_then(|v| v.get(key)),
+                                pack_two,
                             )
                         };
                         (key.clone(), value)
@@ -74,6 +76,17 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
                 }
             }
             Value::Array(entries.into_values().cloned().collect())
+        }
+        Value::Array(_) if pack_two && matches!(path, "references.roots" | "references.resolvers") => {
+            let mut entries = Vec::new();
+            for value in project.into_iter().chain(packs.iter().rev().copied()).chain(default)
+                .filter_map(Value::as_array).flatten()
+            {
+                if !entries.contains(value) {
+                    entries.push(value.clone());
+                }
+            }
+            Value::Array(entries)
         }
         Value::Array(_) => {
             let mut dst = Vec::new();
@@ -113,6 +126,8 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
             "project"
                 | "scan"
                 | "zones"
+                | "kinds"
+                | "families"
                 | "references"
                 | "cleanup"
                 | "review"
@@ -124,6 +139,46 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
     });
     Ok(Value::Table(table))
 }
+struct PackLayer {
+    data: Value,
+    info: PackInfo,
+    version: u32,
+    path: std::path::PathBuf,
+}
+type PackLayers = IndexMap<String, PackLayer>;
+
+fn include_pack(files: &Files, name: &str, chain: &mut IndexSet<String>, layers: &mut PackLayers) -> Result<()> {
+    if layers.contains_key(name) { return Ok(()); }
+    ensure!(chain.len() < 32 && chain.insert(name.to_owned()),
+        "資料包「{name}」的 extends 循環或超過 32 層，請檢查繼承清單。");
+    let (path, text) = packs::open(files, name)?;
+    let parse = || -> Result<_> {
+        let mut table = text.parse::<Table>()?;
+        ensure!(!table.contains_key("project") && !table.contains_key("use"),
+            "資料包不能設定 project 或 use；請將專案設定移至 repograph.toml。");
+        let value = table.remove("pack").context("請加入 [pack] 資料包說明。")?;
+        if let Some(meta) = value.as_table() {
+            for key in meta.keys().filter(|k| !matches!(k.as_str(),
+                "name" | "label" | "description" | "detect" | "pack_version" | "extends" | "recommended_plugins"))
+            {
+                eprintln!("repograph: {}: unknown key pack.{key} (ignored)", path.display());
+            }
+        }
+        let mut header: packs::Header = value.try_into().context("pack")?;
+        header.validate()?;
+        header.info.builtin = matches!(text, std::borrow::Cow::Borrowed(_));
+        ensure!(header.info.name == name, "請將 pack.name 設為「{name}」，與檔名一致。");
+        Ok((header, layer(table, &path)?))
+    };
+    let (header, data) = parse().with_context(|| path.display().to_string())?;
+    for parent in header.extends { include_pack(files, &parent, chain, layers)?; }
+    chain.pop();
+    layers.insert(header.info.name.clone(), PackLayer {
+        data, info: header.info, version: header.pack_version, path,
+    });
+    Ok(())
+}
+
 pub(super) fn load(files: &Files, path: &Path, text: &str) -> Result<(Config, Vec<PackInfo>)> {
     let mut project = text.parse::<Table>()?;
     let names: Vec<String> = project
@@ -132,58 +187,28 @@ pub(super) fn load(files: &Files, path: &Path, text: &str) -> Result<(Config, Ve
         .transpose()
         .context("use")?
         .unwrap_or_default();
-    let mut packs = Vec::new();
-    let mut infos = Vec::new();
-    let mut sources = Vec::new();
-    for name in names.into_iter().collect::<IndexSet<_>>() {
-        let (p, text) = packs::open(files, &name)?;
-        let parse = || -> Result<_> {
-            let mut t = text.parse::<Table>()?;
-            ensure!(
-                !t.contains_key("project") && !t.contains_key("use"),
-                "a pack cannot set project or use"
-            );
-            let header_value = t.remove("pack").context("missing pack table")?;
-            if let Some(meta) = header_value.as_table() {
-                for key in meta
-                    .keys()
-                    .filter(|k| !matches!(k.as_str(), "name" | "label" | "description" | "detect"))
-                {
-                    eprintln!(
-                        "repograph: {}: unknown key pack.{key} (ignored)",
-                        p.display()
-                    );
-                }
-            }
-            let mut header: packs::Header = header_value.try_into().context("pack")?;
-            header.info.builtin = matches!(text, std::borrow::Cow::Borrowed(_));
-            ensure!(header.info.name == name, "pack.name must match {name:?}");
-            Ok((layer(t, &p)?, header.info))
-        };
-        let (data, info) = parse().with_context(|| p.display().to_string())?;
-        packs.push(data);
-        infos.push(info);
-        sources.push(p.display().to_string());
-    }
+    let mut packs = PackLayers::new();
+    let mut chain = IndexSet::new();
+    for name in names { include_pack(files, &name, &mut chain, &mut packs)?; }
     let project = layer(project, path)?;
     let defaults = Value::try_from(Config::default())?;
     let merged = merge(
         "",
         Some(&defaults),
-        &packs.iter().collect::<Vec<_>>(),
+        &packs.values().map(|p| &p.data).collect::<Vec<_>>(),
         Some(&project),
+        packs.values().any(|p| p.version == 2),
     );
     check_glob_budget(merged.as_table().expect("merged config table"))?;
     let mut cfg: Config = merged.try_into()?;
     cfg.validate_links().with_context(|| {
         format!(
             "taxonomy in {}",
-            sources
-                .into_iter()
+            packs.values().map(|p| p.path.display().to_string())
                 .chain(std::iter::once(path.display().to_string()))
                 .collect::<Vec<_>>()
                 .join(", ")
         )
     })?;
-    Ok((cfg, infos))
+    Ok((cfg, packs.into_values().map(|p| p.info).collect()))
 }

@@ -99,6 +99,9 @@ impl Files {
             "{} is not a regular file",
             path.display()
         );
+        if crate::scan::private_file(&file)? {
+            return Err(crate::error::invalid("不能將私鑰作為專案設定、資料包或分類指引，請改選公開檔案。"));
+        }
         Ok(Some(file))
     }
     pub fn directory(&self, path: &Path) -> Result<Option<Dir>> {

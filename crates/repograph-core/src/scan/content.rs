@@ -55,6 +55,12 @@ fn read(
     if let Some(hash) = same.and_then(|f| f.sha256.get()) {
         return Ok(Some(*hash));
     }
+    if same.is_some_and(|f| f.private_key)
+        || same.is_none_or(|f| f.verify_pem) && super::private_file(&disk)?
+    {
+        if snapshot { return Ok(None); }
+        return Err(crate::error::missing("私鑰檔案不提供內容指紋。"));
+    }
     let mut digest = Sha256::new();
     let mut buf = [0; 64 * 1024];
     loop {
@@ -91,6 +97,7 @@ impl Repo {
             !cancel.load(Ordering::Relaxed),
             "superseded hygiene generation"
         );
+        if f.private_key { return Ok(None); }
         if let Some(hash) = f.sha256.get() {
             return Ok(Some(*hash));
         }

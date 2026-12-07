@@ -1,0 +1,43 @@
+[pack]
+name = "backend-api-iac"
+pack_version = 2
+label = "後端微服務與基礎架構即程式"
+description = "解析 OpenAPI $ref、Protobuf import 與 Terraform 模組參照，排除 vendor 與基礎架構快取。"
+detect = ["go.mod", "api/openapi.yaml", "infra/main.tf"]
+recommended_plugins = ["api-contract-workbench", "workspace-arch-suite", "sarif-hygiene-bridge"]
+
+[kinds]
+go = "code"
+proto = "code"
+sql = "code"
+tf = "code"
+hcl = "code"
+
+[references]
+extensions = ["yaml", "yml", "json", "proto", "tf", "sql"]
+
+[[references.patterns]]
+id = "openapi_ref"
+label = "OpenAPI $ref"
+extensions = ["yaml", "yml", "json"]
+regex = '''\$ref:\s*["']([^"'\r\n]+)["']'''
+
+[[references.patterns]]
+id = "proto_import"
+label = "Protobuf import"
+extensions = ["proto"]
+regex = '''import\s+"([^"\r\n]+\.proto)"'''
+try = ["{path}", "/{path}"]
+
+[[references.patterns]]
+id = "terraform_module"
+label = "Terraform 模組來源"
+extensions = ["tf"]
+regex = '''source\s*=\s*"(\.[^"\r\n]+)"'''
+try = ["{path}/main.tf"]
+
+[scan]
+noise_dirs = ["vendor", ".terraform", "bin"]
+
+[infer]
+code_markers = ["go.mod", "Dockerfile"]

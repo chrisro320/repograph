@@ -6,7 +6,7 @@ use crate::{api::*, kinds::extension, paths::parents, scan::Repo};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::{borrow::Cow, cmp::Reverse, collections::BTreeMap, sync::Arc};
-const LIMIT: u64 = 2 * 1024 * 1024;
+use crate::scan::CONTENT_LIMIT as LIMIT;
 #[derive(Default)]
 struct TargetRefs {
     rows: Vec<usize>,
@@ -63,7 +63,7 @@ impl RefIndex {
             .files
             .par_iter()
             .map(|f| {
-                if repo.settings.is_metadata(&f.path) {
+                if f.private_key || repo.settings.is_metadata(&f.path) {
                     return Ok((Vec::new(), None));
                 }
                 let ext = extension(&f.path);

@@ -47,6 +47,32 @@ impl Config {
             false,
         )?;
         ids("units", self.units.iter().map(|u| u.id.as_str()), false)?;
+        ids("families", self.families.iter().map(|f| f.id.as_str()), false)?;
+        for family in &self.families {
+            ensure!(family.pattern.0.captures_len() == 2, "家族「{}」的樣式必須用一組括號擷取群組名稱。", family.id);
+        }
+        for ext in self.kinds.keys() {
+            ensure!(component(ext) && !ext.contains('.') && *ext == ext.to_ascii_lowercase(),
+                "請在 kinds 使用不含點的小寫副檔名：「{ext}」。");
+        }
+        for r in &self.references.resolvers {
+            let valid = match r {
+                Resolver::SidecarKey { sidecar, key, .. } =>
+                    sidecar.strip_prefix("{path}").is_some_and(component) && !key.trim().is_empty(),
+                Resolver::JsonAliases { file, pointer, base_pointer, suffixes } =>
+                    component(file) && pointer.starts_with('/') && base_pointer.as_ref().is_none_or(|p| p.starts_with('/'))
+                    && suffixes.iter().all(|s| !s.contains("..") && !s.contains('\\')),
+                Resolver::ManifestName { file, pointer, .. } => component(file) && pointer.starts_with('/'),
+                Resolver::FileStem { extension, .. } => component(extension) && !extension.contains('.'),
+            };
+            ensure!(valid, "請檢查 references.resolvers 的檔名、索引欄位或附屬檔樣式。");
+        }
+        for p in &self.references.patterns {
+            for template in &p.probes {
+                ensure!(template.matches("{path}").count() == 1 && normalize(template.trim_start_matches('/')).is_ok(),
+                    "引用樣式「{}」的 try 必須含單一 {{path}}，且不能超出專案。", p.id);
+            }
+        }
         ids(
             "references.patterns",
             self.references.patterns.iter().map(|p| p.id.as_ref()),
@@ -62,10 +88,10 @@ impl Config {
         }
         for s in &self.cleanup.sidecars {
             ensure!(
-                s.matches("{path}").count() == 1
-                    && s != "{path}"
+                s.matches("{path}").count() + s.matches("{stem}").count() == 1
+                    && !matches!(s.as_str(), "{path}" | "{stem}")
                     && normalize(s).context("cleanup.sidecars")?.as_ref() == s,
-                "cleanup.sidecars: invalid template {s:?}"
+                "cleanup.sidecars：請指定含單一 {{path}} 或 {{stem}} 的附屬檔樣式：「{s}」。"
             );
         }
         if let Some(p) = &self.taxonomy.guide {

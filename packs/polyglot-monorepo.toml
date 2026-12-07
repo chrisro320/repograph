@@ -1,0 +1,35 @@
+[pack]
+name = "polyglot-monorepo"
+pack_version = 2
+label = "多語言 Monorepo 工作區"
+description = "解析 pnpm/Cargo 多套件工作區相依關係，排除快取與編譯產物目錄。"
+detect = ["pnpm-workspace.yaml", "turbo.json"]
+recommended_plugins = ["workspace-arch-suite", "web-stage-workbench", "sarif-hygiene-bridge"]
+
+[references]
+extensions = ["json", "toml", "yaml", "yml", "ts", "tsx"]
+
+[[references.resolvers]]
+kind = "manifest_name"
+pattern = "workspace_dep"
+file = "package.json"
+pointer = "/name"
+
+[[references.patterns]]
+id = "workspace_dep"
+label = "工作區套件相依"
+extensions = ["json"]
+regex = '''"((?:@[A-Za-z0-9_-]+/)?[A-Za-z0-9._-]+)"\s*:\s*"workspace:'''
+
+[[references.patterns]]
+id = "cargo_workspace_member"
+label = "Cargo 工作區成員"
+extensions = ["toml"]
+regex = '''members\s*=\s*\[\s*"([^"\r\n]+)"'''
+try = ["{path}/Cargo.toml"]
+
+[scan]
+noise_dirs = [".turbo", "target", "node_modules", ".nx"]
+
+[infer]
+code_markers = ["pnpm-workspace.yaml", "Cargo.toml"]

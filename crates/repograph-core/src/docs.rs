@@ -171,6 +171,15 @@ impl Docs {
             .par_iter()
             .filter(|f| f.kind == FileKind::Doc)
             .map(|f| {
+                if f.private_key || !crate::kinds::markdown(&f.path) {
+                    return Ok(Some((f.ordinal, f.path.clone(), Arc::new(Doc {
+                        title: name(&f.path).to_owned(),
+                        markdown: String::new(),
+                        headings: Vec::new(),
+                        excerpt: String::new(),
+                        invalid_utf8: None,
+                    }))));
+                }
                 if let Some(old) = previous
                     && let Some(entry) = old.repo.file(&f.path)
                     && entry.identity == f.identity
@@ -225,6 +234,7 @@ impl Docs {
         Ok(Self { files, recent })
     }
     pub(crate) fn source(&self, p: &str) -> Option<&str> {
+        if !crate::kinds::markdown(p) { return None; }
         self.files.get(p).map(|d| d.markdown.as_str())
     }
     pub fn title(&self, path: &str) -> Option<&str> {

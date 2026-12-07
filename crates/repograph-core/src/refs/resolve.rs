@@ -28,7 +28,7 @@ pub(super) fn scheme(raw: &str) -> bool {
     })
 }
 fn known(repo: &Repo, path: &str) -> bool {
-    FileKind::of(path) != FileKind::Other
+    repo.settings.config.kind_override(path).unwrap_or_else(|| FileKind::of(path)) != FileKind::Other
         || repo
             .settings
             .config
@@ -39,11 +39,14 @@ fn known(repo: &Repo, path: &str) -> bool {
 }
 use crate::config::RefRoot;
 use std::collections::HashSet;
-pub(super) struct Roots<'a>(Vec<(&'a RefRoot, HashSet<&'a str>)>);
+pub(super) struct Roots<'a> {
+    prefixes: Vec<(&'a RefRoot, HashSet<&'a str>)>,
+    pub resolvers: super::declarative::Resolvers<'a>,
+}
 impl<'a> Roots<'a> {
     pub fn new(repo: &'a Repo) -> Self {
-        Self(
-            repo.settings
+        Self {
+            prefixes: repo.settings
                 .config
                 .references
                 .roots
@@ -58,10 +61,11 @@ impl<'a> Roots<'a> {
                     (r, dirs)
                 })
                 .collect(),
-        )
+            resolvers: super::declarative::Resolvers::new(repo),
+        }
     }
     pub fn for_source<'s>(&'s self, from: &'s str) -> Vec<(&'s RefRoot, Option<&'s str>)> {
-        self.0
+        self.prefixes
             .iter()
             .map(|(r, dirs)| {
                 let nearest = parents(from).find(|p| dirs.contains(p)).or_else(|| {
@@ -82,7 +86,7 @@ fn join(base: &str, p: &str) -> String {
         format!("{base}/{p}")
     }
 }
-fn clean(base: &str, p: &str) -> Option<String> {
+pub(super) fn clean(base: &str, p: &str) -> Option<String> {
     let s = join(base, p);
     match normalize(&s).ok()? {
         Cow::Borrowed(_) => Some(s),

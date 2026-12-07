@@ -1,0 +1,35 @@
+[pack]
+name = "dbt-sql"
+pack_version = 2
+label = "dbt 與 SQL 資料工程"
+description = "解析 dbt Jinja ref() 模型相依與資料表、識別 SQLite 與模型權重檔頭，排除建置與日誌目錄。"
+detect = ["dbt_project.yml"]
+recommended_plugins = ["dbt-sql-workbench", "notebook-data-workbench", "docs-office-suite"]
+
+[kinds]
+sql = "code"
+sqlite = "data"
+db = "data"
+safetensors = "data"
+gguf = "data"
+typ = "doc"
+
+[references]
+extensions = ["sql", "yml", "yaml", "typ"]
+
+[[references.resolvers]]
+kind = "file_stem"
+pattern = "dbt_ref"
+extension = "sql"
+
+[[references.patterns]]
+id = "dbt_ref"
+label = "dbt ref() 模型相依"
+extensions = ["sql"]
+regex = '''\{\{\s*ref\(\s*['"]([A-Za-z0-9_]+)['"]\s*\)\s*\}\}'''
+
+[scan]
+noise_dirs = ["target", "logs", "dbt_packages"]
+
+[infer]
+code_markers = ["dbt_project.yml"]

@@ -1,0 +1,53 @@
+[pack]
+name = "embedded-kicad"
+pack_version = 2
+label = "嵌入式韌體與 KiCad 硬體倉庫"
+description = "解析 KiCad 專案、電路圖與 BOM 料表的規格書參照，配對 .kicad_prl 附屬檔並排除 Gerber 輸出與快取。"
+detect = ["*.kicad_pro", "*.kicad_pcb"]
+recommended_plugins = ["kicad-hw-workbench", "docs-office-suite", "workspace-arch-suite", "sarif-hygiene-bridge"]
+
+[kinds]
+kicad_pro = "data"
+kicad_sch = "data"
+kicad_pcb = "model"
+gbr = "other"
+x = "code"
+
+[references]
+extensions = ["kicad_pro", "kicad_sch", "csv"]
+
+[[references.patterns]]
+id = "kicad_board_file"
+label = "KiCad PCB 檔案參照"
+extensions = ["kicad_pro"]
+regex = '''"file"\s*:\s*"([^"\r\n]+\.kicad_pcb)"'''
+try = ["{path}", "/{path}"]
+
+[[references.patterns]]
+id = "kicad_sch_datasheet"
+label = "KiCad 電路圖規格書"
+extensions = ["kicad_sch"]
+regex = '''"Datasheet"\s+"([^"\r\n]+\.pdf)"'''
+try = ["{path}", "/{path}"]
+
+[[references.patterns]]
+id = "bom_datasheet"
+label = "BOM 規格書參照"
+extensions = ["csv"]
+regex = '''([A-Za-z0-9_./-]+\.pdf)(?:[,\r\n]|$)'''
+try = ["{path}", "/{path}"]
+
+[cleanup]
+sidecars = ["{stem}.kicad_prl"]
+
+[scan]
+noise_dirs = ["hardware/gerbers", "*-backups"]
+noise_files = ["fp-info-cache", "*.kicad_prl"]
+
+[infer]
+code_markers = ["Cargo.toml", "Makefile"]
+
+[[families]]
+id = "kicad_board_set"
+label = "KiCad 電路板檔案家族"
+pattern = '''^(.+)\.(?:kicad_pro|kicad_sch|kicad_pcb)$'''

@@ -1,5 +1,5 @@
 use super::{
-    blob::object,
+    blob::{object, private_object},
     history,
     runner::{git_cmd, head_exists, require},
     status,
@@ -23,6 +23,42 @@ fn side(rev: &str, path: &str) -> DiffSide {
         path: path.into(),
     }
 }
+fn changed_paths(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let separator = args.iter().position(|arg| *arg == "--").expect("literal diff paths");
+    let mut names: Vec<_> = args[..separator].iter().copied()
+        .filter(|arg| !matches!(*arg, "-M" | "-p")).collect();
+    names.extend(["--name-only", "--no-renames", "-z"]);
+    names.extend_from_slice(&args[separator..]);
+    super::runner::command(root, &names)
+}
+
+struct Compared<'a> {
+    path: &'a str,
+    old: &'a str,
+    parent: Option<&'a str>,
+    commit: Option<&'a str>,
+}
+
+impl Compared<'_> {
+    fn additional_redaction(&self, root: &Path, rules: &ScanRules, args: &[&str]) -> Result<Option<(String, bool, bool)>> {
+        for bytes in changed_paths(root, args)?.split(|&b| b == 0).filter(|p| !p.is_empty()) {
+            let path = std::str::from_utf8(bytes).context("無法檢查檔名，已停止提供差異預覽。")?;
+            let historical = |rev: &str| -> Result<bool> {
+                match object(root, rev, path)? {
+                    Some(oid) => private_object(root, &oid),
+                    None => Ok(false),
+                }
+            };
+            let before = path != self.old && self.parent.map(historical).transpose()?.unwrap_or(false);
+            let after = if path == self.path { false }
+                else if let Some(rev) = self.commit { historical(rev)? }
+                else { access::checked(root, rules, path)?.is_file() && crate::scan::private_file(&access::open(root, rules, path)?)? };
+            if let Some(hide) = redacted(before, after) { return Ok(Some(hide)); }
+        }
+        Ok(None)
+    }
+}
+
 fn patch(root: &Path, args: &[&str]) -> Result<(String, bool, bool)> {
     let mut child = git_cmd(root, args)?
         .stdout(Stdio::piped())
@@ -55,8 +91,7 @@ fn patch(root: &Path, args: &[&str]) -> Result<(String, bool, bool)> {
         binary,
     ))
 }
-fn new_file(root: &Path, rules: &ScanRules, p: &str) -> Result<(String, bool, bool)> {
-    let file = access::open(root, rules, p)?;
+fn new_file(file: &std::fs::File, p: &str) -> Result<(String, bool, bool)> {
     let mut reader = BufReader::new(file);
     if reader.fill_buf()?.contains(&0) {
         return Ok((String::new(), false, true));
@@ -103,35 +138,57 @@ fn new_file(root: &Path, rules: &ScanRules, p: &str) -> Result<(String, bool, bo
         false,
     ))
 }
+fn redacted(before: bool, after: bool) -> Option<(String, bool, bool)> {
+    let message = match (before, after) {
+        (true, true) => "前後兩個版本的私鑰內容已隱藏。",
+        (true, false) => "變更前的私鑰內容已隱藏。",
+        (false, true) => "變更後的私鑰內容已隱藏。",
+        (false, false) => return None,
+    };
+    Some((message.into(), false, false))
+}
+
 pub fn diff(root: &Path, rules: &ScanRules, rev: &str, p: &str) -> Result<FileDiff> {
     require(root)?;
     let mut before = None;
     let mut after = None;
     let (diff, truncated, binary) = if rev == "WORKTREE" {
-        let head = head_exists(root)?;
+        let head = head_exists(root)?.then(|| super::runner::commit_id(root, "HEAD")).transpose()?;
         let changed = status(root, rules)?.into_iter().find(|c| c.path == p);
         let old = changed
             .as_ref()
             .and_then(|c| c.old_path.as_deref())
             .unwrap_or(p);
-        if head && object(root, "HEAD", old)?.is_some() {
+        let mut private_before = false;
+        let mut private_after = false;
+        if let Some(head) = &head && let Some(oid) = object(root, head, old)? {
+            private_before = private_object(root, &oid)?;
             before = Some(side("HEAD", old));
         }
-        if access::checked(root, rules, p)?.is_file() {
+        let current = if access::checked(root, rules, p)?.is_file() {
+            let file = access::open(root, rules, p)?;
+            private_after = crate::scan::private_file(&file)?;
             after = Some(side("WORKTREE", p));
-        }
-        if before.is_none() && after.is_some() {
-            new_file(root, rules, p)?
+            Some(file)
+        } else { None };
+        if before.is_none() && after.is_none() { return Err(missing(p)); }
+        if let Some(hidden) = redacted(private_before, private_after) {
+            hidden
+        } else if before.is_none() && let Some(file) = &current {
+            new_file(file, p)?
         } else {
             let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M"];
-            if head {
-                args.push("HEAD");
+            if let Some(head) = &head {
+                args.push(head);
             }
             args.extend(["--", p]);
             if old != p {
                 args.push(old);
             }
-            patch(root, &args)?
+            let paths = Compared { path: p, old, parent: head.as_deref(), commit: None };
+            if (before.is_none() || after.is_none() || old != p)
+                && let Some(hidden) = paths.additional_redaction(root, rules, &args)?
+            { hidden } else { patch(root, &args)? }
         }
     } else {
         let c = history::commit(root, rules, rev)?;
@@ -142,37 +199,46 @@ pub fn diff(root: &Path, rules: &ScanRules, rev: &str, p: &str) -> Result<FileDi
             .find(|f| f.path == p)
             .and_then(|f| f.old_path.as_deref())
             .unwrap_or(p);
+        let mut private_before = false;
+        let mut private_after = false;
         if let Some(parent) = c.parents.first()
-            && object(root, parent, old)?.is_some()
+            && let Some(oid) = object(root, parent, old)?
         {
+            private_before = private_object(root, &oid)?;
             before = Some(side(parent, old));
         }
-        if object(root, sha, p)?.is_some() {
+        if let Some(oid) = object(root, sha, p)? {
+            private_after = private_object(root, &oid)?;
             after = Some(side(sha, p));
         }
-        let mut args = vec![
-            "diff-tree",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-commit-id",
-            "--root",
-            "-r",
-            "-p",
-            "-M",
-        ];
-        if let Some(parent) = c.parents.first() {
-            args.push(parent);
+        if before.is_none() && after.is_none() { return Err(missing(p)); }
+        if let Some(hidden) = redacted(private_before, private_after) {
+            hidden
+        } else {
+            let mut args = vec![
+                "diff-tree",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-commit-id",
+                "--root",
+                "-r",
+                "-p",
+                "-M",
+            ];
+            if let Some(parent) = c.parents.first() {
+                args.push(parent);
+            }
+            args.extend([sha, "--", p]);
+            if old != p {
+                args.push(old);
+            }
+            let paths = Compared { path: p, old, parent: c.parents.first().map(String::as_str), commit: Some(sha) };
+            if (before.is_none() || after.is_none() || old != p)
+                && let Some(hidden) = paths.additional_redaction(root, rules, &args)?
+            { hidden } else { patch(root, &args)? }
         }
-        args.extend([sha, "--", p]);
-        if old != p {
-            args.push(old);
-        }
-        patch(root, &args)?
     };
-    if before.is_none() && after.is_none() {
-        return Err(missing(p));
-    }
     Ok(FileDiff {
         path: p.into(),
         rev: rev.into(),

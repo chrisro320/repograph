@@ -1,0 +1,29 @@
+[pack]
+name = "ai-ml-research"
+pack_version = 2
+label = "AI / ML 研究與評測倉庫"
+description = "解析訓練設定對資料集與提示詞範本的參照，識別 Notebook、Parquet 資料集並排除檢查點快取。"
+detect = ["*.ipynb", "configs/train.yaml"]
+recommended_plugins = ["notebook-data-workbench", "docs-office-suite", "sarif-hygiene-bridge"]
+
+[kinds]
+ipynb = "doc"
+parquet = "data"
+jsonl = "data"
+j2 = "code"
+
+[references]
+extensions = ["yaml", "yml", "ipynb", "py"]
+
+[[references.patterns]]
+id = "ml_config_artifact"
+label = "訓練設定資產路徑"
+extensions = ["yaml", "yml"]
+regex = '''(?:dataset|prompt_template|weights|eval_report):\s*["']([^"'\r\n]+)["']'''
+try = ["{path}", "/{path}"]
+
+[scan]
+noise_dirs = [".ipynb_checkpoints", ".venv", "__pycache__", "mlruns", "wandb"]
+
+[infer]
+code_markers = ["pyproject.toml"]
