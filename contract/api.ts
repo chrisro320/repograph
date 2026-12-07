@@ -81,6 +81,7 @@ export interface Meta {
   checks: { running: boolean; finished: number; plugins: string[] };
   extracts: { running: boolean; finished: number; plugins: string[] };
   panels: PanelPlugin[];
+  previewers: PreviewPlugin[];
   git_available: boolean;
 }
 
@@ -1078,6 +1079,24 @@ export interface PanelCard {
 }
 export interface PanelList {
   panels: PanelCard[];
+}
+
+export interface PreviewPlugin {
+  id: string;
+  revision: string;
+  extensions: string[];
+  modes: string[];
+}
+export interface PreviewPage {
+  plugin: string;
+  mode: 'paged_frames' | 'raster_frame' | 'table_grid';
+  page: number;
+  page_count: number | null;
+  width: number | null;
+  height: number | null;
+  frame: string | null;
+  columns: string[] | null;
+  rows: PanelValue[][] | null;
 }
 
 /** Reference sources by lowercase extension ("" = none), non-noise files only, sorted by files desc. */

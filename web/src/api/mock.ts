@@ -160,6 +160,7 @@ export const api: Client = {
   text: async (path, signal) => { await waitForScan(signal); return textFile(path); },
   refs: async (path, signal) => { await waitForScan(signal); return pathRefs(path); },
   panels: async (_path, _mount, signal) => { await waitForScan(signal); return { panels: [] }; },
+  preview: async (path, _page, signal) => { await waitForScan(signal); return missing(path); },
   assets: async (query = {}, signal) => {
     await waitForScan(signal);
     const needle = query.q?.trim().toLowerCase();
@@ -263,6 +264,7 @@ export const api: Client = {
   fileUrl,
   fileBlob: async (path, signal) => (await fetch(fileUrl(path), { signal })).blob(),
   thumbUrl: (path, _w, mtime) => `${mediaUrl(path, '.webp')}?v=${encodeURIComponent(mtime)}`,
+  previewFrameUrl: (path, page, frame) => `/api/preview/frame?path=${encodeURIComponent(path)}&page=${page}&v=${encodeURIComponent(frame)}`,
   blobUrl: (rev, path) => rev === 'WORKTREE' ? fileUrl(path)
     : (rev === 'HEAD' || rev === head.sha) && scenario !== 'git-worktree' && fileEdits.has(path) ? capturedUrl(path)
     : localUrl(`blob/${rev === 'HEAD' ? head.sha : rev}/${path}.webp`),

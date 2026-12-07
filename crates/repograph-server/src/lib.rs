@@ -5,6 +5,7 @@ mod extracts;
 mod judge;
 mod plugins;
 mod panels;
+mod previews;
 mod routes;
 mod security;
 pub use plugins::network::run_bridge;
@@ -42,6 +43,8 @@ pub fn router(
         .route("/api/thumb", get(routes::thumbs::get))
         .route("/api/text", get(routes::files::text))
         .route("/api/panels", get(routes::files::panels))
+        .route("/api/preview", get(routes::files::preview))
+        .route("/api/preview/frame", get(routes::files::preview_frame))
         .route("/api/refs", get(routes::refs::get))
         .route("/api/assets", get(routes::assets::list))
         .route("/api/asset", get(routes::assets::detail))

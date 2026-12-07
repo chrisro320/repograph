@@ -16,13 +16,13 @@ enum State { Ready, Error }
 pub(crate) struct PanelCard { id: String, title: String, icon: String, state: State, blocks: Vec<Value>, error: Option<String> }
 
 pub(crate) fn available(app: &App) -> Result<Vec<PanelPlugin>> {
-    Ok(app.0.plugins.registry.panels()?.into_iter().map(|(id, revision, s)| PanelPlugin {
+    Ok(app.0.plugins.registry.sections(Point::Panel, |m| m.panel.as_ref())?.into_iter().map(|(id, revision, s)| PanelPlugin {
         id, revision, title: s.title, icon: s.icon, mounts: s.mount_points, extensions: s.match_extensions,
     }).collect())
 }
 
-fn scalar(v: &Value) -> bool { !v.is_array() && !v.is_object() }
-fn label(v: &Value) -> bool { v.as_str().is_some_and(|s| !s.trim().is_empty()) }
+pub(crate) fn scalar(v: &Value) -> bool { !v.is_array() && !v.is_object() }
+pub(crate) fn label(v: &Value) -> bool { v.as_str().is_some_and(|s| !s.trim().is_empty()) }
 fn list(block: &Map<String, Value>, key: &str, each: impl Fn(&Value) -> bool) -> bool {
     block.get(key).and_then(Value::as_array).is_some_and(|items| items.iter().all(each))
 }

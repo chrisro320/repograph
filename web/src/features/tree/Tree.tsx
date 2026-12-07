@@ -3,7 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpRight, ChevronRight, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderOpen, Package } from 'lucide-react';
 import type { Meta, Overview, Ref, TextFile, TreeNode, TreeResponse } from '@contract';
 import { fileUrl, loadRead } from '../../api';
-import { useHeld, useRead } from '../../api/hooks';
+import { useHeld, useMeta, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
@@ -12,6 +12,7 @@ import { switchIn, useSwitchMotion } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
 import { PluginPanels } from '../../shared/PluginPanels';
+import { PagedPreview, previewApplies, usePluginPreview } from '../../shared/PluginPreview';
 import { bytes, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -246,10 +247,13 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
   const refs = useRead('refs', [requestedPath]);
   const isText = requestedNode ? isTreeText(requestedNode) : false;
   const previewPath = requestedTab === 'preview' && requestedNode?.type === 'file' ? requestedNode.path : null;
-  const text = useRead('text', previewPath && isText ? [previewPath] : null);
-  const asset = useTreeMediaPreview(isText ? null : previewPath);
+  const { meta } = useMeta();
+  const previewed = !!meta && previewApplies(meta.previewers, previewPath);
+  const text = useRead('text', previewPath && isText && !previewed ? [previewPath] : null);
+  const asset = useTreeMediaPreview(isText || previewed ? null : previewPath);
+  const plugin = usePluginPreview(previewed ? previewPath : null, 1);
   const active = tree.state !== 'ready' ? tree : requestedTab !== 'preview' ? refs.resource
-    : !previewPath ? tree : isText ? text.resource : asset.resource;
+    : !previewPath ? tree : previewed ? plugin.resource : isText ? text.resource : asset.resource;
   const request = { path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode,
     tab: requestedTab, tree, refs: refs.resource, text: text.resource, media: asset.resource };
   const held = useHeld(active.state === 'ready' ? { state: 'ready', data: request } : active);
@@ -315,7 +319,9 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
 
 function FilePreview({ node, line, heading, resource, retry, media }: { node: TreeNode; line: number | null; heading: string | null;
   resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead }) {
-  const isText = isTreeText(node);
+  const { meta } = useMeta();
+  const previewed = !!meta && previewApplies(meta.previewers, node.path);
+  const isText = isTreeText(node) && !previewed;
   const referenceMode = line !== null || heading !== null;
   const root = useRef<HTMLDivElement>(null);
   const text = resource.state === 'ready' ? resource.data : null;
@@ -325,7 +331,8 @@ function FilePreview({ node, line, heading, resource, retry, media }: { node: Tr
   }) + 1 : null);
   useEffect(() => { if (referenceMode) root.current?.focus({ preventScroll: true }); }, [referenceMode, targetLine]);
   return <div ref={root} className="file-preview" tabIndex={-1}>
-    {!isText && <TreeMediaPreview {...media} />}
+    {previewed && <PagedPreview key={node.path} path={node.path} />}
+    {!isText && !previewed && <TreeMediaPreview {...media} />}
     {isText && (resource.state === 'loading' ? <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
       {resource.data.truncated && <p className="inline-note">只顯示檔案的開頭。</p>}
       {resource.data.language === 'markdown' && !referenceMode ? <MarkdownPreview text={resource.data.content} path={node.path} linkHref={treeHref} />

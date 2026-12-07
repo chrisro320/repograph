@@ -5,7 +5,7 @@ import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
 
-type Scope = 'catalog' | 'hygiene' | 'trash' | 'checks' | 'extracts' | 'panels';
+type Scope = 'catalog' | 'hygiene' | 'trash' | 'checks' | 'extracts' | 'views';
 const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   planned: { catalog: true }, hygiene: { hygiene: true },
   cleanupPlan: { catalog: true, hygiene: true }, trash: { trash: true },
@@ -13,7 +13,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
   sets: { catalog: true, hygiene: true }, set: { catalog: true, hygiene: true }, setSimilar: { catalog: true, hygiene: true }, setFolder: { catalog: true, hygiene: true },
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
-  docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true }, panels: { panels: true },
+  docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true }, panels: { views: true }, preview: { views: true },
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
@@ -42,7 +42,7 @@ export function createApiState(transport: Client) {
   }
 
   function invalidate(scope: Scope | 'scan', { observedPlan = false, hygiene = false } = {}) {
-    if (scope !== 'trash' && scope !== 'checks' && scope !== 'extracts' && scope !== 'panels') {
+    if (scope !== 'trash' && scope !== 'checks' && scope !== 'extracts' && scope !== 'views') {
       assetGeneration++;
       detailEpoch.abort();
       detailEpoch = new AbortController();
@@ -79,8 +79,8 @@ export function createApiState(transport: Client) {
     const hygiene = !!previous && previous.hygiene.state !== meta.hygiene.state;
     const checks = !!previous && (previous.checks.finished !== meta.checks.finished || previous.checks.plugins.join() !== meta.checks.plugins.join());
     const extracts = !!previous && (previous.extracts.finished !== meta.extracts.finished || previous.extracts.plugins.join() !== meta.extracts.plugins.join());
-    const panelKey = (value: Meta) => value.panels.map(panel => `${panel.id}:${panel.revision}`).join();
-    const panels = !!previous && panelKey(previous) !== panelKey(meta);
+    const viewKey = (value: Meta) => [...value.panels, ...value.previewers].map(plugin => `${plugin.id}:${plugin.revision}`).join();
+    const views = !!previous && viewKey(previous) !== viewKey(meta);
     if (catalog) {
       revision = meta.catalog_revision;
       if (meta.catalog_revision) observe(meta.catalog_revision);
@@ -91,7 +91,7 @@ export function createApiState(transport: Client) {
       else if (hygiene) invalidate('hygiene');
       if (checks) invalidate('checks');
       if (extracts) invalidate('extracts');
-      if (panels) invalidate('panels');
+      if (views) invalidate('views');
     }
   });
   const readers: Readers = {
@@ -100,6 +100,7 @@ export function createApiState(transport: Client) {
     text: ([path], signal) => transport.text(path, signal),
     refs: ([path], signal) => transport.refs(path, signal),
     panels: ([path, mount], signal) => transport.panels(path, mount, signal),
+    preview: ([path, page], signal) => transport.preview(path, page, signal),
     assets: ([query], signal) => transport.assets(query, signal),
     asset: ([path], signal) => transport.asset(path, signal),
     sets: ([query], signal) => transport.sets(query, signal),
@@ -353,7 +354,7 @@ export function createApiState(transport: Client) {
         return result;
       },
       fileUrl: (path: string, version?: string | number) => transport.fileUrl(path, version ?? scan.getSnapshot().meta?.scan.version),
-      blobUrl: transport.blobUrl, fileBlob: transport.fileBlob,
+      blobUrl: transport.blobUrl, fileBlob: transport.fileBlob, previewFrameUrl: transport.previewFrameUrl,
       thumbUrl: (path: string, width: number, mtime: string) => {
         if (!mtime) throw new TypeError('縮圖缺少檔案版本。');
         return transport.thumbUrl(path, width, mtime);

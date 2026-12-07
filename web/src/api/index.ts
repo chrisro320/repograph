@@ -4,6 +4,6 @@ export const api = state.api;
 export const { loadRead, loadReview, loadAssetPage, cachedRead, cachedReview } = state;
 export const currentMeta = () => state.scan.getSnapshot().meta;
 export { judgeTools, mockControls } from '@implementation';
-export const { fileUrl, thumbUrl, blobUrl, fileBlob } = api;
+export const { fileUrl, thumbUrl, previewFrameUrl, blobUrl, fileBlob } = api;
 export { RequestError } from './client';
 export type { AssetQuery, AssetSuggestionPreview, LogQuery, SetQuery } from './client';

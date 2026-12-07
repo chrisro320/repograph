@@ -26,6 +26,25 @@ pub(crate) async fn panels(State(app): State<App>, Query(q): Query<Params>) -> R
         Err(e) => classify(e).into_response(),
     }
 }
+async fn preview_page(app: &App, q: &Params) -> anyhow::Result<(crate::previews::PreviewPage, Option<std::path::PathBuf>)> {
+    let page = q.number("page", 1)?;
+    if page == 0 { return Err(bad("invalid page")); }
+    crate::previews::render(app, q.required("path")?.to_owned(), page).await
+}
+pub(crate) async fn preview(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    match preview_page(&app, &q).await {
+        Ok((page, _)) => ok(&page),
+        Err(e) => classify(e).into_response(),
+    }
+}
+pub(crate) async fn preview_frame(State(app): State<App>, Query(q): Query<Params>, h: HeaderMap) -> Response {
+    let result = async {
+        let (page, frame) = preview_page(&app, &q).await?;
+        let frame = frame.ok_or_else(|| crate::error::missing("這一頁沒有預覽圖。"))?;
+        raw(File::open(&frame)?, frame.to_str().unwrap_or_default(), page.frame, &h, true)
+    }.await;
+    result.unwrap_or_else(|e| classify(e).into_response())
+}
 fn range(v: &str, size: u64) -> Option<(u64, u64)> {
     let (l, r) = v.strip_prefix("bytes=")?.split_once('-')?;
     if size == 0 {

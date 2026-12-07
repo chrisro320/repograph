@@ -39,6 +39,7 @@ export const api: Client = {
   text: (path, signal) => read('text', { path }, signal),
   refs: (path, signal) => read('refs', { path }, signal),
   panels: (path, mount, signal) => read('panels', { path, mount }, signal),
+  preview: (path, page, signal) => read('preview', { path, page }, signal),
   assets: (query, signal) => read('assets', query, signal),
   asset: (path, signal) => read('asset', { path }, signal),
   sets: (query, signal) => read('sets', query, signal),
@@ -105,6 +106,7 @@ export const api: Client = {
     return response.blob();
   },
   thumbUrl: (path, w, v) => `/api/thumb?path=${encodeURIComponent(path)}&w=${w}&v=${encodeURIComponent(v)}`,
+  previewFrameUrl: (path, page, frame) => `/api/preview/frame?path=${encodeURIComponent(path)}&page=${page}&v=${encodeURIComponent(frame)}`,
   blobUrl: (rev, path) => rev === 'WORKTREE' ? url('file', { path }) : url('git/blob', { rev, path }),
 };
 

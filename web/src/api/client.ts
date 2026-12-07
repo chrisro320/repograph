@@ -4,7 +4,7 @@ import type {
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
-  FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks,
+  FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
   TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
@@ -46,6 +46,7 @@ interface ReadEndpoints {
   text(path: string): Promise<TextFile>;
   refs(path: string): Promise<RefsResponse>;
   panels(path: string, mount: PanelMount): Promise<PanelList>;
+  preview(path: string, page: number): Promise<PreviewPage>;
   assets(query?: AssetQuery): Promise<AssetPage>;
   asset(path: string): Promise<AssetDetail>;
   sets(query?: SetQuery): Promise<SetList>;
@@ -121,6 +122,7 @@ export interface Client extends ReadTransport {
   fileUrl(path: string, version?: string | number): string;
   fileBlob(path: string, signal?: AbortSignal): Promise<Blob>;
   thumbUrl(path: string, w: number, mtime: string): string;
+  previewFrameUrl(path: string, page: number, frame: string): string;
   blobUrl(rev: string, path: string): string;
 }
 

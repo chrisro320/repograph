@@ -12,7 +12,7 @@ import './pluginPanels.css';
 
 const icons: Record<string, LucideIcon> = { 'book-open': BookOpen, 'file-text': FileText, gauge: Gauge, 'list-tree': ListTree, table: Sheet };
 
-function extension(path: string) {
+export function extension(path: string) {
   const name = path.slice(path.lastIndexOf('/') + 1);
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
@@ -23,7 +23,7 @@ export function panelApplies(panels: readonly PanelPlugin[], path: string, mount
   return panels.some(panel => panel.mounts.includes(mount) && (!panel.extensions.length || panel.extensions.some(value => value.toLowerCase() === ext)));
 }
 
-const shown = (value: PanelValue) => value === null ? '—' : value === true ? '是' : value === false ? '否' : String(value);
+export const shown = (value: PanelValue) => value === null ? '—' : value === true ? '是' : value === false ? '否' : String(value);
 
 function Block({ block }: { block: PanelBlock }) {
   const heading = block.label && <h4>{block.label}</h4>;

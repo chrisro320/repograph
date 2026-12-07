@@ -19,3 +19,8 @@
 .plugin-table :is(th, td) { max-inline-size: 18em; overflow: hidden; border-block-end: 1px solid var(--line); padding: var(--space-1) var(--space-2); text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-table th { color: var(--muted); font-weight: 500; }
 .plugin-panel-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); color: var(--muted); font-size: var(--sm); }
+.plugin-preview { display: grid; gap: var(--space-3); min-inline-size: 0; }
+.plugin-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.plugin-preview-pager { display: flex; align-items: center; justify-content: center; gap: var(--space-2); font-size: var(--sm); font-variant-numeric: tabular-nums; }
+.plugin-preview-frame { overflow: clip; border: 1px solid var(--line); background: var(--surface); }
+.plugin-preview-frame img { display: block; inline-size: 100%; block-size: auto; }

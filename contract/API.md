@@ -218,6 +218,8 @@ Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝
 
 **摘要卡（`panel@1`，P1）。** `/api/meta` 的 `panels` 列出本專案已啟用的摘要卡外掛（`id`、`revision`、`title`、`icon`、可掛載位置 `mounts`、副檔名 `extensions`，空清單代表所有檔案），網頁只在目前檔案的副檔名與位置相符時才呼叫 `GET /api/panels?path=&mount=`；沒有相符外掛時回 `{"panels":[]}`，不啟動任何外掛。每個相符外掛各回一張 `PanelCard`，同時執行、互不拖累：先以 `<cache_dir>/derived/<外掛>/<revision>/panel-<mount>-<sha256>.json` 查快取，沒有才送 `inspect_target`（`path`、`mount`）。外掛只能回 `title` 與至少一個 `blocks`，每個區塊的 `kind` 決定格式：`kv` 為 `[標籤, 純量]`、`tree` 與 `badge_list` 為文字、`file_links` 為專案相對路徑、`metric_bar` 為 `[標籤, 值, 上限]`（`0 ≤ 值 ≤ 上限`、上限大於 0）、`table` 為 `columns` 文字加上與欄數等寬的純量 `rows`；不合格整張卡視為外掛回應異常。失敗的外掛只把自己那張卡變成 `state: "error"` 與錯誤說明，其他卡照常顯示；成功結果才寫入快取。外掛停用或換版時，網頁依 `panels` 的 `id:revision` 改變重新讀取。
 
+**逐頁預覽（`previewer@1`，P1）。** `/api/meta` 的 `previewers` 列出本專案已啟用、能用主幹支援模式（`paged_frames`、`raster_frame`、`table_grid`）預覽的外掛（`id`、`revision`、`extensions`、`modes`）；網頁只在目前檔案的副檔名相符時才呼叫 `GET /api/preview?path=&page=`（`page` 從 1 起算，預設 1）。依外掛 `id` 排序取第一個相符的外掛，模式依 `paged_frames` → `raster_frame` → `table_grid` 選第一個它宣告的，送 `render_preview`（`path`、`mode`、`page`、`width: 1024`）。圖片模式外掛回暫存區內的 `artifact_file`（PNG／JPEG／WebP、16 MiB 內）與 `width`、`height`，可另附 `page_count`；`table_grid` 只回 `columns` 與純量 `rows`、不得附圖。不合格的回覆、外掛失敗或超出頁數都是 `502`。每頁的 `PreviewPage` 與圖片以 `<cache_dir>/derived/<外掛>/<revision>/preview-<sha256>-<page>-1024.{json,img}` 快取；`frame` 為 `<revision>-<sha256>-<page>`，圖片由 `GET /api/preview/frame?path=&page=&v=<frame>` 提供，內容不變所以標記為永久快取。網頁在專案結構的檔案預覽以這個預覽取代內建預覽，可用上一頁、下一頁按鈕與方向鍵翻頁，新頁畫好之前保留舊頁。
+
 **交易引擎。** `file_action`／`importer` 的外掛只寫暫存區並回傳 `operations`（`replace`／`create`／`delete_to_trash`，`replace` 與 `delete_to_trash` 必須附 `expected_from_sha`）；主程式把暫存路徑轉成暫存區內的相對路徑，拒絕 `..`、跑出暫存區與符號連結，再交給 `TxEngine`：取得 `.repograph/tx.lock`、逐檔核對前像、先備份原檔與配對附屬檔、寫入 `.repograph/tx/<批次>/journal.json`（`pending`），再以原子改名逐檔替換，完成後改為 `applied`。伺服器啟動與每次取得交易鎖時，會把中斷的 `pending` 批次逆序還原。復原（`repograph tx undo <批次>`）只在每個目標仍是當時寫入的內容時才進行，否則整批拒絕、保留較新的版本。唯讀模式只允許乾跑。清理籃與回收區共用同一把交易鎖，格式與行為不變。
 
 命令列 `repograph extract|check <外掛> [路徑…]`、`repograph action <外掛> <路徑…> [--dry-run]`、`repograph tx undo <批次>` 都接受 `--repo`、`--config`、`--catalog`、`--read-only`、`--json`；結束碼：0 成功、2 參數或格式錯誤、3 唯讀或未授權、4 前像或復原衝突、5 外掛崩潰／逾時／回應異常、6 `check` 有達到 `--severity`（預設 `error`）的診斷。
@@ -365,6 +367,8 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/thumb?path=&w=320` | image | see Thumbnails |
 | GET | `/api/text?path=` | `TextFile` | `415` for binary files |
 | GET | `/api/panels?path=&mount=` | `PanelList` | see 摘要卡; `mount` is `file_detail` / `review_drawer` / `unit_detail` / `overview`; `404` when the path is not an indexed file |
+| GET | `/api/preview?path=&page=` | `PreviewPage` | see 逐頁預覽; `400` for page 0, `404` when no enabled previewer matches or the path is not an indexed file, `502` when the plugin fails |
+| GET | `/api/preview/frame?path=&page=&v=` | image | the page image of `PreviewPage.frame`; `ETag`, `Cache-Control: private, max-age=31536000, immutable`; `404` for `table_grid` pages |
 | GET | `/api/refs?path=` | `RefsResponse` | file or dir |
 | GET | `/api/assets?…` | `AssetPage` | see filters |
 | GET | `/api/asset?path=` | `AssetDetail` | |
