@@ -143,13 +143,10 @@ pub(super) fn extract(
         } else {
             h.kind
         };
-        let Some((target, target_type, anchor, broken)) = resolve(
-            repo,
-            from,
-            h.decoded.as_deref().unwrap_or(raw),
-            &kind,
-            &bases,
-        ) else {
+        let token = h.decoded.as_deref().unwrap_or(raw);
+        let Some((target, target_type, anchor, broken)) = roots.resolvers.target(repo, from, token, &kind)
+            .map(|p| (Some(p), crate::api::TargetType::File, None, false))
+            .or_else(|| resolve(repo, from, token, &kind, &bases)) else {
             continue;
         };
         previous_end = h.span.end;

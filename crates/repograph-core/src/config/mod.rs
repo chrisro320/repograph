@@ -104,6 +104,8 @@ impl Zone {
 pub struct Config {
     pub project: Project,
     pub scan: ScanRules,
+    pub kinds: IndexMap<String, FileKind>,
+    pub families: Vec<Family>,
     pub zones: IndexMap<String, Zone>,
     pub classification: Vec<ClassificationRule>,
     pub taxonomy: TaxonomyConfig,

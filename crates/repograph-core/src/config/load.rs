@@ -15,6 +15,7 @@ pub struct Settings {
     pub packs: Vec<PackInfo>,
     pub guide: Option<String>,
     noise_files: GlobSet,
+    noise_dirs: GlobSet,
     metadata_files: Vec<PathBuf>,
 }
 
@@ -79,6 +80,8 @@ impl Settings {
                 project: c.project.clone(),
                 classification: c.classification.clone(),
                 scan: c.scan.clone(),
+                kinds: c.kinds.clone(),
+                families: c.families.clone(),
                 zones: c.zones.clone(),
                 units: c.units.clone(),
                 references: c.references.clone(),
@@ -91,6 +94,7 @@ impl Settings {
             packs: self.packs.clone(),
             guide: self.guide.clone(),
             noise_files: self.noise_files.clone(),
+            noise_dirs: self.noise_dirs.clone(),
             metadata_files: self.metadata_files.clone(),
         }
     }
@@ -155,6 +159,11 @@ impl Settings {
         for pattern in &config.scan.noise_files {
             globs.add(Glob::new(pattern).with_context(|| format!("scan.noise_files: {pattern}"))?);
         }
+        let mut dirs = GlobSetBuilder::new();
+        for pattern in &config.scan.noise_dirs {
+            dirs.add(globset::GlobBuilder::new(pattern).literal_separator(true).build()
+                .with_context(|| format!("請檢查 scan.noise_dirs 的目錄樣式「{pattern}」。"))?);
+        }
         Ok(Self {
             config,
             source,
@@ -162,6 +171,7 @@ impl Settings {
             packs,
             guide,
             noise_files: globs.build().context("scan.noise_files")?,
+            noise_dirs: dirs.build().context("scan.noise_dirs")?,
             metadata_files: Vec::new(),
         })
     }
@@ -199,9 +209,8 @@ impl Settings {
             crate::paths::parent(path)
         };
         self.is_metadata(path)
-            || dirs
-                .split('/')
-                .any(|p| self.config.scan.noise_dirs.iter().any(|n| n == p))
+            || std::iter::once(dirs).chain(crate::paths::parents(dirs))
+                .any(|p| self.noise_dirs.is_match(p) || self.noise_dirs.is_match(name(p)))
             || (!dir && (self.noise_files.is_match(name(path)) || self.noise_files.is_match(path)))
     }
 }

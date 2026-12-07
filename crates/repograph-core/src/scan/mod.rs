@@ -2,6 +2,11 @@ mod content;
 pub use content::ContentHash;
 mod dimensions;
 mod git_state;
+mod families;
+mod header;
+pub use families::LogicalFamily;
+pub use header::{private_file, private_key_header};
+pub(crate) use header::{CONTENT_LIMIT, private_stream};
 
 mod walk;
 use crate::kinds::extension;
@@ -38,6 +43,8 @@ pub struct FileEntry {
     pub(crate) identity: crate::identity::Identity,
     sha256: std::sync::OnceLock<ContentHash>,
     pub kind: FileKind,
+    pub private_key: bool,
+    pub(crate) verify_pem: bool,
     pub(crate) scope: Option<Scope>,
     pub mtime: SystemTime,
     pub width: Option<usize>,
@@ -123,7 +130,7 @@ impl Repo {
                     .unwrap_or(GitFileState::Ignored);
                 f.git = Some(state);
             }
-            if f.kind == FileKind::Image
+            if !f.private_key && f.kind == FileKind::Image
                 && let Ok(path) = checked(&root, &settings.config.scan, &f.path)
                 && let Some((width, height)) = dimensions(&path, extension(&f.path))
             {
@@ -153,12 +160,21 @@ impl Repo {
     pub fn disk(&self, rel: &str) -> Result<PathBuf> {
         checked(&self.root, &self.settings.config.scan, rel)
     }
+    pub(crate) fn classifiable_content(&self, f: &FileEntry) -> bool {
+        !f.private_key && (!f.verify_pem || self.open(&f.path).is_ok())
+    }
+
     pub fn open(&self, path: &str) -> Result<fs::File> {
-        crate::access::open(&self.root, &self.settings.config.scan, path)
+        let fd = crate::access::open(&self.root, &self.settings.config.scan, path)?;
+        if private_file(&fd)? {
+            return Err(crate::error::missing("私鑰檔案僅提供檔案資訊，不提供內容。"));
+        }
+        Ok(fd)
     }
     pub fn read_limited(&self, file: &FileEntry, limit: u64) -> Result<Vec<u8>> {
+        let fd = self.open(&file.path)?;
         let mut bytes = Vec::with_capacity(file.size.min(limit) as usize);
-        self.open(&file.path)?.take(limit).read_to_end(&mut bytes)?;
+        fd.take(limit).read_to_end(&mut bytes)?;
         Ok(bytes)
     }
 }

@@ -54,7 +54,7 @@ pub fn pending<'a>(
     let cfg = &i.repo.settings;
     let owners = (scope == Scope::Assets).then(|| crate::sets::ownership(c));
     let candidates = i.repo.files.iter().filter(|f| {
-        if i.indexed_scope(f, f.scope) != Some(scope) {
+        if i.indexed_scope(f, f.scope) != Some(scope) || !i.repo.classifiable_content(f) {
             return false;
         }
         if !roles.is_empty()
@@ -174,7 +174,7 @@ fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
             break;
         }
     }
-    let (sha256, excerpt) = if let Some(d) = i.docs.get(&f.path) {
+    let (sha256, excerpt) = if crate::kinds::markdown(&f.path) && let Some(d) = i.docs.get(&f.path) {
         let mut s = d.title.clone();
         for h in &d.headings {
             let _ = write!(s, "\n{} {}", "#".repeat(h.level as usize), h.text);

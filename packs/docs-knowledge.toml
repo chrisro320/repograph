@@ -1,0 +1,29 @@
+[pack]
+name = "docs-knowledge"
+pack_version = 2
+label = "文件庫與知識營運倉庫"
+description = "解析文件導覽配置與圖表、簡報、PDF 報告連結，排除靜態站台輸出目錄。"
+detect = ["mkdocs.yml", "docusaurus.config.ts", "docusaurus.config.js"]
+recommended_plugins = ["docs-office-suite", "notebook-data-workbench", "vlm-semantic-judge"]
+
+[kinds]
+pdf = "doc"
+xlsx = "data"
+pptx = "doc"
+docx = "doc"
+excalidraw = "image"
+
+[references]
+extensions = ["yml", "yaml", "md", "markdown"]
+
+[[references.patterns]]
+id = "mkdocs_nav_doc"
+label = "文件導覽路徑"
+extensions = ["yml", "yaml"]
+regex = ''':\s*([A-Za-z0-9_./-]+\.(?:md|mdx|pdf|excalidraw|xlsx|csv|pptx))\b'''
+
+[scan]
+noise_dirs = ["site", ".docusaurus"]
+
+[infer]
+ephemeral_dirs = ["site", ".docusaurus"]

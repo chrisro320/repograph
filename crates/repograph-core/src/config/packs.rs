@@ -16,12 +16,30 @@ pub(super) struct Header {
     pub info: PackInfo,
     #[serde(default)]
     pub detect: Vec<String>,
+    #[serde(default = "first_version")]
+    pub pack_version: u32,
+    #[serde(default)]
+    pub extends: Vec<String>,
+}
+fn first_version() -> u32 { 1 }
+impl Header {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(matches!(self.pack_version, 1 | 2), "不支援資料包版本 {}，請使用 pack_version = 1 或 2。", self.pack_version);
+        ensure!(self.info.recommended_plugins.iter().all(|p| crate::plugins::valid_id(p)), "資料包只能推薦外掛識別碼，不能填入路徑或命令。");
+        ensure!(self.extends.iter().all(|s| slug(s)), "extends 只能列出資料包識別碼。");
+        ensure!(self.detect.len() <= 1024 && self.detect.iter().all(|s| s.len() <= 4096), "請縮短或減少資料包的 detect 標記。");
+        Ok(())
+    }
 }
 pub fn builtin_packs() -> &'static [PackInfo] {
     #[derive(Deserialize)]
     struct Pack { pack: Header }
     static PACKS: std::sync::LazyLock<Vec<PackInfo>> = std::sync::LazyLock::new(|| BUILTINS.iter()
-        .map(|(_, text)| toml::from_str::<Pack>(text).expect("embedded pack").pack.info).collect());
+        .map(|(_, text)| {
+            let mut info = toml::from_str::<Pack>(text).expect("embedded pack").pack.info;
+            info.builtin = true;
+            info
+        }).collect());
     &PACKS
 }
 pub(super) fn open(files: &Files, id: &str) -> Result<(PathBuf, Cow<'static, str>)> {
@@ -73,18 +91,28 @@ pub fn suggested_packs(repo: &Repo) -> Result<Vec<PackInfo>> {
         struct File {
             pack: Header,
         }
-        let h = toml::from_str::<File>(&text)
+        let mut h = toml::from_str::<File>(&text)
             .with_context(|| p.display().to_string())?
             .pack;
         ensure!(h.info.name == n, "{}: pack.name must be {n}", p.display());
-        if h.detect.iter().any(|marker| {
-            if marker.contains('/') {
+        h.validate().with_context(|| p.display().to_string())?;
+        h.info.builtin = matches!(text, Cow::Borrowed(_));
+        for marker in &h.detect {
+            let path = marker.contains('/');
+            let found = if marker.contains(['*', '?', '[', '{']) {
+                let glob = globset::GlobBuilder::new(marker).literal_separator(true).build()
+                    .with_context(|| format!("無法讀取 detect 樣式「{marker}」，請檢查萬用字元。"))?
+                    .compile_matcher();
+                repo.files.iter().any(|f| glob.is_match(if path { &f.path } else { name(&f.path) }))
+            } else if path {
                 repo.file(marker).is_some()
             } else {
                 repo.files.iter().any(|f| name(&f.path) == marker)
+            };
+            if found {
+                result.push(h.info);
+                break;
             }
-        }) {
-            result.push(h.info);
         }
     }
     Ok(result)

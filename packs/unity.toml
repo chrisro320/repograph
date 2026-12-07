@@ -1,0 +1,46 @@
+[pack]
+name = "unity"
+pack_version = 2
+label = "Unity 引擎"
+description = "解析 Unity 場景與預製件的 .meta GUID 參照，排除快取目錄並配對 .meta 附屬檔。"
+detect = ["ProjectSettings/ProjectVersion.txt"]
+recommended_plugins = ["unity-bridge", "media-3d-pipeline", "vlm-semantic-judge"]
+
+[kinds]
+unity = "data"
+prefab = "data"
+mat = "data"
+asset = "data"
+cs = "code"
+
+[references]
+extensions = ["unity", "prefab", "mat", "asset", "cs"]
+
+[[references.resolvers]]
+kind = "sidecar_key"
+pattern = "unity_guid"
+sidecar = "{path}.meta"
+key = "guid"
+
+[[references.patterns]]
+id = "unity_guid"
+label = "Unity GUID 參照"
+extensions = ["unity", "prefab", "mat", "asset"]
+regex = '''guid:\s*([0-9a-fA-F]{32})'''
+
+[[references.patterns]]
+id = "unity_assets_path"
+label = "Assets 路徑參照"
+extensions = ["cs", "unity", "prefab"]
+regex = '''"(Assets/[^"\r\n]+)"'''
+try = ["/{path}"]
+
+[cleanup]
+sidecars = ["{path}.meta"]
+
+[scan]
+noise_dirs = ["Library", "Temp", "Obj", "Logs"]
+noise_files = ["*.meta"]
+
+[infer]
+code_markers = ["ProjectSettings/ProjectVersion.txt"]

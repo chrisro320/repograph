@@ -33,6 +33,7 @@ pub(super) fn walk(
     };
     let mut subdirs = Vec::new();
     let mut files = Vec::new();
+    let mut header_buffer = [0; header::LIMIT];
     for entry in dir {
         let entry = match entry {
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -101,14 +102,32 @@ pub(super) fn walk(
                 subdirs.push((physical, path));
             }
         } else if meta.is_file() {
-            let kind = FileKind::of(&path);
+            let declared = settings.config.kind_override(&path);
+            let mut kind = declared.unwrap_or_else(|| FileKind::of(&path));
+            let mut private_key = false;
+            let mut verify_pem = false;
+            let unknown = declared.is_none() && kind == FileKind::Other;
+            if (unknown && meta.len() >= 3 || meta.len() >= b"-----BEGIN PRIVATE KEY-----".len() as u64)
+                && let Ok(fd) = header::scan(&physical)
+                && let Ok(bytes) = header::read(&fd, &mut header_buffer, meta.len())
+            {
+                verify_pem = meta.len() > header::LIMIT as u64 && header::pem_container(bytes);
+                private_key = private_key_header(bytes) || (verify_pem && meta.len() > CONTENT_LIMIT);
+                if !private_key && unknown
+                    && let Some(format) = crate::media::Format::detect(&bytes[..bytes.len().min(512)])
+                {
+                    kind = FileKind::of_ext(format.ext());
+                }
+            }
             let scope = settings.config.classification.iter()
                 .find(|r| r.glob.is_match(&path))
                 .filter(|_| !settings.is_metadata(&path))
                 .map(|r| r.scope)
-                .or_else(|| Scope::of(kind));
+                .or_else(|| Scope::of(kind)).filter(|_| !private_key);
             files.push(FileEntry {
                 kind,
+                verify_pem,
+                private_key,
                 scope,
                 path: path.into(),
                 size: meta.len(),
