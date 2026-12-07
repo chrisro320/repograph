@@ -2,7 +2,7 @@
   "plugin_id": "docs-office-suite",
   "paradigm": "format_preview_extract",
   "runtime": "python",
-  "wrapping_tools": ["pdftoppm"],
+  "wrapping_tools": ["pdftoppm", "pdftotext", "pdfinfo", "pdftohtml"],
   "estimated_loc": 390,
   "target_archetypes": ["07_docs_knowledge_ops", "10_embedded_hardware_iot", "06_ai_ml_research"],
   "requires_trunk_changes": false,

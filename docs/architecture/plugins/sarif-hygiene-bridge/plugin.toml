@@ -5,17 +5,26 @@ author = "Repograph Extensions"
 source_url = "https://github.com/repograph-extensions/sarif-hygiene-bridge"
 version = "1.0.0"
 api_version = 1
-program = "bin/sarif_bridge.sh"
+program = "bin/sarif_bridge.py"
 timeout_ms = 30000
 
 [[extensions]]
 point = "check"
 version = 1
 
+[[extensions]]
+point = "file_action"
+version = 1
+
 [[permissions]]
 kind = "read"
 target = "project_readonly"
 purpose = "唯讀掃描專案原始碼與基礎架構設定檔"
+
+[[permissions]]
+kind = "exec"
+target = "python3"
+purpose = "在沙箱中執行 SARIF 診斷轉換程式"
 
 [[permissions]]
 kind = "exec"
@@ -27,7 +36,20 @@ kind = "exec"
 target = "hadolint"
 purpose = "離線檢查容器建置檔安全性與最佳實務"
 
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將修正後的副本寫入主程式的暫存區，不寫入專案"
+
 [check]
 suite_label = "跨語言 SARIF 規範與安全掃描"
 categories = ["security", "contracts", "architecture"]
 sarif_compatible = true
+
+[file_action]
+
+[[file_action.actions]]
+id = "ruff_fix"
+label = "用 ruff 自動修正"
+accepts_extensions = ["py"]
+multi_select = true

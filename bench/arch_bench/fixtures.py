@@ -226,6 +226,7 @@ def archetype_specs() -> tuple[RepoFixtureSpec, ...]:
                 "artifacts/loss_curve.png": "PNG_LOSS_CURVE",
                 "notebooks/.ipynb_checkpoints/eval_analysis-checkpoint.ipynb": "{}",
                 ".venv/pyvenv.cfg": "home = /usr/bin\n",
+                "src/eval_metrics.py": "def normalize_scores(values):\n    total = sum(values)\n    return [value / total for value in values] if total else []\n",
             },
             expected_refs=(
                 ("configs/train.yaml", "datasets/benchmark.parquet"),

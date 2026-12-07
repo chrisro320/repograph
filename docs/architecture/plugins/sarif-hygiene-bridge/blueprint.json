@@ -1,7 +1,7 @@
 {
   "plugin_id": "sarif-hygiene-bridge",
   "paradigm": "semantic_judge_check",
-  "runtime": "shell_cli_wrapper",
+  "runtime": "python",
   "wrapping_tools": ["ruff", "hadolint"],
   "estimated_loc": 190,
   "target_archetypes": [
@@ -13,7 +13,7 @@
   ],
   "requires_trunk_changes": false,
   "direct_repo_write": false,
-  "routes_mutations_through_tx_engine": false,
+  "routes_mutations_through_tx_engine": true,
   "failure_fallbacks": [
     "Unavailable individual linter is skipped gracefully with an info finding while remaining linters still report.",
     "Non-zero exit code from a linter carrying valid SARIF JSON is parsed normally instead of treated as a plugin crash."
@@ -41,6 +41,41 @@
                   "path": "Dockerfile",
                   "line": 1,
                   "message": "Pin base image digest for reproducible builds"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "06_ai_ml_research",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "ruff_fix",
+              "targets": [
+                { "path": "src/eval_metrics.py", "sha256": "0008eecc0b0f957ba0f278b557515cab6dec4dd31c350da3877cd54c939baea5" }
+              ],
+              "stage_dir": "/stage"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "ruff 修正 1 個檔案",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "src/eval_metrics.py",
+                  "expected_from_sha": "0008eecc0b0f957ba0f278b557515cab6dec4dd31c350da3877cd54c939baea5",
+                  "staged_file": "src/eval_metrics.py"
                 }
               ]
             }

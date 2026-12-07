@@ -36,7 +36,27 @@ purpose = "唯讀讀取 PDF、Office 文件、Excalidraw 與 Markdown 進行全�
 [[permissions]]
 kind = "stage_write"
 target = "staged_patches"
-purpose = "將待匯入的外部文件批次整理至主幹暫存區"
+purpose = "在主程式暫存區產生 PDF 影像與待匯入的文件，不直接修改專案"
+
+[[permissions]]
+kind = "exec"
+target = "python3"
+purpose = "在沙箱中執行文件解析程式"
+
+[[permissions]]
+kind = "exec"
+target = "pdfinfo"
+purpose = "離線讀取 PDF 的頁數、標題、加密狀態與連結"
+
+[[permissions]]
+kind = "exec"
+target = "pdftotext"
+purpose = "離線擷取 PDF 的可搜尋文字"
+
+[[permissions]]
+kind = "exec"
+target = "pdftohtml"
+purpose = "離線擷取 PDF 書籤大綱與跨文件跳轉，只讀取結構資料，不輸出網頁"
 
 [[permissions]]
 kind = "exec"
@@ -50,18 +70,18 @@ max_file_mb = 128
 
 [previewer]
 extensions = ["pdf", "pptx", "excalidraw"]
-render_modes = ["paged_frames", "raster_frame"]
+render_modes = ["paged_frames", "raster_frame", "table_grid"]
 supports_poster = true
 
 [panel]
 mount_points = ["file_detail", "review_drawer"]
 title = "文件頁數、大綱與資料表摘要"
 icon = "book-open"
-match_extensions = ["pdf", "xlsx", "pptx", "excalidraw"]
+match_extensions = ["pdf", "xlsx", "pptx", "excalidraw", "docx", "csv"]
 
 [importer]
 label = "匯入外部報告與文件套件"
-source_kinds = ["local_dir", "archive_file"]
+source_kinds = ["local_dir"]
 records_lineage = true
 
 [check]
