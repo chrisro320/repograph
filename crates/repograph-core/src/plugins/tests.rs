@@ -169,11 +169,15 @@ fn per_plugin_overrides_are_persistent_and_never_fall_back_if_invalid() {
     let other = install(&reopened, &source, &manifest.replace("inspection", "other-inspection"));
     reopened.enable(&other.id, true, &other.revision).unwrap();
     assert_eq!(reopened.resolve_exec_with_path(&other.id, target, search).unwrap(), fallback);
+    let partial = reopened.resolve_point(&other.id, Point::Check, &CapabilitySet::new()).unwrap();
+    assert!(partial.exec_paths.is_empty());
+    assert_eq!(partial.missing_exec, [target]);
     let internal = execute_file(&reopened.root.join("project-reader"));
     fs::remove_file(&override_path).unwrap();
     symlink(internal, &override_path).unwrap();
     let error = reopened.resolve_exec_with_path(&plugin.id, target, search).unwrap_err().to_string();
     assert!(error.contains("清除覆寫路徑"), "{error}");
+    assert!(reopened.resolve_point(&plugin.id, Point::Check, &CapabilitySet::new()).map(|_| ()).unwrap_err().to_string().contains("清除覆寫路徑"));
     reopened.clear_exec_override(&plugin.id, target).unwrap();
     assert_eq!(reopened.resolve_exec_with_path(&plugin.id, target, search).unwrap(), fallback);
     assert!(reopened.set_exec_override(&plugin.id, target, &override_path).is_err());

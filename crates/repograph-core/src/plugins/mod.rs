@@ -69,6 +69,7 @@ pub struct PointProgram {
     pub manifest: Option<Arc<Manifest>>,
     pub capabilities: NegotiatedCapabilities,
     pub exec_paths: BTreeMap<String, PathBuf>,
+    pub missing_exec: Vec<String>,
 }
 
 struct Cached<T>(Mutex<Option<([u64; 4], Arc<T>)>>);
@@ -332,12 +333,12 @@ impl Registry {
                     invalid(format!("外掛缺少 {} 功能要執行的程式，請向作者索取完整資料。", point.as_str()))
                 }
             })?;
-            let mut targets = m.permissions.iter().filter(|p| p.kind == PermissionKind::Exec).map(|p| &p.target);
-            if let Some(first) = targets.next() {
-                let search_path = env::var_os("PATH");
-                for target in std::iter::once(first).chain(targets) {
-                    let resolved = exec::resolve(&self.root, target, s.override_for(id, target), search_path.as_deref())?;
-                    exec_paths.insert(target.clone(), resolved);
+            let mut missing_exec = Vec::new();
+            let search_path = env::var_os("PATH");
+            for target in m.permissions.iter().filter(|p| p.kind == PermissionKind::Exec).map(|p| &p.target) {
+                match exec::locate(&self.root, target, s.override_for(id, target), search_path.as_deref())? {
+                    Some(resolved) => { exec_paths.insert(target.clone(), resolved); }
+                    None => missing_exec.push(target.clone()),
                 }
             }
             let program = Program {
@@ -346,7 +347,7 @@ impl Registry {
                 domains: m.permissions.iter().filter(|p| p.kind == PermissionKind::Network).map(|p| p.target.clone()).collect(),
                 reads_items: m.permissions.iter().any(|p| p.kind == PermissionKind::Read),
             };
-            return Ok(PointProgram { program, point, manifest: Some(m.clone()), capabilities, exec_paths });
+            return Ok(PointProgram { program, point, manifest: Some(m.clone()), capabilities, exec_paths, missing_exec });
         }
         let l = self.local()?;
         let p = l.tools.get(id).ok_or_else(unknown)?;
@@ -354,7 +355,7 @@ impl Registry {
         if point != Point::Judge { return Err(invalid("本機登記的工具只提供判讀功能，請選擇其他外掛。")); }
         let program = Program { id: id.to_owned(), revision: registered_key(p), path: p.path.clone(), timeout_ms: p.timeout_ms,
             package: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), reads_items: true };
-        Ok(PointProgram { program, point, manifest: None, capabilities: NegotiatedCapabilities::default(), exec_paths })
+        Ok(PointProgram { program, point, manifest: None, capabilities: NegotiatedCapabilities::default(), exec_paths, missing_exec: Vec::new() })
     }
 }
 

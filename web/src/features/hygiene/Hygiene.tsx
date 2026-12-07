@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { RefreshCw } from 'lucide-react';
-import type { Meta } from '@contract';
+import type { Meta, PluginCheck } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { switchIn } from '../../design/motion';
 import { Button, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
@@ -12,13 +12,14 @@ import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Broken, Formats, Naming } from './IssueSections';
 import { jobProgress } from './model';
 import { Orphans } from './Orphans';
+import { PluginChecks } from './PluginSections';
 import { radarHref, readRoute, sections } from './route';
 import type { Section } from './route';
 import { Duplicates, Hotspots } from './StorageSections';
 import './radar.css';
 
 const screens = { hotspots: Hotspots, duplicates: Duplicates, orphans: Orphans, broken: Broken, formats: Formats, naming: Naming };
-const sectionKeys: readonly Section[] = ['broken', 'formats', 'duplicates', 'orphans', 'naming', 'hotspots'];
+const sectionKeys: readonly Section[] = ['broken', 'formats', 'duplicates', 'orphans', 'naming', 'hotspots', 'plugins'];
 
 export default function Hygiene({ params, meta }: { params: URLSearchParams; meta: Meta }) {
   const { resource, retry } = useRead('hygiene', []);
@@ -27,6 +28,16 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   const zones = useMemo(() => zoneLabels(zoneList ?? []), [zoneList]);
   const { rescan, rescanning } = useRescan();
   const route = readRoute(params);
+  const pluginTab = meta.checks.plugins.length > 0 || route.section === 'plugins';
+  const checks = useRead('pluginChecks', pluginTab ? [] : null);
+  const heldChecks = useRef(new Map<string, PluginCheck>());
+  const checkList = useMemo(() => checks.resource.state === 'ready' ? checks.resource.data.checks.map(check => {
+    if (check.state !== 'running') { heldChecks.current.set(check.id, check); return check; }
+    const previous = heldChecks.current.get(check.id);
+    return previous ? { ...previous, state: check.state } : check;
+  }) : null, [checks.resource]);
+  const checkError = checks.resource.state === 'error' ? checks.resource.error : undefined;
+  const checksPending = !checkError && (!checkList || checkList.some(check => check.state === 'running'));
   const planned = useRead('planned', route.section === 'duplicates' ? [] : null);
   const duplicateAccess = {
     scanVersion: meta.scan.version, revision: planned.resource.state === 'ready' ? planned.resource.data.revision : null,
@@ -52,21 +63,23 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
     orphans: report.orphans.reduce((sum, item) => sum + Number(!item.noise), 0),
     naming: report.naming.length,
     hotspots: report.hotspots.length,
-  }), [report]);
-  const Screen = screens[route.section];
+    plugins: checkList?.reduce((sum, check) => sum + check.findings.length, 0) ?? 0,
+  }), [report, checkList]);
+  const Screen = route.section === 'plugins' ? null : screens[route.section];
   const header = <>
     <PageHeading name="專案維護" title="健檢雷達" tools={progress.state === 'ready' ?
       <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={16} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}</Button> : undefined} />
-    <SlidingSelection className="radar-sections" role="tablist" aria-label="健檢分類">{sectionKeys.map(key =>
+    <SlidingSelection className="radar-sections" role="tablist" aria-label="健檢分類" continuity="hygiene-sections">{sectionKeys.filter(key => key !== 'plugins' || pluginTab).map(key =>
       <a className="select-row" role="tab" key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-selected={route.section === key} tabIndex={route.section === key ? 0 : -1}>
-        {sections[key]}{counts && <span>{!counts[key] && progress.state !== 'ready' ? '—' : number.format(counts[key])}</span>}
+        {sections[key]}{counts && <span>{!counts[key] && (key === 'plugins' ? checksPending : progress.state !== 'ready') ? '—' : number.format(counts[key])}</span>}
       </a>)}
     </SlidingSelection>
     {progress.state !== 'ready' && <div className="radar-job" data-radar-job={progress.state}><HygieneJob progress={progress} />
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}
   </>;
   return <div ref={root} className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
-    {resource.state === 'ready' ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} /> : <>
+    {resource.state === 'ready' ? Screen ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} />
+      : <PluginChecks checks={checkList} error={checkError} report={resource.data} route={route} header={header} zones={zones} /> : <>
       <section className="work-main radar-page" aria-label="健檢雷達">{header}
         {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取健檢報告…" />}
       </section>

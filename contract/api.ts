@@ -78,6 +78,7 @@ export interface Meta {
   scan: ScanStatus;
   watch: WatchStatus;
   hygiene: Progress;
+  checks: { running: boolean; finished: number; plugins: string[] };
   git_available: boolean;
 }
 
@@ -1017,6 +1018,27 @@ export interface Hygiene {
   naming: NamingViolation[];
   format_mismatches: FormatMismatch[]; // content magic bytes contradict the extension (e.g. JPEG saved as .png)
   ref_scope: RefScope; // which files were read as reference sources, so an orphan's evidence can be judged
+}
+
+export type FindingSeverity = 'info' | 'warning' | 'error';
+export interface CheckFinding {
+  rule_id: string;
+  severity: FindingSeverity;
+  path: string;
+  line?: number;
+  message: string;
+  quick_fix_action?: string;
+}
+export interface PluginCheck {
+  id: string;
+  name: string;
+  state: 'running' | 'ready' | 'error';
+  findings: CheckFinding[];
+  error: string | null;
+  missing_tools: string[];
+}
+export interface PluginChecks {
+  checks: PluginCheck[];
 }
 
 /** Reference sources by lowercase extension ("" = none), non-noise files only, sorted by files desc. */

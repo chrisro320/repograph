@@ -1,4 +1,4 @@
-import type { BrokenRef, FormatMismatch, Orphan, Progress } from '@contract';
+import type { BrokenRef, CheckFinding, FindingSeverity, FormatMismatch, Orphan, PluginCheck, Progress } from '@contract';
 import type { RadarRoute } from './route';
 
 export const LIST_SIZE = 8;
@@ -32,6 +32,27 @@ export function groupBroken(refs: readonly BrokenRef[], includeNoise: boolean) {
   const groups = Array.from(sources.values()).sort((a, b) => b.refs.length - a.refs.length || a.path.localeCompare(b.path));
   for (const source of groups) source.refs.sort((a, b) => a.line - b.line || a.col - b.col);
   return { groups, total, noise };
+}
+
+const severityRank: Record<FindingSeverity, number> = { error: 0, warning: 1, info: 2 };
+export interface FindingSource { path: string; worst: FindingSeverity; findings: CheckFinding[]; plugins: string[] }
+export function groupFindings(checks: readonly PluginCheck[]) {
+  const sources = new Map<string, FindingSource>();
+  let total = 0;
+  for (const check of checks) {
+    for (const finding of check.findings) {
+      total++;
+      let source = sources.get(finding.path);
+      if (!source) { source = { path: finding.path, worst: finding.severity, findings: [], plugins: [] }; sources.set(finding.path, source); }
+      source.findings.push(finding);
+      if (severityRank[finding.severity] < severityRank[source.worst]) source.worst = finding.severity;
+      if (!source.plugins.includes(check.name)) source.plugins.push(check.name);
+    }
+  }
+  const groups = Array.from(sources.values()).sort((a, b) =>
+    severityRank[a.worst] - severityRank[b.worst] || b.findings.length - a.findings.length || a.path.localeCompare(b.path));
+  for (const source of groups) source.findings.sort((a, b) => (a.line ?? 0) - (b.line ?? 0) || severityRank[a.severity] - severityRank[b.severity]);
+  return { groups, total };
 }
 
 export function partitionOrphans(entries: readonly Orphan[], includeNoise: boolean) {

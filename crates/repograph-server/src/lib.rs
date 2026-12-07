@@ -1,3 +1,4 @@
+mod checks;
 mod embed;
 mod error;
 mod judge;
@@ -112,6 +113,7 @@ pub fn router(
         .route("/api/docs/suggestions", get(routes::docs::suggestions))
         .route("/api/doc", get(routes::docs::detail))
         .route("/api/hygiene", get(routes::hygiene::get))
+        .route("/api/hygiene/checks", get(routes::hygiene::checks))
         .route("/api/git/summary", get(routes::git::summary))
         .route("/api/git/status", get(routes::git::status))
         .route("/api/git/log", get(routes::git::log))

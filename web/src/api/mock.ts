@@ -238,6 +238,7 @@ export const api: Client = {
   ...libraryMethods,
   ...manageMethods,
   hygiene: async signal => { await waitForScan(signal); return hygiene(); },
+  pluginChecks: async signal => { await waitForScan(signal); return { checks: [] }; },
   gitSummary: async signal => { await waitForScan(signal); return gitSummary(); },
   gitStatus: async signal => { await waitForScan(signal); return { changes: workingChanges() }; },
   gitLog: async ({ limit = 50, skip = 0, path } = {}, signal) => {

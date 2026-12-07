@@ -13,9 +13,13 @@ pub(super) fn executable_outside(root: &Path, path: &Path) -> Option<PathBuf> {
 }
 
 pub(super) fn resolve(root: &Path, target: &str, override_path: Option<&Path>, path: Option<&OsStr>) -> Result<PathBuf> {
+    locate(root, target, override_path, path)?.ok_or_else(|| missing(format!("在專案外找不到可執行的程式 {target}；請安裝它並加入 PATH，或在外掛設定指定覆寫路徑。")))
+}
+
+pub(super) fn locate(root: &Path, target: &str, override_path: Option<&Path>, path: Option<&OsStr>) -> Result<Option<PathBuf>> {
     if !valid_program_name(target) { return Err(invalid("執行權限只接受程式名稱，不可加上路徑或參數。")); }
     if let Some(override_path) = override_path {
-        return executable_outside(root, override_path).ok_or_else(|| invalid(format!(
+        return executable_outside(root, override_path).map(Some).ok_or_else(|| invalid(format!(
             "無法使用外掛設定為 {target} 指定的程式；請改選專案外的可執行檔，或清除覆寫路徑。"
         )));
     }
@@ -23,7 +27,7 @@ pub(super) fn resolve(root: &Path, target: &str, override_path: Option<&Path>, p
         if !entry.is_absolute() || entry.starts_with(root) { continue; }
         let Ok(dir) = entry.canonicalize() else { continue };
         if dir.starts_with(root) { continue; }
-        if let Some(executable) = executable_outside(root, &dir.join(target)) { return Ok(executable); }
+        if let Some(executable) = executable_outside(root, &dir.join(target)) { return Ok(Some(executable)); }
     }
-    Err(missing(format!("在專案外找不到可執行的程式 {target}；請安裝它並加入 PATH，或在外掛設定指定覆寫路徑。")))
+    Ok(None)
 }

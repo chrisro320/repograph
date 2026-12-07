@@ -210,6 +210,10 @@ Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝
 
 **執行期（P0）。** 已安裝的外掛資料夾由監管器啟動：先送 `handshake`（`protocol_version: 1`、必要與選填能力），再依入口送 NDJSON 請求（`extract_batch`、`run_checks`、`plan_action`、`render_preview`、`inspect_target`、`stage_import`），每個請求帶 `source: {"kind":"worktree_file"}`；之後加入 Git 歷史版本來源時只新增 `kind`，線上格式不變。沙箱一律是 bubblewrap：專案唯讀掛在 `/repo`（需 `project_readonly`），每次執行一個專案外的暫存區（需 `stage_write`），外掛包唯讀，系統只提供 `/usr/bin/env`、`sh` 和已宣告且在專案外解析的 `exec` 程式；`exec` 在 PATH 上解析時略過相對路徑與專案內目錄，使用者可在本機為每個外掛、每個程式設定覆寫路徑，設了卻失效時報錯不退回 PATH。P0 支援單檔或依賴系統函式庫的程式，啟動失敗時說明修復方式，絕不在沙箱外執行。每次執行是獨立的行程群組，逾時（`timeout_ms`）、取消或主程式結束都會結束整個群組。同一外掛連續 3 次崩潰或回應異常就暫停 60 秒，成功一次歸零；狀態存在外掛庫 `runtime/<id>/breaker.json`，命令列與伺服器共用。
 
+**缺少的程式（P1）。** 宣告的 `exec` 程式在 PATH 找不到、也沒有設覆寫路徑時，外掛照常啟動，只是沙箱裡沒有那個程式；外掛自行略過相關工作，主程式把缺少的程式名稱回報在 `missing_tools`（`repograph check` 的 JSON 與 `/api/hygiene/checks` 都有）。覆寫路徑失效仍然報錯。
+
+**健檢外掛（`check@1`，P1）。** `GET /api/hygiene/checks` 回傳 `PluginChecks`：本專案每個已啟用的 `check` 外掛各一筆 `PluginCheck`（`state`、`findings`、`error`、`missing_tools`）。結果跟著掃描版本：每次掃描後第一次讀取時才在背景執行，範圍是所有非雜訊、非 `.repograph` 的檔案（每批 128 個 `scope_paths`）；停用或換版的外掛立即撤下結果。`/api/meta` 的 `checks` 列出已啟用的健檢外掛（`plugins`，`id:revision`）、是否仍在執行（`running`）與完成次數（`finished`），網頁只在 `plugins` 不為空時讀取這個端點，並在 `finished` 或 `plugins` 改變時重新整理。
+
 **交易引擎。** `file_action`／`importer` 的外掛只寫暫存區並回傳 `operations`（`replace`／`create`／`delete_to_trash`，`replace` 與 `delete_to_trash` 必須附 `expected_from_sha`）；主程式把暫存路徑轉成暫存區內的相對路徑，拒絕 `..`、跑出暫存區與符號連結，再交給 `TxEngine`：取得 `.repograph/tx.lock`、逐檔核對前像、先備份原檔與配對附屬檔、寫入 `.repograph/tx/<批次>/journal.json`（`pending`），再以原子改名逐檔替換，完成後改為 `applied`。伺服器啟動與每次取得交易鎖時，會把中斷的 `pending` 批次逆序還原。復原（`repograph tx undo <批次>`）只在每個目標仍是當時寫入的內容時才進行，否則整批拒絕、保留較新的版本。唯讀模式只允許乾跑。清理籃與回收區共用同一把交易鎖，格式與行為不變。
 
 命令列 `repograph extract|check <外掛> [路徑…]`、`repograph action <外掛> <路徑…> [--dry-run]`、`repograph tx undo <批次>` 都接受 `--repo`、`--config`、`--catalog`、`--read-only`、`--json`；結束碼：0 成功、2 參數或格式錯誤、3 唯讀或未授權、4 前像或復原衝突、5 外掛崩潰／逾時／回應異常、6 `check` 有達到 `--severity`（預設 `error`）的診斷。
@@ -400,6 +404,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/unit?type=&id=` | `UnitDetail` | unit type id and repo-relative directory path; `linked_docs` contains distinct indexed documents outside the unit directly referenced by its manifest |
 | POST | `/api/unit/move` | `WriteResult<{ id: string }>` | body `UnitMoveInput`, required `If-Match`; see Units |
 | GET | `/api/hygiene` | `Hygiene` | |
+| GET | `/api/hygiene/checks` | `PluginChecks` | see 健檢外掛 |
 | GET | `/api/git/summary` | `GitSummary` | `501 git_unavailable` when not a git repo, or when the served root is not exactly the git worktree root |
 | GET | `/api/git/status` | `GitStatus` | |
 | GET | `/api/git/log?limit=50&skip=0&path=` | `GitLog` | limit ≤ 200; `path` limits to a file or dir |

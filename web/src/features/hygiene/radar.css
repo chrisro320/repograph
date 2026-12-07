@@ -1,6 +1,6 @@
 .hygiene-radar { display: contents; }
 .hygiene-radar .radar-page { container-type: inline-size; }
-.hygiene-radar .radar-sections { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-block: var(--space-4) var(--space-5); border-bottom: 1px solid var(--line); }
+.hygiene-radar .radar-sections { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-block: var(--space-4) var(--space-5); border-bottom: 1px solid var(--line); }
 .hygiene-radar .radar-sections a { display: grid; place-items: center; gap: 2px; text-align: center; padding: var(--space-2) var(--space-1); color: var(--muted); }
 .hygiene-radar .radar-sections a span { font-variant-numeric: tabular-nums; font-size: var(--xs); }
 .hygiene-radar .radar-job { margin-block-end: var(--space-4); }
@@ -74,6 +74,7 @@
 .hygiene-radar .radar-target { display: flex; align-items: baseline; gap: var(--space-2); margin-block-start: 2px; }
 .hygiene-radar .radar-target > span { flex: none; color: var(--muted); font-size: var(--xs); }
 .hygiene-radar .radar-target code { white-space: pre-wrap; font-size: var(--sm); }
+.hygiene-radar .radar-finding { margin-block-start: var(--space-1); font-size: var(--sm); line-height: 1.55; overflow-wrap: anywhere; }
 .hygiene-radar .radar-hash { display: grid; gap: var(--space-1); font: var(--xs)/1.6 var(--font-code); color: var(--muted); }
 .hygiene-radar .radar-pattern { display: block; margin-bottom: var(--space-2); white-space: pre-wrap; }
 .hygiene-radar .radar-duplicate-summary { display: grid; grid-template-columns: minmax(4.5rem, .8fr) minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-block-start: var(--space-3); }
@@ -107,7 +108,7 @@
   .hygiene-radar .radar-sections a { font-size: var(--sm); }
 }
 @container (max-width: 460px) {
-  .hygiene-radar .radar-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hygiene-radar .radar-sections { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .hygiene-radar .radar-columns { display: none; }
   .hygiene-radar .radar-row { grid-template-columns: 1.8rem minmax(0, 1fr) minmax(4.5rem, .75fr) 12px; row-gap: var(--space-1); border-block-end: 1px solid var(--line); }
   .hygiene-radar .radar-row .radar-number { grid-column: 1; grid-row: 1 / 3; }

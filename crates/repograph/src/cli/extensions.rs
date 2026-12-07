@@ -37,24 +37,6 @@ impl Command {
 fn severity(value: &Value) -> Option<Severity> {
     match value.as_str()? { "info" => Some(Severity::Info), "warning" => Some(Severity::Warning), "error" => Some(Severity::Error), _ => None }
 }
-fn fields(value: &Value, allowed: &[&str]) -> bool {
-    value.as_object().is_some_and(|obj| obj.keys().all(|k| allowed.contains(&k.as_str())))
-}
-fn text(value: &Value) -> bool { value.as_str().is_some_and(|s| !s.is_empty()) }
-fn valid_entry(point: Point, v: &Value) -> bool {
-    if !v["path"].as_str().is_some_and(runtime::valid_path) { return false; }
-    if point == Point::Check {
-        fields(v, &["rule_id", "severity", "path", "line", "message", "quick_fix_action"])
-            && severity(&v["severity"]).is_some() && text(&v["rule_id"]) && text(&v["message"])
-            && v.get("line").is_none_or(|l| l.as_u64().is_some_and(|n| n > 0))
-            && v.get("quick_fix_action").is_none_or(Value::is_string)
-    } else {
-        fields(v, &["path", "facets", "text_excerpt", "refs", "symbols"]) && v["facets"].is_object()
-            && v.get("text_excerpt").is_none_or(Value::is_string)
-            && v.get("symbols").is_none_or(|s| s.as_array().is_some_and(|a| a.iter().all(Value::is_string)))
-            && v.get("refs").is_none_or(|r| r.as_array().is_some_and(|a| a.iter().all(|edge| fields(edge, &["target", "kind"]) && text(&edge["target"]) && text(&edge["kind"]))))
-    }
-}
 async fn inspect(root: PathBuf, settings: Settings, selection: Selection, threshold: Option<Severity>) -> Result<(Value, u8)> {
     let point = if threshold.is_some() { Point::Check } else { Point::Extractor };
     let prepared = Prepared::resolve(&root, &selection.plugin_id, point, &runtime::capabilities())?;
@@ -78,16 +60,10 @@ async fn inspect(root: PathBuf, settings: Settings, selection: Selection, thresh
     }
     let key = if threshold.is_some() { "findings" } else { "items" };
     let method = if threshold.is_some() { "run_checks" } else { "extract_batch" };
-    let output = prepared.run(method, requests, CancellationToken::new(), |mut result, _| {
-        if !fields(&result, &[key]) { return Err(runtime::invalid_reply()); }
-        let entries = result.get_mut(key).and_then(Value::as_array_mut)
-            .filter(|rows| (point == Point::Check || !rows.is_empty()) && rows.iter().all(|row| valid_entry(point, row)))
-            .ok_or_else(runtime::invalid_reply)?;
-        Ok(std::mem::take(entries))
-    }).await?;
+    let output = prepared.run(method, requests, CancellationToken::new(), |result, _| runtime::entries(point, result)).await?;
     let entries: Vec<_> = output.results.into_iter().flatten().collect();
     let failed = threshold.is_some_and(|t| entries.iter().any(|v| severity(&v["severity"]).is_some_and(|s| s >= t)));
-    Ok((json!({(key):entries,"ignored_optional_capabilities":output.ignored_optional_capabilities}), if failed { 6 } else { 0 }))
+    Ok((json!({(key):entries,"ignored_optional_capabilities":output.ignored_optional_capabilities,"missing_tools":prepared.missing_exec()}), if failed { 6 } else { 0 }))
 }
 async fn execute(command: Command, config: Option<&Path>, catalog: Option<&Path>) -> Result<(Value, u8)> {
     let root = scan::root(&command.project().repo).context("找不到專案目錄，請檢查 --repo 路徑。")?;

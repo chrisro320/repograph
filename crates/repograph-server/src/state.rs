@@ -35,6 +35,7 @@ struct ScanStatus {
 pub(crate) struct Generation {
     pub index: Index,
     pub hygiene: Arc<HygieneJob>,
+    pub checks: Arc<crate::checks::Checks>,
     pub fingerprints: Arc<FingerprintJob>,
     customization: Arc<Customization>,
 }
@@ -281,6 +282,7 @@ impl App {
                         Generation {
                             index,
                             hygiene: Arc::new(hygiene),
+                            checks: Arc::default(),
                             fingerprints: Arc::new(fingerprints),
                             customization: Arc::new(customization),
                         },
@@ -332,6 +334,7 @@ impl App {
                 });
                 if let Some(old) = retired {
                     old.hygiene.cancel();
+                    old.checks.cancel();
                     old.fingerprints.cancel();
                 }
                 if !again {
@@ -423,6 +426,7 @@ impl App {
             p.index = Some(Arc::new(Generation {
                 index,
                 hygiene: current.hygiene.clone(),
+                checks: current.checks.clone(),
                 fingerprints: current.fingerprints.clone(),
                 customization: current.customization.clone(),
             }));
@@ -454,6 +458,8 @@ impl App {
         let hygiene = idx
             .map(|x| x.hygiene.snapshot().progress)
             .unwrap_or_else(|| Hygiene::default().progress);
+        let checks = json!({"running":idx.is_some_and(|i| i.checks.running()),"finished":crate::checks::finished(),
+            "plugins":crate::checks::enabled(&self.0.plugins.registry).map(|list| list.into_iter().map(|p| format!("{}:{}", p.id, p.revision)).collect()).unwrap_or_else(|_| Vec::new())});
         let store = idx.and_then(|i| self.external_writer(i).ok());
         let writable = self.catalog_writable() && (idx.is_none() || store.is_some());
         let mut clock = self.0.catalog_clock.lock().expect("catalog clock");
@@ -469,7 +475,7 @@ impl App {
           "catalog_version":version,"catalog_revision":revision,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),
-          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
+          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"checks":checks,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )
     }
 }

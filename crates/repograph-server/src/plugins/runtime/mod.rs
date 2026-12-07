@@ -21,6 +21,33 @@ pub enum FileSource { WorktreeFile }
 pub fn capabilities() -> CapabilitySet { ["worktree_file", "stage_write"].map(String::from).into() }
 pub fn invalid_reply() -> anyhow::Error { malformed().into() }
 
+fn fields(value: &Value, allowed: &[&str]) -> bool {
+    value.as_object().is_some_and(|obj| obj.keys().all(|k| allowed.contains(&k.as_str())))
+}
+fn text(value: &Value) -> bool { value.as_str().is_some_and(|s| !s.is_empty()) }
+fn valid_entry(point: Point, v: &Value) -> bool {
+    if !v["path"].as_str().is_some_and(valid_path) { return false; }
+    if point == Point::Check {
+        fields(v, &["rule_id", "severity", "path", "line", "message", "quick_fix_action"])
+            && matches!(v["severity"].as_str(), Some("info" | "warning" | "error")) && text(&v["rule_id"]) && text(&v["message"])
+            && v.get("line").is_none_or(|l| l.as_u64().is_some_and(|n| n > 0))
+            && v.get("quick_fix_action").is_none_or(Value::is_string)
+    } else {
+        fields(v, &["path", "facets", "text_excerpt", "refs", "symbols"]) && v["facets"].is_object()
+            && v.get("text_excerpt").is_none_or(Value::is_string)
+            && v.get("symbols").is_none_or(|s| s.as_array().is_some_and(|a| a.iter().all(Value::is_string)))
+            && v.get("refs").is_none_or(|r| r.as_array().is_some_and(|a| a.iter().all(|edge| fields(edge, &["target", "kind"]) && text(&edge["target"]) && text(&edge["kind"]))))
+    }
+}
+pub fn entries(point: Point, mut result: Value) -> Result<Vec<Value>> {
+    let key = if point == Point::Check { "findings" } else { "items" };
+    if !fields(&result, &[key]) { return Err(invalid_reply()); }
+    let rows = result.get_mut(key).and_then(Value::as_array_mut)
+        .filter(|rows| (point == Point::Check || !rows.is_empty()) && rows.iter().all(|row| valid_entry(point, row)))
+        .ok_or_else(invalid_reply)?;
+    Ok(std::mem::take(rows))
+}
+
 fn denied(message: &str) -> Fault { Fault(StatusCode::FORBIDDEN, "not_authorized", message.into()) }
 fn invalid(message: &str) -> Fault { Fault(StatusCode::BAD_REQUEST, "bad_request", message.into()) }
 fn grant_error(e: anyhow::Error) -> Fault {
@@ -73,6 +100,7 @@ impl Prepared {
     }
     pub fn manifest(&self) -> &Manifest { self.resolved.manifest.as_deref().expect("installed package") }
     pub fn point(&self) -> Point { self.resolved.point }
+    pub fn missing_exec(&self) -> &[String] { &self.resolved.missing_exec }
     pub fn reset_breaker(&self) -> Result<()> { Ok(breaker::update(&self.state, Event::Reset)?) }
     fn permits(&self, kind: PermissionKind, target: &str) -> bool { self.manifest().permissions.iter().any(|p| p.kind == kind && p.target == target) }
     fn stage_write(&self) -> bool { self.permits(PermissionKind::StageWrite, "staged_patches") }

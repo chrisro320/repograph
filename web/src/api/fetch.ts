@@ -80,6 +80,7 @@ export const api: Client = {
   unit: (type, id, signal) => read('unit', { type, id }, signal),
   moveUnit: (input, revision) => request('unit/move', undefined, write('POST', input, revision)),
   hygiene: signal => read('hygiene', undefined, signal),
+  pluginChecks: signal => read('hygiene/checks', undefined, signal),
   gitSummary: signal => read('git/summary', undefined, signal),
   gitStatus: signal => read('git/status', undefined, signal),
   gitLog: (query, signal) => read('git/log', query, signal),

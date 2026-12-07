@@ -8,6 +8,7 @@ import type { Box } from '../design/motion';
 const selectedState = ':is([aria-pressed="true"], [aria-current]:not([aria-current="false"]), [aria-selected="true"], [data-row-selected], [data-selected], :has(> [aria-current]:not([aria-current="false"])), .select-row-host[aria-current]:not([aria-current="false"]) > *)';
 const selectionAttributes = ['aria-pressed', 'aria-current', 'aria-selected', 'data-row-selected', 'data-selected'];
 const confirmationLimit = 3000;
+const handoffs = new Map<string, DOMRect>();
 
 function sameBox(a: Box, b: Box) {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -58,10 +59,11 @@ type SlidingSelectionProps = ComponentPropsWithoutRef<'div'> & {
   reflow?: string;
   measure?: 'layout' | 'transform';
   scrollSelection?: boolean;
+  continuity?: string;
   ref?: Ref<HTMLDivElement>;
 };
 
-export function SlidingSelection({ as: Track = 'div', look = 'row', options, reflow, measure = 'layout', className, children, scrollSelection = false, onClick, onKeyDown, ref,
+export function SlidingSelection({ as: Track = 'div', look = 'row', options, reflow, measure = 'layout', className, children, scrollSelection = false, continuity, onClick, onKeyDown, ref,
   ...props }: SlidingSelectionProps) {
   const track = useRef<HTMLElement | null>(null);
   const capsule = useRef<HTMLSpanElement>(null);
@@ -111,6 +113,8 @@ export function SlidingSelection({ as: Track = 'div', look = 'row', options, ref
     if (chosen && (chosen.option === current || !chosen.option.isConnected || !container.contains(chosen.option) || (current && !chosen.passed.has(current)))) release();
     const option = choice.current?.option ?? current;
     const last = previous.current;
+    const handoff = !last && continuity ? handoffs.get(continuity) : undefined;
+    if (handoff) handoffs.delete(continuity!);
     const box = option && boxOf(option);
     if (!option || !box?.width || !box.height) {
       indicator.hidden = true;
@@ -151,9 +155,18 @@ export function SlidingSelection({ as: Track = 'div', look = 'row', options, ref
     Object.assign(indicator.style, next);
     indicator.dataset.tone = option.dataset.tone ?? '';
     indicator.hidden = false;
+    if (handoff) {
+      const landed = indicator.getBoundingClientRect();
+      const dx = handoff.left - landed.left, dy = handoff.top - landed.top, dw = handoff.width - landed.width, dh = handoff.height - landed.height;
+      if (dx || dy || dw || dh) {
+        const motion = slideMotion();
+        animation.current.push(indicator.animate([{ translate: `${box.x + dx}px ${box.y + dy}px` }, { translate: next.translate }], motion),
+          indicator.animate([{ width: `${box.width + dw}px`, height: `${box.height + dh}px` }, { width: next.width, height: next.height }], motion));
+      }
+    }
     previous.current = { option, box, count, trackWidth };
     if (scrollSelection) reveal(container, box);
-  }, [allOptions, boxOf, options, reflow, release, scrollSelection]);
+  }, [allOptions, boxOf, continuity, options, reflow, release, scrollSelection]);
 
   const choose = (event: MouseEvent<HTMLDivElement>) => {
     onClick?.(event);
@@ -204,13 +217,18 @@ export function SlidingSelection({ as: Track = 'div', look = 'row', options, ref
     const settle = () => place(false, true);
     window.addEventListener('resize', settle);
     return () => {
+      const indicator = capsule.current;
+      if (continuity && indicator && !indicator.hidden) {
+        handoffs.set(continuity, indicator.getBoundingClientRect());
+        queueMicrotask(() => handoffs.delete(continuity));
+      }
       resize.disconnect();
       changes.disconnect();
       window.removeEventListener('resize', settle);
       halt(animation.current);
       release();
     };
-  }, [allOptions, measure, place, release]);
+  }, [allOptions, continuity, measure, place, release]);
 
   useLayoutEffect(() => place(true));
 
