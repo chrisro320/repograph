@@ -129,7 +129,7 @@ impl<'a> CoverCandidate<'a> {
         })
     }
 
-    fn key(self) -> (CoverTier, u64, bool, u64, Reverse<&'a str>) {
+    pub(crate) fn key(self) -> (CoverTier, u64, bool, u64, Reverse<&'a str>) {
         (
             self.tier,
             self.px_bucket,
@@ -147,7 +147,7 @@ impl<'a> CoverCandidate<'a> {
         }
     }
 
-    fn push_top(pool: &mut Vec<Self>, candidate: Option<Self>, limit: usize) {
+    pub(crate) fn push_top(pool: &mut Vec<Self>, candidate: Option<Self>, limit: usize) {
         let Some(candidate) = candidate else {
             return;
         };

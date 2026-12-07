@@ -81,7 +81,7 @@ test('orphan count groups by evidence and uses matching members rather than the 
 });
 
 const taxNode = (id: string, label: string, children: TaxNode[] = []): TaxNode =>
-  ({ id, label, children, count: 99, suggested: 0, note: '', oversized: false, cover: null });
+  ({ id, label, children, count: 99, suggested: 0, note: '', oversized: false, cover: null, previews: [] });
 const doc = (path: string, patch: Partial<DocSummary> = {}): DocSummary => ({ path, title: path, excerpt: '', maturity: null, maturity_source: null,
   category: null, category_source: null, category_unknown: false, unit: null, suggestion: null, zone: null, size: 4, mtime: date,
   headings: 0, outbound: 0, broken: 0, ...patch });

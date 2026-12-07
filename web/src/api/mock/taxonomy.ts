@@ -43,8 +43,10 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
   const tree: TaxNode[] = [], byId = new Map<string, TaxNode>();
   const suggestions = new Set<string>();
   const suggestionsByCategory = new Map<string, Set<string>>();
+  const directPreviewSets = new Map<string, Set<string>>();
+  const directPreviewExtras = new Map<string, CoverPreview[]>();
   for (const data of scope === 'assets' ? mutableAssetNodes : docNodes) {
-    const node: TaxNode = { ...data, count: 0, suggested: 0, oversized: false, children: [], cover: null };
+    const node: TaxNode = { ...data, count: 0, suggested: 0, oversized: false, children: [], cover: null, previews: [] };
     byId.set(node.id, node);
     const slash = node.id.lastIndexOf('/');
     (slash < 0 ? tree : byId.get(node.id.slice(0, slash))!.children).push(node);
@@ -79,7 +81,26 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
       set?.state === 'confirmed' ? set.category : null);
     counts.total++;
     counts[category_source ?? 'none']++;
-    increment(category, undefined, scope === 'assets' ? rasterCover(row.path) : null);
+    const cover = scope === 'assets' ? rasterCover(row.path) : null;
+    increment(category, undefined, cover);
+    if (cover && category) {
+      const target = byId.get(category);
+      if (target) {
+        const confirmedSet = set?.state === 'confirmed' ? set.id : null;
+        const seenSets = directPreviewSets.get(category) ?? new Set<string>();
+        if (confirmedSet && seenSets.has(confirmedSet)) {
+          const extras = directPreviewExtras.get(category) ?? [];
+          if (extras.length < 4) extras.push(cover);
+          directPreviewExtras.set(category, extras);
+        } else if (target.previews.length < 4) {
+          target.previews.push(cover);
+          if (confirmedSet) {
+            seenSets.add(confirmedSet);
+            directPreviewSets.set(category, seenSets);
+          }
+        }
+      }
+    }
     if (suggestion) {
       counts.suggested++;
       if (suggestion.needs_vision) counts.needs_vision++;
@@ -92,6 +113,14 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
     if (!set && suggestion) {
       suggestions.add(key);
       increment(suggestion.category, key);
+    }
+  }
+  for (const [id, extras] of directPreviewExtras) {
+    const target = byId.get(id);
+    if (!target) continue;
+    for (const cover of extras) {
+      if (target.previews.length >= 4) break;
+      target.previews.push(cover);
     }
   }
   counts.suggested_sets = scope === 'assets' ? suggestions.size : counts.suggested;

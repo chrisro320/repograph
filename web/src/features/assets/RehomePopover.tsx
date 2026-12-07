@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Sparkles } from 'lucide-react';
 import type { TaxNode } from '@contract';
@@ -6,6 +6,9 @@ import { Button, Dialog } from '../../design/ui';
 import { number } from '../../shared/format';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { defaultRehomeSources, rehomeSourceOptions } from './taxonomyManage';
+import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
+import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPreview';
+import { UNCATEGORIZED } from '../../shared/taxonomy';
 
 export function RehomePopover({
   target,
@@ -36,6 +39,10 @@ export function RehomePopover({
     () => new Set(defaultRehomeSources(options, target.id, movedFrom, uncategorizedCount)),
   );
   const [note, setNote] = useState(target.note);
+  const listRef = useRef<HTMLDivElement>(null);
+  const visuals = useMemo(() => taxonomyHasVisuals(nodes), [nodes]);
+  const preview = useCategoryPreview(busy || !visuals);
+  const selectableIds = useMemo(() => new Set(options.map(option => option.id)), [options]);
 
   function toggleSource(id: string) {
     setSelected(previous => {
@@ -58,9 +65,15 @@ export function RehomePopover({
       <form className="rehome-form" onSubmit={handleSubmit} data-rehome-dialog="true">
         <fieldset className="rehome-sources" disabled={busy}>
           <legend>從哪些類別尋找候選散圖？</legend>
-          <div className="rehome-source-list">
-            {options.map(option => (
-              <label key={option.id} className="rehome-source-row">
+          <div ref={listRef} className="rehome-source-list">
+            {options.map(option => {
+              const optionNode = option.id === UNCATEGORIZED ? null : findCategoryNode(nodes, option.id);
+              return <label
+                key={option.id}
+                className="rehome-source-row"
+                onPointerEnter={visuals && optionNode ? event => preview.enter({ node: optionNode, anchor: event.currentTarget }, event) : undefined}
+                onPointerLeave={visuals && optionNode ? event => preview.leave(event.currentTarget) : undefined}
+              >
                 <input
                   type="checkbox"
                   checked={selected.has(option.id)}
@@ -74,8 +87,8 @@ export function RehomePopover({
                   {number.format(option.count)}
                   {option.suggested > 0 && <em className="rehome-source-suggested">+{number.format(option.suggested)}</em>}
                 </span>
-              </label>
-            ))}
+              </label>;
+            })}
           </div>
         </fieldset>
 
@@ -101,6 +114,13 @@ export function RehomePopover({
           </Button>
         </div>
       </form>
+      {visuals && <CategoryPreviewPopover
+        controller={preview}
+        containerRef={listRef}
+        onSelect={preview.active && preview.active.node.children.some(child => selectableIds.has(child.id))
+          ? entry => { if (selectableIds.has(entry.id)) toggleSource(entry.id); }
+          : undefined}
+      />}
     </Dialog>
   );
 }

@@ -142,7 +142,7 @@ test('the directory shows the effective count, never a second proposal count or 
     startDrag: noop, onCreateCategory: unusedWrite, onRenameCategory: unusedWrite,
     onReparentCategory: unusedWrite, onDeleteCategory: unusedWrite, onDropAssets: unusedWrite, onOpenRehome: noop }));
   assert.match(render(), /此專案尚未設定類別。/);
-  taxonomy.assets = [{ id: 'a', label: '素材', note: '', children: [], count: 11, suggested: 57, oversized: false, cover: null }];
+  taxonomy.assets = [{ id: 'a', label: '素材', note: '', children: [], count: 11, suggested: 57, oversized: false, cover: null, previews: [] }];
   const html = render();
   assert.match(html, /href="#\/assets\?category=a"/);
   assert.match(html, />11<\/span>/);

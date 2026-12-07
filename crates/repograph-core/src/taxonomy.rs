@@ -110,10 +110,12 @@ impl Index {
                         s.info.state == SetState::Confirmed
                             && s.cover.as_deref() == Some(f.path.as_ref())
                     });
-                    CoverCandidate::consider(
-                        &mut stat.cover,
-                        CoverCandidate::new(f, status, set_cover),
-                    );
+                    let candidate = CoverCandidate::new(f, status, set_cover);
+                    CoverCandidate::consider(&mut stat.cover, candidate);
+                    let confirmed_set = set
+                        .filter(|s| s.info.state == SetState::Confirmed)
+                        .map(|s| s.info.id.as_str());
+                    stat.previews.push(confirmed_set, candidate);
                 }
             }
             if let Some(s) = entry.suggestion {
@@ -168,11 +170,68 @@ pub(crate) fn tag_counts<'a>(repo: &'a crate::scan::Repo, c: &CatalogFile) -> Ve
     tags
 }
 
+const CATEGORY_PREVIEW_LIMIT: usize = 4;
+
+#[derive(Default)]
+struct PreviewPool<'a> {
+    distinct: Vec<(Option<&'a str>, CoverCandidate<'a>)>,
+    extras: Vec<CoverCandidate<'a>>,
+}
+
+impl<'a> PreviewPool<'a> {
+    fn push(&mut self, set_id: Option<&'a str>, candidate: Option<CoverCandidate<'a>>) {
+        let Some(candidate) = candidate else {
+            return;
+        };
+        if let Some(sid) = set_id
+            && let Some(pos) = self.distinct.iter().position(|(existing, _)| *existing == Some(sid))
+        {
+            let (_, existing) = self.distinct[pos];
+            if candidate.key() > existing.key() {
+                self.distinct.remove(pos);
+                let at = self
+                    .distinct
+                    .partition_point(|(_, other)| other.key() > candidate.key());
+                self.distinct.insert(at, (Some(sid), candidate));
+                CoverCandidate::push_top(&mut self.extras, Some(existing), CATEGORY_PREVIEW_LIMIT);
+            } else {
+                CoverCandidate::push_top(&mut self.extras, Some(candidate), CATEGORY_PREVIEW_LIMIT);
+            }
+            return;
+        }
+        let at = self
+            .distinct
+            .partition_point(|(_, other)| other.key() > candidate.key());
+        if at < CATEGORY_PREVIEW_LIMIT {
+            if self.distinct.len() == CATEGORY_PREVIEW_LIMIT {
+                self.distinct.pop();
+            }
+            self.distinct.insert(at, (set_id, candidate));
+        }
+    }
+
+    fn into_previews(self) -> Vec<CoverPreview<'a>> {
+        let mut out: Vec<CoverPreview<'a>> = self
+            .distinct
+            .into_iter()
+            .map(|(_, cand)| cand.preview())
+            .collect();
+        for cand in self.extras {
+            if out.len() >= CATEGORY_PREVIEW_LIMIT {
+                break;
+            }
+            out.push(cand.preview());
+        }
+        out
+    }
+}
+
 #[derive(Default)]
 struct NodeStats<'a> {
     count: usize,
     suggested: usize,
     cover: Option<CoverCandidate<'a>>,
+    previews: PreviewPool<'a>,
 }
 
 fn tree<'a>(
@@ -198,6 +257,7 @@ fn tree<'a>(
             suggested: stat.suggested,
             oversized,
             cover: stat.cover.map(CoverCandidate::preview),
+            previews: stat.previews.into_previews(),
         });
     }
     let mut roots = descendants.remove("").unwrap_or_default();

@@ -9,6 +9,9 @@ import { roleLabels } from '../../shared/assetSets';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { TreePicker } from '../../shared/TreePicker';
+import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
+import type { CategoryPreviewController } from '../../shared/CategoryPreviewPopover';
+import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPreview';
 
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 const skipped = { no_suggestion: '此檔案已無待確認建議。', not_found: '找不到此檔案。', unknown_category: '建議類別已不在目前的類別樹，可忽略或改成其他類別。' };
@@ -71,7 +74,13 @@ interface Props {
 export function ReviewClassification({ asset, nodes, disagreement, compact, acceptKey = compact, disabled, dirty, writing, error, actionRail,
   accept, dismiss, choose, createCategory, maxLeaf, openSet }: Props) {
   const categories = useMemo(() => indexCategories(nodes), [nodes]);
+  const sectionRef = useRef<HTMLElement>(null);
+  const visuals = useMemo(() => taxonomyHasVisuals(nodes), [nodes]);
+  const preview = useCategoryPreview(!visuals);
   const { suggestion, category, category_source: source, set } = asset;
+  const currentNode = category && !asset.category_unknown ? findCategoryNode(nodes, category) : null;
+  const suggestedNode = suggestion?.category ? findCategoryNode(nodes, suggestion.category) : null;
+  const disagreementNode = disagreement?.category ? findCategoryNode(nodes, disagreement.category) : null;
   const level = suggestion && confidenceLevel(suggestion.confidence);
   const locked = disabled || (dirty && !!suggestion);
   const actions = suggestion && (disagreement ? <div className="suggestion-actions">
@@ -87,21 +96,33 @@ export function ReviewClassification({ asset, nodes, disagreement, compact, acce
     <Button className="quiet" disabled={locked} aria-keyshortcuts={acceptKey ? 'X' : undefined}
       onClick={dismiss}>忽略{acceptKey && <> <kbd>X</kbd></>}</Button>
   </div>);
-  return <section className="review-classification" aria-label="類別">
+  return <section ref={sectionRef} className="review-classification" aria-label="類別">
     {suggestion && disagreement ? <div className="review-disagreement" role="group" aria-label="兩個模型意見不同">
       <div className="review-disagreement-heading"><strong>兩個模型意見不同</strong>
-        <span>目前：{asset.category_unknown ? '已移除的類別' : categoryPath(categories, category)}</span></div>
+        <span
+          onPointerEnter={visuals && currentNode ? event => preview.enter({ node: currentNode, anchor: event.currentTarget }, event) : undefined}
+          onPointerLeave={visuals && currentNode ? event => preview.leave(event.currentTarget) : undefined}
+        >目前：{asset.category_unknown ? '已移除的類別' : categoryPath(categories, category)}</span></div>
       <div className="review-opinions">
         <Opinion label="原建議" model={modelName(suggestion.by)} reason={suggestion.reason} confidence={suggestion.confidence}
-          category={suggestion.category} categories={categories} disabled={locked} onChoose={accept} />
+          category={suggestion.category} node={suggestedNode} preview={visuals ? preview : undefined} categories={categories} disabled={locked} onChoose={accept} />
         <Opinion label="獨立複核" model={modelName(disagreement.model || disagreement.provider)} reason={disagreement.reason}
-          confidence={disagreement.confidence} category={disagreement.category} categories={categories} disabled={locked}
+          confidence={disagreement.confidence} category={disagreement.category} node={disagreementNode} preview={visuals ? preview : undefined} categories={categories} disabled={locked}
           onChoose={() => choose(disagreement.category)} />
       </div>
     </div> : suggestion ? <dl className="review-comparison">
-      <div><dt>目前類別</dt><dd>{asset.category_unknown ? '已移除的類別' : categoryPath(categories, category)}</dd></div>
-      <div><dt>建議類別</dt><dd>{suggestion.category ? categoryPath(categories, suggestion.category) : '保持原類別'}</dd></div>
-    </dl> : (!compact || !set || source !== 'set' || asset.category_unknown) && <p><strong>{compact && set ? '本檔類別' : '類別'}</strong> · {categoryPath(categories, category)}
+      <div
+        onPointerEnter={visuals && currentNode ? event => preview.enter({ node: currentNode, anchor: event.currentTarget }, event) : undefined}
+        onPointerLeave={visuals && currentNode ? event => preview.leave(event.currentTarget) : undefined}
+      ><dt>目前類別</dt><dd>{asset.category_unknown ? '已移除的類別' : categoryPath(categories, category)}</dd></div>
+      <div
+        onPointerEnter={visuals && suggestedNode ? event => preview.enter({ node: suggestedNode, anchor: event.currentTarget }, event) : undefined}
+        onPointerLeave={visuals && suggestedNode ? event => preview.leave(event.currentTarget) : undefined}
+      ><dt>建議類別</dt><dd>{suggestion.category ? categoryPath(categories, suggestion.category) : '保持原類別'}</dd></div>
+    </dl> : (!compact || !set || source !== 'set' || asset.category_unknown) && <p><strong>{compact && set ? '本檔類別' : '類別'}</strong> · <span
+      onPointerEnter={visuals && currentNode ? event => preview.enter({ node: currentNode, anchor: event.currentTarget }, event) : undefined}
+      onPointerLeave={visuals && currentNode ? event => preview.leave(event.currentTarget) : undefined}
+    >{categoryPath(categories, category)}</span>
       {source && !compact && <small> · {categorySources[source]}</small>}
       {asset.category_unknown && <small> · 已不在目前的類別樹</small>}</p>}
     {set && <p className="review-membership">{!compact && '屬於組：'}<button className="review-set-link" type="button" onClick={() => openSet(set.id)}>
@@ -118,19 +139,25 @@ export function ReviewClassification({ asset, nodes, disagreement, compact, acce
     {writing && <small role="status">正在更新圖錄…</small>}
     {dirty && suggestion && !compact && <small>先儲存或撤回表單修改，再處理建議。</small>}
     {error && <p className="review-warning" role="alert">{error}</p>}
+    {visuals && <CategoryPreviewPopover controller={preview} containerRef={sectionRef} />}
   </section>;
 }
 
-function Opinion({ label, model, reason, confidence, category, categories, disabled, onChoose }: {
+function Opinion({ label, model, reason, confidence, category, node, preview, categories, disabled, onChoose }: {
   label: string; model: string; reason: string | null; confidence: number; category: string | null;
+  node: TaxNode | null; preview?: CategoryPreviewController;
   categories: CategoryIndex; disabled: boolean; onChoose: () => void;
 }) {
   const id = useId();
   const path = category ? categories.has(category) ? categoryPath(categories, category) : '已移除的類別' : '保持原類別';
+  const canPreview = !!(preview && node);
   return <button className="review-opinion" type="button" disabled={disabled || !!category && !categories.has(category)}
-    onClick={onChoose} aria-label={`採用${label}：${path}`} aria-describedby={`${id}-reason ${id}-model ${id}-level`}>
+    onClick={() => { preview?.dismiss(); onChoose(); }}
+    onPointerEnter={canPreview ? event => preview.enter({ node, anchor: event.currentTarget }, event) : undefined}
+    onPointerLeave={canPreview ? event => preview.leave(event.currentTarget) : undefined}
+    aria-label={`採用${label}：${path}`} aria-describedby={`${id}-reason ${id}-model ${id}-level`}>
     <span className="review-opinion-label">{label}</span>
-    <strong className="review-opinion-path" title={path}>{path}</strong>
+    <strong className="review-opinion-path" title={canPreview ? undefined : path}>{path}</strong>
     <span id={`${id}-reason`} className="review-opinion-reason" title={reason || undefined}>{reason || '未留下理由。'}</span>
     <span id={`${id}-model`} className="review-opinion-model" title={model}>{model}</span>
     <span id={`${id}-level`} className="review-opinion-level">信心：{confidenceLevel(confidence)}</span>

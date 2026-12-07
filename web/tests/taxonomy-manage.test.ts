@@ -23,7 +23,7 @@ import {
 } from '../src/shared/taxonomy';
 
 function node(id: string, label: string, count = 2, suggested = 0, children: TaxNode[] = []): TaxNode {
-  return { id, label, note: '', count, suggested, oversized: false, children, cover: null };
+  return { id, label, note: '', count, suggested, oversized: false, children, cover: null, previews: [] };
 }
 
 test('category drop-position computes new parent and rejects self, descendants and no-ops', () => {

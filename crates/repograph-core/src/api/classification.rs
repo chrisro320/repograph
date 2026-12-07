@@ -125,6 +125,7 @@ pub struct TaxNode<'a> {
     pub suggested: usize,
     pub oversized: bool,
     pub cover: Option<CoverPreview<'a>>,
+    pub previews: Vec<CoverPreview<'a>>,
 }
 #[derive(Debug, Serialize)]
 pub struct TagCount<'a> {

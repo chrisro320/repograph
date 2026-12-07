@@ -2,9 +2,10 @@ import { deepEqual, equal } from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TaxNode } from '@contract';
 import { ALL_CATEGORIES, categoryMatches, categoryPath, categoryRows, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, UNCATEGORIZED } from '../src/shared/taxonomy';
+import { buildCategoryPreview, shouldShowCategoryPreview, taxonomyHasVisuals } from '../src/shared/categoryPreview';
 
 function node(id: string, label: string, children: TaxNode[] = []): TaxNode {
-  return { id, label, children, count: 2, suggested: 1, note: '', oversized: false, cover: null };
+  return { id, label, children, count: 2, suggested: 1, note: '', oversized: false, cover: null, previews: [] };
 }
 const nodes = [node('building', '建築', [node('building/tower', '塔樓'), node('building/home', '民宅')]), node('props', '道具')];
 const all = { id: ALL_CATEGORIES, label: '所有類別', parent: null, depth: 0 };
@@ -62,4 +63,42 @@ test('a directly matching parent can be opened to choose its own level or a chil
   equal(categoryMatches('buildings/tower', 'building'), false);
   equal(categoryMatches(null, 'building'), false);
   equal(categoryMatches(null, UNCATEGORIZED), true);
+});
+
+test('two-tier category preview shows child covers with optional direct tile for groups and up to four direct images for leaves', () => {
+  const img = (path: string) => ({ path, mtime: '2026-12-07T00:00:00Z' });
+  const leafTwo: TaxNode = { ...node('props/inter', '互動道具'), count: 2, cover: img('a.png'), previews: [img('a.png'), img('b.png')] };
+  const leafFive: TaxNode = { ...node('props/other', '其他'), count: 5, cover: img('1.png'), previews: [img('1.png'), img('2.png'), img('3.png'), img('4.png'), img('5.png')] };
+  const parent: TaxNode = { ...node('props', '道具', [leafTwo, leafFive]), count: 9, cover: img('d1.png'), previews: [img('d1.png'), img('d2.png')] };
+  equal(taxonomyHasVisuals([parent]), true);
+  equal(taxonomyHasVisuals([node('doc', '文件')]), false);
+
+  const groupPlan = buildCategoryPreview(parent);
+  equal(groupPlan.kind, 'group');
+  if (groupPlan.kind === 'group') {
+    deepEqual(groupPlan.entries.map(e => [e.id, e.label, e.count, e.direct, e.cover?.path]), [
+      ['props', '本層', 2, true, 'd1.png'],
+      ['props/inter', '互動道具', 2, false, 'a.png'],
+      ['props/other', '其他', 5, false, '1.png'],
+    ]);
+  }
+
+  const directPlan = buildCategoryPreview(parent, 'direct');
+  equal(directPlan.kind, 'leaf');
+  if (directPlan.kind === 'leaf') {
+    deepEqual(directPlan.images.map(i => i.path), ['d1.png', 'd2.png']);
+    equal(directPlan.directOnly, true);
+  }
+
+  const leafPlan = buildCategoryPreview(leafTwo);
+  equal(leafPlan.kind, 'leaf');
+  if (leafPlan.kind === 'leaf') deepEqual(leafPlan.images.map(i => i.path), ['a.png', 'b.png']);
+
+  const cappedPlan = buildCategoryPreview(leafFive);
+  equal(cappedPlan.kind, 'leaf');
+  if (cappedPlan.kind === 'leaf') equal(cappedPlan.images.length, 4);
+
+  const emptyLeaf = node('empty', '空類');
+  equal(shouldShowCategoryPreview(buildCategoryPreview(emptyLeaf)), false);
+  equal(shouldShowCategoryPreview(buildCategoryPreview({ ...emptyLeaf, note: '說明' })), true);
 });

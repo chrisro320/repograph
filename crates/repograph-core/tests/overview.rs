@@ -229,3 +229,90 @@ fn cover_selection_avoids_uv_textures_chroma_and_dark_frames_and_dedups_across_z
     assert_eq!(cover("corrupt"), "corrupt/good-valid.png");
     assert_eq!(cover("math"), "math/normal-distribution.png");
 }
+
+#[test]
+fn taxonomy_previews_cap_at_four_prefer_distinct_sets_and_stay_direct_to_node() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for path in [
+        "art/props/direct-a.png",
+        "art/props/direct-b.png",
+        "art/props/inter/set1-a.png",
+        "art/props/inter/set1-b.png",
+        "art/props/inter/set1-c.png",
+        "art/props/inter/set2-a.png",
+        "art/props/inter/loose-a.png",
+        "art/props/inter/loose-b.png",
+        "art/props/inter/loose-c.png",
+        "art/props/state/only-one.png",
+    ] {
+        raster(root, path, 640, 360, 4096);
+    }
+    let i = index(
+        root,
+        "[[taxonomy.assets]]\nid='props'\nlabel='道具'\n\
+         [[taxonomy.assets]]\nid='props/inter'\nlabel='互動道具'\n\
+         [[taxonomy.assets]]\nid='props/state'\nlabel='狀態道具'\n\
+         [[taxonomy.rules]]\nscope='assets'\nglob='art/props/direct-*.png'\ncategory='props'\n\
+         [[taxonomy.rules]]\nscope='assets'\nglob='art/props/inter/?*.png'\ncategory='props/inter'\n\
+         [[taxonomy.rules]]\nscope='assets'\nglob='art/props/state/?*.png'\ncategory='props/state'\n",
+    );
+    let mut catalog = CatalogFile::default();
+    let make_set = |id: &str, members: Vec<&str>, cover: &str| AssetSet {
+        info: SetInfo {
+            id: id.into(),
+            title: id.into(),
+            state: SetState::Confirmed,
+            category: Some("props/inter".into()),
+            note: String::new(),
+            reason: String::new(),
+            confidence: None,
+            by: "human".into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        },
+        members: members.into_iter().map(String::from).collect(),
+        cover: Some(cover.into()),
+        roles: Default::default(),
+    };
+    catalog.sets.insert(
+        "set-1".into(),
+        make_set(
+            "set-1",
+            vec![
+                "art/props/inter/set1-a.png",
+                "art/props/inter/set1-b.png",
+                "art/props/inter/set1-c.png",
+            ],
+            "art/props/inter/set1-b.png",
+        ),
+    );
+    catalog.sets.insert(
+        "set-2".into(),
+        make_set(
+            "set-2",
+            vec!["art/props/inter/set2-a.png"],
+            "art/props/inter/set2-a.png",
+        ),
+    );
+    let tax = i.taxonomy(&catalog);
+    let props = &tax.assets[0];
+    assert_eq!(props.previews.len(), 2);
+    assert!(props.previews.iter().all(|p| p.path.starts_with("art/props/direct-")));
+    let inter = &props.children[0];
+    let inter_paths: Vec<&str> = inter.previews.iter().map(|p| p.path).collect();
+    assert_eq!(inter_paths.len(), 4);
+    assert!(inter_paths.contains(&"art/props/inter/set1-b.png"));
+    assert!(inter_paths.contains(&"art/props/inter/set2-a.png"));
+    assert_eq!(
+        inter_paths
+            .iter()
+            .filter(|p| p.starts_with("art/props/inter/set1-"))
+            .count(),
+        1
+    );
+    let state = &props.children[1];
+    assert_eq!(state.previews.len(), 1);
+    assert_eq!(state.previews[0].path, "art/props/state/only-one.png");
+    assert_eq!(state.cover.as_ref().unwrap().path, "art/props/state/only-one.png");
+}

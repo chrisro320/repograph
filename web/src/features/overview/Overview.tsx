@@ -14,6 +14,8 @@ import { prepareImage } from '../../shared/imagePreparation';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
 import { zoneLabel } from '../../shared/zones';
+import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
+import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPreview';
 import { categoryHref, OverviewSearch } from './OverviewSearch';
 import { compositionSegments, layoutTreemap, planOverviewSpace, zoneHref } from './treemap';
 import type { OverviewSpace, SpaceTile } from './treemap';
@@ -238,13 +240,27 @@ function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: Zon
   const docs = useRead('docs', !assets.length && taxonomy.docs.length ? [] : null);
   const documents = docs.resource.state === 'ready' ? docs.resource.data.docs : null;
   const { scope, title, items } = useMemo(() => overviewCatalog(taxonomy, assets, documents, active), [taxonomy, assets, documents, active]);
+  const visuals = useMemo(() => scope === 'assets' && taxonomyHasVisuals(taxonomy.assets), [scope, taxonomy.assets]);
+  const preview = useCategoryPreview(!visuals);
   return <>
     <div className="bd2-section-head"><h2>{title}</h2>{!scope && <ArrowLink to={href('overview', { zones: 'all' })}>全部分區</ArrowLink>}</div>
-    {items.length ? <div className="cat-tiles">{items.map(n => <a key={n.id} className="cat-tile" href={n.to} title={n.label}>
-      {n.cover && <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} eager />}
-      <span><strong>{n.label}</strong><span className="cat-count">{number.format(n.count)}<span className="visually-hidden"> 檔</span>
-        {n.suggested > 0 && <b className="pending-ink" aria-label={`${number.format(n.suggested)} 件待確認`}>+{number.format(n.suggested)}</b>}</span></span>
-    </a>)}</div> : <p className="muted">目前沒有可瀏覽的分類或分區。</p>}
+    {items.length ? <div className="cat-tiles">{items.map(n => {
+      const taxNode = visuals ? findCategoryNode(taxonomy.assets, n.id) : null;
+      return <a
+        key={n.id}
+        className="cat-tile"
+        href={n.to}
+        title={taxNode ? undefined : n.label}
+        onPointerEnter={taxNode ? event => preview.enter({ node: taxNode, anchor: event.currentTarget }, event) : undefined}
+        onPointerLeave={taxNode ? event => preview.leave(event.currentTarget) : undefined}
+        onClick={() => preview.dismiss()}
+      >
+        {n.cover && <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} eager />}
+        <span><strong>{n.label}</strong><span className="cat-count">{number.format(n.count)}<span className="visually-hidden"> 檔</span>
+          {n.suggested > 0 && <b className="pending-ink" aria-label={`${number.format(n.suggested)} 件待確認`}>+{number.format(n.suggested)}</b>}</span></span>
+      </a>;
+    })}</div> : <p className="muted">目前沒有可瀏覽的分類或分區。</p>}
+    {visuals && <CategoryPreviewPopover controller={preview} onSelect={entry => { window.location.hash = href('assets', { category: entry.id }); }} />}
   </>;
 }
 

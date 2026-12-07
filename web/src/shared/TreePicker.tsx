@@ -9,6 +9,9 @@ import type { CategoryRow, PickerAction } from './taxonomy';
 import { SlidingSelection } from './SlidingSelection';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 import { usePresenceMotion } from '../design/motion';
+import { CategoryPreviewPopover, useCategoryPreview } from './CategoryPreviewPopover';
+import { findCategoryNode, taxonomyHasVisuals } from './categoryPreview';
+import type { GroupPreviewEntry } from './categoryPreview';
 
 const all: CategoryRow = { id: ALL_CATEGORIES, label: '所有類別', depth: 0, parent: null };
 const NEW_CATEGORY = '@new';
@@ -73,6 +76,8 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   const [highlight, setHighlight] = useState<string | null>(null);
   const [error, setError] = useState('');
   const index = useMemo(() => indexCategories(nodes), [nodes]);
+  const visuals = useMemo(() => taxonomyHasVisuals(nodes), [nodes]);
+  const preview = useCategoryPreview(!open || !visuals || !!creating || saving || !!reveal);
   const trimmed = term.trim();
   const needle = trimmed.toLocaleLowerCase();
   const branch = open ? categoryRows(nodes, needle, expanded, searchExpansion, filter ? filterLevel : destinationLevel) : [];
@@ -174,6 +179,18 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       const row = rows.find(row => row.id === action.id);
       if (row) select(row);
     }
+  }
+  function selectPreviewEntry(entry: GroupPreviewEntry) {
+    if (disabled || saving || reveal || creating) return;
+    if (!entry.direct && entry.hasChildren) {
+      const ancestors = index.get(entry.id)?.slice(0, -1).map(crumb => crumb.id) ?? [];
+      for (const ancestor of ancestors) expand(ancestor, true);
+      expand(entry.id, true);
+      focusRow(entry.id);
+      return;
+    }
+    close(true);
+    onChange(entry.id);
   }
   function activate(row: CategoryRow) {
     if (disabled || saving || reveal || (creating && row.id !== CREATE_CATEGORY)) return;
@@ -299,12 +316,17 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     const addRow = row.id === CREATE_CATEGORY || row.id === NEW_CATEGORY;
     const rowLabel = inlineSearch && needle && row.node ? categoryPath(index, row.id) : row.label;
     const showAdd = onCreate && row.node;
+    const previewNode = row.node ?? (row.target ? findCategoryNode(nodes, row.target) : null);
+    const previewMode = row.target && !filter ? 'direct' as const : 'auto' as const;
+    const canPreview = visuals && !!previewNode;
     return <div role="treeitem" tabIndex={-1} className={`taxonomy-picker-row select-row${addRow ? ' taxonomy-picker-create' : row.target ? ' taxonomy-picker-level' : ''}`}
       key={row.id} id={rowId(row.id)} aria-level={row.depth + 1} aria-selected={row.expandable ? undefined : !addRow && (value ?? ALL_CATEGORIES) === (row.target ?? row.id)}
       aria-expanded={row.expandable ? row.expanded : undefined} aria-disabled={row.id === CREATE_CATEGORY && (!name || saving || !!reveal) || undefined}
       data-picker-row="" data-row-focus={activeId === row.id || undefined} data-created={highlight === row.id || undefined}
-      title={row.node?.note || undefined} style={{ '--category-depth': row.depth } as CSSProperties}
-      onPointerDown={event => event.preventDefault()} onClick={() => activate(row)}>
+      title={canPreview ? undefined : row.node?.note || undefined} style={{ '--category-depth': row.depth } as CSSProperties}
+      onPointerEnter={canPreview ? event => preview.enter({ node: previewNode, anchor: event.currentTarget, mode: previewMode }, event) : undefined}
+      onPointerLeave={canPreview ? event => preview.leave(event.currentTarget) : undefined}
+      onPointerDown={event => event.preventDefault()} onClick={() => { preview.dismiss(); activate(row); }}>
       {addRow ? <Plus size={14} aria-hidden="true" /> : (row.node || row.target) && <span className="taxonomy-picker-chevron" aria-hidden="true">
         {row.expandable && <ChevronRight size={16} className="disclosure" data-open={row.expanded || undefined} />}
       </span>}
@@ -354,5 +376,6 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
         {!!tail.length && <div className="taxonomy-picker-fixed taxonomy-picker-bottom">{tail.map(renderRow)}</div>}
       </div>
     </div>}
+    {open && visuals && <CategoryPreviewPopover controller={preview} containerRef={popover} onSelect={selectPreviewEntry} />}
   </div>;
 }

@@ -297,6 +297,7 @@ export interface TaxNode {
   suggested: number; // assets: proposed sets (by set category) + ungrouped suggestions in the subtree; docs: pending documents
   oversized: boolean; // leaf only, count > max_leaf when a limit is configured
   cover: CoverPreview | null; // representative raster image in subtree (assets only)
+  previews: CoverPreview[];
 }
 export interface CoverageCounts {
   total: number;

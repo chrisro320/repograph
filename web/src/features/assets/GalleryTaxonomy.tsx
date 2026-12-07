@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -12,6 +12,8 @@ import { ContextMenu } from '../../shared/ContextMenu';
 import { isContextMenuKey, shouldUseNativeContextMenu } from '../../shared/contextMenu';
 import { pointerDropLabel, usePointerDrop } from '../../shared/pointerDrag';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
+import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
+import { taxonomyHasVisuals } from '../../shared/categoryPreview';
 import { galleryUrl } from './galleryRoutes';
 import { resolveCategoryDropParent } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
@@ -162,6 +164,8 @@ export function GalleryCategoryRail({
   const expandTimer = useRef<{ id: string; timer: number } | null>(null);
   const railRef = useRef<HTMLElement>(null);
   const dismissMoveCategory = useCallback(() => setMoveCategory(null), []);
+  const visuals = useMemo(() => taxonomyHasVisuals(taxonomy.assets), [taxonomy.assets]);
+  const preview = useCategoryPreview(!open || !visuals || !!drag || !!contextMenu || !!editor || !!moveCategory);
 
   const expandedFor = useRef<string | null | undefined>(undefined);
   useEffect(() => {
@@ -304,6 +308,8 @@ export function GalleryCategoryRail({
             data-pointer-drop={dropLabel ? row.id : undefined}
             data-menu-open={isMenuOpen || undefined}
             data-pointer-source={editable && !editingHere || undefined}
+            onPointerEnter={visuals && !editingHere ? event => preview.enter({ node, anchor: event.currentTarget }, event) : undefined}
+            onPointerLeave={visuals && !editingHere ? event => preview.leave(event.currentTarget) : undefined}
             onPointerDown={editable && !editingHere ? event => {
               if (event.target instanceof Element && event.target.closest('button, input')) return;
               startDrag(event, () => {
@@ -331,12 +337,13 @@ export function GalleryCategoryRail({
               onClick={() => toggleRow(row.id)}><ChevronRight size={14} aria-hidden="true" className="disclosure" data-open={row.expanded || undefined} /></button>}
             <a className="category-rail-name" data-row-primary draggable={false} href={categoryUrl(params, row.id)}
               onClick={event => {
+                preview.dismiss();
                 if (!row.expandable || event.currentTarget.hash !== window.location.hash || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 toggleRow(row.id);
               }}
               onKeyDown={editable && !editingHere ? event => handleNodeContextKey(event, node, row.depth) : undefined}
-              aria-current={value === row.id ? 'true' : undefined} title={node.note ? `${row.label} — ${node.note}` : row.label}>
+              aria-current={value === row.id ? 'true' : undefined} title={visuals ? undefined : node.note ? `${row.label} — ${node.note}` : row.label}>
               <span className="category-rail-label">
                 <span className="category-rail-text">{row.label}</span>
                 {activeJob && (
@@ -404,6 +411,8 @@ export function GalleryCategoryRail({
           : pointerDropLabel({ action: 'rehome', target: '未分類', count: assetCount }))}
       </div>
     </SlidingSelection>
+    {visuals && <CategoryPreviewPopover controller={preview} containerRef={railRef} preferSide="right"
+      onSelect={entry => { window.location.hash = categoryUrl(params, entry.id); }} />}
     {editable && moveCategory && <TreePicker label={`將「${moveCategory.node.label}」移到另一類`}
       nodes={withoutBranch(taxonomy.assets, moveCategory.node.id)} maxLeaf={taxonomy.max_leaf} value={null}
       anchor={moveCategory.trigger} clearable={moveCategory.node.id.includes('/')} clearLabel="移到最上層" onDismiss={dismissMoveCategory} onCreate={createInPicker}

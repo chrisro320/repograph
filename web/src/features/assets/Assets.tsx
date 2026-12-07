@@ -442,6 +442,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       suggested: 0,
       oversized: false,
       cover: null,
+      previews: [],
     };
     const movedFrom = 'sources' in target ? target.sources : undefined;
     setRehome({ node, movedFrom });
