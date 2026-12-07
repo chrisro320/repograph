@@ -2,7 +2,7 @@
   "name": "repograph-desktop",
   "productName": "Repograph",
   "desktopName": "Repograph.desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Repograph 本機專案素材與文件典藏圖錄",
   "author": "Repograph contributors",
