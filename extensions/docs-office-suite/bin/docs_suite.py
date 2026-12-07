@@ -31,7 +31,7 @@ CAPABILITIES = {"worktree_file", "stage_write"}
 MAX_FILE_MB = 128
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
 MAX_REPLY = 4 * 1024 * 1024 - 1024
-EXCERPT_SIZE = 4096
+EXCERPT_SIZE = 65536
 SUMMARY_ITEMS = 24
 TABLE_ROWS = 5
 TABLE_COLUMNS = 12
@@ -382,7 +382,7 @@ def pdf_links(path):
 
 def pdf(path, doc, inspect):
     pdf_facts(path, doc)
-    text = pdf_tool("pdftotext", path, "-enc", "UTF-8", "-l", "12", suffix=("-",))
+    text = pdf_tool("pdftotext", path, "-enc", "UTF-8", "-l", "64", suffix=("-",))
     if text is not None:
         doc.add_text(text.decode("utf-8", "replace"))
         doc.facets["has_text_layer"] = bool(doc.excerpt)
