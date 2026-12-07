@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "description": "Crate-level module dependency DAG, strict core purity boundaries, CLI exit codes, and 1:1 HTTP wire contract map for RepoGraph trunk evolution.",
+  "modules": [
+    {
+      "id": "core.kinds_facets",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/kinds.rs",
+      "depends_on": [],
+      "external_deps": ["serde"]
+    },
+    {
+      "id": "core.config_packs",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/config/packs.rs",
+      "depends_on": ["core.kinds_facets"],
+      "external_deps": ["toml", "serde", "globset", "regex"]
+    },
+    {
+      "id": "core.scan_content",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/scan/content.rs",
+      "depends_on": ["core.kinds_facets", "core.config_packs"],
+      "external_deps": ["sha2", "hex"]
+    },
+    {
+      "id": "core.refs_graph",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/refs/resolve.rs",
+      "depends_on": ["core.kinds_facets", "core.config_packs", "core.scan_content"],
+      "external_deps": ["regex"]
+    },
+    {
+      "id": "core.derived_cache",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/thumbs/cache.rs",
+      "depends_on": ["core.scan_content"],
+      "external_deps": ["sha2"]
+    },
+    {
+      "id": "core.git_blobs",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/git/blob.rs",
+      "depends_on": ["core.derived_cache"],
+      "external_deps": []
+    },
+    {
+      "id": "core.tx_engine",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/cleanup/transaction.rs",
+      "depends_on": ["core.scan_content", "core.refs_graph"],
+      "external_deps": ["rustix", "sha2", "serde_json", "uuid"]
+    },
+    {
+      "id": "core.plugins_registry",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/plugins/manifest.rs",
+      "depends_on": ["core.derived_cache"],
+      "external_deps": ["toml", "serde", "rustix", "uuid"]
+    },
+    {
+      "id": "server.plugins_sandbox",
+      "crate": "repograph-server",
+      "anchor_path": "crates/repograph-server/src/plugins/network.rs",
+      "depends_on": ["core.plugins_registry", "core.derived_cache"],
+      "external_deps": ["tokio", "tempfile"]
+    },
+    {
+      "id": "server.plugins_supervisor",
+      "crate": "repograph-server",
+      "anchor_path": "crates/repograph-server/src/plugins/process.rs",
+      "depends_on": ["core.plugins_registry", "core.git_blobs", "server.plugins_sandbox"],
+      "external_deps": ["tokio", "tokio-util", "serde_json"]
+    },
+    {
+      "id": "server.workbench_manager",
+      "crate": "repograph-server",
+      "anchor_path": "crates/repograph-server/src/plugins/mod.rs",
+      "depends_on": ["server.plugins_supervisor", "core.tx_engine", "core.derived_cache"],
+      "external_deps": ["tokio", "axum"]
+    },
+    {
+      "id": "server.http_routes",
+      "crate": "repograph-server",
+      "anchor_path": "crates/repograph-server/src/routes/plugins.rs",
+      "depends_on": ["server.workbench_manager", "server.plugins_supervisor", "core.tx_engine", "core.refs_graph"],
+      "external_deps": ["axum", "serde_json"]
+    },
+    {
+      "id": "cli.agent_commands",
+      "crate": "repograph",
+      "anchor_path": "crates/repograph/src/cli.rs",
+      "depends_on": ["core.plugins_registry", "core.tx_engine", "server.plugins_supervisor"],
+      "external_deps": ["clap", "serde_json"]
+    },
+    {
+      "id": "web.contract_client",
+      "crate": "web",
+      "anchor_path": "contract/api.ts",
+      "depends_on": [],
+      "external_deps": []
+    },
+    {
+      "id": "web.host_surfaces",
+      "crate": "web",
+      "anchor_path": "web/src/app/registry.tsx",
+      "depends_on": ["web.contract_client"],
+      "external_deps": ["react"]
+    }
+  ],
+  "cli_exit_codes": {
+    "0": "ok",
+    "2": "usage_or_schema_validation_error",
+    "3": "read_only_or_permission_denied",
+    "4": "tx_preimage_or_undo_conflict",
+    "5": "plugin_crash_malformed_or_timeout",
+    "6": "check_findings_exceeded_severity_threshold"
+  },
+  "http_wire_contracts": [
+    { "endpoint": "GET /api/tools", "response_type": "PluginInfo[]", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/tools/{id}/test", "response_type": "Connection", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/judge/rehome", "response_type": "JudgeSuggestionBatch", "read_only_behavior": "dry_run_only" },
+    { "endpoint": "GET /api/extractors", "response_type": "ExtensionsSummary", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/extractors/{id}/index", "response_type": "JobState", "read_only_behavior": "allow_derived_cache" },
+    { "endpoint": "GET /api/files/{path}/facets", "response_type": "FileFacetsResponse", "read_only_behavior": "allow" },
+    { "endpoint": "GET /api/previewers", "response_type": "ExtensionsSummary", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/previewers/{id}/render", "response_type": "PreviewRenderResponse", "read_only_behavior": "allow_derived_cache" },
+    { "endpoint": "GET /api/previewers/{id}/artifacts/{artifact}", "response_type": "BinaryStream", "read_only_behavior": "allow" },
+    { "endpoint": "GET /api/panels", "response_type": "ExtensionsSummary", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/panels/{id}/inspect", "response_type": "PanelInspectResponse", "read_only_behavior": "allow" },
+    { "endpoint": "GET /api/workbenches", "response_type": "WorkbenchNavItem[]", "read_only_behavior": "allow" },
+    { "endpoint": "GET /api/workbenches/{id}/probe", "response_type": "WorkbenchProbeResponse", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/workbenches/{id}/session/open", "response_type": "WorkbenchOpenResponse", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/workbenches/{id}/session/override", "response_type": "WorkbenchOverrideResponse", "read_only_behavior": "allow_isolated_copy" },
+    { "endpoint": "POST /api/workbenches/{id}/session/control", "response_type": "WorkbenchOverrideResponse", "read_only_behavior": "allow_isolated_copy" },
+    { "endpoint": "POST /api/workbenches/{id}/session/reset", "response_type": "WorkbenchOverrideResponse", "read_only_behavior": "allow_isolated_copy" },
+    { "endpoint": "DELETE /api/workbenches/{id}/session", "response_type": "OkReceipt", "read_only_behavior": "allow" },
+    { "endpoint": "GET /api/workbenches/{id}/frames/{frame}", "response_type": "BinaryStream", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/workbenches/{id}/apply", "response_type": "TxBatchReceipt", "read_only_behavior": "reject_403" },
+    { "endpoint": "GET /api/workbenches/{id}/batches", "response_type": "TxBatchReceipt[]", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/workbenches/{id}/batches/{batch_id}/undo", "response_type": "TxUndoReceipt", "read_only_behavior": "reject_403" },
+    { "endpoint": "GET /api/actions", "response_type": "ExtensionsSummary", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/actions/{id}/plan", "response_type": "FileActionPlanResponse", "read_only_behavior": "allow_dry_run" },
+    { "endpoint": "POST /api/actions/{id}/commit", "response_type": "TxBatchReceipt", "read_only_behavior": "reject_403" },
+    { "endpoint": "POST /api/tx/{batch_id}/undo", "response_type": "TxUndoReceipt", "read_only_behavior": "reject_403" },
+    { "endpoint": "GET /api/importers", "response_type": "ExtensionsSummary", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/importers/{id}/stage", "response_type": "ImportStageResponse", "read_only_behavior": "allow_dry_run" },
+    { "endpoint": "POST /api/importers/{id}/commit", "response_type": "TxBatchReceipt", "read_only_behavior": "reject_403" },
+    { "endpoint": "GET /api/checks", "response_type": "ExtensionsSummary", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/checks/{id}/run", "response_type": "CheckFinding[]", "read_only_behavior": "allow_derived_cache" },
+    { "endpoint": "GET /api/hygiene/findings", "response_type": "CheckFinding[]", "read_only_behavior": "allow" }
+  ]
+}

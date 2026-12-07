@@ -1,0 +1,83 @@
+{
+  "plugin_id": "vlm-semantic-judge",
+  "paradigm": "semantic_judge_check",
+  "runtime": "node",
+  "wrapping_tools": ["node"],
+  "estimated_loc": 290,
+  "target_archetypes": ["01_game_godot_3d", "02_game_unity_mobile", "07_docs_knowledge_ops", "09_creative_3d_media"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Rate-limited or unreachable primary model automatically falls back down the user's ordered model list.",
+    "Offline mode fails fast with unreachable error while leaving manual categorization and existing suggestions intact."
+  ],
+  "transcripts": [
+    {
+      "archetype": "01_game_godot_3d",
+      "point": "judge",
+      "exchanges": [
+        {
+          "method": "describe",
+          "request": { "id": 1, "method": "describe" },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": { "name": "vlm-semantic-judge", "version": "1.2.0", "capabilities": ["rehome", "judge_set", "list_models"] }
+          }
+        },
+        {
+          "method": "rehome",
+          "request": {
+            "id": 2,
+            "method": "rehome",
+            "params": {
+              "path": "assets/ui/portrait.png",
+              "thumbnail": "/input/thumbnail",
+              "categories": ["ui/portraits", "ui/icons", "environment/props"]
+            }
+          },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "path": "assets/ui/portrait.png",
+              "category": "ui/portraits",
+              "confidence": 0.94,
+              "rationale": "Front-facing character bust framed for HUD portrait slot"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "09_creative_3d_media",
+      "point": "importer",
+      "exchanges": [
+        {
+          "method": "stage_import",
+          "request": {
+            "id": 1,
+            "method": "stage_import",
+            "params": { "source_ref": "/imports/vendor-textures", "dest_prefix": "textures", "stage_dir": "/stage/vlm_imp_01" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "staged_items": [
+                {
+                  "dest_path": "textures/armor_albedo.psd",
+                  "staged_file": "/stage/vlm_imp_01/armor_albedo.psd",
+                  "derived_from": "vendor-textures/armor_albedo_v3.psd",
+                  "category_hint": "textures/characters"
+                }
+              ],
+              "dedup_skipped": 2
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

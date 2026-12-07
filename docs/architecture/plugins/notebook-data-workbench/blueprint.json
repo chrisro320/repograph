@@ -1,0 +1,236 @@
+{
+  "plugin_id": "notebook-data-workbench",
+  "paradigm": "live_stage_workbench",
+  "runtime": "python",
+  "wrapping_tools": ["duckdb", "nbstripout"],
+  "estimated_loc": 410,
+  "target_archetypes": ["06_ai_ml_research", "07_docs_knowledge_ops"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Oversized Parquet dataset samples only first 200 rows within memory budget and never loads full file into RAM.",
+    "Corrupt JSON inside .ipynb returns corrupt_input without crashing batch indexing for other notebooks."
+  ],
+  "transcripts": [
+    {
+      "archetype": "06_ai_ml_research",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "probe",
+          "request": { "id": 1, "method": "probe", "params": { "workspace": "/workspace" } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "ready": true,
+              "runtime_info": "DuckDB 1.2 + Python 3.14",
+              "missing": [],
+              "views": [
+                { "id": "notebooks/eval_analysis.ipynb", "label": "Eval Analysis", "group": "notebooks", "default": true }
+              ]
+            }
+          }
+        },
+        {
+          "method": "open_view",
+          "request": { "id": 2, "method": "open_view", "params": { "view_id": "notebooks/eval_analysis.ipynb", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "eval_chart_01.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "controls": [{ "id": "split", "label": "資料切分", "kind": "select", "value": "val" }],
+              "slots": [
+                {
+                  "id": "prompts/classifier.j2",
+                  "label": "分類提示詞範本",
+                  "group": "prompts",
+                  "target_path": "prompts/classifier.j2",
+                  "kind": "code",
+                  "swap_mode": "instant",
+                  "instances": 1,
+                  "rects": [{ "x": 0.05, "y": 0.1, "w": 0.4, "h": 0.3 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 3,
+            "method": "set_overrides",
+            "params": { "changes": [{ "slot_id": "prompts/classifier.j2", "candidate": "/candidates/classifier_v2.j2" }] }
+          },
+          "response": {
+            "id": 3,
+            "ok": true,
+            "result": {
+              "frame": { "file": "eval_chart_02.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "latency_ms": 115,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "06_ai_ml_research",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "notebooks/eval_analysis.ipynb", "sha256": "nb111111" },
+                { "path": "datasets/benchmark.parquet", "sha256": "pq222222" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "notebooks/eval_analysis.ipynb",
+                  "facets": { "nbformat": 4, "cell_count": 1, "has_outputs": true },
+                  "refs": [{ "target": "datasets/benchmark.parquet", "kind": "notebook_dataset" }],
+                  "symbols": ["eval_analysis"]
+                },
+                {
+                  "path": "datasets/benchmark.parquet",
+                  "facets": { "rows": 1000, "columns": ["id", "text", "label"] },
+                  "refs": [],
+                  "symbols": ["benchmark"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "06_ai_ml_research",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "datasets/benchmark.parquet", "mode": "table_grid" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "datasets/benchmark.parquet",
+              "mode": "table_grid",
+              "columns": ["id", "label"],
+              "rows": [[1, "positive"]]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "06_ai_ml_research",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "strip_notebook_outputs",
+              "targets": [{ "path": "notebooks/eval_analysis.ipynb", "sha256": "nb111111" }],
+              "stage_dir": "/stage/nb_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "清除 1 份 Notebook 內嵌輸出與疑似金鑰字串",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "notebooks/eval_analysis.ipynb",
+                  "expected_from_sha": "nb111111",
+                  "staged_file": "/stage/nb_01/eval_analysis.ipynb"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "06_ai_ml_research",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["notebooks/eval_analysis.ipynb"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "ml/notebook-unstripped-output",
+                  "severity": "warning",
+                  "path": "notebooks/eval_analysis.ipynb",
+                  "message": "Notebook contains committed cell outputs",
+                  "quick_fix_action": "strip_notebook_outputs"
+                },
+                {
+                  "rule_id": "ml/notebook-secret-pattern",
+                  "severity": "error",
+                  "path": "notebooks/eval_analysis.ipynb",
+                  "message": "Potential API secret token detected in cell output",
+                  "quick_fix_action": "strip_notebook_outputs"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "07_docs_knowledge_ops",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "docs/reports/q4-metrics.xlsx", "mode": "table_grid" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "docs/reports/q4-metrics.xlsx",
+              "mode": "table_grid",
+              "columns": ["quarter", "revenue", "cost"],
+              "rows": [["Q4", 1200, 800]]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+id = "gitops-k8s-suite"
+name = "GitOps Kustomize、拓撲圖與憑證健檢套件"
+description = "解析 Kustomize 疊加參照與公開 X.509 憑證效期、渲染 drawio 架構圖、偵測未鎖定映像與將過期憑證並產出安全補丁。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/gitops-k8s-suite"
+version = "1.0.0"
+api_version = 1
+program = "bin/gitops-suite"
+timeout_ms = 20000
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "previewer"
+version = 1
+
+[[extensions]]
+point = "panel"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "唯讀解析 Kustomize/Helm 配置、公開憑證與架構圖表（絕不讀取私鑰）"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將鎖定映像雜湊與資源上限的部署檔輸出至主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "kustomize"
+purpose = "離線建置 Kustomize 疊加層差異預覽"
+
+[extractor]
+extensions = ["yaml", "yml", "crt", "drawio"]
+outputs = ["facets", "refs", "symbols"]
+max_file_mb = 32
+
+[previewer]
+extensions = ["drawio"]
+render_modes = ["raster_frame"]
+supports_poster = true
+
+[panel]
+mount_points = ["file_detail", "overview"]
+title = "Kustomize 疊加層與公開憑證效期"
+icon = "shield-check"
+match_extensions = ["yaml", "yml", "crt"]
+
+[file_action]
+actions = [
+  { id = "pin_k8s_image_digest", label = "固定容器映像摘要並補齊資源上限", accepts_extensions = ["yaml", "yml"], multi_select = true }
+]
+
+[check]
+suite_label = "GitOps 映像安全與憑證效期健檢"
+categories = ["security", "contracts"]
+sarif_compatible = true

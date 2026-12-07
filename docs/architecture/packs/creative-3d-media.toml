@@ -1,0 +1,49 @@
+[pack]
+name = "creative-3d-media"
+pack_version = 2
+label = "3D 與影音製作倉庫"
+description = "解析製片專案檔與分鏡表的場景、算圖與字幕參照，配對 Blender 備份附屬檔並排除代理快取。"
+detect = ["studio.project.json", "*.blend"]
+recommended_plugins = ["media-3d-pipeline", "vlm-semantic-judge"]
+
+[kinds]
+blend = "model"
+psd = "image"
+exr = "image"
+hdr = "image"
+srt = "doc"
+
+[references]
+extensions = ["json", "csv"]
+
+[[references.patterns]]
+id = "studio_scene_ref"
+label = "製片場景參照"
+extensions = ["json"]
+regex = '''"scene"\s*:\s*"([^"\r\n]+)"'''
+
+[[references.patterns]]
+id = "shot_list_media_ref"
+label = "分鏡表媒體參照"
+extensions = ["csv"]
+regex = '''(?:^|,)([A-Za-z0-9_./-]+\.(?:mp4|mov|srt|wav|flac|blend|exr|psd|png))(?=[,\r\n]|$)'''
+
+[cleanup]
+sidecars = ["{path}1"]
+
+[scan]
+noise_dirs = ["cache/proxies", "renders/temp"]
+noise_files = ["*.blend1"]
+
+[infer]
+ephemeral_dirs = ["cache"]
+
+[[families]]
+id = "pbr_material_set"
+label = "PBR 貼圖通道家族"
+pattern = '''^(.+)_(?:albedo|normal|roughness|metallic|ao|emissive)\.(?:png|jpg|webp|exr|tga|ktx2)$'''
+
+[[families]]
+id = "shot_caption_pair"
+label = "算圖與字幕配對家族"
+pattern = '''^(?:renders|captions)/([^/]+)\.(?:mp4|mov|srt|vtt)$'''

@@ -1,0 +1,175 @@
+{
+  "plugin_id": "design-tokens-suite",
+  "paradigm": "ecosystem_importer_suite",
+  "runtime": "node",
+  "wrapping_tools": ["style-dictionary"],
+  "estimated_loc": 320,
+  "target_archetypes": ["03_frontend_design_system", "08_mobile_crossplatform"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Invalid W3C Design Token JSON rejects import before staging any target file.",
+    "Read-only mode still renders WCAG contrast findings and dry-run token diff while disabling commit."
+  ],
+  "transcripts": [
+    {
+      "archetype": "03_frontend_design_system",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": { "files": [{ "path": "tokens/design-tokens.json", "sha256": "dt111111" }] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "tokens/design-tokens.json",
+                  "facets": { "standard": "w3c-design-tokens", "token_count": 3 },
+                  "refs": [{ "target": "src/styles/theme.css", "kind": "token_target" }],
+                  "symbols": ["color.surface", "color.muted", "color.unusedAccent"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "03_frontend_design_system",
+      "point": "importer",
+      "exchanges": [
+        {
+          "method": "stage_import",
+          "request": {
+            "id": 1,
+            "method": "stage_import",
+            "params": { "source_ref": "/imports/design-export-v3", "dest_prefix": "tokens", "stage_dir": "/stage/imp_01" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "staged_items": [
+                {
+                  "dest_path": "tokens/design-tokens.json",
+                  "staged_file": "/stage/imp_01/design-tokens.json",
+                  "derived_from": "design-export-v3/tokens.json",
+                  "category_hint": "tokens"
+                }
+              ],
+              "dedup_skipped": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "03_frontend_design_system",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "sync_tokens_to_targets",
+              "targets": [{ "path": "tokens/design-tokens.json", "sha256": "dt111111" }],
+              "stage_dir": "/stage/tok_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "依 design-tokens.json 同步更新 src/styles/theme.css",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "src/styles/theme.css",
+                  "expected_from_sha": "css22222",
+                  "staged_file": "/stage/tok_01/theme.css",
+                  "derived_from": "tokens/design-tokens.json"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "03_frontend_design_system",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["tokens/design-tokens.json"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "tokens/wcag-contrast",
+                  "severity": "error",
+                  "path": "tokens/design-tokens.json",
+                  "message": "color.muted (#cccccc on #ffffff) fails 4.5:1 contrast"
+                },
+                {
+                  "rule_id": "tokens/unused-token",
+                  "severity": "warning",
+                  "path": "tokens/design-tokens.json",
+                  "message": "color.unusedAccent has zero references"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "08_mobile_crossplatform",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "sync_tokens_to_targets",
+              "targets": [{ "path": "l10n/app_zh_TW.arb", "sha256": "mb111111" }],
+              "stage_dir": "/stage/mb_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "補齊行動端 app_zh_TW.arb 語系鍵",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "l10n/app_zh_TW.arb",
+                  "expected_from_sha": "mb111111",
+                  "staged_file": "/stage/mb_01/app_zh_TW.arb"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

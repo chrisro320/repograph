@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "description": "Core generic trunk primitives for RepoGraph across all repository types without engine, framework, project, or vendor coupling.",
+  "zero_plugin_invariants": [
+    "Any raw repository without repograph.toml and with zero installed plugins opens immediately using built-in scanning, zone inference, reference extraction, document bookshelf, tree view, Git history, hygiene radar, and cleanup basket.",
+    "When zero plugins are enabled for an extension point, the server issues zero plugin IPC calls, spawns zero background processes, and the web shell performs zero plugin-specific background polling.",
+    "All core catalog, taxonomy, review, set, and cleanup workflows remain fully functional when optional plugins are uninstalled, disabled, crashed, or running in read-only mode.",
+    "No core HTTP route, CLI flag, or UI surface assumes the existence of any specific engine, language runtime, cloud vendor, or third-party tool."
+  ],
+  "primitives": [
+    {
+      "id": "trunk.file_capability_index",
+      "pillar": "file_capability_index",
+      "name": "Universal File Kind, Facet, and Metadata Index",
+      "layer": "core",
+      "summary": "Combines stable coarse FileKind buckets with declarative pack extension mappings and lazily indexed structured file facets (MIME, dimensions, duration, page count, schema dialect, variant group, text excerpts).",
+      "anchor_modules": [
+        "crates/repograph-core/src/kinds.rs",
+        "crates/repograph-core/src/scan/content.rs",
+        "crates/repograph-core/src/scan/dimensions.rs",
+        "crates/repograph-core/src/config/schema.rs"
+      ],
+      "invariants": [
+        "Existing coarse FileKind values (image, model, video, audio, doc, code, data, other) remain backward compatible.",
+        "New file extensions and domain facets are registered declaratively via packs or cached extractor outputs without modifying trunk source code.",
+        "Extracted metadata is keyed by content SHA-256 plus plugin revision so stale facets are never served after file edits."
+      ],
+      "zero_config_behavior": "Classifies files deterministically using built-in extension rules, header sniffing, and native image dimension parsing with zero plugin dependencies."
+    },
+    {
+      "id": "trunk.reference_dependency_graph",
+      "pillar": "reference_dependency_graph",
+      "name": "Multi-Layer Reference and Dependency Graph",
+      "layer": "core",
+      "summary": "Unified directed graph merging built-in text/markup references, declarative pack resolvers (prefix roots, sidecar key maps, alias tables, workspace members, structured pointers), and plugin-extracted edges.",
+      "anchor_modules": [
+        "crates/repograph-core/src/refs/extract/mod.rs",
+        "crates/repograph-core/src/refs/resolve.rs",
+        "crates/repograph-core/src/refs/index.rs",
+        "crates/repograph-core/src/cleanup/protection.rs"
+      ],
+      "invariants": [
+        "Every edge records origin (builtin, pack, or plugin id), source span, resolution status, and target path or unresolved specifier.",
+        "Cleanup protection, move/rename tracking, and hygiene broken-link detection query the unified graph across all three layers.",
+        "Plugin-extracted edges are isolated per plugin revision and dropped immediately when a plugin is disabled or updated."
+      ],
+      "zero_config_behavior": "Extracts relative file links, markdown references, markup attributes, stylesheet URLs, and module imports with built-in extractors."
+    },
+    {
+      "id": "trunk.atomic_tx_engine",
+      "pillar": "atomic_tx_engine",
+      "name": "Unified Atomic Transaction and Undo Engine",
+      "layer": "core",
+      "summary": "Single transactional write engine backing core cleanup/moves, multi-slot workbench apply, file action patch sets, and batch imports with SHA-256 pre-image verification, sidecar pairing, crash-safe journaling, and cross-restart undo.",
+      "anchor_modules": [
+        "crates/repograph-core/src/cleanup/transaction.rs",
+        "crates/repograph-core/src/cleanup/journal.rs",
+        "crates/repograph-core/src/cleanup/recovery.rs",
+        "crates/repograph-server/src/security/read_only.rs"
+      ],
+      "invariants": [
+        "Plugins never open real repository paths for writing; all mutations pass through trunk TxPlan staging and atomic commit.",
+        "Every target pre-image SHA-256 is verified under an exclusive transaction lock; any external conflict aborts the entire batch.",
+        "All originals and paired sidecars are backed up and journaled before atomic temp-file rename, guaranteeing crash recovery and cross-restart whole-batch undo.",
+        "Read-only mode blocks commit and undo at both the HTTP API layer and TxEngine core entrypoint."
+      ],
+      "zero_config_behavior": "Executes core trash moves, unit moves, taxonomy edits, and undo batches atomically with built-in disk journaling."
+    },
+    {
+      "id": "trunk.derived_artifact_cache",
+      "pillar": "derived_artifact_cache",
+      "name": "Content-Addressed Derived Artifact Cache and Lineage Store",
+      "layer": "core",
+      "summary": "Out-of-repo cache and staging vault storing rendered preview frames, thumbnails, extracted facets/text, diagnostic findings, candidate snapshots, and staged mutation outputs with deterministic cache keys and catalog lineage.",
+      "anchor_modules": [
+        "crates/repograph-core/src/thumbs/cache.rs",
+        "crates/repograph-core/src/thumbs/mod.rs",
+        "crates/repograph-core/src/catalog/store.rs",
+        "crates/repograph-core/src/catalog/metadata.rs"
+      ],
+      "invariants": [
+        "Derived artifacts and staging directories are always stored outside the repository root under user cache/data paths.",
+        "Cache keys incorporate content SHA-256, plugin id, plugin revision, extension point, and normalized parameters.",
+        "Committed derived files optionally record derived_from lineage and producer batch metadata in the catalog without altering file contents."
+      ],
+      "zero_config_behavior": "Generates and caches native raster thumbnails and video posters outside the repository root with LRU bounding."
+    },
+    {
+      "id": "trunk.plugin_runtime_supervisor",
+      "pillar": "plugin_runtime_supervisor",
+      "name": "Unified Plugin Runtime and Session Supervisor",
+      "layer": "server",
+      "summary": "Language-agnostic stdio JSON/NDJSON process supervisor supporting one-shot calls, streaming batches, and on-demand warm sessions with monotonic request IDs, stale-response drop, Lease grant monitoring, idle eviction, and circuit breaking.",
+      "anchor_modules": [
+        "crates/repograph-server/src/plugins/mod.rs",
+        "crates/repograph-server/src/plugins/process.rs",
+        "crates/repograph-server/src/plugins/protocol.rs",
+        "crates/repograph-core/src/plugins/mod.rs"
+      ],
+      "invariants": [
+        "Plugins start strictly on demand when invoked; zero plugin processes spawn on application startup.",
+        "Disabling, upgrading, rolling back a plugin, switching projects, or stopping the server immediately cancels its Lease and kills the entire process group.",
+        "Monotonic request IDs discard superseded responses so rapid interactive inputs never overwrite newer state.",
+        "Repeated crashes trip a per-plugin circuit breaker without destabilizing the server or other plugins."
+      ],
+      "zero_config_behavior": "Remains completely idle with zero spawned worker processes when no executable plugins are enabled for the active project."
+    },
+    {
+      "id": "trunk.capability_sandbox_governance",
+      "pillar": "capability_sandbox_governance",
+      "name": "Capability-Based Sandbox, Consent, and Resource Governance",
+      "layer": "server",
+      "summary": "Enforces explicit human-only plugin installation, per-project enablement, consent diffs on manifest escalation, filesystem/network/exec/gpu/stage_write isolation, isolated project copies, and strict payload/time/memory budgets.",
+      "anchor_modules": [
+        "crates/repograph-core/src/plugins/manifest.rs",
+        "crates/repograph-core/src/plugins/package.rs",
+        "crates/repograph-server/src/plugins/process.rs",
+        "crates/repograph-server/src/plugins/network.rs"
+      ],
+      "invariants": [
+        "Repositories can recommend plugin IDs and enable pure declarative data packs, but can never declare executable commands or auto-enable plugins.",
+        "Network access is disabled by default; declared public HTTPS domains route strictly through the trunk CONNECT broker blocking private, loopback, and link-local IPs.",
+        "Declared exec capabilities accept bare executable names only and are resolved strictly outside the repository root.",
+        "Any permission expansion, author/source change, or new extension surface invalidates prior project enablement until re-consented."
+      ],
+      "zero_config_behavior": "Applies strict read-only path checks and local registry validation without requiring any sandbox configuration from the repository."
+    },
+    {
+      "id": "trunk.host_ui_surface_system",
+      "pillar": "host_ui_surface_system",
+      "name": "Declarative Host-Rendered UI Surface System",
+      "layer": "web",
+      "summary": "Host-owned UI runtime rendering dynamic workbench stages, rich previews, structured inspector panels, hygiene findings, and staged action diff dialogs from validated JSON schemas using unified design tokens and motion standards.",
+      "anchor_modules": [
+        "web/src/app/registry.tsx",
+        "contract/api.ts",
+        "contract/API.md",
+        "crates/repograph-server/src/routes/plugins.rs"
+      ],
+      "invariants": [
+        "Plugins never supply raw HTML, CSS, JavaScript, iframes, or arbitrary SVG markup; the trunk renders all controls from strict declarative schemas.",
+        "Icon identifiers and URL schemes are enforced against closed allowlists to eliminate XSS and UI spoofing.",
+        "Gallery, Docs, Tree, and Overview remain decoupled from heavy workbenches and issue zero plugin queries when no matching plugin is enabled."
+      ],
+      "zero_config_behavior": "Renders the complete native navigation and built-in views cleanly with zero extra tabs, empty placeholders, or network overhead."
+    },
+    {
+      "id": "trunk.agent_cli_automation",
+      "pillar": "agent_cli_automation",
+      "name": "Agent-First Low-Noise CLI and Deterministic Automation Bridge",
+      "layer": "cli",
+      "summary": "Uniform command surface providing structured JSON output, ID-only plugin selection, mandatory dry-run mutation plans, batch transaction undo, and deterministic exit codes for both human terminals and autonomous coding agents.",
+      "anchor_modules": [
+        "crates/repograph/src/cli.rs",
+        "crates/repograph/src/cli/args.rs",
+        "crates/repograph/src/cli/classify.rs",
+        "crates/repograph/src/cli/cleanup.rs"
+      ],
+      "invariants": [
+        "Plugin selection flags accept installed plugin IDs only and reject raw executable paths or command lines.",
+        "All mutating CLI commands support --dry-run returning exact target paths, pre-image hashes, and sidecars before apply.",
+        "Exit codes distinguish success, validation error, read-only/permission refusal, pre-image conflict, plugin failure, and check threshold failure."
+      ],
+      "zero_config_behavior": "Exposes overview, outline, classification tickets, reference queries, hygiene reports, and cleanup commands on any repository out of the box."
+    }
+  ]
+}

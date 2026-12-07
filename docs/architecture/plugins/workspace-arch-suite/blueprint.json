@@ -1,0 +1,156 @@
+{
+  "plugin_id": "workspace-arch-suite",
+  "paradigm": "semantic_judge_check",
+  "runtime": "rust_binary",
+  "wrapping_tools": ["cargo", "tree-sitter"],
+  "estimated_loc": 460,
+  "target_archetypes": ["05_polyglot_monorepo", "04_backend_microservices", "10_embedded_hardware_iot"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Offline mode runs cargo metadata --offline --no-deps so zero network requests occur.",
+    "Partial manifest parse error skips only the malformed workspace member without breaking global dependency graph."
+  ],
+  "transcripts": [
+    {
+      "archetype": "05_polyglot_monorepo",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "pnpm-workspace.yaml", "sha256": "ws111111" },
+                { "path": "Cargo.toml", "sha256": "cg222222" },
+                { "path": "apps/web/package.json", "sha256": "aw333333" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "pnpm-workspace.yaml",
+                  "facets": { "workspace_kind": "pnpm", "globs": ["packages/*", "apps/*"] },
+                  "refs": [{ "target": "apps/web/package.json", "kind": "workspace_member" }],
+                  "symbols": ["pnpm-workspace"]
+                },
+                {
+                  "path": "Cargo.toml",
+                  "facets": { "workspace_kind": "cargo", "members": 1 },
+                  "refs": [{ "target": "crates/engine/Cargo.toml", "kind": "cargo_member" }],
+                  "symbols": ["engine"]
+                },
+                {
+                  "path": "apps/web/package.json",
+                  "facets": { "package_name": "@acme/web" },
+                  "refs": [{ "target": "packages/ui/package.json", "kind": "workspace_dep" }],
+                  "symbols": ["@acme/web"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "05_polyglot_monorepo",
+      "point": "panel",
+      "exchanges": [
+        {
+          "method": "inspect_target",
+          "request": {
+            "id": 1,
+            "method": "inspect_target",
+            "params": { "mount": "file_detail", "path": "Cargo.toml" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "title": "多語言工作區拓撲",
+              "blocks": [
+                { "kind": "table", "label": "工作區成員", "columns": ["套件", "語言"], "rows": [["crates/engine", "Rust"], ["apps/web", "TypeScript"]] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "05_polyglot_monorepo",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["apps/web/src/App.tsx", "services/worker/pyproject.toml"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "arch/boundary-export",
+                  "severity": "warning",
+                  "path": "apps/web/src/App.tsx",
+                  "line": 1,
+                  "message": "Cross-package import from @acme/ui without explicit package exports map",
+                  "quick_fix_action": "enforce_package_exports"
+                },
+                {
+                  "rule_id": "arch/missing-owner",
+                  "severity": "info",
+                  "path": "services/worker/pyproject.toml",
+                  "message": "Package has no matching owner entry"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "05_polyglot_monorepo",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "enforce_package_exports",
+              "targets": [{ "path": "packages/ui/package.json", "sha256": "ui555555" }],
+              "stage_dir": "/stage/ws_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "為 @acme/ui 新增明確 exports 公開邊界",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "packages/ui/package.json",
+                  "expected_from_sha": "ui555555",
+                  "staged_file": "/stage/ws_01/package.json"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

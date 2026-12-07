@@ -1,0 +1,84 @@
+id = "media-3d-pipeline"
+name = "3D 模型與影音製片管線套件"
+description = "於隔離執行環境檢視 Blender/glTF 模型與貼圖槽位、產生音訊波形與 PSD/EXR 預覽、檢查色彩空間與響度並安全批次轉檔。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/media-3d-pipeline"
+version = "1.0.0"
+api_version = 1
+program = "bin/media_pipe.sh"
+timeout_ms = 30000
+
+[[extensions]]
+point = "workbench"
+version = 1
+
+[[extensions]]
+point = "previewer"
+version = 1
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_copy"
+purpose = "讀取隔離副本中的 3D 場景、高動態範圍貼圖與音訊母帶"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將響度正規化與色彩轉換結果寫入主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "blender"
+purpose = "離線渲染 3D 場景與材質替換預覽"
+
+[[permissions]]
+kind = "exec"
+target = "ffmpeg"
+purpose = "擷取影音資訊、波形峰值與正規化音軌"
+
+[[permissions]]
+kind = "gpu"
+target = "dri"
+purpose = "加速 3D 離線轉盤渲染"
+
+[workbench]
+nav_label = "3D 體檢工作臺"
+nav_icon = "cube"
+view_noun = "模型場景"
+slot_noun = "材質槽位"
+empty_hint = "這個專案裡沒有找到 .blend 或 .glb 模型檔案。"
+accepts_kinds = ["model", "image", "audio", "video"]
+capabilities = ["stage_slots", "multi_swap", "hot_frame", "stage_controls"]
+idle_timeout_sec = 300
+
+[previewer]
+extensions = ["blend", "glb", "psd", "exr", "wav", "mp4"]
+render_modes = ["raster_frame", "waveform"]
+supports_poster = true
+
+[extractor]
+extensions = ["blend", "glb", "psd", "exr", "wav", "mp4"]
+outputs = ["facets", "refs"]
+max_file_mb = 512
+
+[file_action]
+actions = [
+  { id = "normalize_audio_lufs", label = "將音訊母帶正規化至 -14 LUFS", accepts_extensions = ["wav", "flac"], multi_select = true }
+]
+
+[check]
+suite_label = "影音規格、色彩與響度檢查"
+categories = ["assets", "data_quality"]
+sarif_compatible = true

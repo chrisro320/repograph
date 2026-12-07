@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "description": "Phased implementation roadmap, backward-compatible migration steps, explicit non-goals, and key architecture decisions for RepoGraph platform evolution.",
+  "phases": [
+    {
+      "id": "P0_trunk_foundation",
+      "title": "P0：強化通用主幹底座（TxEngine、統一 Plugin Supervisor、pack@2 解析引擎與派生快取）",
+      "target_modules": [
+        "crates/repograph-core/src/plugins/manifest.rs",
+        "crates/repograph-core/src/plugins/mod.rs",
+        "crates/repograph-core/src/cleanup/transaction.rs",
+        "crates/repograph-core/src/config/schema.rs",
+        "crates/repograph-core/src/refs/resolve.rs",
+        "crates/repograph-core/src/thumbs/cache.rs",
+        "crates/repograph-server/src/plugins/mod.rs",
+        "crates/repograph-server/src/plugins/process.rs"
+      ],
+      "deliverables": [
+        "將 cleanup 原子搬移與 SwapBatch 統一收斂為核心 TxEngine（SHA-256 前像鎖定、附屬檔配對、WAL 日誌、跨重啟整批復原、唯讀雙層閘門）",
+        "將 plugins/manifest.rs 擴展支援 8 個擴充點、exec/gpu/stage_write 權限與能力協商欄位，同時 100% 相容 v1 manifest 與 tools.toml",
+        "將 plugins/process.rs 升級為通用 Plugin Runtime Supervisor（支援 one_shot、streaming_batch、warm_session 與 Lease 行程群組回收）",
+        "擴展 packs schema 支援 pack@2 宣告式欄位（[kinds]、references.resolvers、{stem} 附屬檔與 recommended_plugins）"
+      ],
+      "acceptance_gates": [
+        "cargo test -p repograph-core --test trunk 維持 0 筆引擎或專案名詞洩漏",
+        "既有 4 份 packs/*.toml、runners/decisions/plugin.toml 與 presets/rogue-rpg/repograph.toml 零修改 100% 通過相容回歸測試",
+        "TxEngine 故障注入測試（中斷重啟、外部並發修改、唯讀模式拒絕、附屬檔遺留防護）全數通過"
+      ]
+    },
+    {
+      "id": "P1_core_extensions_and_host_ui",
+      "title": "P1：開放高槓桿唯讀與安全變更擴充點（extractor、previewer、panel、check、file_action、importer）",
+      "target_modules": [
+        "crates/repograph-core/src/kinds.rs",
+        "crates/repograph-core/src/refs/index.rs",
+        "crates/repograph-server/src/routes/plugins.rs",
+        "crates/repograph-server/src/routes/mod.rs",
+        "contract/API.md",
+        "contract/api.ts",
+        "web/src/app/registry.tsx"
+      ],
+      "deliverables": [
+        "實作 extractor@1 與 derived_artifact_cache，讓 PDF、試算表、Notebook、OpenAPI、Protobuf、KiCad 與 Unity GUID 進入統一搜尋與引用圖",
+        "實作 previewer@1 與 panel@1 的主幹渲染宿主（分頁圖、表格、波形、結構化檢視卡片，嚴禁外掛原生 HTML/JS）",
+        "實作 check@1 接軌健檢雷達（SARIF 標準輸入）與 file_action@1 / importer@1 接軌乾跑預覽對話框與 TxEngine",
+        "補齊 Repograph Agent CLI 對應子命令（extract / preview / check / action / import / tx undo --json）"
+      ],
+      "acceptance_gates": [
+        "未啟用任何外掛時，畫廊、總覽與文件頁維持 0 筆額外外掛查詢且冷載入 CLS = 0",
+        "docs-office-suite 與 sarif-hygiene-bridge 在真實專案上完成 PDF/CSV 索引與 SARIF 匯入，且全程可離線與唯讀執行",
+        "file_action@1 與 importer@1 全部變更均經乾跑核對與 UndoBar 跨重啟逐位元組還原"
+      ]
+    },
+    {
+      "id": "P2_workbenches_and_archetype_ecosystem",
+      "title": "P2：常駐互動工作臺（workbench@1）與多類型倉庫代表外掛落地",
+      "target_modules": [
+        "crates/repograph-server/src/state.rs",
+        "crates/repograph-server/src/plugins/network.rs",
+        "crates/repograph/src/cli.rs",
+        "web/src/app/registry.tsx",
+        "docs/workbench-v1-and-godot-design.md"
+      ],
+      "deliverables": [
+        "實作通用 WorkbenchManager（隔離專案副本增量同步、單調請求序號防亂序、閒置回收、斷路器）與前端通用三欄工作臺宿主",
+        "首發驗證 godot-workbench（<200ms 記憶體熱換）並以零主幹改動接上第二、第三款異質工作臺（web-stage-workbench、api-contract-workbench）",
+        "發布 10 類常見真實倉庫的參考 pack@2 套件與最小範例外掛骨架（Node / Python / Rust / Go / Shell）"
+      ],
+      "acceptance_gates": [
+        "以完全不改主幹任何一行程式為前提，至少 3 個異質領域的 workbench@1 外掛在同一套前端與 API 上流暢運作",
+        "godot-workbench 熱替換 p95 <= 250ms、快取回切 <= 80ms，並經 60fps 錄影與 media-viewer 驗證零閃黑與零版面跳動",
+        "停用外掛或關閉伺服器後殘留子行程數 = 0"
+      ]
+    },
+    {
+      "id": "P3_cross_platform_and_cli_automation",
+      "title": "P3：跨平台隔離對齊（macOS/Windows/Headless CI）與多外掛主幹編排最佳化",
+      "target_modules": [
+        "crates/repograph-server/src/plugins/process.rs",
+        "crates/repograph/src/cli/args.rs",
+        "crates/repograph/src/cli/classify.rs",
+        "crates/repograph/src/cli/cleanup.rs"
+      ],
+      "deliverables": [
+        "將沙箱後端抽象為可插拔策略（Linux bubblewrap、macOS Seatbelt、Windows Job Object + Restricted Token、Headless CI 模式）",
+        "在設定頁提供 exec 執行檔自動偵測、覆寫路徑與沙箱健檢報告，絕不靜默降級裸跑",
+        "支援 Agent CLI 批次乾跑計畫輸出與確定性退出碼，串接 CI 閘門與跨外掛流水線"
+      ],
+      "acceptance_gates": [
+        "6 種執行環境（linux / macos / windows / headless_ci / offline_airgapped / read_only）均具備可驗證的隔離與降級路徑",
+        "Agent CLI 對同一專案重複執行 --json 檢查與乾跑輸出位元組級穩定，退出碼語意覆蓋全部異常類別"
+      ]
+    }
+  ],
+  "migration_steps": [
+    "步驟 1（零破壞前置）：保留現有 judge@1 CLI 子命令與 ~/.config/repograph/tools.toml 讀取邏輯，新 runtime 透過 v1 相容轉接層無縫承接既有本機登記外掛。",
+    "步驟 2（pack 漸進升級）：既有 packs/*.toml 不必改寫即可當作 pack@1 執行；新增的 pack@2 欄位（[kinds]、references.resolvers、{stem} 附屬檔）皆採選填與向下相容預設。",
+    "步驟 3（TxEngine 漸進抽離）：先在 repograph-core 抽離通用 TxEngine 並讓 cleanup 測試套件全綠，再讓 workbench@1、file_action@1 與 importer@1 全面改接同一交易核心。",
+    "步驟 4（逐點啟用與授權保護）：每個新擴充點預設關閉；外掛升級若新增擴充點或權限（如 exec、gpu、stage_write），強制撤回既有啟用狀態並重新徵求使用者同意。"
+  ],
+  "non_goals": [
+    "不做線上外掛市集、遠端自動下載安裝或專案 repograph.toml 自動啟用可執行外掛（維持人工選資料夾安裝＋逐專案授權）。",
+    "不允許外掛注入任意 HTML、CSS、JavaScript、iframe 或自製 Web 前端（全站視覺與互動一律由主幹依宣告式 Schema 渲染）。",
+    "不允許外掛直接開啟真實專案目錄寫入、直接執行 git 命令或繞過 TxEngine 刪除檔案。",
+    "不將任何單一引擎、語言框架、雲端供應商或資料格式解析器寫死進 RepoGraph 核心主幹。",
+    "不引入外掛對外掛的直接點對點 RPC 網狀耦合（所有跨外掛協作一律透過主幹索引、派生快取與 TxEngine 解耦）。"
+  ],
+  "decisions": [
+    {
+      "id": "dec_three_tier_split",
+      "topic": "主幹 vs 資料包（pack@2）vs 沙箱外掛的三層分界",
+      "choice": "能用宣告式設定解決的（偵測、雜訊、附屬檔、副檔名歸類、規則參照與別名）放進零程式碼的 pack@2；需解析二進位、呼叫本機工具或渲染互動舞台的才放進沙箱外掛。",
+      "rejected": "把所有專案客製都做成可執行外掛，或把熱門引擎/框架規則直接硬編碼進主幹。",
+      "rationale": "宣告式資料包可安全隨專案啟用、零行程開銷；把可執行邏輯收斂到受控沙箱外掛，兼顧開箱即用與陌生倉庫安全性。"
+    },
+    {
+      "id": "dec_unified_tx_engine",
+      "topic": "所有變更型擴充點共用單一核心 TxEngine",
+      "choice": "workbench@1、file_action@1、importer@1 與內建清理/搬移全部只產出暫存變更計畫，統一由核心 TxEngine 驗證 SHA-256、備份附屬檔、原子替換與跨重啟復原。",
+      "rejected": "允許各外掛各自實作寫檔與備份，或在沙箱內局部掛載專案子目錄為可寫。",
+      "rationale": "把高風險檔案寫入與崩潰復原邏輯鎖死在主幹單一經過故障注入驗證的模組，避免外掛品質參差造成資料損毀。"
+    },
+    {
+      "id": "dec_capability_negotiation",
+      "topic": "能力協商取代頻繁遞增 api_version",
+      "choice": "在 api_version = 1 與點版本（point@1）內導入握手能力清單（required vs optional capabilities），未知選填能力降級忽略、未知必要能力清楚拒絕。",
+      "rejected": "每加一個欄位就升版 api_version = 2 並中斷舊外掛。",
+      "rationale": "維持長期穩定的外掛生態相容性，舊版 judge@1 與未來多點外掛可長期共存於同一主幹。"
+    },
+    {
+      "id": "dec_trunk_mediated_pipelines",
+      "topic": "跨外掛協作一律經主幹資料層解耦",
+      "choice": "外掛輸出沉澱至核心索引（FileFacets、RefGraph、Hygiene Findings、DerivedCache）或 TxEngine，讓其他外掛與主幹畫面自然接手，禁止外掛間直接互呼。",
+      "rejected": "建立外掛間彼此依賴與直接 IPC 呼叫網格。",
+      "rationale": "避免外掛依賴地獄與連環當機；任一外掛停用或崩潰時，其餘外掛與主幹仍維持 100% 獨立可用。"
+    },
+    {
+      "id": "dec_thin_wrapper_standards",
+      "topic": "優先以薄殼外掛橋接成熟標準與本機 CLI",
+      "choice": "以 stdio JSON/NDJSON 讓開發者用任意語言撰寫 200–450 行薄殼外掛，直接橋接 SARIF、OpenAPI、Protobuf、W3C Design Tokens、glTF、DuckDB、Poppler、KiCad CLI、Godot 等成熟工具。",
+      "rejected": "要求外掛用特定語言 SDK 重寫各領域引擎或編譯為原生動態函式庫。",
+      "rationale": "零 ABI 相容風險、天然支援行程級隔離與崩潰回收，並以最小維護成本把全產業既有工具生態納入 RepoGraph。"
+    }
+  ],
+  "approved_user_decisions": [
+    {
+      "id": "dec_1a_workbench_nav",
+      "topic": "工作臺分頁位置",
+      "choice": "1A：放進頂部工具群組；專案只啟用 1 個工作臺時直接顯露於頂欄",
+      "approved": true
+    },
+    {
+      "id": "dec_2a_dimension_mismatch",
+      "topic": "套用遇尺寸差異處理",
+      "choice": "2A：顯示黃色尺寸提醒徽章並維持逐位元組原樣覆寫；縮放由獨立 file_action@1 明確執行",
+      "approved": true
+    },
+    {
+      "id": "dec_3a_sandbox_exec",
+      "topic": "本機 exec 與沙箱策略",
+      "choice": "3A：資料夾安裝版一律跑沙箱，主幹專案外解析 exec 並支援設定頁覆寫，驅動衝突明報不靜默裸跑",
+      "approved": true
+    },
+    {
+      "id": "dec_4a_embed_pack_v2",
+      "topic": "新增 pack@2 宣告式資料包分發方式",
+      "choice": "4A：純宣告式 TOML 內嵌主幹 packs/，零程式碼且延續既有 detect 建議啟用機制",
+      "approved": true
+    },
+    {
+      "id": "dec_5a_p1_launch_pair",
+      "topic": "P1 與 P2 首發驗證外掛組合",
+      "choice": "5A：P1 先驗 docs-office-suite + sarif-hygiene-bridge，P2 接 godot-workbench + web-stage-workbench",
+      "approved": true
+    }
+  ]
+}

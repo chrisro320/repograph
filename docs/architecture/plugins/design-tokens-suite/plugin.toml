@@ -1,0 +1,60 @@
+id = "design-tokens-suite"
+name = "W3C 設計權杖與多平台同步套件"
+description = "解析 W3C Design Tokens、檢查對比度與未用權杖、從設計匯出匯入並安全同步至網頁樣式與行動端資源。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/design-tokens-suite"
+version = "1.0.0"
+api_version = 1
+program = "bin/tokens.mjs"
+timeout_ms = 20000
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "importer"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "唯讀讀取設計權杖、樣式表與行動端語系/主題檔"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將匯入與同步後的權杖與樣式檔案輸出至主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "style-dictionary"
+purpose = "編譯 W3C Design Tokens 為多平台樣式產物"
+
+[extractor]
+extensions = ["json", "css"]
+outputs = ["facets", "refs", "schema"]
+max_file_mb = 32
+
+[importer]
+label = "匯入設計權杖套件"
+source_kinds = ["local_dir", "structured_bundle"]
+records_lineage = true
+
+[file_action]
+actions = [
+  { id = "sync_tokens_to_targets", label = "同步設計權杖至目標平台", accepts_extensions = ["json", "css", "arb"], multi_select = true }
+]
+
+[check]
+suite_label = "設計權杖與 WCAG 對比檢查"
+categories = ["accessibility", "assets"]
+sarif_compatible = true

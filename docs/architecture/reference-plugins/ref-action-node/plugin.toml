@@ -1,0 +1,27 @@
+id = "ref-action-node"
+name = "Node 參考安全變更動作外掛"
+description = "零外部相依的 Node.js NDJSON 參考實作，示範僅輸出暫存檔至 stage_dir 並交由核心 TxEngine 原子套用與復原。"
+author = "Repograph Reference"
+version = "1.0.0"
+api_version = 1
+program = "worker.mjs"
+timeout_ms = 15000
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "唯讀讀取目標語系 CSV 檔案"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將補齊佔位值的檔案輸出至主幹暫存目錄，絕不直接寫入真實倉庫"
+
+[file_action]
+actions = [
+  { id = "fill_missing_l10n", label = "補齊缺漏語系佔位文字", accepts_extensions = ["csv"], multi_select = true }
+]

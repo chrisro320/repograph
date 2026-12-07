@@ -1,0 +1,52 @@
+{
+  "plugin_id": "sarif-hygiene-bridge",
+  "paradigm": "semantic_judge_check",
+  "runtime": "shell_cli_wrapper",
+  "wrapping_tools": ["ruff", "hadolint"],
+  "estimated_loc": 190,
+  "target_archetypes": [
+    "03_frontend_design_system",
+    "04_backend_microservices",
+    "05_polyglot_monorepo",
+    "06_ai_ml_research",
+    "10_embedded_hardware_iot"
+  ],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": false,
+  "failure_fallbacks": [
+    "Unavailable individual linter is skipped gracefully with an info finding while remaining linters still report.",
+    "Non-zero exit code from a linter carrying valid SARIF JSON is parsed normally instead of treated as a plugin crash."
+  ],
+  "transcripts": [
+    {
+      "archetype": "04_backend_microservices",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["Dockerfile", "infra/main.tf"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "hadolint/DL3006",
+                  "severity": "warning",
+                  "path": "Dockerfile",
+                  "line": 1,
+                  "message": "Pin base image digest for reproducible builds"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

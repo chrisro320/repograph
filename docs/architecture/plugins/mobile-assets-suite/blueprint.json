@@ -1,0 +1,181 @@
+{
+  "plugin_id": "mobile-assets-suite",
+  "paradigm": "transactional_transform",
+  "runtime": "rust_binary",
+  "wrapping_tools": ["oxipng", "resvg"],
+  "estimated_loc": 360,
+  "target_archetypes": ["08_mobile_crossplatform", "02_game_unity_mobile", "03_frontend_design_system"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Unsupported Lottie expression falls back to static bounding-box preview with warning.",
+    "Failed PNG optimization discards staging directory leaving original icons byte-identical."
+  ],
+  "transcripts": [
+    {
+      "archetype": "08_mobile_crossplatform",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "probe",
+          "request": { "id": 1, "method": "probe", "params": { "workspace": "/workspace" } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "ready": true,
+              "runtime_info": "mobile-assets 1.0 + oxipng",
+              "missing": [],
+              "views": [
+                { "id": "ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json", "label": "AppIcon（iOS 圖示組）", "group": "ios", "default": true }
+              ]
+            }
+          }
+        },
+        {
+          "method": "open_view",
+          "request": { "id": 2, "method": "open_view", "params": { "view_id": "ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json", "viewport": { "width": 1024, "height": 640 } } },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "icon_grid_01.png", "width": 1024, "height": 640, "mime": "image/png" },
+              "controls": [{ "id": "mask", "label": "圓角遮罩", "kind": "select", "value": "ios" }],
+              "slots": [
+                {
+                  "id": "ios/Runner/Assets.xcassets/AppIcon.appiconset/icon@2x.png",
+                  "label": "AppIcon @2x",
+                  "group": "iOS",
+                  "target_path": "ios/Runner/Assets.xcassets/AppIcon.appiconset/icon@2x.png",
+                  "kind": "image",
+                  "swap_mode": "instant",
+                  "instances": 1,
+                  "rects": [{ "x": 0.1, "y": 0.2, "w": 0.2, "h": 0.3 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 3,
+            "method": "set_overrides",
+            "params": {
+              "changes": [{ "slot_id": "ios/Runner/Assets.xcassets/AppIcon.appiconset/icon@2x.png", "candidate": "/candidates/new_icon_2x.png" }]
+            }
+          },
+          "response": {
+            "id": 3,
+            "ok": true,
+            "result": {
+              "frame": { "file": "icon_grid_02.png", "width": 1024, "height": 640, "mime": "image/png" },
+              "latency_ms": 28,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "08_mobile_crossplatform",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "assets/anim/splash.json", "mode": "raster_frame", "width": 512, "height": 512 }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "assets/anim/splash.json",
+              "mode": "raster_frame",
+              "artifact_file": "splash_f0.png",
+              "mime": "image/png",
+              "width": 512,
+              "height": 512
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "08_mobile_crossplatform",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "generate_density_variants",
+              "targets": [{ "path": "ios/Runner/Assets.xcassets/AppIcon.appiconset/icon@3x.png", "sha256": "ic333333" }],
+              "stage_dir": "/stage/mob_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "自 @3x 主圖產生缺漏的 icon@1x.png 並記錄 derived_from 血緣",
+              "operations": [
+                {
+                  "op": "create",
+                  "target_path": "ios/Runner/Assets.xcassets/AppIcon.appiconset/icon@1x.png",
+                  "staged_file": "/stage/mob_01/icon@1x.png",
+                  "derived_from": "ios/Runner/Assets.xcassets/AppIcon.appiconset/icon@3x.png"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "08_mobile_crossplatform",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": {
+              "scope_paths": [
+                "l10n/app_zh_TW.arb",
+                "ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json"
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "mobile/l10n-missing-key",
+                  "severity": "error",
+                  "path": "l10n/app_zh_TW.arb",
+                  "message": "Missing key checkout compared to l10n/app_en.arb"
+                },
+                {
+                  "rule_id": "mobile/missing-density-variant",
+                  "severity": "warning",
+                  "path": "ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json",
+                  "message": "Missing 1x icon density entry",
+                  "quick_fix_action": "generate_density_variants"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+id = "godot-workbench"
+name = "Godot 場景工作臺"
+description = "常駐啟動 Godot 專案場景，支援畫面點選槽位記憶體熱換、場景資產索引與貼圖規格健檢。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/godot-workbench"
+version = "1.0.0"
+api_version = 1
+program = "bin/worker.mjs"
+timeout_ms = 20000
+
+[[extensions]]
+point = "workbench"
+version = 1
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_copy"
+purpose = "讀取隔離專案副本與候選資產以渲染場景並解析 .tscn/.gd 參照"
+
+[[permissions]]
+kind = "exec"
+target = "godot"
+purpose = "在背景隔離視窗啟動常駐引擎執行階段進行記憶體熱替換"
+
+[[permissions]]
+kind = "exec"
+target = "Xvfb"
+purpose = "建立私有虛擬顯示器承載引擎畫面，不干擾桌面"
+
+[[permissions]]
+kind = "gpu"
+target = "dri"
+purpose = "使用本機顯示卡加速場景渲染"
+
+[workbench]
+nav_label = "Godot 工作臺"
+nav_icon = "gamepad"
+view_noun = "場景"
+slot_noun = "槽位"
+empty_hint = "這個專案裡沒有找到可預覽的 .tscn 場景。"
+accepts_kinds = ["image", "model", "audio"]
+capabilities = ["stage_slots", "multi_swap", "hot_frame", "stage_controls"]
+idle_timeout_sec = 300
+
+[extractor]
+extensions = ["tscn", "tres", "gd", "glb", "ogg"]
+outputs = ["facets", "refs", "symbols"]
+max_file_mb = 128
+
+[check]
+suite_label = "Godot 場景與資產健檢"
+categories = ["assets", "contracts"]
+sarif_compatible = true

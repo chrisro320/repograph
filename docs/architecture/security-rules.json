@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "description": "Executable security, sandbox, transactional integrity, protocol safety, and UI defense rules enforced by the RepoGraph trunk.",
+  "path_safety": {
+    "forbid_parent_traversal": true,
+    "forbid_absolute": true,
+    "forbid_backslash": true,
+    "forbid_null_and_control": true,
+    "forbid_symlink_escape": true,
+    "openat_nofollow_for_package_copy": true
+  },
+  "exec_permission": {
+    "bare_executable_regex": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+    "forbid_args_and_paths": true,
+    "resolve_outside_repo_only": true,
+    "allow_user_override_in_settings": true,
+    "never_invoke_shell_interpolation": true
+  },
+  "filesystem_isolation": {
+    "real_repo_never_writable_in_sandbox": true,
+    "mutations_via_trunk_tx_only": true,
+    "isolated_project_copy_for_heavy_runtimes": true,
+    "candidate_mount_readonly": true,
+    "stage_dir_plugin_scoped_outside_repo": true
+  },
+  "transaction_engine": {
+    "preimage_sha256_required": true,
+    "all_or_nothing_conflict_abort": true,
+    "lock_exclusive_during_apply": true,
+    "journaled_crash_recovery": true,
+    "atomic_temp_rename": true,
+    "preserve_sidecars": true,
+    "cross_restart_batch_undo": true
+  },
+  "network_isolation": {
+    "default_unshare_net": true,
+    "https_443_broker_only": true,
+    "domain_regex": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}$",
+    "forbid_wildcards": true,
+    "forbid_ip_literals": true,
+    "forbid_private_and_loopback": true
+  },
+  "consent_policy": {
+    "install_disabled_by_default": true,
+    "revoke_enabled_on_reconsent": true,
+    "author_always_marked_unverified": true,
+    "trigger_fields": [
+      "author",
+      "source_url",
+      "description",
+      "permissions",
+      "extensions",
+      "workbench",
+      "panel",
+      "file_action",
+      "importer"
+    ]
+  },
+  "process_lifecycle": {
+    "on_demand_start_only": true,
+    "lease_cancellation_token": true,
+    "process_group_kill": true,
+    "idle_timeout_reap": true,
+    "grant_poll_interval_ms": 250
+  },
+  "protocol_safety": {
+    "monotonic_request_id": true,
+    "drop_stale_responses": true,
+    "preserve_last_good_state_on_error": true,
+    "max_response_bytes": 4194304,
+    "binary_frames_out_of_band_only": true,
+    "stderr_bounded_and_isolated": true,
+    "fault_isolated_per_plugin": true
+  },
+  "resource_budgets": {
+    "default_timeout_ms": 15000,
+    "min_timeout_ms": 100,
+    "max_timeout_ms": 120000,
+    "max_concurrent_sessions_per_project": 2,
+    "circuit_breaker_on_repeated_crash": true,
+    "circuit_breaker_threshold": 3,
+    "memory_limit_supported": true
+  },
+  "read_only_mode": {
+    "allow_read_preview_try_check": true,
+    "block_all_repo_writes_at_api_and_core": true,
+    "block_apply_undo_import_file_action_commit": true
+  },
+  "untrusted_repo_policy": {
+    "repo_cannot_declare_executables": true,
+    "repo_cannot_auto_enable_plugins": true,
+    "repo_can_only_recommend_plugin_ids": true,
+    "packs_are_pure_declarative_data": true
+  },
+  "secret_isolation": {
+    "never_return_secrets_to_web_ui": true,
+    "never_log_secrets_in_events_or_diagnostics": true,
+    "never_mount_host_home_or_git_credentials": true,
+    "per_plugin_isolated_settings_dir": true
+  },
+  "ui_injection_defense": {
+    "host_rendered_only": true,
+    "forbid_raw_html_js": true,
+    "allowed_url_schemes": [
+      "https",
+      "http"
+    ],
+    "icon_allowlist": [
+      "gamepad",
+      "layers",
+      "scissors",
+      "cube",
+      "monitor",
+      "wand",
+      "file-code",
+      "table",
+      "shield-check",
+      "cpu",
+      "sliders",
+      "sparkles",
+      "git-branch",
+      "workflow",
+      "waveform",
+      "book-open"
+    ]
+  }
+}

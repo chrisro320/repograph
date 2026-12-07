@@ -1,0 +1,61 @@
+id = "workspace-arch-suite"
+name = "多套件工作區架構與相依圖譜"
+description = "擷取多語言 Monorepo 套件相依圖、呈現架構邊界面板、檢查違規跨層引用與缺漏擁有者並產出邊界規則修補。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/workspace-arch-suite"
+version = "1.0.0"
+api_version = 1
+program = "bin/workspace-arch"
+timeout_ms = 20000
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "panel"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "唯讀掃描套件清單與跨模組引用邊界"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將修正後的套件邊界宣告寫入主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "cargo"
+purpose = "執行唯讀離線 cargo metadata 擷取工作區套件拓撲"
+
+[extractor]
+extensions = ["toml", "yaml", "json", "rs", "tsx"]
+outputs = ["facets", "refs", "symbols"]
+max_file_mb = 32
+
+[panel]
+mount_points = ["file_detail", "overview"]
+title = "工作區相依拓撲與架構邊界"
+icon = "git-branch"
+match_extensions = ["toml", "yaml", "json"]
+
+[check]
+suite_label = "工作區邊界與擁有權檢查"
+categories = ["architecture", "contracts"]
+sarif_compatible = true
+
+[file_action]
+actions = [
+  { id = "enforce_package_exports", label = "補齊套件公開邊界 exports 宣告", accepts_extensions = ["json", "toml"], multi_select = true }
+]

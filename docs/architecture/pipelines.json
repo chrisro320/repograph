@@ -1,0 +1,240 @@
+{
+  "schema_version": 1,
+  "description": "Cross-plugin trunk-mediated composition pipelines proving rich multi-step workflows across diverse real-world repositories with zero direct plugin-to-plugin coupling.",
+  "pipelines": [
+    {
+      "id": "pipe_game_ingest_judge_swap",
+      "title": "Game Asset Ingest -> Semantic Rehome -> Live Scene Hot-Swap -> Atomic Commit",
+      "archetype": "01_game_godot_3d",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "vlm-semantic-judge",
+          "point": "judge",
+          "trunk_handoff_primitive": "trunk.derived_artifact_cache",
+          "description": "Classifies candidate portraits from cached thumbnails into ui/portraits taxonomy."
+        },
+        {
+          "plugin_id": "godot-workbench",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.reference_dependency_graph",
+          "description": "Extracts scene-to-texture bindings into core reference graph."
+        },
+        {
+          "plugin_id": "godot-workbench",
+          "point": "workbench",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Hot-swaps selected portrait in live scene and commits multi-slot SwapBatch atomically."
+        }
+      ]
+    },
+    {
+      "id": "pipe_design_tokens_to_stage",
+      "title": "Design Token Import -> Contrast Audit -> CSS Sync -> Live Component Stage",
+      "archetype": "03_frontend_design_system",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "design-tokens-suite",
+          "point": "importer",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Stages external W3C Design Token export with derived_from lineage and commits atomically."
+        },
+        {
+          "plugin_id": "design-tokens-suite",
+          "point": "check",
+          "trunk_handoff_primitive": "trunk.host_ui_surface_system",
+          "description": "Surfaces WCAG contrast and unused-token findings in Hygiene Radar."
+        },
+        {
+          "plugin_id": "web-stage-workbench",
+          "point": "workbench",
+          "trunk_handoff_primitive": "trunk.derived_artifact_cache",
+          "description": "Renders updated component stories and font specimens in live stage for visual verification."
+        }
+      ]
+    },
+    {
+      "id": "pipe_backend_contract_and_sarif",
+      "title": "Contract Extraction -> SARIF Security Scan -> Deployment Pinning Patch",
+      "archetype": "04_backend_microservices",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "api-contract-workbench",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.reference_dependency_graph",
+          "description": "Indexes OpenAPI $ref, Protobuf imports, and SQL tables into unified dependency graph."
+        },
+        {
+          "plugin_id": "sarif-hygiene-bridge",
+          "point": "check",
+          "trunk_handoff_primitive": "trunk.host_ui_surface_system",
+          "description": "Feeds Dockerfile and IaC SARIF findings alongside contract diagnostics into Hygiene Radar."
+        },
+        {
+          "plugin_id": "api-contract-workbench",
+          "point": "file_action",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Commits pinned Helm image tag and error schema patch atomically with undo support."
+        }
+      ]
+    },
+    {
+      "id": "pipe_ml_notebook_audit_strip",
+      "title": "Dataset & Notebook Index -> Secret/Output Check -> Atomic Strip -> Eval Stage",
+      "archetype": "06_ai_ml_research",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "notebook-data-workbench",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.file_capability_index",
+          "description": "Indexes Parquet schemas and notebook dataset links into derived facet cache."
+        },
+        {
+          "plugin_id": "sarif-hygiene-bridge",
+          "point": "check",
+          "trunk_handoff_primitive": "trunk.host_ui_surface_system",
+          "description": "Combines Python lint findings with notebook output/secret diagnostics."
+        },
+        {
+          "plugin_id": "notebook-data-workbench",
+          "point": "file_action",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Strips committed notebook outputs atomically via TxEngine with full rollback."
+        }
+      ]
+    },
+    {
+      "id": "pipe_docs_ingest_extract_preview",
+      "title": "Report Import -> PDF/Office Text Extract -> Tabular Preview -> Link Audit",
+      "archetype": "07_docs_knowledge_ops",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "docs-office-suite",
+          "point": "importer",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Ingests external quarterly report bundle with deduplication and lineage."
+        },
+        {
+          "plugin_id": "docs-office-suite",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.file_capability_index",
+          "description": "Extracts searchable text excerpts and page metadata from PDFs and diagrams."
+        },
+        {
+          "plugin_id": "notebook-data-workbench",
+          "point": "previewer",
+          "trunk_handoff_primitive": "trunk.derived_artifact_cache",
+          "description": "Renders interactive tabular grid preview for imported spreadsheets in the review drawer."
+        }
+      ]
+    },
+    {
+      "id": "pipe_hw_datasheet_bom_pcb",
+      "title": "Datasheet PDF Extract -> PCB/BOM Graph -> DRC & BOM Fix -> Hardware Stage",
+      "archetype": "10_embedded_hardware_iot",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "docs-office-suite",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.file_capability_index",
+          "description": "Extracts searchable part family metadata from MCU datasheet PDFs."
+        },
+        {
+          "plugin_id": "kicad-hw-workbench",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.reference_dependency_graph",
+          "description": "Links KiCad schematics and BOM entries to local datasheet PDFs in core ref graph."
+        },
+        {
+          "plugin_id": "kicad-hw-workbench",
+          "point": "file_action",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Commits repaired BOM datasheet references atomically while preserving .kicad_prl sidecars."
+        }
+      ]
+    },
+    {
+      "id": "pipe_dbt_sql_weights_test",
+      "title": "SQL/Safetensors Header Extract -> Table Preview -> Schema Test Patch",
+      "archetype": "12_data_engineering_dbt_sql",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "dbt-sql-workbench",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.reference_dependency_graph",
+          "description": "Indexes dbt ref() SQL DAG, Typst notes, and header-only safetensors metadata."
+        },
+        {
+          "plugin_id": "notebook-data-workbench",
+          "point": "previewer",
+          "trunk_handoff_primitive": "trunk.derived_artifact_cache",
+          "description": "Renders bounded table preview for CSV seeds and tabular samples."
+        },
+        {
+          "plugin_id": "dbt-sql-workbench",
+          "point": "file_action",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Commits scaffolded not_null schema tests atomically with undo support."
+        }
+      ]
+    },
+    {
+      "id": "pipe_gitops_k8s_cert_pin",
+      "title": "Kustomize & Cert Extract -> SARIF IaC Check -> Immutable Digest Pin",
+      "archetype": "13_devops_gitops_k8s",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "gitops-k8s-suite",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.reference_dependency_graph",
+          "description": "Indexes Kustomize overlay links and public X.509 certificate expiry without touching private keys."
+        },
+        {
+          "plugin_id": "sarif-hygiene-bridge",
+          "point": "check",
+          "trunk_handoff_primitive": "trunk.host_ui_surface_system",
+          "description": "Aggregates container and IaC SARIF findings alongside cert expiry alerts in Hygiene Radar."
+        },
+        {
+          "plugin_id": "gitops-k8s-suite",
+          "point": "file_action",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Pins mutable container image tags to digests atomically via TxEngine."
+        }
+      ]
+    },
+    {
+      "id": "pipe_oss_sbom_l10n_audit",
+      "title": "SBOM & WASM Header Extract -> Workspace Boundary Check -> Fluent Locale Sync",
+      "archetype": "14_security_compliance_oss_sdk",
+      "direct_plugin_coupling": false,
+      "stages": [
+        {
+          "plugin_id": "sbom-compliance-suite",
+          "point": "extractor",
+          "trunk_handoff_primitive": "trunk.file_capability_index",
+          "description": "Indexes CycloneDX SBOM licenses, WASM export headers, and Fluent .ftl keys."
+        },
+        {
+          "plugin_id": "workspace-arch-suite",
+          "point": "check",
+          "trunk_handoff_primitive": "trunk.host_ui_surface_system",
+          "description": "Correlates package boundary and compliance findings in Hygiene Radar."
+        },
+        {
+          "plugin_id": "sbom-compliance-suite",
+          "point": "file_action",
+          "trunk_handoff_primitive": "trunk.atomic_tx_engine",
+          "description": "Synchronizes missing Fluent locale keys atomically with cross-restart undo."
+        }
+      ]
+    }
+  ]
+}

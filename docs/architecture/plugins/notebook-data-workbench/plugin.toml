@@ -1,0 +1,79 @@
+id = "notebook-data-workbench"
+name = "Notebook 與資料集工作臺"
+description = "互動試改提示詞與評測參數、以表格式預覽 Parquet/CSV 資料集、檢查外洩機密與未清理輸出，並一鍵清除 Notebook 執行輸出。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/notebook-data-workbench"
+version = "1.0.0"
+api_version = 1
+program = "bin/nb_workbench.py"
+timeout_ms = 25000
+
+[[extensions]]
+point = "workbench"
+version = 1
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "previewer"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_copy"
+purpose = "唯讀解析 Notebook、Parquet 資料集、提示詞範本與評測報告"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將清理輸出後的 Notebook 檔案輸出至主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "duckdb"
+purpose = "高速離線取樣 Parquet 與 JSONL 結構與列資料"
+
+[[permissions]]
+kind = "exec"
+target = "nbstripout"
+purpose = "安全剝離 Notebook 執行輸出以保護倉庫衛生"
+
+[workbench]
+nav_label = "評測工作臺"
+nav_icon = "table"
+view_noun = "實驗"
+slot_noun = "設定槽位"
+empty_hint = "這個專案裡沒有找到可互動檢視的 Notebook 或評測報告。"
+accepts_kinds = ["doc", "data", "code"]
+capabilities = ["stage_slots", "hot_frame", "stage_controls"]
+idle_timeout_sec = 300
+
+[extractor]
+extensions = ["ipynb", "parquet", "jsonl", "j2", "json"]
+outputs = ["text", "facets", "refs", "schema"]
+max_file_mb = 256
+
+[previewer]
+extensions = ["parquet", "jsonl", "xlsx", "csv"]
+render_modes = ["table_grid"]
+supports_poster = false
+
+[file_action]
+actions = [
+  { id = "strip_notebook_outputs", label = "清除 Notebook 執行輸出與機密雜訊", accepts_extensions = ["ipynb"], multi_select = true }
+]
+
+[check]
+suite_label = "ML 倉庫資料品質與機密檢查"
+categories = ["data_quality", "security"]
+sarif_compatible = true

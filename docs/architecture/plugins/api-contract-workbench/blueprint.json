@@ -1,0 +1,197 @@
+{
+  "plugin_id": "api-contract-workbench",
+  "paradigm": "live_stage_workbench",
+  "runtime": "go_binary",
+  "wrapping_tools": ["oasdiff", "buf"],
+  "estimated_loc": 440,
+  "target_archetypes": ["04_backend_microservices", "05_polyglot_monorepo"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Missing buf or oasdiff runs built-in YAML/proto parser subset and flags missing tool in probe.",
+    "Invalid candidate schema preserves the previous rendered contract graph and returns invalid_candidate."
+  ],
+  "transcripts": [
+    {
+      "archetype": "04_backend_microservices",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "probe",
+          "request": { "id": 1, "method": "probe", "params": { "workspace": "/workspace" } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "ready": true,
+              "runtime_info": "oasdiff 1.11 + buf 1.49",
+              "missing": [],
+              "views": [
+                { "id": "api/openapi.yaml", "label": "Orders OpenAPI 3.1", "group": "openapi", "default": true }
+              ]
+            }
+          }
+        },
+        {
+          "method": "open_view",
+          "request": { "id": 2, "method": "open_view", "params": { "view_id": "api/openapi.yaml", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "contract_graph_01.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "controls": [{ "id": "diff_base", "label": "基準版本", "kind": "select", "value": "HEAD" }],
+              "slots": [
+                {
+                  "id": "api/schemas/user.yaml",
+                  "label": "User Schema",
+                  "group": "schemas",
+                  "target_path": "api/schemas/user.yaml",
+                  "kind": "data",
+                  "swap_mode": "instant",
+                  "instances": 1,
+                  "rects": [{ "x": 0.55, "y": 0.25, "w": 0.35, "h": 0.3 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 3,
+            "method": "set_overrides",
+            "params": { "changes": [{ "slot_id": "api/schemas/user.yaml", "candidate": "/candidates/user_v2.yaml" }] }
+          },
+          "response": {
+            "id": 3,
+            "ok": true,
+            "result": {
+              "frame": { "file": "contract_graph_02.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "latency_ms": 42,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "04_backend_microservices",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "api/openapi.yaml", "sha256": "oa111111" },
+                { "path": "proto/orders.proto", "sha256": "pr222222" },
+                { "path": "migrations/001_init.sql", "sha256": "sq333333" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "api/openapi.yaml",
+                  "facets": { "openapi": "3.1.0", "endpoints": 1 },
+                  "refs": [{ "target": "api/schemas/user.yaml", "kind": "openapi_ref" }],
+                  "symbols": ["GET /users"]
+                },
+                {
+                  "path": "proto/orders.proto",
+                  "facets": { "syntax": "proto3", "messages": 1 },
+                  "refs": [{ "target": "proto/common.proto", "kind": "proto_import" }],
+                  "symbols": ["Order"]
+                },
+                {
+                  "path": "migrations/001_init.sql",
+                  "facets": { "tables": ["orders"] },
+                  "refs": [],
+                  "symbols": ["orders"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "04_backend_microservices",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["api/openapi.yaml", "deploy/helm/values.yaml"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "openapi/missing-error-response",
+                  "severity": "warning",
+                  "path": "api/openapi.yaml",
+                  "line": 4,
+                  "message": "GET /users lacks 4xx/5xx error schema",
+                  "quick_fix_action": "pin_deployment_and_schema"
+                },
+                {
+                  "rule_id": "helm/unpinned-latest-tag",
+                  "severity": "error",
+                  "path": "deploy/helm/values.yaml",
+                  "line": 3,
+                  "message": "Container image tag uses mutable latest",
+                  "quick_fix_action": "pin_deployment_and_schema"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "04_backend_microservices",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "pin_deployment_and_schema",
+              "targets": [{ "path": "deploy/helm/values.yaml", "sha256": "hl444444" }],
+              "stage_dir": "/stage/api_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "將 Helm image.tag 固定為不可變語意版號",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "deploy/helm/values.yaml",
+                  "expected_from_sha": "hl444444",
+                  "staged_file": "/stage/api_01/values.yaml"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

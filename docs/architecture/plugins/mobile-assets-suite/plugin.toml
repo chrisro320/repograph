@@ -1,0 +1,65 @@
+id = "mobile-assets-suite"
+name = "行動端圖示變體、Lottie 與多語系套件"
+description = "預覽 Lottie 動畫與圖示倍率家族、自動產生缺失的 @1x/@2x/@3x 與 Android 密度圖檔，並檢查 ARB 多語系對齊。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/mobile-assets-suite"
+version = "1.0.0"
+api_version = 1
+program = "bin/mobile-assets"
+timeout_ms = 20000
+
+[[extensions]]
+point = "workbench"
+version = 1
+
+[[extensions]]
+point = "previewer"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_copy"
+purpose = "讀取隔離副本中的 xcassets、drawable、Lottie JSON 與 ARB 語系檔"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將產生的多倍率圖示變體與無損壓縮結果寫入主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "oxipng"
+purpose = "無損壓縮行動端 PNG 資產"
+
+[workbench]
+nav_label = "行動端資源工作臺"
+nav_icon = "layers"
+view_noun = "圖示組"
+slot_noun = "倍率槽位"
+empty_hint = "這個專案裡沒有找到行動端圖示組或動畫資源。"
+accepts_kinds = ["image", "data"]
+capabilities = ["stage_slots", "multi_swap", "hot_frame", "stage_controls"]
+idle_timeout_sec = 300
+
+[previewer]
+extensions = ["json", "svg", "png"]
+render_modes = ["raster_frame"]
+supports_poster = true
+
+[file_action]
+actions = [
+  { id = "generate_density_variants", label = "自高解析度主圖補齊缺漏倍率變體", accepts_extensions = ["png", "svg"], multi_select = true }
+]
+
+[check]
+suite_label = "行動端密度與多語系對齊檢查"
+categories = ["assets", "localization"]
+sarif_compatible = true

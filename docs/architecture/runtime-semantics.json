@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "description": "Deterministic runtime arbitration, multi-plugin precedence, monotonic sequencing, circuit breaking, incremental CoW workspace synchronization, git_blob virtual sources, and agent/MCP projection.",
+  "pack_merge_precedence": {
+    "order": [
+      "builtin_defaults",
+      "packs_in_use_order",
+      "project_config_explicit"
+    ],
+    "roots_tie_breaker": "longest_prefix_wins",
+    "sidecars_merge": "union",
+    "zones_merge": "explicit_overrides_inferred",
+    "families_merge": "union_by_family_id"
+  },
+  "extractor_arbitration": {
+    "facet_namespace_pattern": "facets.<plugin_id>.*",
+    "core_facet_projection_precedence": "user_priority_then_extension_specificity",
+    "refs_merge": "additive_origin_tagged",
+    "retract_edges_on_disable": true
+  },
+  "previewer_arbitration": {
+    "selection_strategy": "user_pin_then_specificity_order",
+    "allow_drawer_switcher": true,
+    "fallback_to_next_on_crash": true
+  },
+  "monotonic_request_state_machine": {
+    "request_id_monotonic": true,
+    "drop_if_response_id_lt_latest": true,
+    "preserve_last_good_frame_on_error": true
+  },
+  "circuit_breaker": {
+    "consecutive_crash_threshold": 3,
+    "cooldown_sec": 60,
+    "isolate_per_plugin": true,
+    "manual_reset_allowed": true
+  },
+  "incremental_workspace_sync": {
+    "copy_strategy_order": [
+      "fs_reflink_cow",
+      "hardlink_tree_with_writable_overlay",
+      "incremental_copy"
+    ],
+    "notify_method": "notify_files_changed",
+    "delta_events": [
+      "added",
+      "modified",
+      "deleted"
+    ],
+    "driven_by_core_watcher": true
+  },
+  "git_blob_virtual_source": {
+    "supported_source_kinds": [
+      "worktree",
+      "git_blob"
+    ],
+    "materialized_readonly_outside_repo": true,
+    "enabled_for_points": [
+      "previewer",
+      "extractor",
+      "panel",
+      "workbench",
+      "check"
+    ],
+    "cache_key_includes_blob_sha": true
+  },
+  "agent_and_mcp_projection": {
+    "cli_json_deterministic": true,
+    "optional_local_stdio_mcp_bridge": true,
+    "inherits_read_only_and_consent_gates": true,
+    "mutating_tools_require_dry_run_plan_first": true
+  }
+}

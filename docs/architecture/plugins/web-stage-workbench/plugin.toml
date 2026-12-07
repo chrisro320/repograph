@@ -1,0 +1,52 @@
+id = "web-stage-workbench"
+name = "網頁元件即時舞台工作臺"
+description = "在隔離瀏覽器舞台預覽前端元件故事、字型與靜態資源，支援熱替換圖示與多斷點檢視。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/web-stage-workbench"
+version = "1.0.0"
+api_version = 1
+program = "bin/stage.mjs"
+timeout_ms = 25000
+
+[[extensions]]
+point = "workbench"
+version = 1
+
+[[extensions]]
+point = "previewer"
+version = 1
+
+[[extensions]]
+point = "panel"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_copy"
+purpose = "讀取隔離副本以建置並擷取元件舞台畫面、字型標本與視覺快照"
+
+[[permissions]]
+kind = "exec"
+target = "chromium"
+purpose = "於無頭模式渲染元件故事與字型標本"
+
+[workbench]
+nav_label = "元件舞台"
+nav_icon = "monitor"
+view_noun = "故事"
+slot_noun = "資源槽位"
+empty_hint = "未找到可預覽的元件故事或網頁入口。"
+accepts_kinds = ["image", "code", "data"]
+capabilities = ["stage_slots", "multi_swap", "hot_frame", "stage_controls"]
+idle_timeout_sec = 300
+
+[previewer]
+extensions = ["stories.tsx", "woff2", "svg"]
+render_modes = ["raster_frame"]
+supports_poster = true
+
+[panel]
+mount_points = ["file_detail", "review_drawer"]
+title = "元件狀態與權杖相依"
+icon = "sliders"
+match_extensions = ["tsx", "css"]

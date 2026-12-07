@@ -1,0 +1,74 @@
+id = "kicad-hw-workbench"
+name = "KiCad 電路圖與 PCB 硬體工作臺"
+description = "渲染 PCB 銅箔層與電路圖視圖、擷取 BOM 與規格書連結、執行 DRC 與缺漏規格書檢查並安全補齊 BOM 欄位。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/kicad-hw-workbench"
+version = "1.0.0"
+api_version = 1
+program = "bin/kicad_wb.py"
+timeout_ms = 25000
+
+[[extensions]]
+point = "workbench"
+version = 1
+
+[[extensions]]
+point = "previewer"
+version = 1
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_copy"
+purpose = "讀取隔離副本中的 KiCad 電路圖、PCB 與 BOM 料表"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將補齊規格書連結的 BOM 料表寫入主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "kicad-cli"
+purpose = "離線匯出 PCB 層疊預覽圖與 DRC 檢查報告"
+
+[workbench]
+nav_label = "硬體工作臺"
+nav_icon = "cpu"
+view_noun = "電路板"
+slot_noun = "元件槽位"
+empty_hint = "這個專案裡沒有找到 KiCad 電路板或電路圖。"
+accepts_kinds = ["model", "data", "doc"]
+capabilities = ["stage_slots", "hot_frame", "stage_controls"]
+idle_timeout_sec = 300
+
+[previewer]
+extensions = ["kicad_pcb", "kicad_sch"]
+render_modes = ["raster_frame"]
+supports_poster = true
+
+[extractor]
+extensions = ["kicad_pro", "kicad_sch", "kicad_pcb", "csv"]
+outputs = ["facets", "refs", "symbols"]
+max_file_mb = 64
+
+[file_action]
+actions = [
+  { id = "sync_bom_datasheets", label = "補齊 BOM 零件規格書連結", accepts_extensions = ["csv"], multi_select = true }
+]
+
+[check]
+suite_label = "PCB DRC 與 BOM 規格書完整性檢查"
+categories = ["hardware", "data_quality"]
+sarif_compatible = true

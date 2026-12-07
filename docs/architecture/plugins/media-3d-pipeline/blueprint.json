@@ -1,0 +1,208 @@
+{
+  "plugin_id": "media-3d-pipeline",
+  "paradigm": "transactional_transform",
+  "runtime": "shell_cli_wrapper",
+  "wrapping_tools": ["blender", "ffmpeg"],
+  "estimated_loc": 430,
+  "target_archetypes": ["09_creative_3d_media", "01_game_godot_3d", "02_game_unity_mobile"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Missing GPU DRI falls back to CPU wireframe/clay render mode within timeout budget.",
+    "Corrupt media container fails only that file while preserving existing cached thumbnails."
+  ],
+  "transcripts": [
+    {
+      "archetype": "09_creative_3d_media",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "probe",
+          "request": { "id": 1, "method": "probe", "params": { "workspace": "/workspace" } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "ready": true,
+              "runtime_info": "Blender 4.3 + FFmpeg 7.1",
+              "missing": [],
+              "views": [
+                { "id": "scenes/hero_turntable.blend", "label": "Hero Turntable", "group": "3d", "default": true }
+              ]
+            }
+          }
+        },
+        {
+          "method": "open_view",
+          "request": { "id": 2, "method": "open_view", "params": { "view_id": "scenes/hero_turntable.blend", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "turn_01.jpg", "width": 1280, "height": 720, "mime": "image/jpeg" },
+              "controls": [{ "id": "angle", "label": "視角", "kind": "select", "value": "iso_45" }],
+              "slots": [
+                {
+                  "id": "textures/armor_albedo.psd",
+                  "label": "盔甲基底貼圖",
+                  "group": "materials",
+                  "target_path": "textures/armor_albedo.psd",
+                  "kind": "image",
+                  "swap_mode": "instant",
+                  "instances": 1,
+                  "rects": [{ "x": 0.35, "y": 0.2, "w": 0.3, "h": 0.5 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 3,
+            "method": "set_overrides",
+            "params": { "changes": [{ "slot_id": "textures/armor_albedo.psd", "candidate": "/candidates/armor_v2.psd" }] }
+          },
+          "response": {
+            "id": 3,
+            "ok": true,
+            "result": {
+              "frame": { "file": "turn_02.jpg", "width": 1280, "height": 720, "mime": "image/jpeg" },
+              "latency_ms": 180,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "09_creative_3d_media",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "audio/theme_master.wav", "mode": "waveform" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "audio/theme_master.wav",
+              "mode": "waveform",
+              "peaks": [0.12, 0.48, 0.99, 0.72]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "09_creative_3d_media",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "scenes/hero_turntable.blend", "sha256": "bl111111" },
+                { "path": "audio/theme_master.wav", "sha256": "wv222222" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "scenes/hero_turntable.blend",
+                  "facets": { "blender_version": "4.0.2", "polygons": 18400 },
+                  "refs": [{ "target": "textures/armor_albedo.psd", "kind": "material_texture" }]
+                },
+                {
+                  "path": "audio/theme_master.wav",
+                  "facets": { "sample_rate": 48000, "true_peak_db": 0.4 },
+                  "refs": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "09_creative_3d_media",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "normalize_audio_lufs",
+              "targets": [{ "path": "audio/theme_master.wav", "sha256": "wv222222" }],
+              "stage_dir": "/stage/med_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "將 theme_master.wav 正規化至 -14 LUFS 並消除削波",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "audio/theme_master.wav",
+                  "expected_from_sha": "wv222222",
+                  "staged_file": "/stage/med_01/theme_master.wav"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "09_creative_3d_media",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["audio/theme_master.wav", "textures/env_studio.exr"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "media/audio-clipping",
+                  "severity": "error",
+                  "path": "audio/theme_master.wav",
+                  "message": "True peak exceeds -1.0 dBTP (+0.4 dBTP)",
+                  "quick_fix_action": "normalize_audio_lufs"
+                },
+                {
+                  "rule_id": "media/missing-color-profile",
+                  "severity": "warning",
+                  "path": "textures/env_studio.exr",
+                  "message": "EXR missing explicit linear color space tag"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

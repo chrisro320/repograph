@@ -1,0 +1,280 @@
+{
+  "plugin_id": "godot-workbench",
+  "paradigm": "live_stage_workbench",
+  "runtime": "node",
+  "wrapping_tools": ["godot", "Xvfb"],
+  "estimated_loc": 420,
+  "target_archetypes": ["01_game_godot_3d", "11_hybrid_fullstack_game"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Missing godot or Xvfb binary returns ready=false with actionable Settings override path instead of crashing.",
+    "Corrupt candidate image returns invalid_candidate while preserving the previous rendered viewport frame.",
+    "Engine crash trips session recovery button and terminates the entire process group via Lease cancellation."
+  ],
+  "transcripts": [
+    {
+      "archetype": "01_game_godot_3d",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "probe",
+          "request": { "id": 1, "method": "probe", "params": { "workspace": "/workspace" } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "ready": true,
+              "runtime_info": "Godot 4.7",
+              "missing": [],
+              "views": [
+                { "id": "scenes/main.tscn", "label": "main（主場景）", "group": "scenes", "default": true }
+              ]
+            }
+          }
+        },
+        {
+          "method": "open_view",
+          "request": { "id": 2, "method": "open_view", "params": { "view_id": "scenes/main.tscn", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "f_0001.jpg", "width": 1280, "height": 720, "mime": "image/jpeg" },
+              "controls": [
+                { "id": "light", "label": "光照", "kind": "select", "value": "default" }
+              ],
+              "slots": [
+                {
+                  "id": "assets/ui/portrait.png",
+                  "label": "英雄頭像",
+                  "group": "HUD",
+                  "target_path": "assets/ui/portrait.png",
+                  "kind": "image",
+                  "swap_mode": "instant",
+                  "instances": 1,
+                  "natural_size": [256, 256],
+                  "rects": [{ "x": 0.02, "y": 0.78, "w": 0.1, "h": 0.17 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 3,
+            "method": "set_overrides",
+            "params": {
+              "changes": [{ "slot_id": "assets/ui/portrait.png", "candidate": "/candidates/c_01.png" }]
+            }
+          },
+          "response": {
+            "id": 3,
+            "ok": true,
+            "result": {
+              "frame": { "file": "f_0002.jpg", "width": 1280, "height": 720, "mime": "image/jpeg" },
+              "latency_ms": 68,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "01_game_godot_3d",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "scenes/main.tscn", "sha256": "aaa11111" },
+                { "path": "assets/models/windmill.glb", "sha256": "bbb22222" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "scenes/main.tscn",
+                  "facets": { "scene_format": 3, "ext_resource_count": 2 },
+                  "refs": [
+                    { "target": "assets/ui/portrait.png", "kind": "godot_ext_resource" }
+                  ],
+                  "symbols": ["MainScene"]
+                },
+                {
+                  "path": "assets/models/windmill.glb",
+                  "facets": { "format": "gltf2", "mesh_count": 4 },
+                  "refs": [],
+                  "symbols": ["WindmillMesh"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "01_game_godot_3d",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["scenes/main.tscn", "assets/ui/portrait.png"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "godot/broken-ext-resource",
+                  "severity": "error",
+                  "path": "scenes/main.tscn",
+                  "line": 3,
+                  "message": "Unresolved ext_resource res://assets/ui/missing_icon.png"
+                },
+                {
+                  "rule_id": "godot/hud-texture-budget",
+                  "severity": "warning",
+                  "path": "assets/ui/portrait.png",
+                  "message": "HUD texture exceeds 1024px budget"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "11_hybrid_fullstack_game",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "open_view",
+          "request": { "id": 1, "method": "open_view", "params": { "view_id": "game/scenes/battle.tscn", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "frame": { "file": "hybrid_battle_01.jpg", "width": 1280, "height": 720, "mime": "image/jpeg" },
+              "controls": [],
+              "slots": [
+                {
+                  "id": "game/assets/hero_albedo.png",
+                  "label": "英雄基礎貼圖",
+                  "group": "PBR",
+                  "target_path": "game/assets/hero_albedo.png",
+                  "kind": "image",
+                  "swap_mode": "instant",
+                  "instances": 1,
+                  "rects": [{ "x": 0.2, "y": 0.2, "w": 0.25, "h": 0.3 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 2,
+            "method": "set_overrides",
+            "params": { "changes": [{ "slot_id": "game/assets/hero_albedo.png", "candidate": "/candidates/hero_albedo_v2.png" }] }
+          },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "hybrid_battle_02.jpg", "width": 1280, "height": 720, "mime": "image/jpeg" },
+              "latency_ms": 62,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "11_hybrid_fullstack_game",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "game/scenes/battle.tscn", "sha256": "hy111111" },
+                { "path": "game/shaders/water.gdshader", "sha256": "hy222222" },
+                { "path": "game/assets/sky_env.ktx2", "sha256": "hy333333" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "game/scenes/battle.tscn",
+                  "facets": { "scene_format": 3 },
+                  "refs": [{ "target": "game/shaders/water.gdshader", "kind": "godot_shader" }]
+                },
+                {
+                  "path": "game/shaders/water.gdshader",
+                  "facets": { "shader_type": "spatial" },
+                  "refs": []
+                },
+                {
+                  "path": "game/assets/sky_env.ktx2",
+                  "facets": { "gpu_format": "ktx2", "header_only": true },
+                  "refs": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "11_hybrid_fullstack_game",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["game/assets/hero_albedo.png", "prototype/public/hud/frame.png"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "hybrid/cross-stack-asset-drift",
+                  "severity": "info",
+                  "path": "game/assets/hero_albedo.png",
+                  "message": "Asset differs from prototype copy"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

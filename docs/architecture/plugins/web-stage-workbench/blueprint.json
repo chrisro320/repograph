@@ -1,0 +1,177 @@
+{
+  "plugin_id": "web-stage-workbench",
+  "paradigm": "live_stage_workbench",
+  "runtime": "node",
+  "wrapping_tools": ["chromium", "storybook"],
+  "estimated_loc": 380,
+  "target_archetypes": ["03_frontend_design_system", "05_polyglot_monorepo"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Missing headless browser falls back to static snapshot preview with clear runtime setup guidance.",
+    "Broken story compilation isolates error to that view and preserves the last valid stage frame."
+  ],
+  "transcripts": [
+    {
+      "archetype": "03_frontend_design_system",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "probe",
+          "request": { "id": 1, "method": "probe", "params": { "workspace": "/workspace" } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "ready": true,
+              "runtime_info": "Headless Chromium 134",
+              "missing": [],
+              "views": [
+                { "id": "src/components/Button.stories.tsx", "label": "Button（元件故事）", "group": "components", "default": true }
+              ]
+            }
+          }
+        },
+        {
+          "method": "open_view",
+          "request": { "id": 2, "method": "open_view", "params": { "view_id": "src/components/Button.stories.tsx", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "story_01.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "controls": [{ "id": "viewport", "label": "斷點", "kind": "select", "value": "desktop" }],
+              "slots": [
+                {
+                  "id": "public/icons/logo.svg",
+                  "label": "按鈕圖示",
+                  "group": "icons",
+                  "target_path": "public/icons/logo.svg",
+                  "kind": "image",
+                  "swap_mode": "instant",
+                  "instances": 1,
+                  "rects": [{ "x": 0.42, "y": 0.46, "w": 0.04, "h": 0.06 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 3,
+            "method": "set_overrides",
+            "params": { "changes": [{ "slot_id": "public/icons/logo.svg", "candidate": "/candidates/logo_v2.svg" }] }
+          },
+          "response": {
+            "id": 3,
+            "ok": true,
+            "result": {
+              "frame": { "file": "story_02.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "latency_ms": 92,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "03_frontend_design_system",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "public/fonts/Inter.woff2", "mode": "raster_frame", "width": 800, "height": 400 }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "public/fonts/Inter.woff2",
+              "mode": "raster_frame",
+              "artifact_file": "font_specimen_inter.png",
+              "mime": "image/png",
+              "width": 800,
+              "height": 400
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "03_frontend_design_system",
+      "point": "panel",
+      "exchanges": [
+        {
+          "method": "inspect_target",
+          "request": {
+            "id": 1,
+            "method": "inspect_target",
+            "params": { "mount": "file_detail", "path": "src/components/Button.stories.tsx" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "title": "元件視覺快照與資產依賴",
+              "blocks": [
+                { "kind": "file_links", "label": "關聯元件與靜態資源", "entries": ["src/components/Button.tsx", "public/icons/logo.svg"] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "05_polyglot_monorepo",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "open_view",
+          "request": { "id": 1, "method": "open_view", "params": { "view_id": "apps/web/src/App.tsx", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "frame": { "file": "app_01.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "controls": [],
+              "slots": [
+                {
+                  "id": "packages/ui/src/Card.tsx",
+                  "label": "共享卡片元件",
+                  "group": "ui",
+                  "target_path": "packages/ui/src/Card.tsx",
+                  "kind": "code",
+                  "swap_mode": "reload",
+                  "instances": 1,
+                  "rects": [{ "x": 0.1, "y": 0.1, "w": 0.3, "h": 0.25 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 2,
+            "method": "set_overrides",
+            "params": { "changes": [{ "slot_id": "packages/ui/src/Card.tsx", "candidate": "/candidates/Card.v2.tsx" }] }
+          },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "app_02.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "latency_ms": 145,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

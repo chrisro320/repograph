@@ -1,0 +1,22 @@
+[pack]
+name = "oss-sdk-compliance"
+pack_version = 2
+label = "開源套件、SDK 與 SBOM 合規"
+description = "識別 CycloneDX/SPDX SBOM、Fluent 多語系檔、WebAssembly 產物與安全政策，配對多語系檔案家族。"
+detect = ["SECURITY.md", "*.cdx.json"]
+recommended_plugins = ["sbom-compliance-suite", "workspace-arch-suite", "sarif-hygiene-bridge"]
+
+[kinds]
+ftl = "data"
+wasm = "other"
+
+[[families]]
+id = "ftl_locale_set"
+label = "Fluent 多語系家族"
+pattern = '''^(.+)_(?:en|zh_TW|ja|de|fr|es)\.ftl$'''
+
+[scan]
+noise_dirs = ["target"]
+
+[infer]
+code_markers = ["Cargo.toml"]

@@ -1,0 +1,57 @@
+id = "unity-bridge"
+name = "Unity 資產與預製件橋接"
+description = "解析 Unity 場景與預製件 GUID 圖譜、呈現檢視面板、偵測孤兒 .meta 與缺漏語系，並安全修補本地化表。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/unity-bridge"
+version = "1.0.0"
+api_version = 1
+program = "bin/unity_bridge.py"
+timeout_ms = 20000
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "panel"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "唯讀解析 .unity/.prefab/.meta 與本地化 CSV 檔案"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將待審核的 CSV 補齊與孤兒 .meta 清理方案輸出至主幹暫存區"
+
+[extractor]
+extensions = ["unity", "prefab", "meta", "csv"]
+outputs = ["facets", "refs", "symbols"]
+max_file_mb = 64
+
+[panel]
+mount_points = ["file_detail", "review_drawer"]
+title = "Unity Prefab 與 GUID 參照"
+icon = "layers"
+match_extensions = ["unity", "prefab"]
+
+[file_action]
+actions = [
+  { id = "sync_l10n_placeholders", label = "補齊缺漏語系鍵", accepts_extensions = ["csv"], multi_select = true },
+  { id = "prune_orphan_meta", label = "將孤兒 .meta 移入清理籃", accepts_extensions = ["meta"], multi_select = true }
+]
+
+[check]
+suite_label = "Unity 專案完整性檢查"
+categories = ["assets", "localization"]
+sarif_compatible = true

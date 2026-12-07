@@ -1,0 +1,151 @@
+{
+  "plugin_id": "unity-bridge",
+  "paradigm": "format_preview_extract",
+  "runtime": "python",
+  "wrapping_tools": ["python3"],
+  "estimated_loc": 340,
+  "target_archetypes": ["02_game_unity_mobile"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Malformed YAML in .prefab degrades to basic file metadata without breaking other indexed Unity assets.",
+    "Stale CSV pre-image hash during l10n patch commit aborts the entire TxEngine batch cleanly."
+  ],
+  "transcripts": [
+    {
+      "archetype": "02_game_unity_mobile",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "Assets/Scenes/Main.unity", "sha256": "u1111111" },
+                { "path": "Assets/Prefabs/Hero.prefab", "sha256": "u2222222" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "Assets/Scenes/Main.unity",
+                  "facets": { "yaml_kind": "scene", "prefab_instances": 1 },
+                  "refs": [{ "target": "Assets/Prefabs/Hero.prefab", "kind": "unity_guid" }],
+                  "symbols": ["Main"]
+                },
+                {
+                  "path": "Assets/Prefabs/Hero.prefab",
+                  "facets": { "yaml_kind": "prefab", "components": ["SpriteRenderer"] },
+                  "refs": [{ "target": "Assets/Art/hero_icon.png", "kind": "unity_guid" }],
+                  "symbols": ["Hero"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "02_game_unity_mobile",
+      "point": "panel",
+      "exchanges": [
+        {
+          "method": "inspect_target",
+          "request": {
+            "id": 1,
+            "method": "inspect_target",
+            "params": { "mount": "file_detail", "path": "Assets/Prefabs/Hero.prefab" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "title": "Prefab 結構與貼圖綁定",
+              "blocks": [
+                { "kind": "kv", "label": "GUID 資訊", "entries": [["guid", "b2c3d4e5f60718293a4b5c6d7e8f9011"]] },
+                { "kind": "file_links", "label": "引用資產", "entries": ["Assets/Art/hero_icon.png"] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "02_game_unity_mobile",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "sync_l10n_placeholders",
+              "targets": [{ "path": "Assets/Localization/strings.csv", "sha256": "u3333333" }],
+              "stage_dir": "/stage/batch_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "補齊 1 筆缺漏的 zh-TW 語系佔位項目",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "Assets/Localization/strings.csv",
+                  "expected_from_sha": "u3333333",
+                  "staged_file": "/stage/batch_01/strings.csv"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "02_game_unity_mobile",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["Assets/Art/deleted.png.meta", "Assets/Localization/strings.csv"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "unity/orphan-meta",
+                  "severity": "warning",
+                  "path": "Assets/Art/deleted.png.meta",
+                  "message": "Orphan .meta file without matching asset",
+                  "quick_fix_action": "prune_orphan_meta"
+                },
+                {
+                  "rule_id": "unity/missing-l10n",
+                  "severity": "error",
+                  "path": "Assets/Localization/strings.csv",
+                  "line": 3,
+                  "message": "Missing zh-TW translation for key btn_quit",
+                  "quick_fix_action": "sync_l10n_placeholders"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

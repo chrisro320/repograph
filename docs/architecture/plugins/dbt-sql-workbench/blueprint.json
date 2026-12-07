@@ -1,0 +1,214 @@
+{
+  "plugin_id": "dbt-sql-workbench",
+  "paradigm": "live_stage_workbench",
+  "runtime": "python",
+  "wrapping_tools": ["duckdb"],
+  "estimated_loc": 390,
+  "target_archetypes": ["12_data_engineering_dbt_sql", "06_ai_ml_research"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Model weight files (.safetensors/.gguf) only read header bytes (<= 256 KiB) and never load full tensors into memory.",
+    "SQLite preview opens database strictly in immutable read-only URI mode and caps returned rows to 200."
+  ],
+  "transcripts": [
+    {
+      "archetype": "12_data_engineering_dbt_sql",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "probe",
+          "request": { "id": 1, "method": "probe", "params": { "workspace": "/workspace" } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "ready": true,
+              "runtime_info": "DuckDB 1.2 + dbt SQL parser",
+              "missing": [],
+              "views": [
+                { "id": "models/marts/fct_revenue.sql", "label": "fct_revenue（營收血緣圖）", "group": "marts", "default": true }
+              ]
+            }
+          }
+        },
+        {
+          "method": "open_view",
+          "request": { "id": 2, "method": "open_view", "params": { "view_id": "models/marts/fct_revenue.sql", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "dbt_dag_01.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "controls": [{ "id": "dialect", "label": "SQL 方言", "kind": "select", "value": "duckdb" }],
+              "slots": [
+                {
+                  "id": "models/staging/stg_orders.sql",
+                  "label": "stg_orders 上游模型",
+                  "group": "staging",
+                  "target_path": "models/staging/stg_orders.sql",
+                  "kind": "code",
+                  "swap_mode": "instant",
+                  "instances": 1,
+                  "rects": [{ "x": 0.1, "y": 0.3, "w": 0.25, "h": 0.18 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 3,
+            "method": "set_overrides",
+            "params": { "changes": [{ "slot_id": "models/staging/stg_orders.sql", "candidate": "/candidates/stg_orders_v2.sql" }] }
+          },
+          "response": {
+            "id": 3,
+            "ok": true,
+            "result": {
+              "frame": { "file": "dbt_dag_02.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "latency_ms": 55,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "12_data_engineering_dbt_sql",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "models/marts/fct_revenue.sql", "sha256": "db111111" },
+                { "path": "weights/tiny_embed.safetensors", "sha256": "st222222" },
+                { "path": "docs/paper/methodology.typ", "sha256": "tp333333" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "models/marts/fct_revenue.sql",
+                  "facets": { "model_layer": "marts", "upstream_refs": 2 },
+                  "refs": [
+                    { "target": "models/staging/stg_orders.sql", "kind": "dbt_ref" },
+                    { "target": "models/marts/dim_customers.sql", "kind": "dbt_ref" }
+                  ],
+                  "symbols": ["fct_revenue"]
+                },
+                {
+                  "path": "weights/tiny_embed.safetensors",
+                  "facets": { "format": "pt", "header_only": true, "tensors": 1, "dtype": "F16" },
+                  "refs": []
+                },
+                {
+                  "path": "docs/paper/methodology.typ",
+                  "facets": { "typesetter": "typst", "headings": ["Revenue Attribution"] },
+                  "text_excerpt": "Revenue Attribution",
+                  "refs": [{ "target": "models/marts/fct_revenue.sql", "kind": "doc_ref" }]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "12_data_engineering_dbt_sql",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "local/dev_sample.sqlite", "mode": "table_grid" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "local/dev_sample.sqlite",
+              "mode": "table_grid",
+              "columns": ["table_name", "row_estimate"],
+              "rows": [["orders", 120]]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "12_data_engineering_dbt_sql",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "scaffold_dbt_tests",
+              "targets": [{ "path": "models/staging/schema.yml", "sha256": "sc444444" }],
+              "stage_dir": "/stage/dbt_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "補齊 fct_revenue.sql 與 seeds/country_codes.csv 的資料品質測試",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "models/staging/schema.yml",
+                  "expected_from_sha": "sc444444",
+                  "staged_file": "/stage/dbt_01/schema.yml"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "12_data_engineering_dbt_sql",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["models/marts/fct_revenue.sql", "seeds/country_codes.csv"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "dbt/missing-not-null-test",
+                  "severity": "warning",
+                  "path": "models/marts/fct_revenue.sql",
+                  "message": "Mart model fct_revenue lacks primary-key not_null schema test",
+                  "quick_fix_action": "scaffold_dbt_tests"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

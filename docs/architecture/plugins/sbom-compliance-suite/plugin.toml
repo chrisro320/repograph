@@ -1,0 +1,61 @@
+id = "sbom-compliance-suite"
+name = "SBOM 授權合規、WASM 檔頭與 Fluent 語系套件"
+description = "解析 CycloneDX SBOM 元件授權、檢視 WASM 匯出符號與 Fluent .ftl 多語系對齊，並安全補齊缺漏語系與授權清冊。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/sbom-compliance-suite"
+version = "1.0.0"
+api_version = 1
+program = "bin/sbom-compliance"
+timeout_ms = 20000
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "panel"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "唯讀解析 CycloneDX SBOM、WASM 模組檔頭與 Fluent 語系檔"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將補齊的 .ftl 語系檔寫入主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "wasm-tools"
+purpose = "離線檢視 WebAssembly 二進位檔頭與匯出介面"
+
+[extractor]
+extensions = ["cdx.json", "json", "ftl", "wasm"]
+outputs = ["facets", "refs", "symbols"]
+max_file_mb = 64
+
+[panel]
+mount_points = ["file_detail", "overview"]
+title = "SBOM 授權分布與二進位體積摘要"
+icon = "shield-check"
+match_extensions = ["json", "wasm", "ftl"]
+
+[file_action]
+actions = [
+  { id = "sync_ftl_locales", label = "補齊缺漏 Fluent .ftl 語系鍵", accepts_extensions = ["ftl"], multi_select = true }
+]
+
+[check]
+suite_label = "SBOM 授權合規與 Fluent 語系檢查"
+categories = ["security", "localization"]
+sarif_compatible = true

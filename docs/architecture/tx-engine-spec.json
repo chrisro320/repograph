@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "description": "Formal state machine and safety invariants for trunk.atomic_tx_engine unifying cleanup, workbench SwapBatch, file_action PatchSet, and importer commits.",
+  "lock_file": ".repograph/tx.lock",
+  "journal_dir": ".repograph/tx",
+  "states": ["pending", "applied", "restored", "aborted", "unknown"],
+  "require_preimage_sha256": true,
+  "all_or_nothing_conflict_abort": true,
+  "wal_recovery_on_startup": true,
+  "cross_restart_undo": true,
+  "preserve_sidecars": true,
+  "atomic_temp_rename_same_fs": true,
+  "read_only_blocks_commit": true,
+  "read_only_blocks_undo": true,
+  "reject_symlinks_and_traversal": true,
+  "record_catalog_lineage": true,
+  "operation_kinds": ["replace", "create", "move", "delete_to_trash"],
+  "recovery_protocol": {
+    "on_pending_journal_at_startup": "Walk operations in reverse order, restore backed-up originals and paired sidecars via atomic rename, delete newly created partial targets, mark journal state aborted.",
+    "on_undo_conflict": "Verify every target file SHA-256 equals recorded to_sha before restoring any file; abort undo cleanly if any file was modified externally after commit."
+  }
+}

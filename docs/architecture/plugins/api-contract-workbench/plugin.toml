@@ -1,0 +1,70 @@
+id = "api-contract-workbench"
+name = "API 契約與結構檢驗工作臺"
+description = "互動檢視 OpenAPI 與 Protobuf 契約、視覺化比較破壞性變更、偵測部署設定風險並產出安全修補。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/api-contract-workbench"
+version = "1.0.0"
+api_version = 1
+program = "bin/api-workbench"
+timeout_ms = 20000
+
+[[extensions]]
+point = "workbench"
+version = 1
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_copy"
+purpose = "讀取隔離副本中的 OpenAPI、Protobuf、SQL 與部署配置"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將修正後的契約或固定版號部署檔寫入主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "oasdiff"
+purpose = "比對 OpenAPI 規格差異與破壞性變更"
+
+[[permissions]]
+kind = "exec"
+target = "buf"
+purpose = "驗證 Protobuf 結構與相容性規則"
+
+[workbench]
+nav_label = "契約工作臺"
+nav_icon = "workflow"
+view_noun = "契約"
+slot_noun = "結構槽位"
+empty_hint = "這個專案裡沒有找到 OpenAPI 或 Protobuf 契約檔案。"
+accepts_kinds = ["data", "code"]
+capabilities = ["stage_slots", "hot_frame", "stage_controls"]
+idle_timeout_sec = 300
+
+[extractor]
+extensions = ["yaml", "yml", "proto", "sql", "tf"]
+outputs = ["facets", "refs", "symbols", "schema"]
+max_file_mb = 32
+
+[check]
+suite_label = "API 與 IaC 契約健檢"
+categories = ["contracts", "security"]
+sarif_compatible = true
+
+[file_action]
+actions = [
+  { id = "pin_deployment_and_schema", label = "固定映像標籤並補齊錯誤回應契約", accepts_extensions = ["yaml", "yml"], multi_select = true }
+]

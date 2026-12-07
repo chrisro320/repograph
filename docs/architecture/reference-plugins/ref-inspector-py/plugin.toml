@@ -1,0 +1,31 @@
+id = "ref-inspector-py"
+name = "Python 參考擷取與健檢外掛"
+description = "零外部相依的 Python NDJSON 參考實作，示範握手能力協商、CSV 擷取、git_blob 虛擬來源與語系缺漏健檢。"
+author = "Repograph Reference"
+version = "1.0.0"
+api_version = 1
+program = "worker.py"
+timeout_ms = 15000
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "唯讀解析專案與 git_blob 唯讀快照中的表格與語系檔案"
+
+[extractor]
+extensions = ["csv"]
+outputs = ["facets", "refs"]
+max_file_mb = 32
+
+[check]
+suite_label = "參考語系 CSV 完整性檢查"
+categories = ["localization", "data_quality"]
+sarif_compatible = true

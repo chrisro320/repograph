@@ -1,0 +1,218 @@
+{
+  "plugin_id": "kicad-hw-workbench",
+  "paradigm": "live_stage_workbench",
+  "runtime": "python",
+  "wrapping_tools": ["kicad-cli"],
+  "estimated_loc": 370,
+  "target_archetypes": ["10_embedded_hardware_iot"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Missing kicad-cli still parses S-expression schematics and BOM CSV references cleanly.",
+    "DRC check timeout cancels kicad-cli process group cleanly without locking repository files."
+  ],
+  "transcripts": [
+    {
+      "archetype": "10_embedded_hardware_iot",
+      "point": "workbench",
+      "exchanges": [
+        {
+          "method": "probe",
+          "request": { "id": 1, "method": "probe", "params": { "workspace": "/workspace" } },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "ready": true,
+              "runtime_info": "kicad-cli 8.0.6",
+              "missing": [],
+              "views": [
+                { "id": "hardware/controller.kicad_pcb", "label": "Controller PCB Rev A", "group": "pcb", "default": true }
+              ]
+            }
+          }
+        },
+        {
+          "method": "open_view",
+          "request": { "id": 2, "method": "open_view", "params": { "view_id": "hardware/controller.kicad_pcb", "viewport": { "width": 1280, "height": 720 } } },
+          "response": {
+            "id": 2,
+            "ok": true,
+            "result": {
+              "frame": { "file": "pcb_top_01.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "controls": [{ "id": "layer", "label": "銅箔層", "kind": "select", "value": "F.Cu" }],
+              "slots": [
+                {
+                  "id": "hardware/bom.csv",
+                  "label": "BOM 零件表",
+                  "group": "bom",
+                  "target_path": "hardware/bom.csv",
+                  "kind": "data",
+                  "swap_mode": "reload",
+                  "instances": 1,
+                  "rects": [{ "x": 0.2, "y": 0.2, "w": 0.25, "h": 0.25 }]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "set_overrides",
+          "request": {
+            "id": 3,
+            "method": "set_overrides",
+            "params": { "changes": [{ "slot_id": "hardware/bom.csv", "candidate": "/candidates/bom_rev2.csv" }] }
+          },
+          "response": {
+            "id": 3,
+            "ok": true,
+            "result": {
+              "frame": { "file": "pcb_top_02.png", "width": 1280, "height": 720, "mime": "image/png" },
+              "latency_ms": 140,
+              "warnings": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "10_embedded_hardware_iot",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "hardware/controller.kicad_pcb", "mode": "raster_frame", "width": 1280, "height": 720 }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "hardware/controller.kicad_pcb",
+              "mode": "raster_frame",
+              "artifact_file": "pcb_preview.png",
+              "mime": "image/png",
+              "width": 1280,
+              "height": 720
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "10_embedded_hardware_iot",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "hardware/controller.kicad_pcb", "sha256": "kc111111" },
+                { "path": "hardware/controller.kicad_sch", "sha256": "ks222222" },
+                { "path": "hardware/bom.csv", "sha256": "bm333333" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "hardware/controller.kicad_pcb",
+                  "facets": { "layers": ["F.Cu"], "version": 20240108 },
+                  "refs": []
+                },
+                {
+                  "path": "hardware/controller.kicad_sch",
+                  "facets": { "components": 2 },
+                  "refs": [{ "target": "docs/datasheets/mcu_stm32.pdf", "kind": "kicad_datasheet" }]
+                },
+                {
+                  "path": "hardware/bom.csv",
+                  "facets": { "parts": ["U1", "R1"] },
+                  "refs": [{ "target": "docs/datasheets/mcu_stm32.pdf", "kind": "bom_datasheet" }]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "10_embedded_hardware_iot",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "sync_bom_datasheets",
+              "targets": [{ "path": "hardware/bom.csv", "sha256": "bm333333" }],
+              "stage_dir": "/stage/hw_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "補齊 BOM 零件 R1 的規格書路徑欄位",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "hardware/bom.csv",
+                  "expected_from_sha": "bm333333",
+                  "staged_file": "/stage/hw_01/bom.csv"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "10_embedded_hardware_iot",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["hardware/bom.csv", "hardware/controller.kicad_pcb"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "kicad/bom-missing-datasheet",
+                  "severity": "warning",
+                  "path": "hardware/bom.csv",
+                  "line": 3,
+                  "message": "Component R1 (10K_0603) missing datasheet reference",
+                  "quick_fix_action": "sync_bom_datasheets"
+                },
+                {
+                  "rule_id": "kicad/drc-clearance",
+                  "severity": "warning",
+                  "path": "hardware/controller.kicad_pcb",
+                  "message": "Track clearance below 0.15mm rule on F.Cu"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

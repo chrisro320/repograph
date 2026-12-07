@@ -1,0 +1,192 @@
+{
+  "plugin_id": "docs-office-suite",
+  "paradigm": "format_preview_extract",
+  "runtime": "python",
+  "wrapping_tools": ["pdftoppm"],
+  "estimated_loc": 390,
+  "target_archetypes": ["07_docs_knowledge_ops", "10_embedded_hardware_iot", "06_ai_ml_research"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Password-protected or malformed PDF degrades gracefully to metadata card without crashing the indexer.",
+    "Missing pdftoppm still extracts text excerpts and table facets while showing clear install guidance for page thumbnails."
+  ],
+  "transcripts": [
+    {
+      "archetype": "07_docs_knowledge_ops",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "docs/specs/security-audit.pdf", "sha256": "pdf11111" },
+                { "path": "docs/diagrams/system.excalidraw", "sha256": "exc22222" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "docs/specs/security-audit.pdf",
+                  "facets": { "page_count": 12, "has_text_layer": true },
+                  "text_excerpt": "SAMPLE_AUDIT_TEXT",
+                  "refs": []
+                },
+                {
+                  "path": "docs/diagrams/system.excalidraw",
+                  "facets": { "version": 2, "element_count": 1 },
+                  "refs": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "07_docs_knowledge_ops",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "docs/specs/security-audit.pdf", "mode": "paged_frames", "page": 1, "width": 1024, "height": 1448 }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "docs/specs/security-audit.pdf",
+              "mode": "paged_frames",
+              "artifact_file": "audit_p1.png",
+              "mime": "image/png",
+              "width": 1024,
+              "height": 1448,
+              "page_count": 12
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "07_docs_knowledge_ops",
+      "point": "panel",
+      "exchanges": [
+        {
+          "method": "inspect_target",
+          "request": {
+            "id": 1,
+            "method": "inspect_target",
+            "params": { "mount": "file_detail", "path": "docs/specs/security-audit.pdf" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "title": "PDF 結構與文字索引狀態",
+              "blocks": [
+                { "kind": "kv", "label": "基本屬性", "entries": [["頁數", "12"], ["可檢索文字層", "是"]] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "07_docs_knowledge_ops",
+      "point": "importer",
+      "exchanges": [
+        {
+          "method": "stage_import",
+          "request": {
+            "id": 1,
+            "method": "stage_import",
+            "params": { "source_ref": "/imports/q4-pack", "dest_prefix": "docs/reports", "stage_dir": "/stage/doc_imp_01" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "staged_items": [
+                {
+                  "dest_path": "docs/reports/q4-metrics.xlsx",
+                  "staged_file": "/stage/doc_imp_01/q4-metrics.xlsx",
+                  "derived_from": "q4-pack/q4-metrics.xlsx",
+                  "category_hint": "reports"
+                }
+              ],
+              "dedup_skipped": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "07_docs_knowledge_ops",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["docs/architecture/overview.md", "docs/specs/security-audit.pdf"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "docs/broken-relative-link",
+                  "severity": "error",
+                  "path": "docs/architecture/overview.md",
+                  "line": 4,
+                  "message": "Link target ../specs/gone.md does not exist"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "10_embedded_hardware_iot",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": { "files": [{ "path": "docs/datasheets/mcu_stm32.pdf", "sha256": "ds111111" }] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "docs/datasheets/mcu_stm32.pdf",
+                  "facets": { "page_count": 96, "part_family": "STM32F4" },
+                  "text_excerpt": "STM32F4_DATASHEET",
+                  "refs": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

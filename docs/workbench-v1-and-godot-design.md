@@ -1,6 +1,8 @@
 # RepoGraph `workbench@1` 核心擴充契約與 `godot-workbench` 獨立外掛設計方案
 
 > 設計原則：遵循 Pi / OMP Harness 分層——**主幹只做通用、安全、可複用的核心原語，絕不出現任何引擎或專案名詞；Godot 能力全部封裝為可獨立安裝、逐專案授權的外掛**，並以獨立全功能工作臺呈現，與資產畫廊徹底解耦。
+>
+> 總覽延伸：本文件聚焦 `workbench@1` 與首發 `godot-workbench` 的互動細節；跨 10 類真實代碼倉庫的通用主幹 8 大原語、8 個正交擴充點、相容與安全策略及完整外掛生態規劃見 [repograph-platform-architecture.md](file:///mnt/data/Projects/repogarph/docs/repograph-platform-architecture.md)。
 
 ---
 

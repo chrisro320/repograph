@@ -1,0 +1,176 @@
+{
+  "plugin_id": "gitops-k8s-suite",
+  "paradigm": "format_preview_extract",
+  "runtime": "go_binary",
+  "wrapping_tools": ["kustomize"],
+  "estimated_loc": 380,
+  "target_archetypes": ["13_devops_gitops_k8s", "04_backend_microservices"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Any PEM block containing PRIVATE KEY header is immediately skipped and never indexed or returned.",
+    "Missing kustomize binary still parses static YAML resource links and certificate metadata."
+  ],
+  "transcripts": [
+    {
+      "archetype": "13_devops_gitops_k8s",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "clusters/prod/kustomization.yaml", "sha256": "ks111111" },
+                { "path": "certs/ingress-public.crt", "sha256": "ct222222" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "clusters/prod/kustomization.yaml",
+                  "facets": { "overlay": "prod", "patches": 1 },
+                  "refs": [
+                    { "target": "base/deployment.yaml", "kind": "kustomize_resource" },
+                    { "target": "clusters/prod/replicas-patch.yaml", "kind": "kustomize_patch" }
+                  ]
+                },
+                {
+                  "path": "certs/ingress-public.crt",
+                  "facets": { "cert_type": "public_x509", "private_key_present": false, "days_until_expiry": 14 },
+                  "refs": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "13_devops_gitops_k8s",
+      "point": "previewer",
+      "exchanges": [
+        {
+          "method": "render_preview",
+          "request": {
+            "id": 1,
+            "method": "render_preview",
+            "params": { "path": "diagrams/topology.drawio", "mode": "raster_frame", "width": 1280, "height": 720 }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "path": "diagrams/topology.drawio",
+              "mode": "raster_frame",
+              "artifact_file": "topology_prod.png",
+              "mime": "image/png",
+              "width": 1280,
+              "height": 720
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "13_devops_gitops_k8s",
+      "point": "panel",
+      "exchanges": [
+        {
+          "method": "inspect_target",
+          "request": {
+            "id": 1,
+            "method": "inspect_target",
+            "params": { "mount": "file_detail", "path": "clusters/prod/kustomization.yaml" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "title": "Prod Overlay 資源與補丁鏈",
+              "blocks": [
+                { "kind": "file_links", "label": "組合清單", "entries": ["base/deployment.yaml", "clusters/prod/replicas-patch.yaml"] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "13_devops_gitops_k8s",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "pin_k8s_image_digest",
+              "targets": [{ "path": "base/deployment.yaml", "sha256": "dp333333" }],
+              "stage_dir": "/stage/k8s_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "鎖定 Deployment 容器映像不可變摘要並補齊 CPU/RAM 上限",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "base/deployment.yaml",
+                  "expected_from_sha": "dp333333",
+                  "staged_file": "/stage/k8s_01/deployment.yaml"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "13_devops_gitops_k8s",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["base/deployment.yaml", "certs/ingress-public.crt"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "k8s/mutable-latest-image",
+                  "severity": "error",
+                  "path": "base/deployment.yaml",
+                  "line": 9,
+                  "message": "Container ghcr.io/acme/api uses mutable :latest tag",
+                  "quick_fix_action": "pin_k8s_image_digest"
+                },
+                {
+                  "rule_id": "certs/expiring-soon",
+                  "severity": "warning",
+                  "path": "certs/ingress-public.crt",
+                  "message": "Public TLS certificate expires within 14 days"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

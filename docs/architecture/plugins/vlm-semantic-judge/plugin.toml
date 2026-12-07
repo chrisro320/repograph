@@ -1,0 +1,47 @@
+id = "vlm-semantic-judge"
+name = "多模態語意分類判讀與素材批次匯入"
+description = "相容既有 judge@1 判讀協定，依縮圖或文件摘錄建議類別，並支援外部素材套件帶血緣去重匯入。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/vlm-semantic-judge"
+version = "1.2.0"
+api_version = 1
+program = "bin/judge.mjs"
+timeout_ms = 60000
+
+[[extensions]]
+point = "judge"
+version = 1
+
+[[extensions]]
+point = "importer"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "thumbnails"
+purpose = "讀取候選縮圖、文字摘錄與類別樹說明，不接觸原始大檔"
+
+[[permissions]]
+kind = "network"
+target = "openrouter.ai"
+purpose = "連線至使用者選擇的多模態模型進行獨立交叉判讀"
+
+[[permissions]]
+kind = "cost"
+target = "所選模型供應商 API 費用"
+purpose = "選用付費模型時依用量計費，優先嘗試免費模型"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將去重與分類預標記後的匯入套件寫入主幹暫存區"
+
+[judge]
+modalities = ["image", "text"]
+supports_batch = true
+supports_rehome = true
+
+[importer]
+label = "批次匯入外部素材與文件套件"
+source_kinds = ["local_dir", "archive_file"]
+records_lineage = true

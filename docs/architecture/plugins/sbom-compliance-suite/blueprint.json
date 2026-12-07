@@ -1,0 +1,153 @@
+{
+  "plugin_id": "sbom-compliance-suite",
+  "paradigm": "semantic_judge_check",
+  "runtime": "rust_binary",
+  "wrapping_tools": ["wasm-tools"],
+  "estimated_loc": 350,
+  "target_archetypes": ["14_security_compliance_oss_sdk", "05_polyglot_monorepo"],
+  "requires_trunk_changes": false,
+  "direct_repo_write": false,
+  "routes_mutations_through_tx_engine": true,
+  "failure_fallbacks": [
+    "Oversized WASM binaries only inspect section headers without instantiating or executing any bytecode.",
+    "Invalid SBOM JSON reports schema finding without blocking license checks on other manifests."
+  ],
+  "transcripts": [
+    {
+      "archetype": "14_security_compliance_oss_sdk",
+      "point": "extractor",
+      "exchanges": [
+        {
+          "method": "extract_batch",
+          "request": {
+            "id": 1,
+            "method": "extract_batch",
+            "params": {
+              "files": [
+                { "path": "sbom/acme-sdk.cdx.json", "sha256": "sb111111" },
+                { "path": "dist/acme_sdk.wasm", "sha256": "wm222222" },
+                { "path": "l10n/messages_zh_TW.ftl", "sha256": "ft333333" }
+              ]
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "items": [
+                {
+                  "path": "sbom/acme-sdk.cdx.json",
+                  "facets": { "bom_format": "CycloneDX", "components": 2, "unknown_licenses": 1 },
+                  "refs": []
+                },
+                {
+                  "path": "dist/acme_sdk.wasm",
+                  "facets": { "wasm_version": 1, "header_only": true },
+                  "refs": [],
+                  "symbols": ["connect"]
+                },
+                {
+                  "path": "l10n/messages_zh_TW.ftl",
+                  "facets": { "locale": "zh_TW", "keys": 1 },
+                  "refs": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "14_security_compliance_oss_sdk",
+      "point": "panel",
+      "exchanges": [
+        {
+          "method": "inspect_target",
+          "request": {
+            "id": 1,
+            "method": "inspect_target",
+            "params": { "mount": "file_detail", "path": "sbom/acme-sdk.cdx.json" }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "title": "CycloneDX 1.5 授權合規摘要",
+              "blocks": [
+                { "kind": "table", "label": "元件清冊", "columns": ["元件", "授權"], "rows": [["serde", "MIT"], ["mystery-lib", "UNKNOWN"]] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "14_security_compliance_oss_sdk",
+      "point": "file_action",
+      "exchanges": [
+        {
+          "method": "plan_action",
+          "request": {
+            "id": 1,
+            "method": "plan_action",
+            "params": {
+              "action_id": "sync_ftl_locales",
+              "targets": [{ "path": "l10n/messages_zh_TW.ftl", "sha256": "ft333333" }],
+              "stage_dir": "/stage/sbom_01"
+            }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "summary": "補齊 messages_zh_TW.ftl 缺漏的 error-timeout 鍵",
+              "operations": [
+                {
+                  "op": "replace",
+                  "target_path": "l10n/messages_zh_TW.ftl",
+                  "expected_from_sha": "ft333333",
+                  "staged_file": "/stage/sbom_01/messages_zh_TW.ftl"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "archetype": "14_security_compliance_oss_sdk",
+      "point": "check",
+      "exchanges": [
+        {
+          "method": "run_checks",
+          "request": {
+            "id": 1,
+            "method": "run_checks",
+            "params": { "scope_paths": ["sbom/acme-sdk.cdx.json", "l10n/messages_zh_TW.ftl"] }
+          },
+          "response": {
+            "id": 1,
+            "ok": true,
+            "result": {
+              "findings": [
+                {
+                  "rule_id": "sbom/unknown-license",
+                  "severity": "error",
+                  "path": "sbom/acme-sdk.cdx.json",
+                  "message": "Component mystery-lib has UNKNOWN license"
+                },
+                {
+                  "rule_id": "l10n/ftl-missing-key",
+                  "severity": "warning",
+                  "path": "l10n/messages_zh_TW.ftl",
+                  "message": "Missing Fluent key error-timeout present in messages_en.ftl",
+                  "quick_fix_action": "sync_ftl_locales"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

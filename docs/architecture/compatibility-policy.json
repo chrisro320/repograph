@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "description": "RepoGraph three-tier boundary, backward compatibility, forward capability negotiation, cross-platform sandbox matrix, and industry-standard ecosystem bridge policy.",
+  "three_tier_boundary": {
+    "trunk": {
+      "owns": [
+        "Generic repository scanning, zone inference, coarse FileKind classification, and derived facet cache",
+        "Unified reference/dependency graph, catalog store, review metadata, sets, docs bookshelf, tree view, Git history, hygiene radar",
+        "Unified atomic transaction engine (TxEngine), crash-safe journal, sidecar pairing, and cross-restart batch undo",
+        "Plugin registry, consent diffing, sandbox isolation, Lease lifecycle supervision, host-rendered UI surfaces, and agent CLI"
+      ],
+      "forbids": [
+        "Engine, framework, project, cloud vendor, or workflow-specific names or branching logic",
+        "Executing repository-supplied commands or auto-enabling plugins from repograph.toml",
+        "Rendering raw plugin HTML, CSS, JavaScript, or arbitrary SVG inside the web shell"
+      ]
+    },
+    "pack": {
+      "owns": [
+        "Pure declarative repository detection markers, noise directories/files, and zone defaults",
+        "Declarative sidecar pairing templates ({path}, {stem}), file extension kind/facet mappings, and review fields",
+        "Declarative reference extraction regexes, prefix roots, sidecar key-map resolvers, alias-table resolvers, and workspace-member resolvers",
+        "Unit discovery rules, taxonomy templates, hygiene threshold defaults, and recommended plugin IDs"
+      ],
+      "forbids": [
+        "Shipping executable binaries, scripts, shell hooks, or network endpoints",
+        "Auto-enabling or auto-installing executable plugins without explicit human consent"
+      ]
+    },
+    "plugin": {
+      "owns": [
+        "Domain-specific runtime bridges, non-native file parsing/extraction, rich preview rendering, interactive stage sessions, semantic judging, compliance checks, and staged transformations",
+        "Declaring exact versioned extension points, least-privilege permissions, and optional capabilities in plugin.toml",
+        "Wrapping mature local CLIs or external APIs cleanly over stdio JSON/NDJSON"
+      ],
+      "forbids": [
+        "Direct write access to real repository files, Git commands, or host user home credentials",
+        "Direct plugin-to-plugin IPC coupling bypassing trunk indexes, artifact caches, or TxEngine",
+        "Shipping custom web frontends or executing automatically on repository open"
+      ]
+    }
+  },
+  "backward_compatibility": {
+    "preserve_tools_toml_local_registration": true,
+    "preserve_judge_v1_cli_protocol": true,
+    "preserve_repograph_toml_v1_schema": true,
+    "preserve_catalog_json_format": true,
+    "pack_v1_v2_coexistence": "Existing v1 packs without pack_version default to pack@1 and compose cleanly with pack@2 fields (resolvers, kinds, recommended_plugins, extends).",
+    "manifest_v1_strict_subset": "Existing plugin.toml files with api_version = 1 and judge@1 work unchanged; optional point sections and capabilities default conservatively."
+  },
+  "version_negotiation": {
+    "v1_plugin_on_v2_host": "allow_via_compat_adapter",
+    "v2_optional_cap_on_v1_host": "negotiate_down_gracefully",
+    "v2_required_cap_on_v1_host": "reject_with_upgrade_guidance",
+    "unknown_optional_capability": "ignore_with_warning",
+    "unknown_required_capability": "reject_cleanly",
+    "consent_preservation_on_patch": "Patch or minor plugin updates with identical author, source_url, permissions, extensions, and surface declarations retain per-project enablement."
+  },
+  "platform_matrix": {
+    "linux": {
+      "isolation": "bubblewrap namespaces (--die-with-parent --new-session --unshare-all --cap-drop ALL), optional /dev/dri read-only bind for gpu, Unix-socket HTTPS CONNECT broker",
+      "fallback": "If bubblewrap or GPU DRI fails on host driver, surface explicit actionable settings diagnostic; never silently fall back to unsandboxed execution."
+    },
+    "macos": {
+      "isolation": "Seatbelt sandbox profile (sandbox-exec / app sandbox container) restricting writes to plugin settings and staging dirs with localhost proxy broker",
+      "fallback": "If hardware display is unavailable for heavy renderers, fall back to software headless offscreen buffer or explicitly disable stage plugins requiring display."
+    },
+    "windows": {
+      "isolation": "Win32 Job Object (KILL_ON_JOB_CLOSE) + Restricted Token / AppContainer ACL scoping writes strictly to staging directory with localhost HTTPS broker",
+      "fallback": "Use software rendering when GPU adapter sharing is blocked and enforce strict path normalization blocking drive-letter traversal."
+    },
+    "headless_ci": {
+      "isolation": "Virtual framebuffer or headless CLI mode with --unshare-net unless declared; deterministic --json and SARIF outputs via agent CLI",
+      "fallback": "Interactive workbench sessions disable GUI frame streaming and expose probe/check/dry-run apply workflows cleanly."
+    },
+    "offline_airgapped": {
+      "isolation": "All plugins without network permission run identically under --unshare-net; plugins with network permission fail fast with offline diagnostic",
+      "fallback": "Local extractors, previewers, workbenches, file actions, and static checks operate 100% offline with zero degraded UX."
+    },
+    "read_only": {
+      "isolation": "All read, extract, preview, panel, check, judge dry-run, and live workbench trial swaps run on isolated copies and derived cache",
+      "fallback": "HTTP API and TxEngine reject apply, commit, import commit, and undo with 403 read-only status while preserving full inspection and comparison."
+    }
+  },
+  "ecosystem_bridges": [
+    {
+      "standard": "SARIF-2.1",
+      "purpose": "Normalize static analysis, linter, security, and IaC findings from external CLI tools into Hygiene Radar.",
+      "extension_points": ["check"],
+      "plugin_ids": ["sarif-hygiene-bridge", "workspace-arch-suite"]
+    },
+    {
+      "standard": "OpenAPI-3.1",
+      "purpose": "Inspect, diff, preview, and test API specifications, schemas, and breaking changes.",
+      "extension_points": ["workbench", "extractor", "check", "file_action"],
+      "plugin_ids": ["api-contract-workbench"]
+    },
+    {
+      "standard": "Protobuf-3",
+      "purpose": "Extract message graphs, cross-file imports, and wire-compatibility checks for RPC contracts.",
+      "extension_points": ["extractor", "check"],
+      "plugin_ids": ["api-contract-workbench"]
+    },
+    {
+      "standard": "W3C-Design-Tokens",
+      "purpose": "Extract token hierarchies, check WCAG contrast, import design exports, and sync multi-platform token files atomically.",
+      "extension_points": ["extractor", "check", "file_action", "importer"],
+      "plugin_ids": ["design-tokens-suite"]
+    },
+    {
+      "standard": "glTF-2.0",
+      "purpose": "Render deterministic 3D turnarounds, inspect mesh/material slots, and validate polygon/texture budgets.",
+      "extension_points": ["workbench", "previewer", "extractor", "check"],
+      "plugin_ids": ["media-3d-pipeline"]
+    },
+    {
+      "standard": "JSON-Schema-2020-12",
+      "purpose": "Validate structured configs, manifests, notebooks, datasets, and plugin protocol envelopes deterministically.",
+      "extension_points": ["extractor", "check", "panel"],
+      "plugin_ids": ["notebook-data-workbench", "docs-office-suite"]
+    },
+    {
+      "standard": "LSP-Tree-sitter-Graph",
+      "purpose": "Supplement declarative pack refs with accurate cross-package symbol and module dependency graphs.",
+      "extension_points": ["extractor", "panel", "check"],
+      "plugin_ids": ["workspace-arch-suite"]
+    }
+  ]
+}

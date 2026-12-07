@@ -1,0 +1,74 @@
+id = "dbt-sql-workbench"
+name = "dbt SQL 模型、SQLite 與權重檔頭工作臺"
+description = "解析 dbt SQL 相依 DAG、表格式預覽 SQLite 與種子資料、零載入安全檢視 safetensors 權重檔頭並補齊 schema 測試。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/dbt-sql-workbench"
+version = "1.0.0"
+api_version = 1
+program = "bin/dbt_wb.py"
+timeout_ms = 25000
+
+[[extensions]]
+point = "workbench"
+version = 1
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "previewer"
+version = 1
+
+[[extensions]]
+point = "file_action"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_copy"
+purpose = "唯讀解析 dbt SQL 模型、SQLite 樣本、Typst 文件與 safetensors 前 64KB 檔頭"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將補齊的 schema.yml 測試宣告輸出至主幹暫存區"
+
+[[permissions]]
+kind = "exec"
+target = "duckdb"
+purpose = "離線抽樣檢視 SQLite 與 CSV 種子資料表"
+
+[workbench]
+nav_label = "資料模型工作臺"
+nav_icon = "table"
+view_noun = "模型 DAG"
+slot_noun = "上游資料槽位"
+empty_hint = "這個專案裡沒有找到 dbt 模型或資料管線。"
+accepts_kinds = ["code", "data", "doc"]
+capabilities = ["stage_slots", "hot_frame", "stage_controls"]
+idle_timeout_sec = 300
+
+[extractor]
+extensions = ["sql", "sqlite", "safetensors", "typ"]
+outputs = ["text", "facets", "refs", "schema"]
+max_file_mb = 512
+
+[previewer]
+extensions = ["sqlite", "db", "csv"]
+render_modes = ["table_grid"]
+supports_poster = false
+
+[file_action]
+actions = [
+  { id = "scaffold_dbt_tests", label = "為未測模型補齊 not_null 與 unique 測試宣告", accepts_extensions = ["yml", "yaml"], multi_select = true }
+]
+
+[check]
+suite_label = "dbt 模型與資料品質檢查"
+categories = ["data_quality", "contracts"]
+sarif_compatible = true

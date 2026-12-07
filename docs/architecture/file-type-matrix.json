@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "description": "Multi-file-type capability matrix mapping 10 heterogeneous real-world file-type families across RepoGraph's trunk native sniffers, declarative pack@2 rules, sandboxed plugins, large-binary safety guards, and git_blob time-travel diffing.",
+  "trunk_capability_registry": {
+    "magic_sniff_before_extension_trust": true,
+    "never_load_full_model_weights_in_ram": true,
+    "private_keys_never_indexed_or_previewed": true,
+    "pack_kinds_extend_without_trunk_recompile": true,
+    "max_magic_sniff_bytes": 8192
+  },
+  "file_type_families": [
+    {
+      "id": "2d_raster_layered_gpu",
+      "label": "2D 影像、分層設計原始檔與 GPU 壓縮紋理",
+      "extensions": ["png", "webp", "avif", "svg", "psd", "aseprite", "exr", "hdr", "ktx2", "dds", "tga"],
+      "sniff_strategy": {
+        "magic_or_mime": "PNG/RIFF/8BPS/KTX2/EXR header magic sniff with SVG XML verification",
+        "fallback_coarse_kind": "image"
+      },
+      "capability_routing": {
+        "trunk_native": "Native raster dimensions, thumbnail cache, perceptual fingerprints, checkerboard backdrop, ImageComparison swipe",
+        "pack_declarative": "pack@2 [kinds] mappings (.psd/.exr/.ktx2), .import/.meta sidecars, PBR channel [[families]]",
+        "plugin_points": ["previewer", "extractor", "workbench", "file_action", "check"],
+        "plugin_ids": ["media-3d-pipeline", "mobile-assets-suite", "godot-workbench"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 1048576,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "assets/ui/portrait.png",
+        "textures/armor_albedo.psd",
+        "textures/env_studio.exr",
+        "game/assets/sky_env.ktx2"
+      ]
+    },
+    {
+      "id": "3d_cad_shaders_scenes",
+      "label": "3D 模型、引擎場景、著色器與硬體 PCB/CAD",
+      "extensions": ["glb", "gltf", "blend", "fbx", "step", "tscn", "unity", "prefab", "gdshader", "wgsl", "kicad_pcb", "kicad_sch"],
+      "sniff_strategy": {
+        "magic_or_mime": "glTF binary magic, BLENDER header, YAML/S-expression/text shader sniff",
+        "fallback_coarse_kind": "model"
+      },
+      "capability_routing": {
+        "trunk_native": "Metadata indexing, reference graph edges, sidecar-aware cleanup and atomic TxEngine swaps",
+        "pack_declarative": "res:// roots, Unity GUID sidecar resolvers, KiCad .kicad_prl sidecars and board [[families]]",
+        "plugin_points": ["workbench", "previewer", "extractor", "panel", "check"],
+        "plugin_ids": ["godot-workbench", "unity-bridge", "media-3d-pipeline", "kicad-hw-workbench"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 2097152,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "assets/models/windmill.glb",
+        "scenes/hero_turntable.blend",
+        "game/shaders/water.gdshader",
+        "hardware/controller.kicad_pcb"
+      ]
+    },
+    {
+      "id": "audio_video_motion",
+      "label": "音訊母帶、影片算圖、字幕與動態向量動畫",
+      "extensions": ["wav", "flac", "ogg", "mp3", "mp4", "webm", "mov", "srt", "vtt", "riv", "json"],
+      "sniff_strategy": {
+        "magic_or_mime": "RIFF/WAVE, OggS, fLaC, ISO-BMFF MP4 box, RIVE header, Lottie JSON schema check",
+        "fallback_coarse_kind": "audio"
+      },
+      "capability_routing": {
+        "trunk_native": "Native video poster cache, media playback controls, shot/caption pairing",
+        "pack_declarative": "Shot-to-caption [[families]], proxy cache noise_dirs exclusion, shot-list CSV ref patterns",
+        "plugin_points": ["previewer", "extractor", "file_action", "check"],
+        "plugin_ids": ["media-3d-pipeline", "mobile-assets-suite"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 524288,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "audio/theme_master.wav",
+        "renders/shot_010.mp4",
+        "captions/shot_010.srt",
+        "assets/anim/splash.json",
+        "prototype/public/anim/banner.riv"
+      ]
+    },
+    {
+      "id": "typography_fonts",
+      "label": "字型與排版資產",
+      "extensions": ["woff2", "woff", "ttf", "otf"],
+      "sniff_strategy": {
+        "magic_or_mime": "wOF2/wOFF/OTTO/TrueType SFNT table magic sniff",
+        "fallback_coarse_kind": "other"
+      },
+      "capability_routing": {
+        "trunk_native": "CSS @font-face reference tracking, size/duplicate audit",
+        "pack_declarative": "frontend-design-system [kinds] mapping and /public root resolution",
+        "plugin_points": ["previewer", "extractor", "panel"],
+        "plugin_ids": ["web-stage-workbench"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 524288,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "public/fonts/Inter.woff2"
+      ]
+    },
+    {
+      "id": "docs_typesetting_office_diagrams",
+      "label": "文件、排版原始檔、PDF、Office 報表與架構圖表",
+      "extensions": ["md", "mdx", "typ", "tex", "pdf", "docx", "xlsx", "pptx", "excalidraw", "drawio"],
+      "sniff_strategy": {
+        "magic_or_mime": "%PDF- header, OOXML ZIP entry sniff, Excalidraw JSON/drawio XML root sniff",
+        "fallback_coarse_kind": "doc"
+      },
+      "capability_routing": {
+        "trunk_native": "Document bookshelf, canonical/superseded chains, markdown rendering and link extraction",
+        "pack_declarative": "docs-knowledge and dbt-sql [kinds], MkDocs nav patterns, static build noise dirs",
+        "plugin_points": ["extractor", "previewer", "panel", "importer", "check"],
+        "plugin_ids": ["docs-office-suite", "notebook-data-workbench", "gitops-k8s-suite"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 2097152,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "docs/specs/security-audit.pdf",
+        "docs/reports/q4-metrics.xlsx",
+        "docs/diagrams/system.excalidraw",
+        "docs/paper/methodology.typ",
+        "diagrams/topology.drawio"
+      ]
+    },
+    {
+      "id": "tabular_db_notebooks_ml_weights",
+      "label": "結構化資料集、嵌入式資料庫、Notebook 與模型權重檔頭",
+      "extensions": ["csv", "parquet", "jsonl", "sqlite", "db", "ipynb", "safetensors", "gguf"],
+      "sniff_strategy": {
+        "magic_or_mime": "PAR1 Parquet footer, SQLite format 3 header, safetensors 8-byte JSON header length, nbformat JSON",
+        "fallback_coarse_kind": "data"
+      },
+      "capability_routing": {
+        "trunk_native": "File size/duplicate tracking, git state, derived facet cache keyed by SHA-256",
+        "pack_declarative": "ai-ml-research and dbt-sql [kinds], .ipynb_checkpoints noise exclusion, training config refs",
+        "plugin_points": ["extractor", "previewer", "workbench", "file_action", "check"],
+        "plugin_ids": ["notebook-data-workbench", "dbt-sql-workbench"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 262144,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "datasets/benchmark.parquet",
+        "notebooks/eval_analysis.ipynb",
+        "local/dev_sample.sqlite",
+        "weights/tiny_embed.safetensors"
+      ]
+    },
+    {
+      "id": "api_schema_iac_contracts",
+      "label": "API 契約、資料庫遷移、SQL 模型與基礎架構宣告",
+      "extensions": ["yaml", "yml", "proto", "sql", "tf", "graphql", "json"],
+      "sniff_strategy": {
+        "magic_or_mime": "UTF-8 text sniff with OpenAPI/Kustomize/Helm/dbt/Proto/Terraform structural detection",
+        "fallback_coarse_kind": "code"
+      },
+      "capability_routing": {
+        "trunk_native": "Code viewing, Git diff history, unified reference graph and Hygiene Radar integration",
+        "pack_declarative": "backend-api-iac, dbt-sql, gitops-k8s ref patterns and dbt_model_ref resolver",
+        "plugin_points": ["workbench", "extractor", "panel", "file_action", "check"],
+        "plugin_ids": ["api-contract-workbench", "dbt-sql-workbench", "gitops-k8s-suite", "sarif-hygiene-bridge"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 1048576,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "api/openapi.yaml",
+        "proto/orders.proto",
+        "models/marts/fct_revenue.sql",
+        "clusters/prod/kustomization.yaml"
+      ]
+    },
+    {
+      "id": "localization_content_tables",
+      "label": "多語系本地化與內容文案表",
+      "extensions": ["arb", "ftl", "po", "strings", "xliff", "csv"],
+      "sniff_strategy": {
+        "magic_or_mime": "UTF-8 ARB JSON @@locale sniff, Fluent key=value syntax, RFC-4180 CSV header sniff",
+        "fallback_coarse_kind": "data"
+      },
+      "capability_routing": {
+        "trunk_native": "Cross-file review, diff tracking, atomic TxEngine multi-locale patch commit and undo",
+        "pack_declarative": "mobile-crossplatform and oss-sdk-compliance [kinds] and locale [[families]]",
+        "plugin_points": ["extractor", "check", "file_action", "panel"],
+        "plugin_ids": ["mobile-assets-suite", "unity-bridge", "sbom-compliance-suite", "design-tokens-suite"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 1048576,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "l10n/app_zh_TW.arb",
+        "l10n/messages_zh_TW.ftl",
+        "Assets/Localization/strings.csv"
+      ]
+    },
+    {
+      "id": "packages_sbom_certs_binaries",
+      "label": "套件清單、SBOM 合規、公開憑證與編譯產物",
+      "extensions": ["toml", "json", "crt", "pem", "wasm", "apk", "deb"],
+      "sniff_strategy": {
+        "magic_or_mime": "CycloneDX bomFormat JSON, X.509 BEGIN CERTIFICATE (strictly rejecting PRIVATE KEY), WASM 0x0061736D header",
+        "fallback_coarse_kind": "other"
+      },
+      "capability_routing": {
+        "trunk_native": "Workspace dependency tracking, duplicate/bloat radar, strict private-key exclusion",
+        "pack_declarative": "polyglot-monorepo, gitops-k8s, oss-sdk-compliance workspace resolvers and build noise exclusion",
+        "plugin_points": ["extractor", "panel", "check", "file_action"],
+        "plugin_ids": ["workspace-arch-suite", "sbom-compliance-suite", "gitops-k8s-suite"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 524288,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "sbom/acme-sdk.cdx.json",
+        "certs/ingress-public.crt",
+        "dist/acme_sdk.wasm"
+      ]
+    },
+    {
+      "id": "cross_file_logical_families",
+      "label": "跨檔案邏輯家族（PBR 通道、多倍率圖示、元件共置、電路板與多語系組）",
+      "extensions": ["png", "tsx", "mp4", "srt", "kicad_pcb", "ftl"],
+      "sniff_strategy": {
+        "magic_or_mime": "Declarative path/stem capture regex groups merged with trunk Asset Sets",
+        "fallback_coarse_kind": "other"
+      },
+      "capability_routing": {
+        "trunk_native": "Unified logical family card grouping, co-selection for batch actions, sidecar-safe moves",
+        "pack_declarative": "pack@2 [[families]] regex grouping across PBR, @1x/@2x/@3x, stories, shot+srt, PCB, and l10n sets",
+        "plugin_points": ["panel", "workbench", "file_action", "check"],
+        "plugin_ids": ["mobile-assets-suite", "media-3d-pipeline", "kicad-hw-workbench", "sbom-compliance-suite"]
+      },
+      "large_binary_safety": {
+        "max_inline_read_bytes": 65536,
+        "header_or_stream_only_for_large_files": true,
+        "git_blob_diff_supported": true
+      },
+      "verified_fixture_examples": [
+        "game/assets/hero_albedo.png",
+        "game/assets/hero_normal.png",
+        "ios/Runner/Assets.xcassets/AppIcon.appiconset/icon@2x.png",
+        "hardware/controller.kicad_pro"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1287 @@
+{
+  "schema_version": 1,
+  "api_version": 1,
+  "permission_kinds": [
+    "read",
+    "network",
+    "cost",
+    "exec",
+    "gpu",
+    "stage_write"
+  ],
+  "envelope_invariants": {
+    "transport": "ndjson_over_stdio",
+    "request_id_monotonic": true,
+    "binary_transfer": "out_of_band_staged_file_handle",
+    "capability_negotiation": "required_on_session_start_or_handshake"
+  },
+  "extension_points": [
+    {
+      "id": "judge",
+      "version": 1,
+      "lifecycle": "one_shot",
+      "description": "Semantic judgment and classification suggestions over bounded candidate thumbnails, text excerpts, and taxonomy definitions. Preserves full v1 CLI compatibility.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 1048576,
+      "timeout_policy": {
+        "default_ms": 60000,
+        "max_ms": 120000,
+        "retry_on_timeout": false
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.derived_artifact_cache",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.agent_cli_automation"
+      ],
+      "http_endpoints": [
+        "GET /api/tools",
+        "POST /api/tools/{id}/test",
+        "POST /api/judge/rehome"
+      ],
+      "cli_commands": [
+        "repograph judge --judge <id> --json",
+        "repograph plugins list --point judge --json"
+      ],
+      "host_ui_surfaces": [
+        "settings_model_order",
+        "inbox_suggestion_queue"
+      ],
+      "degradation_policy": {
+        "when_absent": "Manual classification, rules, and taxonomy editing remain completely available without automated suggestions.",
+        "when_crashed": "Record per-plugin failure in settings without altering existing catalog entries or blocking manual review.",
+        "when_timed_out": "Terminate worker group via Lease cancellation and surface retry guidance for the single timed-out item.",
+        "when_read_only": "Allow dry-run judgment preview while blocking catalog suggestion persistence."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "properties": {
+          "modalities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["image", "text", "structured"]
+            },
+            "minItems": 1
+          },
+          "supports_batch": {
+            "type": "boolean"
+          },
+          "supports_rehome": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "optional_capabilities": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "describe",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "describe" }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["name", "version", "capabilities"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "version": { "type": "string", "minLength": 1 },
+                  "capabilities": { "type": "array", "items": { "type": "string" } }
+                },
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "rehome",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "rehome" },
+              "params": {
+                "type": "object",
+                "required": ["path", "categories"],
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "thumbnail": { "type": "string" },
+                  "excerpt": { "type": "string" },
+                  "categories": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["path", "category", "confidence", "rationale"],
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "category": { "type": "string", "minLength": 1 },
+                  "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "rationale": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "missing_key", "http_status": 502, "recoverable": true, "user_action": "configure_credentials" },
+        { "code": "rate_limited", "http_status": 502, "recoverable": true, "user_action": "retry_later" },
+        { "code": "invalid_result", "http_status": 502, "recoverable": true, "user_action": "switch_fallback_model" },
+        { "code": "timeout", "http_status": 504, "recoverable": true, "user_action": "retry" }
+      ]
+    },
+    {
+      "id": "extractor",
+      "version": 1,
+      "lifecycle": "streaming_batch",
+      "description": "Read-only extraction of structured facets, searchable text excerpts, symbols, and reference edges from non-native or domain-specific file formats into core indexes.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 4194304,
+      "timeout_policy": {
+        "default_ms": 20000,
+        "max_ms": 120000,
+        "retry_on_timeout": true
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.reference_dependency_graph",
+        "trunk.derived_artifact_cache",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.agent_cli_automation"
+      ],
+      "http_endpoints": [
+        "GET /api/extractors",
+        "POST /api/extractors/{id}/index",
+        "GET /api/files/{path}/facets"
+      ],
+      "cli_commands": [
+        "repograph extract --plugin <id> --json",
+        "repograph refs --include-extracted --json"
+      ],
+      "host_ui_surfaces": [
+        "file_facet_badges",
+        "reference_graph_edges",
+        "search_excerpt_hits"
+      ],
+      "degradation_policy": {
+        "when_absent": "Files still appear in tree, gallery, and search by path and built-in FileKind without plugin-extracted facets.",
+        "when_crashed": "Keep previously cached valid facets for unchanged files and mark only failed files with extraction warning.",
+        "when_timed_out": "Skip timed-out file, kill batch worker, and continue indexing remaining files in the next bounded batch.",
+        "when_read_only": "Fully operational because extraction writes strictly to out-of-repo derived cache."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "required": ["extensions", "outputs"],
+        "properties": {
+          "extensions": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+          "outputs": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["text", "facets", "refs", "symbols", "schema"] },
+            "minItems": 1
+          },
+          "max_file_mb": { "type": "integer", "minimum": 1, "maximum": 512 }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "optional_capabilities": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "extract_batch",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "extract_batch" },
+              "params": {
+                "type": "object",
+                "required": ["files"],
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["path", "sha256"],
+                      "properties": {
+                        "path": { "type": "string", "minLength": 1 },
+                        "sha256": { "type": "string", "minLength": 8 }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["items"],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["path", "facets"],
+                      "properties": {
+                        "path": { "type": "string", "minLength": 1 },
+                        "facets": { "type": "object" },
+                        "text_excerpt": { "type": "string" },
+                        "refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": ["target", "kind"],
+                            "properties": {
+                              "target": { "type": "string", "minLength": 1 },
+                              "kind": { "type": "string", "minLength": 1 }
+                            },
+                            "additionalProperties": false
+                          }
+                        },
+                        "symbols": { "type": "array", "items": { "type": "string" } }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "unsupported_format", "http_status": 422, "recoverable": false, "user_action": "fallback_builtin_metadata" },
+        { "code": "corrupt_input", "http_status": 422, "recoverable": false, "user_action": "inspect_source_file" },
+        { "code": "file_too_large", "http_status": 413, "recoverable": false, "user_action": "skip_oversized_file" },
+        { "code": "timeout", "http_status": 504, "recoverable": true, "user_action": "retry" }
+      ]
+    },
+    {
+      "id": "previewer",
+      "version": 1,
+      "lifecycle": "one_shot",
+      "description": "Read-only rich visual, paged, tabular, waveform, or snapshot preview renderer for non-native formats using out-of-band cached artifacts rendered by the host.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 2097152,
+      "timeout_policy": {
+        "default_ms": 15000,
+        "max_ms": 60000,
+        "retry_on_timeout": true
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.derived_artifact_cache",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.host_ui_surface_system",
+        "trunk.agent_cli_automation"
+      ],
+      "http_endpoints": [
+        "GET /api/previewers",
+        "POST /api/previewers/{id}/render",
+        "GET /api/previewers/{id}/artifacts/{artifact}"
+      ],
+      "cli_commands": [
+        "repograph preview --plugin <id> <path> --json"
+      ],
+      "host_ui_surfaces": [
+        "rich_preview",
+        "gallery_poster_thumbnail"
+      ],
+      "degradation_policy": {
+        "when_absent": "Host renders built-in image, markdown, code, audio, video, or generic metadata card.",
+        "when_crashed": "Display fallback metadata card with non-blocking error banner and retry button.",
+        "when_timed_out": "Cancel render job and show static file metadata without stalling drawer navigation.",
+        "when_read_only": "Fully operational because preview frames are written only to out-of-repo derived cache."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "required": ["extensions", "render_modes"],
+        "properties": {
+          "extensions": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+          "render_modes": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["raster_frame", "paged_frames", "table_grid", "waveform", "structured_diff"] },
+            "minItems": 1
+          },
+          "supports_poster": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "optional_capabilities": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "render_preview",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "render_preview" },
+              "params": {
+                "type": "object",
+                "required": ["path", "mode"],
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "mode": { "type": "string", "enum": ["raster_frame", "paged_frames", "table_grid", "waveform", "structured_diff"] },
+                  "width": { "type": "integer", "minimum": 64, "maximum": 4096 },
+                  "height": { "type": "integer", "minimum": 64, "maximum": 4096 },
+                  "page": { "type": "integer", "minimum": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["path", "mode"],
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "mode": { "type": "string" },
+                  "artifact_file": { "type": "string" },
+                  "mime": { "type": "string" },
+                  "width": { "type": "integer", "minimum": 1 },
+                  "height": { "type": "integer", "minimum": 1 },
+                  "page_count": { "type": "integer", "minimum": 1 },
+                  "columns": { "type": "array", "items": { "type": "string" } },
+                  "rows": { "type": "array", "items": { "type": "array" } },
+                  "peaks": { "type": "array", "items": { "type": "number" } }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "missing_runtime", "http_status": 502, "recoverable": true, "user_action": "configure_exec_path" },
+        { "code": "corrupt_media", "http_status": 422, "recoverable": false, "user_action": "open_raw_file" },
+        { "code": "render_timeout", "http_status": 504, "recoverable": true, "user_action": "retry_lower_resolution" }
+      ]
+    },
+    {
+      "id": "panel",
+      "version": 1,
+      "lifecycle": "one_shot",
+      "description": "Declarative host-rendered structured inspection panels mounted in File Detail, Review Drawer, Unit Detail, or Overview without arbitrary plugin HTML or scripts.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 1048576,
+      "timeout_policy": {
+        "default_ms": 5000,
+        "max_ms": 30000,
+        "retry_on_timeout": true
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.reference_dependency_graph",
+        "trunk.derived_artifact_cache",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.host_ui_surface_system"
+      ],
+      "http_endpoints": [
+        "GET /api/panels",
+        "POST /api/panels/{id}/inspect"
+      ],
+      "cli_commands": [
+        "repograph panel --plugin <id> <path> --json"
+      ],
+      "host_ui_surfaces": [
+        "inspector_panel"
+      ],
+      "degradation_policy": {
+        "when_absent": "Standard file detail, review drawer, and unit screens render cleanly with zero extra panel tabs.",
+        "when_crashed": "Collapse only the failing panel card into a concise recovery note while preserving all native metadata.",
+        "when_timed_out": "Cancel inspection and show retry trigger without locking drawer keyboard navigation.",
+        "when_read_only": "Fully operational for read-only inspection; any linked action buttons are marked disabled in read-only mode."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "required": ["mount_points", "title", "icon"],
+        "properties": {
+          "mount_points": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["file_detail", "review_drawer", "unit_detail", "overview"] },
+            "minItems": 1
+          },
+          "title": { "type": "string", "minLength": 1 },
+          "icon": { "type": "string", "minLength": 1 },
+          "match_extensions": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "optional_capabilities": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "inspect_target",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "inspect_target" },
+              "params": {
+                "type": "object",
+                "required": ["mount", "path"],
+                "properties": {
+                  "mount": { "type": "string", "enum": ["file_detail", "review_drawer", "unit_detail", "overview"] },
+                  "path": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["title", "blocks"],
+                "properties": {
+                  "title": { "type": "string", "minLength": 1 },
+                  "blocks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["kind"],
+                      "properties": {
+                        "kind": { "type": "string", "enum": ["kv", "table", "badge_list", "file_links", "metric_bar", "tree"] },
+                        "label": { "type": "string" },
+                        "entries": { "type": "array" },
+                        "columns": { "type": "array", "items": { "type": "string" } },
+                        "rows": { "type": "array" }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "not_applicable", "http_status": 200, "recoverable": true, "user_action": "hide_panel" },
+        { "code": "parse_failed", "http_status": 422, "recoverable": false, "user_action": "inspect_source_file" },
+        { "code": "timeout", "http_status": 504, "recoverable": true, "user_action": "retry" }
+      ]
+    },
+    {
+      "id": "workbench",
+      "version": 1,
+      "lifecycle": "warm_session",
+      "description": "Interactive warm-session stage workspace with selectable views, clickable spatial slots, live stage controls, instant out-of-band frame swaps, and atomic multi-slot apply via trunk TxEngine.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 4194304,
+      "timeout_policy": {
+        "default_ms": 20000,
+        "max_ms": 120000,
+        "idle_timeout_sec": 300,
+        "retry_on_timeout": false
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.reference_dependency_graph",
+        "trunk.atomic_tx_engine",
+        "trunk.derived_artifact_cache",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.host_ui_surface_system",
+        "trunk.agent_cli_automation"
+      ],
+      "http_endpoints": [
+        "GET /api/workbenches",
+        "GET /api/workbenches/{id}/probe",
+        "POST /api/workbenches/{id}/session/open",
+        "POST /api/workbenches/{id}/session/override",
+        "POST /api/workbenches/{id}/session/control",
+        "POST /api/workbenches/{id}/session/reset",
+        "DELETE /api/workbenches/{id}/session",
+        "GET /api/workbenches/{id}/frames/{frame}",
+        "POST /api/workbenches/{id}/apply",
+        "GET /api/workbenches/{id}/batches",
+        "POST /api/workbenches/{id}/batches/{batch_id}/undo"
+      ],
+      "cli_commands": [
+        "repograph workbench list --json",
+        "repograph workbench probe --plugin <id> --json",
+        "repograph workbench apply --plugin <id> --dry-run --json",
+        "repograph tx undo <batch_id> --json"
+      ],
+      "host_ui_surfaces": [
+        "stage_workbench",
+        "action_plan_dialog"
+      ],
+      "degradation_policy": {
+        "when_absent": "Zero workbench tabs in navigation and zero extra queries from Gallery, Docs, or Overview.",
+        "when_crashed": "Preserve last good rendered frame, mark session crashed, and offer one-click clean session restart.",
+        "when_timed_out": "Drop superseded request ID, keep previous valid frame intact, and reset worker if unresponsive.",
+        "when_read_only": "Permit full view exploration, live candidate trial swaps, and comparisons while blocking apply and undo."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "required": ["nav_label", "nav_icon", "view_noun", "slot_noun", "empty_hint", "accepts_kinds", "capabilities"],
+        "properties": {
+          "nav_label": { "type": "string", "minLength": 1 },
+          "nav_icon": { "type": "string", "minLength": 1 },
+          "view_noun": { "type": "string", "minLength": 1 },
+          "slot_noun": { "type": "string", "minLength": 1 },
+          "empty_hint": { "type": "string", "minLength": 1 },
+          "accepts_kinds": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "idle_timeout_sec": { "type": "integer", "minimum": 30, "maximum": 3600 }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities", "runtime_info"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "optional_capabilities": { "type": "array", "items": { "type": "string" } },
+          "runtime_info": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "probe",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "probe" },
+              "params": {
+                "type": "object",
+                "required": ["workspace"],
+                "properties": {
+                  "workspace": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["ready", "runtime_info", "missing", "views"],
+                "properties": {
+                  "ready": { "type": "boolean" },
+                  "runtime_info": { "type": "string" },
+                  "missing": { "type": "array", "items": { "type": "string" } },
+                  "views": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "label", "group"],
+                      "properties": {
+                        "id": { "type": "string", "minLength": 1 },
+                        "label": { "type": "string", "minLength": 1 },
+                        "group": { "type": "string", "minLength": 1 },
+                        "default": { "type": "boolean" }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "open_view",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "open_view" },
+              "params": {
+                "type": "object",
+                "required": ["view_id", "viewport"],
+                "properties": {
+                  "view_id": { "type": "string", "minLength": 1 },
+                  "viewport": {
+                    "type": "object",
+                    "required": ["width", "height"],
+                    "properties": {
+                      "width": { "type": "integer", "minimum": 320, "maximum": 3840 },
+                      "height": { "type": "integer", "minimum": 240, "maximum": 2160 }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["frame", "controls", "slots"],
+                "properties": {
+                  "frame": {
+                    "type": "object",
+                    "required": ["file", "width", "height", "mime"],
+                    "properties": {
+                      "file": { "type": "string", "minLength": 1 },
+                      "width": { "type": "integer", "minimum": 1 },
+                      "height": { "type": "integer", "minimum": 1 },
+                      "mime": { "type": "string", "minLength": 1 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "controls": { "type": "array" },
+                  "slots": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "label", "group", "target_path", "kind", "swap_mode", "rects"],
+                      "properties": {
+                        "id": { "type": "string", "minLength": 1 },
+                        "label": { "type": "string", "minLength": 1 },
+                        "group": { "type": "string", "minLength": 1 },
+                        "target_path": { "type": "string", "minLength": 1 },
+                        "kind": { "type": "string", "minLength": 1 },
+                        "swap_mode": { "type": "string", "enum": ["instant", "reload"] },
+                        "instances": { "type": "integer", "minimum": 1 },
+                        "natural_size": { "type": "array", "items": { "type": "integer" } },
+                        "rects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": ["x", "y", "w", "h"],
+                            "properties": {
+                              "x": { "type": "number", "minimum": 0, "maximum": 1 },
+                              "y": { "type": "number", "minimum": 0, "maximum": 1 },
+                              "w": { "type": "number", "minimum": 0, "maximum": 1 },
+                              "h": { "type": "number", "minimum": 0, "maximum": 1 }
+                            },
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "additionalProperties": true
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set_overrides",
+          "idempotent": true,
+          "stages_mutation": true,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "set_overrides" },
+              "params": {
+                "type": "object",
+                "required": ["changes"],
+                "properties": {
+                  "changes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["slot_id", "candidate"],
+                      "properties": {
+                        "slot_id": { "type": "string", "minLength": 1 },
+                        "candidate": { "type": ["string", "null"] }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["frame", "latency_ms", "warnings"],
+                "properties": {
+                  "frame": {
+                    "type": "object",
+                    "required": ["file", "width", "height", "mime"],
+                    "properties": {
+                      "file": { "type": "string", "minLength": 1 },
+                      "width": { "type": "integer", "minimum": 1 },
+                      "height": { "type": "integer", "minimum": 1 },
+                      "mime": { "type": "string", "minLength": 1 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "latency_ms": { "type": "integer", "minimum": 0 },
+                  "warnings": { "type": "array" }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "runtime_missing", "http_status": 502, "recoverable": true, "user_action": "configure_exec_path" },
+        { "code": "invalid_candidate", "http_status": 422, "recoverable": true, "user_action": "keep_previous_frame" },
+        { "code": "session_crashed", "http_status": 502, "recoverable": true, "user_action": "restart_session" },
+        { "code": "stale_preimage", "http_status": 409, "recoverable": true, "user_action": "reload_and_reapply" }
+      ]
+    },
+    {
+      "id": "file_action",
+      "version": 1,
+      "lifecycle": "one_shot",
+      "description": "Explicit user-triggered transformation over selected files or sets producing staged PatchSet artifacts committed strictly via trunk TxEngine with dry-run preview and whole-batch undo.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 2097152,
+      "timeout_policy": {
+        "default_ms": 30000,
+        "max_ms": 120000,
+        "retry_on_timeout": false
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.atomic_tx_engine",
+        "trunk.derived_artifact_cache",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.host_ui_surface_system",
+        "trunk.agent_cli_automation"
+      ],
+      "http_endpoints": [
+        "GET /api/actions",
+        "POST /api/actions/{id}/plan",
+        "POST /api/actions/{id}/commit",
+        "POST /api/tx/{batch_id}/undo"
+      ],
+      "cli_commands": [
+        "repograph action list --json",
+        "repograph action run --plugin <id> --action <name> --dry-run --json",
+        "repograph tx undo <batch_id> --json"
+      ],
+      "host_ui_surfaces": [
+        "action_plan_dialog"
+      ],
+      "degradation_policy": {
+        "when_absent": "Selection toolbar displays only built-in catalog, move, group, and cleanup actions.",
+        "when_crashed": "Discard staged outputs automatically; zero real repository files are modified.",
+        "when_timed_out": "Terminate worker group and discard partial staging directory without touching repository.",
+        "when_read_only": "Allow dry-run plan inspection while disabling commit at API and TxEngine layers."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "required": ["actions"],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["id", "label", "accepts_extensions"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "label": { "type": "string", "minLength": 1 },
+                "accepts_extensions": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+                "multi_select": { "type": "boolean" }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "optional_capabilities": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "plan_action",
+          "idempotent": true,
+          "stages_mutation": true,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "plan_action" },
+              "params": {
+                "type": "object",
+                "required": ["action_id", "targets", "stage_dir"],
+                "properties": {
+                  "action_id": { "type": "string", "minLength": 1 },
+                  "targets": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["path", "sha256"],
+                      "properties": {
+                        "path": { "type": "string", "minLength": 1 },
+                        "sha256": { "type": "string", "minLength": 8 }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "stage_dir": { "type": "string", "minLength": 1 },
+                  "options": { "type": "object" }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["summary", "operations"],
+                "properties": {
+                  "summary": { "type": "string", "minLength": 1 },
+                  "operations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["op", "target_path", "staged_file"],
+                      "properties": {
+                        "op": { "type": "string", "enum": ["replace", "create", "delete_to_trash"] },
+                        "target_path": { "type": "string", "minLength": 1 },
+                        "expected_from_sha": { "type": "string" },
+                        "staged_file": { "type": "string", "minLength": 1 },
+                        "derived_from": { "type": "string" }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "invalid_target", "http_status": 422, "recoverable": false, "user_action": "reselect_compatible_files" },
+        { "code": "stage_limit_exceeded", "http_status": 413, "recoverable": false, "user_action": "split_batch" },
+        { "code": "stale_preimage", "http_status": 409, "recoverable": true, "user_action": "replan_action" }
+      ]
+    },
+    {
+      "id": "importer",
+      "version": 1,
+      "lifecycle": "streaming_batch",
+      "description": "Batch ingestion of external folders, bundles, or structured exports into a trunk staging vault with deduplication, provenance lineage, and atomic commit via trunk TxEngine.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 4194304,
+      "timeout_policy": {
+        "default_ms": 60000,
+        "max_ms": 120000,
+        "retry_on_timeout": false
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.atomic_tx_engine",
+        "trunk.derived_artifact_cache",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.host_ui_surface_system",
+        "trunk.agent_cli_automation"
+      ],
+      "http_endpoints": [
+        "GET /api/importers",
+        "POST /api/importers/{id}/stage",
+        "POST /api/importers/{id}/commit"
+      ],
+      "cli_commands": [
+        "repograph import --plugin <id> --source <path> --dry-run --json",
+        "repograph tx undo <batch_id> --json"
+      ],
+      "host_ui_surfaces": [
+        "action_plan_dialog"
+      ],
+      "degradation_policy": {
+        "when_absent": "Users continue copying files directly into the repository with automatic watcher indexing.",
+        "when_crashed": "Clean up staging vault cleanly; zero partial files enter the repository.",
+        "when_timed_out": "Cancel import job, wipe staging vault, and suggest narrowing source selection.",
+        "when_read_only": "Permit staging preview and dedup report while blocking repository commit."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "required": ["label", "source_kinds"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1 },
+          "source_kinds": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["local_dir", "archive_file", "structured_bundle", "remote_api"] },
+            "minItems": 1
+          },
+          "records_lineage": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "optional_capabilities": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "stage_import",
+          "idempotent": true,
+          "stages_mutation": true,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "stage_import" },
+              "params": {
+                "type": "object",
+                "required": ["source_ref", "dest_prefix", "stage_dir"],
+                "properties": {
+                  "source_ref": { "type": "string", "minLength": 1 },
+                  "dest_prefix": { "type": "string", "minLength": 1 },
+                  "stage_dir": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["staged_items", "dedup_skipped"],
+                "properties": {
+                  "staged_items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["dest_path", "staged_file", "derived_from"],
+                      "properties": {
+                        "dest_path": { "type": "string", "minLength": 1 },
+                        "staged_file": { "type": "string", "minLength": 1 },
+                        "derived_from": { "type": "string", "minLength": 1 },
+                        "category_hint": { "type": "string" }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "dedup_skipped": { "type": "integer", "minimum": 0 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "invalid_source", "http_status": 422, "recoverable": false, "user_action": "select_valid_source" },
+        { "code": "destination_conflict", "http_status": 409, "recoverable": true, "user_action": "choose_overwrite_or_rename" },
+        { "code": "quota_exceeded", "http_status": 413, "recoverable": false, "user_action": "reduce_import_selection" }
+      ]
+    },
+    {
+      "id": "check",
+      "version": 1,
+      "lifecycle": "streaming_batch",
+      "description": "Repository health, contract, budget, parity, and compliance analyzer emitting normalized SARIF-aligned findings into Hygiene Radar and CI exit codes.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 4194304,
+      "timeout_policy": {
+        "default_ms": 30000,
+        "max_ms": 120000,
+        "retry_on_timeout": true
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.reference_dependency_graph",
+        "trunk.derived_artifact_cache",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.host_ui_surface_system",
+        "trunk.agent_cli_automation"
+      ],
+      "http_endpoints": [
+        "GET /api/checks",
+        "POST /api/checks/{id}/run",
+        "GET /api/hygiene/findings"
+      ],
+      "cli_commands": [
+        "repograph check --plugin <id> --format sarif --json",
+        "repograph hygiene --include-checks --json"
+      ],
+      "host_ui_surfaces": [
+        "findings_radar"
+      ],
+      "degradation_policy": {
+        "when_absent": "Hygiene Radar runs built-in duplicate, broken reference, naming rule, and oversized asset checks.",
+        "when_crashed": "Mark plugin check group failed while keeping built-in hygiene checks and other check plugins green.",
+        "when_timed_out": "Terminate check worker and surface timeout finding without hiding prior built-in diagnostics.",
+        "when_read_only": "Fully operational because checks are read-only and write findings only to derived cache."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "required": ["suite_label", "categories"],
+        "properties": {
+          "suite_label": { "type": "string", "minLength": 1 },
+          "categories": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["contracts", "assets", "localization", "accessibility", "architecture", "security", "hardware", "data_quality"] },
+            "minItems": 1
+          },
+          "sarif_compatible": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "optional_capabilities": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "run_checks",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "run_checks" },
+              "params": {
+                "type": "object",
+                "required": ["scope_paths"],
+                "properties": {
+                  "scope_paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+                  "rules": { "type": "array", "items": { "type": "string" } }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["findings"],
+                "properties": {
+                  "findings": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["rule_id", "severity", "path", "message"],
+                      "properties": {
+                        "rule_id": { "type": "string", "minLength": 1 },
+                        "severity": { "type": "string", "enum": ["error", "warning", "info"] },
+                        "path": { "type": "string", "minLength": 1 },
+                        "line": { "type": "integer", "minimum": 1 },
+                        "message": { "type": "string", "minLength": 1 },
+                        "quick_fix_action": { "type": "string" }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "tool_missing", "http_status": 502, "recoverable": true, "user_action": "configure_exec_path" },
+        { "code": "invalid_rule_config", "http_status": 422, "recoverable": true, "user_action": "fix_check_options" },
+        { "code": "timeout", "http_status": 504, "recoverable": true, "user_action": "narrow_scope_and_retry" }
+      ]
+    }
+  ]
+}
