@@ -20,6 +20,11 @@ kind = "read"
 target = "project_readonly"
 purpose = "唯讀解析專案與 git_blob 唯讀快照中的表格與語系檔案"
 
+[[permissions]]
+kind = "exec"
+target = "python3"
+purpose = "在沙箱中啟動擷取與健檢程式。"
+
 [extractor]
 extensions = ["csv"]
 outputs = ["facets", "refs"]

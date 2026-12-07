@@ -1,5 +1,6 @@
+#!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 const repoRoot = resolve(process.argv[2] || process.cwd());
@@ -41,13 +42,18 @@ function handleRequest(req) {
   const params = req.params || {};
 
   if (method === "handshake") {
+    const capabilities = ["stage_csv_l10n"];
+    const unsupported = (params.required_capabilities || []).filter(cap => !capabilities.includes(cap));
+    if (unsupported.length) {
+      return { id, ok: false, error: { code: "unsupported_capability", message: `unsupported: ${unsupported.join(", ")}` } };
+    }
     return {
       id,
       ok: true,
       result: {
         protocol_version: 1,
-        capabilities: ["stage_csv_l10n"],
-        ignored_optional_capabilities: [],
+        capabilities,
+        ignored_optional_capabilities: (params.optional_capabilities || []).filter(cap => !capabilities.includes(cap)),
       },
     };
   }
@@ -72,7 +78,8 @@ function handleRequest(req) {
         }
         return line.endsWith(",") ? `${line}TODO_ZH_TW` : line;
       }).join("\n");
-      const stagedFile = join(stageDir, basename(target.path));
+      const stagedFile = join(stageDir, target.path);
+      mkdirSync(dirname(stagedFile), { recursive: true });
       writeFileSync(stagedFile, updated, "utf-8");
       operations.push({
         op: "replace",

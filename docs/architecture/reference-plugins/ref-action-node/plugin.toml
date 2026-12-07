@@ -21,6 +21,11 @@ kind = "stage_write"
 target = "staged_patches"
 purpose = "將補齊佔位值的檔案輸出至主幹暫存目錄，絕不直接寫入真實倉庫"
 
+[[permissions]]
+kind = "exec"
+target = "node"
+purpose = "在沙箱中啟動產生檔案變更的程式。"
+
 [file_action]
 actions = [
   { id = "fill_missing_l10n", label = "補齊缺漏語系佔位文字", accepts_extensions = ["csv"], multi_select = true }

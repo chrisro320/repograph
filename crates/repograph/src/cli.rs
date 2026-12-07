@@ -13,6 +13,7 @@ mod args;
 mod classify;
 mod cleanup;
 mod sets;
+mod extensions;
 use args::{CatalogCommand, Cli, Command};
 pub(crate) use args::ServeArgs;
 use serde::Serialize;
@@ -114,6 +115,7 @@ pub fn run() -> Result<ExitCode> {
     let mut code = ExitCode::SUCCESS;
     match command {
         Command::Serve(_) => unreachable!("handled before locking stdout"),
+        Command::Extensions(action) => return extensions::run(action, config, catalog.as_deref(), &mut out),
         Command::Tree {
             path,
             zone,

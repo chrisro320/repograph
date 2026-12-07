@@ -33,6 +33,8 @@ pub(crate) struct ServeArgs {
 #[derive(Subcommand)]
 pub(super) enum Command {
     Serve(ServeArgs),
+    #[command(flatten)]
+    Extensions(super::extensions::Command),
     Tree {
         #[arg(default_value = ".")]
         path: PathBuf,

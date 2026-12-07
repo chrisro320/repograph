@@ -9,7 +9,7 @@ use tokio::{io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader}, proce
 use tokio_util::sync::CancellationToken;
 
 const LIMIT: u64 = 1024 * 1024;
-fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, "internal", "無法啟動外掛。請確認程式可以執行，且本機已安裝可用的 bubblewrap。".into()) }
+pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, "internal", "無法啟動外掛。請安裝可用的 bubblewrap 並允許使用者命名空間；執行檔請改用系統套件安裝的版本，或在外掛設定將 exec 指到單檔版本。".into()) }
 
 pub(crate) enum Action<'a> { Describe, Models, Get, Set, Test(&'a Path), Rehome(&'a Path) }
 impl Action<'_> {
@@ -22,18 +22,33 @@ fn executable(name: &str, root: &Path) -> Option<PathBuf> {
     if name != "node" { return system.canonicalize().ok().filter(|p| !p.starts_with(root)); }
     std::env::split_paths(&std::env::var_os("PATH")?).filter(|dir| dir.is_absolute()).map(|dir| dir.join(name)).filter_map(|p| p.canonicalize().ok()).find(|p| p.is_file() && !p.starts_with(root))
 }
-fn bind(cmd: &mut Command, mode: &str, from: impl AsRef<OsStr>, to: impl AsRef<OsStr>) { cmd.arg(mode).arg(from).arg(to); }
-fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker>) -> Result<Command> {
+pub(super) fn bind(cmd: &mut Command, mode: &str, from: impl AsRef<OsStr>, to: impl AsRef<OsStr>) { cmd.arg(mode).arg(from).arg(to); }
+pub(super) fn isolated() -> Command {
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.args(["--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL"]);
+    cmd
+}
+pub(super) fn package_base(cmd: &mut Command) {
+    cmd.args(["--clearenv", "--setenv", "HOME", "/home/plugin", "--setenv", "PATH", "/usr/bin", "--setenv", "LANG", "C.UTF-8", "--dir", "/home/plugin", "--dir", "/usr/bin", "--symlink", "usr/bin", "/bin"]);
+    for dir in ["/usr/lib", "/usr/lib64", "/usr/share", "/etc/ssl", "/etc/hosts", "/etc/resolv.conf", "/etc/nsswitch.conf", "/etc/ld.so.cache", "/etc/localtime"] { bind(cmd, "--ro-bind-try", dir, dir); }
+    cmd.args(["--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64"]);
+}
+pub(super) fn entry(cmd: &mut Command, broker: Option<&Broker>) -> Result<()> {
+    if let Some(broker) = broker {
+        bind(cmd, "--ro-bind", broker.socket(), "/run/repograph-connect");
+        bind(cmd, "--ro-bind", std::env::current_exe().map_err(|_| launch_error())?, "/run/repograph-plugin-host");
+        cmd.args(["--", "/run/repograph-plugin-host"]);
+    } else { cmd.arg("--"); }
+    Ok(())
+}
+fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker>) -> Result<Command> {
+    let mut cmd = isolated();
     if p.package.is_none() { cmd.arg("--share-net"); }
     let writable = matches!(action, Action::Set);
     let program = if let Some(package) = &p.package {
         repograph_core::thumbs::cache::ensure_outside(root, package).map_err(|_| launch_error())?;
         repograph_core::thumbs::cache::ensure_outside(root, &p.settings).map_err(|_| launch_error())?;
-        cmd.args(["--clearenv", "--setenv", "HOME", "/home/plugin", "--setenv", "PATH", "/usr/bin", "--setenv", "LANG", "C.UTF-8", "--dir", "/home/plugin", "--dir", "/usr/bin", "--symlink", "usr/bin", "/bin"]);
-        for dir in ["/usr/lib", "/usr/lib64", "/usr/share", "/etc/ssl", "/etc/hosts", "/etc/resolv.conf", "/etc/nsswitch.conf", "/etc/ld.so.cache", "/etc/localtime"] { bind(&mut cmd, "--ro-bind-try", dir, dir); }
-        cmd.args(["--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64"]);
+        package_base(&mut cmd);
         for name in ["env", "sh", "bash", "node", "python3", "cat", "sleep", "tee"] {
             if let Some(path) = executable(name, root) { bind(&mut cmd, "--ro-bind", path, format!("/usr/bin/{name}")); }
         }
@@ -59,11 +74,7 @@ fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker
     cmd.args(["--proc", "/proc", "--dev", "/dev", "--chdir", "/"]);
     let input = match action { Action::Test(path) => Some((*path, "/input.png")), Action::Rehome(path) => Some((*path, "/input")), _ => None };
     if p.package.is_some() && let Some((from, to)) = input { bind(&mut cmd, "--ro-bind", from, to); }
-    if let Some(broker) = broker {
-        bind(&mut cmd, "--ro-bind", broker.socket(), "/run/repograph-connect");
-        bind(&mut cmd, "--ro-bind", std::env::current_exe().map_err(|_| launch_error())?, "/run/repograph-plugin-host");
-        cmd.args(["--", "/run/repograph-plugin-host"]);
-    } else { cmd.arg("--"); }
+    entry(&mut cmd, broker)?;
     cmd.arg(program);
     match action {
         Action::Describe => cmd.arg("describe"),
@@ -76,14 +87,18 @@ fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker
     Ok(cmd)
 }
 
-pub struct Process { child: Child, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken, _broker: Option<Broker> }
+pub struct Process { child: Child, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken, _broker: Option<Broker>, group: bool }
 impl Process {
     pub fn start(program: &Program, action: &Action<'_>, root: &Path, cancel: CancellationToken) -> Result<Self> {
         if cancel.is_cancelled() { return Err(stopped()); }
         let limit = Duration::from_millis(program.timeout_ms);
         let broker = if !program.domains.is_empty() && !matches!(action, Action::Describe | Action::Get) { Some(Broker::open(program.domains.clone(), limit).map_err(|_| launch_error())?) } else { None };
-        let mut child = sandbox(program, action, root, broker.as_ref())?.current_dir("/").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_| launch_error())?;
-        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdout")), child, limit, cancel, _broker: broker })
+        Self::spawn(sandbox(program, action, root, broker.as_ref())?, limit, cancel, broker, false)
+    }
+    pub(super) fn spawn(mut command: Command, limit: Duration, cancel: CancellationToken, broker: Option<Broker>, group: bool) -> Result<Self> {
+        if group { command.process_group(0); }
+        let mut child = command.current_dir("/").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_| launch_error())?;
+        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdout")), child, limit, cancel, _broker: broker, group })
     }
     pub async fn once<T: DeserializeOwned>(mut self, input: &[u8]) -> Result<T> {
         let mut out = Vec::new();
@@ -99,14 +114,22 @@ impl Process {
         tokio::select! { biased; _ = self.cancel.cancelled() => Err(stopped()), r = timeout(self.limit, run) => r.map_err(|_| timed_out())? }
     }
     pub async fn exchange<T: DeserializeOwned>(&mut self, item: &impl Serialize) -> Result<T> {
+        self.line(item, LIMIT, false, |_| true).await
+    }
+    pub(super) async fn line<T: DeserializeOwned>(&mut self, item: &impl Serialize, limit: u64, handshake: bool, accept: impl Fn(&T) -> bool) -> Result<T> {
         let mut bytes = serde_json::to_vec(item).map_err(|_| malformed())?;
         bytes.push(b'\n');
+        if self.group && bytes.len() as u64 > limit { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", "請縮小每批送給外掛的資料量。".into())); }
         let run = async {
-            self.stdin.as_mut().expect("plugin stdin").write_all(&bytes).await.map_err(|_| malformed())?;
-            bytes.clear();
-            let n = (&mut self.stdout).take(LIMIT + 1).read_until(b'\n', &mut bytes).await.map_err(|_| malformed())?;
-            if n == 0 || n as u64 > LIMIT || bytes.last() != Some(&b'\n') { return Err(malformed()); }
-            serde_json::from_slice(&bytes).map_err(|_| tool_failure(&bytes))
+            self.stdin.as_mut().expect("plugin stdin").write_all(&bytes).await.map_err(|_| if handshake { launch_error() } else { malformed() })?;
+            loop {
+                bytes.clear();
+                let n = (&mut self.stdout).take(limit + 1).read_until(b'\n', &mut bytes).await.map_err(|_| malformed())?;
+                if n == 0 && handshake { return Err(launch_error()); }
+                if n == 0 || n as u64 > limit || bytes.last() != Some(&b'\n') { return Err(malformed()); }
+                let reply = serde_json::from_slice(&bytes).map_err(|_| tool_failure(&bytes))?;
+                if accept(&reply) { return Ok(reply); }
+            }
         };
         tokio::select! { biased; _ = self.cancel.cancelled() => Err(stopped()), r = timeout(self.limit, run) => r.map_err(|_| timed_out())? }
     }
@@ -119,5 +142,12 @@ impl Process {
             if !trailing.is_empty() { return Err(malformed()); } Ok(())
         };
         tokio::select! { biased; _ = self.cancel.cancelled() => Err(stopped()), r = timeout(self.limit, run) => r.map_err(|_| timed_out())? }
+    }
+}
+impl Drop for Process {
+    fn drop(&mut self) {
+        if self.group && let Some(pid) = self.child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) {
+            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        }
     }
 }
