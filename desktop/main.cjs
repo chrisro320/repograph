@@ -13,14 +13,21 @@ function isProject(server, url) {
 function from(event, view) {
   return view && event.sender === view.webContents && event.senderFrame === event.sender.mainFrame;
 }
-async function choosePluginFolder(event, current, win) {
+const pickers = {
+  plugin: { title: '選擇外掛資料夾', properties: ['openDirectory'] },
+  folder: { title: '選擇要匯入的資料夾', properties: ['openDirectory'] },
+  program: { title: '選擇程式', properties: ['openFile'] },
+};
+async function choosePath(event, current, win, kind) {
+  const options = typeof kind === 'string' && Object.hasOwn(pickers, kind) ? pickers[kind] : null;
+  if (!options) throw new Error('不支援這種選擇方式。');
   const page = current();
   const allowed = () => page && current() === page && !page.profile.read_only && from(event, page.page.view) && isProject(page.server, event.senderFrame?.url);
-  if (!allowed()) throw new Error('只有目前可寫入的專案頁能選擇外掛資料夾。');
-  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: '選擇外掛資料夾', properties: ['openDirectory'] });
+  if (!allowed()) throw new Error('只有目前可寫入的專案頁能選擇檔案或資料夾。');
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, options);
   return !canceled && allowed() ? filePaths[0] ?? null : null;
 }
-module.exports = { choosePluginFolder };
+module.exports = { choosePath };
 
 if (process.env.WAYLAND_DISPLAY) app.commandLine.appendSwitch('ozone-platform', 'wayland');
 if (process.env.REPOGRAPH_DESKTOP_DEVTOOLS === '1') {
@@ -158,7 +165,7 @@ function run() {
       if (typeof key === 'string' && key.startsWith('repograph.project.')) store.setProjectPref(active.profile.root, key, value);
       else store.setPref(key, value);
     });
-    ipcMain.handle('project:pick-plugin-folder', event => choosePluginFolder(event, () => picker ? null : active, win));
+    ipcMain.handle('project:pick-path', (event, kind) => choosePath(event, () => picker ? null : active, win, kind));
     ipcMain.handle('project:views:read', event => {
       const page = from(event, active?.page.view) ? active : from(event, openingPage?.view) ? openingPage : null;
       if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error('無權讀取此專案的篩選條件。');

@@ -1,9 +1,10 @@
 use crate::{error::missing, panels::{label, scalar}, plugins::runtime::{self, CancellationToken, Prepared, valid_path}, state::App};
 use anyhow::Result;
-use repograph_core::{kinds::extension, plugins::{Point, RenderMode}};
+use repograph_core::{error::invalid, kinds::extension, plugins::{Point, RenderMode}};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs, path::{Path, PathBuf}};
+use tempfile::TempDir;
 
 const FRAME_WIDTH: u32 = 1024;
 const FRAME_BYTES: u64 = 16 << 20;
@@ -19,7 +20,7 @@ pub(crate) fn available(app: &App) -> Result<Vec<PreviewPlugin>> {
 }
 
 #[derive(Deserialize, Serialize)]
-pub(crate) struct PreviewPage {
+pub struct PreviewPage {
     plugin: String,
     mode: String,
     page: usize,
@@ -73,6 +74,19 @@ fn reply(value: Value, stage: &Path, path: &str, page: usize, plugin: &str) -> R
     Ok(Reply { page: PreviewPage { plugin: plugin.into(), mode, page, page_count, width, height, frame: None, columns, rows }, artifact })
 }
 
+pub async fn render_page(prepared: &Prepared, path: &str, page: usize) -> Result<(PreviewPage, Option<PathBuf>, TempDir)> {
+    prepared.require_project_read()?;
+    let section = prepared.manifest().previewer.as_ref().ok_or_else(|| invalid("這個外掛沒有預覽功能。"))?;
+    let mode = MODES.into_iter().find(|m| section.render_modes.contains(m)).ok_or_else(|| invalid("這個外掛沒有主程式支援的預覽方式。"))?;
+    let plugin = prepared.manifest().id.clone();
+    let cancel = CancellationToken::new();
+    let _guard = cancel.clone().drop_guard();
+    let request = json!({"path": path, "mode": mode, "page": page, "width": FRAME_WIDTH});
+    let output = prepared.run("render_preview", vec![request], cancel, |v, stage| reply(v, stage, path, page, &plugin)).await?;
+    let Reply { page, artifact } = output.results.into_iter().next().expect("one shot");
+    Ok((page, artifact, output.stage))
+}
+
 pub(crate) async fn render(app: &App, path: String, page: usize) -> Result<(PreviewPage, Option<PathBuf>)> {
     let generation = app.index().await?;
     let (plugin, sha, base, cached) = {
@@ -96,19 +110,9 @@ pub(crate) async fn render(app: &App, path: String, page: usize) -> Result<(Prev
     }
     let root = app.0.plugins.root.clone();
     let id = plugin.id.clone();
-    let prepared = tokio::task::spawn_blocking(move || -> Result<Prepared> {
-        let prepared = Prepared::resolve(&root, &id, Point::Previewer, &runtime::capabilities())?;
-        prepared.require_project_read()?;
-        Ok(prepared)
-    }).await??;
-    let mode = MODES.into_iter().find(|m| plugin.modes.contains(m)).expect("available previewers declare a host mode");
-    let cancel = CancellationToken::new();
-    let _guard = cancel.clone().drop_guard();
-    let request = json!({"path": path, "mode": mode, "page": page, "width": FRAME_WIDTH});
-    let output = prepared.run("render_preview", vec![request], cancel, |v, stage| reply(v, stage, &path, page, &plugin.id)).await?;
-    let stage = output.stage;
-    let Reply { mut page, artifact } = output.results.into_iter().next().expect("one shot");
-    if artifact.is_some() { page.frame = Some(format!("{}-{sha}-{}", plugin.revision, page.page)); }
+    let prepared = tokio::task::spawn_blocking(move || Prepared::resolve(&root, &id, Point::Previewer, &runtime::capabilities())).await??;
+    let (mut shown, artifact, stage) = render_page(&prepared, &path, page).await?;
+    if artifact.is_some() { shown.frame = Some(format!("{}-{sha}-{}", plugin.revision, shown.page)); }
     tokio::task::spawn_blocking(move || -> Result<(PreviewPage, Option<PathBuf>)> {
         let dir = base.parent().expect("cache dir");
         fs::create_dir_all(dir)?;
@@ -118,9 +122,9 @@ pub(crate) async fn render(app: &App, path: String, page: usize) -> Result<(Prev
             tmp.persist(&frame)?;
         }
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(&mut tmp, &page)?;
+        serde_json::to_writer(&mut tmp, &shown)?;
         tmp.persist(base.with_extension("json"))?;
         drop(stage);
-        Ok((page, artifact.map(|_| frame)))
+        Ok((shown, artifact.map(|_| frame)))
     }).await?
 }

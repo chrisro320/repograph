@@ -18,7 +18,7 @@ if (process.isMainFrame) {
     contextBridge.exposeInMainWorld('repographPreferences', {
       set: (key, value) => ipcRenderer.send('project:pref', key, value),
     });
-    contextBridge.exposeInMainWorld('repographPickPluginFolder', () => ipcRenderer.invoke('project:pick-plugin-folder'));
+    contextBridge.exposeInMainWorld('repographPickPath', kind => ipcRenderer.invoke('project:pick-path', kind));
     contextBridge.exposeInMainWorld('repographDesktop', {
       version: bootstrap.version,
       ready: () => ipcRenderer.send('project:ready'),

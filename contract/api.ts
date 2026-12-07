@@ -452,6 +452,15 @@ export interface PluginDetail {
   revision: string;
   previous_version: string | null;
   last_result: PluginResult | null;
+  programs: PluginProgram[];
+}
+
+export interface PluginProgram {
+  name: string;
+  purpose: string;
+  path: string | null;
+  custom: boolean;
+  problem: string | null;
 }
 
 export interface PluginList {
@@ -465,6 +474,7 @@ export interface PluginList {
 export interface PluginInstallInput { path: string }
 export interface PluginRevision { revision: string }
 export interface PluginEnableInput extends PluginRevision { enabled: boolean }
+export interface PluginProgramInput { path: string }
 
 export interface JudgeRehomeItem {
   target: { id: string; label: string; note: string };

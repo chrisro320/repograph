@@ -8,6 +8,7 @@ import { bytes, number } from './format';
 import { indexPatch, patchPage } from './patch';
 import { PatchTable } from './PatchTable';
 import { Failure } from './ui';
+import { pathPicker } from './pathPicker';
 import './patch.css';
 import './changeDialog.css';
 
@@ -94,6 +95,14 @@ export function ChangeDialog({ target, onClose, onApplied }: {
       setApplying(false);
     }
   }
+  function changeSource(value: string) {
+    setSource(value);
+    if (plan) { session.cancel?.(); discard(session.plan); session.plan = null; setPlan(null); }
+  }
+  async function pickSource() {
+    try { const picked = await pathPicker?.('folder'); if (picked) changeSource(picked); }
+    catch (failure) { setError(errorMessage(failure)); }
+  }
   const title = target.kind === 'action' ? target.action.label : `匯入到「${target.dest}」`;
   const lead = target.kind === 'action'
     ? '先看看外掛會怎麼改，確認後才會寫入；套用後可以從提示列或檔案頁整批復原。'
@@ -105,15 +114,15 @@ export function ChangeDialog({ target, onClose, onApplied }: {
       else if (!importing || source.trim()) load(planFor(target, source.trim()));
     }}>
       <p className="change-lead">{lead}</p>
-      {target.kind === 'import' && <label className="change-source">
+      {target.kind === 'import' && (pathPicker ? <div className="change-source">
+        <span>外部資料夾</span>
+        <div className="change-source-pick"><Button disabled={applying} onClick={() => void pickSource()}>選擇資料夾…</Button><code>{source || '尚未選擇資料夾'}</code></div>
+      </div> : <label className="change-source">
         <span>外部資料夾的完整路徑</span>
-        <input value={source} disabled={applying} placeholder="例如 /home/you/reports" autoComplete="off" spellCheck={false} required onChange={event => {
-          setSource(event.target.value);
-          if (plan) { session.cancel?.(); discard(session.plan); session.plan = null; setPlan(null); }
-        }} />
-      </label>}
+        <input value={source} disabled={applying} placeholder="例如 /home/you/reports" autoComplete="off" spellCheck={false} required onChange={event => changeSource(event.target.value)} />
+      </label>)}
       <div className="change-body">
-        {plan === null ? <p className="change-placeholder">{importing ? '填好來源資料夾後，按「產生預覽」看看會匯入哪些檔案。' : ''}</p>
+        {plan === null ? <p className="change-placeholder">{importing ? `${pathPicker ? '選好' : '填好'}來源資料夾後，按「產生預覽」看看會匯入哪些檔案。` : ''}</p>
           : plan.state === 'loading' ? <Skeleton variant="rows" count={4} label="正在產生預覽…" />
           : plan.state === 'error' ? <Failure error={plan.error} retry={() => load(planFor(target, source.trim()))} />
           : <>{plan.data.files.length > 0 && <p className="change-summary">{plan.data.summary}</p>}<PlanFiles plan={plan.data} importing={importing} /></>}

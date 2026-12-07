@@ -11,6 +11,7 @@ mod routes;
 mod security;
 pub use plugins::network::run_bridge;
 pub use plugins::runtime;
+pub use previews::{PreviewPage, render_page};
 mod state;
 use anyhow::Result;
 use axum::{
@@ -96,6 +97,7 @@ pub fn router(
         .route("/api/plugins/{id}", get(routes::plugins::get).delete(routes::plugins::remove))
         .route("/api/plugins/{id}/enabled", axum::routing::put(routes::plugins::enable))
         .route("/api/plugins/{id}/rollback", post(routes::plugins::rollback))
+        .route("/api/plugins/{id}/programs/{name}", axum::routing::put(routes::plugins::set_program).delete(routes::plugins::clear_program))
         .route("/api/tools", get(routes::tools::list))
         .route("/api/tools/{id}", get(routes::tools::describe))
         .route("/api/tools/{id}/models", get(routes::tools::models))

@@ -157,6 +157,9 @@ fn per_plugin_overrides_are_persistent_and_never_fall_back_if_invalid() {
     let override_path = tmp.path().join("preferred-program");
     symlink(&program, &override_path).unwrap();
     registry.set_exec_override(&plugin.id, target, &override_path).unwrap();
+    let status = |r: &Registry| r.list(&[]).unwrap().0.into_iter().find(|p| p.id == plugin.id).unwrap().programs.into_iter().next().unwrap();
+    let shown = status(&registry);
+    assert_eq!((shown.name.as_str(), shown.path.as_deref(), shown.custom, shown.problem.is_none()), (target, Some(program.as_path()), true, true));
     let fallback = execute_file(&tmp.path().join(target));
     let search = Some(tmp.path().as_os_str());
     registry.enable(&plugin.id, true, &plugin.revision).unwrap();
@@ -178,8 +181,14 @@ fn per_plugin_overrides_are_persistent_and_never_fall_back_if_invalid() {
     let error = reopened.resolve_exec_with_path(&plugin.id, target, search).unwrap_err().to_string();
     assert!(error.contains("清除覆寫路徑"), "{error}");
     assert!(reopened.resolve_point(&plugin.id, Point::Check, &CapabilitySet::new()).map(|_| ()).unwrap_err().to_string().contains("清除覆寫路徑"));
+    let broken = status(&reopened);
+    assert_eq!((broken.path.as_deref(), broken.custom), (Some(override_path.as_path()), true));
+    assert!(broken.problem.unwrap().contains("清除覆寫路徑"));
     reopened.clear_exec_override(&plugin.id, target).unwrap();
     assert_eq!(reopened.resolve_exec_with_path(&plugin.id, target, search).unwrap(), fallback);
+    let missing = status(&reopened);
+    assert_eq!((missing.path, missing.custom), (None, false));
+    assert!(missing.problem.unwrap().contains("指定程式位置"));
     assert!(reopened.set_exec_override(&plugin.id, target, &override_path).is_err());
 }
 

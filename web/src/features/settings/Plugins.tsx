@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Boxes, Check, ChevronDown, FolderOpen, Layers, Plus, ShieldCheck } from 'lucide-react';
-import type { PluginDetail as Detail, PluginList } from '@contract';
+import { Boxes, Check, ChevronDown, FolderOpen, Layers, Plus, ShieldCheck, SquareTerminal } from 'lucide-react';
+import type { PluginDetail as Detail, PluginList, PluginProgram } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { Button, Dialog } from '../../design/ui';
@@ -9,10 +9,10 @@ import { UndoBar } from '../../shared/UndoBar';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Permissions, PluginDetail } from './PluginDetail';
 import { pluginStatus } from './pluginPresentation';
+import { pathPicker } from '../../shared/pathPicker';
 
-declare global { interface Window { repographPickPluginFolder?: () => Promise<string | null> } }
-type DialogState = { kind: 'install' } | { kind: 'enable' | 'remove'; plugin: Detail };
-type Revert = { plugin: Detail; enabled: boolean };
+type DialogState = { kind: 'install' } | { kind: 'enable' | 'remove'; plugin: Detail } | { kind: 'program'; plugin: Detail; program: PluginProgram };
+type Revert = { kind: 'enabled'; plugin: Detail; enabled: boolean } | { kind: 'program'; plugin: Detail; name: string; path: string | null };
 type Notice = ManageNotice & { revert?: Revert };
 
 export function Plugins({ list, readOnly, project, reload }: { list: PluginList; readOnly: boolean; project: string; reload: () => void }) {
@@ -42,14 +42,28 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
       const result = await api.enablePlugin(p.id, { enabled, revision: p.revision });
       select(p.id); focus(p.id);
       const state = enabled ? '啟用' : '停用';
-      setNotice({ message: restoring ? `已復原：「${p.name}」在本專案已${state}。` : `已在本專案${state}「${p.name}」。`, undoable: !restoring, revert: restoring ? undefined : { plugin: result, enabled: !enabled } });
+      setNotice({ message: restoring ? `已復原：「${p.name}」在本專案已${state}。` : `已在本專案${state}「${p.name}」。`, undoable: !restoring, revert: restoring ? undefined : { kind: 'enabled', plugin: result, enabled: !enabled } });
     }, !restoring && enabled);
+  }
+  async function setProgram(p: Detail, program: PluginProgram, next: string | null, restoring = false) {
+    await write(async () => {
+      const result = next === null ? await api.clearPluginProgram(p.id, program.name) : await api.setPluginProgram(p.id, program.name, { path: next });
+      const now = result.programs.find(item => item.name === program.name);
+      const change = next !== null ? `改用 ${now?.path ?? next} 執行 ${program.name}` : `的 ${program.name} 改回自動尋找${now?.path ? `（${now.path}）` : '，目前找不到這個程式'}`;
+      setNotice({ message: `${restoring ? '已復原：' : ''}「${p.name}」${change}。`, undoable: !restoring,
+        revert: restoring ? undefined : { kind: 'program', plugin: result, name: program.name, path: program.custom ? program.path : null } });
+    }, !restoring && next !== null);
+  }
+  function revert(change: Revert) {
+    if (change.kind === 'enabled') { void toggle(change.plugin, change.enabled, true); return; }
+    const program = change.plugin.programs.find(item => item.name === change.name);
+    if (program) void setProgram(change.plugin, program, change.path, true);
   }
   function requestToggle(p: Detail) { if (!locked) { select(p.id); if (p.enabled) void toggle(p, false); else open({ kind: 'enable', plugin: p }); } }
   const beginInstall = () => open({ kind: 'install' });
-  const nativePick = window.repographPickPluginFolder;
-  async function browse() {
-    try { const picked = await nativePick?.(); if (picked) setPath(picked); }
+  function chooseProgram(p: Detail, program: PluginProgram) { open({ kind: 'program', plugin: p, program }); setPath(program.custom && program.path ? program.path : ''); }
+  async function browse(kind: 'plugin' | 'program') {
+    try { const picked = await pathPicker?.(kind); if (picked) setPath(picked); }
     catch (e) { setError(errorMessage(e)); }
   }
   function install() { void write(async () => {
@@ -74,12 +88,15 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
     {readOnly && <p className="plugin-warning">目前為唯讀模式，只能查看外掛與設定。</p>}{list.warning && <p className="plugin-warning" role="status">{list.warning} <Button className="quiet" onClick={reload}>重新讀取</Button></p>}
     <div className="plugin-columns"><SlidingSelection look="ring" className="plugin-inventory" options=".plugin-row" reflow=".plugin-row">{group('本專案已啟用', on, '這個專案還沒有啟用外掛。')}{group('已安裝未啟用', off, '沒有其他已安裝的外掛。')}{group('本專案建議但未安裝', list.recommended_missing, '專案沒有其他待安裝的建議。')}
       <details className="plugin-packs"><summary><Layers size={16} /><b>內建規則包</b><span>已啟用 {list.packs.filter(p => p.enabled).length} / {list.packs.length}</span><ChevronDown size={16} /></summary><p>由專案設定決定，不需要安裝。</p><ul>{list.packs.map(p => <li key={p.name}><div><b>{p.label}</b><small>{p.description}</small></div><span>{p.enabled ? '已啟用' : '未啟用'}</span></li>)}</ul></details>
-    </SlidingSelection><PluginDetail plugin={current} missing={missing} locked={locked} install={beginInstall} remove={() => current && open({ kind: 'remove', plugin: current })} rollback={() => current && rollback(current)} enable={() => current && requestToggle(current)} /></div>
-    {dialog && <Dialog open title={dialog.kind === 'install' ? '安裝外掛' : dialog.kind === 'enable' ? `啟用「${dialog.plugin.name}」？` : `移除「${dialog.plugin.name}」？`} onClose={close}>
-      <form className="plugin-form" onSubmit={event => { event.preventDefault(); if (dialog.kind === 'install') { if (path.trim()) install(); } else if (dialog.kind === 'enable') void toggle(dialog.plugin, true); else remove(dialog.plugin); }}>
-        {dialog.kind === 'install' ? <><p><FolderOpen size={20} />選擇作者提供的外掛資料夾。安裝只會複製檔案，不會執行或啟用外掛。</p><label>外掛資料夾{nativePick ? <><Button onClick={() => void browse()} disabled={locked}>選擇資料夾…</Button><span className="plugin-path">{path || '尚未選擇資料夾'}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder="輸入完整資料夾路徑" autoComplete="off" spellCheck={false} required />}</label></> : dialog.kind === 'enable' ? <><p><ShieldCheck size={20} />僅在「{project}」啟用。請先確認這個外掛的用途。</p><div className="plugin-consent"><strong>{dialog.plugin.description}</strong><small>作者：{dialog.plugin.author ?? '未提供'}（未驗證）</small><Permissions plugin={dialog.plugin} /></div></> : <p><Boxes size={20} />這台電腦上的所有專案都將無法再使用它。原資料夾與個人設定會保留。</p>}
-        {error && <p role="alert" className="plugin-warning">{error}</p>}<footer><Button onClick={close} disabled={busy}>取消</Button><Button type="submit" className="primary" disabled={locked || dialog.kind === 'install' && !path.trim()}>{busy ? '正在處理…' : dialog.kind === 'enable' ? '在本專案啟用' : dialog.kind === 'install' ? '安裝' : '移除外掛'}</Button></footer>
+    </SlidingSelection><PluginDetail plugin={current} missing={missing} locked={locked} install={beginInstall} remove={() => current && open({ kind: 'remove', plugin: current })} rollback={() => current && rollback(current)} enable={() => current && requestToggle(current)}
+      chooseProgram={program => current && chooseProgram(current, program)} clearProgram={program => { if (current) void setProgram(current, program, null); }} /></div>
+    {dialog && <Dialog open title={dialog.kind === 'install' ? '安裝外掛' : dialog.kind === 'enable' ? `啟用「${dialog.plugin.name}」？` : dialog.kind === 'program' ? `指定 ${dialog.program.name} 的位置` : `移除「${dialog.plugin.name}」？`} onClose={close}>
+      <form className="plugin-form" onSubmit={event => { event.preventDefault(); if (dialog.kind === 'install') { if (path.trim()) install(); } else if (dialog.kind === 'enable') void toggle(dialog.plugin, true); else if (dialog.kind === 'program') { if (path.trim()) void setProgram(dialog.plugin, dialog.program, path.trim()); } else remove(dialog.plugin); }}>
+        {dialog.kind === 'install' ? <><p><FolderOpen size={20} />選擇作者提供的外掛資料夾。安裝只會複製檔案，不會執行或啟用外掛。</p><label>外掛資料夾{pathPicker ? <><Button onClick={() => void browse('plugin')} disabled={locked}>選擇資料夾…</Button><span className="plugin-path">{path || '尚未選擇資料夾'}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder="輸入完整資料夾路徑" autoComplete="off" spellCheck={false} required />}</label></>
+          : dialog.kind === 'program' ? <><p><SquareTerminal size={20} />選擇這台電腦上的 {dialog.program.name} 執行檔，它必須在專案資料夾之外。所有專案的「{dialog.plugin.name}」都會改用它。</p><label>程式位置{pathPicker ? <><Button onClick={() => void browse('program')} disabled={locked}>選擇程式…</Button><span className="plugin-path">{path || '尚未選擇程式'}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder={`例如 /usr/local/bin/${dialog.program.name}`} autoComplete="off" spellCheck={false} required />}</label></>
+          : dialog.kind === 'enable' ? <><p><ShieldCheck size={20} />僅在「{project}」啟用。請先確認這個外掛的用途。</p><div className="plugin-consent"><strong>{dialog.plugin.description}</strong><small>作者：{dialog.plugin.author ?? '未提供'}（未驗證）</small><Permissions plugin={dialog.plugin} /></div></> : <p><Boxes size={20} />這台電腦上的所有專案都將無法再使用它。原資料夾與個人設定會保留。</p>}
+        {error && <p role="alert" className="plugin-warning">{error}</p>}<footer><Button onClick={close} disabled={busy}>取消</Button><Button type="submit" className="primary" disabled={locked || (dialog.kind === 'install' || dialog.kind === 'program') && !path.trim()}>{busy ? '正在處理…' : dialog.kind === 'enable' ? '在本專案啟用' : dialog.kind === 'install' ? '安裝' : dialog.kind === 'program' ? '改用這個程式' : '移除外掛'}</Button></footer>
       </form></Dialog>}
-    <UndoBar notice={notice} canJudge={false} canUndo={!locked && !!notice?.revert && !dialog} undoing={busy} onDismiss={() => setNotice(null)} onUndo={() => { if (notice?.revert) void toggle(notice.revert.plugin, notice.revert.enabled, true); }} />
+    <UndoBar notice={notice} canJudge={false} canUndo={!locked && !!notice?.revert && !dialog} undoing={busy} onDismiss={() => setNotice(null)} onUndo={() => { if (notice?.revert) revert(notice.revert); }} />
   </div>;
 }

@@ -3,7 +3,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use repograph_core::{config::Settings, plugins::Point, scan::{self, Repo}};
 use repograph_server::runtime::{self, CancellationToken, Prepared};
 use serde_json::{Value, json};
-use std::{io::Write, path::{Path, PathBuf}, process::ExitCode};
+use std::{fs, io::Write, path::{Path, PathBuf}, process::ExitCode};
 
 #[derive(Args)]
 pub(super) struct Project {
@@ -24,6 +24,8 @@ pub(super) enum Command {
     Extract(Selection),
     Check { #[command(flatten)] selection: Selection, #[arg(long, value_enum, default_value = "error")] severity: Severity },
     Action { plugin_id: String, #[arg(required = true)] paths: Vec<String>, #[command(flatten)] project: Project, #[arg(long)] dry_run: bool, #[arg(long)] action_id: Option<String> },
+    Preview { plugin_id: String, path: String, #[arg(long, default_value_t = 1)] page: usize, #[arg(long, value_name = "FILE")] out: Option<PathBuf>, #[command(flatten)] project: Project },
+    Import { plugin_id: String, source: PathBuf, dest: String, #[command(flatten)] project: Project, #[arg(long)] dry_run: bool },
     Tx { #[command(subcommand)] command: Tx },
 }
 #[derive(Subcommand)]
@@ -31,7 +33,7 @@ pub(super) enum Tx { Undo { batch_id: String, #[command(flatten)] project: Proje
 
 impl Command {
     fn project(&self) -> &Project {
-        match self { Self::Extract(s) | Self::Check { selection: s, .. } => &s.project, Self::Action { project, .. } | Self::Tx { command: Tx::Undo { project, .. } } => project }
+        match self { Self::Extract(s) | Self::Check { selection: s, .. } => &s.project, Self::Action { project, .. } | Self::Preview { project, .. } | Self::Import { project, .. } | Self::Tx { command: Tx::Undo { project, .. } } => project }
     }
 }
 fn severity(value: &Value) -> Option<Severity> {
@@ -74,6 +76,28 @@ async fn execute(command: Command, config: Option<&Path>, catalog: Option<&Path>
         Command::Action { plugin_id, paths, project, dry_run, action_id } => {
             let p = Prepared::resolve(&root, &plugin_id, Point::FileAction, &runtime::capabilities())?;
             let result = p.action(&settings, &paths, action_id.as_deref(), dry_run, project.read_only, CancellationToken::new()).await?;
+            Ok((serde_json::to_value(result)?, 0))
+        }
+        Command::Preview { plugin_id, path, page, out, .. } => {
+            ensure!(page > 0, "頁碼從 1 開始，請用 --page 指定。");
+            ensure!(runtime::valid_path(&path) && !settings.is_metadata(&path), "請選取一般專案檔案。");
+            repograph_core::access::open(&root, &settings.config.scan, &path).with_context(|| format!("找不到或無法讀取專案檔案「{path}」。"))?;
+            let prepared = Prepared::resolve(&root, &plugin_id, Point::Previewer, &runtime::capabilities())?;
+            let ext = Path::new(&path).extension().and_then(|s| s.to_str()).unwrap_or_default();
+            ensure!(prepared.manifest().previewer.as_ref().is_some_and(|s| s.extensions.iter().any(|x| x.eq_ignore_ascii_case(ext))), "這個外掛不能預覽這種檔案。");
+            let (shown, artifact, _stage) = repograph_server::render_page(&prepared, &path, page).await?;
+            let image = match (artifact, out) {
+                (Some(file), Some(out)) => { fs::copy(file, &out).context("無法寫入 --out 指定的圖檔。")?; Some(out) }
+                _ => None,
+            };
+            let mut value = serde_json::to_value(&shown)?;
+            value["image"] = json!(image);
+            Ok((value, 0))
+        }
+        Command::Import { plugin_id, source, dest, project, dry_run } => {
+            let source = source.canonicalize().ok().filter(|s| s.is_dir()).context("找不到要匯入的資料夾，請檢查來源路徑。")?;
+            let p = Prepared::resolve(&root, &plugin_id, Point::Importer, &runtime::capabilities())?.with_source(source)?;
+            let result = p.import(&settings, &dest, dry_run, project.read_only, CancellationToken::new()).await?;
             Ok((serde_json::to_value(result)?, 0))
         }
         Command::Tx { command: Tx::Undo { batch_id, project } } => { runtime::undo(&root, &batch_id, project.read_only)?; Ok((json!({"batch_id":batch_id,"restored":true}), 0)) }

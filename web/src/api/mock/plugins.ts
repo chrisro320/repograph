@@ -1,4 +1,4 @@
-import type { PluginDetail, PluginList, PluginPoint } from '@contract';
+import type { PluginDetail, PluginList, PluginPoint, PluginProgram } from '@contract';
 import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
 import type { Client } from '../client';
@@ -7,7 +7,7 @@ import { scenario } from './scenario';
 
 function fixture(id: string, name: string, description: string, point: PluginPoint): PluginDetail {
   return { id, name, description, source: 'package', author: '範例工作室', author_verified: false, source_url: null, version: '1.0',
-    extensions: [{ point, version: 1 }], permissions: [], enabled: false, recommended: false, revision: `${id}-1`, previous_version: null, last_result: null };
+    extensions: [{ point, version: 1 }], permissions: [], enabled: false, recommended: false, revision: `${id}-1`, previous_version: null, last_result: null, programs: [] };
 }
 const judge = fixture('asset-judge', '素材判讀', '依模型順序看縮圖，提出適合的類別。', 'judge');
 judge.permissions = [
@@ -15,7 +15,17 @@ judge.permissions = [
   { kind: 'network', target: 'models.example.org', purpose: '把縮圖交給你選的模型。' },
   { kind: 'cost', target: '模型使用費', purpose: '選到付費模型時按次計費。' },
 ];
+const systemPrograms: Record<string, string> = { pandoc: '/usr/bin/pandoc' };
+function programStatus(name: string, purpose: string, custom: string | null): PluginProgram {
+  const path = custom ?? systemPrograms[name] ?? null;
+  return { name, purpose, path, custom: custom !== null, problem: path ? null : `找不到 ${name}，相關功能會略過；請安裝後加入 PATH，或指定程式位置。` };
+}
 const panel = fixture('file-notes', '檔案筆記', '在檔案頁整理閱讀筆記。', 'panel');
+panel.permissions = [
+  { kind: 'exec', target: 'pandoc', purpose: '把 Word 文件轉成可讀的文字。' },
+  { kind: 'exec', target: 'pdftotext', purpose: '讀出 PDF 的文字層。' },
+];
+panel.programs = panel.permissions.map(p => programStatus(p.target, p.purpose, null));
 const preview = fixture('image-preview', '圖片預覽', '提供選取圖片的預覽。', 'previewer');
 const samples = new Map([judge, panel, preview].map(p => [`/demo/plugins/${p.id}`, p]));
 samples.set('/demo/plugins/asset-judge-v2', { ...judge, version: '2.0' });
@@ -54,7 +64,18 @@ export function judgeSignal(id: string) {
 export function notePluginResult(id: string, message: string) {
   installedPlugin(id).last_result = { at: new Date().toISOString(), ok: true, message, fix: null };
 }
-export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin'> = {
+function changeProgram(id: string, name: string, custom: string | null) {
+  requireWritable();
+  const p = installedPlugin(id);
+  const current = p.programs.find(program => program.name === name);
+  if (!current) throw new RequestError(400, 'bad_request', `這個外掛沒有宣告執行 "${name}" 的權限。`);
+  if (custom !== null && !custom.startsWith('/')) throw new RequestError(400, 'bad_request', `請為 ${name} 選擇專案外可執行檔的完整路徑。`);
+  p.programs = p.programs.map(program => program === current ? programStatus(name, current.purpose, custom) : program);
+  return structuredClone(p);
+}
+export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin' | 'setPluginProgram' | 'clearPluginProgram'> = {
+  setPluginProgram: async (id, name, { path }) => changeProgram(id, name, path.trim()),
+  clearPluginProgram: async (id, name) => changeProgram(id, name, null),
   plugins: async (signal): Promise<PluginList> => {
     signal?.throwIfAborted();
     return { installed: structuredClone([...installed.values()].sort((a, b) => a.id.localeCompare(b.id))), recommended_missing: recommended.filter(id => !installed.has(id)),

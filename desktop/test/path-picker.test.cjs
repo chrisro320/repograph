@@ -10,30 +10,33 @@ function electronModule(file, electron, process) {
   return module.exports;
 }
 
-test('only the active writable project main frame may choose one folder, and an old project never receives the selection', async () => {
+test('only the active writable project main frame may pick a path, and an old project never receives the selection', async () => {
   const origin = 'http://127.0.0.1:43143';
   const mainFrame = { url: `${origin}/#/settings` }, sender = { mainFrame };
   const page = { profile: { read_only: false }, server: { alive: true, origin }, page: { view: { webContents: sender } } };
   const event = { sender, senderFrame: mainFrame };
-  let active = page, calls = 0, reply;
-  const win = {};
-  const { choosePluginFolder } = electronModule('../main.cjs', {
+  let active = page, reply;
+  const win = {}, requested = [];
+  const { choosePath } = electronModule('../main.cjs', {
     app: { requestSingleInstanceLock: () => false, quit() {} },
-    dialog: { showOpenDialog(parent, options) { calls++; assert.equal(parent, win); assert.deepEqual(Array.from(options.properties), ['openDirectory']); return new Promise(resolve => { reply = resolve; }); } },
+    dialog: { showOpenDialog(parent, options) { assert.equal(parent, win); requested.push(Array.from(options.properties)); return new Promise(resolve => { reply = resolve; }); } },
   }, { env: {}, argv: [], cwd: () => '/tmp' });
-  const choose = (who = event) => choosePluginFolder(who, () => active, win);
+  const choose = (who = event, kind = 'plugin') => choosePath(who, () => active, win, kind);
   await assert.rejects(choose({ sender, senderFrame: { ...mainFrame } }), /目前/);
   await assert.rejects(choose({ sender: { mainFrame }, senderFrame: mainFrame }), /目前/);
   mainFrame.url = 'https://example.invalid/'; await assert.rejects(choose(), /目前/); mainFrame.url = origin;
   page.profile.read_only = true; await assert.rejects(choose(), /目前/); page.profile.read_only = false;
   active = null; await assert.rejects(choose(), /目前/); active = page;
-  assert.equal(calls, 0);
+  for (const kind of ['toString', '../etc', 1, null]) await assert.rejects(choose(event, kind), /不支援/);
+  assert.equal(requested.length, 0);
   const success = choose(); reply({ canceled: false, filePaths: ['/chosen', '/ignored'] }); assert.equal(await success, '/chosen');
-  const cancel = choose(); reply({ canceled: true, filePaths: [] }); assert.equal(await cancel, null);
+  const cancel = choose(event, 'folder'); reply({ canceled: true, filePaths: [] }); assert.equal(await cancel, null);
+  const program = choose(event, 'program'); reply({ canceled: false, filePaths: ['/usr/bin/tool'] }); assert.equal(await program, '/usr/bin/tool');
   const changed = choose(); active = { ...page }; reply({ canceled: false, filePaths: ['/old'] }); assert.equal(await changed, null);
+  assert.deepEqual(requested, [['openDirectory'], ['openDirectory'], ['openFile'], ['openDirectory']]);
 });
 
-test('the folder picker bridge takes no path or filesystem operation and is not exposed to subframes or the launcher', async () => {
+test('the path picker bridge forwards only the kind and is not exposed to subframes or the launcher', async () => {
   const invoke = [], exposed = new Map();
   const boot = (isMainFrame, bootstrap) => {
     exposed.clear();
@@ -43,9 +46,9 @@ test('the folder picker bridge takes no path or filesystem operation and is not 
     }, { isMainFrame });
   };
   for (const [main, data] of [[false, { prefs: {} }], [true, { launcher: true }], [true, null]]) {
-    boot(main, data); assert.equal(exposed.has('repographPickPluginFolder'), false);
+    boot(main, data); assert.equal(exposed.has('repographPickPath'), false);
   }
   boot(true, { prefs: {} });
-  assert.equal(await exposed.get('repographPickPluginFolder')('/ignored', 'readFile'), null);
-  assert.deepEqual(invoke, [['project:pick-plugin-folder']]);
+  assert.equal(await exposed.get('repographPickPath')('program', '/ignored', 'readFile'), null);
+  assert.deepEqual(invoke, [['project:pick-path', 'program']]);
 });

@@ -122,6 +122,14 @@ impl Prepared {
     pub async fn action(&self, settings: &Settings, paths: &[String], action_id: Option<&str>, dry_run: bool, read_only: bool, cancel: CancellationToken) -> Result<ActionResult> {
         if !dry_run && read_only { return Err(denied("目前為唯讀模式；請先乾跑，或以可寫模式開啟專案。").into()); }
         let staged = self.plan_action(settings, paths, action_id, cancel).await?;
+        self.finish(staged, settings, dry_run, read_only)
+    }
+    pub async fn import(&self, settings: &Settings, dest: &str, dry_run: bool, read_only: bool, cancel: CancellationToken) -> Result<ActionResult> {
+        if !dry_run && read_only { return Err(denied("目前為唯讀模式；請先乾跑，或以可寫模式開啟專案。").into()); }
+        let staged = self.stage_import(settings, dest, cancel).await?;
+        self.finish(staged, settings, dry_run, read_only)
+    }
+    fn finish(&self, staged: Staged, settings: &Settings, dry_run: bool, read_only: bool) -> Result<ActionResult> {
         let batch_id = if dry_run || staged.operations.is_empty() { None } else { Some(self.commit(&staged, settings, read_only)?) };
         let Staged { summary, operations, ignored_optional_capabilities, .. } = staged;
         Ok(ActionResult { plan: Plan { summary, operations }, batch_id, ignored_optional_capabilities })

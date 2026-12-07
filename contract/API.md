@@ -193,9 +193,9 @@ category = "building/tower"
 | `extractor` | 1 | 批次串流 | 命令列 `repograph extract`；文件內文搜尋，見下方內文擷取 |
 | `check` | 1 | 批次串流 | 命令列 `repograph check`；健檢雷達的外掛健檢分頁 |
 | `file_action` | 1 | 單次 | 命令列 `repograph action`；專案結構檔案頁的動作按鈕，乾跑預覽後經交易引擎寫入 |
-| `previewer` | 1 | 單次 | 專案結構檔案頁的逐頁預覽 |
+| `previewer` | 1 | 單次 | 命令列 `repograph preview`；專案結構檔案頁的逐頁預覽 |
 | `panel` | 1 | 單次 | 專案結構檔案頁的摘要卡 |
-| `importer` | 1 | 批次串流 | 專案結構資料夾列的匯入按鈕（需 `stage_write`），乾跑預覽後經交易引擎寫入 |
+| `importer` | 1 | 批次串流 | 命令列 `repograph import`；專案結構資料夾列的匯入按鈕（需 `stage_write`），乾跑預覽後經交易引擎寫入 |
 | `workbench` | 1 | 常駐工作階段 | 只解析格式，執行時回「尚未支援」 |
 
 只複製可讀的普通檔案；不追蹤連結，不執行安裝腳本。每份包最多 128 MiB、4,096 個項目、64 層，清單最多 64 KiB。`$XDG_DATA_HOME/repograph/plugins`（預設 `~/.local/share/repograph/plugins`）存 `packages/<版本代號>/`、`settings/<id>/` 及 `registry.json`。主程式鎖定後一次替換登記檔，現版與上一版分開；換作者、來源、用途或增加功能與權限，須各專案重新授權。移除只刪已安裝的副本與授權，不碰來源資料夾或使用者設定。所有作者皆未驗證。`[project].recommended_plugins = ["…"]` 只作推薦，不能用它安裝或開啟程式；啟用名單依實際專案根路徑存在本機，不隨專案複製。
@@ -210,7 +210,7 @@ Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝
 
 **執行期（P0）。** 已安裝的外掛資料夾由監管器啟動：先送 `handshake`（`protocol_version: 1`、必要與選填能力），再依入口送 NDJSON 請求（`extract_batch`、`run_checks`、`plan_action`、`render_preview`、`inspect_target`、`stage_import`），每個請求帶 `source: {"kind":"worktree_file"}`；之後加入 Git 歷史版本來源時只新增 `kind`，線上格式不變。沙箱一律是 bubblewrap：專案唯讀掛在 `/repo`（需 `project_readonly`），每次執行一個專案外的暫存區（需 `stage_write`），外掛包唯讀，系統只提供 `/usr/bin/env`、`sh` 和已宣告且在專案外解析的 `exec` 程式；`exec` 在 PATH 上解析時略過相對路徑與專案內目錄，使用者可在本機為每個外掛、每個程式設定覆寫路徑，設了卻失效時報錯不退回 PATH。P0 支援單檔或依賴系統函式庫的程式，啟動失敗時說明修復方式，絕不在沙箱外執行。每次執行是獨立的行程群組，逾時（`timeout_ms`）、取消或主程式結束都會結束整個群組。同一外掛連續 3 次崩潰或回應異常就暫停 60 秒，成功一次歸零；狀態存在外掛庫 `runtime/<id>/breaker.json`，命令列與伺服器共用。
 
-**缺少的程式（P1）。** 宣告的 `exec` 程式在 PATH 找不到、也沒有設覆寫路徑時，外掛照常啟動，只是沙箱裡沒有那個程式；外掛自行略過相關工作，主程式把缺少的程式名稱回報在 `missing_tools`（`repograph check` 的 JSON 與 `/api/hygiene/checks` 都有）。覆寫路徑失效仍然報錯。
+**缺少的程式（P1）。** 宣告的 `exec` 程式在 PATH 找不到、也沒有設覆寫路徑時，外掛照常啟動，只是沙箱裡沒有那個程式；外掛自行略過相關工作，主程式把缺少的程式名稱回報在 `missing_tools`（`repograph check` 的 JSON 與 `/api/hygiene/checks` 都有）。覆寫路徑失效仍然報錯。`PluginDetail.programs` 逐一列出外掛宣告的程式：`path` 是目前會用的執行檔（覆寫路徑或 PATH 找到的；覆寫失效時仍顯示該路徑），`custom` 表示有覆寫，`problem` 是找不到或覆寫失效時的說明與修復方式。`PUT /api/plugins/{id}/programs/{name}`（`PluginProgramInput`，專案外可執行檔的絕對路徑）設定覆寫、`DELETE` 同一路徑清除，兩者都回新詳情；覆寫存在本機、所有專案共用，移除外掛時一併刪除。桌面版的選資料夾與選程式都用系統對話框，只開放給目前可寫入的專案頁。
 
 **健檢外掛（`check@1`，P1）。** `GET /api/hygiene/checks` 回傳 `PluginChecks`：本專案每個已啟用的 `check` 外掛各一筆 `PluginCheck`（`state`、`findings`、`error`、`missing_tools`）。結果跟著掃描版本：每次掃描後第一次讀取時才在背景執行，範圍是所有非雜訊、非 `.repograph` 的檔案（每批 128 個 `scope_paths`）；停用或換版的外掛立即撤下結果。`/api/meta` 的 `checks` 列出已啟用的健檢外掛（`plugins`，`id:revision`）、是否仍在執行（`running`）與完成次數（`finished`），網頁只在 `plugins` 不為空時讀取這個端點，並在 `finished` 或 `plugins` 改變時重新整理。
 
@@ -224,7 +224,7 @@ Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝
 
 **改檔與匯入（`file_action@1`、`importer@1`，P1）。** `/api/meta` 的 `file_actions` 列出本專案已啟用外掛的每個動作（`plugin`、`revision`、`id`、`label`、`extensions`、`multi_select`），`importers` 列出已啟用的匯入外掛（`plugin`、`revision`、`label`）；唯讀模式網頁不顯示這些按鈕。兩者都先乾跑：`POST /api/actions/plan`（`FileActionInput`）送 `plan_action`；`POST /api/imports/plan`（`ImportInput`，`source` 是外部資料夾的絕對路徑，唯讀掛在沙箱 `/source`，`dest` 是專案內的資料夾）送 `stage_import`，同名同內容的檔案略過、同名不同內容以 `replace` 取代並附前像。兩者都回 `ChangePlan`：外掛的 `summary`、略過數 `skipped`、逐檔 `PlannedFile`（`op`、前後大小、`derived_from`）；文字檔取代時 `diff` 是三行上下文的統一差異（單檔 512 KiB 內，超過 400 行截斷並標 `truncated`）。有變更時 `plan_id` 指向保留的暫存區（記憶體內最多 8 份、15 分鐘），沒有變更時為 `null`、什麼都不保留。`POST /api/plans/{id}/apply` 只提交這份暫存區，回 `AppliedChange`（`batch_id`、`label`、`files`），日誌記下 `label` 與 `created`，完成後重新掃描；預覽過期或不存在回 `404`，目標檔案在預覽後被改過回 `409`。`DELETE /api/plans/{id}` 丟棄暫存區。`GET /api/tx?path=` 回最近一次改過這個檔案、尚未復原、且檔案仍是當時內容的 `ChangeBatch`，否則 `null`；`POST /api/tx/{id}/undo` 整批復原並重新掃描，條件同命令列。外掛回報的 `tool_missing`、`invalid_source` 回 `422`，`quota_exceeded` 回 `413`。
 
-命令列 `repograph extract|check <外掛> [路徑…]`、`repograph action <外掛> <路徑…> [--dry-run]`、`repograph tx undo <批次>` 都接受 `--repo`、`--config`、`--catalog`、`--read-only`、`--json`；結束碼：0 成功、2 參數或格式錯誤、3 唯讀或未授權、4 前像或復原衝突、5 外掛崩潰／逾時／回應異常、6 `check` 有達到 `--severity`（預設 `error`）的診斷。
+命令列 `repograph extract|check <外掛> [路徑…]`、`repograph action <外掛> <路徑…> [--dry-run]`、`repograph preview <外掛> <路徑> [--page N] [--out 圖檔]`、`repograph import <外掛> <來源資料夾> <專案內目的資料夾> [--dry-run]`、`repograph tx undo <批次>` 都接受 `--repo`、`--config`、`--catalog`、`--read-only`、`--json`；`preview` 回 `PreviewPage` 加上 `image`（有 `--out` 且為圖片模式時寫入的路徑，否則 `null`），`import` 與 `action` 同樣回摘要、`operations` 與 `batch_id`（乾跑或沒有變更時為 `null`）。結束碼：0 成功、2 參數或格式錯誤、3 唯讀或未授權、4 前像或復原衝突、5 外掛崩潰／逾時／回應異常、6 `check` 有達到 `--severity`（預設 `error`）的診斷。
 
 ### 重新歸位
 

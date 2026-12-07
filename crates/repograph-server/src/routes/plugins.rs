@@ -61,3 +61,18 @@ pub async fn rollback(State(app): State<App>, Path(id): Path<String>, b: Bytes) 
         Ok(ok(&read(app,i,&id)?))
     }).await
 }
+pub async fn set_program(State(app): State<App>, Path((id, name)): Path<(String, String)>, b: Bytes) -> Response {
+    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Input { path: PathBuf }
+    run(app, move |app,i| {
+        app.0.plugins.registry.set_exec_override(&id, &name, &body::<Input>(&b)?.path)?;
+        app.0.plugins.changed(&id);
+        Ok(ok(&read(app,i,&id)?))
+    }).await
+}
+pub async fn clear_program(State(app): State<App>, Path((id, name)): Path<(String, String)>) -> Response {
+    run(app, move |app,i| {
+        app.0.plugins.registry.clear_exec_override(&id, &name)?;
+        app.0.plugins.changed(&id);
+        Ok(ok(&read(app,i,&id)?))
+    }).await
+}

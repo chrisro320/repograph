@@ -50,6 +50,15 @@ pub struct PluginInfo {
     pub previous_version: Option<String>,
     pub recommended: bool,
     pub enabled: bool,
+    pub programs: Vec<ProgramStatus>,
+}
+#[derive(Clone, Serialize)]
+pub struct ProgramStatus {
+    pub name: String,
+    pub purpose: String,
+    pub path: Option<PathBuf>,
+    pub custom: bool,
+    pub problem: Option<String>,
 }
 #[derive(Clone)]
 pub struct Program {
@@ -116,6 +125,18 @@ impl Installed {
         } else {
             Err(invalid(format!("這個外掛沒有宣告執行 {target:?} 的權限。")))
         }
+    }
+
+    fn programs(&self, id: &str, state: &Inventory, root: &Path, search_path: Option<&OsStr>) -> Vec<ProgramStatus> {
+        self.current.manifest.permissions.iter().filter(|p| p.kind == PermissionKind::Exec).map(|p| {
+            let custom = state.override_for(id, &p.target);
+            let (path, problem) = match exec::locate(root, &p.target, custom, search_path) {
+                Ok(Some(found)) => (Some(found), None),
+                Ok(None) => (None, Some(format!("找不到 {}，相關功能會略過；請安裝後加入 PATH，或指定程式位置。", p.target))),
+                Err(e) => (custom.map(Path::to_path_buf), Some(e.to_string())),
+            };
+            ProgramStatus { name: p.target.clone(), purpose: p.purpose.clone(), path, custom: custom.is_some(), problem }
+        }).collect()
     }
 }
 
@@ -245,16 +266,18 @@ impl Registry {
         let s = self.packages()?;
         let local = self.local();
         let mut list = Vec::with_capacity(s.installed.len() + local.as_ref().map_or(0, |l| l.tools.len()));
+        let search_path = env::var_os("PATH");
         for (id, p) in &s.installed {
             let m = &p.current.manifest;
             list.push(PluginInfo { id: id.clone(), name: m.name.clone(), description: m.description.clone(), author: Some(m.author.clone()), author_verified: false,
-                version: Some(m.version.clone()), source_url: m.source_url.clone(), source: Source::Package, extensions: m.extensions.clone(), permissions: m.permissions.clone(), revision: p.current.key.to_string(), previous_version: p.previous.as_ref().map(|v| v.manifest.version.clone()), enabled: p.enabled_in.contains(&self.root), recommended: recommendations.contains(id) });
+                version: Some(m.version.clone()), source_url: m.source_url.clone(), source: Source::Package, extensions: m.extensions.clone(), permissions: m.permissions.clone(), revision: p.current.key.to_string(), previous_version: p.previous.as_ref().map(|v| v.manifest.version.clone()), enabled: p.enabled_in.contains(&self.root), recommended: recommendations.contains(id),
+                programs: p.programs(id, &s, &self.root, search_path.as_deref()) });
         }
         let warning = match local {
             Ok(l) => {
                 for (id, p) in &l.tools {
                     if s.installed.contains_key(id) { continue; }
-                    list.push(PluginInfo { id: id.clone(), name: format!("本機判讀工具（{id}）"), description: "提供本機登記的判讀模型與設定。".into(), author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions: vec![Extension { point: Point::Judge, version: 1 }], permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)) });
+                    list.push(PluginInfo { id: id.clone(), name: format!("本機判讀工具（{id}）"), description: "提供本機登記的判讀模型與設定。".into(), author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions: vec![Extension { point: Point::Judge, version: 1 }], permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![] });
                 }
                 l.warning.map(str::to_owned)
             }

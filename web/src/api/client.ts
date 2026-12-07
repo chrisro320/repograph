@@ -1,7 +1,7 @@
 import type {
   AppliedChange, ChangeBatch, ChangePlan, FileActionInput, ImportInput,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
-  PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginRevision,
+  PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
@@ -116,6 +116,8 @@ export interface Client extends ReadTransport {
   removePlugin(id: string): Promise<{ id: string }>;
   enablePlugin(id: string, input: PluginEnableInput): Promise<PluginDetail>;
   rollbackPlugin(id: string, input: PluginRevision): Promise<PluginDetail>;
+  setPluginProgram(id: string, name: string, input: PluginProgramInput): Promise<PluginDetail>;
+  clearPluginProgram(id: string, name: string): Promise<PluginDetail>;
   startRehome(input: RehomeInput): Promise<JudgeJob>;
   judge(signal?: AbortSignal): Promise<JudgeJob>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
