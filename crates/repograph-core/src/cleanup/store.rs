@@ -67,7 +67,7 @@ pub(super) fn read_batch(dir: &Dir, id: &str) -> Result<TrashBatch> {
         for p in &item.sidecars {
             disk::original(p)?;
             ensure!(
-                p.contains(item.path.as_str()) && paths.insert(p.as_str()),
+                p.contains(super::sidecars::stem(&item.path)) && paths.insert(p.as_str()),
                 "invalid trash sidecar"
             );
         }
@@ -107,8 +107,8 @@ pub(super) fn save(dir: &Dir, batch: &TrashBatch) -> Result<()> {
     dir.0.sync_all()?;
     Ok(())
 }
-fn gitignore(trash: &Dir) -> Result<()> {
-    let e = trash.end(".gitignore", false)?;
+pub(super) fn gitignore(dir: &Dir) -> Result<()> {
+    let e = dir.end(".gitignore", false)?;
     match e.open() {
         Ok(f) => {
             let mut content = Vec::with_capacity(3);
@@ -120,7 +120,7 @@ fn gitignore(trash: &Dir) -> Result<()> {
         Err(e) if disk::missing(&e) => (),
         Err(e) => return Err(e),
     }
-    trash.atomic(".gitignore", b"*\n")
+    dir.atomic(".gitignore", b"*\n")
 }
 #[derive(Serialize)]
 struct LogEntry<'a> {
@@ -186,6 +186,7 @@ pub(super) fn write<T>(
         "catalog conflicts with cleanup storage"
     );
     store.with_locked_catalog(|c, parent| {
+        let (_lock, _) = super::tx::lock(&Dir::at(root)?)?;
         let trash = trash_dir(root, true)?;
         let a = trash.0.metadata()?;
         let b = parent.metadata()?;

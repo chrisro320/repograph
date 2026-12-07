@@ -442,3 +442,47 @@ fn multiple_hardlinked_basket_paths_survive_apply_and_restore() {
         assert_eq!(fs::metadata(f.root().join(p)).unwrap().ino(), inode);
     }
 }
+
+#[test]
+fn restores_and_purges_a_pre_transaction_engine_trash_manifest() {
+    use sha2::{Digest, Sha256};
+    let f = Fixture::new();
+    let id = "tr-20261201-184500-ab12";
+    let batch = format!(".repograph/trash/{id}");
+    let manifest = serde_json::json!({
+        "id": id, "created_at": "2026-12-01T18:45:00Z", "reason": "舊批次",
+        "items": [{"path": "lab/a.png", "size": 6, "sha256": hex::encode(Sha256::digest(b"img")),
+                   "sidecars": ["lab/a.png.uid"], "git": null}],
+        "restored": [], "bytes": 6
+    });
+    f.asset(&format!("{batch}/manifest.json"), &manifest.to_string());
+    f.asset(&format!("{batch}/files/lab/a.png"), "img");
+    f.asset(&format!("{batch}/files/lab/a.png.uid"), "uid");
+    assert_eq!(cleanup::list(f.root()).unwrap().bytes, 6);
+    assert_eq!(f.restore(id, Some(vec!["lab/a.png".into()])).unwrap().restored, ["lab/a.png"]);
+    assert_eq!(fs::read(f.root().join("lab/a.png")).unwrap(), b"img");
+    assert_eq!(fs::read(f.root().join("lab/a.png.uid")).unwrap(), b"uid");
+    assert_eq!(f.purge(id, id).unwrap(), id);
+}
+
+#[test]
+fn stem_sidecars_survive_a_change_of_cleanup_settings() {
+    let f = Fixture::new();
+    let main = "lab/picture.v1.png";
+    let side = "lab/picture.v1.meta";
+    f.asset(main, "image");
+    f.asset(side, "sidecar");
+    f.basket(&[main]);
+    let mut settings = f.cfg();
+    settings.config.cleanup.sidecars = vec!["{stem}.meta".into()];
+    let repo = Repo::scan(f.root().into(), settings).unwrap();
+    let refs = RefIndex::scan(&repo).unwrap();
+    let store = f.store();
+    let plan = cleanup::plan(&repo, &refs, &store.read().unwrap().1).unwrap();
+    assert_eq!(plan.items[0].sidecars, [side]);
+    let batch = cleanup::apply(f.root(), repo.settings, &store, confirm(plan)).unwrap().batch.unwrap();
+    assert!(!f.root().join(side).exists());
+    assert_eq!(cleanup::list(f.root()).unwrap().bytes, 12);
+    assert_eq!(f.restore(&batch.id, None).unwrap().restored, [main]);
+    assert_eq!(fs::read(f.root().join(side)).unwrap(), b"sidecar");
+}
