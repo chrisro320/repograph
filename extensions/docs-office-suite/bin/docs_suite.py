@@ -570,8 +570,8 @@ def render_preview(root, params):
         page = params.get("page", 1)
         if type(page) is not int or page < 1 or count is not None and page > count:
             raise RequestError("invalid_page", "請選擇有效頁碼。")
-        width, height = (params.get(key, 1024) for key in ("width", "height"))
-        if any(type(side) is not int or not 64 <= side <= 4096 for side in (width, height)):
+        width, height = params.get("width", 1024), params.get("height")
+        if any(type(side) is not int or not 64 <= side <= 4096 for side in (width, height) if side is not None):
             raise RequestError("invalid_size", "預覽寬高必須介於 64 到 4096 像素。")
         if not (TOOL_DIR / "pdftoppm").is_file():
             result.update(mode="table_grid", columns=["屬性", "值"], rows=[["未產生圖片", "找不到 pdftoppm，請安裝 Poppler。"]])
@@ -581,7 +581,7 @@ def render_preview(root, params):
                 frame = Path(data.name)
             try:
                 pdf_tool("pdftoppm", path, "-f", str(page), "-l", str(page), "-singlefile", "-png",
-                         "-scale-to-x", str(width), "-scale-to-y", str(height), suffix=(frame.with_suffix(""),))
+                         "-scale-to-x", str(width), "-scale-to-y", str(height or -1), suffix=(frame.with_suffix(""),))
                 with frame.open("rb") as data:
                     header = data.read(24)
                 if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n":
