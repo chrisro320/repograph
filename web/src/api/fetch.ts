@@ -38,6 +38,7 @@ export const api: Client = {
   tree: (path, include_noise = false, signal) => read('tree', { path, include_noise }, signal),
   text: (path, signal) => read('text', { path }, signal),
   refs: (path, signal) => read('refs', { path }, signal),
+  panels: (path, mount, signal) => read('panels', { path, mount }, signal),
   assets: (query, signal) => read('assets', query, signal),
   asset: (path, signal) => read('asset', { path }, signal),
   sets: (query, signal) => read('sets', query, signal),

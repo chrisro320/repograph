@@ -11,6 +11,7 @@ import { href, parseHash } from '../../routes';
 import { changedContentLabel, fullDate, statuses } from '../../shared/format';
 import { prepareImage } from '../../shared/imagePreparation';
 import { RefSection } from '../../shared/RefSection';
+import { PluginPanels } from '../../shared/PluginPanels';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { AssetTags } from '../../shared/SetIdentity';
@@ -402,6 +403,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         </div>}
       </div>
     </>}
+    {asset && !docked && <PluginPanels path={path} mount="review_drawer" />}
     {questionDialog}
   </div>;
 }

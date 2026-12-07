@@ -466,6 +466,7 @@ impl App {
             "plugins":crate::checks::enabled(&self.0.plugins.registry, repograph_core::plugins::Point::Check).map(|list| list.into_iter().map(|p| format!("{}:{}", p.id, p.revision)).collect()).unwrap_or_else(|_| Vec::new())});
         let extract_plugins = idx.and_then(|i| i.extracts.poll(&self.0.plugins, &i.repo, &self.0.cache_dir).ok()).unwrap_or_default();
         let extracts = json!({"running":idx.is_some_and(|i| i.extracts.running()),"finished":crate::extracts::finished(),"plugins":extract_plugins});
+        let panels = crate::panels::available(self).unwrap_or_else(|_| Vec::new());
         let store = idx.and_then(|i| self.external_writer(i).ok());
         let writable = self.catalog_writable() && (idx.is_none() || store.is_some());
         let mut clock = self.0.catalog_clock.lock().expect("catalog clock");
@@ -481,7 +482,7 @@ impl App {
           "catalog_version":version,"catalog_revision":revision,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),
-          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"checks":checks,"extracts":extracts,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
+          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"checks":checks,"extracts":extracts,"panels":panels,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )
     }
 }

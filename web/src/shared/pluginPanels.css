@@ -1,0 +1,21 @@
+.plugin-panels { display: grid; gap: var(--space-4); min-inline-size: 0; }
+.plugin-panel { display: grid; gap: var(--space-2); min-inline-size: 0; border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
+.plugin-panel :is(h3, h4, dl, dd, ol, ul) { margin: 0; }
+.plugin-panel h3 { display: flex; align-items: center; gap: var(--space-2); font: 550 var(--body)/1.5 var(--font-ui); }
+.plugin-panel h3 svg { flex: none; color: var(--muted); }
+.plugin-panel h4 { margin-block-start: var(--space-2); color: var(--muted); font: 500 var(--sm)/1.5 var(--font-ui); }
+.plugin-kv, .plugin-metrics { display: grid; gap: var(--space-1); font-size: var(--sm); }
+.plugin-kv > div, .plugin-metrics > div { display: grid; grid-template-columns: minmax(5.1rem, .6fr) minmax(0, 1fr); align-items: baseline; gap: var(--space-3); }
+.plugin-kv dt, .plugin-metrics dt { color: var(--muted); }
+.plugin-kv dd, .plugin-metrics dd { overflow-wrap: anywhere; }
+.plugin-outline { display: grid; gap: 2px; padding-inline-start: var(--space-5); font-size: var(--sm); overflow-wrap: anywhere; }
+.plugin-badges { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0; list-style: none; }
+.plugin-badges li { border: 1px solid var(--line); border-radius: var(--radius-xs); padding-inline: var(--space-2); font-size: var(--xs); }
+.plugin-links { display: grid; gap: var(--space-1); padding: 0; list-style: none; font: var(--sm)/1.5 var(--font-code); overflow-wrap: anywhere; }
+.plugin-meter { display: block; block-size: 3px; margin-block-start: var(--space-1); overflow: hidden; border-radius: var(--radius-xs); background: var(--wash); }
+.plugin-meter > span { display: block; block-size: 100%; inline-size: var(--meter); background: var(--line-strong); }
+.plugin-table { overflow-x: auto; overscroll-behavior-inline: contain; }
+.plugin-table table { border-collapse: collapse; font-size: var(--sm); line-height: 1.5; }
+.plugin-table :is(th, td) { max-inline-size: 18em; overflow: hidden; border-block-end: 1px solid var(--line); padding: var(--space-1) var(--space-2); text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.plugin-table th { color: var(--muted); font-weight: 500; }
+.plugin-panel-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); color: var(--muted); font-size: var(--sm); }

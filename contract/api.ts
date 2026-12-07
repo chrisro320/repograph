@@ -80,6 +80,7 @@ export interface Meta {
   hygiene: Progress;
   checks: { running: boolean; finished: number; plugins: string[] };
   extracts: { running: boolean; finished: number; plugins: string[] };
+  panels: PanelPlugin[];
   git_available: boolean;
 }
 
@@ -1050,6 +1051,33 @@ export interface PluginCheck {
 }
 export interface PluginChecks {
   checks: PluginCheck[];
+}
+
+export type PanelMount = 'file_detail' | 'review_drawer' | 'unit_detail' | 'overview';
+export interface PanelPlugin {
+  id: string;
+  revision: string;
+  title: string;
+  icon: string;
+  mounts: PanelMount[];
+  extensions: string[];
+}
+export type PanelValue = string | number | boolean | null;
+export type PanelBlock =
+  | { kind: 'kv'; label?: string; entries: [string, PanelValue][] }
+  | { kind: 'tree' | 'badge_list' | 'file_links'; label?: string; entries: string[] }
+  | { kind: 'metric_bar'; label?: string; entries: [string, number, number][] }
+  | { kind: 'table'; label?: string; columns: string[]; rows: PanelValue[][] };
+export interface PanelCard {
+  id: string;
+  title: string;
+  icon: string;
+  state: 'ready' | 'error';
+  blocks: PanelBlock[];
+  error: string | null;
+}
+export interface PanelList {
+  panels: PanelCard[];
 }
 
 /** Reference sources by lowercase extension ("" = none), non-noise files only, sorted by files desc. */

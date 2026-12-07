@@ -216,6 +216,8 @@ Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝
 
 **內文擷取與內文搜尋（`extractor@1`，P1）。** 本專案每個已啟用的 `extractor` 外掛，在每次掃描後由第一次讀取 `/api/meta` 或 `/api/docs/content` 在背景啟動：範圍是副檔名在外掛 `extensions`、大小不超過 `max_file_mb` 的非雜訊、非 `.repograph` 檔案；每個檔案以內容指紋查派生快取 `<cache_dir>/derived/<外掛>/<revision>/<sha256>.json`（外掛回傳的整筆項目，沒有回傳的檔案記為 `null`），沒有快取的才送 `extract_batch`（每批 16 個、每批一個行程），每批完成就寫入快取並加入搜尋。某批失敗只略過那一批；斷路器開啟就停到下次掃描。停用或換版的外掛立即撤下它的內文。`/api/meta` 的 `extracts`（`plugins`、`running`、`finished`）同健檢，`finished` 每完成一批加一，網頁據此重新查詢。`GET /api/docs/content?q=` 回傳 `DocContent`：Markdown 文件的完整原文，加上外掛擷取的 `text_excerpt`（同一路徑以 Markdown 為準），以空白分詞、每個詞都要出現在標題、路徑或內文（ASCII 不分大小寫），依「全部詞在標題 → 其餘在路徑 → 整句出現在內文 → 詞分散在內文」排序，最多 20 筆；`snippet` 是第一個詞前後的原文（空白壓成一格，截斷處加 `…`），`source` 是擷取外掛名稱，Markdown 為 `null`。
 
+**摘要卡（`panel@1`，P1）。** `/api/meta` 的 `panels` 列出本專案已啟用的摘要卡外掛（`id`、`revision`、`title`、`icon`、可掛載位置 `mounts`、副檔名 `extensions`，空清單代表所有檔案），網頁只在目前檔案的副檔名與位置相符時才呼叫 `GET /api/panels?path=&mount=`；沒有相符外掛時回 `{"panels":[]}`，不啟動任何外掛。每個相符外掛各回一張 `PanelCard`，同時執行、互不拖累：先以 `<cache_dir>/derived/<外掛>/<revision>/panel-<mount>-<sha256>.json` 查快取，沒有才送 `inspect_target`（`path`、`mount`）。外掛只能回 `title` 與至少一個 `blocks`，每個區塊的 `kind` 決定格式：`kv` 為 `[標籤, 純量]`、`tree` 與 `badge_list` 為文字、`file_links` 為專案相對路徑、`metric_bar` 為 `[標籤, 值, 上限]`（`0 ≤ 值 ≤ 上限`、上限大於 0）、`table` 為 `columns` 文字加上與欄數等寬的純量 `rows`；不合格整張卡視為外掛回應異常。失敗的外掛只把自己那張卡變成 `state: "error"` 與錯誤說明，其他卡照常顯示；成功結果才寫入快取。外掛停用或換版時，網頁依 `panels` 的 `id:revision` 改變重新讀取。
+
 **交易引擎。** `file_action`／`importer` 的外掛只寫暫存區並回傳 `operations`（`replace`／`create`／`delete_to_trash`，`replace` 與 `delete_to_trash` 必須附 `expected_from_sha`）；主程式把暫存路徑轉成暫存區內的相對路徑，拒絕 `..`、跑出暫存區與符號連結，再交給 `TxEngine`：取得 `.repograph/tx.lock`、逐檔核對前像、先備份原檔與配對附屬檔、寫入 `.repograph/tx/<批次>/journal.json`（`pending`），再以原子改名逐檔替換，完成後改為 `applied`。伺服器啟動與每次取得交易鎖時，會把中斷的 `pending` 批次逆序還原。復原（`repograph tx undo <批次>`）只在每個目標仍是當時寫入的內容時才進行，否則整批拒絕、保留較新的版本。唯讀模式只允許乾跑。清理籃與回收區共用同一把交易鎖，格式與行為不變。
 
 命令列 `repograph extract|check <外掛> [路徑…]`、`repograph action <外掛> <路徑…> [--dry-run]`、`repograph tx undo <批次>` 都接受 `--repo`、`--config`、`--catalog`、`--read-only`、`--json`；結束碼：0 成功、2 參數或格式錯誤、3 唯讀或未授權、4 前像或復原衝突、5 外掛崩潰／逾時／回應異常、6 `check` 有達到 `--severity`（預設 `error`）的診斷。
@@ -362,6 +364,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | GET | `/api/file?path=` | raw bytes | `Content-Type` from content magic bytes for media (extension only as fallback), HTTP Range, `ETag` |
 | GET | `/api/thumb?path=&w=320` | image | see Thumbnails |
 | GET | `/api/text?path=` | `TextFile` | `415` for binary files |
+| GET | `/api/panels?path=&mount=` | `PanelList` | see 摘要卡; `mount` is `file_detail` / `review_drawer` / `unit_detail` / `overview`; `404` when the path is not an indexed file |
 | GET | `/api/refs?path=` | `RefsResponse` | file or dir |
 | GET | `/api/assets?…` | `AssetPage` | see filters |
 | GET | `/api/asset?path=` | `AssetDetail` | |

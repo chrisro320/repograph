@@ -11,6 +11,7 @@ import { ArrowLink, Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } 
 import { switchIn, useSwitchMotion } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
+import { PluginPanels } from '../../shared/PluginPanels';
 import { bytes, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -298,8 +299,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
     <div ref={tabContent} role="tabpanel" className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'}>
       {tab === 'preview'
         ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
-          ? <FilePreview key={path} node={node} line={line} heading={heading} resource={shown.text} retry={text.retry}
-            media={{ resource: shown.media, retry: asset.retry }} />
+          ? <><FilePreview key={path} node={node} line={line} heading={heading} resource={shown.text} retry={text.retry}
+            media={{ resource: shown.media, retry: asset.retry }} /><PluginPanels path={path} mount="file_detail" /></>
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
             <Button onClick={() => { chooseTab('inbound'); inboundTab.current?.focus(); }}>查看誰用到它</Button></Empty>
         : shown.refs.state === 'error' ? <Failure error={shown.refs.error} retry={refs.retry} />

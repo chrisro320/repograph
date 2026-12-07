@@ -1,11 +1,11 @@
 import { hashKey, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
 import type { QueryFunctionContext, QueryKey } from '@tanstack/query-core';
-import type { AssetDetail, AssetItem, AssetPage } from '@contract';
+import type { AssetDetail, AssetItem, AssetPage, Meta } from '@contract';
 import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
 
-type Scope = 'catalog' | 'hygiene' | 'trash' | 'checks' | 'extracts';
+type Scope = 'catalog' | 'hygiene' | 'trash' | 'checks' | 'extracts' | 'panels';
 const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   planned: { catalog: true }, hygiene: { hygiene: true },
   cleanupPlan: { catalog: true, hygiene: true }, trash: { trash: true },
@@ -13,7 +13,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
   sets: { catalog: true, hygiene: true }, set: { catalog: true, hygiene: true }, setSimilar: { catalog: true, hygiene: true }, setFolder: { catalog: true, hygiene: true },
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
-  docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true },
+  docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true }, panels: { panels: true },
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
@@ -42,7 +42,7 @@ export function createApiState(transport: Client) {
   }
 
   function invalidate(scope: Scope | 'scan', { observedPlan = false, hygiene = false } = {}) {
-    if (scope !== 'trash' && scope !== 'checks' && scope !== 'extracts') {
+    if (scope !== 'trash' && scope !== 'checks' && scope !== 'extracts' && scope !== 'panels') {
       assetGeneration++;
       detailEpoch.abort();
       detailEpoch = new AbortController();
@@ -79,6 +79,8 @@ export function createApiState(transport: Client) {
     const hygiene = !!previous && previous.hygiene.state !== meta.hygiene.state;
     const checks = !!previous && (previous.checks.finished !== meta.checks.finished || previous.checks.plugins.join() !== meta.checks.plugins.join());
     const extracts = !!previous && (previous.extracts.finished !== meta.extracts.finished || previous.extracts.plugins.join() !== meta.extracts.plugins.join());
+    const panelKey = (value: Meta) => value.panels.map(panel => `${panel.id}:${panel.revision}`).join();
+    const panels = !!previous && panelKey(previous) !== panelKey(meta);
     if (catalog) {
       revision = meta.catalog_revision;
       if (meta.catalog_revision) observe(meta.catalog_revision);
@@ -89,6 +91,7 @@ export function createApiState(transport: Client) {
       else if (hygiene) invalidate('hygiene');
       if (checks) invalidate('checks');
       if (extracts) invalidate('extracts');
+      if (panels) invalidate('panels');
     }
   });
   const readers: Readers = {
@@ -96,6 +99,7 @@ export function createApiState(transport: Client) {
     tree: ([path, noise], signal) => transport.tree(path, noise, signal),
     text: ([path], signal) => transport.text(path, signal),
     refs: ([path], signal) => transport.refs(path, signal),
+    panels: ([path, mount], signal) => transport.panels(path, mount, signal),
     assets: ([query], signal) => transport.assets(query, signal),
     asset: ([path], signal) => transport.asset(path, signal),
     sets: ([query], signal) => transport.sets(query, signal),
@@ -142,7 +146,7 @@ export function createApiState(transport: Client) {
       name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
       name === 'plugins' || name === 'plugin' || name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
-      staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity };
+      staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity, retryOnMount: name !== 'text' };
   }
 
   async function planned(caller?: AbortSignal) {

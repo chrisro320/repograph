@@ -159,6 +159,7 @@ export const api: Client = {
   },
   text: async (path, signal) => { await waitForScan(signal); return textFile(path); },
   refs: async (path, signal) => { await waitForScan(signal); return pathRefs(path); },
+  panels: async (_path, _mount, signal) => { await waitForScan(signal); return { panels: [] }; },
   assets: async (query = {}, signal) => {
     await waitForScan(signal);
     const needle = query.q?.trim().toLowerCase();

@@ -4,6 +4,7 @@ mod error;
 mod extracts;
 mod judge;
 mod plugins;
+mod panels;
 mod routes;
 mod security;
 pub use plugins::network::run_bridge;
@@ -40,6 +41,7 @@ pub fn router(
         .route("/api/file", get(routes::files::file))
         .route("/api/thumb", get(routes::thumbs::get))
         .route("/api/text", get(routes::files::text))
+        .route("/api/panels", get(routes::files::panels))
         .route("/api/refs", get(routes::refs::get))
         .route("/api/assets", get(routes::assets::list))
         .route("/api/asset", get(routes::assets::detail))

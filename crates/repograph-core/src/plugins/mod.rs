@@ -263,6 +263,11 @@ impl Registry {
         list.sort_unstable_by(|a,b| a.id.cmp(&b.id));
         Ok((list, warning))
     }
+    pub fn panels(&self) -> Result<Vec<(String, String, PanelSection)>> {
+        let s = self.packages()?;
+        Ok(s.installed.iter().filter(|(_, p)| p.enabled_in.contains(&self.root) && p.current.manifest.has_point(Point::Panel))
+            .filter_map(|(id, p)| Some((id.clone(), p.current.key.to_string(), p.current.manifest.panel.clone()?))).collect())
+    }
     pub fn judges(&self) -> Result<Vec<String>> {
         let s = self.packages()?;
         let mut ids: Vec<_> = s.installed.iter().filter(|(_,p)| p.enabled_in.contains(&self.root) && p.current.manifest.has_point(Point::Judge)).map(|(id,_)| id.clone()).collect();

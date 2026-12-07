@@ -1,11 +1,11 @@
 use super::{query::Params, run};
-use crate::{error::ok, security::csp::protect, state::App};
+use crate::{error::{bad, classify, ok}, security::csp::protect, state::App};
 use anyhow::Result;
 use axum::{
     body::Body,
     extract::{Query, State},
     http::{HeaderMap, StatusCode, header},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use repograph_core::{scan::Repo, text};
 use std::{
@@ -15,6 +15,17 @@ use std::{
 };
 use tokio::io::AsyncReadExt;
 use tokio_util::io::ReaderStream;
+pub(crate) async fn panels(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    let result = async {
+        let path = q.required("path")?.to_owned();
+        let mount = serde_json::from_value(serde_json::json!(q.required("mount")?)).map_err(|_| bad("unknown mount"))?;
+        crate::panels::inspect(app, path, mount).await
+    }.await;
+    match result {
+        Ok(cards) => ok(&serde_json::json!({"panels": cards})),
+        Err(e) => classify(e).into_response(),
+    }
+}
 fn range(v: &str, size: u64) -> Option<(u64, u64)> {
     let (l, r) = v.strip_prefix("bytes=")?.split_once('-')?;
     if size == 0 {
