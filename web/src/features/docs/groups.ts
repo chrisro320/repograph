@@ -1,5 +1,6 @@
-import { useLayoutEffect } from 'react';
-import type { DocMaturityCounts, DocPageQuery, DocScope, DocShelves, DocSummary, UnitType } from '@contract';
+import { useLayoutEffect, useMemo } from 'react';
+import type { DocContentMatch, DocMaturityCounts, DocPageQuery, DocScope, DocShelves, DocSummary, UnitType } from '@contract';
+import { useHeld, useRead } from '../../api/hooks';
 import { maturityKeys } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 
@@ -24,6 +25,37 @@ export function findShelfDocs(docs: DocSummary[], term: string, settledOnly = fa
     const searchable = `${doc.title} ${doc.path} ${doc.excerpt}`.toLocaleLowerCase();
     return words.every(word => searchable.includes(word));
   }).sort((a, b) => Number(b.maturity === 'settled') - Number(a.maturity === 'settled') || Number(!!a.replaced_by) - Number(!!b.replaced_by));
+}
+
+export type FoundDoc = DocSummary & { snippet?: string };
+const noMatches: DocContentMatch[] = [];
+
+export const searchesContent = (term: string) => Array.from(term.trim()).length >= 2;
+
+export function withContentMatches(found: DocSummary[], docs: DocSummary[], matches: readonly DocContentMatch[], settledOnly: boolean): FoundDoc[] {
+  const seen = new Set(found.map(doc => doc.path));
+  const byPath = new Map(docs.map(doc => [doc.path, doc]));
+  return [...found, ...matches.flatMap(match => {
+    const doc = byPath.get(match.path);
+    return doc && !seen.has(doc.path) && (!settledOnly || doc.maturity === 'settled') ? [{ ...doc, snippet: match.snippet }] : [];
+  })];
+}
+
+export function useDocSearch(load: boolean, term: string, settledOnly: boolean) {
+  const wanted = searchesContent(term);
+  const index = useRead('docs', load ? [] : null);
+  const content = useRead('docContent', load && wanted ? [term] : null);
+  const docs = index.resource.state === 'ready' ? index.resource.data.docs : null;
+  const matches = !wanted ? noMatches : content.resource.state === 'ready' ? content.resource.data.matches : null;
+  const results = useMemo(() => term && docs && matches ? withContentMatches(findShelfDocs(docs, term, settledOnly), docs, matches, settledOnly) : null,
+    [term, docs, matches, settledOnly]);
+  const error = index.resource.state === 'error' ? index.resource.error : wanted && content.resource.state === 'error' ? content.resource.error : undefined;
+  const held = useHeld<FoundDoc[]>(results ? { state: 'ready', data: results } : { state: 'loading' });
+  return {
+    results: term && error === undefined && held.state === 'ready' ? held.data : null,
+    error,
+    retry: () => { index.retry(); content.retry(); },
+  };
 }
 
 export const docPageSize = 50;

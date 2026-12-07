@@ -29,16 +29,16 @@ pub(crate) struct PluginCheck {
 #[derive(Default)]
 pub(crate) struct Checks { cancel: CancellationToken, runs: Mutex<BTreeMap<String, PluginCheck>> }
 
-pub(crate) fn enabled(registry: &Registry) -> Result<Vec<PluginInfo>> {
+pub(crate) fn enabled(registry: &Registry, point: Point) -> Result<Vec<PluginInfo>> {
     let (list, _) = registry.list(&[])?;
-    Ok(list.into_iter().filter(|p| p.enabled && p.extensions.iter().any(|e| e.point == Point::Check)).collect())
+    Ok(list.into_iter().filter(|p| p.enabled && p.extensions.iter().any(|e| e.point == point)).collect())
 }
 
 impl Checks {
     pub(crate) fn cancel(&self) { self.cancel.cancel(); }
     pub(crate) fn running(&self) -> bool { self.runs.lock().expect("plugin checks").values().any(|r| r.state == State::Running) }
     pub(crate) fn poll(self: &Arc<Self>, host: &Host, generation: &Generation) -> Result<Vec<PluginCheck>> {
-        let plugins = enabled(&host.registry)?;
+        let plugins = enabled(&host.registry, Point::Check)?;
         let mut runs = self.runs.lock().expect("plugin checks");
         runs.retain(|id, run| {
             let current = plugins.iter().any(|p| &p.id == id && p.revision == run.revision);

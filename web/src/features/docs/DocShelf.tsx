@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { DocSummary } from '@contract';
+import type { FoundDoc } from './groups';
 import { href } from '../../routes';
 import { StatusDot } from '../../design/ui';
 import { fullDate, shortDate } from '../../shared/format';
@@ -9,7 +9,7 @@ import { distinctTails } from '../../shared/nameTails';
 
 const tones = { discussing: 'warm', settled: 'good', archived: 'neutral', none: 'empty' } as const;
 
-export function DocShelf({ docs, maturity, shelf, view, list, page, all, q }: { docs: DocSummary[]; maturity: MaturityKey | null; shelf: string;
+export function DocShelf({ docs, maturity, shelf, view, list, page, all, q }: { docs: FoundDoc[]; maturity: MaturityKey | null; shelf: string;
   view?: string | null; list: boolean; page?: number; all?: number; q?: string }) {
   const parents = useMemo(() => {
     const groups = new Map<string, string[]>();
@@ -30,7 +30,8 @@ export function DocShelf({ docs, maturity, shelf, view, list, page, all, q }: { 
     const date = new Date(doc.mtime);
     return <li key={doc.path}><a className={list ? 'doc-list-row' : 'atlas-card atlas-card-body'} data-doc-path={doc.path} title={doc.path} href={href('docs', { path: doc.path, maturity, shelf, view, page, all, q })}>
       <StatusDot label={maturityLabels[state]} tone={tones[state]} />
-      <div className="doc-card-name"><h3>{doc.title}</h3>{doc.replaced_by && <small>已有新版：{doc.replaced_by.title}</small>}{parents.has(doc.path) && <small>{parents.get(doc.path)}</small>}</div>
+      <div className="doc-card-name"><h3>{doc.title}</h3>{doc.replaced_by && <small>已有新版：{doc.replaced_by.title}</small>}{parents.has(doc.path) && <small>{parents.get(doc.path)}</small>}
+        {doc.snippet && <small className="doc-snippet">{doc.snippet}</small>}</div>
       {!list && doc.excerpt && <p className="doc-excerpt">{doc.excerpt}</p>}
       <time dateTime={doc.mtime} title={fullDate.format(date)}>更新 {shortDate.format(date)}</time>
     </a></li>;

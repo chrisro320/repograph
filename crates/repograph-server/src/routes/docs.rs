@@ -21,6 +21,14 @@ pub(crate) async fn list(State(app): State<App>) -> Response {
 pub(crate) async fn shelves(State(app): State<App>) -> Response {
     run(app, |app, i| Ok(ok(&i.doc_shelves(&app.catalog(i)?.read()?.1)))).await
 }
+pub(crate) async fn content(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    run(app, move |app, i| {
+        i.extracts.poll(&app.0.plugins, &i.repo, &app.0.cache_dir)?;
+        let texts = i.extracts.texts();
+        Ok(ok(&serde_json::json!({"matches": i.docs.search(q.get("q").unwrap_or(""), &texts, 20)})))
+    })
+    .await
+}
 
 fn maturity(q: &Params) -> anyhow::Result<Option<Option<Maturity>>> {
     match q.get("maturity") {

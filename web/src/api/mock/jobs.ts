@@ -70,7 +70,7 @@ export function meta(signal?: AbortSignal): Meta {
     catalog_version: catalogVersion(), catalog_revision: revision(),
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
       bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, completed_at: completedAt, error: null },
-    watch, hygiene: progress(), checks: { running: false, finished: 0, plugins: [] }, git_available: true,
+    watch, hygiene: progress(), checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, git_available: true,
   };
 }
 function beginScan(completed: boolean) {

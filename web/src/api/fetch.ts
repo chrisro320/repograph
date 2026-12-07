@@ -74,6 +74,7 @@ export const api: Client = {
   docs: signal => read('docs', undefined, signal),
   docShelves: signal => read('docs/shelves', undefined, signal),
   docPage: (query, signal) => read('docs/page', query, signal),
+  docContent: (q, signal) => read('docs/content', { q }, signal),
   docSuggestionPaths: (id, maturity) => read('docs/suggestions', { id, maturity }),
   doc: (path, signal) => read('doc', { path }, signal),
   units: signal => read('units', undefined, signal),

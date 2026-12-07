@@ -5,7 +5,7 @@ import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
 
-type Scope = 'catalog' | 'hygiene' | 'trash' | 'checks';
+type Scope = 'catalog' | 'hygiene' | 'trash' | 'checks' | 'extracts';
 const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   planned: { catalog: true }, hygiene: { hygiene: true },
   cleanupPlan: { catalog: true, hygiene: true }, trash: { trash: true },
@@ -13,7 +13,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
   sets: { catalog: true, hygiene: true }, set: { catalog: true, hygiene: true }, setSimilar: { catalog: true, hygiene: true }, setFolder: { catalog: true, hygiene: true },
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
-  docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true },
+  docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true },
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
@@ -42,7 +42,7 @@ export function createApiState(transport: Client) {
   }
 
   function invalidate(scope: Scope | 'scan', { observedPlan = false, hygiene = false } = {}) {
-    if (scope !== 'trash' && scope !== 'checks') {
+    if (scope !== 'trash' && scope !== 'checks' && scope !== 'extracts') {
       assetGeneration++;
       detailEpoch.abort();
       detailEpoch = new AbortController();
@@ -78,6 +78,7 @@ export function createApiState(transport: Client) {
       && meta.catalog_revision !== revision;
     const hygiene = !!previous && previous.hygiene.state !== meta.hygiene.state;
     const checks = !!previous && (previous.checks.finished !== meta.checks.finished || previous.checks.plugins.join() !== meta.checks.plugins.join());
+    const extracts = !!previous && (previous.extracts.finished !== meta.extracts.finished || previous.extracts.plugins.join() !== meta.extracts.plugins.join());
     if (catalog) {
       revision = meta.catalog_revision;
       if (meta.catalog_revision) observe(meta.catalog_revision);
@@ -87,6 +88,7 @@ export function createApiState(transport: Client) {
       if (catalog) invalidate('catalog', { hygiene });
       else if (hygiene) invalidate('hygiene');
       if (checks) invalidate('checks');
+      if (extracts) invalidate('extracts');
     }
   });
   const readers: Readers = {
@@ -116,6 +118,7 @@ export function createApiState(transport: Client) {
     docs: (_, signal) => transport.docs(signal),
     docShelves: (_, signal) => transport.docShelves(signal),
     docPage: ([query], signal) => transport.docPage(query, signal),
+    docContent: ([q], signal) => transport.docContent(q, signal),
     doc: ([path], signal) => transport.doc(path, signal),
     units: (_, signal) => transport.units(signal),
     unit: ([type, id], signal) => transport.unit(type, id, signal),

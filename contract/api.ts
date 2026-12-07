@@ -79,6 +79,7 @@ export interface Meta {
   watch: WatchStatus;
   hygiene: Progress;
   checks: { running: boolean; finished: number; plugins: string[] };
+  extracts: { running: boolean; finished: number; plugins: string[] };
   git_available: boolean;
 }
 
@@ -696,6 +697,16 @@ export interface WriteResult<T> {
 /** GET /api/docs */
 export interface DocList {
   docs: DocSummary[];
+}
+
+export interface DocContentMatch {
+  path: string;
+  title: string;
+  snippet: string;
+  source: string | null;
+}
+export interface DocContent {
+  matches: DocContentMatch[];
 }
 
 export type DocMaturityCounts = Record<Maturity | "none", number>;

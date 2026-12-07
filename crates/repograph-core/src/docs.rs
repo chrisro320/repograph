@@ -39,6 +39,25 @@ pub struct Docs {
     recent: Vec<usize>,
 }
 
+pub struct ExtractedText {
+    pub source: Arc<str>,
+    pub text: String,
+}
+
+fn find_folded(hay: &str, needle: &str) -> Option<usize> {
+    let (h, n) = (hay.as_bytes(), needle.as_bytes());
+    let first = *n.first()?;
+    if n.len() > h.len() { return None; }
+    (0..=h.len() - n.len()).find(|&i| h[i].eq_ignore_ascii_case(&first) && h[i..i + n.len()].eq_ignore_ascii_case(n))
+}
+
+fn snippet(text: &str, at: usize) -> String {
+    let start = text.floor_char_boundary(at.saturating_sub(40));
+    let end = text.ceil_char_boundary((at + 80).min(text.len()));
+    let body = text[start..end].split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{}{body}{}", if start > 0 { "…" } else { "" }, if end < text.len() { "…" } else { "" })
+}
+
 fn excerpt(md: &str) -> String {
     let options = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
         | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS;
@@ -242,6 +261,27 @@ impl Docs {
     }
     pub(crate) fn get(&self, path: &str) -> Option<&Doc> {
         self.files.get(path).map(AsRef::as_ref)
+    }
+    pub fn search<'a>(&'a self, query: &str, extracted: &'a BTreeMap<Arc<str>, ExtractedText>, limit: usize) -> Vec<ContentMatch<'a>> {
+        let terms: Vec<&str> = query.split_whitespace().collect();
+        let Some(&lead) = terms.first() else { return Vec::new() };
+        let markdown = self.files.iter().filter_map(|(path, doc)| Some((path.as_ref(), doc.title.as_str(), self.source(path)?, None)));
+        let plugins = extracted.iter().filter(|(path, _)| self.source(path).is_none())
+            .map(|(path, e)| (path.as_ref(), self.title(path).unwrap_or_else(|| name(path)), e.text.as_str(), Some(e.source.as_ref())));
+        let phrase = terms.join(" ");
+        let mut hits: Vec<_> = markdown.chain(plugins).filter_map(|(path, title, text, source)| {
+            let mut rank = 0u8;
+            for term in &terms {
+                if find_folded(title, term).is_some() { continue; }
+                rank = rank.max(if find_folded(path, term).is_some() { 1 } else { find_folded(text, term).map(|_| 2)? });
+            }
+            if rank == 2 && terms.len() > 1 && find_folded(text, &phrase).is_none() { rank = 3; }
+            Some((rank, path, title, text, source))
+        }).collect();
+        hits.sort_by_key(|hit| hit.0);
+        hits.into_iter().take(limit)
+            .map(|(_, path, title, text, source)| ContentMatch { path, title, snippet: snippet(text, find_folded(text, lead).unwrap_or(0)), source })
+            .collect()
     }
 }
 pub const DOC_PAGE_SIZE: usize = 50;
@@ -580,5 +620,43 @@ mod shelf_tests {
         assert_eq!((second.docs[0].path, second.docs[1].path), ("note-48.md", "note-49.md"));
         let current = i.doc_shelves(&c).current;
         assert_eq!(current.iter().map(|d| d.path).collect::<Vec<_>>(), ["note-51.md"]);
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    use crate::config::Settings;
+    use std::fs;
+
+    #[test]
+    fn content_search_folds_case_keeps_cjk_boundaries_and_merges_plugin_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("guide.md"), format!("# Guide\n\n{} The Tower Defense 規則 here", "前言".repeat(30))).unwrap();
+        fs::write(root.join("kanban-spec.pdf"), b"%PDF-1.4").unwrap();
+        fs::write(root.join("data.csv"), "key,source").unwrap();
+        fs::write(root.join("notes.md"), "kanban board notes").unwrap();
+        fs::write(root.join("a.md"), "# Alpha\n\nnotes about the board").unwrap();
+        let i = Index::build(root.into(), Settings::load(root, None).unwrap()).unwrap();
+        let plugin: Arc<str> = "文件外掛".into();
+        let extracted: BTreeMap<Arc<str>, ExtractedText> = [
+            ("guide.md", "tower kanban"),
+            ("kanban-spec.pdf", "Hermes Kanban multi-agent 看板"),
+            ("data.csv", "key source 设置"),
+        ].into_iter().map(|(path, text)| (path.into(), ExtractedText { source: plugin.clone(), text: text.into() })).collect();
+        let found = |q: &str| i.docs.search(q, &extracted, 20).into_iter()
+            .map(|m| (m.path.to_owned(), m.title.to_owned(), m.snippet, m.source.map(str::to_owned))).collect::<Vec<_>>();
+        let tower = found("tOWER 規則");
+        assert_eq!(tower.len(), 1);
+        assert_eq!((tower[0].0.as_str(), tower[0].1.as_str(), tower[0].3.as_deref()), ("guide.md", "Guide", None));
+        assert!(tower[0].2.starts_with('…') && tower[0].2.contains("The Tower Defense 規則 here"));
+        assert_eq!(found("guide tower").len(), 1);
+        assert!(found("tower missing").is_empty());
+        assert!(found("  ").is_empty());
+        assert_eq!(found("KANBAN 看板"), [("kanban-spec.pdf".into(), "kanban-spec.pdf".into(), "Hermes Kanban multi-agent 看板".into(), Some("文件外掛".into()))]);
+        assert_eq!(found("kanban").iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["kanban-spec.pdf", "notes.md"]);
+        assert_eq!(found("board notes").iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["notes.md", "a.md"]);
+        assert_eq!(found("设置")[0].1, "data.csv");
     }
 }

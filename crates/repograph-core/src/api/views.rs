@@ -28,6 +28,13 @@ pub struct DocSummary<'a> {
     pub broken: usize,
 }
 #[derive(Serialize)]
+pub struct ContentMatch<'a> {
+    pub path: &'a str,
+    pub title: &'a str,
+    pub snippet: String,
+    pub source: Option<&'a str>,
+}
+#[derive(Serialize)]
 pub struct DocDetail<'a> {
     pub path: &'a str,
     pub title: &'a str,

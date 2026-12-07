@@ -214,6 +214,8 @@ Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝
 
 **健檢外掛（`check@1`，P1）。** `GET /api/hygiene/checks` 回傳 `PluginChecks`：本專案每個已啟用的 `check` 外掛各一筆 `PluginCheck`（`state`、`findings`、`error`、`missing_tools`）。結果跟著掃描版本：每次掃描後第一次讀取時才在背景執行，範圍是所有非雜訊、非 `.repograph` 的檔案（每批 128 個 `scope_paths`）；停用或換版的外掛立即撤下結果。`/api/meta` 的 `checks` 列出已啟用的健檢外掛（`plugins`，`id:revision`）、是否仍在執行（`running`）與完成次數（`finished`），網頁只在 `plugins` 不為空時讀取這個端點，並在 `finished` 或 `plugins` 改變時重新整理。
 
+**內文擷取與內文搜尋（`extractor@1`，P1）。** 本專案每個已啟用的 `extractor` 外掛，在每次掃描後由第一次讀取 `/api/meta` 或 `/api/docs/content` 在背景啟動：範圍是副檔名在外掛 `extensions`、大小不超過 `max_file_mb` 的非雜訊、非 `.repograph` 檔案；每個檔案以內容指紋查派生快取 `<cache_dir>/derived/<外掛>/<revision>/<sha256>.json`（外掛回傳的整筆項目，沒有回傳的檔案記為 `null`），沒有快取的才送 `extract_batch`（每批 16 個、每批一個行程），每批完成就寫入快取並加入搜尋。某批失敗只略過那一批；斷路器開啟就停到下次掃描。停用或換版的外掛立即撤下它的內文。`/api/meta` 的 `extracts`（`plugins`、`running`、`finished`）同健檢，`finished` 每完成一批加一，網頁據此重新查詢。`GET /api/docs/content?q=` 回傳 `DocContent`：Markdown 文件的完整原文，加上外掛擷取的 `text_excerpt`（同一路徑以 Markdown 為準），以空白分詞、每個詞都要出現在標題、路徑或內文（ASCII 不分大小寫），依「全部詞在標題 → 其餘在路徑 → 整句出現在內文 → 詞分散在內文」排序，最多 20 筆；`snippet` 是第一個詞前後的原文（空白壓成一格，截斷處加 `…`），`source` 是擷取外掛名稱，Markdown 為 `null`。
+
 **交易引擎。** `file_action`／`importer` 的外掛只寫暫存區並回傳 `operations`（`replace`／`create`／`delete_to_trash`，`replace` 與 `delete_to_trash` 必須附 `expected_from_sha`）；主程式把暫存路徑轉成暫存區內的相對路徑，拒絕 `..`、跑出暫存區與符號連結，再交給 `TxEngine`：取得 `.repograph/tx.lock`、逐檔核對前像、先備份原檔與配對附屬檔、寫入 `.repograph/tx/<批次>/journal.json`（`pending`），再以原子改名逐檔替換，完成後改為 `applied`。伺服器啟動與每次取得交易鎖時，會把中斷的 `pending` 批次逆序還原。復原（`repograph tx undo <批次>`）只在每個目標仍是當時寫入的內容時才進行，否則整批拒絕、保留較新的版本。唯讀模式只允許乾跑。清理籃與回收區共用同一把交易鎖，格式與行為不變。
 
 命令列 `repograph extract|check <外掛> [路徑…]`、`repograph action <外掛> <路徑…> [--dry-run]`、`repograph tx undo <批次>` 都接受 `--repo`、`--config`、`--catalog`、`--read-only`、`--json`；結束碼：0 成功、2 參數或格式錯誤、3 唯讀或未授權、4 前像或復原衝突、5 外掛崩潰／逾時／回應異常、6 `check` 有達到 `--severity`（預設 `error`）的診斷。
@@ -397,6 +399,7 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | POST | `/api/trash/purge` | `{ "purged": string }` | body `PurgeInput` |
 | GET | `/api/docs` | `DocList` | Full cross-feature document index; the document browser uses the shelves and page endpoints below. |
 | GET | `/api/docs/shelves` | `DocShelves` | Counts by maturity, configured shelf names, latest title per root, up to five recent titles, and up to three recently updated settled documents with no replacement in `current`. Unit documents occupy their unit shelf; proposals do not change membership. |
+| GET | `/api/docs/content?q=` | `DocContent` | see 內文擷取與內文搜尋 |
 | GET | `/api/docs/page?scope=&id=&maturity=&page=` | `DocPage` | 50 documents per page: current settled documents, other settled documents, then remaining documents. Newest first within each group (path breaks ties). Returns filtered total and catalog revision. Page starts at 1. Scope is `all` (default), `uncategorized`, or `category` / `removed` / `unit` / `suggested` with its exact id. Category shelves list directly assigned documents only. Optional maturity includes `none` for unset. |
 | GET | `/api/docs/suggestions?id=&maturity=` | `DocSuggestionPaths` | All paths in that exact unclassified proposal group and its revision, for a single revision-checked bulk decision; never includes documents with an effective category or a unit. |
 | GET | `/api/doc?path=` | `DocDetail` | |

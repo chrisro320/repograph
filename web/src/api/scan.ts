@@ -45,7 +45,7 @@ export class ScanStore {
     const { meta, error, rescanning } = this.snapshot;
     clearTimeout(this.timer);
     if (!this.readers || rescanning) return;
-    const active = error != null || !meta || meta.watch.state !== 'active' || busy(meta.scan.state) || busy(meta.hygiene.state) || meta.checks.running;
+    const active = error != null || !meta || meta.watch.state !== 'active' || busy(meta.scan.state) || busy(meta.hygiene.state) || meta.checks.running || meta.extracts.running;
     this.timer = setTimeout(this.refresh, active ? 1000 : 2000);
   }
 

@@ -1,6 +1,7 @@
 mod checks;
 mod embed;
 mod error;
+mod extracts;
 mod judge;
 mod plugins;
 mod routes;
@@ -111,6 +112,7 @@ pub fn router(
         .route("/api/docs/shelves", get(routes::docs::shelves))
         .route("/api/docs/page", get(routes::docs::page))
         .route("/api/docs/suggestions", get(routes::docs::suggestions))
+        .route("/api/docs/content", get(routes::docs::content))
         .route("/api/doc", get(routes::docs::detail))
         .route("/api/hygiene", get(routes::hygiene::get))
         .route("/api/hygiene/checks", get(routes::hygiene::checks))

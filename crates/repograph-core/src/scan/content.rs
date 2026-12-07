@@ -113,7 +113,7 @@ impl Repo {
             result => result,
         }
     }
-    pub(crate) fn hash(&self, f: &FileEntry) -> Option<ContentHash> {
+    pub fn hash(&self, f: &FileEntry) -> Option<ContentHash> {
         self.indexed_hash(f, &AtomicBool::new(false)).ok().flatten()
     }
     pub(crate) fn live_hash(&self, path: &str) -> Result<ContentHash> {

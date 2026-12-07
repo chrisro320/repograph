@@ -80,7 +80,7 @@ function summarize({ members, manifest: _manifest, ...identity }: Seed): UnitSum
   return { ...identity, docs, media, files, bytes, mtime };
 }
 
-export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit' | 'moveUnit'> = {
+export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docContent' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit' | 'moveUnit'> = {
   taxonomy: async signal => {
     await waitForScan(signal);
     const media = coverage('assets', Array.from(assets.values(), a => ({ path: a.path, category: assetRuleCategory(a.path, a.category) })), entries);
@@ -101,6 +101,21 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
     matches.sort((a, b) => Number(b.maturity === 'settled') - Number(a.maturity === 'settled')
       || (a.maturity === 'settled' ? Number(!!(a.replaced_by ?? a.pending_replaced_by)) - Number(!!(b.replaced_by ?? b.pending_replaced_by)) : 0));
     return { total: matches.length, docs: matches.slice(offset, offset + 50), revision: revision() };
+  },
+  docContent: async (q, signal) => {
+    await waitForScan(signal);
+    const terms = q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return { matches: [] };
+    const matches = [...docs].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0).filter(doc => nodes.has(doc.path)).flatMap(doc => {
+      const text = textFile(doc.path).content;
+      const fields = [doc.title, doc.path, text].map(field => field.toLocaleLowerCase());
+      if (!terms.every(term => fields.some(field => field.includes(term)))) return [];
+      const at = Math.max(0, fields[2].indexOf(terms[0]));
+      const start = Math.max(0, at - 40), end = Math.min(text.length, at + 80);
+      const snippet = `${start ? '…' : ''}${text.slice(start, end).split(/\s+/).filter(Boolean).join(' ')}${end < text.length ? '…' : ''}`;
+      return [{ path: doc.path, title: doc.title, snippet, source: null }];
+    });
+    return { matches: matches.slice(0, 20) };
   },
   docSuggestionPaths: async (id, maturity) => {
     await waitForScan();

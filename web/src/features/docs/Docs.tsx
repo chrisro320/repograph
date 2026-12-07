@@ -24,7 +24,7 @@ import { DocDirectory } from './DocDirectory';
 import { prepareDocs } from './docsPreparation';
 import { DocPagination, ShelfBrowse } from './ShelfBrowse';
 import { ShelfHome } from './ShelfHome';
-import { adjacentDocPages, directorySections, docPageQuery, docPageSize, findShelfDocs, isDocHome, readDocLocation, rememberReading, shelfCount, shelfSection } from './groups';
+import { adjacentDocPages, directorySections, docPageQuery, docPageSize, isDocHome, readDocLocation, rememberReading, shelfCount, shelfSection, useDocSearch } from './groups';
 import type { DocLocation } from './groups';
 import './docs.css';
 
@@ -99,9 +99,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const selected = sections ? shelfSection(sections, shelf) : undefined;
   const readerScope = shelf ? selected?.scope : { scope: 'all' as const };
   const readerPage = useRead('docPage', path && !q && readerScope ? [docPageQuery(readerScope, location)] : null);
-  const searchIndex = useRead('docs', path && q ? [] : null);
-  const searchableDocs = searchIndex.resource.state === 'ready' ? searchIndex.resource.data.docs : null;
-  const searchResults = useMemo(() => q && searchableDocs ? findShelfDocs(searchableDocs, q, maturity === 'settled') : undefined, [q, searchableDocs, maturity]);
+  const searchResults = useDocSearch(!!(path && q), q ?? '', maturity === 'settled').results ?? undefined;
   const readingPage = readerPage.resource.state === 'ready' ? readerPage.resource.data : null;
   const readingList = q ? searchResults : readingPage?.docs;
   const readingTotal = q ? searchResults?.length ?? 0 : readingPage?.total ?? 0;

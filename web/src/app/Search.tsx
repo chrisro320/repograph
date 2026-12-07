@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, FileImage, FileText, FolderTree, Layers3, Search as SearchIcon, Tags, Zap } from 'lucide-react';
+import { ArrowRight, FileImage, FileSearch, FileText, FolderTree, Layers3, Search as SearchIcon, Tags, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRead } from '../api/hooks';
 import { href } from '../routes';
 import { Dialog } from '../design/ui';
 import { switchIn } from '../design/motion';
 import { indexCategories } from '../shared/taxonomy';
-import { findShelfDocs } from '../features/docs/groups';
+import { findShelfDocs, searchesContent } from '../features/docs/groups';
 import { maturityLabels } from '../shared/documentMaturity';
 import { SlidingSelection } from '../shared/SlidingSelection';
 import { currentSections, sectionLevel } from '../shared/commandRegistry';
@@ -89,10 +89,13 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const taxonomy = useRead('taxonomy', searching && !settledOnly ? [] : null);
   const documents = useRead('docs', searching ? [] : null);
   const assets = useRead('assets', enabled && !settledOnly ? [{ q: query, include_noise: false, limit: 6 }] : null);
+  const textSearch = enabled && searchesContent(query);
+  const contents = useRead('docContent', textSearch ? [query] : null);
   const tax = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const docs = documents.resource.state === 'ready' ? documents.resource.data.docs : null;
   const images = assets.resource.state === 'ready' ? assets.resource.data.items : null;
-  const sources = settledOnly ? [documents] : [taxonomy, documents, assets];
+  const matches = textSearch && contents.resource.state === 'ready' ? contents.resource.data.matches : null;
+  const sources = [...(settledOnly ? [documents] : [taxonomy, documents, assets]), ...(textSearch ? [contents] : [])];
   const pending = searching && (!enabled || sources.some(read => read.resource.state === 'loading'));
   const failed = enabled ? sources.filter(read => read.resource.state === 'error') : [];
   const categories = useMemo(() => (['assets', 'docs'] as const).flatMap(scope =>
@@ -112,10 +115,16 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       detail: `${maturityLabels[doc.maturity ?? 'none']} · ${doc.replaced_by ? '已有新版 · ' : ''}${doc.path}`, to: href('docs', { path: doc.path }) }));
     if (matchingDocs.length > hits.length) hits.push({ name: `查看全部 ${matchingDocs.length} 份文件`, detail: `搜尋「${query}」`,
       to: href('docs', { q: query, maturity: settledOnly ? 'settled' : undefined }) });
+    const shownDocs = new Set(matchingDocs.map(doc => doc.path));
+    const docIndex = new Map(docs?.map(doc => [doc.path, doc]));
+    const textHits = (matches ?? []).filter(match => !shownDocs.has(match.path) && (!settledOnly || docIndex.get(match.path)?.maturity === 'settled'))
+      .slice(0, 5).map(match => ({ name: match.title, detail: match.snippet,
+        to: docIndex.has(match.path) ? href('docs', { path: match.path }) : href('tree', { path: match.path }) }));
     const path = query.replace(/^\.\//, '').replace(/\/$/, '');
     const directPath = path.includes('/') || /\.[^.\s]+$/.test(path);
     return [
       { label: '文件', action: '開啟', icon: FileText, hits },
+      { label: '文件內文', action: '開啟', icon: FileSearch, hits: textHits },
       { label: '分類', action: '打開分類', icon: Tags, hits: matchingCategories },
       { label: '素材', action: '開啟審閱', icon: FileImage, hits: images?.map(asset => ({
         name: asset.name, detail: asset.path, to: href('assets', { path: asset.path, preview: 1 }),
@@ -124,8 +133,8 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
         ...(images?.length ? [{ name: '在畫廊查看全部素材', detail: `搜尋「${query}」`, to: href('assets', { q: query }) }] : []),
         ...(directPath ? [{ name: '在專案結構中開啟檔案位置', detail: path, to: href('tree', { path }) }] : []),
       ] },
-    ].filter(group => group.hits.length > 0 && (!settledOnly || group.label === '文件'));
-  }, [categories, docs, images, query, settledOnly]);
+    ].filter(group => group.hits.length > 0 && (!settledOnly || group.label === '文件' || group.label === '文件內文'));
+  }, [categories, docs, images, matches, query, settledOnly]);
   useLayoutEffect(() => {
     if (!enabled || pending) return;
     setPrevious(groups);
