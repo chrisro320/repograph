@@ -43,7 +43,7 @@ pub fn entries(point: Point, mut result: Value) -> Result<Vec<Value>> {
     let key = if point == Point::Check { "findings" } else { "items" };
     if !fields(&result, &[key]) { return Err(invalid_reply()); }
     let rows = result.get_mut(key).and_then(Value::as_array_mut)
-        .filter(|rows| (point == Point::Check || !rows.is_empty()) && rows.iter().all(|row| valid_entry(point, row)))
+        .filter(|rows| rows.iter().all(|row| valid_entry(point, row)))
         .ok_or_else(invalid_reply)?;
     Ok(std::mem::take(rows))
 }

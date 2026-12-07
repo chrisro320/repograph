@@ -185,3 +185,20 @@ fn cancellation_and_drop_release_grandchild_lock() {
         }
     });
 }
+
+const EMPTY_ITEMS_WORKER: &str = r#"import json,sys
+for request in sys.stdin:
+    req=json.loads(request)
+    if req['method']=='handshake':
+        result={'protocol_version':1,'capabilities':[],'ignored_optional_capabilities':[]}
+    else:
+        result={'items':[]}
+    print(json.dumps({'id':req['id'],'ok':True,'result':result}),flush=True)
+"#;
+#[test]
+fn extractor_accepts_empty_items() {
+    let Some(s) = Setup::isolated("extractor_accepts_empty_items") else { return };
+    fs::write(s.repo.join("input.csv"), "key,zh\nhello,\n").unwrap();
+    s.custom(EMPTY_ITEMS_WORKER, "", 15000);
+    assert_eq!(s.call(&["extract", "test-plugin", "input.csv"], 0)["items"], serde_json::json!([]));
+}
