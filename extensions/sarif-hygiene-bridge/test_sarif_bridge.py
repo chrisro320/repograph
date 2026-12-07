@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import tempfile
@@ -66,3 +67,63 @@ class SarifBridgeTest(unittest.TestCase):
                     {"rule_id": "hadolint/test-rule", "severity": "warning", "path": dockerfile,
                      "line": 1, "message": "Test message"},
                 ])
+
+    def test_ruff_fix_stages_only_changed_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "repo"
+            (root / "src").mkdir(parents=True)
+            stage = Path(temp) / "stage"
+            stage.mkdir()
+            tools = Path(temp) / "tools"
+            tools.mkdir()
+            ruff = tools / "ruff"
+            ruff.write_text(
+                f"#!{sys.executable}\nimport sys\n"
+                "content = sys.stdin.buffer.read()\n"
+                "sys.stdout.buffer.write(content.removeprefix(b'import os\\n'))\n",
+                encoding="utf-8",
+            )
+            ruff.chmod(0o700)
+            fixable = root / "src" / "with space.py"
+            clean = root / "clean.py"
+            original = b"import os\nprint('hello')\n"
+            fixed = b"print('hello')\n"
+            fixable.write_bytes(original)
+            clean.write_bytes(fixed)
+            digest = hashlib.sha256(original).hexdigest()
+            clean_target = {"path": "clean.py", "sha256": hashlib.sha256(fixed).hexdigest()}
+            request = {"id": 2, "method": "plan_action", "params": {
+                "action_id": "ruff_fix", "source": {"kind": "worktree_file"},
+                "stage_dir": str(stage),
+                "targets": [{"path": "src/with space.py", "sha256": digest}, clean_target],
+            }}
+            staged = stage / "src" / "with space.py"
+            with patch.object(sarif_bridge, "TOOL_DIR", tools):
+                result = sarif_bridge.handle_request(root, request)
+                self.assertEqual(result, {"id": 2, "ok": True, "result": {
+                    "summary": "ruff 修正了 1 個檔案，其餘 1 個沒有需要修正的地方",
+                    "operations": [{
+                        "op": "replace", "target_path": "src/with space.py",
+                        "expected_from_sha": digest, "staged_file": str(staged),
+                        "sidecars": [], "derived_from": None,
+                    }],
+                }})
+                request["params"]["targets"] = [clean_target]
+                result = sarif_bridge.handle_request(root, request)
+                self.assertEqual(result["result"]["operations"], [])
+            self.assertEqual(staged.read_bytes(), fixed)
+            self.assertFalse((stage / "clean.py").exists())
+            self.assertEqual(fixable.read_bytes(), original)
+            self.assertEqual(clean.read_bytes(), fixed)
+
+    def test_ruff_fix_reports_missing_tool(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(sarif_bridge, "TOOL_DIR", Path(temp)):
+                result = sarif_bridge.handle_request(Path(temp), {
+                    "id": 2, "method": "plan_action", "params": {
+                        "action_id": "ruff_fix", "source": {"kind": "worktree_file"},
+                        "stage_dir": temp, "targets": [{"path": "main.py", "sha256": "0" * 64}],
+                    },
+                })
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"]["code"], "tool_missing")

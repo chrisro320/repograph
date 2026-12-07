@@ -12,6 +12,10 @@ timeout_ms = 30000
 point = "check"
 version = 1
 
+[[extensions]]
+point = "file_action"
+version = 1
+
 [[permissions]]
 kind = "read"
 target = "project_readonly"
@@ -32,7 +36,20 @@ kind = "exec"
 target = "hadolint"
 purpose = "離線檢查容器建置檔安全性與最佳實務"
 
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "將修正後的副本寫入主程式的暫存區，不寫入專案"
+
 [check]
 suite_label = "跨語言 SARIF 規範與安全掃描"
 categories = ["security", "contracts", "architecture"]
 sarif_compatible = true
+
+[file_action]
+
+[[file_action.actions]]
+id = "ruff_fix"
+label = "用 ruff 自動修正"
+accepts_extensions = ["py"]
+multi_select = true

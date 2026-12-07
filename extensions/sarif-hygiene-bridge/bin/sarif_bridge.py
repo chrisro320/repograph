@@ -89,6 +89,45 @@ def run_checks(root, scope_paths):
     return findings
 
 
+def plan_action(root, executable, stage_dir, targets):
+    stage = Path(stage_dir).resolve(strict=True)
+    operations = []
+    for target in targets:
+        digest = target["sha256"]
+        if digest is None:
+            continue
+        name = target["path"]
+        source = root / name
+        original_path = source.resolve(strict=True)
+        if relative_path(root, name) != name or not original_path.is_relative_to(root):
+            raise ValueError(f"不是有效的專案相對路徑：{name}")
+        original = original_path.read_bytes()
+        process = subprocess.run(
+            [executable, "check", "--fix", "--no-cache", "--exit-zero", "--no-unsafe-fixes",
+             "--stdin-filename", source, "-"],
+            cwd=root, input=original, stdout=subprocess.PIPE, check=True,
+        )
+        if process.stdout == original:
+            continue
+        staged_file = stage / name
+        staged_file.parent.mkdir(parents=True, exist_ok=True)
+        staged_file.write_bytes(process.stdout)
+        operations.append({
+            "op": "replace",
+            "target_path": name,
+            "expected_from_sha": digest,
+            "staged_file": str(staged_file),
+            "sidecars": [],
+            "derived_from": None,
+        })
+    fixed = len(operations)
+    unchanged = len(targets) - fixed
+    return {
+        "summary": f"ruff 修正了 {fixed} 個檔案，其餘 {unchanged} 個沒有需要修正的地方",
+        "operations": operations,
+    }
+
+
 def handle_request(root, request):
     method = request["method"]
     params = request["params"]
@@ -100,6 +139,11 @@ def handle_request(root, request):
                   "ignored_optional_capabilities": params["optional_capabilities"]}
     elif method == "run_checks":
         result = {"findings": run_checks(root, params["scope_paths"])}
+    elif method == "plan_action" and params["action_id"] == "ruff_fix":
+        executable = TOOL_DIR / "ruff"
+        if not executable.is_file():
+            return {**response, "error": {"code": "tool_missing", "message": "找不到 ruff，無法自動修正。"}}
+        result = plan_action(root, executable, params["stage_dir"], params["targets"])
     else:
         return {**response, "error": {"code": "unknown_method"}}
     return {**response, "ok": True, "result": result}
