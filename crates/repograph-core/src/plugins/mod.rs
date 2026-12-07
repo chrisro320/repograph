@@ -1,21 +1,35 @@
+mod exec;
 mod legacy;
 mod manifest;
 mod package;
-pub use manifest::{Extension, Manifest, Permission, PermissionKind, Point, valid_id};
+mod sections;
+pub use manifest::{CapabilitySet, Extension, Lifecycle, Manifest, NegotiatedCapabilities, Permission, PermissionKind, Point, negotiate_capabilities, valid_id};
+pub use sections::{CheckCategory, CheckSection, ExtractorOutput, ExtractorSection, FileAction, FileActionSection, ImporterSection, ImporterSourceKind, JudgeModality, JudgeSection, MountPoint, PanelSection, PreviewerSection, RenderMode, WorkbenchSection};
 use crate::{error::{conflict, invalid, missing}, thumbs::cache::ensure_outside};
 use anyhow::{Context, Result};
 use legacy::Legacy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::{BTreeMap, BTreeSet}, fs::{self, File}, io::{ErrorKind, Write}, os::unix::fs::MetadataExt, path::{Path, PathBuf}, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet}, env, ffi::OsStr, fs::{self, File}, io::{ErrorKind, Write}, os::unix::fs::MetadataExt, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use uuid::Uuid;
 
 #[derive(Deserialize, Serialize)]
-struct Version { key: Uuid, manifest: Manifest }
+struct Version { key: Uuid, manifest: Arc<Manifest> }
 #[derive(Deserialize, Serialize)]
 struct Installed { current: Version, previous: Option<Version>, enabled_in: BTreeSet<PathBuf> }
 #[derive(Default, Deserialize, Serialize)]
-struct Inventory { installed: BTreeMap<String, Installed>, disabled_local: BTreeMap<String, BTreeSet<PathBuf>> }
+struct Inventory {
+    installed: BTreeMap<String, Installed>,
+    disabled_local: BTreeMap<String, BTreeSet<PathBuf>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    exec_overrides: BTreeMap<String, BTreeMap<String, PathBuf>>,
+}
+
+impl Inventory {
+    fn override_for(&self, id: &str, target: &str) -> Option<&Path> {
+        self.exec_overrides.get(id)?.get(target).map(PathBuf::as_path)
+    }
+}
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -49,6 +63,14 @@ pub struct Program {
     pub reads_items: bool,
 }
 
+pub struct PointProgram {
+    pub program: Program,
+    pub point: Point,
+    pub manifest: Option<Arc<Manifest>>,
+    pub capabilities: NegotiatedCapabilities,
+    pub exec_paths: BTreeMap<String, PathBuf>,
+}
+
 struct Cached<T>(Mutex<Option<([u64; 4], Arc<T>)>>);
 impl<T> Default for Cached<T> { fn default() -> Self { Self(Mutex::new(None)) } }
 impl<T> Cached<T> {
@@ -80,6 +102,21 @@ fn registered_key(p: &legacy::Entry) -> String {
 }
 fn unknown() -> anyhow::Error { missing("這台電腦沒有安裝這個外掛。") }
 fn stale() -> anyhow::Error { conflict("外掛版本已變更，請重新查看用途與權限。") }
+fn disabled() -> anyhow::Error { conflict("這個外掛尚未在本專案啟用，請到設定開啟。") }
+
+impl Installed {
+    fn require_enabled(&self, root: &Path) -> Result<()> {
+        if self.enabled_in.contains(root) { Ok(()) } else { Err(disabled()) }
+    }
+
+    fn require_exec(&self, target: &str) -> Result<()> {
+        if self.current.manifest.permissions.iter().any(|p| p.kind == PermissionKind::Exec && p.target == target) {
+            Ok(())
+        } else {
+            Err(invalid(format!("這個外掛沒有宣告執行 {target:?} 的權限。")))
+        }
+    }
+}
 
 pub struct Registry {
     root: PathBuf,
@@ -109,6 +146,7 @@ impl Registry {
     }
     fn directory(&self, key: Uuid) -> PathBuf { self.data.join("packages").join(key.to_string()) }
     fn write<T>(&self, change: impl FnOnce(&mut Inventory) -> Result<T>) -> Result<T> {
+        ensure_outside(&self.root, &self.data).context("外掛資料夾必須放在專案外。")?;
         ensure_outside(&self.root, &self.file).context("外掛清單必須放在專案外。")?;
         ensure_outside(&self.root, &self.data.join("packages")).context("外掛資料夾必須放在專案外。")?;
         fs::create_dir_all(&self.data)?;
@@ -128,7 +166,13 @@ impl Registry {
         fs::create_dir_all(&self.data)?;
         let lock = File::open(&self.data)?;
         lock.lock_shared()?;
-        if self.resolve(id)?.revision != revision { return Err(stale()); }
+        let state = self.packages()?;
+        if let Some(p) = state.installed.get(id) {
+            p.require_enabled(&self.root)?;
+            if Uuid::try_parse(revision).ok() != Some(p.current.key) { return Err(stale()); }
+        } else if self.resolve(id)?.revision != revision {
+            return Err(stale());
+        }
         use_grant()
     }
     pub fn install(&self, source: &Path) -> Result<String> {
@@ -145,7 +189,7 @@ impl Registry {
             if self.local()?.tools.contains_key(&id) { return Err(conflict("同名外掛已由本機登記；請勿覆蓋原有登記。")); }
             let key = Uuid::new_v4();
             fs::rename(stage.path(), self.directory(key))?;
-            let current = Version { key, manifest };
+            let current = Version { key, manifest: Arc::new(manifest) };
             let mut obsolete = None;
             match state.installed.entry(id.clone()) {
                 std::collections::btree_map::Entry::Vacant(entry) => { entry.insert(Installed { current, previous: None, enabled_in: BTreeSet::new() }); }
@@ -162,7 +206,10 @@ impl Registry {
     }
     pub fn remove(&self, id: &str) -> Result<()> {
         let p = self.write(|s| {
-            if let Some(p) = s.installed.remove(id) { return Ok(p); }
+            if let Some(p) = s.installed.remove(id) {
+                s.exec_overrides.remove(id);
+                return Ok(p);
+            }
             if self.local()?.tools.contains_key(id) { return Err(conflict("本機登記不由主程式移除。可先在此專案停用，或自行移除 tools.toml 裡的登記。")); }
             Err(unknown())
         })?;
@@ -217,7 +264,7 @@ impl Registry {
     }
     pub fn judges(&self) -> Result<Vec<String>> {
         let s = self.packages()?;
-        let mut ids: Vec<_> = s.installed.iter().filter(|(_,p)| p.enabled_in.contains(&self.root) && p.current.manifest.extensions.iter().any(|e| e.point == Point::Judge)).map(|(id,_)| id.clone()).collect();
+        let mut ids: Vec<_> = s.installed.iter().filter(|(_,p)| p.enabled_in.contains(&self.root) && p.current.manifest.has_point(Point::Judge)).map(|(id,_)| id.clone()).collect();
         if let Ok(local) = self.local() { ids.extend(local.tools.keys().filter(|id| !s.installed.contains_key(*id) && !s.disabled_local.get(*id).is_some_and(|p| p.contains(&self.root))).cloned()); }
         ids.sort_unstable();
         Ok(ids)
@@ -232,21 +279,84 @@ impl Registry {
         }
         Ok(self.local()?.tools.get(&program.id).is_some_and(|p| p.path == program.path && p.timeout_ms == program.timeout_ms))
     }
+    pub fn set_exec_override(&self, id: &str, target: &str, path: &Path) -> Result<()> {
+        self.write(|state| {
+            state.installed.get(id).ok_or_else(unknown)?.require_exec(target)?;
+            if exec::executable_outside(&self.root, path).is_none() {
+                return Err(invalid(format!("請為 {target} 選擇專案外可執行檔的完整路徑。")));
+            }
+            state.exec_overrides.entry(id.to_owned()).or_default().insert(target.to_owned(), path.to_owned());
+            Ok(())
+        })
+    }
+
+    pub fn clear_exec_override(&self, id: &str, target: &str) -> Result<()> {
+        self.write(|state| {
+            if !state.installed.contains_key(id) { return Err(unknown()); }
+            if let Some(paths) = state.exec_overrides.get_mut(id) {
+                paths.remove(target);
+                if paths.is_empty() { state.exec_overrides.remove(id); }
+            }
+            Ok(())
+        })
+    }
+
+    pub fn resolve_exec(&self, id: &str, target: &str) -> Result<PathBuf> {
+        self.resolve_exec_with_path(id, target, env::var_os("PATH").as_deref())
+    }
+
+    fn resolve_exec_with_path(&self, id: &str, target: &str, path: Option<&OsStr>) -> Result<PathBuf> {
+        let state = self.packages()?;
+        let plugin = state.installed.get(id).ok_or_else(unknown)?;
+        plugin.require_enabled(&self.root)?;
+        plugin.require_exec(target)?;
+        exec::resolve(&self.root, target, state.override_for(id, target), path)
+    }
+
     pub fn resolve(&self, id: &str) -> Result<Program> {
+        Ok(self.resolve_point(id, Point::Judge, &CapabilitySet::new())?.program)
+    }
+
+    pub fn resolve_point(&self, id: &str, point: Point, host: &CapabilitySet) -> Result<PointProgram> {
         let s = self.packages()?;
-        let disabled = || conflict("這個外掛尚未在本專案啟用，請到設定開啟。");
+        let mut exec_paths = BTreeMap::new();
         if let Some(p) = s.installed.get(id) {
-            if !p.enabled_in.contains(&self.root) { return Err(disabled()); }
+            p.require_enabled(&self.root)?;
             let m = &p.current.manifest;
-            if !m.extensions.iter().any(|e| e.point == Point::Judge) { return Err(invalid("這個外掛沒有提供判讀功能。")); }
+            let capabilities = m.check_runnable(point, host)?;
             let dir = self.directory(p.current.key);
-            return Ok(Program { id: id.to_owned(), revision: p.current.key.to_string(), path: dir.join(m.program.as_ref().context("外掛缺少判讀程式。")?), timeout_ms: m.timeout_ms, package: Some(dir), settings: self.data.join("settings").join(id),
+            let file = m.program.as_ref().ok_or_else(|| {
+                if point == Point::Judge {
+                    invalid("外掛缺少判讀程式。")
+                } else {
+                    invalid(format!("外掛缺少 {} 功能要執行的程式，請向作者索取完整資料。", point.as_str()))
+                }
+            })?;
+            let mut targets = m.permissions.iter().filter(|p| p.kind == PermissionKind::Exec).map(|p| &p.target);
+            if let Some(first) = targets.next() {
+                let search_path = env::var_os("PATH");
+                for target in std::iter::once(first).chain(targets) {
+                    let resolved = exec::resolve(&self.root, target, s.override_for(id, target), search_path.as_deref())?;
+                    exec_paths.insert(target.clone(), resolved);
+                }
+            }
+            let program = Program {
+                id: id.to_owned(), revision: p.current.key.to_string(), path: dir.join(file), timeout_ms: m.timeout_ms,
+                package: Some(dir), settings: self.data.join("settings").join(id),
                 domains: m.permissions.iter().filter(|p| p.kind == PermissionKind::Network).map(|p| p.target.clone()).collect(),
-                reads_items: m.permissions.iter().any(|p| p.kind == PermissionKind::Read) });
+                reads_items: m.permissions.iter().any(|p| p.kind == PermissionKind::Read),
+            };
+            return Ok(PointProgram { program, point, manifest: Some(m.clone()), capabilities, exec_paths });
         }
         let l = self.local()?;
         let p = l.tools.get(id).ok_or_else(unknown)?;
         if s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)) { return Err(disabled()); }
-        Ok(Program { id: id.to_owned(), revision: registered_key(p), path: p.path.clone(), timeout_ms: p.timeout_ms, package: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), reads_items: true })
+        if point != Point::Judge { return Err(invalid("本機登記的工具只提供判讀功能，請選擇其他外掛。")); }
+        let program = Program { id: id.to_owned(), revision: registered_key(p), path: p.path.clone(), timeout_ms: p.timeout_ms,
+            package: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), reads_items: true };
+        Ok(PointProgram { program, point, manifest: None, capabilities: NegotiatedCapabilities::default(), exec_paths })
     }
 }
+
+#[cfg(test)]
+mod tests;
