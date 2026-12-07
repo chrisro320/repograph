@@ -533,7 +533,7 @@ def inspect_target(root, params):
         blocks.append({"kind": "table", "label": "工作表", "columns": ["名稱", "列數"],
                        "rows": [[sheet["name"], sheet["row_count"]] for sheet in sheets]})
     blocks.extend(panel_table(label, rows) for label, rows in doc.tables)
-    return {"plugin_id": PLUGIN_ID, "mount": params["mount"], "title": PANEL_TITLE, "blocks": blocks}
+    return {"title": PANEL_TITLE, "blocks": blocks}
 
 
 def staging_root(root, params):
