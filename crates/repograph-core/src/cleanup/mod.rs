@@ -11,6 +11,8 @@ mod sidecars;
 mod store;
 mod transaction;
 mod trash;
+mod tx;
+pub use tx::{TxEngine, TxKind, TxOperation};
 pub use apply::apply;
 pub use basket::{patch_many, patch_one};
 pub use plan::plan;
