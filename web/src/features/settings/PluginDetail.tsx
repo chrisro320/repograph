@@ -11,7 +11,11 @@ const always: PluginPermission['kind'][] = ['read', 'network', 'cost'];
 const declared: PluginPermission['kind'][] = ['exec', 'gpu', 'stage_write'];
 const when = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function Permissions({ plugin }: { plugin: Detail }) {
-  if (plugin.source === 'local_registration') return <p className="plugin-permission-note">原本的本機登記沒有列出讀取內容、連線對象或費用。請只使用你認識的工具。</p>;
+  if (plugin.source === 'local_registration') return <>
+    <p className="plugin-permission-note">原本的本機登記沒有列出讀取內容、連線對象或費用。請只使用你認識的工具。</p>
+    {!!plugin.writable_dirs?.length && <dl className="plugin-permissions"><div><dt>可寫入的資料夾</dt><dd>{plugin.writable_dirs.map(dir => <div key={dir}>
+      <strong>{dir}</strong><span>你在 tools.toml 允許這個工具寫入，例如保存登入狀態；專案本身仍然只能讀取。</span></div>)}</dd></div></dl>}
+  </>;
   const kinds = [...always, ...declared.filter(kind => plugin.permissions.some(p => p.kind === kind))];
   return <dl className="plugin-permissions">{kinds.map(kind => {
     const rows = plugin.permissions.filter(p => p.kind === kind);

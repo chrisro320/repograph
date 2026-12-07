@@ -167,6 +167,10 @@ export const api: Client = {
   applyPlan: async id => missing(id),
   discardPlan: async id => ({ plan_id: id }),
   undoChange: async id => missing(id),
+  openAssistant: async plugin => missing(plugin),
+  assistantTurn: async session => missing(session),
+  cancelAssistant: async session => missing(session),
+  closeAssistant: async session => ({ session_id: session, closed: false }),
   assets: async (query = {}, signal) => {
     await waitForScan(signal);
     const needle = query.q?.trim().toLowerCase();

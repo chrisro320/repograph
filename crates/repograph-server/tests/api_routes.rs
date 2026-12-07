@@ -100,6 +100,18 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
         if line.contains("catalog/planned/${") {
             routes.insert("/api/catalog/planned/{param}".into());
         }
+        if line.contains("assistants/${") && line.contains("/sessions") {
+            routes.insert("/api/assistants/{param}/sessions".into());
+        }
+        if line.contains("assistant-sessions/${") {
+            if line.contains("/turns") {
+                routes.insert("/api/assistant-sessions/{param}/turns".into());
+            } else if line.contains("/cancel") {
+                routes.insert("/api/assistant-sessions/{param}/cancel".into());
+            } else {
+                routes.insert("/api/assistant-sessions/{param}".into());
+            }
+        }
     }
     routes
 }

@@ -1,6 +1,6 @@
 import { Activity, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, RefObject } from 'react';
-import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
+import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sparkles, Sun } from 'lucide-react';
 import { mockControls } from '../api';
 import { errorMessage, useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
@@ -23,6 +23,8 @@ import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
 import type { ScreenProps } from './registry';
 import { themeNames, useTheme } from '../design/theme';
+import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
+import { toggleAssistant, useAssistant } from '../shared/assistantStore';
 import './shell.css';
 
 const searchShortcut = shortcutLabel('K');
@@ -46,6 +48,8 @@ export function App() {
   const { view, params } = useMemo(() => parseHash(hash), [hash]);
   const { rescan, rescanning, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
+  const assistant = useAssistant();
+  const hasAssistant = !!meta?.assistants.length;
   const [search, setSearch] = useState(false);
   const [shortcutMap, setShortcutMap] = useState<{ open: boolean; groups: readonly ShortcutGroup[] }>({ open: false, groups: [] });
   const notice = usePresenceMotion<HTMLDivElement>();
@@ -121,6 +125,7 @@ export function App() {
       { label: `切換為${otherTheme}主題`, run: toggle },
       ...hasDirectory ? [{ label: directoryOpen ? '收合目錄樹' : '展開目錄樹', run: toggleDirectory }] : [],
       ...meta && !rescanning ? [{ label: '重新掃描專案', detail: '重新核對專案裡的檔案', run: () => void rescan() }] : [],
+      ...hasAssistant ? [{ label: assistant.open ? '關閉助理' : '開啟助理', detail: '問問這個專案', run: toggleAssistant }] : [],
       { label: '查看這一頁的快捷鍵', detail: '也可以按 ?', run: () => {
         const dialogs = Array.from(document.querySelectorAll('dialog[open]'));
         setShortcutMap({ open: true, groups: shortcutsFor(dialogs.at(search ? -2 : -1) ?? null) });
@@ -186,6 +191,8 @@ export function App() {
       <div className="header-controls">
         <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
           aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={16} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
+        {hasAssistant && <button type="button" id="assistant-trigger" className="header-action" aria-expanded={assistant.open} aria-controls="assistant-drawer"
+          title="助理" aria-label="助理" onClick={toggleAssistant}><Sparkles size={16} /><span>助理</span></button>}
         <a className="header-action inbox-trigger select-row" href={href('inbox')} aria-current={destination.view === 'inbox' ? 'page' : undefined}
           aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
           <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
@@ -234,6 +241,7 @@ export function App() {
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
     <AnchorTooltip />
+    {meta && <AssistantDrawer meta={meta} />}
   </>;
 }
 

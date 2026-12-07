@@ -185,6 +185,27 @@ pub fn run() -> Result<ExitCode> {
                 }
             }
         }
+        Command::Context {
+            paths,
+            repo: path,
+            json: as_json,
+        } => {
+            let repo = scan(&path, config, catalog.as_deref())?;
+            let index = RefIndex::scan(&repo)?;
+            let packet = repograph_core::context::packet(&repo, &index, &paths)?;
+            if as_json {
+                json(&mut out, &packet)?;
+            } else {
+                for item in &packet.items {
+                    let inbound = item.inbound.as_ref().map_or(0, |e| e.hard_total + e.soft_total);
+                    let outbound = item.outbound.as_ref().map_or(0, |o| o.total);
+                    writeln!(out, "{} · {} · {inbound} inbound · {outbound} outbound", item.path, serde_json::to_value(item.ty)?.as_str().unwrap_or(""))?;
+                }
+                if packet.truncated {
+                    writeln!(out, "… only the first {} paths", repograph_core::context::MAX_PATHS)?;
+                }
+            }
+        }
         Command::Hygiene {
             path,
             top,

@@ -78,6 +78,7 @@ pub(crate) struct Inner {
     history: Arc<UndoHistory>,
     pub(crate) plugins: Arc<crate::plugins::Host>,
     pub(crate) plans: crate::changes::Plans,
+    pub(crate) sessions: Arc<crate::plugins::runtime::Sessions>,
     pub(crate) judge: crate::judge::Judge,
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
@@ -150,6 +151,7 @@ impl App {
             history: Arc::new(UndoHistory::new(&root, settings.path.as_deref())?),
             plugins: Arc::new(crate::plugins::Host::new(&root)?),
             plans: Default::default(),
+            sessions: crate::plugins::runtime::Sessions::new(&root)?,
             judge: crate::judge::Judge::new(judge)?,
             taxonomy_gate: Default::default(),
             root,
@@ -472,6 +474,7 @@ impl App {
         let previewers = crate::previews::available(self).unwrap_or_else(|_| Vec::new());
         let file_actions = crate::changes::file_actions(self).unwrap_or_else(|_| Vec::new());
         let importers = crate::changes::importers(self).unwrap_or_else(|_| Vec::new());
+        let assistants = self.0.plugins.registry.assistants().unwrap_or_else(|_| Vec::new());
         let store = idx.and_then(|i| self.external_writer(i).ok());
         let writable = self.catalog_writable() && (idx.is_none() || store.is_some());
         let mut clock = self.0.catalog_clock.lock().expect("catalog clock");
@@ -487,7 +490,7 @@ impl App {
           "catalog_version":version,"catalog_revision":revision,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),
-          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"checks":checks,"extracts":extracts,"panels":panels,"previewers":previewers,"file_actions":file_actions,"importers":importers,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
+          "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"checks":checks,"extracts":extracts,"panels":panels,"previewers":previewers,"file_actions":file_actions,"importers":importers,"assistants":assistants,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )
     }
 }

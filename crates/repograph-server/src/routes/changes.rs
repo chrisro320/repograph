@@ -33,7 +33,7 @@ pub(crate) async fn plan_action(State(app): State<App>, b: Bytes) -> Response {
         let cancel = CancellationToken::new();
         let _guard = cancel.clone().drop_guard();
         let staged = prepared.plan_action(&generation.repo.settings, &input.paths, Some(&input.action), cancel).await?;
-        changes::keep(&app, prepared, staged).await
+        changes::keep(&app, prepared.into_grant(), staged).await
     }.await)
 }
 
@@ -48,7 +48,7 @@ pub(crate) async fn plan_import(State(app): State<App>, b: Bytes) -> Response {
         let cancel = CancellationToken::new();
         let _guard = cancel.clone().drop_guard();
         let staged = prepared.stage_import(&generation.repo.settings, &input.dest, cancel).await?;
-        changes::keep(&app, prepared, staged).await
+        changes::keep(&app, prepared.into_grant(), staged).await
     }.await)
 }
 
@@ -58,7 +58,7 @@ pub(crate) async fn apply(State(app): State<App>, Path(id): Path<String>) -> Res
         let generation = app.index().await?;
         let read_only = app.0.read_only;
         let (batch_id, label, files) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let batch = pending.prepared.commit(&pending.staged, &generation.repo.settings, read_only)?;
+            let batch = pending.grant.commit(&pending.staged, &generation.repo.settings, read_only)?;
             Ok((batch, pending.staged.label.clone(), pending.staged.operations.len()))
         }).await??;
         app.refresh_after_move().await;

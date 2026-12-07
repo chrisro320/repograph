@@ -1,8 +1,10 @@
 mod action;
 mod breaker;
 mod sandbox;
+mod session;
 
-pub use action::{ActionResult, Staged, undo, valid_path};
+pub use action::{ActionResult, Grant, Staged, undo, valid_path};
+pub use session::{Link, Outcome, Proposal, Session, Sessions, TurnEvent};
 pub use tokio_util::sync::CancellationToken;
 use crate::{error::{Fault, classify}, plugins::{Process, malformed, stopped, storage, timed_out}};
 use anyhow::Result;
@@ -79,6 +81,7 @@ fn worker_fault(e: WorkerError) -> Fault {
         "tool_missing" => (StatusCode::UNPROCESSABLE_ENTITY, "tool_missing", "外掛需要的本機程式不存在，請到設定頁檢查外掛使用的程式。"),
         "invalid_source" => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_source", "外掛無法讀取這個來源，請換一個資料夾。"),
         "quota_exceeded" => (StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", "這次的檔案太多或太大，請縮小範圍。"),
+        "upstream_unavailable" => (StatusCode::BAD_GATEWAY, "upstream_unavailable", "外掛暫時連不上它使用的外部服務，請稍後再試。"),
         _ => return malformed(),
     };
     let message = e.message.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty() && m.chars().count() <= 200 && !m.chars().any(char::is_control));
@@ -100,16 +103,17 @@ async fn exchange(p: &mut Process, id: u64, method: &str, params: Value, limit: 
 
 impl Prepared {
     pub fn resolve(root: &Path, id: &str, point: Point, host: &CapabilitySet) -> Result<Self> {
-        point.lifecycle().ensure_runnable()?;
+        point.ensure_runnable()?;
+        if point.lifecycle() == Lifecycle::WarmSession { return Err(invalid("常駐工作階段的功能請從對話介面開啟。").into()); }
         let root = root.canonicalize()?;
         let registry = Registry::for_project(&root)?;
         let resolved = registry.resolve_point(id, point, host).map_err(grant_error)?;
-        let package = resolved.program.package.as_ref().ok_or_else(|| invalid("本機登記的判讀工具請使用既有的判讀命令。"))?;
-        let store = package.parent().and_then(Path::parent).ok_or_else(storage)?;
-        let state = store.join("runtime").join(id);
+        resolved.program.package.as_ref().ok_or_else(|| invalid("本機登記的判讀工具請使用既有的判讀命令。"))?;
+        let state = registry.runtime_dir(id);
         ensure_outside(&root, &state).map_err(|_| storage())?;
         Ok(Self { root, registry, resolved, state, source: None })
     }
+    pub fn into_grant(self) -> Grant { Grant::new(self.root, self.registry, self.resolved.program) }
     pub fn with_source(mut self, source: PathBuf) -> Result<Self> {
         ensure_outside(&self.root, &source).map_err(|_| invalid("請選擇專案以外的資料夾。"))?;
         self.source = Some(source);
@@ -132,9 +136,8 @@ impl Prepared {
     pub async fn run<T>(&self, method: &str, requests: Vec<Value>, cancel: CancellationToken, decode: impl Fn(Value, &Path) -> Result<T>) -> Result<Output<T>> {
         let point = self.point();
         let lifecycle = point.lifecycle();
-        lifecycle.ensure_runnable()?;
         let methods: &[&str] = match point {
-            Point::Judge => &["describe", "rehome"], Point::Extractor => &["extract_batch"], Point::Previewer => &["render_preview"], Point::Panel => &["inspect_target"], Point::Check => &["run_checks"], Point::FileAction => &["plan_action"], Point::Importer => &["stage_import"], Point::Workbench => unreachable!(),
+            Point::Judge => &["describe", "rehome"], Point::Extractor => &["extract_batch"], Point::Previewer => &["render_preview"], Point::Panel => &["inspect_target"], Point::Check => &["run_checks"], Point::FileAction => &["plan_action"], Point::Importer => &["stage_import"], Point::Workbench | Point::Assistant => unreachable!(),
         };
         if !methods.contains(&method) || requests.is_empty() || (lifecycle == Lifecycle::OneShot && requests.len() != 1) { return Err(invalid("請使用擴充點支援的方法與批次數。").into()); }
         if matches!(point, Point::FileAction | Point::Importer) && !self.stage_write() { return Err(denied("外掛未宣告暫存寫入權限，請重新檢查外掛授權。").into()); }

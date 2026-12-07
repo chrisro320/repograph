@@ -6,7 +6,7 @@ const interactive = [
   '[draggable="true"]', '[data-pointer-source]', '[role="button"]', '[role="link"]', '[role="menuitem"]', '[role="option"]',
   '[role="tab"]', '[role="treeitem"]', '[role="checkbox"]', '[role="radio"]', '[role="switch"]', '[role="slider"]', '[role="separator"]', '[role="scrollbar"]',
 ].join(', ');
-const overlay = 'dialog, [popover], [role="menu"], [role="listbox"]';
+const overlay = 'dialog, [popover], [role="menu"], [role="listbox"], [data-overlay]';
 const travel = 6;
 
 interface Entry { order: number; region: () => Element | null; dismiss: () => void }
@@ -39,6 +39,10 @@ function clicked(event: MouseEvent) {
   const region = top?.region();
   if (!top || !region || region.contains(target)) return;
   top.dismiss();
+}
+
+export function focusInOverlay() {
+  return !!document.activeElement?.closest('[data-overlay]');
 }
 
 export function useOutsideDismiss(ref: RefObject<HTMLElement | null>, dismiss: (() => void) | undefined) {

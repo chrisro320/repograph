@@ -1,13 +1,17 @@
-use super::{CancellationToken, Prepared, denied, grant_error, invalid};
-use crate::{error::{Fault, classify}, plugins::malformed};
+use super::{CancellationToken, Prepared, Proposal, denied, grant_error, invalid};
+use crate::{error::{Fault, classify}, plugins::{malformed, storage}};
 use anyhow::Result;
 use axum::http::StatusCode;
-use repograph_core::{cleanup::{TxEngine, TxKind, TxOperation}, config::Settings, plugins::{CapabilitySet, Point}};
+use repograph_core::{cleanup::{TxEngine, TxKind, TxOperation}, config::Settings, plugins::{CapabilitySet, Point, Program, Registry}, scan::Repo};
+use rustix::fs::{Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::{BTreeMap, BTreeSet}, fs, io, os::unix::fs::MetadataExt, path::Path};
+use std::{collections::{BTreeMap, BTreeSet}, fs, io::{self, Read}, os::{fd::AsRawFd, unix::fs::{MetadataExt, OpenOptionsExt}}, path::{Path, PathBuf}};
 use tempfile::TempDir;
+
+const STAGED_LIMIT: u64 = 256 * 1024 * 1024;
+const PROPOSED_LIMIT: usize = 500;
 
 #[derive(Deserialize, Serialize)]
 pub struct Plan { pub summary: String, pub operations: Vec<TxOperation> }
@@ -57,6 +61,60 @@ fn sha256(path: &Path) -> Result<String> {
     io::copy(&mut fs::File::open(path)?, &mut hasher)?;
     Ok(hex::encode(hasher.finalize()))
 }
+fn preview(root: &Path, registry: &Registry, program: &Program, stage: &Path, operations: &[TxOperation], settings: &Settings) -> Result<()> {
+    if operations.is_empty() { return Ok(()); }
+    registry.with_grant(&program.id, &program.revision, || { TxEngine::new(root, true).preview(stage, operations, settings).map_err(classify)?; Ok(()) }).map_err(grant_error)?;
+    Ok(())
+}
+fn commit(root: &Path, registry: &Registry, program: &Program, staged: &Staged, settings: &Settings, read_only: bool) -> Result<String> {
+    if read_only { return Err(denied("目前為唯讀模式，請以可寫模式開啟專案再套用。").into()); }
+    registry.with_grant(&program.id, &program.revision, || Ok(TxEngine::new(root, false).commit(staged.stage.path(), &staged.operations, settings, &staged.label).map_err(classify)?)).map_err(|e| grant_error(e).into())
+}
+fn copy_staged(name: &str, turn: &Path, stage: &Path) -> Option<String> {
+    let path = Path::new(name);
+    let rel = path.strip_prefix(turn).ok().and_then(Path::to_str).filter(|s| valid_path(s))?;
+    let mut file = fs::File::from(rustix::fs::open(path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()).ok()?);
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.nlink() != 1 || meta.len() > STAGED_LIMIT { return None; }
+    if fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()? != turn.join(rel) { return None; }
+    let dest = stage.join(rel);
+    fs::create_dir_all(dest.parent()?).ok()?;
+    let mut out = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&dest).ok()?;
+    io::copy(&mut (&mut file).take(STAGED_LIMIT), &mut out).ok()?;
+    Some(rel.to_owned())
+}
+
+pub struct Grant { root: PathBuf, registry: Registry, program: Program }
+impl Grant {
+    pub fn new(root: PathBuf, registry: Registry, program: Program) -> Self { Self { root, registry, program } }
+    pub fn commit(&self, staged: &Staged, settings: &Settings, read_only: bool) -> Result<String> {
+        commit(&self.root, &self.registry, &self.program, staged, settings, read_only)
+    }
+    pub fn adopt(&self, repo: &Repo, label: String, proposal: Proposal, state: &Path) -> Result<Staged> {
+        let turn = proposal.dir().canonicalize().map_err(|_| incomplete())?;
+        let (summary, mut operations) = (proposal.summary.clone(), proposal.operations.clone());
+        if operations.len() > PROPOSED_LIMIT { return Err(incomplete().into()); }
+        let stage = tempfile::Builder::new().prefix("stage-").tempdir_in(state).map_err(|_| storage())?;
+        let engine = TxEngine::new(&self.root, true);
+        let mut seen = BTreeSet::new();
+        for op in &mut operations {
+            if !valid_path(&op.target_path) || !seen.insert(op.target_path.clone()) || !op.sidecars.is_empty() || op.derived_from.is_some()
+                || (op.op == TxKind::DeleteToTrash) != op.staged_file.is_none() { return Err(incomplete().into()); }
+            let current = if self.root.join(&op.target_path).try_exists()? {
+                repo.open(&op.target_path).map_err(|_| Fault(StatusCode::UNPROCESSABLE_ENTITY, "protected", format!("助理不能修改「{}」：私鑰或不在掃描範圍內的檔案只提供檔案資訊。", op.target_path)))?;
+                Some(engine.fingerprint(&op.target_path, &repo.settings)?)
+            } else { None };
+            if op.expected_from_sha != current || (op.op == TxKind::Create) != current.is_none() {
+                return Err(Fault(StatusCode::CONFLICT, "conflict", format!("「{}」在助理讀取後已經變更，請再問一次讓助理讀取最新內容。", op.target_path)).into());
+            }
+            if let Some(name) = &mut op.staged_file { *name = copy_staged(name, &turn, stage.path()).ok_or_else(incomplete)?; }
+        }
+        drop(proposal);
+        preview(&self.root, &self.registry, &self.program, stage.path(), &operations, &repo.settings)?;
+        let summary = if summary.trim().is_empty() { format!("修改 {} 個檔案", operations.len()) } else { summary };
+        Ok(Staged { label, summary, operations, skipped: 0, stage, ignored_optional_capabilities: CapabilitySet::new() })
+    }
+}
 impl Prepared {
     pub fn fingerprint(&self, path: &str, settings: &Settings) -> Result<String> {
         self.require_project_read()?;
@@ -64,10 +122,7 @@ impl Prepared {
         TxEngine::new(&self.root, true).fingerprint(path, settings)
     }
     fn checked(&self, stage: &Path, operations: &[TxOperation], settings: &Settings) -> Result<()> {
-        if operations.is_empty() { return Ok(()); }
-        let program = &self.resolved.program;
-        self.registry.with_grant(&program.id, &program.revision, || { TxEngine::new(&self.root, true).preview(stage, operations, settings).map_err(classify)?; Ok(()) }).map_err(grant_error)?;
-        Ok(())
+        preview(&self.root, &self.registry, &self.resolved.program, stage, operations, settings)
     }
     pub async fn plan_action(&self, settings: &Settings, paths: &[String], action_id: Option<&str>, cancel: CancellationToken) -> Result<Staged> {
         if self.point() != Point::FileAction || !self.stage_write() { return Err(denied("請選擇已授權暫存寫入的檔案動作外掛。").into()); }
@@ -115,9 +170,7 @@ impl Prepared {
         Ok(Staged { label, summary, operations, skipped, stage: output.stage, ignored_optional_capabilities: output.ignored_optional_capabilities })
     }
     pub fn commit(&self, staged: &Staged, settings: &Settings, read_only: bool) -> Result<String> {
-        if read_only { return Err(denied("目前為唯讀模式，請以可寫模式開啟專案再套用。").into()); }
-        let program = &self.resolved.program;
-        self.registry.with_grant(&program.id, &program.revision, || Ok(TxEngine::new(&self.root, false).commit(staged.stage.path(), &staged.operations, settings, &staged.label).map_err(classify)?)).map_err(|e| grant_error(e).into())
+        commit(&self.root, &self.registry, &self.resolved.program, staged, settings, read_only)
     }
     pub async fn action(&self, settings: &Settings, paths: &[String], action_id: Option<&str>, dry_run: bool, read_only: bool, cancel: CancellationToken) -> Result<ActionResult> {
         if !dry_run && read_only { return Err(denied("目前為唯讀模式；請先乾跑，或以可寫模式開啟專案。").into()); }

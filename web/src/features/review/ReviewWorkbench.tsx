@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Film, Grid2X2, Undo2, ZoomIn } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Film, Grid2X2, Sparkles, Undo2, ZoomIn } from 'lucide-react';
 import type { AssetDetail } from '@contract';
 import { fileUrl } from '../../api';
-import { errorMessage, useRead } from '../../api/hooks';
+import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui';
 import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
+import { openAssistant } from '../../shared/assistantStore';
 import { memberCaptions, membersByRole, roleLabels } from '../../shared/assetSets';
 import { bytes, kinds, number } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
@@ -102,6 +103,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const showContact = !!set && contact === set.id;
   const contactExit = usePresenceMotion<HTMLDivElement>();
   const locked = pending || dirty || busy || undoing || transitioning;
+  const askable = !!useMeta().meta?.assistants.length;
   const actual = zoom && originalSize;
   const src = asset && fileUrl(asset.path, asset.mtime);
   const decisionId = membership?.id ?? asset?.path;
@@ -253,6 +255,8 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
               <i data-swatch={key} />{grounds[key]}</button>)}</SlidingSelection>
             <Button className="bench-zoom" disabled={!originalSize || showContact} aria-pressed={!!actual} title="切換適合視窗或 100% 原圖" onClick={() => setZoom(!zoom)}><ZoomIn size={16} />100%</Button>
+            {askable && asset && <Button className="bench-ask" disabled={locked} title="關閉審閱台，帶著這個檔案去問助理"
+              onClick={() => { onClose(); openAssistant([asset.path]); }}><Sparkles size={16} />問助理</Button>}
           </div></header>
         <div className="bench-canvas" data-ground={ground}>
           <div className="bench-image-area" ref={imageArea} data-actual={actual || undefined} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}>

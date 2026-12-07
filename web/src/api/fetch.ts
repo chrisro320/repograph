@@ -1,6 +1,7 @@
 import type { ApiError, JudgeConnection, JudgeToolConfig, JudgeToolUpdate } from '@contract';
 import { RequestError } from './client';
 import type { Client } from './client';
+import { readEvents } from './events';
 
 function url(endpoint: string, query = {}) {
   const params = new URLSearchParams();
@@ -11,12 +12,14 @@ function url(endpoint: string, query = {}) {
   return `/api/${endpoint}${params.size ? `?${params}` : ''}`;
 }
 
+async function failure(response: Response) {
+  const body = (await response.json().catch(() => null)) as ApiError | null;
+  return new RequestError(response.status, body?.error?.code ?? 'internal', body?.error?.message ?? `${response.status} ${response.statusText}`);
+}
+
 async function request<T>(endpoint: string, query?: object, init?: RequestInit): Promise<T> {
   const response = await fetch(url(endpoint, query), init);
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as ApiError | null;
-    throw new RequestError(response.status, body?.error?.code ?? 'internal', body?.error?.message ?? `${response.status} ${response.statusText}`);
-  }
+  if (!response.ok) throw await failure(response);
   return response.json() as Promise<T>;
 }
 
@@ -46,6 +49,14 @@ export const api: Client = {
   applyPlan: id => request(`plans/${encodeURIComponent(id)}/apply`, undefined, write('POST')),
   discardPlan: id => request(`plans/${encodeURIComponent(id)}`, undefined, write('DELETE')),
   undoChange: id => request(`tx/${encodeURIComponent(id)}/undo`, undefined, write('POST')),
+  openAssistant: (plugin, input) => request(`assistants/${encodeURIComponent(plugin)}/sessions`, undefined, write('POST', input)),
+  assistantTurn: async (session, input, onEvent, signal) => {
+    const response = await fetch(`/api/assistant-sessions/${encodeURIComponent(session)}/turns`, { ...write('POST', input), signal });
+    if (!response.ok || !response.body) throw await failure(response);
+    await readEvents(response.body, onEvent);
+  },
+  cancelAssistant: session => request(`assistant-sessions/${encodeURIComponent(session)}/cancel`, undefined, write('POST')),
+  closeAssistant: session => request(`assistant-sessions/${encodeURIComponent(session)}`, undefined, write('DELETE')),
   assets: (query, signal) => read('assets', query, signal),
   asset: (path, signal) => read('asset', { path }, signal),
   sets: (query, signal) => read('sets', query, signal),

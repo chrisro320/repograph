@@ -1,4 +1,4 @@
-use crate::{error::ok, plugins::runtime::{Prepared, Staged}, state::App};
+use crate::{error::ok, plugins::runtime::{Grant, Staged}, state::App};
 use anyhow::Result;
 use axum::response::Response;
 use repograph_core::{cleanup::TxKind, plugins::Point};
@@ -29,18 +29,18 @@ pub(crate) fn importers(app: &App) -> Result<Vec<ImporterPlugin>> {
         .map(|(plugin, revision, section)| ImporterPlugin { plugin, revision, label: section.label }).collect())
 }
 
-pub(crate) struct Pending { id: String, pub(crate) prepared: Prepared, pub(crate) staged: Staged, created: Instant }
+pub(crate) struct Pending { id: String, pub(crate) grant: Grant, pub(crate) staged: Staged, created: Instant }
 
 #[derive(Default)]
 pub(crate) struct Plans(Mutex<Vec<Pending>>);
 
 impl Plans {
-    fn keep(&self, prepared: Prepared, staged: Staged) -> String {
+    fn keep(&self, grant: Grant, staged: Staged) -> String {
         let id = staged.stage.path().file_name().and_then(|n| n.to_str()).expect("stage name").to_owned();
         let mut plans = self.0.lock().expect("plans");
         plans.retain(|p| p.created.elapsed() < KEEP);
         if plans.len() >= KEPT { plans.remove(0); }
-        plans.push(Pending { id: id.clone(), prepared, staged, created: Instant::now() });
+        plans.push(Pending { id: id.clone(), grant, staged, created: Instant::now() });
         id
     }
     pub(crate) fn take(&self, id: &str) -> Option<Pending> {
@@ -53,7 +53,7 @@ impl Plans {
 #[derive(Serialize)]
 struct FileChange { path: String, op: TxKind, before: Option<u64>, after: Option<u64>, derived_from: Option<String>, diff: Option<String>, truncated: bool }
 #[derive(Serialize)]
-struct PlanView { plan_id: Option<String>, label: String, summary: String, skipped: usize, files: Vec<FileChange> }
+pub(crate) struct PlanView { plan_id: Option<String>, label: String, summary: String, skipped: usize, files: Vec<FileChange> }
 
 fn text(path: &Path, size: u64) -> Option<String> {
     if size > TEXT_LIMIT { return None; }
@@ -86,14 +86,18 @@ fn view(root: &Path, staged: &Staged) -> PlanView {
     PlanView { plan_id: None, label: staged.label.clone(), summary: staged.summary.clone(), skipped: staged.skipped, files }
 }
 
-pub(crate) async fn keep(app: &App, prepared: Prepared, staged: Staged) -> Result<Response> {
+pub(crate) async fn retain(app: &App, grant: Grant, staged: Staged) -> Result<PlanView> {
     let root = app.0.plugins.root.clone();
-    let (prepared, staged, mut shown) = tokio::task::spawn_blocking(move || {
+    let (grant, staged, mut shown) = tokio::task::spawn_blocking(move || {
         let shown = view(&root, &staged);
-        (prepared, staged, shown)
+        (grant, staged, shown)
     }).await?;
-    if !staged.operations.is_empty() { shown.plan_id = Some(app.0.plans.keep(prepared, staged)); }
-    Ok(ok(&shown))
+    if !staged.operations.is_empty() { shown.plan_id = Some(app.0.plans.keep(grant, staged)); }
+    Ok(shown)
+}
+
+pub(crate) async fn keep(app: &App, grant: Grant, staged: Staged) -> Result<Response> {
+    Ok(ok(&retain(app, grant, staged).await?))
 }
 
 #[cfg(test)]

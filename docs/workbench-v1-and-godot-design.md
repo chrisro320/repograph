@@ -10,7 +10,7 @@
 
 ## 一、核心問題與架構翻轉
 
-前一次嘗試（[12-05-scene-swap-preview/TASK.md](file:///mnt/data/Projects/repogarph/.tasks/stage/12-05-scene-swap-preview/TASK.md)）暴露出三個結構性問題：
+前一次嘗試（[12-05-scene-swap-preview/TASK.md](file:///mnt/data/Projects/repogarph/.tasks/archive/12-05-scene-swap-preview/TASK.md)）暴露出三個結構性問題：
 
 1. **心智模型顛倒與畫廊耦合**：實際需求是「盯著遊戲畫面覺得某個頭像或介面醜，想直接點它、秒換候選圖看整體搭配」，而不是「逛畫廊時猜這張圖被哪個場景用到」。把預覽入口塞進畫廊迫使主幹在點每張圖時查詢外掛，污染了畫廊的單純性。
 2. **短命子程序導致 5 秒延遲**：舊版每次試換都重新跑 `godot --headless --import` 並重啟整個場景（重載 10 MB 地形網格與 4.6 MB 配置資料），每試一張約 5 秒，無法流暢連續比較。

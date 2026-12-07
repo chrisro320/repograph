@@ -1,5 +1,5 @@
 use super::sections::{
-    CheckSection, ExtractorSection, FileActionSection, ImporterSection, JudgeSection, PanelSection,
+    AssistantSection, CheckSection, ExtractorSection, FileActionSection, ImporterSection, JudgeSection, PanelSection,
     PreviewerSection, ValidateSection, WorkbenchSection,
 };
 use crate::error::invalid;
@@ -16,7 +16,7 @@ pub fn valid_id(id: &str) -> bool {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Point { Judge, Extractor, Previewer, Panel, Check, FileAction, Importer, Workbench }
+pub enum Point { Judge, Extractor, Previewer, Panel, Check, FileAction, Importer, Workbench, Assistant }
 
 impl Point {
     pub const fn as_str(self) -> &'static str {
@@ -29,6 +29,7 @@ impl Point {
             Self::FileAction => "file_action",
             Self::Importer => "importer",
             Self::Workbench => "workbench",
+            Self::Assistant => "assistant",
         }
     }
 
@@ -36,23 +37,21 @@ impl Point {
         match self {
             Self::Judge | Self::Previewer | Self::Panel | Self::FileAction => Lifecycle::OneShot,
             Self::Extractor | Self::Check | Self::Importer => Lifecycle::StreamingBatch,
-            Self::Workbench => Lifecycle::WarmSession,
+            Self::Workbench | Self::Assistant => Lifecycle::WarmSession,
         }
+    }
+
+    pub fn ensure_runnable(self) -> Result<()> {
+        if self == Self::Workbench {
+            return Err(invalid("目前的主程式尚未支援工作臺的常駐工作階段（warm_session），請待主程式更新後再試。"));
+        }
+        Ok(())
     }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Lifecycle { OneShot, StreamingBatch, WarmSession }
-
-impl Lifecycle {
-    pub fn ensure_runnable(self) -> Result<()> {
-        if self == Self::WarmSession {
-            return Err(invalid("目前的主程式尚未支援工作臺的常駐工作階段（warm_session），請待主程式更新後再試。"));
-        }
-        Ok(())
-    }
-}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -123,6 +122,8 @@ pub struct Manifest {
     pub importer: Option<ImporterSection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workbench: Option<WorkbenchSection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assistant: Option<AssistantSection>,
 }
 
 pub(super) fn default_timeout() -> u64 { DEFAULT_TIMEOUT }
@@ -182,6 +183,11 @@ impl Manifest {
             }
         }
         if m.has_point(Point::Judge) && m.program.is_none() { return Err(invalid("判讀外掛缺少要執行的程式。")); }
+        if m.has_point(Point::Assistant) && (m.program.is_none()
+            || !m.permissions.iter().any(|p| p.kind == PermissionKind::Read && p.target == "project_readonly")
+            || !m.permissions.iter().any(|p| p.kind == PermissionKind::StageWrite)) {
+            return Err(invalid("助理外掛須提供要執行的程式，並宣告唯讀讀取專案（project_readonly）與暫存寫入（staged_patches）權限。"));
+        }
         if m.program.as_deref().is_some_and(|s| !text(s) || s.contains('\\') || !Path::new(s).components().all(|c| matches!(c, Component::Normal(_)))) { return Err(invalid("外掛程式必須是資料夾裡的檔案，不能指向資料夾外。")); }
         if !(100..=120_000).contains(&m.timeout_ms) { return Err(invalid("每次等候時間必須介於 100 到 120000 毫秒。")); }
         if !m.required_capabilities.iter().chain(&m.optional_capabilities).all(|capability| text(capability)) {
@@ -191,7 +197,7 @@ impl Manifest {
         Ok(m)
     }
     fn validate_sections(&self) -> Result<()> {
-        let sections: [(Point, Option<&dyn ValidateSection>); 8] = [
+        let sections: [(Point, Option<&dyn ValidateSection>); 9] = [
             (Point::Judge, self.judge.as_ref().map(|s| s as _)),
             (Point::Extractor, self.extractor.as_ref().map(|s| s as _)),
             (Point::Previewer, self.previewer.as_ref().map(|s| s as _)),
@@ -200,6 +206,7 @@ impl Manifest {
             (Point::FileAction, self.file_action.as_ref().map(|s| s as _)),
             (Point::Importer, self.importer.as_ref().map(|s| s as _)),
             (Point::Workbench, self.workbench.as_ref().map(|s| s as _)),
+            (Point::Assistant, self.assistant.as_ref().map(|s| s as _)),
         ];
         for (point, section) in sections {
             if let Some(section) = section {
@@ -222,7 +229,7 @@ impl Manifest {
                 invalid(format!("這個外掛沒有提供 {} 功能，請選擇其他外掛。", point.as_str()))
             });
         }
-        point.lifecycle().ensure_runnable()?;
+        point.ensure_runnable()?;
         negotiate_capabilities(&self.required_capabilities, &self.optional_capabilities, host)
     }
 
@@ -233,6 +240,6 @@ impl Manifest {
             || !self.required_capabilities.is_subset(&old.required_capabilities)
             || !self.optional_capabilities.is_subset(&old.optional_capabilities)
             || self.workbench != old.workbench || self.panel != old.panel
-            || self.file_action != old.file_action || self.importer != old.importer
+            || self.file_action != old.file_action || self.importer != old.importer || self.assistant != old.assistant
     }
 }

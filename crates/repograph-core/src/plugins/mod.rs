@@ -4,7 +4,7 @@ mod manifest;
 mod package;
 mod sections;
 pub use manifest::{CapabilitySet, Extension, Lifecycle, Manifest, NegotiatedCapabilities, Permission, PermissionKind, Point, negotiate_capabilities, valid_id};
-pub use sections::{CheckCategory, CheckSection, ExtractorOutput, ExtractorSection, FileAction, FileActionSection, ImporterSection, ImporterSourceKind, JudgeModality, JudgeSection, MountPoint, PanelSection, PreviewerSection, RenderMode, WorkbenchSection};
+pub use sections::{AssistantSection, CheckCategory, CheckSection, ExtractorOutput, ExtractorSection, FileAction, FileActionSection, ImporterSection, ImporterSourceKind, JudgeModality, JudgeSection, MountPoint, PanelSection, PreviewerSection, RenderMode, WorkbenchSection};
 use crate::{error::{conflict, invalid, missing}, thumbs::cache::ensure_outside};
 use anyhow::{Context, Result};
 use legacy::Legacy;
@@ -51,6 +51,16 @@ pub struct PluginInfo {
     pub recommended: bool,
     pub enabled: bool,
     pub programs: Vec<ProgramStatus>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub writable_dirs: Vec<PathBuf>,
+}
+#[derive(Clone, Serialize)]
+pub struct AssistantInfo {
+    pub plugin: String,
+    pub revision: String,
+    pub label: String,
+    #[serde(skip)]
+    pub idle_timeout_sec: u16,
 }
 #[derive(Clone, Serialize)]
 pub struct ProgramStatus {
@@ -70,6 +80,7 @@ pub struct Program {
     pub settings: PathBuf,
     pub domains: Arc<[String]>,
     pub reads_items: bool,
+    pub writable_dirs: Arc<[PathBuf]>,
 }
 
 pub struct PointProgram {
@@ -108,7 +119,21 @@ fn registered_key(p: &legacy::Entry) -> String {
     let mut hash = Sha256::new();
     hash.update(p.path.as_os_str().as_encoded_bytes());
     hash.update(p.timeout_ms.to_le_bytes());
+    if p.customized() {
+        hash.update(serde_json::to_vec(&(&p.points, &p.label, &p.writable_state_dirs)).expect("registration"));
+    }
     hex::encode(hash.finalize())
+}
+fn real(path: &Path) -> PathBuf { path.canonicalize().unwrap_or_else(|_| path.to_owned()) }
+fn local_name(id: &str, p: &legacy::Entry) -> (String, String) {
+    let judge = p.has(Point::Judge);
+    let name = p.label.clone().unwrap_or_else(|| if judge && !p.has(Point::Assistant) { format!("本機判讀工具（{id}）") } else { format!("本機登記的工具（{id}）") });
+    let description = match (judge, p.has(Point::Assistant)) {
+        (true, true) => "提供本機登記的判讀模型與專案助理。",
+        (false, true) => "提供本機登記的專案助理。",
+        _ => "提供本機登記的判讀模型與設定。",
+    };
+    (name, description.into())
 }
 fn unknown() -> anyhow::Error { missing("這台電腦沒有安裝這個外掛。") }
 fn stale() -> anyhow::Error { conflict("外掛版本已變更，請重新查看用途與權限。") }
@@ -192,8 +217,11 @@ impl Registry {
         if let Some(p) = state.installed.get(id) {
             p.require_enabled(&self.root)?;
             if Uuid::try_parse(revision).ok() != Some(p.current.key) { return Err(stale()); }
-        } else if self.resolve(id)?.revision != revision {
-            return Err(stale());
+        } else {
+            let local = self.local()?;
+            let p = local.tools.get(id).ok_or_else(unknown)?;
+            if state.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)) { return Err(disabled()); }
+            if registered_key(p) != revision { return Err(stale()); }
         }
         use_grant()
     }
@@ -271,13 +299,15 @@ impl Registry {
             let m = &p.current.manifest;
             list.push(PluginInfo { id: id.clone(), name: m.name.clone(), description: m.description.clone(), author: Some(m.author.clone()), author_verified: false,
                 version: Some(m.version.clone()), source_url: m.source_url.clone(), source: Source::Package, extensions: m.extensions.clone(), permissions: m.permissions.clone(), revision: p.current.key.to_string(), previous_version: p.previous.as_ref().map(|v| v.manifest.version.clone()), enabled: p.enabled_in.contains(&self.root), recommended: recommendations.contains(id),
-                programs: p.programs(id, &s, &self.root, search_path.as_deref()) });
+                programs: p.programs(id, &s, &self.root, search_path.as_deref()), writable_dirs: vec![] });
         }
         let warning = match local {
             Ok(l) => {
                 for (id, p) in &l.tools {
                     if s.installed.contains_key(id) { continue; }
-                    list.push(PluginInfo { id: id.clone(), name: format!("本機判讀工具（{id}）"), description: "提供本機登記的判讀模型與設定。".into(), author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions: vec![Extension { point: Point::Judge, version: 1 }], permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![] });
+                    let (name, description) = local_name(id, p);
+                    let extensions = [Point::Judge, Point::Assistant].into_iter().filter(|point| p.has(*point)).map(|point| Extension { point, version: 1 }).collect();
+                    list.push(PluginInfo { id: id.clone(), name, description, author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions, permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![], writable_dirs: p.writable_state_dirs.clone() });
                 }
                 l.warning.map(str::to_owned)
             }
@@ -294,10 +324,26 @@ impl Registry {
     pub fn judges(&self) -> Result<Vec<String>> {
         let s = self.packages()?;
         let mut ids: Vec<_> = s.installed.iter().filter(|(_,p)| p.enabled_in.contains(&self.root) && p.current.manifest.has_point(Point::Judge)).map(|(id,_)| id.clone()).collect();
-        if let Ok(local) = self.local() { ids.extend(local.tools.keys().filter(|id| !s.installed.contains_key(*id) && !s.disabled_local.get(*id).is_some_and(|p| p.contains(&self.root))).cloned()); }
+        if let Ok(local) = self.local() { ids.extend(local.tools.iter().filter(|(id, p)| p.has(Point::Judge) && !s.installed.contains_key(*id) && !s.disabled_local.get(*id).is_some_and(|d| d.contains(&self.root))).map(|(id, _)| id.clone())); }
         ids.sort_unstable();
         Ok(ids)
     }
+    pub fn assistants(&self) -> Result<Vec<AssistantInfo>> {
+        const IDLE: u16 = 600;
+        let s = self.packages()?;
+        let mut list: Vec<_> = s.installed.iter().filter(|(_, p)| p.enabled_in.contains(&self.root) && p.current.manifest.has_point(Point::Assistant)).map(|(id, p)| {
+            let m = &p.current.manifest;
+            AssistantInfo { plugin: id.clone(), revision: p.current.key.to_string(), label: m.assistant.as_ref().map_or_else(|| m.name.clone(), |a| a.label.clone()),
+                idle_timeout_sec: m.assistant.as_ref().and_then(|a| a.idle_timeout_sec).unwrap_or(IDLE) }
+        }).collect();
+        if let Ok(local) = self.local() {
+            list.extend(local.tools.iter().filter(|(id, p)| p.has(Point::Assistant) && !s.installed.contains_key(*id) && !s.disabled_local.get(*id).is_some_and(|d| d.contains(&self.root)))
+                .map(|(id, p)| AssistantInfo { plugin: id.clone(), revision: registered_key(p), label: p.label.clone().unwrap_or_else(|| format!("助理（{id}）")), idle_timeout_sec: IDLE }));
+        }
+        list.sort_unstable_by(|a, b| a.plugin.cmp(&b.plugin));
+        Ok(list)
+    }
+    pub fn runtime_dir(&self, id: &str) -> PathBuf { self.data.join("runtime").join(id) }
     pub fn permits(&self, program: &Program) -> Result<bool> {
         let state = self.packages()?;
         if let Some(p) = state.installed.get(&program.id) {
@@ -306,7 +352,20 @@ impl Registry {
         if program.package.is_some() || state.disabled_local.get(&program.id).is_some_and(|d| d.contains(&self.root)) {
             return Ok(false);
         }
-        Ok(self.local()?.tools.get(&program.id).is_some_and(|p| p.path == program.path && p.timeout_ms == program.timeout_ms))
+        Ok(self.local()?.tools.get(&program.id).is_some_and(|p| p.path == program.path && registered_key(p) == program.revision))
+    }
+    fn state_dirs(&self, p: &legacy::Entry) -> Result<Vec<PathBuf>> {
+        let home = real(&std::env::home_dir().filter(|h| h.is_absolute()).context("找不到本機的個人資料夾。")?);
+        let fenced = [self.root.clone(), real(self.legacy_file.parent().expect("registration directory")), real(&self.data)];
+        p.writable_state_dirs.iter().map(|dir| {
+            let dir = dir.canonicalize().ok().filter(|d| d.is_dir())
+                .ok_or_else(|| invalid(format!("找不到可寫目錄 {}，請在 tools.toml 改成已存在的資料夾。", dir.display())))?;
+            let overlaps = fenced.iter().any(|f| dir.starts_with(f) || f.starts_with(&dir));
+            if dir == home || !dir.starts_with(&home) || dir.parent().is_none() || overlaps {
+                return Err(invalid(format!("可寫目錄 {} 必須是個人資料夾裡的子資料夾，且不可與專案、Repograph 設定或外掛資料重疊。", dir.display())));
+            }
+            Ok(dir)
+        }).collect()
     }
     pub fn set_exec_override(&self, id: &str, target: &str, path: &Path) -> Result<()> {
         self.write(|state| {
@@ -373,16 +432,20 @@ impl Registry {
                 id: id.to_owned(), revision: p.current.key.to_string(), path: dir.join(file), timeout_ms: m.timeout_ms,
                 package: Some(dir), settings: self.data.join("settings").join(id),
                 domains: m.permissions.iter().filter(|p| p.kind == PermissionKind::Network).map(|p| p.target.clone()).collect(),
-                reads_items: m.permissions.iter().any(|p| p.kind == PermissionKind::Read),
+                reads_items: m.permissions.iter().any(|p| p.kind == PermissionKind::Read), writable_dirs: Arc::default(),
             };
             return Ok(PointProgram { program, point, manifest: Some(m.clone()), capabilities, exec_paths, missing_exec });
         }
         let l = self.local()?;
         let p = l.tools.get(id).ok_or_else(unknown)?;
         if s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)) { return Err(disabled()); }
-        if point != Point::Judge { return Err(invalid("本機登記的工具只提供判讀功能，請選擇其他外掛。")); }
+        if !p.has(point) {
+            return Err(if point == Point::Judge { invalid("這個本機登記的工具沒有提供判讀功能。") } else { invalid(format!("本機登記的工具沒有提供 {} 功能，請選擇其他外掛。", point.as_str())) });
+        }
+        point.ensure_runnable()?;
+        let writable_dirs = self.state_dirs(p)?.into();
         let program = Program { id: id.to_owned(), revision: registered_key(p), path: p.path.clone(), timeout_ms: p.timeout_ms,
-            package: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), reads_items: true };
+            package: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), reads_items: true, writable_dirs };
         Ok(PointProgram { program, point, manifest: None, capabilities: NegotiatedCapabilities::default(), exec_paths, missing_exec: Vec::new() })
     }
 }

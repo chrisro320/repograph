@@ -7,6 +7,7 @@ import { api, thumbUrl } from '../../api';
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Dialog, Panel, PanelHeading, Skeleton, Tag } from '../../design/ui';
 import { switchIn, useSwitchMotion } from '../../design/motion';
+import { focusInOverlay } from '../../design/outsideDismiss';
 import { href, parseHash } from '../../routes';
 import { changedContentLabel, fullDate, statuses } from '../../shared/format';
 import { prepareImage } from '../../shared/imagePreparation';
@@ -159,13 +160,13 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const origin = document.activeElement;
-    if (!document.querySelector('dialog[open]')) heading.current?.focus({ preventScroll: true });
+    if (!document.querySelector('dialog[open]') && !focusInOverlay()) heading.current?.focus({ preventScroll: true });
     return () => {
-      if (origin instanceof HTMLElement && origin.isConnected && !document.querySelector('dialog[open]')) origin.focus({ preventScroll: true });
+      if (origin instanceof HTMLElement && origin.isConnected && !document.querySelector('dialog[open]') && !focusInOverlay()) origin.focus({ preventScroll: true });
     };
   }, [path]);
   useEffect(() => {
-    if (!expanded && !editor.pending && !suggestion.writing && !undoing && !document.querySelector('dialog[open]') &&
+    if (!expanded && !editor.pending && !suggestion.writing && !undoing && !document.querySelector('dialog[open]') && !focusInOverlay() &&
         (document.activeElement === document.body || !document.activeElement?.closest('.asset-review'))) {
       heading.current?.focus({ preventScroll: true });
     }

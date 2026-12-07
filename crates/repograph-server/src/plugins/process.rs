@@ -87,7 +87,15 @@ fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker
     Ok(cmd)
 }
 
-pub struct Process { child: Child, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken, _broker: Option<Broker>, group: bool }
+pub(crate) struct Reaper { pub(crate) child: Child, _broker: Option<Broker>, group: bool }
+impl Drop for Reaper {
+    fn drop(&mut self) {
+        if self.group && let Some(pid) = self.child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) {
+            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        }
+    }
+}
+pub struct Process { reaper: Reaper, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken }
 impl Process {
     pub fn start(program: &Program, action: &Action<'_>, root: &Path, cancel: CancellationToken) -> Result<Self> {
         if cancel.is_cancelled() { return Err(stopped()); }
@@ -98,7 +106,10 @@ impl Process {
     pub(super) fn spawn(mut command: Command, limit: Duration, cancel: CancellationToken, broker: Option<Broker>, group: bool) -> Result<Self> {
         if group { command.process_group(0); }
         let mut child = command.current_dir("/").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_| launch_error())?;
-        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdout")), child, limit, cancel, _broker: broker, group })
+        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdout")), reaper: Reaper { child, _broker: broker, group }, limit, cancel })
+    }
+    pub(crate) fn into_parts(self) -> (ChildStdin, BufReader<ChildStdout>, Reaper) {
+        (self.stdin.expect("plugin stdin"), self.stdout, self.reaper)
     }
     pub async fn once<T: DeserializeOwned>(mut self, input: &[u8]) -> Result<T> {
         let mut out = Vec::new();
@@ -108,7 +119,7 @@ impl Process {
                 let count = (&mut self.stdout).take(LIMIT + 1).read_to_end(&mut out).await.map_err(|_| malformed())?;
                 if count as u64 > LIMIT { return Err(malformed()); } Ok(())
             })?;
-            if !self.child.wait().await.map_err(|_| malformed())?.success() { return Err(tool_failure(&out)); }
+            if !self.reaper.child.wait().await.map_err(|_| malformed())?.success() { return Err(tool_failure(&out)); }
             serde_json::from_slice(&out).map_err(|_| malformed())
         };
         tokio::select! { biased; _ = self.cancel.cancelled() => Err(stopped()), r = timeout(self.limit, run) => r.map_err(|_| timed_out())? }
@@ -119,7 +130,7 @@ impl Process {
     pub(super) async fn line<T: DeserializeOwned>(&mut self, item: &impl Serialize, limit: u64, handshake: bool, accept: impl Fn(&T) -> bool) -> Result<T> {
         let mut bytes = serde_json::to_vec(item).map_err(|_| malformed())?;
         bytes.push(b'\n');
-        if self.group && bytes.len() as u64 > limit { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", "請縮小每批送給外掛的資料量。".into())); }
+        if self.reaper.group && bytes.len() as u64 > limit { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", "請縮小每批送給外掛的資料量。".into())); }
         let run = async {
             self.stdin.as_mut().expect("plugin stdin").write_all(&bytes).await.map_err(|_| if handshake { launch_error() } else { malformed() })?;
             loop {
@@ -138,16 +149,9 @@ impl Process {
         let run = async {
             let mut trailing = Vec::new();
             if (&mut self.stdout).take(LIMIT + 1).read_to_end(&mut trailing).await.map_err(|_| malformed())? > LIMIT as usize { return Err(malformed()); }
-            if !self.child.wait().await.map_err(|_| malformed())?.success() { return Err(tool_failure(&trailing)); }
+            if !self.reaper.child.wait().await.map_err(|_| malformed())?.success() { return Err(tool_failure(&trailing)); }
             if !trailing.is_empty() { return Err(malformed()); } Ok(())
         };
         tokio::select! { biased; _ = self.cancel.cancelled() => Err(stopped()), r = timeout(self.limit, run) => r.map_err(|_| timed_out())? }
-    }
-}
-impl Drop for Process {
-    fn drop(&mut self) {
-        if self.group && let Some(pid) = self.child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) {
-            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-        }
     }
 }

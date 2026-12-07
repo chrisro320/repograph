@@ -1,5 +1,5 @@
 import type {
-  AppliedChange, ChangeBatch, ChangePlan, FileActionInput, ImportInput,
+  AppliedChange, AssistantEvent, AssistantSession, AssistantSessionInput, AssistantTurnInput, ChangeBatch, ChangePlan, FileActionInput, ImportInput,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
   PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
@@ -128,6 +128,10 @@ export interface Client extends ReadTransport {
   applyPlan(id: string): Promise<AppliedChange>;
   discardPlan(id: string): Promise<{ plan_id: string }>;
   undoChange(batchId: string): Promise<{ batch_id: string }>;
+  openAssistant(plugin: string, input: AssistantSessionInput): Promise<AssistantSession>;
+  assistantTurn(session: string, input: AssistantTurnInput, onEvent: (event: AssistantEvent) => void, signal?: AbortSignal): Promise<void>;
+  cancelAssistant(session: string): Promise<{ session_id: string }>;
+  closeAssistant(session: string): Promise<{ session_id: string; closed: boolean }>;
   fileUrl(path: string, version?: string | number): string;
   fileBlob(path: string, signal?: AbortSignal): Promise<Blob>;
   thumbUrl(path: string, w: number, mtime: string): string;

@@ -110,6 +110,13 @@ pub struct WorkbenchSection {
     pub idle_timeout_sec: Option<u16>,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSection {
+    pub label: String,
+    pub idle_timeout_sec: Option<u16>,
+}
+
 fn nonempty_text_list(values: &[String]) -> bool {
     !values.is_empty() && values.iter().all(|v| text(v))
 }
@@ -200,6 +207,18 @@ impl ValidateSection for WorkbenchSection {
         }
         if self.idle_timeout_sec.is_some_and(|n| !(30..=3600).contains(&n)) {
             return Err(invalid("工作臺的閒置時間上限必須介於 30 到 3600 秒。"));
+        }
+        Ok(())
+    }
+}
+
+impl ValidateSection for AssistantSection {
+    fn validate(&self) -> Result<()> {
+        if !text(&self.label) || self.label.chars().count() > 24 {
+            return Err(invalid("請填寫助理名稱，最多 24 個字。"));
+        }
+        if self.idle_timeout_sec.is_some_and(|n| !(60..=3600).contains(&n)) {
+            return Err(invalid("助理的閒置時間上限必須介於 60 到 3600 秒。"));
         }
         Ok(())
     }

@@ -1,5 +1,7 @@
 import type { FileKind, JobState, Meta, PackInfo } from "../../../contract/api";
 
+export type { AssistantEvent, AssistantSession, ContextPacket } from "../../../contract/api";
+
 export type ExtensionPointId =
   | "judge"
   | "extractor"
@@ -8,7 +10,8 @@ export type ExtensionPointId =
   | "workbench"
   | "file_action"
   | "importer"
-  | "check";
+  | "check"
+  | "assistant";
 
 export type PermissionKindV2 =
   | "read"

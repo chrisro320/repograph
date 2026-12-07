@@ -1282,6 +1282,239 @@
         { "code": "invalid_rule_config", "http_status": 422, "recoverable": true, "user_action": "fix_check_options" },
         { "code": "timeout", "http_status": 504, "recoverable": true, "user_action": "narrow_scope_and_retry" }
       ]
+    },
+    {
+      "id": "assistant",
+      "version": 1,
+      "lifecycle": "warm_session",
+      "description": "Conversational project assistant in a warm sandboxed session: receives the user's question plus a host-built ContextPacket, streams reply text, status and evidence links, and may end a turn with staged file proposals that become a pending TxEngine plan the user applies, discards, or undoes.",
+      "direct_repo_write": false,
+      "raw_html_allowed": false,
+      "max_payload_bytes": 4194304,
+      "timeout_policy": {
+        "default_ms": 15000,
+        "max_ms": 120000,
+        "idle_timeout_sec": 600,
+        "retry_on_timeout": false
+      },
+      "trunk_primitives_used": [
+        "trunk.file_capability_index",
+        "trunk.reference_dependency_graph",
+        "trunk.atomic_tx_engine",
+        "trunk.plugin_runtime_supervisor",
+        "trunk.capability_sandbox_governance",
+        "trunk.host_ui_surface_system",
+        "trunk.agent_cli_automation"
+      ],
+      "http_endpoints": [
+        "POST /api/assistants/{plugin}/sessions",
+        "POST /api/assistant-sessions/{id}/turns",
+        "POST /api/assistant-sessions/{id}/cancel",
+        "DELETE /api/assistant-sessions/{id}",
+        "POST /api/plans/{id}/apply",
+        "DELETE /api/plans/{id}",
+        "POST /api/tx/{batch_id}/undo"
+      ],
+      "cli_commands": [
+        "repograph context --paths <path>... --json",
+        "repograph tx undo <batch_id> --json"
+      ],
+      "host_ui_surfaces": [
+        "assistant_drawer",
+        "action_plan_dialog"
+      ],
+      "degradation_policy": {
+        "when_absent": "No assistant button, command, or review-dialog entry; zero assistant requests and zero processes.",
+        "when_crashed": "End the open turn with a crashed error, keep the visible conversation, and open a fresh session on the next question with a note that earlier context was lost.",
+        "when_timed_out": "Kill the session process group after the per-line inactivity timeout or a 3 s unanswered cancel, end the turn with an error, and reopen on the next question.",
+        "when_read_only": "Allow conversation and proposal previews while apply and undo are blocked at API and TxEngine layers."
+      },
+      "manifest_schema": {
+        "type": "object",
+        "required": ["label"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1 },
+          "idle_timeout_sec": { "type": "integer", "minimum": 30, "maximum": 3600 }
+        },
+        "additionalProperties": false
+      },
+      "handshake_schema": {
+        "type": "object",
+        "required": ["protocol_version", "capabilities"],
+        "properties": {
+          "protocol_version": { "type": "integer", "minimum": 1 },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "optional_capabilities": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "methods": [
+        {
+          "name": "session_open",
+          "idempotent": false,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "session_open" },
+              "params": {
+                "type": "object",
+                "required": ["project_root", "session_dir", "read_only"],
+                "properties": {
+                  "project_root": { "type": "string", "minLength": 1 },
+                  "session_dir": { "type": "string", "minLength": 1 },
+                  "read_only": { "type": "boolean" }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": { "type": "object" }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "send_message",
+          "idempotent": false,
+          "stages_mutation": true,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "send_message" },
+              "params": {
+                "type": "object",
+                "required": ["text", "context", "stage_dir"],
+                "properties": {
+                  "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+                  "context": { "type": "object", "required": ["version", "project", "items", "truncated"] },
+                  "stage_dir": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "event_schema": {
+            "type": "object",
+            "required": ["id", "event", "data"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "event": { "type": "string", "enum": ["text_delta", "status", "evidence_links"] },
+              "data": { "type": "object" }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": {
+                "type": "object",
+                "required": ["operations"],
+                "properties": {
+                  "summary": { "type": "string" },
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["op", "target_path", "expected_from_sha", "staged_file", "derived_from"],
+                      "properties": {
+                        "op": { "type": "string", "enum": ["replace", "create", "delete_to_trash"] },
+                        "target_path": { "type": "string", "minLength": 1 },
+                        "expected_from_sha": { "type": ["string", "null"] },
+                        "staged_file": { "type": ["string", "null"] },
+                        "sidecars": { "type": "array", "items": { "type": "string" } },
+                        "derived_from": { "type": ["string", "null"] }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "cancel_turn",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "cancel_turn" },
+              "params": {
+                "type": "object",
+                "required": ["turn"],
+                "properties": { "turn": { "type": "integer", "minimum": 1 } },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": { "type": "object" }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "session_close",
+          "idempotent": true,
+          "stages_mutation": false,
+          "request_schema": {
+            "type": "object",
+            "required": ["id", "method", "params"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "method": { "const": "session_close" },
+              "params": { "type": "object", "additionalProperties": false }
+            },
+            "additionalProperties": false
+          },
+          "response_schema": {
+            "type": "object",
+            "required": ["id", "ok", "result"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "ok": { "const": true },
+              "result": { "type": "object" }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "error_codes": [
+        { "code": "cancelled", "http_status": 200, "recoverable": true, "user_action": "ask_again" },
+        { "code": "upstream_unavailable", "http_status": 502, "recoverable": true, "user_action": "check_model_login_and_retry" },
+        { "code": "crashed", "http_status": 502, "recoverable": true, "user_action": "ask_again_in_new_session" },
+        { "code": "stopped", "http_status": 409, "recoverable": false, "user_action": "reenable_plugin" },
+        { "code": "busy", "http_status": 429, "recoverable": true, "user_action": "wait_for_running_turn" },
+        { "code": "closed", "http_status": 410, "recoverable": true, "user_action": "reopen_session" },
+        { "code": "stale_preimage", "http_status": 409, "recoverable": true, "user_action": "ask_for_new_proposal" }
+      ]
     }
   ]
 }

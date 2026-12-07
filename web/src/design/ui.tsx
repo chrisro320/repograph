@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { usePresenceMotion } from './motion';
-import { useOutsideDismiss } from './outsideDismiss';
+import { focusInOverlay, useOutsideDismiss } from './outsideDismiss';
 export { Skeleton } from './skeleton';
 export type { SkeletonVariant } from './skeleton';
 export function Button({ className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -155,8 +155,10 @@ export function Dialog({ title, open, onClose, onKeyDown, children }: { title: s
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!dialog.open) dialog.showModal();
     return () => {
+      const kept = focusInOverlay() && !dialog.contains(document.activeElement) ? document.activeElement : null;
       if (dialog.open) dialog.close();
-      if (opener?.isConnected) opener.focus();
+      if (kept instanceof HTMLElement) kept.focus({ preventScroll: true });
+      else if (opener?.isConnected) opener.focus();
     };
   }, [open]);
   return <dialog className="dialog" ref={exit} aria-labelledby={id} onKeyDown={onKeyDown} onCancel={event => { event.preventDefault(); onClose(); }}

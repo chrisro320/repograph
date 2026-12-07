@@ -165,7 +165,7 @@ function ProjectTree({ params, meta, root, overview }: {
         : <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。<br />
           <ArrowLink to={href('docs')}>前往文件書架</ArrowLink></Empty></div>}
     </div></Panel>
-    {change && <ChangeDialog target={change} onClose={() => setChange(null)}
+    {change && <ChangeDialog target={change} readOnly={meta.read_only} onClose={() => setChange(null)}
       onApplied={applied => setNotice({ message: `「${applied.label}」已完成，改了 ${number.format(applied.files)} 個檔案。`, undoable: true, batch: applied.batch_id, label: applied.label })} />}
     <UndoBar notice={notice} canJudge={false} canUndo={!!notice?.batch} undoing={undoing} onDismiss={() => setNotice(null)}
       onUndo={() => { if (notice?.batch && !undoing) void undoChange(notice.batch, notice.label ?? ''); }} />

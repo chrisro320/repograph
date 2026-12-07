@@ -8,6 +8,7 @@ import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { switchIn, usePresenceMotion } from '../../design/motion';
+import { focusInOverlay } from '../../design/outsideDismiss';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number, orphanLabels } from '../../shared/format';
@@ -158,7 +159,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const waitingNotice = usePresenceMotion<HTMLDivElement>();
   const wasExpanded = useRef(expanded);
   useEffect(() => {
-    if (wasExpanded.current && !expanded && aside.current && !aside.current.contains(document.activeElement)) {
+    if (wasExpanded.current && !expanded && aside.current && !aside.current.contains(document.activeElement) && !focusInOverlay()) {
       const target = aside.current.querySelector<HTMLElement>('.set-drawer:not(.is-covered) .set-cover, [data-object-action="review"]') ?? aside.current.querySelector<HTMLElement>('.panel-heading button');
       target?.focus({ preventScroll: true });
     }

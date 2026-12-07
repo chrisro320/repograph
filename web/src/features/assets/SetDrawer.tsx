@@ -5,6 +5,7 @@ import type { ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contra
 import { api } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
+import { focusInOverlay } from '../../design/outsideDismiss';
 import { Button, Panel, PanelHeading, Skeleton, StatusDot } from '../../design/ui';
 import { memberCaptions, membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
 import { number } from '../../shared/format';
@@ -103,7 +104,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   useLayoutEffect(() => { setMemberMenu(null); }, [covered, draft, section, set?.revision]);
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [section, filteredRole, needle]);
   useLayoutEffect(() => {
-    if (wasCovered.current && !covered) memberOpener.current?.focus({ preventScroll: true });
+    if (wasCovered.current && !covered && !focusInOverlay()) memberOpener.current?.focus({ preventScroll: true });
     wasCovered.current = covered;
   }, [covered]);
 
@@ -129,8 +130,8 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
 
   useEffect(() => {
     const origin = document.activeElement;
-    if (!covered && !document.querySelector('dialog[open]')) heading.current?.focus({ preventScroll: true });
-    return () => { if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true }); };
+    if (!covered && !document.querySelector('dialog[open]') && !focusInOverlay()) heading.current?.focus({ preventScroll: true });
+    return () => { if (origin instanceof HTMLElement && origin.isConnected && !focusInOverlay()) origin.focus({ preventScroll: true }); };
   }, []);
   const leavesQueue = (kind: ObjectChange, dissolves: boolean) => dissolves || (proposed && advanceOnConfirm && (kind === 'approve' || kind === 'move'));
   async function afterChange(kind: ObjectChange, dissolves: boolean) {

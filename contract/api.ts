@@ -84,6 +84,7 @@ export interface Meta {
   previewers: PreviewPlugin[];
   file_actions: FileActionPlugin[];
   importers: ImporterPlugin[];
+  assistants: AssistantPlugin[];
   git_available: boolean;
 }
 
@@ -403,7 +404,7 @@ export interface JudgeJob {
   error: string | null;
 }
 
-export type PluginPoint = "judge" | "extractor" | "previewer" | "panel" | "check" | "file_action" | "importer" | "workbench";
+export type PluginPoint = "judge" | "extractor" | "previewer" | "panel" | "check" | "file_action" | "importer" | "workbench" | "assistant";
 
 export interface PluginExtension {
   point: PluginPoint;
@@ -454,6 +455,7 @@ export interface PluginDetail {
   previous_version: string | null;
   last_result: PluginResult | null;
   programs: PluginProgram[];
+  writable_dirs?: string[];
 }
 
 export interface PluginProgram {
@@ -1161,6 +1163,57 @@ export interface ChangeBatch {
   label: string;
   created: number;
   files: number;
+}
+export interface AssistantPlugin {
+  plugin: string;
+  revision: string;
+  label: string;
+}
+export interface AssistantSessionInput { revision: string }
+export interface AssistantSession {
+  session_id: string;
+  label: string;
+}
+export interface AssistantTurnInput {
+  text: string;
+  paths: string[];
+}
+export interface AssistantLink {
+  path: string;
+  line?: number;
+}
+export type AssistantEvent =
+  | { event: "text_delta"; data: { text: string } }
+  | { event: "status"; data: { text: string } }
+  | { event: "evidence_links"; data: { links: AssistantLink[] } }
+  | { event: "proposal"; data: ChangePlan }
+  | { event: "turn_done"; data: { cancelled: boolean } }
+  | { event: "error"; data: { code: string; message: string; session_closed: boolean } };
+export interface ContextPacket {
+  version: 1;
+  project: {
+    name: string;
+    description: string;
+    key_docs: string[];
+    zones: { id: string; label: string; role: ZoneRole; agent_policy: AgentPolicy; paths: string[]; description: string }[];
+    files: number;
+  };
+  items: ContextItem[];
+  truncated: boolean;
+}
+export interface ContextItem {
+  path: string;
+  type: "file" | "dir" | "missing";
+  bytes?: number;
+  kind?: FileKind;
+  zone?: string;
+  git?: GitFileState;
+  width?: number;
+  height?: number;
+  private_key?: true;
+  files?: number;
+  inbound?: RefEvidence;
+  outbound?: { total: number; refs: { target: string; line: number; kind: string; broken: boolean }[] };
 }
 
 /** Reference sources by lowercase extension ("" = none), non-noise files only, sorted by files desc. */

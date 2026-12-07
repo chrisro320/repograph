@@ -54,6 +54,14 @@ pub(super) enum Command {
         #[arg(long)]
         json: bool,
     },
+    Context {
+        #[arg(long, num_args = 1.., required = true)]
+        paths: Vec<String>,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     Hygiene {
         #[arg(default_value = ".")]
         path: PathBuf,

@@ -20,11 +20,46 @@ export interface SharedMediaSnapshot {
   radius: string;
 }
 
-let activeFlight: { cancel: () => void } | null = null;
+interface ActiveFlight {
+  cancel: () => void;
+  finish: () => void;
+  to: Rect;
+  progress: () => number | null;
+}
+
+let activeFlight: ActiveFlight | null = null;
 
 export function cancelSharedMediaFlight() {
   activeFlight?.cancel();
   activeFlight = null;
+}
+
+export function sharedMediaInFlight() {
+  return activeFlight !== null;
+}
+
+function overlayRect(overlay: HTMLElement): Rect | null {
+  if (overlay.hasAttribute('data-opening')) {
+    const rect = { left: overlay.offsetLeft, top: overlay.offsetTop, width: overlay.offsetWidth, height: overlay.offsetHeight };
+    return rect.width >= 4 && rect.height >= 4 ? rect : null;
+  }
+  if (typeof overlay.checkVisibility === 'function' && !overlay.checkVisibility({ visibilityProperty: true })) return null;
+  const rect = toRect(overlay.getBoundingClientRect());
+  return rect.width >= 4 && rect.height >= 4 ? rect : null;
+}
+
+export function sharedMediaCovering(overlay: HTMLElement | null, threshold = 1) {
+  if (!activeFlight || !overlay) return false;
+  const box = overlayRect(overlay);
+  if (!box || !intersectRect(activeFlight.to, box)) return false;
+  const progress = activeFlight.progress();
+  return progress == null || progress < threshold;
+}
+
+export function finishSharedMediaCovering(overlay: HTMLElement | null) {
+  if (!activeFlight || !overlay) return;
+  const box = overlayRect(overlay);
+  if (box && intersectRect(activeFlight.to, box)) activeFlight.finish();
 }
 
 function toRect(box: DOMRect): Rect {
@@ -51,6 +86,14 @@ function visibleClip(element: HTMLElement): Rect | null {
   return bounds;
 }
 
+function occluded(rect: Rect) {
+  for (const overlay of document.querySelectorAll<HTMLElement>('[data-overlay]')) {
+    const box = overlayRect(overlay);
+    if (box && intersectRect(rect, box)) return true;
+  }
+  return false;
+}
+
 function imageRadius(host: HTMLElement, image: HTMLImageElement): string {
   const imageStyle = getComputedStyle(image).borderRadius;
   if (imageStyle && imageStyle !== '0px') return imageStyle;
@@ -73,7 +116,7 @@ export function findSharedMedia(path: string, preferRole: SharedMediaRole): Shar
     const rect = imageRect(image);
     if (!rect) continue;
     const clip = visibleClip(image);
-    if (!clip || visibleCoverage(rect, clip) < 0.35) continue;
+    if (!clip || visibleCoverage(rect, clip) < 0.35 || occluded(rect)) continue;
     const role = host.dataset.sharedRole;
     const rank = role === preferRole ? 0 : 1;
     candidates.push({ host, image, rect, radius: imageRadius(host, image), rank });
@@ -166,13 +209,23 @@ function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideDuring, mo
     animation?.cancel();
     cleanup();
   };
+  const finish = () => {
+    animation?.finish();
+    cleanup();
+  };
+  const progress = () => {
+    if (finished) return 1;
+    if (!animation) return 0;
+    if (animation.playState !== 'running') return 1;
+    return animation.effect?.getComputedTiming().progress ?? 0;
+  };
   const start = () => {
     if (finished) return;
     layer = mountFlightLayer(media, to);
     animation = layer.animate(flightKeyframes(from, to, fromRadius, toRadius), spring(motion));
     void animation.finished.then(cleanup, cleanup);
   };
-  activeFlight = { cancel };
+  activeFlight = { cancel, finish, to, progress };
   if (deferLayer) queueMicrotask(start);
   else start();
   return true;

@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod classify;
 pub mod cleanup;
 pub mod config;
+pub mod context;
 pub mod docs;
 pub mod error;
 pub mod git;

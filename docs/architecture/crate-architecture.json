@@ -59,6 +59,13 @@
       "external_deps": ["toml", "serde", "rustix", "uuid"]
     },
     {
+      "id": "core.context_packet",
+      "crate": "repograph-core",
+      "anchor_path": "crates/repograph-core/src/context.rs",
+      "depends_on": ["core.scan_content", "core.refs_graph", "core.config_packs"],
+      "external_deps": ["serde"]
+    },
+    {
       "id": "server.plugins_sandbox",
       "crate": "repograph-server",
       "anchor_path": "crates/repograph-server/src/plugins/network.rs",
@@ -80,17 +87,24 @@
       "external_deps": ["tokio", "axum"]
     },
     {
+      "id": "server.assistant_sessions",
+      "crate": "repograph-server",
+      "anchor_path": "crates/repograph-server/src/plugins/runtime/session.rs",
+      "depends_on": ["server.plugins_supervisor", "server.plugins_sandbox", "core.tx_engine", "core.context_packet"],
+      "external_deps": ["tokio", "tempfile", "serde_json"]
+    },
+    {
       "id": "server.http_routes",
       "crate": "repograph-server",
       "anchor_path": "crates/repograph-server/src/routes/plugins.rs",
-      "depends_on": ["server.workbench_manager", "server.plugins_supervisor", "core.tx_engine", "core.refs_graph"],
+      "depends_on": ["server.workbench_manager", "server.plugins_supervisor", "server.assistant_sessions", "core.tx_engine", "core.refs_graph"],
       "external_deps": ["axum", "serde_json"]
     },
     {
       "id": "cli.agent_commands",
       "crate": "repograph",
       "anchor_path": "crates/repograph/src/cli.rs",
-      "depends_on": ["core.plugins_registry", "core.tx_engine", "server.plugins_supervisor"],
+      "depends_on": ["core.plugins_registry", "core.tx_engine", "core.context_packet", "server.plugins_supervisor"],
       "external_deps": ["clap", "serde_json"]
     },
     {
@@ -148,6 +162,12 @@
     { "endpoint": "POST /api/importers/{id}/commit", "response_type": "TxBatchReceipt", "read_only_behavior": "reject_403" },
     { "endpoint": "GET /api/checks", "response_type": "ExtensionsSummary", "read_only_behavior": "allow" },
     { "endpoint": "POST /api/checks/{id}/run", "response_type": "CheckFinding[]", "read_only_behavior": "allow_derived_cache" },
-    { "endpoint": "GET /api/hygiene/findings", "response_type": "CheckFinding[]", "read_only_behavior": "allow" }
+    { "endpoint": "GET /api/hygiene/findings", "response_type": "CheckFinding[]", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/assistants/{plugin}/sessions", "response_type": "AssistantSession", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/assistant-sessions/{id}/turns", "response_type": "AssistantEvent[] (text/event-stream)", "read_only_behavior": "allow_staged_proposal" },
+    { "endpoint": "POST /api/assistant-sessions/{id}/cancel", "response_type": "OkReceipt", "read_only_behavior": "allow" },
+    { "endpoint": "DELETE /api/assistant-sessions/{id}", "response_type": "OkReceipt", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/plans/{id}/apply", "response_type": "TxBatchReceipt", "read_only_behavior": "reject_403" },
+    { "endpoint": "DELETE /api/plans/{id}", "response_type": "OkReceipt", "read_only_behavior": "allow" }
   ]
 }
