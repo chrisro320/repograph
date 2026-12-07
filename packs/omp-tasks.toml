@@ -32,19 +32,19 @@ on_enter = { move_to = ".tasks/archive" }
 id = "active"
 label = "進行中"
 status = ["active", "planning"]
-on_enter = { move_to = ".tasks", set_status = "active", set_checkbox = { label = "暫停", checked = false, intro_only = true } }
+on_enter = { move_to = ".tasks", set_status = "active", set_checkbox = { label = "Pause", aliases = ["暫停"], checked = false, intro_only = true } }
 
 [[units.groups]]
 id = "paused"
 label = "暫停"
 status = ["paused"]
-on_enter = { move_to = ".tasks", set_status = "paused", set_checkbox = { label = "暫停", checked = true, intro_only = true } }
+on_enter = { move_to = ".tasks", set_status = "paused", set_checkbox = { label = "Pause", aliases = ["暫停"], checked = true, intro_only = true } }
 
 [[units.groups]]
 id = "review"
 label = "待結案"
 status = ["review", "halted", "dropped"]
-on_enter = { move_to = ".tasks/stage", set_status = "review", set_checkbox = { label = "暫停", checked = false, intro_only = true } }
+on_enter = { move_to = ".tasks/stage", set_status = "review", set_checkbox = { label = "Pause", aliases = ["暫停"], checked = false, intro_only = true } }
 
 [units.status_labels]
 planning = "規劃中"

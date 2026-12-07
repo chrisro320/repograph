@@ -160,7 +160,9 @@ impl Config {
                     }
                     if let Some(mark) = &rule.set_checkbox {
                         ensure!(
-                            single_line(&mark.label) && mark.label.trim() == mark.label,
+                            std::iter::once(&mark.label)
+                                .chain(&mark.aliases)
+                                .all(|s| single_line(s) && s.trim() == s),
                             "units.groups.{}.on_enter.set_checkbox: expected a single-line label", g.id
                         );
                     }

@@ -104,8 +104,10 @@ pub(super) fn rewrite(bytes: &[u8], status_selector: Option<&str>, rule: &UnitEn
                     insert_at = insert_at.min(range.start);
                     if mark.intro_only { break; }
                 }
-                Event::TaskListMarker(checked) if body[range.end..].lines().next().is_some_and(|s| s.trim() == mark.label)
-                    && body[..range.start].rsplit('\n').next() == Some("- ") => {
+                Event::TaskListMarker(checked) if body[range.end..].lines().next().is_some_and(|s| {
+                    let label = s.trim();
+                    label == mark.label || mark.aliases.iter().any(|alias| alias == label)
+                }) && body[..range.start].rsplit('\n').next() == Some("- ") => {
                     found = Some((checked, body_start + range.start + 1));
                     break;
                 }
@@ -139,7 +141,7 @@ mod tests {
         let mut rule = UnitEntryRule {
             move_to: None,
             set_status: Some("idle".into()),
-            set_checkbox: Some(UnitCheckbox { label: "Hold".into(), checked: true, intro_only: true }),
+            set_checkbox: Some(UnitCheckbox { label: "Hold".into(), aliases: Vec::new(), checked: true, intro_only: true }),
         };
         let result = rewrite(bytes.as_bytes(), Some("frontmatter:state"), &rule).unwrap().unwrap();
         assert_eq!(String::from_utf8(result).unwrap(), bytes.replace("'a # b'", "idle").replace("[ ] Hold\t", "[x] Hold\t"));
@@ -150,5 +152,28 @@ mod tests {
         let section = "---\nstate: # keep\n---\n# Card\n\n## Notes\n- [ ] Hold\n";
         let result = rewrite(section.as_bytes(), Some("frontmatter:state"), &rule).unwrap().unwrap();
         assert_eq!(result, b"---\nstate: idle # keep\n---\n# Card\n\n## Notes\n- [x] Hold\n");
+    }
+
+    #[test]
+    fn unit_manifest_matches_checkbox_aliases_and_inserts_primary_label() {
+        let rule = UnitEntryRule {
+            move_to: None,
+            set_status: Some("paused".into()),
+            set_checkbox: Some(UnitCheckbox {
+                label: "Pause".into(),
+                aliases: vec!["暫停".into()],
+                checked: true,
+                intro_only: true,
+            }),
+        };
+        let english = "---\nstatus: active\n---\nRESUME: Next\n\n- [ ] Pause\n\n## Goal\nShip\n";
+        let edited_en = String::from_utf8(rewrite(english.as_bytes(), Some("frontmatter:status"), &rule).unwrap().unwrap()).unwrap();
+        assert_eq!(edited_en, "---\nstatus: paused\n---\nRESUME: Next\n\n- [x] Pause\n\n## Goal\nShip\n");
+        let legacy = "---\nstatus: active\n---\nRESUME: Next\n\n- [ ] 暫停\n\n## 目標\nShip\n";
+        let edited_zh = String::from_utf8(rewrite(legacy.as_bytes(), Some("frontmatter:status"), &rule).unwrap().unwrap()).unwrap();
+        assert_eq!(edited_zh, "---\nstatus: paused\n---\nRESUME: Next\n\n- [x] 暫停\n\n## 目標\nShip\n");
+        let missing = "---\nstatus: active\n---\nRESUME: Next\n\n## Goal\nShip\n";
+        let edited_new = String::from_utf8(rewrite(missing.as_bytes(), Some("frontmatter:status"), &rule).unwrap().unwrap()).unwrap();
+        assert_eq!(edited_new, "---\nstatus: paused\n---\nRESUME: Next\n\n- [x] Pause\n\n## Goal\nShip\n");
     }
 }

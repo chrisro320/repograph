@@ -262,6 +262,8 @@ pub struct UnitEntryRule {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct UnitCheckbox {
     pub label: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
     pub checked: bool,
     #[serde(default)]
     pub intro_only: bool,
