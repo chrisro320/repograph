@@ -1,0 +1,90 @@
+id = "docs-office-suite"
+name = "PDF、簡報與報表文件解析套件"
+description = "擷取 PDF、試算表、簡報與 Excalidraw 圖表的全文與大綱，提供分頁預覽、文件摘要面板、批次匯入與斷鏈健檢。"
+author = "Repograph Extensions"
+source_url = "https://github.com/repograph-extensions/docs-office-suite"
+version = "1.0.0"
+api_version = 1
+program = "bin/docs_suite.py"
+timeout_ms = 25000
+
+[[extensions]]
+point = "extractor"
+version = 1
+
+[[extensions]]
+point = "previewer"
+version = 1
+
+[[extensions]]
+point = "panel"
+version = 1
+
+[[extensions]]
+point = "importer"
+version = 1
+
+[[extensions]]
+point = "check"
+version = 1
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "唯讀讀取 PDF、Office 文件、Excalidraw 與 Markdown 進行全文索引與分頁渲染"
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "在主程式暫存區產生 PDF 影像與待匯入的文件，不直接修改專案"
+
+[[permissions]]
+kind = "exec"
+target = "python3"
+purpose = "在沙箱中執行文件解析程式"
+
+[[permissions]]
+kind = "exec"
+target = "pdfinfo"
+purpose = "離線讀取 PDF 的頁數、標題、加密狀態與連結"
+
+[[permissions]]
+kind = "exec"
+target = "pdftotext"
+purpose = "離線擷取 PDF 的可搜尋文字"
+
+[[permissions]]
+kind = "exec"
+target = "pdftohtml"
+purpose = "離線擷取 PDF 書籤大綱與跨文件跳轉，只讀取結構資料，不輸出網頁"
+
+[[permissions]]
+kind = "exec"
+target = "pdftoppm"
+purpose = "離線將 PDF 頁面轉成點陣圖提供安全分頁預覽"
+
+[extractor]
+extensions = ["pdf", "xlsx", "pptx", "docx", "excalidraw", "csv"]
+outputs = ["text", "facets", "refs"]
+max_file_mb = 128
+
+[previewer]
+extensions = ["pdf", "pptx", "excalidraw"]
+render_modes = ["paged_frames", "raster_frame", "table_grid"]
+supports_poster = true
+
+[panel]
+mount_points = ["file_detail", "review_drawer"]
+title = "文件頁數、大綱與資料表摘要"
+icon = "book-open"
+match_extensions = ["pdf", "xlsx", "pptx", "excalidraw", "docx", "csv"]
+
+[importer]
+label = "匯入外部報告與文件套件"
+source_kinds = ["local_dir", "archive_file"]
+records_lineage = true
+
+[check]
+suite_label = "文件連結與規格完整性檢查"
+categories = ["contracts", "data_quality"]
+sarif_compatible = true
