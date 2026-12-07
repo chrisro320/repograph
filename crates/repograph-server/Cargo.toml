@@ -8,12 +8,15 @@ repograph-core.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 chrono.workspace = true
+hex.workspace = true
 mime_guess.workspace = true
 notify.workspace = true
 rust-embed.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+similar.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

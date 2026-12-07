@@ -1,3 +1,4 @@
+mod changes;
 mod checks;
 mod embed;
 mod error;
@@ -82,6 +83,12 @@ pub fn router(
         )
         .route("/api/assets/move", post(routes::manage::move_assets))
         .route("/api/undo", post(routes::manage::undo))
+        .route("/api/actions/plan", post(routes::changes::plan_action))
+        .route("/api/imports/plan", post(routes::changes::plan_import))
+        .route("/api/plans/{id}", axum::routing::delete(routes::changes::discard))
+        .route("/api/plans/{id}/apply", post(routes::changes::apply))
+        .route("/api/tx", get(routes::changes::last_change))
+        .route("/api/tx/{id}/undo", post(routes::changes::undo))
         .route("/api/classify/submit", post(routes::classification::submit))
         .route("/api/judge", get(routes::manage::judge))
         .route("/api/judge/rehome", post(routes::manage::rehome))

@@ -190,12 +190,12 @@ category = "building/tower"
 | 入口 | 版本 | 生命週期 | 現況 |
 |---|---|---|---|
 | `judge` | 1 | 單次 | 判讀模型、模型設定、連線測試與重新歸位 |
-| `extractor` | 1 | 批次串流 | 命令列 `repograph extract`；介面尚未開放 |
-| `check` | 1 | 批次串流 | 命令列 `repograph check`；介面尚未開放 |
-| `file_action` | 1 | 單次 | 命令列 `repograph action`，經交易引擎寫入；介面尚未開放 |
-| `previewer` | 1 | 單次 | 監管器可執行；介面尚未開放 |
-| `panel` | 1 | 單次 | 監管器可執行；介面尚未開放 |
-| `importer` | 1 | 批次串流 | 監管器可執行（需 `stage_write`）；介面尚未開放 |
+| `extractor` | 1 | 批次串流 | 命令列 `repograph extract`；文件內文搜尋，見下方內文擷取 |
+| `check` | 1 | 批次串流 | 命令列 `repograph check`；健檢雷達的外掛健檢分頁 |
+| `file_action` | 1 | 單次 | 命令列 `repograph action`；專案結構檔案頁的動作按鈕，乾跑預覽後經交易引擎寫入 |
+| `previewer` | 1 | 單次 | 專案結構檔案頁的逐頁預覽 |
+| `panel` | 1 | 單次 | 專案結構檔案頁的摘要卡 |
+| `importer` | 1 | 批次串流 | 專案結構資料夾列的匯入按鈕（需 `stage_write`），乾跑預覽後經交易引擎寫入 |
 | `workbench` | 1 | 常駐工作階段 | 只解析格式，執行時回「尚未支援」 |
 
 只複製可讀的普通檔案；不追蹤連結，不執行安裝腳本。每份包最多 128 MiB、4,096 個項目、64 層，清單最多 64 KiB。`$XDG_DATA_HOME/repograph/plugins`（預設 `~/.local/share/repograph/plugins`）存 `packages/<版本代號>/`、`settings/<id>/` 及 `registry.json`。主程式鎖定後一次替換登記檔，現版與上一版分開；換作者、來源、用途或增加功能與權限，須各專案重新授權。移除只刪已安裝的副本與授權，不碰來源資料夾或使用者設定。所有作者皆未驗證。`[project].recommended_plugins = ["…"]` 只作推薦，不能用它安裝或開啟程式；啟用名單依實際專案根路徑存在本機，不隨專案複製。
@@ -221,6 +221,8 @@ Linux 使用 bubblewrap，缺少隔離環境時不執行外掛。資料夾安裝
 **逐頁預覽（`previewer@1`，P1）。** `/api/meta` 的 `previewers` 列出本專案已啟用、能用主幹支援模式（`paged_frames`、`raster_frame`、`table_grid`）預覽的外掛（`id`、`revision`、`extensions`、`modes`）；網頁只在目前檔案的副檔名相符時才呼叫 `GET /api/preview?path=&page=`（`page` 從 1 起算，預設 1）。依外掛 `id` 排序取第一個相符的外掛，模式依 `paged_frames` → `raster_frame` → `table_grid` 選第一個它宣告的，送 `render_preview`（`path`、`mode`、`page`、`width: 1024`）。圖片模式外掛回暫存區內的 `artifact_file`（PNG／JPEG／WebP、16 MiB 內）與 `width`、`height`，可另附 `page_count`；`table_grid` 只回 `columns` 與純量 `rows`、不得附圖。不合格的回覆、外掛失敗或超出頁數都是 `502`。每頁的 `PreviewPage` 與圖片以 `<cache_dir>/derived/<外掛>/<revision>/preview-<sha256>-<page>-1024.{json,img}` 快取；`frame` 為 `<revision>-<sha256>-<page>`，圖片由 `GET /api/preview/frame?path=&page=&v=<frame>` 提供，內容不變所以標記為永久快取。網頁在專案結構的檔案預覽以這個預覽取代內建預覽，可用上一頁、下一頁按鈕與方向鍵翻頁，新頁畫好之前保留舊頁。
 
 **交易引擎。** `file_action`／`importer` 的外掛只寫暫存區並回傳 `operations`（`replace`／`create`／`delete_to_trash`，`replace` 與 `delete_to_trash` 必須附 `expected_from_sha`）；主程式把暫存路徑轉成暫存區內的相對路徑，拒絕 `..`、跑出暫存區與符號連結，再交給 `TxEngine`：取得 `.repograph/tx.lock`、逐檔核對前像、先備份原檔與配對附屬檔、寫入 `.repograph/tx/<批次>/journal.json`（`pending`），再以原子改名逐檔替換，完成後改為 `applied`。伺服器啟動與每次取得交易鎖時，會把中斷的 `pending` 批次逆序還原。復原（`repograph tx undo <批次>`）只在每個目標仍是當時寫入的內容時才進行，否則整批拒絕、保留較新的版本。唯讀模式只允許乾跑。清理籃與回收區共用同一把交易鎖，格式與行為不變。
+
+**改檔與匯入（`file_action@1`、`importer@1`，P1）。** `/api/meta` 的 `file_actions` 列出本專案已啟用外掛的每個動作（`plugin`、`revision`、`id`、`label`、`extensions`、`multi_select`），`importers` 列出已啟用的匯入外掛（`plugin`、`revision`、`label`）；唯讀模式網頁不顯示這些按鈕。兩者都先乾跑：`POST /api/actions/plan`（`FileActionInput`）送 `plan_action`；`POST /api/imports/plan`（`ImportInput`，`source` 是外部資料夾的絕對路徑，唯讀掛在沙箱 `/source`，`dest` 是專案內的資料夾）送 `stage_import`，同名同內容的檔案略過、同名不同內容以 `replace` 取代並附前像。兩者都回 `ChangePlan`：外掛的 `summary`、略過數 `skipped`、逐檔 `PlannedFile`（`op`、前後大小、`derived_from`）；文字檔取代時 `diff` 是三行上下文的統一差異（單檔 512 KiB 內，超過 400 行截斷並標 `truncated`）。有變更時 `plan_id` 指向保留的暫存區（記憶體內最多 8 份、15 分鐘），沒有變更時為 `null`、什麼都不保留。`POST /api/plans/{id}/apply` 只提交這份暫存區，回 `AppliedChange`（`batch_id`、`label`、`files`），日誌記下 `label` 與 `created`，完成後重新掃描；預覽過期或不存在回 `404`，目標檔案在預覽後被改過回 `409`。`DELETE /api/plans/{id}` 丟棄暫存區。`GET /api/tx?path=` 回最近一次改過這個檔案、尚未復原、且檔案仍是當時內容的 `ChangeBatch`，否則 `null`；`POST /api/tx/{id}/undo` 整批復原並重新掃描，條件同命令列。外掛回報的 `tool_missing`、`invalid_source` 回 `422`，`quota_exceeded` 回 `413`。
 
 命令列 `repograph extract|check <外掛> [路徑…]`、`repograph action <外掛> <路徑…> [--dry-run]`、`repograph tx undo <批次>` 都接受 `--repo`、`--config`、`--catalog`、`--read-only`、`--json`；結束碼：0 成功、2 參數或格式錯誤、3 唯讀或未授權、4 前像或復原衝突、5 外掛崩潰／逾時／回應異常、6 `check` 有達到 `--severity`（預設 `error`）的診斷。
 
@@ -401,6 +403,12 @@ Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/js
 | POST | `/api/suggestions/dismiss` | `WriteResult<SuggestionDismissResult>` | same input; dismissed paths and per-path skip reasons |
 | GET | `/api/cleanup/plan` | `CleanupPlan` | |
 | POST | `/api/cleanup/apply` | `CleanupApplyResult` | body `CleanupApplyInput` |
+| POST | `/api/actions/plan` | `ChangePlan` | body `FileActionInput`; see 改檔與匯入 |
+| POST | `/api/imports/plan` | `ChangePlan` | body `ImportInput`; `404` when `source` is not an existing folder |
+| POST | `/api/plans/{id}/apply` | `AppliedChange` | `404` when the plan expired, `409` when a target changed after the preview, `403` read-only |
+| DELETE | `/api/plans/{id}` | `{ "plan_id": string }` | discards the staged plan |
+| GET | `/api/tx?path=` | `ChangeBatch \| null` | latest applied batch whose write is still the file's content |
+| POST | `/api/tx/{id}/undo` | `{ "batch_id": string }` | `409` when a target changed after the batch, `403` read-only |
 | GET | `/api/trash` | `TrashList` | |
 | POST | `/api/trash/restore` | `RestoreResult` | body `RestoreInput` |
 | POST | `/api/trash/purge` | `{ "purged": string }` | body `PurgeInput` |
@@ -452,7 +460,7 @@ The fingerprint crops transparent padding or a uniform corner matte and compares
 
 ### Errors
 
-`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `422 protected`, `503 scanning`, `501 git_unavailable`, `500 internal`.
+`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `422 protected`, `422 tool_missing`, `422 invalid_source`, `413 quota_exceeded`, `503 scanning`, `501 git_unavailable`, `500 internal`.
 
 ### Security
 

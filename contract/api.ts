@@ -82,6 +82,8 @@ export interface Meta {
   extracts: { running: boolean; finished: number; plugins: string[] };
   panels: PanelPlugin[];
   previewers: PreviewPlugin[];
+  file_actions: FileActionPlugin[];
+  importers: ImporterPlugin[];
   git_available: boolean;
 }
 
@@ -1098,6 +1100,56 @@ export interface PreviewPage {
   columns: string[] | null;
   rows: PanelValue[][] | null;
 }
+export interface FileActionPlugin {
+  plugin: string;
+  revision: string;
+  id: string;
+  label: string;
+  extensions: string[];
+  multi_select: boolean;
+}
+export interface ImporterPlugin {
+  plugin: string;
+  revision: string;
+  label: string;
+}
+export interface FileActionInput {
+  plugin: string;
+  action: string;
+  paths: string[];
+}
+export interface ImportInput {
+  plugin: string;
+  source: string;
+  dest: string;
+}
+export interface PlannedFile {
+  path: string;
+  op: 'replace' | 'create' | 'delete_to_trash';
+  before: number | null;
+  after: number | null;
+  derived_from: string | null;
+  diff: string | null;
+  truncated: boolean;
+}
+export interface ChangePlan {
+  plan_id: string | null;
+  label: string;
+  summary: string;
+  skipped: number;
+  files: PlannedFile[];
+}
+export interface AppliedChange {
+  batch_id: string;
+  label: string;
+  files: number;
+}
+export interface ChangeBatch {
+  id: string;
+  label: string;
+  created: number;
+  files: number;
+}
 
 /** Reference sources by lowercase extension ("" = none), non-noise files only, sorted by files desc. */
 export interface RefScope {
@@ -1331,7 +1383,10 @@ export type ErrorCode =
   | "scanning"
   | "git_unavailable"
   | "protected"
-  | "internal";
+  | "internal"
+  | "tool_missing"
+  | "invalid_source"
+  | "quota_exceeded";
 
 export interface ApiError {
   error: { code: ErrorCode; message: string };

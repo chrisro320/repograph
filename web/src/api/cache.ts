@@ -101,6 +101,7 @@ export function createApiState(transport: Client) {
     refs: ([path], signal) => transport.refs(path, signal),
     panels: ([path, mount], signal) => transport.panels(path, mount, signal),
     preview: ([path, page], signal) => transport.preview(path, page, signal),
+    lastChange: ([path], signal) => transport.lastChange(path, signal),
     assets: ([query], signal) => transport.assets(query, signal),
     asset: ([path], signal) => transport.asset(path, signal),
     sets: ([query], signal) => transport.sets(query, signal),
@@ -340,6 +341,17 @@ export function createApiState(transport: Client) {
       refreshCatalog: () => invalidate('catalog'),
       applyCleanup: async (input: Parameters<Client['applyCleanup']>[0]) => {
         const result = await transport.applyCleanup(input);
+        await scan.filesChanged();
+        return result;
+      },
+      planAction: transport.planAction, planImport: transport.planImport, discardPlan: transport.discardPlan,
+      applyPlan: async (id: string) => {
+        const result = await transport.applyPlan(id);
+        await scan.filesChanged();
+        return result;
+      },
+      undoChange: async (batchId: string) => {
+        const result = await transport.undoChange(batchId);
         await scan.filesChanged();
         return result;
       },

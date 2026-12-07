@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { FileDiff } from '@contract';
 import { TextDiff } from '../src/features/git/TextDiff';
 import { readGitLocation } from '../src/features/git/gitRoutes';
-import { indexPatch, patchPage, PATCH_PAGE_SIZE } from '../src/features/git/patch';
+import { indexPatch, patchPage, PATCH_PAGE_SIZE } from '../src/shared/patch';
 
 test('CRLF headers, changed +++/--- text, no-newline markers and multiple hunks preserve both gutters', () => {
   const lines = ['diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -5,2 +8,3 @@ fn', '---old', '\\ No newline at end of file',

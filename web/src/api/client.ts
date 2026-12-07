@@ -1,4 +1,5 @@
 import type {
+  AppliedChange, ChangeBatch, ChangePlan, FileActionInput, ImportInput,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
   PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginRevision,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
@@ -47,6 +48,7 @@ interface ReadEndpoints {
   refs(path: string): Promise<RefsResponse>;
   panels(path: string, mount: PanelMount): Promise<PanelList>;
   preview(path: string, page: number): Promise<PreviewPage>;
+  lastChange(path: string): Promise<ChangeBatch | null>;
   assets(query?: AssetQuery): Promise<AssetPage>;
   asset(path: string): Promise<AssetDetail>;
   sets(query?: SetQuery): Promise<SetList>;
@@ -119,6 +121,11 @@ export interface Client extends ReadTransport {
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;
+  planAction(input: FileActionInput): Promise<ChangePlan>;
+  planImport(input: ImportInput): Promise<ChangePlan>;
+  applyPlan(id: string): Promise<AppliedChange>;
+  discardPlan(id: string): Promise<{ plan_id: string }>;
+  undoChange(batchId: string): Promise<{ batch_id: string }>;
   fileUrl(path: string, version?: string | number): string;
   fileBlob(path: string, signal?: AbortSignal): Promise<Blob>;
   thumbUrl(path: string, w: number, mtime: string): string;

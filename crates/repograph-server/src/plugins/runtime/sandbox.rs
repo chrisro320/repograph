@@ -25,6 +25,7 @@ pub(super) fn start(run: &Prepared, stage: &Path, cancel: CancellationToken) -> 
     cmd.args(["--proc", "/proc", "--dev", "/dev", "--dir", "/repo"]);
     if run.permits(PermissionKind::Read, "project_readonly") { bind(&mut cmd, "--ro-bind", &run.root, "/repo"); }
     if run.stage_write() { bind(&mut cmd, "--bind", stage, stage); }
+    if let Some(source) = &run.source { bind(&mut cmd, "--ro-bind", source, "/source"); }
     cmd.args(["--chdir", "/repo"]);
     let limit = Duration::from_millis(p.timeout_ms);
     let broker = if p.domains.is_empty() { None } else { Some(Broker::open(p.domains.clone(), limit).map_err(|_| launch_error())?) };

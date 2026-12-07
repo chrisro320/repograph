@@ -12,6 +12,7 @@ import type { HistoryReturn } from './History';
 import { Revision } from './Revision';
 import './git.css';
 import './comparison.css';
+import '../../shared/patch.css';
 
 const hoverSignal = new AbortController().signal;
 

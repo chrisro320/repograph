@@ -27,7 +27,7 @@ function meta(scan: JobState, hygiene: JobState, version = scan === 'ready' ? 1 
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: false, packs: [], review_fields: [], reference_patterns: [],
     catalog_version: 0, catalog_revision: 'empty',
     scan: { state: scan, version, carried: 0, files: 0, bytes: 0, duration_ms: null, completed_at: version ? '2026-12-03T12:00:00Z' : null, error: null },
-    watch: { state: 'active', error: null, since: null }, checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [],
+    watch: { state: 'active', error: null, since: null }, checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [], file_actions: [], importers: [],
     hygiene: { state: hygiene, done: 0, total: 1, error: hygiene === 'error' ? '無法雜湊' : null } };
 }
 function item(path: string): AssetItem {

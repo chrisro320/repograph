@@ -1,19 +1,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { ArrowDownToLine, ArrowUpRight, ChevronRight, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderOpen, Package } from 'lucide-react';
-import type { Meta, Overview, Ref, TextFile, TreeNode, TreeResponse } from '@contract';
-import { fileUrl, loadRead } from '../../api';
-import { useHeld, useMeta, useRead } from '../../api/hooks';
+import { ArrowDownToLine, ArrowUpRight, ChevronRight, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderInput, FolderOpen, Package, Wand2 } from 'lucide-react';
+import type { ChangeBatch, FileActionPlugin, Meta, Overview, Ref, TextFile, TreeNode, TreeResponse } from '@contract';
+import { api, fileUrl, loadRead } from '../../api';
+import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { ArrowLink, Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
-import { switchIn, useSwitchMotion } from '../../design/motion';
+import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
-import { PluginPanels } from '../../shared/PluginPanels';
+import { extension, PluginPanels } from '../../shared/PluginPanels';
 import { PagedPreview, previewApplies, usePluginPreview } from '../../shared/PluginPreview';
-import { bytes, kinds, number } from '../../shared/format';
+import { ChangeDialog } from '../../shared/ChangeDialog';
+import type { ChangeTarget } from '../../shared/ChangeDialog';
+import { UndoBar } from '../../shared/UndoBar';
+import { useReflow } from '../../shared/listMotion';
+import type { ManageNotice } from '../../shared/manageNotice';
+import { bytes, fullDate, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
@@ -28,6 +33,7 @@ const iconForKind = { image: FileImage, video: FileVideo, audio: FileAudio, mode
 const gitState = { tracked: '已納入版本管理', ignored: '不納入版本管理', untracked: '尚未納入版本管理' };
 const fileTabs = ['preview', 'inbound', 'outbound'] as const;
 type FileTab = (typeof fileTabs)[number];
+type ChangeNotice = ManageNotice & { batch?: string; label?: string };
 
 function sourceHref(ref: Ref) {
   return href('tree', { path: ref.from, line: ref.line });
@@ -94,7 +100,23 @@ function ProjectTree({ params, meta, root, overview }: {
     void loadRead('tree', [path, true]).then(reveal, reveal);
   };
   const noiseFolder = path && node?.type === 'dir' && node.noise ? target : undefined;
-  const branch: BranchProps = { includeNoise, target, noiseFolder, open: layout.open, focusPath, annotations, toggle, link };
+  const [change, setChange] = useState<ChangeTarget | null>(null);
+  const [notice, setNotice] = useState<ChangeNotice | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const importer = meta.read_only ? undefined : meta.importers[0];
+  async function undoChange(batch: string, label: string) {
+    setUndoing(true);
+    try {
+      await api.undoChange(batch);
+      setNotice({ message: `已復原「${label}」做的修改。`, undoable: false });
+    } catch (failure) {
+      setNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
+    } finally {
+      setUndoing(false);
+    }
+  }
+  const branch: BranchProps = { includeNoise, target, noiseFolder, open: layout.open, focusPath, annotations, toggle, link,
+    importTo: importer ? (folder: string) => setChange({ kind: 'import', importer, dest: folder }) : undefined };
   const location = target ? target.split('/') : [];
   useCommandSection({
     title: '專案結構',
@@ -103,6 +125,7 @@ function ProjectTree({ params, meta, root, overview }: {
       { keys: ['←', '→'], label: '收合或展開資料夾' },
       { keys: ['Home', 'End'], label: '第一個或最後一個項目' },
       { keys: ['Enter', 'Space'], label: '開啟項目' },
+      ...importer ? [{ keys: ['I'], label: '匯入外部資料夾到這個資料夾' }] : [],
     ],
   }, sectionLevel.page);
   return <div className="tree-workspace">
@@ -133,14 +156,19 @@ function ProjectTree({ params, meta, root, overview }: {
             <TreeChildren {...branch} nodes={root} level={2} parentZone={null} unzoned={zone === UNZONED} />
           </TreeItem>
         </ul></SlidingSelection>}
-      <p className="tree-keys" id="tree-keys"><kbd>↑</kbd><kbd>↓</kbd> 選取項目　<kbd>←</kbd><kbd>→</kbd> 收合・展開　<kbd>Enter</kbd> 開啟</p>
+      <p className="tree-keys" id="tree-keys"><kbd>↑</kbd><kbd>↓</kbd> 選取項目　<kbd>←</kbd><kbd>→</kbd> 收合・展開　<kbd>Enter</kbd> 開啟{importer && <>　<kbd>I</kbd> 匯入到資料夾</>}</p>
     </section>
     <Panel label="檔案詳情" className="tree-panel"><div ref={panelBody}>
       {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} heading={heading} node={node} tab={fileView.tab}
-        chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }} />
+        chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }}
+        onAction={action => setChange({ kind: 'action', action, paths: [selected] })} undoing={undoing} onUndoChange={batch => void undoChange(batch.id, batch.label)} />
         : <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。<br />
           <ArrowLink to={href('docs')}>前往文件書架</ArrowLink></Empty></div>}
     </div></Panel>
+    {change && <ChangeDialog target={change} onClose={() => setChange(null)}
+      onApplied={applied => setNotice({ message: `「${applied.label}」已完成，改了 ${number.format(applied.files)} 個檔案。`, undoable: true, batch: applied.batch_id, label: applied.label })} />}
+    <UndoBar notice={notice} canJudge={false} canUndo={!!notice?.batch} undoing={undoing} onDismiss={() => setNotice(null)}
+      onUndo={() => { if (notice?.batch && !undoing) void undoChange(notice.batch, notice.label ?? ''); }} />
   </div>;
 }
 
@@ -153,6 +181,7 @@ interface BranchProps {
   annotations: ZoneAnnotations;
   toggle: (path: string) => void;
   link: (path: string) => string;
+  importTo?: (path: string) => void;
 }
 
 function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
@@ -183,6 +212,12 @@ function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
     case ' ':
       row?.click();
       break;
+    case 'i': {
+      const action = item.querySelector<HTMLElement>(':scope > .tree-row > .tree-row-action');
+      if (!action) return;
+      action.click();
+      break;
+    }
     default:
       return;
   }
@@ -227,6 +262,8 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
     <Icon size={16} aria-hidden="true" className="tree-icon" />
     <span className="tree-name" title={path || name}>{name}</span>
     {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
+    {folder && path && props.importTo && <button type="button" className="tree-row-action" tabIndex={-1} title="匯入到這裡" aria-label={`匯入外部資料夾到「${name}」`}
+      onClick={event => { event.stopPropagation(); props.importTo?.(path); }}><FolderInput size={16} aria-hidden="true" /></button>}
   </>;
   return <li ref={item} className="tree-item select-row-host" role="treeitem" data-path={path} data-directory={folder || undefined}
     aria-label={`${name}${annotation ? `，${annotation.text}` : ''}${noise ? '（雜訊）' : ''}`} aria-level={level}
@@ -240,9 +277,10 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </li>;
 }
 
-function TreeSelection({ path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, resource: tree, retry, onClose }: {
+function TreeSelection({ path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, resource: tree, retry, onClose, onAction, undoing, onUndoChange }: {
   path: string; labels: ReadonlyMap<string, string>; line: number | null; heading: string | null; node: TreeNode | undefined;
   tab: FileTab; chooseTab: (tab: FileTab) => void; resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
+  onAction: (action: FileActionPlugin) => void; undoing: boolean; onUndoChange: (batch: ChangeBatch) => void;
 }) {
   const refs = useRead('refs', [requestedPath]);
   const isText = requestedNode ? isTreeText(requestedNode) : false;
@@ -252,10 +290,13 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
   const text = useRead('text', previewPath && isText && !previewed ? [previewPath] : null);
   const asset = useTreeMediaPreview(isText || previewed ? null : previewPath);
   const plugin = usePluginPreview(previewed ? previewPath : null, 1);
-  const active = tree.state !== 'ready' ? tree : requestedTab !== 'preview' ? refs.resource
+  const changeable = !!meta && (meta.file_actions.length > 0 || meta.importers.length > 0) && requestedNode?.type === 'file';
+  const change = useRead('lastChange', changeable ? [requestedPath] : null);
+  const loaded = tree.state !== 'ready' ? tree : requestedTab !== 'preview' ? refs.resource
     : !previewPath ? tree : previewed ? plugin.resource : isText ? text.resource : asset.resource;
+  const active = changeable && change.resource.state === 'loading' && loaded.state === 'ready' ? change.resource : loaded;
   const request = { path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode,
-    tab: requestedTab, tree, refs: refs.resource, text: text.resource, media: asset.resource };
+    tab: requestedTab, tree, refs: refs.resource, text: text.resource, media: asset.resource, change: changeable ? change.resource : null };
   const held = useHeld(active.state === 'ready' ? { state: 'ready', data: request } : active);
   const shown = held.state === 'ready' ? held.data : request;
   const { path, node, line, heading, tab } = shown;
@@ -264,6 +305,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
   const tabContent = useRef<HTMLDivElement>(null);
   const inboundTab = useRef<HTMLButtonElement>(null);
   const displayed = useRef<{ path: string; tab: FileTab } | null>(null);
+  const chip = usePresenceMotion<HTMLSpanElement>();
+  useReflow(panelContent, ':scope > [data-flip], .tree-change');
   const ready = held.state === 'ready';
   useLayoutEffect(() => {
     if (!ready) return;
@@ -282,25 +325,30 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
     .sort((a, b) => Number(b.match === 'exact') - Number(a.match === 'exact')), [available, path]);
   const markdown = node?.kind === 'doc' && /\.(md|markdown)$/i.test(path);
   const media = node && !isTreeText(node);
+  const lastChange = shown.change?.state === 'ready' ? shown.change.data : null;
+  const actions = meta && !meta.read_only && node?.type === 'file' ? meta.file_actions.filter(action => action.extensions.some(ext => ext.toLowerCase() === extension(path))) : [];
   return <div ref={panelContent}>
     <PanelHeading onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
     <code className="panel-path">{path}</code>
     {node && <>
-      <div className="preview-metadata"><strong>{node.kind && kinds[node.kind]}</strong><span>{bytes(node.size)}</span>
+      <div className="preview-metadata" key={path}><strong>{node.kind && kinds[node.kind]}</strong><span>{bytes(node.size)}</span>
         {node.zone && <span>{labels.get(node.zone) ?? node.zone}</span>}
-        {node.git && <span>{gitState[node.git]}</span>}</div>
-      <div className="tree-file-actions">
+        {node.git && <span>{gitState[node.git]}</span>}
+        {lastChange && <span ref={chip} className="tree-change" data-flip={`${path}:change`}>「{lastChange.label}」在 {fullDate.format(new Date(lastChange.created * 1000))} 改過
+          {!meta?.read_only && <button type="button" className="tree-change-undo" disabled={undoing} onClick={() => onUndoChange(lastChange)}>復原整批</button>}</span>}</div>
+      <div className="tree-file-actions" data-flip={`${path}:actions`}>
         {markdown && <a className="button primary" href={href('docs', { path, heading })}><FileText size={16} aria-hidden="true" />閱讀文件<ArrowUpRight size={14} aria-hidden="true" /></a>}
         {media && <a className="button primary" href={href('assets', { path })}><FileImage size={16} aria-hidden="true" />在資產畫廊查看<ArrowUpRight size={14} aria-hidden="true" /></a>}
         <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={16} aria-hidden="true" />下載原檔</a>
+        {actions.map(action => <Button key={`${action.plugin}:${action.id}`} className="quiet" onClick={() => onAction(action)}><Wand2 size={16} aria-hidden="true" />{action.label}</Button>)}
       </div>
     </>}
-    <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="檔案檢視方式">
+    <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="檔案檢視方式" data-flip={`${path}:tabs`}>
       <button type="button" role="tab" className={tab === 'preview' ? 'active' : ''} aria-selected={tab === 'preview'} tabIndex={tab === 'preview' ? 0 : -1} onClick={() => chooseTab('preview')}>預覽</button>
       <button type="button" role="tab" ref={inboundTab} className={tab === 'inbound' ? 'active' : ''} aria-selected={tab === 'inbound'} tabIndex={tab === 'inbound' ? 0 : -1} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
       <button type="button" role="tab" className={tab === 'outbound' ? 'active' : ''} aria-selected={tab === 'outbound'} tabIndex={tab === 'outbound' ? 0 : -1} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
     </SlidingSelection>
-    <div ref={tabContent} role="tabpanel" className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'}>
+    <div ref={tabContent} role="tabpanel" className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'} data-flip={`${path}:content`}>
       {tab === 'preview'
         ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
           ? <><FilePreview key={path} node={node} line={line} heading={heading} resource={shown.text} retry={text.retry}

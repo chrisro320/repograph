@@ -75,10 +75,34 @@
 }
 .tree-page .tree-purpose[data-kind='summary'] { background: none; }
 .tree-page .tree-empty { padding: var(--space-2); color: var(--muted); }
+.tree-page .tree-row-action {
+  flex: none;
+  margin-inline-start: auto;
+  display: grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--accent);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-snappy);
+}
+.tree-page .tree-row:hover > .tree-row-action, .tree-page .tree-item:focus > .tree-row > .tree-row-action, .tree-page .tree-row-action:focus-visible { opacity: 1; pointer-events: auto; }
+.tree-page .tree-row-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tree-page .tree-keys { color: var(--muted); font-size: var(--xs); }
 .tree-page .tree-keys kbd { display: inline-block; padding-inline: 5px; margin-inline-end: 2px; background: var(--wash); border-radius: var(--radius); }
 .tree-panel .preview-metadata { display: flex; gap: var(--space-1) var(--space-3); flex-wrap: wrap; color: var(--muted); margin-block-start: var(--space-3); font-size: var(--sm); }
 .tree-panel .preview-metadata strong { color: var(--ink); }
+.tree-panel .tree-change { color: var(--ink); }
+.tree-panel .tree-change[data-leaving] { animation: tree-change-exit var(--motion-snappy) forwards; }
+@keyframes tree-change-exit { from { opacity: 1; } to { opacity: 0; } }
+.tree-panel .tree-change-undo { margin-inline-start: var(--space-2); padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.tree-panel .tree-change-undo:disabled { color: var(--muted); cursor: default; }
 .tree-panel .tree-file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-start: var(--space-3); }
 .tree-panel .panel-tabs { gap: var(--space-3); }
 .tree-panel .refs-panel .ref-section h3 { display: none; }

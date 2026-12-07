@@ -2,7 +2,7 @@ mod action;
 mod breaker;
 mod sandbox;
 
-pub use action::{ActionResult, undo, valid_path};
+pub use action::{ActionResult, Staged, undo, valid_path};
 pub use tokio_util::sync::CancellationToken;
 use crate::{error::{Fault, classify}, plugins::{Process, malformed, stopped, storage, timed_out}};
 use anyhow::Result;
@@ -63,7 +63,7 @@ pub fn exit_code(e: &anyhow::Error) -> u8 {
     }
 }
 
-pub struct Prepared { root: PathBuf, registry: Registry, resolved: PointProgram, state: PathBuf }
+pub struct Prepared { root: PathBuf, registry: Registry, resolved: PointProgram, state: PathBuf, source: Option<PathBuf> }
 
 pub struct Output<T> { pub results: Vec<T>, pub ignored_optional_capabilities: CapabilitySet, pub stage: TempDir }
 
@@ -72,7 +72,18 @@ struct Request<'a> { id: u64, method: &'a str, params: Value }
 #[derive(Deserialize)]
 struct Envelope { id: u64, ok: bool, result: Option<Value>, error: Option<WorkerError> }
 #[derive(Deserialize)]
-struct WorkerError { code: String }
+struct WorkerError { code: String, #[serde(default)] message: Option<String> }
+
+fn worker_fault(e: WorkerError) -> Fault {
+    let (status, code, fallback) = match e.code.as_str() {
+        "tool_missing" => (StatusCode::UNPROCESSABLE_ENTITY, "tool_missing", "外掛需要的本機程式不存在，請到設定頁檢查外掛使用的程式。"),
+        "invalid_source" => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_source", "外掛無法讀取這個來源，請換一個資料夾。"),
+        "quota_exceeded" => (StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", "這次的檔案太多或太大，請縮小範圍。"),
+        _ => return malformed(),
+    };
+    let message = e.message.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty() && m.chars().count() <= 200 && !m.chars().any(char::is_control));
+    Fault(status, code, message.unwrap_or_else(|| fallback.into()))
+}
 #[derive(Deserialize)]
 struct Hello { protocol_version: u16, capabilities: CapabilitySet, #[serde(default)] ignored_optional_capabilities: CapabilitySet }
 
@@ -82,6 +93,7 @@ async fn exchange(p: &mut Process, id: u64, method: &str, params: Value, limit: 
     match (reply.ok, reply.result, reply.error) {
         (true, Some(result), None) if result.is_object() => Ok(result),
         (false, None, Some(e)) if id == 1 && e.code == "unsupported_capability" => Err(invalid("外掛不支援握手所需的能力，請更新外掛或改用相容版本。").into()),
+        (false, None, Some(e)) if id > 1 => Err(worker_fault(e).into()),
         _ => Err(malformed().into()),
     }
 }
@@ -96,7 +108,12 @@ impl Prepared {
         let store = package.parent().and_then(Path::parent).ok_or_else(storage)?;
         let state = store.join("runtime").join(id);
         ensure_outside(&root, &state).map_err(|_| storage())?;
-        Ok(Self { root, registry, resolved, state })
+        Ok(Self { root, registry, resolved, state, source: None })
+    }
+    pub fn with_source(mut self, source: PathBuf) -> Result<Self> {
+        ensure_outside(&self.root, &source).map_err(|_| invalid("請選擇專案以外的資料夾。"))?;
+        self.source = Some(source);
+        Ok(self)
     }
     pub fn manifest(&self) -> &Manifest { self.resolved.manifest.as_deref().expect("installed package") }
     pub fn point(&self) -> Point { self.resolved.point }

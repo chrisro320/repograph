@@ -122,10 +122,12 @@ def plan_action(root, executable, stage_dir, targets):
         })
     fixed = len(operations)
     unchanged = len(targets) - fixed
-    return {
-        "summary": f"ruff 修正了 {fixed} 個檔案，其餘 {unchanged} 個沒有需要修正的地方",
-        "operations": operations,
-    }
+    summary = (
+        "這些檔案沒有 ruff 能自動修正的地方" if not fixed
+        else f"ruff 修正了 {fixed} 個檔案" if not unchanged
+        else f"ruff 修正了 {fixed} 個檔案，其餘 {unchanged} 個沒有需要修正的地方"
+    )
+    return {"summary": summary, "operations": operations}
 
 
 def handle_request(root, request):

@@ -161,6 +161,12 @@ export const api: Client = {
   refs: async (path, signal) => { await waitForScan(signal); return pathRefs(path); },
   panels: async (_path, _mount, signal) => { await waitForScan(signal); return { panels: [] }; },
   preview: async (path, _page, signal) => { await waitForScan(signal); return missing(path); },
+  lastChange: async (_path, signal) => { await waitForScan(signal); return null; },
+  planAction: async ({ plugin }) => missing(plugin),
+  planImport: async ({ plugin }) => missing(plugin),
+  applyPlan: async id => missing(id),
+  discardPlan: async id => ({ plan_id: id }),
+  undoChange: async id => missing(id),
   assets: async (query = {}, signal) => {
     await waitForScan(signal);
     const needle = query.q?.trim().toLowerCase();

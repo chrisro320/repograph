@@ -1,0 +1,15 @@
+.patch-scroll { max-block-size: 54dvh; max-inline-size: 100%; overflow: auto; scrollbar-gutter: stable; background: var(--surface); scrollbar-width: thin; }
+.patch-table { min-inline-size: 100%; border-spacing: 0; font: var(--sm)/1.55 var(--font-code); }
+.patch-table th { position: sticky; top: 0; z-index: var(--z-local); padding-block: var(--space-2); background: var(--wash); color: var(--muted); font: 600 var(--xs)/1.5 var(--font-ui); }
+.patch-table :is(th, td) { padding-inline: var(--space-2); text-align: end; }
+.patch-table td { padding-block: 1px; vertical-align: baseline; color: var(--muted); }
+.patch-table :is(td, th):last-child { inline-size: 100%; text-align: start; }
+.patch-table :is(td, th):first-child, .patch-table :is(td, th):nth-child(2) { min-inline-size: 3.5ch; user-select: none; }
+.patch-table code { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font: inherit; color: var(--ink); }
+.patch-table [data-line='meta'] code { color: var(--muted); }
+.patch-table [data-line='hunk'] { background: var(--wash); }
+.patch-table [data-line='hunk'] code { color: var(--muted); }
+.patch-table [data-line='add'] { background: var(--ok-wash); }
+.patch-table [data-line='remove'] { background: var(--accent-wash); }
+.patch-table [data-line='remove'] td:last-child { box-shadow: inset 2px 0 var(--accent); }
+.patch-table [data-line='add'] td:last-child { box-shadow: inset 2px 0 var(--ok); }

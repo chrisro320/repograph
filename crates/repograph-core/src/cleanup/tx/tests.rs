@@ -53,7 +53,7 @@ impl Fixture {
         Self { root, stage, settings, ops: vec![op(TxKind::Replace, "a", Some("old"), Some("data")), op(TxKind::Create, "new/folder/c", None, Some("data")), op(TxKind::DeleteToTrash, "items/b.bin", Some("deleted"), None)] }
     }
     fn engine(&self) -> TxEngine<'_> { TxEngine::new(self.root.path(), false) }
-    fn commit(&self) -> Result<String> { self.engine().commit(self.stage.path(), &self.ops, &self.settings) }
+    fn commit(&self) -> Result<String> { self.engine().commit(self.stage.path(), &self.ops, &self.settings, "測試動作") }
     fn batch(&self) -> std::path::PathBuf {
         fs::read_dir(self.root.path().join(".repograph/tx")).unwrap().map(Result::unwrap)
             .find(|entry| entry.file_name().to_str().is_some_and(wal::valid_id)).unwrap().path()
@@ -134,7 +134,7 @@ fn any_conflict_refuses_the_entire_commit_or_undo() {
 fn read_only_and_contended_engines_leave_data_untouched() {
     let f = Fixture::new();
     let readonly = TxEngine::new(f.root.path(), true);
-    assert!(readonly.commit(f.stage.path(), &f.ops, &f.settings).is_err());
+    assert!(readonly.commit(f.stage.path(), &f.ops, &f.settings, "測試動作").is_err());
     readonly.recover().unwrap();
     assert!(!f.root.path().join(".repograph").exists());
     let before = snapshot(f.root.path());
@@ -211,4 +211,20 @@ fn readonly_preview_reads_real_bytes_without_creating_transaction_metadata() {
     assert!(engine.preview(f.stage.path(), &f.ops, &f.settings).is_err());
     assert_eq!(fs::read(f.root.path().join("a")).unwrap(), b"revised");
     assert!(!f.root.path().join(".repograph").exists());
+}
+
+#[test]
+fn last_change_names_the_batch_only_while_the_file_still_holds_its_result() {
+    let f = Fixture::new();
+    let engine = f.engine();
+    assert!(engine.last_change("a").unwrap().is_none());
+    let id = f.commit().unwrap();
+    let batch = engine.last_change("a").unwrap().unwrap();
+    assert_eq!((batch.id.as_str(), batch.label.as_str(), batch.files), (id.as_str(), "測試動作", 4));
+    assert!(engine.last_change("a.aux").unwrap().is_none());
+    fs::write(f.root.path().join("a"), "edited later").unwrap();
+    assert!(engine.last_change("a").unwrap().is_none());
+    fs::write(f.root.path().join("a"), [0, 220, 255]).unwrap();
+    engine.undo(&id).unwrap();
+    assert!(engine.last_change("a").unwrap().is_none());
 }

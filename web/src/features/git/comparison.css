@@ -19,21 +19,6 @@
 .git-view .git-patch-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); font-size: var(--sm); color: var(--muted); }
 .git-view .git-patch-heading code { color: var(--ink); font: var(--git-type); }
 .git-view .git-truncated { margin-block: var(--space-2); color: var(--pending); font-size: var(--sm); }
-.git-view .git-patch-scroll { max-block-size: 54dvh; max-inline-size: 100%; overflow: auto; scrollbar-gutter: stable; background: var(--surface); scrollbar-width: thin; }
-.git-view .git-patch { min-inline-size: 100%; border-spacing: 0; font: var(--git-type); }
-.git-view .git-patch th { position: sticky; top: 0; z-index: var(--z-local); padding-block: var(--space-2); background: var(--wash); color: var(--muted); font: 600 var(--xs)/1.5 var(--font-ui); }
-.git-view .git-patch :is(th, td) { padding-inline: var(--space-2); text-align: end; }
-.git-view .git-patch td { padding-block: 1px; vertical-align: baseline; color: var(--muted); }
-.git-view .git-patch :is(td, th):last-child { inline-size: 100%; text-align: start; }
-.git-view .git-patch :is(td, th):first-child, .git-view .git-patch :is(td, th):nth-child(2) { min-inline-size: 3.5ch; user-select: none; }
-.git-view .git-patch code { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font: inherit; color: var(--ink); }
-.git-view .git-patch [data-line='meta'] code { color: var(--muted); }
-.git-view .git-patch [data-line='hunk'] { background: var(--wash); }
-.git-view .git-patch [data-line='hunk'] code { color: var(--muted); }
-.git-view .git-patch [data-line='add'] { background: var(--ok-wash); }
-.git-view .git-patch [data-line='remove'] { background: var(--accent-wash); }
-.git-view .git-patch [data-line='remove'] td:last-child { box-shadow: inset var(--git-rail) 0 var(--accent); }
-.git-view .git-patch [data-line='add'] td:last-child { box-shadow: inset var(--git-rail) 0 var(--ok); }
 .git-view .git-chunks { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding-block: var(--space-2); font-size: var(--xs); color: var(--muted); }
 .git-view .git-chunks .git-pages { margin: 0; }
 .git-view .git-chunks form { display: inline-flex; align-items: center; gap: var(--space-1); }

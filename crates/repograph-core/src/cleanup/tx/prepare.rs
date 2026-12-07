@@ -66,7 +66,7 @@ pub(super) fn plan<'a>(root: &Dir, stage: &Dir, operations: &'a [TxOperation], s
         if !declared.is_empty() { return Err(invalid("操作含有未在專案設定配對的附屬檔，請重新確認。")); }
     }
     if seen.keys().any(|path| paths::parents(path).any(|p| seen.contains_key(p))) { return Err(invalid("交易不能同時變更一個檔案和它底下的路徑。")); }
-    Ok(Plan { journal: Journal { state: State::Pending, undoing: false, operations: records, created_dirs }, staged })
+    Ok(Plan { journal: Journal { state: State::Pending, undoing: false, operations: records, created_dirs, label: None, created: None }, staged })
 }
 
 pub(super) fn backup(root: &Dir, batch: &Dir, journal: &Journal, buf: &mut [u8]) -> Result<()> {

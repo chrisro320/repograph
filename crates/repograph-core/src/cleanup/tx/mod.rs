@@ -26,6 +26,9 @@ pub struct TxOperation {
     pub derived_from: Option<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct TxBatch { pub id: String, pub label: String, pub created: u64, pub files: usize }
+
 pub(super) fn lock(root: &Dir) -> Result<(File, Dir)> {
     let guard = files::lock(root)?;
     if let Some(tx) = optional(guard.1.child("tx", false))? && tx.end(wal::ACTIVE, false)?.exists()? {
@@ -69,7 +72,7 @@ impl<'a> TxEngine<'a> {
         wal::recover_all(&root, &tx, false)
     }
 
-    pub fn commit(&self, stage_dir: &Path, operations: &[TxOperation], settings: &Settings) -> Result<String> {
+    pub fn commit(&self, stage_dir: &Path, operations: &[TxOperation], settings: &Settings, label: &str) -> Result<String> {
         self.writable()?;
         let root = directory(self.root)?;
         let (_lock, meta) = lock(&root)?;
@@ -77,6 +80,8 @@ impl<'a> TxEngine<'a> {
         let stage = stage_directory(&root, stage_dir)?;
         let mut buf = vec![0; 64 * 1024];
         let prepare::Plan { mut journal, staged } = prepare::plan(&root, &stage, operations, settings, &mut buf)?;
+        journal.label = Some(label.to_owned());
+        journal.created = Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs());
         let tx = meta.child("tx", true)?;
         super::store::gitignore(&tx)?;
         wal::begin(&tx)?;
@@ -127,6 +132,21 @@ impl<'a> TxEngine<'a> {
         #[cfg(test)] tests::checkpoint("applied");
         wal::finish(&tx)?;
         Ok(id)
+    }
+
+    pub fn last_change(&self, path: &str) -> Result<Option<TxBatch>> {
+        let root = directory(self.root)?;
+        let Some(tx) = optional(root.child(".repograph", false).and_then(|meta| meta.child("tx", false)))? else { return Ok(None) };
+        let latest = wal::batches(&tx)?.into_iter()
+            .filter(|(_, j)| j.state == State::Applied && !j.undoing)
+            .filter_map(|(id, j)| {
+                let changed = j.operations.iter().filter(|r| r.from_sha != r.to_sha);
+                let to_sha = changed.clone().find(|r| r.target_path == path)?.to_sha.clone();
+                Some((TxBatch { id, label: j.label?, created: j.created?, files: changed.count() }, to_sha))
+            })
+            .max_by_key(|(batch, _)| batch.created);
+        let Some((batch, to_sha)) = latest else { return Ok(None) };
+        Ok((current(&root, path, &mut vec![0; 64 * 1024])? == to_sha).then_some(batch))
     }
 
     pub fn undo(&self, batch_id: &str) -> Result<()> {

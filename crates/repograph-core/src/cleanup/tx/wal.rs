@@ -25,6 +25,8 @@ pub(super) struct Journal {
     pub undoing: bool,
     pub operations: Vec<Record>,
     pub created_dirs: BTreeSet<String>,
+    #[serde(default)] pub label: Option<String>,
+    #[serde(default)] pub created: Option<u64>,
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
@@ -136,6 +138,16 @@ pub(super) fn begin(tx: &Dir) -> Result<()> {
 pub(super) fn finish(tx: &Dir) -> Result<()> {
     if optional(tx.unlink(ACTIVE))?.is_some() { tx.0.sync_all()?; }
     Ok(())
+}
+
+pub(super) fn batches(tx: &Dir) -> Result<Vec<(String, Journal)>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(tx.proc_path())? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str().filter(|n| valid_id(n)) else { continue };
+        found.push((name.to_owned(), Journal::load(&tx.child(name, false)?)?));
+    }
+    Ok(found)
 }
 
 pub(super) fn recover_all(root: &Dir, tx: &Dir, read_only: bool) -> Result<()> {

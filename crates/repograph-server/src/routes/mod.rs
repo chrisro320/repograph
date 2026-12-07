@@ -1,5 +1,6 @@
 pub(crate) mod assets;
 pub(crate) mod catalog;
+pub(crate) mod changes;
 pub(crate) mod classification;
 pub(crate) mod docs;
 pub(crate) mod files;
