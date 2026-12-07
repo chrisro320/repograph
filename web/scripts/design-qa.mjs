@@ -15,7 +15,7 @@ const ALLOWED_ICON_SIZES = [14, 16, 20, 24, 32];
 function parseArgs(argv) {
   const options = {
     url: 'http://127.0.0.1:5174',
-    baseline: resolve(process.cwd(), '../.tasks/12-06-uiux-leverage/research/visual-baseline'),
+    baseline: resolve(process.cwd(), 'qa/visual-baseline'),
     update: false,
     maxDiff: 0.01,
     chrome: process.env.CHROME_BIN || '/usr/bin/google-chrome',
@@ -257,7 +257,8 @@ async function main() {
     baseline: options.baseline,
     results,
   };
-  writeFileSync(join(options.baseline, 'report.json'), JSON.stringify(summary, null, 2));
+  const report = join(tmpdir(), 'repograph-design-qa.json');
+  writeFileSync(report, JSON.stringify(summary, null, 2));
   console.log(JSON.stringify({
     checked: summary.checked,
     passed: summary.passed,
@@ -265,6 +266,7 @@ async function main() {
     maxCls: summary.maxCls,
     maxOverflowX: summary.maxOverflowX,
     maxDiffRatio: summary.maxDiffRatio,
+    report,
     failures,
   }, null, 2));
   if (failures.length > 0) process.exit(1);
