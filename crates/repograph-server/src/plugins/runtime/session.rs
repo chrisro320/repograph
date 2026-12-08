@@ -20,10 +20,10 @@ const SWEEP: Duration = Duration::from_secs(15);
 const WATCH: Duration = Duration::from_millis(250);
 
 fn copy(f: &Fault) -> Fault { Fault(f.0, f.1, f.2.clone()) }
-fn crashed() -> Fault { Fault(StatusCode::BAD_GATEWAY, "crashed", "助理程式意外結束；再問一次會開始新的對話，先前的內容助理不會記得。".into()) }
-fn closed() -> Fault { Fault(StatusCode::GONE, "closed", "這段對話已結束，請重新開始。".into()) }
+fn crashed() -> Fault { Fault(StatusCode::BAD_GATEWAY, "crashed", "助理程式意外結束；再問一次會重新啟動，這個主題的對話記憶仍在。".into()) }
+fn closed() -> Fault { Fault(StatusCode::GONE, "closed", "這段對話已結束，請再問一次。".into()) }
 fn revoked() -> Fault { Fault(StatusCode::CONFLICT, "stopped", "助理外掛已停用或換版，對話已停止。".into()) }
-fn unresponsive() -> Fault { Fault(StatusCode::GATEWAY_TIMEOUT, "crashed", "助理沒有回應停止要求，已結束這段對話；再問一次會重新開始。".into()) }
+fn unresponsive() -> Fault { Fault(StatusCode::GATEWAY_TIMEOUT, "crashed", "助理沒有回應停止要求，已結束這次執行；再問一次會重新啟動，這個主題的對話記憶仍在。".into()) }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -34,19 +34,25 @@ pub struct Link {
 }
 
 #[derive(Debug)]
-pub enum TurnEvent { Delta(String), Status(String), Evidence(Vec<Link>) }
+pub enum TurnEvent { Delta(String), Rewind(u64), Status(String), Evidence(Vec<Link>) }
 
-pub enum Outcome { Done(Option<Proposal>), Cancelled }
+pub enum Outcome { Done { proposal: Option<Proposal>, incomplete: bool }, Cancelled }
+
+pub struct TurnImage { pub bytes: Vec<u8>, pub ext: &'static str, pub mime: &'static str, pub label: String }
 
 struct TurnDir(PathBuf);
 impl Drop for TurnDir {
     fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
 }
 
-pub struct Proposal { pub summary: String, pub operations: Vec<TxOperation>, turn: TurnDir }
+pub struct Proposal { pub summary: String, pub operations: Vec<TxOperation>, stage: PathBuf, _turn: TurnDir }
 impl Proposal {
-    pub fn dir(&self) -> &Path { &self.turn.0 }
+    pub fn dir(&self) -> &Path { &self.stage }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Usage { input: u64, output: u64, cache_read: u64, cache_write: u64 }
 
 enum Incoming { Event(TurnEvent), Reply(Result<Value, WorkerError>) }
 
@@ -61,8 +67,12 @@ fn event(name: &str, data: Value) -> Option<TurnEvent> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Links { links: Vec<Link> }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Rewind { length: u64 }
     match name {
         "text_delta" => serde_json::from_value::<Text>(data).ok().filter(|t| t.text.len() <= TEXT).map(|t| TurnEvent::Delta(t.text)),
+        "text_rewind" => serde_json::from_value::<Rewind>(data).ok().filter(|r| r.length <= u64::from(u32::MAX)).map(|r| TurnEvent::Rewind(r.length)),
         "status" => serde_json::from_value::<Text>(data).ok().filter(|t| t.text.chars().count() <= 200 && !t.text.chars().any(char::is_control)).map(|t| TurnEvent::Status(t.text)),
         "evidence_links" => serde_json::from_value::<Links>(data).ok().filter(|l| l.links.len() <= LINKS).map(|l| TurnEvent::Evidence(l.links)),
         _ => None,
@@ -73,6 +83,7 @@ pub struct Session {
     pub id: String,
     pub plugin: String,
     pub label: String,
+    pub topic: String,
     root: PathBuf,
     program: Program,
     state: PathBuf,
@@ -144,14 +155,23 @@ impl Session {
             Err(_) => { self.die(timed_out()); Err(timed_out().into()) }
         }
     }
-    pub async fn send(&self, text: &str, context: Value, events: mpsc::Sender<TurnEvent>) -> Result<Outcome> {
+    pub async fn send(&self, text: &str, context: Value, images: Vec<TurnImage>, events: mpsc::Sender<TurnEvent>) -> Result<Outcome> {
         if self.busy.swap(true, SeqCst) { return Err(Fault(StatusCode::CONFLICT, "conflict", "上一個問題還在回答，請等它結束或先按停止。".into()).into()); }
         let _busy = Busy(self);
         let cancel = CancellationToken::new();
         *self.turn.lock().expect("assistant turn") = Some(cancel.clone());
         let turn = TurnDir(self.stage.join(format!("turn-{}", self.turns.fetch_add(1, SeqCst) + 1)));
-        fs::DirBuilder::new().mode(0o700).create(&turn.0).map_err(|_| storage())?;
-        let (id, mut rx) = self.request("send_message", json!({"text": text, "context": context, "stage_dir": turn.0})).await?;
+        let (stage, shown) = (turn.0.join("stage"), turn.0.join("images"));
+        for dir in [&turn.0, &stage, &shown] { fs::DirBuilder::new().mode(0o700).create(dir).map_err(|_| storage())?; }
+        let mut attached = Vec::with_capacity(images.len());
+        for (n, image) in images.into_iter().enumerate() {
+            let file = shown.join(format!("{}.{}", n + 1, image.ext));
+            tokio::fs::write(&file, &image.bytes).await.map_err(|_| storage())?;
+            attached.push(json!({"file": file, "mime": image.mime, "label": image.label}));
+        }
+        let mut params = json!({"text": text, "context": context, "stage_dir": stage});
+        if !attached.is_empty() { params["images"] = Value::Array(attached); }
+        let (id, mut rx) = self.request("send_message", params).await?;
         loop {
             let next = tokio::select! {
                 biased;
@@ -167,10 +187,14 @@ impl Session {
                 Ok(Some(Incoming::Reply(Ok(result)))) => {
                     #[derive(Deserialize)]
                     #[serde(deny_unknown_fields)]
-                    struct Reply { #[serde(default)] summary: String, operations: Vec<TxOperation> }
-                    let Ok(Reply { summary, operations }) = serde_json::from_value(result) else { self.die(malformed()); self.failed(); return Err(malformed().into()) };
+                    struct Reply { #[serde(default)] summary: String, operations: Vec<TxOperation>, #[serde(default)] incomplete: bool, usage: Option<Usage> }
+                    let Ok(Reply { summary, operations, incomplete, usage }) = serde_json::from_value(result) else { self.die(malformed()); self.failed(); return Err(malformed().into()) };
                     let _ = breaker::update(&self.state, Event::Success);
-                    return Ok(Outcome::Done((!operations.is_empty()).then_some(Proposal { summary, operations, turn })));
+                    if let Some(u) = usage {
+                        eprintln!("repograph: assistant {} turn tokens input={} cache_read={} cache_write={} output={}", self.plugin, u.input, u.cache_read, u.cache_write, u.output);
+                    }
+                    let proposal = (!operations.is_empty()).then_some(Proposal { summary, operations, stage, _turn: turn });
+                    return Ok(Outcome::Done { proposal, incomplete });
                 }
                 Ok(Some(Incoming::Reply(Err(e)))) if e.code == "cancelled" => return Ok(Outcome::Cancelled),
                 Ok(Some(Incoming::Reply(Err(e)))) => {
@@ -253,13 +277,14 @@ pub struct Sessions {
     root: PathBuf,
     registry: Arc<Registry>,
     list: Mutex<Vec<Arc<Session>>>,
+    opening: AsyncMutex<()>,
     sweeper: AtomicBool,
 }
 
 impl Sessions {
     pub fn new(root: &Path) -> Result<Arc<Self>> {
         let root = root.canonicalize()?;
-        Ok(Arc::new(Self { registry: Arc::new(Registry::for_project(&root)?), root, list: Mutex::default(), sweeper: AtomicBool::new(false) }))
+        Ok(Arc::new(Self { registry: Arc::new(Registry::for_project(&root)?), root, list: Mutex::default(), opening: AsyncMutex::new(()), sweeper: AtomicBool::new(false) }))
     }
     pub fn get(&self, id: &str) -> Option<Arc<Session>> {
         self.list.lock().expect("assistant sessions").iter().find(|s| s.id == id && s.alive()).cloned()
@@ -273,6 +298,16 @@ impl Sessions {
         let Some(session) = found else { return false };
         session.shutdown().await;
         true
+    }
+    pub async fn close_topic(&self, topic: &str) {
+        let _opening = self.opening.lock().await;
+        let found: Vec<_> = {
+            let mut list = self.list.lock().expect("assistant sessions");
+            let (gone, keep) = std::mem::take(&mut *list).into_iter().partition(|s| s.topic == topic);
+            *list = keep;
+            gone
+        };
+        for session in found { session.shutdown().await; }
     }
     pub async fn sweep(&self, now: Instant) {
         let stale: Vec<_> = {
@@ -294,8 +329,9 @@ impl Sessions {
             }
         });
     }
-    pub async fn open(self: &Arc<Self>, plugin: &str, revision: &str, read_only: bool) -> Result<Arc<Session>> {
+    pub async fn open(self: &Arc<Self>, plugin: &str, revision: &str, read_only: bool, topic: &str, work: PathBuf) -> Result<Arc<Session>> {
         self.sweep_later();
+        let _opening = self.opening.lock().await;
         let (registry, root, id, revision) = (self.registry.clone(), self.root.clone(), plugin.to_owned(), revision.to_owned());
         let (info, resolved, state) = tokio::task::spawn_blocking(move || -> Result<_> {
             let info = registry.assistants()?.into_iter().find(|a| a.plugin == id).ok_or_else(|| invalid("這個助理尚未在本專案啟用，請到設定開啟。"))?;
@@ -305,6 +341,11 @@ impl Sessions {
             ensure_outside(&root, &state).map_err(|_| storage())?;
             Ok((info, resolved, state))
         }).await??;
+        let existing = self.list.lock().expect("assistant sessions").iter().find(|s| s.topic == topic && s.alive()).cloned();
+        if let Some(session) = existing {
+            if session.plugin == plugin { return Ok(session); }
+            self.close(&session.id).await;
+        }
         let evicted = {
             let mut list = self.list.lock().expect("assistant sessions");
             list.retain(|s| s.alive());
@@ -318,13 +359,13 @@ impl Sessions {
         fs::create_dir_all(&state).map_err(|_| storage())?;
         breaker::update(&state, Event::Admit)?;
         let dir = tempfile::Builder::new().prefix("session-").tempdir_in(&state).map_err(|_| storage())?;
-        let (stage, work) = (dir.path().join("stage"), dir.path().join("work"));
-        for path in [&stage, &work, &work.join("tmp")] { fs::DirBuilder::new().mode(0o700).create(path).map_err(|_| storage())?; }
+        let stage = dir.path().join("stage");
+        fs::DirBuilder::new().mode(0o700).create(&stage).map_err(|_| storage())?;
         let (process, project) = sandbox::session(&self.root, &resolved, &stage, &work, CancellationToken::new()).inspect_err(|_| { let _ = breaker::update(&state, Event::Failure); })?;
         let (stdin, stdout, reaper) = process.into_parts();
         let session = Arc::new(Session {
             id: dir.path().file_name().and_then(|n| n.to_str()).expect("session name").to_owned(),
-            plugin: info.plugin, label: info.label, root: self.root.clone(), program: resolved.program.clone(), state, stage,
+            plugin: info.plugin, label: info.label, topic: topic.to_owned(), root: self.root.clone(), program: resolved.program.clone(), state, stage,
             _dir: dir, limit: Duration::from_millis(resolved.program.timeout_ms), idle: Duration::from_secs(info.idle_timeout_sec.into()),
             writer: AsyncMutex::new(stdin), next: AtomicU64::new(0), turns: AtomicU64::new(0), routes: Mutex::default(), busy: AtomicBool::new(false),
             used: Mutex::new(Instant::now()), turn: Mutex::new(None), dead: CancellationToken::new(), reason: Mutex::new(None),
@@ -335,7 +376,7 @@ impl Sessions {
             let hello = session.call("handshake", json!({"protocol_version": 1, "required_capabilities": required, "optional_capabilities": optional})).await?;
             let hello: Hello = serde_json::from_value(hello).map_err(|_| malformed())?;
             if hello.protocol_version != 1 || !required.is_subset(&hello.capabilities) { return Err(invalid("外掛不支援助理需要的協定或能力，請更新外掛。").into()); }
-            session.call("session_open", json!({"project_root": project, "session_dir": work, "read_only": read_only})).await?;
+            session.call("session_open", json!({"project_root": project, "session_dir": work, "read_only": read_only, "conversation": topic})).await?;
             anyhow::Ok(())
         }.await;
         if let Err(e) = started {

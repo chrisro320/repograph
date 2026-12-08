@@ -1,5 +1,5 @@
 use repograph_core::{config::Settings, plugins::{CapabilitySet, Point, Registry}, scan::{self, Repo}};
-use repograph_server::runtime::{self, Outcome, Session, Sessions, TurnEvent};
+use repograph_server::runtime::{self, Outcome, Session, Sessions, TurnEvent, TurnImage};
 use serde_json::json;
 use std::{fs::{self, File}, os::unix::fs::PermissionsExt, path::PathBuf, process::Command, time::{Duration, Instant}};
 
@@ -8,6 +8,7 @@ import json,sys,os,time,fcntl,hashlib,errno
 project=sys.argv[1]
 turn=None
 session=None
+conversation=''
 def send(o): print(json.dumps(o),flush=True)
 def ev(i,name,data): send({'id':i,'event':name,'data':data})
 def staged(stage,rel,data):
@@ -21,7 +22,7 @@ for line in sys.stdin:
         send({'id':i,'ok':True,'result':{'protocol_version':1,'capabilities':['worktree_file','stage_write']}})
     elif m=='session_open':
         if os.path.exists(os.path.join(project,'fail-open')): sys.exit(1)
-        session=p['session_dir']
+        session=p['session_dir']; conversation=p.get('conversation','')
         send({'id':i,'ok':True,'result':{}})
     elif m=='send_message':
         text=p['text']; stage=p['stage_dir']
@@ -54,6 +55,24 @@ for line in sys.stdin:
             ev(i,'surprise',{})
         elif text=='upstream':
             send({'id':i,'ok':False,'error':{'code':'upstream_unavailable','message':'請重新登入'}})
+        elif text=='unsupported':
+            send({'id':i,'ok':False,'error':{'code':'unsupported_input','message':'目前的模型看不到圖片。'}})
+        elif text=='rewind':
+            ev(i,'text_delta',{'text':'半句'}); ev(i,'text_rewind',{'length':0}); ev(i,'text_delta',{'text':'完整回答'})
+            send({'id':i,'ok':True,'result':{'operations':[],'incomplete':True,'usage':{'input':10,'output':5,'cache_read':90,'cache_write':0}}})
+        elif text=='images':
+            shown=[]
+            for img in p.get('images',[]):
+                data=open(img['file'],'rb').read()
+                shown.append('%s|%s|%d|%s'%(img['mime'],img['label'],len(data),os.path.dirname(os.path.dirname(img['file']))==os.path.dirname(stage)))
+            ev(i,'text_delta',{'text':';'.join(shown+[conversation])})
+            send({'id':i,'ok':True,'result':{'operations':[]}})
+        elif text=='remember':
+            memory=os.path.join(session,'memory.txt')
+            count=int(open(memory).read()) + 1 if os.path.exists(memory) else 1
+            open(memory,'w').write(str(count))
+            ev(i,'text_delta',{'text':str(count)})
+            send({'id':i,'ok':True,'result':{'operations':[]}})
         else:
             ev(i,'text_delta',{'text':'id=%d'%i}); send({'id':i,'ok':True,'result':{'operations':[]}})
     elif m=='cancel_turn':
@@ -91,6 +110,11 @@ impl Env {
     }
     fn registry(&self) -> Registry { Registry::for_project(&self.repo).unwrap() }
     fn revision(&self) -> String { self.registry().assistants().unwrap().into_iter().find(|a| a.plugin == "fake").unwrap().revision }
+    fn work(&self, topic: &str) -> PathBuf {
+        let work = self.home.join("topics").join(topic).join("work");
+        fs::create_dir_all(work.join("tmp")).unwrap();
+        work
+    }
     fn repo_index(&self) -> Repo {
         let root = scan::root(&self.repo).unwrap();
         let settings = Settings::load(&root, None).unwrap();
@@ -103,8 +127,12 @@ const ASSISTANT: &str = "points = [\"assistant\"]\nlabel = \"測試助理\"";
 fn runtime() -> tokio::runtime::Runtime { tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap() }
 
 async fn turn(session: &Session, text: &str) -> (Vec<TurnEvent>, anyhow::Result<Outcome>) {
+    turn_with(session, text, Vec::new()).await
+}
+
+async fn turn_with(session: &Session, text: &str, images: Vec<TurnImage>) -> (Vec<TurnEvent>, anyhow::Result<Outcome>) {
     let (tx, mut rx) = tokio::sync::mpsc::channel(64);
-    let outcome = session.send(text, json!({"version": 1}), tx).await;
+    let outcome = session.send(text, json!({"version": 1}), images, tx).await;
     let mut events = Vec::new();
     while let Ok(event) = rx.try_recv() { events.push(event); }
     (events, outcome)
@@ -126,13 +154,13 @@ fn assistant_streams_proposal_and_stays_read_only() {
     env.register(ASSISTANT);
     runtime().block_on(async {
         let sessions = Sessions::new(&env.repo).unwrap();
-        let session = sessions.open("fake", &env.revision(), false).await.unwrap();
+        let session = sessions.open("fake", &env.revision(), false, "t1", env.work("t1")).await.unwrap();
         assert_eq!(session.label, "測試助理");
         let (events, outcome) = turn(&session, "edit").await;
         assert!(matches!(&events[0], TurnEvent::Status(s) if s == "讀取 notes.txt"));
         assert_eq!(delta(&events), "id=3 已修正");
         assert!(matches!(&events[3], TurnEvent::Evidence(links) if links.len() == 2 && links[0].line == Some(1)));
-        let Ok(Outcome::Done(Some(proposal))) = outcome else { panic!("expected a proposal") };
+        let Ok(Outcome::Done { proposal: Some(proposal), incomplete: false }) = outcome else { panic!("expected a proposal") };
         let proposed = proposal.dir().to_owned();
         let grant = session.grant().unwrap();
         let staged = grant.adopt(&env.repo_index(), "測試助理的修改".into(), proposal, session.state()).unwrap();
@@ -147,13 +175,13 @@ fn assistant_streams_proposal_and_stays_read_only() {
         assert!(!env.repo.join("docs/new.md").exists());
 
         let (_, outcome) = turn(&session, "edit").await;
-        let Ok(Outcome::Done(Some(proposal))) = outcome else { panic!("expected a proposal") };
+        let Ok(Outcome::Done { proposal: Some(proposal), .. }) = outcome else { panic!("expected a proposal") };
         fs::write(&notes, "teh dog\n").unwrap();
         let stale = session.grant().unwrap().adopt(&env.repo_index(), "x".into(), proposal, session.state()).err().unwrap();
         assert_eq!(runtime::exit_code(&stale), 4);
 
         let (events, outcome) = turn(&session, "probe").await;
-        assert!(matches!(outcome, Ok(Outcome::Done(None))));
+        assert!(matches!(outcome, Ok(Outcome::Done { proposal: None, .. })));
         assert_eq!(delta(&events), "EROFS EROFS ok ok ok");
         assert!(!env.repo.join("intrude.txt").exists() && !env.home.join("intrude.txt").exists());
 
@@ -172,12 +200,12 @@ fn assistant_cancel_accepts_either_reply_order() {
     env.register(ASSISTANT);
     runtime().block_on(async {
         let sessions = Sessions::new(&env.repo).unwrap();
-        let session = sessions.open("fake", &env.revision(), false).await.unwrap();
+        let session = sessions.open("fake", &env.revision(), false, "t1", env.work("t1")).await.unwrap();
         let mut last = 2;
         for (mode, hang_up) in [("hang", false), ("hang-reverse", false), ("hang", true)] {
             let (tx, mut rx) = tokio::sync::mpsc::channel(8);
             let running = session.clone();
-            let task = tokio::spawn(async move { running.send(mode, json!({}), tx).await });
+            let task = tokio::spawn(async move { running.send(mode, json!({}), Vec::new(), tx).await });
             let Some(TurnEvent::Delta(first)) = rx.recv().await else { panic!("no first delta") };
             let id = turn_id(&first);
             assert!(id > last, "ids must increase: {id} after {last}");
@@ -186,14 +214,14 @@ fn assistant_cancel_accepts_either_reply_order() {
             assert!(matches!(task.await.unwrap(), Ok(Outcome::Cancelled)));
             assert!(session.alive());
             let (events, outcome) = turn(&session, "echo").await;
-            assert!(matches!(outcome, Ok(Outcome::Done(None))));
+            assert!(matches!(outcome, Ok(Outcome::Done { proposal: None, .. })));
             let id = turn_id(&delta(&events));
             assert!(id > last);
             last = id;
         }
         let (tx, mut rx) = tokio::sync::mpsc::channel(8);
         let running = session.clone();
-        let task = tokio::spawn(async move { running.send("hang-deaf", json!({}), tx).await });
+        let task = tokio::spawn(async move { running.send("hang-deaf", json!({}), Vec::new(), tx).await });
         rx.recv().await.unwrap();
         let started = Instant::now();
         session.cancel();
@@ -212,44 +240,79 @@ fn assistant_limits_idle_lease_and_breaker() {
     runtime().block_on(async {
         let sessions = Sessions::new(&env.repo).unwrap();
         let revision = env.revision();
-        let first = sessions.open("fake", &revision, false).await.unwrap();
-        let second = sessions.open("fake", &revision, false).await.unwrap();
+        let first = sessions.open("fake", &revision, false, "t1", env.work("t1")).await.unwrap();
+        let second = sessions.open("fake", &revision, false, "t2", env.work("t2")).await.unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &sessions.open("fake", &revision, false, "t1", env.work("t1")).await.unwrap()));
         let (mut hanging, mut listeners) = (Vec::new(), Vec::new());
         for session in [&first, &second] {
             let (tx, mut rx) = tokio::sync::mpsc::channel(8);
             let running = session.clone();
-            hanging.push(tokio::spawn(async move { running.send("hang", json!({}), tx).await }));
+            hanging.push(tokio::spawn(async move { running.send("hang", json!({}), Vec::new(), tx).await }));
             rx.recv().await.unwrap();
             listeners.push(rx);
         }
-        let busy = sessions.open("fake", &revision, false).await.err().unwrap();
+        let busy = sessions.open("fake", &revision, false, "t3", env.work("t3")).await.err().unwrap();
         assert!(busy.to_string().contains("兩段對話"), "{busy}");
         for (session, task) in [&first, &second].into_iter().zip(hanging) {
             session.cancel();
             assert!(matches!(task.await.unwrap(), Ok(Outcome::Cancelled)));
         }
         drop(listeners);
-        let third = sessions.open("fake", &revision, false).await.unwrap();
+        let third = sessions.open("fake", &revision, false, "t3", env.work("t3")).await.unwrap();
         assert!(!first.alive() && second.alive() && third.alive());
         assert_eq!(sessions.live(), 2);
         sessions.sweep(Instant::now() + Duration::from_secs(3600)).await;
         assert_eq!(sessions.live(), 0);
         assert!(!second.alive() && !third.alive());
 
-        let leased = sessions.open("fake", &revision, false).await.unwrap();
-        assert!(matches!(turn(&leased, "fork").await.1, Ok(Outcome::Done(None))));
+        let leased = sessions.open("fake", &revision, false, "t4", env.work("t4")).await.unwrap();
+        assert!(matches!(turn(&leased, "fork").await.1, Ok(Outcome::Done { proposal: None, .. })));
         let deadline = Instant::now() + Duration::from_secs(3);
         while !locked(&lock) { assert!(Instant::now() < deadline, "grandchild never locked"); tokio::time::sleep(Duration::from_millis(20)).await; }
         env.registry().enable("fake", false, &revision).unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         while leased.alive() || locked(&lock) { assert!(Instant::now() < deadline, "disable did not stop the session group"); tokio::time::sleep(Duration::from_millis(20)).await; }
-        assert!(sessions.open("fake", &revision, false).await.is_err());
+        assert!(sessions.open("fake", &revision, false, "t4", env.work("t4")).await.is_err());
         env.registry().enable("fake", true, &revision).unwrap();
 
         fs::write(env.repo.join("fail-open"), "").unwrap();
-        for _ in 0..3 { assert_eq!(runtime::exit_code(&sessions.open("fake", &revision, false).await.err().unwrap()), 5); }
-        let open = sessions.open("fake", &revision, false).await.err().unwrap();
+        for _ in 0..3 { assert_eq!(runtime::exit_code(&sessions.open("fake", &revision, false, "t5", env.work("t5")).await.err().unwrap()), 5); }
+        let open = sessions.open("fake", &revision, false, "t5", env.work("t5")).await.err().unwrap();
         assert!(open.to_string().contains("60"), "{open}");
+    });
+}
+
+#[test]
+fn assistant_rewinds_marks_incomplete_forwards_images_and_keeps_topic_memory() {
+    let Some(env) = Env::isolated("assistant_rewinds_marks_incomplete_forwards_images_and_keeps_topic_memory") else { return };
+    env.register(ASSISTANT);
+    runtime().block_on(async {
+        let sessions = Sessions::new(&env.repo).unwrap();
+        let revision = env.revision();
+        let session = sessions.open("fake", &revision, false, "topic-a", env.work("topic-a")).await.unwrap();
+        let (events, outcome) = turn(&session, "rewind").await;
+        assert!(matches!(&events[..], [TurnEvent::Delta(a), TurnEvent::Rewind(0), TurnEvent::Delta(b)] if a == "半句" && b == "完整回答"));
+        assert!(matches!(outcome, Ok(Outcome::Done { proposal: None, incomplete: true })));
+        let png = b"\x89PNG\r\n\x1a\npixels".to_vec();
+        let jpeg = b"\xFF\xD8\xFFjpeg".to_vec();
+        let images = vec![
+            TurnImage { bytes: png, ext: "png", mime: "image/png", label: "使用者貼上的圖片 1".into() },
+            TurnImage { bytes: jpeg, ext: "jpg", mime: "image/jpeg", label: "專案檔案 a.psd 的預覽".into() },
+        ];
+        let (events, outcome) = turn_with(&session, "images", images).await;
+        assert!(matches!(outcome, Ok(Outcome::Done { .. })));
+        assert_eq!(delta(&events), "image/png|使用者貼上的圖片 1|14|True;image/jpeg|專案檔案 a.psd 的預覽|7|True;topic-a");
+        let failure = turn(&session, "unsupported").await.1.err().unwrap();
+        assert_eq!((runtime::exit_code(&failure), failure.to_string().as_str()), (2, "目前的模型看不到圖片。"));
+        assert!(session.alive());
+        assert_eq!(delta(&turn(&session, "remember").await.0), "1");
+        assert!(sessions.close(&session.id).await);
+        let again = sessions.open("fake", &revision, false, "topic-a", env.work("topic-a")).await.unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&session, &again));
+        assert_eq!(delta(&turn(&again, "remember").await.0), "2");
+        sessions.close_topic("topic-a").await;
+        assert!(!again.alive());
+        assert_eq!(sessions.live(), 0);
     });
 }
 

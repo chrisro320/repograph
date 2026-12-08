@@ -94,10 +94,17 @@
       "external_deps": ["tokio", "tempfile", "serde_json"]
     },
     {
+      "id": "server.assistant_topics",
+      "crate": "repograph-server",
+      "anchor_path": "crates/repograph-server/src/topics.rs",
+      "depends_on": [],
+      "external_deps": ["uuid", "serde_json"]
+    },
+    {
       "id": "server.http_routes",
       "crate": "repograph-server",
       "anchor_path": "crates/repograph-server/src/routes/plugins.rs",
-      "depends_on": ["server.workbench_manager", "server.plugins_supervisor", "server.assistant_sessions", "core.tx_engine", "core.refs_graph"],
+      "depends_on": ["server.workbench_manager", "server.plugins_supervisor", "server.assistant_sessions", "server.assistant_topics", "core.tx_engine", "core.refs_graph"],
       "external_deps": ["axum", "serde_json"]
     },
     {
@@ -163,6 +170,13 @@
     { "endpoint": "GET /api/checks", "response_type": "ExtensionsSummary", "read_only_behavior": "allow" },
     { "endpoint": "POST /api/checks/{id}/run", "response_type": "CheckFinding[]", "read_only_behavior": "allow_derived_cache" },
     { "endpoint": "GET /api/hygiene/findings", "response_type": "CheckFinding[]", "read_only_behavior": "allow" },
+    { "endpoint": "GET /api/assistant-topics", "response_type": "AssistantTopic[]", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/assistant-topics", "response_type": "AssistantTopic", "read_only_behavior": "allow" },
+    { "endpoint": "PATCH /api/assistant-topics/{id}", "response_type": "AssistantTopic", "read_only_behavior": "allow" },
+    { "endpoint": "DELETE /api/assistant-topics/{id}", "response_type": "OkReceipt", "read_only_behavior": "allow" },
+    { "endpoint": "GET /api/assistant-topics/{id}/messages", "response_type": "AssistantRecord[]", "read_only_behavior": "allow" },
+    { "endpoint": "POST /api/assistant-topics/{id}/images", "response_type": "AssistantImageReceipt", "read_only_behavior": "allow" },
+    { "endpoint": "GET /api/assistant-topics/{id}/images/{name}", "response_type": "image bytes", "read_only_behavior": "allow" },
     { "endpoint": "POST /api/assistants/{plugin}/sessions", "response_type": "AssistantSession", "read_only_behavior": "allow" },
     { "endpoint": "POST /api/assistant-sessions/{id}/turns", "response_type": "AssistantEvent[] (text/event-stream)", "read_only_behavior": "allow_staged_proposal" },
     { "endpoint": "POST /api/assistant-sessions/{id}/cancel", "response_type": "OkReceipt", "read_only_behavior": "allow" },

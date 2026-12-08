@@ -171,6 +171,13 @@ export const api: Client = {
   assistantTurn: async session => missing(session),
   cancelAssistant: async session => missing(session),
   closeAssistant: async session => ({ session_id: session, closed: false }),
+  assistantTopics: async () => [],
+  createAssistantTopic: async ({ plugin }) => missing(plugin),
+  renameAssistantTopic: async id => missing(id),
+  deleteAssistantTopic: async id => missing(id),
+  assistantMessages: async () => [],
+  uploadAssistantImage: async id => missing(id),
+  assistantImageUrl: (id, name) => `/api/assistant-topics/${id}/images/${name}`,
   assets: async (query = {}, signal) => {
     await waitForScan(signal);
     const needle = query.q?.trim().toLowerCase();

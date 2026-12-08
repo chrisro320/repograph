@@ -1,7 +1,9 @@
 use super::catalog::body;
-use crate::{changes, error::{Fault, bad, classify, ok}, plugins::runtime::{Link, Outcome, Session, TurnEvent}, state::{App, Generation}};
+use crate::{changes, error::{Fault, bad, classify, ok}, plugins::runtime::{Link, Outcome, Session, TurnEvent, TurnImage}, state::{App, Generation}, topics::{IMAGE_BYTES, Topics, image_kind}};
 use anyhow::Result;
 use axum::{body::{Body, Bytes}, extract::{Path, State}, http::{StatusCode, header}, response::{IntoResponse, Response}};
+use base64::Engine;
+use repograph_core::api::FileKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -9,20 +11,101 @@ use tokio::{io::{AsyncWriteExt, DuplexStream}, sync::mpsc};
 use tokio_util::io::ReaderStream;
 
 const TEXT: usize = 20_000;
+const IMAGES: usize = 4;
+const PREVIEWS: usize = 8;
+const PREVIEW_WIDTH: usize = 1024;
 
 fn reply(result: Result<Response>) -> Response {
     result.unwrap_or_else(|e| classify(e).into_response())
 }
 
-fn gone() -> anyhow::Error { Fault(StatusCode::GONE, "closed", "這段對話已結束，請重新開始。".into()).into() }
+fn gone() -> anyhow::Error { Fault(StatusCode::GONE, "closed", "這段對話已結束，請再問一次。".into()).into() }
+
+async fn store<T: Send + 'static>(app: &App, work: impl FnOnce(&Topics) -> Result<T> + Send + 'static) -> Result<T> {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || work(&app.0.topics)).await?
+}
+
+fn now() -> i64 { chrono::Utc::now().timestamp() }
+
+pub(crate) async fn topics(State(app): State<App>) -> Response {
+    reply(async { Ok(ok(&store(&app, Topics::list).await?)) }.await)
+}
+
+pub(crate) async fn create_topic(State(app): State<App>, b: Bytes) -> Response {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input { plugin: String }
+    reply(async {
+        let input: Input = body(&b)?;
+        let plugins = app.0.plugins.clone();
+        let known = tokio::task::spawn_blocking(move || plugins.registry.assistants()).await??.into_iter().any(|a| a.plugin == input.plugin);
+        if !known { return Err(Fault(StatusCode::UNPROCESSABLE_ENTITY, "invalid", "這個助理尚未在本專案啟用，請到設定開啟。".into()).into()); }
+        Ok(ok(&store(&app, move |topics| topics.create(&input.plugin)).await?))
+    }.await)
+}
+
+pub(crate) async fn rename_topic(State(app): State<App>, Path(id): Path<String>, b: Bytes) -> Response {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input { title: String }
+    reply(async {
+        let input: Input = body(&b)?;
+        Ok(ok(&store(&app, move |topics| topics.rename(&id, &input.title)).await?))
+    }.await)
+}
+
+pub(crate) async fn delete_topic(State(app): State<App>, Path(id): Path<String>) -> Response {
+    reply(async {
+        let topic = { let id = id.clone(); store(&app, move |topics| topics.get(&id)).await? };
+        app.0.sessions.close_topic(&topic.id).await;
+        store(&app, move |topics| topics.delete(&id)).await?;
+        Ok(ok(&json!({"id": topic.id, "deleted": true})))
+    }.await)
+}
+
+pub(crate) async fn topic_messages(State(app): State<App>, Path(id): Path<String>) -> Response {
+    reply(async {
+        let mut records = store(&app, move |topics| topics.transcript(&id)).await?;
+        for proposal in records.iter_mut().filter_map(|r| r.get_mut("proposals")).filter_map(Value::as_array_mut).flatten() {
+            let stale = proposal.get("plan_id").and_then(Value::as_str).is_some_and(|plan| !app.0.plans.alive(plan));
+            if stale { proposal["plan_id"] = Value::Null; }
+        }
+        Ok(ok(&records))
+    }.await)
+}
+
+pub(crate) async fn upload_image(State(app): State<App>, Path(id): Path<String>, b: Bytes) -> Response {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input { data: String }
+    reply(async {
+        let input: Input = body(&b)?;
+        if input.data.len() > IMAGE_BYTES.div_ceil(3) * 4 { return Err(Fault(StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", "圖片太大，請附上 10 MB 以內的圖片。".into()).into()); }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(input.data.as_bytes()).map_err(|_| bad("圖片資料格式不正確。"))?;
+        let name = store(&app, move |topics| topics.save_image(&id, &bytes)).await?;
+        Ok(ok(&json!({"name": name})))
+    }.await)
+}
+
+pub(crate) async fn topic_image(State(app): State<App>, Path((id, name)): Path<(String, String)>) -> Response {
+    reply(async {
+        let (path, mime) = store(&app, move |topics| topics.image(&id, &name)).await?;
+        let bytes = tokio::fs::read(path).await?;
+        Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=31536000, immutable")], bytes).into_response())
+    }.await)
+}
 
 pub(crate) async fn open(State(app): State<App>, Path(plugin): Path<String>, b: Bytes) -> Response {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Input { revision: String }
+    struct Input { revision: String, topic: String }
     reply(async {
         let input: Input = body(&b)?;
-        let session = app.0.sessions.open(&plugin, &input.revision, app.0.read_only).await?;
+        let id = input.topic.clone();
+        let (topic, work) = store(&app, move |topics| Ok((topics.get(&id)?, topics.work(&id)?))).await?;
+        if topic.plugin != plugin { return Err(Fault(StatusCode::CONFLICT, "conflict", "這個主題屬於另一個助理，請切換助理或開新主題。".into()).into()); }
+        let session = app.0.sessions.open(&plugin, &input.revision, app.0.read_only, &topic.id, work).await?;
         Ok(ok(&json!({"session_id": session.id, "label": session.label})))
     }.await)
 }
@@ -39,30 +122,63 @@ pub(crate) async fn close(State(app): State<App>, Path(id): Path<String>) -> Res
     ok(&json!({"session_id": id, "closed": closed}))
 }
 
+struct Turn { text: String, context: Value, images: Vec<TurnImage>, previews: Vec<String> }
+
 pub(crate) async fn turn(State(app): State<App>, Path(id): Path<String>, b: Bytes) -> Response {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Input { text: String, #[serde(default)] paths: Vec<String> }
+    struct Input { text: String, #[serde(default)] paths: Vec<String>, #[serde(default)] images: Vec<String> }
     let ready = async {
         let input: Input = body(&b)?;
         if input.text.trim().is_empty() || input.text.chars().count() > TEXT { return Err(bad(format!("請輸入要問助理的內容，最多 {TEXT} 字。"))); }
+        if input.images.len() > IMAGES { return Err(bad(format!("每次最多附上 {IMAGES} 張圖片。"))); }
         let session = app.0.sessions.get(&id).ok_or_else(gone)?;
         if session.busy() { return Err(Fault(StatusCode::CONFLICT, "conflict", "上一個問題還在回答，請等它結束或先按停止。".into()).into()); }
+        let (topic, names) = (session.topic.clone(), input.images.clone());
+        let images = store(&app, move |topics| {
+            names.iter().enumerate().map(|(n, name)| {
+                let (path, _) = topics.image(&topic, name)?;
+                let bytes = std::fs::read(path)?;
+                let (ext, mime) = image_kind(&bytes).ok_or_else(|| bad("圖片資料格式不正確。"))?;
+                Ok(TurnImage { bytes, ext, mime, label: format!("使用者貼上的圖片 {}", n + 1) })
+            }).collect::<Result<Vec<_>>>()
+        }).await?;
         let generation = app.index().await?;
-        let (packed, paths) = (generation.clone(), input.paths);
+        let previews = input.paths.iter().filter(|p| generation.repo.file(p).is_some_and(|f| matches!(f.kind, FileKind::Image | FileKind::Video))).take(PREVIEWS).cloned().collect();
+        let (packed, paths) = (generation.clone(), input.paths.clone());
         let context = tokio::task::spawn_blocking(move || -> Result<Value> {
             Ok(serde_json::to_value(repograph_core::context::packet(&packed.repo, &packed.refs, &paths)?)?)
         }).await??;
-        Ok((input.text, session, generation, context))
+        let record = json!({"role": "user", "text": input.text, "paths": input.paths, "images": input.images, "at": now()});
+        let (topic, title) = (session.topic.clone(), input.text.clone());
+        store(&app, move |topics| topics.append(&topic, &record, Some(&title))).await?;
+        Ok((session, generation, Turn { text: input.text, context, images, previews }))
     }.await;
-    let (text, session, generation, context) = match ready { Ok(ready) => ready, Err(e) => return classify(e).into_response() };
+    let (session, generation, turn) = match ready { Ok(ready) => ready, Err(e) => return classify(e).into_response() };
     let (reader, writer) = tokio::io::duplex(64 * 1024);
-    tokio::spawn(stream(app, session, generation, text, context, writer));
+    tokio::spawn(stream(app, session, generation, turn, writer));
     Response::builder()
         .header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
         .header(header::CACHE_CONTROL, "no-cache")
         .body(Body::from_stream(ReaderStream::new(reader)))
         .expect("event stream response")
+}
+
+#[derive(Default)]
+struct Reply { text: String, links: Vec<Link>, proposals: Vec<Value>, error: Option<String>, cancelled: bool, incomplete: bool }
+
+impl Reply {
+    fn rewind(&mut self, length: u64) {
+        let mut units = 0u64;
+        for (at, c) in self.text.char_indices() {
+            units += c.len_utf16() as u64;
+            if units > length { self.text.truncate(at); return; }
+        }
+    }
+    fn record(&self) -> Value {
+        json!({"role": "assistant", "text": self.text, "links": self.links, "proposals": self.proposals,
+            "error": self.error, "cancelled": self.cancelled, "incomplete": self.incomplete, "at": now()})
+    }
 }
 
 async fn emit(out: &mut DuplexStream, name: &str, data: &impl Serialize) -> std::io::Result<()> {
@@ -77,33 +193,59 @@ fn known(generation: &Generation, links: Vec<Link>) -> Vec<Link> {
     }).collect()
 }
 
-async fn forward(out: &mut DuplexStream, generation: &Generation, event: TurnEvent) -> std::io::Result<()> {
+async fn forward(out: &mut DuplexStream, generation: &Generation, reply: &mut Reply, event: TurnEvent) -> std::io::Result<()> {
     match event {
-        TurnEvent::Delta(text) => emit(out, "text_delta", &json!({"text": text})).await,
+        TurnEvent::Delta(text) => {
+            reply.text.push_str(&text);
+            emit(out, "text_delta", &json!({"text": text})).await
+        }
+        TurnEvent::Rewind(length) => {
+            reply.rewind(length);
+            emit(out, "text_rewind", &json!({"length": length})).await
+        }
         TurnEvent::Status(text) => emit(out, "status", &json!({"text": text})).await,
         TurnEvent::Evidence(links) => {
             let links = known(generation, links);
+            for link in &links {
+                if !reply.links.iter().any(|seen| seen.path == link.path && seen.line == link.line) { reply.links.push(link.clone()); }
+            }
             if links.is_empty() { Ok(()) } else { emit(out, "evidence_links", &json!({"links": links})).await }
         }
     }
 }
 
-async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, text: String, context: Value, mut out: DuplexStream) {
+fn previews(app: &App, generation: &Generation, paths: &[String]) -> Vec<TurnImage> {
+    paths.iter().filter_map(|path| {
+        let repograph_core::thumbs::Thumbnail::Cached(file) = app.0.thumbs.get(&generation.repo, &app.0.cache_dir, path, PREVIEW_WIDTH).ok()? else { return None };
+        let bytes = std::fs::read(file).ok()?;
+        let (ext, mime) = image_kind(&bytes)?;
+        Some(TurnImage { bytes, ext, mime, label: format!("專案檔案 {path} 的預覽") })
+    }).collect()
+}
+
+async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, turn: Turn, mut out: DuplexStream) {
+    let mut reply = Reply::default();
+    let Turn { text, context, mut images, previews: paths } = turn;
+    if !paths.is_empty() {
+        let _ = emit(&mut out, "status", &json!({"text": "正在準備圖片預覽。"})).await;
+        let (shown, generation) = (app.clone(), generation.clone());
+        images.extend(tokio::task::spawn_blocking(move || previews(&shown, &generation, &paths)).await.unwrap_or_default());
+    }
     let (tx, mut rx) = mpsc::channel(64);
-    let send = session.send(&text, context, tx);
+    let send = session.send(&text, context, images, tx);
     tokio::pin!(send);
     let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
     heartbeat.tick().await;
     let outcome = loop {
         tokio::select! {
             outcome = &mut send => break outcome,
-            Some(event) = rx.recv() => if forward(&mut out, &generation, event).await.is_err() { session.cancel(); },
+            Some(event) = rx.recv() => if forward(&mut out, &generation, &mut reply, event).await.is_err() { session.cancel(); },
             _ = heartbeat.tick() => if out.write_all(b": keep-alive\n\n").await.is_err() { session.cancel(); },
         }
     };
-    while let Ok(event) = rx.try_recv() { let _ = forward(&mut out, &generation, event).await; }
+    while let Ok(event) = rx.try_recv() { let _ = forward(&mut out, &generation, &mut reply, event).await; }
     let end = match outcome {
-        Ok(Outcome::Done(proposal)) => {
+        Ok(Outcome::Done { proposal, incomplete }) => {
             if let Some(proposal) = proposal {
                 let (label, state, repo) = (format!("{}的修改", session.label), session.state().to_owned(), generation.repo.clone());
                 let owner = session.clone();
@@ -114,18 +256,34 @@ async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, te
                 }).await.map_err(anyhow::Error::from).and_then(|r| r);
                 let shown = match adopted { Ok((grant, staged)) => changes::retain(&app, grant, staged).await, Err(e) => Err(e) };
                 let _ = match shown {
-                    Ok(view) => emit(&mut out, "proposal", &view).await,
-                    Err(e) => { let f = classify(e); emit(&mut out, "error", &json!({"code": f.1, "message": f.2, "session_closed": false})).await }
+                    Ok(view) => {
+                        reply.proposals.push(serde_json::to_value(&view).unwrap_or(Value::Null));
+                        emit(&mut out, "proposal", &view).await
+                    }
+                    Err(e) => {
+                        let f = classify(e);
+                        reply.error = Some(f.2.clone());
+                        emit(&mut out, "error", &json!({"code": f.1, "message": f.2, "session_closed": false})).await
+                    }
                 };
             }
-            json!({"cancelled": false})
+            reply.incomplete = incomplete;
+            Some(json!({"cancelled": false, "incomplete": incomplete}))
         }
-        Ok(Outcome::Cancelled) => json!({"cancelled": true}),
+        Ok(Outcome::Cancelled) => {
+            reply.cancelled = true;
+            Some(json!({"cancelled": true, "incomplete": false}))
+        }
         Err(e) => {
             let f = classify(e);
+            reply.error = Some(f.2.clone());
             let _ = emit(&mut out, "error", &json!({"code": f.1, "message": f.2, "session_closed": !session.alive()})).await;
-            return;
+            None
         }
     };
-    let _ = emit(&mut out, "turn_done", &end).await;
+    if let Some(end) = end { let _ = emit(&mut out, "turn_done", &end).await; }
+    let (topic, record) = (session.topic.clone(), reply.record());
+    if let Err(e) = store(&app, move |topics| topics.append(&topic, &record, None)).await {
+        eprintln!("repograph: assistant transcript not saved: {e:#}");
+    }
 }

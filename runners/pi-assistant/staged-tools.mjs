@@ -7,6 +7,8 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const FILE_LIMIT = 1024 * 1024;
+const IMAGE_LIMIT = 20 * 1024 * 1024;
+const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
 const READ_LINES = 200;
 const READ_CHARS = 24_000;
 const SEARCH_ENTRIES = 1_000;
@@ -116,6 +118,15 @@ function textOf(bytes) {
   const text = decoder.decode(bytes);
   assertPublic(text);
   return text;
+}
+
+function imageType(bytes) {
+  if (bytes.subarray(0, 8).equals(pngSignature)) return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  const gif = bytes.toString('latin1', 0, 6);
+  if (gif === 'GIF87a' || gif === 'GIF89a') return 'image/gif';
+  if (bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  throw new Error('Only PNG, JPEG, WebP and GIF project images can be viewed directly. Ask the user to attach the file so RepoGraph can send a preview.');
 }
 
 async function fingerprint(fd, signal) {
@@ -284,10 +295,10 @@ export default function stagedTools(pi) {
     pi.registerTool({
       name, label: name, description, executionMode: 'sequential',
       parameters: { type: 'object', properties, required, additionalProperties: false },
-      async execute(_id, args, signal) {
+      async execute(_id, args, signal, _onUpdate, ctx) {
         if (!turn) throw new Error('No assistant turn is active.');
         signal?.throwIfAborted();
-        return execute(args, signal);
+        return execute(args, signal, ctx);
       },
     });
   }
@@ -322,6 +333,22 @@ export default function stagedTools(pi) {
         if (i < Math.min(lines.length, end_line ?? Infinity)) selected.push('[Read truncated; request another line range if needed]');
         turn.hashes.set(path, createHash('sha256').update(bytes).digest('hex'));
         return toolResult(`${path}\n${selected.join('\n') || '(empty file)'}`, { links: [{ path, ...(lines.length ? { line: start_line } : {}) }] });
+      });
+      if (!result) throw new Error('Project file does not exist.');
+      return result;
+    });
+
+  register('view_image', 'View a PNG, JPEG, WebP or GIF project image up to 20 MiB.', { path: str }, ['path'],
+    ({ path: input }, _signal, ctx) => {
+      const path = publicPath(input);
+      const result = withFile(root, path, (fd, size) => {
+        const bytes = readBytes(fd, IMAGE_LIMIT, size);
+        const mimeType = imageType(bytes);
+        if (!ctx.model?.input?.includes('image')) throw new Error('The current model cannot view images.');
+        if (bytes.includes('-----BEGIN ')) assertPublic(bytes.toString('latin1'));
+        turn.hashes.set(path, createHash('sha256').update(bytes).digest('hex'));
+        return { content: [{ type: 'text', text: path }, { type: 'image', data: bytes.toString('base64'), mimeType }],
+          details: { links: [{ path }] } };
       });
       if (!result) throw new Error('Project file does not exist.');
       return result;

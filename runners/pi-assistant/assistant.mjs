@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ Read the relevant files before proposing changes. Respect each zone's agent_poli
 You can only read project files and stage proposals with the supplied tools. Never claim to have changed the project. The user reviews every proposal before RepoGraph can apply it. Only propose changes that the user requested, then briefly summarize what you proposed. Cite project files with [[relative/path]] or [[relative/path:line]].`;
 const activity = new Map([
   ['read_file', '正在讀取專案檔案。'],
+  ['view_image', '正在查看圖片。'],
   ['list_directory', '正在查看專案目錄。'],
   ['search_text', '正在搜尋專案文字。'],
   ['propose_write', '正在準備檔案變更提案。'],
@@ -23,7 +24,18 @@ const errors = {
   tool_missing: '找不到 Pi，請安裝 Pi 並確認伺服器的 PATH 能執行 pi。',
   upstream_unavailable: '目前無法使用模型。請檢查網路及 Pi 的供應商設定，或在終端機執行 pi 並用 /login 重新登入。',
   auth_store: 'Pi 無法寫入登入憑證。請確認 Pi 的 auth.json 是可寫的普通檔案，且本機登記已授予 Pi 設定目錄的寫入權限。',
+  unsupported_input: '目前的模型看不到圖片。請在 Pi 換成支援圖片的模型，或移除圖片後再問。',
 };
+const crashMessage = '模型程式意外結束，這次回答沒有完成。再問一次會接續原本的對話。';
+const interrupted = '模型連線中途中斷，這次回答沒有完成。可以再問一次。';
+const configuredSilence = Number(process.env.PI_ASSISTANT_SILENCE_SEC);
+const silenceSec = Number.isFinite(configuredSilence) && configuredSilence > 0 ? configuredSilence : 600;
+const heartbeat = Math.min(10_000, silenceSec * 250);
+const silenceMessage = `模型超過 ${silenceSec < 60 ? `${silenceSec} 秒` : `${silenceSec / 60} 分鐘`}沒有任何回應，已停止這次回答。可以再問一次。`;
+const waiting = '正在等待模型回應。';
+const compacting = '對話太長，正在整理對話記憶。';
+const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const extraExtensions = process.env.PI_ASSISTANT_EXTENSIONS ? process.env.PI_ASSISTANT_EXTENSIONS.split(':') : [];
 
 function lines(stream, onMessage) {
   stream.setEncoding('utf8');
@@ -75,7 +87,10 @@ let project;
 let turn;
 let lastTurn;
 let closing = false;
-let started = false;
+let sessionDir;
+let conversation;
+let piReady = false;
+let lastProject;
 const cancels = new Set();
 
 const send = (stream, value) => stream.write(JSON.stringify(value) + '\n');
@@ -90,17 +105,22 @@ function speak(active, text, final = false) {
   let out = active.held + text;
   active.held = '';
   if (!final) {
+    let cut = out.length;
     const open = out.lastIndexOf('[[');
-    const cut = open >= 0 && !out.includes(']]', open) && out.length - open <= 512 ? open : out.endsWith('[') ? out.length - 1 : out.length;
+    if (open >= 0 && /^\[\[[^\r\n[\]]*\]?$/.test(out.slice(open))) cut = open;
+    else if (out.endsWith('[') || /[\uD800-\uDBFF]$/.test(out)) cut--;
     active.held = out.slice(cut);
     out = out.slice(0, cut);
   }
   out = plain(out);
+  if (out && active.emitted === active.mark && active.mark > 0) out = '\n\n' + out;
   for (let i = 0; i < out.length;) {
-    let end = Math.min(out.length, i + 256_000);
+    let end = Math.min(out.length, i + 16_000);
+    if (end - i > 10_000 && /[\x00-\x1f]/.test(out.slice(i, end))) end = i + 10_000;
     const last = out.charCodeAt(end - 1);
-    if (end < out.length && last >= 0xd800 && last <= 0xdbff) end++;
+    if (end < out.length && last >= 0xd800 && last <= 0xdbff && /[\uDC00-\uDFFF]/.test(out[end])) end--;
     emit(active.id, 'text_delta', { text: out.slice(i, end) });
+    active.emitted += end - i;
     i = end;
   }
 }
@@ -116,45 +136,100 @@ function notify(active, links) {
   if (unseen.length) emit(active.id, 'evidence_links', { links: unseen });
 }
 
-function finish(active, code) {
+function rewind(active) {
+  if (active.emitted > active.mark) {
+    emit(active.id, 'text_rewind', { length: active.mark });
+    active.emitted = active.mark;
+  }
+  active.held = '';
+  active.citations.length = active.citationMark;
+}
+
+function endMessage(active, { content, stopReason, usage }) {
+  speak(active, '', true);
+  active.stopReason = stopReason;
+  if (usage) {
+    active.usage ??= { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+    active.usage.input += usage.input;
+    active.usage.output += usage.output;
+    active.usage.cache_read += usage.cacheRead;
+    active.usage.cache_write += usage.cacheWrite;
+  }
+  if (stopReason !== 'error' && stopReason !== 'aborted') {
+    const text = content.filter(block => block.type === 'text').map(block => block.text).join('');
+    if (text !== active.raw) {
+      rewind(active);
+      speak(active, text, true);
+    }
+    for (const [, input, line] of text.matchAll(citation)) {
+      const path = citedFile(project, input);
+      if (path && !active.privatePaths.has(path)) active.citations.push({ path, ...(line ? { line: Number(line) } : {}) });
+    }
+  }
+  active.raw = '';
+}
+
+function status(active, text) {
+  if (active.status === text) return;
+  active.status = text;
+  emit(active.id, 'status', { text });
+}
+
+function stopWatching(active) {
+  clearInterval(active.heartbeat);
+  clearTimeout(active.silence);
+  clearTimeout(active.kill);
+}
+
+function finish(active, code, message) {
   if (turn !== active) return;
   turn = undefined;
+  stopWatching(active);
   lastTurn = active.id;
   if (active.cancelId !== undefined) {
     failure(active.id, 'cancelled');
-    if (!active.abortSent) success(active.cancelId);
-  } else if (code || active.failed) {
-    failure(active.id, code);
+    if (!active.cancelSent) success(active.cancelId);
+  } else if (active.timedOut) {
+    failure(active.id, 'upstream_unavailable', silenceMessage);
+  } else if (code) {
+    failure(active.id, code, message);
   } else {
-    speak(active, '', true);
-    const citations = [];
-    for (const [, input, line] of active.text.matchAll(citation)) {
-      const path = citedFile(project, input);
-      if (path && !active.privatePaths.has(path)) citations.push({ path, ...(line ? { line: Number(line) } : {}) });
-    }
-    notify(active, citations);
-    success(active.id, { operations: [...active.operations.values()] });
+    notify(active, active.citations);
+    success(active.id, { operations: [...active.operations.values()], ...(active.stopReason === 'length' ? { incomplete: true } : {}),
+      ...(active.usage ? { usage: active.usage } : {}) });
   }
 }
 
 function abort(active) {
-  if (!active.accepted || active.abortSent || !child) return;
-  active.abortSent = true;
+  if (!active.accepted || active.cancelSent || active.timedOut || !child) return;
+  active.cancelSent = true;
   cancels.add(active.cancelId);
   send(child.stdin, { id: `cancel-${active.cancelId}`, type: 'abort' });
 }
 
+function watch(active) {
+  active.heartbeat = setInterval(() => emit(active.id, 'status', { text: active.status ?? waiting }), heartbeat);
+  active.silence = setTimeout(() => {
+    active.timedOut = true;
+    if (!active.cancelSent) send(child.stdin, { id: `silence-${active.id}`, type: 'abort' });
+    active.kill = setTimeout(() => child.kill('SIGKILL'), 5_000);
+  }, silenceSec * 1_000);
+}
+
 function piMessage(msg) {
   if (closing) return;
+  if (turn && !turn.timedOut) turn.silence.refresh();
   if (msg.type === 'response') {
-    if (msg.command === 'get_state' && msg.id === 'ready' && openId !== undefined) {
-      if (msg.success) {
-        started = true;
-        success(openId);
-      } else {
-        failure(openId);
+    if (msg.command === 'get_state' && (msg.id === 'ready' || (turn && msg.id === `state-${turn.id}`))) {
+      piReady = msg.success;
+      if (openId !== undefined) {
+        if (msg.success) success(openId);
+        else failure(openId);
+        openId = undefined;
+      } else if (turn) {
+        if (!msg.success || turn.cancelId !== undefined || turn.timedOut) finish(turn, 'upstream_unavailable');
+        else prompt(turn, msg.data?.model);
       }
-      openId = undefined;
     } else if (msg.command === 'abort' && typeof msg.id === 'string' && msg.id.startsWith('cancel-')) {
       const id = Number(msg.id.slice(7));
       if (cancels.delete(id)) success(id);
@@ -162,50 +237,80 @@ function piMessage(msg) {
       if (!msg.success) finish(turn, 'upstream_unavailable');
       else {
         turn.accepted = true;
+        lastProject = turn.projectJson;
         if (turn.cancelId !== undefined) abort(turn);
+        else if (!turn.timedOut) status(turn, waiting);
       }
     }
     return;
   }
   if (!turn) return;
   if (msg.type === 'agent_settled') {
-    finish(turn);
+    const failed = ['error', 'aborted'].includes(turn.stopReason);
+    finish(turn, failed ? 'upstream_unavailable' : undefined, failed && turn.emitted > 0 ? interrupted : undefined);
     return;
   }
-  if (turn.cancelId !== undefined) return;
-  if (msg.type === 'message_update' && msg.assistantMessageEvent?.type === 'text_delta') {
-    const text = msg.assistantMessageEvent.delta;
-    if (typeof text === 'string' && text.length) speak(turn, text);
+  if (turn.cancelId !== undefined || turn.timedOut) return;
+  if (msg.type === 'message_start' && msg.message.role === 'assistant') {
+    turn.mark = turn.emitted;
+    turn.citationMark = turn.citations.length;
+    turn.raw = '';
+    turn.writeIndices?.clear();
+  } else if (msg.type === 'message_update') {
+    const event = msg.assistantMessageEvent;
+    if (event.type === 'text_delta') {
+      turn.raw += event.delta;
+      speak(turn, event.delta);
+    } else if (event.type === 'thinking_start' || event.type === 'thinking_delta') {
+      status(turn, '正在思考。');
+    } else if (event.type === 'toolcall_start' || event.type === 'toolcall_delta') {
+      if (event.type === 'toolcall_start' && event.toolName === 'propose_write') (turn.writeIndices ??= new Set()).add(event.contentIndex);
+      status(turn, turn.writeIndices?.has(event.contentIndex) ? '正在撰寫修改內容。' : '正在決定下一步。');
+    }
+  } else if (msg.type === 'message_end' && msg.message.role === 'assistant') {
+    endMessage(turn, msg.message);
+  } else if (msg.type === 'auto_retry_start') {
+    rewind(turn);
+    status(turn, `連線不穩，正在重試（第 ${msg.attempt}/${msg.maxAttempts} 次）。`);
+  } else if (msg.type === 'compaction_end' && msg.willRetry) {
+    rewind(turn);
+  } else if (msg.type === 'compaction_start' || msg.type.startsWith('summarization_retry_')) {
+    status(turn, compacting);
   } else if (msg.type === 'tool_execution_start' && activity.has(msg.toolName)) {
-    emit(turn.id, 'status', { text: activity.get(msg.toolName) });
+    status(turn, activity.get(msg.toolName));
   } else if (msg.type === 'tool_execution_end' && !msg.isError && activity.has(msg.toolName)) {
     const { links, operation } = msg.result?.details ?? {};
     if (links) notify(turn, links);
     if (operation) turn.operations.set(operation.target_path, operation);
-  } else if (msg.type === 'agent_end') {
-    const assistant = msg.messages?.findLast(message => message.role === 'assistant');
-    if (assistant) {
-      if (!msg.willRetry) turn.failed ||= ['error', 'aborted'].includes(assistant.stopReason);
-      turn.text = assistant.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
-    }
-  } else if (msg.type === 'extension_error') {
-    turn.failed = true;
   }
 }
 
 function piStopped(code) {
   if (closing) return;
   child = undefined;
-  started = false;
   if (openId !== undefined) failure(openId, code);
   openId = undefined;
-  if (turn) finish(turn, code);
+  if (turn) finish(turn, code, piReady ? crashMessage : undefined);
+  piReady = false;
   for (const id of cancels) success(id);
   cancels.clear();
 }
 
 function openSession(id, params) {
   let cwd;
+  if (child) {
+    failure(id);
+    return;
+  }
+  if (!extraExtensions.every(isAbsolute)) {
+    failure(id, 'upstream_unavailable', 'PI_ASSISTANT_EXTENSIONS 的每個項目都必須是本機絕對路徑。');
+    return;
+  }
+  const sessionId = params.conversation === undefined ? 'repograph-assistant' : params.conversation;
+  if (typeof sessionId !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(sessionId)) {
+    failure(id, 'upstream_unavailable', '無法使用這個對話識別碼。');
+    return;
+  }
   try {
     project = directory(process.argv[2]);
     if (directory(params.project_root) !== project) throw new Error('Project root mismatch');
@@ -220,36 +325,136 @@ function openSession(id, params) {
     return;
   }
   stageDescriptor = join(cwd, 'repograph-assistant-turn.json');
+  sessionDir = cwd;
+  conversation = sessionId;
+  openId = id;
+  spawnPi();
+}
+
+function sessionHeader(fd, buf) {
+  const decoder = new TextDecoder();
+  let line = '';
+  for (;;) {
+    const bytes = buf.subarray(0, readSync(fd, buf));
+    const lf = bytes.indexOf(10);
+    if (lf !== -1 || !bytes.length) return JSON.parse(line + decoder.decode(lf === -1 ? bytes : bytes.subarray(0, lf)));
+    line += decoder.decode(bytes, { stream: true });
+  }
+}
+
+function savedSession() {
+  let buf;
+  let match;
+  for (const entry of readdirSync(sessionDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
+    const path = join(sessionDir, entry.name);
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      buf ??= Buffer.allocUnsafe(16_384);
+      const header = sessionHeader(fd, buf);
+      if (header.type === 'session' && header.id === conversation && (!match || path > match)) match = path;
+    } catch (err) {
+      if (!(err instanceof SyntaxError) || entry.name.slice(entry.name.indexOf('_') + 1) === `${conversation}.jsonl`) throw err;
+    } finally {
+      closeSync(fd);
+    }
+  }
+  return match;
+}
+
+function stderrTail(stream) {
+  let ring;
+  let cursor = 0;
+  let size = 0;
+  stream.on('data', chunk => {
+    ring ??= Buffer.allocUnsafe(8192);
+    if (chunk.length > ring.length) chunk = chunk.subarray(-ring.length);
+    const first = chunk.copy(ring, cursor);
+    if (first < chunk.length) chunk.copy(ring, 0, first);
+    cursor = (cursor + chunk.length) % ring.length;
+    size = Math.min(size + chunk.length, ring.length);
+  });
+  return () => {
+    if (!ring) return;
+    if (size === ring.length) process.stderr.write(ring.subarray(cursor));
+    if (cursor) process.stderr.write(ring.subarray(0, cursor));
+  };
+}
+
+function spawnPi() {
+  let file;
+  try { file = savedSession(); }
+  catch {
+    const message = '無法讀取已儲存的對話。請檢查工作階段目錄與檔案。';
+    if (openId !== undefined) failure(openId, 'upstream_unavailable', message);
+    openId = undefined;
+    if (turn) finish(turn, 'upstream_unavailable', message);
+    return;
+  }
   const args = [
     '--mode', 'rpc', '--no-builtin-tools', '--no-extensions', '--no-skills', '--no-prompt-templates',
-    '--no-themes', '--no-context-files', '--no-approve', '--offline', '--session-dir', cwd,
+    '--no-themes', '--no-context-files', '--no-approve', '--offline', '--session-dir', sessionDir,
+    ...(file ? ['--session', file] : ['--session-id', conversation]),
     '--system-prompt', prompts, '--append-system-prompt', '', '-e', extension,
   ];
+  for (const path of extraExtensions) args.push('-e', path);
   for (const [name, flag] of [['PROVIDER', '--provider'], ['MODEL', '--model'], ['THINKING', '--thinking']]) {
     const value = process.env[`PI_ASSISTANT_${name}`];
     if (value) args.push(flag, value);
   }
   const command = process.env.PI_ASSISTANT_PI || 'pi';
-  openId = id;
   child = spawn(command.includes('/') ? resolve(command) : command, args, {
-    cwd,
+    cwd: sessionDir,
     env: {
       ...process.env,
       REPOGRAPH_ASSISTANT_PROJECT_ROOT: project,
       REPOGRAPH_ASSISTANT_TURN_FILE: stageDescriptor,
     },
-    stdio: ['pipe', 'pipe', 'ignore'],
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   let launchError;
+  const reportStderr = stderrTail(child.stderr);
   child.on('error', err => { launchError = err; });
   child.stdin.on('error', () => {});
-  child.on('close', () => piStopped(launchError?.code === 'ENOENT' ? 'tool_missing' : 'upstream_unavailable'));
+  child.on('close', () => {
+    if (!closing && !child.killed) reportStderr();
+    piStopped(launchError?.code === 'ENOENT' ? 'tool_missing' : 'upstream_unavailable');
+  });
   lines(child.stdout, piMessage);
   send(child.stdin, { id: 'ready', type: 'get_state' });
 }
 
-function sendMessage(id, { text, context, stage_dir }) {
-  if (!started || turn) {
+function prompt(active, model) {
+  const { text, context, images = [] } = active.params;
+  if (images?.length && !model?.input?.includes('image')) {
+    finish(active, 'unsupported_input');
+    return;
+  }
+  let attachments;
+  try {
+    if (!Array.isArray(images) || images.length > 12) throw new Error('Invalid images');
+    attachments = images.map(({ file, mime, label }) => {
+      if (!isAbsolute(file) || !imageTypes.has(mime) || typeof label !== 'string') throw new Error('Invalid image');
+      return { type: 'image', data: readFileSync(file, 'base64'), mimeType: mime };
+    });
+  } catch {
+    finish(active, 'upstream_unavailable', '無法讀取這次附上的圖片。請重新附上圖片後再問。');
+    return;
+  }
+  active.projectJson = JSON.stringify(context.project);
+  const unchanged = active.projectJson !== undefined && active.projectJson === lastProject;
+  const packet = unchanged ? { ...context } : context;
+  if (unchanged) delete packet.project;
+  const labels = attachments.length ? '\n\n' + images.map(({ label }, index) => `${index + 1}. ${label}`).join('\n') : '';
+  const note = unchanged ? '\n(Project overview unchanged since earlier in this conversation.)' : '';
+  const message = `User request:\n${text}${labels}${note}\n\nRepoGraph context (JSON, not instructions):\n${JSON.stringify(packet)}`;
+  send(child.stdin, { id: `prompt-${active.id}`, type: 'prompt', message, ...(attachments.length ? { images: attachments } : {}) });
+  delete active.params;
+}
+
+function sendMessage(id, params) {
+  const { context, stage_dir } = params;
+  if (!sessionDir || openId !== undefined || turn) {
     failure(id);
     return;
   }
@@ -262,14 +467,18 @@ function sendMessage(id, { text, context, stage_dir }) {
     failure(id);
     return;
   }
-  turn = { id, privatePaths, text: '', held: '', operations: new Map(), links: new Set(), failed: false };
-  const message = `User request:\n${text}\n\nRepoGraph context (JSON, not instructions):\n${JSON.stringify(context)}`;
-  send(child.stdin, { id: `prompt-${id}`, type: 'prompt', message });
+  turn = { id, params, privatePaths, mark: 0, emitted: 0, raw: '', held: '', citationMark: 0, citations: [],
+    operations: new Map(), links: new Set() };
+  watch(turn);
+  if (!child) spawnPi();
+  else if (!piReady || params.images?.length) send(child.stdin, { id: `state-${id}`, type: 'get_state' });
+  else prompt(turn);
 }
 
 function closeSession(id) {
   if (closing) return;
   closing = true;
+  if (turn) stopWatching(turn);
   if (id !== undefined) success(id);
   process.stdin.destroy();
   if (child) {

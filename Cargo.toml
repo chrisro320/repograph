@@ -11,6 +11,7 @@ repograph-core = { path = "crates/repograph-core" }
 repograph-server = { path = "crates/repograph-server" }
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "original-uri"] }
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"

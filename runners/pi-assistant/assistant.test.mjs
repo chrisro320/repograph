@@ -33,13 +33,25 @@ async function* jsonLines(stream) {
 async function fakePi() {
   const { default: assert } = await import('node:assert/strict');
   const { createInterface } = await import('node:readline');
-  const { readFileSync, writeFileSync } = await import('node:fs');
+  const { existsSync, readFileSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
   const args = process.argv.slice(2);
   const root = process.env.REPOGRAPH_ASSISTANT_PROJECT_ROOT;
   assert.equal(args[args.indexOf('--mode') + 1], 'rpc');
   assert.equal(args[args.indexOf('--session-dir') + 1], process.cwd());
+  const conversation = process.env.FIXTURE_CONVERSATION || 'repograph-assistant';
+  const file = join(process.cwd(), `2026-12-01T01-02-03-000Z_${conversation}.jsonl`);
+  if (existsSync(file)) {
+    assert.equal(args.includes('--session-id'), false);
+    assert.equal(args[args.indexOf('--session') + 1], file);
+  } else {
+    assert.equal(args.includes('--session'), false);
+    assert.equal(args[args.indexOf('--session-id') + 1], conversation);
+  }
+  const extensions = args.flatMap((arg, i) => arg === '-e' ? [args[i + 1]] : []);
+  assert.match(extensions[0], /\/staged-tools\.mjs$/);
+  assert.deepEqual(extensions.slice(1), process.env.PI_ASSISTANT_EXTENSIONS?.split(':').filter(Boolean) ?? []);
   for (const flag of ['--no-builtin-tools', '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-themes', '--no-context-files', '--no-approve', '--offline']) {
     assert.ok(args.includes(flag));
   }
@@ -54,13 +66,21 @@ async function fakePi() {
     on: (event, fn) => hooks.set(event, fn),
     registerTool: tool => tools.set(tool.name, tool),
   });
-  assert.deepEqual([...tools.keys()].sort(), ['list_directory', 'propose_delete', 'propose_write', 'read_file', 'search_text']);
+  assert.deepEqual([...tools.keys()].sort(), ['list_directory', 'propose_delete', 'propose_write', 'read_file', 'search_text', 'view_image']);
   const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
   const resp = ({ id, type: command }, success, error) => emit({ type: 'response', id, command, success, ...(error ? { error } : {}) });
-  const delta = text => emit({ type: 'message_update', message: { role: 'assistant', content: [{ type: 'text', text }] },
-    assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } });
-  const agentEnd = (text, stopReason = 'stop', willRetry = false) => emit({ type: 'agent_end', messages: [{ role: 'assistant',
-    content: text ? [{ type: 'text', text }] : [], stopReason, ...(stopReason === 'error' ? { errorMessage: 'private upstream error' } : {}) }], willRetry });
+  const model = { input: process.env.TEXT_ONLY === 'yes' ? ['text'] : ['text', 'image'] };
+  const update = (type, extra = {}) => emit({ type: 'message_update', assistantMessageEvent: { type, contentIndex: 0, ...extra } });
+  const delta = text => update('text_delta', { delta: text });
+  const start = () => emit({ type: 'message_start', message: { role: 'assistant', content: [], stopReason: 'pending' } });
+  const end = (text, stopReason = 'stop', usage) => {
+    const content = Array.isArray(text) ? text : [{ type: 'text', text }];
+    const message = { role: 'assistant', content, stopReason, usage };
+    emit({ type: 'message_end', message });
+    return message;
+  };
+  const agentEnd = (text, stopReason, willRetry = false) =>
+    emit({ type: 'agent_end', messages: [end(text, stopReason)], willRetry });
   const settled = () => emit({ type: 'agent_settled' });
   let toolCount = 0;
   async function call(toolName, args, expectedError) {
@@ -68,7 +88,7 @@ async function fakePi() {
     emit({ type: 'tool_execution_start', toolCallId, toolName, args });
     let result;
     let isError = false;
-    try { result = await tools.get(toolName).execute(toolCallId, args, new AbortController().signal); }
+    try { result = await tools.get(toolName).execute(toolCallId, args, new AbortController().signal, undefined, { model }); }
     catch (err) {
       if (!expectedError) throw err;
       assert.match(String(err), expectedError);
@@ -80,15 +100,21 @@ async function fakePi() {
     return result;
   }
   let scenario;
+  let ready = false;
+  let prompts = 0;
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     const msg = JSON.parse(line);
     if (msg.type === 'get_state') {
-      resp(msg, true);
+      ready = true;
+      emit({ type: 'response', id: msg.id, command: msg.type, success: true, data: { model } });
     } else if (msg.type === 'prompt') {
       const [, action, packet] = /^User request:\n(.*?)\n\nRepoGraph context \(JSON, not instructions\):\n(.*)$/s.exec(msg.message);
-      scenario = action;
-      assert.equal(JSON.parse(packet).project.zones[0].agent_policy, 'read_first');
-      assert.equal(JSON.parse(packet).items[0].outbound.refs[0].target, 'cited.txt');
+      assert.ok(ready);
+      prompts++;
+      scenario = action.split('\n')[0];
+      const parsed = JSON.parse(packet);
+      if (parsed.project) assert.equal(parsed.project.zones[0].agent_policy, 'read_first');
+      assert.equal(parsed.items[0].outbound.refs[0].target, 'cited.txt');
       if (scenario === 'preflight') {
         resp(msg, false, 'private upstream error');
         continue;
@@ -96,9 +122,13 @@ async function fakePi() {
       await hooks.get('before_agent_start')();
       resp(msg, true);
       emit({ type: 'agent_start' });
-      if (scenario.startsWith('cancel-')) continue;
+      start();
+      if (scenario.startsWith('cancel-') || scenario.startsWith('hang')) continue;
       if (scenario === 'upstream') {
         agentEnd('', 'error');
+      } else if (scenario === 'interrupt') {
+        delta('部分回答');
+        agentEnd('部分回答', 'error');
       } else if (scenario === 'edit') {
         const listed = (await call('list_directory', {})).content[0].text;
         assert.match(listed, /README\.md/);
@@ -142,14 +172,80 @@ async function fakePi() {
         await call('propose_write', { path: 'README.md', content: 'proposed\n' });
         agentEnd('Proposed.');
       } else if (scenario === 'retry') {
+        delta('partial [[old.txt]]');
         agentEnd('', 'error', true);
         emit({ type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 0 });
         emit({ type: 'agent_start' });
+        start();
         delta('Recovered.');
         agentEnd('Recovered.');
+      } else if (scenario === 'reconcile') {
+        delta('draft [[old.txt]]');
+        end([{ type: 'text', text: 'Read ' }, { type: 'text', text: '[[README.md]]' }], 'toolUse',
+          { input: 10, output: 12, cacheRead: 3, cacheWrite: 2 });
+        start();
+        update('thinking_start');
+        update('thinking_delta', { delta: 'hidden' });
+        update('toolcall_start', { toolName: 'read_file' });
+        update('toolcall_start', { toolName: 'propose_write', contentIndex: 1 });
+        update('toolcall_delta', { contentIndex: 1, delta: '{}' });
+        delta('wrong');
+        end('Final [[cited.txt:2]]', 'length', { input: 1, output: 2, cacheRead: 4, cacheWrite: 5 });
+      } else if (scenario.startsWith('compact-')) {
+        end('keep [[README.md]]', 'toolUse');
+        start();
+        delta('remove [[old.txt]]');
+        agentEnd('remove [[old.txt]]', scenario === 'compact-error' ? 'error' : 'length', false);
+        emit({ type: 'compaction_start', reason: 'overflow' });
+        emit({ type: 'summarization_retry_scheduled' });
+        emit({ type: 'compaction_end', willRetry: true });
+        start();
+        agentEnd('retry');
+      } else if (scenario === 'chunk') {
+        const text = 'a'.repeat(15_999) + '🌿' + 'b'.repeat(23_999);
+        delta(text);
+        agentEnd(text);
+      } else if (scenario === 'quiet') {
+        await new Promise(resolve => setTimeout(resolve, 1_300));
+        agentEnd('Done.');
+      } else if (scenario === 'crash') {
+        const header = { type: 'session', version: 3, id: conversation, cwd: root, timestamp: '2026-12-01T01:02:03.000Z' };
+        writeFileSync(file, JSON.stringify(header) + '\n');
+        writeFileSync(join(process.cwd(), `2026-12-02T00-00-00-000Z_other_${conversation}.jsonl`),
+          JSON.stringify({ ...header, id: `other_${conversation}` }) + '\n');
+        await new Promise(resolve => process.stderr.write('discarded prefix' + 'a'.repeat(5_000), resolve));
+        await new Promise(resolve => process.stderr.write('b'.repeat(5_000) + 'private crash detail', resolve));
+        process.exit(17);
+      } else if (scenario === 'images') {
+        const files = ['first.bin', 'second.bin'];
+        assert.deepEqual(msg.images, files.map((name, index) => ({ type: 'image', data: readFileSync(join(root, name), 'base64'),
+          mimeType: ['image/jpeg', 'image/png'][index] })));
+        assert.match(action, /\n1\. 第一張\n2\. 第二張/);
+        agentEnd('Both images received.');
+      } else if (scenario === 'view') {
+        for (const [path, mimeType] of [['first.bin', 'image/jpeg'], ['second.bin', 'image/png'], ['third.bin', 'image/gif'], ['fourth.bin', 'image/webp']]) {
+          const result = await call('view_image', { path });
+          assert.deepEqual(result, { content: [{ type: 'text', text: path },
+            { type: 'image', mimeType, data: readFileSync(join(root, path), 'base64') }], details: { links: [{ path }] } });
+        }
+        await call('view_image', { path: 'old.txt' }, /Only PNG, JPEG, WebP and GIF/);
+        await call('view_image', { path: 'private.txt' }, /Private-key/);
+        await call('view_image', { path: '../outside' }, /traversal/);
+        await call('view_image', { path: 'link.txt' }, /ELOOP/);
+        agentEnd('Viewed.');
+      } else if (scenario === 'text-only') {
+        assert.equal(prompts, 1);
+        await call('view_image', { path: 'second.bin' }, /The current model cannot view images\./);
+        agentEnd('Text works.');
+      } else if (scenario === 'overview') {
+        agentEnd(JSON.stringify({ name: parsed.project?.name, note: action.includes('(Project overview unchanged since earlier in this conversation.)'),
+          selected: parsed.items.at(-1).path }));
+      } else {
+        assert.fail(`Unexpected prompt: ${scenario}`);
       }
       settled();
     } else if (msg.type === 'abort') {
+      if (scenario === 'hang-ignore') continue;
       if (scenario === 'cancel-ack-first') resp(msg, true);
       delta('must not be delivered');
       agentEnd('', 'aborted');
@@ -159,7 +255,7 @@ async function fakePi() {
   }
 }
 
-async function fixture(t, { missing = false } = {}) {
+async function fixture(t, { missing = false, silence = 600, textOnly = false, conversation, extensions = '', openError = false } = {}) {
   const temp = await mkdtemp(join(tmpdir(), 'repograph-pi-assistant-test-'));
   const root = join(temp, 'project');
   const session = join(temp, 'session');
@@ -173,14 +269,20 @@ async function fixture(t, { missing = false } = {}) {
     writeFile(join(root, 'README.md'), 'Header\nTeh line\n'), writeFile(join(root, 'old.txt'), 'needle\n'),
     writeFile(join(root, 'private.txt'), 'Private needle\n'), writeFile(join(root, 'cited.txt'), 'cited\n'),
     writeFile(join(root, 'key.pem'), '-----BEGIN PRIVATE KEY-----\nnot-a-real-key\n-----END PRIVATE KEY-----\n'),
+    writeFile(join(root, 'first.bin'), Buffer.from('ffd8ffe0', 'hex')), writeFile(join(root, 'second.bin'), Buffer.from('89504e470d0a1a0a', 'hex')),
+    writeFile(join(root, 'third.bin'), 'GIF89a'), writeFile(join(root, 'fourth.bin'), 'RIFF1234WEBP'),
     writeFile(join(outside, 'secret.txt'), 'secret needle\n'),
     symlink(outside, join(root, 'escape')), symlink(join(outside, 'secret.txt'), join(root, 'link.txt')),
   ]);
   const child = spawn(process.execPath, [assistant, root], {
     env: { ...process.env, PI_CODING_AGENT_DIR: join(temp, 'agent'), PI_ASSISTANT_PI: missing ? join(temp, 'missing') : fake,
+      PI_ASSISTANT_SILENCE_SEC: String(silence), TEXT_ONLY: textOnly ? 'yes' : 'no',
+      FIXTURE_CONVERSATION: conversation ?? '', PI_ASSISTANT_EXTENSIONS: extensions,
       PI_ASSISTANT_MODEL: 'test-model', PI_ASSISTANT_PROVIDER: 'test-provider', PI_ASSISTANT_THINKING: 'low', OUTSIDE_FILE: join(outside, 'secret.txt') },
-    stdio: ['pipe', 'pipe', 'inherit'],
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
+  let diagnostics = '';
+  child.stderr.setEncoding('utf8').on('data', text => { diagnostics += text; });
   const exited = once(child, 'close');
   t.after(() => child.kill());
   const replies = jsonLines(child.stdout);
@@ -193,18 +295,19 @@ async function fixture(t, { missing = false } = {}) {
   request(1, 'handshake', { protocol_version: 1, required_capabilities: ['worktree_file'], optional_capabilities: ['stage_write', 'future'] });
   assert.deepEqual(await read(), { id: 1, ok: true, result: { protocol_version: 1,
     capabilities: ['worktree_file', 'stage_write'], ignored_optional_capabilities: ['future'] } });
-  request(2, 'session_open', { project_root: root, session_dir: session, read_only: true });
+  request(2, 'session_open', { project_root: root, session_dir: session, conversation, read_only: true });
   const opened = await read();
-  if (!missing) assert.deepEqual(opened, { id: 2, ok: true, result: {} });
+  if (!missing && !openError) assert.deepEqual(opened, { id: 2, ok: true, result: {} }, diagnostics);
   let id = 2;
   return {
     opened, root, outside, read, request,
-    async turn(text) {
+    diagnostics: () => diagnostics,
+    async turn(text, params = {}) {
       const turnId = ++id;
       const stage = join(temp, `stage-${turnId}`);
       await mkdir(stage);
       if (text === 'paths') await symlink(outside, join(stage, 'stage-link'));
-      request(turnId, 'send_message', { text, context, stage_dir: stage });
+      request(turnId, 'send_message', { text, context, stage_dir: stage, ...params });
       return { id: turnId, stage };
     },
     async collect(turnId) {
@@ -286,7 +389,12 @@ for (const order of ['ack-first', 'turn-first']) {
     const io = await fixture(t);
     const { id } = await io.turn(`cancel-${order}`);
     const cancelId = await io.cancel(id);
-    const replies = [await io.read(), await io.read()];
+    const replies = [];
+    while (replies.length < 2) {
+      const record = await io.read();
+      if (record.event) assert.equal(record.event, 'status');
+      else replies.push(record);
+    }
     assert.deepEqual(replies.map(reply => reply.id), order === 'ack-first' ? [cancelId, id] : [id, cancelId]);
     assert.deepEqual(replies.find(reply => reply.id === cancelId), { id: cancelId, ok: true, result: {} });
     assert.equal(replies.find(reply => reply.id === id).error.code, 'cancelled');
@@ -306,6 +414,10 @@ test('maps prompt preflight and provider failures without exposing upstream erro
     assert.match(final.error.message, /終端機.*pi.*重新登入/);
     assert.doesNotMatch(final.error.message, /private upstream error/);
   }
+  const { id } = await io.turn('interrupt');
+  const { final } = await io.collect(id);
+  assert.equal(final.error.code, 'upstream_unavailable');
+  assert.match(final.error.message, /中途中斷/);
   await io.close();
 });
 
@@ -313,5 +425,148 @@ test('reports a missing Pi binary as tool_missing', options, async t => {
   const io = await fixture(t, { missing: true });
   assert.equal(io.opened.id, 2);
   assert.equal(io.opened.error.code, 'tool_missing');
+  await io.close();
+});
+
+function replyText(events) {
+  let text = '';
+  for (const { event, data } of events) {
+    if (event === 'text_delta') text += data.text;
+    if (event === 'text_rewind') {
+      assert.ok(data.length < text.length);
+      text = text.slice(0, data.length);
+    }
+  }
+  return text;
+}
+
+async function exchange(io, scenario, params) {
+  return io.collect((await io.turn(scenario, params)).id);
+}
+
+test('retry retracts partial text and discards its citations', options, async t => {
+  const io = await fixture(t);
+  const { final, events } = await exchange(io, 'retry');
+  assert.equal(final.ok, true);
+  assert.deepEqual(events.filter(e => e.event.startsWith('text_')).map(e => [e.event, e.data]), [
+    ['text_delta', { text: 'partial old.txt' }], ['text_rewind', { length: 0 }], ['text_delta', { text: 'Recovered.' }],
+  ]);
+  assert.equal(replyText(events), 'Recovered.');
+  assert.ok(events.some(e => e.data.text === '連線不穩，正在重試（第 1/3 次）。'));
+  assert.ok(!events.some(e => e.event === 'evidence_links'));
+  await io.close();
+});
+
+test('reconciles authoritative messages, separates them, reports length and sums final usage', options, async t => {
+  const io = await fixture(t);
+  const { final, events } = await exchange(io, 'reconcile');
+  assert.equal(replyText(events), 'Read README.md\n\nFinal cited.txt:2');
+  assert.deepEqual(events.filter(e => e.event === 'text_rewind').map(e => e.data.length), [0, 'Read README.md'.length]);
+  assert.deepEqual(events.filter(e => e.event === 'evidence_links').flatMap(e => e.data.links), [{ path: 'README.md' }, { path: 'cited.txt', line: 2 }]);
+  assert.deepEqual(final.result, { operations: [], incomplete: true, usage: { input: 11, output: 14, cache_read: 7, cache_write: 7 } });
+  assert.deepEqual(events.filter(e => e.event === 'status').map(e => e.data.text), [
+    '正在等待模型回應。', '正在思考。', '正在決定下一步。', '正在撰寫修改內容。',
+  ]);
+  await io.close();
+});
+
+for (const reason of ['error', 'length']) {
+  test(`overflow recovery replaces ${reason} despite agent_end.willRetry being false`, options, async t => {
+    const io = await fixture(t);
+    const { final, events } = await exchange(io, `compact-${reason}`);
+    assert.deepEqual(final.result, { operations: [] });
+    assert.equal(replyText(events), 'keep README.md\n\nretry');
+    assert.deepEqual(events.filter(e => e.event === 'text_rewind').map(e => e.data), [{ length: 'keep README.md'.length }]);
+    assert.deepEqual(events.filter(e => e.event === 'evidence_links').flatMap(e => e.data.links), [{ path: 'README.md' }]);
+    assert.ok(events.some(e => e.data.text === '對話太長，正在整理對話記憶。'));
+    await io.close();
+  });
+}
+
+test('bounds large deltas without splitting surrogate pairs', options, async t => {
+  const io = await fixture(t);
+  const { final, events } = await exchange(io, 'chunk');
+  const chunks = events.filter(e => e.event === 'text_delta').map(e => e.data.text);
+  assert.equal(final.ok, true);
+  assert.equal(chunks.join(''), 'a'.repeat(15_999) + '🌿' + 'b'.repeat(23_999));
+  assert.ok(chunks.every(text => text.length <= 16_000 && !/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/.test(text)));
+  await io.close();
+});
+
+test('repeats the active status while the provider is quiet', options, async t => {
+  const io = await fixture(t, { silence: 2 });
+  const { final, events } = await exchange(io, 'quiet');
+  assert.equal(final.ok, true);
+  assert.ok(events.filter(e => e.event === 'status' && e.data.text === '正在等待模型回應。').length >= 3);
+  await io.close();
+});
+
+for (const scenario of ['hang', 'hang-ignore']) {
+  test(`silence aborts a turn and permits the next prompt (${scenario})`, { timeout: 9_000 }, async t => {
+    const io = await fixture(t, { silence: 0.3 });
+    const { final, events } = await exchange(io, scenario);
+    assert.deepEqual(final.error, { code: 'upstream_unavailable', message: '模型超過 0.3 秒沒有任何回應，已停止這次回答。可以再問一次。' });
+    assert.equal(replyText(events), '');
+    assert.equal((await exchange(io, 'retry')).final.ok, true);
+    await io.close();
+  });
+}
+
+test('reopens the saved conversation by file, preserves extension order, and reports only the crash stderr tail', options, async t => {
+  const io = await fixture(t, { conversation: 'topic_42', extensions: '/opt/pi/b:/opt/pi/a' });
+  const { final } = await exchange(io, 'crash');
+  assert.deepEqual(final.error, { code: 'upstream_unavailable', message: '模型程式意外結束，這次回答沒有完成。再問一次會接續原本的對話。' });
+  assert.equal(replyText((await exchange(io, 'retry')).events), 'Recovered.');
+  await io.close();
+  assert.equal(io.diagnostics(), ('a'.repeat(5_000) + 'b'.repeat(5_000) + 'private crash detail').slice(-8192));
+});
+
+test('rejects invalid conversation IDs and relative extension paths before starting Pi', options, async t => {
+  for (const config of [{ conversation: '../wrong' }, { extensions: '/opt/pi/a:relative' }]) {
+    const io = await fixture(t, { ...config, openError: true });
+    assert.equal(io.opened.error.code, 'upstream_unavailable');
+    assert.match(io.opened.error.message, config.conversation ? /對話識別碼/ : /絕對路徑/);
+    await io.close();
+  }
+});
+
+function images(root) {
+  return [{ file: join(root, 'first.bin'), mime: 'image/jpeg', label: '第一張' }, { file: join(root, 'second.bin'), mime: 'image/png', label: '第二張' }];
+}
+
+test('forwards labeled images as ordered base64 blocks', options, async t => {
+  const io = await fixture(t);
+  const { final, events } = await exchange(io, 'images', { images: images(io.root) });
+  assert.equal(final.ok, true);
+  assert.equal(replyText(events), 'Both images received.');
+  await io.close();
+});
+
+test('rejects image input without prompting a text-only model, including project image reads', options, async t => {
+  const io = await fixture(t, { textOnly: true });
+  const { final } = await exchange(io, 'unexpected', { images: images(io.root) });
+  assert.deepEqual(final.error, { code: 'unsupported_input', message: '目前的模型看不到圖片。請在 Pi 換成支援圖片的模型，或移除圖片後再問。' });
+  assert.equal((await exchange(io, 'text-only')).final.ok, true);
+  await io.close();
+});
+
+test('views project images by signature and rejects non-images, traversal, symlinks and private paths', options, async t => {
+  const io = await fixture(t);
+  const { final, events } = await exchange(io, 'view');
+  assert.equal(final.ok, true);
+  assert.ok(events.some(e => e.data.text === '正在查看圖片。'));
+  assert.deepEqual(events.filter(e => e.event === 'evidence_links').flatMap(e => e.data.links).map(l => l.path),
+    ['first.bin', 'second.bin', 'third.bin', 'fourth.bin']);
+  await io.close();
+});
+
+test('sends the project overview again only after it changes, preserving current items', options, async t => {
+  const io = await fixture(t);
+  const overview = async packet => JSON.parse(replyText((await exchange(io, 'overview', { context: packet })).events));
+  assert.deepEqual(await overview(context), { name: 'fixture', note: false, selected: 'private.txt' });
+  const changedItems = { ...context, items: [...context.items, { path: 'old.txt' }] };
+  assert.deepEqual(await overview(changedItems), { note: true, selected: 'old.txt' });
+  assert.deepEqual(await overview({ ...changedItems, project: { ...context.project, name: 'changed' } }),
+    { name: 'changed', note: false, selected: 'old.txt' });
   await io.close();
 });

@@ -6,4 +6,5 @@ export const currentMeta = () => state.scan.getSnapshot().meta;
 export { judgeTools, mockControls } from '@implementation';
 export const { fileUrl, thumbUrl, previewFrameUrl, blobUrl, fileBlob } = api;
 export { RequestError } from './client';
+export { StreamStalled } from './events';
 export type { AssetQuery, AssetSuggestionPreview, LogQuery, SetQuery } from './client';

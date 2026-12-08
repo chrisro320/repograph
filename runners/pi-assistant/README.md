@@ -4,7 +4,7 @@ RepoGraph 的 `assistant@1` 本機程式。透過 Pi 的 RPC 模式與模型交�
 
 ## 本機登記
 
-需要 Linux、bubblewrap、Node.js 22 以上及 Pi 0.82.1。先在終端機確認 `pi` 可以使用；若供應商需要登入，請先在 Pi 執行 `/login`。RepoGraph 伺服器的 `PATH` 必須能找到 `node` 和 `pi`。將下列區塊加入 `~/.config/repograph/tools.toml`，並換成實際的絕對路徑：
+需要 Linux、bubblewrap、Node.js 22 以上及 Pi 1.8.0。先在終端機確認 `pi` 可以使用；若供應商需要登入，請先在 Pi 執行 `/login`。RepoGraph 伺服器的 `PATH` 必須能找到 `node` 和 `pi`。將下列區塊加入 `~/.config/repograph/tools.toml`，並換成實際的絕對路徑：
 
 ```toml
 [tools.pi-assistant]
@@ -17,18 +17,31 @@ writable_state_dirs = ["/home/<使用者>/.pi/agent"]
 
 若有設定 `PI_CODING_AGENT_DIR`，請改登記該目錄的絕對路徑。它必須是家目錄內已存在的子目錄，且不能與專案、RepoGraph 設定目錄或外掛資料目錄重疊。
 
-- **使用 Pi 的登入或全域設定**：保留 `writable_state_dirs`。Pi 0.82.1 的 `AuthStorage.reload()` 和 `FileSettingsStorage.withLock()` 會先在同一個目錄建立鎖，才能讀取 `auth.json` 和既有的 `settings.json`。唯讀時，Pi 無法載入這些登入資料或設定。OAuth 更新也會先鎖定目錄再向供應商更新憑證，且須將新憑證寫回同一個 `auth.json`；請使用 Pi 可寫入且由目前使用者擁有的普通檔案，不要複製憑證到暫存目錄。
+- **使用 Pi 的登入或全域設定**：保留 `writable_state_dirs`。Pi 需要在設定目錄建立鎖並更新登入憑證；請使用 Pi 可寫入且由目前使用者擁有的普通檔案，不要複製憑證到暫存目錄。
 - **只使用環境變數提供的 API 金鑰**：若不需要 Pi 的登入或全域設定，可省略 `writable_state_dirs`。有需要時請明確覆寫模型和供應商。
+
+## 圖片與對話
+
+- 每輪可附上最多 12 張 PNG、JPEG、WebP 或 GIF。助理會按順序收到圖片及其編號、說明。若目前模型不支援圖片，這輪不會送出；可以移除圖片再問，或在 Pi 改用支援圖片輸入的模型。
+- 助理也能直接查看專案內這四種格式的圖片，每個檔案上限 20 MiB。其他格式請附上 RepoGraph 可產生的預覽。
+- 等候、思考、使用工具、重試或整理對話記憶時，助理會定期回報狀態。重試會撤回失敗片段；若模型修正文字，畫面會以最終版本為準。模型達到輸出上限時，回答會標記為未完成；有用量資料時，會回報輸入、輸出及快取讀寫的 token 數。
+- 每段對話沿用自己的 Pi 工作階段及快取識別碼。Pi 意外結束後，再問一次會直接重開這段對話的已儲存檔案，不會自動重送中斷的問題。最後 8 KiB 的 Pi 錯誤輸出僅供伺服器診斷，不會傳到對話中。同一個助理程序內只在專案概況變更時重送概況，每輪仍會送出當下選取的項目。
 
 ## 安全與隱私邊界
 
-- **外送資料**：使用者輸入、RepoGraph 提供的脈絡（例如選取項目、區域、關鍵文件與引用）及模型工具讀到的內容，會送往 Pi 所選的模型供應商。對話與工具結果可能保存在 RepoGraph 為助理建立的工作階段目錄。只應使用信任的模型端點，不要輸入或要求讀取機密。
-- **專案存取**：本機程式沙箱將專案掛成唯讀；模型沒有 shell 或 Git 工具。工具限於專案內的純文字檔、目錄與文字搜尋，拒絕越界路徑、符號連結、`.git`、`.repograph` 及可識別的私鑰。Pi 不載入使用者或專案的延伸套件、技能、提示模板、佈景或 `AGENTS.md`，只為模型提供本程式的五個工具。已授予的 Pi 設定目錄仍可由 Pi 寫入；本機程式沙箱不限制模型供應商的連網目的地。
+- **外送資料**：使用者輸入與附圖、RepoGraph 提供的脈絡（例如選取項目、區域、關鍵文件與引用）及模型工具讀到的文字、圖片，會送往 Pi 所選的模型供應商。對話與工具結果可能保存在 RepoGraph 為助理建立的工作階段目錄。只應使用信任的模型端點，不要輸入或要求讀取機密。
+- **專案存取**：預設工具沒有 shell 或 Git；本機程式沙箱將專案掛成唯讀。內建工具限於專案內的文字、圖片、目錄、搜尋與提案，拒絕越界路徑、符號連結、`.git`、`.repograph` 及可識別的私鑰。Pi 不自動探索使用者或專案的延伸套件、技能、提示模板、佈景或 `AGENTS.md`。已授予的 Pi 設定目錄仍可由 Pi 寫入；本機程式沙箱不限制模型供應商的連網目的地。
 - **提案**：替換與刪除帶有原始內容的 SHA-256；若檔案在助理讀取後有變動，RepoGraph 會拒絕過時提案。每輪的暫存檔都在 RepoGraph 配置的獨立目錄，不會寫回專案。
 
 ## 模型設定與測試
 
 預設使用 Pi 的模型與推理設定。在啟動 RepoGraph 伺服器時可設定 `PI_ASSISTANT_PROVIDER`（供應商）、`PI_ASSISTANT_MODEL`（模型）和 `PI_ASSISTANT_THINKING`（例如 `off`、`low`、`medium`、`high`）。`PI_ASSISTANT_PI` 可覆寫 `pi` 的執行檔，供指定安裝路徑或離線測試使用。
+
+`PI_ASSISTANT_SILENCE_SEC` 設定一輪內能等待 Pi 完全沒有輸出的秒數（正數，預設 600）。這不是整輪的時間上限。逾時會先中止回答；若 5 秒內仍未停止，會關閉 Pi，下次提問時再啟動。
+
+若要明確載入額外的 Pi 延伸套件，可設定 `PI_ASSISTANT_EXTENSIONS`，以冒號分隔已安裝的本機絕對路徑。套件會在內建工具之後依列出的順序載入；保持順序不變有助於提示詞快取。Pi 仍以 `--offline` 啟動，不會下載套件。延伸套件會在 Pi 的權限下執行，請只指定信任的套件。
+
+**遠端對話壓縮（選用）**：先把套件裝到本機資料夾，例如 `npm install --prefix ~/.local/share/pi-extensions @narumitw/pi-codex-compact`，再設定 `PI_ASSISTANT_EXTENSIONS=$HOME/.local/share/pi-extensions/node_modules/@narumitw/pi-codex-compact`。對話太長時，用 ChatGPT 帳號登入的 `openai-codex` 模型會把較早的對話交給 OpenAI 壓縮成加密檢查點，細節比 Pi 內建的文字摘要保留得更完整；其他供應商仍使用 Pi 內建摘要。部分帳號的後端可能拒絕遠端壓縮，這時會改用 Pi 內建摘要。啟用後請不要移除套件，否則已壓縮的對話只剩最近的訊息。
 
 ```sh
 node --test runners/pi-assistant/*.test.mjs

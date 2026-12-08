@@ -1,5 +1,6 @@
 import type {
-  AppliedChange, AssistantEvent, AssistantSession, AssistantSessionInput, AssistantTurnInput, ChangeBatch, ChangePlan, FileActionInput, ImportInput,
+  AppliedChange, AssistantEvent, AssistantImageInput, AssistantImageReceipt, AssistantRecord, AssistantSession, AssistantSessionInput, AssistantTopic, AssistantTopicInput, AssistantTopicRename,
+  AssistantTurnInput, ChangeBatch, ChangePlan, FileActionInput, ImportInput,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
   PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
@@ -132,6 +133,13 @@ export interface Client extends ReadTransport {
   assistantTurn(session: string, input: AssistantTurnInput, onEvent: (event: AssistantEvent) => void, signal?: AbortSignal): Promise<void>;
   cancelAssistant(session: string): Promise<{ session_id: string }>;
   closeAssistant(session: string): Promise<{ session_id: string; closed: boolean }>;
+  assistantTopics(signal?: AbortSignal): Promise<AssistantTopic[]>;
+  createAssistantTopic(input: AssistantTopicInput): Promise<AssistantTopic>;
+  renameAssistantTopic(id: string, input: AssistantTopicRename): Promise<AssistantTopic>;
+  deleteAssistantTopic(id: string): Promise<{ id: string; deleted: boolean }>;
+  assistantMessages(id: string, signal?: AbortSignal): Promise<AssistantRecord[]>;
+  uploadAssistantImage(id: string, input: AssistantImageInput): Promise<AssistantImageReceipt>;
+  assistantImageUrl(id: string, name: string): string;
   fileUrl(path: string, version?: string | number): string;
   fileBlob(path: string, signal?: AbortSignal): Promise<Blob>;
   thumbUrl(path: string, w: number, mtime: string): string;

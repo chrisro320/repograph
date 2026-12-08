@@ -130,7 +130,7 @@ flowchart TB
 | **`file_action`**（`file_action@1`） | `one_shot` | 使用者選取的 1..N 檔案＋`stage_dir` → 暫存 `operations`（`replace`/`create`/`delete_to_trash`＋前像 SHA） | 僅經 `TxEngine` | 選取列動作＋乾跑差異確認框＋`UndoBar`；`repograph action` |
 | **`importer`**（`importer@1`） | `streaming_batch` | 外部資料夾／壓縮包／結構化匯出＋`stage_dir` → 去重後暫存清單＋`derived_from` 血緣 | 僅經 `TxEngine` | 匯入乾跑清單與衝突解決框＋`UndoBar`；`repograph import` |
 | **`check`**（`check@1`） | `streaming_batch` | 掃描範圍路徑 → SARIF 對齊診斷（`rule_id`/`severity`/`path`/`line`/`message`/選填 `quick_fix_action`） | 禁止（寫派生快取） | 健檢雷達分組診斷＋一鍵修復跳轉；`repograph check` |
-| **`assistant`**（`assistant@1`） | `warm_session` | `session_open` → `send_message`（問題＋主幹組好的 `ContextPacket`）→ 串流 `text_delta`／`status`／`evidence_links` → 回合結束可附暫存 `operations`；`cancel_turn`、`session_close` | 僅經 `TxEngine` | 全站右側助理抽屜＋行內修改預覽卡＋整批復原；`repograph context` |
+| **`assistant`**（`assistant@1`） | `warm_session` | `session_open`（`conversation`＝主題）→ `send_message`（問題＋主幹組好的 `ContextPacket`＋圖片檔）→ 串流 `text_delta`／`text_rewind`／`status`／`evidence_links` → 回合結束可附暫存 `operations`、`incomplete`、`usage`；`cancel_turn`、`session_close` | 僅經 `TxEngine` | 全站右側助理抽屜（主題清單、貼圖）＋行內修改預覽卡＋整批復原；`repograph context` |
 
 ### 3.3 相容性、能力協商與跨平台策略
 

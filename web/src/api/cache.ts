@@ -348,6 +348,10 @@ export function createApiState(transport: Client) {
       planAction: transport.planAction, planImport: transport.planImport, discardPlan: transport.discardPlan,
       openAssistant: transport.openAssistant, assistantTurn: transport.assistantTurn,
       cancelAssistant: transport.cancelAssistant, closeAssistant: transport.closeAssistant,
+      assistantTopics: transport.assistantTopics, createAssistantTopic: transport.createAssistantTopic,
+      renameAssistantTopic: transport.renameAssistantTopic, deleteAssistantTopic: transport.deleteAssistantTopic,
+      assistantMessages: transport.assistantMessages, uploadAssistantImage: transport.uploadAssistantImage,
+      assistantImageUrl: transport.assistantImageUrl,
       applyPlan: async (id: string) => {
         const result = await transport.applyPlan(id);
         await scan.filesChanged();

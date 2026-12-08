@@ -48,6 +48,9 @@ impl Plans {
         let at = plans.iter().position(|p| p.id == id)?;
         Some(plans.remove(at)).filter(|p| p.created.elapsed() < KEEP)
     }
+    pub(crate) fn alive(&self, id: &str) -> bool {
+        self.0.lock().expect("plans").iter().any(|p| p.id == id && p.created.elapsed() < KEEP)
+    }
 }
 
 #[derive(Serialize)]

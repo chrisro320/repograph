@@ -13,9 +13,12 @@ pub use plugins::network::run_bridge;
 pub use plugins::runtime;
 pub use previews::{PreviewPage, render_page};
 mod state;
+mod topics;
 use anyhow::Result;
 use axum::{
-    Router, middleware,
+    Router,
+    extract::DefaultBodyLimit,
+    middleware,
     routing::{get, patch, post},
 };
 use repograph_core::config::Settings;
@@ -94,6 +97,11 @@ pub fn router(
         .route("/api/assistant-sessions/{id}", axum::routing::delete(routes::assistant::close))
         .route("/api/assistant-sessions/{id}/turns", post(routes::assistant::turn))
         .route("/api/assistant-sessions/{id}/cancel", post(routes::assistant::cancel))
+        .route("/api/assistant-topics", get(routes::assistant::topics).post(routes::assistant::create_topic))
+        .route("/api/assistant-topics/{id}", patch(routes::assistant::rename_topic).delete(routes::assistant::delete_topic))
+        .route("/api/assistant-topics/{id}/messages", get(routes::assistant::topic_messages))
+        .route("/api/assistant-topics/{id}/images", post(routes::assistant::upload_image).layer(DefaultBodyLimit::max(16 << 20)))
+        .route("/api/assistant-topics/{id}/images/{name}", get(routes::assistant::topic_image))
         .route("/api/classify/submit", post(routes::classification::submit))
         .route("/api/judge", get(routes::manage::judge))
         .route("/api/judge/rehome", post(routes::manage::rehome))

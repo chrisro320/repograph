@@ -112,6 +112,17 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
                 routes.insert("/api/assistant-sessions/{param}".into());
             }
         }
+        if line.contains("assistant-topics/${") {
+            if line.contains("/messages") {
+                routes.insert("/api/assistant-topics/{param}/messages".into());
+            } else if line.contains("/images/${") {
+                routes.insert("/api/assistant-topics/{param}/images/{param}".into());
+            } else if line.contains("/images") {
+                routes.insert("/api/assistant-topics/{param}/images".into());
+            } else {
+                routes.insert("/api/assistant-topics/{param}".into());
+            }
+        }
     }
     routes
 }

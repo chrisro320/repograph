@@ -4,7 +4,7 @@ mod sandbox;
 mod session;
 
 pub use action::{ActionResult, Grant, Staged, undo, valid_path};
-pub use session::{Link, Outcome, Proposal, Session, Sessions, TurnEvent};
+pub use session::{Link, Outcome, Proposal, Session, Sessions, TurnEvent, TurnImage};
 pub use tokio_util::sync::CancellationToken;
 use crate::{error::{Fault, classify}, plugins::{Process, malformed, stopped, storage, timed_out}};
 use anyhow::Result;
@@ -82,6 +82,7 @@ fn worker_fault(e: WorkerError) -> Fault {
         "invalid_source" => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_source", "外掛無法讀取這個來源，請換一個資料夾。"),
         "quota_exceeded" => (StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", "這次的檔案太多或太大，請縮小範圍。"),
         "upstream_unavailable" => (StatusCode::BAD_GATEWAY, "upstream_unavailable", "外掛暫時連不上它使用的外部服務，請稍後再試。"),
+        "unsupported_input" => (StatusCode::UNPROCESSABLE_ENTITY, "unsupported_input", "這個助理無法處理這次附上的內容，請移除後再問。"),
         _ => return malformed(),
     };
     let message = e.message.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty() && m.chars().count() <= 200 && !m.chars().any(char::is_control));

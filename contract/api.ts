@@ -1169,7 +1169,7 @@ export interface AssistantPlugin {
   revision: string;
   label: string;
 }
-export interface AssistantSessionInput { revision: string }
+export interface AssistantSessionInput { revision: string; topic: string }
 export interface AssistantSession {
   session_id: string;
   label: string;
@@ -1177,17 +1177,33 @@ export interface AssistantSession {
 export interface AssistantTurnInput {
   text: string;
   paths: string[];
+  images: string[];
 }
+export interface AssistantTopic {
+  id: string;
+  plugin: string;
+  title: string;
+  created: number;
+  updated: number;
+}
+export interface AssistantTopicInput { plugin: string }
+export interface AssistantTopicRename { title: string }
+export interface AssistantImageInput { data: string }
+export interface AssistantImageReceipt { name: string }
 export interface AssistantLink {
   path: string;
   line?: number;
 }
+export type AssistantRecord =
+  | { role: "user"; text: string; paths: string[]; images: string[]; at: number }
+  | { role: "assistant"; text: string; links: AssistantLink[]; proposals: ChangePlan[]; error: string | null; cancelled: boolean; incomplete: boolean; at: number };
 export type AssistantEvent =
   | { event: "text_delta"; data: { text: string } }
+  | { event: "text_rewind"; data: { length: number } }
   | { event: "status"; data: { text: string } }
   | { event: "evidence_links"; data: { links: AssistantLink[] } }
   | { event: "proposal"; data: ChangePlan }
-  | { event: "turn_done"; data: { cancelled: boolean } }
+  | { event: "turn_done"; data: { cancelled: boolean; incomplete: boolean } }
   | { event: "error"; data: { code: string; message: string; session_closed: boolean } };
 export interface ContextPacket {
   version: 1;
