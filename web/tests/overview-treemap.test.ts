@@ -7,7 +7,7 @@ const kinds: KindCounts = { image: 0, model: 0, video: 0, audio: 0, doc: 0, code
 const cover = { path: 'nested/cover.png', mtime: '2026-01-01T00:00:00Z' };
 function zone(id: string, bytes: number, patch: Partial<ZoneSummary> = {}): ZoneSummary {
   return { id, label: id.toUpperCase(), bytes, files: 10, kinds: { ...kinds, other: 10 }, paths: [id], role: 'production',
-    agent_policy: 'read_on_demand', description: '', inferred: false, review_todo: 0, cover: null, ...patch };
+    agent_policy: 'read_on_demand', description: '', inferred: false, recent_files: 0, review_todo: 0, cover: null, ...patch };
 }
 
 test('squarify constructs square rows using the physical aspect, rather than slicing a fixed grid', () => {
@@ -45,21 +45,35 @@ test('weighted rectangles tile the entire surface, keep exact proportions and ne
   assert.deepEqual(layoutTreemap([{ weight: 0 }, { weight: -1 }, { weight: 8 }], 2), [{ weight: 8, x: 0, y: 0, w: 100, h: 100 }]);
 });
 
-test('active weight excludes ephemeral bytes, falls back to files and keeps an all-ephemeral map usable', () => {
+test('active weight excludes hidden zones, falls back to files and keeps an all-hidden map usable', () => {
   const transient = zone('cache', 500, { role: 'ephemeral' });
+  const vendor = zone('vendor', 900, { role: 'tool', agent_policy: 'ignore_by_default' });
   const a = zone('one', 40), b = zone('two', 60);
-  const normal = planOverviewSpace([a, transient, b]);
-  assert.deepEqual(normal.ephemeral, [transient]);
+  const normal = planOverviewSpace([a, transient, vendor, b]);
+  assert.deepEqual(normal.hidden, [transient, vendor]);
   assert.deepEqual(normal.tiles.map(t => [t.id, t.share]), [['two', 60], ['one', 40]]);
   assert.equal(normal.activeBytes, 100);
   const files = planOverviewSpace([{ ...a, bytes: 0, files: 1 }, transient, { ...b, bytes: 0, files: 3 }]);
   assert.deepEqual(files.tiles.map(t => [t.weight, t.share]), [[3, 75], [1, 25]]);
-  const only = planOverviewSpace([transient]);
-  assert.equal(only.allEphemeral, true);
-  assert.deepEqual(only.active, [transient]);
-  assert.equal(only.tiles[0].share, 100);
+  const only = planOverviewSpace([transient, vendor]);
+  assert.equal(only.allHidden, true);
+  assert.deepEqual(only.tiles.map(t => t.id), ['vendor', 'cache']);
   assert.equal(planOverviewSpace([zone('empty', 0, { files: 0 })]).tiles[0].weight, 1);
   assert.deepEqual(planOverviewSpace([]).tiles, []);
+});
+
+test('lenses re-rank tiles by files or recent changes while the catalog order stays by size', () => {
+  const zones = [zone('big', 900, { files: 2, recent_files: 1 }), zone('many', 100, { files: 30, recent_files: 0 }), zone('busy', 50, { files: 8, recent_files: 3 })];
+  const structure = planOverviewSpace(zones, 'structure');
+  assert.deepEqual(structure.tiles.map(t => [t.id, t.weight]), [['many', 30], ['busy', 8], ['big', 2]]);
+  assert.deepEqual(structure.active.map(z => z.id), ['big', 'many', 'busy']);
+  const heat = planOverviewSpace(zones, 'heat');
+  assert.deepEqual(heat.tiles.map(t => [t.id, t.share]), [['busy', 75], ['big', 25]]);
+  assert.equal(heat.ranked, 2);
+  assert.equal(heat.activeRecent, 4);
+  assert.deepEqual(planOverviewSpace(zones.map(z => ({ ...z, recent_files: 0 })), 'heat').tiles, []);
+  const crowded = [...Array.from({ length: 7 }, (_, i) => zone(`z${i}`, 100, { recent_files: 10 })), zone('tiny', 1, { recent_files: 9 })];
+  assert.equal(planOverviewSpace(crowded, 'heat').tiles.at(-1)?.to, '#/overview?zones=rest&lens=heat');
 });
 
 test('classifies covers and architecture independently of smart, URL-encoded tile destinations', () => {
@@ -95,12 +109,12 @@ test('caps substantial tiles, keeps readable remainders in-map and moves sub-4.5
   assert.equal(tiles.length, 7);
   assert.deepEqual(remainder, [values[6], extra]);
   assert.equal(hiddenRemainder, null);
-  assert.deepEqual(tiles.at(-1), { id: null, label: '其餘 2 區', role: null, files: 20, bytes: 101, weight: 101, share: 101 / 701 * 100,
+  assert.deepEqual(tiles.at(-1), { id: null, label: '其餘 2 區', role: null, files: 20, bytes: 101, recent: 0, weight: 101, share: 101 / 701 * 100,
     kind: 'muted', cover: null, to: '#/overview?zones=rest' });
   const skewed = planOverviewSpace([zone('main', 754), zone('plugins', 193), zone('shots', 44), zone('t1', 6), zone('t2', 2), zone('t3', 1)]);
   assert.deepEqual(skewed.tiles.map(t => t.id), ['main', 'plugins', 'shots']);
   assert.equal(skewed.remainder.length, 3);
-  assert.deepEqual(skewed.hiddenRemainder, { count: 3, files: 30, bytes: 9, share: 9 / 1000 * 100 });
+  assert.deepEqual(skewed.hiddenRemainder, { count: 3, files: 30, bytes: 9, recent: 0, share: 9 / 1000 * 100 });
   const threshold = planOverviewSpace([zone('a', 82), zone('b', 10), ...[3, 2, 1.5, 1, .5].map((w, i) => zone(String(i), w))]);
   assert.deepEqual(threshold.tiles.map(t => t.id), ['a', 'b', '0', null]);
   assert.equal(threshold.tiles.at(-1)?.kind, 'muted');

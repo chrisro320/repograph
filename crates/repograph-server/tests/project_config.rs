@@ -122,3 +122,29 @@ async fn key_docs_are_set_and_undone_in_the_project_config() {
     assert_eq!(overview["project"]["key_docs"], json!([]));
     assert!(!root.join("repograph.toml").exists());
 }
+
+#[tokio::test]
+async fn skipped_folders_are_included_in_the_scan_and_undone() {
+    let repo = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let root = repo.path();
+    fs::write(root.join(".gitignore"), "vendor/\n").unwrap();
+    fs::create_dir_all(root.join("vendor")).unwrap();
+    fs::write(root.join("vendor/lib.md"), "# Lib\n").unwrap();
+    fs::write(root.join("notes.md"), "# Notes\n").unwrap();
+    let catalog = data.path().join("fixture/catalog.json");
+    fs::create_dir_all(catalog.parent().unwrap()).unwrap();
+    let s = Server::start(root, &catalog).await;
+    let skipped = json!([{"path": "vendor", "source": ".gitignore", "line": 1}]);
+    assert_eq!(s.api("GET", "/api/overview", Value::Null, 200).await["ignored_dirs"], skipped);
+    s.api("POST", "/api/project/scan-include", json!({"path": "vendor"}), 403).await;
+    s.api("POST", "/api/project/config", json!({"location": "data"}), 201).await;
+    s.api("POST", "/api/project/scan-include", json!({"path": "notes.md"}), 400).await;
+    let saved = s.api("POST", "/api/project/scan-include", json!({"path": "vendor"}), 200).await;
+    assert_eq!(saved["item"]["include"], json!(["vendor"]));
+    assert_eq!(s.api("GET", "/api/overview", Value::Null, 200).await["ignored_dirs"], json!([]));
+    let tree = s.api("GET", "/api/tree?path=vendor", Value::Null, 200).await;
+    assert_eq!(tree["children"][0]["path"], "vendor/lib.md");
+    s.api("POST", "/api/undo", json!({}), 200).await;
+    assert_eq!(s.api("GET", "/api/overview", Value::Null, 200).await["ignored_dirs"], skipped);
+}

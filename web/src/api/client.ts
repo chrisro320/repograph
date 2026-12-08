@@ -10,7 +10,7 @@ import type {
   FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
-  KeyDocsInput, ProjectConfigCreated, ProjectConfigInput,
+  KeyDocsInput, ProjectConfigCreated, ProjectConfigInput, ScanIncludeInput,
   TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
 } from '@contract';
 
@@ -99,6 +99,7 @@ export interface Client extends ReadTransport {
   createProjectConfig(input: ProjectConfigInput): Promise<ProjectConfigCreated>;
   createDocCategory(input: TaxCreateInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
   setKeyDocs(input: KeyDocsInput, revision?: string): Promise<WriteResult<KeyDocsInput>>;
+  includeInScan(input: ScanIncludeInput, revision?: string): Promise<WriteResult<{ include: string[] }>>;
   addPlan(input: PlannedInput, revision?: string): Promise<WriteResult<PlannedItem>>;
   patchPlan(id: string, patch: PlannedPatch, revision?: string): Promise<WriteResult<PlannedItem>>;
   deletePlan(id: string, revision?: string): Promise<{ revision: string }>;

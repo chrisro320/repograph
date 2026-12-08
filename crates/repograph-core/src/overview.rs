@@ -10,6 +10,7 @@ use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
+    time::{Duration, SystemTime},
 };
 
 const TECHNICAL_MAP_TOKENS: &[&str] = &[
@@ -322,6 +323,7 @@ pub fn build<'a>(
             bytes: 0,
             kinds: histogram(&kinds),
             review_todo: 0,
+            recent_files: 0,
             cover: None,
         })
         .collect();
@@ -338,9 +340,12 @@ pub fn build<'a>(
         bytes: 0,
         kinds: histogram(&kinds),
         review_todo: 0,
+        recent_files: 0,
         cover: None,
     });
     const ZONE_COVER_POOL: usize = 8;
+    const RECENT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+    let recent_since = SystemTime::now().checked_sub(RECENT);
     let mut covers: Vec<Vec<CoverCandidate<'_>>> = vec![Vec::new(); zones.len()];
     let set_covers: HashSet<&str> = c
         .sets
@@ -363,6 +368,7 @@ pub fn build<'a>(
         z.files += 1;
         z.bytes += f.size;
         *z.kinds.get_mut(f.kind.as_str()).unwrap() += 1;
+        z.recent_files += usize::from(recent_since.is_some_and(|since| f.mtime >= since));
         *totals.kinds.get_mut(f.kind.as_str()).unwrap() += 1;
         let mut status = "unreviewed";
         if f.kind.media() {

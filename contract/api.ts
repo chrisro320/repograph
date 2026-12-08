@@ -129,6 +129,9 @@ export interface ProjectConfigCreated {
 export interface KeyDocsInput {
   paths: string[];
 }
+export interface ScanIncludeInput {
+  path: string;
+}
 
 export interface PackInfo {
   name: string;
@@ -225,6 +228,7 @@ export interface ZoneSummary {
   files: number;
   bytes: number;
   kinds: KindCounts;
+  recent_files: number;
   review_todo: number; // media in zone with status in_review + planned items targeting the zone
   cover: CoverPreview | null; // representative raster image in zone, if any
 }

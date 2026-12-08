@@ -153,6 +153,7 @@ pub struct ZoneSummary<'a> {
     pub bytes: u64,
     pub kinds: BTreeMap<&'static str, usize>,
     pub review_todo: usize,
+    pub recent_files: usize,
     pub cover: Option<CoverPreview<'a>>,
 }
 #[derive(Serialize)]

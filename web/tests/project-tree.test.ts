@@ -16,7 +16,7 @@ test('opening a hidden task folder reveals its contents without showing other hi
 
 function zone(id: string, label: string, paths: string[], role: ZoneSummary['role'] = 'canonical'): ZoneSummary {
   return { id, label, paths, role, files: 1, bytes: 10, inferred: false, description: '', agent_policy: 'read_first',
-    kinds: { image: 0, video: 0, audio: 0, model: 0, doc: 1, code: 0, data: 0, other: 0 }, review_todo: 0, cover: null };
+    kinds: { image: 0, video: 0, audio: 0, model: 0, doc: 1, code: 0, data: 0, other: 0 }, recent_files: 0, review_todo: 0, cover: null };
 }
 
 test('initial view opens one visible route to an existing key document, not sibling branches', () => {

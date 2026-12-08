@@ -475,3 +475,32 @@ pub fn set_key_docs(index: &Index, text: &str, paths: &[String]) -> Result<(Stri
     }
     Ok((next, Edit { item: list, changed: false }))
 }
+
+pub fn include_in_scan(index: &Index, text: &str, path: &str) -> Result<(String, Edit<Vec<String>>)> {
+    let repo = &index.repo;
+    let path = path.trim();
+    if !repo.ignored_dirs.iter().any(|d| &*d.path == path) {
+        return Err(invalid(format!("「{path}」目前沒有被略過，請重新整理後再試。")));
+    }
+    let mut doc: DocumentMut = text.parse()?;
+    if !doc.contains_key("scan") {
+        doc.insert("scan", Item::Table(Table::new()));
+    }
+    let scan = doc["scan"].as_table_like_mut().context("expected scan table")?;
+    let mut list: Vec<String> = scan
+        .get("include")
+        .and_then(Item::as_array)
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    if !list.iter().any(|kept| kept == path) {
+        list.push(path.to_owned());
+    }
+    scan.insert("include", value(list.iter().map(String::as_str).collect::<toml_edit::Array>()));
+    let next = doc.to_string();
+    if next != text {
+        repo.settings
+            .edited_taxonomy(&repo.root, &next)
+            .map_err(|e| conflict(format!("無法把「{path}」加入掃描範圍：{e:#}")))?;
+    }
+    Ok((next, Edit { item: list, changed: false }))
+}

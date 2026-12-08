@@ -84,6 +84,7 @@ fn project_routes(app: App) -> Router {
         .route("/api/rescan", post(routes::meta::rescan))
         .route("/api/project/config", post(routes::meta::create_config))
         .route("/api/project/key-docs", axum::routing::put(routes::manage::key_docs))
+        .route("/api/project/scan-include", post(routes::manage::scan_include))
         .route("/api/overview", get(routes::overview::get))
         .route("/api/tree", get(routes::tree::get))
         .route("/api/file", get(routes::files::file))

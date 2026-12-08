@@ -359,6 +359,11 @@ export function createApiState(transport: Client) {
         await scan.filesChanged();
         return result;
       },
+      includeInScan: async (...args: Parameters<Client['includeInScan']>) => {
+        const result = await transport.includeInScan(...args);
+        await scan.filesChanged();
+        return result;
+      },
       createProjectConfig: async (...args: Parameters<Client['createProjectConfig']>) => {
         const result = await transport.createProjectConfig(...args);
         await scan.filesChanged();

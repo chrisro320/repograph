@@ -43,20 +43,25 @@ export function layoutTreemap<T extends { weight: number }>(items: readonly T[],
 }
 
 type TileKind = 'image' | 'arch-code' | 'arch-doc' | 'muted';
+export type SpaceLens = 'size' | 'structure' | 'heat';
+export const spaceLenses: readonly SpaceLens[] = ['size', 'structure', 'heat'];
+export const spaceLens = (value: string | null): SpaceLens => value === 'structure' || value === 'heat' ? value : 'size';
+export const lensParam = (lens: SpaceLens) => lens === 'size' ? undefined : lens;
 export interface SpaceTile {
   id: string | null; label: string; role: ZoneRole | null; kind: TileKind; cover: CoverPreview | null;
-  files: number; bytes: number; weight: number; share: number; to: string;
+  files: number; bytes: number; recent: number; weight: number; share: number; to: string;
 }
-export interface HiddenRemainder { count: number; files: number; bytes: number; share: number }
+export interface HiddenRemainder { count: number; files: number; bytes: number; recent: number; share: number }
 export interface OverviewSpace {
-  active: ZoneSummary[]; ephemeral: ZoneSummary[]; remainder: ZoneSummary[];
-  allEphemeral: boolean; activeBytes: number; activeFiles: number; tiles: SpaceTile[];
+  lens: SpaceLens; active: ZoneSummary[]; hidden: ZoneSummary[]; remainder: ZoneSummary[];
+  allHidden: boolean; activeBytes: number; activeFiles: number; activeRecent: number; ranked: number; tiles: SpaceTile[];
   hiddenRemainder: HiddenRemainder | null;
 }
 
 const visualFiles = (z: ZoneSummary) => z.kinds.image + z.kinds.model;
+export const hiddenZone = (z: ZoneSummary) => z.role === 'ephemeral' || z.agent_policy === 'ignore_by_default';
 export function zoneHref(z: ZoneSummary) {
-  if (z.role === 'ephemeral' || z.agent_policy === 'ignore_by_default') {
+  if (hiddenZone(z)) {
     return href('tree', { path: z.files ? z.paths[0] : undefined, zone: z.id, noise: 1 });
   }
   const visual = visualFiles(z);
@@ -73,40 +78,45 @@ function tileKind(z: ZoneSummary): TileKind {
   return 'muted';
 }
 
-export function planOverviewSpace(zones: readonly ZoneSummary[]): OverviewSpace {
-  const ephemeral = zones.filter(z => z.role === 'ephemeral');
-  const nonEphemeral = zones.filter(z => z.role !== 'ephemeral');
-  const allEphemeral = !nonEphemeral.length && ephemeral.length > 0;
-  const active = allEphemeral ? [...ephemeral] : nonEphemeral;
-  const activeBytes = active.reduce((sum, z) => sum + z.bytes, 0);
-  const activeFiles = active.reduce((sum, z) => sum + z.files, 0);
-  const weight = (z: ZoneSummary) => activeBytes ? z.bytes : activeFiles ? z.files : 1;
-  const total = activeBytes || activeFiles || active.length;
-  active.sort((a, b) => weight(b) - weight(a));
-  const limit = active.length <= 7 ? active.length : 6;
+export function planOverviewSpace(zones: readonly ZoneSummary[], lens: SpaceLens = 'size'): OverviewSpace {
+  const hidden = zones.filter(hiddenZone);
+  const managed = zones.filter(z => !hiddenZone(z));
+  const allHidden = !managed.length && hidden.length > 0;
+  const active = allHidden ? [...hidden] : managed;
+  let activeBytes = 0, activeFiles = 0, activeRecent = 0;
+  for (const z of active) {
+    activeBytes += z.bytes; activeFiles += z.files; activeRecent += z.recent_files;
+  }
+  const size = (z: ZoneSummary) => activeBytes ? z.bytes : activeFiles ? z.files : 1;
+  const weight = lens === 'heat' ? (z: ZoneSummary) => z.recent_files : lens === 'structure' ? (z: ZoneSummary) => activeFiles ? z.files : 1 : size;
+  active.sort((a, b) => size(b) - size(a));
+  const ranked = lens === 'heat' ? active.filter(z => z.recent_files > 0) : [...active];
+  if (lens !== 'size') ranked.sort((a, b) => weight(b) - weight(a));
+  const total = ranked.reduce((sum, z) => sum + weight(z), 0);
+  const limit = ranked.length <= 7 ? ranked.length : 6;
   let keep = 0;
-  while (keep < limit && (keep === 0 || active.length <= 2 || weight(active[keep]) >= total * .03)) keep++;
-  const remainder = active.slice(keep);
-  const tiles: SpaceTile[] = active.slice(0, keep).map(z => {
+  while (keep < limit && (keep === 0 || ranked.length <= 2 || weight(ranked[keep]) >= total * .03)) keep++;
+  const remainder = ranked.slice(keep);
+  const tiles: SpaceTile[] = ranked.slice(0, keep).map(z => {
     const kind = tileKind(z);
     return { id: z.id, label: zoneLabel(z), role: z.role, kind, cover: kind === 'image' ? z.cover : null,
-      files: z.files, bytes: z.bytes, weight: weight(z), share: weight(z) / total * 100, to: zoneHref(z) };
+      files: z.files, bytes: z.bytes, recent: z.recent_files, weight: weight(z), share: weight(z) / total * 100, to: zoneHref(z) };
   });
   let hiddenRemainder: HiddenRemainder | null = null;
   if (remainder.length) {
-    let files = 0, bytes = 0, tailWeight = 0;
+    let files = 0, bytes = 0, recent = 0, tailWeight = 0;
     for (const z of remainder) {
-      files += z.files; bytes += z.bytes; tailWeight += weight(z);
+      files += z.files; bytes += z.bytes; recent += z.recent_files; tailWeight += weight(z);
     }
     const share = tailWeight / total * 100;
     if (share >= 4.5) {
-      tiles.push({ files, bytes, weight: tailWeight, id: null, label: `其餘 ${remainder.length} 區`, role: null,
-        kind: 'muted', cover: null, share, to: href('overview', { zones: 'rest' }) });
+      tiles.push({ files, bytes, recent, weight: tailWeight, id: null, label: `其餘 ${remainder.length} 區`, role: null,
+        kind: 'muted', cover: null, share, to: href('overview', { zones: 'rest', lens: lensParam(lens) }) });
     } else {
-      hiddenRemainder = { count: remainder.length, files, bytes, share };
+      hiddenRemainder = { count: remainder.length, files, bytes, recent, share };
     }
   }
-  return { active, ephemeral, allEphemeral, activeBytes, activeFiles, tiles, remainder, hiddenRemainder };
+  return { lens, active, hidden, allHidden, activeBytes, activeFiles, activeRecent, ranked: ranked.length, tiles, remainder, hiddenRemainder };
 }
 
 export function compositionSegments({ files, kinds: k }: Overview['totals']) {

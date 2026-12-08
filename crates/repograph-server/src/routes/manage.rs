@@ -127,6 +127,26 @@ pub(crate) async fn key_docs(State(app): State<App>, h: HeaderMap, b: Bytes) -> 
     }
     saved
 }
+pub(crate) async fn scan_include(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input {
+        path: String,
+    }
+    let saved = access(app.clone(), true, move |app, i| {
+        require_config(app, i)?;
+        let input: Input = body(&b)?;
+        let (revision, paths) = app
+            .catalog(i)?
+            .edit_project(expected(&h)?, |text, _| manage::include_in_scan(i, text, &input.path))?;
+        Ok(ok(&WriteResult { revision, item: json!({ "include": paths }) }))
+    })
+    .await;
+    if saved.status().is_success() {
+        app.refresh_after_move().await;
+    }
+    saved
+}
 pub(crate) async fn undo(State(app): State<App>) -> Response {
     super::with_unit_refresh(app, |app, i| {
         let (revision, taxonomy, moved_unit) = app

@@ -50,7 +50,7 @@ test('suggested titles and summaries use calm localized filter labels', () => {
 const plan: PlannedItem = { id: 'plan', title: '海岸角色', target_path: 'art/characters/coast.png', category: 'characters/coast',
   used_in_hint: '', prompt_brief: '', priority: 'normal', status: 'planned', note: '', created_at: date, updated_at: date, fulfilled: false };
 const zone: ZoneSummary = { id: 'art', label: '美術', paths: ['art'], role: 'production', agent_policy: 'write_here', description: '', inferred: false,
-  files: 0, bytes: 0, kinds: { image: 0, model: 0, video: 0, audio: 0, doc: 0, code: 0, data: 0, other: 0 }, review_todo: 0, cover: null };
+  files: 0, bytes: 0, kinds: { image: 0, model: 0, video: 0, audio: 0, doc: 0, code: 0, data: 0, other: 0 }, recent_files: 0, review_todo: 0, cover: null };
 
 test('asset count filters track gallery defaults, archive visibility, single files and plans', () => {
   const filters = new URLSearchParams({ q: ' 海岸 ', category: 'characters', zone: 'art', kind: 'image', status: 'planned', sets: 'files' });

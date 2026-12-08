@@ -166,6 +166,21 @@ fn ephemeral_hotspots_count_only_ephemeral_files_split_at_most_twice_and_rank_wi
     }));
 }
 
+#[test]
+fn zones_count_files_changed_within_the_last_thirty_days() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    for (path, age) in [("work/fresh.md", 0), ("work/edge.md", 29), ("work/stale.md", 31), ("old/notes.md", 400)] {
+        create(root, path).set_modified(std::time::SystemTime::now() - day * age).unwrap();
+    }
+    let i = index(root, "[zones.work]\npaths=['work']\n[zones.old]\npaths=['old']");
+    let h = Hygiene::default();
+    let o = overview::build(&i, &h, &CatalogFile::default(), None).unwrap();
+    let recent = |id: &str| o.zones.iter().find(|z| z.id == id).unwrap().recent_files;
+    assert_eq!((recent("work"), recent("old")), (2, 0));
+}
+
 fn real_png(root: &Path, path: &str, width: u32, height: u32, mut pixel: impl FnMut(u32, u32) -> [u8; 4]) {
     let full = root.join(path);
     fs::create_dir_all(full.parent().unwrap()).unwrap();

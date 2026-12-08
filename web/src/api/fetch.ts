@@ -106,6 +106,7 @@ export const api: Client = {
   createDocCategory: (input, revision) => request('taxonomy/docs', undefined, write('POST', input, revision)),
   createProjectConfig: input => request('project/config', undefined, write('POST', input)),
   setKeyDocs: (input, revision) => request('project/key-docs', undefined, write('PUT', input, revision)),
+  includeInScan: (input, revision) => request('project/scan-include', undefined, write('POST', input, revision)),
   patchAssetCategory: (id, patch, revision) => request('taxonomy/assets', { id }, write('PATCH', patch, revision)),
   deleteAssetCategory: (id, revision) => request('taxonomy/assets', { id }, write('DELETE', undefined, revision)),
   moveAssets: (input, revision) => request('assets/move', undefined, write('POST', input, revision)),

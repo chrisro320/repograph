@@ -4,8 +4,8 @@ import { ArrowRight, ChevronDown, FileText, Images, List, Plus, RefreshCw, Searc
 import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
 import { api, loadRead, thumbUrl } from '../../api';
 import { errorMessage, useRead, useRescan } from '../../api/hooks';
-import { ArrowLink, Empty, Skeleton } from '../../design/ui';
-import { usePresenceMotion } from '../../design/motion';
+import { ArrowLink, Button, Empty, Skeleton } from '../../design/ui';
+import { usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { bytes, number, roles } from '../../shared/format';
 import { HygieneJob } from '../../shared/HygieneJob';
@@ -13,14 +13,17 @@ import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
 import { prepareImage } from '../../shared/imagePreparation';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
+import { SlidingSelection } from '../../shared/SlidingSelection';
+import type { ManageNotice } from '../../shared/manageNotice';
+import { UndoBar } from '../../shared/UndoBar';
 import { DocPicker } from '../../shared/DocPicker';
 import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { zoneLabel } from '../../shared/zones';
 import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
 import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPreview';
 import { categoryHref, OverviewSearch } from './OverviewSearch';
-import { compositionSegments, layoutTreemap, planOverviewSpace, zoneHref } from './treemap';
-import type { OverviewSpace, SpaceTile } from './treemap';
+import { compositionSegments, layoutTreemap, lensParam, planOverviewSpace, spaceLens, spaceLenses, zoneHref } from './treemap';
+import type { OverviewSpace, SpaceLens, SpaceTile } from './treemap';
 import { PackSuggestions } from './PackSuggestions';
 import { prepareWorkLists, WorkLists } from './WorkLists';
 import './overview.css';
@@ -34,8 +37,11 @@ export async function prepareOverview(repoRoot: string, signal: AbortSignal) {
   const units = loadRead('units', []);
   const coverWork = Promise.allSettled([loadRead('overview', []), loadRead('taxonomy', [])]).then(async ([overview, tax]) => {
     if (signal.aborted) return;
-    const { active, tiles } = planOverviewSpace(overview.status === 'fulfilled' ? overview.value.zones : []);
-    const thumbnails = tiles.flatMap(({ cover }) => cover ? prepareImage(thumbUrl(cover.path, 640, cover.mtime)) : []);
+    const zones = overview.status === 'fulfilled' ? overview.value.zones : [];
+    const spaces = spaceLenses.map(lens => planOverviewSpace(zones, lens));
+    const covers = new Map(spaces.flatMap(space => space.tiles.flatMap(({ cover }) => cover ? [[cover.path, cover] as const] : [])));
+    const thumbnails = [...covers.values()].map(cover => prepareImage(thumbUrl(cover.path, 640, cover.mtime)));
+    const { active } = spaces[0];
     if (tax.status === 'fulfilled') {
       const assets = populatedAssetCategories(tax.value);
       const documents = !assets.length && tax.value.docs.length
@@ -56,7 +62,8 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   const units = useRead('units', []);
   const unitTypes = units.resource.state === 'ready' ? units.resource.data.types : [];
   const data = resource.state === 'ready' ? resource.data : null;
-  const space = useMemo(() => planOverviewSpace(data?.zones ?? []), [data?.zones]);
+  const lens = spaceLens(params.get('lens'));
+  const space = useMemo(() => planOverviewSpace(data?.zones ?? [], lens), [data?.zones, lens]);
   if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
   const { project, totals, zones, health } = data;
@@ -88,7 +95,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
     <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy.resource} />
-    <ActiveSpace space={space} data={data} mode={params.get('zones')} />
+    <ActiveSpace space={space} data={data} meta={meta} mode={params.get('zones')} />
     <div className="bd2-split">
       <section>
         {taxonomy.resource.state === 'error' ? <Failure error={taxonomy.resource.error} retry={taxonomy.retry} /> :
@@ -103,15 +110,29 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   </section>;
 }
 
-function tileDetails(tile: SpaceTile) {
-  return `${tile.label} · ${tile.role ? roles[tile.role] : '合併分區'} · ${number.format(tile.files)} 檔 · ${bytes(tile.bytes)} · 佔 ${percent.format(tile.share)}%`;
+const lensLabels: Record<SpaceLens, { label: string; title: string; share: string }> = {
+  size: { label: '容量', title: '依佔用空間排列分區', share: '佔容量' },
+  structure: { label: '檔案數', title: '依檔案數量排列分區', share: '佔檔案數' },
+  heat: { label: '近期變動', title: '依最近 30 天有變動的檔案數排列分區', share: '佔近期變動' },
+};
+
+function tileMetric(tile: SpaceTile, lens: SpaceLens) {
+  return lens === 'heat' ? `近期變動 ${number.format(tile.recent)} 檔 · 共 ${number.format(tile.files)} 檔`
+    : `${number.format(tile.files)} 檔 · ${bytes(tile.bytes)}`;
 }
 
-function ActiveSpace({ data, space, mode }: { data: OverviewData; space: OverviewSpace; mode: string | null }) {
+function tileDetails(tile: SpaceTile, lens: SpaceLens) {
+  return `${tile.label} · ${tile.role ? roles[tile.role] : '合併分區'} · ${tileMetric(tile, lens)} · ${lensLabels[lens].share} ${percent.format(tile.share)}%`;
+}
+
+function ActiveSpace({ data, space, meta, mode }: { data: OverviewData; space: OverviewSpace; meta: Meta; mode: string | null }) {
   const chart = useRef<HTMLDivElement>(null);
+  const lensView = useRef<HTMLDivElement>(null);
   const [aspect, setAspect] = useState(0);
   const [hovered, setHovered] = useState<number | null>(null), [focused, setFocused] = useState<number | null>(null);
-  const hasTiles = space.tiles.length > 0;
+  const { lens } = space;
+  const hasZones = space.active.length > 0;
+  useSwitchMotion(lensView, lens, spaceLenses.indexOf(lens));
   useLayoutEffect(() => {
     const node = chart.current;
     if (!node) return;
@@ -123,73 +144,89 @@ function ActiveSpace({ data, space, mode }: { data: OverviewData; space: Overvie
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasTiles]);
+  }, [hasZones]);
   const tiles = useMemo(() => aspect ? layoutTreemap(space.tiles, aspect) : [], [space.tiles, aspect]);
   const highlighted = tiles[hovered ?? focused ?? -1];
   const listOpen = mode === 'all' || mode === 'rest';
+  const overviewAt = (zones?: string) => href('overview', { zones, lens: lensParam(lens) });
+  const choose = (next: SpaceLens) => { window.location.hash = href('overview', { zones: mode ?? undefined, lens: lensParam(next) }); };
+  const summary = lens === 'heat'
+    ? `${number.format(space.ranked)} 個分區近 30 天有變動 · ${number.format(space.activeRecent)} 檔`
+    : `${number.format(space.active.length)} 個分區 · ${number.format(space.activeFiles)} 檔 · ${bytes(space.activeBytes)}`;
+  const rest = space.hiddenRemainder;
+  const restSlot = useMemo(() => spaceLenses.some(key => planOverviewSpace(data.zones, key).hiddenRemainder), [data.zones]);
   return <section className="treemap-wrap" aria-labelledby="overview-map">
     <div className="bd2-section-head tm-head">
-      <h2 id="overview-map">{space.allEphemeral ? '專案空間版圖' : '活躍內容空間版圖'}</h2>
-      <span className="tm-readout" aria-live="polite">{highlighted ? tileDetails(highlighted) :
-        `${number.format(space.active.length)} 個分區 · ${number.format(space.activeFiles)} 檔 · ${bytes(space.activeBytes)}`}</span>
+      <h2 id="overview-map">{space.allHidden ? '專案版圖' : '內容版圖'}</h2>
+      {hasZones && <SlidingSelection className="atlas-switch tm-lens" role="group" aria-label="版圖依據">
+        {spaceLenses.map(key => <button key={key} type="button" aria-pressed={lens === key} title={lensLabels[key].title}
+          onClick={() => choose(key)}>{lensLabels[key].label}</button>)}
+      </SlidingSelection>}
+      <span className="tm-readout" aria-live="polite">{highlighted ? tileDetails(highlighted, lens) : summary}</span>
       <button className="bd2-quiet" type="button" aria-expanded={listOpen} aria-controls="overview-zone-list"
-        onClick={() => { window.location.hash = href('overview', { zones: listOpen ? undefined : 'all' }); }}>
+        onClick={() => { window.location.hash = overviewAt(listOpen ? undefined : 'all'); }}>
         <List size={16} aria-hidden="true" />全部分區（{number.format(data.zones.length)}）<ChevronDown size={14} aria-hidden="true" />
       </button>
     </div>
-    {hasTiles ? <div className="treemap" ref={chart}>{tiles.map((tile, i) => {
-      const { x, y, w, h } = tile;
-      const details = tileDetails(tile);
-      const rel = `${Math.max(2, Math.min(100, tile.share)).toFixed(1)}%`;
-      return <a key={tile.id === null ? 'rest' : `zone:${tile.id}`} className="tm-cell" href={tile.to} aria-label={details} title={details}
-        style={{ '--x': `${x}%`, '--y': `${y}%`, '--w': `${w}%`, '--h': `${h}%`, '--rel': rel } as CSSProperties}
-        onPointerEnter={() => setHovered(i)} onPointerLeave={() => setHovered(null)} onFocus={() => setFocused(i)} onBlur={() => setFocused(null)}>
-        <div className={`tm-face ${tile.kind === 'image' ? 'has-img' : tile.kind === 'muted' ? 'muted-tile' : tile.kind}${tile.share >= 15 ? ' big' : ''}`}>
-          {tile.cover && <ContactImage path={tile.cover.path} kind="image" mtime={tile.cover.mtime} w={640} eager />}
-          <div className="tm-copy"><span className="tm-badge">{tile.role ? roles[tile.role] : '合併分區'}</span>
-            <strong className="tm-title">{tile.label}</strong><span className="tm-sub">{number.format(tile.files)} 檔 · {bytes(tile.bytes)}</span>
+    {hasZones ? <div ref={lensView}>
+      <div className="treemap" ref={chart}>{space.tiles.length ? tiles.map((tile, i) => {
+        const { x, y, w, h } = tile;
+        const details = tileDetails(tile, lens);
+        const rel = `${Math.max(2, Math.min(100, tile.share)).toFixed(1)}%`;
+        return <a key={tile.id === null ? 'rest' : `zone:${tile.id}`} className="tm-cell" href={tile.to} aria-label={details} title={details}
+          style={{ '--x': `${x}%`, '--y': `${y}%`, '--w': `${w}%`, '--h': `${h}%`, '--rel': rel } as CSSProperties}
+          onPointerEnter={() => setHovered(i)} onPointerLeave={() => setHovered(null)} onFocus={() => setFocused(i)} onBlur={() => setFocused(null)}>
+          <div className={`tm-face ${tile.kind === 'image' ? 'has-img' : tile.kind === 'muted' ? 'muted-tile' : tile.kind}${tile.share >= 15 ? ' big' : ''}`}>
+            {tile.cover && <ContactImage path={tile.cover.path} kind="image" mtime={tile.cover.mtime} w={640} eager />}
+            <div className="tm-copy"><span className="tm-badge">{tile.role ? roles[tile.role] : '合併分區'}</span>
+              <strong className="tm-title">{tile.label}</strong><span className="tm-sub">{tileMetric(tile, lens)}</span>
+            </div>
+            <span className={`tm-share${tile.share < 15 ? ' mobile-only' : ''}`}>{percent.format(tile.share)}%</span>
+            <span className="tm-mobile-bar" aria-hidden="true"><i /></span>
           </div>
-          <span className={`tm-share${tile.share < 15 ? ' mobile-only' : ''}`}>{percent.format(tile.share)}%</span>
-          <span className="tm-mobile-bar" aria-hidden="true"><i /></span>
-        </div>
-      </a>;
-    })}</div> : <Empty title="沒有可列出的分區">掃描未找到任何可瀏覽的檔案。</Empty>}
-    {space.hiddenRemainder && <a className="tm-remainder-bar" href={href('overview', { zones: 'rest' })}>
-      <span>另有 <strong>{number.format(space.hiddenRemainder.count)} 個小型分區</strong> · {number.format(space.hiddenRemainder.files)} 檔 · {bytes(space.hiddenRemainder.bytes)}（佔 {percent.format(space.hiddenRemainder.share)}%）</span>
-      <span className="tm-remainder-cta">查看全部<ArrowRight size={14} aria-hidden="true" /></span>
-    </a>}
-    <EphemeralStrip zones={space.ephemeral} hotspots={data.ephemeral_hotspots} totalBytes={data.totals.bytes} />
-    {listOpen && <ZoneList key={mode} zones={mode === 'rest' ? space.remainder : data.zones} remainder={mode === 'rest'} />}
+        </a>;
+      }) : <Empty title="最近 30 天沒有變動的檔案">切換到「容量」或「檔案數」可以查看整體分布。</Empty>}</div>
+      {rest ? <a className="tm-remainder-bar" href={overviewAt('rest')}>
+        <span>另有 <strong>{number.format(rest.count)} 個{lens === 'heat' ? '變動較少的' : '小型'}分區</strong> · {lens === 'heat'
+          ? `近期變動 ${number.format(rest.recent)} 檔` : `${number.format(rest.files)} 檔 · ${bytes(rest.bytes)}`}（{lensLabels[lens].share} {percent.format(rest.share)}%）</span>
+        <span className="tm-remainder-cta">查看全部<ArrowRight size={14} aria-hidden="true" /></span>
+      </a> : restSlot && <div className="tm-remainder-bar tm-remainder-slot" aria-hidden="true"><span>&nbsp;</span></div>}
+    </div> : <Empty title="沒有可列出的分區">掃描未找到任何可瀏覽的檔案。</Empty>}
+    <HiddenStrip zones={space.hidden} hotspots={data.ephemeral_hotspots} totalBytes={data.totals.bytes} allZones={overviewAt('all')} />
+    <SkippedFolders dirs={data.ignored_dirs} meta={meta} />
+    {listOpen && <ZoneList key={mode} zones={mode === 'rest' ? space.remainder : data.zones} remainder={mode === 'rest'} allZones={overviewAt('all')} />}
   </section>;
 }
 
-function EphemeralStrip({ zones, hotspots, totalBytes }: { zones: ZoneSummary[]; hotspots: SizeEntry[]; totalBytes: number }) {
+function HiddenStrip({ zones, hotspots, totalBytes, allZones }: { zones: ZoneSummary[]; hotspots: SizeEntry[]; totalBytes: number; allZones: string }) {
   const [open, setOpen] = useState(false);
   const drawerExit = usePresenceMotion<HTMLDivElement>();
   const files = zones.reduce((sum, z) => sum + z.files, 0);
   if (!files) return null;
   const size = zones.reduce((sum, z) => sum + z.bytes, 0);
-  const folders = hotspots.length ? hotspots.map(h => ({ ...h, label: h.path, to: href('tree', { path: h.path, noise: 1 }) }))
-    : zones.filter(z => z.files > 0).sort((a, b) => b.bytes - a.bytes)
-      .map(z => ({ path: z.id, label: zoneLabel(z), bytes: z.bytes, files: z.files, to: href('tree', { zone: z.id, noise: 1 }) }));
+  const folders = [
+    ...hotspots.map(h => ({ ...h, label: h.path, to: href('tree', { path: h.path, noise: 1 }) })),
+    ...zones.filter(z => z.files > 0 && (!hotspots.length || z.role !== 'ephemeral'))
+      .map(z => ({ path: z.id, label: zoneLabel(z), bytes: z.bytes, files: z.files, to: zoneHref(z) })),
+  ].sort((a, b) => b.bytes - a.bytes);
   const largest = folders[0];
   const shownFiles = folders.reduce((sum, f) => sum + f.files, 0);
   const shownBytes = folders.reduce((sum, f) => sum + f.bytes, 0);
   const partial = shownFiles < files || shownBytes < size;
   return <>
     <div className="eph-strip">
-      <span className="eph-pill">暫存與快取 {bytes(size)} · 佔全倉 {percent.format(totalBytes ? size / totalBytes * 100 : 0)}%</span>
-      <span className="eph-summary">{number.format(files)} 檔{largest && <> · {hotspots.length ? '最大資料夾' : '最大分區'}：
+      <span className="eph-pill">平常隱藏 {bytes(size)} · 佔全倉 {percent.format(totalBytes ? size / totalBytes * 100 : 0)}%</span>
+      <span className="eph-summary">{number.format(files)} 檔，暫存、快取與預設略過的分區不列入版圖{largest && <> · 最大：
         <a href={largest.to}><bdi>{largest.label}</bdi>（{bytes(largest.bytes)}）</a></>}</span>
       <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-space-detail" onClick={() => setOpen(!open)}>
-        {open ? '收合空間明細 ▴' : '展開空間明細 ▾'}</button>
+        {open ? '收合明細 ▴' : '展開明細 ▾'}</button>
     </div>
     {open && <div className="eph-drawer" id="overview-space-detail" ref={drawerExit}>
       <div className="eph-drawer-head">
         <span>{partial
-          ? `顯示前 ${number.format(folders.length)} 大${hotspots.length ? '目錄' : '分區'}（共 ${number.format(shownFiles)} / ${number.format(files)} 檔 · ${bytes(shownBytes)} / ${bytes(size)}）`
-          : `全部 ${number.format(folders.length)} 個暫存${hotspots.length ? '目錄' : '分區'}（${number.format(files)} 檔 · ${bytes(size)}）`}</span>
-        <a href={href('overview', { zones: 'all' })}>查看全部分區</a>
+          ? `顯示最大的 ${number.format(folders.length)} 處（共 ${number.format(shownFiles)} / ${number.format(files)} 檔 · ${bytes(shownBytes)} / ${bytes(size)}）`
+          : `共 ${number.format(folders.length)} 處（${number.format(files)} 檔 · ${bytes(size)}）`}</span>
+        <a href={allZones}>查看全部分區</a>
       </div>
       {folders.map((f, i) => <a key={`${i}:${f.path}`} href={f.to}>
         <span title={f.label}>{f.label}</span><small>{number.format(f.files)} 檔 · {bytes(f.bytes)}</small>
@@ -199,13 +236,76 @@ function EphemeralStrip({ zones, hotspots, totalBytes }: { zones: ZoneSummary[];
   </>;
 }
 
-function ZoneList({ zones, remainder }: { zones: ZoneSummary[]; remainder: boolean }) {
+function ignoreSource({ source, line }: OverviewData['ignored_dirs'][number]) {
+  if (source.startsWith('builtin:')) return '內建預設規則';
+  if (source === 'CACHEDIR.TAG' || source.endsWith('/CACHEDIR.TAG')) return `快取標記 ${source}`;
+  return `${source} 第 ${number.format(line)} 行`;
+}
+
+function SkippedFolders({ dirs, meta }: { dirs: OverviewData['ignored_dirs']; meta: Meta }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const [notice, setNotice] = useState<(ManageNotice & { change?: { path: string; revision: string } }) | null>(null);
+  const drawerExit = usePresenceMotion<HTMLDivElement>();
+  const editable = canOrganize(meta) && !meta.read_only;
+  async function include(path: string) {
+    if (busy || undoing) return;
+    setBusy(path);
+    try {
+      await requireProjectConfig(meta, `把「${path}/」納入掃描`);
+      const { revision } = await api.includeInScan({ path });
+      setNotice({ message: `已把「${path}/」納入掃描，索引已更新。`, undoable: true, change: { path, revision } });
+    } catch (failure) {
+      setNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function undo() {
+    const change = notice?.change;
+    if (busy || undoing || !change) return;
+    setUndoing(true);
+    try {
+      if ((await api.planned()).revision !== change.revision) {
+        setNotice({ message: '清冊已變更，未復原這次操作。', undoable: false, tone: 'error' });
+      } else {
+        await api.undo();
+        setNotice({ message: `已復原，「${change.path}/」回到略過狀態。`, undoable: false });
+      }
+    } catch (failure) {
+      setNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
+    } finally {
+      setUndoing(false);
+    }
+  }
+  const bar = <UndoBar notice={notice} canJudge={false} canUndo={!busy && !undoing && !!notice?.change} undoing={undoing}
+    onDismiss={() => setNotice(null)} onUndo={() => void undo()} />;
+  if (!dirs.length) return bar;
+  return <>
+    <div className="eph-strip">
+      <span className="eph-pill">未掃描 {number.format(dirs.length)} 個資料夾</span>
+      <span className="eph-summary">依忽略規則整個略過，不計入檔案數與容量</span>
+      <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-skipped-folders" onClick={() => setOpen(!open)}>
+        {open ? '收合清單 ▴' : '展開清單 ▾'}</button>
+    </div>
+    {open && <div className="eph-drawer skipped-drawer" id="overview-skipped-folders" ref={drawerExit}>
+      {dirs.map(dir => <div key={dir.path} className="skipped-row">
+        <span><code title={dir.path}>{dir.path}/</code><small>{ignoreSource(dir)}</small></span>
+        {editable && <Button className="quiet" disabled={!!busy || undoing} onClick={() => void include(dir.path)}>{busy === dir.path ? '納入中…' : '納入掃描'}</Button>}
+      </div>)}
+    </div>}
+    {bar}
+  </>;
+}
+
+function ZoneList({ zones, remainder, allZones }: { zones: ZoneSummary[]; remainder: boolean; allZones: string }) {
   const [text, setText] = useState('');
   const needle = text.trim().toLocaleLowerCase();
   const rows = zones.filter(z => `${zoneLabel(z)} ${z.id} ${roles[z.role]} ${z.description} ${z.paths.join(' ')}`.toLocaleLowerCase().includes(needle));
   return <div className="bd2-zone-list" id="overview-zone-list">
     <div className="bd2-zone-tools"><h3>{remainder ? `其餘 ${number.format(zones.length)} 區` : '全部分區'}</h3>
-      {remainder && <a href={href('overview', { zones: 'all' })}>顯示全部分區</a>}
+      {remainder && <a href={allZones}>顯示全部分區</a>}
       <label className="bd2-search-box"><Search size={16} aria-hidden="true" />
         <input type="search" value={text} aria-label="篩選分區" placeholder="篩選名稱、性質或路徑" onChange={e => setText(e.target.value)} /></label>
     </div>

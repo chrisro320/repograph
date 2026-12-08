@@ -135,10 +135,18 @@ function overview(): Overview {
     return true;
   }).sort((a, b) => b.bytes - a.bytes || comparePath(a.path, b.path)).slice(0, 6)
     .map(d => ({ path: d.path, bytes: d.bytes, files: d.files, zone: d.zone, role: 'ephemeral', noise: true }));
+  const recentSince = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const recentByZone = new Map<string, number>();
+  for (const asset of assets.values()) {
+    if (Date.parse(asset.mtime) < recentSince) continue;
+    const zone = asset.zone ?? '_unzoned';
+    recentByZone.set(zone, (recentByZone.get(zone) ?? 0) + 1);
+  }
   return {
     project: base.project, totals, ephemeral_hotspots,
     ignored_dirs: [],
-    zones: zones.map(zone => ({ ...zone, cover: covers.get(zone.id) ?? null, review_todo: reviewByZone.get(zone.id === '_unzoned' ? null : zone.id) ?? 0 })),
+    zones: zones.map(zone => ({ ...zone, cover: covers.get(zone.id) ?? null, review_todo: reviewByZone.get(zone.id === '_unzoned' ? null : zone.id) ?? 0,
+      recent_files: recentByZone.get(zone.id) ?? 0 })),
     catalog: { planned: plans.length, planned_fulfilled: plans.filter(plan => planItem(plan).fulfilled).length, by_status },
     health: { hygiene_state: health.state, broken_refs: health.broken.filter(ref => !ref.source_noise).length,
       duplicate_groups: health.state === 'ready' ? health.duplicates.filter(group => !group.noise).length : null,
@@ -160,6 +168,10 @@ export const api: Client = {
     const known = new Map(base.project.key_docs.map(doc => [doc.path, doc]));
     base.project.key_docs = paths.map(path => known.get(path) ?? { path, title: path.split('/').at(-1) ?? path, exists: nodes.has(path) });
     return { revision: revision(), item: { paths } };
+  },
+  includeInScan: async ({ path }) => {
+    requireWritable();
+    throw new RequestError(400, 'bad_request', `「${path}」目前沒有被略過，請重新整理後再試。`);
   },
   overview: async signal => { await waitForScan(signal); return overview(); },
   tree: async (path, includeNoise = false, signal) => {
