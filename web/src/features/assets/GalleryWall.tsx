@@ -21,6 +21,7 @@ import { cardContext, resolveAssetContextTarget } from '../../shared/contextMenu
 import { useHoverIntent } from '../../shared/hoverIntent';
 import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
+import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { plannedKind } from './galleryQuery';
 import { captionHeight, densityLabels, galleryGap, plateHeight, usePixelRatio, wallLayout } from './galleryLayout';
 import type { Arrangement, Density, WallCell } from './galleryLayout';
@@ -611,6 +612,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       const preview = cell.querySelector<HTMLAnchorElement>('.plate-actions a[href]')?.getAttribute('href');
       if (!preview || !(target instanceof HTMLAnchorElement)) return;
       event.preventDefault();
+      markSharedMediaOrigin(cell.querySelector('[data-shared-media]'), undefined, 'card');
       rememberOrigin({ currentTarget: target });
       window.location.hash = preview;
     } else if (event.key.toLowerCase() === 'x' && !query.sets && !planned && !state.working) {

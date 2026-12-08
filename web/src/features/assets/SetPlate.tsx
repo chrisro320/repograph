@@ -7,6 +7,7 @@ import { number } from '../../shared/format';
 import { cardContext } from '../../shared/contextMenu';
 import { basketCount } from '../../shared/objectBasket';
 import { SetThumb } from '../../shared/SetThumb';
+import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { StackPlate } from './StackDrag';
 import { PlateCommands } from './GalleryPlates';
 import type { PlateDrag } from './GalleryPlates';
@@ -29,7 +30,13 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
         if (event.defaultPrevented) return;
         if (event.key !== ' ' && (!selecting || event.key !== 'Enter')) return;
         event.preventDefault();
-        if (!disabled && !event.repeat) { if (selecting || event.shiftKey) toggle(event.shiftKey); else preview(); }
+        if (!disabled && !event.repeat) {
+          if (selecting || event.shiftKey) toggle(event.shiftKey);
+          else {
+            markSharedMediaOrigin(event.currentTarget.querySelector('[data-shared-media]'), item.path, 'drawer');
+            preview();
+          }
+        }
       }}>
       <span className="set-member-preview" data-shared-media={item.path} data-shared-role="drawer">
         <SetThumb item={item} kind={item.kind} />
@@ -88,7 +95,10 @@ function SetPlateFace({ set, cover, href, previewHref, current, rememberOrigin, 
         <small className="set-plate-count">{proposed ? statusLabel : '素材組'} · {countText}</small>
         <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
-    <div className="plate-actions"><a href={previewHref} onClick={rememberOrigin} title="快看" aria-label={`快看 ${set.title}`} tabIndex={tab}><Eye size={16} /></a>
+    <div className="plate-actions"><a href={previewHref} onClick={event => {
+      markSharedMediaOrigin(event.currentTarget.closest('.plate')?.querySelector('[data-shared-media]') ?? null, cover.path, 'card');
+      rememberOrigin(event);
+    }} title="快看" aria-label={`快看 ${set.title}`} tabIndex={tab}><Eye size={16} /></a>
       <PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>
   </StackPlate>;
 }

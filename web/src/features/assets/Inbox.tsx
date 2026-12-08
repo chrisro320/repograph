@@ -25,6 +25,7 @@ import { pendingRoundEntry, roundNames, roundWindow } from './inboxRound';
 import type { ReviewRound, RoundEntry, RoundKind } from './inboxRound';
 import { SetDrawer } from './SetDrawer';
 import { SetThumb } from '../../shared/SetThumb';
+import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
 import type { DrawerTarget } from './useDrawerPresentation';
 import { applySuggestionBatch, splitSuggestionBatch } from './suggestionBatch';
@@ -115,12 +116,12 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const fallback = split && ready && !address.set && !address.path ? rows[Math.min(remembered, rows.length - 1)] : undefined;
   const openSet = address.set || (fallback?.kind === 'set' ? fallback.id : '');
   const openPath = address.path || (fallback && fallback.kind !== 'set' ? fallback.id : '');
-  const { expanded, inSet } = address;
+  const { expanded, inSet, preview } = address;
   const openId = openSet || openPath;
   const current = rows.findIndex(row => row.id === openId);
   const members = useRead('set', openSet && queue !== 'docs' ? [openSet] : null);
   const sequence = members.resource.state === 'ready' ? members.resource.data.items : [];
-  const memberIndex = inSet ? sequence.findIndex(item => item.path === openPath) : -1;
+
   const position = current < 0 ? null : pageStart + current + 1;
   const previous = current > 0 || page > 0;
   const next = current < 0 ? rows.length > 0 : current + 1 < rows.length || page < last;
@@ -425,7 +426,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     } : undefined,
   };
   const requestedDrawer: DrawerTarget | null = queue === 'docs' || (!openPath && !openSet)
-    ? null : { path: openPath, setId: openSet, planId: '', preview: expanded ? '1' : null };
+    ? null : { path: openPath, setId: openSet, planId: '', preview: expanded ? preview : null };
   const findInboxAsset = (path: string) => rows.find(row => row.media?.path === path)?.media
     ?? sequence.find(item => item.path === path);
   const drawerPresentation = useDrawerPresentation(requestedDrawer, meta.repo_root, findInboxAsset);
@@ -434,12 +435,31 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   const drawerWaiting = drawerPresentation.waiting;
   const shownDrawerPath = shownDrawer?.path || '';
   const shownDrawerSet = shownDrawer?.setId || '';
-  const shownExpanded = !!(shownDrawer?.preview && (shownDrawerPath || shownDrawerSet));
+  const shownPreview = shownDrawer?.preview ?? null;
+  const shownExpanded = !!(shownPreview && (shownDrawerPath || shownDrawerSet));
+  const shownInSet = !!shownDrawerSet && (!!shownDrawerPath || !!shownPreview);
+  const setPage = shownExpanded && !shownDrawerPath && !!shownDrawerSet;
+  const shownMembers = useRead('set', shownDrawerSet && queue !== 'docs' ? [shownDrawerSet] : null);
+  const shownSequence = shownMembers.resource.state === 'ready' ? shownMembers.resource.data.items : [];
+  const reviewPath = setPage ? shownPreview === '1' ? shownMembers.resource.state === 'ready' ? shownMembers.resource.data.cover_path : '' : shownPreview! : shownDrawerPath;
+  const shownMemberIndex = shownInSet ? shownSequence.findIndex(item => item.path === reviewPath) : -1;
+  const shownOpenId = shownDrawerSet || shownDrawerPath;
+  const shownCurrent = rows.findIndex(row => row.id === shownOpenId);
+  const shownPosition = shownCurrent < 0 ? null : pageStart + shownCurrent + 1;
+  const shownPrevious = shownCurrent > 0 || page > 0;
+  const shownNext = shownCurrent < 0 ? rows.length > 0 : shownCurrent + 1 < rows.length || page < last;
+  const reviewInbox: ReviewQueue = {
+    ...inbox,
+    kind: queue === 'review' ? 'review' : shownDrawerSet ? 'set' : 'suggestion',
+    position: activeRound ? activeRound.entries.findIndex(item => item.id === shownOpenId) + 1 : shownPosition,
+    previous: activeRound ? !!pendingRoundEntry(activeRound, shownOpenId, -1) : shownPrevious,
+    next: activeRound ? !!pendingRoundEntry(activeRound, shownOpenId, 1) : shownNext,
+  };
   const waitingNotice = usePresenceMotion<HTMLDivElement>();
   const detailScope = `${scope}|${activeRound?.kind ?? ''}`;
   const detailKind = queue === 'docs' ? null : drawerError ? 'error' : shownDrawerPath ? 'file' : shownDrawerSet ? 'set' : null;
   const detailSet = detailKind === 'set' ? shownDrawerSet : '';
-  const detailOrder = inbox.position || null;
+  const detailOrder = reviewInbox.position || null;
   const shownDetail = useRef<{ kind: NonNullable<typeof detailKind>; set: string; scope: string; order: number | null }>(null);
   useLayoutEffect(() => {
     if (!detailKind) {
@@ -453,21 +473,21 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
       ? Math.sign(detailOrder - previous.order) : 0;
     switchIn(detailContent.current.querySelector<HTMLElement>(':scope > .panel:not(.is-covered) > .panel-content') ?? detailContent.current, direction);
   }, [detailKind, detailSet, detailOrder, detailScope, shownExpanded]);
-  const adjacentFiles = rows.slice(Math.max(0, current - 2), Math.max(0, current + 3))
+  const adjacentFiles = rows.slice(Math.max(0, shownCurrent - 2), Math.max(0, shownCurrent + 3))
     .flatMap(row => row.kind !== 'set' && row.media && (!activeRound ||
       (!activeRound.completed.has(row.id) && activeRound.entries.some(entry => entry.id === row.id))) ? [row.media] : []);
 
-  const navigation: ReviewNavigation = inSet ? {
-    previous: memberIndex > 0, next: memberIndex >= 0 && memberIndex + 1 < sequence.length, neighbours: [], inSet: true, suggestionQueue: false, inbox,
+  const navigation: ReviewNavigation = shownInSet ? {
+    previous: shownMemberIndex > 0, next: shownMemberIndex >= 0 && shownMemberIndex + 1 < shownSequence.length, neighbours: [], inSet: true, suggestionQueue: false, inbox: reviewInbox,
     find: async direction => {
-      const item = sequence[memberIndex + direction];
-      return item ? () => navigate({ path: item.path }, true) : null;
+      const item = shownSequence[shownMemberIndex + direction];
+      return item ? () => navigate(setPage ? { set: shownDrawerSet, path: null, preview: item.path } : { path: item.path }, true) : null;
     },
-    findNextSet: async () => expanded ? afterDecision() : (await afterDecision()) ?? close,
-    choose: (path, id) => navigate({ path, set: id ?? openSet }, true),
-    retry: members.retry,
+    findNextSet: async () => shownExpanded ? afterDecision() : (await afterDecision()) ?? close,
+    choose: (path, id) => navigate(setPage ? { set: id ?? shownDrawerSet, path: null, preview: path } : { path, set: id ?? shownDrawerSet }, true),
+    retry: shownMembers.retry,
   } : {
-    previous: inbox.previous, next: inbox.next, neighbours: adjacentFiles, inSet: false, suggestionQueue: queue === 'assets', inbox,
+    previous: reviewInbox.previous, next: reviewInbox.next, neighbours: adjacentFiles, inSet: false, suggestionQueue: queue === 'assets', inbox: reviewInbox,
     find: neighbour,
     findNextSet: afterDecision,
     choose: (path, id) => navigate({ path, set: id ?? null, preview: '1' }, true),
@@ -479,24 +499,27 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     onDecide={action => { if (activeRound) void process({ id: openPath, kind: 'suggestion', title: openPath.split('/').at(-1) ?? openPath }, action);
       else { const row = rows[current]; if (row) void process(row, action); } }} onClose={close} receipt={undoBar}
     round={activeRound ? inbox : undefined} onUndo={notice?.undoable ? () => void undo() : undefined} /> : null;
-  const drawer = queue === 'docs' ? activeRound && docPanel ? <Dialog title="文件審閱" open onClose={close}><div className="inbox-doc-round">{docPanel}</div></Dialog> : docPanel
+  const hasDrawer = queue === 'docs' ? !!docPanel : !!(drawerError || shownDrawerPath || shownDrawerSet);
+  const drawer = !hasDrawer ? null : queue === 'docs' ? activeRound && docPanel ? <Dialog title="文件審閱" open onClose={close}><div className="inbox-doc-round">{docPanel}</div></Dialog> : docPanel
     : drawerError ? <Panel label={`無法讀取${drawerLabel(drawerError.target)}`} className="asset-review">
       <PanelHeading kicker={drawerLabel(drawerError.target)} onClose={close}>無法讀取{drawerLabel(drawerError.target)}</PanelHeading>
       <Failure error={drawerError.error} retry={drawerPresentation.retry} />
     </Panel>
-    : shownDrawerPath ? <ReviewDrawer path={shownDrawerPath} writable={writable} expanded={shownExpanded} setPage={false} onClose={close}
-      onExpand={open => {
-        if (!open && activeRound) { close(); return; }
-        if (!open && (count === 0 || (inSet && !sets.has(openSet)))) { close(); return; }
-        navigate({ path: shownDrawerPath, set: shownDrawerSet || null, preview: open ? '1' : null }, true);
-      }} onOpenSet={id => navigate({ set: id, path: null, preview: null })}
-      onSaved={saved} navigation={navigation} moveShortcutBlocked={false} onManageAction={report}
-      notice={notice} undoing={undoing} onUndo={() => void undo()} />
-    : shownDrawerSet && <SetDrawer id={shownDrawerSet} writable={writable} taxonomyEditable={meta.taxonomy_editable}
-      openPreview={path => navigate({ set: shownDrawerSet, path, preview: '1' })} moveShortcutBlocked={false} onManageAction={report}
-      nodes={tree} categories={categories} taxonomyReady={!!snapshot} maxLeaf={snapshot?.max_leaf ?? null} reviewFields={meta.review_fields}
-      onClose={close} memberUrl={path => itemUrl({ set: shownDrawerSet, path, preview: null })} findNext={async () => (await afterDecision()) ?? close}
-      settle={write => { const set = sets.get(shownDrawerSet); settle({ id: shownDrawerSet, kind: 'set', title: set?.title ?? shownDrawerSet }, write); }} />;
+    : <>
+      {shownDrawerSet && !shownDrawerPath && <SetDrawer id={shownDrawerSet} writable={writable} taxonomyEditable={meta.taxonomy_editable}
+        openPreview={path => navigate({ set: shownDrawerSet, path: null, preview: path }, true)} moveShortcutBlocked={shownExpanded} onManageAction={report}
+        nodes={tree} categories={categories} taxonomyReady={!!snapshot} maxLeaf={snapshot?.max_leaf ?? null} reviewFields={meta.review_fields}
+        onClose={close} memberUrl={path => itemUrl({ set: shownDrawerSet, path, preview: null })} findNext={async () => (await afterDecision()) ?? close}
+        settle={write => { const set = sets.get(shownDrawerSet); settle({ id: shownDrawerSet, kind: 'set', title: set?.title ?? shownDrawerSet }, write); }} />}
+      {(shownDrawerPath || setPage) && reviewPath && <ReviewDrawer path={reviewPath} writable={writable} expanded={shownExpanded} setPage={setPage || !!activeRound} onClose={close}
+        onExpand={open => {
+          if (!open && activeRound) { close(); return; }
+          if (!open && (count === 0 || (inSet && !sets.has(openSet)))) { close(); return; }
+          navigate(setPage ? { preview: open ? reviewPath : null } : { path: shownDrawerPath, set: shownDrawerSet || null, preview: open ? '1' : null }, true);
+        }} onOpenSet={id => navigate({ set: id, path: null, preview: null })}
+        onSaved={saved} navigation={navigation} moveShortcutBlocked={false} onManageAction={report}
+        notice={notice} undoing={undoing} onUndo={() => void undo()} />}
+    </>;
   const failed = [taxonomy, review, catalog, ...(queue === 'docs' ? [docs] : queue === 'assets' ? [assets, proposed] : [assets])].find(r => r.resource.state === 'error');
   const scrollList = useRef<HTMLDivElement>(null);
   const listReady = ready && !failed;
@@ -607,7 +630,9 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
                 {disagreement ? <small className="inbox-disagreement">兩個模型意見不同</small> : row.reason && <small title={row.reason}>{row.reason}</small>}</span>
             </a>
             <div className="inbox-actions"><Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
-              {chooseOpinion ? <a className="button" href={itemUrl(opened(row, true))}>比對意見</a>
+              {chooseOpinion ? <a className="button" href={itemUrl(opened(row, true))} onClick={event => {
+                markSharedMediaOrigin(event.currentTarget.closest('li')?.querySelector('[data-shared-media]') ?? null, row.media?.path, 'card');
+              }}>比對意見</a>
                 : <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button>}</div>
           </li>;
         })}</ul></div>

@@ -29,3 +29,9 @@
   block-size: 100%;
   object-fit: cover;
 }
+[data-shared-flight-hidden]:not(.set-mosaic) > *,
+[data-layout='masonry'] .set-mosaic[data-shared-flight-hidden] > *,
+.set-mosaic[data-shared-flight-hidden] > :first-child,
+.plate:has([data-shared-flight-hidden]) > .plate-actions {
+  visibility: hidden !important;
+}

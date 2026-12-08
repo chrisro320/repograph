@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fileUrl, thumbUrl } from '../../api';
 import { useMeta } from '../../api/hooks';
-import { imageState } from '../../shared/imagePreparation';
+import { imageState, prepareImage } from '../../shared/imagePreparation';
 import { modelThumbnailKey, subscribeModelThumbnail } from '../../shared/modelThumbnailCache';
 import type { Snapshot } from './catalog';
 
@@ -26,6 +26,9 @@ export function selectPreviewFrame(previous: PreviewFrame | null, snapshot: Snap
 export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
   const [previous, setPrevious] = useState<PreviewFrame | null>(null);
   const [decoded, setDecoded] = useState<DecodedOriginal | null>(null);
+  const wasExpanded = useRef(expanded);
+  const freshOpen = expanded && !wasExpanded.current;
+  wasExpanded.current = expanded;
   const asset = expanded ? snapshot?.asset : undefined;
   const { meta } = useMeta();
   const modelPath = asset?.kind === 'model' && asset.ext === 'glb' ? asset.path : null;
@@ -44,7 +47,7 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
     const decode = (url: string | null, fullSize = false) => {
       if (!url || !pending) { finish(null); return; }
       image.src = url;
-      void image.decode().then(() => finish(image, fullSize), () => {
+      void image.decode().then(() => { if (fullSize && !modelPath) void prepareImage(url); finish(image, fullSize); }, () => {
         if (fullSize && thumbnail && thumbnail !== url) decode(thumbnail);
         else finish(null);
       });
@@ -65,7 +68,8 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
     image.src = source;
     setDecoded({ src: source, image, fullSize: true });
   }
-  const frame = expanded ? selectPreviewFrame(previous, snapshot, source, decoded) : null;
+  const base = freshOpen ? null : previous;
+  const frame = expanded ? selectPreviewFrame(base, snapshot, source, decoded) : null;
   if (frame !== previous) setPrevious(frame);
   return frame;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from '../src/shared/sharedMediaGeometry.ts';
+import { coverFlightKeyframes, flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from '../src/shared/sharedMediaGeometry.ts';
 
 test('renderedImageRect computes exact painted bounds for contain, cover, fill and scale-down', () => {
   const box = { left: 100, top: 50, width: 300, height: 200 };
@@ -58,4 +58,17 @@ test('flightCanvasSize bounds bitmap buffer by larger flight rect and caps dpr a
   assert.deepEqual(flightCanvasSize(4000, 2000, stage, card, 1), { width: 1000, height: 500 });
   assert.deepEqual(flightCanvasSize(4000, 2000, card, stage, 3), { width: 2000, height: 1000 });
   assert.deepEqual(flightCanvasSize(320, 240, card, stage, 2), { width: 320, height: 240 });
+});
+
+test('coverFlightKeyframes preserves uniform scale and clip-path crop in both open and close directions', () => {
+  const thumb = { left: 1000, top: 100, width: 100, height: 100 };
+  const stage = { left: 200, top: 100, width: 800, height: 400 };
+  const [openStart, openEnd] = coverFlightKeyframes(thumb, stage, '8px', '0px', 'open');
+  assert.equal(openStart.transform, 'translate(450px, -150px) scale(0.25, 0.25)');
+  assert.equal(openStart.clipPath, 'inset(0px 200px round 32px)');
+  assert.equal(openEnd.transform, 'translate(0px, 0px) scale(1, 1)');
+  assert.equal(openEnd.clipPath, 'inset(0px 0px round 0px)');
+  const [closeStart, closeEnd] = coverFlightKeyframes(thumb, stage, '8px', '0px', 'close');
+  assert.deepEqual(closeStart, openEnd);
+  assert.deepEqual(closeEnd, openStart);
 });

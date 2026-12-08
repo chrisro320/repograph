@@ -1,13 +1,31 @@
 @import '../../shared/imageComparison.css';
 @import '../../shared/sharedMediaTransition.css';
 
-.dialog:has(.review-workbench) { inline-size: min(1512px, 94vw); block-size: min(940px, 90dvh); max-block-size: none; border-radius: var(--card-radius); overflow: hidden; translate: 0 0; scale: 1; transition: opacity var(--motion-smooth), display var(--motion-smooth) allow-discrete, overlay var(--motion-smooth) allow-discrete; }
-.dialog:has(.review-workbench)[data-leaving] { animation: workbench-exit var(--motion-snappy) forwards; }
-@starting-style { .dialog:has(.review-workbench)[open] { opacity: 0; translate: 0 0; scale: 1; } }
-@keyframes workbench-exit { from { opacity: 1; } to { opacity: 0; } }
-.dialog:has(.review-workbench)::backdrop { background: rgb(10 11 14 / 88%); backdrop-filter: blur(7px); }
-:root:not([data-theme='stone']) .dialog:has(.review-workbench) { --bench-trim: var(--side); --bench-film: #ded5c5; }
-.dialog:has(.review-workbench) > .dialog-inner { position: relative; display: block; height: 100%; padding: 0; }
+.dialog:has(.review-workbench) { --bench-backdrop-veil: rgb(10 11 14 / 94%); --bench-backdrop-clear: rgb(10 11 14 / 0%); inline-size: min(1512px, 94vw); block-size: min(940px, 90dvh); max-block-size: none; border: 0; border-radius: var(--card-radius); background: transparent; box-shadow: none; overflow: visible; opacity: 1; translate: 0 0; scale: 1; transition: none; }
+.dialog:has(.review-workbench)::backdrop { opacity: 1; transition: none; background: var(--bench-backdrop-veil); backdrop-filter: blur(12px); }
+.dialog:has(.review-workbench)[open]:not([data-leaving])::backdrop { animation: workbench-backdrop-enter var(--motion-smooth) both; }
+.dialog:has(.review-workbench)[open]:not([data-leaving]) > .dialog-inner { animation: workbench-shell-enter var(--motion-smooth) both; }
+.dialog:has(.review-workbench)[data-leaving] { animation: none; opacity: 1; }
+.dialog:has(.review-workbench)[data-leaving]::backdrop { animation: workbench-backdrop-exit var(--motion-snappy) forwards; }
+.dialog:has(.review-workbench)[data-leaving] > .dialog-inner { animation: workbench-shell-exit var(--motion-snappy) forwards; }
+@keyframes workbench-backdrop-enter {
+  0% { background: var(--bench-backdrop-clear); backdrop-filter: blur(0px); }
+  36%, 100% { background: var(--bench-backdrop-veil); backdrop-filter: blur(12px); }
+}
+@keyframes workbench-shell-enter {
+  0%, 40% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes workbench-shell-exit {
+  0% { opacity: 1; }
+  34%, 100% { opacity: 0; }
+}
+@keyframes workbench-backdrop-exit {
+  0%, 38% { background: var(--bench-backdrop-veil); backdrop-filter: blur(12px); }
+  100% { background: var(--bench-backdrop-clear); backdrop-filter: blur(0px); }
+}
+:root:not([data-theme='stone']) .dialog:has(.review-workbench) { --bench-trim: var(--side); --bench-film: #ded5c5; --bench-backdrop-veil: rgb(232 224 210 / 95%); --bench-backdrop-clear: rgb(232 224 210 / 0%); }
+.dialog:has(.review-workbench) > .dialog-inner { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--float-shadow); overflow: hidden; }
 .dialog:has(.review-workbench) > .dialog-inner > .dialog-title { position: absolute; z-index: var(--z-sticky); inset: 14px 14px auto auto; }
 .dialog:has(.review-workbench) > .dialog-inner > .dialog-title h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .review-workbench { display: grid; grid-template-columns: minmax(0, 1fr) min(var(--bench-rail, clamp(350px, 27vw, 430px)), 44%); height: 100%; min-block-size: 0; color: var(--ink); background: var(--surface); }

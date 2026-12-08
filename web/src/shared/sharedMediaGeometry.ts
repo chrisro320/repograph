@@ -70,6 +70,35 @@ export function flightKeyframes(from: Rect, to: Rect, fromRadius: string, toRadi
   ];
 }
 
+function scaledRadius(radius: string, scale: number) {
+  const match = /^(\d+(?:\.\d+)?)px$/.exec(radius.trim());
+  if (!match || scale <= 0.01) return radius;
+  return `${Number(match[1]) / scale}px`;
+}
+
+export function coverFlightKeyframes(
+  thumb: Rect,
+  stage: Rect,
+  thumbRadius: string,
+  stageRadius: string,
+  direction: 'open' | 'close',
+) {
+  const s = Math.max(thumb.width / Math.max(stage.width, 1), thumb.height / Math.max(stage.height, 1));
+  const dx = thumb.left + thumb.width / 2 - (stage.left + stage.width / 2);
+  const dy = thumb.top + thumb.height / 2 - (stage.top + stage.height / 2);
+  const cropX = Math.max(0, (stage.width - thumb.width / Math.max(s, 0.001)) / 2);
+  const cropY = Math.max(0, (stage.height - thumb.height / Math.max(s, 0.001)) / 2);
+  const atThumb = {
+    transform: `translate(${dx}px, ${dy}px) scale(${s}, ${s})`,
+    clipPath: `inset(${cropY}px ${cropX}px round ${scaledRadius(thumbRadius, s)})`,
+  };
+  const atStage = {
+    transform: 'translate(0px, 0px) scale(1, 1)',
+    clipPath: `inset(0px 0px round ${stageRadius})`,
+  };
+  return direction === 'open' ? [atThumb, atStage] : [atStage, atThumb];
+}
+
 export function flightCanvasSize(
   naturalWidth: number,
   naturalHeight: number,

@@ -38,7 +38,8 @@ export function inboxListQuery(params: URLSearchParams, queue: Queue) {
 export function inboxItemAddress(params: URLSearchParams) {
   const set = params.get('set') ?? '';
   const path = params.get('path') ?? '';
-  return { set, path, expanded: !!path && params.get('preview') === '1', inSet: !!set && !!path };
+  const preview = params.get('preview') || null;
+  return { set, path, preview, expanded: !!preview && (!!path || !!set), inSet: !!set && (!!path || !!preview) };
 }
 
 export const decisions = { set: ['整套核准', '解散提案'], suggestion: ['接受建議', '忽略'], review: ['通過', '退修'] };

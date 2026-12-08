@@ -7,6 +7,7 @@ import { changedContentLabel } from '../../shared/format';
 import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
+import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { kindOptions, statusOptions } from './galleryQuery';
 import { StackPlate } from './StackDrag';
 
@@ -54,8 +55,10 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
       }}>{body}</button> : <a className="plate-link" tabIndex={tab} data-plate-path={asset.path} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}
         data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
         aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
-    {!choice && <div className="plate-actions"><a href={previewHref} onClick={navigation.rememberOrigin} tabIndex={tab}
-      title="快看" aria-label={`快看 ${asset.name}`}><Eye size={16} /></a>
+    {!choice && <div className="plate-actions"><a href={previewHref} onClick={event => {
+      markSharedMediaOrigin(event.currentTarget.closest('.plate')?.querySelector('[data-shared-media]') ?? null, asset.path, 'card');
+      navigation.rememberOrigin(event);
+    }} tabIndex={tab} title="快看" aria-label={`快看 ${asset.name}`}><Eye size={16} /></a>
       <PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
   </StackPlate>;
 }

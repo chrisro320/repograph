@@ -12,6 +12,7 @@ import { number } from '../../shared/format';
 import { useReflow } from '../../shared/listMotion';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
+import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { basketCount } from '../../shared/objectBasket';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { CategoryIndex } from '../../shared/taxonomy';
@@ -165,7 +166,9 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
     if (event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest('dialog')) return;
     if (event.key === ' ' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && cover && !working &&
         !(event.target as HTMLElement).closest('button, a, input, textarea, select, summary, [contenteditable]')) {
-      event.preventDefault(); openPreview(cover.path);
+      event.preventDefault();
+      markSharedMediaOrigin(event.currentTarget.querySelector('.set-cover'), cover.path, 'drawer');
+      openPreview(cover.path);
     }
     if (event.key === 'Escape' && !working) {
       event.preventDefault();
@@ -180,7 +183,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
         <div className="set-drawer-overview">
           {cover && <button className="set-cover" type="button" data-shared-media={cover.path} data-shared-role="drawer" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space"
             onPointerDown={event => { if (event.button === 0 && meta) void prepareFileDetail(cover.path, meta.repo_root, undefined, true, cover); }}
-            onClick={() => openPreview(cover.path)}>
+            onClick={event => { markSharedMediaOrigin(event.currentTarget, cover.path, 'drawer'); openPreview(cover.path); }}>
             <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />放大</span></button>}
           <div>
             <p className="set-drawer-meta"><Layers3 size={16} aria-hidden="true" />{set.missing.length

@@ -20,7 +20,7 @@ import { isTypingTarget } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { useVisit } from '../../shared/recentVisits';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
-import type { SharedMediaRole } from '../../shared/sharedMediaTransition';
+import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { Failure } from '../../shared/ui';
 import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -78,13 +78,10 @@ export function ReviewDrawer(props: FileReviewProps) {
   const motionStep = useRef<ReviewStep | null>(null);
   const previousAsset = useRef<{ path: string; position: number | null } | null>(null);
   const lastNavigation = useRef(props.navigation);
-  const openOrigin = useRef<SharedMediaRole>(expanded ? 'card' : 'drawer');
-  const previousExpanded = useRef(expanded);
-  if (expanded && !previousExpanded.current) openOrigin.current = 'drawer';
-  useLayoutEffect(() => {
-    previousExpanded.current = expanded;
-    if (!expanded) openOrigin.current = 'drawer';
-  }, [expanded]);
+  const openWithOrigin = (open: boolean) => {
+    if (open) markSharedMediaOrigin(body.current?.querySelector('[data-shared-media]') ?? null, shownPath, 'drawer');
+    props.onExpand(open);
+  };
   useLayoutEffect(() => { if (shownPath === path) lastNavigation.current = props.navigation; }, [props.navigation, shownPath, path]);
   const navigation = shownPath === path ? props.navigation : lastNavigation.current;
   const position = navigation.inbox?.position ?? null;
@@ -107,16 +104,16 @@ export function ReviewDrawer(props: FileReviewProps) {
     if (body.current) switchIn(body.current, direction);
   }, [displayedPath, position]);
   const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
-  const content = <ReviewDrawerContent key={shownPath} {...props} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
+  const content = <ReviewDrawerContent key={shownPath} {...props} onExpand={openWithOrigin} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
     rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning} motionStep={motionStep}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
-  return <>{props.setPage ? content : <Panel className="asset-review" label="素材審閱"><div ref={body}>{content}</div></Panel>}
-    {expanded && <ReviewWorkbench path={shownPath} asset={observed?.asset} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
-      fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} openOrigin={openOrigin.current} onClose={() => props.onExpand(false)}
+  return <>{expanded && <ReviewWorkbench path={shownPath} asset={observed?.asset} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
+      fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
       step={(direction, queue) => keys.current?.step(direction, queue)} accept={() => keys.current?.accept()} inspector={setRail}
       dismiss={() => keys.current?.dismiss()} actionRail={setActionRail} opinionRail={setOpinionRail} onOpenSet={props.onOpenSet} onDetach={props.onDetach}
       navigation={navigation} onManageAction={props.onManageAction} writable={props.writable}
-      notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}</>;
+      notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}
+    {props.setPage ? content : <Panel className="asset-review" label="素材審閱"><div ref={body}>{content}</div></Panel>}</>;
 }
 
 function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navigation, onClose, onOpenSet, onDetach, onSaved, moveShortcutBlocked, onManageAction, undoing,
@@ -319,7 +316,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     openSet={id => requestLeave(() => onOpenSet(id))}
     nodes={categories} disagreement={disagreement} maxLeaf={maxLeaf}
     compact={docked} acceptKey={!setQueue && !reviewQueue && (expanded || navigation.suggestionQueue)}
-    actionRail={expanded && !setQueue && !reviewQueue ? actionRail : null}
+    actionRail={!setQueue && !reviewQueue ? actionRail : null}
     disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
     accept={() => decideSuggestion('accept')} dismiss={() => decideSuggestion('dismiss')} choose={category => decideSuggestion({ category })}
     createCategory={canOrganize(meta) ? async (label, parent) => {
@@ -354,9 +351,9 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     </div>
   </ReviewMore>;
   const showClassification = !inbox?.round || !reviewQueue;
-  const compareAtTop = expanded && opinionRail && disagreement && !setQueue && showClassification;
+  const compareAtTop = !!opinionRail && !!disagreement && !setQueue && showClassification;
   const comparison = compareAtTop && createPortal(classification, opinionRail);
-  const inspector = expanded && rail && createPortal(<>
+  const inspector = rail && createPortal(<>
     {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={16} /></summary>{!inbox.round && classification}{asset && <AssetTags item={asset} />}
         {inbox.round && asset && <p>{categoryPath(indexCategories(categories), asset.category)}</p>}</details>
       : <>{!compareAtTop && showClassification && classification}{asset && <AssetTags item={asset} />}</>}

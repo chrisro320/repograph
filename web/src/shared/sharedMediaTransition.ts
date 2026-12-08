@@ -1,6 +1,6 @@
 import { spring } from '../design/motion';
 import type { SpringName } from '../design/motion';
-import { flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from './sharedMediaGeometry';
+import { coverFlightKeyframes, flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from './sharedMediaGeometry';
 import type { MediaDimensions, Rect } from './sharedMediaGeometry';
 
 export type SharedMediaRole = 'drawer' | 'card';
@@ -10,8 +10,16 @@ export interface SharedMediaMatch {
   image: HTMLImageElement;
   rect: Rect;
   radius: string;
+  cover: boolean;
 }
 
+export interface SharedMediaOrigin {
+  path: string;
+  role: SharedMediaRole;
+  host: HTMLElement;
+  snapshot: SharedMediaMatch | null;
+  at: number;
+}
 export interface SharedMediaSnapshot {
   path: string;
   src: string;
@@ -23,15 +31,21 @@ export interface SharedMediaSnapshot {
 interface ActiveFlight {
   cancel: () => void;
   finish: () => void;
+  promote: () => void;
   to: Rect;
   progress: () => number | null;
 }
 
 let activeFlight: ActiveFlight | null = null;
-
+let pendingOrigin: SharedMediaOrigin | null = null;
+const originTtlMs = 2500;
 export function cancelSharedMediaFlight() {
   activeFlight?.cancel();
   activeFlight = null;
+}
+
+export function promoteSharedMediaFlight() {
+  activeFlight?.promote();
 }
 
 export function sharedMediaInFlight() {
@@ -86,10 +100,17 @@ function visibleClip(element: HTMLElement): Rect | null {
   return bounds;
 }
 
-function occluded(rect: Rect) {
+function occluded(rect: Rect, host?: HTMLElement) {
   for (const overlay of document.querySelectorAll<HTMLElement>('[data-overlay]')) {
     const box = overlayRect(overlay);
     if (box && intersectRect(rect, box)) return true;
+  }
+  if (!host?.closest('.asset-aside')) {
+    for (const aside of document.querySelectorAll<HTMLElement>('.asset-aside:not([data-leaving]):not([data-entering])')) {
+      if (getComputedStyle(aside).position !== 'fixed') continue;
+      const box = overlayRect(aside);
+      if (box && intersectRect(rect, box)) return true;
+    }
   }
   return false;
 }
@@ -101,25 +122,73 @@ function imageRadius(host: HTMLElement, image: HTMLImageElement): string {
 }
 
 function loadedImage(host: HTMLElement): HTMLImageElement | null {
-  const images = host.matches('img') ? [host as HTMLImageElement] : Array.from(host.querySelectorAll<HTMLImageElement>('img'));
+  const images = host.matches('img')
+    ? [host as HTMLImageElement]
+    : host.classList.contains('set-mosaic')
+      ? Array.from(host.querySelectorAll<HTMLImageElement>(':scope > :first-child img'))
+      : Array.from(host.querySelectorAll<HTMLImageElement>('img'));
   return images.find(img => !img.hidden && img.complete && img.naturalWidth > 0 && (img.currentSrc || img.src)) ?? null;
+}
+
+function measureHost(host: HTMLElement): SharedMediaMatch | null {
+  const image = loadedImage(host);
+  if (!image) return null;
+  const rect = imageRect(image);
+  if (!rect) return null;
+  const cover = getComputedStyle(image).objectFit === 'cover';
+  return { host, image, rect, radius: imageRadius(host, image), cover };
+}
+
+function measureVisibleHost(host: HTMLElement): SharedMediaMatch | null {
+  if (host.closest('dialog, .is-covered, [inert], [aria-hidden="true"], [data-leaving], [hidden], .asset-aside[data-entering]')) return null;
+  if (typeof host.checkVisibility === 'function' && !host.checkVisibility()) return null;
+  const measured = measureHost(host);
+  if (!measured) return null;
+  const clip = visibleClip(measured.image);
+  if (!clip || visibleCoverage(measured.rect, clip) < 0.35 || occluded(measured.rect, host)) return null;
+  return measured;
+}
+
+export function markSharedMediaOrigin(source: Element | null, path?: string, role?: SharedMediaRole) {
+  const host = source instanceof HTMLElement && source.matches('[data-shared-media]')
+    ? source
+    : source?.closest<HTMLElement>('[data-shared-media]') ?? source?.querySelector<HTMLElement>('[data-shared-media]') ?? null;
+  if (!host) {
+    pendingOrigin = null;
+    return;
+  }
+  const resolvedPath = path || host.dataset.sharedMedia || '';
+  if (!resolvedPath) {
+    pendingOrigin = null;
+    return;
+  }
+  const resolvedRole = role ?? (host.dataset.sharedRole === 'drawer' ? 'drawer' : 'card');
+  pendingOrigin = {
+    path: resolvedPath,
+    role: resolvedRole,
+    host,
+    snapshot: measureHost(host),
+    at: performance.now(),
+  };
+}
+
+export function takeSharedMediaOrigin(path: string): SharedMediaOrigin | null {
+  if (!pendingOrigin) return null;
+  const current = pendingOrigin;
+  pendingOrigin = null;
+  if (current.path !== path || performance.now() - current.at > originTtlMs) return null;
+  return current;
 }
 
 export function findSharedMedia(path: string, preferRole: SharedMediaRole): SharedMediaMatch | null {
   const selector = `[data-shared-media="${CSS.escape(path)}"]`;
   const candidates: (SharedMediaMatch & { rank: number })[] = [];
   for (const host of document.querySelectorAll<HTMLElement>(selector)) {
-    if (host.closest('dialog, .is-covered, [inert], [aria-hidden="true"], [data-leaving], [hidden], .asset-aside[data-entering]')) continue;
-    if (typeof host.checkVisibility === 'function' && !host.checkVisibility()) continue;
-    const image = loadedImage(host);
-    if (!image) continue;
-    const rect = imageRect(image);
-    if (!rect) continue;
-    const clip = visibleClip(image);
-    if (!clip || visibleCoverage(rect, clip) < 0.35 || occluded(rect)) continue;
+    const measured = measureVisibleHost(host);
+    if (!measured) continue;
     const role = host.dataset.sharedRole;
     const rank = role === preferRole ? 0 : 1;
-    candidates.push({ host, image, rect, radius: imageRadius(host, image), rank });
+    candidates.push({ ...measured, rank });
   }
   candidates.sort((a, b) => a.rank - b.rank);
   return candidates[0] ?? null;
@@ -172,23 +241,31 @@ function mountFlightLayer(media: HTMLElement, to: Rect): HTMLDivElement {
   return layer;
 }
 
-function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideDuring, motion, deferLayer = false }: {
+function aspectsDiffer(a: Rect, b: Rect) {
+  const ra = a.width / Math.max(a.height, 1);
+  const rb = b.width / Math.max(b.height, 1);
+  return Math.abs(ra - rb) / Math.max(ra, rb) > 0.02;
+}
+
+function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideHost, hideElements, motion, coverDirection }: {
   bitmap?: HTMLImageElement;
   src: string;
   from: Rect;
   to: Rect;
   fromRadius: string;
   toRadius: string;
-  hideDuring: HTMLElement[];
+  hideHost?: HTMLElement | null;
+  hideElements: HTMLElement[];
   motion: SpringName;
-  deferLayer?: boolean;
+  coverDirection?: 'open' | 'close';
 }) {
   cancelSharedMediaFlight();
   const distance = Math.hypot(from.left - to.left, from.top - to.top) + Math.abs(from.width - to.width) + Math.abs(from.height - to.height);
   if (distance < 4) return false;
   const media = createFlightMedia(bitmap, src, from, to);
-  const saved = hideDuring.map(el => [el, el.style.opacity] as const);
-  for (const el of hideDuring) el.style.opacity = '0';
+  const saved = hideElements.map(el => [el, el.style.opacity] as const);
+  for (const el of hideElements) el.style.opacity = '0';
+  if (hideHost) hideHost.setAttribute('data-shared-flight-hidden', '');
   let finished = false;
   let layer: HTMLDivElement | null = null;
   let animation: Animation | null = null;
@@ -196,6 +273,7 @@ function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideDuring, mo
     if (finished) return;
     finished = true;
     for (const [el, opacity] of saved) el.style.opacity = opacity;
+    if (hideHost) hideHost.removeAttribute('data-shared-flight-hidden');
     if (layer) {
       if (layer.matches(':popover-open')) {
         try { layer.hidePopover(); } catch {}
@@ -206,11 +284,15 @@ function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideDuring, mo
     if (activeFlight?.cancel === cancel) activeFlight = null;
   };
   const cancel = () => {
-    animation?.cancel();
+    const current = animation;
+    animation = null;
+    current?.cancel();
     cleanup();
   };
   const finish = () => {
-    animation?.finish();
+    const current = animation;
+    animation = null;
+    current?.finish();
     cleanup();
   };
   const progress = () => {
@@ -219,26 +301,59 @@ function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideDuring, mo
     if (animation.playState !== 'running') return 1;
     return animation.effect?.getComputedTiming().progress ?? 0;
   };
-  const start = () => {
-    if (finished) return;
-    layer = mountFlightLayer(media, to);
-    animation = layer.animate(flightKeyframes(from, to, fromRadius, toRadius), spring(motion));
-    void animation.finished.then(cleanup, cleanup);
+  const useCover = !!coverDirection && aspectsDiffer(from, to);
+  const layerBox = useCover && coverDirection === 'close' ? from : to;
+  const keyframes = useCover
+    ? coverDirection === 'open'
+      ? coverFlightKeyframes(from, to, fromRadius, toRadius, 'open')
+      : coverFlightKeyframes(to, from, toRadius, fromRadius, 'close')
+    : flightKeyframes(from, to, fromRadius, toRadius);
+  const bindAnimation = (atTime?: CSSNumberish | null) => {
+    if (finished || !layer) return;
+    const next = layer.animate(keyframes, spring(motion));
+    if (atTime != null) next.currentTime = atTime;
+    animation = next;
+    void next.finished.then(() => {
+      if (animation === next) cleanup();
+    }, () => {
+      if (animation === next) cleanup();
+    });
   };
-  activeFlight = { cancel, finish, to, progress };
-  if (deferLayer) queueMicrotask(start);
-  else start();
+  const promote = () => {
+    if (finished || !layer) return;
+    const current = animation;
+    const atTime = current?.currentTime ?? null;
+    animation = null;
+    if (layer.matches(':popover-open')) {
+      try { layer.hidePopover(); } catch {}
+    }
+    if (typeof layer.showPopover === 'function') {
+      try { layer.showPopover(); } catch {}
+    }
+    if (current && current.playState === 'running') {
+      animation = current;
+    } else {
+      current?.cancel();
+      bindAnimation(atTime);
+    }
+  };
+  activeFlight = { cancel, finish, promote, to, progress };
+  layer = mountFlightLayer(media, layerBox);
+  bindAnimation();
   return true;
 }
 
 export function launchSharedOpen(
   path: string,
   stageContainer: HTMLElement | null,
-  preferRole: SharedMediaRole,
+  origin: SharedMediaOrigin | null,
   intrinsic?: MediaDimensions,
 ): boolean {
   if (!stageContainer) return false;
-  const source = findSharedMedia(path, preferRole);
+  const liveOrigin = origin && origin.path === path && origin.host.isConnected && origin.host.dataset.sharedMedia === path
+    ? measureHost(origin.host)
+    : null;
+  const source = liveOrigin ?? (origin && origin.path === path ? origin.snapshot : null) ?? findSharedMedia(path, 'drawer');
   if (!source) return false;
   const target = loadedImage(stageContainer);
   const to = intrinsic !== undefined
@@ -252,6 +367,7 @@ export function launchSharedOpen(
   if (!to) return false;
   const bitmap = target && target.naturalWidth > source.image.naturalWidth ? target : source.image;
   const src = bitmap.currentSrc || bitmap.src;
+  const hideHost = source.host.isConnected && source.host.dataset.sharedMedia === path ? source.host : null;
   return runFlight({
     bitmap,
     src,
@@ -259,14 +375,18 @@ export function launchSharedOpen(
     to,
     fromRadius: source.radius,
     toRadius: '0px',
-    hideDuring: [source.image, stageContainer],
+    hideHost,
+    hideElements: [stageContainer],
     motion: 'smooth',
-    deferLayer: true,
+    coverDirection: source.cover ? 'open' : undefined,
   });
 }
 
-export function launchSharedClose(snapshot: SharedMediaSnapshot, preferRole: SharedMediaRole = 'drawer'): boolean {
-  const destination = findSharedMedia(snapshot.path, preferRole);
+export function launchSharedClose(snapshot: SharedMediaSnapshot, origin: SharedMediaOrigin | null = null): boolean {
+  const sameOrigin = origin && origin.path === snapshot.path && origin.host.isConnected && origin.host.dataset.sharedMedia === snapshot.path
+    ? measureVisibleHost(origin.host)
+    : null;
+  const destination = sameOrigin ?? findSharedMedia(snapshot.path, origin?.role ?? 'drawer');
   if (!destination) return false;
   return runFlight({
     bitmap: snapshot.image,
@@ -275,7 +395,9 @@ export function launchSharedClose(snapshot: SharedMediaSnapshot, preferRole: Sha
     to: destination.rect,
     fromRadius: snapshot.radius,
     toRadius: destination.radius,
-    hideDuring: [destination.image],
+    hideHost: destination.host,
+    hideElements: [],
     motion: 'snappy',
+    coverDirection: destination.cover ? 'close' : undefined,
   });
 }
