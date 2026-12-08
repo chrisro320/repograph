@@ -34,11 +34,15 @@ function clicked(event: MouseEvent) {
   const target = event.target;
   if (!(target instanceof Element) || !target.isConnected || target.closest(interactive) || target.closest(overlay)) return;
   if (!document.getSelection()?.isCollapsed) return;
-  let top: Entry | null = null;
-  for (const entry of entries) if (!top || entry.order > top.order) top = entry;
-  const region = top?.region();
-  if (!top || !region || region.contains(target)) return;
-  top.dismiss();
+  let top: { entry: Entry; region: Element; layer: number } | null = null;
+  for (const entry of entries) {
+    const region = entry.region();
+    if (!region) continue;
+    const layer = region.matches('[data-overlay]') ? 1 : 0;
+    if (!top || layer > top.layer || layer === top.layer && entry.order > top.entry.order) top = { entry, region, layer };
+  }
+  if (!top || top.region.contains(target)) return;
+  top.entry.dismiss();
 }
 
 export function focusInOverlay() {
@@ -54,7 +58,7 @@ export function useOutsideDismiss(ref: RefObject<HTMLElement | null>, dismiss: (
     if (!enabled) return;
     const entry: Entry = {
       order,
-      region: () => ref.current?.closest('.panel') ?? ref.current?.parentElement ?? null,
+      region: () => ref.current?.closest('.panel, [data-overlay]') ?? ref.current?.parentElement ?? null,
       dismiss: () => latest.current?.(),
     };
     if (!entries.size) {

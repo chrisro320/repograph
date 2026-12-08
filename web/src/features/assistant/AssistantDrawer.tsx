@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncEx
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent } from 'react';
 import { Check, ChevronDown, FileText, ImagePlus, LoaderCircle, MessageSquarePlus, Paperclip, Pencil, Send, Sparkles, Square, Trash2, X } from 'lucide-react';
 import type { AssistantLink, AssistantTopic, Meta } from '@contract';
-import { Button } from '../../design/ui';
+import { useOutsideDismiss } from '../../design/outsideDismiss';
+import { Button, ResizeHandle } from '../../design/ui';
 import { href, parseHash } from '../../routes';
 import { fullDate } from '../../shared/format';
 import { routeVisit } from '../../shared/recentVisits';
@@ -185,6 +186,7 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
     if (!assistant.open) { setShown(false); return; }
     return afterModals(drawer.current, revealOpacity, () => setShown(true));
   }, [assistant.open]);
+  useOutsideDismiss(drawer, shown ? closeAssistant : undefined);
   useLayoutEffect(() => {
     const element = drawer.current;
     if (!shown) {
@@ -259,6 +261,8 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
   }
   return <aside id="assistant-drawer" className="assistant-drawer" ref={drawer} data-open={shown || undefined} data-opening={assistant.open && !shown ? '' : undefined} data-overlay inert={!shown}
     aria-label={current.label} onKeyDown={keys}>
+    <ResizeHandle edge="start" scope="root" property="--assistant-width" storageKey="repograph.assistant-width"
+      min={320} max={720} reserve={320} label="調整助理面板寬度" />
     <header className="assistant-head">
       <Sparkles size={20} aria-hidden="true" />
       <button type="button" className="assistant-topic" ref={topicButton} aria-expanded={topicsOpen} aria-controls="assistant-topics" title="切換主題"
