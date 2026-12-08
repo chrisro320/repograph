@@ -70,6 +70,31 @@ pub struct DirInfo {
     pub(crate) tracked: bool,
     pub(crate) included: bool,
 }
+#[derive(Clone, Copy, Default, serde::Serialize)]
+pub struct FileComposition {
+    pub files: usize,
+    pub media: usize,
+    pub docs: usize,
+    pub code: usize,
+}
+impl FileComposition {
+    fn add_file(&mut self, file: &FileEntry) {
+        if !file.noise {
+            self.files += 1;
+            self.media += usize::from(file.kind.media());
+            self.docs += usize::from(file.kind == FileKind::Doc);
+            self.code += usize::from(file.kind == FileKind::Code);
+        }
+    }
+    fn merge(self, other: Self) -> Self {
+        Self {
+            files: self.files + other.files,
+            media: self.media + other.media,
+            docs: self.docs + other.docs,
+            code: self.code + other.code,
+        }
+    }
+}
 pub struct Repo {
     pub root: PathBuf,
     pub settings: Settings,
@@ -78,6 +103,7 @@ pub struct Repo {
     pub ignores: Arc<IgnoreRules>,
     pub(crate) configured_zones: usize,
     pub git_available: bool,
+    pub composition: FileComposition,
 }
 impl std::ops::Deref for Repo {
     type Target = Inventory;
@@ -102,6 +128,7 @@ impl Repo {
             ignores: self.ignores.clone(),
             configured_zones: self.configured_zones,
             git_available: self.git_available,
+            composition: self.composition,
         }
     }
     pub fn scan(root: PathBuf, mut settings: Settings) -> Result<Self> {
@@ -141,7 +168,7 @@ impl Repo {
             dirs.iter().map(|(p, d)| (p.as_ref(), d)),
             |p| files.binary_search_by(|f| f.path.as_ref().cmp(p)).is_ok(),
         );
-        files.par_iter_mut().enumerate().for_each(|(ordinal, f)| {
+        let composition = files.par_iter_mut().enumerate().fold(FileComposition::default, |mut counts, (ordinal, f)| {
             f.zone = settings.config.owner(&f.path).map(|(i, _)| i);
             f.ordinal = ordinal;
             f.noise |= settings.noise(&f.path, false, f.zone);
@@ -162,7 +189,9 @@ impl Repo {
                 f.width = Some(width);
                 f.height = Some(height);
             }
-        });
+            counts.add_file(f);
+            counts
+        }).reduce(FileComposition::default, FileComposition::merge);
         Ok(Self {
             root,
             settings,
@@ -171,6 +200,7 @@ impl Repo {
             ignores,
             configured_zones,
             git_available: git.is_some(),
+            composition,
         })
     }
 

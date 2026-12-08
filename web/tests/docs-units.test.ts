@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { DocShelves, DocSummary, UnitSummary, UnitType } from '@contract';
 import { navigation } from '../src/app/registry';
+import { readNavPreferences, saveNavPreferences } from '../src/app/navPreferences';
 import { directorySections, readDocLocation, shelfCount, shelfKey, shelfSection } from '../src/features/docs/groups';
 import { href, parseHash } from '../src/routes';
 import { DocShelf } from '../src/features/docs/DocShelf';
@@ -103,20 +104,28 @@ test('reading links from page two retain the result scope, and a default route d
   assert.equal(readDocLocation(new URLSearchParams('page=-2')).page, undefined);
 });
 
-test('primary navigation stays focused; maintenance includes all tools and the configured unit types', () => {
-  const all = { git: true, assets: true, docs: true };
-  const { primary, maintenance } = navigation([], all);
-  assert.deepEqual(primary.map(entry => entry.view), ['overview', 'assets', 'docs']);
-  assert.deepEqual(maintenance.map(entry => entry.view), ['tree', 'git', 'hygiene', 'cleanup']);
-  const bare = navigation([], { git: false, assets: false, docs: false });
-  assert.deepEqual(bare.primary.map(entry => entry.view), ['overview']);
-  assert.deepEqual(bare.maintenance.map(entry => entry.view), ['assets', 'docs', 'tree', 'hygiene', 'cleanup']);
-  const entries = navigation(types, all).maintenance;
-  const fixed = maintenance;
-  assert.deepEqual(entries.slice(0, fixed.length), fixed);
-  assert.equal(parseHash(href('settings')).view, 'settings');
-  assert.deepEqual(entries.slice(fixed.length).map(entry => [entry.view, entry.type, entry.section.label]), [['units', 'visits', '踏查場次'], ['units', 'albums', '照片集']]);
-  for (const entry of entries.slice(fixed.length)) {
+test('media composition promotes the gallery only at both count and share thresholds', () => {
+  const rich = { files: 80, media: 8, docs: 16, code: 37 };
+  const { primary, maintenance } = navigation(types, rich, true);
+  assert.deepEqual(primary.map(entry => entry.key), ['overview', 'assets', 'docs']);
+  assert.deepEqual(maintenance.map(entry => entry.key), ['tree', 'git', 'hygiene', 'cleanup', 'units:visits', 'units:albums']);
+  for (const sparse of [{ ...rich, media: 7 }, { ...rich, files: 81 }, { ...rich, media: 0 }]) {
+    const { primary, maintenance } = navigation(types, sparse, false);
+    assert.deepEqual(primary.map(entry => entry.key), ['overview', 'tree', 'units:visits', 'units:albums', 'docs']);
+    assert.deepEqual(maintenance.map(entry => entry.key), ['assets', 'hygiene', 'cleanup']);
+  }
+  const bare = navigation([], { files: 0, media: 0, docs: 0, code: 0 }, false);
+  assert.deepEqual(bare.primary.map(entry => entry.key), ['overview', 'tree']);
+  assert.deepEqual(bare.maintenance.map(entry => entry.key), ['docs', 'assets', 'hygiene', 'cleanup']);
+  const docsOnly = navigation([], { files: 20, media: 0, docs: 20, code: 0 }, false);
+  assert.deepEqual(docsOnly.primary.map(entry => entry.key), ['overview', 'docs', 'tree']);
+});
+
+test('declared units keep distinct links to their directories even when empty', () => {
+  const { primary } = navigation(types, { files: 20, media: 0, docs: 4, code: 6 }, true);
+  const units = primary.filter(entry => entry.view === 'units');
+  assert.deepEqual(units.map(entry => [entry.type, entry.section.label]), [['visits', '踏查場次'], ['albums', '照片集']]);
+  for (const entry of units) {
     const directory = parseHash(href(entry.view, { type: entry.type }));
     assert.equal(directory.view, 'units');
     assert.equal(directory.params.get('type'), entry.type);
@@ -124,4 +133,24 @@ test('primary navigation stays focused; maintenance includes all tools and the c
   }
   const detail = parseHash(href('units', { type: first.type, id: first.id }));
   assert.deepEqual([detail.view, detail.params.get('type'), detail.params.get('id')], ['units', first.type, first.id]);
+});
+
+test('personal placement overrides automatic composition independently per project and can be restored', () => {
+  const files = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => files.get(key) ?? null,
+    setItem: (key: string, value: string) => { files.set(key, value); },
+    removeItem: (key: string) => { files.delete(key); },
+  };
+  const composition = { files: 58, media: 0, docs: 16, code: 37 };
+  const placement = (root: string) => navigation(types, composition, false, readNavPreferences(root, storage));
+  const automatic = placement('/first').primary.map(entry => entry.key);
+  const previous = readNavPreferences('/first', storage);
+  saveNavPreferences('/first', { tree: 'tools', assets: 'primary', 'units:albums': 'tools', git: 'primary' }, storage);
+  const pinned = placement('/first');
+  assert.deepEqual(pinned.primary.map(entry => entry.key), ['overview', 'units:visits', 'docs', 'assets']);
+  assert.deepEqual(pinned.maintenance.map(entry => entry.key), ['tree', 'units:albums', 'hygiene', 'cleanup']);
+  assert.deepEqual(placement('/second').primary.map(entry => entry.key), automatic);
+  saveNavPreferences('/first', previous, storage);
+  assert.deepEqual(placement('/first').primary.map(entry => entry.key), automatic);
 });

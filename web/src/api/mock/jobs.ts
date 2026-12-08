@@ -1,4 +1,4 @@
-import type { JobState, Meta, Progress } from '@contract';
+import type { FileComposition, JobState, Meta, Progress } from '@contract';
 import { paths } from '../../../mock/scenarios';
 import { planning } from '../../../mock/planning';
 import { base } from '../../../mock/snapshot/project';
@@ -19,6 +19,7 @@ let previousVersion = 0;
 let previousHygiene: Progress | null = null;
 let finished = 0, carried = 0;
 let completedAt: string | null = null;
+let composition: FileComposition | null = null;
 const activeWatch: Meta['watch'] = { state: 'active', error: null, since: null };
 let watch: Meta['watch'] = scenario === 'watch-paused'
   ? { state: 'paused', error: '已達系統可監看檔案的數量上限。', since: new Date(since).toISOString() }
@@ -29,6 +30,14 @@ function publish() {
   if (elapsed() >= scanMs && finished !== previousVersion + 1) {
     finished = previousVersion + 1;
     carried = reconcile?.(!readOnly) ?? 0;
+    composition = { files: 0, media: 0, docs: 0, code: 0 };
+    for (const node of nodes.values()) {
+      if (node.type !== 'file' || node.noise) continue;
+      composition.files++;
+      if (node.kind === 'code') composition.code++;
+      else if (node.kind === 'doc') composition.docs++;
+      else if (node.kind === 'image' || node.kind === 'model' || node.kind === 'audio' || node.kind === 'video') composition.media++;
+    }
     completedAt = new Date(since + scanMs).toISOString();
     if (watch.state === 'recovering') watch = activeWatch;
   }
@@ -72,6 +81,7 @@ export function meta(signal?: AbortSignal): Meta {
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, config_creatable: false, config_home: null, judge: judgeIds().length > 0,
     catalog_version: catalogVersion(), catalog_revision: revision(),
     planning,
+    composition,
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
       bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, completed_at: completedAt, error: null },
     watch, hygiene: progress(), checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [], file_actions: [], importers: [], assistants: [], git_available: true,

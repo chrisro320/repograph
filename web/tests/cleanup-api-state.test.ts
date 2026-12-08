@@ -23,6 +23,7 @@ function meta(scan: JobState, hygiene: JobState, version = 1): Meta {
     config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: true, packs: [], set_roles: [], review_fields: [], reference_patterns: [],
     catalog_version: 0, catalog_revision: 'empty',
     planning,
+    composition: version ? { files: 1, media: 1, docs: 0, code: 0 } : null,
     watch: { state: 'active', error: null, since: null }, checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [], file_actions: [], importers: [],
     scan: { state: scan, version, carried: 0, files: 1, bytes: 1, duration_ms: null, completed_at: version ? batch.created_at : null, error: null }, hygiene: { state: hygiene, done: 0, total: 1, error: null } };
 }

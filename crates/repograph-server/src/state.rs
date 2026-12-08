@@ -662,6 +662,7 @@ impl App {
           "project_name":if project_name.trim().is_empty() { &self.0.name } else { project_name.trim() },
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "catalog_version":version,"catalog_revision":revision,
+          "composition":idx.map(|i|i.repo.composition),
           "set_roles":customization.set_roles,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "planning":customization.planning,

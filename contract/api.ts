@@ -53,6 +53,13 @@ export type JobState = "pending" | "running" | "ready" | "error";
 
 // ───────────────────────── meta ─────────────────────────
 
+export interface FileComposition {
+  files: number;
+  media: number;
+  docs: number;
+  code: number;
+}
+
 /** GET /api/meta — never waits for the scan. */
 export interface Meta {
   version: string;
@@ -82,6 +89,7 @@ export interface Meta {
   judge: boolean;
   cache_dir: string; // absolute
   scan: ScanStatus;
+  composition: FileComposition | null;
   watch: WatchStatus;
   hygiene: Progress;
   checks: { running: boolean; finished: number; plugins: string[] };

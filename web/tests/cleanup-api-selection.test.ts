@@ -44,6 +44,7 @@ for (const change of ['scan', 'completed scan', 'hygiene', 'catalog write', 'ext
         catalog_path: '/catalog', config_path: null, config_source: 'inferred', cache_dir: '/cache', catalog_writable: true,
         catalog_version: revision === 'before' ? 1 : 2, catalog_revision: revision, packs: [], set_roles: [], review_fields: [], reference_patterns: [],
         planning,
+        composition: { files: 121, media: 121, docs: 0, code: 0 },
         taxonomy_editable: false, judge: false,
         git_available: false, scan: { state: scan, version, carried: 0, files: 121, bytes: 121, duration_ms: null, completed_at: '2026-12-03T12:00:00Z', error: null },
         watch: { state: 'active', error: null, since: null }, checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [], file_actions: [], importers: [],

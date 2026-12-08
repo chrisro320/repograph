@@ -59,7 +59,7 @@ const viewParams = {
   docs: new Set(['maturity', 'shelf']),
 };
 const maxViewProjects = 24;
-const projectPrefLimits = { 'repograph.project.tree.open': 32 * 1024 };
+const projectPrefLimits = { 'repograph.project.tree.open': 32 * 1024, 'repograph.project.navigation': 32 * 1024 };
 const plainObject = value => value !== null && typeof value === 'object' &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const boundedText = (value, limit) => typeof value === 'string' &&

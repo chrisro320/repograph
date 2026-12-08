@@ -77,20 +77,25 @@ test('legacy profiles keep hashes, flags and separate writable/read-only entries
   assert.equal(routeHash('https://example.org'), '');
 });
 
-test('project tree expansion is restored by root and rejects oversized or unknown preferences', t => {
+test('personal tree and navigation preferences are restored by normalized project root', t => {
   const { root, file } = fixture(t);
   const first = path.join(root, 'first');
   const second = path.join(root, 'second');
   const key = 'repograph.project.tree.open';
   const open = JSON.stringify(['', 'docs', 'docs/manual']);
+  const nav = 'repograph.project.navigation';
+  const pinned = JSON.stringify({ assets: 'primary', tree: 'tools' });
   const store = new ProjectStore(file);
   assert.equal(store.setProjectPref(first, key, open), true);
+  assert.equal(store.setProjectPref(first, nav, pinned), true);
   assert.equal(store.setProjectPref(second, key, '[]'), true);
   assert.equal(store.setProjectPref(first, key, '資'.repeat(12 * 1024)), false);
   assert.equal(store.setProjectPref(first, 'repograph.project.unknown', '[]'), false);
   const reopened = new ProjectStore(file);
-  assert.deepEqual(reopened.getProjectPrefs(path.join(root, 'second/../first')), { [key]: open });
+  assert.deepEqual(reopened.getProjectPrefs(path.join(root, 'second/../first')), { [key]: open, [nav]: pinned });
   assert.deepEqual(reopened.getProjectPrefs(second), { [key]: '[]' });
+  assert.equal(reopened.setProjectPref(first, nav, null), true);
+  assert.deepEqual(new ProjectStore(file).getProjectPrefs(first), { [key]: open });
   assert.deepEqual(reopened.state.prefs, {});
 });
 

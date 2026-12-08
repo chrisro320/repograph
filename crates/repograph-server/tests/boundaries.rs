@@ -94,6 +94,38 @@ fn serving_a_worktree_subdirectory_disables_all_git_endpoints() {
     });
 }
 #[test]
+fn meta_composition_counts_managed_files_and_follows_index_publication() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    fs::write(root.join("repograph.toml"), "[scan]\nnoise_dirs=['discard']\n").unwrap();
+    fs::create_dir(root.join("discard")).unwrap();
+    for path in ["image.png", "clip.ogg", "readme.md", "main.rs", "discard/hidden.png", "discard/hidden.md", "discard/hidden.rs"] {
+        fs::write(root.join(path), path).unwrap();
+    }
+    run(async {
+        let (addr, task) = serve(root).await;
+        req(addr, "GET", "/api/overview", Value::Null, 200).await;
+        let meta = req(addr, "GET", "/api/meta", Value::Null, 200).await;
+        assert_eq!(meta["composition"], json!({"files":5,"media":2,"docs":1,"code":1}));
+        fs::write(root.join("later.mp4"), "video").unwrap();
+        req(addr, "POST", "/api/rescan", json!({}), 200).await;
+        let version = meta["scan"]["version"].as_u64().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let published = req(addr, "GET", "/api/meta", Value::Null, 200).await;
+            if published["scan"]["version"].as_u64().unwrap() > version {
+                assert_eq!(published["composition"], json!({"files":6,"media":3,"docs":1,"code":1}));
+                break;
+            }
+            assert_eq!(published["composition"], meta["composition"]);
+            assert!(Instant::now() < deadline, "rescan was not published");
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        task.abort();
+    });
+}
+
+#[test]
 fn referenced_or_protected_zone_sidecar_guards_asset_basket_plan_and_apply() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();

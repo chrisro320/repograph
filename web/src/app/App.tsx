@@ -13,16 +13,21 @@ import { isTypingTarget, shortcutLabel } from '../shared/shortcuts';
 import { sectionLevel, shortcutsFor, useCommandSection } from '../shared/commandRegistry';
 import type { ShortcutGroup } from '../shared/commandRegistry';
 import { SlidingSelection } from '../shared/SlidingSelection';
+import { useReflow } from '../shared/listMotion';
+import { UndoBar } from '../shared/UndoBar';
+import type { ManageNotice } from '../shared/manageNotice';
 import { ScanContent } from './Scan';
 import { ProjectSwitcher } from './ProjectSwitcher';
 import { useFollowProject } from './projectHost';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
+import { readNavPreferences, saveNavPreferences } from './navPreferences';
+import type { NavPlacement, NavPreferences } from './navPreferences';
 import { useRoute } from './useRoute';
 import { useScreenPresentation } from './useScreenPresentation';
-import { navigation, sections, toolsLabel } from './registry';
-import type { ScreenProps } from './registry';
+import { navigation, sections } from './registry';
+import type { NavEntry, ScreenProps } from './registry';
 import { themeNames, useTheme } from '../design/theme';
 import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
@@ -32,6 +37,8 @@ import './shell.css';
 
 const searchShortcut = shortcutLabel('K');
 const directoryKey = 'repograph.atlas.open';
+const noComposition = { files: 0, media: 0, docs: 0, code: 0 };
+const placementLabels = { primary: '主要導覽', tools: '工具選單' } satisfies Record<NavPlacement, string>;
 
 function initialDirectoryOpen() {
   try {
@@ -76,13 +83,30 @@ export function App() {
     void document.fonts.ready.then(() => { if (live) window.repographDesktop?.ready(); });
     return () => { live = false; };
   }, [settled]);
+  const repoRoot = meta?.repo_root ?? null;
+  const [personalNav, setPersonalNav] = useState<{ root: string; value: NavPreferences } | null>(null);
+  const [navFeedback, setNavFeedback] = useState<{ root: string; notice: ManageNotice; previous?: NavPreferences } | null>(null);
+  const initialNav = useMemo(() => repoRoot ? readNavPreferences(repoRoot) : {}, [repoRoot]);
+  const preferences = personalNav?.root === repoRoot ? personalNav.value : initialNav;
+  const feedback = navFeedback?.root === repoRoot ? navFeedback : null;
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
-  const counted = taxonomy.resource.state === 'ready' ? taxonomy.resource.data.counts : null;
-  const has = { git: meta?.git_available ?? true, assets: counted ? counted.assets.total > 0 : true, docs: counted ? counted.docs.total > 0 : true };
+  const composition = meta?.composition ?? noComposition;
   const navigationSettled = meta ? meta.scan.state === 'error' && !meta.scan.version
-    || (!!meta.scan.version && taxonomy.resource.state !== 'loading' && directory.resource.state !== 'loading') : error != null;
-  const { primary, maintenance } = useMemo(() => navigation(unitTypes ?? [], has),
-    [unitTypes, has.git, has.assets, has.docs]);
+    || (!!meta.composition && directory.resource.state !== 'loading') : error != null;
+  const git = meta?.git_available ?? false;
+  const { primary, maintenance, entries } = useMemo(() => navigation(unitTypes ?? [], composition, git, preferences),
+    [unitTypes, composition.files, composition.media, composition.docs, composition.code, git, preferences]);
+  function placeNavigation(next: NavPreferences, message?: string) {
+    if (!repoRoot) return;
+    try {
+      saveNavPreferences(repoRoot, next);
+      setPersonalNav({ root: repoRoot, value: next });
+      setNavFeedback(message ? { root: repoRoot, previous: preferences, notice: { message, undoable: true } } : null);
+    } catch {
+      setNavFeedback({ root: repoRoot, previous: message ? undefined : feedback?.previous,
+        notice: { message: '無法儲存導覽設定。', undoable: !message, tone: 'error' } });
+    }
+  }
   const activeSlot = useRef<HTMLDivElement>(null);
   const previousView = useRef<View | null>(null);
   useLayoutEffect(() => {
@@ -94,11 +118,10 @@ export function App() {
     const direction = from < 0 || to < 0 ? 0 : Math.sign(to - from);
     switchIn(activeSlot.current, direction, active !== 'assets');
   }, [active, primary]);
-  const activeTool = maintenance.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
-  const section = activeTool?.section ?? sections[view];
-  const requestedTool = maintenance.find(entry => entry.view === destination.view &&
+  const section = entries.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')))?.section ?? sections[view];
+  const requestedEntry = entries.find(entry => entry.view === destination.view &&
     (entry.view !== 'units' || entry.type === destination.params.get('type')));
-  const requestedLabel = requestedTool?.section.label ?? sections[destination.view].label;
+  const requestedLabel = requestedEntry?.section.label ?? sections[destination.view].label;
   const requestedHash = navigationKey(destination.hash) ? destination.hash : null;
   const projectStatus = !meta ? error ? '無法連線' : '正在開啟專案' : meta.watch.state === 'paused' ? '自動更新暫停'
     : meta.watch.state === 'recovering' ? '正在恢復自動更新'
@@ -151,15 +174,11 @@ export function App() {
   useEffect(() => { document.title = `${section.label} · ${repo} — Repograph`; }, [repo, section.label]);
 
   const ThemeIcon = theme === 'paper' ? Sun : Moon;
-  function navLink(entry: (typeof primary)[number], inMenu = false) {
-    const key = href(entry.view, { type: entry.type });
-    const active = entry.type ? requestedTool === entry : entry.view === destination.view;
-    const Icon = entry.section.icon;
-    return <a className="select-row" key={key} href={active ? requestedHash ?? key : rememberedHref(key)} aria-current={active ? 'page' : undefined}
-      onClick={inMenu ? event => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover() : undefined}>
-      {inMenu && <Icon size={16} aria-hidden="true" />}{entry.section.label}
-    </a>;
+  function navLink(entry: NavEntry, inMenu = false) {
+    return <NavigationLink key={entry.key} entry={entry} inMenu={inMenu} active={requestedEntry === entry} requestedHash={requestedHash} />;
   }
+  const toolsMenu = useRef<HTMLDivElement>(null);
+  useReflow(toolsMenu, ':scope > :is(a, .menu-label, .nav-preferences)', false);
   return <>
     <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>跳到主要內容</a>
     <header className="app-header">
@@ -172,17 +191,42 @@ export function App() {
         </button>
         <ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />
       </div>
-      <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav" data-pending={!navigationSettled || undefined}>
-        {primary.map(entry => navLink(entry))}
-        <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links" data-row-selected={!!requestedTool || destination.view === 'units' || undefined}>
-          {toolsLabel(unitTypes ?? [])}<ChevronDown size={14} aria-hidden="true" /></button>
-        <div id="maintenance-links" className="header-popover maintenance-links" popover="auto">
-          {!!unitTypes?.length && <><span className="menu-label">專案單元</span>
-            {maintenance.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}</>}
-          <span className="menu-label">專案維護</span>
+      <div className="header-navigation" data-pending={!navigationSettled || undefined}>
+        <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav" options=".primary-nav > a:not([data-leaving])"
+          reflow=":scope > a" scrollSelection>
+          {primary.map(entry => navLink(entry))}
+        </SlidingSelection>
+        <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links"
+          data-row-selected={maintenance.some(entry => entry === requestedEntry) || undefined}>
+          工具<ChevronDown size={14} aria-hidden="true" />
+        </button>
+        <div id="maintenance-links" className="header-popover maintenance-links" popover="auto" ref={toolsMenu}>
+          <span className="menu-label">專案單元</span>
+          {maintenance.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}
+          <span className="menu-label">專案工具</span>
           {maintenance.filter(entry => entry.view !== 'units').map(entry => navLink(entry, true))}
+          {repoRoot && <details className="nav-preferences">
+            <summary className="select-row">自訂此專案的導覽</summary>
+            {entries.map(({ key, section, automatic }) => <label key={key}>
+              <span>{section.label}</span>
+              <select value={preferences[key] ?? ''} aria-label={`${section.label}的導覽位置`} onChange={event => {
+                const place = event.currentTarget.value as NavPlacement | '';
+                const next = { ...preferences };
+                if (place) next[key] = place;
+                else delete next[key];
+                placeNavigation(next, place ? `已將「${section.label}」移到${placementLabels[place]}` : `已自動安排「${section.label}」`);
+              }}>
+                <option value="">自動（{placementLabels[automatic]}）</option>
+                <option value="primary">固定至主要導覽</option>
+                <option value="tools">移到工具選單</option>
+              </select>
+            </label>)}
+            <Button className="quiet" aria-disabled={!Object.keys(preferences).length} onClick={() => {
+              if (Object.keys(preferences).length) placeNavigation({}, '已恢復自動導覽');
+            }}>全部恢復自動</Button>
+          </details>}
         </div>
-      </SlidingSelection>
+      </div>
       <div className="header-controls">
         <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
           aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={16} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
@@ -231,6 +275,8 @@ export function App() {
     </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
       <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>
     </div> : null}
+    <UndoBar notice={feedback?.notice ?? null} canUndo={!!feedback?.previous} canJudge={false} undoing={false}
+      onUndo={() => { if (feedback?.previous) placeNavigation(feedback.previous); }} onDismiss={() => setNavFeedback(null)} />
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
     <AnchorTooltip />
@@ -238,6 +284,19 @@ export function App() {
     {meta && <AssistantDrawer meta={meta} />}
     <ProjectConfigDialog />
   </>;
+}
+
+function NavigationLink({ entry, inMenu, active, requestedHash }: {
+  entry: NavEntry; inMenu: boolean; active: boolean; requestedHash: string | null;
+}) {
+  const presence = usePresenceMotion<HTMLAnchorElement>();
+  const key = href(entry.view, { type: entry.type });
+  const Icon = entry.section.icon;
+  return <a className="select-row" ref={presence} data-flip={entry.key} href={active ? requestedHash ?? key : rememberedHref(key)}
+    aria-current={active ? 'page' : undefined}
+    onClick={inMenu ? event => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover() : undefined}>
+    {inMenu && <Icon size={16} aria-hidden="true" />}<span>{entry.section.label}</span>
+  </a>;
 }
 
 function KeptScreen({ view, active, slotRef, screen: Screen, shown, ...props }: Omit<ScreenProps, 'params'> & {
