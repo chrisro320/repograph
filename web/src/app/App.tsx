@@ -1,6 +1,6 @@
 import { Activity, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, RefObject } from 'react';
-import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sparkles, Sun } from 'lucide-react';
+import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import { mockControls } from '../api';
 import { errorMessage, useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
@@ -23,6 +23,7 @@ import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
 import type { ScreenProps } from './registry';
 import { themeNames, useTheme } from '../design/theme';
+import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
 import { toggleAssistant, useAssistant } from '../shared/assistantStore';
 import './shell.css';
@@ -191,8 +192,6 @@ export function App() {
       <div className="header-controls">
         <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
           aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={16} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
-        {hasAssistant && <button type="button" id="assistant-trigger" className="header-action" aria-expanded={assistant.open} aria-controls="assistant-drawer"
-          title="助理" aria-label="助理" onClick={toggleAssistant}><Sparkles size={16} /><span>助理</span></button>}
         <a className="header-action inbox-trigger select-row" href={href('inbox')} aria-current={destination.view === 'inbox' ? 'page' : undefined}
           aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
           <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
@@ -241,6 +240,7 @@ export function App() {
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
     <AnchorTooltip />
+    {hasAssistant && <AssistantBubble />}
     {meta && <AssistantDrawer meta={meta} />}
   </>;
 }
