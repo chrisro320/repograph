@@ -96,6 +96,7 @@
 .tree-page .tree-row-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tree-page .tree-keys { color: var(--muted); font-size: var(--xs); }
 .tree-page .tree-keys kbd { display: inline-block; padding-inline: 5px; margin-inline-end: 2px; background: var(--wash); border-radius: var(--radius); }
+.tree-panel { overflow-anchor: none; }
 .tree-panel .preview-metadata { display: flex; gap: var(--space-1) var(--space-3); flex-wrap: wrap; color: var(--muted); margin-block-start: var(--space-3); font-size: var(--sm); }
 .tree-panel .preview-metadata strong { color: var(--ink); }
 .tree-panel .tree-change { color: var(--ink); }

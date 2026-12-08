@@ -22,7 +22,6 @@ import type { ChangeTarget } from '../../shared/ChangeDialog';
 import { UndoBar } from '../../shared/UndoBar';
 import { BasketAction, undoBasketChange } from '../../shared/BasketAction';
 import type { BasketChange } from '../../shared/BasketAction';
-import { useReflow } from '../../shared/listMotion';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { bytes, fullDate, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
@@ -319,7 +318,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const previewPath = selectedTab === 'preview' && requestedNode?.type === 'file' ? requestedNode.path : null;
   const { meta } = useMeta();
   const previewed = !structured && requestedLine === null && !excerpt && !!meta && previewApplies(meta.previewers, previewPath);
-  const sourceText = useRead('text', previewPath && isText && !previewed && !excerpt ? [previewPath] : null);
+  const sourcePath = structured ? requestedPath : previewPath && isText && !previewed ? previewPath : null;
+  const sourceText = useRead('text', !excerpt && sourcePath ? [sourcePath] : null);
   const excerptText = useRead('searchExcerpt', previewPath && excerpt ? [previewPath, excerpt] : null);
   const text = excerpt ? excerptText : sourceText;
   const warmingLanguage = previewPath && isText && !previewed && text.resource.state === 'loading' ? syntaxLanguage('', previewPath) : null;
@@ -345,7 +345,6 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const inboundTab = useRef<HTMLButtonElement>(null);
   const displayed = useRef<{ path: string; tab: FileTab } | null>(null);
   const chip = usePresenceMotion<HTMLSpanElement>();
-  useReflow(panelContent, ':scope > [data-flip], .tree-change');
   const ready = held.state === 'ready';
   useLayoutEffect(() => {
     if (!ready) return;
@@ -353,7 +352,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     displayed.current = { path, tab };
     if (previous && previous.path !== path && panelContent.current) switchIn(panelContent.current);
     else if (previous && previous.tab !== tab && tabContent.current) {
-      switchIn(tabContent.current, Math.sign(fileTabs.indexOf(tab) - fileTabs.indexOf(previous.tab)));
+      switchIn(tabContent.current, Math.sign(fileTabs.indexOf(tab) - fileTabs.indexOf(previous.tab)), false);
     }
   }, [ready, path, tab]);
   useLayoutEffect(() => {
@@ -373,9 +372,9 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
       <div className="preview-metadata" key={path}><strong>{node.kind && kinds[node.kind]}</strong><span>{bytes(node.size)}</span>
         {node.zone && <span>{labels.get(node.zone) ?? node.zone}</span>}
         {node.git && <span>{gitState[node.git]}</span>}
-        {lastChange && <span ref={chip} className="tree-change" data-flip={`${path}:change`}>「{lastChange.label}」在 {fullDate.format(new Date(lastChange.created * 1000))} 改過
+        {lastChange && <span ref={chip} className="tree-change">「{lastChange.label}」在 {fullDate.format(new Date(lastChange.created * 1000))} 改過
           {!meta?.read_only && <button type="button" className="tree-change-undo" disabled={undoing} onClick={() => onUndoChange(lastChange)}>復原整批</button>}</span>}</div>
-      <div className="tree-file-actions" data-flip={`${path}:actions`}>
+      <div className="tree-file-actions">
         {markdown && <a className="button primary" href={href('docs', { path, heading })}><FileText size={16} aria-hidden="true" />閱讀文件<ArrowUpRight size={14} aria-hidden="true" /></a>}
         {media && !node.noise && <a className="button primary" href={href('assets', { path })}><FileImage size={16} aria-hidden="true" />在資產畫廊查看<ArrowUpRight size={14} aria-hidden="true" /></a>}
         {media && <BasketAction path={node.path} onNotice={onBasketNotice} />}
@@ -383,14 +382,14 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
         {actions.map(action => <Button key={`${action.plugin}:${action.id}`} className="quiet" onClick={() => onAction(action)}><Wand2 size={16} aria-hidden="true" />{action.label}</Button>)}
       </div>
     </>}
-    <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="檔案檢視方式" data-flip={`${path}:tabs`}>
+    <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="檔案檢視方式">
       {shown.structured && <button type="button" role="tab" className={tab === 'summary' ? 'active' : ''} aria-selected={tab === 'summary'} tabIndex={tab === 'summary' ? 0 : -1}
         disabled={!!shown.summaryError} onClick={() => chooseTab('summary')}>摘要</button>}
       <button type="button" role="tab" className={tab === 'preview' ? 'active' : ''} aria-selected={tab === 'preview'} tabIndex={tab === 'preview' ? 0 : -1} onClick={() => chooseTab('preview')}>{shown.structured ? '原文' : '預覽'}</button>
       <button type="button" role="tab" ref={inboundTab} className={tab === 'inbound' ? 'active' : ''} aria-selected={tab === 'inbound'} tabIndex={tab === 'inbound' ? 0 : -1} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
       <button type="button" role="tab" className={tab === 'outbound' ? 'active' : ''} aria-selected={tab === 'outbound'} tabIndex={tab === 'outbound' ? 0 : -1} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
     </SlidingSelection>
-    <div ref={tabContent} role="tabpanel" className={tab === 'inbound' || tab === 'outbound' ? 'panel-section refs-panel' : 'panel-section'} data-flip={`${path}:content`}>
+    <div ref={tabContent} key={tab} role="tabpanel" className={tab === 'inbound' || tab === 'outbound' ? 'panel-section refs-panel' : 'panel-section'}>
       {tab === 'summary'
         ? <>{shown.structure.state === 'ready' && shown.structure.data.root
           ? <StructureSummary key={path} root={shown.structure.data.root} truncated={shown.structure.data.truncated} pathHref={path => href('tree', { path })} />
