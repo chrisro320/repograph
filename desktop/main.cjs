@@ -378,7 +378,7 @@ function run() {
       recent: store.state.recent.map(p => {
         const [issue] = availability(p);
         return { id: p.id, name: p.name, root: p.root, config: p.config ?? null, catalog: p.catalog ?? null, read_only: Boolean(p.read_only),
-          last_opened_at: p.last_opened_at ?? null, issue: issue ? `${issue.label}無法存取：${issue.path}（${issue.detail}）` : null };
+          last_opened_at: p.last_opened_at ?? null, issue: issue?.message ?? null };
       }),
     };
   }

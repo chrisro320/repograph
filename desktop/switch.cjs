@@ -3,7 +3,7 @@ const { startServer } = require('./server.cjs');
 
 async function switchProject({ binary, store, previous, target, relocated, hash, signal, loadPage, present }) {
   const [issue] = availability(target);
-  if (issue) throw new Error(`${issue.label}無法存取：${issue.path}（${issue.detail}）`);
+  if (issue) throw new Error(issue.message);
   const server = await startServer(binary, target, signal);
   let page;
   try {

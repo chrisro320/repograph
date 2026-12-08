@@ -36,12 +36,16 @@ function parseCommand(args, cwd) {
 
 function availability({ root, config, catalog, catalog_existed }) {
   const issues = [];
-  if (!stat(root)?.isDirectory()) issues.push({ label: '專案資料夾', path: root, detail: '找不到此專案資料夾，可能是磁碟尚未掛載或路徑已變更。' });
-  if (config && !stat(config)?.isFile()) issues.push({ label: '外部設定檔', path: config, detail: '找不到指定的外部 repograph.toml 設定檔。' });
+  if (!stat(root)?.isDirectory()) issues.push({ label: '專案資料夾', path: root, detail: '找不到此專案資料夾，可能是磁碟尚未掛載或路徑已變更。',
+    message: `找不到專案資料夾 ${root}，可能是磁碟尚未掛載或路徑已變更。` });
+  if (config && !stat(config)?.isFile()) issues.push({ label: '外部設定檔', path: config, detail: '找不到指定的外部 repograph.toml 設定檔。',
+    message: `找不到外部設定檔 ${config}。` });
   if (catalog && !stat(path.dirname(catalog))?.isDirectory()) {
-    issues.push({ label: '外部清冊目錄', path: catalog, detail: '清冊所在的目錄無法存取，可能是外接或網路磁碟離線。' });
+    issues.push({ label: '外部清冊目錄', path: catalog, detail: '清冊所在的目錄無法存取，可能是外接或網路磁碟離線。',
+      message: `清冊所在的資料夾 ${path.dirname(catalog)} 無法存取，可能是外接或網路磁碟離線。` });
   } else if (catalog && catalog_existed && !stat(catalog)?.isFile()) {
-    issues.push({ label: '外部清冊檔案', path: catalog, detail: '上次使用的清冊已不存在；為避免誤開空白清冊，請重新指定位置或確認磁碟已掛載。' });
+    issues.push({ label: '外部清冊檔案', path: catalog, detail: '上次使用的清冊已不存在；為避免誤開空白清冊，請重新指定位置或確認磁碟已掛載。',
+      message: `上次使用的清冊 ${catalog} 已不存在；為避免開成空白清冊，請先確認磁碟已掛載。` });
   }
   return issues;
 }
