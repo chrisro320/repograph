@@ -45,6 +45,7 @@ fn people_switch_packs_per_project_and_every_load_follows() {
         let listed = send(addr, "GET", "/api/plugins", "", "").await.json();
         let godot = pack(&listed["packs"], "godot");
         assert_eq!([&godot["enabled"], &godot["project_default"], &godot["suggested"]], [true, true, true]);
+        assert_eq!(godot["evidence"], serde_json::json!([{"rule":null,"condition":"marker","marker":"project.godot","path":"project.godot"}]));
         assert!(godot["choice"].is_null());
         assert_eq!(pack(&listed["packs"], "unity")["enabled"], false);
 

@@ -514,6 +514,7 @@ export interface PackState extends PackInfo {
   choice: boolean | null;
   required_by: string[];
   suggested: boolean;
+  evidence: { rule: number | null; condition: 'marker' | 'all' | 'any'; marker: string; path: string }[];
 }
 
 export interface PluginList {

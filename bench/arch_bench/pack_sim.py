@@ -1,4 +1,4 @@
-import fnmatch
+from functools import lru_cache
 import json
 import posixpath
 import re
@@ -50,13 +50,14 @@ def _validate_pack_table(data: dict[str, Any], path: Path) -> list[str]:
             errs.append(f"{path.name}: [pack].{req} must be non-empty string")
     if isinstance(pack.get("name"), str) and pack["name"] != path.stem:
         errs.append(f"{path.name}: pack.name {pack['name']!r} must match stem {path.stem!r}")
-    detect = pack.get("detect", [])
-    if not isinstance(detect, list) or not all(isinstance(x, str) and x.strip() for x in detect):
-        errs.append(f"{path.name}: pack.detect must be list of non-empty strings")
-    else:
-        for m in detect:
-            if m in ("*", "**", "*.*", "README.md", ".gitignore"):
-                errs.append(f"{path.name}: overly broad detect marker {m!r}")
+    try:
+        rules = _detect_rules(pack.get("detect", []))
+        for rule in rules:
+            for m in rule.get("any", []):
+                if not rule.get("all") and m in ("*", "**", "*.*", "README.md", ".gitignore"):
+                    errs.append(f"{path.name}: overly broad detect marker {m!r}")
+    except (ValueError, re.error) as exc:
+        errs.append(f"{path.name}: pack.detect: {exc}")
     refs = data.get("references", {})
     if isinstance(refs, dict):
         for pat in refs.get("patterns", []):
@@ -97,25 +98,115 @@ def load_all_packs(repo_root: Path) -> tuple[list[LoadedPack], list[str]]:
     return packs, parse_errors
 
 
+@lru_cache(maxsize=2048)
+def _marker_regex(marker: str, structured: bool) -> re.Pattern:
+    anchored = structured and marker.startswith("/")
+    pattern = marker[1:] if anchored else marker
+    if structured and ("\0" in pattern or any(p in ("", ".", "..") for p in pattern.split("/"))):
+        raise ValueError(f"invalid marker {marker!r}")
+    prefix = "" if anchored or "/" in pattern else "(?:.*/)?"
+    if not any(c in pattern for c in "*?[{"):
+        return re.compile(prefix + re.escape(pattern), re.DOTALL)
+    parts = [prefix]
+    i = depth = 0
+    while i < len(pattern):
+        c = pattern[i]
+        if (not i or pattern[i-1] == "/") and pattern.startswith("**/", i):
+            parts.append("(?:.*/)?")
+            i += 3
+            continue
+        if (not i or pattern[i-1] == "/") and pattern[i:] == "**":
+            parts.append(".*")
+            break
+        if c == "*":
+            parts.append("[^/]*")
+        elif c == "?":
+            parts.append("[^/]")
+        elif c == "[":
+            start = i + 1
+            negate = pattern[start:start+1] in ("!", "^")
+            start += int(negate)
+            end = pattern.find("]", start + int(pattern[start:start+1] == "]"))
+            if end < 0:
+                raise ValueError(f"unclosed class: {marker!r}")
+            values = "".join(c if c == "-" else re.escape(c) for c in pattern[start:end])
+            parts.append("(?!/)[" + ("^" if negate else "") + values + "]")
+            i = end
+        elif c == "{":
+            parts.append("(?:")
+            depth += 1
+            if depth > 100:
+                raise ValueError(f"too many nested alternatives: {marker!r}")
+        elif c == "}":
+            if not depth:
+                raise ValueError(f"unmatched brace: {marker!r}")
+            if parts[-1] == "|":
+                parts.pop()
+            if parts[-1] == "(?:":
+                parts.pop()
+            else:
+                parts.append(")")
+            depth -= 1
+        elif c == "," and depth:
+            if parts[-1] not in ("(?:", "|"):
+                parts.append("|")
+        elif c == "\\":
+            i += 1
+            if i == len(pattern):
+                raise ValueError(f"dangling escape: {marker!r}")
+            parts.append(re.escape(pattern[i]))
+        else:
+            parts.append(re.escape(c))
+        i += 1
+    if depth:
+        raise ValueError(f"unclosed brace: {marker!r}")
+    return re.compile("".join(parts), re.DOTALL)
+
+
+def _detect_rules(detect: Any) -> list[dict]:
+    structured = not isinstance(detect, list)
+    if not structured:
+        rules = [{"any": detect}] if detect else []
+    elif isinstance(detect, dict) and set(detect) == {"rules"} and isinstance(detect["rules"], list) and detect["rules"]:
+        rules = detect["rules"]
+    else:
+        raise ValueError("expected a list or a nonempty rules table")
+    count = 0
+    for rule in rules:
+        if not isinstance(rule, dict) or set(rule) - {"all", "any", "not", "scope"}:
+            raise ValueError("invalid rule keys")
+        if rule.get("scope", "repo") not in ("repo", "directory") or not (rule.get("all") or rule.get("any")):
+            raise ValueError("invalid scope or missing positive condition")
+        for kind in ("all", "any", "not"):
+            markers = rule.get(kind, [])
+            if not isinstance(markers, list):
+                raise ValueError("expected a marker list")
+            count += len(markers)
+            if count > 1024:
+                raise ValueError("more than 1024 markers")
+            for marker in markers:
+                if not isinstance(marker, str) or len(marker.encode()) > 4096:
+                    raise ValueError("expected a string of at most 4096 bytes")
+                _marker_regex(marker, structured)
+    return rules
+
+
 def _pack_matches_repo(pack: LoadedPack, files: list[str]) -> bool:
     detect = pack.data.get("pack", {}).get("detect", [])
-    if not detect:
-        return False
-    file_set = set(files)
-    basenames = {posixpath.basename(f) for f in files}
-    for marker in detect:
-        if "*" in marker or "?" in marker:
-            if "/" in marker:
-                if any(fnmatch.fnmatch(f, marker) for f in files):
-                    return True
-            else:
-                if any(fnmatch.fnmatch(b, marker) for b in basenames):
-                    return True
-        elif "/" in marker:
-            if marker in file_set:
-                return True
+    structured = isinstance(detect, dict)
+    for rule in _detect_rules(detect):
+        groups: dict[str, list[str]] = {}
+        if rule.get("scope") == "directory":
+            for path in files:
+                groups.setdefault(posixpath.dirname(path), []).append(path)
         else:
-            if marker in basenames:
+            groups[""] = files
+        for paths in groups.values():
+            def found(marker: str) -> bool:
+                return any(map(_marker_regex(marker, structured).fullmatch, paths))
+            if (all(map(found, rule.get("all", [])))
+                and (not rule.get("any") or any(map(found, rule["any"])))
+                and not any(map(found, rule.get("not", [])))):
                 return True
     return False
 

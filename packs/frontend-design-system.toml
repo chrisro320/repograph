@@ -3,7 +3,7 @@ name = "frontend-design-system"
 pack_version = 2
 label = "前端應用與設計系統"
 description = "解析 TypeScript 路徑別名與公開靜態資源，識別設計權杖、Storybook 故事與建置快取。"
-detect = [".storybook/main.ts", "tokens/design-tokens.json", "tsconfig.json"]
+detect = ["**/.storybook/main.{ts,js,mts,mjs,cts,cjs}", "**/tokens/design-tokens.json", "*.stories.{tsx,jsx,ts,js}"]
 recommended_plugins = ["web-stage-workbench", "design-tokens-suite", "sarif-hygiene-bridge"]
 
 [kinds]

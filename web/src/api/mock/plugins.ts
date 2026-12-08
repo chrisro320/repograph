@@ -45,7 +45,8 @@ const packChoices = new Map<string, boolean>();
 function packStates(): PackState[] {
   return [...configuredMeta.packs, ...extraPacks].sort((a, b) => a.name.localeCompare(b.name)).map(p => {
     const project_default = projectPacks.has(p.name), choice = packChoices.get(p.name) ?? null;
-    return { ...p, builtin: true, enabled: choice ?? project_default, project_default, choice, required_by: [], suggested: p.name === 'docs-knowledge' };
+    const evidence: PackState['evidence'] = p.name === 'docs-knowledge' ? [{ rule: null, condition: 'marker', marker: 'mkdocs.yml', path: 'mkdocs.yml' }] : [];
+    return { ...p, builtin: true, enabled: choice ?? project_default, project_default, choice, required_by: [], suggested: evidence.length > 0, evidence };
   });
 }
 export function enabledPacks(): PackInfo[] {

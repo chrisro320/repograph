@@ -1,5 +1,5 @@
-use super::{ConfigSource, PackInfo, files::Files, validate::slug};
-use crate::{paths::name, scan::Repo};
+use super::{ConfigSource, PackEvidence, PackInfo, detect::Detect, files::Files, validate::slug};
+use crate::scan::Repo;
 use anyhow::{Context, Result, anyhow, ensure};
 use serde::Deserialize;
 use std::{
@@ -15,7 +15,7 @@ pub(super) struct Header {
     #[serde(flatten)]
     pub info: PackInfo,
     #[serde(default)]
-    pub detect: Vec<String>,
+    pub detect: Detect,
     #[serde(default = "first_version")]
     pub pack_version: u32,
     #[serde(default)]
@@ -27,7 +27,6 @@ impl Header {
         ensure!(matches!(self.pack_version, 1 | 2), "不支援資料包版本 {}，請使用 pack_version = 1 或 2。", self.pack_version);
         ensure!(self.info.recommended_plugins.iter().all(|p| crate::plugins::valid_id(p)), "資料包只能推薦外掛識別碼，不能填入路徑或命令。");
         ensure!(self.extends.iter().all(|s| slug(s)), "extends 只能列出資料包識別碼。");
-        ensure!(self.detect.len() <= 1024 && self.detect.iter().all(|s| s.len() <= 4096), "請縮短或減少資料包的 detect 標記。");
         Ok(())
     }
 }
@@ -63,6 +62,7 @@ pub(super) fn open(files: &Files, id: &str) -> Result<(PathBuf, Cow<'static, str
 pub struct PackCandidate {
     pub info: PackInfo,
     pub detected: bool,
+    pub evidence: Vec<PackEvidence>,
 }
 pub fn pack_catalog(repo: &Repo) -> Result<Vec<PackCandidate>> {
     let external = repo
@@ -101,24 +101,8 @@ pub fn pack_catalog(repo: &Repo) -> Result<Vec<PackCandidate>> {
         h.validate().with_context(|| p.display().to_string())?;
         h.info.builtin = matches!(text, Cow::Borrowed(_));
         h.info.extends = h.extends;
-        let mut detected = false;
-        for marker in &h.detect {
-            let path = marker.contains('/');
-            detected = if marker.contains(['*', '?', '[', '{']) {
-                let glob = globset::GlobBuilder::new(marker).literal_separator(true).build()
-                    .with_context(|| format!("無法讀取 detect 樣式「{marker}」，請檢查萬用字元。"))?
-                    .compile_matcher();
-                repo.files.iter().any(|f| glob.is_match(if path { &f.path } else { name(&f.path) }))
-            } else if path {
-                repo.file(marker).is_some()
-            } else {
-                repo.files.iter().any(|f| name(&f.path) == marker)
-            };
-            if detected {
-                break;
-            }
-        }
-        result.push(PackCandidate { info: h.info, detected });
+        let evidence = h.detect.evidence(repo);
+        result.push(PackCandidate { info: h.info, detected: !evidence.is_empty(), evidence });
     }
     Ok(result)
 }

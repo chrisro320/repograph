@@ -3,7 +3,10 @@ name = "polyglot-monorepo"
 pack_version = 2
 label = "多語言 Monorepo 工作區"
 description = "解析 pnpm/Cargo 多套件工作區相依關係，排除快取與編譯產物目錄。"
-detect = ["pnpm-workspace.yaml", "turbo.json"]
+detect = { rules = [
+  { any = ["pnpm-workspace.yaml", "turbo.json"] },
+  { all = ["/Cargo.toml", "*/**/Cargo.toml"] },
+] }
 recommended_plugins = ["workspace-arch-suite", "web-stage-workbench", "sarif-hygiene-bridge"]
 
 [references]

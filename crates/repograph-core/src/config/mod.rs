@@ -1,4 +1,5 @@
 mod choices;
+mod detect;
 mod files;
 mod infer;
 mod layers;
@@ -7,6 +8,7 @@ mod packs;
 mod schema;
 mod validate;
 pub use choices::{PackChoiceStore, PackChoices};
+pub use detect::PackEvidence;
 pub use packs::{PackCandidate, builtin_packs, pack_catalog, suggested_packs};
 pub use schema::*;
 mod zones;

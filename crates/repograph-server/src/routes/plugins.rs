@@ -18,12 +18,13 @@ fn read(app: &App, i: &Generation, id: &str) -> anyhow::Result<Detail> {
 }
 fn pack_states(i: &Generation) -> anyhow::Result<Vec<serde_json::Value>> {
     let s = &i.repo.settings;
-    Ok(pack_catalog(&i.repo)?.into_iter().map(|PackCandidate { info: p, detected }| json!({
+    Ok(pack_catalog(&i.repo)?.into_iter().map(|PackCandidate { info: p, detected, evidence }| json!({
         "name": p.name, "label": p.label, "description": p.description, "recommended_plugins": p.recommended_plugins,
         "builtin": p.builtin, "enabled": s.packs.iter().any(|a| a.name == p.name),
         "project_default": s.pack_defaults.contains(&p.name), "choice": s.pack_choices.get(&p.name),
         "required_by": s.packs.iter().filter(|a| a.extends.contains(&p.name)).map(|a| &a.name).collect::<Vec<_>>(),
         "suggested": detected,
+        "evidence": evidence,
     })).collect())
 }
 pub async fn list(State(app): State<App>) -> Response {
