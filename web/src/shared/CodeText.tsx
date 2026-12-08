@@ -9,7 +9,7 @@ const receivers = new Map<number, (runs: SyntaxResult['runs']) => void>();
 let worker: Worker | undefined;
 let sequence = 0;
 
-function requestSyntax(content: string, language: SyntaxLanguage, receive: (runs: SyntaxResult['runs']) => void) {
+function syntaxWorker() {
   if (!worker) {
     const thread = new Worker(new URL('./syntax.worker.ts', import.meta.url), { type: 'module' });
     thread.onmessage = ({ data }: MessageEvent<SyntaxResult>) => {
@@ -24,9 +24,17 @@ function requestSyntax(content: string, language: SyntaxLanguage, receive: (runs
     };
     worker = thread;
   }
+  return worker;
+}
+
+export function warmSyntax(language: SyntaxLanguage) {
+  if (typeof Highlight !== 'undefined' && CSS.highlights) syntaxWorker().postMessage({ language } satisfies SyntaxRequest);
+}
+
+function requestSyntax(content: string, language: SyntaxLanguage, receive: (runs: SyntaxResult['runs']) => void) {
   const id = ++sequence;
   receivers.set(id, receive);
-  worker.postMessage({ id, content, language } satisfies SyntaxRequest);
+  syntaxWorker().postMessage({ id, content, language } satisfies SyntaxRequest);
   return () => { receivers.delete(id); };
 }
 

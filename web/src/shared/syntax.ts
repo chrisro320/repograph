@@ -35,11 +35,15 @@ const grammars = {
 };
 
 export type SyntaxLanguage = keyof typeof grammars;
-export type SyntaxRequest = { id: number; content: string; language: SyntaxLanguage };
+export type SyntaxRequest = { language: SyntaxLanguage } & ({ id: number; content: string } | { id?: never; content?: never });
 export type SyntaxResult = { id: number; runs: Uint32Array<ArrayBuffer> | null };
 
-export async function highlightCode(content: string, language: SyntaxLanguage) {
+export async function loadSyntax(language: SyntaxLanguage) {
   if (!refractor.registered(language)) refractor.register((await grammars[language]()).default);
+}
+
+export async function highlightCode(content: string, language: SyntaxLanguage) {
+  await loadSyntax(language);
   return refractor.highlight(content, language);
 }
 

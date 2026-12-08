@@ -7,6 +7,8 @@ import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { CodePreview } from '../../shared/previews';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
+import { warmSyntax } from '../../shared/CodeText';
+import { syntaxLanguage } from '../../shared/syntaxLanguage';
 import { ArrowLink, Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
@@ -308,6 +310,10 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const sourceText = useRead('text', previewPath && isText && !previewed && !excerpt ? [previewPath] : null);
   const excerptText = useRead('searchExcerpt', previewPath && excerpt ? [previewPath, excerpt] : null);
   const text = excerpt ? excerptText : sourceText;
+  const warmingLanguage = previewPath && isText && !previewed && text.resource.state === 'loading' ? syntaxLanguage('', previewPath) : null;
+  useEffect(() => {
+    if (warmingLanguage && (warmingLanguage !== 'markdown' || requestedLine !== null || requestedHeading !== null)) warmSyntax(warmingLanguage);
+  }, [warmingLanguage, requestedLine, requestedHeading]);
   const asset = useTreeMediaPreview(isText || previewed ? null : previewPath);
   const plugin = usePluginPreview(previewed ? previewPath : null, 1);
   const changeable = !!meta && (meta.file_actions.length > 0 || meta.importers.length > 0) && requestedNode?.type === 'file';
