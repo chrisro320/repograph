@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Images, Pencil, Trash2 } from 'lucide-react';
 import type { DocSummary, Meta, TaxNode, Taxonomy, UnitType, ZoneSummary } from '@contract';
-import { api, loadRead } from '../../api';
+import { api, currentMeta, loadRead } from '../../api';
 import { useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
+import { planningAvailable } from '../../shared/planning';
 import { SaveViewDialog } from '../../shared/SaveViewDialog';
 import { assetQueryFromSavedParams, countMatchingDocs, countMatchingOrphans, countMatchingPlans, includesSavedPlans, savedDocShelfLabel, savedViewHref, savedViewsSnapshot, summarizeSavedView, useSavedViews } from '../../shared/savedViews';
 import type { SavedView, SavedViewLabels } from '../../shared/savedViews';
@@ -15,6 +16,9 @@ import { zoneLabel } from '../../shared/zones';
 
 export async function prepareWorkLists(repoRoot: string) {
   const views = savedViewsSnapshot(repoRoot);
+  const overview = views.some(view => view.target === 'assets') ? await loadRead('overview', []).catch(() => null) : null;
+  const plannedCount = overview?.catalog.planned ?? 0;
+  const planning = planningAvailable(currentMeta()?.planning.enabled, plannedCount);
   const requests: Promise<unknown>[] = [];
   for (const view of views) {
     if (view.target === 'docs') {
@@ -22,15 +26,15 @@ export async function prepareWorkLists(repoRoot: string) {
       if (view.params.shelf) requests.push(loadRead('units', []));
       continue;
     }
-    const query = assetQueryFromSavedParams(view.params);
-    if (includesSavedPlans(query)) requests.push(loadRead('planned', []));
+    const query = assetQueryFromSavedParams(view.params, planning);
+    if (plannedCount && includesSavedPlans(query)) requests.push(loadRead('planned', []));
     if (query.ref?.includes('orphan') && view.params.orphan) requests.push(loadRead('hygiene', []));
     else if (!(query.status?.length === 1 && query.status[0] === 'planned')) requests.push(loadRead('assets', [{ ...query, limit: 1 }]));
   }
   await Promise.allSettled(requests);
 }
 
-export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSummary[]; taxonomy: Resource<Taxonomy> }) {
+export function WorkLists({ meta, zones, taxonomy, plannedCount }: { meta: Meta; zones: ZoneSummary[]; taxonomy: Resource<Taxonomy>; plannedCount: number }) {
   const { views, renameView, deleteView, restoreView } = useSavedViews(meta.repo_root);
   const [edit, setEdit] = useState<SavedView | null>(null);
   const [undo, setUndo] = useState<{ view: SavedView; index: number } | null>(null);
@@ -44,10 +48,12 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
   const types = units.state === 'ready' ? units.data.types : null;
   const data = taxonomy.state === 'ready' ? taxonomy.data : null;
   const categories = useMemo(() => indexCategories(data?.assets ?? []), [data]);
+  const planning = planningAvailable(meta.planning.enabled, plannedCount);
   const labels: SavedViewLabels = {
     category: id => categoryPath(categories, id),
     zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }),
     shelf: key => savedDocShelfLabel(key, data?.docs ?? [], types ?? []),
+    planned: planning ? meta.planning.label : null,
   };
   useEffect(() => () => window.clearTimeout(timeout.current), []);
   useEffect(() => { if (undo) undoBox.current?.querySelector('button')?.focus({ preventScroll: true }); }, [undo]);
@@ -69,7 +75,7 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
       scheduleDismiss();
     } catch (failure) { setError(failure instanceof Error ? failure.message : '無法刪除篩選條件。'); }
   }
-  const media = zones.some(zone => zone.kinds.image + zone.kinds.model + zone.kinds.audio + zone.kinds.video > 0);
+  const media = planning || zones.some(zone => zone.kinds.image + zone.kinds.model + zone.kinds.audio + zone.kinds.video > 0);
   const texts = zones.some(zone => zone.kinds.doc > 0);
   if (!views.length && !undo && !error && !media && !texts) return null;
   const places = [media && <a key="assets" href={href('assets')}>資產畫廊</a>, texts && <a key="docs" href={href('docs')}>文件閱覽</a>].filter(Boolean);
@@ -83,7 +89,7 @@ export function WorkLists({ meta, zones, taxonomy }: { meta: Meta; zones: ZoneSu
       return <li className="work-list-chip" key={view.id}>
         <a className="work-list-link" href={savedViewHref(view)} title={summary}>
           <Icon size={14} aria-hidden="true" /><span className="work-list-name">{view.name}</span><span className="visually-hidden">{summary}</span>
-          {asset ? <SavedAssetCount view={view} meta={meta} zones={zones} /> : <SavedDocCount view={view}
+          {asset ? <SavedAssetCount view={view} meta={meta} zones={zones} planning={planning} plannedCount={plannedCount} /> : <SavedDocCount view={view}
             docs={documents.state === 'ready' ? documents.data.docs : null} nodes={data?.docs ?? null} types={types}
             failed={documents.state === 'error' || (!!view.params.shelf && (units.state === 'error' || taxonomy.state === 'error'))} />}
         </a>
@@ -123,10 +129,12 @@ function SavedDocCount({ view, docs, nodes, types, failed }: {
   return <WorkListCount count={count} unit="份" failed={failed} />;
 }
 
-function SavedAssetCount({ view, meta, zones }: { view: SavedView; meta: Meta; zones: ZoneSummary[] }) {
-  const query = useMemo(() => assetQueryFromSavedParams(view.params), [view.params]);
+function SavedAssetCount({ view, meta, zones, planning, plannedCount }: {
+  view: SavedView; meta: Meta; zones: ZoneSummary[]; planning: boolean; plannedCount: number;
+}) {
+  const query = useMemo(() => assetQueryFromSavedParams(view.params, planning), [view.params, planning]);
   const plannedOnly = query.status?.length === 1 && query.status[0] === 'planned';
-  const wantsPlans = includesSavedPlans(query);
+  const wantsPlans = plannedCount > 0 && includesSavedPlans(query);
   const orphan = view.params.orphan;
   const group = query.ref?.includes('orphan') && (orphan === 'silent' || orphan === 'indirect') ? orphan : null;
   const { resource: assets } = useRead('assets', plannedOnly || group ? null : [{ ...query, limit: 1 }]);

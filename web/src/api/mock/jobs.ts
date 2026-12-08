@@ -1,5 +1,6 @@
 import type { JobState, Meta, Progress } from '@contract';
 import { paths } from '../../../mock/scenarios';
+import { planning } from '../../../mock/planning';
 import { base } from '../../../mock/snapshot/project';
 import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
@@ -68,6 +69,7 @@ export function meta(signal?: AbortSignal): Meta {
     repo_name: project.name, project_name: project.name, read_only: readOnly, project_session: 'mock', switchable: false,
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, config_creatable: false, config_home: null, judge: judgeIds().length > 0,
     catalog_version: catalogVersion(), catalog_revision: revision(),
+    planning,
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
       bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, completed_at: completedAt, error: null },
     watch, hygiene: progress(), checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [], file_actions: [], importers: [], assistants: [], git_available: true,

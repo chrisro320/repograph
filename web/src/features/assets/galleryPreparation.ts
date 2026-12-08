@@ -1,10 +1,11 @@
 import type { AssetItem } from '@contract';
-import { fileUrl, loadRead, loadReview, loadAssetPage, thumbUrl } from '../../api';
+import { currentMeta, fileUrl, loadRead, loadReview, loadAssetPage, thumbUrl } from '../../api';
 import { assetPageSize } from '../../api/hooks';
 import { prepareImage } from '../../shared/imagePreparation';
 import { modelThumbnailKey, prepareModelThumbnail } from '../../shared/modelThumbnailCache';
+import { planningAvailable } from '../../shared/planning';
 import { columnCount, galleryGap, galleryLayoutPreference, minCardWidth, wallLayout } from './galleryLayout';
-import { galleryPageQuery, readQuery } from './galleryQuery';
+import { galleryFilterParams, galleryPageQuery, readQuery } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 
 export function prepareGalleryThumbnail(item: AssetItem, sets: boolean, repoRoot: string, signal?: AbortSignal): Promise<unknown> | undefined {
@@ -77,10 +78,12 @@ export function prepareMediaThumbnail(item: KnownMediaAsset, size: number, repoR
 }
 
 export async function prepareGallery(params: URLSearchParams, repoRoot: string, signal: AbortSignal) {
-  const query = readQuery(params);
-  const { request } = galleryPageQuery(query, params);
-  await Promise.allSettled([loadRead('planned', []), loadRead('overview', [])]);
+  const [catalog] = await Promise.allSettled([loadRead('planned', []), loadRead('overview', [])]);
   if (signal.aborted) return;
+  const planning = planningAvailable(currentMeta()?.planning.enabled, catalog.status === 'fulfilled' ? catalog.value.items.length : 0);
+  const filters = galleryFilterParams(params, planning);
+  const query = readQuery(filters);
+  const { request } = galleryPageQuery(query, filters, planning);
   const setId = params.get('set');
   const selected = params.get('path');
   const preview = params.get('preview');

@@ -204,13 +204,13 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
     {!chunk && checked && <span className="marquee-pick" aria-hidden="true"><span className="plate-check"><Check size={14} strokeWidth={2.5} /></span></span>}</>;
 });
 
-export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
+export function GalleryWall({ query, plans, planLabel, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
   categories, reviewFields, tools, filterPanel, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
   drag, clearSelectionSignal, startDrag, onManageAction, onSelectFiles, hash, filterKey }: {
   hash: string; filterKey: string; onSelectFiles: () => string;
   tools: ReactNode; filterPanel: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   tagClearHref: string | null; medialess: { ignored: number } | null;
-  query: AssetQuery; plans: PlannedItem[];
+  query: AssetQuery; plans: PlannedItem[]; planLabel: string;
   stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string; planUrl: (id: string) => string;
   setUrl: (id: string) => string; onOpenSet: (id: string, snapshot: string) => void;
   page: CatalogPage | null;
@@ -677,7 +677,8 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
     <GalleryScroller scroller={scroller}>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label="讀取資產…" />)}
-      {page && !plates && (medialess
+      {page && !plates && planned && <Empty title={`沒有符合條件的${planLabel}`} />}
+      {page && !plates && !planned && (medialess
         ? <Empty title="這個專案沒有圖片或媒體檔案">資產畫廊收錄圖片、3D 模型、音訊與影片。{medialess.ignored > 0 && `另有 ${medialess.ignored} 個資料夾因忽略規則沒有掃描，可到專案總覽查看。`}
           <a className="gallery-empty-link" href={href('tree')}>瀏覽專案結構</a></Empty>
         : tagClearHref
@@ -702,7 +703,7 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
               disabled={!!state.working} tabbable={shownCursor === i} actions={actions} />;
           } else if (plan) {
             current = selected === (plan.fulfilled ? plan.target_path : plan.id);
-            plate = <PlannedPlate key={plan.id} plan={plan} selecting={!!state.draft} tabbable={shownCursor === i} navigation={{ rememberOrigin,
+            plate = <PlannedPlate key={plan.id} plan={plan} label={planLabel} selecting={!!state.draft} tabbable={shownCursor === i} navigation={{ rememberOrigin,
               href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
               current }} />;
           } else {

@@ -65,12 +65,12 @@ export function PlateCommands({ name, menu, tabIndex }: { name: string; menu: (t
     onClick={event => menu(event.currentTarget)}><MoreHorizontal size={16} aria-hidden="true" /></button>;
 }
 
-export function PlannedPlate({ plan, navigation, selecting, tabbable }: { plan: PlannedItem; navigation: Navigation; selecting: boolean; tabbable?: boolean }) {
-  const status = plan.fulfilled ? '已產出檔案' : '待生需求';
-  const body = <><span className="plate-image planned-image"><FilePlus2 size={32} strokeWidth={1.5} />待生需求</span>
+export function PlannedPlate({ plan, label, navigation, selecting, tabbable }: { plan: PlannedItem; label: string; navigation: Navigation; selecting: boolean; tabbable?: boolean }) {
+  const status = plan.fulfilled ? '檔案已就緒' : plan.status === 'planned' ? label : statusOptions[plan.status];
+  const body = <><span className="plate-image planned-image"><FilePlus2 size={32} strokeWidth={1.5} />{label}</span>
     <span className="plate-caption"><span className="plate-name" title={plan.title}>{plan.title}</span><StatusDot quiet label={status} tone={plan.fulfilled ? 'good' : 'warm'} /></span></>;
   return <article role="listitem" className="atlas-card plate planned-plate">
-    {selecting ? <button type="button" className="plate-link" disabled aria-label={`待生需求「${plan.title}」不列入選取`}>{body}</button>
+    {selecting ? <button type="button" className="plate-link" disabled aria-label={`${label}「${plan.title}」不列入選取`}>{body}</button>
       : <a className="plate-link" tabIndex={tabbable === false ? -1 : undefined} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}>{body}</a>}
   </article>;
 }

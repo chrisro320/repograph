@@ -70,6 +70,7 @@ export interface Meta {
   packs: PackInfo[]; // enabled packs, in use order
   review_fields: ReviewField[];
   reference_patterns: { id: string; label: string }[]; // labels for pattern:<id> refs
+  planning: PlanningConfig;
   catalog_path: string; // absolute
   catalog_version: number; // advances on observed catalog content changes, independently of scans
   catalog_revision: string | null; // same token as PlannedList / write receipts; null until readable
@@ -90,6 +91,15 @@ export interface Meta {
   importers: ImporterPlugin[];
   assistants: AssistantPlugin[];
   git_available: boolean;
+}
+
+export interface PlanningConfig {
+  enabled: boolean;
+  label: string;
+  used_in_hint_label: string;
+  used_in_hint_placeholder: string;
+  prompt_brief_label: string;
+  prompt_brief_placeholder: string;
 }
 
 export interface ProjectEntry {

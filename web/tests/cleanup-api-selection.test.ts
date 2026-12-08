@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as settle } from 'node:timers/promises';
 import type { AssetItem, AssetPage, JobState, Meta } from '@contract';
+import { planning } from '../mock/planning';
 import { createApiState } from '../src/api/cache';
 import type { AssetQuery } from '../src/api/client';
 import { api as http } from '../src/api/fetch';
@@ -42,6 +43,7 @@ for (const change of ['scan', 'completed scan', 'hygiene', 'catalog write', 'ext
       meta: async (): Promise<Meta> => ({ version: '1', repo_name: 'test', project_name: 'test', repo_root: '/test', read_only: false,
         catalog_path: '/catalog', config_path: null, config_source: 'inferred', cache_dir: '/cache', catalog_writable: true,
         catalog_version: revision === 'before' ? 1 : 2, catalog_revision: revision, packs: [], review_fields: [], reference_patterns: [],
+        planning,
         taxonomy_editable: false, judge: false,
         git_available: false, scan: { state: scan, version, carried: 0, files: 121, bytes: 121, duration_ms: null, completed_at: '2026-12-03T12:00:00Z', error: null },
         watch: { state: 'active', error: null, since: null }, checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [], file_actions: [], importers: [],

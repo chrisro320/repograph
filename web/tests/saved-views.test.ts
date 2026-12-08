@@ -45,6 +45,8 @@ test('suggested titles and summaries use calm localized filter labels', () => {
   assert.equal(suggestSavedViewName('docs', { maturity: 'discussing' }), '討論中文件');
   assert.equal(summarizeSavedView(view({ shelf: 'category%3Amethods', maturity: 'discussing' }, 'docs'), labels), '研究方法 · 討論中');
   assert.ok(suggestSavedViewName('assets', { q: '查'.repeat(200) }).length <= 80);
+  assert.equal(summarizeSavedView(view({ status: 'planned,draft' }), { planned: '交付清單' }), '草稿、交付清單');
+  assert.equal(summarizeSavedView(view({ status: 'planned,draft' }), { planned: null }), '草稿');
 });
 
 const plan: PlannedItem = { id: 'plan', title: '海岸角色', target_path: 'art/characters/coast.png', category: 'characters/coast',
@@ -56,6 +58,8 @@ test('asset count filters track gallery defaults, archive visibility, single fil
   const filters = new URLSearchParams({ q: ' 海岸 ', category: 'characters', zone: 'art', kind: 'image', status: 'planned', sets: 'files' });
   const query = assetQueryFromSavedParams(filters);
   assert.deepEqual(query, galleryRequest(readQuery(filters), false));
+  assert.deepEqual(assetQueryFromSavedParams(filters, false),
+    galleryRequest(readQuery(new URLSearchParams('q=海岸&category=characters&zone=art&kind=image&sets=files')), false, false));
   const items = [plan, { ...plan, target_path: 'art/coast.glb' }, { ...plan, target_path: 'outside/coast.png' }];
   assert.equal(countMatchingPlans(items, query, [zone]), filteredPlans(items, query, [zone]).length);
   assert.equal(countMatchingPlans(items, query, [zone]), 1);

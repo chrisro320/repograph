@@ -12,6 +12,7 @@ import { focusInOverlay } from '../../design/outsideDismiss';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number, orphanLabels } from '../../shared/format';
+import { planningAvailable } from '../../shared/planning';
 import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
@@ -26,7 +27,7 @@ import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
 import { adjacentAssetChanges, galleryCardLinks, galleryUrl, navigateFilters, setChanges, setPreviewChanges } from './galleryRoutes';
-import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, kindOptions, readQuery, refOptions, sortOptions, statusOptions } from './galleryQuery';
+import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, galleryStatusOptions, kindOptions, readQuery, refOptions, sortOptions } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 import { SetDrawer } from './SetDrawer';
 import { StackGallery, stackSession } from './StackDrag';
@@ -69,7 +70,13 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const writable = accessIssue === null;
   const taxonomyEditable = canOrganize(meta);
   const canJudge = meta.judge && writable;
-  const filterParams = useMemo(() => galleryFilterParams(params), [params]);
+  const catalogResult = useRead('planned', []);
+  const lastCatalog = useRef<PlannedList | null>(null);
+  const catalog = catalogResult.resource.state === 'ready' ? catalogResult.resource.data : lastCatalog.current;
+  useEffect(() => { if (catalog) lastCatalog.current = catalog; }, [catalog]);
+  const planning = planningAvailable(meta.planning.enabled, catalog?.items.length);
+  const planLabel = meta.planning.label;
+  const filterParams = useMemo(() => galleryFilterParams(params, planning), [params, planning]);
   const filterKey = filterParams.toString();
   const query = useMemo(() => readQuery(new URLSearchParams(filterKey)), [filterKey]);
   const showArchived = filterParams.get('archived') === '1';
@@ -89,10 +96,6 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const [rehomeError, setRehomeError] = useState('');
   const [judgeJob, setJudgeJob] = useState<JudgeJob | null>(null);
   const showNotice = useCallback((next: ManageNotice) => setNotice(next), []);
-  const catalogResult = useRead('planned', []);
-  const lastCatalog = useRef<PlannedList | null>(null);
-  const catalog = catalogResult.resource.state === 'ready' ? catalogResult.resource.data : lastCatalog.current;
-  useEffect(() => { if (catalog) lastCatalog.current = catalog; }, [catalog]);
   useLayoutEffect(() => {
     opener.current = null;
     cancelDrag();
@@ -123,12 +126,13 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     const indirect = entries.filter(item => item.via_dir || item.ephemeral_refs).length;
     return { total: entries.length, silent: entries.length - indirect, indirect };
   }, [entries]);
-  const { request: assetQuery, orphanClass } = useMemo(() => galleryPageQuery(query, new URLSearchParams(filterKey)), [query, filterKey]);
+  const { request: assetQuery, orphanClass } = useMemo(() => galleryPageQuery(query, new URLSearchParams(filterKey), planning), [query, filterKey, planning]);
   const selected = params.get('path') || '';
   const setId = params.get('set') || '';
   const preview = params.get('preview');
-  const planId = params.get('plan') || '';
+  const planId = planning ? params.get('plan') || '' : '';
   const requestedDrawer: DrawerTarget | null = selected || planId || setId ? { path: selected, setId, planId, preview } : null;
+  const drawerName = drawerKind(requestedDrawer) === 'plan' ? planLabel : drawerLabel(requestedDrawer);
   const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
   const galleryBase = useMemo(() => galleryUrl(params, { path: null, plan: null, set: null, preview: null }), [params]);
   const { assetUrl, setUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
@@ -486,12 +490,12 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   }
   const zoneChoices = Object.fromEntries(zones.map(zone => [zone.id, zone.inferred ? `${zoneLabel(zone)}（${inferredZoneLabel}）` : zoneLabel(zone)]));
   const filterLabels: Record<string, string> = { status: '審閱', kind: '種類', zone: '分區', ref: '使用情況', cleanup: '整理', tag: '標籤', suggested: '待確認建議', suggestion: '建議類別', archived: '含封存' };
+  const statusOptions = useMemo(() => galleryStatusOptions(planning ? planLabel : null), [planning, planLabel]);
   const filterChoices: Record<string, Record<string, string>> = { status: statusOptions, kind: kindOptions, zone: zoneChoices, ref: refOptions, cleanup: cleanupOptions,
     tag: Object.fromEntries(taxonomy?.tags.map(tag => [tag.id, tag.label]) ?? []) };
   const filterFields = filters.filter(key => key !== 'category' && (!plannedOnly || key !== 'status'));
   const resetSearch = { q: null, kind: null, zone: null, status: plannedOnly ? 'planned' : null, tag: null, ref: null, cleanup: null, orphan: null, archived: null, suggested: null, suggestion: null, view: null };
   const filterCount = filterFields.length + Number(showArchived);
-  const planning = plannedOnly || !!catalog?.items.length;
   useCommandSection({
     title: '畫廊檢視',
     commands: [
@@ -500,7 +504,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       ...plannedOnly ? [] : [query.sets ? { label: '攤開成單檔', detail: '素材組裡的檔案一件一件列出', run: () => navigateFilters({ sets: 'files' }), frequent: true }
         : { label: '疊成素材組', run: () => navigateFilters({ sets: 'collapse' }), frequent: true }],
       ...plannedOnly ? [{ label: '改看素材', run: () => navigateFilters({ status: null, plan: null, view: null }) }]
-        : planning ? [{ label: '改看待生需求', run: () => navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }) }] : [],
+        : planning ? [{ label: `改看${planLabel}`, run: () => navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }) }] : [],
       ...filterCount > 0 || query.q ? [{ label: '清除篩選', run: () => navigateFilters(resetSearch) }] : [],
     ],
   }, sectionLevel.page);
@@ -511,15 +515,15 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     {(filterCount > 0 || query.q) && <button type="button" className="clear-filters" onClick={() => navigateFilters(resetSearch)}>
       <X size={14} aria-hidden="true" />清除篩選</button>}
     <SavedViewControls repoRoot={meta.repo_root} target="assets" params={filterParams} activeId={params.get('view')}
-      labels={{ category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }) }}
+      labels={{ category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }), planned: planning ? planLabel : null }}
       onNotice={message => showNotice({ message, undoable: false, durationMs: 4500 })} />
     {planning && <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
       <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
-      <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }); }}>待生需求</button>
+      <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }); }}>{planLabel}</button>
     </SlidingSelection>}
     {plannedOnly && <button type="button" className="button add-plan-button"
-      disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
-      onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增待生需求</button>}
+      disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增${planLabel}。` : !catalog ? '正在讀取圖錄。' : undefined}
+      onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增{planLabel}</button>}
     {!plannedOnly && <SlidingSelection className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
       <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} aria-hidden="true" />疊成組</button>
       <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></SlidingSelection>}
@@ -558,8 +562,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Skeleton variant="tree" label="讀取圖鑑目錄…" />}</AtlasDirectory>}
     <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label="資產畫廊">
-      <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆待生需求` : page ? `${number.format(page.total)} ${query.sets ? '張素材卡' : '件素材'}${plans.length ? ` · ${number.format(plans.length)} 筆待生需求` : ''}` : '素材圖錄'}
-        title={plannedOnly ? category ? `${categoryPath(categories, category)} · 待生需求` : '待生需求' : category ? categoryPath(categories, category) : '資產畫廊'}
+      <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆${planLabel}` : page ? `${number.format(page.total)} ${query.sets ? '張素材卡' : '件素材'}${plans.length ? ` · ${number.format(plans.length)} 筆${planLabel}` : ''}` : '素材圖錄'}
+        title={plannedOnly ? category ? `${categoryPath(categories, category)} · ${planLabel}` : planLabel : category ? categoryPath(categories, category) : '資產畫廊'}
         tools={activeFilterStrip || undefined} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
@@ -570,7 +574,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
         <StackGallery session={writable ? stackDrag : undefined} notice={showNotice}>
-            <GalleryWall hash={hash} filterKey={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
+            <GalleryWall hash={hash} filterKey={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans} planLabel={planLabel}
               stamp={stamp} page={page} pages={pages}
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null} medialess={medialess}
@@ -589,8 +593,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {accessIssue && <p className="gallery-readonly"><Lock size={14} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
     {drawer && <div className="asset-aside" ref={asideExit}>
-      {drawerError ? <Panel label={`無法讀取${drawerLabel(drawerError.target)}`} className="asset-review">
-        <PanelHeading kicker={drawerLabel(drawerError.target)} onClose={close}>無法讀取{drawerLabel(drawerError.target)}</PanelHeading>
+      {drawerError ? <Panel label={`無法讀取${drawerName}`} className="asset-review">
+        <PanelHeading kicker={drawerName} onClose={close}>無法讀取{drawerName}</PanelHeading>
         <Failure error={drawerError.error} retry={drawerPresentation.retry} />
       </Panel> : <>
         {shownSetId && <SetDrawer id={shownSetId} covered={!!shownPath} writable={writable} taxonomyEditable={taxonomyEditable}
@@ -599,8 +603,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
             taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}
             memberUrl={path => assetUrl(path, false, shownSetId)} advanceOnConfirm={suggestionMode}
             findNext={query.sets ? () => findStep(1, shownSetId, true) : undefined} />}
-        {!shownPath && !shownSetId && (plan ? <PlanPanel plan={plan} categories={categories} assetUrl={assetUrl} onClose={close} />
-          : shownPlanId ? <Panel label="待生需求"><PanelHeading kicker="待生 / 需求單" onClose={close}>待生需求</PanelHeading><Empty title="找不到這筆需求" /></Panel>
+        {!shownPath && !shownSetId && (plan ? <PlanPanel plan={plan} planning={meta.planning} categories={categories} assetUrl={assetUrl} onClose={close} />
+          : shownPlanId ? <Panel label={planLabel}><PanelHeading kicker={planLabel} onClose={close}>{planLabel}</PanelHeading><Empty title="找不到這筆紀錄" /></Panel>
             : null)}
         {(shownPath || setPage) && reviewPath && <ReviewDrawer path={reviewPath} setPage={setPage} writable={writable} expanded={expanded} onClose={close}
           onOpenSet={id => navigateFilters(setChanges(id))} onExpand={open => navigateFilters({ preview: open ? '1' : null }, true)}
@@ -610,15 +614,15 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       </>}
     </div>}
     {drawerWaiting && <div className="workspace-notice" role="status" ref={waitingNotice}>
-      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{drawerLabel(requestedDrawer)}…</span>
+      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{drawerName}…</span>
     </div>}
-    {creating !== null && <CreatePlan revision={creating} writable={writable} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
+    {planning && creating !== null && <CreatePlan revision={creating} writable={writable} planning={meta.planning} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
       onCreateCategory={taxonomyEditable ? (label, parent) => handleCreateCategory(parent, label) : undefined}
       initialCategory={category && categories.has(category) ? category : null}
       onClose={() => setCreating(null)} onSaved={item => {
         setCreating(null);
         navigateFilters({ path: null, plan: item.id, set: null, preview: null });
-        showNotice({ message: `已新增待生需求「${item.title}」`, undoable: true });
+        showNotice({ message: `已新增${planLabel}「${item.title}」`, undoable: true });
       }} />}
     {rehome && (
       <RehomePopover

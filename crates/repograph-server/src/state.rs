@@ -100,12 +100,14 @@ struct Customization {
     packs: Vec<repograph_core::api::PackInfo>,
     review_fields: Vec<repograph_core::api::ReviewField>,
     reference_patterns: Vec<repograph_core::api::Label>,
+    planning: repograph_core::config::Planning,
 }
 impl Customization {
     fn from_settings(s: &Settings) -> Self {
         Self {
             packs: s.packs.clone(),
             review_fields: s.config.review.fields.clone(),
+            planning: s.config.planning.clone(),
             reference_patterns: s
                 .config
                 .references
@@ -656,6 +658,7 @@ impl App {
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "catalog_version":version,"catalog_revision":revision,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
+          "planning":customization.planning,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),
           "config_creatable":writable && idx.is_some_and(|i| i.repo.settings.path.is_none()),"config_home":self.config_home(),
           "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"checks":checks,"extracts":extracts,"panels":panels,"previewers":previewers,"file_actions":file_actions,"importers":importers,"assistants":assistants,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),

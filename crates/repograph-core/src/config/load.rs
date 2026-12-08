@@ -124,6 +124,7 @@ impl Settings {
                 cleanup: c.cleanup.clone(),
                 infer: c.infer.clone(),
                 review: c.review.clone(),
+                planning: c.planning.clone(),
             },
             source: self.source,
             path: self.path.clone(),

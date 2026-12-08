@@ -6,8 +6,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Taxonomy } from '@contract';
 import { GalleryTags } from '../src/features/assets/GalleryFilters';
 import { parseHash } from '../src/routes/index';
-import { activeFilters, galleryRequest, readQuery } from '../src/features/assets/galleryQuery';
+import { activeFilters, galleryFilterParams, galleryPageQuery, galleryRequest, galleryStatusOptions, readQuery } from '../src/features/assets/galleryQuery';
 import { adjacentAssetChanges, deferFilterEdit, galleryCardLinks, galleryUrl, setPreviewChanges } from '../src/features/assets/galleryRoutes';
+import { planningAvailable } from '../src/shared/planning';
 
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
@@ -31,6 +32,25 @@ test('the gallery collapses sets and hides archived files by default without cou
   const params = new URLSearchParams('sets=files&archived=1');
   assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(params, { set: 'set-00000001', path: null })).params),
     { sets: 'files', archived: '1', set: 'set-00000001' });
+});
+
+test('the planning filter is usable with either an enabled module or existing items, never a URL alone', () => {
+  const label = '交付清單';
+  const requested = parseHash('#/assets?status=planned&plan=pl-00000001&kind=image').params;
+  for (const [enabled, entries] of [[false, 0], [true, 0], [false, 1]] as const) {
+    const planning = planningAvailable(enabled, entries);
+    const filters = galleryFilterParams(requested, planning);
+    const query = readQuery(filters);
+    const { request } = galleryPageQuery(query, filters, planning);
+    const expected = enabled || entries > 0;
+    assert.equal(galleryStatusOptions(planning ? label : null).planned, expected ? label : undefined);
+    assert.equal(filters.get('status'), expected ? 'planned' : null);
+    assert.deepEqual(query.kind, ['image']);
+    if (expected) assert.deepEqual(request.status, ['planned']);
+    else assert.ok(request.status?.includes('unreviewed') && !request.status.includes('planned'));
+  }
+  const mixed = galleryFilterParams(new URLSearchParams('status=planned,draft'), false);
+  assert.deepEqual(readQuery(mixed).status, ['draft']);
 });
 
 test('card links retain filters and encode file, set, and plan identifiers', () => {

@@ -89,10 +89,11 @@ test('group cards show their available member count and the number already in th
 });
 
 test('even a fulfilled demand remains a disabled, non-navigating demand card during selection', () => {
-  const html = renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: true }));
-  assert.match(html, /<button [^>]*disabled=""[^>]*aria-label="待生需求「夜間渡口」不列入選取"/);
+  const label = '製作需求';
+  const html = renderToStaticMarkup(createElement(PlannedPlate, { plan, label, navigation, selecting: true }));
+  assert.match(html, /<button [^>]*disabled=""[^>]*aria-label="製作需求「夜間渡口」不列入選取"/);
   assert.doesNotMatch(html, /<a\b|data-select-path=/);
-  assert.match(renderToStaticMarkup(createElement(PlannedPlate, { plan, navigation, selecting: false })), /<a [^>]*href=/);
+  assert.match(renderToStaticMarkup(createElement(PlannedPlate, { plan, label, navigation, selecting: false })), /<a [^>]*href=/);
 });
 
 test('read-only sessions keep nonwriting selection controls and explain the restriction', () => {

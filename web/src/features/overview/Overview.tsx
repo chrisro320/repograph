@@ -94,7 +94,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     <NextActions counts={counts} health={health} git={data.git} taxonomy={tax}
       failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
-    <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy.resource} />
+    <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy.resource} plannedCount={data.catalog.planned} />
     <ActiveSpace space={space} data={data} meta={meta} mode={params.get('zones')} />
     <div className="bd2-split">
       <section>

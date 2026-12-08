@@ -6,6 +6,14 @@ description = "解析製片專案檔與分鏡表的場景、算圖與字幕參�
 detect = ["studio.project.json", "*.blend"]
 recommended_plugins = ["media-3d-pipeline", "vlm-semantic-judge"]
 
+[planning]
+enabled = true
+label = "待製作需求"
+used_in_hint_label = "使用位置"
+used_in_hint_placeholder = "例如：分鏡、片段或宣傳素材"
+prompt_brief_label = "製作簡述"
+prompt_brief_placeholder = "簡述交付內容、構圖與參考方向"
+
 [kinds]
 blend = "model"
 psd = "image"

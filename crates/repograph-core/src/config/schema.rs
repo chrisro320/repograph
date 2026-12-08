@@ -234,6 +234,30 @@ pub struct CleanupRules {
 pub struct Review {
     pub fields: Vec<ReviewField>,
 }
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Planning {
+    pub enabled: bool,
+    pub label: String,
+    pub used_in_hint_label: String,
+    pub used_in_hint_placeholder: String,
+    pub prompt_brief_label: String,
+    pub prompt_brief_placeholder: String,
+}
+impl Default for Planning {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            label: "規劃項目".into(),
+            used_in_hint_label: "使用位置".into(),
+            used_in_hint_placeholder: "例如：頁面、章節或模組".into(),
+            prompt_brief_label: "需求簡述".into(),
+            prompt_brief_placeholder: "簡述用途與要求".into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct UnitConfig {
     pub id: String,

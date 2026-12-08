@@ -9,7 +9,7 @@ test('pasted project paths are cleaned without changing folder and file names', 
 });
 
 test('blank titles and paths, and folder-only paths, cannot be submitted', () => {
-  assert.match(plannedTitleError('　 ') ?? '', /需求標題/);
+  assert.ok(plannedTitleError('　 '));
   assert.equal(plannedTitleError('　主角　'), undefined);
   for (const path of ['  ', './', './.']) assert.match(plannedPath(path).error ?? '', /存放位置/);
   for (const path of ['art/', 'art/.']) assert.match(plannedPath(path).error ?? '', /檔名/);

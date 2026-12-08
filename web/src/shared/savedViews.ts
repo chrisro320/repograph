@@ -4,6 +4,7 @@ import type { AssetQuery } from '../api';
 import { href } from '../routes';
 import { maturityLabels } from './documentMaturity';
 import { orphanLabels } from './format';
+import { planningLabel, withoutPlanningStatus } from './planning';
 import { categoryMatches, indexCategories } from './taxonomy';
 
 export type SavedViewTarget = 'assets' | 'docs';
@@ -21,6 +22,7 @@ export interface SavedViewLabels {
   zone?: (id: string) => string;
   tag?: (id: string) => string;
   shelf?: (key: string) => string | undefined;
+  planned?: string | null;
 }
 
 const keys = {
@@ -28,12 +30,13 @@ const keys = {
   docs: ['maturity', 'shelf'],
 } as const;
 const lists = { kind: true, zone: true, status: true, category: true, tag: true, ref: true, cleanup: true };
-const statuses = { planned: '待生', unreviewed: '未審閱', in_review: '待審', draft: '草稿', approved: '已通過', rejected: '退修', archived: '已封存' } as const;
+const statuses = { planned: planningLabel, unreviewed: '未審閱', in_review: '待審', draft: '草稿', approved: '已通過', rejected: '退修', archived: '已封存' } as const;
 const kinds = { image: '圖片', model: '3D 模型', video: '影片', audio: '音訊' } as const;
 const refs = { referenced: '已使用', orphan: '孤立素材', duplicate: '重複素材' } as const;
 const cleanups = { any: '任何整理標記', to_clean: '待清理', to_archive: '待封存' } as const;
 const sorts = { '-mtime': '最近修改', mtime: '最早修改', path: '路徑 A–Z', '-path': '路徑 Z–A', '-size': '體積大到小', size: '體積小到大', '-inbound': '引用多到少', inbound: '引用少到多' } as const;
 const visibleStatuses = (Object.keys(statuses) as Array<keyof typeof statuses>).filter(status => status !== 'archived');
+const visibleFileStatuses = visibleStatuses.filter(status => status !== 'planned');
 const split = (value?: string) => (value ?? '').split(',').map(part => part.trim()).filter(Boolean);
 const known = <K extends string>(value: string, choices: Record<K, string>): value is K => Object.hasOwn(choices, value);
 const bounded = (value: unknown, limit: number): value is string =>
@@ -81,7 +84,8 @@ function conditions(target: SavedViewTarget, input: Params, labels: SavedViewLab
   const named = (value: string, lookup: (id: string) => string) => split(value).map(lookup).join('、');
   const from = <K extends string>(value: string, lookup: Record<K, string>) => named(value, id => known(id, lookup) ? lookup[id] : id);
   const category = labels.category ?? (id => id === '_none' ? '未分類' : id);
-  return [p.category && named(p.category, category), from(p.status, statuses),
+  const status = labels.planned === null ? withoutPlanningStatus(p.status) : p.status;
+  return [p.category && named(p.category, category), from(status, { ...statuses, planned: labels.planned ?? planningLabel }),
     p.suggestion ? `建議歸入 ${category(p.suggestion)}` : p.suggested && '待確認建議',
     from(p.kind, kinds), p.zone && named(p.zone, labels.zone ?? (id => id)),
     p.tag && named(p.tag, id => `#${labels.tag?.(id) ?? id}`), from(p.ref, refs),
@@ -102,12 +106,12 @@ export function summarizeSavedView(view: Pick<SavedView, 'target' | 'params'>, l
   return conditions(view.target, view.params, labels).join(' · ') || '未套用篩選';
 }
 
-export function assetQueryFromSavedParams(params: Params): AssetQuery {
+export function assetQueryFromSavedParams(params: Params, planning = true): AssetQuery {
   const p = normalizeSavedParams('assets', params);
-  const status = split(p.status).filter(value => known(value, statuses));
+  const status = split(planning ? p.status : withoutPlanningStatus(p.status)).filter(value => known(value, statuses));
   return {
     q: p.q, kind: split(p.kind).filter(value => known(value, kinds)), zone: split(p.zone),
-    status: status.length || p.archived ? status : [...visibleStatuses],
+    status: status.length || p.archived ? status : planning ? visibleStatuses : visibleFileStatuses,
     category: split(p.category), tag: split(p.tag), suggested: p.suggested ? true : undefined, suggestion: p.suggestion,
     ref: split(p.ref).filter(value => known(value, refs)), cleanup: split(p.cleanup).filter(value => known(value, cleanups)),
     sort: p.sort && known(p.sort, sorts) ? p.sort : '-mtime', sets: p.sets === 'files' ? undefined : 'collapse', include_noise: false,

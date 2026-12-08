@@ -1,7 +1,7 @@
 type PlannedPath = { path: string; error?: never } | { path?: never; error: string };
 
 export function plannedTitleError(title: string) {
-  return title.trim() ? undefined : '請填寫需求標題。';
+  return title.trim() ? undefined : '請填寫標題。';
 }
 
 export function plannedPath(value: string): PlannedPath {

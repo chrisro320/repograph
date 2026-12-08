@@ -15,6 +15,36 @@ fn pack(id: &str, body: &str) -> String {
 }
 
 #[test]
+fn planning_uses_pack_labels_and_project_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let settings = Settings::load(root, None).unwrap();
+    assert!(!settings.config.planning.enabled);
+
+    put(
+        root,
+        "packs/planning.toml",
+        &pack("planning", "[planning]\nenabled=true\nlabel='需求佇列'\nprompt_brief_label='交付條件'"),
+    );
+    put(root, "repograph.toml", "use=['planning']");
+    let settings = Settings::load(root, None).unwrap();
+    assert!(settings.config.planning.enabled);
+    assert_eq!(settings.config.planning.label, "需求佇列");
+
+    put(
+        root,
+        "repograph.toml",
+        "use=['planning']\n[planning]\nenabled=false\nlabel='工作清單'\nused_in_hint_placeholder='選填用途'",
+    );
+    let planning = Settings::load(root, None).unwrap().config.planning;
+    assert!(!planning.enabled);
+    assert_eq!(planning.label, "工作清單");
+    assert_eq!(planning.used_in_hint_placeholder, "選填用途");
+    assert_eq!(planning.prompt_brief_label, "交付條件");
+    assert_eq!(planning.used_in_hint_label, settings.config.planning.used_in_hint_label);
+}
+
+#[test]
 fn project_and_pack_cannot_register_executable_tools() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

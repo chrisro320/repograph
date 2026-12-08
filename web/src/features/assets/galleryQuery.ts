@@ -2,8 +2,11 @@ import type { Cleanup, EffectiveStatus, MediaKind, PlannedItem, ZoneSummary } fr
 import type { AssetQuery } from '../../api';
 import { assetPageSize } from '../../api/hooks';
 import { categoryMatches } from '../../shared/taxonomy';
+import { planningLabel, withoutPlanningStatus } from '../../shared/planning';
 
-export const statusOptions: Record<EffectiveStatus, string> = { planned: '待生', unreviewed: '未審閱', in_review: '待審', draft: '草稿', approved: '已通過', rejected: '退修', archived: '已封存' };
+const fileStatuses = { unreviewed: '未審閱', in_review: '待審', draft: '草稿', approved: '已通過', rejected: '退修', archived: '已封存' } as const;
+export const statusOptions: Record<EffectiveStatus, string> = { planned: planningLabel, ...fileStatuses };
+export const galleryStatusOptions = (label: string | null): Record<string, string> => label === null ? fileStatuses : { planned: label, ...fileStatuses };
 export const kindOptions: Record<MediaKind, string> = { image: '圖片', model: '3D 模型', video: '影片', audio: '音訊' };
 export const refOptions = { referenced: '已使用', orphan: '孤立素材', duplicate: '重複素材' } as const;
 export const cleanupOptions: Record<Cleanup | 'any', string> = { any: '任何整理標記', to_clean: '待清理', to_archive: '待封存' };
@@ -11,6 +14,7 @@ export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-
 export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan'] as const;
 export const galleryQueryKeys = [...filterKeys, 'sets', 'archived'] as const;
 const visibleStatuses = (Object.keys(statusOptions) as EffectiveStatus[]).filter(status => status !== 'archived');
+const visibleFileStatuses = visibleStatuses.filter(status => status !== 'planned');
 export type OrphanClass = 'silent' | 'indirect';
 
 function validList<T extends string>(value: string | null, values: Record<T, string>): T[] {
@@ -32,23 +36,24 @@ export function readQuery(params: URLSearchParams): AssetQuery {
   };
 }
 
-export function galleryRequest(query: AssetQuery, showArchived: boolean): AssetQuery {
-  return query.status?.length || showArchived ? query : { ...query, status: visibleStatuses };
+export function galleryRequest(query: AssetQuery, showArchived: boolean, planning = true): AssetQuery {
+  return query.status?.length || showArchived ? query : { ...query, status: planning ? visibleStatuses : visibleFileStatuses };
 }
 
-export function galleryFilterParams(params: URLSearchParams) {
+export function galleryFilterParams(params: URLSearchParams, planning = true) {
   const filters = new URLSearchParams();
   for (const key of galleryQueryKeys) {
-    const value = params.get(key);
+    const raw = params.get(key);
+    const value = key === 'status' && !planning ? withoutPlanningStatus(raw) : raw;
     if (value) filters.set(key, value);
   }
   return filters;
 }
 
-export function galleryPageQuery(query: AssetQuery, filters: URLSearchParams) {
+export function galleryPageQuery(query: AssetQuery, filters: URLSearchParams, planning: boolean) {
   const group = filters.get('orphan');
   const orphanClass: OrphanClass | null = query.ref?.includes('orphan') && (group === 'silent' || group === 'indirect') ? group : null;
-  const request = { ...galleryRequest(query, filters.get('archived') === '1'), limit: assetPageSize, orphan_class: orphanClass ?? undefined };
+  const request = { ...galleryRequest(query, filters.get('archived') === '1', planning), limit: assetPageSize, orphan_class: orphanClass ?? undefined };
   return { request, orphanClass };
 }
 

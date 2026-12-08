@@ -124,4 +124,5 @@ pub struct Config {
     pub cleanup: CleanupRules,
     pub infer: Inference,
     pub review: Review,
+    pub planning: Planning,
 }

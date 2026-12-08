@@ -135,6 +135,7 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
                 | "classification"
                 | "taxonomy"
                 | "infer"
+                | "planning"
         )
     });
     Ok(Value::Table(table))
