@@ -28,6 +28,7 @@ impl Server {
             .env("XDG_CONFIG_HOME", home.join(".config"))
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("REPOGRAPH_BUNDLED_EXTENSIONS", home.join("bundled"))
             .env("TEST_DIR", home.join(".config/repograph"))
             .env("CANARY", SECRET)
             .env("TOKIO_WORKER_THREADS", "2")
@@ -235,6 +236,44 @@ permissions = [{ kind = "read", target = "縮圖", purpose = "比對主體與類
 program = "judge"
 timeout_ms = 1200
 "#;
+
+#[tokio::test]
+async fn bundled_choices_are_validated_and_install_without_project_grants() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = tmp.path();
+    let (one, two, bundles) = (h.join("one"), h.join("two"), h.join("bundled"));
+    for p in [&one, &two, &bundles] { fs::create_dir(p).unwrap(); }
+    let package = |p: &Path, text: &str| {
+        fs::create_dir(p).unwrap();
+        fs::write(p.join("plugin.toml"), text).unwrap();
+        fs::write(p.join("judge"), "").unwrap();
+        fs::set_permissions(p.join("judge"), fs::Permissions::from_mode(0o700)).unwrap();
+    };
+    let good = bundles.join("first party");
+    package(&good, MANIFEST);
+    package(&bundles.join("invalid"), &MANIFEST.replace("api_version = 1", "api_version = 99"));
+    std::os::unix::fs::symlink(&good, bundles.join("linked")).unwrap();
+    let bad = bundles.join("broken");
+    package(&bad, &MANIFEST.replace("id = \"reader\"", "id = \"broken\""));
+    fs::remove_file(bad.join("judge")).unwrap();
+    let a = Server::start(h, &one, false);
+    let b = Server::start(h, &two, false);
+    let url = "/api/plugins";
+    let list = a.request("GET", url, "", 200).await;
+    assert_eq!(list["bundled"], json!([{"id":"reader","name":"圖片判讀","description":"幫忙找出符合類別的圖片。","version":"1.0","permissions":[{"kind":"read","target":"縮圖","purpose":"比對主體與類別"}],"path":good,"status":"not_installed"}]));
+    assert_eq!(list["installed"], json!([]));
+    let folder = json!({"path":list["bundled"][0]["path"]}).to_string();
+    assert_eq!(a.request("POST", url, &folder, 201).await["enabled"], false);
+    for server in [&a, &b] {
+        let list = server.request("GET", url, "", 200).await;
+        assert_eq!(list["bundled"][0]["status"], "installed");
+        assert_eq!(list["installed"][0]["enabled"], false);
+    }
+    let other = h.join("different");
+    package(&other, &MANIFEST.replace("version = \"1.0\"", "version = \"2.0\""));
+    b.request("POST", url, &json!({"path":other}).to_string(), 201).await;
+    assert_eq!(b.request("GET", url, "", 200).await["bundled"][0]["status"], "different_version");
+}
 
 #[tokio::test]
 async fn human_install_project_grants_upgrades_and_read_only() {

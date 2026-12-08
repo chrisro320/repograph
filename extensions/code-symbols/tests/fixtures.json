@@ -1,4 +1,12 @@
 {
+  "special.html": {
+    "source": "<div id=\"app\">\n<input id=\"search\"/>\n<script id=\"logic\"></script><style id=\"theme\"></style>\n</div>",
+    "declarations": [["app","element","1"],["search","element","2","app"],["logic","element","3","app"],["theme","element","3","app"]]
+  },
+  "companions.kt": {
+    "source": "class A {\ncompanion object Factory {\nfun create() = 1\n}\n}\nclass B {\ncompanion object {\nfun build() = 2\n}\n}\n",
+    "declarations": [["A","class","1"],["Factory","class","2","A"],["create","method","3","Factory"],["B","class","6"],["companion","class","7","B"],["build","method","8","companion"]]
+  },
   "closure.gd": {
     "source": "class_name App\nvar callback = func():\n    var hidden = 1\n    return hidden\n",
     "declarations": [["App","class","1"],["callback","field","2","App"]]

@@ -6,7 +6,7 @@ pub(crate) use process::{Action, Process};
 pub(crate) use protocol::*;
 use crate::error::{Fault, classify};
 use axum::http::StatusCode;
-use repograph_core::plugins::{Program, Registry};
+use repograph_core::plugins::{Manifest, Program, Registry, bundled_packages};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use tokio_util::sync::CancellationToken;
@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) struct LastResult { ok: bool, at: String, message: String, fix: Option<&'static str> }
 #[derive(Default)]
 struct Activity { cancel: CancellationToken, last: Option<(String, LastResult)> }
-pub(crate) struct Host { pub registry: Registry, pub root: PathBuf, activity: Mutex<BTreeMap<String, Activity>> }
+pub(crate) struct Host { pub registry: Registry, pub root: PathBuf, pub bundled: Vec<(PathBuf, Manifest)>, activity: Mutex<BTreeMap<String, Activity>> }
 pub(crate) struct Lease {
     pub program: Arc<Program>,
     pub cancel: CancellationToken,
@@ -25,7 +25,8 @@ pub(crate) struct Lease {
 pub(super) fn stopped() -> Fault { Fault(StatusCode::CONFLICT, "conflict", "外掛已停用或換版，工作已停止。".into()) }
 impl Host {
     pub fn new(root: &Path) -> anyhow::Result<Self> {
-        Ok(Self { registry: Registry::for_project(root)?, root: root.to_owned(), activity: Default::default() })
+        let bundled = std::env::var_os("REPOGRAPH_BUNDLED_EXTENSIONS").map_or_else(Vec::new, |dir| bundled_packages(root, Path::new(&dir)));
+        Ok(Self { registry: Registry::for_project(root)?, root: root.to_owned(), bundled, activity: Default::default() })
     }
     pub fn changed(&self, id: &str) {
         if let Some(state) = self.activity.lock().expect("plugin activity").get_mut(id) { std::mem::take(&mut state.cancel).cancel(); }

@@ -45,6 +45,7 @@ if (!app.requestSingleInstanceLock(invocation)) {
 function run() {
   const launcher = pathToFileURL(path.join(__dirname, 'launcher/index.html')).href;
   const binary = app.isPackaged ? path.join(process.resourcesPath, 'repograph') : path.join(__dirname, '../target/release/repograph');
+  const bundledExtensions = app.isPackaged ? path.join(process.resourcesPath, 'extensions') : undefined;
   const store = new ProjectStore(path.join(app.getPath('appData'), 'repograph/desktop-state.json'));
   let win, active, picker, openingPage, opening, offline, launcherError;
   let quitting = false, drained = false;
@@ -331,7 +332,7 @@ function run() {
     const attempt = new AbortController();
     opening = attempt;
     try {
-      await switchProject({ binary, store, target, relocated, hash, previous: active, signal: attempt.signal,
+      await switchProject({ binary, bundledExtensions, store, target, relocated, hash, previous: active, signal: attempt.signal,
         loadPage: loadProjectPage, present: next => {
           win.contentView.addChildView(next.page.view);
           active = next;

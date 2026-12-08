@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { startServer } from './server.cjs';
 
 const projectName = '交付測試';
@@ -47,7 +47,7 @@ async function checkDelivery(args) {
   try {
     const binary = useBinary ? resolve(args[1]) : join(dir, 'package/opt/Repograph/resources/repograph');
     if (!useBinary) execFileSync('dpkg-deb', ['--extract', resolve(args[0]), join(dir, 'package')]);
-    server = await startServer(binary, fixture(dir), controller.signal);
+    server = await startServer(binary, fixture(dir), controller.signal, useBinary ? undefined : join(dirname(binary), 'extensions'));
     if (server.name !== projectName) throw new Error('未能開啟測試專案');
     console.log('通過：開啟測試專案');
 
@@ -71,8 +71,9 @@ async function checkDelivery(args) {
       return `${meta.version} / ${meta.build_commit}`;
     });
     await check('外掛清單', '/api/plugins', plugins => {
-      if (!Array.isArray(plugins.installed)) throw new Error('未取得外掛清單');
-      return 'HTTP 200';
+      if (!Array.isArray(plugins.installed) || !Array.isArray(plugins.bundled)) throw new Error('未取得外掛清單');
+      if (!useBinary && (!plugins.bundled.length || plugins.bundled.some(p => p.status !== 'not_installed'))) throw new Error('找不到尚未安裝的內附外掛');
+      return `內附 ${plugins.bundled.length} 項`;
     });
     await check('目前可採用', '/api/docs/shelves', shelves => {
       if (!Array.isArray(shelves.current) || !shelves.current.some(doc => doc.path === settledPath)) {

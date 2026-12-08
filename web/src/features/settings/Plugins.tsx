@@ -7,7 +7,7 @@ import { Button, Dialog } from '../../design/ui';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { Permissions, PluginDetail } from './PluginDetail';
+import { BundledChoice, Permissions, PluginDetail } from './PluginDetail';
 import { packOrigin, packSource, packStatus, pluginStatus } from './pluginPresentation';
 import { pathPicker } from '../../shared/pathPicker';
 
@@ -123,10 +123,10 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
     try { const picked = await pathPicker?.(kind); if (picked) setPath(picked); }
     catch (e) { setError(errorMessage(e)); }
   }
-  function install() { void write(async () => {
-    const result = await api.installPlugin({ path: path.trim() }); select(result.id); focus(result.id);
+  function install(folder: string) { void write(async () => {
+    const result = await api.installPlugin({ path: folder }); select(result.id); focus(result.id);
     setNotice({ message: result.enabled ? `已更新「${result.name}」，本專案繼續使用。` : `已安裝「${result.name}」，尚未在本專案啟用。`, undoable: false });
-  }, true); }
+  }, dialog?.kind === 'install'); }
   function remove(p: Detail) { void write(async () => {
     await api.removePlugin(p.id); focus(); setNotice({ message: `已移除「${p.name}」，原資料夾和設定仍保留。`, undoable: false });
   }, true); }
@@ -155,11 +155,13 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
             onClick={() => p.source === 'user' ? removePack(p) : copyPack(p)}>{p.source === 'user' ? '移除' : '複製到你的規則包'}</button>}</small></div>
           <div className="plugin-controls"><span className="plugin-state" data-tone={checked ? 'on' : undefined}>{packStatus(p, checked, working)}</span><button type="button" role="switch" aria-label={`${p.label}：本專案開關`} aria-checked={checked} aria-busy={working || undefined} disabled={locked || p.required_by.length > 0} onClick={() => requestPack(p)}><span>{checked && <Check size={14} strokeWidth={2.5} />}</span></button></div></li>;
       })}</ul></details>
-    </SlidingSelection><PluginDetail plugin={current} missing={missing} locked={locked} install={beginInstall} remove={() => current && open({ kind: 'remove', plugin: current })} rollback={() => current && rollback(current)} enable={() => current && requestToggle(current)}
+    </SlidingSelection><PluginDetail plugin={current} missing={missing} bundled={list.bundled.find(p => p.id === missing)} locked={locked} install={beginInstall} installBundle={install} remove={() => current && open({ kind: 'remove', plugin: current })} rollback={() => current && rollback(current)} enable={() => current && requestToggle(current)}
       chooseProgram={program => current && chooseProgram(current, program)} clearProgram={program => { if (current) void setProgram(current, program, null); }} /></div>
     {dialog && <Dialog open title={dialog.kind === 'install' ? '安裝外掛' : dialog.kind === 'enable' ? `啟用「${dialog.plugin.name}」？` : dialog.kind === 'program' ? `指定 ${dialog.program.name} 的位置` : `移除「${dialog.plugin.name}」？`} onClose={close}>
-      <form className="plugin-form" onSubmit={event => { event.preventDefault(); if (dialog.kind === 'install') { if (path.trim()) install(); } else if (dialog.kind === 'enable') void toggle(dialog.plugin, true); else if (dialog.kind === 'program') { if (path.trim()) void setProgram(dialog.plugin, dialog.program, path.trim()); } else remove(dialog.plugin); }}>
-        {dialog.kind === 'install' ? <><p><FolderOpen size={20} />選擇作者提供的外掛資料夾。安裝只會複製檔案，不會執行或啟用外掛。</p><label>外掛資料夾{pathPicker ? <><Button onClick={() => void browse('plugin')} disabled={locked}>選擇資料夾…</Button><span className="plugin-path">{path || '尚未選擇資料夾'}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder="輸入完整資料夾路徑" autoComplete="off" spellCheck={false} required />}</label></>
+      <form className="plugin-form" onSubmit={event => { event.preventDefault(); if (dialog.kind === 'install') { if (path.trim()) install(path.trim()); } else if (dialog.kind === 'enable') void toggle(dialog.plugin, true); else if (dialog.kind === 'program') { if (path.trim()) void setProgram(dialog.plugin, dialog.program, path.trim()); } else remove(dialog.plugin); }}>
+        {dialog.kind === 'install' ? <><p><FolderOpen size={20} />安裝只會複製檔案，不會執行或啟用外掛。</p>
+          {list.bundled.length > 0 && <section aria-label="內附外掛"><h3>內附外掛</h3>{list.bundled.map(item => <BundledChoice key={item.id} item={item} locked={locked} install={install} />)}</section>}
+          <label>作者提供的外掛資料夾{pathPicker ? <><Button onClick={() => void browse('plugin')} disabled={locked}>選擇資料夾…</Button><span className="plugin-path">{path || '尚未選擇資料夾'}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder="輸入完整資料夾路徑" autoComplete="off" spellCheck={false} required />}</label></>
           : dialog.kind === 'program' ? <><p><SquareTerminal size={20} />選擇這台電腦上的 {dialog.program.name} 執行檔，它必須在專案資料夾之外。所有專案的「{dialog.plugin.name}」都會改用它。</p><label>程式位置{pathPicker ? <><Button onClick={() => void browse('program')} disabled={locked}>選擇程式…</Button><span className="plugin-path">{path || '尚未選擇程式'}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder={`例如 /usr/local/bin/${dialog.program.name}`} autoComplete="off" spellCheck={false} required />}</label></>
           : dialog.kind === 'enable' ? <><p><ShieldCheck size={20} />僅在「{project}」啟用。請先確認這個外掛的用途。</p><div className="plugin-consent"><strong>{dialog.plugin.description}</strong><small>作者：{dialog.plugin.author ?? '未提供'}（未驗證）</small><Permissions plugin={dialog.plugin} /></div></> : <p><Boxes size={20} />這台電腦上的所有專案都將無法再使用它。原資料夾與個人設定會保留。</p>}
         {error && <p role="alert" className="plugin-warning">{error}</p>}<footer><Button onClick={close} disabled={busy}>取消</Button><Button type="submit" className="primary" disabled={locked || (dialog.kind === 'install' || dialog.kind === 'program') && !path.trim()}>{busy ? '正在處理…' : dialog.kind === 'enable' ? '在本專案啟用' : dialog.kind === 'install' ? '安裝' : dialog.kind === 'program' ? '改用這個程式' : '移除外掛'}</Button></footer>

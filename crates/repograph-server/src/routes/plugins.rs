@@ -66,8 +66,16 @@ pub async fn list(State(app): State<App>) -> Response {
         let recommended = &i.repo.settings.config.project.recommended_plugins;
         let (installed, warning) = app.0.plugins.registry.list(recommended)?;
         let recommended_missing: Vec<_> = recommended.iter().filter(|id| !installed.iter().any(|p| p.id == **id)).collect();
+        let bundled: Vec<_> = app.0.plugins.bundled.iter().map(|(path, m)| {
+            let status = match installed.iter().find(|p| p.id == m.id) {
+                None => "not_installed",
+                Some(p) if p.version.as_ref() == Some(&m.version) => "installed",
+                Some(_) => "different_version",
+            };
+            json!({"id":m.id, "name":m.name, "description":m.description, "version":m.version, "permissions":m.permissions, "path":path, "status":status})
+        }).collect();
         let installed: Vec<_> = installed.into_iter().map(|p| detail(app, p)).collect();
-        Ok(ok(&json!({"installed": installed, "recommended_missing": recommended_missing, "packs": pack_states(i)?, "read_only": app.0.read_only, "warning": warning})))
+        Ok(ok(&json!({"installed": installed, "bundled":bundled, "recommended_missing": recommended_missing, "packs": pack_states(i)?, "read_only": app.0.read_only, "warning": warning})))
     }).await
 }
 pub async fn choose_pack(State(app): State<App>, Path(name): Path<String>, b: Bytes) -> Response {

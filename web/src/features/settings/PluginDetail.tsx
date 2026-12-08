@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { ArrowRight, Box, CircleAlert, CircleCheck, ExternalLink, RotateCcw, Trash2 } from 'lucide-react';
-import type { PluginDetail as Detail, PluginPermission, PluginProgram } from '@contract';
+import type { BundledPlugin, PluginDetail as Detail, PluginPermission, PluginProgram } from '@contract';
 import { Button, Tag } from '../../design/ui';
 import { href } from '../../routes';
 import { useReflow } from '../../shared/listMotion';
@@ -10,7 +10,7 @@ const none: Partial<Record<PluginPermission['kind'], string>> = { read: '未要�
 const always: PluginPermission['kind'][] = ['read', 'network', 'cost'];
 const declared: PluginPermission['kind'][] = ['exec', 'gpu', 'stage_write'];
 const when = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-export function Permissions({ plugin }: { plugin: Detail }) {
+export function Permissions({ plugin }: { plugin: Pick<Detail, 'permissions'> & Partial<Pick<Detail, 'source' | 'writable_dirs'>> }) {
   if (plugin.source === 'local_registration') return <>
     <p className="plugin-permission-note">原本的本機登記沒有列出讀取內容、連線對象或費用。請只使用你認識的工具。</p>
     {!!plugin.writable_dirs?.length && <dl className="plugin-permissions"><div><dt>可寫入的資料夾</dt><dd>{plugin.writable_dirs.map(dir => <div key={dir}>
@@ -22,6 +22,17 @@ export function Permissions({ plugin }: { plugin: Detail }) {
     return <div key={kind}><dt>{permissionLabels[kind]}</dt><dd>{rows.length ? rows.map((p, i) => <div key={i}><strong>{p.target}</strong><span>{p.purpose}</span></div>) : <span>{none[kind]}</span>}</dd></div>;
   })}</dl>;
 }
+export function BundledChoice({ item, locked, recommended, install }: { item: BundledPlugin; locked: boolean; recommended?: boolean; install: (path: string) => void }) {
+  const installed = item.status === 'installed', replacing = item.status === 'different_version';
+  return <section className="plugin-consent" aria-label={`${item.name} ${item.version}`}>
+    <strong>{item.name} <Tag>{item.version}</Tag></strong><p>{item.description}</p>
+    <Permissions plugin={item} />
+    {replacing && <small>這台電腦已安裝其他版本。</small>}
+    <Button type="button" disabled={locked || installed} onClick={() => install(item.path)}>
+      {installed ? '已安裝此版本' : replacing ? '改裝內附版本' : recommended ? '安裝內附版本' : '安裝'}
+    </Button>
+  </section>;
+}
 function Programs({ plugin, programs, locked, choose, clear }: { plugin: string; programs: PluginProgram[]; locked: boolean; choose: (program: PluginProgram) => void; clear: (program: PluginProgram) => void }) {
   return <ul className="plugin-programs">{programs.map(program => <li key={program.name} data-flip={`${plugin}:program:${program.name}`} data-problem={program.problem ? true : undefined}>
     <div className="plugin-program-name"><strong>{program.name}</strong>{program.custom && <Tag>自訂位置</Tag>}</div>
@@ -32,8 +43,8 @@ function Programs({ plugin, programs, locked, choose, clear }: { plugin: string;
       {program.custom && <Button className="quiet" disabled={locked} onClick={() => clear(program)}>改回自動尋找</Button>}</div>
   </li>)}</ul>;
 }
-export function PluginDetail({ plugin: p, missing, locked, install, remove, rollback, enable, chooseProgram, clearProgram }: {
-  plugin?: Detail; missing?: string; locked: boolean; install: () => void; remove: () => void; rollback: () => void; enable: () => void;
+export function PluginDetail({ plugin: p, missing, bundled, locked, install, installBundle, remove, rollback, enable, chooseProgram, clearProgram }: {
+  plugin?: Detail; missing?: string; bundled?: BundledPlugin; locked: boolean; install: () => void; installBundle: (path: string) => void; remove: () => void; rollback: () => void; enable: () => void;
   chooseProgram: (program: PluginProgram) => void; clearProgram: (program: PluginProgram) => void;
 }) {
   const local = p?.source === 'local_registration';
@@ -42,7 +53,7 @@ export function PluginDetail({ plugin: p, missing, locked, install, remove, roll
   const root = useRef<HTMLElement>(null);
   useReflow(root, '[data-flip]');
   return <aside className="plugin-detail" aria-label="外掛詳情" ref={root}><header><span className="plugin-symbol"><Box aria-hidden="true" size={20} /></span><div><small>外掛詳情</small><h2>{p?.name ?? missing ?? '尚未選擇外掛'}</h2></div></header>
-    {!p ? <div className="plugin-info-block"><p>{missing ? '專案建議使用這個外掛，但這台電腦還沒安裝。請向作者取得資料夾，安裝後才能查看用途與權限。' : '安裝外掛後，可在這裡查看作者、用途與設定。'}</p></div> : <>
+    {!p ? <div className="plugin-info-block">{bundled ? <><p>專案建議使用這個內附外掛。安裝後仍需為本專案啟用。</p><BundledChoice item={bundled} locked={locked} recommended install={installBundle} /></> : <p>{missing ? '專案建議使用這個外掛，但這台電腦還沒安裝。請向作者取得資料夾，安裝後才能查看用途與權限。' : '安裝外掛後，可在這裡查看作者、用途與設定。'}</p>}</div> : <>
       <div className="plugin-info-block"><p>{p.description}</p><p className="plugin-features">{featureNames(p)}</p>
         <dl className="plugin-facts"><div><dt>作者</dt><dd>{p.author || '未提供'} <Tag>未驗證</Tag></dd></div><div><dt>版本</dt><dd>{p.version ?? '未提供'}</dd></div>
           <div><dt>來源</dt><dd>{local ? '本機登記' : '本機資料夾'}{p.source_url && <a href={p.source_url} target="_blank" rel="noreferrer">來源網頁 <ExternalLink size={14} aria-hidden="true" /></a>}</dd></div></dl>

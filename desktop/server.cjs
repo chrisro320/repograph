@@ -3,14 +3,15 @@ const { createInterface } = require('node:readline');
 
 const children = new Set();
 
-async function startServer(binary, target, cancellation) {
+async function startServer(binary, target, cancellation, bundledExtensions) {
   cancellation.throwIfAborted();
   const args = ['serve', target.root, '--no-open', '--single-project', '--port', '0'];
   if (target.config) args.push('--config', target.config);
   if (target.catalog) args.push('--catalog', target.catalog);
   if (target.read_only) args.push('--read-only');
   if (target.judge_plugin) args.push('--judge', target.judge_plugin);
-  const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const env = { ...process.env, REPOGRAPH_BUNDLED_EXTENSIONS: bundledExtensions };
+  const child = spawn(binary, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let diagnostic = '';
   child.on('error', err => { diagnostic = err.message; });
   child.stderr.setEncoding('utf8').on('data', text => {

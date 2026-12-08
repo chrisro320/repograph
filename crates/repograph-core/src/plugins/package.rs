@@ -2,7 +2,7 @@ use super::Manifest;
 use crate::error::invalid;
 use anyhow::Result;
 use rustix::fs::{Dir, Mode, OFlags, openat};
-use std::{ffi::OsStr, fs::{self, File}, io::{self, Read}, os::unix::{ffi::OsStrExt, fs::PermissionsExt}, path::Path};
+use std::{ffi::OsStr, fs::{self, File}, io::{self, Read}, os::unix::{ffi::OsStrExt, fs::PermissionsExt}, path::{Path, PathBuf}};
 
 fn child(dir: &File, name: &OsStr) -> Result<File> {
     openat(dir, name, OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY, Mode::empty()).map(File::from)
@@ -10,6 +10,25 @@ fn child(dir: &File, name: &OsStr) -> Result<File> {
 }
 
 pub(super) fn copy(source: &Path, dest: &Path) -> Result<Manifest> {
+    package(source, Some(dest))
+}
+
+pub fn bundled_packages(project: &Path, directory: &Path) -> Vec<(PathBuf, Manifest)> {
+    if !directory.is_absolute() { return Vec::new(); }
+    let Ok(directory) = directory.canonicalize() else { return Vec::new() };
+    if directory.starts_with(project) { return Vec::new(); }
+    let Ok(entries) = directory.read_dir() else { return Vec::new() };
+    let mut items: Vec<_> = entries.flatten().filter_map(|entry| {
+        let path = entry.path();
+        if !entry.file_type().ok()?.is_dir() || project.starts_with(&path) || path.to_str().is_none() { return None; }
+        package(&path, None).ok().map(|manifest| (path, manifest))
+    }).collect();
+    items.sort_unstable_by(|(a, m), (b, n)| m.id.cmp(&n.id).then_with(|| a.cmp(b)));
+    items.dedup_by(|a, b| a.1.id == b.1.id);
+    items
+}
+
+fn package(source: &Path, dest: Option<&Path>) -> Result<Manifest> {
     let dir = File::open(source).map_err(|_| invalid("找不到外掛資料夾，請重新選擇。"))?;
     let mut text = String::new();
     let header = child(&dir, OsStr::new("plugin.toml")).map_err(|_| invalid("這個資料夾沒有可讀的 plugin.toml，請選擇外掛資料夾。"))?;
@@ -17,7 +36,7 @@ pub(super) fn copy(source: &Path, dest: &Path) -> Result<Manifest> {
     header.take(65537).read_to_string(&mut text).map_err(|_| invalid("外掛說明不是可讀取的文字。"))?;
     if text.len() > 65536 { return Err(invalid("外掛說明太大，請向作者索取正確的版本。")); }
     let m = Manifest::parse(&text)?;
-    fn visit(dir: &File, dest: &Path, depth: u32, count: &mut usize, remaining: &mut u64) -> Result<()> {
+    fn visit(dir: &File, dest: Option<&Path>, depth: u32, count: &mut usize, remaining: &mut u64) -> Result<()> {
         for row in Dir::read_from(dir)? {
             let entry = row?;
             let bytes = entry.file_name().to_bytes();
@@ -27,23 +46,26 @@ pub(super) fn copy(source: &Path, dest: &Path) -> Result<Manifest> {
             let name = OsStr::from_bytes(bytes);
             let file = child(dir, name)?;
             let meta = file.metadata()?;
-            let path = dest.join(name);
+            let path = dest.map(|d| d.join(name));
             if meta.is_dir() {
-                fs::create_dir(&path)?;
-                visit(&file, &path, depth + 1, count, remaining)?;
+                if let Some(path) = &path { fs::create_dir(path)?; }
+                visit(&file, path.as_deref(), depth + 1, count, remaining)?;
             } else if meta.is_file() {
                 if meta.len() > *remaining { return Err(invalid("外掛超過 128 MiB，請選擇外掛本身的資料夾。")); }
-                let mut output = File::create_new(&path)?;
-                let size = io::copy(&mut file.take(*remaining + 1), &mut output)?;
+                let size = if let Some(path) = path {
+                    let mut output = File::create_new(path)?;
+                    let size = io::copy(&mut file.take(*remaining + 1), &mut output)?;
+                    output.set_permissions(fs::Permissions::from_mode(0o600 | (meta.permissions().mode() & 0o100)))?;
+                    size
+                } else { meta.len() };
                 *remaining = remaining.checked_sub(size).ok_or_else(|| invalid("外掛超過 128 MiB。"))?;
-                output.set_permissions(fs::Permissions::from_mode(0o600 | (meta.permissions().mode() & 0o100)))?;
             } else { return Err(invalid("外掛只能包含普通檔案與資料夾。")); }
         }
         Ok(())
     }
     let mut remaining = 128 * 1024 * 1024 - text.len() as u64;
-    fs::write(dest.join("plugin.toml"), text)?;
+    if let Some(dest) = dest { fs::write(dest.join("plugin.toml"), text)?; }
     visit(&dir, dest, 0, &mut 1, &mut remaining)?;
-    if let Some(p) = &m.program && !fs::metadata(dest.join(p)).is_ok_and(|f| f.is_file() && f.permissions().mode() & 0o100 != 0) { return Err(invalid("找不到可執行的外掛程式，請確認檔案存在且已允許執行。")); }
+    if let Some(p) = &m.program && !fs::symlink_metadata(dest.unwrap_or(source).join(p)).is_ok_and(|f| f.is_file() && f.permissions().mode() & 0o100 != 0) { return Err(invalid("找不到可執行的外掛程式，請確認檔案存在且已允許執行。")); }
     Ok(m)
 }

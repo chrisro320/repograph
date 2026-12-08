@@ -20,7 +20,10 @@ test('mock project permission gates every model operation and recommendations ne
   await api.enablePlugin(judge.id, { enabled: true, revision: disabled.revision });
   assert.equal((await judgeTools.test(judge.id)).ok, true);
   assert.equal((await api.plugin(judge.id)).last_result?.message, '測試連線完成。');
-  const preview = await api.installPlugin({ path: '/demo/plugins/image-preview' });
+  const bundled = list.bundled.find(p => p.id === 'image-preview')!;
+  assert.equal(bundled.status, 'not_installed');
+  const preview = await api.installPlugin({ path: bundled.path });
+  assert.equal((await api.plugins()).bundled[0].status, 'installed');
   assert.equal(preview.enabled, false);
   assert.deepEqual((await api.plugins()).recommended_missing, []);
   await api.removePlugin(preview.id);

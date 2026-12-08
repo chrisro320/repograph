@@ -597,8 +597,15 @@ export interface PackInstalled { name: string; label: string; path: string; prev
 export interface PackRemoved { name: string; content: string }
 export interface PackLibraryResult<T> { item: T; packs: PackState[] }
 
+export interface BundledPlugin extends Pick<PluginDetail, 'id' | 'name' | 'description' | 'permissions'> {
+  path: string;
+  version: string;
+  status: 'not_installed' | 'installed' | 'different_version';
+}
+
 export interface PluginList {
   installed: PluginDetail[];
+  bundled: BundledPlugin[];
   recommended_missing: string[];
   packs: PackState[];
   read_only: boolean;

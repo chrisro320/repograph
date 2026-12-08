@@ -1,4 +1,4 @@
-import type { ApiError, FolderListing, JudgeConnection, JudgeToolConfig, JudgeToolUpdate, Meta, ProjectList, ProjectOpened } from '@contract';
+import type { ApiError, FolderListing, JudgeConnection, JudgeToolConfig, JudgeToolUpdate, Meta, PluginList, ProjectList, ProjectOpened } from '@contract';
 import { RequestError } from './client';
 import type { Client } from './client';
 import { readEvents } from './events';
@@ -140,7 +140,7 @@ export const api: Client = {
   gitLog: (query, signal) => read('git/log', query, signal),
   gitCommit: (sha, signal) => read('git/commit', { sha }, signal),
   gitDiff: (path, rev = 'WORKTREE', signal) => read('git/diff', { path, rev }, signal),
-  plugins: signal => read('plugins', undefined, signal),
+  plugins: signal => read<PluginList>('plugins', undefined, signal),
   plugin: (id, signal) => read(plugin(id), undefined, signal),
   installPlugin: input => request('plugins', undefined, write('POST', input)),
   removePlugin: id => request(plugin(id), undefined, write('DELETE')),

@@ -3,6 +3,7 @@ mod legacy;
 mod manifest;
 mod package;
 mod sections;
+pub use package::bundled_packages;
 pub use manifest::{CapabilitySet, Extension, Lifecycle, Manifest, NegotiatedCapabilities, Permission, PermissionKind, Point, negotiate_capabilities, valid_id};
 pub use sections::{AssistantSection, CheckCategory, CheckSection, ExtractorOutput, ExtractorSection, FileAction, FileActionSection, ImporterSection, ImporterSourceKind, JudgeModality, JudgeSection, MountPoint, PanelSection, PreviewerSection, RenderMode, WorkbenchSection};
 use crate::{error::{conflict, invalid, missing}, thumbs::cache::ensure_outside};

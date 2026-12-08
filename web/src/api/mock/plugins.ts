@@ -149,6 +149,8 @@ export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' 
   plugins: async (signal): Promise<PluginList> => {
     signal?.throwIfAborted();
     return { installed: structuredClone([...installed.values()].sort((a, b) => a.id.localeCompare(b.id))), recommended_missing: recommended.filter(id => !installed.has(id)),
+      bundled: scenario === 'plugins' ? [{ id: preview.id, name: preview.name, description: preview.description, permissions: preview.permissions,
+        version: preview.version!, path: `/demo/plugins/${preview.id}`, status: !installed.has(preview.id) ? 'not_installed' : installed.get(preview.id)?.version === preview.version ? 'installed' : 'different_version' }] : [],
       packs: packStates(), read_only: readOnly, warning: null };
   },
   choosePack: async (name, { choice }) => {
