@@ -28,6 +28,7 @@ const percent = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
 export async function prepareOverview(repoRoot: string, signal: AbortSignal) {
   const counts = loadRead('assets', [{ ...reviewQuery, limit: 1 }]);
   const workLists = prepareWorkLists(repoRoot);
+  const units = loadRead('units', []);
   const coverWork = Promise.allSettled([loadRead('overview', []), loadRead('taxonomy', [])]).then(async ([overview, tax]) => {
     if (signal.aborted) return;
     const { active, tiles } = planOverviewSpace(overview.status === 'fulfilled' ? overview.value.zones : []);
@@ -42,13 +43,15 @@ export async function prepareOverview(repoRoot: string, signal: AbortSignal) {
     }
     await Promise.all(thumbnails);
   });
-  await Promise.allSettled([counts, workLists, coverWork]);
+  await Promise.allSettled([counts, workLists, coverWork, units]);
 }
 
 export default function Overview({ meta, params }: { meta: Meta; params: URLSearchParams }) {
   const { rescan, rescanning } = useRescan();
   const { resource, retry } = useRead('overview', []);
   const { counts, taxonomy, review } = useInboxCounts();
+  const units = useRead('units', []);
+  const unitTypes = units.resource.state === 'ready' ? units.resource.data.types : [];
   const data = resource.state === 'ready' ? resource.data : null;
   const space = useMemo(() => planOverviewSpace(data?.zones ?? []), [data?.zones]);
   if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
@@ -74,10 +77,10 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       </div>
       <div className="bd2-right">
         <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
-        <a className="bd2-inbox" href={href('units', { type: 'task' })}>任務看板<ArrowRight size={16} aria-hidden="true" /></a>
+        {unitTypes.map(type => <a key={type.id} className="bd2-inbox" href={href('units', { type: type.id })}>{type.label}<ArrowRight size={16} aria-hidden="true" /></a>)}
       </div>
     </header>
-    <NextActions counts={counts} health={health} git={data.git}
+    <NextActions counts={counts} health={health} git={data.git} taxonomy={tax}
       failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
     <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy.resource} />
@@ -265,24 +268,30 @@ function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: Zon
 }
 
 const inboxQueues = [
-  { key: 'assets', title: '確認素材分類', unit: '組', icon: Images },
-  { key: 'docs', title: '確認文件分類', unit: '份', icon: FileText },
-  { key: 'review', title: '審閱素材', unit: '件', icon: List },
+  { key: 'assets', scope: 'assets', title: '確認素材分類', unit: '組', icon: Images },
+  { key: 'docs', scope: 'docs', title: '確認文件分類', unit: '份', icon: FileText },
+  { key: 'review', scope: 'assets', title: '審閱素材', unit: '件', icon: List },
 ] as const;
 
-function NextActions({ counts, health, git, failed }: { counts: PendingCounts | null; health: OverviewData['health']; git: OverviewData['git']; failed: boolean }) {
+function NextActions({ counts, health, git, taxonomy, failed }: {
+  counts: PendingCounts | null; health: OverviewData['health']; git: OverviewData['git']; taxonomy: Taxonomy | null; failed: boolean;
+}) {
   const maintenance = [
     { title: '修正失效連結', value: health.broken_refs ? `${number.format(health.broken_refs)} 處` : '未發現', to: href('hygiene', { section: 'broken' }) },
     { title: '核對檔案格式', value: health.format_mismatches ? `${number.format(health.format_mismatches)} 檔` : '未發現', to: href('hygiene', { section: 'formats' }) },
     { title: '檢查重複檔案', value: health.duplicate_groups === null ? health.hygiene_state === 'error' ? '健檢未完成' : '檢查中' : `${number.format(health.duplicate_groups)} 組`, to: href('hygiene', { section: 'duplicates' }) },
   ];
+  const queues = inboxQueues.filter(queue => !taxonomy || taxonomy.counts[queue.scope].total > 0);
+  const unsorted = taxonomy ? taxonomy.counts.assets.none + taxonomy.counts.docs.none : 0;
+  const summary = !counts ? null : counts.total ? `共 ${number.format(counts.total)} 筆`
+    : unsorted ? `沒有待確認的建議，還有 ${number.format(unsorted)} 項尚未分類` : '都處理完了';
   return <section className="overview-next" aria-labelledby="overview-next-title">
     <div className="bd2-section-head"><h2 id="overview-next-title">接下來做什麼</h2><ArrowLink to={href('inbox')}>全部收件匣</ArrowLink></div>
     <div className="overview-next-grid">
       <div className="overview-next-review">
-        <h3>待你確認 {counts && <span>{counts.total ? `共 ${number.format(counts.total)} 筆` : '都處理完了'}</span>}</h3>
+        <h3>待你確認 {summary && <span>{summary}</span>}</h3>
         {!counts && <p className="bd2-calm">{failed ? '待辦數量暫時無法取得，可直接開啟收件匣。' : '正在確認待辦數量…'}</p>}
-        <ul>{inboxQueues.map(({ key, title, unit, icon: Icon }) =>
+        <ul>{queues.map(({ key, title, unit, icon: Icon }) =>
           <li key={key}><a href={href('inbox', { queue: key })} data-pending={!!counts?.[key]}>
             <Icon size={16} aria-hidden="true" /><strong>{title}</strong>
             <small>{counts ? counts[key] ? `${number.format(counts[key])} ${unit}` : '沒有待辦' : '查看'}</small><ArrowRight size={16} aria-hidden="true" />

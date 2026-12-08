@@ -9,21 +9,29 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-pub(crate) async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
+pub(crate) fn check(port: u16, read_only: bool, req: &Request) -> Result<(), Fault> {
     let host = req
         .headers()
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if !host_check::valid(host, app.0.port) {
-        return Fault(
+    if !host_check::valid(host, port) {
+        return Err(Fault(
             StatusCode::FORBIDDEN,
             "bad_request",
             "untrusted Host".into(),
-        )
-        .into_response();
+        ));
     }
-    if let Err(e) = read_only::check(app.0.read_only, &req, host) {
+    read_only::check(read_only, req, host)
+}
+pub(crate) async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
+    if let Err(e) = check(app.0.port, app.0.read_only, &req) {
+        return e.into_response();
+    }
+    next.run(req).await
+}
+pub(crate) async fn workspace_guard(State(port): State<u16>, req: Request, next: Next) -> Response {
+    if let Err(e) = check(port, false, &req) {
         return e.into_response();
     }
     next.run(req).await

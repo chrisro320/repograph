@@ -63,7 +63,7 @@ export function Formats(props: SectionProps) {
   const { report, route, zones } = props;
   const { items, noise } = useMemo(() => eligibleFormats(report.format_mismatches, route.noise), [report.format_mismatches, route.noise]);
   return <RadarSection {...props} items={items} identify={item => item.path} title="副檔名與內容不符" count={`${number.format(items.length)} 個檔案`}
-    note="檔名和實際格式不同，遊戲引擎可能讀不到。先確認內容，再決定改檔名或重新匯出。"
+    note="檔名和實際格式不同，其他程式或預覽工具可能讀不到。先確認內容，再決定改檔名或重新匯出。"
     filters={<NoiseToggle route={route} count={noise} unit="檔" />} columns={['檔案路徑', '檔名格式 → 實際格式', '檔案大小']} empty="目前範圍沒有發現副檔名與內容不符的檔案"
     row={item => <><PathLabel path={item.path} noise={item.noise} /><span className="radar-meta"><FormatPair {...item} /></span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{zoneName(zones, item.zone)}</small></span></>}

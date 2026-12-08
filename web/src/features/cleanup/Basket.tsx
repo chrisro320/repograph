@@ -59,6 +59,8 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
 export function Basket({ session, state, lock, generation }: RoomControls) {
   const { meta } = useMeta();
   const basket = useRead('cleanupPlan', []);
+  const taxonomy = useRead('taxonomy', []);
+  const hasAssets = taxonomy.resource.state === 'ready' && taxonomy.resource.data.counts.assets.total > 0;
   const catalog = useRead('planned', lock ? null : []);
   const plan = useCleanupRead(basket.resource);
   const grouped = useMemo(() => plan && groupPlan(plan), [plan]);
@@ -129,7 +131,8 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]}
         enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :
-      <Empty title="清理籃是空的">在資產畫廊勾選素材並加入清理籃，這裡就會列出移動前要核對的檔案。<br /><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></Empty>}</> :
+      <Empty title="清理籃是空的">在健檢報告的重複檔案{hasAssets ? '，或在資產畫廊勾選素材，' : ''}都可以加入清理籃，這裡會列出移動前要核對的檔案。<br />
+        <ArrowLink to={href('hygiene', { section: 'duplicates' })}>查看重複檔案</ArrowLink>{hasAssets && <ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink>}</Empty>}</> :
       basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取清理籃…" />}
   </RoomFrame>;
 }

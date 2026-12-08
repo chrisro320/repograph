@@ -7,8 +7,11 @@ mod judge;
 mod plugins;
 mod panels;
 mod previews;
+mod projects;
 mod routes;
 mod security;
+mod workspace;
+pub use projects::Places;
 pub use plugins::network::run_bridge;
 pub use plugins::runtime;
 pub use previews::{PreviewPage, render_page};
@@ -35,11 +38,46 @@ pub fn router(
     read_only: bool,
     judge: Option<&str>,
 ) -> Result<Router> {
-    repograph_core::cleanup::TxEngine::new(&root, read_only).recover()?;
-    let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
-    let app = App::new(root, config, catalog, port, read_only, &settings, judge)?;
+    let (app, settings) = load(&root, config, catalog, port, read_only, judge)?;
     app.start_scan(Some(settings));
-    Ok(Router::new()
+    Ok(project_routes(app))
+}
+
+pub fn workspace(
+    root: PathBuf,
+    config: Option<&Path>,
+    catalog: Option<&Path>,
+    port: u16,
+    read_only: bool,
+    judge: Option<&str>,
+    places: Places,
+) -> Result<Router> {
+    let target = projects::Target {
+        root,
+        config: config.map(std::path::absolute).transpose()?,
+        catalog: catalog.map(std::path::absolute).transpose()?,
+        read_only,
+        judge: judge.map(str::to_owned),
+    };
+    workspace::router(target, port, places)
+}
+
+fn load(
+    root: &Path,
+    config: Option<&Path>,
+    catalog: Option<&Path>,
+    port: u16,
+    read_only: bool,
+    judge: Option<&str>,
+) -> Result<(App, Settings)> {
+    repograph_core::cleanup::TxEngine::new(root, read_only).recover()?;
+    let settings = Settings::load(root, config)?.with_catalog(root, catalog)?;
+    let app = App::new(root.to_owned(), config, catalog, port, read_only, &settings, judge)?;
+    Ok((app, settings))
+}
+
+fn project_routes(app: App) -> Router {
+    Router::new()
         .route("/api/meta", get(routes::meta::get))
         .route("/api/rescan", post(routes::meta::rescan))
         .route("/api/overview", get(routes::overview::get))
@@ -151,7 +189,7 @@ pub fn router(
         .route("/api/git/blob", get(routes::git::blob))
         .fallback(embed::frontend)
         .layer(middleware::from_fn_with_state(app.clone(), security::guard))
-        .with_state(app))
+        .with_state(app)
 }
 pub async fn listen(listener: tokio::net::TcpListener, router: Router) -> std::io::Result<()> {
     use axum::serve::ListenerExt;

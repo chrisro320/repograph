@@ -1,7 +1,8 @@
 const { app, BaseWindow, WebContentsView, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash } = require('./projects.cjs');
+const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash, defaultCatalog } = require('./projects.cjs');
 const { stopAllServers } = require('./server.cjs');
 const { switchProject } = require('./switch.cjs');
 
@@ -47,6 +48,7 @@ function run() {
   const store = new ProjectStore(path.join(app.getPath('appData'), 'repograph/desktop-state.json'));
   let win, active, picker, openingPage, opening, offline, launcherError;
   let quitting = false, drained = false;
+  const removedProjects = new Map();
 
   let navigation = app.whenReady().then(async () => {
     if (quitting) return;
@@ -66,6 +68,7 @@ function run() {
       active?.page.close();
     });
     installIPC();
+    store.watch(rebuildMenu);
     rebuildMenu();
     win.show();
     await openCommand(invocation, true);
@@ -177,6 +180,41 @@ function run() {
       }
       return store.mutateViews(active.profile.root, op);
     });
+    function bridge(channel, fn) {
+      ipcMain.handle(`project:${channel}`, (event, ...args) => {
+        if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) throw new Error('只有目前開啟的專案頁可以切換專案。');
+        return fn(...args);
+      });
+    }
+    bridge('list', () => listing());
+    bridge('open', id => enqueue(() => openProfile(recent(id))).then(() => undefined));
+    bridge('remove', id => {
+      if (id === active?.profile.id) throw new Error('目前開啟中的專案不能從清單移除，請先切換到其他專案。');
+      const removed = store.remove(id);
+      if (!removed) throw new Error('找不到這筆專案紀錄，可能已從清單移除。');
+      removedProjects.set(id, removed);
+      rebuildMenu();
+      return listing();
+    });
+    bridge('restore', id => {
+      const removed = removedProjects.get(id);
+      if (!removed) throw new Error('這筆專案紀錄已無法復原。');
+      store.restore(removed.entry, removed.index);
+      removedProjects.delete(id);
+      rebuildMenu();
+      return listing();
+    });
+    bridge('add-folder', async () => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: '選擇要加入的專案資料夾', properties: ['openDirectory'] });
+      if (canceled || !filePaths[0]) return;
+      await enqueue(() => openFolder(filePaths[0]));
+    });
+    bridge('read-only', value => enqueue(async () => {
+      const profile = active?.profile;
+      if (!profile || Boolean(profile.read_only) === (value === true)) return;
+      await openTarget(normalizeTarget({ ...profile, read_only: value === true }), profile, profile.last_hash);
+    }));
+    bridge('launcher', () => enqueue(showLauncher));
     function handle(channel, fn) {
       ipcMain.handle(`launcher:${channel}`, (event, ...args) => {
         if (!fromLauncher(event)) throw new Error('此操作僅允許從 Repograph 啟動器呼叫。');
@@ -273,7 +311,7 @@ function run() {
         const hash = routeHash(new URL(url).hash);
         if (hash && profile.last_hash !== hash) {
           profile.last_hash = hash;
-          if (store.find(profile.id) === profile) store.save();
+          store.update(profile.id, { last_hash: hash });
         }
       });
       const ready = settled(wc, signal);
@@ -323,6 +361,26 @@ function run() {
     }
     await openTarget(normalizeTarget(profile), undefined, profile.last_hash);
     return { status: 'opened' };
+  }
+  async function openFolder(root) {
+    const target = normalizeTarget({ root });
+    store.refresh();
+    const existing = store.state.recent.find(p => p.root === target.root);
+    if (existing) return openProfile(existing);
+    const catalog = fs.existsSync(path.join(target.root, '.repograph/catalog.json')) ? undefined : defaultCatalog(target.root, store.state.recent);
+    if (catalog) fs.mkdirSync(path.dirname(catalog), { recursive: true });
+    await openTarget({ ...target, catalog });
+  }
+  function listing() {
+    store.refresh();
+    return {
+      current_id: active?.profile.id ?? null,
+      recent: store.state.recent.map(p => {
+        const [issue] = availability(p);
+        return { id: p.id, name: p.name, root: p.root, config: p.config ?? null, catalog: p.catalog ?? null, read_only: Boolean(p.read_only),
+          last_opened_at: p.last_opened_at ?? null, issue: issue ? `${issue.label}無法存取：${issue.path}（${issue.detail}）` : null };
+      }),
+    };
   }
   async function openCommand({ args, cwd }, startup) {
     const command = parseCommand(args, cwd);

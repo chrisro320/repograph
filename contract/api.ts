@@ -63,6 +63,8 @@ export interface Meta {
   repo_name: string; // directory name
   project_name: string; // config `[project].name`, else repo_name — the name shown to people (window titles, recent list)
   read_only: boolean;
+  project_session: string;
+  switchable: boolean;
   config_source: ConfigSource;
   config_path: string | null; // absolute; null when inferred
   packs: PackInfo[]; // enabled packs, in use order
@@ -86,6 +88,34 @@ export interface Meta {
   importers: ImporterPlugin[];
   assistants: AssistantPlugin[];
   git_available: boolean;
+}
+
+export interface ProjectEntry {
+  id: string;
+  name: string;
+  root: string;
+  config: string | null;
+  catalog: string | null;
+  read_only: boolean;
+  last_opened_at: string | null;
+  issue: string | null;
+}
+
+export interface ProjectList {
+  current_id: string | null;
+  recent: ProjectEntry[];
+}
+
+export interface ProjectOpened {
+  changed: boolean;
+  hash: string | null;
+}
+
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  dirs: { name: string; path: string }[];
+  truncated: boolean;
 }
 
 export interface PackInfo {
@@ -1504,7 +1534,10 @@ export type ErrorCode =
   | "internal"
   | "tool_missing"
   | "invalid_source"
-  | "quota_exceeded";
+  | "quota_exceeded"
+  | "unavailable"
+  | "open_failed"
+  | "project_switched";
 
 export interface ApiError {
   error: { code: ErrorCode; message: string };

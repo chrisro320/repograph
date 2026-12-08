@@ -28,6 +28,15 @@ if (process.isMainFrame) {
       refresh: () => ipcRenderer.invoke('project:views:read'),
       mutate: op => ipcRenderer.invoke('project:views:mutate', op),
     });
+    contextBridge.exposeInMainWorld('repographProjects', {
+      list: () => ipcRenderer.invoke('project:list'),
+      open: id => ipcRenderer.invoke('project:open', id),
+      remove: id => ipcRenderer.invoke('project:remove', id),
+      restore: id => ipcRenderer.invoke('project:restore', id),
+      addFolder: () => ipcRenderer.invoke('project:add-folder'),
+      setReadOnly: value => ipcRenderer.invoke('project:read-only', value === true),
+      openLauncher: () => ipcRenderer.invoke('project:launcher'),
+    });
     contextBridge.executeInMainWorld({ args: [bootstrap.prefs], func: (prefs) => {
       const managed = key => typeof key === 'string' && key.startsWith('repograph.') &&
         !key.startsWith('repograph.views.v1:') && key !== 'repograph.mockReadOnly';

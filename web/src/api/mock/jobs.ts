@@ -65,7 +65,7 @@ export function meta(signal?: AbortSignal): Meta {
   const root = nodes.get('')!;
   return {
     ...paths, ...configuredMeta, packs: enabledPacks(), version: '0.1.0', build_commit: '4a8c2d1', build_dirty: true, build_date: '2026-12-06',
-    repo_name: project.name, project_name: project.name, read_only: readOnly,
+    repo_name: project.name, project_name: project.name, read_only: readOnly, project_session: 'mock', switchable: false,
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, judge: judgeIds().length > 0,
     catalog_version: catalogVersion(), catalog_revision: revision(),
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,

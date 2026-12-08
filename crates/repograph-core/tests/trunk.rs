@@ -16,6 +16,11 @@ fn trunk_contains_no_project_workflow_engine_or_platform_names() {
         "openrouter",
         "openai",
         "anthropic",
+        "遊戲",
+        "引擎",
+        "場景",
+        "任務看板",
+        "type: 'task'",
     ];
     const WORD_TERMS: &[&str] = &["omp"];
     fn contains_word(haystack: &str, needle: &str) -> bool {

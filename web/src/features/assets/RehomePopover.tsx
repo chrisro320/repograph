@@ -98,7 +98,7 @@ export function RehomePopover({
             type="text"
             value={note}
             disabled={busy}
-            placeholder="例如：介於建築與小道具之間的獨立物件，如木樁、馬車"
+            placeholder="例如：這個類別收哪些檔案、和相鄰類別怎麼區分"
             onChange={event => setNote(event.target.value)}
           />
         </label>

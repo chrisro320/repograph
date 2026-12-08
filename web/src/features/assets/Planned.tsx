@@ -89,20 +89,20 @@ export function CreatePlan({ revision, writable, categories, maxLeaf, onCreateCa
       <fieldset disabled={!writable || working}>
         <div>
           <label htmlFor={`${id}-title`}>需求標題 <span>必填</span>
-            <input {...requiredProps('title')} ref={titleField} maxLength={300} placeholder="例如：第一章夜間渡口概念圖" />
+            <input {...requiredProps('title')} ref={titleField} maxLength={300} placeholder="例如：首頁主視覺" />
           </label>
           <small className="plan-feedback plan-field-error" id={`${id}-title-error`} aria-live="polite">{fieldErrors.title}</small>
         </div>
         <div>
           <label htmlFor={`${id}-target_path`}>預計存放位置 <span>必填</span>
-            <input {...requiredProps('target_path')} ref={pathField} className="code-input" placeholder="art/chapter-01/river-ford.png" />
+            <input {...requiredProps('target_path')} ref={pathField} className="code-input" placeholder="images/home/hero.png" />
           </label>
           <small className="plan-feedback plan-field-error" id={`${id}-target_path-error`} aria-live="polite">{fieldErrors.target_path}</small>
         </div>
         <div className="plan-pair"><CategoryDraft label="需求類別" nodes={categories} maxLeaf={maxLeaf}
           value={category} onChange={chooseCategory} disabled={!writable || working} onCreate={onCreateCategory} />
           <label>優先序<select name="priority" defaultValue="normal">{Object.entries(priorities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
-        <label>使用位置<input name="used_in_hint" placeholder="將用在哪個場景或畫面？" /></label>
+        <label>使用位置<input name="used_in_hint" placeholder="會用在哪裡？例如頁面、章節或模組" /></label>
         <label>生成簡述<textarea name="prompt_brief" rows={2} placeholder="需求、構圖與參考方向" /></label>
         <label>備註<textarea name="note" rows={2} /></label>
       </fieldset>

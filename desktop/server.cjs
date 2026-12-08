@@ -5,7 +5,7 @@ const children = new Set();
 
 async function startServer(binary, target, cancellation) {
   cancellation.throwIfAborted();
-  const args = ['serve', target.root, '--no-open', '--port', '0'];
+  const args = ['serve', target.root, '--no-open', '--single-project', '--port', '0'];
   if (target.config) args.push('--config', target.config);
   if (target.catalog) args.push('--catalog', target.catalog);
   if (target.read_only) args.push('--read-only');

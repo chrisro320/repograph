@@ -3,13 +3,42 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash } = require('../projects.cjs');
+const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash, defaultCatalog } = require('../projects.cjs');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'repograph-desktop-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return { root, file: path.join(root, 'config/repograph/desktop-state.json') };
 }
+
+test('desktop writes keep projects added by the web server and reuse entries saved with null fields', t => {
+  const { root, file } = fixture(t);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ version: 1, recent: [{ id: 'web', name: 'Web', root, config: null, catalog: null, read_only: false }], prefs: {} }));
+  const store = new ProjectStore(file);
+  const shared = JSON.parse(fs.readFileSync(file, 'utf8'));
+  shared.recent.push({ id: 'added-by-server', name: 'Other', root: path.join(root, 'other'), pinned: true });
+  fs.writeFileSync(file, JSON.stringify(shared));
+  store.setPref('repograph.theme', 'stone');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.recent.map(p => p.id), ['web', 'added-by-server']);
+  assert.equal(saved.recent[1].pinned, true);
+  assert.equal(saved.prefs['repograph.theme'], 'stone');
+  assert.equal(store.profile(normalizeTarget({ root }), 'Web').id, 'web');
+  const removed = store.remove('added-by-server');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).recent.map(p => p.id), ['web']);
+  store.restore(removed.entry, removed.index);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).recent.map(p => p.id), ['web', 'added-by-server']);
+});
+
+test('default catalogs live outside the project and match the server naming', () => {
+  const data = '/data/repograph';
+  assert.equal(defaultCatalog('/work/openwhispr-1.12', [], data), '/data/repograph/openwhispr-1-12/catalog.json');
+  const taken = [{ root: '/elsewhere/Game', catalog: '/data/repograph/game/catalog.json' }];
+  assert.equal(defaultCatalog('/work/game', taken, data), '/data/repograph/game-75ff269b/catalog.json');
+  assert.equal(defaultCatalog('/elsewhere/Game', taken, data), '/data/repograph/game/catalog.json');
+  assert.equal(defaultCatalog('/work/血蝕症', [], data), '/data/repograph/project-89ad879b/catalog.json');
+});
 
 test('second-instance arguments use the invoking directory and preserve read-only', () => {
   const cmd = parseCommand(['game', '--read-only', '--config', '../preset.toml', '--catalog=data/catalog.json', '--judge', 'tool'], '/work');

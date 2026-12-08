@@ -39,21 +39,24 @@ fn extract_server_routes(source: &str) -> BTreeSet<String> {
 fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
     let mut routes = BTreeSet::new();
     for line in source.lines() {
-        let mut rest = line;
-        for marker in ["read('", "request('", "url('"] {
+        for marker in ["read", "request", "url"] {
+            let mut rest = line;
             while let Some(pos) = rest.find(marker) {
-                let after = &rest[pos + marker.len()..];
-                if let Some(end) = after.find('\'') {
-                    let ep = &after[..end];
-                    if !ep.is_empty() {
-                        routes.insert(format!("/api/{ep}"));
-                    }
-                    rest = &after[end + 1..];
-                } else {
-                    break;
+                let mut after = &rest[pos + marker.len()..];
+                if after.starts_with('<') {
+                    after = after.find('>').map_or("", |end| &after[end + 1..]);
                 }
+                let Some(quoted) = after.strip_prefix("('") else {
+                    rest = after;
+                    continue;
+                };
+                let Some(end) = quoted.find('\'') else { break };
+                let ep = &quoted[..end];
+                if !ep.is_empty() {
+                    routes.insert(format!("/api/{ep}"));
+                }
+                rest = &quoted[end + 1..];
             }
-            rest = line;
         }
         if let Some(pos) = line.find("/api/") {
             let after = &line[pos..];
@@ -126,6 +129,13 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
                 routes.insert("/api/assistant-topics/{param}".into());
             }
         }
+        if line.contains("`projects/${") {
+            if line.contains("/restore") {
+                routes.insert("/api/projects/{param}/restore".into());
+            } else {
+                routes.insert("/api/projects/{param}".into());
+            }
+        }
     }
     routes
 }
@@ -137,7 +147,9 @@ fn server_routes_match_frontend_client_or_cli_allowlist() {
         .unwrap()
         .parent()
         .unwrap();
-    let server_src = fs::read_to_string(root.join("crates/repograph-server/src/lib.rs")).unwrap();
+    let server_src = ["lib.rs", "workspace.rs"]
+        .map(|file| fs::read_to_string(root.join("crates/repograph-server/src").join(file)).unwrap())
+        .concat();
     let fetch_src = fs::read_to_string(root.join("web/src/api/fetch.ts")).unwrap();
     let server = extract_server_routes(&server_src);
     let mut client = extract_fetch_routes(&fetch_src);

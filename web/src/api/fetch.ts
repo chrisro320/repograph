@@ -1,4 +1,4 @@
-import type { ApiError, JudgeConnection, JudgeToolConfig, JudgeToolUpdate } from '@contract';
+import type { ApiError, FolderListing, JudgeConnection, JudgeToolConfig, JudgeToolUpdate, Meta, ProjectList, ProjectOpened } from '@contract';
 import { RequestError } from './client';
 import type { Client } from './client';
 import { readEvents } from './events';
@@ -27,15 +27,32 @@ function read<T>(endpoint: string, query: object | undefined, signal?: AbortSign
   return request(endpoint, query, { signal });
 }
 
+let projectSession: string | undefined;
+
 function write(method: string, body?: object, revision?: string): RequestInit {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (revision !== undefined) headers.set('If-Match', revision);
+  if (projectSession) headers.set('X-Repograph-Project', projectSession);
   return { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
 }
 
+export const projects = {
+  list: (signal?: AbortSignal) => read<ProjectList>('projects', undefined, signal),
+  open: (id: string, signal?: AbortSignal) => request<ProjectOpened>('projects/switch', undefined, { ...write('POST', { id }), signal }),
+  openFolder: (root: string, signal?: AbortSignal) => request<ProjectOpened>('projects/open', undefined, { ...write('POST', { root }), signal }),
+  setReadOnly: (read_only: boolean, signal?: AbortSignal) => request<ProjectOpened>('projects/read-only', undefined, { ...write('POST', { read_only }), signal }),
+  remove: (id: string) => request<ProjectList>(`projects/${encodeURIComponent(id)}`, undefined, write('DELETE')),
+  restore: (id: string) => request<ProjectList>(`projects/${encodeURIComponent(id)}/restore`, undefined, write('POST')),
+  browse: (path: string | null, signal?: AbortSignal) => read<FolderListing>('projects/browse', { path: path ?? undefined }, signal),
+};
+
 export const mockControls: { toggleReadOnly: () => void } | null = null;
 export const api: Client = {
-  meta: signal => read('meta', undefined, signal),
+  meta: async signal => {
+    const meta = await read<Meta>('meta', undefined, signal);
+    projectSession ??= meta.project_session;
+    return meta;
+  },
   rescan: () => request('rescan', undefined, write('POST')),
   overview: signal => read('overview', undefined, signal),
   tree: (path, include_noise = false, signal) => read('tree', { path, include_noise }, signal),

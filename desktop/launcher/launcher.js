@@ -36,13 +36,13 @@ let busy = false;
 
 const routeLabels = {
   '/overview': '總覽',
-  '/tree': '語意樹',
+  '/tree': '專案結構',
   '/assets': '畫廊',
   '/docs': '文件',
   '/git': 'Git 變更',
   '/hygiene': '健檢',
   '/cleanup': '清理',
-  '/units': '任務',
+  '/units': '專案單元',
 };
 
 function routeLabel(hash) {

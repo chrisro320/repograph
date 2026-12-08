@@ -1,7 +1,6 @@
 import { Activity, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, RefObject } from 'react';
-import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Lock, LockOpen, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
-import { mockControls } from '../api';
+import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import { errorMessage, useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
 import { ShortcutMap } from './ShortcutMap';
@@ -14,13 +13,15 @@ import { isTypingTarget, shortcutLabel } from '../shared/shortcuts';
 import { sectionLevel, shortcutsFor, useCommandSection } from '../shared/commandRegistry';
 import type { ShortcutGroup } from '../shared/commandRegistry';
 import { SlidingSelection } from '../shared/SlidingSelection';
-import { ScanContent, ScanIndicator, WatchDetails } from './Scan';
+import { ScanContent } from './Scan';
+import { ProjectSwitcher } from './ProjectSwitcher';
+import { useFollowProject } from './projectHost';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
 import { useRoute } from './useRoute';
 import { useScreenPresentation } from './useScreenPresentation';
-import { navigation, sections } from './registry';
+import { navigation, sections, toolsLabel } from './registry';
 import type { ScreenProps } from './registry';
 import { themeNames, useTheme } from '../design/theme';
 import { AssistantBubble } from '../features/assistant/AssistantBubble';
@@ -44,6 +45,7 @@ declare global { interface Window { repographDesktop?: { ready(): void; readonly
 export function App() {
   const destination = useRoute();
   const { meta, error, refresh } = useMeta();
+  useFollowProject(meta);
   const { active, slots, load, waiting, error: screenError, retry, shown, firstShown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
   const hash = active ? slots[active]!.hash : destination.hash;
   const { view, params } = useMemo(() => parseHash(hash), [hash]);
@@ -74,7 +76,12 @@ export function App() {
     return () => { live = false; };
   }, [settled]);
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
-  const { primary, maintenance } = useMemo(() => navigation(unitTypes ?? []), [unitTypes]);
+  const counted = taxonomy.resource.state === 'ready' ? taxonomy.resource.data.counts : null;
+  const has = { git: meta?.git_available ?? true, assets: counted ? counted.assets.total > 0 : true, docs: counted ? counted.docs.total > 0 : true };
+  const navigationSettled = meta ? meta.scan.state === 'error' && !meta.scan.version
+    || (!!meta.scan.version && taxonomy.resource.state !== 'loading' && directory.resource.state !== 'loading') : error != null;
+  const { primary, maintenance } = useMemo(() => navigation(unitTypes ?? [], has),
+    [unitTypes, has.git, has.assets, has.docs]);
   const activeSlot = useRef<HTMLDivElement>(null);
   const previousView = useRef<View | null>(null);
   useLayoutEffect(() => {
@@ -132,7 +139,7 @@ export function App() {
         setShortcutMap({ open: true, groups: shortcutsFor(dialogs.at(search ? -2 : -1) ?? null) });
       } },
       ...maintenance.map(entry => ({ label: /^[A-Za-z]/.test(entry.section.label) ? `前往 ${entry.section.label}` : `前往${entry.section.label}`,
-        detail: entry.view === 'units' ? '工作追蹤' : '專案維護',
+        detail: entry.view === 'units' ? '專案單元' : '專案維護',
         run: () => { window.location.hash = rememberedHref(href(entry.view, { type: entry.type })); } })),
     ],
   }, sectionLevel.site);
@@ -144,11 +151,7 @@ export function App() {
   }, []);
   useEffect(() => { document.title = `${section.label} · ${repo} — Repograph`; }, [repo, section.label]);
 
-  const toggleReadOnly = mockControls?.toggleReadOnly;
-  const changeMockMode = toggleReadOnly && (() => { toggleReadOnly(); refresh(); });
   const ThemeIcon = theme === 'paper' ? Sun : Moon;
-  const ModeIcon = meta?.catalog_writable ? LockOpen : Lock;
-  const access = meta?.read_only ? '唯讀' : meta?.catalog_writable ? '可寫入' : '無法寫入';
   function navLink(entry: (typeof primary)[number], inMenu = false) {
     const key = href(entry.view, { type: entry.type });
     const active = entry.type ? requestedTool === entry : entry.view === destination.view;
@@ -168,22 +171,14 @@ export function App() {
             <span className="project-status" role="status"><i className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} />{projectStatus}</span>
           </span><ChevronDown size={14} aria-hidden="true" />
         </button>
-        <div className="header-popover project-info" id="project-info" popover="auto">
-          <span className="menu-label">目前開啟的專案</span>
-          <strong>{repo}</strong>{meta && <p className="project-location">{meta.repo_root}</p>}
-          <div className="project-facts"><ScanIndicator meta={meta} />
-            {meta && (changeMockMode ? <button type="button" className="access-tag" onClick={changeMockMode} aria-label={meta.read_only ? '切換為可寫入模式' : '切換為唯讀模式'}>
-              <ModeIcon size={14} />{access}</button> : <span className="access-tag"><ModeIcon size={14} />{access}</span>)}</div>
-          {meta && <WatchDetails meta={meta} rescan={rescan} rescanning={rescanning} error={rescanError} />}
-          {meta && <small>Repograph {meta.version}</small>}
-        </div>
+        <ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />
       </div>
-      <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav">
+      <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav" data-pending={!navigationSettled || undefined}>
         {primary.map(entry => navLink(entry))}
         <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links" data-row-selected={!!requestedTool || destination.view === 'units' || undefined}>
-          任務與工具<ChevronDown size={14} aria-hidden="true" /></button>
+          {toolsLabel(unitTypes ?? [])}<ChevronDown size={14} aria-hidden="true" /></button>
         <div id="maintenance-links" className="header-popover maintenance-links" popover="auto">
-          {!!unitTypes?.length && <><span className="menu-label">工作追蹤</span>
+          {!!unitTypes?.length && <><span className="menu-label">專案單元</span>
             {maintenance.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}</>}
           <span className="menu-label">專案維護</span>
           {maintenance.filter(entry => entry.view !== 'units').map(entry => navLink(entry, true))}

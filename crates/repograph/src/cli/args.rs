@@ -29,6 +29,8 @@ pub(crate) struct ServeArgs {
     pub no_open: bool,
     #[arg(long, value_name = "PLUGIN_ID", help = "使用已在本專案啟用的判讀外掛；省略時自動選擇，不接受命令或路徑")]
     pub judge: Option<String>,
+    #[arg(long, help = "只服務這一個專案，網頁不能切換到其他專案；桌面版自行管理專案時使用")]
+    pub single_project: bool,
 }
 #[derive(Subcommand)]
 pub(super) enum Command {

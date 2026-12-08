@@ -29,14 +29,25 @@ pub fn serve(
                 }
             };
             let p = listener.local_addr()?.port();
-            let app = repograph_server::router(
-                root,
-                config,
-                catalog,
-                p,
-                args.read_only,
-                args.judge.as_deref(),
-            )?;
+            let app = match repograph_server::Places::locate().filter(|_| !args.single_project) {
+                Some(places) => repograph_server::workspace(
+                    root,
+                    config,
+                    catalog,
+                    p,
+                    args.read_only,
+                    args.judge.as_deref(),
+                    places,
+                )?,
+                None => repograph_server::router(
+                    root,
+                    config,
+                    catalog,
+                    p,
+                    args.read_only,
+                    args.judge.as_deref(),
+                )?,
+            };
             let url = format!("http://127.0.0.1:{p}");
             println!("{url}");
             std::io::stdout().flush()?;

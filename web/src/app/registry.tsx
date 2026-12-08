@@ -86,13 +86,21 @@ export const sections = {
 } satisfies Record<View, Section>;
 
 interface NavEntry { view: View; type?: string; section: Section }
-const primary: NavEntry[] = (['overview', 'assets', 'docs'] as const).map(view => ({ view, section: sections[view] }));
-const tools: NavEntry[] = (['tree', 'git', 'hygiene', 'cleanup'] as const).map(view => ({ view, section: sections[view] }));
+export interface Capabilities { git: boolean; assets: boolean; docs: boolean }
+const entry = (view: View): NavEntry => ({ view, section: sections[view] });
 
-export function navigation(types: UnitType[]) {
-  const maintenance: NavEntry[] = types.length ? [...tools, ...types.map(type => ({
+export function navigation(types: UnitType[], has: Capabilities) {
+  const content = (['assets', 'docs'] as const);
+  const primary = [entry('overview'), ...content.filter(view => has[view]).map(entry)];
+  const tools = [...content.filter(view => !has[view]), ...(['tree', 'git', 'hygiene', 'cleanup'] as const)
+    .filter(view => view !== 'git' || has.git)].map(entry);
+  const maintenance: NavEntry[] = [...tools, ...types.map(type => ({
     view: 'units' as const, type: type.id,
     section: { ...sections.units, label: type.label },
-  }))] : tools;
+  }))];
   return { primary, maintenance };
+}
+
+export function toolsLabel(types: UnitType[]) {
+  return types.length === 1 ? `${types[0]!.label}與工具` : types.length ? '單元與工具' : '工具';
 }

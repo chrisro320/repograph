@@ -18,8 +18,9 @@ import { scenario } from './mock/scenario';
 import { scanCatalog } from './mock/scanCatalog';
 import { setFacts, setOf } from './mock/setFacts';
 import { setMethods } from './mock/sets';
+import { RequestError } from './client';
 import type { Client } from './client';
-import type { judgeTools as HttpTools } from './fetch';
+import type { judgeTools as HttpTools, projects as HttpProjects } from './fetch';
 
 const prefixes = base.zones.flatMap(zone => zone.paths.map(path => ({ path, id: zone.id }))).sort((a, b) => b.path.length - a.path.length);
 const zoneOf = (path: string) => prefixes.find(prefix => isUnder(path, prefix.path))?.id ?? null;
@@ -288,3 +289,10 @@ export const api: Client = {
 };
 
 export const judgeTools: typeof HttpTools = modelWrites;
+
+const singleProject = () => Promise.reject(new RequestError(409, 'unavailable', '示範資料只有一個專案，無法切換。'));
+export const projects: typeof HttpProjects = {
+  list: async () => ({ current_id: null, recent: [] }),
+  open: singleProject, openFolder: singleProject, setReadOnly: singleProject,
+  remove: singleProject, restore: singleProject, browse: singleProject,
+};

@@ -18,7 +18,10 @@ use serde::Serialize;
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
@@ -85,6 +88,9 @@ pub(crate) struct Inner {
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
     recover_watch: watch::Sender<u64>,
+    session: String,
+    switchable: AtomicBool,
+    closed: AtomicBool,
 }
 #[derive(Serialize)]
 struct Customization {
@@ -175,7 +181,35 @@ impl App {
             read_only,
             scan,
             recover_watch: watch::channel(0).0,
+            session: uuid::Uuid::new_v4().to_string(),
+            switchable: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
         })))
+    }
+
+    pub(crate) fn session(&self) -> &str {
+        &self.0.session
+    }
+    pub(crate) fn allow_switching(&self) {
+        self.0.switchable.store(true, Relaxed);
+    }
+    fn closed(&self) -> bool {
+        self.0.closed.load(Relaxed)
+    }
+    pub(crate) fn close(&self) {
+        if self.0.closed.swap(true, Relaxed) {
+            return;
+        }
+        if let Some(current) = self.0.scan.borrow().index.clone() {
+            current.hygiene.cancel();
+            current.checks.cancel();
+            current.extracts.cancel();
+            current.fingerprints.cancel();
+        }
+    }
+    pub(crate) async fn retire(&self) {
+        self.close();
+        self.0.sessions.close_all().await;
     }
 
     pub(crate) fn catalog(&self, i: &Index) -> Result<CatalogStore> {
@@ -225,6 +259,9 @@ impl App {
     }
 
     fn scan_after(&self, change: Instant, initial: Option<Settings>) -> u64 {
+        if self.closed() {
+            return self.0.scan.borrow().completed;
+        }
         let mut generation = 0;
         let mut launch = false;
         self.0.scan.send_if_modified(|phase| {
@@ -250,6 +287,9 @@ impl App {
         tokio::spawn(async move {
             let mut initial = initial;
             loop {
+                if app.closed() {
+                    break;
+                }
                 let base = app.0.scan.borrow().index.clone();
                 let started = Instant::now();
                 let worker = app.clone();
@@ -373,6 +413,9 @@ impl App {
             loop {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 let Some(inner) = weak.upgrade() else { break };
+                if inner.closed.load(Relaxed) {
+                    break;
+                }
                 checked = tokio::task::spawn_blocking(move || {
                     if let Err(e) = App(inner).refresh_folder_proposals(&mut checked) {
                         eprintln!("repograph: 無法更新主體資料夾提案：{e:#}");
@@ -394,30 +437,31 @@ impl App {
         }
         Ok(())
     }
-    pub(crate) async fn index(&self) -> Result<Arc<Generation>> {
+    pub(crate) async fn ready(&self) -> Result<Arc<Generation>> {
         let mut rx = self.0.scan.subscribe();
-        tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                {
-                    let phase = rx.borrow_and_update();
-                    if let Some(i) = &phase.index {
-                        return Ok(i.clone());
-                    }
-                    if let Some(e) = &phase.status.error {
-                        return Err(anyhow::anyhow!("scan failed: {e}"));
-                    }
+        loop {
+            {
+                let phase = rx.borrow_and_update();
+                if let Some(i) = &phase.index {
+                    return Ok(i.clone());
                 }
-                rx.changed().await?;
+                if let Some(e) = &phase.status.error {
+                    return Err(anyhow::anyhow!("scan failed: {e}"));
+                }
             }
-        })
-        .await
-        .map_err(|_| {
-            Fault(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "scanning",
-                "initial scan still running".into(),
-            )
-        })?
+            rx.changed().await?;
+        }
+    }
+    pub(crate) async fn index(&self) -> Result<Arc<Generation>> {
+        tokio::time::timeout(Duration::from_secs(30), self.ready())
+            .await
+            .map_err(|_| {
+                Fault(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "scanning",
+                    "initial scan still running".into(),
+                )
+            })?
     }
     pub(crate) fn current_index(&self) -> Arc<Generation> {
         self.0
@@ -437,7 +481,7 @@ impl App {
         files.sort_by_key(|f| std::cmp::Reverse(f.mtime));
         for f in files {
             let current = self.0.scan.borrow().index.as_ref().map(|g| g.index.repo.clone());
-            if !current.is_some_and(|current| Arc::ptr_eq(&current, repo)) {
+            if self.closed() || !current.is_some_and(|current| Arc::ptr_eq(&current, repo)) {
                 return;
             }
             let _ = self.0.thumbs.get(repo, &self.0.cache_dir, &f.path, 320);
@@ -499,7 +543,7 @@ impl App {
         ok(
             &json!({"version":env!("CARGO_PKG_VERSION"),"build_commit":option_env!("REPOGRAPH_BUILD_COMMIT"),
           "build_dirty":option_env!("REPOGRAPH_BUILD_DIRTY").map(|dirty| dirty == "true"),"build_date":env!("REPOGRAPH_BUILD_DATE"),
-          "repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,
+          "repo_root":self.0.root,"repo_name":self.0.name,"read_only":self.0.read_only,"project_session":self.0.session,"switchable":self.0.switchable.load(Relaxed),
           "project_name":if project_name.trim().is_empty() { &self.0.name } else { project_name.trim() },
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "catalog_version":version,"catalog_revision":revision,

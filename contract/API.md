@@ -324,7 +324,7 @@ Two steps: the catalog's `cleanup: "to_clean"` marks the **basket**; applying mo
 
 ## HTTP API
 
-Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/json`; query `path` values are repo-relative. The canonical route table is `crates/repograph-server/src/lib.rs`, paired with JSON DTOs in [`api.ts`](api.ts) and verified against `web/src/api/fetch.ts` by `crates/repograph-server/tests/api_routes.rs`. Non-`/api` paths serve the embedded SPA `index.html`.
+Base `http://127.0.0.1:<port>`; JSON responses use `Content-Type: application/json`; query `path` values are repo-relative. The canonical route table is `crates/repograph-server/src/lib.rs` (project routes) plus `crates/repograph-server/src/workspace.rs` (`/api/projects*`), paired with JSON DTOs in [`api.ts`](api.ts) and verified against `web/src/api/fetch.ts` by `crates/repograph-server/tests/api_routes.rs`. Non-`/api` paths serve the embedded SPA `index.html`.
 
 Key HTTP invariants beyond the type signatures:
 - `GET /api/meta` never waits for the initial scan; includes `version`, `build_commit`, `build_dirty`, and `build_date` (`null` when Git info is unavailable).
@@ -333,6 +333,7 @@ Key HTTP invariants beyond the type signatures:
 - `GET /api/docs/page` paginates 50/page (1-based) ordered by current settled → other settled → remaining, newest first (path tiebreak); `GET /api/docs/suggestions` returns all paths in that exact unclassified proposal group (never files with an effective category or unit).
 - `POST /api/plans/{id}/apply` and `POST /api/tx/{id}/undo` return `409` if any target changed after preview/apply and `403` in read-only mode; `POST /api/undo` returns `409` when nothing is left to undo or modified externally.
 - `GET /api/git/*` returns `501 git_unavailable` unless the served root is exactly `git rev-parse --show-toplevel`.
+- Project switching (absent with `--single-project`, which the desktop app passes; `/api/meta` reports `switchable` and a per-project `project_session`): `GET /api/projects` lists the shared recent list from `$XDG_CONFIG_HOME/repograph/desktop-state.json` (`ProjectList`, each entry with an `issue` when its folder, config or known catalog is unreachable). `POST /api/projects/switch {id}`, `POST /api/projects/open {root}` (absolute folder; an existing entry for that root is reused, otherwise the repo's `.repograph/catalog.json` if present, else `$XDG_DATA_HOME/repograph/<slug>/catalog.json`) and `POST /api/projects/read-only {read_only}` load the target, wait for its first scan and catalog read, then swap and return `ProjectOpened` (`hash` = the entry's last route); any failure returns `409 unavailable`/`409 open_failed` and keeps the current project, a concurrent switch returns `409 conflict`. Only `recent` and `last_project_id` are rewritten (atomic rename, other fields kept). `DELETE /api/projects/{id}` refuses the open project (`409`); `POST /api/projects/{id}/restore` puts a removed entry back at its index. `GET /api/projects/browse?path=` lists non-hidden subfolders (max 500) of an absolute folder, defaulting to the open project's parent. Write requests carrying `X-Repograph-Project` from an older `project_session` get `409 project_switched`; the web client sends it on every write and reloads when the served session changes.
 `/api/assets` query (all optional; comma lists on `kind`, `zone`, `status`, `category`, `ref`, `cleanup`):
 
 - `kind` (MediaKind), `zone`, `status` (EffectiveStatus; `planned` matches nothing — use `/api/catalog/planned`).
@@ -362,7 +363,7 @@ The fingerprint crops transparent padding or a uniform corner matte and compares
 
 ### Errors
 
-`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `422 protected`, `422 tool_missing`, `422 invalid_source`, `413 quota_exceeded`, `503 scanning`, `501 git_unavailable`, `500 internal`.
+`ApiError` with: `400 bad_request`, `400 bad_path`, `404 not_found`, `403 read_only`, `409 conflict`, `409 unavailable`, `409 open_failed`, `409 project_switched`, `422 protected`, `422 tool_missing`, `422 invalid_source`, `413 quota_exceeded`, `503 scanning`, `501 git_unavailable`, `500 internal`.
 
 ### Security
 

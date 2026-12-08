@@ -298,3 +298,29 @@ async fn successful_reconciliation_remains_active_even_if_followup_scan_fails() 
     assert_eq!(broken.watch.state, WatchState::Active);
     assert_eq!(broken.status.completed_at, restored.status.completed_at);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn retired_project_releases_every_background_owner() {
+    for read_only in [true, false] {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("cover.png"), [0u8; 8]).unwrap();
+        std::fs::write(d.path().join("notes.md"), "# notes").unwrap();
+        let cfg = Settings::inferred(d.path()).unwrap();
+        let app = App::new(d.path().to_owned(), None, None, 7878, read_only, &cfg, None).unwrap();
+        let weak = Arc::downgrade(&app.0);
+        app.start_scan(Some(cfg));
+        app.index().await.unwrap();
+        app.retire().await;
+        assert_eq!(app.start_scan(None), app.phase().completed);
+        drop(app);
+        let mut released = false;
+        for _ in 0..200 {
+            if weak.upgrade().is_none() {
+                released = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(released, "retired project (read_only={read_only}) is still referenced");
+    }
+}

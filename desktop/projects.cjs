@@ -1,6 +1,7 @@
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { parseArgs } = require('node:util');
 
 function stat(file) {
@@ -84,27 +85,85 @@ function touchViews(views, root, list) {
   if (roots.length > maxViewProjects) delete views[roots[0]];
 }
 
+function dataDir() {
+  const base = process.env.XDG_DATA_HOME;
+  return path.join(base && path.isAbsolute(base) ? base : path.join(os.homedir(), '.local/share'), 'repograph');
+}
+
+function slug(root) {
+  let out = '';
+  for (const c of path.basename(root).toLowerCase()) {
+    if (/^[a-z0-9]$/.test(c)) out += c;
+    else if (out && !out.endsWith('-')) out += '-';
+  }
+  return out.replace(/-+$/, '');
+}
+
+function defaultCatalog(root, recent, data = dataDir()) {
+  const base = slug(root);
+  const taken = name => {
+    const file = path.join(data, name, 'catalog.json');
+    return recent.some(p => p.catalog === file && p.root !== root);
+  };
+  if (base && !taken(base)) return path.join(data, base, 'catalog.json');
+  const short = createHash('sha256').update(root).digest('hex').slice(0, 8);
+  return path.join(data, base ? `${base}-${short}` : `project-${short}`, 'catalog.json');
+}
+
+const cleanRecent = recent => recent.filter(plainObject).map(profile => {
+  const clean = { ...profile };
+  delete clean.judge;
+  return clean;
+});
+
 class ProjectStore {
   constructor(file) {
     this.file = file;
     this.state = { version: 1, recent: [], prefs: {}, views: {} };
+    const state = this.read();
+    if (!state) return;
+    const views = {};
+    if (plainObject(state.views)) for (const [root, list] of Object.entries(state.views)) {
+      const clean = root.trim() ? sanitizeViews(list) : null;
+      if (clean) touchViews(views, path.resolve(root), clean);
+    }
+    this.state = { ...state, recent: cleanRecent(state.recent), views };
+  }
+
+  read() {
     try {
-      const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (Array.isArray(state.recent) && state.prefs && typeof state.prefs === 'object') {
-        const views = {};
-        if (plainObject(state.views)) for (const [root, list] of Object.entries(state.views)) {
-          const clean = root.trim() ? sanitizeViews(list) : null;
-          if (clean) touchViews(views, path.resolve(root), clean);
-        }
-        const recent = state.recent.map(profile => {
-          const clean = { ...profile };
-          delete clean.judge;
-          return clean;
-        });
-        this.state = { ...state, recent, views };
-      }
+      const state = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      return Array.isArray(state.recent) && state.prefs && typeof state.prefs === 'object' ? state : null;
     } catch (err) {
       if (err.code !== 'ENOENT') console.error('repograph-desktop: 無法讀取桌面設定：', err.message);
+      return null;
+    }
+  }
+
+  refresh() {
+    const state = this.read();
+    if (!state) return;
+    this.state.recent = cleanRecent(state.recent);
+    if (state.last_project_id === undefined) delete this.state.last_project_id;
+    else this.state.last_project_id = state.last_project_id;
+  }
+
+  watch(onChange) {
+    const dir = path.dirname(this.file);
+    const name = path.basename(this.file);
+    let timer;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const watcher = fs.watch(dir, (_event, changed) => {
+        if (changed !== name) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => { this.refresh(); onChange(); }, 120);
+      });
+      watcher.on('error', err => console.error('repograph-desktop: 無法監看桌面設定：', err.message));
+      return () => { clearTimeout(timer); watcher.close(); };
+    } catch (err) {
+      console.error('repograph-desktop: 無法監看桌面設定：', err.message);
+      return () => {};
     }
   }
 
@@ -126,26 +185,49 @@ class ProjectStore {
   last() { return this.find(this.state.last_project_id) ?? this.state.recent[0]; }
 
   profile(target, name, relocated, hash) {
-    const same = this.state.recent.find(p => p.root === target.root && p.config === target.config &&
-      p.catalog === target.catalog && p.read_only === target.read_only && p.judge_plugin === target.judge_plugin);
+    const same = this.state.recent.find(p => p.root === target.root && (p.config ?? undefined) === target.config &&
+      (p.catalog ?? undefined) === target.catalog && Boolean(p.read_only) === Boolean(target.read_only) &&
+      (p.judge_plugin ?? undefined) === target.judge_plugin);
     const prior = relocated ?? same;
-    return { ...target, id: prior?.id ?? randomUUID(), name, last_hash: routeHash(hash ?? prior?.last_hash),
+    const kept = { ...prior };
+    for (const key of ['config', 'catalog', 'judge_plugin']) delete kept[key];
+    return { ...kept, ...target, id: prior?.id ?? randomUUID(), name, last_hash: routeHash(hash ?? prior?.last_hash),
       last_opened_at: new Date().toISOString(), catalog_existed: Boolean(target.catalog &&
         (stat(target.catalog)?.isFile() || (same?.catalog_existed && !relocated))) };
   }
 
   record(profile) {
+    this.refresh();
     this.state.recent = [profile, ...this.state.recent.filter(p => p.id !== profile.id)].slice(0, 12);
     this.state.last_project_id = profile.id;
     this.save();
   }
 
-  remove(id) {
-    this.state.recent = this.state.recent.filter(p => p.id !== id);
-    if (this.state.last_project_id === id) this.state.last_project_id = this.state.recent[0]?.id;
-    this.save();
+  update(id, patch) {
+    this.refresh();
+    const index = this.state.recent.findIndex(p => p.id === id);
+    if (index === -1) return false;
+    this.state.recent[index] = { ...this.state.recent[index], ...patch };
+    return this.save();
   }
 
+  remove(id) {
+    this.refresh();
+    const index = this.state.recent.findIndex(p => p.id === id);
+    if (index === -1) return null;
+    const [entry] = this.state.recent.splice(index, 1);
+    if (this.state.last_project_id === id) this.state.last_project_id = this.state.recent[0]?.id;
+    this.save();
+    return { entry, index };
+  }
+
+  restore(entry, index) {
+    this.refresh();
+    if (this.find(entry.id)) return;
+    this.state.recent.splice(Math.min(index, this.state.recent.length), 0, entry);
+    this.state.recent = this.state.recent.slice(0, 12);
+    this.save();
+  }
   getViews(root) {
     if (typeof root !== 'string' || !root.trim()) return [];
     const key = path.resolve(root);
@@ -156,6 +238,7 @@ class ProjectStore {
 
   setViews(root, list) {
     if (typeof root !== 'string' || !root.trim()) return false;
+    this.refresh();
     const clean = sanitizeViews(list);
     if (!clean) return false;
     const key = path.resolve(root);
@@ -176,6 +259,7 @@ class ProjectStore {
       return { ok: false, error: '篩選條件操作格式無效。' };
     }
     const key = path.resolve(root);
+    this.refresh();
     const current = this.getViews(key);
     let next;
     let removed;
@@ -230,6 +314,7 @@ class ProjectStore {
   setProjectPref(root, key, value) {
     if (typeof key !== 'string' || !Object.hasOwn(projectPrefLimits, key) ||
         (value !== null && (typeof value !== 'string' || Buffer.byteLength(value) > projectPrefLimits[key]))) return false;
+    this.refresh();
     const prefs = this.getProjectPrefs(root);
     if ((prefs[key] ?? null) === value) return true;
     if (value === null) delete prefs[key];
@@ -244,6 +329,7 @@ class ProjectStore {
   setPref(key, value) {
     if (typeof key !== 'string' || !key.startsWith('repograph.') || key.startsWith('repograph.views.v1:') ||
         key.startsWith('repograph.project.') || key === 'repograph.mockReadOnly' || Buffer.byteLength(key) > 128 || /\p{Cc}/u.test(key)) return;
+    this.refresh();
     const { prefs } = this.state;
     if (value === null) {
       if (!Object.hasOwn(prefs, key)) return;
@@ -257,4 +343,4 @@ class ProjectStore {
   }
 }
 
-module.exports = { ProjectStore, normalizeTarget, parseCommand, availability, routeHash };
+module.exports = { ProjectStore, normalizeTarget, parseCommand, availability, routeHash, defaultCatalog };

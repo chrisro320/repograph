@@ -271,7 +271,7 @@ export function GalleryCategoryRail({
       <InlineCategoryForm
         heading="新增頂層大類"
         submitLabel="建立"
-        placeholder="類別名稱（例如：單體）"
+        placeholder="類別名稱"
         onCancel={() => setEditor(null)}
         onSubmit={async (label, note) => {
           await onCreateCategory(null, label, note);

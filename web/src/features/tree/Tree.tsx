@@ -324,7 +324,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
   const inbound = useMemo(() => available?.inbound.filter(ref => ref.from !== path)
     .sort((a, b) => Number(b.match === 'exact') - Number(a.match === 'exact')), [available, path]);
   const markdown = node?.kind === 'doc' && /\.(md|markdown)$/i.test(path);
-  const media = node && !isTreeText(node);
+  const media = node?.kind === 'image' || node?.kind === 'video' || node?.kind === 'audio' || node?.kind === 'model';
   const lastChange = shown.change?.state === 'ready' ? shown.change.data : null;
   const actions = meta && !meta.read_only && node?.type === 'file' ? meta.file_actions.filter(action => action.extensions.some(ext => ext.toLowerCase() === extension(path))) : [];
   return <div ref={panelContent}>

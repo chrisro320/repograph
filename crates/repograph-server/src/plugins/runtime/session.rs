@@ -309,6 +309,11 @@ impl Sessions {
         };
         for session in found { session.shutdown().await; }
     }
+    pub async fn close_all(&self) {
+        let _opening = self.opening.lock().await;
+        let all = std::mem::take(&mut *self.list.lock().expect("assistant sessions"));
+        for session in all { session.shutdown().await; }
+    }
     pub async fn sweep(&self, now: Instant) {
         let stale: Vec<_> = {
             let mut list = self.list.lock().expect("assistant sessions");
