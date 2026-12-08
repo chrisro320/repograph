@@ -69,7 +69,7 @@ async fn inspect(root: PathBuf, settings: Settings, selection: Selection, thresh
 }
 async fn execute(command: Command, config: Option<&Path>, catalog: Option<&Path>) -> Result<(Value, u8)> {
     let root = scan::root(&command.project().repo).context("找不到專案目錄，請檢查 --repo 路徑。")?;
-    let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
+    let settings = Settings::open(&root, config, catalog)?;
     match command {
         Command::Extract(s) => inspect(root, settings, s, None).await,
         Command::Check { selection, severity } => inspect(root, settings, selection, Some(severity)).await,

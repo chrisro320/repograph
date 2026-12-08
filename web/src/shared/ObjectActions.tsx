@@ -18,6 +18,7 @@ import { isTypingTarget } from './shortcuts';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 import { categoryPath, indexCategories } from './taxonomy';
 import { TreePicker } from './TreePicker';
+import { canOrganize, requireProjectConfig } from './projectConfig';
 import { AddToSet } from './AddToSet';
 import { CreateSet } from './CreateSet';
 import './objectActions.css';
@@ -76,7 +77,8 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   const { removeFirst, both } = basketChoices(items ?? []);
   const protectedHint = asset && asset.cleanup !== 'to_clean' && asset.protect.length ? `${protectionText(asset.protect, fields)}。${protectionGuidance(asset.protect, fields)}` : undefined;
   const hasParent = !!(asset?.set || target.kind === 'selection' && target.parent);
-  const createCategory = meta?.taxonomy_editable ? async (label: string, parent: string | null) => {
+  const createCategory = canOrganize(meta) ? async (label: string, parent: string | null) => {
+    await requireProjectConfig(meta, '新增分類');
     const { item } = await api.createAssetCategory({ label, parent }, token!);
     onNotice(categoryCreatedNotice(item.id, label, parent));
     return item.id;

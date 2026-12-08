@@ -61,7 +61,7 @@ fn settings(
     cfg: Option<&Path>,
     catalog: Option<&Path>,
 ) -> Result<(Settings, CatalogStore)> {
-    let settings = Settings::load(root, cfg)?.with_catalog(root, catalog)?;
+    let settings = Settings::open(root, cfg, catalog)?;
     let store = CatalogStore::new(root, &settings.config.scan, catalog)?;
     Ok((settings, store))
 }

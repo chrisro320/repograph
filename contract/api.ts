@@ -75,6 +75,8 @@ export interface Meta {
   catalog_revision: string | null; // same token as PlannedList / write receipts; null until readable
   catalog_writable: boolean; // false when read_only or the file/dir is not writable
   taxonomy_editable: boolean; // asset tree edits allowed: catalog writable and a project config file (repo or --config) is writable
+  config_creatable: boolean;
+  config_home: string | null;
   judge: boolean;
   cache_dir: string; // absolute
   scan: ScanStatus;
@@ -116,6 +118,13 @@ export interface FolderListing {
   parent: string | null;
   dirs: { name: string; path: string }[];
   truncated: boolean;
+}
+
+export interface ProjectConfigInput {
+  location: "data" | "repo";
+}
+export interface ProjectConfigCreated {
+  path: string;
 }
 
 export interface PackInfo {

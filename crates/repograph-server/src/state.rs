@@ -70,7 +70,7 @@ pub(crate) struct Inner {
     root: PathBuf,
     name: String,
     initial_project_name: Option<String>,
-    external: Option<PathBuf>,
+    external: Mutex<Option<PathBuf>>,
     config_source: ConfigSource,
     config_path: Option<PathBuf>,
     initial_customization: Customization,
@@ -170,7 +170,7 @@ impl App {
             initial_project_name: (settings.config.project.name != name)
                 .then(|| settings.config.project.name.clone()),
             name,
-            external: config.map(Path::to_owned),
+            external: Mutex::new(config.map(Path::to_owned)),
             config_source: settings.source,
             config_path: settings.path.clone(),
             initial_customization: Customization::from_settings(settings),
@@ -228,8 +228,44 @@ impl App {
             self.0.catalog_override.as_deref(),
         )
     }
+    fn external(&self) -> Option<PathBuf> {
+        self.0.external.lock().expect("project config").clone()
+    }
+    pub(crate) fn config_home(&self) -> Option<PathBuf> {
+        repograph_core::config::companion_config(&self.0.root, self.0.catalog_override.as_deref())
+    }
+    pub(crate) fn create_config(&self, i: &Index, in_repo: bool) -> Result<PathBuf> {
+        if !self.catalog_writable() {
+            return Err(Fault(StatusCode::FORBIDDEN, "read_only", "需要可寫入的清冊".into()).into());
+        }
+        if i.repo.settings.path.is_some() {
+            return Err(repograph_core::error::conflict("這個專案已經有設定檔。"));
+        }
+        let path = if in_repo {
+            self.0.root.join("repograph.toml")
+        } else {
+            self.config_home()
+                .ok_or_else(|| invalid("清冊放在專案資料夾內，設定檔只能建在專案根目錄。"))?
+        };
+        if !in_repo {
+            cache::ensure_outside(&self.0.root, &path)?;
+            std::fs::create_dir_all(path.parent().expect("config directory"))?;
+        }
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => file.sync_all()?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(repograph_core::error::conflict(format!("{} 已經存在，請重新整理後再試。", path.display())));
+            }
+            Err(e) => return Err(e.into()),
+        }
+        self.0.history.adopt(&self.0.root, &path)?;
+        if !in_repo {
+            *self.0.external.lock().expect("project config") = Some(path.clone());
+        }
+        Ok(path)
+    }
     fn cleanup_settings_for_scan(&self) -> Result<Settings> {
-        Settings::load(&self.0.root, self.0.external.as_deref())?
+        Settings::load(&self.0.root, self.external().as_deref())?
             .with_catalog(&self.0.root, self.0.catalog_override.as_deref())
     }
     pub(crate) fn cleanup_settings(&self) -> Result<(Settings, CatalogStore)> {
@@ -249,7 +285,7 @@ impl App {
             Some(on) => choices.insert(name.to_owned(), on),
             None => choices.remove(name),
         };
-        Settings::load_choosing(&self.0.root, self.0.external.as_deref(), choices)
+        Settings::load_choosing(&self.0.root, self.external().as_deref(), choices)
             .map_err(|e| invalid(format!("這個規則包無法與目前的專案設定一起使用：{e:#}")))?;
         store.set(name, choice)
     }
@@ -600,6 +636,7 @@ impl App {
           "catalog_version":version,"catalog_revision":revision,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),
+          "config_creatable":writable && idx.is_some_and(|i| i.repo.settings.path.is_none()),"config_home":self.config_home(),
           "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"checks":checks,"extracts":extracts,"panels":panels,"previewers":previewers,"file_actions":file_actions,"importers":importers,"assistants":assistants,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )
     }

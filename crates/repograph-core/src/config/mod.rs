@@ -14,7 +14,7 @@ pub use schema::*;
 mod zones;
 use crate::{api::*, paths::below};
 use indexmap::IndexMap;
-pub use load::Settings;
+pub use load::{Settings, companion_config, effective_config};
 use regex::Regex;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 fn strings(items: &[&str]) -> Vec<String> {

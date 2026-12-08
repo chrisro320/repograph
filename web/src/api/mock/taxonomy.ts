@@ -18,6 +18,11 @@ export function replaceAssetNodes(next: AssetNodeDef[]) {
 export const assetRuleCategory = (path: string, fallback: string | null) =>
   ruleOverrides.has(path) ? ruleOverrides.get(path)! : fallback;
 export const knownCategory = (scope: ClassifyScope, id: string) => ids[scope].has(id);
+export const currentDocNodes = (): readonly AssetNodeDef[] => docNodes;
+export function addDocNode(node: AssetNodeDef) {
+  docNodes.push(node);
+  ids.docs.add(node.id);
+}
 
 registerUndoSource({
   capture: () => ({ nodes: structuredClone(mutableAssetNodes), rules: new Map(ruleOverrides) }),

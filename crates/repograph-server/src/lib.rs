@@ -71,6 +71,8 @@ fn load(
     judge: Option<&str>,
 ) -> Result<(App, Settings)> {
     repograph_core::cleanup::TxEngine::new(root, read_only).recover()?;
+    let config = repograph_core::config::effective_config(root, config, catalog);
+    let config = config.as_deref();
     let settings = Settings::load(root, config)?.with_catalog(root, catalog)?;
     let app = App::new(root.to_owned(), config, catalog, port, read_only, &settings, judge)?;
     Ok((app, settings))
@@ -80,6 +82,7 @@ fn project_routes(app: App) -> Router {
     Router::new()
         .route("/api/meta", get(routes::meta::get))
         .route("/api/rescan", post(routes::meta::rescan))
+        .route("/api/project/config", post(routes::meta::create_config))
         .route("/api/overview", get(routes::overview::get))
         .route("/api/tree", get(routes::tree::get))
         .route("/api/file", get(routes::files::file))
@@ -124,6 +127,7 @@ fn project_routes(app: App) -> Router {
                 .patch(routes::manage::patch)
                 .delete(routes::manage::delete),
         )
+        .route("/api/taxonomy/docs", post(routes::manage::create_doc))
         .route("/api/assets/move", post(routes::manage::move_assets))
         .route("/api/undo", post(routes::manage::undo))
         .route("/api/actions/plan", post(routes::changes::plan_action))

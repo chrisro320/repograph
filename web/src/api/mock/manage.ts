@@ -8,7 +8,7 @@ import { assets, isUnder, missing, nodes } from './files';
 import { requireWritable, waitForScan } from './jobs';
 import { judgeIds, judgeSignal, notePluginResult } from './plugins';
 import { replaceSet, setOf, sets } from './setFacts';
-import { assetRuleCategory, classified, currentAssetNodes, knownCategory, replaceAssetNodes, ruleOverrides } from './taxonomy';
+import { addDocNode, assetRuleCategory, classified, currentAssetNodes, currentDocNodes, knownCategory, replaceAssetNodes, ruleOverrides } from './taxonomy';
 import type { AssetNodeDef } from './taxonomy';
 import { applyUndo, runUndoable } from './undo';
 
@@ -129,8 +129,25 @@ function stopJudgeTimer() {
 
 export const manageMethods: Pick<
   Client,
-  'createAssetCategory' | 'patchAssetCategory' | 'deleteAssetCategory' | 'moveAssets' | 'undo' | 'startRehome' | 'judge'
+  'createAssetCategory' | 'createDocCategory' | 'createProjectConfig' | 'patchAssetCategory' | 'deleteAssetCategory' | 'moveAssets' | 'undo' | 'startRehome' | 'judge'
 > = {
+  createProjectConfig: async () => {
+    requireWritable();
+    return { path: '/mock/repograph.toml' };
+  },
+
+  createDocCategory: async (input: TaxCreateInput, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    const label = input.label.trim();
+    if (!label) invalid('類別名稱不可為空白。');
+    if (input.parent !== null && !knownCategory('docs', input.parent)) invalid(`找不到上層類別：${input.parent}`);
+    const segment = uniqueSegment(input.parent, slugify(label), new Set(currentDocNodes().map(node => node.id)));
+    const id = input.parent ? `${input.parent}/${segment}` : segment;
+    addDocNode({ id, label, note: (input.note ?? '').trim() });
+    return { revision: revision(), item: { id } };
+  },
+
   createAssetCategory: async (input: TaxCreateInput, match) => {
     const failure = authorize(match);
     if (failure) return failure;

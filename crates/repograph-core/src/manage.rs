@@ -244,7 +244,7 @@ fn label(s: &str) -> Result<&str> {
         Ok(s)
     }
 }
-fn new_id(tax: &TaxonomyConfig, parent: Option<&str>, label: &str) -> String {
+fn new_id(tax: &TaxonomyConfig, scope: Scope, parent: Option<&str>, label: &str) -> String {
     let mut slug = String::new();
     let mut separator = false;
     for b in label.bytes() {
@@ -262,12 +262,12 @@ fn new_id(tax: &TaxonomyConfig, parent: Option<&str>, label: &str) -> String {
         slug = format!("cat-{}", hex::encode(&uuid::Uuid::new_v4().as_bytes()[..4]));
     }
     let base = joined(parent, &slug);
-    if base != "_none" && !tax.known(Scope::Assets, &base) {
+    if base != "_none" && !tax.known(scope, &base) {
         return base;
     }
     (2..)
         .map(|n| format!("{base}-{n}"))
-        .find(|id| !tax.known(Scope::Assets, id))
+        .find(|id| !tax.known(scope, id))
         .expect("unique slug")
 }
 
@@ -279,10 +279,19 @@ pub fn edit(
     index: &Index,
     c: &mut CatalogFile,
     text: &str,
+    scope: Scope,
     op: Operation<'_>,
 ) -> Result<(String, Edit<TreeEdit>)> {
     let repo = &index.repo;
     let tax = &repo.settings.config.taxonomy;
+    if scope == Scope::Docs {
+        let Operation::Create(input) = &op else {
+            return Err(invalid("文件類別目前只能新增，改名或刪除請直接編輯設定檔。"));
+        };
+        if !input.selection.paths.is_empty() || !input.selection.sets.is_empty() {
+            return Err(invalid("新增文件類別時不能同時搬移素材。"));
+        }
+    }
     let mut doc: DocumentMut = text.parse()?;
     if !doc.contains_key("taxonomy") {
         let mut t = Table::new();
@@ -293,9 +302,9 @@ pub fn edit(
         .as_table_like_mut()
         .context("expected taxonomy table")?;
     let mut migration = None;
-    let id = rows(table, "assets", |entries| {
+    let id = rows(table, scope.as_str(), |entries| {
         let working = |id: &str| -> Result<usize> {
-            if !tax.known(Scope::Assets, id) {
+            if !tax.known(scope, id) {
                 return Err(missing(format!("找不到類別「{id}」，可能已被移動或刪除，請重新整理後再試。")));
             }
             entries
@@ -303,13 +312,13 @@ pub fn edit(
                 .position(|row| field(row, "id") == Some(id))
                 .ok_or_else(|| conflict("此類別來自設定套件，不能在專案裡修改"))
         };
-        let pick_parent = |p: Option<&str>| tax.check_category(Scope::Assets, p);
+        let pick_parent = |p: Option<&str>| tax.check_category(scope, p);
         match &op {
             Operation::Create(input) => {
                 let p = input.parent.as_deref();
                 pick_parent(p)?;
                 let label = label(&input.label)?;
-                let id = new_id(tax, p, label);
+                let id = new_id(tax, scope, p, label);
                 let mut row = Item::Table(Table::new());
                 set(&mut row, "id", &id);
                 set(&mut row, "label", label);
@@ -341,7 +350,7 @@ pub fn edit(
                 if new == *id {
                     return Ok(Some(new));
                 }
-                if tax.known(Scope::Assets, &new) || new == "_none" {
+                if tax.known(scope, &new) || new == "_none" {
                     return Err(conflict("目的地已有相同的類別代號"));
                 }
                 let m = Migration {
@@ -382,7 +391,7 @@ pub fn edit(
     {
         rows(table, "rules", |rules| {
             rules.retain_mut(|r| {
-                if field(r, "scope") == Some("assets")
+                if field(r, "scope") == Some(scope.as_str())
                     && let Some(to) = field(r, "category").and_then(|s| m.map(s))
                 {
                     if let Some(to) = to {
@@ -405,13 +414,14 @@ pub fn edit(
             .edited_taxonomy(&repo.root, &next)
             .map_err(|e| conflict(format!("無法修改設定檔中的類別：{e:#}")))?;
         if let Some(m) = &migration
-            && cfg.assets.iter().any(|n| below(&n.id, m.from))
+            && cfg.nodes(scope).iter().any(|n| below(&n.id, m.from))
         {
             return Err(conflict("此分支含有來自設定套件的類別，不能整支搬移或刪除"));
         }
         Some(index.with_taxonomy(cfg))
     };
     let changed = match &op {
+        Operation::Create(_) if scope == Scope::Docs => false,
         Operation::Create(input) => {
             move_selection(
                 &updated.as_ref().unwrap_or(index).repo,

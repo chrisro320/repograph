@@ -19,45 +19,73 @@ struct Step {
     unit: Option<Box<crate::units::MovedUnit>>,
 }
 
-pub struct UndoHistory {
+struct Target {
     dir: File,
     name: OsString,
+}
+
+pub struct UndoHistory {
+    target: Mutex<Target>,
     steps: Mutex<VecDeque<Step>>,
+}
+
+fn locate(root: &Path, config: Option<&Path>) -> Result<Target> {
+    let logical = config.map_or_else(|| root.join("repograph.toml"), Path::to_path_buf);
+    let path = match logical.canonicalize() {
+        Ok(path) => {
+            ensure!(
+                path.starts_with(root)
+                    || path.starts_with(logical.parent().context("config directory")?),
+                "config is outside allowed roots"
+            );
+            path
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => logical,
+        Err(e) => return Err(e.into()),
+    };
+    let dir = openat2(
+        CWD,
+        path.parent().context("config directory")?,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
+        Mode::empty(),
+        ResolveFlags::NO_SYMLINKS,
+    )?;
+    Ok(Target {
+        dir: dir.into(),
+        name: path.file_name().context("config filename")?.into(),
+    })
 }
 
 impl UndoHistory {
     pub fn new(root: &Path, config: Option<&Path>) -> Result<Self> {
-        let logical = config.map_or_else(|| root.join("repograph.toml"), Path::to_path_buf);
-        let path = match logical.canonicalize() {
-            Ok(path) => {
-                ensure!(
-                    path.starts_with(root)
-                        || path.starts_with(logical.parent().context("config directory")?),
-                    "config is outside allowed roots"
-                );
-                path
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => logical,
-            Err(e) => return Err(e.into()),
-        };
-        let dir = openat2(
-            CWD,
-            path.parent().context("config directory")?,
-            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
-            Mode::empty(),
-            ResolveFlags::NO_SYMLINKS,
-        )?;
         Ok(Self {
-            dir: dir.into(),
-            name: path.file_name().context("config filename")?.into(),
+            target: Mutex::new(locate(root, config)?),
             steps: Mutex::default(),
         })
     }
 
+    pub fn adopt(&self, root: &Path, config: &Path) -> Result<()> {
+        let target = locate(root, Some(config))?;
+        let mut current = self.target.lock().expect("config target");
+        *current = target;
+        drop(current);
+        let text = self.text()?;
+        for step in self.steps.lock().expect("undo journal").iter_mut() {
+            if step.config.is_none() {
+                step.config.clone_from(&text);
+            }
+            if step.after_config.is_none() {
+                step.after_config.clone_from(&text);
+            }
+        }
+        Ok(())
+    }
+
     fn open(&self, flags: OFlags) -> Result<Option<File>> {
+        let target = self.target.lock().expect("config target");
         match openat(
-            &self.dir,
-            &self.name,
+            &target.dir,
+            &target.name,
             flags | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
             Mode::empty(),
         ) {
@@ -91,9 +119,10 @@ impl UndoHistory {
         if std::io::read_to_string(&file)? != expected {
             return Err(conflict("設定檔已變更，未覆寫"));
         }
+        let target = self.target.lock().expect("config target");
         CatalogStore::install(
-            &self.dir,
-            &self.name,
+            &target.dir,
+            &target.name,
             text.as_bytes(),
             true,
             Some(file.metadata()?.permissions()),

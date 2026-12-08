@@ -22,6 +22,7 @@ import { useVisit } from '../../shared/recentVisits';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { SharedMediaRole } from '../../shared/sharedMediaTransition';
 import { Failure } from '../../shared/ui';
+import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { actions, hasReviewDetails } from './catalog';
 import type { Snapshot, StampAction } from './catalog';
@@ -321,7 +322,8 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     actionRail={expanded && !setQueue && !reviewQueue ? actionRail : null}
     disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
     accept={() => decideSuggestion('accept')} dismiss={() => decideSuggestion('dismiss')} choose={category => decideSuggestion({ category })}
-    createCategory={meta?.taxonomy_editable ? async (label, parent) => {
+    createCategory={canOrganize(meta) ? async (label, parent) => {
+      await requireProjectConfig(meta, '新增分類');
       const { item } = await api.createAssetCategory({ label, parent }, copy.revision);
       onManageAction({ message: `已建立類別「${label}」`, undoable: true, affectsItem: false,
         rehomeTarget: { id: item.id, label, sources: [parent ?? UNCATEGORIZED] } });

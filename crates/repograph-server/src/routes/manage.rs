@@ -16,7 +16,7 @@ use axum::{
     response::Response,
 };
 use repograph_core::{
-    api::WriteResult,
+    api::{Scope, WriteResult},
     manage::{self, MoveInput, Operation},
 };
 use serde_json::json;
@@ -25,6 +25,7 @@ fn edit(
     app: &App,
     i: &Generation,
     headers: &HeaderMap,
+    scope: Scope,
     operation: Operation<'_>,
 ) -> Result<Response> {
     if !app.catalog_writable() || !app.config_writable(i.repo.settings.path.as_deref()) {
@@ -43,7 +44,7 @@ fn edit(
     let (revision, edit) = app
         .catalog(i)?
         .edit_project(expected(headers)?, |text, c| {
-            manage::edit(i, c, text, operation)
+            manage::edit(i, c, text, scope, operation)
         })?;
     if let Some(index) = edit.index {
         app.publish_taxonomy(i, index);
@@ -58,7 +59,13 @@ fn edit(
 }
 pub(crate) async fn create(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
     access(app, true, move |app, i| {
-        edit(app, i, &h, Operation::Create(body(&b)?))
+        edit(app, i, &h, Scope::Assets, Operation::Create(body(&b)?))
+    })
+    .await
+}
+pub(crate) async fn create_doc(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    access(app, true, move |app, i| {
+        edit(app, i, &h, Scope::Docs, Operation::Create(body(&b)?))
     })
     .await
 }
@@ -69,7 +76,7 @@ pub(crate) async fn patch(
     b: Bytes,
 ) -> Response {
     access(app, true, move |app, i| {
-        edit(app, i, &h, Operation::Patch(q.required("id")?, body(&b)?))
+        edit(app, i, &h, Scope::Assets, Operation::Patch(q.required("id")?, body(&b)?))
     })
     .await
 }
@@ -79,7 +86,7 @@ pub(crate) async fn delete(
     h: HeaderMap,
 ) -> Response {
     access(app, true, move |app, i| {
-        edit(app, i, &h, Operation::Delete(q.required("id")?))
+        edit(app, i, &h, Scope::Assets, Operation::Delete(q.required("id")?))
     })
     .await
 }

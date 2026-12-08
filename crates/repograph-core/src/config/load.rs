@@ -30,6 +30,10 @@ impl Settings {
         Self::load_choosing(root, external, choices)
     }
 
+    pub fn open(root: &Path, config: Option<&Path>, catalog: Option<&Path>) -> Result<Self> {
+        Self::load(root, effective_config(root, config, catalog).as_deref())?.with_catalog(root, catalog)
+    }
+
     pub fn load_choosing(root: &Path, external: Option<&Path>, choices: PackChoices) -> Result<Self> {
         Self::load_layers(root, external, choices, true)
     }
@@ -249,4 +253,22 @@ impl Settings {
                 .any(|p| self.noise_dirs.is_match(p) || self.noise_dirs.is_match(name(p)))
             || (!dir && (self.noise_files.is_match(name(path)) || self.noise_files.is_match(path)))
     }
+}
+
+pub fn companion_config(root: &Path, catalog: Option<&Path>) -> Option<PathBuf> {
+    let catalog = std::path::absolute(catalog?).ok()?;
+    if catalog.starts_with(root) || root.canonicalize().is_ok_and(|r| catalog.starts_with(r)) {
+        return None;
+    }
+    Some(catalog.parent()?.join("repograph.toml"))
+}
+
+pub fn effective_config(root: &Path, config: Option<&Path>, catalog: Option<&Path>) -> Option<PathBuf> {
+    if let Some(config) = config {
+        return Some(config.to_owned());
+    }
+    if root.join("repograph.toml").exists() {
+        return None;
+    }
+    companion_config(root, catalog).filter(|p| p.is_file())
 }

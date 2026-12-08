@@ -33,6 +33,7 @@ import { StackGallery, stackSession } from './StackDrag';
 import { PointerDragOverlay, usePointerDrag } from '../../shared/pointerDrag';
 import { RehomePopover } from './RehomePopover';
 import { UndoBar } from '../../shared/UndoBar';
+import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { rewriteCategoryPrefix } from './taxonomyManage';
 import { drawerKind, drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
 import type { DrawerTarget } from './useDrawerPresentation';
@@ -66,7 +67,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
 }) {
   const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '型錄無法寫入' : null;
   const writable = accessIssue === null;
-  const taxonomyEditable = meta.taxonomy_editable;
+  const taxonomyEditable = canOrganize(meta);
   const canJudge = meta.judge && writable;
   const filterParams = useMemo(() => galleryFilterParams(params), [params]);
   const filterKey = filterParams.toString();
@@ -363,6 +364,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   }, [writable, setId, planId, showNotice]);
 
   async function handleCreateCategory(parent: string | null, label: string, note?: string) {
+    await requireProjectConfig(meta, '新增分類');
     const { item } = await api.createAssetCategory({ parent, label, note: note || undefined }, catalog?.revision);
     const sources = parent ? [parent] : query.category?.length === 1 ? [query.category[0]] : undefined;
     showNotice({
@@ -454,7 +456,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     setRehomeBusy(true);
     setRehomeError('');
     try {
-      if (noteChanged && taxonomyEditable) {
+      if (noteChanged && meta.taxonomy_editable) {
         await api.patchAssetCategory(rehome.node.id, { note }, catalog?.revision);
       }
       const job = await api.startRehome({ target: rehome.node.id, sources, note: note || undefined });

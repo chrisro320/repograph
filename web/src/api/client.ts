@@ -10,6 +10,7 @@ import type {
   FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
+  ProjectConfigCreated, ProjectConfigInput,
   TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
 } from '@contract';
 
@@ -94,6 +95,8 @@ type ReadTransport = {
 export interface Client extends ReadTransport {
   meta(signal?: AbortSignal): Promise<Meta>;
   rescan(): Promise<Meta>;
+  createProjectConfig(input: ProjectConfigInput): Promise<ProjectConfigCreated>;
+  createDocCategory(input: TaxCreateInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
   addPlan(input: PlannedInput, revision?: string): Promise<WriteResult<PlannedItem>>;
   patchPlan(id: string, patch: PlannedPatch, revision?: string): Promise<WriteResult<PlannedItem>>;
   deletePlan(id: string, revision?: string): Promise<{ revision: string }>;

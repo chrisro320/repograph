@@ -64,7 +64,7 @@ pub(super) fn run(
         Action::Confirm { repo, .. } | Action::Dissolve { repo, .. } => repo,
     };
     let root = scan::root(path)?;
-    let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
+    let settings = Settings::open(&root, config, catalog)?;
     let store = CatalogStore::new(&root, &settings.config.scan, catalog)?;
     match action {
         Action::Candidates {

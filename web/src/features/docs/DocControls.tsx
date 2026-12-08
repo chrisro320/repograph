@@ -2,13 +2,14 @@ import { useMemo, useState } from 'react';
 import { ArrowRightLeft, CircleAlert, Lock } from 'lucide-react';
 import type { DocDetail, DocSummary, Taxonomy } from '@contract';
 import { api, loadRead, RequestError } from '../../api';
-import { errorMessage } from '../../api/hooks';
+import { errorMessage, useMeta } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { Button, Skeleton } from '../../design/ui';
 import { TreePicker } from '../../shared/TreePicker';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
+import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { ReplacementPicker } from './ReplacementPicker';
 
 export interface DocControlsProps {
@@ -19,6 +20,7 @@ export interface DocControlsProps {
 }
 
 export function DocControls({ doc, categories, accessIssue, onSaved }: DocControlsProps) {
+  const { meta } = useMeta();
   const [saving, setSaving] = useState(false);
   const [awaiting, setAwaiting] = useState<DocDetail | null>(null);
   const [notice, setNotice] = useState('');
@@ -68,6 +70,12 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     <div className="doc-field"><span className="doc-field-label">類別</span><div>
       {taxonomy ? <TreePicker label="文件類別" nodes={taxonomy.docs} value={doc.category} maxLeaf={taxonomy.max_leaf} disabled={disabled}
         placeholder="選擇類別" clearLabel="未分類"
+        onCreate={!accessIssue && canOrganize(meta) ? async (label, parent) => {
+          await requireProjectConfig(meta, '新增文件類別');
+          const { item } = await api.createDocCategory({ label, parent }, doc.revision);
+          categories.retry();
+          return item.id;
+        } : undefined}
         onChange={category => {
           if (category !== doc.category) void write(revision => api.patchDoc(doc.path, { category }, revision), '已更新文件類別。');
         }} />

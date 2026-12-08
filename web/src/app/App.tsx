@@ -27,6 +27,7 @@ import { themeNames, useTheme } from '../design/theme';
 import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
 import { toggleAssistant, useAssistant } from '../shared/assistantStore';
+import { ProjectConfigDialog } from '../shared/projectConfig';
 import './shell.css';
 
 const searchShortcut = shortcutLabel('K');
@@ -237,6 +238,7 @@ export function App() {
     <AnchorTooltip />
     {hasAssistant && <AssistantBubble />}
     {meta && <AssistantDrawer meta={meta} />}
+    <ProjectConfigDialog />
   </>;
 }
 

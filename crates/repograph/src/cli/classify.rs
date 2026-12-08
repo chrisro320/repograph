@@ -85,7 +85,7 @@ pub(super) fn run(
         }
     };
     let root = scan::root(path)?;
-    let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
+    let settings = Settings::open(&root, config, catalog)?;
     let store = CatalogStore::new(&root, &settings.config.scan, catalog)?;
     match action {
         Action::Submit { by, .. } => {

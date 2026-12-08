@@ -35,7 +35,7 @@ fn json(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
 }
 fn scan(path: &Path, config: Option<&Path>, catalog: Option<&Path>) -> Result<Repo> {
     let root = scan::root(path)?;
-    let settings = Settings::load(&root, config)?.with_catalog(&root, catalog)?;
+    let settings = Settings::open(&root, config, catalog)?;
     Repo::scan(root, settings)
 }
 fn print_hygiene(out: &mut impl Write, h: &Hygiene, top: usize) -> Result<()> {
@@ -235,7 +235,7 @@ pub fn run() -> Result<ExitCode> {
                 _ => Path::new("."),
             };
             let root = scan::root(path)?;
-            let settings = Settings::load(&root, config)?;
+            let settings = Settings::open(&root, config, catalog.as_deref())?;
             let rules = &settings.config.scan;
             let store = CatalogStore::new(&root, rules, catalog.as_deref())?;
             match action {
