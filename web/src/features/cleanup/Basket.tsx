@@ -60,7 +60,7 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
   const { meta } = useMeta();
   const basket = useRead('cleanupPlan', []);
   const taxonomy = useRead('taxonomy', []);
-  const hasAssets = taxonomy.resource.state === 'ready' && taxonomy.resource.data.counts.assets.total > 0;
+  const hasAssets = taxonomy.resource.state !== 'ready' || taxonomy.resource.data.counts.assets.total > 0;
   const catalog = useRead('planned', lock ? null : []);
   const plan = useCleanupRead(basket.resource);
   const grouped = useMemo(() => plan && groupPlan(plan), [plan]);
@@ -131,8 +131,9 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]}
         enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :
-      <Empty title="清理籃是空的">在健檢報告的重複檔案{hasAssets ? '，或在資產畫廊勾選素材，' : ''}都可以加入清理籃，這裡會列出移動前要核對的檔案。<br />
-        <ArrowLink to={href('hygiene', { section: 'duplicates' })}>查看重複檔案</ArrowLink>{hasAssets && <ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink>}</Empty>}</> :
+      hasAssets ? <Empty title="清理籃是空的">在健檢報告的重複檔案或孤立素材、專案結構的檔案詳情、尚未提交的新圖片，或在資產畫廊勾選素材，都可以加入清理籃；這裡會列出移動前要核對的檔案。<br />
+        <ArrowLink to={href('hygiene', { section: 'duplicates' })}>查看重複檔案</ArrowLink><ArrowLink to={href('hygiene', { section: 'orphans' })}>查看孤立素材</ArrowLink><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></Empty>
+      : <Empty title="清理籃是空的">清理籃只收圖片、影音與 3D 素材；這個專案目前沒有這類檔案，所以不會有要清理的項目。</Empty>}</> :
       basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取清理籃…" />}
   </RoomFrame>;
 }

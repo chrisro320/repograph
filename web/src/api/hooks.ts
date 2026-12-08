@@ -25,7 +25,8 @@ function useResult<R>(observer: Observable<R> | null) {
     const unsubscribe = observer.subscribe(listener);
     return () => { unsubscribe(); release(); };
   }, [observer]);
-  return useSyncExternalStore(subscribe, () => observer?.getCurrentResult() ?? null);
+  const snapshot = () => observer?.getCurrentResult() ?? null;
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 export function useRead<M extends ReadMethod>(name: M, args: ReadArgs<M> | null) {
@@ -103,7 +104,7 @@ export function useAssetWindow(query: AssetQuery, first: CatalogPage | null, ind
 }
 
 export function useMeta() {
-  const { meta, error } = useSyncExternalStore(state.scan.subscribe, state.scan.getSnapshot);
+  const { meta, error } = useSyncExternalStore(state.scan.subscribe, state.scan.getSnapshot, state.scan.getSnapshot);
   return { meta, error, refresh: state.scan.refresh };
 }
 
@@ -116,7 +117,7 @@ export function useScanVersion() {
 }
 
 export function useRescan() {
-  const { rescanning, rescanError } = useSyncExternalStore(state.scan.subscribe, state.scan.getSnapshot);
+  const { rescanning, rescanError } = useSyncExternalStore(state.scan.subscribe, state.scan.getSnapshot, state.scan.getSnapshot);
   return { rescan: state.scan.rescan, rescanning, error: rescanError };
 }
 

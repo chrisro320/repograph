@@ -8,7 +8,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { BrokenRef, FormatMismatch, Hygiene, JobState, Orphan } from '@contract';
 import { parseHash } from '../src/routes/index';
 import { Broken, Formats, Naming } from '../src/features/hygiene/IssueSections';
-import { Orphans } from '../src/features/hygiene/Orphans';
 import { duplicateSelection, suggestedCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateAccess } from '../src/features/hygiene/DuplicateEvidence';
@@ -20,6 +19,7 @@ const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
 } });
 const { Duplicates, Hotspots } = await import('../src/features/hygiene/StorageSections');
+const { Orphans } = await import('../src/features/hygiene/Orphans');
 css.deregister();
 
 const real: Hygiene = JSON.parse(readFileSync(new URL('../mock/hygiene.json', import.meta.url), 'utf8'));

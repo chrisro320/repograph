@@ -58,6 +58,7 @@
 .hygiene-radar .radar-facts strong { font: 550 var(--lead)/1.6 var(--font-code); }
 .hygiene-radar .radar-facts small { display: block; font: var(--xs)/1.5 var(--font-code); }
 .hygiene-radar .radar-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--sm); }
+.hygiene-radar .radar-basket-action { margin-block-start: var(--space-3); }
 .hygiene-radar .radar-detail-heading { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; margin: var(--space-5) 0 var(--space-2); font: 500 1.12rem/1.45 var(--font-display); }
 .hygiene-radar .radar-detail-heading small { color: var(--subtle); font: var(--xs)/1.5 var(--font-code); }
 .hygiene-radar .radar-panel-note { margin-block-start: var(--space-2); color: var(--muted); font-size: var(--sm); line-height: 1.75; }

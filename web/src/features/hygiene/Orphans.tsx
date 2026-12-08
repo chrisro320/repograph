@@ -10,12 +10,17 @@ import { bytes, kinds, number, orphanLabels, refMatches } from '../../shared/for
 import { Failure, RoleLabel } from '../../shared/ui';
 import { zoneName } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { BasketAction, useBasketNotices } from '../../shared/BasketAction';
+import type { BasketChange } from '../../shared/BasketAction';
+import type { ManageNotice } from '../../shared/manageNotice';
 import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
 import { DETAIL_SIZE, paginate, partitionOrphans } from './model';
 import { Pager, RadarSection } from './RadarSection';
 import type { SectionProps } from './RadarSection';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
+
+type Report = (notice: ManageNotice, change?: BasketChange) => void;
 
 const scopeReasons = { extension: '副檔名未設定', too_large: '超過 2 MiB' } as const;
 const scopeCount = ({ ext, files }: { ext: string; files: number }) => `${ext || '無副檔名'} ${number.format(files)}`;
@@ -24,7 +29,8 @@ export function Orphans(props: SectionProps) {
   const { report, route, zones } = props;
   const groups = useMemo(() => partitionOrphans(report.orphans, route.noise), [report.orphans, route.noise]);
   const { analysed, skipped } = report.ref_scope;
-  return <RadarSection {...props} items={groups[route.orphan]} identify={item => item.path} title="孤立素材"
+  const basket = useBasketNotices();
+  return <><RadarSection {...props} items={groups[route.orphan]} identify={item => item.path} title="孤立素材"
     count={`${number.format(groups.silent.length + groups.indirect.length)} 件素材`} columns={['素材路徑', '引用線索', '檔案大小']} empty={`目前範圍沒有「${orphanLabels[route.orphan]}」的素材`}
     note={<>
       已分析：{analysed.map(scopeCount).join('、') || '無'}<br />
@@ -39,11 +45,12 @@ export function Orphans(props: SectionProps) {
       <span className="radar-meta radar-mentions">資料夾 {number.format(item.via_dir)} 筆<small>過程檔 {number.format(item.ephemeral_refs)} 筆</small></span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}
     detailMotion={route.orphan === 'silent'} detail={(item, current, position) => current.orphan === 'silent'
-      ? <OrphanFacts item={item} zones={zones} />
-      : <OrphanEvidence item={item} route={current} position={position} zones={zones} />} />;
+      ? <OrphanFacts item={item} zones={zones} report={basket.report} />
+      : <OrphanEvidence item={item} route={current} position={position} zones={zones} report={basket.report} />} />
+    {basket.bar}</>;
 }
 
-function OrphanEvidence({ item, route, position, zones }: { item: Orphan; route: RadarRoute; position: number | undefined; zones: ReadonlyMap<string, string> }) {
+function OrphanEvidence({ item, route, position, zones, report }: { item: Orphan; route: RadarRoute; position: number | undefined; zones: ReadonlyMap<string, string>; report: Report }) {
   const { resource, retry } = useRead('refs', [item.path]);
   const requested = { item, route, position, resource };
   const held = useHeld(resource.state === 'ready' ? { state: 'ready', data: requested } : resource);
@@ -51,13 +58,13 @@ function OrphanEvidence({ item, route, position, zones }: { item: Orphan; route:
   const content = useRef<HTMLDivElement>(null);
   useSwitchMotion(content, held.state === 'ready' ? shown.item.path : undefined, shown.position);
   return <div ref={held.state === 'ready' ? content : undefined}>
-    <OrphanFacts item={shown.item} zones={zones}>
+    <OrphanFacts item={shown.item} zones={zones} report={report}>
       <DetailHeading>可追查的引用來源</DetailHeading><OrphanReferences key={shown.item.path} resource={shown.resource} route={shown.route} retry={retry} />
     </OrphanFacts>
   </div>;
 }
 
-function OrphanFacts({ item, zones, children }: { item: Orphan; zones: ReadonlyMap<string, string>; children?: ReactNode }) {
+function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: ReadonlyMap<string, string>; report: Report; children?: ReactNode }) {
   const indirect = item.via_dir > 0 || item.ephemeral_refs > 0;
   return <><PathHeading label="孤立素材" path={item.path} />
     <Facts entries={[
@@ -67,6 +74,7 @@ function OrphanFacts({ item, zones, children }: { item: Orphan; zones: ReadonlyM
       ['檔案範圍', item.noise ? '過程檔、第三方或預設隱藏' : '一般素材'],
     ]} />
     <PathLinks path={item.path} noise={item.noise} asset />
+    <div className="radar-basket-action"><BasketAction path={item.path} onNotice={report} /></div>
     {children}
     <DetailHeading>孤立素材如何判定</DetailHeading><p className="radar-panel-note">在已分析的非過程檔中找不到直接引用，即列為孤立素材；這不代表素材沒有被使用。資料夾指向與過程檔引用仍可追查。</p>
   </>;

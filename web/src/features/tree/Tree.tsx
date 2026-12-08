@@ -16,6 +16,8 @@ import { PagedPreview, previewApplies, usePluginPreview } from '../../shared/Plu
 import { ChangeDialog } from '../../shared/ChangeDialog';
 import type { ChangeTarget } from '../../shared/ChangeDialog';
 import { UndoBar } from '../../shared/UndoBar';
+import { BasketAction, undoBasketChange } from '../../shared/BasketAction';
+import type { BasketChange } from '../../shared/BasketAction';
 import { useReflow } from '../../shared/listMotion';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { bytes, fullDate, kinds, number } from '../../shared/format';
@@ -33,7 +35,7 @@ const iconForKind = { image: FileImage, video: FileVideo, audio: FileAudio, mode
 const gitState = { tracked: '已納入版本管理', ignored: '不納入版本管理', untracked: '尚未納入版本管理' };
 const fileTabs = ['preview', 'inbound', 'outbound'] as const;
 type FileTab = (typeof fileTabs)[number];
-type ChangeNotice = ManageNotice & { batch?: string; label?: string };
+type ChangeNotice = ManageNotice & { batch?: string; label?: string; basketChange?: BasketChange };
 
 function sourceHref(ref: Ref) {
   return href('tree', { path: ref.from, line: ref.line });
@@ -115,6 +117,16 @@ function ProjectTree({ params, meta, root, overview }: {
       setUndoing(false);
     }
   }
+  async function undoBasket(change: BasketChange) {
+    setUndoing(true);
+    try {
+      setNotice(await undoBasketChange(change));
+    } catch (failure) {
+      setNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
+    } finally {
+      setUndoing(false);
+    }
+  }
   const branch: BranchProps = { includeNoise, target, noiseFolder, open: layout.open, focusPath, annotations, toggle, link,
     importTo: importer ? (folder: string) => setChange({ kind: 'import', importer, dest: folder }) : undefined };
   const location = target ? target.split('/') : [];
@@ -161,14 +173,15 @@ function ProjectTree({ params, meta, root, overview }: {
     <Panel label="檔案詳情" className="tree-panel"><div ref={panelBody}>
       {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} heading={heading} node={node} tab={fileView.tab}
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }}
-        onAction={action => setChange({ kind: 'action', action, paths: [selected] })} undoing={undoing} onUndoChange={batch => void undoChange(batch.id, batch.label)} />
+        onAction={action => setChange({ kind: 'action', action, paths: [selected] })} undoing={undoing} onUndoChange={batch => void undoChange(batch.id, batch.label)}
+        onBasketNotice={(next, basketChange) => setNotice({ ...next, basketChange })} />
         : <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。<br />
           <ArrowLink to={href('docs')}>前往文件書架</ArrowLink></Empty></div>}
     </div></Panel>
     {change && <ChangeDialog target={change} readOnly={meta.read_only} onClose={() => setChange(null)}
       onApplied={applied => setNotice({ message: `「${applied.label}」已完成，改了 ${number.format(applied.files)} 個檔案。`, undoable: true, batch: applied.batch_id, label: applied.label })} />}
-    <UndoBar notice={notice} canJudge={false} canUndo={!!notice?.batch} undoing={undoing} onDismiss={() => setNotice(null)}
-      onUndo={() => { if (notice?.batch && !undoing) void undoChange(notice.batch, notice.label ?? ''); }} />
+    <UndoBar notice={notice} canJudge={false} canUndo={!!notice?.batch || !!notice?.basketChange} undoing={undoing} onDismiss={() => setNotice(null)}
+      onUndo={() => { if (undoing) return; if (notice?.batch) void undoChange(notice.batch, notice.label ?? ''); else if (notice?.basketChange) void undoBasket(notice.basketChange); }} />
   </div>;
 }
 
@@ -277,10 +290,11 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </li>;
 }
 
-function TreeSelection({ path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, resource: tree, retry, onClose, onAction, undoing, onUndoChange }: {
+function TreeSelection({ path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onBasketNotice }: {
   path: string; labels: ReadonlyMap<string, string>; line: number | null; heading: string | null; node: TreeNode | undefined;
   tab: FileTab; chooseTab: (tab: FileTab) => void; resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
   onAction: (action: FileActionPlugin) => void; undoing: boolean; onUndoChange: (batch: ChangeBatch) => void;
+  onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void;
 }) {
   const refs = useRead('refs', [requestedPath]);
   const isText = requestedNode ? isTreeText(requestedNode) : false;
@@ -339,6 +353,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
       <div className="tree-file-actions" data-flip={`${path}:actions`}>
         {markdown && <a className="button primary" href={href('docs', { path, heading })}><FileText size={16} aria-hidden="true" />閱讀文件<ArrowUpRight size={14} aria-hidden="true" /></a>}
         {media && <a className="button primary" href={href('assets', { path })}><FileImage size={16} aria-hidden="true" />在資產畫廊查看<ArrowUpRight size={14} aria-hidden="true" /></a>}
+        {media && <BasketAction path={node.path} onNotice={onBasketNotice} />}
         <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={16} aria-hidden="true" />下載原檔</a>
         {actions.map(action => <Button key={`${action.plugin}:${action.id}`} className="quiet" onClick={() => onAction(action)}><Wand2 size={16} aria-hidden="true" />{action.label}</Button>)}
       </div>

@@ -9,6 +9,9 @@ import { Button, Empty, PageHeading, Panel, PanelHeading } from '../../design/ui
 import { fullDate, number } from '../../shared/format';
 import { imageState, prepareImage, watchImage } from '../../shared/imagePreparation';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { basketable, BasketAction, useBasketNotices } from '../../shared/BasketAction';
+import type { BasketChange } from '../../shared/BasketAction';
+import type { ManageNotice } from '../../shared/manageNotice';
 import { BinaryDiff } from './BinaryDiff';
 import { changeLabel, filename, revisionFiles, selectedRevisionPath, sideUrl, version, worktreeGroups } from './changes';
 import type { ChangedFile } from './changes';
@@ -50,11 +53,12 @@ function CommitNotes({ commit, skip }: { commit: CommitDetail; skip: number }) {
   </>;
 }
 
-function Comparison({ route, path, file, resource, retry }: { route: GitLocation; path: string; file?: ChangedFile;
-  resource: Resource<FileDiff>; retry: () => void }) {
+function Comparison({ route, path, file, resource, retry, onBasketNotice }: { route: GitLocation; path: string; file?: ChangedFile;
+  resource: Resource<FileDiff>; retry: () => void; onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void }) {
   const diff = resource.state === 'ready' ? resource.data : null;
   return <><PageHeading name={!diff ? '檔案比較' : diff.binary ? diff.kind === 'image' ? '圖片比對' : '檔案版本' : '文字差異'} title={filename(path)} />
-    <div className="git-comparison-file"><code data-git="path">{path}</code>{file && <span className={`git-status status-${file.status}`}>{changeLabel[file.status]}</span>}</div>
+    <div className="git-comparison-file"><code data-git="path">{path}</code>{file && <span className={`git-status status-${file.status}`}>{changeLabel[file.status]}</span>}
+      {route.rev === WORKTREE && file?.status === 'untracked' && basketable(file.kind) && <BasketAction path={path} onNotice={onBasketNotice} />}</div>
     {file?.old_path && <p className="git-old-path">原路徑 <code>{file.old_path}</code></p>}
     {!file && <p className="git-notes">這個路徑不在目前的變更清單中。</p>}
     {resource.state === 'ready' ? resource.data.binary ? <BinaryDiff diff={resource.data} /> : <TextDiff diff={resource.data} route={route} />
@@ -98,6 +102,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   useLayoutEffect(() => { page.current?.scrollIntoView({ block: 'start' }); }, [shownRevision]);
   useSwitchMotion(notes, shownRevision);
   useSwitchMotion(content, shownComparison, position >= 0 ? position : undefined);
+  const basket = useBasketNotices();
   return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label="版本導覽"><a href={gitHref({ skip: route.skip })}>
     <ArrowLeft size={16} aria-hidden="true" />所有版本</a><span>/</span><span>{working ? '尚未提交' : '已提交的版本'}</span>
     {!!files?.length && <Button className="git-mobile-index" onClick={() => {
@@ -111,7 +116,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
     <div ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} />
       <Pending resource={resource} retry={retry} label="讀取檔案變更…"
         missing="找不到這個版本。請回到「所有版本」重新選擇。" /></>
-      : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} resource={comparison} retry={retryDiff} />
+      : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} resource={comparison} retry={retryDiff} onBasketNotice={basket.report} />
       : <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} /><Empty title={route.imagesOnly ? '這個版本沒有圖片變更' : working ? '沒有尚未提交的變更' : '沒有可列出的檔案'}>
         {route.imagesOnly ? <a className="arrow-link" href={gitHref({ ...route, imagesOnly: false })}>查看所有檔案</a> : !working && '這個版本沒有可供比對的檔案。'}</Empty></>}</div>
     </section><Panel label="版本與變更檔案" className="git-view git-panel git-revision-panel">
@@ -123,5 +128,5 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
       </SlidingSelection>}
       {data ? <FileList groups={groups} route={route} selected={selected} /> : <p className="git-list-note">{resource.state === 'loading' ? '正在讀取檔案清單…' :
         '無法取得這個版本的檔案清單。'}</p>}
-    </Panel></>;
+    </Panel>{basket.bar}</>;
 }

@@ -71,6 +71,7 @@
 .git-view .git-mobile-index { display: none; }
 .git-view .git-comparison-file { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-block: var(--space-3) var(--space-1); }
 .git-view .git-comparison-file > code { font: var(--git-type); min-inline-size: 0; }
+.git-view .git-comparison-file > .button { align-self: center; margin-inline-start: auto; }
 .git-view .git-status { display: inline-block; font-size: var(--xs); color: var(--muted); }
 .git-view .git-status.status-added, .git-view .git-status.status-copied { color: var(--ok); }
 .git-view .git-status.status-deleted, .git-view .git-status.status-conflicted { color: var(--accent); }
