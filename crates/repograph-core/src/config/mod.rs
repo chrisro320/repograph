@@ -114,6 +114,8 @@ impl Zone {
 pub struct Config {
     pub project: Project,
     pub scan: ScanRules,
+    pub covers: CoverRules,
+    pub sets: SetRules,
     pub kinds: IndexMap<String, FileKind>,
     pub families: Vec<Family>,
     pub zones: IndexMap<String, Zone>,

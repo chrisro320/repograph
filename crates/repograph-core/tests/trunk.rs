@@ -3,6 +3,13 @@ use std::{fs, path::Path};
 #[test]
 fn trunk_contains_no_project_workflow_engine_or_platform_names() {
     const TERMS: &[&str] = &[
+        "albedo",
+        "roughness",
+        "metallic",
+        "spritesheet",
+        "lightmap",
+        "turntable",
+        "blockout",
         "rogue",
         "godot",
         "steam",

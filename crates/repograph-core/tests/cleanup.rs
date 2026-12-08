@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-const CONFIG: &str = "[cleanup]\nsidecars=['{path}.import','{path}.uid']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.tasks]\npaths=['.tasks']\nrole='ephemeral'\n[references]\nextensions=['md','json','jsonl']\n";
+const CONFIG: &str = "use=['visual-assets']\n[cleanup]\nsidecars=['{path}.import','{path}.uid']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.tasks]\npaths=['.tasks']\nrole='ephemeral'\n[references]\nextensions=['md','json','jsonl']\n";
 struct Fixture {
     root: tempfile::TempDir,
     catalog: Option<PathBuf>,
@@ -193,7 +193,7 @@ fn restored_set_member_keeps_its_cover_role_and_basket_despite_an_identical_copy
     assert!(set.missing.is_empty());
     assert_eq!(set.items.len(), 2);
     assert_eq!(set.cover_path, cover);
-    assert_eq!(set.items[1].role, SetRole::Concept);
+    assert_eq!(set.items[1].role, "concept");
     assert_eq!(cat.assets[cover].cleanup, Some(Cleanup::ToClean));
 }
 

@@ -95,3 +95,21 @@ fn suggestions_compare_real_results_and_remember_dismissals() {
         server.abort();
     });
 }
+
+#[tokio::test]
+async fn visual_pack_is_suggested_for_observed_changes_not_merely_detected_files() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("sample.glb"), "model").unwrap();
+    let (addr, task) = serve(root.path(), true).await;
+    assert_eq!(complete(addr).await, json!([]));
+    task.abort();
+    let path = "sample-albedo.png";
+    fs::write(root.path().join(path), "image").unwrap();
+    let (addr, task) = serve(root.path(), true).await;
+    let list = complete(addr).await;
+    let pack = list.as_array().unwrap().iter().find(|p| p["name"] == "visual-assets").unwrap();
+    for metric in ["cover_priority_changed", "set_keys_changed", "set_roles_changed"] {
+        assert_eq!(pack["impact"][metric], json!({"count":1,"examples":[path]}));
+    }
+    task.abort();
+}

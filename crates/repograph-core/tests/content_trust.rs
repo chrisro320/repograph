@@ -272,7 +272,7 @@ fn one_backfill_then_a_unique_directory_move_rekeys_records_and_set_together() {
             let id = c.sets.keys().next().unwrap().clone();
             let s = c.sets.get_mut(&id).unwrap();
             s.cover = Some("before/b.jpg".into());
-            s.roles.insert("before/a.png".into(), SetRole::Concept);
+            s.roles.insert("before/a.png".into(), "concept".into());
             c.assets.clear();
             c.assets.insert(
                 "before/a.png".into(),
@@ -314,7 +314,7 @@ fn one_backfill_then_a_unique_directory_move_rekeys_records_and_set_together() {
     assert_eq!(set.members, ["after/a.png", "after/b.jpg"]);
     assert_eq!(set.cover.as_deref(), Some("after/b.jpg"));
     assert_eq!(set.roles.len(), 1);
-    assert_eq!(set.roles["after/a.png"], SetRole::Concept);
+    assert_eq!(set.roles["after/a.png"], "concept");
     let hygiene = HygieneView::default();
     let a = assets::detail(&next, &hygiene, &c, "after/a.png", None).unwrap();
     assert_eq!(a.item.status, "approved");

@@ -28,7 +28,7 @@ fn fixture(paths: &[&str]) -> (tempfile::TempDir, Index, CatalogStore) {
     put(
         dir.path(),
         "repograph.toml",
-        "[scan]\ngitignore=false\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[taxonomy]\nassets=[{id='art',label='Art'},{id='art/a',label='A'},{id='art/b',label='B'},{id='misc',label='Other'}]\nrules=[{scope='assets',glob='lab/**',category='misc'}]",
+        "use=['visual-assets']\n[scan]\ngitignore=false\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[taxonomy]\nassets=[{id='art',label='Art'},{id='art/a',label='A'},{id='art/b',label='B'},{id='misc',label='Other'}]\nrules=[{scope='assets',glob='lab/**',category='misc'}]",
     );
     for path in paths {
         put(dir.path(), path, "");
@@ -124,7 +124,7 @@ fn every_catalog_writer_enforces_set_invariants() {
                 2 => set.members.push("c.png".into()),
                 3 => set.cover = Some("d.png".into()),
                 _ => {
-                    set.roles.insert("d.png".into(), SetRole::Render);
+                    set.roles.insert("d.png".into(), "render".into());
                 }
             };
             Ok(())
@@ -801,4 +801,31 @@ fn stacking_two_files_uses_only_a_shared_subject_folder_and_the_drop_targets_cat
     let request = input(json!({"source":{"path":paths[0]},"target":{"set":new}}));
     let repeated = store.patch_snapshot(None, |c| sets::stack(&index, c, &request)).unwrap_err();
     assert_eq!(repeated.to_string(), "這個檔案已在這個素材組裡，不需要再加入。");
+}
+
+#[test]
+fn undeclared_overrides_survive_and_structural_keys_work_without_policy() {
+    let paths = ["one/proof.png", "two/proof.glb", "three/proof-render.png", "four/checked.png"];
+    let (dir, _, store) = fixture(&paths);
+    put(dir.path(), "repograph.toml", "");
+    let index = || Index::build(dir.path().into(), Settings::load(dir.path(), None).unwrap()).unwrap();
+    let i = index();
+    let batch = sets::candidates(&i.repo, &CatalogFile::default(), false, &Default::default());
+    assert!(batch.items.iter().any(|g| g.paths.contains(&paths[0]) && g.paths.contains(&paths[1])));
+    let (_, id) = store.patch(None, |c| sets::create(&i.repo, c, &input(json!({"title":"Proof","paths":paths})))).unwrap();
+    store.update(None, |c| {
+        c.sets.get_mut(&id).unwrap().roles.insert(paths[0].into(), "proof".into());
+        Ok(())
+    }).unwrap();
+    let (revision, c) = store.read().unwrap();
+    let h = HygieneView::default();
+    let detail = sets::detail(&i, &h, &c, &revision, &id).unwrap();
+    assert_eq!(detail.items.iter().map(|item| item.role).collect::<Vec<_>>(), ["image", "model", "image", "image"]);
+    assert_eq!(detail.set.roles[paths[0]], "proof");
+    put(dir.path(), "repograph.toml", "use=['visual-assets']\n[[sets.roles]]\nid='proof'\nlabel='校樣'\nwords=['checked']\ncover_rank=-20");
+    let i = index();
+    let detail = sets::detail(&i, &h, &c, &revision, &id).unwrap();
+    assert_eq!(detail.items.iter().map(|item| item.role).collect::<Vec<_>>(), ["proof", "model", "render", "proof"]);
+    assert_eq!(detail.cover_path, paths[0]);
+    assert_eq!(i.repo.settings.config.sets.role_definitions()[0].label, "校樣");
 }

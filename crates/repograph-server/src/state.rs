@@ -99,6 +99,7 @@ pub(crate) struct Inner {
 struct Customization {
     packs: Vec<repograph_core::api::PackInfo>,
     review_fields: Vec<repograph_core::api::ReviewField>,
+    set_roles: Vec<repograph_core::api::Label>,
     reference_patterns: Vec<repograph_core::api::Label>,
     planning: repograph_core::config::Planning,
 }
@@ -108,6 +109,7 @@ impl Customization {
             packs: s.packs.clone(),
             review_fields: s.config.review.fields.clone(),
             planning: s.config.planning.clone(),
+            set_roles: s.config.sets.role_definitions(),
             reference_patterns: s
                 .config
                 .references
@@ -657,6 +659,7 @@ impl App {
           "project_name":if project_name.trim().is_empty() { &self.0.name } else { project_name.trim() },
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "catalog_version":version,"catalog_revision":revision,
+          "set_roles":customization.set_roles,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "planning":customization.planning,
           "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),

@@ -1,68 +1,26 @@
-use crate::{
-    api::{AssetSet, FileKind, SetRole},
-    kinds::extension,
-};
-use SetRole::*;
+use crate::{api::{FileKind, Label}, config::SetRules};
 
-const ROLE_WORDS: &[(SetRole, &[&str])] = &[
-    (Wireframe, &["wireframe", "wireframes", "wire"]),
-    (
-        Reference,
-        &[
-            "compare",
-            "comparison",
-            "comparisons",
-            "ref",
-            "refs",
-            "reference",
-            "references",
-            "feedback",
-        ],
-    ),
-    (
-        Concept,
-        &["concept", "concepts", "sketch", "sketches", "ideation"],
-    ),
-    (
-        Screenshot,
-        &[
-            "screenshot",
-            "screenshots",
-            "ingame",
-            "gameplay",
-            "game",
-            "capture",
-            "captures",
-        ],
-    ),
-    (
-        Texture,
-        &[
-            "texture",
-            "textures",
-            "albedo",
-            "normal",
-            "roughness",
-            "metallic",
-            "orm",
-            "basecolor",
-            "atlas",
-        ],
-    ),
-    (
-        Render,
-        &[
-            "render",
-            "renders",
-            "rendered",
-            "turntable",
-            "turntables",
-            "preview",
-            "previews",
-            "blockout",
-        ],
-    ),
+const KINDS: [(FileKind, &str, i16); 4] = [
+    (FileKind::Image, "圖片", 0),
+    (FileKind::Video, "影片", 10),
+    (FileKind::Audio, "音訊", 20),
+    (FileKind::Model, "模型", 30),
 ];
+
+pub(crate) fn kind_role(id: &str) -> bool {
+    KINDS.iter().any(|(kind, _, _)| kind.as_str() == id)
+}
+impl SetRules {
+    pub fn role_definitions(&self) -> Vec<Label> {
+        let mut rows: Vec<_> = self.roles.iter().map(|r| (r.cover_rank, r.id.as_str(), r.label.as_str()))
+            .chain(KINDS.iter().map(|(k, label, rank)| (*rank, k.as_str(), *label))).collect();
+        rows.sort_by_key(|r| r.0);
+        rows.into_iter().map(|(_, id, label)| Label { id: id.into(), label: label.into() }).collect()
+    }
+    pub(super) fn known_role(&self, id: &str) -> bool {
+        kind_role(id) || self.roles.iter().any(|r| r.id == id)
+    }
+}
 
 pub(super) fn words(mut s: &str) -> impl Iterator<Item = &str> {
     std::iter::from_fn(move || {
@@ -84,43 +42,23 @@ pub(super) fn words(mut s: &str) -> impl Iterator<Item = &str> {
         Some(word)
     })
 }
-pub(super) fn role_word(word: &str) -> Option<usize> {
-    ROLE_WORDS
-        .iter()
-        .position(|(_, words)| words.iter().any(|w| word.eq_ignore_ascii_case(w)))
+pub(super) fn role_word(policy: &SetRules, word: &str) -> Option<usize> {
+    policy.roles.iter().position(|r| r.words.iter().any(|w| word.eq_ignore_ascii_case(w)))
 }
-pub(crate) fn role(set: &AssetSet, path: &str, kind: FileKind) -> SetRole {
-    if let Some(r) = set.roles.get(path) {
-        return *r;
+pub(crate) fn role<'a>(policy: &'a SetRules, stored: Option<&str>, path: &str, kind: FileKind) -> (&'a str, i16) {
+    let builtin = |kind| {
+        let (kind, _, rank) = KINDS.iter().find(|row| row.0 == kind).unwrap_or(&KINDS[0]);
+        (kind.as_str(), *rank)
+    };
+    if let Some(id) = stored {
+        if let Some(r) = policy.roles.iter().find(|r| r.id == id) { return (&r.id, r.cover_rank); }
+        return KINDS.iter().find(|(k, _, _)| k.as_str() == id).map_or_else(|| builtin(kind), |(k, _, rank)| (k.as_str(), *rank));
     }
-    match kind {
-        FileKind::Model => Model,
-        FileKind::Video => Video,
-        FileKind::Audio => Audio,
-        _ => {
-            let stem = path.rsplit_once('.').map_or(path, |(p, _)| p);
-            stem.rsplit('/')
-                .find_map(|component| words(component).filter_map(role_word).min())
-                .map(|i| ROLE_WORDS[i].0)
-                .unwrap_or(Image)
+    if kind == FileKind::Image && !policy.roles.is_empty() {
+        let stem = path.rsplit_once('.').map_or(path, |(p, _)| p);
+        if let Some(r) = stem.rsplit('/').find_map(|part| words(part).filter_map(|w| role_word(policy, w)).min()).map(|i| &policy.roles[i]) {
+            return (&r.id, r.cover_rank);
         }
     }
-}
-pub(super) fn rank(path: &str, kind: FileKind, role: SetRole) -> (bool, u8) {
-    let raster = kind == FileKind::Image && !extension(path).eq_ignore_ascii_case("svg");
-    (
-        !raster,
-        match role {
-            Concept => 0,
-            Render => 1,
-            Screenshot => 2,
-            Image => 3,
-            Wireframe => 4,
-            Reference => 5,
-            Texture => 6,
-            Video => 7,
-            Audio => 8,
-            Model => 9,
-        },
-    )
+    builtin(kind)
 }

@@ -46,6 +46,10 @@ impl Config {
             self.taxonomy.tags.iter().map(|n| n.id.as_str()),
             false,
         )?;
+        ids("sets.roles", self.sets.roles.iter().map(|r| r.id.as_str()), false)?;
+        for r in &self.sets.roles {
+            ensure!(!crate::sets::kind_role(&r.id) && !r.label.trim().is_empty(), "素材組角色需使用獨立識別碼與非空白名稱：{}", r.id);
+        }
         ids("units", self.units.iter().map(|u| u.id.as_str()), false)?;
         ids("families", self.families.iter().map(|f| f.id.as_str()), false)?;
         for family in &self.families {

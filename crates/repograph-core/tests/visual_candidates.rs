@@ -37,7 +37,8 @@ fn framed_pictures_can_extend_one_subject_but_a_common_template_is_not_a_set() {
     for p in ["export/30.png", "images/31.png"] {
         picture(2).save(dir.join(p)).unwrap();
     }
-    let repo = Repo::scan(dir.into(), Settings::inferred(dir).unwrap()).unwrap();
+    fs::write(dir.join("repograph.toml"), "use=['visual-assets']").unwrap();
+    let repo = Repo::scan(dir.into(), Settings::load(dir, None).unwrap()).unwrap();
     let prints = FingerprintIndex::build(&repo, cache.path());
     let batch = sets::candidates(&repo, &CatalogFile::default(), false, &prints);
     assert_eq!(batch.items.len(), 2);

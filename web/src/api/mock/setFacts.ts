@@ -1,6 +1,7 @@
 import type { AssetSet, MediaKind, SetRef, SetRole, SetSummary } from '@contract';
 import { setSamples } from '../../../mock/scenarios';
 import { assets, nodes } from './files';
+import { visualPackEnabled } from './plugins';
 import { scenario } from './scenario';
 import { registerUndoSource } from './undo';
 
@@ -32,23 +33,41 @@ export function setOf(path: string) {
   return id === undefined ? undefined : sets.get(id);
 }
 
-const rolePatterns: [SetRole, RegExp][] = [
-  ['wireframe', /\bwire(?:frame)?\b/], ['reference', /\b(?:compare|comparison|ref|reference)\b/],
-  ['screenshot', /\b(?:screenshot|gameplay|ingame)\b/], ['concept', /\b(?:concept|sketch)\b/],
-  ['texture', /\b(?:texture|albedo|normal)\b/], ['render', /\b(?:render|turntable)\b/],
+const baseRoles = [
+  { id: 'image', label: '圖片', rank: 0 }, { id: 'video', label: '影片', rank: 10 },
+  { id: 'audio', label: '音訊', rank: 20 }, { id: 'model', label: '模型', rank: 30 },
 ];
-export const roleRank: Record<SetRole, number> = { model: 0, concept: 1, render: 2, screenshot: 3, wireframe: 4, reference: 5, texture: 6, video: 7, audio: 8, image: 9 };
+const namedRoles = [
+  { id: 'wireframe', label: '線框', rank: 1, words: 'wireframe wireframes wire'.split(' ') },
+  { id: 'reference', label: '比對／參考', rank: 2, words: 'compare comparison comparisons ref refs reference references feedback'.split(' ') },
+  { id: 'concept', label: '概念圖', rank: -3, words: 'concept concepts sketch sketches ideation'.split(' ') },
+  { id: 'screenshot', label: '實機截圖', rank: -1, words: 'screenshot screenshots ingame gameplay game capture captures'.split(' ') },
+  { id: 'texture', label: '貼圖', rank: 3, words: 'texture textures albedo normal roughness metallic orm basecolor atlas'.split(' ') },
+  { id: 'render', label: '渲染', rank: -2, words: 'render renders rendered turntable turntables preview previews blockout'.split(' ') },
+];
+const fullRoles = [...baseRoles, ...namedRoles].sort((a, b) => a.rank - b.rank);
+const activeRoles = () => visualPackEnabled() ? fullRoles : baseRoles;
+export const roleDefinitions = () => activeRoles().map(({ id, label }) => ({ id, label }));
+export const knownRole = (id: string) => activeRoles().some(r => r.id === id);
 export function roleOf(set: AssetSet, path: string): SetRole {
   const kind = assets.get(path)?.kind ?? 'image';
-  if (set.roles[path]) return set.roles[path];
-  if (kind !== 'image') return kind;
-  const name = path.split('/').at(-1)!.replace(/[_-]/g, ' ').toLowerCase();
-  return rolePatterns.find(([, pattern]) => pattern.test(name))?.[0] ?? 'image';
+  const stored = set.roles[path];
+  if (stored) return knownRole(stored) ? stored : kind;
+  if (kind !== 'image' || !visualPackEnabled()) return kind;
+  for (const part of path.replace(/\.[^/.]+$/, '').split('/').reverse()) {
+    const words = part.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    const role = namedRoles.find(r => words.some(w => r.words.includes(w)));
+    if (role) return role.id;
+  }
+  return kind;
 }
 
 export function setFacts(set: AssetSet) {
   const live = set.members.filter(path => nodes.has(path));
-  const ordered = live.toSorted((a, b) => roleRank[roleOf(set, a)] - roleRank[roleOf(set, b)]);
+  const rules = activeRoles();
+  const raster = (p: string) => Number(assets.get(p)?.kind === 'image' && !p.toLowerCase().endsWith('.svg'));
+  const order = (p: string) => rules.findIndex(r => r.id === roleOf(set, p));
+  const ordered = live.toSorted((a, b) => raster(b) - raster(a) || order(a) - order(b));
   const cover = set.cover && live.includes(set.cover) ? set.cover : ordered[0] ?? '';
   const kinds = [...new Set(live.flatMap(path => {
     const asset = assets.get(path);

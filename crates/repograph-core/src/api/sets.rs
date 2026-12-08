@@ -53,7 +53,7 @@ pub struct SetRef<'a> {
     pub id: &'a str,
     pub title: &'a str,
     pub state: SetState,
-    pub role: SetRole,
+    pub role: &'a str,
     pub size: usize,
     #[serde(serialize_with = "previews")]
     pub previews: [Option<&'a str>; 3],
@@ -85,7 +85,7 @@ pub struct SetDetail<'a> {
 pub struct SetMember<'a> {
     #[serde(flatten)]
     pub item: AssetItem<'a>,
-    pub role: SetRole,
+    pub role: &'a str,
 }
 #[derive(Serialize)]
 pub struct SetSimilar<'a> {

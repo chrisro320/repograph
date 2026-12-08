@@ -19,6 +19,9 @@ impl Metric {
 pub struct PackImpact {
     pub zone_changed: Metric,
     pub kind_changed: Metric,
+    pub cover_priority_changed: Metric,
+    pub set_keys_changed: Metric,
+    pub set_roles_changed: Metric,
     pub broken_refs_resolved: Metric,
     pub units_added: Metric,
     pub sidecar_pairs_added: Metric,
@@ -28,7 +31,7 @@ pub struct PackImpact {
 }
 impl PackImpact {
     pub fn score(&self) -> usize {
-        self.zone_changed.count + self.kind_changed.count + self.broken_refs_resolved.count + self.units_added.count + self.sidecar_pairs_added.count + self.family_pairs_added.count + self.newly_protected.count + self.newly_excluded.count
+        self.zone_changed.count + self.kind_changed.count + self.cover_priority_changed.count + self.set_keys_changed.count + self.set_roles_changed.count + self.broken_refs_resolved.count + self.units_added.count + self.sidecar_pairs_added.count + self.family_pairs_added.count + self.newly_protected.count + self.newly_excluded.count
     }
 }
 
@@ -99,6 +102,10 @@ impl Index {
             compositions.iter().take_while(|_| Instant::now() < deadline).map(|(p,d)| (*p,d)), |p| before.file(p).is_some_and(|f| !omitted[f.ordinal]));
         next.omitted = Some(omitted);
         let after = &next.settings.config;
+        let current = &before.settings.config;
+        let covers_changed = current.covers != after.covers;
+        let sets_changed = current.sets != after.sets;
+        let owners = sets_changed.then(|| crate::sets::ownership(catalog));
         let sidecars_changed = before.settings.config.cleanup.sidecars != after.cleanup.sidecars;
         let before_zone = |f: &FileEntry| before.zone(f.zone).map(|(id, z)| (id, z.role));
         let mut zones = Vec::with_capacity(next.files.len());
@@ -113,6 +120,21 @@ impl Index {
             if Instant::now() >= deadline { return None; }
             if !next.visible(f) { continue; }
             let new_zone = zones[f.ordinal];
+            let new_kind = after.kind_override(&f.path).unwrap_or(f.kind);
+            let mut priority_changed = covers_changed && new_kind == FileKind::Image && crate::overview::CoverCandidate::is_raster(f)
+                && current.covers.penalties(&f.path) != after.covers.penalties(&f.path);
+            if let Some(owners) = &owners && f.kind.media() && new_kind.media() {
+                let owner = owners.get(f.path.as_ref());
+                let stored = owner.and_then(|s| s.roles.get(f.path.as_ref())).map(String::as_str);
+                let (old_role, old_rank) = crate::sets::role(&current.sets, stored, &f.path, f.kind);
+                let (new_role, new_rank) = crate::sets::role(&after.sets, stored, &f.path, new_kind);
+                if old_role != new_role { impact.set_roles_changed.add(&f.path, 1); }
+                priority_changed |= owner.is_some() && old_rank != new_rank;
+                if owner.is_none() && !f.noise && crate::sets::grouping_key_changes(&current.sets, &after.sets, &f.path) {
+                    impact.set_keys_changed.add(&f.path, 1);
+                }
+            }
+            if priority_changed { impact.cover_priority_changed.add(&f.path, 1); }
             let current = before_zone(f);
             let proposed = next.zone(new_zone).map(|(id,z)| (id,z.role));
             if proposed != current { impact.zone_changed.add(&f.path, 1); }

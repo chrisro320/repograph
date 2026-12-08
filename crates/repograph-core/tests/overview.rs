@@ -47,7 +47,7 @@ fn zones_pick_the_best_displayable_raster_and_leave_doc_only_zones_without_cover
     create(root, "guide/start.md").write_all(b"# Start").unwrap();
     let i = index(
         root,
-        "[scan]\nnoise_files=['noisy.png']\n[zones.visual]\npaths=['visual']\nrole='production'\n\
+        "use=['visual-assets']\n[scan]\nnoise_files=['noisy.png']\n[zones.visual]\npaths=['visual']\nrole='production'\n\
          [zones.icons]\npaths=['icons']\nrole='production'\n\
          [zones.gallery]\npaths=['gallery']\nrole='production'\n\
          [zones.guide]\npaths=['guide']\nrole='canonical'",
@@ -226,7 +226,7 @@ fn cover_selection_avoids_uv_textures_chroma_and_dark_frames_and_dedups_across_z
 
     let i = index(
         root,
-        "[zones.art]\npaths=['art']\nrole='experiment'\n\
+        "use=['visual-assets']\n[zones.art]\npaths=['art']\nrole='experiment'\n\
          [zones.texonly]\npaths=['texonly']\nrole='production'\n\
          [zones.stage]\npaths=['stage']\nrole='production'\n\
          [zones.export]\npaths=['export']\nrole='production'\n\
@@ -330,4 +330,23 @@ fn taxonomy_previews_cap_at_four_prefer_distinct_sets_and_stay_direct_to_node() 
     assert_eq!(state.previews.len(), 1);
     assert_eq!(state.previews[0].path, "art/props/state/only-one.png");
     assert_eq!(state.cover.as_ref().unwrap().path, "art/props/state/only-one.png");
+}
+
+#[test]
+fn naming_penalties_only_change_zone_and_taxonomy_covers_when_enabled() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["work/a-albedo.png", "work/b.png"] {
+        raster(dir.path(), name, 640, 360, 256);
+    }
+    let rules = "[zones.work]\npaths=['work']\n[taxonomy]\nassets=[{id='work',label='Work'}]\nrules=[{scope='assets',glob='work/**',category='work'}]";
+    for (packs, expected) in [("", "work/a-albedo.png"), ("use=['visual-assets']\n", "work/b.png")] {
+        let i = index(dir.path(), &format!("{packs}{rules}"));
+        let c = CatalogFile::default();
+        let h = Hygiene::default();
+        let overview = overview::build(&i, &h, &c, None).unwrap();
+        assert_eq!(overview.zones[0].cover.as_ref().unwrap().path, expected);
+        let taxonomy = i.taxonomy(&c);
+        assert_eq!(taxonomy.assets[0].cover.as_ref().unwrap().path, expected);
+        assert_eq!(taxonomy.assets[0].previews[0].path, expected);
+    }
 }

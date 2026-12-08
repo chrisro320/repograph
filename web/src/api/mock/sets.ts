@@ -7,7 +7,7 @@ import { authorize, changed, entries, revision, trackMember } from './catalog';
 import { equal, validateCategory } from './catalogEdits';
 import { assets, missing, nodes } from './files';
 import { hygieneState, waitForScan } from './jobs';
-import { replaceSet, roleOf, roleRank, setFacts, setOf, setSummary, sets } from './setFacts';
+import { replaceSet, roleOf, knownRole, setFacts, setOf, setSummary, sets } from './setFacts';
 import { runUndoable } from './undo';
 function invalid(message: string): never { throw new RequestError(400, 'bad_request', message); }
 
@@ -163,7 +163,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
       set.cover = patch.cover;
     }
     for (const [path, role] of Object.entries(patch.roles ?? {})) {
-      if (!set.members.includes(path) || (role !== null && !Object.hasOwn(roleRank, role))) invalid('角色只能設定在有效組員上。');
+      if (!set.members.includes(path) || (role !== null && !knownRole(role))) invalid('角色只能設定在有效組員上。');
       if (role === null) delete set.roles[path]; else set.roles[path] = role;
     }
     if (equal(set, current)) return { revision: revision(), item: detail(current) };

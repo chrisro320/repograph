@@ -2,170 +2,25 @@ use super::roles::{role_word, words};
 use super::visual;
 use crate::{
     api::*,
+    config::SetRules,
     paths::{below, name, parent, parents},
     scan::{FileEntry, Repo},
     thumbs::fingerprints::FingerprintIndex,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-fn numbered(word: &str) -> bool {
+fn includes(words: &[String], word: &str) -> bool {
+    words.iter().any(|w| w.eq_ignore_ascii_case(word))
+}
+fn numbered(policy: &SetRules, word: &str) -> bool {
     let prefix = word.trim_end_matches(|c: char| c.is_ascii_digit());
-    prefix.len() < word.len()
-        && matches!(
-            prefix,
-            "" | "v"
-                | "r"
-                | "d"
-                | "l"
-                | "t"
-                | "ver"
-                | "rev"
-                | "lv"
-                | "lvl"
-                | "level"
-                | "tier"
-                | "lod"
-                | "view"
-                | "cam"
-                | "frame"
-                | "stage"
-        )
+    prefix.len() < word.len() && (prefix.is_empty() || includes(&policy.numbered_prefixes, prefix))
 }
-fn generic(w: &str) -> bool {
-    role_word(w).is_some()
-        || matches!(
-            w,
-            "a" | "b"
-                | "c"
-                | "art"
-                | "lab"
-                | "asset"
-                | "assets"
-                | "media"
-                | "generated"
-                | "output"
-                | "outputs"
-                | "model"
-                | "models"
-                | "image"
-                | "images"
-                | "img"
-                | "video"
-                | "audio"
-                | "ui"
-                | "icon"
-                | "icons"
-                | "file"
-                | "files"
-                | "item"
-                | "items"
-                | "src"
-                | "source"
-                | "sources"
-                | "export"
-                | "exports"
-                | "blend"
-                | "design"
-                | "sheet"
-                | "sheets"
-                | "slice"
-                | "slices"
-                | "sprite"
-                | "sprites"
-                | "frames"
-                | "views"
-                | "view"
-                | "angle"
-                | "angles"
-                | "front"
-                | "back"
-                | "rear"
-                | "left"
-                | "right"
-                | "side"
-                | "top"
-                | "bottom"
-                | "iso"
-                | "isometric"
-                | "closeup"
-                | "perspective"
-                | "profile"
-                | "orthographic"
-                | "v"
-                | "ver"
-                | "version"
-                | "versions"
-                | "rev"
-                | "level"
-                | "levels"
-                | "tier"
-                | "tiers"
-                | "lod"
-                | "frame"
-                | "frameset"
-                | "main"
-                | "default"
-                | "final"
-                | "draft"
-                | "test"
-                | "tests"
-                | "tmp"
-                | "temp"
-                | "original"
-                | "result"
-                | "results"
-                | "before"
-                | "after"
-                | "large"
-                | "small"
-                | "hd"
-                | "sd"
-                | "png"
-                | "jpg"
-                | "jpeg"
-                | "webp"
-                | "glb"
-                | "gltf"
-                | "thumb"
-                | "thumbs"
-                | "thumbnail"
-                | "thumbnails"
-                | "char"
-                | "chars"
-                | "character"
-                | "characters"
-                | "portrait"
-                | "portraits"
-        )
-        || tool_default(w)
+fn generic(policy: &SetRules, word: &str) -> bool {
+    role_word(policy, word).is_some() || includes(&policy.generic_words, word) || includes(&policy.tool_default_words, word)
 }
-fn tool_default(w: &str) -> bool {
-    matches!(
-        w,
-        "layer"
-            | "layers"
-            | "pasted"
-            | "paste"
-            | "clipboard"
-            | "untitled"
-            | "unnamed"
-            | "copy"
-            | "duplicate"
-            | "download"
-            | "downloads"
-            | "snapshot"
-            | "snapshots"
-            | "canvas"
-            | "photo"
-            | "photos"
-            | "pic"
-            | "pics"
-            | "picture"
-            | "pictures"
-    )
-}
-fn has_tool_default_word(text: &str) -> bool {
-    words(text).any(|w| tool_default(&w.to_lowercase()))
+fn has_tool_default_word(policy: &SetRules, text: &str) -> bool {
+    words(text).any(|w| includes(&policy.tool_default_words, w))
 }
 fn file_stem(path: &str) -> &str {
     let base = name(path);
@@ -216,31 +71,26 @@ fn has_date_stamp(stem: &str) -> bool {
     }
     false
 }
-fn subject(stem: &str) -> String {
+fn subject_word(policy: &SetRules, w: &str) -> bool {
+    !(w.len() <= 1 || numbered(policy, w) || w.len() >= 16 && w.bytes().all(|b| b.is_ascii_hexdigit()) || generic(policy, w))
+}
+fn subject(policy: &SetRules, stem: &str) -> String {
     let mut key = String::new();
-    for w in words(stem) {
-        let w = w.to_lowercase();
-        if numbered(&w) {
-            continue;
-        }
-        if generic(&w)
-            || w.len() == 1
-            || (w.len() >= 16 && w.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
-            continue;
-        }
-        if !key.is_empty() {
-            key.push(' ');
-        }
-        key.push_str(&w);
+    for w in words(stem).filter(|w| subject_word(policy, w)) {
+        if !key.is_empty() { key.push(' '); }
+        key.extend(w.chars().flat_map(char::to_lowercase));
     }
     key
+}
+pub(crate) fn grouping_key_changes(before: &SetRules, after: &SetRules, path: &str) -> bool {
+    let stem = path.rsplit_once('.').map_or(path, |(p, _)| p);
+    words(stem).any(|w| subject_word(before, w) != subject_word(after, w))
 }
 fn untitled_leaf_evidence(untitled: usize, dated: usize, total: usize) -> bool {
     (untitled >= 2 && untitled * 2 >= total)
         || (untitled >= 1 && dated >= 1 && (untitled + dated) * 2 >= total)
 }
-fn all_structural_subdirs<'a>(dir: &str, paths: impl Iterator<Item = &'a str>) -> bool {
+fn all_structural_subdirs<'a>(policy: &SetRules, dir: &str, paths: impl Iterator<Item = &'a str>) -> bool {
     for p in paths {
         let p_dir = parent(p);
         if p_dir == dir {
@@ -251,11 +101,8 @@ fn all_structural_subdirs<'a>(dir: &str, paths: impl Iterator<Item = &'a str>) -
             .and_then(|rest| rest.strip_prefix('/'))
             .unwrap_or("");
         if rel.split('/').any(|seg| {
-            let seg_words: Vec<_> = words(seg).map(str::to_lowercase).collect();
-            !subject(seg).is_empty()
-                || seg_words.is_empty()
-                || seg_words.iter().any(|w| numbered(w))
-                || seg_words.iter().any(|w| tool_default(w))
+            let mut parts = words(seg).peekable();
+            parts.peek().is_none() || parts.any(|w| subject_word(policy, w) || numbered(policy, w) || includes(&policy.tool_default_words, w))
         }) {
             return false;
         }
@@ -263,10 +110,11 @@ fn all_structural_subdirs<'a>(dir: &str, paths: impl Iterator<Item = &'a str>) -
     true
 }
 pub(super) fn is_subject_folder(repo: &Repo, dir: &str) -> bool {
+    let policy = &repo.settings.config.sets;
     if dir.is_empty() {
         return false;
     }
-    let key = subject(name(dir));
+    let key = subject(policy, name(dir));
     if key.is_empty() {
         return false;
     }
@@ -284,7 +132,7 @@ pub(super) fn is_subject_folder(repo: &Repo, dir: &str) -> bool {
     if members.len() < 2 {
         return false;
     }
-    let stems: Vec<_> = members.iter().map(|f| subject(file_stem(&f.path))).collect();
+    let stems: Vec<_> = members.iter().map(|f| subject(policy, file_stem(&f.path))).collect();
     let dated_flags: Vec<bool> = members
         .iter()
         .map(|f| has_date_stamp(file_stem(&f.path)))
@@ -301,11 +149,11 @@ pub(super) fn is_subject_folder(repo: &Repo, dir: &str) -> bool {
     let is_leaf = !has_sub_media;
     let any_tool_default = members
         .iter()
-        .any(|f| has_tool_default_word(file_stem(&f.path)));
+        .any(|f| has_tool_default_word(policy, file_stem(&f.path)));
     let generic_views = untitled == members.len()
         && (is_leaf
             || (!any_tool_default
-                && all_structural_subdirs(dir, members.iter().map(|f| f.path.as_ref()))));
+                && all_structural_subdirs(policy, dir, members.iter().map(|f| f.path.as_ref()))));
     if corroborated || generic_views {
         return true;
     }
@@ -340,10 +188,10 @@ pub(super) struct Cluster<'a> {
     pub folder: Option<&'a str>,
 }
 
-fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_only: bool) -> Vec<Cluster<'a>> {
+fn group<'a>(policy: &SetRules, files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_only: bool) -> Vec<Cluster<'a>> {
     let stems: Vec<_> = files
         .iter()
-        .map(|f| subject(file_stem(&f.path)))
+        .map(|f| subject(policy, file_stem(&f.path)))
         .collect();
     let dated: Vec<bool> = files
         .iter()
@@ -403,7 +251,7 @@ fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_onl
         *children.entry(parent(d)).or_default() += 1;
     }
     for (dir, members) in dirs {
-        let key = subject(name(dir));
+        let key = subject(policy, name(dir));
         if key.is_empty() || members.len() < 2 {
             continue;
         }
@@ -421,7 +269,7 @@ fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_onl
         let dated_count = members.iter().filter(|&&n| dated[n]).count();
         let is_leaf = !repo_children.contains(dir);
         let default_majority = is_leaf && members.iter().filter(|&&n| {
-            stems[n].is_empty() && !dated[n] && has_tool_default_word(file_stem(&files[n].path))
+            stems[n].is_empty() && !dated[n] && has_tool_default_word(policy, file_stem(&files[n].path))
         }).count() * 2 > members.len();
         if folders_only {
             if default_majority {
@@ -436,11 +284,11 @@ fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_onl
         }
         let any_tool_default = members
             .iter()
-            .any(|&n| has_tool_default_word(file_stem(&files[n].path)));
+            .any(|&n| has_tool_default_word(policy, file_stem(&files[n].path)));
         let generic_views = untitled == members.len()
             && (is_leaf
                 || (!any_tool_default
-                    && all_structural_subdirs(dir, members.iter().map(|&n| files[n].path.as_ref()))));
+                    && all_structural_subdirs(policy, dir, members.iter().map(|&n| files[n].path.as_ref()))));
         let untitled_leaf =
             is_leaf && !generic_views && untitled_leaf_evidence(untitled, dated_count, members.len());
         let (anchor, strength) = if corroborated(exact_hits) || generic_views || untitled_leaf {
@@ -534,7 +382,7 @@ fn group<'a>(files: &[&'a FileEntry], repo_children: &HashSet<&str>, folders_onl
             .nth(1)
             .is_some()
         {
-            clues.push(format!("相同主檔名（略過版本、等級與視角）：{key}"));
+            clues.push(format!("相同主檔名：{key}"));
         }
         let mut folder = None;
         for d in b.folders {
@@ -591,6 +439,9 @@ pub(super) fn structural<'a>(
     include_noise: bool,
     folders_only: bool,
 ) -> (Vec<&'a FileEntry>, Vec<Cluster<'a>>) {
+    if folders_only && repo.settings.config.sets.tool_default_words.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
     let owned = super::ownership(c);
     let mut repo_children = HashSet::new();
     let mut files = Vec::new();
@@ -607,7 +458,7 @@ pub(super) fn structural<'a>(
             files.push(f);
         }
     }
-    let groups = group(&files, &repo_children, folders_only);
+    let groups = group(&repo.settings.config.sets, &files, &repo_children, folders_only);
     (files, groups)
 }
 

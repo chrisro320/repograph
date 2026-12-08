@@ -7,7 +7,7 @@ import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { focusInOverlay } from '../../design/outsideDismiss';
 import { Button, Panel, PanelHeading, Skeleton, StatusDot } from '../../design/ui';
-import { memberCaptions, membersByRole, roleLabels, roleOrder } from '../../shared/assetSets';
+import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
 import { number } from '../../shared/format';
 import { useReflow } from '../../shared/listMotion';
 import { SetIdentity } from '../../shared/SetIdentity';
@@ -56,6 +56,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   set: SetDetail | null; layout: Ref<HTMLDivElement> | undefined; transitioning: boolean; fallback: ReactNode;
 }) {
   const { meta } = useMeta();
+  const labels = useMemo(() => indexRoles(meta?.set_roles), [meta?.set_roles]);
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
@@ -68,24 +69,24 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   const [draft, setDraft] = useState<(PathSelection & { revision: string }) | null>(null);
   const [memberMenu, setMemberMenu] = useState<{ path: string; location: ActionLocation; serial: number; revision: string } | null>(null);
   const serial = useRef(0);
-  const [roleTab, setRoleTab] = useState<SetRole | 'all'>('all');
+  const [roleTab, setRoleTab] = useState<SetRole | null>(null);
   const [term, setTerm] = useState('');
   const [section, setSection] = useState<'members' | 'manage'>('members');
   const proposed = set?.state === 'proposed';
   const blocked = working ? '請等目前的操作完成。' : transitioning ? '請等下一個素材組讀取完成。' : undefined;
   const locked = !writable || !!blocked;
-  const roles = useMemo(() => set ? membersByRole(set.items) : [], [set?.items]);
-  const captions = useMemo(() => set ? memberCaptions(set.items) : new Map<string, string>(), [set?.items]);
+  const roles = useMemo(() => set ? membersByRole(set.items, labels) : [], [set?.items, labels]);
+  const captions = useMemo(() => set ? memberCaptions(set.items, labels) : new Map<string, string>(), [set?.items, labels]);
   const needle = term.trim().toLocaleLowerCase();
   const matchingRoles = useMemo(() => needle ? roles.flatMap(group => {
     const members = group.members.filter(item => item.name.toLocaleLowerCase().includes(needle) ||
       captions.get(item.path)?.toLocaleLowerCase().includes(needle));
     return members.length ? [{ ...group, members }] : [];
   }) : roles, [roles, captions, needle]);
-  const filteredRole = roleTab !== 'all' && roles.some(group => group.role === roleTab) ? roleTab : 'all';
+  const filteredRole = roles.some(group => group.role === roleTab) ? roleTab : null;
   useSwitchMotion(list, section, Number(section === 'manage'));
-  useSwitchMotion(roleGrid, filteredRole, filteredRole === 'all' ? 0 : roleOrder.indexOf(filteredRole) + 1);
-  const visibleRoles = filteredRole === 'all' ? matchingRoles : matchingRoles.filter(group => group.role === filteredRole);
+  useSwitchMotion(roleGrid, filteredRole, filteredRole === null ? 0 : roles.findIndex(group => group.role === filteredRole) + 1);
+  const visibleRoles = filteredRole === null ? matchingRoles : matchingRoles.filter(group => group.role === filteredRole);
   const visibleMembers = visibleRoles.flatMap(group => group.members);
   const cover = set?.items.find(item => item.path === set.cover_path) ?? set?.items[0];
   const selection = draft && draft.revision === set?.revision ? draft : emptyPathSelection;
@@ -201,9 +202,9 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
           <label className="gallery-field"><span className="visually-hidden">搜尋組內素材</span>
             <input type="search" placeholder="搜尋組內素材" value={term} onChange={event => setTerm(event.target.value)} /></label>
           {roles.length > 1 && <SlidingSelection look="chip" className="set-role-tabs" role="tablist" aria-label="按角色檢視成員">
-            <button type="button" role="tab" aria-selected={filteredRole === 'all'} tabIndex={filteredRole === 'all' ? 0 : -1} onClick={() => setRoleTab('all')}>全部 {set.items.length}</button>
+            <button type="button" role="tab" aria-selected={filteredRole === null} tabIndex={filteredRole === null ? 0 : -1} onClick={() => setRoleTab(null)}>全部 {set.items.length}</button>
             {roles.map(group => <button key={group.role} type="button" role="tab" aria-selected={filteredRole === group.role} tabIndex={filteredRole === group.role ? 0 : -1}
-              onClick={() => setRoleTab(group.role)}>{roleLabels[group.role]} {group.members.length}</button>)}
+              onClick={() => setRoleTab(group.role)}>{labels.get(group.role) ?? group.role} {group.members.length}</button>)}
           </SlidingSelection>}
         </div>}
       </>}
@@ -226,9 +227,9 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
           </div> : <p className="muted">找不到符合的組內素材。</p>}
           {visibleRoles.map(({ role, members }) => <section key={role} className="set-role">
             <div className="set-role-head">
-              <h3>{roleLabels[role]} <small>{number.format(members.length)}</small></h3>
+              <h3>{labels.get(role) ?? role} <small>{number.format(members.length)}</small></h3>
               <Button className="quiet set-quick-select" disabled={working}
-                aria-label={`選這類：${roleLabels[role]}`} onClick={() => selectMembers(members)}>選這類</Button>
+                aria-label={`選這類：${labels.get(role) ?? role}`} onClick={() => selectMembers(members)}>選這類</Button>
             </div>
             <MemberList>{members.map(item => <SetMemberCard key={item.path} item={item} caption={captions.get(item.path)!} href={memberUrl(item.path)} selecting={selecting}
               picked={selection.paths.has(item.path)} disabled={working} toggle={range => toggleMember(item.path, range)} preview={() => openPreview(item.path)}
@@ -248,9 +249,10 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
             <span title={item.path}>{item.name}</span>
             <div className="suggestion-actions">
               <select aria-label={`${item.name} 的角色`} value={set.roles[item.path] ?? ''} disabled={locked}
-                onChange={event => patch({ roles: { [item.path]: event.target.value as SetRole || null } })}>
-                <option value="">自動判斷{set.roles[item.path] ? '' : ` · ${roleLabels[item.role]}`}</option>
-                {roleOrder.map(role => <option key={role} value={role}>{roleLabels[role]}</option>)}
+                onChange={event => patch({ roles: { [item.path]: event.target.value || null } })}>
+                <option value="">自動判斷{set.roles[item.path] ? '' : ` · ${labels.get(item.role) ?? item.role}`}</option>
+                {set.roles[item.path] && !labels.has(set.roles[item.path]) && <option disabled value={set.roles[item.path]}>未啟用：{set.roles[item.path]}</option>}
+                {Array.from(labels, ([role, label]) => <option key={role} value={role}>{label}</option>)}
               </select>
               {item.path === set.cover_path && <span className="set-cover-label"><Check size={14} aria-hidden="true" />組封面</span>}
             </div>

@@ -1,6 +1,7 @@
 [pack]
 name = "creative-3d-media"
 pack_version = 2
+extends = ["visual-assets"]
 label = "3D 與影音製作倉庫"
 description = "解析製片專案檔與分鏡表的場景、算圖與字幕參照，配對 Blender 備份附屬檔並排除代理快取。"
 detect = ["studio.project.json", "*.blend"]

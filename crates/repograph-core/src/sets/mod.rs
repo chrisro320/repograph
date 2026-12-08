@@ -14,6 +14,8 @@ use crate::{
 };
 use anyhow::Result;
 pub use candidates::candidates;
+pub(crate) use candidates::grouping_key_changes;
+pub(crate) use roles::{kind_role, role};
 pub(crate) use edit::{confirm_members, require_media, validate_catalog};
 pub use edit::{confirm, create, dissolve, patch, propose, propose_unowned, stack};
 pub use folders::propose_folders;
@@ -43,26 +45,33 @@ pub(crate) fn pending_target<'a>(
 }
 
 pub(crate) struct Presentation<'a> {
+    policy: &'a crate::config::SetRules,
     pub set: &'a AssetSet,
     pub cover: &'a str,
-    previews: [Option<((bool, u8), &'a str)>; 4],
+    previews: [Option<((bool, i16), &'a str)>; 4],
     kinds: MediaKinds,
 }
 impl<'a> Presentation<'a> {
-    fn build(set: &'a AssetSet, mut present: impl FnMut(&'a str) -> bool) -> Self {
+    fn build(repo: &'a Repo, set: &'a AssetSet, mut present: impl FnMut(&'a str) -> Option<FileKind>) -> Self {
+        let policy = &repo.settings.config.sets;
+        let fallback_kind = |p: &str| repo.settings.config.kind_override(p).unwrap_or_else(|| FileKind::of(p));
+        let rank = |p: &str, kind| (
+            kind != FileKind::Image || crate::kinds::extension(p).eq_ignore_ascii_case("svg"),
+            role(policy, set.roles.get(p).map(String::as_str), p, kind).1,
+        );
         let mut previews = [None; 4];
         let mut kinds = MediaKinds::default();
         let mut cover = None;
         for p in &set.members {
-            let kind = FileKind::of(p);
-            kinds.add(kind);
-            if !present(p) {
+            let Some(kind) = present(p) else {
+                kinds.add(fallback_kind(p));
                 continue;
-            }
+            };
+            kinds.add(kind);
             if set.cover.as_ref() == Some(p) {
                 cover = Some(p.as_str());
             }
-            let rank = roles::rank(p, kind, roles::role(set, p, kind));
+            let rank = rank(p, kind);
             if let Some(i) = previews
                 .iter()
                 .position(|slot| slot.is_none_or(|(r, _)| rank < r))
@@ -77,21 +86,19 @@ impl<'a> Presentation<'a> {
             .unwrap_or_else(|| {
                 set.members
                     .iter()
-                    .min_by_key(|p| {
-                        let kind = FileKind::of(p);
-                        roles::rank(p, kind, roles::role(set, p, kind))
-                    })
+                    .min_by_key(|p| rank(p, fallback_kind(p)))
                     .expect("valid set has members")
             });
         Self {
+            policy,
             set,
             cover,
             previews,
             kinds,
         }
     }
-    pub(crate) fn new(repo: &Repo, set: &'a AssetSet) -> Self {
-        Self::build(set, |p| repo.file(p).is_some())
+    pub(crate) fn new(repo: &'a Repo, set: &'a AssetSet) -> Self {
+        Self::build(repo, set, |p| repo.file(p).map(|f| f.kind))
     }
     pub(crate) fn reference(&self, f: &FileEntry) -> SetRef<'a> {
         let mut previews = self
@@ -104,7 +111,7 @@ impl<'a> Presentation<'a> {
             id: &self.set.info.id,
             title: &self.set.info.title,
             state: self.set.info.state,
-            role: roles::role(self.set, &f.path, f.kind),
+            role: role(self.policy, self.set.roles.get(f.path.as_ref()).map(String::as_str), &f.path, f.kind).0,
             size: self.set.members.len(),
             kinds: self.kinds,
             previews: std::array::from_fn(|_| previews.next()),
@@ -112,7 +119,7 @@ impl<'a> Presentation<'a> {
     }
 }
 pub fn list<'a>(
-    repo: &Repo,
+    repo: &'a Repo,
     c: &'a CatalogFile,
     revision: &'a str,
     state: Option<SetState>,
@@ -157,15 +164,15 @@ pub fn detail<'a>(
     let set = c.sets.get(id).ok_or_else(|| missing(id))?;
     let mut missing = Vec::new();
     let mut files = Vec::with_capacity(set.members.len());
-    let v = Presentation::build(set, |p| {
+    let v = Presentation::build(&i.repo, set, |p| {
         if let Some(f) = i.repo.file(p)
             && i.repo.disk(p).is_ok_and(|disk| disk.is_file())
         {
             files.push(f);
-            true
+            Some(f.kind)
         } else {
             missing.push(p);
-            false
+            None
         }
     });
     let items = files

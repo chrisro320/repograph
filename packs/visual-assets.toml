@@ -1,0 +1,95 @@
+[pack]
+name = "visual-assets"
+pack_version = 2
+label = "視覺素材製作"
+description = "依製作檔命名挑選預覽封面、辨識素材組成員角色與同主體的檔案。"
+detect = { rules = [{ any = ["*.{blend,psd,kra,aseprite,glb,gltf}", "**/{textures,renders,concepts,spritesheets}/**", "*{albedo,roughness,turntable,wireframe}*.{png,jpg,webp}"] }] }
+
+[covers.primary]
+tokens = [
+    "mask", "alpha", "normal", "rough", "roughness", "metallic", "metalness", "height", "depth",
+    "ao", "orm", "rma", "arm", "mrao", "bump", "disp", "displacement", "specular", "gloss",
+    "emissive", "emission", "cavity", "curvature", "opacity", "lut", "placeholder", "checker",
+]
+phrases = ["bar-fill", "layer 0"]
+
+[covers.secondary]
+dirs = [
+    "textures", "texture", "tex", "materials", "material", "mat", "pbr", "uv", "maps", "lightmaps",
+    "tilesets", "tileset",
+]
+tokens = [
+    "basecolor", "albedo", "diffuse", "uv", "bake", "baked", "lightmap", "shadowmap", "cubemap",
+    "skybox", "tilemap", "tileset", "swatch", "palette", "noise",
+]
+
+[covers.tertiary]
+dirs = [
+    "sheets", "spritesheets", "atlas", "atlases", "keyed", "slices", "slice", "raw", "fixes",
+    "debug", "test", "tests", "experiments", "feedback", "thumbs", "thumb",
+]
+tokens = [
+    "sheet", "spritesheet", "atlas", "keyed", "green", "magenta", "chroma", "compare", "comparison",
+    "diff", "contact", "overview", "numbered", "grid", "debug", "check", "safe", "raw", "clay",
+    "blockout", "wireframe", "regions", "legend", "index", "logo", "icon", "cursor", "badge",
+    "slot", "frame", "bar", "knob", "empty", "turntable", "reimport", "procedural", "annotated",
+]
+
+[sets]
+numbered_prefixes = [
+    "v", "r", "d", "l", "t", "ver", "rev", "lv", "lvl", "level", "tier", "lod", "view", "cam",
+    "frame", "stage",
+]
+generic_words = [
+    "a", "b", "c", "art", "lab", "asset", "assets", "media", "generated", "output", "outputs",
+    "model", "models", "image", "images", "img", "video", "audio", "ui", "icon", "icons", "file",
+    "files", "item", "items", "src", "source", "sources", "export", "exports", "blend", "design",
+    "sheet", "sheets", "slice", "slices", "sprite", "sprites", "frames", "views", "view", "angle",
+    "angles", "front", "back", "rear", "left", "right", "side", "top", "bottom", "iso", "isometric",
+    "closeup", "perspective", "profile", "orthographic", "v", "ver", "version", "versions", "rev",
+    "level", "levels", "tier", "tiers", "lod", "frame", "frameset", "main", "default", "final",
+    "draft", "test", "tests", "tmp", "temp", "original", "result", "results", "before", "after",
+    "large", "small", "hd", "sd", "png", "jpg", "jpeg", "webp", "glb", "gltf", "thumb", "thumbs",
+    "thumbnail", "thumbnails", "char", "chars", "character", "characters", "portrait", "portraits",
+]
+tool_default_words = [
+    "layer", "layers", "pasted", "paste", "clipboard", "untitled", "unnamed", "copy", "duplicate",
+    "download", "downloads", "snapshot", "snapshots", "canvas", "photo", "photos", "pic", "pics",
+    "picture", "pictures",
+]
+
+[[sets.roles]]
+id = "wireframe"
+label = "線框"
+words = ["wireframe", "wireframes", "wire"]
+cover_rank = 1
+
+[[sets.roles]]
+id = "reference"
+label = "比對／參考"
+words = ["compare", "comparison", "comparisons", "ref", "refs", "reference", "references", "feedback"]
+cover_rank = 2
+
+[[sets.roles]]
+id = "concept"
+label = "概念圖"
+words = ["concept", "concepts", "sketch", "sketches", "ideation"]
+cover_rank = -3
+
+[[sets.roles]]
+id = "screenshot"
+label = "實機截圖"
+words = ["screenshot", "screenshots", "ingame", "gameplay", "game", "capture", "captures"]
+cover_rank = -1
+
+[[sets.roles]]
+id = "texture"
+label = "貼圖"
+words = ["texture", "textures", "albedo", "normal", "roughness", "metallic", "orm", "basecolor", "atlas"]
+cover_rank = 3
+
+[[sets.roles]]
+id = "render"
+label = "渲染"
+words = ["render", "renders", "rendered", "turntable", "turntables", "preview", "previews", "blockout"]
+cover_rank = -2

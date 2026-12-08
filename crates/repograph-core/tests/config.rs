@@ -470,8 +470,9 @@ fn config_pack_two_detection_is_opt_in_and_lists_plugin_recommendations() {
         put(r, "repograph.toml", &format!("use=['{id}']"));
         let config = Settings::load(r, None).unwrap();
         assert!(!listed.recommended_plugins.is_empty());
-        assert_eq!(config.packs[0].recommended_plugins, listed.recommended_plugins);
-        assert_eq!(config.packs[0].path, listed.path);
+        let enabled = config.packs.iter().find(|p| p.name == id).unwrap();
+        assert_eq!(enabled.recommended_plugins, listed.recommended_plugins);
+        assert_eq!(enabled.path, listed.path);
     }
 }
 

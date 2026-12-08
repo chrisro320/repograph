@@ -68,6 +68,7 @@ export interface Meta {
   config_source: ConfigSource;
   config_path: string | null; // absolute; null when inferred
   packs: PackInfo[]; // enabled packs, in use order
+  set_roles: { id: SetRole; label: string }[];
   review_fields: ReviewField[];
   reference_patterns: { id: string; label: string }[]; // labels for pattern:<id> refs
   planning: PlanningConfig;
@@ -538,6 +539,9 @@ export interface PackImpactMetric { count: number; examples: string[] }
 export interface PackImpact {
   zone_changed: PackImpactMetric;
   kind_changed: PackImpactMetric;
+  cover_priority_changed: PackImpactMetric;
+  set_keys_changed: PackImpactMetric;
+  set_roles_changed: PackImpactMetric;
   broken_refs_resolved: PackImpactMetric;
   units_added: PackImpactMetric;
   sidecar_pairs_added: PackImpactMetric;
@@ -946,12 +950,9 @@ export interface UnitMoveInput {
 }
 
 // ───────────────────────── asset sets ─────────────────────────
-// One subject's derived files (concept art, renders, screenshots, wireframes, comparisons, models, video, audio)
-// across any folders. A file belongs to at most one set. Effective category of a member:
-// its own catalog category, else the confirmed set's category (source "set"), else a matching rule.
 
 /** Member role inside a set. Derived from media kind and file-name words unless overridden in `AssetSet.roles`. */
-export type SetRole = "model" | "concept" | "render" | "screenshot" | "wireframe" | "reference" | "texture" | "video" | "audio" | "image";
+export type SetRole = string;
 
 /** proposed = awaiting one confirmation for the whole set; confirmed = reviewed. */
 export type SetState = "proposed" | "confirmed";
@@ -1065,7 +1066,7 @@ export interface SetCandidateBatch {
 export interface SetCandidate {
   key: string; // stable id of the cluster for this scan
   paths: string[]; // media not yet in any set
-  clues: string[]; // human-readable reasons, e.g. shared name word, same folder, model + renders
+  clues: string[];
 }
 
 /** stdin for `repograph sets propose --by LABEL`. Writes proposed sets; paths already in a confirmed set are rejected. */

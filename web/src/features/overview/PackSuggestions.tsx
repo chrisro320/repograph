@@ -9,6 +9,9 @@ import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
 
 const metrics: [keyof PackImpact, string, (count: string) => string][] = [
+  ['cover_priority_changed', '封面排序', count => `${count} 個檔案的封面優先順序改變`],
+  ['set_keys_changed', '分組名稱', count => `${count} 個未分組檔案改用不同的分組名稱`],
+  ['set_roles_changed', '成員角色', count => `${count} 個媒體檔在素材組的角色判讀改變`],
   ['zone_changed', '換分區', count => `${count} 個檔案換分區`],
   ['kind_changed', '改判種類', count => `${count} 個檔案改判種類`],
   ['broken_refs_resolved', '連結所在檔案', count => `${count} 處失效連結可以接上`],

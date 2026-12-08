@@ -79,6 +79,9 @@ fn check_input(
     if unique.len() < 2 {
         errors.push("素材組至少需要兩個不同的檔案".into());
     }
+    for id in roles.values().filter(|id| !repo.settings.config.sets.known_role(id)) {
+        errors.push(format!("未宣告的素材組角色：{id}"));
+    }
     for p in roles.keys().filter(|p| !unique.contains(p)) {
         errors.push(format!("角色「{p}」不是成員"));
     }
@@ -296,6 +299,9 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     if let Change::Set(new) = &patch.category {
         category(&repo.settings.config, new.as_deref())?;
     }
+    if let Some(id) = patch.roles.values().flatten().find(|id| !repo.settings.config.sets.known_role(id)) {
+        return Err(invalid(format!("未宣告的素材組角色：{id}")));
+    }
     let remove: HashSet<_> = patch.remove.iter().map(String::as_str).collect();
     let mut members: HashSet<_> = set
         .members
@@ -353,7 +359,7 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
         if set.roles.get(path) != role.as_ref() {
             match role {
                 Some(r) => {
-                    set.roles.insert(path.clone(), *r);
+                    set.roles.insert(path.clone(), r.clone());
                 }
                 None => {
                     set.roles.remove(path);

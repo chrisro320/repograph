@@ -25,7 +25,7 @@ function requests<T>() {
 function meta(scan: JobState, hygiene: JobState, version = scan === 'ready' ? 1 : 0): Meta {
   return { version: '1', build_commit: null, build_dirty: null, build_date: '2026-12-03',
     repo_root: '/project', repo_name: 'project', project_name: 'project', read_only: false, config_source: 'inferred',
-    config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: false, packs: [], review_fields: [], reference_patterns: [],
+    config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: false, packs: [], set_roles: [], review_fields: [], reference_patterns: [],
     catalog_version: 0, catalog_revision: 'empty',
     planning,
     scan: { state: scan, version, carried: 0, files: 0, bytes: 0, duration_ms: null, completed_at: version ? '2026-12-03T12:00:00Z' : null, error: null },

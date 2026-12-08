@@ -20,7 +20,7 @@ const asset: AssetItem = { path, name: 'test.png', kind: 'image', ext: 'png', si
 function meta(scan: JobState, hygiene: JobState, version = 1): Meta {
   return { version: '1', build_commit: null, build_dirty: null, build_date: '2026-12-03',
     repo_root: '/test', repo_name: 'test', project_name: 'test', read_only: false, config_source: 'inferred',
-    config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: true, packs: [], review_fields: [], reference_patterns: [],
+    config_path: null, catalog_path: '/catalog', catalog_writable: true, taxonomy_editable: false, judge: false, cache_dir: '/cache', git_available: true, packs: [], set_roles: [], review_fields: [], reference_patterns: [],
     catalog_version: 0, catalog_revision: 'empty',
     planning,
     watch: { state: 'active', error: null, since: null }, checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [], file_actions: [], importers: [],

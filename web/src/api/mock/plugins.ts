@@ -37,16 +37,20 @@ if (scenario === 'plugins' || scenario === 'models') installed.set(judge.id, { .
 if (scenario === 'plugins') installed.set(panel.id, { ...panel });
 
 const projectPacks = new Set(configuredMeta.packs.map(p => p.name));
+if (scenario === 'sets') projectPacks.add('visual-assets');
 const extraPacks: PackInfo[] = [
+  { name: 'visual-assets', label: '視覺素材製作', description: '依製作檔命名挑選封面、辨識素材組角色與同主體檔案。', recommended_plugins: [] },
   { name: 'docs-knowledge', label: '文件庫與知識營運倉庫', description: '解析文件導覽配置與圖表、簡報、PDF 報告連結，排除靜態站台輸出目錄。', recommended_plugins: ['docs-office-suite', 'notebook-data-workbench', 'vlm-semantic-judge'] },
   { name: 'unity', label: 'Unity 引擎', description: '解析 Unity 場景與預製件的 .meta GUID 參照，排除快取目錄並配對 .meta 附屬檔。', recommended_plugins: ['unity-bridge', 'media-3d-pipeline', 'vlm-semantic-judge'] },
 ];
 const packChoices = new Map<string, boolean>();
+export const visualPackEnabled = () => packChoices.get('visual-assets') ?? projectPacks.has('visual-assets');
 const dismissedPacks = new Set<string>();
 const userPacks = new Map<string, { info: PackInfo; content: string }>();
 const userPath = (name: string) => `~/.local/share/repograph/packs/${name}.toml`;
 const zero = { count: 0, examples: [] };
 const impactSample = { zone_changed: zero, kind_changed: { count: 1, examples: ['docs/report.pdf'] }, broken_refs_resolved: zero,
+  cover_priority_changed: zero, set_keys_changed: zero, set_roles_changed: zero, 
   units_added: zero, sidecar_pairs_added: zero, family_pairs_added: zero, newly_protected: zero, newly_excluded: zero };
 function packStates(): PackState[] {
   const bundled = [...configuredMeta.packs, ...extraPacks].filter(p => !userPacks.has(p.name));

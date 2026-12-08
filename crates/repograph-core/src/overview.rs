@@ -13,35 +13,22 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-const TECHNICAL_MAP_TOKENS: &[&str] = &[
-    "mask", "alpha", "normal", "rough", "roughness", "metallic", "metalness", "height", "depth",
-    "ao", "orm", "rma", "arm", "mrao", "bump", "disp", "displacement", "specular", "gloss",
-    "emissive", "emission", "cavity", "curvature", "opacity", "lut", "placeholder", "checker",
-];
-const TECHNICAL_MAP_PHRASES: &[&str] = &["bar-fill", "layer 0"];
-const TEXTURE_DIRS: &[&str] = &[
-    "textures", "texture", "tex", "materials", "material", "mat", "pbr", "uv", "maps",
-    "lightmaps", "tilesets", "tileset",
-];
-const TEXTURE_TOKENS: &[&str] = &[
-    "basecolor", "albedo", "diffuse", "uv", "bake", "baked", "lightmap", "shadowmap", "cubemap",
-    "skybox", "tilemap", "tileset", "swatch", "palette", "noise",
-];
-const INTERMEDIATE_DIRS: &[&str] = &[
-    "sheets", "spritesheets", "atlas", "atlases", "keyed", "slices", "slice", "raw", "fixes",
-    "debug", "test", "tests", "experiments", "feedback", "thumbs", "thumb",
-];
-const INTERMEDIATE_TOKENS: &[&str] = &[
-    "sheet", "spritesheet", "atlas", "keyed", "green", "magenta", "chroma", "compare",
-    "comparison", "diff", "contact", "overview", "numbered", "grid", "debug", "check", "safe",
-    "raw", "clay", "blockout", "wireframe", "regions", "legend", "index", "logo", "icon",
-    "cursor", "badge", "slot", "frame", "bar", "knob", "empty", "turntable", "reimport",
-    "procedural", "annotated",
-];
 const RASTER_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "tga"];
 
-fn any_ci(list: &[&str], value: &str) -> bool {
-    list.iter().any(|item| value.eq_ignore_ascii_case(item))
+fn any_ci<T: AsRef<str>>(list: &[T], value: &str) -> bool {
+    list.iter().any(|item| value.eq_ignore_ascii_case(item.as_ref()))
+}
+
+impl crate::config::CoverRules {
+    pub(crate) fn penalties(&self, path: &str) -> [bool; 3] {
+        let basename = name(path);
+        let stem = basename.rsplit_once('.').map_or(basename, |(s, _)| s);
+        [&self.primary, &self.secondary, &self.tertiary].map(|tier| {
+            (!tier.tokens.is_empty() && stem.split(|c: char| !c.is_alphanumeric()).any(|tok| any_ci(&tier.tokens, tok)))
+                || (!tier.dirs.is_empty() && parent(path).split('/').any(|dir| any_ci(&tier.dirs, dir)))
+                || tier.phrases.iter().any(|phrase| !phrase.is_empty() && basename.as_bytes().windows(phrase.len()).any(|s| s.eq_ignore_ascii_case(phrase.as_bytes())))
+        })
+    }
 }
 
 type CoverTier = (bool, bool, bool, bool, bool, bool, bool, i8, bool, bool, bool, bool);
@@ -59,31 +46,12 @@ impl<'a> CoverCandidate<'a> {
         file.kind == FileKind::Image && any_ci(RASTER_EXTS, extension(&file.path))
     }
 
-    pub(crate) fn new(file: &'a FileEntry, status: &str, set_cover: bool) -> Option<Self> {
+    pub(crate) fn new(file: &'a FileEntry, status: &str, set_cover: bool, rules: &crate::config::CoverRules) -> Option<Self> {
         if !Self::is_raster(file) {
             return None;
         }
         let ext = extension(&file.path);
-        let basename = name(&file.path);
-        let stem = basename.rsplit_once('.').map_or(basename, |(s, _)| s);
-        let tok_hit = |list: &[&str]| {
-            stem.split(|c: char| !c.is_ascii_alphanumeric())
-                .any(|tok| any_ci(list, tok))
-        };
-        let dir_hit = |list: &[&str]| {
-            file.path
-                .rsplit_once('/')
-                .is_some_and(|(dir, _)| dir.split('/').any(|seg| any_ci(list, seg)))
-        };
-        let is_technical = tok_hit(TECHNICAL_MAP_TOKENS)
-            || TECHNICAL_MAP_PHRASES.iter().any(|term| {
-                basename
-                    .as_bytes()
-                    .windows(term.len())
-                    .any(|part| part.eq_ignore_ascii_case(term.as_bytes()))
-            });
-        let is_texture = dir_hit(TEXTURE_DIRS) || tok_hit(TEXTURE_TOKENS);
-        let is_intermediate = dir_hit(INTERMEDIATE_DIRS) || tok_hit(INTERMEDIATE_TOKENS);
+        let [primary, secondary, tertiary] = rules.penalties(&file.path);
         let status_rank: i8 = match status {
             "approved" => 3,
             "in_review" => 2,
@@ -112,12 +80,12 @@ impl<'a> CoverCandidate<'a> {
         Some(Self {
             file,
             tier: (
-                !is_technical,
+                !primary,
                 !tiny,
                 status_rank >= 0,
                 !file.noise,
-                !is_texture,
-                !is_intermediate,
+                !secondary,
+                !tertiary,
                 set_cover,
                 status_rank,
                 hero_landscape,
@@ -188,7 +156,7 @@ pub(crate) fn cover_shortlist(repo: &Repo) -> Vec<&FileEntry> {
             FileKind::Doc => doc[z] += 1,
             _ => {}
         }
-        CoverCandidate::push_top(&mut pools[z], CoverCandidate::new(f, "unreviewed", false), PER_ZONE);
+        CoverCandidate::push_top(&mut pools[z], CoverCandidate::new(f, "unreviewed", false, &repo.settings.config.covers), PER_ZONE);
     }
     let mut order: Vec<usize> = (0..zone_count)
         .filter(|&z| {
@@ -381,7 +349,7 @@ pub fn build<'a>(
         }
         CoverCandidate::push_top(
             &mut covers[zone],
-            CoverCandidate::new(f, status, set_covers.contains(f.path.as_ref())),
+            CoverCandidate::new(f, status, set_covers.contains(f.path.as_ref()), &cfg.covers),
             ZONE_COVER_POOL,
         );
     }

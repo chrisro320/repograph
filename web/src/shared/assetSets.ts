@@ -2,24 +2,25 @@ import type { AssetItem, FolderSetPreview, SetDetail, SetRole } from '@contract'
 import { kinds } from './format';
 import { distinctTails } from './nameTails';
 
-export const roleLabels: Record<SetRole, string> = {
-  concept: '概念圖', render: '渲染', screenshot: '實機截圖', wireframe: '線框', reference: '比對／參考',
-  model: '模型', texture: '貼圖', video: '影片', audio: '音訊', image: '其他圖片',
-};
-export const roleOrder = Object.keys(roleLabels) as SetRole[];
+export function indexRoles(definitions: readonly { id: SetRole; label: string }[] | undefined) {
+  return new Map(definitions?.map(({ id, label }) => [id, label]));
+}
 
 type Member = SetDetail['items'][number];
-export function membersByRole<T extends Pick<Member, 'role'>>(items: readonly T[]) {
+export function membersByRole<T extends Pick<Member, 'role'>>(items: readonly T[], labels: ReadonlyMap<SetRole, string>) {
   const groups = new Map<SetRole, T[]>();
   for (const item of items) {
     const previous = groups.get(item.role);
     if (previous) previous.push(item);
     else groups.set(item.role, [item]);
   }
-  return roleOrder.flatMap(role => {
+  const ordered: { role: SetRole; members: T[] }[] = [];
+  for (const role of labels.keys()) {
     const members = groups.get(role);
-    return members ? [{ role, members }] : [];
-  });
+    if (members) { ordered.push({ role, members }); groups.delete(role); }
+  }
+  for (const [role, members] of groups) ordered.push({ role, members });
+  return ordered;
 }
 
 export function initialFolderSetSelection(
@@ -34,11 +35,11 @@ export function initialFolderSetSelection(
 }
 type NamedMember = Pick<AssetItem, 'path' | 'name' | 'kind' | 'ext'> & { role?: SetRole; set?: Pick<NonNullable<AssetItem['set']>, 'role'> | null };
 
-export function memberCaptions(items: readonly NamedMember[]): Map<string, string> {
+export function memberCaptions(items: readonly NamedMember[], labels: ReadonlyMap<SetRole, string>): Map<string, string> {
   const groups = new Map<string, NamedMember[]>();
   for (const item of items) {
     const role = item.role ?? item.set?.role;
-    const name = role ? roleLabels[role] : kinds[item.kind];
+    const name = role ? labels.get(role) ?? role : kinds[item.kind];
     const label = item.kind === 'model' ? `${name} ${item.ext.toUpperCase()}` : name;
     const group = groups.get(label);
     if (group) group.push(item); else groups.set(label, [item]);

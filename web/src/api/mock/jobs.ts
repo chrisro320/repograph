@@ -8,6 +8,7 @@ import { nodes } from './files';
 import { scan } from './hygieneData';
 import { catalogVersion, revision } from './revision';
 import { readOnlyFlag, scenario } from './scenario';
+import { roleDefinitions } from './setFacts';
 import { enabledPacks, judgeIds } from './plugins';
 
 const { project } = base;
@@ -65,6 +66,7 @@ export function meta(signal?: AbortSignal): Meta {
   const completed = previousVersion + Number(ready);
   const root = nodes.get('')!;
   return {
+    set_roles: roleDefinitions(),
     ...paths, ...configuredMeta, packs: enabledPacks(), version: '0.1.0', build_commit: '4a8c2d1', build_dirty: true, build_date: '2026-12-06',
     repo_name: project.name, project_name: project.name, read_only: readOnly, project_session: 'mock', switchable: false,
     config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, config_creatable: false, config_home: null, judge: judgeIds().length > 0,

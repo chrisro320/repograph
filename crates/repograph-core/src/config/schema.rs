@@ -303,3 +303,33 @@ pub struct UnitCheckbox {
     #[serde(default)]
     pub intro_only: bool,
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CoverWords {
+    pub tokens: Vec<String>,
+    pub phrases: Vec<String>,
+    pub dirs: Vec<String>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CoverRules {
+    pub primary: CoverWords,
+    pub secondary: CoverWords,
+    pub tertiary: CoverWords,
+}
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct SetRules {
+    pub generic_words: Vec<String>,
+    pub tool_default_words: Vec<String>,
+    pub numbered_prefixes: Vec<String>,
+    pub roles: Vec<RoleRule>,
+}
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct RoleRule {
+    pub id: String,
+    pub label: String,
+    pub words: Vec<String>,
+    pub cover_rank: i16,
+}

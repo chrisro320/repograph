@@ -13,7 +13,7 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
     }
     fs::write(
         repo.path().join("repograph.toml"),
-        "[[taxonomy.assets]]\nid='art'\nlabel='Art'\n",
+        "use=['visual-assets']\n[[taxonomy.assets]]\nid='art'\nlabel='Art'\n",
     )
     .unwrap();
     tokio::runtime::Builder::new_current_thread()
@@ -176,6 +176,7 @@ fn folder_preview_distinguishes_subject_and_collection_folders_and_supports_crea
     let ext = tempfile::tempdir().unwrap();
     let cat = ext.path().join("catalog.json");
     let root = repo.path();
+    fs::write(root.join("repograph.toml"), "use=['visual-assets']").unwrap();
     fs::create_dir_all(root.join("UserSpace/pic/char/White_OWL")).unwrap();
     fs::create_dir_all(root.join("docs/art/portraits")).unwrap();
     for p in [
@@ -339,6 +340,7 @@ async fn folder_proposals_respect_dissolution_on_rescan_restart_and_content_edit
     let repo = tempfile::tempdir().unwrap();
     let ext = tempfile::tempdir().unwrap();
     let cat = ext.path().join("catalog.json");
+    fs::write(repo.path().join("repograph.toml"), "use=['visual-assets']").unwrap();
     let dir = repo.path().join("Arch");
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("Layer 0.png"), "front").unwrap();
@@ -404,7 +406,7 @@ async fn folder_proposals_follow_external_ownership_without_a_browser_or_reposit
         fs::write(&p, path).unwrap();
     }
     fs::write(repo.path().join("repograph.toml"),
-        "[taxonomy]\nassets=[{id='metal',label='Metal'}]\nrules=[{scope='assets',glob='Arch/**',category='metal'},{scope='assets',glob='Gate/Layer*',category='metal'}]\n").unwrap();
+        "use=['visual-assets']\n[taxonomy]\nassets=[{id='metal',label='Metal'}]\nrules=[{scope='assets',glob='Arch/**',category='metal'},{scope='assets',glob='Gate/Layer*',category='metal'}]\n").unwrap();
     let held = |id: &str, state: &str, paths: [&str; 2]| json!({
         "id":id,"state":state,"title":"Existing","category":null,"note":"","reason":"","confidence":null,
         "by":"curator","created_at":"now","updated_at":"now","members":paths,"roles":{},"cover":null

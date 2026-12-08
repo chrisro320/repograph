@@ -2,10 +2,9 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AssetDetail, SecondOpinion, TaxNode } from '@contract';
 import { api } from '../../api';
-import { errorMessage } from '../../api/hooks';
+import { errorMessage, useMeta } from '../../api/hooks';
 import { Check } from 'lucide-react';
 import { Button } from '../../design/ui';
-import { roleLabels } from '../../shared/assetSets';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { TreePicker } from '../../shared/TreePicker';
@@ -73,6 +72,7 @@ interface Props {
 
 export function ReviewClassification({ asset, nodes, disagreement, compact, acceptKey = compact, disabled, dirty, writing, error, actionRail,
   accept, dismiss, choose, createCategory, maxLeaf, openSet }: Props) {
+  const { meta } = useMeta();
   const categories = useMemo(() => indexCategories(nodes), [nodes]);
   const sectionRef = useRef<HTMLElement>(null);
   const visuals = useMemo(() => taxonomyHasVisuals(nodes), [nodes]);
@@ -126,7 +126,7 @@ export function ReviewClassification({ asset, nodes, disagreement, compact, acce
       {source && !compact && <small> · {categorySources[source]}</small>}
       {asset.category_unknown && <small> · 已不在目前的類別樹</small>}</p>}
     {set && <p className="review-membership">{!compact && '屬於組：'}<button className="review-set-link" type="button" onClick={() => openSet(set.id)}>
-      {compact ? '開啟素材組檔案頁' : `${set.title}（${roleLabels[set.role]}）`}</button></p>}
+      {compact ? '開啟素材組檔案頁' : `${set.title}（${meta?.set_roles.find(r => r.id === set.role)?.label ?? set.role}）`}</button></p>}
     {suggestion && !disagreement && <div className="review-suggestion">
       {suggestion.needs_vision && <header><span className="review-vision">需看圖</span></header>}
       {suggestion.reason && <p>{suggestion.reason}</p>}

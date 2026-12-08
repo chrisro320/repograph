@@ -110,7 +110,7 @@ impl Index {
                         s.info.state == SetState::Confirmed
                             && s.cover.as_deref() == Some(f.path.as_ref())
                     });
-                    let candidate = CoverCandidate::new(f, status, set_cover);
+                    let candidate = CoverCandidate::new(f, status, set_cover, &self.repo.settings.config.covers);
                     CoverCandidate::consider(&mut stat.cover, candidate);
                     let confirmed_set = set
                         .filter(|s| s.info.state == SetState::Confirmed)

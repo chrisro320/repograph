@@ -7,7 +7,7 @@ import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui';
 import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { openAssistant } from '../../shared/assistantStore';
-import { memberCaptions, membersByRole, roleLabels } from '../../shared/assetSets';
+import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
 import { bytes, kinds, number } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import { MediaPreview } from '../../shared/previews';
@@ -74,8 +74,10 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const walking = navigation.inSet ? membership : undefined;
   const members = walking ? set?.items ?? (asset ? [asset] : []) : navigation.neighbours.length ? navigation.neighbours : asset ? [asset] : [];
   const comparison = useMemo(() => set?.items.filter(item => item.kind === 'image').map(assetComparisonImage) ?? [], [set]);
-  const captions = useMemo(() => memberCaptions(members), [members]);
-  const roles = useMemo(() => set ? membersByRole(set.items) : [], [set]);
+  const { meta } = useMeta();
+  const labels = useMemo(() => indexRoles(meta?.set_roles), [meta?.set_roles]);
+  const captions = useMemo(() => memberCaptions(members, labels), [members, labels]);
+  const roles = useMemo(() => set ? membersByRole(set.items, labels) : [], [set, labels]);
   const displayedPath = asset?.path;
   const openPath = displayedPath ?? path;
   const ix = members.findIndex(item => item.path === displayedPath);
@@ -103,7 +105,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const showContact = !!set && contact === set.id;
   const contactExit = usePresenceMotion<HTMLDivElement>();
   const locked = pending || dirty || busy || undoing || transitioning;
-  const askable = !!useMeta().meta?.assistants.length;
+  const askable = !!meta?.assistants.length;
   const actual = zoom && originalSize;
   const src = asset && fileUrl(asset.path, asset.mtime);
   const decisionId = membership?.id ?? asset?.path;
@@ -271,7 +273,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             <button type="button" aria-label="下一張" title="下一張（→）" aria-keyshortcuts="ArrowRight" disabled={locked || !navigation.next} onClick={() => step(1)}><ChevronRight /></button>
           </nav>}
           {showContact && <SlidingSelection look="ring" className="bench-contact" ref={contactExit} aria-label="全部組內素材" options="section > div > button">{roles.map(({ role, members: items }) => <section key={role}>
-            <h3>{roleLabels[role]} <small>{number.format(items.length)}</small></h3>
+            <h3>{labels.get(role) ?? role} <small>{number.format(items.length)}</small></h3>
             <div>{items.map(item => <button type="button" key={item.path} ref={item.path === asset?.path ? contactMember : undefined}
               aria-current={item.path === asset?.path ? 'true' : undefined} title={item.name} disabled={locked} onClick={() => choose(item.path, set?.id)}>
               <SetThumb item={item} kind={item.kind} /><span>{item.name}</span></button>)}</div>
@@ -297,7 +299,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             <button type="button" className="button quiet" title="下一筆待辦（↓）" aria-label="下一筆待辦" aria-keyshortcuts="ArrowDown" disabled={locked || !inbox.next} onClick={() => step(1, true)}><ChevronRight size={16} /></button></div>
         </div>}
         <div className="bench-info" ref={info}>
-          {membership && <p className="bench-member-role"><StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} /> · {roleLabels[membership.role]}</p>}
+          {membership && <p className="bench-member-role"><StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} /> · {labels.get(membership.role) ?? membership.role}</p>}
           {set && <section className="bench-set-summary" aria-label="素材組類別"><SetIdentity set={set} categories={categories} />
             {set.missing.length > 0 && <small>{number.format(set.items.length)} 件可瀏覽 · {number.format(set.missing.length)} 件缺檔</small>}
             {proposed && set.reason && <p>{set.reason}</p>}

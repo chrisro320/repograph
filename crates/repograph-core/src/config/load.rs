@@ -117,6 +117,8 @@ impl Settings {
                 classification: c.classification.clone(),
                 scan: c.scan.clone(),
                 kinds: c.kinds.clone(),
+                covers: c.covers.clone(),
+                sets: c.sets.clone(),
                 families: c.families.clone(),
                 zones: c.zones.clone(),
                 units: c.units.clone(),

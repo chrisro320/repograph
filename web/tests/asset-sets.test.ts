@@ -7,7 +7,9 @@ import { api as http } from '../src/api/fetch';
 import { galleryRequest } from '../src/features/assets/galleryQuery';
 import { emptyPathSelection, extendPathSelection, GallerySelection, togglePathSelection } from '../src/features/assets/gallerySelection';
 import { applySuggestionBatch, splitSuggestionBatch } from '../src/features/assets/suggestionBatch';
-import { initialFolderSetSelection, memberCaptions, membersByRole } from '../src/shared/assetSets';
+import { indexRoles, initialFolderSetSelection, memberCaptions, membersByRole } from '../src/shared/assetSets';
+
+const labels = indexRoles([{ id: 'concept', label: '概念圖' }, { id: 'render', label: '渲染' }, { id: 'model', label: '模型' }, { id: 'image', label: '圖片' }]);
 
 const [barracks, keyArt, beacon] = setSamples;
 
@@ -16,7 +18,7 @@ test('role groups use display order and keep file order within one role', () => 
     { path: 'other.png', role: 'image' }, { path: 'render/side.png', role: 'render' }, { path: 'sketch.png', role: 'concept' },
     { path: 'render/front.png', role: 'render' }, { path: 'mesh.glb', role: 'model' },
   ];
-  assert.deepEqual(membersByRole(rows).map(({ role, members }) => [role, members.map(({ path }) => path)]), [
+  assert.deepEqual(membersByRole(rows, labels).map(({ role, members }) => [role, members.map(({ path }) => path)]), [
     ['concept', ['sketch.png']], ['render', ['render/side.png', 'render/front.png']], ['model', ['mesh.glb']], ['image', ['other.png']],
   ]);
 });
@@ -25,11 +27,11 @@ test('captions expose the shortest distinguishing variant within the real role, 
   const images = ['study_left_v1', 'study_left_v2', 'study_right_v1'].map(name => ({
     name: `${name}.png`, path: `${name}.png`, ext: 'png', kind: 'image' as const, role: 'concept' as const,
   }));
-  const captions = memberCaptions([...images, { name: 'study.glb', path: 'study.glb', ext: 'glb', kind: 'model', role: 'model' }]);
+  const captions = memberCaptions([...images, { name: 'study.glb', path: 'study.glb', ext: 'glb', kind: 'model', role: 'model' }], labels);
   assert.deepEqual([...captions.values()], ['概念圖 left_v1', '概念圖 v2', '概念圖 right_v1', '模型 GLB']);
   const variants = ['scene_study_12', 'scene_text_study_12', 'scene_text_study_13'].map((name, i) => ({ ...images[i], path: name, name: `${name}.png` }));
-  assert.deepEqual([...memberCaptions(variants).values()], ['概念圖 study_12', '概念圖 text_study_12', '概念圖 13']);
-  assert.deepEqual([...memberCaptions([{ ...images[0], path: 'a/map.png', name: 'map.png' }, { ...images[0], path: 'a/map.svg', name: 'map.svg', ext: 'svg' }]).values()],
+  assert.deepEqual([...memberCaptions(variants, labels).values()], ['概念圖 study_12', '概念圖 text_study_12', '概念圖 13']);
+  assert.deepEqual([...memberCaptions([{ ...images[0], path: 'a/map.png', name: 'map.png' }, { ...images[0], path: 'a/map.svg', name: 'map.svg', ext: 'svg' }], labels).values()],
     ['概念圖 PNG', '概念圖 SVG']);
 });
 
@@ -37,7 +39,7 @@ test('role quick-select adds only that role, keeps other selections, and resets 
   const groups = membersByRole([
     { path: 'hero.glb', role: 'model' }, { path: 'hero.png', role: 'render' },
     { path: 'hero-lod.glb', role: 'model' }, { path: 'sketch.png', role: 'concept' },
-  ]);
+  ], labels);
   const ordered = groups.flatMap(({ members }) => members);
   const first = togglePathSelection(emptyPathSelection, ordered, 0, false);
   const models = groups.find(({ role }) => role === 'model')!.members;
