@@ -7,7 +7,7 @@ detect = { rules = [
   { any = ["pnpm-workspace.yaml", "turbo.json"] },
   { all = ["/Cargo.toml", "*/**/Cargo.toml"] },
 ] }
-recommended_plugins = ["workspace-arch-suite", "web-stage-workbench", "sarif-hygiene-bridge"]
+recommended_plugins = ["workspace-arch-suite", "web-stage-workbench", "sarif-hygiene-bridge", "code-symbols"]
 
 [references]
 extensions = ["json", "toml", "yaml", "yml", "ts", "tsx"]

@@ -4,7 +4,7 @@ pack_version = 2
 label = "AI / ML 研究與評測倉庫"
 description = "解析訓練設定對資料集與提示詞範本的參照，識別 Notebook、Parquet 資料集並排除檢查點快取。"
 detect = ["*.ipynb", "configs/train.yaml"]
-recommended_plugins = ["notebook-data-workbench", "docs-office-suite", "sarif-hygiene-bridge"]
+recommended_plugins = ["notebook-data-workbench", "docs-office-suite", "sarif-hygiene-bridge", "code-symbols"]
 
 [kinds]
 ipynb = "doc"

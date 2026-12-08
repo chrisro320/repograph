@@ -4,7 +4,7 @@ pack_version = 2
 label = "跨平台行動應用倉庫"
 description = "解析 pubspec 資產宣告與 iOS xcassets 圖示組參照，辨認多語系 ARB 與多倍率圖像變體。"
 detect = ["pubspec.yaml", "**/*.xcassets/**/Contents.json", "AndroidManifest.xml", "expo-module.config.json", "eas.json", "**/android/java/**/*.java"]
-recommended_plugins = ["mobile-assets-suite", "design-tokens-suite"]
+recommended_plugins = ["mobile-assets-suite", "design-tokens-suite", "code-symbols"]
 
 [kinds]
 dart = "code"

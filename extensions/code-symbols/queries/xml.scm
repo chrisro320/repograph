@@ -1,0 +1,3 @@
+(element [(STag (Attribute (Name) @local.reference (AttValue) @name)) (EmptyElemTag (Attribute (Name) @local.reference (AttValue) @name))] (#match? @local.reference "^(id|xml:id)$")) @definition.element
+(element [(STag (Attribute (Name) @local.reference (AttValue) @name)) (EmptyElemTag (Attribute (Name) @local.reference (AttValue) @name))] (#eq? @local.reference "android:id") (#match? @name "@\\+id/")) @definition.element
+(element (STag (Name) @local.reference) (content (element [(STag (Attribute (Name) @local.definition (AttValue) @name)) (EmptyElemTag (Attribute (Name) @local.definition (AttValue) @name))]) @definition.resource) (#eq? @local.reference "resources") (#eq? @local.definition "name"))

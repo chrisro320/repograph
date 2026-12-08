@@ -4,7 +4,7 @@ pack_version = 2
 label = "後端微服務與基礎架構即程式"
 description = "解析 OpenAPI $ref、Protobuf import 與 Terraform 模組參照，排除 vendor 與基礎架構快取。"
 detect = ["go.mod", "api/openapi.yaml", "infra/main.tf", "Dockerfile", "*.Dockerfile", "Dockerfile.*", "compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"]
-recommended_plugins = ["api-contract-workbench", "workspace-arch-suite", "sarif-hygiene-bridge"]
+recommended_plugins = ["api-contract-workbench", "workspace-arch-suite", "sarif-hygiene-bridge", "code-symbols"]
 
 [kinds]
 go = "code"

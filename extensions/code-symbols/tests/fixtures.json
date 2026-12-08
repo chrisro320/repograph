@@ -1,0 +1,200 @@
+{
+  "closure.gd": {
+    "source": "class_name App\nvar callback = func():\n    var hidden = 1\n    return hidden\n",
+    "declarations": [["App","class","1"],["callback","field","2","App"]]
+  },
+  "closure.kt": {
+    "source": "val callback = { val hidden = 1; hidden }\n",
+    "declarations": [["callback","static","1"]]
+  },
+  "closure.go": {
+    "source": "package app\nvar callback = func() { var hidden int; _ = hidden }\n",
+    "declarations": [["app","module","1"],["callback","static","2","app"]]
+  },
+  "generic.go": {
+    "source": "package api\ntype Box[T any] struct { Value T }\nfunc (b *Box[T]) Get() T { return b.Value }\n",
+    "declarations": [["api","module","1"],["Box","struct","2","api"],["Value","field","2","Box"],["Get","method","3","Box"]]
+  },
+  "pointers.c": {
+    "source": "static char *read_name(void) { const char local = 1; return 0; }\n",
+    "declarations": [["read_name","function","1"]]
+  },
+  "closure.swift": {
+    "source": "let run = { let local = 1; return local }\n",
+    "declarations": [["run","static","1"]]
+  },
+  "callback.js": {
+    "source": "setTimeout(() => { const local = 1; }, 10);\nexport const count = 1;\n",
+    "declarations": [["count","const","2"]]
+  },
+  "members.cs": {
+    "source": "record struct Point(int X, int Y);\nclass Bird { const int Count = 1; public static int Total; }\n",
+    "declarations": [["Point","struct","1"],["Bird","class","2"],["Count","const","2","Bird"],["Total","static","2","Bird"]]
+  },
+  "fixture.xml": {
+    "source": "<resources xmlns:android=\"http://schemas.android.com/apk/res/android\">\n  <string name=\"title\">Title</string>\n  <view android:id=\"@+id/player\"/>\n</resources>\n",
+    "declarations": [
+      ["title", "resource", "2"],
+      ["player", "element", "3"]
+    ]
+  },
+  "fixture.rs": {
+    "source": "pub mod zoo {\n    pub struct Bird { pub wing: bool }\n    impl Bird { pub fn fly(&self) { let local = 0; } }\n    pub trait Walk { fn step(&self); }\n    pub enum Color { Red }\n}\n",
+    "declarations": [
+      ["zoo", "module", "1"],
+      ["Bird", "struct", "2", "zoo"],
+      ["wing", "field", "2", "Bird"],
+      ["fly", "method", "3", "Bird"],
+      ["Walk", "trait", "4", "zoo"],
+      ["step", "method", "4", "Walk"],
+      ["Color", "enum", "5", "zoo"],
+      ["Red", "field", "5", "Color"]
+    ]
+  },
+  "fixture.ts": {
+    "source": "export interface Bird { fly(): void }\nexport type Wing = number;\nexport const count = 1;\nexport function run() { const local = count; }\n",
+    "declarations": [
+      ["Bird", "interface", "1"],
+      ["fly", "method", "1", "Bird"],
+      ["Wing", "type", "2"],
+      ["count", "const", "3"],
+      ["run", "function", "4"]
+    ]
+  },
+  "fixture.tsx": {
+    "source": "const View = () => <span>View</span>;\nclass Box { view() { return <View />; } }\n",
+    "declarations": [
+      ["View", "function", "1"],
+      ["Box", "class", "2"],
+      ["view", "method", "2", "Box"]
+    ]
+  },
+  "fixture.jsx": {
+    "source": "class Box { view() { const local = 1; return <b/>; } }\nexport const render = () => <Box/>;\n",
+    "declarations": [
+      ["Box", "class", "1"],
+      ["view", "method", "1", "Box"],
+      ["render", "function", "2"]
+    ]
+  },
+  "fixture.py": {
+    "source": "class Bird:\n    wings = 2\n    def fly(self):\n        local = 1\n        def inner(): pass\n",
+    "declarations": [
+      ["Bird", "class", "1"],
+      ["wings", "field", "2", "Bird"],
+      ["fly", "method", "3", "Bird"],
+      ["inner", "function", "5", "fly"]
+    ]
+  },
+  "fixture.go": {
+    "source": "package zoo\ntype Bird struct { Wing int }\nfunc (b *Bird) Fly() { local := 1; _ = local }\nconst Count = 1\n",
+    "declarations": [
+      ["zoo", "module", "1"],
+      ["Bird", "struct", "2", "zoo"],
+      ["Wing", "field", "2", "Bird"],
+      ["Fly", "method", "3", "Bird"],
+      ["Count", "const", "4", "zoo"]
+    ]
+  },
+  "fixture.c": {
+    "source": "typedef struct Bird { int wing; } BirdType;\nstatic int count = 0;\nint fly(void) { int local = 2; return local; }\n",
+    "declarations": [
+      ["Bird", "struct", "1"],
+      ["wing", "field", "1", "Bird"],
+      ["BirdType", "type", "1"],
+      ["count", "static", "2"],
+      ["fly", "function", "3"]
+    ]
+  },
+  "fixture.cpp": {
+    "source": "namespace zoo {\nclass Bird { public: int wing; void fly(); };\nvoid Bird::fly() { int local = 0; }\n}\n",
+    "declarations": [
+      ["zoo", "namespace", "1"],
+      ["Bird", "class", "2", "zoo"],
+      ["wing", "field", "2", "Bird"],
+      ["fly", "method", "2", "Bird"],
+      ["fly", "method", "3", "Bird"]
+    ]
+  },
+  "fixture.cs": {
+    "source": "namespace Zoo;\nstruct Bird { public int Wing; public void Fly() { int local = 0; } }\n",
+    "declarations": [
+      ["Zoo", "namespace", "1"],
+      ["Bird", "struct", "2", "Zoo"],
+      ["Wing", "field", "2", "Bird"],
+      ["Fly", "method", "2", "Bird"]
+    ]
+  },
+  "fixture.java": {
+    "source": "interface Wing { void flap(); }\nclass Bird { int size; Bird() {} void fly() { int local = 0; } }\n",
+    "declarations": [
+      ["Wing", "interface", "1"],
+      ["flap", "method", "1", "Wing"],
+      ["Bird", "class", "2"],
+      ["size", "field", "2", "Bird"],
+      ["Bird", "method", "2", "Bird"],
+      ["fly", "method", "2", "Bird"]
+    ]
+  },
+  "fixture.kt": {
+    "source": "interface Wing { fun flap(); }\nclass Bird(val size: Int) {\n    fun fly() { val local = 1 }\n}\nfun run() = 1\n",
+    "declarations": [
+      ["Wing", "interface", "1"],
+      ["flap", "method", "1", "Wing"],
+      ["Bird", "class", "2"],
+      ["size", "field", "2", "Bird"],
+      ["fly", "method", "3", "Bird"],
+      ["run", "function", "5"]
+    ]
+  },
+  "fixture.gd": {
+    "source": "class_name Bird\nvar wing: int\nclass Nest:\n    func sit():\n        var local = 1\nfunc fly():\n    pass\n",
+    "declarations": [
+      ["Bird", "class", "1"],
+      ["wing", "field", "2", "Bird"],
+      ["Nest", "class", "3", "Bird"],
+      ["sit", "method", "4", "Nest"],
+      ["fly", "method", "6", "Bird"]
+    ]
+  },
+  "fixture.gdshader": {
+    "source": "shader_type spatial;\nuniform float weight;\nvoid fragment() { float local = weight; }\n",
+    "declarations": [
+      ["weight", "field", "2"],
+      ["fragment", "function", "3"]
+    ]
+  },
+  "fixture.luau": {
+    "source": "export type Wing = number\nlocal function outer()\n    local v = 1\n    local function inner() end\nend\nfunction Bird:fly() end\n",
+    "declarations": [
+      ["Wing", "type", "1"],
+      ["outer", "function", "2"],
+      ["inner", "function", "4", "outer"],
+      ["fly", "method", "6", "Bird"]
+    ]
+  },
+  "fixture.swift": {
+    "source": "struct Bird {\n    var wing: Int\n    func fly() { let local = 0 }\n}\nfunc run() {}\n",
+    "declarations": [
+      ["Bird", "struct", "1"],
+      ["wing", "field", "2", "Bird"],
+      ["fly", "method", "3", "Bird"],
+      ["run", "function", "5"]
+    ]
+  },
+  "fixture.html": {
+    "source": "<section id=\"bird\">\n  <i id=\"wing\"></i>\n</section>\n",
+    "declarations": [
+      ["bird", "element", "1"],
+      ["wing", "element", "2", "bird"]
+    ]
+  },
+  "fixture.css": {
+    "source": ".bird {\n --wing: 2;\n color: green;\n}\n@keyframes flap { from { opacity: 0; } }\n",
+    "declarations": [
+      [".bird", "selector", "1"],
+      ["--wing", "const", "2", ".bird"],
+      ["flap", "keyframes", "5"]
+    ]
+  }
+}

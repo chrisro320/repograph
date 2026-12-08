@@ -4,7 +4,7 @@ pack_version = 2
 label = "Unity 引擎"
 description = "解析 Unity 場景與預製件的 .meta GUID 參照，排除快取目錄並配對 .meta 附屬檔。"
 detect = ["ProjectSettings/ProjectVersion.txt"]
-recommended_plugins = ["unity-bridge", "media-3d-pipeline", "vlm-semantic-judge"]
+recommended_plugins = ["unity-bridge", "media-3d-pipeline", "vlm-semantic-judge", "code-symbols"]
 
 [kinds]
 unity = "data"
