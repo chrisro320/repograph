@@ -352,7 +352,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
           {!meta?.read_only && <button type="button" className="tree-change-undo" disabled={undoing} onClick={() => onUndoChange(lastChange)}>復原整批</button>}</span>}</div>
       <div className="tree-file-actions" data-flip={`${path}:actions`}>
         {markdown && <a className="button primary" href={href('docs', { path, heading })}><FileText size={16} aria-hidden="true" />閱讀文件<ArrowUpRight size={14} aria-hidden="true" /></a>}
-        {media && <a className="button primary" href={href('assets', { path })}><FileImage size={16} aria-hidden="true" />在資產畫廊查看<ArrowUpRight size={14} aria-hidden="true" /></a>}
+        {media && !node.noise && <a className="button primary" href={href('assets', { path })}><FileImage size={16} aria-hidden="true" />在資產畫廊查看<ArrowUpRight size={14} aria-hidden="true" /></a>}
         {media && <BasketAction path={node.path} onNotice={onBasketNotice} />}
         <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={16} aria-hidden="true" />下載原檔</a>
         {actions.map(action => <Button key={`${action.plugin}:${action.id}`} className="quiet" onClick={() => onAction(action)}><Wand2 size={16} aria-hidden="true" />{action.label}</Button>)}

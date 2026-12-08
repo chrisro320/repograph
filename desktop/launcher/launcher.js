@@ -35,14 +35,16 @@ let relocatingProfileId = null;
 let busy = false;
 
 const routeLabels = {
-  '/overview': '總覽',
+  '/overview': '專案總覽',
   '/tree': '專案結構',
-  '/assets': '畫廊',
-  '/docs': '文件',
+  '/assets': '資產畫廊',
+  '/docs': '文件閱覽',
   '/git': 'Git 變更',
-  '/hygiene': '健檢',
-  '/cleanup': '清理',
+  '/hygiene': '健檢雷達',
+  '/cleanup': '清理與回收',
   '/units': '專案單元',
+  '/inbox': '待處理收件匣',
+  '/settings': '設定',
 };
 
 function routeLabel(hash) {
