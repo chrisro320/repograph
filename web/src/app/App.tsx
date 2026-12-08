@@ -177,6 +177,8 @@ export function App() {
   useEffect(() => {
     const element = toolsMenu.current;
     if (!element) return;
+    let closeGeneration = 0;
+    let closeFrame = 0;
     const unpin = () => {
       element.removeAttribute('data-closing');
       element.style.removeProperty('position-anchor');
@@ -185,38 +187,57 @@ export function App() {
       element.style.removeProperty('inline-size');
       element.style.removeProperty('block-size');
     };
-    const onBeforeToggle = (event: Event) => {
-      const { newState } = event as ToggleEvent;
-      if (newState === 'closed') {
-        const rect = element.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          element.style.setProperty('position-anchor', 'none');
-          element.style.setProperty('inset', `${rect.top}px auto auto ${rect.left}px`);
-          element.style.setProperty('margin', '0');
-          element.style.setProperty('inline-size', `${rect.width}px`);
-          element.style.setProperty('block-size', `${rect.height}px`);
-        }
-        element.setAttribute('data-closing', '');
-        setClosingMenu(liveMenu.current);
-      } else {
-        unpin();
-        setClosingMenu(null);
-      }
-    };
-    const onTransitionDone = (event: TransitionEvent) => {
-      if (event.target !== element) return;
-      if (event.propertyName !== 'opacity' && event.propertyName !== 'display') return;
-      if (element.matches(':popover-open')) return;
+    const clearClose = () => {
+      closeGeneration++;
+      cancelAnimationFrame(closeFrame);
+      closeFrame = 0;
       unpin();
       setClosingMenu(null);
     };
+    const onBeforeToggle = (event: Event) => {
+      const { newState } = event as ToggleEvent;
+      if (newState === 'closed') {
+        const generation = ++closeGeneration;
+        cancelAnimationFrame(closeFrame);
+        const rect = element.getBoundingClientRect();
+        const width = element.offsetWidth;
+        const height = element.offsetHeight;
+        if (width > 0 && height > 0) {
+          const translate = getComputedStyle(element).translate;
+          const parts = translate && translate !== 'none' ? translate.split(/\s+/) : [];
+          const tx = parseFloat(parts[0] ?? '') || 0;
+          const ty = parseFloat(parts[1] ?? '') || 0;
+          const left = rect.left + (rect.width - width) / 2 - tx;
+          const top = rect.top + (rect.height - height) / 2 - ty;
+          element.style.setProperty('position-anchor', 'none');
+          element.style.setProperty('inset', `${top}px auto auto ${left}px`);
+          element.style.setProperty('margin', '0');
+          element.style.setProperty('inline-size', `${width}px`);
+          element.style.setProperty('block-size', `${height}px`);
+        }
+        element.setAttribute('data-closing', '');
+        setClosingMenu(liveMenu.current);
+        closeFrame = requestAnimationFrame(() => {
+          closeFrame = 0;
+          if (generation !== closeGeneration || element.matches(':popover-open')) return;
+          const exitAnimations = element.getAnimations().filter(animation => animation.playState === 'running');
+          if (!exitAnimations.length) {
+            clearClose();
+            return;
+          }
+          void Promise.allSettled(exitAnimations.map(animation => animation.finished)).then(() => {
+            if (generation === closeGeneration && !element.matches(':popover-open')) clearClose();
+          });
+        });
+      } else {
+        clearClose();
+      }
+    };
     element.addEventListener('beforetoggle', onBeforeToggle);
-    element.addEventListener('transitionend', onTransitionDone);
-    element.addEventListener('transitioncancel', onTransitionDone);
     return () => {
       element.removeEventListener('beforetoggle', onBeforeToggle);
-      element.removeEventListener('transitionend', onTransitionDone);
-      element.removeEventListener('transitioncancel', onTransitionDone);
+      closeGeneration++;
+      cancelAnimationFrame(closeFrame);
       unpin();
     };
   }, []);
