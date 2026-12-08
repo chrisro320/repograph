@@ -67,7 +67,7 @@ impl IgnoreRules {
             include: config.scan.include.clone(), directories: Default::default() }
     }
 
-    pub(super) fn included(&self, rel: &str, ancestor: bool) -> bool {
+    pub(crate) fn included(&self, rel: &str, ancestor: bool) -> bool {
         self.zones.iter().any(|z| below(rel, z) || (ancestor && below(z, rel)))
             || self.include.iter().any(|g| g.includes(rel, ancestor))
     }

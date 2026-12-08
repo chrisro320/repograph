@@ -302,6 +302,7 @@ export function createApiState(transport: Client) {
       enablePlugin: pluginWrite(transport.enablePlugin), rollbackPlugin: pluginWrite(transport.rollbackPlugin),
       setPluginProgram: pluginWrite(transport.setPluginProgram), clearPluginProgram: pluginWrite(transport.clearPluginProgram),
       choosePack: pluginWrite(transport.choosePack),
+      packSuggestions: transport.packSuggestions, setPackSuggestion: pluginWrite(transport.setPackSuggestion),
       collectAssetPaths: async (query: AssetQuery, signal: AbortSignal) =>
         (await collectAssets(query, signal, item => item.path)).items,
       collectAssetSelection: async (query: AssetQuery, signal: AbortSignal) =>

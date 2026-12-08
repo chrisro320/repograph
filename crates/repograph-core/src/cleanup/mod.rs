@@ -5,9 +5,9 @@ mod journal;
 #[cfg(test)]
 mod journal_tests;
 mod plan;
-mod protection;
+pub(crate) mod protection;
 mod recovery;
-mod sidecars;
+pub(crate) mod sidecars;
 mod store;
 mod transaction;
 mod trash;

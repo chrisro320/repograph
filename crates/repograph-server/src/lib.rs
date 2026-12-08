@@ -150,6 +150,10 @@ fn project_routes(app: App) -> Router {
         .route("/api/plugins/{id}/rollback", post(routes::plugins::rollback))
         .route("/api/plugins/{id}/programs/{name}", axum::routing::put(routes::plugins::set_program).delete(routes::plugins::clear_program))
         .route("/api/packs/{name}", axum::routing::put(routes::plugins::choose_pack))
+        .route("/api/packs/suggestions", get(routes::plugins::suggestions).put(|state, body| {
+            routes::plugins::choose_pack(state, axum::extract::Path("suggestions".into()), body)
+        }))
+        .route("/api/packs/{name}/suggestion", axum::routing::put(routes::plugins::set_suggestion))
         .route("/api/tools", get(routes::tools::list))
         .route("/api/tools/{id}", get(routes::tools::describe))
         .route("/api/tools/{id}/models", get(routes::tools::models))

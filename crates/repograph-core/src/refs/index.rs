@@ -18,6 +18,18 @@ pub(crate) struct Grade {
     pub source: RefSource,
     pub hard: bool,
 }
+pub(crate) fn source_role(noisy: bool, role: Option<ZoneRole>) -> RefSource {
+    if noisy || role == Some(ZoneRole::Ephemeral) { RefSource::Ephemeral }
+    else if matches!(role, Some(ZoneRole::Experiment | ZoneRole::Tool | ZoneRole::Archive)) { RefSource::Informal }
+    else { RefSource::Official }
+}
+impl Grade {
+    pub(crate) fn new(source: RefSource, kind: FileKind, r: &Ref) -> Self {
+        let source = if source == RefSource::Official && r.strength == Some(super::extracted::Strength::Informal) { RefSource::Informal } else { source };
+        let hard = source == RefSource::Official && (matches!(kind, FileKind::Code | FileKind::Data) || r.kind != RefKind::Mention);
+        Self { source, hard }
+    }
+}
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum SourceScan {
     Analysed,
@@ -35,6 +47,7 @@ pub struct RefIndex {
     grades: Vec<Grade>,
     by_target: BTreeMap<Arc<str>, TargetRefs>,
     pub(crate) scope: Arc<RefScope>,
+    pub(super) resolvers: Arc<super::declarative::Resolvers>,
 }
 impl RefIndex {
     pub fn iter(&self) -> impl Iterator<Item = &Ref> {
@@ -149,7 +162,7 @@ impl RefIndex {
             all.extend(edges);
             Self::order(&mut all);
         }
-        Ok(Self::from_rows(repo, all, Arc::new(scope)))
+        Ok(Self::from_rows(repo, all, Arc::new(scope), roots.resolvers))
     }
 
     pub fn scan_cached(repo: &Repo) -> Result<Arc<Self>> {
@@ -166,39 +179,29 @@ impl RefIndex {
         if edges.is_empty() { return self.clone(); }
         edges.extend(self.all.iter().cloned());
         Self::order(&mut edges);
-        Arc::new(Self::from_rows(repo, edges, self.scope.clone()))
+        Arc::new(Self::from_rows(repo, edges, self.scope.clone(), self.resolvers.clone()))
     }
 
     fn order(edges: &mut [Ref]) {
         edges.sort_by(|a, b| (&a.from, a.line, a.col, a.origin.is_some()).cmp(&(&b.from, b.line, b.col, b.origin.is_some())));
     }
 
-    fn from_rows(repo: &Repo, all: Vec<Ref>, scope: Arc<RefScope>) -> Self {
+    fn from_rows(repo: &Repo, all: Vec<Ref>, scope: Arc<RefScope>, resolvers: Arc<super::declarative::Resolvers>) -> Self {
         let mut grades = Vec::with_capacity(all.len());
         let mut by_target: BTreeMap<Arc<str>, TargetRefs> = BTreeMap::new();
         for rows in all.chunk_by(|a, b| a.from == b.from) {
             let f = repo.file(&rows[0].from).expect("indexed reference source");
             let role = repo.zone(f.zone).map(|(_, z)| z.role);
-            let source = if repo.settings.noisy_path(&f.path, false) || role == Some(ZoneRole::Ephemeral) {
-                RefSource::Ephemeral
-            } else if matches!(role, Some(ZoneRole::Experiment | ZoneRole::Tool | ZoneRole::Archive)) {
-                RefSource::Informal
-            } else {
-                RefSource::Official
-            };
-            let program = matches!(f.kind, FileKind::Code | FileKind::Data);
+            let source = source_role(repo.settings.noisy_path(&f.path, false), role);
             for r in rows {
-                let source = if source == RefSource::Official && r.strength == Some(super::extracted::Strength::Informal) {
-                    RefSource::Informal
-                } else { source };
-                let hard = source == RefSource::Official && (program || r.kind != RefKind::Mention);
+                let grade = Grade::new(source, f.kind, r);
                 if let Some(target) = &r.target {
                     let refs = by_target.entry(target.clone()).or_default();
                     refs.rows.push(grades.len());
-                    refs.ephemeral += usize::from(source == RefSource::Ephemeral);
-                    refs.hard += usize::from(hard);
+                    refs.ephemeral += usize::from(grade.source == RefSource::Ephemeral);
+                    refs.hard += usize::from(grade.hard);
                 }
-                grades.push(Grade { source, hard });
+                grades.push(grade);
             }
         }
         Self {
@@ -206,6 +209,7 @@ impl RefIndex {
             grades,
             by_target,
             scope,
+            resolvers,
         }
     }
 

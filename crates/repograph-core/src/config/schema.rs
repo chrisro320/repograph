@@ -158,7 +158,7 @@ pub struct Family {
     pub pattern: NamingRule,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Resolver {
     SidecarKey { pattern: String, sidecar: String, key: String },
@@ -174,13 +174,13 @@ pub enum Resolver {
     FileStem { pattern: String, extension: String },
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Base {
     pub nearest_ancestor_with: String,
     #[serde(default)]
     pub fallback_single: bool,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct RefRoot {
     pub prefix: String,
     pub base: Base,

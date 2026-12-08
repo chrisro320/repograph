@@ -15,8 +15,8 @@ pub(super) fn existing(repo: &Repo, path: &str) -> Option<(Arc<str>, TargetType)
     repo.file(path)
         .map(|f| (f.path.clone(), TargetType::File))
         .or_else(|| {
-            repo.dirs
-                .get_key_value(path)
+            repo.dirs.get_key_value(path)
+                .filter(|_| repo.omitted.is_none() || !repo.settings.config.scan.excluded(path))
                 .map(|(p, _)| (p.clone(), TargetType::Dir))
         })
 }
@@ -41,10 +41,13 @@ use crate::config::RefRoot;
 use std::collections::HashSet;
 pub(super) struct Roots<'a> {
     prefixes: Vec<(&'a RefRoot, HashSet<&'a str>)>,
-    pub resolvers: super::declarative::Resolvers<'a>,
+    pub resolvers: Arc<super::declarative::Resolvers>,
 }
 impl<'a> Roots<'a> {
     pub fn new(repo: &'a Repo) -> Self {
+        Self::build(repo, None, || true)
+    }
+    pub(super) fn build(repo: &'a Repo, previous: Option<(&[crate::config::Resolver], &super::declarative::Resolvers)>, active: impl Fn() -> bool) -> Self {
         Self {
             prefixes: repo.settings
                 .config
@@ -55,13 +58,14 @@ impl<'a> Roots<'a> {
                     let dirs = repo
                         .files
                         .iter()
+                        .take_while(|_| active()).filter(|f| repo.visible(f))
                         .filter(|f| crate::paths::name(&f.path) == r.base.nearest_ancestor_with)
                         .map(|f| parent(&f.path))
                         .collect();
                     (r, dirs)
                 })
                 .collect(),
-            resolvers: super::declarative::Resolvers::new(repo),
+            resolvers: Arc::new(super::declarative::Resolvers::build(repo, previous, active)),
         }
     }
     pub fn for_source<'s>(&'s self, from: &'s str) -> Vec<(&'s RefRoot, Option<&'s str>)> {
@@ -186,7 +190,7 @@ pub(super) fn resolve(
         {
             return Some((Some(p), ty, anchor(), false));
         }
-        if repo.excluded(candidate)
+        if repo.omitted.is_none() && repo.excluded(candidate)
             && repo
                 .root
                 .join(candidate)

@@ -17,6 +17,14 @@ pub struct PackChoiceStore {
 
 impl PackChoiceStore {
     pub fn for_project(root: &Path) -> Result<Option<Self>> {
+        Self::named(root, "pack-choices.json")
+    }
+
+    pub fn dismissals(root: &Path) -> Result<Option<Self>> {
+        Self::named(root, "pack-dismissals.json")
+    }
+
+    fn named(root: &Path, filename: &str) -> Result<Option<Self>> {
         let Some(home) = std::env::home_dir().filter(|p| p.is_absolute()) else {
             return Ok(None);
         };
@@ -27,7 +35,7 @@ impl PackChoiceStore {
             .join("repograph");
         Ok(Some(Self {
             root: root.canonicalize()?,
-            file: dir.join("pack-choices.json"),
+            file: dir.join(filename),
             dir,
         }))
     }

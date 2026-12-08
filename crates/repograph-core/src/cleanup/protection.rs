@@ -6,11 +6,15 @@ use crate::{
 
 const SHOWN: usize = 5;
 
-fn protected_role(role: ZoneRole) -> bool {
+pub(crate) fn protected_role(role: ZoneRole) -> bool {
     matches!(
         role,
         ZoneRole::Canonical | ZoneRole::Production | ZoneRole::Code
     )
+}
+
+pub(crate) fn active(v: &FieldValue) -> bool {
+    match v { FieldValue::Bool(b) => *b, FieldValue::Text(s) => !s.is_empty() }
 }
 
 fn group<'a>(repo: &'a Repo, path: &'a str) -> impl Iterator<Item = &'a str> {
@@ -88,17 +92,8 @@ pub(crate) fn reasons(
         .iter()
         .filter(|f| f.protects)
     {
-        let active = |v: &FieldValue| match v {
-            FieldValue::Bool(b) => *b,
-            FieldValue::Text(s) => !s.is_empty(),
-        };
-        if meta
-            .and_then(|m| m.fields.get(&field.id))
-            .is_some_and(active)
-            || patch
-                .and_then(|p| p.fields.get(&field.id))
-                .and_then(Option::as_ref)
-                .is_some_and(active)
+        if meta.and_then(|m| m.fields.get(&field.id)).is_some_and(active)
+            || patch.and_then(|p| p.fields.get(&field.id)).and_then(Option::as_ref).is_some_and(active)
         {
             v.push(Field(field.id.clone()));
         }

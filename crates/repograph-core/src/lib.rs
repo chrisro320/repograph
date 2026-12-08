@@ -11,6 +11,7 @@ pub mod error;
 pub mod git;
 pub mod hygiene;
 mod identity;
+pub mod impact;
 pub mod index;
 #[cfg(test)]
 mod index_tests;

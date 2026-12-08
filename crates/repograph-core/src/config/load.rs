@@ -31,6 +31,19 @@ impl Settings {
     }
 
     pub fn load_choosing(root: &Path, external: Option<&Path>, choices: PackChoices) -> Result<Self> {
+        Self::load_layers(root, external, choices, true)
+    }
+
+    pub(crate) fn preview_pack(&self, root: &Path, name: &str) -> Result<Self> {
+        let external = self.path.as_deref().filter(|_| self.source == ConfigSource::External);
+        let mut choices = self.pack_choices.clone();
+        choices.insert(name.to_owned(), true);
+        let mut next = Self::load_layers(root, external, choices, false)?;
+        next.metadata_files.clone_from(&self.metadata_files);
+        Ok(next)
+    }
+
+    fn load_layers(root: &Path, external: Option<&Path>, choices: PackChoices, read_guide: bool) -> Result<Self> {
         let files = files::Files::new(root, external).context("config roots")?;
         let file_name = match external {
             Some(p) => p.file_name().context("config: expected a filename")?,
@@ -52,7 +65,7 @@ impl Settings {
         };
         let text = std::io::read_to_string(file).with_context(context)?;
         let (config, packs, defaults) = layers::load(&files, &path, &text, &choices).with_context(context)?;
-        let guide = if let Some(p) = &config.taxonomy.guide {
+        let guide = if let Some(p) = config.taxonomy.guide.as_ref().filter(|_| read_guide) {
             match files.file(&files.config_dir().join(p)) {
                 Ok(file) => file.and_then(|f| std::io::read_to_string(f).ok()),
                 Err(e)

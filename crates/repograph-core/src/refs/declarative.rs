@@ -5,12 +5,12 @@ use std::{collections::HashMap, path::Path, sync::Arc};
 
 const MANIFEST_LIMIT: u64 = 1024 * 1024;
 
-pub(super) struct Resolvers<'a>(Vec<Index<'a>>);
+pub(super) struct Resolvers(Vec<Arc<Index>>);
 
-enum Index<'a> {
-    Keys { pattern: &'a str, targets: HashMap<String, Option<Arc<str>>> },
-    Paths { pattern: &'a str, templates: &'a [String] },
-    Aliases { scopes: HashMap<&'a str, Vec<Alias>>, suffixes: &'a [String] },
+enum Index {
+    Keys { pattern: String, targets: HashMap<String, Option<Arc<str>>> },
+    Paths { pattern: Arc<str>, templates: Vec<String> },
+    Aliases { scopes: HashMap<String, Vec<Alias>>, suffixes: Vec<String> },
 }
 
 struct Alias {
@@ -28,9 +28,11 @@ fn json(repo: &Repo, f: &FileEntry) -> Option<Value> {
     serde_json::from_slice(&small_file(repo, f)?).ok()
 }
 
-impl<'a> Resolvers<'a> {
-    pub fn new(repo: &'a Repo) -> Self {
+impl Resolvers {
+    pub fn build(repo: &Repo, previous: Option<(&[Resolver], &Self)>, active: impl Fn() -> bool) -> Self {
+        let files = || repo.files.iter().take_while(|_| active()).filter(|f| repo.visible(f));
         let indexes = repo.settings.config.references.resolvers.iter().map(|rule| {
+            if let Some((rules, old)) = previous && let Some(pos) = rules.iter().position(|r| r == rule) { return old.0[pos].clone(); }
             let mut targets = HashMap::new();
             let mut insert = |key: &str, file: &FileEntry| {
                 targets.entry(key.to_owned()).and_modify(|v: &mut Option<Arc<str>>| {
@@ -40,7 +42,7 @@ impl<'a> Resolvers<'a> {
             let pattern = match rule {
                 Resolver::SidecarKey { pattern, sidecar, key } => {
                     let suffix = &sidecar["{path}".len()..];
-                    for f in &repo.files {
+                    for f in files() {
                         let Some(owner) = f.path.strip_suffix(suffix).and_then(|s| repo.file(s)) else { continue };
                         let Some(bytes) = small_file(repo, f) else { continue };
                         let Ok(text) = std::str::from_utf8(&bytes) else { continue };
@@ -51,7 +53,7 @@ impl<'a> Resolvers<'a> {
                     pattern
                 }
                 Resolver::ManifestName { pattern, file, pointer } => {
-                    for f in repo.files.iter().filter(|f| name(&f.path) == file) {
+                    for f in files().filter(|f| name(&f.path) == file) {
                         if let Some(doc) = json(repo, f) && let Some(key) = doc.pointer(pointer).and_then(Value::as_str) {
                             insert(key, f);
                         }
@@ -59,14 +61,14 @@ impl<'a> Resolvers<'a> {
                     pattern
                 }
                 Resolver::FileStem { pattern, extension: ext } => {
-                    for f in repo.files.iter().filter(|f| extension(&f.path).eq_ignore_ascii_case(ext)) {
+                    for f in files().filter(|f| extension(&f.path).eq_ignore_ascii_case(ext)) {
                         if let Some(stem) = Path::new(f.path.as_ref()).file_stem().and_then(|s| s.to_str()) { insert(stem, f); }
                     }
                     pattern
                 }
                 Resolver::JsonAliases { file, pointer, base_pointer, suffixes } => {
                     let mut scopes = HashMap::new();
-                    for f in repo.files.iter().filter(|f| name(&f.path) == file) {
+                    for f in files().filter(|f| name(&f.path) == file) {
                         let Some(doc) = json(repo, f) else { continue };
                         let Some(map) = doc.pointer(pointer).and_then(Value::as_object) else { continue };
                         let dir = parent(&f.path);
@@ -80,23 +82,23 @@ impl<'a> Resolvers<'a> {
                             aliases.push(Alias { prefix: prefix.to_owned(), suffix, targets });
                         }
                         aliases.sort_by_key(|a| (a.suffix.is_some(), std::cmp::Reverse(a.prefix.len())));
-                        scopes.insert(dir, aliases);
+                        scopes.insert(dir.to_owned(), aliases);
                     }
-                    return Index::Aliases { scopes, suffixes };
+                    return Arc::new(Index::Aliases { scopes, suffixes: suffixes.clone() });
                 }
             };
-            Index::Keys { pattern, targets }
+            Arc::new(Index::Keys { pattern: pattern.clone(), targets })
         }).chain(repo.settings.config.references.patterns.iter().filter(|p| !p.probes.is_empty())
-            .map(|p| Index::Paths { pattern: &p.id, templates: &p.probes })).collect();
+            .map(|p| Arc::new(Index::Paths { pattern: p.id.clone(), templates: p.probes.clone() }))).collect();
         Self(indexes)
     }
 
     pub fn target(&self, repo: &Repo, from: &str, token: &str, kind: &RefKind) -> Option<Arc<str>> {
-        self.0.iter().find_map(|index| match index {
-            Index::Keys { pattern, targets } if matches!(kind, RefKind::Pattern(p) if p.as_ref() == *pattern) => {
-                targets.get(token).and_then(Clone::clone)
+        self.0.iter().find_map(|index| match index.as_ref() {
+            Index::Keys { pattern, targets } if matches!(kind, RefKind::Pattern(p) if p.as_ref() == pattern) => {
+                targets.get(token).and_then(Clone::clone).filter(|p| repo.omitted.is_none() || repo.file(p).is_some())
             }
-            Index::Paths { pattern, templates } if matches!(kind, RefKind::Pattern(p) if p.as_ref() == *pattern) => {
+            Index::Paths { pattern, templates } if matches!(kind, RefKind::Pattern(p) if p == pattern) => {
                 templates.iter().find_map(|template| {
                     let (base, template) = template.strip_prefix('/').map_or((parent(from), template.as_str()), |s| ("", s));
                     let candidate = clean(base, &template.replace("{path}", token))?;

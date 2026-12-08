@@ -42,7 +42,7 @@ pub struct FileEntry {
     pub path: Arc<str>,
     pub size: u64,
     pub(crate) identity: crate::identity::Identity,
-    sha256: std::sync::OnceLock<ContentHash>,
+    pub(crate) sha256: std::sync::OnceLock<ContentHash>,
     pub kind: FileKind,
     pub git_ignored: bool,
     pub private_key: bool,
@@ -74,6 +74,7 @@ pub struct Repo {
     pub root: PathBuf,
     pub settings: Settings,
     inventory: Arc<Inventory>,
+    pub(crate) omitted: Option<Vec<bool>>,
     pub ignores: Arc<IgnoreRules>,
     pub(crate) configured_zones: usize,
     pub git_available: bool,
@@ -90,10 +91,14 @@ impl Repo {
         Arc::get_mut(&mut self.inventory).expect("inventory not yet published")
     }
     pub(crate) fn with_taxonomy(&self, taxonomy: crate::config::TaxonomyConfig) -> Self {
+        self.with_settings(self.settings.with_taxonomy(taxonomy))
+    }
+    pub(crate) fn with_settings(&self, settings: Settings) -> Self {
         Self {
             root: self.root.clone(),
-            settings: self.settings.with_taxonomy(taxonomy),
+            settings,
             inventory: self.inventory.clone(),
+            omitted: None,
             ignores: self.ignores.clone(),
             configured_zones: self.configured_zones,
             git_available: self.git_available,
@@ -162,6 +167,7 @@ impl Repo {
             root,
             settings,
             inventory: Arc::new(Inventory { files, dirs, ignored_dirs }),
+            omitted: None,
             ignores,
             configured_zones,
             git_available: git.is_some(),
@@ -170,15 +176,19 @@ impl Repo {
 
     pub fn excluded(&self, rel: &str) -> bool {
         if self.settings.config.scan.excluded(rel) { return true; }
+        if self.omitted.is_some() { return false; }
         if !self.settings.config.scan.gitignore || self.file(rel).is_some() || self.dirs.contains_key(rel) { return false; }
         let path = self.root.join(rel);
         self.ignores.ignored(&path, rel.ends_with('/') || path.is_dir())
+    }
+    pub(crate) fn visible(&self, f: &FileEntry) -> bool {
+        self.omitted.as_ref().is_none_or(|m| !m[f.ordinal])
     }
     pub fn file(&self, path: &str) -> Option<&FileEntry> {
         self.files
             .binary_search_by(|f| f.path.as_ref().cmp(path))
             .ok()
-            .map(|i| &self.files[i])
+            .map(|i| &self.files[i]).filter(|f| self.visible(f))
     }
     pub fn zone(&self, idx: Option<usize>) -> Option<(&str, &Zone)> {
         idx.and_then(|i| self.settings.config.zones.get_index(i))

@@ -42,11 +42,17 @@ const extraPacks: PackInfo[] = [
   { name: 'unity', label: 'Unity 引擎', description: '解析 Unity 場景與預製件的 .meta GUID 參照，排除快取目錄並配對 .meta 附屬檔。', recommended_plugins: ['unity-bridge', 'media-3d-pipeline', 'vlm-semantic-judge'] },
 ];
 const packChoices = new Map<string, boolean>();
+const dismissedPacks = new Set<string>();
+const zero = { count: 0, examples: [] };
+const impactSample = { zone_changed: zero, kind_changed: { count: 1, examples: ['docs/report.pdf'] }, broken_refs_resolved: zero,
+  units_added: zero, sidecar_pairs_added: zero, family_pairs_added: zero, newly_protected: zero, newly_excluded: zero };
 function packStates(): PackState[] {
   return [...configuredMeta.packs, ...extraPacks].sort((a, b) => a.name.localeCompare(b.name)).map(p => {
     const project_default = projectPacks.has(p.name), choice = packChoices.get(p.name) ?? null;
     const evidence: PackState['evidence'] = p.name === 'docs-knowledge' ? [{ rule: null, condition: 'marker', marker: 'mkdocs.yml', path: 'mkdocs.yml' }] : [];
-    return { ...p, builtin: true, enabled: choice ?? project_default, project_default, choice, required_by: [], suggested: evidence.length > 0, evidence };
+    const enabled = choice ?? project_default, dismissed = dismissedPacks.has(p.name);
+    return { ...p, builtin: true, enabled, project_default, choice, required_by: [], suggested: evidence.length > 0, evidence, dismissed,
+      impact: evidence.length && !enabled && !dismissed ? structuredClone(impactSample) : null };
   });
 }
 export function enabledPacks(): PackInfo[] {
@@ -89,7 +95,16 @@ function changeProgram(id: string, name: string, custom: string | null) {
   p.programs = p.programs.map(program => program === current ? programStatus(name, current.purpose, custom) : program);
   return structuredClone(p);
 }
-export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin' | 'setPluginProgram' | 'clearPluginProgram' | 'choosePack'> = {
+export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin' | 'setPluginProgram' | 'clearPluginProgram' | 'choosePack' | 'packSuggestions' | 'setPackSuggestion'> = {
+  packSuggestions: async signal => {
+    signal?.throwIfAborted();
+    return { pending: false, packs: packStates().flatMap(({ name, label, description, evidence, impact }) => impact ? [{ name, label, description, evidence, impact }] : []) };
+  },
+  setPackSuggestion: async (name, { dismissed }) => {
+    if (!packStates().some(p => p.name === name)) throw new RequestError(404, 'not_found', '找不到這個規則包。');
+    if (dismissed) dismissedPacks.add(name); else dismissedPacks.delete(name);
+    return { dismissed };
+  },
   setPluginProgram: async (id, name, { path }) => changeProgram(id, name, path.trim()),
   clearPluginProgram: async (id, name) => changeProgram(id, name, null),
   plugins: async (signal): Promise<PluginList> => {

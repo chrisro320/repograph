@@ -507,6 +507,24 @@ export interface PluginProgram {
   problem: string | null;
 }
 
+export interface PackImpactMetric { count: number; examples: string[] }
+export interface PackImpact {
+  zone_changed: PackImpactMetric;
+  kind_changed: PackImpactMetric;
+  broken_refs_resolved: PackImpactMetric;
+  units_added: PackImpactMetric;
+  sidecar_pairs_added: PackImpactMetric;
+  family_pairs_added: PackImpactMetric;
+  newly_protected: PackImpactMetric;
+  newly_excluded: PackImpactMetric;
+}
+export interface PackSuggestion extends Pick<PackInfo, 'name' | 'label' | 'description'> {
+  evidence: PackState['evidence'];
+  impact: PackImpact;
+}
+export interface PackSuggestions { pending: boolean; packs: PackSuggestion[] }
+export interface PackSuggestionInput { dismissed: boolean }
+
 export interface PackState extends PackInfo {
   builtin: boolean;
   enabled: boolean;
@@ -514,6 +532,8 @@ export interface PackState extends PackInfo {
   choice: boolean | null;
   required_by: string[];
   suggested: boolean;
+  dismissed: boolean;
+  impact: PackImpact | null;
   evidence: { rule: number | null; condition: 'marker' | 'all' | 'any'; marker: string; path: string }[];
 }
 

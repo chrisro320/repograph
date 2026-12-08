@@ -1,7 +1,8 @@
 use super::{catalog::body, run};
 use crate::{error::{json_response, ok}, plugins::LastResult, state::{App, Generation}};
 use axum::{body::Bytes, extract::{Path, State}, http::StatusCode, response::Response};
-use repograph_core::{config::{PackCandidate, pack_catalog}, error::missing, plugins::PluginInfo};
+use repograph_core::{config::{PackCandidate, PackChoiceStore}, error::{invalid, missing}, plugins::PluginInfo};
+use crate::state::impacts::{Impacts, dismissals};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
@@ -18,14 +19,46 @@ fn read(app: &App, i: &Generation, id: &str) -> anyhow::Result<Detail> {
 }
 fn pack_states(i: &Generation) -> anyhow::Result<Vec<serde_json::Value>> {
     let s = &i.repo.settings;
-    Ok(pack_catalog(&i.repo)?.into_iter().map(|PackCandidate { info: p, detected, evidence }| json!({
+    let dismissed = dismissals(&i.repo)?;
+    Ok(i.impacts.catalog(&i.repo)?.iter().map(|candidate @ PackCandidate { info: p, detected, evidence, .. }| json!({
         "name": p.name, "label": p.label, "description": p.description, "recommended_plugins": p.recommended_plugins,
         "builtin": p.builtin, "enabled": s.packs.iter().any(|a| a.name == p.name),
         "project_default": s.pack_defaults.contains(&p.name), "choice": s.pack_choices.get(&p.name),
         "required_by": s.packs.iter().filter(|a| a.extends.contains(&p.name)).map(|a| &a.name).collect::<Vec<_>>(),
         "suggested": detected,
         "evidence": evidence,
+        "dismissed": dismissed.contains_key(&p.name),
+        "impact": (!dismissed.contains_key(&p.name)).then(|| i.impacts.get(candidate)).flatten(),
     })).collect())
+}
+pub async fn suggestions(State(app): State<App>) -> Response {
+    run(app, |_, i| {
+        if i.impacts.catalog_pending() { return Ok(ok(&json!({"pending": true, "packs": []}))); }
+        let pending = i.impacts.pending();
+        let dismissed = dismissals(&i.repo)?;
+        let mut packs = Vec::new();
+        for p in i.impacts.catalog(&i.repo)? {
+            if dismissed.contains_key(&p.info.name) { continue; }
+            if let Some(impact) = i.impacts.get(p) && impact.score() > 0 {
+                packs.push((std::cmp::Reverse(impact.score()), &p.info.name, json!({
+                    "name": p.info.name, "label": p.info.label, "description": p.info.description,
+                    "evidence": p.evidence, "impact": impact,
+                })));
+            }
+        }
+        packs.sort_unstable_by(|a,b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+        Ok(ok(&json!({"pending": pending, "packs": packs.into_iter().map(|(_,_,p)| p).collect::<Vec<_>>()})))
+    }).await
+}
+pub async fn set_suggestion(State(app): State<App>, Path(name): Path<String>, b: Bytes) -> Response {
+    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Input { dismissed: bool }
+    run(app, move |app, i| {
+        let Input { dismissed } = body(&b)?;
+        i.impacts.catalog(&i.repo)?.iter().find(|p| p.info.name == name).ok_or_else(|| missing("找不到這個規則包。"))?;
+        PackChoiceStore::dismissals(&i.repo.root)?.ok_or_else(|| invalid("找不到個人資料夾，無法記住規則包建議。"))?.set(&name, dismissed.then_some(true))?;
+        if !dismissed { Impacts::start(app.clone(), app.current_index()); }
+        Ok(ok(&json!({"dismissed": dismissed})))
+    }).await
 }
 pub async fn list(State(app): State<App>) -> Response {
     run(app, |app, i| {
@@ -40,7 +73,7 @@ pub async fn choose_pack(State(app): State<App>, Path(name): Path<String>, b: By
     #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Input { choice: Option<bool> }
     let saved = run(app.clone(), move |app, i| {
         let input: Input = body(&b)?;
-        pack_catalog(&i.repo)?.into_iter().find(|p| p.info.name == name).ok_or_else(|| missing("找不到這個規則包。"))?;
+        i.impacts.catalog(&i.repo)?.iter().find(|p| p.info.name == name).ok_or_else(|| missing("找不到這個規則包。"))?;
         let choice = input.choice.filter(|on| *on != i.repo.settings.pack_defaults.contains(&name));
         app.choose_pack(&name, choice)?;
         Ok(ok(&json!({})))

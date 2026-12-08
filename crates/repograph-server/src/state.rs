@@ -1,3 +1,4 @@
+pub(crate) mod impacts;
 mod watcher;
 use crate::error::{Fault, ok};
 use anyhow::Result;
@@ -43,6 +44,7 @@ pub(crate) struct Generation {
     pub checks: Arc<crate::checks::Checks>,
     pub extracts: Arc<crate::extracts::Extracts>,
     pub fingerprints: Arc<FingerprintJob>,
+    pub(crate) impacts: Arc<impacts::Impacts>,
     customization: Arc<Customization>,
 }
 impl std::ops::Deref for Generation {
@@ -202,6 +204,7 @@ impl App {
             return;
         }
         if let Some(current) = self.0.scan.borrow().index.clone() {
+            current.impacts.cancel();
             current.hygiene.cancel();
             current.checks.cancel();
             current.extracts.cancel();
@@ -346,6 +349,7 @@ impl App {
                             checks: Arc::default(),
                             extracts: Arc::default(),
                             fingerprints: Arc::new(fingerprints),
+                            impacts: Arc::default(),
                             customization: Arc::new(customization),
                         },
                         carried,
@@ -370,6 +374,7 @@ impl App {
                             p.status.completed_at = Some(chrono::Utc::now().to_rfc3339());
                             p.status.state = JobState::Ready;
                             let generation = Arc::new(idx);
+                            impacts::Impacts::start(app.clone(), generation.clone());
                             let prewarm = generation.clone();
                             let _ = std::thread::Builder::new()
                                 .name("repograph-covers".into())
@@ -402,6 +407,7 @@ impl App {
                     }
                 });
                 if let Some(old) = retired {
+                    old.impacts.cancel();
                     old.hygiene.cancel();
                     old.checks.cancel();
                     old.extracts.cancel();
@@ -536,6 +542,7 @@ impl App {
                 checks: current.checks.clone(),
                 extracts: current.extracts.clone(),
                 fingerprints: current.fingerprints.clone(),
+                impacts: current.impacts.clone(),
                 customization: current.customization.clone(),
             }));
         });

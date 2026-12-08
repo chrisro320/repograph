@@ -27,7 +27,7 @@ pub(super) fn names<'a>(templates: &'a [String], path: &'a str) -> impl Iterator
         Some([prefix, value, suffix].concat())
     })
 }
-pub(super) fn indexed<'a>(repo: &'a Repo, path: &'a str) -> impl Iterator<Item = &'a FileEntry> {
+pub(crate) fn indexed<'a>(repo: &'a Repo, path: &'a str) -> impl Iterator<Item = &'a FileEntry> {
     repo.settings
         .config
         .cleanup

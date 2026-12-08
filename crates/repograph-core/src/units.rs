@@ -110,6 +110,15 @@ fn group_index(ty: &UnitConfig, dir: &str, status: Option<&str>) -> usize {
             || status.is_some_and(|s| g.status.iter().any(|v| v == s))
     }).unwrap_or(ty.groups.len())
 }
+pub(crate) fn entry<'a>(repo: &'a Repo, dir: &str) -> Option<(usize, &'a UnitConfig, String, &'a FileEntry)> {
+    repo.settings.config.units.iter().enumerate().find_map(|(i, ty)| {
+        if !ty.roots.iter().any(|g| g.is_match(dir)) { return None; }
+        let path = if dir.is_empty() { ty.manifest.clone() } else { format!("{dir}/{}", ty.manifest) };
+        let f = repo.file(&path)?;
+        Some((i, ty, path, f))
+    })
+}
+
 impl Units {
     pub(crate) fn scan(repo: &mut Repo, docs: &Docs) -> Self {
         let mut units = Vec::new();
@@ -118,16 +127,7 @@ impl Units {
             return Self(units);
         }
         for dir in repo.dirs.keys() {
-            for (i, ty) in repo.settings.config.units.iter().enumerate() {
-                if !ty.roots.iter().any(|g| g.is_match(dir)) {
-                    continue;
-                }
-                let path = if dir.is_empty() {
-                    ty.manifest.clone()
-                } else {
-                    format!("{dir}/{}", ty.manifest)
-                };
-                let Some(f) = repo.file(&path) else { continue };
+            if let Some((i, ty, path, f)) = entry(repo, dir) {
                 let (title, status) = manifest(repo, docs, ty, f).unwrap_or_default();
                 let group = group_index(ty, dir, status.as_deref());
                 let matched = ty.groups.get(group);
@@ -159,7 +159,6 @@ impl Units {
                     bytes: 0,
                     newest: f.mtime,
                 });
-                break;
             }
         }
         for (i, f) in repo.inventory_mut().files.iter_mut().enumerate() {

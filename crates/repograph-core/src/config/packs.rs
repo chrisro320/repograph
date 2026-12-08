@@ -63,6 +63,7 @@ pub struct PackCandidate {
     pub info: PackInfo,
     pub detected: bool,
     pub evidence: Vec<PackEvidence>,
+    pub revision: [u8; 32],
 }
 pub fn pack_catalog(repo: &Repo) -> Result<Vec<PackCandidate>> {
     let external = repo
@@ -102,7 +103,9 @@ pub fn pack_catalog(repo: &Repo) -> Result<Vec<PackCandidate>> {
         h.info.builtin = matches!(text, Cow::Borrowed(_));
         h.info.extends = h.extends;
         let evidence = h.detect.evidence(repo);
-        result.push(PackCandidate { info: h.info, detected: !evidence.is_empty(), evidence });
+        use sha2::{Digest, Sha256};
+        let revision = Sha256::digest(text.as_bytes()).into();
+        result.push(PackCandidate { info: h.info, detected: !evidence.is_empty(), evidence, revision });
     }
     Ok(result)
 }
