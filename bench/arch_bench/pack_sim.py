@@ -513,8 +513,8 @@ def evaluate_packs_against_repos(
 
     builtin_compat_ok = True
     builtin_compat_errors: list[str] = []
-    for name in ("godot.toml", "omp-tasks.toml", "steam-ai.toml", "web-public.toml"):
-        p = repo_root / "packs" / name
+    for folder, name in (("packs", "godot.toml"), ("presets/rogue-rpg/packs", "omp-tasks.toml"), ("presets/rogue-rpg/packs", "steam-ai.toml"), ("packs", "web-public.toml")):
+        p = repo_root / folder / name
         if not p.is_file():
             builtin_compat_ok = False
             builtin_compat_errors.append(f"missing builtin pack {name}")

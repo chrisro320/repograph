@@ -9,7 +9,7 @@ mod schema;
 mod validate;
 pub use choices::{PackChoiceStore, PackChoices};
 pub use detect::PackEvidence;
-pub use packs::{PackCandidate, builtin_packs, pack_catalog, suggested_packs};
+pub use packs::{Installed, PackCandidate, UserPacks, bundled_pack_dir, pack_catalog, suggested_packs, user_pack_dir};
 pub use schema::*;
 mod zones;
 use crate::{api::*, paths::below};

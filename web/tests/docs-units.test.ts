@@ -104,10 +104,14 @@ test('reading links from page two retain the result scope, and a default route d
 });
 
 test('primary navigation stays focused; maintenance includes all tools and the configured unit types', () => {
-  const { primary, maintenance } = navigation([]);
+  const all = { git: true, assets: true, docs: true };
+  const { primary, maintenance } = navigation([], all);
   assert.deepEqual(primary.map(entry => entry.view), ['overview', 'assets', 'docs']);
   assert.deepEqual(maintenance.map(entry => entry.view), ['tree', 'git', 'hygiene', 'cleanup']);
-  const entries = navigation(types).maintenance;
+  const bare = navigation([], { git: false, assets: false, docs: false });
+  assert.deepEqual(bare.primary.map(entry => entry.view), ['overview']);
+  assert.deepEqual(bare.maintenance.map(entry => entry.view), ['assets', 'docs', 'tree', 'hygiene', 'cleanup']);
+  const entries = navigation(types, all).maintenance;
   const fixed = maintenance;
   assert.deepEqual(entries.slice(0, fixed.length), fixed);
   assert.equal(parseHash(href('settings')).view, 'settings');

@@ -414,7 +414,7 @@ fn project_child_override_can_precede_its_pack_parent_and_leads_its_siblings() {
 
 #[test]
 fn config_pack_two_detection_is_opt_in_and_lists_plugin_recommendations() {
-    use repograph_core::config::{builtin_packs, suggested_packs};
+    use repograph_core::config::{pack_catalog, suggested_packs};
     for (id, marker) in [
         ("ai-ml-research", "research/evaluation.ipynb"),
         ("backend-api-iac", "api/openapi.yaml"),
@@ -436,11 +436,12 @@ fn config_pack_two_detection_is_opt_in_and_lists_plugin_recommendations() {
         assert!(repo.settings.packs.is_empty());
         let suggested = suggested_packs(&repo).unwrap();
         assert!(suggested.iter().any(|p| p.name == id), "{id}");
-        let embedded = builtin_packs().iter().find(|p| p.name == id).unwrap();
+        let listed = pack_catalog(&repo).unwrap().into_iter().find(|p| p.info.name == id).unwrap().info;
         put(r, "repograph.toml", &format!("use=['{id}']"));
         let config = Settings::load(r, None).unwrap();
-        assert!(!embedded.recommended_plugins.is_empty());
-        assert_eq!(config.packs[0].recommended_plugins, embedded.recommended_plugins);
+        assert!(!listed.recommended_plugins.is_empty());
+        assert_eq!(config.packs[0].recommended_plugins, listed.recommended_plugins);
+        assert_eq!(config.packs[0].path, listed.path);
     }
 }
 
@@ -510,6 +511,10 @@ fn config_pack_one_preserves_legacy_roots_and_sidecars() {
     let d = tempfile::tempdir().unwrap();
     let r = d.path();
     put(r, "repograph.toml", "use=['godot','omp-tasks','steam-ai','web-public']");
+    for name in ["omp-tasks", "steam-ai"] {
+        let preset = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../presets/rogue-rpg/packs/{name}.toml"));
+        put(r, &format!("packs/{name}.toml"), &fs::read_to_string(preset).unwrap());
+    }
     put(r, "game/project.godot", "");
     put(r, "game/item.png", "");
     put(r, "game/main.gd", "load(\"res://item.png\")");

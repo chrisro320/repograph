@@ -1,4 +1,4 @@
-import type { PackInfo, PackState, PluginDetail, PluginList, PluginPoint, PluginProgram } from '@contract';
+import type { PackInfo, PackInstalled, PackLibraryResult, PackState, PluginDetail, PluginList, PluginPoint, PluginProgram } from '@contract';
 import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
 import type { Client } from '../client';
@@ -43,17 +43,38 @@ const extraPacks: PackInfo[] = [
 ];
 const packChoices = new Map<string, boolean>();
 const dismissedPacks = new Set<string>();
+const userPacks = new Map<string, { info: PackInfo; content: string }>();
+const userPath = (name: string) => `~/.local/share/repograph/packs/${name}.toml`;
 const zero = { count: 0, examples: [] };
 const impactSample = { zone_changed: zero, kind_changed: { count: 1, examples: ['docs/report.pdf'] }, broken_refs_resolved: zero,
   units_added: zero, sidecar_pairs_added: zero, family_pairs_added: zero, newly_protected: zero, newly_excluded: zero };
 function packStates(): PackState[] {
-  return [...configuredMeta.packs, ...extraPacks].sort((a, b) => a.name.localeCompare(b.name)).map(p => {
+  const bundled = [...configuredMeta.packs, ...extraPacks].filter(p => !userPacks.has(p.name));
+  const sources = [...bundled.map(info => ({ info, source: 'bundled' as const, path: `packs/${info.name}.toml` })),
+    ...[...userPacks.values()].map(({ info }) => ({ info, source: 'user' as const, path: userPath(info.name) }))];
+  return sources.sort((a, b) => a.info.name.localeCompare(b.info.name)).map(({ info: p, source, path }) => {
     const project_default = projectPacks.has(p.name), choice = packChoices.get(p.name) ?? null;
     const evidence: PackState['evidence'] = p.name === 'docs-knowledge' ? [{ rule: null, condition: 'marker', marker: 'mkdocs.yml', path: 'mkdocs.yml' }] : [];
     const enabled = choice ?? project_default, dismissed = dismissedPacks.has(p.name);
-    return { ...p, builtin: true, enabled, project_default, choice, required_by: [], suggested: evidence.length > 0, evidence, dismissed,
+    return { ...p, source, path, enabled, project_default, choice, required_by: [], suggested: evidence.length > 0, evidence, dismissed,
       impact: evidence.length && !enabled && !dismissed ? structuredClone(impactSample) : null };
   });
+}
+function packHeader(content: string): PackInfo {
+  const field = (key: string) => content.match(new RegExp(`^\\s*${key}\\s*=\\s*["']([^"']*)["']`, 'm'))?.[1];
+  const name = field('name'), label = field('label');
+  if (!/^\s*\[pack\]/m.test(content) || !name || !/^[a-z0-9][a-z0-9-]*$/.test(name) || !label) {
+    throw new RequestError(400, 'bad_request', '這不是可用的規則包：請加入 [pack] 資料包說明，並填寫 name 與 label。');
+  }
+  return { name, label, description: field('description') ?? '', recommended_plugins: [] };
+}
+function installUserPack(content: string, replace: boolean): PackLibraryResult<PackInstalled> {
+  requireWritable();
+  const info = packHeader(content);
+  const previous = userPacks.get(info.name)?.content ?? null;
+  if (previous !== null && previous !== content && !replace) conflict(`你的規則包裡已經有「${info.label}」（${info.name}），要取代嗎？`);
+  userPacks.set(info.name, { info, content });
+  return { item: { name: info.name, label: info.label, path: userPath(info.name), previous }, packs: packStates() };
 }
 export function enabledPacks(): PackInfo[] {
   return packStates().filter(p => p.enabled).map(({ name, label, description, recommended_plugins }) => ({ name, label, description, recommended_plugins }));
@@ -95,7 +116,21 @@ function changeProgram(id: string, name: string, custom: string | null) {
   p.programs = p.programs.map(program => program === current ? programStatus(name, current.purpose, custom) : program);
   return structuredClone(p);
 }
-export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin' | 'setPluginProgram' | 'clearPluginProgram' | 'choosePack' | 'packSuggestions' | 'setPackSuggestion'> = {
+export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin' | 'setPluginProgram' | 'clearPluginProgram' | 'choosePack' | 'packSuggestions' | 'setPackSuggestion' | 'installPack' | 'removePack' | 'copyPack'> = {
+  installPack: async ({ content, replace }) => installUserPack(content, replace ?? false),
+  removePack: async name => {
+    requireWritable();
+    const pack = userPacks.get(name);
+    if (!pack) throw new RequestError(404, 'not_found', `你的規則包裡沒有「${name}」；附帶或專案內的規則包只能關閉，不能從這裡刪除。`);
+    userPacks.delete(name);
+    return { item: { name, content: pack.content }, packs: packStates() };
+  },
+  copyPack: async name => {
+    const pack = packStates().find(p => p.name === name);
+    if (!pack) throw new RequestError(404, 'not_found', '找不到這個規則包。');
+    if (pack.source === 'user') throw new RequestError(400, 'bad_request', `「${pack.label}」已經在你的規則包裡，可以直接修改 ${pack.path}。`);
+    return installUserPack(`[pack]\nname = "${pack.name}"\nlabel = "${pack.label}"\ndescription = "${pack.description}"\n`, false);
+  },
   packSuggestions: async signal => {
     signal?.throwIfAborted();
     return { pending: false, packs: packStates().flatMap(({ name, label, description, evidence, impact }) => impact ? [{ name, label, description, evidence, impact }] : []) };

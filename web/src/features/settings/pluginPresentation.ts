@@ -1,4 +1,4 @@
-import type { PackState, PluginDetail, PluginPermission, PluginPoint } from '@contract';
+import type { PackSource, PackState, PluginDetail, PluginPermission, PluginPoint } from '@contract';
 
 const features: Record<PluginPoint, string> = {
   judge: '判讀模型', extractor: '內容擷取', previewer: '檔案預覽', panel: '檔案頁或審閱台面板', check: '專案健檢', file_action: '操作所選檔案', importer: '匯入資料', workbench: '工作臺', assistant: '專案助理',
@@ -24,6 +24,8 @@ export function packStatus(p: PackState, on: boolean, applying: boolean) {
   if (applying) return '正在套用…';
   return on ? '已啟用' : p.suggested ? '建議啟用' : '未啟用';
 }
+const sources: Record<PackSource, string> = { config: '設定檔旁的規則包', project: '專案內的規則包', user: '你的規則包', bundled: '附帶規則包' };
+export const packSource = (p: PackState) => sources[p.source];
 export function packOrigin(p: PackState, packs: PackState[]) {
   if (p.required_by.length) {
     const parents = p.required_by.map(name => `「${packs.find(item => item.name === name)?.label ?? name}」`).join('、');

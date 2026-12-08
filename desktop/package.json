@@ -4,7 +4,7 @@
   "desktopName": "Repograph.desktop",
   "version": "0.1.2",
   "private": true,
-  "description": "Repograph 本機專案素材與文件典藏圖錄",
+  "description": "Repograph 本機專案總覽與整理工具",
   "author": "Repograph contributors",
   "homepage": "file:///opt/Repograph/resources/README.md",
   "main": "main.cjs",
@@ -23,6 +23,7 @@
     "files": ["*.cjs", "launcher/**", "icons/icon.png"],
     "extraResources": [
       { "from": "../target/release/repograph", "to": "repograph" },
+      { "from": "../packs", "to": "packs", "filter": ["*.toml"] },
       { "from": "README.md", "to": "README.md" }
     ],
     "linux": {

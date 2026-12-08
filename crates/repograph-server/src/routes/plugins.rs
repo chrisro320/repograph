@@ -2,6 +2,7 @@ use super::{catalog::body, run};
 use crate::{error::{json_response, ok}, plugins::LastResult, state::{App, Generation}};
 use axum::{body::Bytes, extract::{Path, State}, http::StatusCode, response::Response};
 use repograph_core::{config::{PackCandidate, PackChoiceStore}, error::{invalid, missing}, plugins::PluginInfo};
+use std::sync::{Arc, Mutex};
 use crate::state::impacts::{Impacts, dismissals};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -22,7 +23,7 @@ fn pack_states(i: &Generation) -> anyhow::Result<Vec<serde_json::Value>> {
     let dismissed = dismissals(&i.repo)?;
     Ok(i.impacts.catalog(&i.repo)?.iter().map(|candidate @ PackCandidate { info: p, detected, evidence, .. }| json!({
         "name": p.name, "label": p.label, "description": p.description, "recommended_plugins": p.recommended_plugins,
-        "builtin": p.builtin, "enabled": s.packs.iter().any(|a| a.name == p.name),
+        "source": p.source, "path": p.path, "enabled": s.packs.iter().any(|a| a.name == p.name),
         "project_default": s.pack_defaults.contains(&p.name), "choice": s.pack_choices.get(&p.name),
         "required_by": s.packs.iter().filter(|a| a.extends.contains(&p.name)).map(|a| &a.name).collect::<Vec<_>>(),
         "suggested": detected,
@@ -83,6 +84,43 @@ pub async fn choose_pack(State(app): State<App>, Path(name): Path<String>, b: By
     }
     app.refresh_after_move().await;
     run(app, |_, i| Ok(ok(&pack_states(i)?))).await
+}
+async fn pack_change(app: App, work: impl FnOnce(&App, &Generation) -> anyhow::Result<serde_json::Value> + Send + 'static) -> Response {
+    let slot = Arc::new(Mutex::new(None));
+    let filled = slot.clone();
+    let saved = run(app.clone(), move |app, i| {
+        *filled.lock().expect("pack change") = Some(work(app, i)?);
+        Ok(ok(&json!({})))
+    }).await;
+    if !saved.status().is_success() {
+        return saved;
+    }
+    app.refresh_after_move().await;
+    let item = slot.lock().expect("pack change").take();
+    run(app, move |_, i| Ok(ok(&json!({"item": item, "packs": pack_states(i)?})))).await
+}
+pub async fn install_pack(State(app): State<App>, b: Bytes) -> Response {
+    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Input { content: String, #[serde(default)] replace: bool }
+    pack_change(app, move |app, _| {
+        let Input { content, replace } = body(&b)?;
+        let installed = app.install_pack(&content, replace)?;
+        Ok(json!({"name": installed.info.name, "label": installed.info.label, "path": installed.info.path, "previous": installed.previous}))
+    }).await
+}
+pub async fn remove_pack(State(app): State<App>, Path(name): Path<String>) -> Response {
+    pack_change(app, move |app, _| Ok(json!({"name": name, "content": app.remove_pack(&name)?}))).await
+}
+pub async fn copy_pack(State(app): State<App>, Path(name): Path<String>) -> Response {
+    pack_change(app, move |app, i| {
+        let catalog = i.impacts.catalog(&i.repo)?;
+        let pack = catalog.iter().find(|p| p.info.name == name).ok_or_else(|| missing("找不到這個規則包。"))?;
+        if pack.info.source == repograph_core::api::PackSource::User {
+            return Err(invalid(format!("「{}」已經在你的規則包裡，可以直接修改 {}。", pack.info.label, pack.info.path.display())));
+        }
+        let text = std::fs::read_to_string(&pack.info.path)?;
+        let installed = app.install_pack(&text, false)?;
+        Ok(json!({"name": installed.info.name, "label": installed.info.label, "path": installed.info.path, "previous": installed.previous}))
+    }).await
 }
 pub async fn get(State(app): State<App>, Path(id): Path<String>) -> Response {
     run(app, move |app,i| Ok(ok(&read(app,i,&id)?))).await

@@ -61,6 +61,12 @@
 .plugin-packs li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2); font-size: var(--sm); }
 .plugin-packs .plugin-state { inline-size: 5em; text-align: end; }
 .plugin-packs small { display: block; }
+.pack-library { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.plugin-packs .pack-source { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--space-2); }
+.pack-source code { min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--xs)/1.5 var(--font-code); }
+.pack-action { padding: 0; border: 0; background: transparent; color: var(--accent); font: 550 var(--xs)/1.5 var(--font-ui); cursor: pointer; }
+.pack-action:hover:not(:disabled) { text-decoration: underline; text-underline-offset: .18em; }
+.pack-action:disabled { color: var(--muted); cursor: default; }
 .plugin-form { display: grid; gap: var(--space-4); min-inline-size: 0; }
 .plugin-form > p { display: flex; align-items: start; gap: var(--space-2); }
 .plugin-form label { display: grid; justify-items: start; gap: var(--space-2); font-weight: 600; }

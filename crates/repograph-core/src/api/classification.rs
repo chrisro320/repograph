@@ -14,6 +14,15 @@ impl Scope {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackSource {
+    Config,
+    Project,
+    User,
+    #[default]
+    Bundled,
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct PackInfo {
     pub name: String,
@@ -22,7 +31,9 @@ pub struct PackInfo {
     #[serde(default)]
     pub recommended_plugins: Vec<String>,
     #[serde(skip)]
-    pub builtin: bool,
+    pub source: PackSource,
+    #[serde(skip)]
+    pub path: std::path::PathBuf,
     #[serde(skip)]
     pub extends: Vec<String>,
 }

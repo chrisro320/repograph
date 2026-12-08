@@ -84,6 +84,10 @@ pub(super) enum Command {
         #[command(subcommand)]
         action: super::sets::Action,
     },
+    Packs {
+        #[command(subcommand)]
+        action: super::packs::Action,
+    },
     Cleanup {
         #[command(subcommand)]
         action: super::cleanup::CleanupCommand,

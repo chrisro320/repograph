@@ -80,7 +80,7 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
             routes.insert("/api/plugins/{param}".into());
         }
         if line.contains("`packs/${") {
-            routes.insert(if line.contains("/suggestion`") { "/api/packs/{param}/suggestion" } else { "/api/packs/{param}" }.into());
+            routes.insert(if line.contains("/suggestion`") { "/api/packs/{param}/suggestion" } else if line.contains("/copy`") { "/api/packs/{param}/copy" } else { "/api/packs/{param}" }.into());
         }
         if line.contains("${tool(id)}") {
             if line.contains("/models") {

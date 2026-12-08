@@ -289,6 +289,27 @@ impl App {
             .map_err(|e| invalid(format!("這個規則包無法與目前的專案設定一起使用：{e:#}")))?;
         store.set(name, choice)
     }
+    pub(crate) fn install_pack(&self, text: &str, replace: bool) -> Result<repograph_core::config::Installed> {
+        let packs = repograph_core::config::UserPacks::open()?;
+        let installed = packs.install(text, replace)?;
+        if let Err(e) = Settings::load(&self.0.root, self.external().as_deref()) {
+            match &installed.previous {
+                Some(previous) => drop(packs.install(previous, true)?),
+                None => drop(packs.remove(&installed.info.name)?),
+            }
+            return Err(invalid(format!("這個規則包無法與目前的專案設定一起使用：{e:#}")));
+        }
+        Ok(installed)
+    }
+    pub(crate) fn remove_pack(&self, name: &str) -> Result<String> {
+        let packs = repograph_core::config::UserPacks::open()?;
+        let text = packs.remove(name)?;
+        if let Err(e) = Settings::load(&self.0.root, self.external().as_deref()) {
+            packs.install(&text, true)?;
+            return Err(invalid(format!("這個專案的設定需要「{name}」，移除後無法載入設定：{e:#}")));
+        }
+        Ok(text)
+    }
     pub(crate) async fn refresh_after_move(&self) {
         let mut rx = self.0.scan.subscribe();
         let generation = self.start_scan(None);

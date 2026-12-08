@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use std::{fs, net::SocketAddr, path::Path};
 fn fixture(root: &Path) {
     fs::write(root.join("repograph.toml"),"use=['steam-ai']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.official]\npaths=['official']\nrole='production'\n[zones.guide]\npaths=['guide']\nrole='canonical'\n[zones.src]\npaths=['src']\nrole='code'\n").unwrap();
+    fs::create_dir_all(root.join("packs")).unwrap();
+    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets/rogue-rpg/packs/steam-ai.toml"), root.join("packs/steam-ai.toml")).unwrap();
     for p in [
         "lab/used.png",
         "lab/approved.png",

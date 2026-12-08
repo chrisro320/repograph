@@ -147,11 +147,7 @@ struct PackLayer {
 }
 type PackLayers = IndexMap<String, PackLayer>;
 
-fn include_pack(files: &Files, name: &str, chain: &mut IndexSet<String>, layers: &mut PackLayers) -> Result<()> {
-    if layers.contains_key(name) { return Ok(()); }
-    ensure!(chain.len() < 32 && chain.insert(name.to_owned()),
-        "資料包「{name}」的 extends 循環或超過 32 層，請檢查繼承清單。");
-    let (path, text) = packs::open(files, name)?;
+pub(super) fn check_pack(text: &str, path: &Path, expected: Option<&str>) -> Result<(packs::Header, Value)> {
     let parse = || -> Result<_> {
         let mut table = text.parse::<Table>()?;
         ensure!(!table.contains_key("project") && !table.contains_key("use"),
@@ -164,18 +160,30 @@ fn include_pack(files: &Files, name: &str, chain: &mut IndexSet<String>, layers:
                 eprintln!("repograph: {}: unknown key pack.{key} (ignored)", path.display());
             }
         }
-        let mut header: packs::Header = value.try_into().context("pack")?;
+        let header: packs::Header = value.try_into().context("pack")?;
         header.validate()?;
-        header.info.builtin = matches!(text, std::borrow::Cow::Borrowed(_));
-        ensure!(header.info.name == name, "請將 pack.name 設為「{name}」，與檔名一致。");
-        Ok((header, layer(table, &path)?))
+        ensure!(super::validate::slug(&header.info.name), "pack.name 只能使用小寫英文、數字與連字號。");
+        if let Some(name) = expected {
+            ensure!(header.info.name == name, "請將 pack.name 設為「{name}」，與檔名一致。");
+        }
+        Ok((header, layer(table, path)?))
     };
-    let (mut header, data) = parse().with_context(|| path.display().to_string())?;
+    parse().with_context(|| path.display().to_string())
+}
+
+fn include_pack(files: &Files, name: &str, chain: &mut IndexSet<String>, layers: &mut PackLayers) -> Result<()> {
+    if layers.contains_key(name) { return Ok(()); }
+    ensure!(chain.len() < 32 && chain.insert(name.to_owned()),
+        "資料包「{name}」的 extends 循環或超過 32 層，請檢查繼承清單。");
+    let found = packs::open(files, name)?;
+    let (mut header, data) = check_pack(&found.text, &found.path, Some(name))?;
+    header.info.source = found.source;
+    header.info.path = found.path.clone();
     header.info.extends = header.extends;
     for parent in &header.info.extends { include_pack(files, parent, chain, layers)?; }
     chain.pop();
     layers.insert(header.info.name.clone(), PackLayer {
-        data, info: header.info, version: header.pack_version, path,
+        data, info: header.info, version: header.pack_version, path: found.path,
     });
     Ok(())
 }

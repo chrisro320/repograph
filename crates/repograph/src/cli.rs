@@ -12,6 +12,7 @@ use clap::Parser;
 mod args;
 mod classify;
 mod cleanup;
+mod packs;
 mod sets;
 mod extensions;
 use args::{CatalogCommand, Cli, Command};
@@ -230,6 +231,7 @@ pub fn run() -> Result<ExitCode> {
             code = classify::run(action, config, catalog.as_deref(), &mut out)?
         }
         Command::Sets { action } => code = sets::run(action, config, catalog.as_deref(), &mut out)?,
+        Command::Packs { action } => code = packs::run(action, config, catalog.as_deref(), &mut out)?,
         Command::Catalog { action } => {
             let path = match &action {
                 CatalogCommand::List { path, .. } | CatalogCommand::Add { path, .. } => path,

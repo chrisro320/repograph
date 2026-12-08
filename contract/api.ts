@@ -542,8 +542,10 @@ export interface PackSuggestion extends Pick<PackInfo, 'name' | 'label' | 'descr
 export interface PackSuggestions { pending: boolean; packs: PackSuggestion[] }
 export interface PackSuggestionInput { dismissed: boolean }
 
+export type PackSource = 'config' | 'project' | 'user' | 'bundled';
 export interface PackState extends PackInfo {
-  builtin: boolean;
+  source: PackSource;
+  path: string;
   enabled: boolean;
   project_default: boolean;
   choice: boolean | null;
@@ -553,6 +555,10 @@ export interface PackState extends PackInfo {
   impact: PackImpact | null;
   evidence: { rule: number | null; condition: 'marker' | 'all' | 'any'; marker: string; path: string }[];
 }
+export interface PackInstallInput { content: string; replace?: boolean }
+export interface PackInstalled { name: string; label: string; path: string; previous: string | null }
+export interface PackRemoved { name: string; content: string }
+export interface PackLibraryResult<T> { item: T; packs: PackState[] }
 
 export interface PluginList {
   installed: PluginDetail[];
