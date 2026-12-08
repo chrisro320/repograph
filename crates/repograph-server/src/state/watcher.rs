@@ -3,7 +3,7 @@ use notify::{
     Config, ErrorKind, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
     event::{AccessKind, AccessMode, ModifyKind},
 };
-use repograph_core::{config::ScanRules, paths::below};
+use repograph_core::{config::ScanRules, paths::below, scan::IgnoreRules};
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -61,6 +61,7 @@ pub(super) struct Events {
     app: Weak<Inner>,
     root: PathBuf,
     initial: ScanRules,
+    initial_ignores: IgnoreRules,
     dirty: watch::Sender<Instant>,
     runtime: Handle,
 }
@@ -93,9 +94,16 @@ impl Events {
                 .and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(".repograph-") && n.ends_with(".tmp"))) {
                 return false;
             }
-            path.strip_prefix(&self.root).ok().and_then(|p| p.to_str())
-                .is_some_and(|rel| !below(rel, ".repograph") && !rules.excluded(rel)
-                    && !phase.index.as_ref().is_some_and(|i| i.repo.settings.is_metadata(rel)))
+            let Some(rel) = path.strip_prefix(&self.root).ok().and_then(|p| p.to_str()) else { return false };
+            if rel == ".git/info/exclude" { return rules.gitignore; }
+            if below(rel, ".repograph") || rules.excluded(rel) { return false; }
+            if let Some(index) = &phase.index {
+                let repo = &index.repo;
+                !repo.settings.is_metadata(rel) && (!rules.gitignore
+                    || repo.file(rel).is_some() || repo.dirs.contains_key(rel) || repo.ignores.watches(path))
+            } else {
+                !rules.gitignore || self.initial_ignores.watches(path)
+            }
         });
         drop(phase);
         if relevant {
@@ -141,7 +149,7 @@ fn attach(events: Arc<Events>) -> notify::Result<NativeWatcher> {
 }
 
 impl App {
-    pub(super) fn watch_files(&self, initial: &ScanRules) {
+    pub(super) fn watch_files(&self, initial: &repograph_core::config::Config) {
         self.watch_files_with(initial, BACKOFF, attach);
     }
 
@@ -153,7 +161,7 @@ impl App {
     }
 
     pub(super) fn watch_files_with<W, F>(
-        &self, initial: &ScanRules, backoff: [Duration; 4], attach: F,
+        &self, initial: &repograph_core::config::Config, backoff: [Duration; 4], attach: F,
     ) -> JoinHandle<()>
     where
         W: Send + 'static,
@@ -163,7 +171,8 @@ impl App {
         let (dirty, changes) = watch::channel(Instant::now());
         debounce(app.clone(), changes);
         let events = Arc::new(Events {
-            app: app.clone(), root: self.0.root.clone(), initial: initial.clone(),
+            app: app.clone(), root: self.0.root.clone(), initial: initial.scan.clone(),
+            initial_ignores: IgnoreRules::new(&self.0.root, initial),
             dirty, runtime: Handle::current(),
         });
         let mut wake = self.0.recover_watch.subscribe();
@@ -255,4 +264,39 @@ fn debounce(app: Weak<Inner>, mut changes: watch::Receiver<Instant>) {
             App(inner).scan_after(change, None);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use repograph_core::config::Settings;
+    use std::fs;
+
+    #[tokio::test]
+    async fn ignored_events_do_not_schedule_refresh() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        fs::create_dir(root.join("nested")).unwrap();
+        fs::write(root.join("nested/.gitignore"), "silent/\n*.log\n!keep.log").unwrap();
+        let cfg = Settings::inferred(root).unwrap();
+        let app = App::new(root.into(), None, None, 7878, true, &cfg, None).unwrap();
+        let (dirty, mut changes) = watch::channel(Instant::now());
+        let source = Events {
+            app: Arc::downgrade(&app.0), root: root.into(), initial: cfg.config.scan.clone(),
+            initial_ignores: IgnoreRules::new(root, &cfg.config), dirty, runtime: Handle::current(),
+        };
+        let event = |p: &str| source.receive(Ok(Event::new(EventKind::Any).add_path(root.join(p))));
+        for indexed in [false, true] {
+            if indexed { app.start_scan(None); app.index().await.unwrap(); }
+            for p in ["nested/silent/deeper/new.txt", "nested/error.log", ".git/index"] {
+                event(p);
+                assert!(!changes.has_changed().unwrap(), "{p}");
+            }
+            for p in ["nested/keep.log", "nested/.gitignore", ".git/info/exclude"] {
+                event(p);
+                assert!(changes.has_changed().unwrap(), "{p}");
+                changes.borrow_and_update();
+            }
+        }
+    }
 }

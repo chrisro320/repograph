@@ -4,6 +4,8 @@ mod dimensions;
 mod git_state;
 mod families;
 mod header;
+mod ignores;
+pub use ignores::IgnoreRules;
 pub use families::LogicalFamily;
 pub use header::{private_file, private_key_header};
 pub(crate) use header::{CONTENT_LIMIT, private_stream};
@@ -29,7 +31,6 @@ use std::{
     time::SystemTime,
 };
 pub use walk::Inventory;
-use walk::walk;
 pub fn root(path: &Path) -> Result<PathBuf> {
     let root = path
         .canonicalize()
@@ -43,6 +44,7 @@ pub struct FileEntry {
     pub(crate) identity: crate::identity::Identity,
     sha256: std::sync::OnceLock<ContentHash>,
     pub kind: FileKind,
+    pub git_ignored: bool,
     pub private_key: bool,
     pub(crate) verify_pem: bool,
     pub(crate) scope: Option<Scope>,
@@ -61,11 +63,18 @@ pub struct DirInfo {
     pub files: usize,
     pub bytes: u64,
     pub media: usize,
+    pub(crate) code: usize,
+    pub(crate) docs: usize,
+    pub(crate) ignored: bool,
+    pub(crate) data: usize,
+    pub(crate) tracked: bool,
+    pub(crate) included: bool,
 }
 pub struct Repo {
     pub root: PathBuf,
     pub settings: Settings,
     inventory: Arc<Inventory>,
+    pub ignores: Arc<IgnoreRules>,
     pub(crate) configured_zones: usize,
     pub git_available: bool,
 }
@@ -85,41 +94,52 @@ impl Repo {
             root: self.root.clone(),
             settings: self.settings.with_taxonomy(taxonomy),
             inventory: self.inventory.clone(),
+            ignores: self.ignores.clone(),
             configured_zones: self.configured_zones,
             git_available: self.git_available,
         }
     }
     pub fn scan(root: PathBuf, mut settings: Settings) -> Result<Self> {
         let inventory = Mutex::new(Inventory::default());
-        let (walked, git) = rayon::join(
-            || walk(&root, &root, "", &settings, None, &inventory),
-            || git_states(&root),
-        );
-        walked?;
-        let git = git?;
+        let git = git_states(&root)?;
+        let mut tracked: Vec<_> = git.iter().flatten()
+            .filter(|(_, state)| **state == GitFileState::Tracked)
+            .map(|(p, _)| p.as_str()).collect();
+        tracked.sort_unstable();
+        let ignores = Arc::new(IgnoreRules::new(&root, &settings.config));
+        let walk = walk::Walk { root: &root, settings: &settings, ignores: &ignores, tracked: &tracked, inventory: &inventory };
+        walk::visit(&walk, &root, "", None)?;
         let Inventory {
             mut files,
             mut dirs,
+            mut ignored_dirs,
         } = inventory.into_inner().expect("inventory lock");
+        ignored_dirs.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         files.par_sort_unstable_by(|a, b| a.path.cmp(&b.path));
         for f in &files {
+            let tracked = git.as_ref().and_then(|g| g.get(f.path.as_ref())) == Some(&GitFileState::Tracked);
             for p in parents(&f.path) {
                 let dir = dirs.get_mut(p).expect("walked parent");
                 dir.files += 1;
                 dir.bytes += f.size;
                 dir.media += usize::from(f.kind.media());
+                dir.code += usize::from(f.kind == FileKind::Code);
+                dir.docs += usize::from(f.kind == FileKind::Doc);
+                dir.data += usize::from(f.kind == FileKind::Data);
+                dir.tracked |= tracked;
+                if f.git_ignored && !f.noise { dir.included = true; dir.ignored = false; }
             }
         }
         let configured_zones = settings.config.zones.len();
         settings.config.infer_zones(
             files.iter().map(|f| f.path.as_ref()),
-            dirs.iter().map(|(p, d)| (p.as_ref(), d.media, d.files)),
+            dirs.iter().map(|(p, d)| (p.as_ref(), d)),
             |p| files.binary_search_by(|f| f.path.as_ref().cmp(p)).is_ok(),
         );
         files.par_iter_mut().enumerate().for_each(|(ordinal, f)| {
             f.zone = settings.config.owner(&f.path).map(|(i, _)| i);
             f.ordinal = ordinal;
-            f.noise = settings.noise(&f.path, false, f.zone);
+            f.noise |= settings.noise(&f.path, false, f.zone);
             if let Some(git) = &git {
                 let state = git
                     .get(f.path.as_ref())
@@ -141,12 +161,19 @@ impl Repo {
         Ok(Self {
             root,
             settings,
-            inventory: Arc::new(Inventory { files, dirs }),
+            inventory: Arc::new(Inventory { files, dirs, ignored_dirs }),
+            ignores,
             configured_zones,
             git_available: git.is_some(),
         })
     }
 
+    pub fn excluded(&self, rel: &str) -> bool {
+        if self.settings.config.scan.excluded(rel) { return true; }
+        if !self.settings.config.scan.gitignore || self.file(rel).is_some() || self.dirs.contains_key(rel) { return false; }
+        let path = self.root.join(rel);
+        self.ignores.ignored(&path, rel.ends_with('/') || path.is_dir())
+    }
     pub fn file(&self, path: &str) -> Option<&FileEntry> {
         self.files
             .binary_search_by(|f| f.path.as_ref().cmp(path))
@@ -213,7 +240,10 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        let repo = Repo::scan(root.into(), Settings::inferred(root).unwrap()).unwrap();
+        let mut settings = Settings::inferred(root).unwrap();
+        settings.config.scan.gitignore = false;
+        settings.config.scan.exclude.push("node_modules".into());
+        let repo = Repo::scan(root.into(), settings).unwrap();
         assert!(repo.git_available);
         assert_eq!(repo.files.len(), 3);
         assert_eq!(
@@ -227,7 +257,7 @@ mod tests {
         let f = repo.file("cache/pic.png").unwrap();
         assert_eq!(f.git, Some(GitFileState::Ignored));
         assert_eq!((f.width, f.height), (Some(320), Some(160)));
-        assert_eq!(repo.zone(f.zone).unwrap().1.role, ZoneRole::Production);
+        assert!(f.git_ignored && f.noise);
     }
     #[test]
     fn svg_viewbox_supplies_intrinsic_aspect_ratio() {

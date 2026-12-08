@@ -186,7 +186,7 @@ pub(super) fn resolve(
         {
             return Some((Some(p), ty, anchor(), false));
         }
-        if repo.settings.config.scan.excluded(candidate)
+        if repo.excluded(candidate)
             && repo
                 .root
                 .join(candidate)
@@ -230,7 +230,7 @@ pub(super) fn resolve(
         if !rooted {
             let broken = first_missing
                 .as_ref()
-                .map_or(has_base, |p| !repo.settings.config.scan.excluded(p));
+                .map_or(has_base, |p| !repo.excluded(p));
             return Some((
                 first_missing.map(Into::into),
                 TargetType::Missing,
@@ -292,7 +292,7 @@ pub(super) fn resolve(
             return None;
         }
     }
-    let broken = !repo.settings.config.scan.excluded(&candidate);
+    let broken = !repo.excluded(&candidate);
     Some((
         Some(candidate.into()),
         TargetType::Missing,

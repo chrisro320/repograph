@@ -35,6 +35,7 @@ pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
         None,
     )?;
     list("classification.glob", table.get("classification"), Some("glob"))?;
+    list("scan.include", table.get("scan").and_then(|v| v.get("include")), None)?;
     list("scan.noise_dirs", table.get("scan").and_then(|v| v.get("noise_dirs")), None)?;
     list(
         "taxonomy.rules.glob",
@@ -57,6 +58,16 @@ pub struct PathGlob {
 impl PathGlob {
     pub(crate) fn is_match(&self, path: &str) -> bool {
         self.matcher.is_match(path.as_bytes())
+    }
+    pub(crate) fn includes(&self, path: &str, ancestor: bool) -> bool {
+        if std::iter::once(path).chain(crate::paths::parents(path)).any(|p| self.is_match(p)) {
+            return true;
+        }
+        if !ancestor { return false; }
+        let plain = self.pattern.split(['*', '?', '[', '{']).next().unwrap();
+        if plain == self.pattern { return below(plain, path); }
+        let prefix = plain.rsplit_once('/').map_or("", |(p, _)| p);
+        (below(path, prefix) || below(prefix, path)) && (plain.starts_with(path) || path.starts_with(plain))
     }
 }
 impl Serialize for PathGlob {
@@ -208,7 +219,7 @@ pub struct Inference {
 impl Default for Inference {
     fn default() -> Self {
         Self {
-            ephemeral_dirs: strings(&["tmp", "temp", ".cache", "dist", "build", "out"]),
+            ephemeral_dirs: Vec::new(),
             code_markers: strings(&["package.json", "Cargo.toml"]),
         }
     }

@@ -57,6 +57,23 @@ fn trunk_contains_no_project_workflow_engine_or_platform_names() {
             } else if e.file_type().unwrap().is_file() {
                 let bytes = fs::read(&p).unwrap();
                 let text = String::from_utf8_lossy(&bytes);
+                let production = text.split("#[cfg(test)]").next().unwrap().to_ascii_lowercase();
+                let quoted = |term: &str| production.contains(&format!("\"{term}\""));
+                if p.extension().is_some_and(|ext| ext == "rs") {
+                    for term in ["node_modules", "__pycache__", ".venv", ".next", ".turbo", ".ds_store"] {
+                        if quoted(term) { fail.push(format!("{}: {term}", p.display())); }
+                    }
+                }
+                if p.ends_with("config/infer.rs") || p.ends_with("config/schema.rs") || p.ends_with("config/mod.rs") {
+                    for term in ["dist", "build", "out", "tmp", "temp", ".cache", "coverage"] {
+                        if quoted(term) { fail.push(format!("{}: {term}", p.display())); }
+                    }
+                }
+                if p.ends_with("config/infer.rs") {
+                    for term in ["docs", "doc", "archive", "archive*", "old", "tools", "scripts", "bin", "src", "app", "lib", "packages"] {
+                        if quoted(term) { fail.push(format!("{}: {term}", p.display())); }
+                    }
+                }
                 for (i, line) in text.lines().enumerate() {
                     let lower = line.to_ascii_lowercase();
                     for &term in TERMS {

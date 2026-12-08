@@ -96,7 +96,7 @@ fn gallery_suggestion_subtree_matches_taxonomy_counts_and_combines_with_filters(
     let d = tempfile::tempdir().unwrap();
     let r = d.path();
     fs::create_dir(r.join("build")).unwrap();
-    fs::write(r.join("repograph.toml"), "[taxonomy]\nassets=[{id='art',label='Art'},{id='art/icon',label='Icons'},{id='artist',label='Artist'}]").unwrap();
+    fs::write(r.join("repograph.toml"), "[scan]\ngitignore=false\n[taxonomy]\nassets=[{id='art',label='Art'},{id='art/icon',label='Icons'},{id='artist',label='Artists'}]").unwrap();
     let mut c = CatalogFile::default();
     for (file, category) in [
         ("leaf.png", Some("art/icon")),

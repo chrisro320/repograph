@@ -4,6 +4,7 @@ use crate::paths::normalize;
 pub struct Inventory {
     pub files: Vec<FileEntry>,
     pub dirs: BTreeMap<Arc<str>, DirInfo>,
+    pub ignored_dirs: Vec<IgnoredDir>,
 }
 
 pub(super) struct Ancestor<'a> {
@@ -11,14 +12,42 @@ pub(super) struct Ancestor<'a> {
     parent: Option<&'a Ancestor<'a>>,
 }
 
-pub(super) fn walk(
-    root: &Path,
-    disk: &Path,
-    rel: &str,
-    settings: &Settings,
-    ancestors: Option<&Ancestor<'_>>,
-    inventory: &Mutex<Inventory>,
-) -> Result<()> {
+pub(super) struct Walk<'a> {
+    pub(super) root: &'a Path,
+    pub(super) settings: &'a Settings,
+    pub(super) ignores: &'a IgnoreRules,
+    pub(super) tracked: &'a [&'a str],
+    pub(super) inventory: &'a Mutex<Inventory>,
+}
+
+impl Walk<'_> {
+    fn tracked(&self, path: &str, dir: bool) -> bool {
+        if self.tracked.binary_search(&path).is_ok() { return true; }
+        if !dir || self.tracked.is_empty() { return false; }
+        let prefix = format!("{path}/");
+        self.tracked.get(self.tracked.partition_point(|p| *p < prefix.as_str()))
+            .is_some_and(|p| p.starts_with(&prefix))
+    }
+
+    fn skipped(&self, rel: &str, disk: &Path) {
+        if !rel.is_empty() && !rel.contains('/')
+            && let Some(reason) = self.ignores.skipped(rel, disk).or_else(|| self.ignores.skipped(rel, &self.root.join(rel))) {
+            self.inventory.lock().unwrap().ignored_dirs.push(reason);
+        }
+    }
+}
+
+pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&Ancestor<'_>>) -> Result<bool> {
+    let Walk { root, settings, ignores, inventory, .. } = *walk;
+    let ctx = ignores.directory(disk);
+    let alias = (disk.strip_prefix(root).ok() != Some(Path::new(rel))).then(|| root.join(rel));
+    let logical = alias.as_deref().map(|p| ignores.directory(p));
+    let dir_ignored = ctx.tagged || ctx.ignored || logical.as_ref().is_some_and(|c| c.tagged || c.ignored);
+    if settings.config.scan.gitignore && ctx.tagged && !ignores.included(rel, true) {
+        walk.skipped(rel, disk);
+        if rel.is_empty() { inventory.lock().unwrap().dirs.insert(rel.into(), DirInfo::default()); }
+        return Ok(false);
+    }
     let dir = match fs::read_dir(disk) {
         Err(e)
             if !rel.is_empty()
@@ -27,7 +56,7 @@ pub(super) fn walk(
                     io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
                 ) =>
         {
-            return Ok(());
+            return Ok(false);
         }
         r => r.with_context(|| format!("read directory {}", disk.display()))?,
     };
@@ -95,6 +124,19 @@ pub(super) fn walk(
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             m => m?,
         };
+        let is_dir = meta.is_dir();
+        let git_ignored = ctx.tagged || if physical_rel != Path::new(&path) {
+            let logical_match = logical.as_ref().unwrap_or(&ctx).matches(&root.join(&path), is_dir);
+            (logical_match && !walk.tracked(&path, is_dir))
+                || (ignores.ignored(&physical, is_dir) && !walk.tracked(&physical_rel.to_string_lossy(), is_dir))
+        } else {
+            ctx.matches(&physical, is_dir) && !walk.tracked(&path, is_dir)
+        };
+        let included = git_ignored && ignores.included(&path, is_dir);
+        if git_ignored && settings.config.scan.gitignore && !included {
+            if is_dir { walk.skipped(&path, &physical); }
+            continue;
+        }
         if meta.is_dir() {
             if physical != disk
                 && !std::iter::successors(ancestors, |a| a.parent).any(|a| a.path == physical)
@@ -126,6 +168,7 @@ pub(super) fn walk(
                 .or_else(|| Scope::of(kind)).filter(|_| !private_key);
             files.push(FileEntry {
                 kind,
+                git_ignored,
                 verify_pem,
                 private_key,
                 scope,
@@ -139,21 +182,25 @@ pub(super) fn walk(
                 zone: None,
                 ordinal: 0,
                 unit: None,
-                noise: false,
+                noise: git_ignored && !included,
                 git: None,
             });
         }
-    }
-    {
-        let mut result = inventory.lock().expect("inventory lock");
-        result.dirs.insert(rel.into(), DirInfo::default());
-        result.files.append(&mut files);
     }
     let here = Ancestor {
         path: disk,
         parent: ancestors,
     };
-    subdirs
-        .into_par_iter()
-        .try_for_each(|(p, rel)| walk(root, &p, &rel, settings, Some(&here), inventory))
+    let children = subdirs.into_par_iter().map(|(p, rel)| visit(walk, &p, &rel, Some(&here)))
+        .try_reduce(|| false, |a, b| Ok(a || b))?;
+    let included = ignores.included(rel, false);
+    let ignored = dir_ignored && !walk.tracked(rel, true) && !included;
+    if ignored && settings.config.scan.gitignore && files.is_empty() && !children {
+        walk.skipped(rel, disk);
+        return Ok(false);
+    }
+    let mut result = inventory.lock().expect("inventory lock");
+    result.dirs.insert(rel.into(), DirInfo { ignored: ignored && !settings.config.scan.gitignore, included, ..Default::default() });
+    result.files.append(&mut files);
+    Ok(true)
 }

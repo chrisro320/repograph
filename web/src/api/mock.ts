@@ -136,6 +136,7 @@ function overview(): Overview {
     .map(d => ({ path: d.path, bytes: d.bytes, files: d.files, zone: d.zone, role: 'ephemeral' }));
   return {
     project: base.project, totals, ephemeral_hotspots,
+    ignored_dirs: [],
     zones: zones.map(zone => ({ ...zone, cover: covers.get(zone.id) ?? null, review_todo: reviewByZone.get(zone.id === '_unzoned' ? null : zone.id) ?? 0 })),
     catalog: { planned: plans.length, planned_fulfilled: plans.filter(plan => planItem(plan).fulfilled).length, by_status },
     health: { hygiene_state: health.state, broken_refs: health.broken.filter(ref => !ref.source_noise).length,

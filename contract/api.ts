@@ -180,6 +180,7 @@ export interface Overview {
     kinds: KindCounts;
   };
   zones: ZoneSummary[]; // config order; unzoned files are reported under id "_unzoned"
+  ignored_dirs: { path: string; source: string; line: number }[];
   ephemeral_hotspots: SizeEntry[]; // top non-overlapping ephemeral directories by bytes
   health: Health;
   catalog: {

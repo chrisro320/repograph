@@ -168,7 +168,9 @@ mod tests {
         ] {
             fs::write(root.join(p), data).unwrap();
         }
-        let repo = Arc::new(Repo::scan(root.into(), Settings::inferred(root).unwrap()).unwrap());
+        let mut settings = Settings::inferred(root).unwrap();
+        settings.config.scan.gitignore = false;
+        let repo = Arc::new(Repo::scan(root.into(), settings).unwrap());
         let refs = Arc::new(RefIndex::scan(&repo).unwrap());
         let job = HygieneJob::start(repo, refs).unwrap();
         let snapshot = job.snapshot();
@@ -215,7 +217,8 @@ mod tests {
         )
         .unwrap();
         fs::write(root.join("old/guide.md"), "![old](../images/archived.png)").unwrap();
-        let repo = Arc::new(Repo::scan(root.into(), Settings::inferred(root).unwrap()).unwrap());
+        fs::write(root.join("repograph.toml"), "[scan]\ngitignore=false\n[infer]\nephemeral_dirs=['tmp']\n[zones.past]\npaths=['old']\nrole='archive'").unwrap();
+        let repo = Arc::new(Repo::scan(root.into(), Settings::load(root, None).unwrap()).unwrap());
         let refs = Arc::new(RefIndex::scan(&repo).unwrap());
         assert_eq!(refs.usage("images/task.png").inbound, 2);
         let h = HygieneJob::start(repo, refs).unwrap().wait().unwrap();

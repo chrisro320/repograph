@@ -179,10 +179,18 @@ pub struct Health<'a> {
     pub bloat: &'a [SizeEntry],
 }
 #[derive(Serialize)]
+pub struct IgnoredDir {
+    pub path: String,
+    pub source: std::sync::Arc<str>,
+    pub line: usize,
+}
+
+#[derive(Serialize)]
 pub struct Overview<'a> {
     pub project: ProjectView<'a>,
     pub totals: Totals,
     pub zones: Vec<ZoneSummary<'a>>,
+    pub ignored_dirs: &'a [IgnoredDir],
     pub ephemeral_hotspots: Vec<SizeEntry>,
     pub health: Health<'a>,
     pub catalog: CatalogSummary,

@@ -24,6 +24,7 @@ fn risk_distinguishes_duplicates_folder_pointers_and_ephemeral_refs() {
 #[test]
 fn only_copies_outside_the_basket_reduce_risk() {
     let f = Fixture::new();
+    f.asset("repograph.toml", &format!("{CONFIG}\n[scan]\ngitignore=false"));
     f.git(&["init", "-q"]);
     f.asset(".gitignore", "*.png\n");
     f.asset("lab/a.png", "shared");

@@ -3,7 +3,7 @@ impl Config {
     pub(crate) fn infer_zones<'a>(
         &mut self,
         files: impl Iterator<Item = &'a str>,
-        dirs: impl Iterator<Item = (&'a str, usize, usize)>,
+        dirs: impl Iterator<Item = (&'a str, &'a crate::scan::DirInfo)>,
         contains: impl Fn(&str) -> bool,
     ) {
         let configured = self.zones.len();
@@ -23,7 +23,7 @@ impl Config {
                 },
             );
         }
-        for (p, media, total) in dirs.filter(|(p, _, _)| !p.is_empty() && !p.contains('/')) {
+        for (p, composition) in dirs.filter(|(p, _)| !p.is_empty() && !p.contains('/')) {
             let touched = self
                 .zones
                 .values()
@@ -38,29 +38,29 @@ impl Config {
                 .code_markers
                 .iter()
                 .any(|n| contains(&format!("{p}/{n}")));
-            self.infer_dir(p, marker, media > total / 2);
+            self.infer_dir(p, marker, composition);
         }
     }
-    fn infer_dir(&mut self, path: &str, project_marker: bool, media_majority: bool) {
+    fn infer_dir(&mut self, path: &str, project_marker: bool, composition: &crate::scan::DirInfo) {
         use AgentPolicy::*;
         use ZoneRole::*;
-        let (role, agent_policy) = match path.to_ascii_lowercase().as_str() {
-            "docs" | "doc" => (Canonical, ReadFirst),
-            "old" => (Archive, IgnoreByDefault),
-            n if n.starts_with("archive") => (Archive, IgnoreByDefault),
-            n if self
-                .infer
-                .ephemeral_dirs
-                .iter()
-                .any(|p| p.eq_ignore_ascii_case(n)) =>
-            {
-                (Ephemeral, IgnoreByDefault)
-            }
-            "tools" | "scripts" | "bin" => (Tool, ReadOnDemand),
-            "src" | "app" | "lib" | "packages" => (Code, WriteHere),
-            _ if project_marker => (Code, WriteHere),
-            _ if media_majority => (Production, ReadOnDemand),
-            _ => (Experiment, ReadOnDemand),
+        let dot = path.starts_with('.') && path != ".repograph";
+        let ephemeral = (dot && !composition.tracked && !composition.included)
+            || composition.ignored
+            || self.infer.ephemeral_dirs.iter().any(|p| p.eq_ignore_ascii_case(path));
+        let half = composition.files / 2;
+        let (role, agent_policy) = if ephemeral {
+            (Ephemeral, IgnoreByDefault)
+        } else if project_marker || composition.code > half {
+            (Code, WriteHere)
+        } else if composition.docs > half {
+            (Canonical, ReadFirst)
+        } else if composition.media > half {
+            (Production, ReadOnDemand)
+        } else if dot && composition.tracked && composition.data > half {
+            (Tool, ReadOnDemand)
+        } else {
+            (Experiment, ReadOnDemand)
         };
         let mut id = path.to_ascii_lowercase();
         if !super::validate::slug(&id) || id == "_unzoned" {

@@ -31,6 +31,9 @@ pub struct Project {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ScanRules {
+    pub gitignore: bool,
+    pub default_ignores: bool,
+    pub include: Vec<PathGlob>,
     pub exclude: Vec<String>,
     pub noise_dirs: Vec<String>,
     pub noise_files: Vec<String>,
@@ -38,9 +41,12 @@ pub struct ScanRules {
 impl Default for ScanRules {
     fn default() -> Self {
         Self {
-            exclude: strings(&[".git", "node_modules", "target", "__pycache__", ".venv"]),
-            noise_dirs: strings(&["dist", "build", ".next", ".cache", ".turbo", "coverage"]),
-            noise_files: strings(&["*.pyc", "*.md5", ".DS_Store"]),
+            gitignore: true,
+            default_ignores: true,
+            include: Vec::new(),
+            exclude: Vec::new(),
+            noise_dirs: Vec::new(),
+            noise_files: Vec::new(),
         }
     }
 }

@@ -152,11 +152,11 @@ fn external_catalog_lifecycle_with_optional_repo_argument() {
 fn init_zone_outline_and_missing_reference_exit_codes() {
     let repo = tempdir().unwrap();
     let root = repo.path();
-    for d in ["docs", "tmp", "lib", "pics", "old", "custom"] {
+    for d in ["docs", ".scratch", "lib", "pics", "old", "custom"] {
         fs::create_dir(root.join(d)).unwrap();
     }
     fs::write(root.join("docs/guide.md"), "[dead](../missing.png)").unwrap();
-    fs::write(root.join("tmp/a.png"), "ignored by default").unwrap();
+    fs::write(root.join(".scratch/a.png"), "hidden but indexed").unwrap();
     fs::write(root.join("pics/ui.png"), "media").unwrap();
     fs::write(root.join("custom/package.json"), "{}").unwrap();
     let preview = success(run(root, &["init", "--print"]));
@@ -164,20 +164,21 @@ fn init_zone_outline_and_missing_reference_exit_codes() {
     assert!(preview.contains("# use = [\"web-public\"]"));
     let tree = json(run(root, &["tree", "--json"]));
     assert_eq!(tree["files"], 4);
-    let z = |id: &str| {
+    let z = |label: &str| {
         tree["zones"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|z| z["id"] == id)
+            .find(|z| z["label"] == label)
             .unwrap()
     };
     assert_eq!(z("custom")["role"], "code");
     assert_eq!(z("docs")["role"], "canonical");
     assert_eq!(z("pics")["root"][0]["collapsed"], true);
-    assert_eq!(z("tmp")["hidden"], true);
-    assert_eq!(z("tmp")["files"], 1);
-    assert_eq!(z("tmp")["root"], serde_json::json!([]));
+    let hidden = z(".scratch");
+    assert_eq!(hidden["hidden"], true);
+    assert_eq!(hidden["files"], 1);
+    assert_eq!(hidden["root"], serde_json::json!([]));
     let refs = json(run(root, &["refs", "missing.png", "--json"]));
     assert_eq!(refs["type"], "missing");
     assert_eq!(refs["inbound"][0]["from"], "docs/guide.md");

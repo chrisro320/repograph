@@ -1,0 +1,12 @@
+node_modules/
+target/
+__pycache__/
+.venv/
+dist/
+build/
+.next/
+.turbo/
+coverage/
+*.pyc
+*.md5
+.DS_Store

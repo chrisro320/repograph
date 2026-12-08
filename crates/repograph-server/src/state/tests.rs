@@ -105,7 +105,7 @@ struct Platform {
 impl Platform {
     fn start(self: &Arc<Self>, app: &App, cfg: &Settings, retry: Duration) -> tokio::task::JoinHandle<()> {
         let platform = self.clone();
-        app.watch_files_with(&cfg.config.scan, [retry; 4], move |events| {
+        app.watch_files_with(&cfg.config, [retry; 4], move |events| {
             if !platform.available.load(Ordering::Relaxed) {
                 return Err(notify::Error::path_not_found());
             }
@@ -225,7 +225,7 @@ async fn error_during_attachment_invalidates_that_reconciliation_epoch() {
     let (_dir, app, cfg) = fixture();
     let attempts = Arc::new(AtomicUsize::new(0));
     let count = attempts.clone();
-    app.watch_files_with(&cfg.config.scan, [MANUAL_ONLY, SHORT_RETRY, MANUAL_ONLY, MANUAL_ONLY], move |events| {
+    app.watch_files_with(&cfg.config, [MANUAL_ONLY, SHORT_RETRY, MANUAL_ONLY, MANUAL_ONLY], move |events| {
         if count.fetch_add(1, Ordering::Relaxed) == 1 {
             events.receive(Err(notify::Error::watch_not_found()));
             Ok(())

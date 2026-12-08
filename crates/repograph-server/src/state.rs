@@ -299,7 +299,7 @@ impl App {
                 let result = tokio::task::spawn_blocking(move || {
                     let cfg = match cfg {
                         Some(s) => {
-                            worker.watch_files(&s.config.scan);
+                            worker.watch_files(&s.config);
                             if !worker.0.read_only {
                                 worker.watch_folder_proposals();
                             }

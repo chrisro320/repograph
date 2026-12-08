@@ -83,6 +83,11 @@ impl Config {
             self.review.fields.iter().map(|f| f.id.as_str()),
             false,
         )?;
+        for g in &self.scan.include {
+            let p = &g.pattern;
+            ensure!(!p.is_empty() && normalize(p).context("scan.include")?.as_ref() == p,
+                "scan.include: expected a normalized repo-relative path or glob: {p:?}");
+        }
         for p in &self.scan.noise_files {
             globset::Glob::new(p).with_context(|| format!("scan.noise_files: {p}"))?;
         }

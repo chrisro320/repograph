@@ -162,7 +162,6 @@ type='text'
     assert_eq!(c.taxonomy.max_leaf, Some(1));
     assert_eq!(c.scan.noise_dirs, ["project", "shared", "first", "second"]);
     assert!(c.scan.exclude.is_empty());
-    assert!(c.scan.noise_files.contains(&"*.pyc".into()));
     assert_eq!(c.zones["lab"].role, ZoneRole::Experiment);
     assert_eq!(c.zones["lab"].paths, ["work"]);
     let nodes = c.taxonomy.nodes(Scope::Assets);

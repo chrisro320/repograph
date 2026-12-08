@@ -28,7 +28,7 @@ fn fixture(paths: &[&str]) -> (tempfile::TempDir, Index, CatalogStore) {
     put(
         dir.path(),
         "repograph.toml",
-        "[zones.lab]\npaths=['lab']\nrole='experiment'\n[taxonomy]\nassets=[{id='art',label='Art'},{id='art/a',label='A'},{id='art/b',label='B'},{id='misc',label='Other'}]\nrules=[{scope='assets',glob='lab/**',category='misc'}]",
+        "[scan]\ngitignore=false\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[taxonomy]\nassets=[{id='art',label='Art'},{id='art/a',label='A'},{id='art/b',label='B'},{id='misc',label='Other'}]\nrules=[{scope='assets',glob='lab/**',category='misc'}]",
     );
     for path in paths {
         put(dir.path(), path, "");

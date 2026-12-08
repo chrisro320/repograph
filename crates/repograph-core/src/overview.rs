@@ -497,6 +497,7 @@ pub fn build<'a>(
         },
         totals,
         zones,
+        ignored_dirs: &repo.ignored_dirs,
         ephemeral_hotspots: ephemeral_hotspots(repo),
         git,
         catalog: CatalogSummary {

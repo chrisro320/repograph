@@ -193,6 +193,7 @@ fn jpeg_named_png_has_matching_thumbnail_raw_blob_and_hygiene_evidence() {
     let root = dir.path();
     fs::create_dir(root.join("art")).unwrap();
     fs::create_dir(root.join("dist")).unwrap();
+    fs::write(root.join("repograph.toml"), "[scan]\ngitignore=false").unwrap();
     let path = root.join("art/pic.png");
     image::RgbImage::from_pixel(12, 8, image::Rgb([10, 90, 200]))
         .save_with_format(&path, image::ImageFormat::Jpeg)
