@@ -13,7 +13,6 @@ import { isTypingTarget, shortcutLabel } from '../shared/shortcuts';
 import { sectionLevel, shortcutsFor, useCommandSection } from '../shared/commandRegistry';
 import type { ShortcutGroup } from '../shared/commandRegistry';
 import { SlidingSelection } from '../shared/SlidingSelection';
-import { useReflow } from '../shared/listMotion';
 import { UndoBar } from '../shared/UndoBar';
 import type { ManageNotice } from '../shared/manageNotice';
 import { ScanContent } from './Scan';
@@ -174,11 +173,13 @@ export function App() {
   useEffect(() => { document.title = `${section.label} · ${repo} — Repograph`; }, [repo, section.label]);
 
   const ThemeIcon = theme === 'paper' ? Sun : Moon;
+  const [closingMenu, setClosingMenu] = useState<{ entries: NavEntry[]; preferences: NavPreferences; maintenance: NavEntry[] } | null>(null);
+  const menu = closingMenu ?? { entries, preferences, maintenance };
   function navLink(entry: NavEntry, inMenu = false) {
-    return <NavigationLink key={entry.key} entry={entry} inMenu={inMenu} active={requestedEntry === entry} requestedHash={requestedHash} />;
+    const location = (inMenu ? menu.preferences : preferences)[entry.key] ?? entry.automatic;
+    return <NavigationLink key={entry.key} entry={entry} inMenu={inMenu} visible={location === (inMenu ? 'tools' : 'primary')}
+      active={entry.key === requestedEntry?.key} requestedHash={requestedHash} />;
   }
-  const toolsMenu = useRef<HTMLDivElement>(null);
-  useReflow(toolsMenu, ':scope > :is(a, .menu-label, .nav-preferences)', false);
   return <>
     <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>跳到主要內容</a>
     <header className="app-header">
@@ -192,24 +193,27 @@ export function App() {
         <ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />
       </div>
       <div className="header-navigation" data-pending={!navigationSettled || undefined}>
-        <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav" options=".primary-nav > a:not([data-leaving])"
-          reflow=":scope > a" scrollSelection>
-          {primary.map(entry => navLink(entry))}
+        <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav" scrollSelection>
+          {entries.map(entry => navLink(entry))}
         </SlidingSelection>
         <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links"
           data-row-selected={maintenance.some(entry => entry === requestedEntry) || undefined}>
           工具<ChevronDown size={14} aria-hidden="true" />
         </button>
-        <div id="maintenance-links" className="header-popover maintenance-links" popover="auto" ref={toolsMenu}>
-          <span className="menu-label">專案單元</span>
-          {maintenance.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}
-          <span className="menu-label">專案工具</span>
-          {maintenance.filter(entry => entry.view !== 'units').map(entry => navLink(entry, true))}
+        <div id="maintenance-links" className="header-popover maintenance-links" popover="auto"
+          onBeforeToggle={event => setClosingMenu(event.newState === 'closed' ? { entries, preferences, maintenance } : null)}
+          onTransitionEnd={event => {
+            if (event.target === event.currentTarget && event.propertyName === 'display' && !event.currentTarget.matches(':popover-open')) setClosingMenu(null);
+          }}>
+          <span className="menu-label" inert={!menu.maintenance.some(entry => entry.view === 'units')}>專案單元</span>
+          {menu.entries.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}
+          <span className="menu-label" inert={!menu.maintenance.some(entry => entry.view !== 'units')}>專案工具</span>
+          {menu.entries.filter(entry => entry.view !== 'units').map(entry => navLink(entry, true))}
           {repoRoot && <details className="nav-preferences">
             <summary className="select-row">自訂此專案的導覽</summary>
-            {entries.map(({ key, section, automatic }) => <label key={key}>
+            {menu.entries.map(({ key, section, automatic }) => <label key={key}>
               <span>{section.label}</span>
-              <select value={preferences[key] ?? ''} aria-label={`${section.label}的導覽位置`} onChange={event => {
+              <select value={menu.preferences[key] ?? ''} aria-label={`${section.label}的導覽位置`} onChange={event => {
                 const place = event.currentTarget.value as NavPlacement | '';
                 const next = { ...preferences };
                 if (place) next[key] = place;
@@ -221,7 +225,7 @@ export function App() {
                 <option value="tools">移到工具選單</option>
               </select>
             </label>)}
-            <Button className="quiet" aria-disabled={!Object.keys(preferences).length} onClick={() => {
+            <Button className="quiet" aria-disabled={!Object.keys(menu.preferences).length} onClick={() => {
               if (Object.keys(preferences).length) placeNavigation({}, '已恢復自動導覽');
             }}>全部恢復自動</Button>
           </details>}
@@ -286,14 +290,13 @@ export function App() {
   </>;
 }
 
-function NavigationLink({ entry, inMenu, active, requestedHash }: {
-  entry: NavEntry; inMenu: boolean; active: boolean; requestedHash: string | null;
+function NavigationLink({ entry, inMenu, visible, active, requestedHash }: {
+  entry: NavEntry; inMenu: boolean; visible: boolean; active: boolean; requestedHash: string | null;
 }) {
-  const presence = usePresenceMotion<HTMLAnchorElement>();
   const key = href(entry.view, { type: entry.type });
   const Icon = entry.section.icon;
-  return <a className="select-row" ref={presence} data-flip={entry.key} href={active ? requestedHash ?? key : rememberedHref(key)}
-    aria-current={active ? 'page' : undefined}
+  return <a className="select-row" inert={!visible} href={active ? requestedHash ?? key : rememberedHref(key)}
+    aria-current={active && visible ? 'page' : undefined}
     onClick={inMenu ? event => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover() : undefined}>
     {inMenu && <Icon size={16} aria-hidden="true" />}<span>{entry.section.label}</span>
   </a>;

@@ -34,13 +34,11 @@
 .scan-tag:has(.running) { color: var(--pending); }
 .scan-progress { display: grid; gap: var(--space-2); color: var(--muted); }
 .scan-progress progress { inline-size: min(360px, 100%); accent-color: var(--accent); }
-.primary-nav { flex: 1 1 auto; min-inline-size: 0; gap: var(--space-1); overflow: auto hidden; overscroll-behavior-inline: contain; scrollbar-width: thin; scrollbar-gutter: stable; }
+.primary-nav { flex: 1 1 auto; min-inline-size: 0; overflow: auto hidden; overscroll-behavior-inline: contain; scrollbar-width: thin; scrollbar-gutter: stable; }
 .primary-nav > a, .maintenance-trigger { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; align-self: stretch; padding: 2px clamp(6px, .75vw, 14px) 0; border: 0; color: var(--muted); font-weight: 650; white-space: nowrap; }
-.primary-nav > a > span { max-inline-size: 14rem; overflow: hidden; text-overflow: ellipsis; }
-.header-navigation a[data-entering] { animation: nav-link-in var(--motion-smooth) both; }
-.header-navigation a[data-leaving] { animation: nav-link-out var(--motion-snappy) both; }
-@keyframes nav-link-in { from { opacity: 0; scale: .96; } }
-@keyframes nav-link-out { to { opacity: 0; scale: .96; } }
+.primary-nav > a { inline-size: max-content; min-inline-size: 0; margin-inline-end: var(--space-1); overflow: clip; transition: inline-size var(--motion-snappy), padding-inline var(--motion-snappy), margin-inline-end var(--motion-snappy), opacity var(--motion-snappy); }
+.primary-nav > a[inert] { inline-size: 0; padding-inline: 0; margin-inline-end: 0; opacity: 0; }
+.primary-nav > a > span { flex: none; max-inline-size: 14rem; overflow: hidden; text-overflow: ellipsis; }
 .maintenance-trigger { background-color: transparent; }
 .header-controls { flex: none; margin-inline-start: auto; gap: 6px; }
 .header-action { justify-content: center; min-inline-size: 34px; min-block-size: 34px; gap: 6px; border: 1px solid transparent; border-radius: var(--radius); padding: 5px 9px; background: transparent; color: var(--muted); white-space: nowrap; font: 550 var(--sm)/1.4 var(--font-ui); }
@@ -60,8 +58,8 @@
 .menu-label { display: block; color: var(--muted); font-size: var(--xs); font-weight: 650; letter-spacing: .08em; }
 .maintenance-links { --menu-width: 320px; }
 .maintenance-links .menu-label { padding: var(--space-2) var(--space-3) var(--space-1); }
-.maintenance-links .menu-label:not(:has(+ a)) { display: none; }
-.maintenance-links a + .menu-label { margin-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
+.maintenance-links > :is(a, .menu-label) { min-block-size: 0; block-size: auto; overflow: clip; transition: block-size var(--motion-snappy), padding-block var(--motion-snappy), opacity var(--motion-snappy); }
+.maintenance-links > :is(a, .menu-label)[inert] { block-size: 0; padding-block: 0; opacity: 0; }
 .maintenance-links a { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); }
 .maintenance-links a svg { color: var(--subtle); }
 .nav-preferences { margin-block-start: var(--space-2); padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
