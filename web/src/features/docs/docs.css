@@ -43,16 +43,7 @@
 .doc-relation strong { font-size: var(--sm); color: var(--muted); }
 .doc-relation a { width: fit-content; color: var(--accent); font-weight: 600; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: .2em; }
 .doc-relation svg { vertical-align: middle; margin-inline-start: .25em; }
-.doc-only-settled, .doc-picker-search { display: flex; align-items: center; gap: var(--space-2); }
-.doc-only-settled { cursor: pointer; font-size: var(--sm); }
-.doc-picker-caption { color: var(--muted); font-size: var(--sm); overflow-wrap: anywhere; }
-.doc-picker-search { padding: var(--space-2); background: var(--surface); color: var(--muted); border: 1px solid var(--control-border); border-radius: var(--radius); }
-.doc-picker-search:focus-within { outline: 2px solid var(--accent); }
-.doc-picker-search input { inline-size: 100%; color: var(--ink); background: transparent; border: 0; outline: none; }
-.doc-picker-list { list-style: none; margin: 0; padding: 0; block-size: min(43dvh, 24rem); overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
-.doc-picker-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2); padding: var(--space-2); width: 100%; border: 0; border-block-end: 1px solid var(--line); background: transparent; color: var(--ink); text-align: start; }
-.doc-picker-list strong, .doc-picker-list small { display: block; overflow-wrap: anywhere; }
-.doc-picker-list small { margin-block-start: .25em; color: var(--muted); font: var(--xs)/1.4 var(--font-code); }
+.doc-only-settled { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; font-size: var(--sm); }
 .docs-panel .doc-switch strong, .docs-panel .doc-issues strong { font-weight: 600; }
 
 .docs-page .doc-reading-bar { justify-content: space-between; flex-wrap: wrap; margin-block-end: var(--space-4); }

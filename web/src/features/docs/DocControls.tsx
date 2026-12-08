@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ArrowRightLeft, CircleAlert, Lock } from 'lucide-react';
+import { ArrowRightLeft, CircleAlert, Lock, Pin, PinOff } from 'lucide-react';
 import type { DocDetail, DocSummary, Taxonomy } from '@contract';
 import { api, loadRead, RequestError } from '../../api';
-import { errorMessage, useMeta } from '../../api/hooks';
+import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { Button, Skeleton } from '../../design/ui';
 import { TreePicker } from '../../shared/TreePicker';
@@ -10,7 +10,7 @@ import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
-import { ReplacementPicker } from './ReplacementPicker';
+import { DocPicker } from '../../shared/DocPicker';
 
 export interface DocControlsProps {
   doc: DocDetail;
@@ -21,6 +21,9 @@ export interface DocControlsProps {
 
 export function DocControls({ doc, categories, accessIssue, onSaved }: DocControlsProps) {
   const { meta } = useMeta();
+  const overview = useRead('overview', []);
+  const keyDocs = overview.resource.state === 'ready' ? overview.resource.data.project.key_docs.map(item => item.path) : null;
+  const pinned = !!keyDocs?.includes(doc.path);
   const [saving, setSaving] = useState(false);
   const [awaiting, setAwaiting] = useState<DocDetail | null>(null);
   const [notice, setNotice] = useState('');
@@ -59,6 +62,14 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     setChoices(null);
     void write(revision => api.patchDoc(doc.path, { replaced_by: path }, revision), path ? '已連到新版文件。' : '已取消取代關係。');
   }
+  function togglePinned() {
+    if (!keyDocs) return;
+    const paths = pinned ? keyDocs.filter(path => path !== doc.path) : [...keyDocs, doc.path];
+    void write(async revision => {
+      await requireProjectConfig(meta, '列為核心文件');
+      await api.setKeyDocs({ paths }, revision);
+    }, pinned ? '已從核心文件移除。' : '已列為核心文件，會顯示在專案總覽。');
+  }
   function resolveSuggestion(accept: boolean) {
     void write(async revision => {
       const { item } = accept ? await api.acceptSuggestions([doc.path], revision) : await api.dismissSuggestions([doc.path], revision);
@@ -95,7 +106,12 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
         <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => setReplacement(null)}>不再指向新版</Button>
       </div></div>
     </aside> : <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}><ArrowRightLeft size={16} aria-hidden="true" />改以這份為準</Button>}
-    {choices && <ReplacementPicker doc={doc} docs={choices} close={() => setChoices(null)} select={setReplacement} />}
+    {keyDocs && canOrganize(meta) && <Button disabled={disabled} title={accessIssue ?? undefined} aria-pressed={pinned} onClick={togglePinned}>
+      {pinned ? <><PinOff size={16} aria-hidden="true" />不再列為核心文件</> : <><Pin size={16} aria-hidden="true" />列為核心文件</>}</Button>}
+    {choices && <DocPicker title="改以這份為準" caption={`選擇取代「${doc.title}」的文件。原本的內容會保留。`} searchLabel="搜尋新版文件"
+      docs={choices.filter(item => item.path !== doc.path && !item.replaced_by && !item.pending_replaced_by)}
+      disabled={item => item.path === doc.replaced_by?.path} close={() => setChoices(null)} select={setReplacement}
+      footer={doc.replaced_by && <button className="button quiet" type="button" onClick={() => setReplacement(null)}>取消取代關係</button>} />}
     {suggestion && <section className="doc-suggestion" aria-label="待確認建議"><div className="doc-suggestion-title"><b>待確認建議</b>
       {suggestion.needs_vision && <span>需看圖</span>}</div>
       {suggestion.category && <p>建議類別：<strong>{proposed ?? suggestion.category}</strong>{taxonomy && !proposed && <span className="doc-warning">（類別已移除）</span>}</p>}

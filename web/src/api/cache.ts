@@ -336,6 +336,11 @@ export function createApiState(transport: Client) {
       acceptSuggestions: write(transport.acceptSuggestions, 1), dismissSuggestions: write(transport.dismissSuggestions, 1),
       createAssetCategory: write(transport.createAssetCategory, 1, true),
       createDocCategory: write(transport.createDocCategory, 1, true),
+      setKeyDocs: async (...args: Parameters<Client['setKeyDocs']>) => {
+        const result = await transport.setKeyDocs(...args);
+        await scan.filesChanged();
+        return result;
+      },
       createProjectConfig: async (...args: Parameters<Client['createProjectConfig']>) => {
         const result = await transport.createProjectConfig(...args);
         await scan.filesChanged();

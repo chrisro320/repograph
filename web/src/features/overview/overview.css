@@ -195,7 +195,12 @@
 .doc-chip { gap: 7px; max-inline-size: 100%; padding: 7px 10px; font: 550 var(--sm)/1.4 var(--font-ui); }
 .doc-chip > span { max-inline-size: 26ch; }
 .doc-chip svg, .doc-chip.missing { color: var(--subtle); }
-.bd2-no-docs { margin-block-start: var(--space-3); }
+.bd2-no-docs { display: grid; justify-items: start; gap: var(--space-2); margin-block-start: var(--space-3); }
+.bd2-no-docs p { margin: 0; color: var(--muted); }
+.doc-chip.missing { padding-inline-end: 4px; }
+.doc-chip-remove { inline-size: 24px; block-size: 24px; color: var(--muted); }
+.doc-chip-add { color: var(--accent); }
+.doc-chip-error { margin: var(--space-2) 0 0; color: var(--accent); font-size: var(--sm); }
 
 @media (max-width: 860px) {
   .bd2-top, .bd2-split { grid-template-columns: minmax(0, 1fr); }

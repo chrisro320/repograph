@@ -126,6 +126,9 @@ export interface ProjectConfigInput {
 export interface ProjectConfigCreated {
   path: string;
 }
+export interface KeyDocsInput {
+  paths: string[];
+}
 
 export interface PackInfo {
   name: string;

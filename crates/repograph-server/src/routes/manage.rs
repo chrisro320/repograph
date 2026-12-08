@@ -21,13 +21,7 @@ use repograph_core::{
 };
 use serde_json::json;
 
-fn edit(
-    app: &App,
-    i: &Generation,
-    headers: &HeaderMap,
-    scope: Scope,
-    operation: Operation<'_>,
-) -> Result<Response> {
+fn require_config(app: &App, i: &Generation) -> Result<()> {
     if !app.catalog_writable() || !app.config_writable(i.repo.settings.path.as_deref()) {
         return Err(Fault(
             StatusCode::FORBIDDEN,
@@ -36,6 +30,16 @@ fn edit(
         )
         .into());
     }
+    Ok(())
+}
+fn edit(
+    app: &App,
+    i: &Generation,
+    headers: &HeaderMap,
+    scope: Scope,
+    operation: Operation<'_>,
+) -> Result<Response> {
+    require_config(app, i)?;
     let status = if matches!(operation, Operation::Create(_)) {
         StatusCode::CREATED
     } else {
@@ -103,15 +107,36 @@ pub(crate) async fn move_assets(State(app): State<App>, h: HeaderMap, b: Bytes) 
     })
     .await
 }
+pub(crate) async fn key_docs(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input {
+        paths: Vec<String>,
+    }
+    let saved = access(app.clone(), true, move |app, i| {
+        require_config(app, i)?;
+        let input: Input = body(&b)?;
+        let (revision, paths) = app
+            .catalog(i)?
+            .edit_project(expected(&h)?, |text, _| manage::set_key_docs(i, text, &input.paths))?;
+        Ok(ok(&WriteResult { revision, item: json!({ "paths": paths }) }))
+    })
+    .await;
+    if saved.status().is_success() {
+        app.refresh_after_move().await;
+    }
+    saved
+}
 pub(crate) async fn undo(State(app): State<App>) -> Response {
     super::with_unit_refresh(app, |app, i| {
         let (revision, taxonomy, moved_unit) = app
             .catalog(i)?
             .undo(|text| i.repo.settings.edited_taxonomy(&i.repo.root, text))?;
+        let config_changed = taxonomy.is_some();
         if let Some(taxonomy) = taxonomy {
             app.publish_taxonomy(i, i.with_taxonomy(taxonomy));
         }
-        Ok((ok(&json!({"revision": revision})), moved_unit))
+        Ok((ok(&json!({"revision": revision})), moved_unit || config_changed))
     })
     .await
 }

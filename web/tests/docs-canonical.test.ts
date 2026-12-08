@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DocSummary } from '@contract';
 import { docs } from '../mock/snapshot/documents';
-import { findShelfDocs, isDocHome, readDocLocation } from '../src/features/docs/groups';
+import { isDocHome, readDocLocation } from '../src/features/docs/groups';
+import { findShelfDocs } from '../src/shared/docSearch';
 
 const doc = (path: string, maturity: DocSummary['maturity'], excerpt = '角色設計'): DocSummary => ({ ...docs[0], title: path, path, excerpt, maturity });
 

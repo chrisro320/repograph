@@ -3,6 +3,7 @@ import type { DocContentMatch, DocMaturityCounts, DocPageQuery, DocScope, DocShe
 import { useHeld, useRead } from '../../api/hooks';
 import { maturityKeys } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
+import { findShelfDocs } from '../../shared/docSearch';
 
 export const readMaturity = (value: string | null) => maturityKeys.find(key => key === value) ?? null;
 
@@ -16,15 +17,6 @@ export function readDocLocation(params: URLSearchParams): DocLocation {
 
 export function isDocHome({ shelf, maturity, all, view, q }: DocLocation) {
   return !shelf && (!maturity || !!q) && !all && !view;
-}
-
-export function findShelfDocs(docs: DocSummary[], term: string, settledOnly = false) {
-  const words = term.toLocaleLowerCase().split(/\s+/);
-  return docs.filter(doc => {
-    if (settledOnly && doc.maturity !== 'settled') return false;
-    const searchable = `${doc.title} ${doc.path} ${doc.excerpt}`.toLocaleLowerCase();
-    return words.every(word => searchable.includes(word));
-  }).sort((a, b) => Number(b.maturity === 'settled') - Number(a.maturity === 'settled') || Number(!!a.replaced_by) - Number(!!b.replaced_by));
 }
 
 export type FoundDoc = DocSummary & { snippet?: string };

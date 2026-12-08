@@ -441,3 +441,37 @@ pub fn edit(
         },
     ))
 }
+
+pub fn set_key_docs(index: &Index, text: &str, paths: &[String]) -> Result<(String, Edit<Vec<String>>)> {
+    const LIMIT: usize = 24;
+    let repo = &index.repo;
+    let configured = &repo.settings.config.project.key_docs;
+    let mut list: Vec<String> = Vec::new();
+    for path in paths.iter().map(|p| p.trim()) {
+        if path.is_empty() || list.iter().any(|kept| kept == path) {
+            continue;
+        }
+        if repo.file(path).is_none() && !configured.iter().any(|kept| kept == path) {
+            return Err(invalid(format!("找不到檔案「{path}」，請重新整理後再選一次。")));
+        }
+        list.push(path.to_owned());
+    }
+    if list.len() > LIMIT {
+        return Err(invalid(format!("核心文件最多 {LIMIT} 份。")));
+    }
+    let mut doc: DocumentMut = text.parse()?;
+    if !doc.contains_key("project") {
+        doc.insert("project", Item::Table(Table::new()));
+    }
+    let project = doc["project"]
+        .as_table_like_mut()
+        .context("expected project table")?;
+    project.insert("key_docs", value(list.iter().map(String::as_str).collect::<toml_edit::Array>()));
+    let next = doc.to_string();
+    if next != text {
+        repo.settings
+            .edited_taxonomy(&repo.root, &next)
+            .map_err(|e| conflict(format!("無法修改設定檔中的核心文件：{e:#}")))?;
+    }
+    Ok((next, Edit { item: list, changed: false }))
+}

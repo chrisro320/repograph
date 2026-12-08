@@ -8,7 +8,8 @@ import { cleanupMethods } from './mock/cleanup';
 import { scan } from './mock/hygieneData';
 import { catalogMethods, entries, planItem, plans } from './mock/catalog';
 import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, rasterCover, textFile, treeChildren } from './mock/files';
-import { hygieneState, meta, progress, registerScanCatalog, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
+import { hygieneState, meta, progress, registerScanCatalog, requireWritable, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
+import { revision } from './mock/revision';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
 import { modelReads, modelWrites } from './mock/models';
@@ -154,6 +155,12 @@ export const mockControls = { toggleReadOnly: toggleMockReadOnly };
 export const api: Client = {
   meta: async signal => meta(signal),
   rescan,
+  setKeyDocs: async ({ paths }) => {
+    requireWritable();
+    const known = new Map(base.project.key_docs.map(doc => [doc.path, doc]));
+    base.project.key_docs = paths.map(path => known.get(path) ?? { path, title: path.split('/').at(-1) ?? path, exists: nodes.has(path) });
+    return { revision: revision(), item: { paths } };
+  },
   overview: async signal => { await waitForScan(signal); return overview(); },
   tree: async (path, includeNoise = false, signal) => {
     await waitForScan(signal);

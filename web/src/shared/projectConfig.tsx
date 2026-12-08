@@ -34,7 +34,7 @@ export function ensureProjectConfig(meta: Meta | null | undefined, reason: strin
 }
 
 export async function requireProjectConfig(meta: Meta | null | undefined, reason: string) {
-  if (!(await ensureProjectConfig(meta, reason))) throw new Error('還沒有專案設定檔，所以這次沒有新增類別。');
+  if (!(await ensureProjectConfig(meta, reason))) throw new Error(`還沒有專案設定檔，所以沒有${reason}。`);
 }
 
 export function ProjectConfigDialog() {
@@ -62,7 +62,7 @@ export function ProjectConfigDialog() {
   }
   return <Dialog title="建立專案設定檔" open={!!request} onClose={close}>
     <form className="project-config-form" aria-describedby={`${id}-why`} onSubmit={event => { event.preventDefault(); if (!saving) void create(); }}>
-      <p id={`${id}-why`}>{request?.reason}需要一份專案設定檔來記住分類結構。這個專案還沒有設定檔，建立後就能直接整理。</p>
+      <p id={`${id}-why`}>{request?.reason}需要一份專案設定檔來記住你的整理結果，例如分類與核心文件。這個專案還沒有設定檔，建立後就會繼續剛才的動作。</p>
       {home ? <fieldset className="project-config-places" disabled={saving}>
         <legend>設定檔要放在哪裡</legend>
         <label><input type="radio" name={`${id}-place`} checked={chosen === 'data'} onChange={() => setLocation('data')} />

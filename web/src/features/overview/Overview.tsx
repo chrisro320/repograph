@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ArrowRight, ChevronDown, FileText, Images, List, RefreshCw, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, FileText, Images, List, Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
-import { loadRead, thumbUrl } from '../../api';
-import { useRead, useRescan } from '../../api/hooks';
+import { api, loadRead, thumbUrl } from '../../api';
+import { errorMessage, useRead, useRescan } from '../../api/hooks';
 import { ArrowLink, Empty, Skeleton } from '../../design/ui';
 import { usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
@@ -13,6 +13,8 @@ import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
 import { prepareImage } from '../../shared/imagePreparation';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
+import { DocPicker } from '../../shared/DocPicker';
+import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { zoneLabel } from '../../shared/zones';
 import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
 import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPreview';
@@ -93,7 +95,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       </section>
       <section>
         <div className="bd2-section-head"><h2>核心文件</h2><ArrowLink to={href('docs')}>全部文件</ArrowLink></div>
-        <KeyDocuments docs={project.key_docs} />
+        <KeyDocuments docs={project.key_docs} meta={meta} />
       </section>
     </div>
   </section>;
@@ -311,10 +313,44 @@ function NextActions({ counts, health, git, taxonomy, failed }: {
   </section>;
 }
 
-function KeyDocuments({ docs }: { docs: KeyDoc[] }) {
-  if (!docs.length) return <p className="bd2-no-docs">尚未設定核心文件。</p>;
-  return <div className="doc-chips" aria-label="核心文件">{docs.map(d => d.exists ?
-    <a className="doc-chip" key={d.path} title={`${d.title} · ${d.path}`} href={href('docs', { path: d.path })}>
-      <FileText size={14} aria-hidden="true" /><span>{d.title}</span></a> :
-    <span key={d.path} className="doc-chip missing" title={d.path}><span>{d.title} · 找不到檔案</span></span>)}</div>;
+function KeyDocuments({ docs, meta }: { docs: KeyDoc[]; meta: Meta }) {
+  const [choices, setChoices] = useState<DocSummary[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const editable = canOrganize(meta);
+  const paths = docs.map(d => d.path);
+  async function save(next: string[], reason: string) {
+    setBusy(true);
+    setError('');
+    try {
+      await requireProjectConfig(meta, reason);
+      await api.setKeyDocs({ paths: next });
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function pick() {
+    setBusy(true);
+    setError('');
+    try { setChoices((await loadRead('docs', [])).docs.filter(d => !paths.includes(d.path))); }
+    catch (failure) { setError(errorMessage(failure)); }
+    finally { setBusy(false); }
+  }
+  const add = editable && <button type="button" className="bd2-quiet doc-chip-add" disabled={busy} onClick={() => void pick()}>
+    <Plus size={14} aria-hidden="true" />{docs.length ? '加入核心文件' : '挑選核心文件'}</button>;
+  return <>
+    {docs.length ? <div className="doc-chips" aria-label="核心文件">{docs.map(d => d.exists ?
+      <a className="doc-chip" key={d.path} title={`${d.title} · ${d.path}`} href={href('docs', { path: d.path })}>
+        <FileText size={14} aria-hidden="true" /><span>{d.title}</span></a> :
+      <span key={d.path} className="doc-chip missing" title={d.path}><span>{d.title} · 找不到檔案</span>
+        {editable && <button type="button" className="icon-button doc-chip-remove" disabled={busy} aria-label={`從核心文件移除「${d.title}」`} title="從核心文件移除"
+          onClick={() => void save(paths.filter(path => path !== d.path), '移除核心文件')}><X size={14} aria-hidden="true" /></button>}</span>)}
+      {add}</div>
+      : <div className="bd2-no-docs"><p>還沒有核心文件。{editable ? '挑出最常回頭查的幾份文件，會固定顯示在這裡。' : ''}</p>{add}</div>}
+    {error && <p className="doc-chip-error" role="alert">{error}</p>}
+    {choices && <DocPicker title="挑選核心文件" caption="選一份文件固定顯示在專案總覽；之後也可以在文件頁直接加入或移除。" searchLabel="搜尋文件"
+      docs={choices} close={() => setChoices(null)} select={path => { setChoices(null); void save([...paths, path], '加入核心文件'); }} />}
+  </>;
 }

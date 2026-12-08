@@ -98,3 +98,27 @@ async fn repo_location_writes_the_root_config_and_in_repo_catalogs_offer_only_th
     assert!(text.contains("id = \"art\""), "{text}");
     assert_eq!(s.api("GET", "/api/meta", Value::Null, 200).await["config_source"], "repo");
 }
+
+#[tokio::test]
+async fn key_docs_are_set_and_undone_in_the_project_config() {
+    let repo = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let root = repo.path();
+    fs::write(root.join("guide.md"), "# Guide\n").unwrap();
+    fs::write(root.join("notes.md"), "# Notes\n").unwrap();
+    let catalog = data.path().join("fixture/catalog.json");
+    fs::create_dir_all(catalog.parent().unwrap()).unwrap();
+    let s = Server::start(root, &catalog).await;
+    s.api("PUT", "/api/project/key-docs", json!({"paths": ["guide.md"]}), 403).await;
+    s.api("POST", "/api/project/config", json!({"location": "data"}), 201).await;
+    s.api("PUT", "/api/project/key-docs", json!({"paths": ["missing.md"]}), 400).await;
+    let saved = s.api("PUT", "/api/project/key-docs", json!({"paths": ["guide.md", "notes.md", "guide.md"]}), 200).await;
+    assert_eq!(saved["item"]["paths"], json!(["guide.md", "notes.md"]));
+    let overview = s.api("GET", "/api/overview", Value::Null, 200).await;
+    let titles: Vec<_> = overview["project"]["key_docs"].as_array().unwrap().iter().map(|d| d["title"].clone()).collect();
+    assert_eq!(titles, [json!("Guide"), json!("Notes")]);
+    s.api("POST", "/api/undo", json!({}), 200).await;
+    let overview = s.api("GET", "/api/overview", Value::Null, 200).await;
+    assert_eq!(overview["project"]["key_docs"], json!([]));
+    assert!(!root.join("repograph.toml").exists());
+}
