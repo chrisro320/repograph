@@ -20,7 +20,7 @@ regex.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_ignored.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 serde-saphyr = { version = "3.0", default-features = false, features = ["deserialize"] }
 sha2.workspace = true
 tempfile.workspace = true

@@ -8,8 +8,9 @@ use crate::{
 };
 use anyhow::Result;
 use globset::GlobBuilder;
+use indexmap::IndexMap;
 use serde::Serialize;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, value::RawValue};
 use std::{borrow::Cow, sync::Arc};
 use toml::Value as Toml;
 
@@ -61,12 +62,13 @@ enum Format {
     Yaml,
 }
 
+fn message(format: &str, detail: impl std::fmt::Display) -> String {
+    let detail: String = detail.to_string().chars().take(240).collect();
+    format!("無法解析 {format}：{detail}")
+}
+
 impl Format {
-    fn parse(&self, text: &str, truncated: &mut StructureTruncation) -> Result<Input, String> {
-        fn message(format: &str, detail: impl std::fmt::Display) -> String {
-            let detail: String = detail.to_string().chars().take(240).collect();
-            format!("無法解析 {format}：{detail}")
-        }
+    fn parse<'a>(&self, text: &'a str, truncated: &mut StructureTruncation) -> Result<Input<'a>, String> {
         match self {
             Self::Json => serde_json::from_str(text)
                 .map(Input::Json)
@@ -96,7 +98,7 @@ impl Format {
                     },
                 };
                 serde_saphyr::from_multiple_with_options::<Json>(text, options)
-                    .map(|mut documents| Input::Json(match documents.len() {
+                    .map(|mut documents| Input::Yaml(match documents.len() {
                         0 => Json::Null,
                         1 => documents.pop().expect("single YAML document"),
                         _ => Json::Array(documents),
@@ -142,15 +144,19 @@ pub fn preview<'a>(repo: &Repo, path: &'a str) -> Result<StructureFile<'a>> {
                 probes: MAX_GLOB_PROBES,
                 truncated: &mut response.truncated,
             };
-            response.root = Some(builder.node(input, None, 0));
+            match builder.node(input, None, 0) {
+                Ok(root) => response.root = Some(root),
+                Err(error) => response.error = Some(message("JSON", error)),
+            }
         }
         Err(error) => response.error = Some(error),
     }
     Ok(response)
 }
 
-enum Input {
-    Json(Json),
+enum Input<'a> {
+    Json(&'a RawValue),
+    Yaml(Json),
     Toml(Toml),
 }
 
@@ -180,36 +186,61 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn node(&mut self, input: Input, path: Option<&Key<'_>>, depth: usize) -> StructureNode {
+    fn node(&mut self, input: Input<'_>, path: Option<&Key<'_>>, depth: usize) -> serde_json::Result<StructureNode> {
         self.remaining -= 1;
         use StructureNode as Node;
-        match input {
-            Input::Json(Json::Object(v)) => self.object(v.into_iter().map(|(k, v)| (k, Input::Json(v))), path, depth),
-            Input::Toml(Toml::Table(v)) => self.object(v.into_iter().map(|(k, v)| (k, Input::Toml(v))), path, depth),
-            Input::Json(Json::Array(v)) => self.array(v.into_iter().map(Input::Json), path, depth),
-            Input::Toml(Toml::Array(v)) => self.array(v.into_iter().map(Input::Toml), path, depth),
-            Input::Json(Json::String(value)) | Input::Toml(Toml::String(value)) => {
+        Ok(match input {
+            Input::Json(raw) => return self.json(raw, path, depth),
+            Input::Yaml(Json::Object(v)) => return self.object(v.into_iter().map(|(k, v)| (k, Input::Yaml(v))), path, depth),
+            Input::Toml(Toml::Table(v)) => return self.object(v.into_iter().map(|(k, v)| (k, Input::Toml(v))), path, depth),
+            Input::Yaml(Json::Array(v)) => return self.array(v.into_iter().map(Input::Yaml), path, depth),
+            Input::Toml(Toml::Array(v)) => return self.array(v.into_iter().map(Input::Toml), path, depth),
+            Input::Yaml(Json::String(value)) | Input::Toml(Toml::String(value)) => {
                 let paths = self.paths(&value, path);
                 Node::String { value, paths }
             }
-            Input::Json(Json::Bool(value)) | Input::Toml(Toml::Boolean(value)) => Node::Boolean { value },
-            Input::Json(Json::Number(v)) => Node::Number { value: v.to_string() },
+            Input::Yaml(Json::Bool(value)) | Input::Toml(Toml::Boolean(value)) => Node::Boolean { value },
+            Input::Yaml(Json::Number(v)) => Node::Number { value: v.to_string() },
             Input::Toml(Toml::Integer(v)) => Node::Number { value: v.to_string() },
             Input::Toml(Toml::Float(v)) => Node::Number { value: v.to_string() },
             Input::Toml(Toml::Datetime(v)) => Node::Datetime { value: v.to_string() },
-            Input::Json(Json::Null) => Node::Null,
-        }
+            Input::Yaml(Json::Null) => Node::Null,
+        })
+    }
+
+    fn json(&mut self, raw: &RawValue, path: Option<&Key<'_>>, depth: usize) -> serde_json::Result<StructureNode> {
+        use StructureNode as Node;
+        let literal = raw.get();
+        Ok(match literal.as_bytes()[0] {
+            b'{' => {
+                let fields: IndexMap<String, &RawValue> = serde_json::from_str(literal)?;
+                return self.object(fields.into_iter().map(|(key, value)| (key, Input::Json(value))), path, depth);
+            }
+            b'[' => {
+                let values: Vec<&RawValue> = serde_json::from_str(literal)?;
+                return self.array(values.into_iter().map(Input::Json), path, depth);
+            }
+            b'"' => {
+                let value: String = serde_json::from_str(literal)?;
+                let paths = self.paths(&value, path);
+                Node::String { value, paths }
+            }
+            b't' => Node::Boolean { value: true },
+            b'f' => Node::Boolean { value: false },
+            b'n' => Node::Null,
+            _ => Node::Number { value: literal.to_owned() },
+        })
     }
 
     fn children<T, U>(&mut self, source: impl ExactSizeIterator<Item = T>, depth: usize,
-        mut visit: impl FnMut(&mut Self, T) -> U) -> (usize, Vec<U>) {
+        mut visit: impl FnMut(&mut Self, T) -> serde_json::Result<U>) -> serde_json::Result<(usize, Vec<U>)> {
         let count = source.len();
         if count == 0 {
-            return (0, Vec::new());
+            return Ok((0, Vec::new()));
         }
         if depth == MAX_DEPTH {
             self.truncated.depth = true;
-            return (count, Vec::new());
+            return Ok((count, Vec::new()));
         }
         let mut children = Vec::new();
         for child in source {
@@ -217,23 +248,23 @@ impl Builder<'_> {
                 self.truncated.nodes = true;
                 break;
             }
-            children.push(visit(self, child));
+            children.push(visit(self, child)?);
         }
-        (count, children)
+        Ok((count, children))
     }
 
-    fn object(&mut self, values: impl ExactSizeIterator<Item = (String, Input)>, path: Option<&Key<'_>>, depth: usize) -> StructureNode {
+    fn object<'a>(&mut self, values: impl ExactSizeIterator<Item = (String, Input<'a>)>, path: Option<&Key<'_>>, depth: usize) -> serde_json::Result<StructureNode> {
         let (count, entries) = self.children(values, depth, |this, (key, value)| {
-            let value = this.node(value, Some(&Key { parent: path, name: Some(&key) }), depth + 1);
-            StructureEntry { key, value }
-        });
-        StructureNode::Object { count, entries }
+            let value = this.node(value, Some(&Key { parent: path, name: Some(&key) }), depth + 1)?;
+            Ok(StructureEntry { key, value })
+        })?;
+        Ok(StructureNode::Object { count, entries })
     }
 
-    fn array(&mut self, values: impl ExactSizeIterator<Item = Input>, path: Option<&Key<'_>>, depth: usize) -> StructureNode {
+    fn array<'a>(&mut self, values: impl ExactSizeIterator<Item = Input<'a>>, path: Option<&Key<'_>>, depth: usize) -> serde_json::Result<StructureNode> {
         let key = Key { parent: path, name: None };
-        let (count, items) = self.children(values, depth, |this, value| this.node(value, Some(&key), depth + 1));
-        StructureNode::Array { count, items }
+        let (count, items) = self.children(values, depth, |this, value| this.node(value, Some(&key), depth + 1))?;
+        Ok(StructureNode::Array { count, items })
     }
 
     fn paths(&mut self, value: &str, key: Option<&Key<'_>>) -> Vec<Arc<str>> {

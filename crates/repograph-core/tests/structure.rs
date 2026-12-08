@@ -54,6 +54,19 @@ fn resolves_indexed_paths_without_leaving_the_repository() {
 }
 
 #[test]
+fn json_summary_preserves_numeric_literals_without_rounding() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "numbers.json", r#"{"numbers":[18446744073709551617,-123.123456789012345678901,1e999]}"#);
+    let numbers = root(&scan(dir.path()), "numbers.json");
+    let items = &field(&numbers, "numbers")["items"];
+    assert_eq!(items, &json!([
+        {"kind":"number","value":"18446744073709551617"},
+        {"kind":"number","value":"-123.123456789012345678901"},
+        {"kind":"number","value":"1e999"}
+    ]));
+}
+
+#[test]
 fn layered_declarations_expand_only_matching_keys_in_matching_files() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
