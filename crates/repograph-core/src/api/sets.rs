@@ -131,8 +131,9 @@ pub struct SetCandidateMember<'a> {
     pub size: u64,
 }
 #[derive(Deserialize)]
-pub struct SetCandidateDismissInput {
+pub struct SetCandidateDismissalInput {
     pub key: String,
+    pub dismissed: bool,
 }
 #[derive(Deserialize)]
 pub struct SetCreateInput {

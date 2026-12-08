@@ -61,7 +61,7 @@ async function membershipKey(paths: string[]) {
 }
 
 const warmedSimilar = new Set<string>();
-export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'setCandidates' | 'createSet' | 'dismissSetCandidate' | 'stackSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
+export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'setCandidates' | 'createSet' | 'setCandidateDismissal' | 'stackSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
   sets: async ({ state, q } = {}, signal) => {
     await waitForScan(signal);
     const needle = q?.trim().toLowerCase();
@@ -121,13 +121,14 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
     return { revision: revision(), ready: true,
       items: dismissedMemberships.has(key) ? [] : [{ key, members, title: '主視覺比較', clues: ['圖像構圖相近'] }] };
   },
-  dismissSetCandidate: async ({ key }, match) => {
+  setCandidateDismissal: async ({ key, dismissed }, match) => {
     const failure = authorize(match);
     if (failure) return failure;
     if (!/^[0-9a-f]{64}$/.test(key)) invalid('無效的素材組候選編號。');
-    if (dismissedMemberships.has(key)) return { revision: revision() };
+    if (dismissedMemberships.has(key) === dismissed) return { revision: revision() };
     return runUndoable(() => {
-      dismissedMemberships.add(key);
+      if (dismissed) dismissedMemberships.add(key);
+      else dismissedMemberships.delete(key);
       return { revision: changed() };
     });
   },

@@ -21,11 +21,16 @@ pub fn membership_key<'a>(ordered_paths: impl Iterator<Item = &'a str>) -> Strin
     hex::encode(digest.finalize())
 }
 
-pub fn dismiss_candidate(c: &mut CatalogFile, key: &str) -> Result<Edit<()>> {
+pub fn set_candidate_dismissal(c: &mut CatalogFile, key: &str, dismissed: bool) -> Result<Edit<()>> {
     if key.len() != 64 || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return Err(invalid("無效的素材組候選編號。"));
     }
-    Ok(Edit { item: (), changed: c.dismissed_folder_sets.insert(key.to_owned()) })
+    let changed = if dismissed {
+        c.dismissed_folder_sets.insert(key.to_owned())
+    } else {
+        c.dismissed_folder_sets.remove(key)
+    };
+    Ok(Edit { item: (), changed })
 }
 
 pub(super) fn remember_dissolution(c: &mut CatalogFile, mut set: AssetSet) {

@@ -46,6 +46,8 @@ const emptyCategories: TaxNode[] = [];
 const emptyAssets: AssetItem[] = [];
 const emptyPage = { items: emptyAssets, total: 0, offset: 0, generation: -1, revision: null };
 
+type GalleryNotice = ManageNotice & { restoreCandidate?: string };
+
 interface StepRequest {
   direction: -1 | 1;
   afterSet?: string;
@@ -91,14 +93,14 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const { drag: dragSession, start: startDrag, ghost, cancel: cancelDrag } = usePointerDrag<DragPayload>();
   const drag = dragSession?.payload ?? null;
   const [clearSelectionSignal, setClearSelectionSignal] = useState(0);
-  const [notice, setNotice] = useState<ManageNotice | null>(null);
+  const [notice, setNotice] = useState<GalleryNotice | null>(null);
   const [undoing, setUndoing] = useState(false);
   const undoingRef = useRef(false);
   const [rehome, setRehome] = useState<{ node: TaxNode; movedFrom?: string[] } | null>(null);
   const [rehomeBusy, setRehomeBusy] = useState(false);
   const [rehomeError, setRehomeError] = useState('');
   const [judgeJob, setJudgeJob] = useState<JudgeJob | null>(null);
-  const showNotice = useCallback((next: ManageNotice) => setNotice(next), []);
+  const showNotice = useCallback((next: GalleryNotice) => setNotice(next), []);
   useLayoutEffect(() => {
     opener.current = null;
     cancelDrag();
@@ -360,9 +362,15 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const handleUndo = useCallback(async () => {
     if (!writable || undoingRef.current) return;
     const snapshot = window.location.hash;
+    const restoreCandidate = notice?.restoreCandidate;
     undoingRef.current = true;
     setUndoing(true);
     try {
+      if (restoreCandidate) {
+        await api.setCandidateDismissal({ key: restoreCandidate, dismissed: false });
+        showNotice({ message: '已復原略過的素材組候選', undoable: false });
+        return;
+      }
       await api.undo();
       if (setId) {
         try {
@@ -378,12 +386,12 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       showNotice({ message: '已復原上一步', undoable: false, durationMs: 4000 });
     } catch (error) {
       const message = error instanceof RequestError && error.status === 409 ? error.message : errorMessage(error);
-      showNotice({ message, undoable: false, tone: 'error', durationMs: 5000 });
+      showNotice({ message, undoable: !!restoreCandidate, restoreCandidate, tone: 'error', durationMs: 5000 });
     } finally {
       undoingRef.current = false;
       setUndoing(false);
     }
-  }, [writable, setId, planId, showNotice]);
+  }, [writable, setId, planId, notice?.restoreCandidate, showNotice]);
 
   async function handleCreateCategory(parent: string | null, label: string, note?: string) {
     await requireProjectConfig(meta, '新增分類');
@@ -610,7 +618,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         </StackGallery>
       {accessIssue && <p className="gallery-readonly"><Lock size={14} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
-    {showCandidates && <SetCandidateReview onClose={closeCandidates} onNotice={showNotice} />}
+    {showCandidates && <SetCandidateReview onClose={closeCandidates} onNotice={showNotice}
+      onSkipped={(key, title) => showNotice({ message: `已略過「${title}」`, undoable: true, restoreCandidate: key })} />}
     {!showCandidates && drawer && <div className="asset-aside" ref={asideExit}>
       {drawerError ? <Panel label={`無法讀取${drawerName}`} className="asset-review">
         <PanelHeading kicker={drawerName} onClose={close}>無法讀取{drawerName}</PanelHeading>

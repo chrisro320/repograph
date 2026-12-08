@@ -96,10 +96,10 @@ pub(crate) async fn candidates(State(app): State<App>) -> Response {
     })
     .await
 }
-pub(crate) async fn dismiss_candidate(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+pub(crate) async fn set_candidate_dismissal(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
     run(app, move |app, i| {
-        let SetCandidateDismissInput { key } = body(&b)?;
-        let (revision, ()) = app.catalog(i)?.patch(expected(&h)?, |c| sets::dismiss_candidate(c, &key))?;
+        let SetCandidateDismissalInput { key, dismissed } = body(&b)?;
+        let (revision, ()) = app.catalog(i)?.patch(expected(&h)?, |c| sets::set_candidate_dismissal(c, &key, dismissed))?;
         Ok(ok(&serde_json::json!({ "revision": revision })))
     })
     .await

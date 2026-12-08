@@ -18,7 +18,7 @@ pub(crate) use candidates::grouping_key_changes;
 pub(crate) use roles::{kind_role, role};
 pub(crate) use edit::{confirm_members, require_media, validate_catalog};
 pub use edit::{confirm, create, dissolve, patch, propose, propose_unowned, stack};
-pub use folders::{dismiss_candidate, membership_key, propose_folders};
+pub use folders::{membership_key, propose_folders, set_candidate_dismissal};
 pub use similar::{folder_preview, similar};
 use std::collections::HashMap;
 

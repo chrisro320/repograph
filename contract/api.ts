@@ -1069,8 +1069,9 @@ export interface SetCandidateGroup {
   members: Pick<AssetItem, "path" | "kind" | "mtime" | "size">[];
 }
 
-export interface SetCandidateDismissInput {
+export interface SetCandidateDismissalInput {
   key: string;
+  dismissed: boolean;
 }
 
 /** `repograph sets candidates --json` — structural and visual clues for a proposer (agent or tool). */

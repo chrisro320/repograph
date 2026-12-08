@@ -71,7 +71,7 @@ async fn scans_accepts_undoes_and_remembers_rejected_memberships() {
     let undone = scan(addr).await;
     assert_eq!(matching(&undone, &hero)["key"], key);
 
-    let dismiss = json!({"key": key}).to_string();
+    let dismiss = json!({"key": key, "dismissed": true}).to_string();
     let dismissed = send(addr, "POST", "/api/sets/candidates/dismiss", &format!("If-Match: {}\r\n", undone["revision"].as_str().unwrap()), &dismiss).await;
     assert_eq!(dismissed.status, 200);
     assert_eq!(send(addr, "POST", "/api/sets/candidates/dismiss", "", &dismiss).await.json(), dismissed.json());
@@ -81,6 +81,15 @@ async fn scans_accepts_undoes_and_remembers_rejected_memberships() {
     let group = matching(&remaining, &vista);
     let create = json!({"title": group["title"], "paths": vista}).to_string();
     let set = send(addr, "POST", "/api/sets?unowned=1", "", &create).await.json();
+    let restore = json!({"key": key, "dismissed": false}).to_string();
+    let restored = send(addr, "POST", "/api/sets/candidates/dismiss", "", &restore).await;
+    assert_eq!(restored.status, 200);
+    assert_eq!(send(addr, "POST", "/api/sets/candidates/dismiss", "", &restore).await.json(), restored.json());
+    let candidates = scan(addr).await;
+    assert_eq!(candidates["items"].as_array().unwrap().len(), 1);
+    assert_eq!(matching(&candidates, &hero)["key"], key);
+    assert_eq!(send(addr, "GET", "/api/sets", "", "").await.json()["items"][0]["id"], set["item"]["id"]);
+    assert_eq!(send(addr, "POST", "/api/sets/candidates/dismiss", "", &dismiss).await.status, 200);
     let url = format!("/api/set?id={}", set["item"]["id"].as_str().unwrap());
     assert_eq!(send(addr, "DELETE", &url, "", "{}").await.status, 200);
     server.abort();
@@ -107,7 +116,8 @@ async fn candidate_writes_respect_read_only_and_medialess_scans_are_empty() {
     let group = matching(&review, &hero);
     for (url, body) in [
         ("/api/sets?unowned=1", json!({"title": group["title"], "paths": hero})),
-        ("/api/sets/candidates/dismiss", json!({"key": group["key"]})),
+        ("/api/sets/candidates/dismiss", json!({"key": group["key"], "dismissed": true})),
+        ("/api/sets/candidates/dismiss", json!({"key": group["key"], "dismissed": false})),
     ] {
         let reply = send(addr, "POST", url, "", &body.to_string()).await;
         assert_eq!(reply.status, 403);

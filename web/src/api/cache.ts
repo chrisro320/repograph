@@ -345,7 +345,7 @@ export function createApiState(transport: Client) {
       set: (id: string) => cache.fetchQuery(options('set', [id])),
       addPlan: write(transport.addPlan, 1), patchPlan: write(transport.patchPlan, 2),
       createSet: write(transport.createSet, 1), patchSet: write(transport.patchSet, 2),
-      dismissSetCandidate: write(transport.dismissSetCandidate, 1),
+      setCandidateDismissal: write(transport.setCandidateDismissal, 1),
       stackSet: write(transport.stackSet, 1),
       confirmSet: write(transport.confirmSet, 2), deleteSet: write(transport.deleteSet, 1),
       deletePlan: write(transport.deletePlan, 1), patchAsset: write(transport.patchAsset, 2),

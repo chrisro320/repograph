@@ -7,7 +7,9 @@ import { SetThumb } from '../../shared/SetThumb';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { Failure } from '../../shared/ui';
 
-export function SetCandidateReview({ onClose, onNotice }: { onClose: () => void; onNotice: (notice: ManageNotice) => void }) {
+export function SetCandidateReview({ onClose, onNotice, onSkipped }: {
+  onClose: () => void; onNotice: (notice: ManageNotice) => void; onSkipped: (key: string, title: string) => void;
+}) {
   const { resource, retry } = useRead('setCandidates', []);
   const review = resource.state === 'ready' ? resource.data : null;
   const region = useRef<HTMLDivElement>(null);
@@ -32,8 +34,8 @@ export function SetCandidateReview({ onClose, onNotice }: { onClose: () => void;
         const { item } = await api.createSet({ title: group.title, paths: group.members.map(({ path }) => path) }, review.revision, true);
         onNotice({ message: `已建立素材組「${item.title}」`, undoable: true });
       } else {
-        await api.dismissSetCandidate({ key: group.key }, review.revision);
-        onNotice({ message: `已略過「${group.title}」`, undoable: false });
+        await api.setCandidateDismissal({ key: group.key, dismissed: true }, review.revision);
+        onSkipped(group.key, group.title);
       }
       setHandled({ review, key: group.key });
       if (region.current?.contains(document.activeElement)) region.current.focus({ preventScroll: true });
