@@ -1,24 +1,34 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { FileImage, FileVideo } from 'lucide-react';
 import type { MediaKind, TextFile } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
 import { Empty, Skeleton } from '../design/ui';
+import { CodeText, useSyntax } from './CodeText';
+import { syntaxLanguage } from './syntaxLanguage';
 import { prepareImage, preparedImage, watchImage } from './imagePreparation';
 import './previews.css';
 
 const ModelPreview = lazy(() => import('./ModelPreview'));
 
 export function CodePreview({ text, line }: { text: TextFile; line: number | null }) {
+  const { content, path } = text;
+  const { runs, notice } = useSyntax(content, syntaxLanguage(text.language, path));
   const marked = useRef<HTMLSpanElement>(null);
+  const numbers = useMemo(() => {
+    let result = '1';
+    for (let at = content.indexOf('\n'), n = 2; at !== -1; at = content.indexOf('\n', at + 1), n++) result += `\n${n}`;
+    return result;
+  }, [content]);
   useEffect(() => {
     marked.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
-  }, [line, text.path]);
-  return <pre className="code-preview"><code>{text.content.split('\n').map((content, i) => <span key={i} className="code-line"
-    ref={i + 1 === line ? marked : undefined} data-marked={i + 1 === line || undefined}>
-    <span className="line-number" aria-hidden="true">{i + 1}</span><span>{content}</span>
-  </span>)}</code></pre>;
+  }, [content, line, path]);
+  return <>{notice && <p className="code-size-note">{notice}</p>}
+    <pre className="code-preview"><span className="line-number" aria-hidden="true">{numbers}</span>
+      <CodeText content={content} runs={runs} line={line} marked={marked} />
+    </pre>
+  </>;
 }
 
 export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path: string; kind: MediaKind; w?: number; mtime: string; modelPoster?: ReactNode }) {

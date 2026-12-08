@@ -25,6 +25,7 @@ import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href } from '../../routes';
+import { FileOutline } from './FileOutline';
 import { TreeMediaPreview, useTreeMediaPreview } from './TreeMediaPreview';
 import type { TreeMediaRead } from './TreeMediaPreview';
 import { firstOpenFolders, folderTrail, isTreeText, isUnder, nodeAnnotation, parentPath, readOpenFolders, readTreeLocation, saveOpenFolders, visibleTreeNode, zoneAnnotations } from './treeState';
@@ -89,6 +90,7 @@ function ProjectTree({ params, meta, root, overview }: {
     if (focusPath && !tree.current?.querySelector('[role="treeitem"][tabindex="0"]')) setFocusPath('');
   }, [focusPath, includeNoise, layout.open, root, target, zone]);
   const link = (path: string) => href('tree', { path, noise: includeNoise ? 1 : null });
+  const declarationHref = (path: string, line: number) => href('tree', { path, line, zone, noise: includeNoise ? 1 : null });
   const toggle = (path: string) => {
     if (pendingFolders.current.delete(path)) return;
     const change = () => setLayout(current => {
@@ -172,7 +174,7 @@ function ProjectTree({ params, meta, root, overview }: {
       <p className="tree-keys" id="tree-keys"><kbd>↑</kbd><kbd>↓</kbd> 選取項目　<kbd>←</kbd><kbd>→</kbd> 收合・展開　<kbd>Enter</kbd> 開啟{importer && <>　<kbd>I</kbd> 匯入到資料夾</>}</p>
     </section>
     <Panel label="檔案詳情" className="tree-panel"><div ref={panelBody}>
-      {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} excerpt={excerpt} heading={heading} node={node} tab={fileView.tab}
+      {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} excerpt={excerpt} heading={heading} node={node} tab={fileView.tab} declarationHref={declarationHref}
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }}
         onAction={action => setChange({ kind: 'action', action, paths: [selected] })} undoing={undoing} onUndoChange={batch => void undoChange(batch.id, batch.label)}
         onBasketNotice={(next, basketChange) => setNotice({ ...next, basketChange })} />
@@ -291,11 +293,12 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </li>;
 }
 
-function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onBasketNotice }: {
+function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, declarationHref, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onBasketNotice }: {
   path: string; labels: ReadonlyMap<string, string>; line: number | null; excerpt: string | null; heading: string | null; node: TreeNode | undefined;
   tab: FileTab; chooseTab: (tab: FileTab) => void; resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
   onAction: (action: FileActionPlugin) => void; undoing: boolean; onUndoChange: (batch: ChangeBatch) => void;
   onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void;
+  declarationHref: (path: string, line: number) => string;
 }) {
   const refs = useRead('refs', [requestedPath]);
   const isText = requestedLine !== null || !!excerpt || !!requestedNode && isTreeText(requestedNode);
@@ -369,7 +372,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     <div ref={tabContent} role="tabpanel" className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'} data-flip={`${path}:content`}>
       {tab === 'preview'
         ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
-          ? <><FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} retry={text.retry}
+          ? <><FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} retry={text.retry} declarationHref={declarationHref}
             media={{ resource: shown.media, retry: asset.retry }} /><PluginPanels path={path} mount="file_detail" /></>
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
             <Button onClick={() => { chooseTab('inbound'); inboundTab.current?.focus(); }}>查看誰用到它</Button></Empty>
@@ -383,20 +386,30 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   </div>;
 }
 
-function FilePreview({ node, line, excerpt, heading, resource, retry, media }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
-  resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead }) {
+function FilePreview({ node, line, excerpt, heading, resource, retry, media, declarationHref }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
+  resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead; declarationHref: (path: string, line: number) => string }) {
   const { meta } = useMeta();
+  const { resource: extracted } = useRead('extracts', node.type === 'file' && !excerpt && meta?.extracts.plugins.length ? [node.path] : null);
   const previewed = line === null && !excerpt && !!meta && previewApplies(meta.previewers, node.path);
   const isText = (line !== null || excerpt || isTreeText(node)) && !previewed;
   const referenceMode = line !== null || heading !== null;
   const root = useRef<HTMLDivElement>(null);
   const text = resource.state === 'ready' ? resource.data : null;
+  const extracts = extracted.state === 'ready' ? extracted.data : null;
+  const outlineLines = useMemo(() => {
+    if (!text || !extracts?.contributions.some(entry => entry.symbols.some(symbol => symbol.line !== null))) return 0;
+    let lines = 1;
+    for (let at = text.content.indexOf('\n'); at !== -1; at = text.content.indexOf('\n', at + 1)) lines++;
+    return lines;
+  }, [text, extracts]);
   const targetLine = line ?? (heading && text ? text.content.split('\n').findIndex(value => {
     const match = value.match(/^#{1,6}\s+(.+)$/);
     return match && match[1].toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, '').replaceAll(' ', '-') === heading;
   }) + 1 : null);
   useEffect(() => { if (referenceMode) root.current?.focus({ preventScroll: true }); }, [referenceMode, targetLine]);
   return <div ref={root} className="file-preview" tabIndex={-1}>
+    <FileOutline extracts={extracts} line={targetLine} lineHref={line => line > 0 && line <= outlineLines ? declarationHref(node.path, line) : null}
+      onCurrentLine={() => root.current?.querySelector('[data-marked]')?.scrollIntoView({ block: 'center', inline: 'nearest' })} />
     {previewed && <PagedPreview key={node.path} path={node.path} />}
     {!isText && !previewed && <TreeMediaPreview {...media} />}
     {isText && (resource.state === 'loading' ? <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>

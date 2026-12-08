@@ -9,8 +9,10 @@ import type { Ref } from '@contract';
 import { fileUrl } from '../api';
 import { getScanVersion, useScanVersion } from '../api/hooks';
 import { Button, Dialog } from '../design/ui';
+import { MarkdownCode } from './CodeText';
 import { MermaidPreview } from './MermaidPreview';
 import { imageState, prepareImage } from './imagePreparation';
+import { syntaxLanguage } from './syntaxLanguage';
 import './previews.css';
 
 const externalUrl = /^(?:\/\/|[a-z][a-z0-9+.-]*:)/i;
@@ -87,9 +89,16 @@ function mermaidSource(node?: Element) {
   return content?.type === 'text' ? content.value.replace(/\n$/, '') : '';
 }
 
-function MarkdownCode({ node, ...attrs }: ComponentProps<'pre'> & ExtraProps) {
+function MarkdownBlock({ node, ...attrs }: ComponentProps<'pre'> & ExtraProps) {
   const source = mermaidSource(node);
   return source === undefined ? <pre {...attrs} /> : <MermaidPreview source={source} />;
+}
+
+function MarkdownCodeSpan({ node, className, children, ...attrs }: ComponentProps<'code'> & ExtraProps) {
+  const label = className?.match(/(?:^|\s)language-(\S+)/)?.[1];
+  const language = label ? syntaxLanguage(label) : null;
+  return language && typeof children === 'string' ? <MarkdownCode className={className} content={children} language={language} />
+    : <code className={className} {...attrs}>{children}</code>;
 }
 
 function copyWithoutIds(children: ReactNode): ReactNode {
@@ -160,7 +169,7 @@ function MarkdownImage({ node, src, alt, title }: ComponentProps<'img'> & ExtraP
   return <img src={source} alt={alt ?? ''} title={title} loading={prepared ? undefined : 'lazy'} decoding={prepared ? 'sync' : undefined} />;
 }
 
-const components = { a: MarkdownLink, img: MarkdownImage, pre: MarkdownCode, table: TableRegion } satisfies Components;
+const components = { a: MarkdownLink, code: MarkdownCodeSpan, img: MarkdownImage, pre: MarkdownBlock, table: TableRegion } satisfies Components;
 
 function followFootnote(event: MouseEvent<HTMLDivElement>) {
   if (!followsLink(event) || !(event.target instanceof HTMLElement)) return;

@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { FileExtracts } from '@contract';
+import { FileOutline } from '../src/features/tree/FileOutline';
+import { CodeText } from '../src/shared/CodeText';
+import { highlightCode, syntaxRuns } from '../src/shared/syntax';
+import { syntaxColors } from '../src/shared/syntaxColors';
+import { syntaxLanguage } from '../src/shared/syntaxLanguage';
+
+const css = registerHooks({ load(url, context, next) {
+  return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
+} });
+const { CodePreview } = await import('../src/shared/previews');
+const { MarkdownPreview } = await import('../src/shared/MarkdownPreview');
+css.deregister();
+
+test('syntax follows declared labels, file variants and fence aliases without guessing unknown languages', () => {
+  assert.equal(syntaxLanguage('typescript', 'ui/Widget.TSX'), 'tsx');
+  assert.equal(syntaxLanguage('css', 'style.scss'), 'scss');
+  assert.equal(syntaxLanguage('plaintext', 'tool/Makefile'), 'makefile');
+  assert.equal(syntaxLanguage('plaintext', 'operators/example.cpp'), 'cpp');
+  assert.equal(syntaxLanguage(' XML '), 'markup');
+  assert.equal(syntaxLanguage('C++'), 'cpp');
+  assert.equal(syntaxLanguage('mermaid'), null);
+  assert.equal(syntaxLanguage('__proto__', 'data.unknown'), null);
+});
+
+test('token output is stable across other grammar loads and safely renders source, not HTML', async () => {
+  const content = 'const label = "<script>&";';
+  const first = syntaxRuns(await highlightCode(content, 'javascript'));
+  await Promise.all([highlightCode('<node/>', 'markup'), highlightCode('const name: string = "x";', 'typescript')]);
+  const second = syntaxRuns(await highlightCode(content, 'javascript'));
+  assert.deepEqual(second, first);
+  assert.deepEqual([...second], [0, 5, syntaxColors.indexOf('keyword'), 14, 25, syntaxColors.indexOf('string')]);
+  const html = renderToStaticMarkup(createElement(CodeText, { content, runs: second }));
+  assert.match(html, /&quot;&lt;script&gt;&amp;&quot;/);
+  assert.doesNotMatch(html, /<script>/);
+});
+
+test('line marks preserve multi-line comment tokens and share selectable source without line numbers', async () => {
+  const content = '/* begins\n   marked\n   ends */\n';
+  const runs = syntaxRuns(await highlightCode(content, 'javascript'));
+  const render = (line: number) => renderToStaticMarkup(createElement(CodeText, { content, runs, line }));
+  const html = render(2);
+  assert.deepEqual([...runs], [0, content.length - 1, syntaxColors.indexOf('comment')]);
+  assert.match(html, /<span class="code-marked" data-marked="true">   marked<\/span>/);
+  assert.equal(html.replace(/<[^>]+>/g, ''), content);
+  assert.match(render(4), /<span class="code-marked" data-marked="true"><\/span>/);
+  assert.doesNotMatch(render(0), /data-marked/);
+  assert.doesNotMatch(render(5), /data-marked/);
+});
+
+test('the maximum file preview keeps highlighting enabled and preserves the target line and gutter', () => {
+  const end = '\nconst y = 1';
+  const first = 'x'.repeat(512 * 1024 - end.length);
+  const text = { path: 'script.ts', language: 'typescript', size: 512 * 1024, content: first + end, truncated: true };
+  const html = renderToStaticMarkup(createElement(CodePreview, { text, line: 2 }));
+  assert.doesNotMatch(html, /程式碼超過/);
+  assert.match(html, /<span class="line-number" aria-hidden="true">1\n2<\/span>/);
+  assert.match(html, /<span class="code-marked" data-marked="true">const y = 1<\/span>/);
+});
+
+test('only a Markdown fence with a supported language gets a highlighting size notice', () => {
+  const long = 'x'.repeat(512 * 1024);
+  const render = (text: string) => renderToStaticMarkup(createElement(MarkdownPreview, { text, path: 'readme.md', linkHref: assert.fail }));
+  assert.match(render(`\`\`\`py\n${long}\n\`\`\``), /程式碼超過 524,288 字元/);
+  assert.doesNotMatch(render(`\`\`\`unknown\n${long}\n\`\`\``), /程式碼超過/);
+  assert.doesNotMatch(render(`\`${long}\``), /程式碼超過/);
+});
+
+test('declarations merge duplicate contributions and link only available lines', () => {
+  const origin = { plugin_id: 'outline', revision: '1' };
+  const early = { name: 'start', kind: 'function', line: 2, scope: null };
+  const late = { name: 'later', kind: null, line: 40, scope: 'module' };
+  const unplaced = { name: 'unplaced', kind: null, line: null, scope: null };
+  const path = 'internal/script.ts';
+  const render = (contributions: FileExtracts['contributions']) => renderToStaticMarkup(createElement(FileOutline, {
+    extracts: { path, contributions }, line: 2, lineHref: line => line <= 20 ? `#/tree?line=${line}` : null, onCurrentLine: assert.fail,
+  }));
+  assert.equal(render([]), '');
+  assert.equal(render([{ origin, facets: { format: 'text' }, symbols: [] }]), '');
+  const html = render([
+    { origin, facets: {}, symbols: [late, early] },
+    { origin: { ...origin, plugin_id: 'other' }, facets: {}, symbols: [unplaced, early] },
+  ]);
+  assert.match(html, /<nav [^>]*aria-label="宣告導覽"/);
+  assert.match(html, /<a [^>]*href="#\/tree\?line=2" aria-current="location"><code>start<\/code>/);
+  assert.match(html, /<span class="file-outline-symbol"><code>later<\/code><span>module · 第 40 行<\/span>/);
+  assert.match(html, /<span class="file-outline-symbol"><code>unplaced<\/code>/);
+  assert.equal(html.match(/<code>start<\/code>/g)?.length, 1);
+  assert.ok(html.indexOf('>start<') < html.indexOf('>later<'));
+});

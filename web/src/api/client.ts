@@ -8,7 +8,7 @@ import type {
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   SearchQuery, SearchResults,
-  FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
+  FileDiff, FileExtracts, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetCandidateDismissalInput, SetCandidateReview,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
@@ -51,6 +51,7 @@ interface ReadEndpoints {
   tree(path: string, includeNoise?: boolean): Promise<TreeResponse>;
   text(path: string): Promise<TextFile>;
   refs(path: string): Promise<RefsResponse>;
+  extracts(path: string): Promise<FileExtracts>;
   panels(path: string, mount: PanelMount): Promise<PanelList>;
   preview(path: string, page: number): Promise<PreviewPage>;
   lastChange(path: string): Promise<ChangeBatch | null>;

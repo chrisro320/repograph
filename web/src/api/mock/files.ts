@@ -1,4 +1,4 @@
-import type { CoverPreview, Ref, RefHit, RefsResponse, TreeNode } from '@contract';
+import type { CoverPreview, FileExtracts, Ref, RefHit, RefsResponse, TreeNode } from '@contract';
 import { cleanupAssets, cleanupNodes } from '../../../mock/snapshot/cleanup';
 import { texts } from '../../../mock/snapshot/documents';
 import { assets as curatedAssets, nodes as curatedNodes } from '../../../mock/snapshot/files';
@@ -91,6 +91,12 @@ export function pathRefs(path: string): RefsResponse {
   }
   return { path, type, inbound, outbound: refs.filter(ref => ref.from === path || type === 'dir' && isUnder(ref.from, path)).map(liveRef) };
 }
+
+export function fileExtracts(path: string): FileExtracts {
+  if (nodes.get(path)?.type !== 'file') return missing(path);
+  return { path, contributions: [] };
+}
+
 export function localUrl(path: string) {
   return `${import.meta.env?.BASE_URL ?? './'}assets-local/${path.split('/').map(encodeURIComponent).join('/')}`;
 }

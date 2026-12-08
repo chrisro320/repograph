@@ -107,6 +107,13 @@
 .tree-panel .panel-tabs { gap: var(--space-3); }
 .tree-panel .refs-panel .ref-section h3 { display: none; }
 .tree-panel .file-preview { min-inline-size: 0; }
+.file-outline { margin-block-end: var(--space-3); }
+.file-outline-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-1); }
+.file-outline-heading h3 { margin: 0; font-size: var(--sm); }
+.file-outline-heading small { color: var(--muted); }
+.file-outline ol { list-style: none; margin: 0; padding: 0; max-block-size: 10rem; overflow: auto; scrollbar-gutter: stable; }
+.file-outline :is(a, .file-outline-symbol) { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-2); padding: var(--space-1) var(--space-2); overflow-wrap: anywhere; font-size: var(--xs); }
+.file-outline :is(a, .file-outline-symbol) > span { color: var(--muted); }
 .tree-panel .file-preview > .still-image { inline-size: min(100%, 440px * var(--still-ratio)); margin-inline: auto; background: var(--still-ground); }
 .tree-panel .inline-note { color: var(--muted); margin-block-end: var(--space-2); font-size: var(--sm); }
 @media (max-width: 780px) {

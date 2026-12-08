@@ -7,7 +7,7 @@ import { contentChanged, visibleMeta } from './mock/content';
 import { cleanupMethods } from './mock/cleanup';
 import { scan } from './mock/hygieneData';
 import { catalogMethods, entries, planItem, plans } from './mock/catalog';
-import { assets, capturedUrl, fileEdits, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, rasterCover, textFile, treeChildren } from './mock/files';
+import { assets, capturedUrl, fileEdits, fileExtracts, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, rasterCover, textFile, treeChildren } from './mock/files';
 import { hygieneState, meta, progress, registerScanCatalog, requireWritable, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
 import { revision } from './mock/revision';
 import { libraryMethods } from './mock/library';
@@ -180,6 +180,7 @@ export const api: Client = {
   },
   text: async (path, signal) => { await waitForScan(signal); return textFile(path); },
   refs: async (path, signal) => { await waitForScan(signal); return pathRefs(path); },
+  extracts: async (path, signal) => { await waitForScan(signal); return fileExtracts(path); },
   panels: async (_path, _mount, signal) => { await waitForScan(signal); return { panels: [] }; },
   preview: async (path, _page, signal) => { await waitForScan(signal); return missing(path); },
   lastChange: async (_path, signal) => { await waitForScan(signal); return null; },
