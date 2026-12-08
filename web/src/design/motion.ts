@@ -24,13 +24,24 @@ export function slideMotion() {
 }
 
 export function switchIn(element: HTMLElement, direction = 0, scaled = true) {
+  const origin = direction > 0 ? 'right center' : direction < 0 ? 'left center' : 'center top';
+  switchBoxes(element, origin, scaled, spring('smooth'));
+}
+
+function switchBoxes(element: HTMLElement, transformOrigin: string, scaled: boolean, timing: Timing) {
+  const style = getComputedStyle(element);
+  if (style.display === 'none') return;
+  if (style.display === 'contents') {
+    for (const child of element.children) {
+      if (child instanceof HTMLElement) switchBoxes(child, transformOrigin, scaled, timing);
+    }
+    return;
+  }
   const running = element.getAnimations().filter(animation => animation.id === 'switch');
-  const rest = scaled ? 1 - Math.min(.03, 24 / Math.max(element.offsetWidth, 1)) : 1;
-  const from = running.length ? getComputedStyle(element) : { opacity: '.35', scale: String(rest) };
-  const start = { opacity: from.opacity, scale: from.scale };
+  const start = running.length ? { opacity: style.opacity, scale: style.scale }
+    : { opacity: '.35', scale: String(scaled ? 1 - Math.min(.03, 24 / Math.max(element.offsetWidth, 1)) : 1) };
   for (const animation of running) animation.cancel();
-  const transformOrigin = direction > 0 ? 'right center' : direction < 0 ? 'left center' : 'center top';
-  element.animate([{ ...start, transformOrigin }, { opacity: 1, scale: 1, transformOrigin }], { ...spring('smooth'), id: 'switch' });
+  element.animate([{ ...start, transformOrigin }, { opacity: 1, scale: 1, transformOrigin }], { ...timing, id: 'switch' });
 }
 
 export function useSwitchMotion(ref: RefObject<HTMLElement | null>, key: unknown, order?: number, scaled = true) {

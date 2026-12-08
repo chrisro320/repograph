@@ -92,9 +92,7 @@ export function App() {
     const from = primary.findIndex(entry => entry.view === previous);
     const to = primary.findIndex(entry => entry.view === active);
     const direction = from < 0 || to < 0 ? 0 : Math.sign(to - from);
-    for (const child of activeSlot.current.children) {
-      if (child instanceof HTMLElement) switchIn(child, direction, active !== 'assets');
-    }
+    switchIn(activeSlot.current, direction, active !== 'assets');
   }, [active, primary]);
   const activeTool = maintenance.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')));
   const section = activeTool?.section ?? sections[view];
