@@ -41,6 +41,7 @@
 .inbox-actions > .button, .inbox-feedback .button, .inbox-batch .button { min-height: 32px; font-size: var(--sm); }
 .inbox-clear { display: grid; place-items: center; gap: 6px; padding: var(--space-6) 0; color: var(--muted); }
 .inbox-clear .message { text-align: center; }
+.inbox-clear-link { display: flex; inline-size: fit-content; margin: var(--space-2) auto 0; }
 .inbox-pages { justify-content: flex-end; min-block-size: 42px; padding-block: var(--space-1); }
 .inbox-receipt { flex: none; min-block-size: 54px; margin-block-start: var(--space-1); }
 .inbox-receipt .manage-undo-stack { position: static; align-items: stretch; gap: var(--space-1); }

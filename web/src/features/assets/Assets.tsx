@@ -98,7 +98,13 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     cancelDrag();
   }, [cancelDrag, filterKey]);
   const overview = useRead('overview', []);
-  const zones = overview.resource.state === 'ready' ? overview.resource.data.zones : emptyZones;
+  const overviewData = overview.resource.state === 'ready' ? overview.resource.data : null;
+  const zones = overviewData?.zones ?? emptyZones;
+  const medialess = useMemo(() => {
+    if (!overviewData) return null;
+    const { image, model, audio, video } = overviewData.totals.kinds;
+    return image + model + audio + video ? null : { ignored: overviewData.ignored_dirs.length };
+  }, [overviewData]);
   const taxonomyResult = useRead('taxonomy', []);
   const taxonomy = taxonomyResult.resource.state === 'ready' ? taxonomyResult.resource.data : null;
   const nodes = taxonomy?.assets ?? emptyCategories;
@@ -485,6 +491,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const filterFields = filters.filter(key => key !== 'category' && (!plannedOnly || key !== 'status'));
   const resetSearch = { q: null, kind: null, zone: null, status: plannedOnly ? 'planned' : null, tag: null, ref: null, cleanup: null, orphan: null, archived: null, suggested: null, suggestion: null, view: null };
   const filterCount = filterFields.length + Number(showArchived);
+  const planning = plannedOnly || !!catalog?.items.length;
   useCommandSection({
     title: '畫廊檢視',
     commands: [
@@ -492,8 +499,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       arrange === 'grid' ? { label: '改用瀑布流', run: () => setArrange('masonry'), frequent: true } : { label: '改用標準卡', run: () => setArrange('grid'), frequent: true },
       ...plannedOnly ? [] : [query.sets ? { label: '攤開成單檔', detail: '素材組裡的檔案一件一件列出', run: () => navigateFilters({ sets: 'files' }), frequent: true }
         : { label: '疊成素材組', run: () => navigateFilters({ sets: 'collapse' }), frequent: true }],
-      plannedOnly ? { label: '改看素材', run: () => navigateFilters({ status: null, plan: null, view: null }) }
-        : { label: '改看待生需求', run: () => navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }) },
+      ...plannedOnly ? [{ label: '改看素材', run: () => navigateFilters({ status: null, plan: null, view: null }) }]
+        : planning ? [{ label: '改看待生需求', run: () => navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }) }] : [],
       ...filterCount > 0 || query.q ? [{ label: '清除篩選', run: () => navigateFilters(resetSearch) }] : [],
     ],
   }, sectionLevel.page);
@@ -506,10 +513,10 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     <SavedViewControls repoRoot={meta.repo_root} target="assets" params={filterParams} activeId={params.get('view')}
       labels={{ category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }) }}
       onNotice={message => showNotice({ message, undoable: false, durationMs: 4500 })} />
-    <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
+    {planning && <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
       <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
       <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }); }}>待生需求</button>
-    </SlidingSelection>
+    </SlidingSelection>}
     {plannedOnly && <button type="button" className="button add-plan-button"
       disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增待生需求。` : !catalog ? '正在讀取圖錄。' : undefined}
       onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增待生需求</button>}
@@ -566,7 +573,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
             <GalleryWall hash={hash} filterKey={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans}
               stamp={stamp} page={page} pages={pages}
               categories={categories} reviewFields={meta.review_fields}
-              tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null}
+              tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null} medialess={medialess}
               revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法修改圖錄。` : null}
               selected={selected || planId || setId} assetUrl={assetUrl} planUrl={planUrl} setUrl={setUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}

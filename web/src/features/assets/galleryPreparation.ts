@@ -79,7 +79,7 @@ export function prepareMediaThumbnail(item: KnownMediaAsset, size: number, repoR
 export async function prepareGallery(params: URLSearchParams, repoRoot: string, signal: AbortSignal) {
   const query = readQuery(params);
   const { request } = galleryPageQuery(query, params);
-  await Promise.allSettled([loadRead('planned', [])]);
+  await Promise.allSettled([loadRead('planned', []), loadRead('overview', [])]);
   if (signal.aborted) return;
   const setId = params.get('set');
   const selected = params.get('path');

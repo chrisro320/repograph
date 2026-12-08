@@ -283,8 +283,10 @@ function NextActions({ counts, health, git, taxonomy, failed }: {
   ];
   const queues = inboxQueues.filter(queue => !taxonomy || taxonomy.counts[queue.scope].total > 0);
   const unsorted = taxonomy ? taxonomy.counts.assets.none + taxonomy.counts.docs.none : 0;
+  const bare = (key: typeof inboxQueues[number]['key']) => key !== 'review' && !!taxonomy && !taxonomy[key].length;
+  const organized = !!taxonomy && taxonomy.assets.length + taxonomy.docs.length > 0;
   const summary = !counts ? null : counts.total ? `共 ${number.format(counts.total)} 筆`
-    : unsorted ? `沒有待確認的建議，還有 ${number.format(unsorted)} 項尚未分類` : '都處理完了';
+    : unsorted ? organized ? `沒有待確認的建議，還有 ${number.format(unsorted)} 項尚未分類` : `還沒有建立分類，${number.format(unsorted)} 項都未分類` : '都處理完了';
   return <section className="overview-next" aria-labelledby="overview-next-title">
     <div className="bd2-section-head"><h2 id="overview-next-title">接下來做什麼</h2><ArrowLink to={href('inbox')}>全部收件匣</ArrowLink></div>
     <div className="overview-next-grid">
@@ -294,7 +296,7 @@ function NextActions({ counts, health, git, taxonomy, failed }: {
         <ul>{queues.map(({ key, title, unit, icon: Icon }) =>
           <li key={key}><a href={href('inbox', { queue: key })} data-pending={!!counts?.[key]}>
             <Icon size={16} aria-hidden="true" /><strong>{title}</strong>
-            <small>{counts ? counts[key] ? `${number.format(counts[key])} ${unit}` : '沒有待辦' : '查看'}</small><ArrowRight size={16} aria-hidden="true" />
+            <small>{counts ? counts[key] ? `${number.format(counts[key])} ${unit}` : bare(key) ? '還沒有分類' : '沒有待辦' : '查看'}</small><ArrowRight size={16} aria-hidden="true" />
           </a></li>)}</ul>
       </div>
       <div className="overview-next-maintenance">

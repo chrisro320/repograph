@@ -276,7 +276,7 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
       {assistant.messages.length ? assistant.messages.map(message => <Turn key={message.id} message={message} readOnly={meta.read_only} />)
         : assistant.loading ? <p className="assistant-note">正在載入對話…</p>
         : <div className="assistant-empty"><strong>問問這個專案</strong>
-          <p>助理會讀專案裡的檔案和圖片來回答，並列出它參考了哪些檔案。需要改檔案時，它只會先給你看修改預覽，由你決定要不要套用。</p>
+          <p>RepoGraph 會把你的問題、目前頁面、專案結構和附上的檔案交給「{current.label}」。助理若提出修改，只會先列出修改預覽，由你決定要不要套用。</p>
           {meta.read_only && <p>目前為唯讀模式，可以提問，但修改預覽無法套用。</p>}</div>}
       {assistant.busy && <p className="assistant-status" role="status"><LoaderCircle size={14} className="spinning" aria-hidden="true" />
         <span>{assistant.stopping ? '正在停止…' : assistant.status || '正在思考…'}</span>{assistant.since > 0 && <Elapsed since={assistant.since} />}</p>}
@@ -300,7 +300,7 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
           onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
         <button type="button" className="icon-button" aria-label="附上圖片" title="附上圖片" disabled={assistant.busy}
           onClick={() => picker.current?.click()}><ImagePlus size={20} /></button>
-        <small>{assistant.busy ? '回答完成前可以按停止。' : '助理看得到附上的檔案、圖片和專案結構。'}</small>
+        <small>{assistant.busy ? '回答完成前可以按停止。' : '附上的圖片會一起送出；看不看得懂圖片取決於助理使用的模型。'}</small>
         {assistant.busy ? <Button disabled={assistant.stopping} onClick={stop}><Square size={14} />停止</Button>
           : <Button type="submit" className="primary" disabled={!draft.trim() || assistant.loading}><Send size={14} />送出</Button>}
       </div>

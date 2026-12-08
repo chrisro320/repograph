@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import { Check, Expand, Layers3, ShoppingBasket } from 'lucide-react';
-import type { ReviewField, SetDetail, SetPatch, SetRole, TaxNode } from '@contract';
+import type { ReviewField, SetDetail, SetPatch, SetRole, SetSimilar, TaxNode } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
@@ -291,18 +291,17 @@ function MemberList({ children, className }: { children: ReactNode; className?: 
 
 function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; onAdd: (paths: string[], revision: string) => void }) {
   const { resource, retry } = useRead('setSimilar', [id, 24]);
-  const retried = useRef(false);
-  const pending = resource.state === 'ready' && !resource.data.ready;
+  const latest = resource.state === 'ready' ? resource.data : null;
+  const pending = !!latest && !latest.ready;
+  const held = useRef<SetSimilar | null>(null);
+  if (latest && (!held.current || latest.ready || latest.revision !== held.current.revision)) held.current = latest;
   useEffect(() => {
-    if (!pending || retried.current) return;
-    const timer = window.setTimeout(() => {
-      retried.current = true;
-      retry();
-    }, 1500);
-    return () => window.clearTimeout(timer);
+    if (!pending) return;
+    const timer = window.setInterval(retry, 2000);
+    return () => window.clearInterval(timer);
   }, [pending, retry]);
 
-  const similar = resource.state === 'ready' ? resource.data : null;
+  const similar = held.current;
   const items = similar ? similar.items : [];
   if (!items.length && !pending) return null;
   return <section className="set-similar" aria-label={items.length ? '可能也屬於這一組' : undefined}>

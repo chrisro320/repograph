@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType } from 'react';
 import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon, LoaderCircle } from 'lucide-react';
-import type { AssetMeta, Meta, TaxNode } from '@contract';
+import type { AssetMeta, Meta, TaxNode, Taxonomy } from '@contract';
 import { api, loadRead } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
@@ -611,7 +611,7 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
                 : <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button>}</div>
           </li>;
         })}</ul></div>
-        : <div className="inbox-clear"><InboxIcon size={32} strokeWidth={1.5} /><Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{counts?.total ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty></div>}
+        : <div className="inbox-clear"><InboxIcon size={32} strokeWidth={1.5} /><InboxClear queue={queue} category={category} snapshot={snapshot} pending={counts?.total ?? 0} /></div>}
       </div>
       {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={16} />上一頁</a>}
         <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={16} /></a>}</nav>}
@@ -624,4 +624,21 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
     </div>}
     {!split && (queue !== 'docs' || !openPath) && undoBar}
   </section>;
+}
+
+function InboxClear({ queue, category, snapshot, pending }: { queue: Queue; category: string; snapshot: Taxonomy | null; pending: number }) {
+  const other = pending ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '';
+  if (category || queue === 'review' || !snapshot) return <Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{other || '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty>;
+  const docs = queue === 'docs';
+  const noun = docs ? '文件' : '素材';
+  const unsorted = snapshot.counts[docs ? 'docs' : 'assets'].none;
+  const sortHref = docs ? href('docs', { shelf: 'uncategorized' }) : href('assets', { category: UNCATEGORIZED });
+  if (!(docs ? snapshot.docs : snapshot.assets).length) return <Empty title={`還沒有${noun}分類`}>
+    建立第一個{noun}分類後，RepoGraph 才會提出分類建議。{other}
+    <a className="arrow-link inbox-clear-link" href={docs ? sortHref : href('assets')}>{docs ? '打開未分類文件，直接輸入新類別' : '到素材館藏新增第一個分類'}<ArrowRight size={14} aria-hidden="true" /></a>
+  </Empty>;
+  return <Empty title={`沒有${queues[queue]}`}>
+    {unsorted ? `目前沒有待核對的建議，但還有 ${number.format(unsorted)} ${docs ? '份文件' : '個素材'}未分類，可以直接整理。` : `${noun}都已分類，待辦已清空。`}{other}
+    {!!unsorted && <a className="arrow-link inbox-clear-link" href={sortHref}>整理未分類{noun}<ArrowRight size={14} aria-hidden="true" /></a>}
+  </Empty>;
 }

@@ -205,11 +205,11 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
 });
 
 export function GalleryWall({ query, plans, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
-  categories, reviewFields, tools, filterPanel, density, arrange, tagClearHref, page: collapsedPage, pages, onOpenSet,
+  categories, reviewFields, tools, filterPanel, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
   drag, clearSelectionSignal, startDrag, onManageAction, onSelectFiles, hash, filterKey }: {
   hash: string; filterKey: string; onSelectFiles: () => string;
   tools: ReactNode; filterPanel: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
-  tagClearHref: string | null;
+  tagClearHref: string | null; medialess: { ignored: number } | null;
   query: AssetQuery; plans: PlannedItem[];
   stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string; planUrl: (id: string) => string;
   setUrl: (id: string) => string; onOpenSet: (id: string, snapshot: string) => void;
@@ -677,7 +677,10 @@ export function GalleryWall({ query, plans, revision, readonlyReason, stamp, sel
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
     <GalleryScroller scroller={scroller}>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label="讀取資產…" />)}
-      {page && !plates && (tagClearHref
+      {page && !plates && (medialess
+        ? <Empty title="這個專案沒有圖片或媒體檔案">資產畫廊收錄圖片、3D 模型、音訊與影片。{medialess.ignored > 0 && `另有 ${medialess.ignored} 個資料夾因忽略規則沒有掃描，可到專案總覽查看。`}
+          <a className="gallery-empty-link" href={href('tree')}>瀏覽專案結構</a></Empty>
+        : tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
         : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
       <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" aria-label="素材卡片" data-layout={arrange}
