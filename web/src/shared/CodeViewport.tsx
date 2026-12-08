@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, KeyboardEvent, UIEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { spring } from '../design/motion';
+import { spring, switchIn } from '../design/motion';
 import { codePages, linesPerPage } from './syntaxMarkup';
 import type { HighlightedCode, SourcePage } from './syntaxMarkup';
 
@@ -34,11 +34,20 @@ const GutterPage = memo(function GutterPage({ index, lines }: { index: number; l
   </span>;
 });
 
-export function CodeViewport({ content, highlighted, line, late }: {
-  content: string; highlighted: HighlightedCode | null; line: number | null; late: boolean;
+export function CodeViewport({ content, highlighted, line, late, pending }: {
+  content: string; highlighted: HighlightedCode | null; line: number | null; late: boolean; pending: boolean;
 }) {
   const pane = useRef<HTMLPreElement>(null);
   const surface = useRef<HTMLSpanElement>(null);
+  const gutter = useRef<HTMLSpanElement>(null);
+  const wasPending = useRef(pending);
+  useLayoutEffect(() => {
+    if (wasPending.current && !pending) {
+      switchIn(surface.current!, 0, false);
+      switchIn(gutter.current!, 0, false);
+    }
+    wasPending.current = pending;
+  }, [pending]);
   const { pages, sample: widthSample } = useMemo(() => codePages(content), [content]);
   const lines = (pages.length - 1) * linesPerPage + pages[pages.length - 1].lines;
   const [view, setView] = useState({ top: 0, left: 0, height: 0, width: 0, lineHeight: 0 });
@@ -88,7 +97,8 @@ export function CodeViewport({ content, highlighted, line, late }: {
   const end = pageHeight ? Math.min(pages.length, Math.ceil((view.top + view.height) / pageHeight) + 1) : 1;
   const paint = pages.slice(first, end);
   const target = line !== null && line > 0 && line <= lines ? line : null;
-  return <pre className="code-preview code-viewport" tabIndex={0} aria-label="原文，可上下及左右捲動" onKeyDown={onKeyDown} onScroll={onScroll} onCopy={onCopy} ref={pane}>
+  return <pre className="code-preview code-viewport" tabIndex={0} aria-label={pending ? '準備程式碼…' : '原文，可上下及左右捲動'} aria-busy={pending || undefined}
+    onKeyDown={onKeyDown} onScroll={onScroll} onCopy={onCopy} ref={pane}>
     <span className="code-viewport-track" data-width-sample={widthSample} style={{
       '--code-total-lines': lines, '--code-gutter-width': `${String(lines).length + 3.5}ch`, '--code-view-width': `${view.width}px`,
       '--code-view-height': `${view.height}px`, '--code-scroll-top': `${view.top}px`, '--code-scroll-left': `${view.left}px`,
@@ -98,9 +108,10 @@ export function CodeViewport({ content, highlighted, line, late }: {
         {paint.map((chunk, i) => <PaintPage key={chunk.start} content={content} chunk={chunk} html={highlighted?.chunks[first + i].html} index={first + i} />)}
       </span>
       <NativeSource content={content} pages={pages} />
-      <span className="code-viewport-gutter" aria-hidden="true" inert>
+      <span ref={gutter} className="code-viewport-gutter" aria-hidden="true" inert>
         {paint.map((chunk, i) => <GutterPage key={chunk.start} lines={chunk.lines} index={first + i} />)}
       </span>
+      {pending && <span className="code-loading-rows skeleton-block" aria-hidden="true" />}
     </span>
   </pre>;
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { FileImage, FileVideo } from 'lucide-react';
@@ -7,7 +7,6 @@ import { fileUrl, thumbUrl } from '../api';
 import { Empty, Skeleton } from '../design/ui';
 import { syntaxLimitNotice } from './CodeText';
 import { CodeViewport } from './CodeViewport';
-import { codePages, linesPerPage } from './syntaxMarkup';
 import { syntaxLanguage } from './syntaxLanguage';
 import type { HighlightedCode } from './syntaxMarkup';
 import { prepareImage, preparedImage, watchImage } from './imagePreparation';
@@ -15,18 +14,18 @@ import './previews.css';
 
 const ModelPreview = lazy(() => import('./ModelPreview'));
 
-export function CodePreview({ text, line, highlighted, late }: { text: TextFile; line: number | null; highlighted?: HighlightedCode | null; late?: boolean }) {
+export function CodePreview({ text, line, highlighted, late, pending }: { text: TextFile; line: number | null; highlighted?: HighlightedCode | null; late?: boolean; pending?: boolean }) {
   const { content, path } = text;
   const notice = syntaxLimitNotice(content, syntaxLanguage(text.language, path));
   return <>{notice && <p className="code-size-note">{notice}</p>}
-    <CodeViewport content={content} highlighted={highlighted ?? null} line={line} late={!!late} /></>;
+    <CodeViewport content={content} highlighted={highlighted ?? null} line={line} late={!!late} pending={!!pending} /></>;
 }
-export function CodePreviewSkeleton({ content, bytes }: { content?: string; bytes: number }) {
-  const layout = useMemo(() => content === undefined ? null : codePages(content), [content]);
-  const lines = layout ? (layout.pages.length - 1) * linesPerPage + layout.pages.at(-1)!.lines : Math.max(1, Math.min(30, Math.ceil(bytes / 36)));
+
+export function CodePreviewSkeleton({ bytes }: { bytes: number }) {
+  const lines = Math.max(1, Math.min(30, Math.ceil(bytes / 36)));
   return <div className="code-preview-skeleton" role="status" aria-label="讀取檔案內容…">
-    <pre aria-hidden="true" inert className="code-preview code-viewport"><span className="code-viewport-track" data-width-sample={layout?.sample}
-      style={{ '--code-total-lines': lines, '--code-gutter-width': `${String(lines).length + 3.5}ch` } as CSSProperties} /></pre>
+    <pre aria-hidden="true" inert className="code-preview code-viewport"><span className="code-viewport-track"
+      style={{ '--code-total-lines': lines } as CSSProperties} /></pre>
     <span className="skeleton-block" aria-hidden="true" />
   </div>;
 }

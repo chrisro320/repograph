@@ -108,11 +108,12 @@ test('declarations merge duplicate contributions and link only available lines',
   assert.ok(html.indexOf('>start<') < html.indexOf('>later<'));
 });
 
-test('native source preserves offscreen text, selection, scrolling and exact copy as tokens arrive', async t => {
+test('tree source and Markdown keep native selection and copy text when late colours arrive', async t => {
   const { Window } = await import('happy-dom');
   const { act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const window = new Window();
+  Object.defineProperty(window.HTMLElement.prototype, 'animate', { value: () => ({ cancel() {} }) });
   const bindings = { window, document: window.document, ResizeObserver: window.ResizeObserver, getComputedStyle: window.getComputedStyle.bind(window), IS_REACT_ACT_ENVIRONMENT: true };
   const originals = Object.getOwnPropertyDescriptors(globalThis);
   Object.assign(globalThis, bindings);
@@ -143,7 +144,7 @@ test('native source preserves offscreen text, selection, scrolling and exact cop
     selection.addRange(range);
     pre.scrollTop = 600;
     const highlighted = codeMarkup(content, syntaxRuns(await highlightCode(content, 'typescript')));
-    await act(async () => root.render(createElement(CodePreview, { text, highlighted, line: null })));
+    await act(async () => root.render(createElement(CodePreview, { text, highlighted, line: null, late: true })));
     assert.ok(pre === mount.querySelector('pre') && native === pre.querySelector('code'));
     assert.equal(pre.scrollTop, 600);
     assert.ok(selection.anchorNode === anchor);
@@ -156,5 +157,20 @@ test('native source preserves offscreen text, selection, scrolling and exact cop
     assert.equal(copy(), 'entry256');
     pre.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true }));
     assert.equal(copy(), content);
+    const fence = (paint: boolean) => createElement('pre', null, createElement(CodeText, { content, className: 'language-ts', late: true, highlighted: paint ? highlighted : null }));
+    await act(async () => root.render(fence(false)));
+    const fenced = mount.querySelector('code')!;
+    const first = fenced.querySelector('.code-fence-native')!.firstElementChild!.firstChild!;
+    const last = fenced.querySelector('.code-fence-native')!.lastElementChild!.firstChild!;
+    const selected = window.document.createRange();
+    selected.setStart(first, 6);
+    selected.setEnd(last, 14);
+    selection.removeAllRanges();
+    selection.addRange(selected);
+    const expected = content.slice(6, content.indexOf('entry256') + 'entry256'.length);
+    await act(async () => root.render(fence(true)));
+    assert.ok(fenced.querySelector('[inert] .syntax-keyword'));
+    assert.ok(selection.anchorNode === first && selection.focusNode === last);
+    assert.equal(selection.getRangeAt(0).toString(), expected);
   } finally { await act(async () => root.unmount()); }
 });

@@ -344,7 +344,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     : selectedTab !== 'preview' ? refs.resource : !previewPath ? tree : previewed ? plugin.resource : isText ? displayedText : asset.resource;
   const active = changeable && change.resource.state === 'loading' && loaded.state === 'ready' ? change.resource : loaded;
   const request = { path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode,
-    tab: selectedTab, tree, refs: refs.resource, text: displayedText, pendingSource: syntax.pending ? code?.content : undefined, syntax, code: code !== null, media: asset.resource, change: changeable ? change.resource : null,
+    tab: selectedTab, tree, refs: refs.resource, text: text.resource, syntax, code: code !== null, media: asset.resource, change: changeable ? change.resource : null,
     structured, structure: structure.resource, summaryError };
   const held = useHeld(active.state === 'ready' ? { state: 'ready', data: request } : active);
   const shown = held.state === 'ready' ? held.data : request;
@@ -416,7 +416,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
         : tab === 'preview'
         ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
           ? <>{shown.summaryError && <p className="inline-note" role="status">{shown.summaryError}</p>}
-            <FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} pendingSource={shown.pendingSource} retry={text.retry} syntax={shown.syntax}
+            <FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} retry={text.retry} syntax={shown.syntax}
               raw={shown.structured} declarationHref={declarationHref} media={{ resource: shown.media, retry: asset.retry }} />
             <PluginPanels path={path} mount="file_detail" /></>
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
@@ -431,8 +431,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   </div>;
 }
 
-function FilePreview({ node, line, excerpt, heading, resource, pendingSource, retry, media, raw, declarationHref, syntax }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
-  resource: Resource<TextFile>; pendingSource?: string; retry: () => void; media: TreeMediaRead; raw: boolean; declarationHref: (path: string, line: number) => string; syntax: SyntaxPreview }) {
+function FilePreview({ node, line, excerpt, heading, resource, retry, media, raw, declarationHref, syntax }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
+  resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead; raw: boolean; declarationHref: (path: string, line: number) => string; syntax: SyntaxPreview }) {
   const { meta } = useMeta();
   const { resource: extracted } = useRead('extracts', node.type === 'file' && !excerpt && meta?.extracts.plugins.length ? [node.path] : null);
   const previewed = !raw && line === null && !excerpt && !!meta && previewApplies(meta.previewers, node.path);
@@ -443,9 +443,9 @@ function FilePreview({ node, line, excerpt, heading, resource, pendingSource, re
   const codeSkeleton = isText && resource.state === 'loading' && (referenceMode || syntaxLanguage('', node.path) !== 'markdown');
   const hadSkeleton = useRef(false);
   useLayoutEffect(() => {
-    if (hadSkeleton.current && text && root.current) switchIn(root.current, 0, false);
+    if (hadSkeleton.current && text && !syntax.pending && root.current) switchIn(root.current, 0, false);
     hadSkeleton.current = codeSkeleton;
-  }, [codeSkeleton, text]);
+  }, [codeSkeleton, text, syntax.pending]);
   const extracts = extracted.state === 'ready' ? extracted.data : null;
   const outlineLines = useMemo(() => {
     if (!text || !extracts?.contributions.some(entry => entry.symbols.some(symbol => symbol.line !== null))) return 0;
@@ -466,11 +466,11 @@ function FilePreview({ node, line, excerpt, heading, resource, pendingSource, re
       }} />
     {previewed && <PagedPreview key={node.path} path={node.path} />}
     {!isText && !previewed && <TreeMediaPreview {...media} />}
-    {isText && (resource.state === 'loading' ? codeSkeleton ? <CodePreviewSkeleton content={pendingSource} bytes={node.size} /> : <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
+    {isText && (resource.state === 'loading' ? codeSkeleton ? <CodePreviewSkeleton bytes={node.size} /> : <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
       {excerpt && <p className="inline-note">擷取文字</p>}
       {resource.data.truncated && <p className="inline-note">只顯示檔案的開頭。</p>}
       {resource.data.language === 'markdown' && !referenceMode ? <MarkdownPreview text={resource.data.content} path={node.path} linkHref={treeHref} />
-        : <CodePreview text={resource.data} line={targetLine} highlighted={syntax.highlighted} late={syntax.late} />}
+        : <CodePreview text={resource.data} line={targetLine} highlighted={syntax.highlighted} late={syntax.late} pending={syntax.pending} />}
     </>)}
   </div>;
 }

@@ -95,10 +95,15 @@ export function CodeText({ content, highlighted = null, className, late = false 
     }
   }, [highlighted, late]);
   const classes = className ? `source-code ${className}` : 'source-code';
-  return <code ref={code} className={classes} data-width-sample={sample}>{chunks.map((chunk, index) => {
-    const children = highlighted ? <span dangerouslySetInnerHTML={{ __html: highlighted.chunks[index].html }} /> : content.slice(chunk.start, chunk.end);
-    return paged ? <span key={chunk.start} className="code-page" style={{ '--code-page-lines': chunk.lines } as CSSProperties}>{children}</span> : <span key={chunk.start}>{children}</span>;
-  })}</code>;
+  const pages = (paint: boolean) => chunks.map((chunk, i) => {
+    const attrs = paged ? { className: 'code-page', style: { '--code-page-lines': chunk.lines } as CSSProperties } : {};
+    return paint ? <span key={chunk.start} {...attrs} dangerouslySetInnerHTML={{ __html: highlighted!.chunks[i].html }} />
+      : <span key={chunk.start} {...attrs}>{content.slice(chunk.start, chunk.end)}</span>;
+  });
+  return <code ref={code} className={classes} data-width-sample={sample} data-late-fence={late || undefined}>
+    {late ? <>{highlighted && <span className="code-fence-ink" aria-hidden="true" inert>{pages(true)}</span>}
+      <span className="code-fence-native" data-tinted={!!highlighted || undefined}>{pages(false)}</span></> : pages(!!highlighted)}
+  </code>;
 }
 
 export function MarkdownCode({ className, content, language }: { className?: string; content: string; language: SyntaxLanguage }) {
