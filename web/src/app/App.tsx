@@ -14,15 +14,14 @@ import { sectionLevel, shortcutsFor, useCommandSection } from '../shared/command
 import type { ShortcutGroup } from '../shared/commandRegistry';
 import { SlidingSelection } from '../shared/SlidingSelection';
 import { UndoBar } from '../shared/UndoBar';
-import type { ManageNotice } from '../shared/manageNotice';
 import { ScanContent } from './Scan';
 import { ProjectSwitcher } from './ProjectSwitcher';
 import { useFollowProject } from './projectHost';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
-import { readNavPreferences, saveNavPreferences } from './navPreferences';
-import type { NavPlacement, NavPreferences } from './navPreferences';
+import { changeNavPlacement, readNavPreferences, saveNavPreferences, undoNavPlacement } from './navPreferences';
+import type { NavPlacement, NavPreferences, NavSettings } from './navPreferences';
 import { useRoute } from './useRoute';
 import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
@@ -83,11 +82,10 @@ export function App() {
     return () => { live = false; };
   }, [settled]);
   const repoRoot = meta?.repo_root ?? null;
-  const [personalNav, setPersonalNav] = useState<{ root: string; value: NavPreferences } | null>(null);
-  const [navFeedback, setNavFeedback] = useState<{ root: string; notice: ManageNotice; previous?: NavPreferences } | null>(null);
-  const initialNav = useMemo(() => repoRoot ? readNavPreferences(repoRoot) : {}, [repoRoot]);
-  const preferences = personalNav?.root === repoRoot ? personalNav.value : initialNav;
-  const feedback = navFeedback?.root === repoRoot ? navFeedback : null;
+  const [personalNav, setPersonalNav] = useState<(NavSettings & { root: string }) | null>(null);
+  const initialNav = useMemo(() => ({ value: repoRoot ? readNavPreferences(repoRoot) : {} }), [repoRoot]);
+  const settings: NavSettings = personalNav?.root === repoRoot ? personalNav : initialNav;
+  const { value: preferences } = settings;
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const composition = meta?.composition ?? noComposition;
   const navigationSettled = meta ? meta.scan.state === 'error' && !meta.scan.version
@@ -95,15 +93,14 @@ export function App() {
   const git = meta?.git_available ?? false;
   const { primary, maintenance, entries } = useMemo(() => navigation(unitTypes ?? [], composition, git, preferences),
     [unitTypes, composition.files, composition.media, composition.docs, composition.code, git, preferences]);
-  function placeNavigation(next: NavPreferences, message?: string) {
+  function placeNavigation(next: NavSettings) {
     if (!repoRoot) return;
     try {
-      saveNavPreferences(repoRoot, next);
-      setPersonalNav({ root: repoRoot, value: next });
-      setNavFeedback(message ? { root: repoRoot, previous: preferences, notice: { message, undoable: true } } : null);
+      saveNavPreferences(repoRoot, next.value);
+      setPersonalNav({ root: repoRoot, ...next });
     } catch {
-      setNavFeedback({ root: repoRoot, previous: message ? undefined : feedback?.previous,
-        notice: { message: '無法儲存導覽設定。', undoable: !message, tone: 'error' } });
+      const previous = next.notice ? undefined : settings.notice?.previous;
+      setPersonalNav({ root: repoRoot, value: preferences, notice: { message: '無法儲存導覽設定。', previous, undoable: !!previous, tone: 'error' } });
     }
   }
   const activeSlot = useRef<HTMLDivElement>(null);
@@ -213,12 +210,9 @@ export function App() {
             <summary className="select-row">自訂此專案的導覽</summary>
             {menu.entries.map(({ key, section, automatic }) => <label key={key}>
               <span>{section.label}</span>
-              <select value={menu.preferences[key] ?? ''} aria-label={`${section.label}的導覽位置`} onChange={event => {
+              <select value={menu.preferences[key] ?? ''} aria-label={`${section.label}的導覽位置`} aria-keyshortcuts="Control+Z Meta+Z" onChange={event => {
                 const place = event.currentTarget.value as NavPlacement | '';
-                const next = { ...preferences };
-                if (place) next[key] = place;
-                else delete next[key];
-                placeNavigation(next, place ? `已將「${section.label}」移到${placementLabels[place]}` : `已自動安排「${section.label}」`);
+                placeNavigation(changeNavPlacement(preferences, key, section.label, place));
               }}>
                 <option value="">自動（{placementLabels[automatic]}）</option>
                 <option value="primary">固定至主要導覽</option>
@@ -226,7 +220,7 @@ export function App() {
               </select>
             </label>)}
             <Button className="quiet" aria-disabled={!Object.keys(menu.preferences).length} onClick={() => {
-              if (Object.keys(preferences).length) placeNavigation({}, '已恢復自動導覽');
+              if (Object.keys(preferences).length) placeNavigation({ value: {}, notice: { message: '已恢復自動導覽', undoable: true, previous: preferences } });
             }}>全部恢復自動</Button>
           </details>}
         </div>
@@ -279,8 +273,8 @@ export function App() {
     </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
       <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>
     </div> : null}
-    <UndoBar notice={feedback?.notice ?? null} canUndo={!!feedback?.previous} canJudge={false} undoing={false}
-      onUndo={() => { if (feedback?.previous) placeNavigation(feedback.previous); }} onDismiss={() => setNavFeedback(null)} />
+    <UndoBar notice={settings.notice ?? null} canUndo={!!settings.notice?.previous} canJudge={false} undoing={false}
+      onUndo={() => placeNavigation(undoNavPlacement(settings))} onDismiss={() => setPersonalNav(current => current && { root: current.root, value: current.value })} />
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
     <AnchorTooltip />

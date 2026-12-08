@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { CleanupSkip, ReviewField } from '@contract';
 import { ArchiveRestore, ArrowRight, ListChecks, LockKeyhole, RefreshCw, RotateCcw } from 'lucide-react';
@@ -6,12 +6,13 @@ import { errorMessage, useMeta } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { switchIn } from '../../design/motion';
 import { Button, PageHeading } from '../../design/ui';
-import { href, parseHash } from '../../routes';
+import { href } from '../../routes';
 import { number } from '../../shared/format';
 import { protectionText } from '../../shared/protection';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { shortcutLabel } from '../../shared/shortcuts';
+import { usePageUndo } from '../../shared/pageUndo';
 import { skipReasons } from './model';
 import type { Action, CleanupSession, OperationState, Receipt } from './session';
 
@@ -102,20 +103,9 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
   const { meta } = useMeta();
   const undoable = state.receipt?.kind === 'apply' ? !!state.receipt.result.batch :
     state.receipt?.kind === 'remove' && state.receipt.result.updated.length > 0;
-  useEffect(() => {
-    if (!onUndo || !undoable) return;
-    function shortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== 'z' ||
-        (event.target instanceof Element && event.target.closest('input:not([type=checkbox]), textarea, [contenteditable]'))) return;
-      const route = parseHash(location.hash);
-      if (route.view !== 'cleanup' || route.params.get('tab') === 'trash') return;
-      event.preventDefault();
-      onUndo?.();
-    }
-    document.addEventListener('keydown', shortcut);
-    return () => document.removeEventListener('keydown', shortcut);
-  }, [onUndo, undoable]);
-  useCommandSection(onUndo && undoable && tab === 'basket' ? { title: '清理籃', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步清理' }] } : null, sectionLevel.page);
+  const available = !!onUndo && undoable && tab === 'basket' && !lock && !state.pending;
+  const owner = usePageUndo(available ? state.receipt : null, available, () => onUndo?.());
+  useCommandSection(owner.active ? { title: '清理籃', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步清理' }] } : null, sectionLevel.page);
   return <>
     <section className="work-main cleanup-page" aria-label="清理與回收">
       <PageHeading name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
@@ -128,7 +118,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
       <div className={action ? 'cleanup-toolbox' : undefined}>
         <div className="cleanup-feedback">
           {state.pending ? <p role="status">正在{actions[state.pending]}…</p> : state.receipt ? <ReceiptView receipt={state.receipt} retry={retry}
-            reviewFields={meta?.review_fields ?? []} onUndo={tab === 'basket' ? onUndo : undefined} /> :
+            reviewFields={meta?.review_fields ?? []} onUndo={owner.active ? owner.undo : undefined} /> :
             <p>{tab === 'basket' ? '清理籃裡的檔案目前仍在原處。' : '還原會把檔案放回原本的位置。'}</p>}
         </div>
         {action}

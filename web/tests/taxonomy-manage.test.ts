@@ -136,6 +136,9 @@ test('undo and move keyboard guards ignore typing targets, IME composition, wron
   assert.equal(isMoveShortcut(key({ key: 'm', target: inDialog })), false);
   const pickerRow = { tagName: 'DIV', matches: (selector: string) => selector === '[data-picker-row]', closest: () => true } as unknown as EventTarget;
   assert.equal(isUndoShortcut(key({ ctrlKey: true, target: pickerRow })), true);
+  const navSelect = { tagName: 'SELECT', matches: (selector: string) => selector === 'select[aria-keyshortcuts~="Control+Z"]' };
+  assert.equal(isUndoShortcut(key({ metaKey: true, target: navSelect as unknown as EventTarget })), true);
+  assert.equal(isUndoShortcut(key({ ctrlKey: true, target: { ...navSelect, closest: () => true } as unknown as EventTarget })), false);
 
   assert.equal(isMoveShortcut(key({ key: 'm' })), true);
   assert.equal(isMoveShortcut(key({ key: 'M' })), true);

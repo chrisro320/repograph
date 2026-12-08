@@ -50,8 +50,9 @@ export function isUndoShortcut(event: ShortcutEventLike): boolean {
   if (event.defaultPrevented || event.isComposing) return false;
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return false;
   if (event.key.toLowerCase() !== 'z') return false;
-  if ((event.target as ElementLike | null)?.matches?.('[data-picker-row]')) return true;
-  return !isTypingTarget(event.target) && !hasOpenDialog(event.target);
+  const target = event.target as ElementLike | null;
+  if (target?.matches?.('[data-picker-row]')) return true;
+  return (!isTypingTarget(event.target) || !!target?.matches?.('select[aria-keyshortcuts~="Control+Z"]')) && !hasOpenDialog(event.target);
 }
 
 export function isMoveShortcut(event: ShortcutEventLike): boolean {

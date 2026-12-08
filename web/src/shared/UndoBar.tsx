@@ -4,7 +4,8 @@ import { usePresenceMotion } from '../design/motion';
 import { ArrowRight, CircleAlert, Sparkles, Undo2, X } from 'lucide-react';
 import type { ManageNotice } from './manageNotice';
 import { useReflow } from './listMotion';
-import { isUndoShortcut, shortcutLabel } from './shortcuts';
+import { shortcutLabel } from './shortcuts';
+import { usePageUndo } from './pageUndo';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 import { SelectionOutcome } from './SelectionOutcome';
 import './undoBar.css';
@@ -47,26 +48,14 @@ export function UndoBar({
   }
   const stack = useRef<HTMLDivElement>(null);
   useReflow(stack, ':scope > .manage-undo-bar', false);
-  const onUndoRef = useRef(onUndo);
-  onUndoRef.current = onUndo;
-
-  useEffect(() => {
-    if (!canUndo || notice?.basket && !notice.undoable) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isUndoShortcut(event)) return;
-      event.preventDefault();
-      onUndoRef.current();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [canUndo, notice]);
-  useCommandSection(canUndo && !(notice?.basket && !notice.undoable) ? { title: '編輯', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] } : null, sectionLevel.page);
+  const owner = usePageUndo(notice, canUndo && !(notice?.basket && !notice.undoable), () => { if (!undoing) onUndo(); }, !!notice?.undoable);
+  useCommandSection(owner.active ? { title: '編輯', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] } : null, sectionLevel.page);
 
   return (
-    <div ref={stack} className="manage-undo-stack">
+    <div ref={stack} className="manage-undo-stack" style={notice && !owner.visible ? { display: 'none' } : undefined}>
       {kept.map(entry => <NoticeBar key={entry.key} notice={entry.notice}
         onDismiss={() => setKept(list => list.filter(item => item !== entry))} />)}
-      {notice && <NoticeBar key={slot} notice={notice} held={undoing} onDismiss={onDismiss}
+      {notice && <NoticeBar key={slot} notice={notice} held={undoing || !owner.visible} onDismiss={onDismiss}
         rehome={notice.rehomeTarget && canJudge && onRehome && (
           <button
             type="button"
@@ -78,12 +67,12 @@ export function UndoBar({
             請模型重新歸位
           </button>
         )}
-        undo={notice.undoable && canUndo && (
+        undo={notice.undoable && owner.active && (
           <button
             type="button"
             className="button manage-undo-btn"
             disabled={undoing}
-            onClick={onUndo}
+            onClick={owner.undo}
             data-manage-undo="true"
           >
             <Undo2 size={14} aria-hidden="true" />

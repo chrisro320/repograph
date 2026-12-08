@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { DocShelves, DocSummary, UnitSummary, UnitType } from '@contract';
 import { navigation } from '../src/app/registry';
-import { readNavPreferences, saveNavPreferences } from '../src/app/navPreferences';
+import { changeNavPlacement, readNavPreferences, saveNavPreferences, undoNavPlacement } from '../src/app/navPreferences';
 import { directorySections, readDocLocation, shelfCount, shelfKey, shelfSection } from '../src/features/docs/groups';
 import { href, parseHash } from '../src/routes';
 import { DocShelf } from '../src/features/docs/DocShelf';
@@ -153,4 +153,14 @@ test('personal placement overrides automatic composition independently per proje
   assert.deepEqual(placement('/second').primary.map(entry => entry.key), automatic);
   saveNavPreferences('/first', previous, storage);
   assert.deepEqual(placement('/first').primary.map(entry => entry.key), automatic);
+});
+
+test('unpin replaces the pin receipt and undo restores the intermediate pinned placement', () => {
+  const pinned = changeNavPlacement({ docs: 'tools' }, 'assets', '資產畫廊', 'primary');
+  const unpinned = changeNavPlacement(pinned.value, 'assets', '資產畫廊', 'tools');
+  assert.equal(pinned.notice?.message, '已將「資產畫廊」固定至主要導覽');
+  assert.equal(unpinned.notice?.message, '已將「資產畫廊」移到工具選單');
+  const restored = undoNavPlacement(unpinned);
+  assert.deepEqual(restored.value, { docs: 'tools', assets: 'primary' });
+  assert.equal(restored.notice, undefined);
 });
