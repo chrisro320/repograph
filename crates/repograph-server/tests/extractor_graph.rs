@@ -1,0 +1,145 @@
+mod common;
+
+use common::send;
+use repograph_core::plugins::{Point, Registry};
+use serde_json::{Value, json};
+use std::{fs, net::SocketAddr, os::unix::fs::PermissionsExt, path::{Path, PathBuf}, process::Command, time::Duration};
+
+async fn call(addr: SocketAddr, method: &str, url: &str, body: &str) -> Value {
+    let reply = send(addr, method, url, "", body).await;
+    let value = reply.json();
+    assert_eq!(reply.status, 200, "{method} {url}: {value}");
+    value
+}
+
+async fn extracted(addr: SocketAddr, target: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let detail = call(addr, "GET", "/api/extracts?path=input.csv", "").await;
+            if detail["contributions"][0]["facets"]["target"] == target { return detail; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("extractor published the expected content generation")
+}
+
+fn package(dir: &Path) {
+    fs::create_dir(dir).unwrap();
+    let manifest = include_str!("../../../docs/architecture/reference-plugins/ref-inspector-py/plugin.toml");
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let worker = dir.join("worker.py");
+    fs::write(&worker, r#"#!/usr/bin/env python3
+import json,sys
+from pathlib import Path
+for raw in sys.stdin:
+    q=json.loads(raw)
+    if q['method']=='handshake':
+        result={'protocol_version':1,'capabilities':[],'ignored_optional_capabilities':[]}
+    else:
+        items=[]
+        for f in q['params']['files']:
+            p=f['path']
+            if p!='input.csv': continue
+            target=Path('/repo',p).read_text().strip()+'.png'
+            items.append({'path':p,'facets':{'target':target},'symbols':['legacy',{'name':'icon','kind':'slot','line':3,'scope':'page'}], 'refs':[{'target':target,'kind':'asset','line':4},{'target':'missing.png','kind':'example','line':7,'strength':'informal'}]})
+        result={'items':items}
+    print(json.dumps({'id':q['id'],'ok':True,'result':result}),flush=True)
+"#).unwrap();
+    fs::set_permissions(worker, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn extractor_graph_lifecycle() {
+    let Ok(home) = std::env::var("REPOGRAPH_EXTRACTOR_TEST_HOME") else {
+        let home = tempfile::tempdir().unwrap();
+        assert!(Command::new(std::env::current_exe().unwrap()).args(["--exact", "extractor_graph_lifecycle", "--nocapture"])
+            .env("REPOGRAPH_EXTRACTOR_TEST_HOME", home.path()).env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join("config")).env("XDG_DATA_HOME", home.path().join("data"))
+            .env("XDG_CACHE_HOME", home.path().join("cache")).status().unwrap().success());
+        return;
+    };
+    let home = PathBuf::from(home);
+    let root = home.join("repo");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("input.csv"), "first").unwrap();
+    fs::write(root.join("empty.csv"), "first").unwrap();
+    fs::write(root.join("first.png"), b"first image").unwrap();
+    fs::write(root.join("second.png"), b"second image").unwrap();
+    fs::write(root.join("guide.md"), "[index](input.csv)").unwrap();
+    let catalog = home.join("catalog.json");
+    let mut basket = repograph_core::api::CatalogFile::default();
+    basket.assets.entry("first.png".into()).or_default().cleanup = Some(repograph_core::api::Cleanup::ToClean);
+    fs::write(&catalog, serde_json::to_vec(&basket).unwrap()).unwrap();
+    let dir = home.join("package");
+    package(&dir);
+    let registry = Registry::for_project(&root).unwrap();
+    let id = registry.install(&dir).unwrap();
+    let revision = registry.list(&[]).unwrap().0.remove(0).revision;
+    registry.enable(&id, true, &revision).unwrap();
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let router = repograph_server::router(root.clone(), None, Some(&catalog), addr.port(), false, None).unwrap();
+        let server = tokio::spawn(repograph_server::listen(l, router));
+        let detail = extracted(addr, "first.png").await;
+        let origin = json!({"plugin_id":id, "revision":revision});
+        assert_eq!(detail["contributions"][0]["origin"], origin);
+        assert_eq!(detail["contributions"][0]["symbols"], json!([
+            {"name":"legacy","line":null,"scope":null,"kind":null}, {"name":"icon","kind":"slot","line":3,"scope":"page"}]));
+        assert_eq!(call(addr,"GET","/api/extracts?path=empty.csv","").await["contributions"], json!([]));
+        let meta = call(addr,"GET","/api/meta","").await;
+        let negative = Path::new(meta["cache_dir"].as_str().unwrap()).join("derived").join(&id).join(&revision).join("files/empty.csv");
+        let cached = fs::read_dir(negative).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(fs::read(&cached).unwrap(), b"null");
+        let refs = call(addr,"GET","/api/refs?path=first.png","").await;
+        let hit = &refs["inbound"][0];
+        assert_eq!(hit["origin"], origin);
+        assert_eq!((&hit["kind"], &hit["line"], &hit["strength"]), (&json!("extractor:asset"), &json!(4), &json!("formal")));
+        let hygiene = call(addr,"GET","/api/hygiene","").await;
+        assert!(!hygiene["orphans"].as_array().unwrap().iter().any(|r| r["path"] == "first.png"));
+        assert!(hygiene["broken"].as_array().unwrap().iter().any(|r| r["target"] == "missing.png" && r["origin"] == origin && r["strength"] == "informal"));
+        let plan = call(addr,"GET","/api/cleanup/plan","").await;
+        assert_eq!(plan["items"][0]["evidence"]["hard"][0]["origin"], origin);
+        let reasons = plan["items"][0]["reasons"].as_array().unwrap();
+        assert!(reasons.contains(&json!("used")));
+        let other: Vec<_> = reasons.iter().filter(|r| **r != "used").collect();
+        let request = json!({"reason":"test","items":[{"path":"first.png","sha256":plan["items"][0]["sha256"],"acknowledge_reasons":other}]});
+        let applied = call(addr,"POST","/api/cleanup/apply",&request.to_string()).await;
+        assert_eq!(applied["skipped"][0]["reason"], "protected");
+        extracted(addr, "first.png").await;
+        let enabled = format!("/api/plugins/{id}/enabled");
+        call(addr,"PUT",&enabled,&json!({"enabled":false,"revision":revision}).to_string()).await;
+        assert_eq!(call(addr,"GET","/api/refs?path=first.png","").await["inbound"], json!([]));
+        assert_eq!(call(addr,"GET","/api/extracts?path=input.csv","").await["contributions"], json!([]));
+        let builtin = call(addr,"GET","/api/refs?path=input.csv","").await;
+        assert_eq!(builtin["inbound"][0]["from"], "guide.md");
+        assert!(builtin["inbound"][0].get("origin").is_none());
+        assert_eq!(call(addr,"GET","/api/cleanup/plan","").await["items"][0]["reasons"], json!(other));
+        call(addr,"PUT",&enabled,&json!({"enabled":true,"revision":revision}).to_string()).await;
+        extracted(addr, "first.png").await;
+        fs::write(root.join("input.csv"), "second").unwrap();
+        call(addr,"POST","/api/rescan","").await;
+        extracted(addr, "second.png").await;
+        assert_eq!(call(addr,"GET","/api/refs?path=first.png","").await["inbound"], json!([]));
+        assert_eq!(call(addr,"GET","/api/refs?path=second.png","").await["inbound"][0]["origin"], origin);
+        registry.install(&dir).unwrap();
+        let updated = registry.list(&[]).unwrap().0.remove(0).revision;
+        assert_ne!(updated, revision);
+        let rebuilt = extracted(addr, "second.png").await;
+        assert_eq!(rebuilt["contributions"][0]["origin"]["revision"], updated);
+        let hits = call(addr,"GET","/api/refs?path=second.png","").await;
+        assert!(hits["inbound"].as_array().unwrap().iter().all(|r| r["origin"]["revision"] == updated));
+        call(addr,"DELETE",&format!("/api/plugins/{id}"),"").await;
+        assert_eq!(call(addr,"GET","/api/refs?path=second.png","").await["inbound"], json!([]));
+        server.abort();
+    });
+}
+
+#[test]
+fn malformed_extractor_rows_fail_the_batch() {
+    for (key, entry) in [("symbols",json!({"kind":"x"})),("symbols",json!({"name":"x","line":0})),
+        ("refs",json!({"target":"a","kind":"x","strength":"unknown"})),("refs",json!({"target":"a","kind":"x","typo":1}))] {
+        let mut row = json!({"path":"a","facets":{}});
+        row[key] = json!([entry]);
+        assert!(repograph_server::runtime::entries(Point::Extractor,json!({"items":[row]})).is_err());
+    }
+}

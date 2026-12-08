@@ -36,6 +36,7 @@ struct ScanStatus {
     completed_at: Option<String>,
     error: Option<String>,
 }
+#[derive(Clone)]
 pub(crate) struct Generation {
     pub index: Index,
     pub hygiene: Arc<HygieneJob>,
@@ -314,7 +315,7 @@ impl App {
                 let _gate = app.0.taxonomy_gate.read().await;
                 if base
                     .as_ref()
-                    .is_some_and(|old| !Arc::ptr_eq(old, &app.current_index()))
+                    .is_some_and(|old| !Arc::ptr_eq(&old.repo, &app.current_index().repo))
                 {
                     continue;
                 }
@@ -378,6 +379,13 @@ impl App {
                             let _ = std::thread::Builder::new()
                                 .name("repograph-thumbs".into())
                                 .spawn(move || thumbs.warm_thumbnails(&warm));
+                            let extractor = app.clone();
+                            let scanning = generation.clone();
+                            tokio::task::spawn_blocking(move || {
+                                if let Err(e) = scanning.extracts.poll(&extractor, &scanning.repo) {
+                                    eprintln!("repograph: 無法啟動擷取外掛：{e:#}");
+                                }
+                            });
                             retired = p.index.replace(generation);
                         }
                         Err(e) => {
@@ -487,8 +495,41 @@ impl App {
             let _ = self.0.thumbs.get(repo, &self.0.cache_dir, &f.path, 320);
         }
     }
-    pub(crate) fn publish_taxonomy(&self, current: &Generation, index: Index) {
+    pub(crate) fn update_contribution(&self, owner: &Arc<crate::extracts::Extracts>, id: &str,
+        data: Option<Arc<repograph_core::refs::extracted::Contribution>>) {
+        let base = self.current_index();
+        if !Arc::ptr_eq(owner, &base.extracts) { return; }
+        let mut plugins = (*base.contributions).clone();
+        let has_edges = |p: &repograph_core::refs::extracted::Contribution| p.files.values().any(|f| !f.refs.is_empty());
+        let graph_changed = data.as_deref().is_some_and(has_edges)
+            || plugins.get(id).is_some_and(|p| has_edges(p));
+        match data {
+            Some(p) => { plugins.insert(id.to_owned(), p); }
+            None if plugins.remove(id).is_none() => return,
+            None => {}
+        }
+        let (refs, contributions) = if graph_changed {
+            let next = base.with_contributions(plugins);
+            base.hygiene.refresh_refs(&base.repo, &next.refs);
+            (next.refs, next.contributions)
+        } else {
+            (base.refs.clone(), Arc::new(plugins))
+        };
+        self.0.scan.send_if_modified(|p| {
+            let Some(generation) = p.index.as_mut().filter(|g| Arc::ptr_eq(owner, &g.extracts)) else { return false; };
+            let g = Arc::make_mut(generation);
+            g.index.refs = refs;
+            g.index.contributions = contributions;
+            p.status.version += u64::from(graph_changed);
+            true
+        });
+    }
+    pub(crate) fn publish_taxonomy(&self, current: &Generation, mut index: Index) {
         self.0.scan.send_modify(|p| {
+            if let Some(latest) = &p.index {
+                index.refs = latest.refs.clone();
+                index.contributions = latest.contributions.clone();
+            }
             p.index = Some(Arc::new(Generation {
                 index,
                 hygiene: current.hygiene.clone(),
@@ -527,7 +568,10 @@ impl App {
             .unwrap_or_else(|| Hygiene::default().progress);
         let checks = json!({"running":idx.is_some_and(|i| i.checks.running()),"finished":crate::checks::finished(),
             "plugins":crate::checks::enabled(&self.0.plugins.registry, repograph_core::plugins::Point::Check).map(|list| list.into_iter().map(|p| format!("{}:{}", p.id, p.revision)).collect()).unwrap_or_else(|_| Vec::new())});
-        let extract_plugins = idx.and_then(|i| i.extracts.poll(&self.0.plugins, &i.repo, &self.0.cache_dir).ok()).unwrap_or_default();
+        let extract_plugins = idx.map(|i| {
+            let _ = i.extracts.poll(self, &i.repo);
+            i.extracts.plugins()
+        }).unwrap_or_default();
         let extracts = json!({"running":idx.is_some_and(|i| i.extracts.running()),"finished":crate::extracts::finished(),"plugins":extract_plugins});
         let panels = crate::panels::available(self).unwrap_or_else(|_| Vec::new());
         let previewers = crate::previews::available(self).unwrap_or_else(|_| Vec::new());

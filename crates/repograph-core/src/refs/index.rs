@@ -62,6 +62,11 @@ impl RefIndex {
         repo: &Repo,
         cached: impl Fn(&str) -> Option<&'a str> + Sync,
     ) -> Result<Self> {
+        Self::scan_sources(repo, cached, Vec::new())
+    }
+
+    fn scan_sources<'a>(repo: &Repo, cached: impl Fn(&str) -> Option<&'a str> + Sync,
+        edges: Vec<Ref>) -> Result<Self> {
         use RefSkipReason::{Extension, TooLarge};
         use SourceScan::{Analysed, Skipped};
         let roots = Roots::new(repo);
@@ -113,9 +118,7 @@ impl RefIndex {
             })
             .collect();
         let batches = batches?;
-        let mut all = Vec::with_capacity(batches.iter().map(|(refs, _)| refs.len()).sum());
-        let mut grades = Vec::with_capacity(all.capacity());
-        let mut by_target: BTreeMap<Arc<str>, TargetRefs> = BTreeMap::new();
+        let mut all = Vec::with_capacity(edges.len() + batches.iter().map(|(refs, _)| refs.len()).sum::<usize>());
         let mut counts = BTreeMap::new();
         for (f, (batch, scan)) in repo.files.iter().zip(batches) {
             if !f.noise
@@ -130,29 +133,7 @@ impl RefIndex {
                 };
                 *counts.entry((ext, scan)).or_insert(0) += 1;
             }
-            if batch.is_empty() {
-                continue;
-            }
-            let role = repo.zone(f.zone).map(|(_, z)| z.role);
-            let source = if repo.settings.noisy_path(&f.path, false) || role == Some(ZoneRole::Ephemeral) {
-                RefSource::Ephemeral
-            } else if matches!(role, Some(ZoneRole::Experiment | ZoneRole::Tool | ZoneRole::Archive)) {
-                RefSource::Informal
-            } else {
-                RefSource::Official
-            };
-            let program = matches!(f.kind, FileKind::Code | FileKind::Data);
-            for r in batch {
-                let hard = source == RefSource::Official && (program || r.kind != RefKind::Mention);
-                if let Some(target) = &r.target {
-                    let refs = by_target.entry(target.clone()).or_default();
-                    refs.rows.push(all.len());
-                    refs.ephemeral += usize::from(source == RefSource::Ephemeral);
-                    refs.hard += usize::from(hard);
-                }
-                grades.push(Grade { source, hard });
-                all.push(r);
-            }
+            all.extend(batch);
         }
         let mut scope = RefScope::default();
         for ((ext, scan), files) in counts {
@@ -164,12 +145,68 @@ impl RefIndex {
         }
         scope.analysed.sort_by_key(|row| Reverse(row.files));
         scope.skipped.sort_by_key(|row| Reverse(row.files));
-        Ok(Self {
+        if !edges.is_empty() {
+            all.extend(edges);
+            Self::order(&mut all);
+        }
+        Ok(Self::from_rows(repo, all, Arc::new(scope)))
+    }
+
+    pub fn scan_cached(repo: &Repo) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self::scan_sources(repo, |_| None, super::extracted::cached_edges(repo)?)?))
+    }
+
+    pub(crate) fn with_extracted(self: &Arc<Self>, repo: &Repo, plugins: &super::extracted::Contributions) -> Arc<Self> {
+        let mut edges = Vec::new();
+        for plugin in plugins.values() {
+            for (path, file) in &plugin.files {
+                edges.extend(file.refs.iter().map(|edge| edge.resolve(repo, path, &plugin.origin)));
+            }
+        }
+        if edges.is_empty() { return self.clone(); }
+        edges.extend(self.all.iter().cloned());
+        Self::order(&mut edges);
+        Arc::new(Self::from_rows(repo, edges, self.scope.clone()))
+    }
+
+    fn order(edges: &mut [Ref]) {
+        edges.sort_by(|a, b| (&a.from, a.line, a.col, a.origin.is_some()).cmp(&(&b.from, b.line, b.col, b.origin.is_some())));
+    }
+
+    fn from_rows(repo: &Repo, all: Vec<Ref>, scope: Arc<RefScope>) -> Self {
+        let mut grades = Vec::with_capacity(all.len());
+        let mut by_target: BTreeMap<Arc<str>, TargetRefs> = BTreeMap::new();
+        for rows in all.chunk_by(|a, b| a.from == b.from) {
+            let f = repo.file(&rows[0].from).expect("indexed reference source");
+            let role = repo.zone(f.zone).map(|(_, z)| z.role);
+            let source = if repo.settings.noisy_path(&f.path, false) || role == Some(ZoneRole::Ephemeral) {
+                RefSource::Ephemeral
+            } else if matches!(role, Some(ZoneRole::Experiment | ZoneRole::Tool | ZoneRole::Archive)) {
+                RefSource::Informal
+            } else {
+                RefSource::Official
+            };
+            let program = matches!(f.kind, FileKind::Code | FileKind::Data);
+            for r in rows {
+                let source = if source == RefSource::Official && r.strength == Some(super::extracted::Strength::Informal) {
+                    RefSource::Informal
+                } else { source };
+                let hard = source == RefSource::Official && (program || r.kind != RefKind::Mention);
+                if let Some(target) = &r.target {
+                    let refs = by_target.entry(target.clone()).or_default();
+                    refs.rows.push(grades.len());
+                    refs.ephemeral += usize::from(source == RefSource::Ephemeral);
+                    refs.hard += usize::from(hard);
+                }
+                grades.push(Grade { source, hard });
+            }
+        }
+        Self {
             all,
             grades,
             by_target,
-            scope: Arc::new(scope),
-        })
+            scope,
+        }
     }
 
     pub(crate) fn hard(&self, path: &str) -> usize {

@@ -27,6 +27,7 @@ fn fields(value: &Value, allowed: &[&str]) -> bool {
     value.as_object().is_some_and(|obj| obj.keys().all(|k| allowed.contains(&k.as_str())))
 }
 fn text(value: &Value) -> bool { value.as_str().is_some_and(|s| !s.is_empty()) }
+fn line(v: &Value) -> bool { v.as_u64().and_then(|n| usize::try_from(n).ok()).is_some_and(|n| n > 0) }
 fn valid_entry(point: Point, v: &Value) -> bool {
     if !v["path"].as_str().is_some_and(valid_path) { return false; }
     if point == Point::Check {
@@ -37,8 +38,12 @@ fn valid_entry(point: Point, v: &Value) -> bool {
     } else {
         fields(v, &["path", "facets", "text_excerpt", "refs", "symbols"]) && v["facets"].is_object()
             && v.get("text_excerpt").is_none_or(Value::is_string)
-            && v.get("symbols").is_none_or(|s| s.as_array().is_some_and(|a| a.iter().all(Value::is_string)))
-            && v.get("refs").is_none_or(|r| r.as_array().is_some_and(|a| a.iter().all(|edge| fields(edge, &["target", "kind"]) && text(&edge["target"]) && text(&edge["kind"]))))
+            && v.get("symbols").is_none_or(|s| s.as_array().is_some_and(|a| a.iter().all(|s| s.is_string()
+                || fields(s, &["name", "kind", "line", "scope"]) && text(&s["name"])
+                    && s.get("kind").is_none_or(text) && s.get("line").is_none_or(line) && s.get("scope").is_none_or(Value::is_string))))
+            && v.get("refs").is_none_or(|r| r.as_array().is_some_and(|a| a.iter().all(|edge|
+                fields(edge, &["target", "kind", "line", "strength"]) && text(&edge["target"]) && text(&edge["kind"])
+                    && edge.get("line").is_none_or(line) && edge.get("strength").is_none_or(|s| matches!(s.as_str(), Some("formal" | "informal"))))))
     }
 }
 pub fn entries(point: Point, mut result: Value) -> Result<Vec<Value>> {
@@ -121,6 +126,7 @@ impl Prepared {
         Ok(self)
     }
     pub fn manifest(&self) -> &Manifest { self.resolved.manifest.as_deref().expect("installed package") }
+    pub(crate) fn revision(&self) -> &str { &self.resolved.program.revision }
     pub fn point(&self) -> Point { self.resolved.point }
     pub fn missing_exec(&self) -> &[String] { &self.resolved.missing_exec }
     pub fn reset_breaker(&self) -> Result<()> { Ok(breaker::update(&self.state, Event::Reset)?) }

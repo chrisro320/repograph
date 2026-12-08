@@ -21,9 +21,12 @@ pub(crate) enum CoverScore {
 }
 type CoverKey = (Arc<str>, Identity);
 type CoverScoreCache = Arc<RwLock<HashMap<CoverKey, CoverScore>>>;
+#[derive(Clone)]
 pub struct Index {
     pub repo: Arc<Repo>,
     pub refs: Arc<RefIndex>,
+    pub contributions: Arc<crate::refs::extracted::Contributions>,
+    builtin_refs: Arc<RefIndex>,
     pub docs: Arc<Docs>,
     pub units: Arc<crate::units::Units>,
     rules: Arc<[Option<usize>]>,
@@ -31,6 +34,10 @@ pub struct Index {
     cover_prewarm_lock: Arc<Mutex<()>>,
 }
 impl Index {
+    pub fn with_contributions(&self, contributions: crate::refs::extracted::Contributions) -> Self {
+        Self { refs: self.builtin_refs.with_extracted(&self.repo, &contributions),
+            contributions: Arc::new(contributions), ..self.clone() }
+    }
     fn rules(repo: &Repo) -> Arc<[Option<usize>]> {
         let rules = &repo.settings.config.taxonomy.rules;
         repo.files
@@ -73,6 +80,8 @@ impl Index {
             repo,
             rules,
             refs: self.refs.clone(),
+            builtin_refs: self.builtin_refs.clone(),
+            contributions: self.contributions.clone(),
             docs: self.docs.clone(),
             units: self.units.clone(),
             cover_scores: self.cover_scores.clone(),
@@ -105,6 +114,8 @@ impl Index {
         }
         Ok(Self {
             repo,
+            builtin_refs: refs.clone(),
+            contributions: Arc::default(),
             refs,
             docs: Arc::new(docs),
             units: Arc::new(units),

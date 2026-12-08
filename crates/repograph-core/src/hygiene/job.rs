@@ -22,6 +22,7 @@ use std::{
 pub struct HygieneView {
     report: Hygiene,
     by_path: Arc<std::collections::HashMap<Arc<str>, usize>>,
+    refs_updated: bool,
 }
 impl HygieneView {
     pub fn report(&self) -> &Hygiene {
@@ -46,6 +47,7 @@ impl HygieneJob {
             report: RwLock::new(HygieneView {
                 report: Hygiene::with_ref_scope(refs.scope.clone()),
                 by_path: Arc::default(),
+                refs_updated: false,
             }),
             cancelled: AtomicBool::new(false),
             done: AtomicUsize::new(0),
@@ -68,10 +70,12 @@ impl HygieneJob {
                 let hotspots = hotspots(&repo);
                 {
                     let mut guard = s.report.write().unwrap();
+                    if !guard.refs_updated {
+                        guard.report.orphans = Arc::new(orphans);
+                        guard.report.broken = Arc::new(broken);
+                    }
                     let r = &mut guard.report;
-                    r.orphans = Arc::new(orphans);
                     r.naming = Arc::new(naming);
-                    r.broken = Arc::new(broken);
                     r.hotspots = Arc::new(hotspots);
                 }
                 let (hashes, formats) = rayon::join(
@@ -107,6 +111,14 @@ impl HygieneJob {
                 r.progress.state = r.state;
             })?;
         Ok(Self { shared, worker })
+    }
+    pub fn refresh_refs(&self, repo: &Repo, refs: &RefIndex) {
+        let orphans = Arc::new(orphans(repo, refs));
+        let broken = Arc::new(broken(repo, refs));
+        let mut guard = self.shared.report.write().unwrap();
+        guard.refs_updated = true;
+        guard.report.orphans = orphans;
+        guard.report.broken = broken;
     }
     pub fn cancel(&self) {
         self.shared.cancelled.store(true, Ordering::Relaxed);

@@ -113,6 +113,10 @@ impl Repo {
             result => result,
         }
     }
+    pub fn unchanged(&self, file: &FileEntry) -> bool {
+        self.disk(&file.path).ok().and_then(|p| std::fs::metadata(p).ok())
+            .is_some_and(|m| Identity::of(&m) == file.identity)
+    }
     pub fn hash(&self, f: &FileEntry) -> Option<ContentHash> {
         self.indexed_hash(f, &AtomicBool::new(false)).ok().flatten()
     }

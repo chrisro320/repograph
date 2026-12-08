@@ -8,6 +8,7 @@ pub enum RefKind {
     CssUrl,
     Import,
     Pattern(Arc<str>),
+    Extractor(Arc<str>),
     Mention,
 }
 impl Serialize for RefKind {
@@ -19,6 +20,7 @@ impl Serialize for RefKind {
             Self::CssUrl => "css_url",
             Self::Import => "import",
             Self::Mention => "mention",
+            Self::Extractor(id) => return s.collect_str(&format_args!("extractor:{id}")),
             Self::Pattern(id) => return s.collect_str(&format_args!("pattern:{id}")),
         };
         s.serialize_str(kind)
@@ -43,6 +45,10 @@ pub struct Ref {
     pub anchor: Option<String>,
     pub target_type: TargetType,
     pub broken: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Arc<crate::refs::extracted::Origin>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strength: Option<crate::refs::extracted::Strength>,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

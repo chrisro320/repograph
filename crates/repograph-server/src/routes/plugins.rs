@@ -58,13 +58,15 @@ pub async fn install(State(app): State<App>, b: Bytes) -> Response {
     run(app, move |app,i| {
         let id = app.0.plugins.registry.install(&body::<Input>(&b)?.path)?;
         app.0.plugins.changed(&id);
+        i.extracts.poll(app, &i.repo)?;
         Ok(json_response(StatusCode::CREATED, &read(app,i,&id)?))
     }).await
 }
 pub async fn remove(State(app): State<App>, Path(id): Path<String>) -> Response {
-    run(app, move |app,_| {
+    run(app, move |app,i| {
         app.0.plugins.registry.remove(&id)?;
         app.0.plugins.changed(&id);
+        i.extracts.poll(app, &i.repo)?;
         Ok(ok(&json!({"id":id})))
     }).await
 }
@@ -74,6 +76,7 @@ pub async fn enable(State(app): State<App>, Path(id): Path<String>, b: Bytes) ->
         let input: Input = body(&b)?;
         app.0.plugins.registry.enable(&id, input.enabled, &input.revision)?;
         if !input.enabled { app.0.plugins.changed(&id); }
+        i.extracts.poll(app, &i.repo)?;
         Ok(ok(&read(app,i,&id)?))
     }).await
 }
@@ -82,6 +85,7 @@ pub async fn rollback(State(app): State<App>, Path(id): Path<String>, b: Bytes) 
     run(app, move |app,i| {
         app.0.plugins.registry.rollback(&id, &body::<Input>(&b)?.revision)?;
         app.0.plugins.changed(&id);
+        i.extracts.poll(app, &i.repo)?;
         Ok(ok(&read(app,i,&id)?))
     }).await
 }

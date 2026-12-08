@@ -100,7 +100,7 @@ pub(super) fn run(
     };
     let (s, store) = settings(&root, cfg, catalog)?;
     let repo = Repo::scan(root.clone(), s)?;
-    let refs = RefIndex::scan(&repo)?;
+    let refs = RefIndex::scan_cached(&repo)?;
     let plan = cleanup::plan(&repo, &refs, &store.read()?.1)?;
     match action {
         CleanupCommand::Plan { .. } | CleanupCommand::Apply { yes: false, .. } => {

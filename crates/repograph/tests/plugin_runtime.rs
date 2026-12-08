@@ -202,3 +202,51 @@ fn extractor_accepts_empty_items() {
     s.custom(EMPTY_ITEMS_WORKER, "", 15000);
     assert_eq!(s.call(&["extract", "test-plugin", "input.csv"], 0)["items"], serde_json::json!([]));
 }
+
+#[test]
+fn offline_extractor_cache_protects_cleanup_without_starting_workers() {
+    let Some(s) = Setup::isolated("offline_extractor_cache_protects_cleanup_without_starting_workers") else { return };
+    let (id, revision) = s.install(&reference("ref-inspector-py"));
+    s.registry.enable(&id, true, &revision).unwrap();
+    fs::create_dir(s.repo.join("lab")).unwrap();
+    fs::write(s.repo.join("repograph.toml"), "[zones.lab]\npaths=['lab']\nrole='experiment'\n").unwrap();
+    let target = "lab/tile.png";
+    fs::write(s.repo.join(target), "image").unwrap();
+    fs::write(s.repo.join("table.csv"), "alpha").unwrap();
+    let cfg = repograph_core::config::Settings::load(&s.repo, None).unwrap();
+    let repo = repograph_core::scan::Repo::scan(s.repo.clone(), cfg).unwrap();
+    let hash = repo.hash(repo.file("table.csv").unwrap()).unwrap();
+    let cache = repograph_core::thumbs::cache::location(&s.repo).unwrap();
+    let cache = repograph_core::refs::extracted::cache_dir(&cache, &id, &revision).join("table.csv");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join(format!("{hash}.json")), serde_json::json!({"facets":{}, "refs":[
+        {"target":target, "kind":"image","line":7},{"target":"absent.png","kind":"image"}
+    ]}).to_string()).unwrap();
+    let catalog = s.repo.parent().unwrap().join("catalog.json");
+    let mut basket = repograph_core::api::CatalogFile::default();
+    basket.assets.entry(target.into()).or_default().cleanup = Some(repograph_core::api::Cleanup::ToClean);
+    fs::write(&catalog, serde_json::to_vec(&basket).unwrap()).unwrap();
+    let run = |args: &[&str]| -> Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_repograph")).args(args).arg("--json")
+            .arg("--catalog").arg(&catalog).current_dir(&s.repo).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let refs = || run(&["refs", target]);
+    assert_eq!(refs()["inbound"][0]["origin"]["revision"], revision);
+    let health = run(&["hygiene"]);
+    assert!(health["broken"].as_array().unwrap().iter().any(|r| r["target"] == "absent.png"));
+    assert!(!health["orphans"].as_array().unwrap().iter().any(|r| r["path"] == target));
+    assert_eq!(run(&["cleanup","plan"])["items"][0]["reasons"], serde_json::json!(["used"]));
+    assert!(run(&["cleanup","apply","--yes"])["batch"].is_null());
+    assert!(s.repo.join(target).is_file());
+    fs::write(s.repo.join("table.csv"), "beta").unwrap();
+    assert_eq!(refs()["inbound"], serde_json::json!([]));
+    assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+    fs::write(s.repo.join("table.csv"), "alpha").unwrap();
+    s.registry.enable(&id, false, &revision).unwrap();
+    assert_eq!(refs()["inbound"], serde_json::json!([]));
+    s.registry.enable(&id, true, &revision).unwrap();
+    s.install(&reference("ref-inspector-py"));
+    assert_eq!(refs()["inbound"], serde_json::json!([]));
+}

@@ -153,8 +153,8 @@ fn server_routes_match_frontend_client_or_cli_allowlist() {
     let fetch_src = fs::read_to_string(root.join("web/src/api/fetch.ts")).unwrap();
     let server = extract_server_routes(&server_src);
     let mut client = extract_fetch_routes(&fetch_src);
-    for cli_only in ["/api/classify/submit"] {
-        client.insert(cli_only.into());
+    for api_only in ["/api/classify/submit", "/api/extracts"] {
+        client.insert(api_only.into());
     }
     let missing_in_client: Vec<_> = server.difference(&client).cloned().collect();
     let missing_in_server: Vec<_> = client.difference(&server).cloned().collect();

@@ -53,7 +53,14 @@ async fn access(
     let result: Result<Response> = async {
         app.index().await?;
         let gate = app.0.taxonomy_gate.clone();
-        let run = move || work(&app, &app.current_index());
+        let run = move || loop {
+            let current = app.current_index();
+            let _ = current.extracts.poll(&app, &current.repo);
+            let synced = app.current_index();
+            if std::sync::Arc::ptr_eq(&current.extracts, &synced.extracts) {
+                return work(&app, &synced);
+            }
+        };
         fn worker<G: Send + 'static>(
             guard: G,
             run: impl FnOnce() -> Result<Response> + Send + 'static,

@@ -168,6 +168,8 @@ pub(super) fn extract(
             anchor,
             target_type,
             broken,
+            origin: None,
+            strength: None,
         });
     }
     out

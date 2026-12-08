@@ -99,7 +99,7 @@ pub fn apply(
             root.into(),
             settings.with_catalog(root, Some(&catalog.path))?,
         )?;
-        let refs = RefIndex::scan(&repo)?;
+        let refs = RefIndex::scan_cached(&repo)?;
         let mut out = CleanupApplyResult::default();
         let mut prep = Vec::new();
         let mut seen = HashSet::new();

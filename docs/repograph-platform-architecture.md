@@ -123,7 +123,7 @@ flowchart TB
 | 擴充點 | 生命週期 | 核心輸入／輸出 | 寫入真實倉庫 | 宿主介面與 CLI |
 |---|---|---|---|---|
 | **`judge`**（`judge@1`） | `one_shot` | 縮圖／摘錄＋類別清單 → 分類建議、信心度與理由（100% 相容既有 [runners/decisions/plugin.toml](file:///mnt/data/Projects/repogarph/runners/decisions/plugin.toml)） | 禁止 | 模型順序設定、收件匣建議佇列；`repograph judge` |
-| **`extractor`**（`extractor@1`） | `streaming_batch` | 唯讀檔案批次＋SHA-256 → 結構化 `facets`、可檢索 `text_excerpt`、`refs` 邊與 `symbols` | 禁止（寫派生快取） | 檔案屬性徽章、統一引用圖、全文搜尋；`repograph extract` |
+| **`extractor`**（`extractor@1`） | `streaming_batch` | 唯讀檔案批次＋SHA-256 → `facets`、`text_excerpt`、`refs`、`symbols` | 禁止（寫派生快取） | 已接入內文搜尋與共用引用圖；`GET /api/extracts` 提供逐檔屬性與符號，尚無符號搜尋或大綱介面 |
 | **`previewer`**（`previewer@1`） | `one_shot` | 唯讀檔案＋模式（`raster_frame`/`paged_frames`/`table_grid`/`waveform`/`structured_diff`）→ 頻外快取圖或結構資料 | 禁止（寫派生快取） | 畫廊縮圖海報、審閱抽屜豐富預覽；`repograph preview` |
 | **`panel`**（`panel@1`） | `one_shot` | 掛載點（`file_detail`/`review_drawer`/`unit_detail`/`overview`）＋路徑 → 宣告式區塊（`kv`/`table`/`badge_list`/`file_links`/`metric_bar`/`tree`） | 禁止 | 詳情頁與抽屜結構化卡片；`repograph panel` |
 | **`workbench`**（`workbench@1`） | `warm_session` | `probe` → `open_view`（畫面＋控制項＋正規化座標 `rects` 槽位）→ `set_overrides`（頻外熱換幀）→ 主幹批次套用 | 僅經 `TxEngine` | 獨立三欄舞台工作臺＋捲簾對比＋`UndoBar`；`repograph workbench` |
@@ -264,7 +264,7 @@ flowchart TB
 | 擴充層 | 同時命中時的仲裁規則 |
 |---|---|
 | **`pack@1` / `pack@2` 資料包** | 依 `builtin 預設` → `use = [...]` 宣告順序 → 專案 `repograph.toml` 明確設定依序疊加；附屬檔與正則樣式取聯集，`references.roots` 採最長前綴優先（沿用 [resolve.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/refs/resolve.rs) 既有語意），明確分區覆蓋推斷分區。 |
-| **`extractor@1`** | 採加法隔離不互覆：屬性依命名空間記錄（`facets.<plugin_id>.*`），標準核心屬性依使用者可調整的優先順序投影；參照邊各帶 `origin = plugin_id`，停用單一外掛只撤回其邊。 |
+| **`extractor@1`** | 各外掛的屬性與符號依 `{plugin_id, revision}` 分組，不覆寫其他來源；匯入的參照邊也帶同一份 `origin`，停用、移除或換版會撤下該來源的資料。 |
 | **`previewer@1`** | 採「主預覽器＋快速切換膠囊」模型（與 `judge@1` 主備模型順序同源）：依副檔名特異度與使用者釘選順序決定預設預覽器，審閱抽屜右上角可一鍵切換至其他相容預覽器（例如 `.xlsx` 在分頁文件檢視與資料表格間切換）。 |
 | **`panel@1` 與 `check@1`** | 天然可疊加：多個面板卡片依固定排序堆疊呈現；多個健檢外掛結果統一匯入健檢雷達，並以 `(path, line, rule_id)` 去重且保留來源外掛標記。 |
 | **`workbench@1`、`file_action@1`、`importer@1`** | 強制以 `plugin_id` 命名空間隔離（路由 `#/workbench/:id`、動作鍵 `plugin_id:action_id`），永遠不存在全域命名衝突。 |

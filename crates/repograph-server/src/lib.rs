@@ -89,6 +89,7 @@ fn project_routes(app: App) -> Router {
         .route("/api/preview", get(routes::files::preview))
         .route("/api/preview/frame", get(routes::files::preview_frame))
         .route("/api/refs", get(routes::refs::get))
+        .route("/api/extracts", get(routes::refs::extracts))
         .route("/api/assets", get(routes::assets::list))
         .route("/api/asset", get(routes::assets::detail))
         .route(

@@ -276,6 +276,7 @@ export type RefKind =
   | "css_url" // url(...)
   | "import" // import/require/export-from specifier starting with ./ or ../
   | "mention" // path-like string in backticks/quotes/plain text
+  | `extractor:${string}`
   | `pattern:${string}`; // whole match of a configured reference pattern
 
 export interface Ref {
@@ -284,6 +285,8 @@ export interface Ref {
   col: number; // 1-based, UTF-16 code units
   raw: string; // exactly as written (for md links: the href, anchor included)
   kind: RefKind;
+  origin?: ExtractOrigin;
+  strength?: "formal" | "informal";
   target: string | null; // resolved repo-relative path (anchor/query stripped); null for external or when it escapes the repo root
   anchor: string | null; // "#..." part without "#"
   target_type: "file" | "dir" | "missing" | "external";
@@ -305,6 +308,13 @@ export interface RefsResponse {
   type: "file" | "dir" | "missing";
   inbound: RefHit[]; // sources outside noise first, then by from, line
   outbound: Ref[]; // refs written in the file (dir: in any file inside it)
+}
+
+export interface ExtractOrigin { plugin_id: string; revision: string }
+export interface ExtractSymbol { name: string; kind: string | null; line: number | null; scope: string | null }
+export interface FileExtracts {
+  path: string;
+  contributions: { origin: ExtractOrigin; facets: Record<string, unknown>; symbols: ExtractSymbol[] }[];
 }
 
 // ───────────────────────── taxonomy ─────────────────────────
@@ -1330,6 +1340,7 @@ export interface EvidenceRef {
   line: number;
   kind: RefKind;
   source: RefSource;
+  origin?: ExtractOrigin;
 }
 
 export interface RefEvidence {

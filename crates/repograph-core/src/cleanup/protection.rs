@@ -43,6 +43,7 @@ pub(crate) fn evidence(repo: &Repo, refs: &RefIndex, path: &str) -> RefEvidence 
                     line: r.line,
                     kind: r.kind.clone(),
                     source: grade.source,
+                    origin: r.origin.clone(),
                 });
             }
         }

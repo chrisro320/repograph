@@ -140,7 +140,7 @@ pub fn run() -> Result<ExitCode> {
             let target = normalize(&target)?;
             let repo = scan(&path, config, catalog.as_deref())?;
             repo.disk(&target)?;
-            let index = RefIndex::scan(&repo)?;
+            let index = RefIndex::scan_cached(&repo)?;
             let refs = index.query(&repo, &target);
             if refs.ty == TargetType::Missing && refs.inbound.is_empty() {
                 code = ExitCode::FAILURE;
@@ -191,7 +191,7 @@ pub fn run() -> Result<ExitCode> {
             json: as_json,
         } => {
             let repo = scan(&path, config, catalog.as_deref())?;
-            let index = RefIndex::scan(&repo)?;
+            let index = RefIndex::scan_cached(&repo)?;
             let packet = repograph_core::context::packet(&repo, &index, &paths)?;
             if as_json {
                 json(&mut out, &packet)?;
@@ -212,7 +212,7 @@ pub fn run() -> Result<ExitCode> {
             json: as_json,
         } => {
             let repo = Arc::new(scan(&path, config, catalog.as_deref())?);
-            let refs = Arc::new(RefIndex::scan(&repo)?);
+            let refs = RefIndex::scan_cached(&repo)?;
             let h = HygieneJob::start(repo, refs)?.wait()?;
             if as_json {
                 json(&mut out, &h)?;

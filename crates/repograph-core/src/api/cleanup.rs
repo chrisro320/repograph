@@ -7,6 +7,8 @@ pub struct EvidenceRef {
     pub line: usize,
     pub kind: RefKind,
     pub source: RefSource,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Arc<crate::refs::extracted::Origin>>,
 }
 #[derive(Debug, Default, Serialize)]
 pub struct RefEvidence {
