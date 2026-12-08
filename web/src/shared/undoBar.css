@@ -1,7 +1,7 @@
 .manage-undo-stack { position: fixed; inset: auto 16px 20px; z-index: var(--z-toast); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); pointer-events: none; }
 .manage-undo-bar { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); max-inline-size: min(740px, 100%); padding: 8px 10px 8px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: inset 3px 0 var(--accent), var(--elevation-3); font-size: var(--sm); }
 .manage-undo-bar[data-entering] { animation: undo-enter var(--motion-bouncy); }
-.manage-undo-bar[data-leaving] { animation: undo-exit var(--motion-snappy) forwards; }
+.manage-undo-bar[data-leaving] { animation: undo-exit var(--motion-snappy) both; }
 @keyframes undo-enter { from { opacity: 0; translate: 0 18px; scale: .96; } }
 @keyframes undo-exit { to { opacity: 0; translate: 0 18px; scale: .96; } }
 .manage-undo-bar.is-error { box-shadow: inset 3px 0 var(--pending), var(--elevation-3); }

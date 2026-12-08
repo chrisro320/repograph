@@ -170,7 +170,56 @@ export function App() {
   useEffect(() => { document.title = `${section.label} · ${repo} — Repograph`; }, [repo, section.label]);
 
   const ThemeIcon = theme === 'paper' ? Sun : Moon;
+  const toolsMenu = useRef<HTMLDivElement>(null);
+  const liveMenu = useRef({ entries, preferences, maintenance });
+  liveMenu.current = { entries, preferences, maintenance };
   const [closingMenu, setClosingMenu] = useState<{ entries: NavEntry[]; preferences: NavPreferences; maintenance: NavEntry[] } | null>(null);
+  useEffect(() => {
+    const element = toolsMenu.current;
+    if (!element) return;
+    const unpin = () => {
+      element.removeAttribute('data-closing');
+      element.style.removeProperty('position-anchor');
+      element.style.removeProperty('inset');
+      element.style.removeProperty('margin');
+      element.style.removeProperty('inline-size');
+      element.style.removeProperty('block-size');
+    };
+    const onBeforeToggle = (event: Event) => {
+      const { newState } = event as ToggleEvent;
+      if (newState === 'closed') {
+        const rect = element.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          element.style.setProperty('position-anchor', 'none');
+          element.style.setProperty('inset', `${rect.top}px auto auto ${rect.left}px`);
+          element.style.setProperty('margin', '0');
+          element.style.setProperty('inline-size', `${rect.width}px`);
+          element.style.setProperty('block-size', `${rect.height}px`);
+        }
+        element.setAttribute('data-closing', '');
+        setClosingMenu(liveMenu.current);
+      } else {
+        unpin();
+        setClosingMenu(null);
+      }
+    };
+    const onTransitionDone = (event: TransitionEvent) => {
+      if (event.target !== element) return;
+      if (event.propertyName !== 'opacity' && event.propertyName !== 'display') return;
+      if (element.matches(':popover-open')) return;
+      unpin();
+      setClosingMenu(null);
+    };
+    element.addEventListener('beforetoggle', onBeforeToggle);
+    element.addEventListener('transitionend', onTransitionDone);
+    element.addEventListener('transitioncancel', onTransitionDone);
+    return () => {
+      element.removeEventListener('beforetoggle', onBeforeToggle);
+      element.removeEventListener('transitionend', onTransitionDone);
+      element.removeEventListener('transitioncancel', onTransitionDone);
+      unpin();
+    };
+  }, []);
   const menu = closingMenu ?? { entries, preferences, maintenance };
   function navLink(entry: NavEntry, inMenu = false) {
     const location = (inMenu ? menu.preferences : preferences)[entry.key] ?? entry.automatic;
@@ -197,11 +246,7 @@ export function App() {
           data-row-selected={maintenance.some(entry => entry === requestedEntry) || undefined}>
           工具<ChevronDown size={14} aria-hidden="true" />
         </button>
-        <div id="maintenance-links" className="header-popover maintenance-links" popover="auto"
-          onBeforeToggle={event => setClosingMenu(event.newState === 'closed' ? { entries, preferences, maintenance } : null)}
-          onTransitionEnd={event => {
-            if (event.target === event.currentTarget && event.propertyName === 'display' && !event.currentTarget.matches(':popover-open')) setClosingMenu(null);
-          }}>
+        <div id="maintenance-links" ref={toolsMenu} className="header-popover maintenance-links" popover="auto">
           <span className="menu-label" inert={!menu.maintenance.some(entry => entry.view === 'units')}>專案單元</span>
           {menu.entries.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}
           <span className="menu-label" inert={!menu.maintenance.some(entry => entry.view !== 'units')}>專案工具</span>
