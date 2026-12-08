@@ -273,6 +273,15 @@ async fn bundled_choices_are_validated_and_install_without_project_grants() {
     package(&other, &MANIFEST.replace("version = \"1.0\"", "version = \"2.0\""));
     b.request("POST", url, &json!({"path":other}).to_string(), 201).await;
     assert_eq!(b.request("GET", url, "", 200).await["bundled"][0]["status"], "different_version");
+    let config = h.join(".config/repograph");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("tools.toml"), format!("[tools.reader]\npath={:?}\n", good.join("judge"))).unwrap();
+    assert_eq!(a.request("GET", url, "", 200).await["bundled"], json!([]));
+    a.request("DELETE", "/api/plugins/reader", "", 200).await;
+    let local_only = a.request("GET", url, "", 200).await;
+    assert_eq!(local_only["installed"][0]["source"], "local_registration");
+    assert_eq!(local_only["bundled"], json!([]));
+    a.request("POST", url, &folder, 409).await;
 }
 
 #[tokio::test]

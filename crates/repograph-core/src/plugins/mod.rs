@@ -192,6 +192,10 @@ impl Registry {
             Legacy::read(file)
         })
     }
+    pub fn installable_bundles<'a>(&self, bundles: &'a [(PathBuf, Manifest)]) -> impl Iterator<Item = &'a (PathBuf, Manifest)> {
+        let registrations = (!bundles.is_empty()).then(|| self.local().ok()).flatten();
+        bundles.iter().filter(move |(_, m)| registrations.as_ref().is_some_and(|local| !local.tools.contains_key(&m.id)))
+    }
     fn directory(&self, key: Uuid) -> PathBuf { self.data.join("packages").join(key.to_string()) }
     fn write<T>(&self, change: impl FnOnce(&mut Inventory) -> Result<T>) -> Result<T> {
         ensure_outside(&self.root, &self.data).context("外掛資料夾必須放在專案外。")?;

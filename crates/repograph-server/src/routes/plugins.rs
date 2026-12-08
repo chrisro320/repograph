@@ -66,7 +66,7 @@ pub async fn list(State(app): State<App>) -> Response {
         let recommended = &i.repo.settings.config.project.recommended_plugins;
         let (installed, warning) = app.0.plugins.registry.list(recommended)?;
         let recommended_missing: Vec<_> = recommended.iter().filter(|id| !installed.iter().any(|p| p.id == **id)).collect();
-        let bundled: Vec<_> = app.0.plugins.bundled.iter().map(|(path, m)| {
+        let bundled: Vec<_> = app.0.plugins.registry.installable_bundles(&app.0.plugins.bundled).map(|(path, m)| {
             let status = match installed.iter().find(|p| p.id == m.id) {
                 None => "not_installed",
                 Some(p) if p.version.as_ref() == Some(&m.version) => "installed",
