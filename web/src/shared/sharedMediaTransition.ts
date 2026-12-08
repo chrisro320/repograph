@@ -18,7 +18,6 @@ export interface SharedMediaOrigin {
   role: SharedMediaRole;
   host: HTMLElement;
   snapshot: SharedMediaMatch | null;
-  at: number;
 }
 export interface SharedMediaSnapshot {
   path: string;
@@ -36,9 +35,16 @@ interface ActiveFlight {
   progress: () => number | null;
 }
 
+interface PendingOriginEntry {
+  origin: SharedMediaOrigin;
+  fromHash: string;
+  expectedHash: string | null;
+  committedHash: string | null;
+  cleanup: () => void;
+}
+
 let activeFlight: ActiveFlight | null = null;
-let pendingOrigin: SharedMediaOrigin | null = null;
-const originTtlMs = 2500;
+let pendingOrigin: PendingOriginEntry | null = null;
 export function cancelSharedMediaFlight() {
   activeFlight?.cancel();
   activeFlight = null;
@@ -149,35 +155,133 @@ function measureVisibleHost(host: HTMLElement): SharedMediaMatch | null {
   return measured;
 }
 
-export function markSharedMediaOrigin(source: Element | null, path?: string, role?: SharedMediaRole) {
+function currentHash() {
+  return typeof window === 'undefined' ? '' : window.location.hash;
+}
+
+export function isPlainNavigationClick(event: {
+  defaultPrevented: boolean;
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  currentTarget?: { target?: string };
+}) {
+  return !event.defaultPrevented
+    && event.button === 0
+    && !event.metaKey
+    && !event.ctrlKey
+    && !event.shiftKey
+    && !event.altKey
+    && (!event.currentTarget?.target || event.currentTarget.target === '_self');
+}
+
+export function clearSharedMediaOrigin(within?: Element | null) {
+  if (!pendingOrigin) return;
+  if (within && pendingOrigin.origin.host.isConnected && !within.contains(pendingOrigin.origin.host)) return;
+  const current = pendingOrigin;
+  pendingOrigin = null;
+  current.cleanup();
+}
+
+export function markSharedMediaOrigin(source: Element | null, path?: string, role?: SharedMediaRole, targetHash?: string) {
+  clearSharedMediaOrigin();
   const host = source instanceof HTMLElement && source.matches('[data-shared-media]')
     ? source
     : source?.closest<HTMLElement>('[data-shared-media]') ?? source?.querySelector<HTMLElement>('[data-shared-media]') ?? null;
-  if (!host) {
-    pendingOrigin = null;
-    return;
-  }
+  if (!host || !host.isConnected) return;
   const resolvedPath = path || host.dataset.sharedMedia || '';
-  if (!resolvedPath) {
-    pendingOrigin = null;
-    return;
-  }
+  if (!resolvedPath) return;
   const resolvedRole = role ?? (host.dataset.sharedRole === 'drawer' ? 'drawer' : 'card');
-  pendingOrigin = {
-    path: resolvedPath,
-    role: resolvedRole,
-    host,
-    snapshot: measureHost(host),
-    at: performance.now(),
+  const fromHash = currentHash();
+  const expectedHash = targetHash || null;
+  const entry: PendingOriginEntry = {
+    origin: {
+      path: resolvedPath,
+      role: resolvedRole,
+      host,
+      snapshot: measureHost(host),
+    },
+    fromHash,
+    expectedHash,
+    committedHash: null,
+    cleanup: () => {},
   };
+  const matchesTarget = (nowHash: string) =>
+    nowHash !== entry.fromHash && (entry.expectedHash === null || nowHash === entry.expectedHash);
+  const onPageHide = () => clearSharedMediaOrigin();
+  const onNavigate = () => {
+    if (pendingOrigin !== entry) return;
+    if (!entry.origin.host.isConnected) { clearSharedMediaOrigin(); return; }
+    const nowHash = currentHash();
+    if (entry.committedHash === null) {
+      if (matchesTarget(nowHash)) {
+        entry.committedHash = nowHash;
+        clearTimeout(timer);
+        return;
+      }
+      clearSharedMediaOrigin();
+      return;
+    }
+    if (nowHash !== entry.committedHash) clearSharedMediaOrigin();
+  };
+  const timer = setTimeout(() => {
+    if (pendingOrigin !== entry) return;
+    if (!entry.origin.host.isConnected) { clearSharedMediaOrigin(); return; }
+    if (entry.committedHash !== null) return;
+    const nowHash = currentHash();
+    if (matchesTarget(nowHash)) {
+      entry.committedHash = nowHash;
+      return;
+    }
+    clearSharedMediaOrigin();
+  }, 0);
+  let observer: MutationObserver | null = null;
+  if (typeof MutationObserver === 'function' && typeof host.getRootNode === 'function') {
+    const root = host.getRootNode();
+    if (root && typeof (root as Node).nodeType === 'number') {
+      observer = new MutationObserver(() => {
+        if (pendingOrigin === entry && !entry.origin.host.isConnected) clearSharedMediaOrigin();
+      });
+      observer.observe(root as Node, { childList: true, subtree: true });
+    }
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('hashchange', onNavigate);
+    window.addEventListener('popstate', onNavigate);
+    window.addEventListener('pagehide', onPageHide);
+  }
+  entry.cleanup = () => {
+    clearTimeout(timer);
+    observer?.disconnect();
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('hashchange', onNavigate);
+      window.removeEventListener('popstate', onNavigate);
+      window.removeEventListener('pagehide', onPageHide);
+    }
+  };
+  pendingOrigin = entry;
+  queueMicrotask(() => {
+    if (pendingOrigin !== entry) return;
+    if (!entry.origin.host.isConnected) { clearSharedMediaOrigin(); return; }
+    if (entry.committedHash !== null) return;
+    const nowHash = currentHash();
+    if (matchesTarget(nowHash)) {
+      entry.committedHash = nowHash;
+      clearTimeout(timer);
+    }
+  });
 }
 
 export function takeSharedMediaOrigin(path: string): SharedMediaOrigin | null {
   if (!pendingOrigin) return null;
   const current = pendingOrigin;
-  pendingOrigin = null;
-  if (current.path !== path || performance.now() - current.at > originTtlMs) return null;
-  return current;
+  clearSharedMediaOrigin();
+  const { origin } = current;
+  if (origin.path !== path || !origin.host.isConnected) return null;
+  if (origin.host.dataset.sharedMedia && origin.host.dataset.sharedMedia !== path) return null;
+  return origin;
 }
 
 export function findSharedMedia(path: string, preferRole: SharedMediaRole): SharedMediaMatch | null {
@@ -353,7 +457,7 @@ export function launchSharedOpen(
   const liveOrigin = origin && origin.path === path && origin.host.isConnected && origin.host.dataset.sharedMedia === path
     ? measureHost(origin.host)
     : null;
-  const source = liveOrigin ?? (origin && origin.path === path ? origin.snapshot : null) ?? findSharedMedia(path, 'drawer');
+  const source = liveOrigin ?? (origin && origin.path === path && origin.host.isConnected ? origin.snapshot : null) ?? findSharedMedia(path, 'drawer');
   if (!source) return false;
   const target = loadedImage(stageContainer);
   const to = intrinsic !== undefined

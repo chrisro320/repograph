@@ -7,7 +7,7 @@ import { number } from '../../shared/format';
 import { cardContext } from '../../shared/contextMenu';
 import { basketCount } from '../../shared/objectBasket';
 import { SetThumb } from '../../shared/SetThumb';
-import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
+import { isPlainNavigationClick, markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { StackPlate } from './StackDrag';
 import { PlateCommands } from './GalleryPlates';
 import type { PlateDrag } from './GalleryPlates';
@@ -96,7 +96,9 @@ function SetPlateFace({ set, cover, href, previewHref, current, rememberOrigin, 
         <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
     <div className="plate-actions"><a href={previewHref} onClick={event => {
-      markSharedMediaOrigin(event.currentTarget.closest('.plate')?.querySelector('[data-shared-media]') ?? null, cover.path, 'card');
+      if (isPlainNavigationClick(event)) {
+        markSharedMediaOrigin(event.currentTarget.closest('.plate')?.querySelector('[data-shared-media]') ?? null, cover.path, 'card', event.currentTarget.hash);
+      }
       rememberOrigin(event);
     }} title="快看" aria-label={`快看 ${set.title}`} tabIndex={tab}><Eye size={16} /></a>
       <PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>

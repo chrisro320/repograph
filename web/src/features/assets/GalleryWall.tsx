@@ -609,10 +609,11 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     }
     if (event.repeat || !target.matches('.plate-link')) return;
     if (event.key === ' ' && !event.shiftKey && !state.draft) {
-      const preview = cell.querySelector<HTMLAnchorElement>('.plate-actions a[href]')?.getAttribute('href');
-      if (!preview || !(target instanceof HTMLAnchorElement)) return;
+      const previewLink = cell.querySelector<HTMLAnchorElement>('.plate-actions a[href]');
+      const preview = previewLink?.getAttribute('href');
+      if (!previewLink || !preview || !(target instanceof HTMLAnchorElement)) return;
       event.preventDefault();
-      markSharedMediaOrigin(cell.querySelector('[data-shared-media]'), undefined, 'card');
+      markSharedMediaOrigin(cell.querySelector('[data-shared-media]'), undefined, 'card', previewLink.hash);
       rememberOrigin({ currentTarget: target });
       window.location.hash = preview;
     } else if (event.key.toLowerCase() === 'x' && !query.sets && !planned && !state.working) {

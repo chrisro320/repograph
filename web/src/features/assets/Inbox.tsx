@@ -25,7 +25,7 @@ import { pendingRoundEntry, roundNames, roundWindow } from './inboxRound';
 import type { ReviewRound, RoundEntry, RoundKind } from './inboxRound';
 import { SetDrawer } from './SetDrawer';
 import { SetThumb } from '../../shared/SetThumb';
-import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
+import { isPlainNavigationClick, markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
 import type { DrawerTarget } from './useDrawerPresentation';
 import { applySuggestionBatch, splitSuggestionBatch } from './suggestionBatch';
@@ -631,7 +631,9 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
             </a>
             <div className="inbox-actions"><Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
               {chooseOpinion ? <a className="button" href={itemUrl(opened(row, true))} onClick={event => {
-                markSharedMediaOrigin(event.currentTarget.closest('li')?.querySelector('[data-shared-media]') ?? null, row.media?.path, 'card');
+                if (isPlainNavigationClick(event)) {
+                  markSharedMediaOrigin(event.currentTarget.closest('li')?.querySelector('[data-shared-media]') ?? null, row.media?.path, 'card', event.currentTarget.hash);
+                }
               }}>比對意見</a>
                 : <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button>}</div>
           </li>;
