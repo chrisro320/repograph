@@ -110,6 +110,8 @@ fn project_routes(app: App) -> Router {
         .route("/api/set/similar", get(routes::sets::similar))
         .route("/api/set/confirm", post(routes::sets::confirm))
         .route("/api/sets/folder", get(routes::sets::folder))
+        .route("/api/sets/candidates", get(routes::sets::candidates))
+        .route("/api/sets/candidates/dismiss", post(routes::sets::dismiss_candidate))
         .route("/api/sets/stack", post(routes::sets::stack))
         .route(
             "/api/catalog/planned",

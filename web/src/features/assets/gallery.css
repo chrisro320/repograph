@@ -254,6 +254,11 @@
 :where(.gallery-feature) .set-role a { display: grid; gap: 3px; color: var(--ink); }
 :where(.gallery-feature) .set-role a:hover { color: var(--accent); }
 :where(.gallery-feature) .set-role .set-thumb { aspect-ratio: 4 / 3; }
+:where(.gallery-feature) .set-candidate-groups { display: grid; gap: var(--space-4); margin-block-start: var(--space-4); }
+:where(.gallery-feature) .set-candidate-groups > section + section { border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
+:where(.gallery-feature) .set-candidate-groups h3 { font-size: var(--sm); margin-block-end: var(--space-1); overflow-wrap: anywhere; }
+:where(.gallery-feature) .set-candidate-groups p { overflow-wrap: anywhere; }
+:where(.gallery-feature) .set-candidate-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
 :where(.gallery-feature) .set-member { position: relative; min-inline-size: 0; }
 :where(.gallery-feature) .set-member-preview { position: relative; display: block; }
 :where(.gallery-feature) .set-member[data-picked] .set-member-preview { outline: 2px solid var(--accent); outline-offset: -2px; }

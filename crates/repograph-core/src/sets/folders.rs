@@ -2,6 +2,7 @@ use super::{candidates::structural, edit::{new_id, track_member_hash}};
 use crate::{
     api::{AssetSet, CatalogFile, Scope, SetInfo, SetState, timestamp},
     catalog::Edit,
+    error::invalid,
     index::Index,
     paths::name,
 };
@@ -11,7 +12,7 @@ use std::time::SystemTime;
 
 const FOLDER_RULE: &str = "rule:subject-folder";
 
-fn membership_key<'a>(ordered_paths: impl Iterator<Item = &'a str>) -> String {
+pub fn membership_key<'a>(ordered_paths: impl Iterator<Item = &'a str>) -> String {
     let mut digest = Sha256::new();
     for path in ordered_paths {
         digest.update(path.as_bytes());
@@ -20,11 +21,16 @@ fn membership_key<'a>(ordered_paths: impl Iterator<Item = &'a str>) -> String {
     hex::encode(digest.finalize())
 }
 
-pub(super) fn remember_dissolution(c: &mut CatalogFile, mut set: AssetSet) {
-    if set.info.by == FOLDER_RULE {
-        set.members.sort_unstable();
-        c.dismissed_folder_sets.insert(membership_key(set.members.iter().map(String::as_str)));
+pub fn dismiss_candidate(c: &mut CatalogFile, key: &str) -> Result<Edit<()>> {
+    if key.len() != 64 || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(invalid("無效的素材組候選編號。"));
     }
+    Ok(Edit { item: (), changed: c.dismissed_folder_sets.insert(key.to_owned()) })
+}
+
+pub(super) fn remember_dissolution(c: &mut CatalogFile, mut set: AssetSet) {
+    set.members.sort_unstable();
+    c.dismissed_folder_sets.insert(membership_key(set.members.iter().map(String::as_str)));
 }
 
 pub fn propose_folders(index: &Index, c: &mut CatalogFile) -> Result<Edit<()>> {

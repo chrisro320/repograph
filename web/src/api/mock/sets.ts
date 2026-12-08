@@ -8,7 +8,7 @@ import { equal, validateCategory } from './catalogEdits';
 import { assets, missing, nodes } from './files';
 import { hygieneState, waitForScan } from './jobs';
 import { replaceSet, roleOf, knownRole, setFacts, setOf, setSummary, sets } from './setFacts';
-import { runUndoable } from './undo';
+import { registerUndoSource, runUndoable } from './undo';
 function invalid(message: string): never { throw new RequestError(400, 'bad_request', message); }
 
 function detail(set: AssetSet, rev = revision()): SetDetail {
@@ -48,8 +48,20 @@ function movePaths(id: string, paths: string[], now: string) {
   }
 }
 
+let dismissedMemberships = new Set<string>();
+registerUndoSource({
+  capture: () => new Set(dismissedMemberships),
+  restore: snapshot => { dismissedMemberships = snapshot as Set<string>; },
+});
+
+async function membershipKey(paths: string[]) {
+  const bytes = new TextEncoder().encode([...paths].sort().map(path => `${path}\0`).join(''));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 const warmedSimilar = new Set<string>();
-export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'createSet' | 'stackSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
+export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'setCandidates' | 'createSet' | 'dismissSetCandidate' | 'stackSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
   sets: async ({ state, q } = {}, signal) => {
     await waitForScan(signal);
     const needle = q?.trim().toLowerCase();
@@ -95,13 +107,41 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
     const subject_folder = Boolean(folder) && items.length >= 2 && items.every(item => /\b(layer|pasted|front|back|left|right|side)\b/i.test(item.name));
     return { revision: revision(), folder, suggested_title, subject_folder, items };
   },
-  createSet: async ({ title, paths, category = null }, match) => {
+  setCandidates: async signal => {
+    await waitForScan(signal);
+    const members = similarSetSamples.flatMap(({ path }) => {
+      const asset = assets.get(path);
+      const node = nodes.get(path);
+      return asset && node && !node.noise && !setOf(path)
+        ? [{ path, kind: asset.kind, mtime: asset.mtime, size: node.size }] : [];
+    });
+    if (members.length < 2) return { revision: revision(), ready: true, items: [] };
+    const key = await membershipKey(members.map(({ path }) => path));
+    signal?.throwIfAborted();
+    return { revision: revision(), ready: true,
+      items: dismissedMemberships.has(key) ? [] : [{ key, members, title: '主視覺比較', clues: ['圖像構圖相近'] }] };
+  },
+  dismissSetCandidate: async ({ key }, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    if (!/^[0-9a-f]{64}$/.test(key)) invalid('無效的素材組候選編號。');
+    if (dismissedMemberships.has(key)) return { revision: revision() };
+    return runUndoable(() => {
+      dismissedMemberships.add(key);
+      return { revision: changed() };
+    });
+  },
+  createSet: async ({ title, paths, category = null }, match, unowned) => {
+    const key = unowned ? await membershipKey(paths) : null;
     const failure = authorize(match);
     if (failure) return failure;
     const members = [...new Set(paths)];
     if (!title.trim() || members.length < 2) invalid('請輸入組名並選取至少 2 件素材。');
     validatePaths(members);
     validateCategory('assets', category);
+    if (key && (dismissedMemberships.has(key) || members.some(setOf))) {
+      throw new RequestError(409, 'conflict', '這組素材已略過，或有檔案已加入素材組，請重新查看候選。');
+    }
     return runUndoable(() => {
       const now = new Date().toISOString();
       const id = `set-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`;
@@ -167,11 +207,13 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
       if (role === null) delete set.roles[path]; else set.roles[path] = role;
     }
     if (equal(set, current)) return { revision: revision(), item: detail(current) };
+    const dissolved = set.members.length < 2 ? await membershipKey(current.members) : null;
     return runUndoable(() => {
       set.updated_at = new Date().toISOString();
       movePaths(id, add, set.updated_at);
       for (const path of add) trackMember(path, false, set.updated_at);
       replaceSet(id, set.members.length >= 2 ? set : null);
+      if (dissolved) dismissedMemberships.add(dissolved);
       const rev = changed();
       return { revision: rev, item: set.members.length >= 2 ? detail(set, rev) : null };
     });
@@ -198,9 +240,11 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
   deleteSet: async (id, match) => {
     const failure = authorize(match);
     if (failure) return failure;
-    if (!sets.has(id)) missing(id);
+    const set = sets.get(id) ?? missing(id);
+    const key = await membershipKey(set.members);
     return runUndoable(() => {
       replaceSet(id, null);
+      dismissedMemberships.add(key);
       return { revision: changed() };
     });
   },

@@ -29,6 +29,7 @@ import { densityLabels, useGalleryLayout } from './galleryLayout';
 import { adjacentAssetChanges, galleryCardLinks, galleryUrl, navigateFilters, setChanges, setPreviewChanges } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, galleryStatusOptions, kindOptions, readQuery, refOptions, sortOptions } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
+import { SetCandidateReview } from './SetCandidateReview';
 import { SetDrawer } from './SetDrawer';
 import { StackGallery, stackSession } from './StackDrag';
 import { PointerDragOverlay, usePointerDrag } from '../../shared/pointerDrag';
@@ -83,6 +84,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const filters = activeFilters(query);
   const { density, arrange, setDensity, setArrange } = useGalleryLayout();
   const [creating, setCreating] = useState<string | null>(null);
+  const [candidateProject, setCandidateProject] = useState<string | null>(null);
+  const candidateOpener = useRef<HTMLButtonElement>(null);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
   const opener = useRef<HTMLAnchorElement | null>(null);
   const { drag: dragSession, start: startDrag, ghost, cancel: cancelDrag } = usePointerDrag<DragPayload>();
@@ -137,6 +140,15 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const galleryBase = useMemo(() => galleryUrl(params, { path: null, plan: null, set: null, preview: null }), [params]);
   const { assetUrl, setUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
   const plannedOnly = onlyPlans(query);
+  const canFindCandidates = writable && !plannedOnly && !!query.sets && !!overviewData && !medialess;
+  const showCandidates = canFindCandidates && candidateProject === meta.repo_root;
+  useEffect(() => {
+    if (!canFindCandidates || selected || setId || planId) setCandidateProject(null);
+  }, [canFindCandidates, selected, setId, planId]);
+  function closeCandidates() {
+    setCandidateProject(null);
+    candidateOpener.current?.focus({ preventScroll: true });
+  }
   const pages = useAssetPage(plannedOnly ? null : assetQuery, { layout: true });
   const { resource, retry } = pages;
   const firstPage = resource.state === 'ready' ? resource.data : null;
@@ -527,6 +539,12 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     {!plannedOnly && <SlidingSelection className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
       <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} aria-hidden="true" />疊成組</button>
       <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></SlidingSelection>}
+    {canFindCandidates && <button type="button" className="button" ref={candidateOpener} aria-expanded={showCandidates}
+      aria-controls={showCandidates ? 'set-candidate-review' : undefined} onClick={() => {
+        if (showCandidates) { closeCandidates(); return; }
+        if (requestedDrawer) navigateFilters({ path: null, plan: null, set: null, preview: null });
+        setCandidateProject(meta.repo_root);
+      }}>找出可能的素材組</button>}
     <SlidingSelection className="atlas-switch" role="group" aria-label="卡片密度">{densityLabels.map(([value, label]) =>
       <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}</SlidingSelection>
     <SlidingSelection className="atlas-switch" role="group" aria-label="排列方式">
@@ -592,7 +610,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         </StackGallery>
       {accessIssue && <p className="gallery-readonly"><Lock size={14} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
-    {drawer && <div className="asset-aside" ref={asideExit}>
+    {showCandidates && <SetCandidateReview onClose={closeCandidates} onNotice={showNotice} />}
+    {!showCandidates && drawer && <div className="asset-aside" ref={asideExit}>
       {drawerError ? <Panel label={`無法讀取${drawerName}`} className="asset-review">
         <PanelHeading kicker={drawerName} onClose={close}>無法讀取{drawerName}</PanelHeading>
         <Failure error={drawerError.error} retry={drawerPresentation.retry} />

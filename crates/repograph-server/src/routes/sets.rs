@@ -14,7 +14,8 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use repograph_core::{api::*, catalog::Edit, sets};
+use repograph_core::{api::*, catalog::Edit, error::conflict, sets};
+use std::collections::HashSet;
 
 pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
@@ -71,6 +72,38 @@ pub(crate) async fn folder(State(app): State<App>, Query(q): Query<Params>) -> R
     })
     .await
 }
+pub(crate) async fn candidates(State(app): State<App>) -> Response {
+    run(app, |app, i| {
+        let (revision, catalog) = app.catalog(i)?.read()?;
+        let prints = i.fingerprints.view();
+        let ready = prints.is_ready();
+        let mut items = Vec::new();
+        if ready {
+            for mut group in sets::candidates(&i.repo, &catalog, false, &prints).items {
+                group.paths.sort_unstable();
+                let key = sets::membership_key(group.paths.iter().copied());
+                if catalog.dismissed_folder_sets.contains(&key) {
+                    continue;
+                }
+                let members = group.paths.into_iter().map(|path| {
+                    let file = i.repo.file(path).expect("indexed candidate");
+                    SetCandidateMember { path, kind: file.kind, mtime: timestamp(file.mtime), size: file.size }
+                }).collect();
+                items.push(SetCandidateGroup { key, title: group.key, clues: group.clues, members });
+            }
+        }
+        Ok(ok(&SetCandidateReview { revision: &revision, ready, items }))
+    })
+    .await
+}
+pub(crate) async fn dismiss_candidate(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    run(app, move |app, i| {
+        let SetCandidateDismissInput { key } = body(&b)?;
+        let (revision, ()) = app.catalog(i)?.patch(expected(&h)?, |c| sets::dismiss_candidate(c, &key))?;
+        Ok(ok(&serde_json::json!({ "revision": revision })))
+    })
+    .await
+}
 fn write_detail<I: AsRef<str>>(
     app: &App,
     i: &Generation,
@@ -92,10 +125,22 @@ fn write_detail<I: AsRef<str>>(
         },
     ))
 }
-pub(crate) async fn create(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+pub(crate) async fn create(State(app): State<App>, Query(q): Query<Params>, h: HeaderMap, b: Bytes) -> Response {
     run(app, move |app, i| {
-        let input = body(&b)?;
+        let input: SetCreateInput = body(&b)?;
+        let unowned = q.flag("unowned", false)?.then(|| {
+            let mut paths: Vec<_> = input.paths.iter().map(String::as_str).collect();
+            paths.sort_unstable();
+            let key = sets::membership_key(paths.iter().copied());
+            (key, paths.into_iter().collect::<HashSet<_>>())
+        });
         write_detail(app, i, &h, StatusCode::CREATED, |c| {
+            if let Some((key, paths)) = &unowned
+                && (c.dismissed_folder_sets.contains(key)
+                    || c.sets.values().any(|s| s.members.iter().any(|p| paths.contains(p.as_str()))))
+            {
+                return Err(conflict("這組素材已略過，或有檔案已加入素材組，請重新查看候選。"));
+            }
             sets::create(&i.repo, c, &input).map(|edit| edit.map(Some))
         })
     })

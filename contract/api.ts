@@ -1056,6 +1056,23 @@ export interface FolderSetPreview {
   subject_folder: boolean; // true when the folder qualifies as a single-subject folder (safe to preselect all)
   items: AssetItem[]; // ungrouped non-noise media in `folder`, ordered by path
 }
+export interface SetCandidateReview {
+  revision: string;
+  ready: boolean;
+  items: SetCandidateGroup[];
+}
+
+export interface SetCandidateGroup {
+  key: string;
+  title: string;
+  clues: string[];
+  members: Pick<AssetItem, "path" | "kind" | "mtime" | "size">[];
+}
+
+export interface SetCandidateDismissInput {
+  key: string;
+}
+
 /** `repograph sets candidates --json` — structural and visual clues for a proposer (agent or tool). */
 export interface SetCandidateBatch {
   taxonomy: Pick<TaxNode, "id" | "label" | "note">[]; // asset scope, flattened

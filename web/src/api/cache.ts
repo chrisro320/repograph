@@ -12,6 +12,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   overview: { catalog: true, hygiene: true }, asset: { catalog: true, hygiene: true },
   assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
   sets: { catalog: true, hygiene: true }, set: { catalog: true, hygiene: true }, setSimilar: { catalog: true, hygiene: true }, setFolder: { catalog: true, hygiene: true },
+  setCandidates: { catalog: true },
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
   docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true }, panels: { views: true }, preview: { views: true },
 };
@@ -111,6 +112,7 @@ export function createApiState(transport: Client) {
     set: ([id], signal) => transport.set(id, signal),
     setSimilar: ([id, limit], signal) => transport.setSimilar(id, limit, signal),
     setFolder: ([path], signal) => transport.setFolder(path, signal),
+    setCandidates: (_, signal) => transport.setCandidates(signal),
     taxonomy: (_, signal) => transport.taxonomy(signal),
     planned: async (_, signal) => {
       const list = await transport.planned(signal);
@@ -158,7 +160,7 @@ export function createApiState(transport: Client) {
 
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
-      name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
+      name === 'setSimilar' || name === 'setFolder' || name === 'setCandidates' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
       name === 'plugins' || name === 'packSuggestions' || name === 'plugin' || name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
       staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity, retryOnMount: name !== 'text' };
@@ -343,6 +345,7 @@ export function createApiState(transport: Client) {
       set: (id: string) => cache.fetchQuery(options('set', [id])),
       addPlan: write(transport.addPlan, 1), patchPlan: write(transport.patchPlan, 2),
       createSet: write(transport.createSet, 1), patchSet: write(transport.patchSet, 2),
+      dismissSetCandidate: write(transport.dismissSetCandidate, 1),
       stackSet: write(transport.stackSet, 1),
       confirmSet: write(transport.confirmSet, 2), deleteSet: write(transport.deleteSet, 1),
       deletePlan: write(transport.deletePlan, 1), patchAsset: write(transport.patchAsset, 2),

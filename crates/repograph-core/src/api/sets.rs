@@ -110,6 +110,30 @@ pub struct FolderSetPreview<'a> {
     pub subject_folder: bool,
     pub items: Vec<AssetItem<'a>>,
 }
+#[derive(Serialize)]
+pub struct SetCandidateReview<'a> {
+    pub revision: &'a str,
+    pub ready: bool,
+    pub items: Vec<SetCandidateGroup<'a>>,
+}
+#[derive(Serialize)]
+pub struct SetCandidateGroup<'a> {
+    pub key: String,
+    pub title: String,
+    pub clues: Vec<String>,
+    pub members: Vec<SetCandidateMember<'a>>,
+}
+#[derive(Serialize)]
+pub struct SetCandidateMember<'a> {
+    pub path: &'a str,
+    pub kind: FileKind,
+    pub mtime: String,
+    pub size: u64,
+}
+#[derive(Deserialize)]
+pub struct SetCandidateDismissInput {
+    pub key: String,
+}
 #[derive(Deserialize)]
 pub struct SetCreateInput {
     pub title: String,

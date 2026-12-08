@@ -26,6 +26,9 @@ impl FingerprintIndex {
         state.populate(repo, dir);
         state.index.into_inner().unwrap()
     }
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
 }
 
 #[derive(Default)]

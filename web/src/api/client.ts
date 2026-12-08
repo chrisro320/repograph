@@ -9,6 +9,7 @@ import type {
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
+  SetCandidateDismissInput, SetCandidateReview,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
   KeyDocsInput, ProjectConfigCreated, ProjectConfigInput, ScanIncludeInput,
   TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
@@ -58,6 +59,7 @@ interface ReadEndpoints {
   set(id: string): Promise<SetDetail>;
   setSimilar(id: string, limit?: number): Promise<SetSimilar>;
   setFolder(path: string): Promise<FolderSetPreview>;
+  setCandidates(): Promise<SetCandidateReview>;
   taxonomy(): Promise<Taxonomy>;
   planned(): Promise<PlannedList>;
   cleanupPlan(): Promise<CleanupPlan>;
@@ -103,7 +105,8 @@ export interface Client extends ReadTransport {
   addPlan(input: PlannedInput, revision?: string): Promise<WriteResult<PlannedItem>>;
   patchPlan(id: string, patch: PlannedPatch, revision?: string): Promise<WriteResult<PlannedItem>>;
   deletePlan(id: string, revision?: string): Promise<{ revision: string }>;
-  createSet(input: SetCreateInput, revision: string): Promise<WriteResult<SetDetail>>;
+  createSet(input: SetCreateInput, revision: string, unowned?: true): Promise<WriteResult<SetDetail>>;
+  dismissSetCandidate(input: SetCandidateDismissInput, revision: string): Promise<{ revision: string }>;
   stackSet(input: SetStackInput, revision: string): Promise<WriteResult<SetStackResult>>;
   patchSet(id: string, patch: SetPatch, revision: string): Promise<WriteResult<SetDetail | null>>;
   confirmSet(id: string, input: SetConfirmInput, revision: string): Promise<WriteResult<SetDetail>>;
