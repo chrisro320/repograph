@@ -1,6 +1,6 @@
 use super::{ConfigSource, PackInfo, files::Files, validate::slug};
 use crate::{paths::name, scan::Repo};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use serde::Deserialize;
 use std::{
     borrow::Cow,
@@ -42,7 +42,7 @@ pub fn builtin_packs() -> &'static [PackInfo] {
         }).collect());
     &PACKS
 }
-pub(super) fn open(files: &Files, id: &str) -> Result<(PathBuf, Cow<'static, str>)> {
+pub(super) fn locate(files: &Files, id: &str) -> Result<Option<(PathBuf, Cow<'static, str>)>> {
     ensure!(slug(id), "use: invalid pack name {id:?}");
     let filename = format!("{id}.toml");
     for parent in files.pack_dirs() {
@@ -50,18 +50,21 @@ pub(super) fn open(files: &Files, id: &str) -> Result<(PathBuf, Cow<'static, str
         let key = || format!("use: pack {id:?} at {}", path.display());
         if let Some(file) = files.file(&path).with_context(key)? {
             let text = std::io::read_to_string(file).with_context(key)?;
-            return Ok((path, Cow::Owned(text)));
+            return Ok(Some((path, Cow::Owned(text))));
         }
     }
-    if let Some((_, text)) = BUILTINS.iter().find(|(n, _)| *n == id) {
-        return Ok((
-            PathBuf::from("embedded/packs").join(filename),
-            Cow::Borrowed(text),
-        ));
-    }
-    bail!("use: unknown pack {id:?}")
+    Ok(BUILTINS.iter().find(|(n, _)| *n == id).map(|(_, text)| {
+        (PathBuf::from("embedded/packs").join(filename), Cow::Borrowed(*text))
+    }))
 }
-pub fn suggested_packs(repo: &Repo) -> Result<Vec<PackInfo>> {
+pub(super) fn open(files: &Files, id: &str) -> Result<(PathBuf, Cow<'static, str>)> {
+    locate(files, id)?.ok_or_else(|| anyhow!("use: unknown pack {id:?}"))
+}
+pub struct PackCandidate {
+    pub info: PackInfo,
+    pub detected: bool,
+}
+pub fn pack_catalog(repo: &Repo) -> Result<Vec<PackCandidate>> {
     let external = repo
         .settings
         .path
@@ -84,7 +87,7 @@ pub fn suggested_packs(repo: &Repo) -> Result<Vec<PackInfo>> {
             }
         }
     }
-    let mut result = Vec::new();
+    let mut result = Vec::with_capacity(names.len());
     for n in names {
         let (p, text) = open(&files, &n).context("pack.detect")?;
         #[derive(Deserialize)]
@@ -97,9 +100,11 @@ pub fn suggested_packs(repo: &Repo) -> Result<Vec<PackInfo>> {
         ensure!(h.info.name == n, "{}: pack.name must be {n}", p.display());
         h.validate().with_context(|| p.display().to_string())?;
         h.info.builtin = matches!(text, Cow::Borrowed(_));
+        h.info.extends = h.extends;
+        let mut detected = false;
         for marker in &h.detect {
             let path = marker.contains('/');
-            let found = if marker.contains(['*', '?', '[', '{']) {
+            detected = if marker.contains(['*', '?', '[', '{']) {
                 let glob = globset::GlobBuilder::new(marker).literal_separator(true).build()
                     .with_context(|| format!("無法讀取 detect 樣式「{marker}」，請檢查萬用字元。"))?
                     .compile_matcher();
@@ -109,11 +114,14 @@ pub fn suggested_packs(repo: &Repo) -> Result<Vec<PackInfo>> {
             } else {
                 repo.files.iter().any(|f| name(&f.path) == marker)
             };
-            if found {
-                result.push(h.info);
+            if detected {
                 break;
             }
         }
+        result.push(PackCandidate { info: h.info, detected });
     }
     Ok(result)
+}
+pub fn suggested_packs(repo: &Repo) -> Result<Vec<PackInfo>> {
+    Ok(pack_catalog(repo)?.into_iter().filter(|p| p.detected).map(|p| p.info).collect())
 }

@@ -35,3 +35,26 @@ test('mock project permission gates every model operation and recommendations ne
     assert.deepEqual((await api.judgeTools()).tools, [judge.id]);
   } finally { mockControls.toggleReadOnly(); }
 });
+
+test('mock pack switches change the live pack list and meta, and the project default clears the choice', async t => {
+  const location = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=plugins&mockReadOnly=0') });
+  t.after(() => { if (location) Object.defineProperty(globalThis, 'location', location); else Reflect.deleteProperty(globalThis, 'location'); });
+  t.mock.method(globalThis, 'fetch', () => assert.fail('demo accessed a real server'));
+  const { api, mockControls } = await import('../src/api/mock');
+  const enabled = async () => (await api.meta()).packs.map(p => p.name);
+  const godot = (await api.plugins()).packs.find(p => p.name === 'godot')!;
+  assert.deepEqual([godot.enabled, godot.project_default, godot.choice], [true, true, null]);
+  const off = (await api.choosePack('godot', { choice: false })).find(p => p.name === 'godot')!;
+  assert.deepEqual([off.enabled, off.choice], [false, false]);
+  assert.ok(!(await enabled()).includes('godot'));
+  await api.choosePack('unity', { choice: true });
+  assert.ok((await enabled()).includes('unity'));
+  const back = (await api.choosePack('godot', { choice: true })).find(p => p.name === 'godot')!;
+  assert.deepEqual([back.enabled, back.choice], [true, null]);
+  await assert.rejects(api.choosePack('missing-pack', { choice: true }), { status: 404 });
+  mockControls.toggleReadOnly();
+  try { await assert.rejects(api.choosePack('unity', { choice: null }), { status: 403 }); }
+  finally { mockControls.toggleReadOnly(); }
+  await api.choosePack('unity', { choice: null });
+});

@@ -1,7 +1,7 @@
 use super::{catalog::body, run};
 use crate::{error::{json_response, ok}, plugins::LastResult, state::{App, Generation}};
 use axum::{body::Bytes, extract::{Path, State}, http::StatusCode, response::Response};
-use repograph_core::{config::builtin_packs, error::missing, plugins::PluginInfo};
+use repograph_core::{config::{PackCandidate, pack_catalog}, error::missing, plugins::PluginInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
@@ -16,15 +16,39 @@ fn read(app: &App, i: &Generation, id: &str) -> anyhow::Result<Detail> {
     let (installed, _) = app.0.plugins.registry.list(&i.repo.settings.config.project.recommended_plugins)?;
     Ok(detail(app, installed.into_iter().find(|p| p.id == id).ok_or_else(|| missing("這台電腦沒有安裝這個外掛。"))?))
 }
+fn pack_states(i: &Generation) -> anyhow::Result<Vec<serde_json::Value>> {
+    let s = &i.repo.settings;
+    Ok(pack_catalog(&i.repo)?.into_iter().map(|PackCandidate { info: p, detected }| json!({
+        "name": p.name, "label": p.label, "description": p.description, "recommended_plugins": p.recommended_plugins,
+        "builtin": p.builtin, "enabled": s.packs.iter().any(|a| a.name == p.name),
+        "project_default": s.pack_defaults.contains(&p.name), "choice": s.pack_choices.get(&p.name),
+        "required_by": s.packs.iter().filter(|a| a.extends.contains(&p.name)).map(|a| &a.name).collect::<Vec<_>>(),
+        "suggested": detected,
+    })).collect())
+}
 pub async fn list(State(app): State<App>) -> Response {
     run(app, |app, i| {
         let recommended = &i.repo.settings.config.project.recommended_plugins;
         let (installed, warning) = app.0.plugins.registry.list(recommended)?;
         let recommended_missing: Vec<_> = recommended.iter().filter(|id| !installed.iter().any(|p| p.id == **id)).collect();
-        let packs: Vec<_> = builtin_packs().iter().map(|p| json!({"name": p.name, "label": p.label, "description": p.description, "recommended_plugins": p.recommended_plugins, "enabled": i.repo.settings.packs.iter().any(|a| a.builtin && a.name == p.name)})).collect();
         let installed: Vec<_> = installed.into_iter().map(|p| detail(app, p)).collect();
-        Ok(ok(&json!({"installed": installed, "recommended_missing": recommended_missing, "packs": packs, "read_only": app.0.read_only, "warning": warning})))
+        Ok(ok(&json!({"installed": installed, "recommended_missing": recommended_missing, "packs": pack_states(i)?, "read_only": app.0.read_only, "warning": warning})))
     }).await
+}
+pub async fn choose_pack(State(app): State<App>, Path(name): Path<String>, b: Bytes) -> Response {
+    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Input { choice: Option<bool> }
+    let saved = run(app.clone(), move |app, i| {
+        let input: Input = body(&b)?;
+        pack_catalog(&i.repo)?.into_iter().find(|p| p.info.name == name).ok_or_else(|| missing("找不到這個規則包。"))?;
+        let choice = input.choice.filter(|on| *on != i.repo.settings.pack_defaults.contains(&name));
+        app.choose_pack(&name, choice)?;
+        Ok(ok(&json!({})))
+    }).await;
+    if !saved.status().is_success() {
+        return saved;
+    }
+    app.refresh_after_move().await;
+    run(app, |_, i| Ok(ok(&pack_states(i)?))).await
 }
 pub async fn get(State(app): State<App>, Path(id): Path<String>) -> Response {
     run(app, move |app,i| Ok(ok(&read(app,i,&id)?))).await

@@ -23,6 +23,8 @@ pub struct PackInfo {
     pub recommended_plugins: Vec<String>,
     #[serde(skip)]
     pub builtin: bool,
+    #[serde(skip)]
+    pub extends: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Label {

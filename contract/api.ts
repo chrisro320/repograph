@@ -466,10 +466,19 @@ export interface PluginProgram {
   problem: string | null;
 }
 
+export interface PackState extends PackInfo {
+  builtin: boolean;
+  enabled: boolean;
+  project_default: boolean;
+  choice: boolean | null;
+  required_by: string[];
+  suggested: boolean;
+}
+
 export interface PluginList {
   installed: PluginDetail[];
   recommended_missing: string[];
-  packs: (PackInfo & { enabled: boolean })[];
+  packs: PackState[];
   read_only: boolean;
   warning: string | null;
 }
@@ -478,6 +487,7 @@ export interface PluginInstallInput { path: string }
 export interface PluginRevision { revision: string }
 export interface PluginEnableInput extends PluginRevision { enabled: boolean }
 export interface PluginProgramInput { path: string }
+export interface PackChoiceInput { choice: boolean | null }
 
 export interface JudgeRehomeItem {
   target: { id: string; label: string; note: string };

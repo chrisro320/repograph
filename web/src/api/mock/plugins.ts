@@ -1,4 +1,4 @@
-import type { PluginDetail, PluginList, PluginPoint, PluginProgram } from '@contract';
+import type { PackInfo, PackState, PluginDetail, PluginList, PluginPoint, PluginProgram } from '@contract';
 import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
 import type { Client } from '../client';
@@ -36,6 +36,21 @@ const recommended = scenario === 'plugins' ? [judge.id, preview.id] : [];
 if (scenario === 'plugins' || scenario === 'models') installed.set(judge.id, { ...judge, enabled: true, recommended: recommended.includes(judge.id) });
 if (scenario === 'plugins') installed.set(panel.id, { ...panel });
 
+const projectPacks = new Set(configuredMeta.packs.map(p => p.name));
+const extraPacks: PackInfo[] = [
+  { name: 'docs-knowledge', label: '文件庫與知識營運倉庫', description: '解析文件導覽配置與圖表、簡報、PDF 報告連結，排除靜態站台輸出目錄。', recommended_plugins: ['docs-office-suite', 'notebook-data-workbench', 'vlm-semantic-judge'] },
+  { name: 'unity', label: 'Unity 引擎', description: '解析 Unity 場景與預製件的 .meta GUID 參照，排除快取目錄並配對 .meta 附屬檔。', recommended_plugins: ['unity-bridge', 'media-3d-pipeline', 'vlm-semantic-judge'] },
+];
+const packChoices = new Map<string, boolean>();
+function packStates(): PackState[] {
+  return [...configuredMeta.packs, ...extraPacks].sort((a, b) => a.name.localeCompare(b.name)).map(p => {
+    const project_default = projectPacks.has(p.name), choice = packChoices.get(p.name) ?? null;
+    return { ...p, builtin: true, enabled: choice ?? project_default, project_default, choice, required_by: [], suggested: p.name === 'docs-knowledge' };
+  });
+}
+export function enabledPacks(): PackInfo[] {
+  return packStates().filter(p => p.enabled).map(({ name, label, description, recommended_plugins }) => ({ name, label, description, recommended_plugins }));
+}
 const conflict = (message: string): never => { throw new RequestError(409, 'conflict', message); };
 function installedPlugin(id: string) {
   const plugin = installed.get(id);
@@ -73,13 +88,20 @@ function changeProgram(id: string, name: string, custom: string | null) {
   p.programs = p.programs.map(program => program === current ? programStatus(name, current.purpose, custom) : program);
   return structuredClone(p);
 }
-export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin' | 'setPluginProgram' | 'clearPluginProgram'> = {
+export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' | 'enablePlugin' | 'removePlugin' | 'rollbackPlugin' | 'setPluginProgram' | 'clearPluginProgram' | 'choosePack'> = {
   setPluginProgram: async (id, name, { path }) => changeProgram(id, name, path.trim()),
   clearPluginProgram: async (id, name) => changeProgram(id, name, null),
   plugins: async (signal): Promise<PluginList> => {
     signal?.throwIfAborted();
     return { installed: structuredClone([...installed.values()].sort((a, b) => a.id.localeCompare(b.id))), recommended_missing: recommended.filter(id => !installed.has(id)),
-      packs: configuredMeta.packs.map(p => ({ ...p, enabled: true })), read_only: readOnly, warning: null };
+      packs: packStates(), read_only: readOnly, warning: null };
+  },
+  choosePack: async (name, { choice }) => {
+    requireWritable();
+    const pack = packStates().find(p => p.name === name);
+    if (!pack) throw new RequestError(404, 'not_found', '找不到這個規則包。');
+    if (choice === null || choice === pack.project_default) packChoices.delete(name); else packChoices.set(name, choice);
+    return packStates();
   },
   plugin: async (id, signal) => { signal?.throwIfAborted(); return structuredClone(installedPlugin(id)); },
   installPlugin: async ({ path }) => {

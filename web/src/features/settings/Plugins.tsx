@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Boxes, Check, ChevronDown, FolderOpen, Layers, Plus, ShieldCheck, SquareTerminal } from 'lucide-react';
-import type { PluginDetail as Detail, PluginList, PluginProgram } from '@contract';
+import type { PluginDetail as Detail, PackState, PluginList, PluginProgram } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { Button, Dialog } from '../../design/ui';
@@ -8,17 +8,18 @@ import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Permissions, PluginDetail } from './PluginDetail';
-import { pluginStatus } from './pluginPresentation';
+import { packOrigin, packStatus, pluginStatus } from './pluginPresentation';
 import { pathPicker } from '../../shared/pathPicker';
 
 type DialogState = { kind: 'install' } | { kind: 'enable' | 'remove'; plugin: Detail } | { kind: 'program'; plugin: Detail; program: PluginProgram };
-type Revert = { kind: 'enabled'; plugin: Detail; enabled: boolean } | { kind: 'program'; plugin: Detail; name: string; path: string | null };
+type Revert = { kind: 'enabled'; plugin: Detail; enabled: boolean } | { kind: 'program'; plugin: Detail; name: string; path: string | null } | { kind: 'pack'; pack: PackState; choice: boolean | null };
 type Notice = ManageNotice & { revert?: Revert };
 
 export function Plugins({ list, readOnly, project, reload }: { list: PluginList; readOnly: boolean; project: string; reload: () => void }) {
   const [selected, select] = useState(''), [dialog, show] = useState<DialogState | null>(null);
   const [path, setPath] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [applying, setApplying] = useState<{ name: string; enabled: boolean; before?: PluginList } | null>(null);
   const pending = useRef(false), root = useRef<HTMLDivElement>(null);
   const on = list.installed.filter(p => p.enabled), off = list.installed.filter(p => !p.enabled);
   const current = list.installed.find(p => p.id === selected) ?? (list.recommended_missing.includes(selected) ? undefined : on[0] ?? off[0]);
@@ -54,7 +55,30 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
         revert: restoring ? undefined : { kind: 'program', plugin: result, name: program.name, path: program.custom ? program.path : null } });
     }, !restoring && next !== null);
   }
+  async function choosePack(p: PackState, choice: boolean | null, restoring = false) {
+    if (pending.current || readOnly) return;
+    pending.current = true;
+    setApplying({ name: p.name, enabled: choice ?? p.project_default });
+    try {
+      const now = (await api.choosePack(p.name, { choice })).find(item => item.name === p.name) ?? p;
+      setApplying({ name: p.name, enabled: now.enabled, before: list });
+      const state = now.enabled ? '啟用' : '停用';
+      setNotice({ message: restoring ? `已復原：「${p.label}」在本專案已${state}。` : `已在本專案${state}「${p.label}」，索引已依新規則更新。`, undoable: !restoring,
+        revert: restoring ? undefined : { kind: 'pack', pack: now, choice: p.choice } });
+    } catch (e) {
+      setApplying(null);
+      setNotice({ message: e instanceof RequestError ? e.message : errorMessage(e), tone: 'error', undoable: false });
+      if (e instanceof RequestError && e.status === 404) reload();
+    } finally { pending.current = false; }
+  }
+  const packOn = (p: PackState) => applying?.name === p.name && (!applying.before || applying.before === list) ? applying.enabled : p.enabled;
+  function requestPack(p: PackState) {
+    if (locked || p.required_by.length) return;
+    const next = !packOn(p);
+    void choosePack(p, next === p.project_default ? null : next);
+  }
   function revert(change: Revert) {
+    if (change.kind === 'pack') { void choosePack(change.pack, change.choice, true); return; }
     if (change.kind === 'enabled') { void toggle(change.plugin, change.enabled, true); return; }
     const program = change.plugin.programs.find(item => item.name === change.name);
     if (program) void setProgram(change.plugin, program, change.path, true);
@@ -87,7 +111,10 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
   return <div className="plugin-workspace" ref={root}><header className="plugin-heading"><div><h2>本專案外掛</h2><p>安裝在這台電腦，開關只影響「{project}」。</p></div><Button className="primary" disabled={locked} data-plugin-install onClick={beginInstall}><Plus size={16} />安裝外掛…</Button></header>
     {readOnly && <p className="plugin-warning">目前為唯讀模式，只能查看外掛與設定。</p>}{list.warning && <p className="plugin-warning" role="status">{list.warning} <Button className="quiet" onClick={reload}>重新讀取</Button></p>}
     <div className="plugin-columns"><SlidingSelection look="ring" className="plugin-inventory" options=".plugin-row" reflow=".plugin-row">{group('本專案已啟用', on, '這個專案還沒有啟用外掛。')}{group('已安裝未啟用', off, '沒有其他已安裝的外掛。')}{group('本專案建議但未安裝', list.recommended_missing, '專案沒有其他待安裝的建議。')}
-      <details className="plugin-packs"><summary><Layers size={16} /><b>內建規則包</b><span>已啟用 {list.packs.filter(p => p.enabled).length} / {list.packs.length}</span><ChevronDown size={16} /></summary><p>由專案設定決定，不需要安裝。</p><ul>{list.packs.map(p => <li key={p.name}><div><b>{p.label}</b><small>{p.description}</small></div><span>{p.enabled ? '已啟用' : '未啟用'}</span></li>)}</ul></details>
+      <details className="plugin-packs"><summary><Layers size={16} /><b>規則包</b><span>已啟用 {list.packs.filter(packOn).length} / {list.packs.length}</span><ChevronDown size={16} /></summary><p>專案設定決定預設，開關由你決定，只影響這台電腦上的「{project}」。切換後會依新規則重新整理索引。</p><ul>{list.packs.map(p => {
+        const checked = packOn(p), working = applying?.name === p.name && !applying.before;
+        return <li key={p.name}><div><b>{p.label}</b><small>{p.description}</small><small>{packOrigin(p, list.packs)}</small></div><div className="plugin-controls"><span className="plugin-state" data-tone={checked ? 'on' : undefined}>{packStatus(p, checked, working)}</span><button type="button" role="switch" aria-label={`${p.label}：本專案開關`} aria-checked={checked} aria-busy={working || undefined} disabled={locked || p.required_by.length > 0} onClick={() => requestPack(p)}><span>{checked && <Check size={14} strokeWidth={2.5} />}</span></button></div></li>;
+      })}</ul></details>
     </SlidingSelection><PluginDetail plugin={current} missing={missing} locked={locked} install={beginInstall} remove={() => current && open({ kind: 'remove', plugin: current })} rollback={() => current && rollback(current)} enable={() => current && requestToggle(current)}
       chooseProgram={program => current && chooseProgram(current, program)} clearProgram={program => { if (current) void setProgram(current, program, null); }} /></div>
     {dialog && <Dialog open title={dialog.kind === 'install' ? '安裝外掛' : dialog.kind === 'enable' ? `啟用「${dialog.plugin.name}」？` : dialog.kind === 'program' ? `指定 ${dialog.program.name} 的位置` : `移除「${dialog.plugin.name}」？`} onClose={close}>

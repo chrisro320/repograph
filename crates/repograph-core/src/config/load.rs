@@ -13,6 +13,8 @@ pub struct Settings {
     pub source: ConfigSource,
     pub path: Option<PathBuf>,
     pub packs: Vec<PackInfo>,
+    pub pack_defaults: Vec<String>,
+    pub pack_choices: PackChoices,
     pub guide: Option<String>,
     noise_files: GlobSet,
     noise_dirs: GlobSet,
@@ -21,6 +23,14 @@ pub struct Settings {
 
 impl Settings {
     pub fn load(root: &Path, external: Option<&Path>) -> Result<Self> {
+        let choices = match PackChoiceStore::for_project(root)? {
+            Some(store) => store.read()?,
+            None => PackChoices::new(),
+        };
+        Self::load_choosing(root, external, choices)
+    }
+
+    pub fn load_choosing(root: &Path, external: Option<&Path>, choices: PackChoices) -> Result<Self> {
         let files = files::Files::new(root, external).context("config roots")?;
         let file_name = match external {
             Some(p) => p.file_name().context("config: expected a filename")?,
@@ -29,13 +39,19 @@ impl Settings {
         let path = files.config_dir().join(file_name);
         let context = || format!("config {}", path.display());
         let Some(file) = files.file(&path).with_context(context)? else {
-            if external.is_none() {
+            if external.is_some() {
+                anyhow::bail!("config {} not found", path.display());
+            }
+            if choices.is_empty() {
                 return Self::inferred(root);
             }
-            anyhow::bail!("config {} not found", path.display());
+            let (config, packs, _) = layers::load(&files, &path, "", &choices).with_context(context)?;
+            let mut settings = Self::finish(root, config, ConfigSource::Inferred, None, packs, None)?;
+            settings.pack_choices = choices;
+            return Ok(settings);
         };
         let text = std::io::read_to_string(file).with_context(context)?;
-        let (config, packs) = layers::load(&files, &path, &text).with_context(context)?;
+        let (config, packs, defaults) = layers::load(&files, &path, &text, &choices).with_context(context)?;
         let guide = if let Some(p) = &config.taxonomy.guide {
             match files.file(&files.config_dir().join(p)) {
                 Ok(file) => file.and_then(|f| std::io::read_to_string(f).ok()),
@@ -59,15 +75,18 @@ impl Settings {
         } else {
             ConfigSource::Repo
         };
-        Self::finish(root, config, source, Some(path), packs, guide)
-            .with_context(|| format!("config {}", files.config_dir().join(file_name).display()))
+        let mut settings = Self::finish(root, config, source, Some(path), packs, guide)
+            .with_context(|| format!("config {}", files.config_dir().join(file_name).display()))?;
+        settings.pack_defaults = defaults;
+        settings.pack_choices = choices;
+        Ok(settings)
     }
 
     pub fn edited_taxonomy(&self, root: &Path, text: &str) -> Result<TaxonomyConfig> {
         let path = self.path.as_deref().context("no project config file")?;
         let external = self.source == ConfigSource::External;
         let files = files::Files::new(root, external.then_some(path))?;
-        let (mut cfg, _) = layers::load(&files, path, text)?;
+        let (mut cfg, ..) = layers::load(&files, path, text, &self.pack_choices)?;
         cfg.validate()?;
         Ok(cfg.taxonomy)
     }
@@ -92,6 +111,8 @@ impl Settings {
             source: self.source,
             path: self.path.clone(),
             packs: self.packs.clone(),
+            pack_defaults: self.pack_defaults.clone(),
+            pack_choices: self.pack_choices.clone(),
             guide: self.guide.clone(),
             noise_files: self.noise_files.clone(),
             noise_dirs: self.noise_dirs.clone(),
@@ -169,6 +190,8 @@ impl Settings {
             source,
             path,
             packs,
+            pack_defaults: Vec::new(),
+            pack_choices: PackChoices::new(),
             guide,
             noise_files: globs.build().context("scan.noise_files")?,
             noise_dirs: dirs.build().context("scan.noise_dirs")?,

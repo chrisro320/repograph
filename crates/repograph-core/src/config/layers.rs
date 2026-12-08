@@ -1,4 +1,4 @@
-use super::{Config, PackInfo, files::Files, packs, schema::check_glob_budget};
+use super::{Config, PackChoices, PackInfo, files::Files, packs, schema::check_glob_budget};
 use anyhow::{Context, Result, ensure};
 use indexmap::{IndexMap, IndexSet};
 use std::path::Path;
@@ -170,8 +170,9 @@ fn include_pack(files: &Files, name: &str, chain: &mut IndexSet<String>, layers:
         ensure!(header.info.name == name, "請將 pack.name 設為「{name}」，與檔名一致。");
         Ok((header, layer(table, &path)?))
     };
-    let (header, data) = parse().with_context(|| path.display().to_string())?;
-    for parent in header.extends { include_pack(files, &parent, chain, layers)?; }
+    let (mut header, data) = parse().with_context(|| path.display().to_string())?;
+    header.info.extends = header.extends;
+    for parent in &header.info.extends { include_pack(files, parent, chain, layers)?; }
     chain.pop();
     layers.insert(header.info.name.clone(), PackLayer {
         data, info: header.info, version: header.pack_version, path,
@@ -179,17 +180,23 @@ fn include_pack(files: &Files, name: &str, chain: &mut IndexSet<String>, layers:
     Ok(())
 }
 
-pub(super) fn load(files: &Files, path: &Path, text: &str) -> Result<(Config, Vec<PackInfo>)> {
+pub(super) fn load(files: &Files, path: &Path, text: &str, choices: &PackChoices) -> Result<(Config, Vec<PackInfo>, Vec<String>)> {
     let mut project = text.parse::<Table>()?;
-    let names: Vec<String> = project
+    let used: Vec<String> = project
         .remove("use")
         .map(Value::try_into)
         .transpose()
         .context("use")?
         .unwrap_or_default();
+    let mut names: Vec<&str> = used.iter().map(String::as_str).filter(|n| choices.get(*n) != Some(&false)).collect();
+    for (name, on) in choices {
+        if *on && !names.contains(&name.as_str()) && packs::locate(files, name)?.is_some() {
+            names.push(name);
+        }
+    }
     let mut packs = PackLayers::new();
     let mut chain = IndexSet::new();
-    for name in names { include_pack(files, &name, &mut chain, &mut packs)?; }
+    for name in names { include_pack(files, name, &mut chain, &mut packs)?; }
     let project = layer(project, path)?;
     let defaults = Value::try_from(Config::default())?;
     let merged = merge(
@@ -210,5 +217,5 @@ pub(super) fn load(files: &Files, path: &Path, text: &str) -> Result<(Config, Ve
                 .join(", ")
         )
     })?;
-    Ok((cfg, packs.into_values().map(|p| p.info).collect()))
+    Ok((cfg, packs.into_values().map(|p| p.info).collect(), used))
 }

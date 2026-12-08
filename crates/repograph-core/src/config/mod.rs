@@ -1,3 +1,4 @@
+mod choices;
 mod files;
 mod infer;
 mod layers;
@@ -5,7 +6,8 @@ mod load;
 mod packs;
 mod schema;
 mod validate;
-pub use packs::{builtin_packs, suggested_packs};
+pub use choices::{PackChoiceStore, PackChoices};
+pub use packs::{PackCandidate, builtin_packs, pack_catalog, suggested_packs};
 pub use schema::*;
 mod zones;
 use crate::{api::*, paths::below};

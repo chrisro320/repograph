@@ -59,7 +59,7 @@
 .plugin-packs[open] summary > svg:last-child { rotate: 180deg; }
 .plugin-packs p { margin-block: var(--space-2); }
 .plugin-packs li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2); font-size: var(--sm); }
-.plugin-packs li span { flex: none; color: var(--muted); }
+.plugin-packs .plugin-state { inline-size: 5em; text-align: end; }
 .plugin-packs small { display: block; }
 .plugin-form { display: grid; gap: var(--space-4); min-inline-size: 0; }
 .plugin-form > p { display: flex; align-items: start; gap: var(--space-2); }

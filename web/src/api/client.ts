@@ -2,7 +2,7 @@ import type {
   AppliedChange, AssistantEvent, AssistantImageInput, AssistantImageReceipt, AssistantRecord, AssistantSession, AssistantSessionInput, AssistantTopic, AssistantTopicInput, AssistantTopicRename,
   AssistantTurnInput, ChangeBatch, ChangePlan, FileActionInput, ImportInput,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
-  PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
+  PackChoiceInput, PackState, PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
@@ -119,6 +119,7 @@ export interface Client extends ReadTransport {
   rollbackPlugin(id: string, input: PluginRevision): Promise<PluginDetail>;
   setPluginProgram(id: string, name: string, input: PluginProgramInput): Promise<PluginDetail>;
   clearPluginProgram(id: string, name: string): Promise<PluginDetail>;
+  choosePack(name: string, input: PackChoiceInput): Promise<PackState[]>;
   startRehome(input: RehomeInput): Promise<JudgeJob>;
   judge(signal?: AbortSignal): Promise<JudgeJob>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;

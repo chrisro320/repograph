@@ -5,7 +5,8 @@ use axum::{http::StatusCode, response::Response};
 use repograph_core::{
     api::{ConfigSource, FileKind, Hygiene, JobState},
     catalog::{CatalogClock, CatalogStore, UndoHistory},
-    config::Settings,
+    config::{PackChoiceStore, Settings},
+    error::invalid,
     hygiene::HygieneJob,
     index::Index,
     thumbs::{
@@ -201,6 +202,18 @@ impl App {
             self.0.catalog_override.as_deref(),
         )?;
         Ok((cfg, store.with_history(self.0.history.clone())))
+    }
+    pub(crate) fn choose_pack(&self, name: &str, choice: Option<bool>) -> Result<()> {
+        let store = PackChoiceStore::for_project(&self.0.root)?
+            .ok_or_else(|| invalid("找不到本機的個人資料夾，無法記住規則包開關。"))?;
+        let mut choices = store.read()?;
+        match choice {
+            Some(on) => choices.insert(name.to_owned(), on),
+            None => choices.remove(name),
+        };
+        Settings::load_choosing(&self.0.root, self.0.external.as_deref(), choices)
+            .map_err(|e| invalid(format!("這個規則包無法與目前的專案設定一起使用：{e:#}")))?;
+        store.set(name, choice)
     }
     pub(crate) async fn refresh_after_move(&self) {
         let mut rx = self.0.scan.subscribe();

@@ -1,4 +1,4 @@
-import type { PluginDetail, PluginPermission, PluginPoint } from '@contract';
+import type { PackState, PluginDetail, PluginPermission, PluginPoint } from '@contract';
 
 const features: Record<PluginPoint, string> = {
   judge: '判讀模型', extractor: '內容擷取', previewer: '檔案預覽', panel: '檔案頁或審閱台面板', check: '專案健檢', file_action: '操作所選檔案', importer: '匯入資料', workbench: '工作臺', assistant: '專案助理',
@@ -19,4 +19,17 @@ export function pluginStatus(p: PluginDetail) {
   if (!p.enabled) return p.recommended ? '建議啟用' : '未啟用';
   if (p.last_result && !p.last_result.ok) return '需要處理';
   return p.extensions.every(e => pending(e.point)) ? '功能尚未開放' : '已啟用';
+}
+export function packStatus(p: PackState, on: boolean, applying: boolean) {
+  if (applying) return '正在套用…';
+  return on ? '已啟用' : p.suggested ? '建議啟用' : '未啟用';
+}
+export function packOrigin(p: PackState, packs: PackState[]) {
+  if (p.required_by.length) {
+    const parents = p.required_by.map(name => `「${packs.find(item => item.name === name)?.label ?? name}」`).join('、');
+    return `${parents}需要它，先停用${parents}才能關閉。`;
+  }
+  const project = `專案設定${p.project_default ? '啟用' : '未啟用'}`;
+  if (p.choice !== null) return `${project}，已依你的選擇${p.choice ? '啟用' : '停用'}。`;
+  return p.suggested && !p.enabled ? `${project}；這個專案有相符的檔案。` : `${project}。`;
 }

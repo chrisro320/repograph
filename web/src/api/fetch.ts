@@ -121,6 +121,7 @@ export const api: Client = {
   rollbackPlugin: (id, input) => request(`${plugin(id)}/rollback`, undefined, write('POST', input)),
   setPluginProgram: (id, name, input) => request(`${plugin(id)}/programs/${encodeURIComponent(name)}`, undefined, write('PUT', input)),
   clearPluginProgram: (id, name) => request(`${plugin(id)}/programs/${encodeURIComponent(name)}`, undefined, write('DELETE')),
+  choosePack: (name, input) => request(`packs/${encodeURIComponent(name)}`, undefined, write('PUT', input)),
   judgeTools: signal => read('tools', undefined, signal),
   judgeTool: (id, signal) => read(tool(id), undefined, signal),
   judgeModels: (id, signal) => read(`${tool(id)}/models`, undefined, signal),

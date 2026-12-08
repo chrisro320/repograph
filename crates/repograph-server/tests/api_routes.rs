@@ -76,6 +76,9 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
         } else if line.contains("plugin(id)") && !line.contains("const plugin") {
             routes.insert("/api/plugins/{param}".into());
         }
+        if line.contains("`packs/${") {
+            routes.insert("/api/packs/{param}".into());
+        }
         if line.contains("${tool(id)}") {
             if line.contains("/models") {
                 routes.insert("/api/tools/{param}/models".into());

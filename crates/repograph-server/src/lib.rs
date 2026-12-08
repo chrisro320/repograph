@@ -110,6 +110,7 @@ pub fn router(
         .route("/api/plugins/{id}/enabled", axum::routing::put(routes::plugins::enable))
         .route("/api/plugins/{id}/rollback", post(routes::plugins::rollback))
         .route("/api/plugins/{id}/programs/{name}", axum::routing::put(routes::plugins::set_program).delete(routes::plugins::clear_program))
+        .route("/api/packs/{name}", axum::routing::put(routes::plugins::choose_pack))
         .route("/api/tools", get(routes::tools::list))
         .route("/api/tools/{id}", get(routes::tools::describe))
         .route("/api/tools/{id}/models", get(routes::tools::models))

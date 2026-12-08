@@ -626,3 +626,31 @@ fn common_languages_and_line_data_are_recognised_without_packs() {
         assert_eq!(FileKind::of(path), FileKind::Other, "{path}");
     }
 }
+
+#[test]
+fn human_pack_choices_override_project_use_but_keep_required_parents() {
+    use repograph_core::{api::ConfigSource, config::PackChoices};
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    put(r, "packs/base.toml", &pack("base", ""));
+    put(r, "packs/child.toml", &pack("child", "extends=['base']"));
+    put(r, "repograph.toml", "use=['godot','child']");
+    let choose = |root: &Path, pairs: &[(&str, bool)]| {
+        let choices: PackChoices = pairs.iter().map(|(name, on)| ((*name).to_owned(), *on)).collect();
+        Settings::load_choosing(root, None, choices).unwrap()
+    };
+    let names = |s: &Settings| s.packs.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    let res = |s: &Settings| s.config.references.patterns.iter().any(|p| p.id.to_string() == "res");
+    let followed = choose(r, &[]);
+    assert_eq!(names(&followed), ["godot", "base", "child"]);
+    assert_eq!(followed.pack_defaults, ["godot", "child"]);
+    assert!(res(&followed));
+    let chosen = choose(r, &[("godot", false), ("base", false), ("gone", true), ("unity", true)]);
+    assert_eq!(names(&chosen), ["base", "child", "unity"]);
+    assert_eq!(chosen.packs.iter().find(|p| p.name == "child").unwrap().extends, ["base"]);
+    assert!(!res(&chosen));
+    let bare = tempfile::tempdir().unwrap();
+    let inferred = choose(bare.path(), &[("godot", true)]);
+    assert_eq!((inferred.source, inferred.path.is_none(), names(&inferred)), (ConfigSource::Inferred, true, vec!["godot".to_owned()]));
+    assert!(res(&inferred));
+}
