@@ -85,7 +85,10 @@ export function createApiState(transport: Client) {
       revision = meta.catalog_revision;
       if (meta.catalog_revision) observe(meta.catalog_revision);
     }
-    if (meta.scan.version !== (previous?.scan.version ?? 0)) invalidate('scan');
+    if (meta.scan.version !== (previous?.scan.version ?? 0)) {
+      invalidate('scan');
+      warmPackSuggestions();
+    }
     else {
       if (catalog) invalidate('catalog', { hygiene });
       else if (hygiene) invalidate('hygiene');
@@ -136,6 +139,16 @@ export function createApiState(transport: Client) {
     gitCommit: ([sha], signal) => transport.gitCommit(sha, signal),
     gitDiff: ([path, rev], signal) => transport.gitDiff(path, rev, signal),
     plugins: (_, signal) => transport.plugins(signal),
+    packSuggestions: async (_, signal) => {
+      for (let attempt = 0; ; attempt++) {
+        const result = await transport.packSuggestions(signal);
+        if (!result.pending || attempt >= 10) return result;
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 2000);
+          signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+        });
+      }
+    },
     plugin: ([id], signal) => transport.plugin(id, signal),
     judgeTools: (_, signal) => transport.judgeTools(signal),
     judgeTool: ([id], signal) => transport.judgeTool(id, signal),
@@ -146,9 +159,13 @@ export function createApiState(transport: Client) {
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
       name === 'setSimilar' || name === 'setFolder' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
-      name === 'plugins' || name === 'plugin' || name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
+      name === 'plugins' || name === 'packSuggestions' || name === 'plugin' || name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
       staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity, retryOnMount: name !== 'text' };
+  }
+
+  function warmPackSuggestions() {
+    void cache.prefetchQuery(options('packSuggestions', []));
   }
 
   async function planned(caller?: AbortSignal) {
@@ -263,7 +280,8 @@ export function createApiState(transport: Client) {
   function pluginWrite<A extends unknown[], T>(operation: (...args: A) => Promise<T>) {
     return async (...args: A) => {
       const result = await operation(...args);
-      await cache.invalidateQueries({ predicate: query => ['plugins', 'plugin', 'judgeTools', 'judgeTool', 'judgeConfig', 'judgeModels'].includes(String(query.queryKey[0])) });
+      await cache.invalidateQueries({ predicate: query => ['plugins', 'packSuggestions', 'plugin', 'judgeTools', 'judgeTool', 'judgeConfig', 'judgeModels'].includes(String(query.queryKey[0])) });
+      warmPackSuggestions();
       scan.refresh();
       return result;
     };
@@ -302,7 +320,7 @@ export function createApiState(transport: Client) {
       enablePlugin: pluginWrite(transport.enablePlugin), rollbackPlugin: pluginWrite(transport.rollbackPlugin),
       setPluginProgram: pluginWrite(transport.setPluginProgram), clearPluginProgram: pluginWrite(transport.clearPluginProgram),
       choosePack: pluginWrite(transport.choosePack),
-      packSuggestions: transport.packSuggestions, setPackSuggestion: pluginWrite(transport.setPackSuggestion),
+      setPackSuggestion: pluginWrite(transport.setPackSuggestion),
       collectAssetPaths: async (query: AssetQuery, signal: AbortSignal) =>
         (await collectAssets(query, signal, item => item.path)).items,
       collectAssetSelection: async (query: AssetQuery, signal: AbortSignal) =>

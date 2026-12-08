@@ -77,6 +77,7 @@ interface ReadEndpoints {
   gitCommit(sha: string): Promise<CommitDetail>;
   gitDiff(path: string, rev?: string): Promise<FileDiff>;
   plugins(): Promise<PluginList>;
+  packSuggestions(): Promise<PackSuggestions>;
   plugin(id: string): Promise<PluginDetail>;
   judgeTools(): Promise<JudgeToolList>;
   judgeTool(id: string): Promise<JudgeToolDescription>;
@@ -125,7 +126,6 @@ export interface Client extends ReadTransport {
   setPluginProgram(id: string, name: string, input: PluginProgramInput): Promise<PluginDetail>;
   clearPluginProgram(id: string, name: string): Promise<PluginDetail>;
   choosePack(name: string, input: PackChoiceInput): Promise<PackState[]>;
-  packSuggestions(signal?: AbortSignal): Promise<PackSuggestions>;
   setPackSuggestion(name: string, input: PackSuggestionInput): Promise<PackSuggestionInput>;
   startRehome(input: RehomeInput): Promise<JudgeJob>;
   judge(signal?: AbortSignal): Promise<JudgeJob>;

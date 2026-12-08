@@ -21,6 +21,7 @@ import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPrevi
 import { categoryHref, OverviewSearch } from './OverviewSearch';
 import { compositionSegments, layoutTreemap, planOverviewSpace, zoneHref } from './treemap';
 import type { OverviewSpace, SpaceTile } from './treemap';
+import { PackSuggestions } from './PackSuggestions';
 import { prepareWorkLists, WorkLists } from './WorkLists';
 import './overview.css';
 
@@ -67,7 +68,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     <header className="bd2-top">
       <div>
         <div className="bd2-title-line"><h1 tabIndex={-1}>{project.name}</h1>
-          <span className="bd2-summary">{number.format(totals.files)} 檔案 · {bytes(totals.bytes)} · {tax && !eligible ? '無可歸類檔案' : `已歸類 ${classified === null ? '—' : `${classified}%`}`}</span>
+          <span className="bd2-summary">{number.format(totals.files)} 檔案 · {bytes(totals.bytes)} · {tax && !eligible ? '無可歸類檔案' : tax && !tax.assets.length && !tax.docs.length ? '尚未建立分類' : `已歸類 ${classified === null ? '—' : `${classified}%`}`}</span>
           <button type="button" className="icon-button bd2-rescan" onClick={rescan} disabled={rescanning}
             aria-label="重新掃描" title="重新掃描"><RefreshCw size={16} className={rescanning ? 'spinning' : ''} aria-hidden="true" /></button>
         </div>
@@ -82,6 +83,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
         {unitTypes.map(type => <a key={type.id} className="bd2-inbox" href={href('units', { type: type.id })}>{type.label}<ArrowRight size={16} aria-hidden="true" /></a>)}
       </div>
     </header>
+    <PackSuggestions meta={meta} />
     <NextActions counts={counts} health={health} git={data.git} taxonomy={tax}
       failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
