@@ -11,7 +11,7 @@ import {
   resolveCategoryDropParent,
   rewriteCategoryPrefix,
 } from '../src/features/assets/taxonomyManage';
-import { isMoveShortcut, isTypingTarget, isUndoShortcut, shortcutLabel } from '../src/shared/shortcuts';
+import { isMoveShortcut, isTypingTarget, isUndoShortcut, shortcutLabel, usesFieldKey } from '../src/shared/shortcuts';
 import {
   ALL_CATEGORIES,
   categoryRows,
@@ -120,7 +120,6 @@ test('undo and move keyboard guards ignore typing targets, IME composition, wron
   for (const target of [
     { tagName: 'INPUT' },
     { tagName: 'TEXTAREA' },
-    { tagName: 'SELECT' },
     { tagName: 'DIV', isContentEditable: true },
     { tagName: 'DIV', getAttribute: (name: string) => name === 'contenteditable' ? '' : null },
     { tagName: 'SPAN', getAttribute: (name: string) => name === 'role' ? 'combobox' : null },
@@ -136,9 +135,20 @@ test('undo and move keyboard guards ignore typing targets, IME composition, wron
   assert.equal(isMoveShortcut(key({ key: 'm', target: inDialog })), false);
   const pickerRow = { tagName: 'DIV', matches: (selector: string) => selector === '[data-picker-row]', closest: () => true } as unknown as EventTarget;
   assert.equal(isUndoShortcut(key({ ctrlKey: true, target: pickerRow })), true);
-  const navSelect = { tagName: 'SELECT', matches: (selector: string) => selector === 'select[aria-keyshortcuts~="Control+Z"]' };
-  assert.equal(isUndoShortcut(key({ metaKey: true, target: navSelect as unknown as EventTarget })), true);
-  assert.equal(isUndoShortcut(key({ ctrlKey: true, target: { ...navSelect, closest: () => true } as unknown as EventTarget })), false);
+  const select = { tagName: 'SELECT' };
+  assert.equal(isMoveShortcut(key({ key: 'm', target: select as unknown as EventTarget })), false);
+  assert.equal(isUndoShortcut(key({ metaKey: true, target: select as unknown as EventTarget })), true);
+  assert.equal(isUndoShortcut(key({ ctrlKey: true, target: { ...select, closest: () => true } as unknown as EventTarget })), false);
+  for (const type of ['text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'datetime-local', 'month', 'time', 'week']) {
+    const target = { tagName: 'INPUT', type } as unknown as EventTarget;
+    assert.equal(isUndoShortcut(key({ ctrlKey: true, target })), false, type);
+  }
+  for (const type of ['checkbox', 'radio', 'button', 'range', 'file', 'color', 'submit', 'reset', 'image']) {
+    const target = { tagName: 'INPUT', type } as unknown as EventTarget;
+    assert.equal(isUndoShortcut(key({ ctrlKey: true, target })), true, type);
+    assert.equal(usesFieldKey({ key: ' ', target }), true, type);
+    assert.equal(usesFieldKey({ key: 'ArrowRight', target }), true, type);
+  }
 
   assert.equal(isMoveShortcut(key({ key: 'm' })), true);
   assert.equal(isMoveShortcut(key({ key: 'M' })), true);

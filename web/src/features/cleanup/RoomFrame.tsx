@@ -101,10 +101,10 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
   tab: 'basket' | 'trash'; lock: string | null; state: OperationState; retry: () => void; children: ReactNode; panel: ReactNode; onUndo?: () => void; action?: ReactNode;
 }) {
   const { meta } = useMeta();
-  const undoable = state.receipt?.kind === 'apply' ? !!state.receipt.result.batch :
-    state.receipt?.kind === 'remove' && state.receipt.result.updated.length > 0;
-  const available = !!onUndo && undoable && tab === 'basket' && !lock && !state.pending;
-  const owner = usePageUndo(available ? state.receipt : null, available, () => onUndo?.());
+  const undoLabel = state.receipt?.kind === 'apply' && state.receipt.result.batch ? actions.apply :
+    state.receipt?.kind === 'remove' && state.receipt.result.updated.length ? actions.remove : null;
+  const available = !!onUndo && !!undoLabel && tab === 'basket' && !lock && !state.pending;
+  const owner = usePageUndo(available ? state.receipt : null, available, () => onUndo?.(), undoLabel);
   useCommandSection(owner.active ? { title: '清理籃', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步清理' }] } : null, sectionLevel.page);
   return <>
     <section className="work-main cleanup-page" aria-label="清理與回收">

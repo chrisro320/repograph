@@ -16,7 +16,7 @@ import { PluginPanels } from '../../shared/PluginPanels';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { AssetTags } from '../../shared/SetIdentity';
-import { isTypingTarget } from '../../shared/shortcuts';
+import { usesFieldKey } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { useVisit } from '../../shared/recentVisits';
 import { categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
@@ -187,7 +187,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     }
     if (event.repeat && (event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).closest('.suggestion-actions, .review-opinion')) event.preventDefault();
     if (!expanded && !event.defaultPrevented && !event.repeat && !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey &&
-        !event.shiftKey && !isTypingTarget(event.target) && !(event.target as HTMLElement).closest('dialog')) {
+        !event.shiftKey && !usesFieldKey(event) && !(event.target as HTMLElement).closest('dialog')) {
       if (event.key === 'Enter' && (!disagreement || reviewQueue) && (navigation.suggestionQueue || reviewQueue) &&
           !(event.target as HTMLElement).closest('a, button, summary')) { event.preventDefault(); accept(); }
       if (event.key.toLowerCase() === 'x' && (navigation.suggestionQueue || reviewQueue)) { event.preventDefault(); dismiss(); }

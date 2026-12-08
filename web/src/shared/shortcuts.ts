@@ -11,20 +11,24 @@ export interface ShortcutEventLike {
 
 interface ElementLike {
   tagName?: string;
+  type?: string;
   isContentEditable?: boolean;
   getAttribute?: (name: string) => string | null;
   closest?: (selector: string) => unknown;
   matches?: (selector: string) => boolean;
 }
 
-const TYPING_TAGS: Record<string, true> = { INPUT: true, TEXTAREA: true, SELECT: true };
+const TEXT_INPUT_TYPES: Record<string, true> = { text: true, search: true, email: true, url: true, tel: true, password: true, number: true, date: true, 'datetime-local': true, month: true, time: true, week: true };
+const FIELD_KEYS: Record<string, true> = { ' ': true, Enter: true, ArrowLeft: true, ArrowRight: true, ArrowUp: true, ArrowDown: true, Home: true, End: true, PageUp: true, PageDown: true };
 const TYPING_ROLES: Record<string, true> = { textbox: true, combobox: true, searchbox: true };
-const TYPING_SELECTOR = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], [role="combobox"], [role="searchbox"]';
+const TYPING_SELECTOR = 'textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], [role="combobox"], [role="searchbox"]';
 
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== 'object') return false;
   const el = target as ElementLike;
-  if (el.tagName && TYPING_TAGS[el.tagName.toUpperCase()]) return true;
+  const tag = el.tagName?.toUpperCase();
+  if (tag === 'INPUT') return TEXT_INPUT_TYPES[el.type ?? 'text'] === true;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
   if (el.isContentEditable) return true;
   const editable = el.getAttribute?.('contenteditable');
   if (editable === '' || editable === 'true') return true;
@@ -32,6 +36,10 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   if (role && TYPING_ROLES[role]) return true;
   if (typeof el.closest === 'function' && el.closest(TYPING_SELECTOR)) return true;
   return false;
+}
+
+export function usesFieldKey(event: Pick<ShortcutEventLike, 'key' | 'target'>) {
+  return isTypingTarget(event.target) || ((event.target as ElementLike | null)?.tagName?.toUpperCase() === 'INPUT' && FIELD_KEYS[event.key] === true);
 }
 
 export function hasOpenDialog(target: EventTarget | null): boolean {
@@ -52,7 +60,7 @@ export function isUndoShortcut(event: ShortcutEventLike): boolean {
   if (event.key.toLowerCase() !== 'z') return false;
   const target = event.target as ElementLike | null;
   if (target?.matches?.('[data-picker-row]')) return true;
-  return (!isTypingTarget(event.target) || !!target?.matches?.('select[aria-keyshortcuts~="Control+Z"]')) && !hasOpenDialog(event.target);
+  return (target?.tagName?.toUpperCase() === 'SELECT' || !isTypingTarget(event.target)) && !hasOpenDialog(event.target);
 }
 
 export function isMoveShortcut(event: ShortcutEventLike): boolean {

@@ -9,7 +9,7 @@ import { maturityLabels } from '../../shared/documentMaturity';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { number } from '../../shared/format';
 import type { ReviewQueue } from '../../shared/reviewNavigation';
-import { isTypingTarget, shortcutLabel } from '../../shared/shortcuts';
+import { shortcutLabel, usesFieldKey } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { categoryPath } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
@@ -60,11 +60,12 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
     });
   }
   function keys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || usesFieldKey(event)) return;
     if (round && onUndo && !disabled && !event.repeat && !event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
       event.preventDefault(); onUndo(); return;
     }
     if (event.repeat && (event.key === 'Enter' || event.key === ' ') && event.target instanceof Element && event.target.closest('.inbox-doc-actions')) event.preventDefault();
-    if (event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || isTypingTarget(event.target) ||
+    if (event.defaultPrevented || event.repeat ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
     if (!disabled && round && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.target instanceof Element && !event.target.closest('.inbox-doc-body')) {

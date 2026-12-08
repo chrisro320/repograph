@@ -48,14 +48,14 @@ export function UndoBar({
   }
   const stack = useRef<HTMLDivElement>(null);
   useReflow(stack, ':scope > .manage-undo-bar', false);
-  const owner = usePageUndo(notice, canUndo && !(notice?.basket && !notice.undoable), () => { if (!undoing) onUndo(); }, !!notice?.undoable);
+  const owner = usePageUndo(notice, canUndo && !(notice?.basket && !notice.undoable), () => { if (!undoing) onUndo(); }, notice?.undoable ? notice.message : null);
   useCommandSection(owner.active ? { title: '編輯', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] } : null, sectionLevel.page);
 
   return (
     <div ref={stack} className="manage-undo-stack" style={notice && !owner.visible ? { display: 'none' } : undefined}>
       {kept.map(entry => <NoticeBar key={entry.key} notice={entry.notice}
         onDismiss={() => setKept(list => list.filter(item => item !== entry))} />)}
-      {notice && <NoticeBar key={slot} notice={notice} held={undoing || !owner.visible} onDismiss={onDismiss}
+      {notice && <NoticeBar key={slot} notice={notice} alternate={owner.alternate} held={undoing || !owner.visible} onDismiss={onDismiss}
         rehome={notice.rehomeTarget && canJudge && onRehome && (
           <button
             type="button"
@@ -67,28 +67,30 @@ export function UndoBar({
             請模型重新歸位
           </button>
         )}
-        undo={notice.undoable && owner.active && (
+        undo={(notice.undoable && owner.active || owner.alternate) && (
           <button
             type="button"
             className="button manage-undo-btn"
-            disabled={undoing}
+            disabled={owner.active && undoing}
+            aria-label={owner.alternate ? `復原：${owner.alternate}` : undefined}
             onClick={owner.undo}
             data-manage-undo="true"
           >
             <Undo2 size={14} aria-hidden="true" />
-            {undoing ? '復原中…' : <>復原 <kbd>{shortcutLabel('Z')}</kbd></>}
+            {owner.active && undoing ? '復原中…' : <>復原 <kbd>{shortcutLabel('Z')}</kbd></>}
           </button>
         )} />}
     </div>
   );
 }
 
-function NoticeBar({ notice, held = false, onDismiss, rehome, undo }: {
+function NoticeBar({ notice, held = false, onDismiss, rehome, undo, alternate }: {
   notice: ManageNotice;
   held?: boolean;
   onDismiss: () => void;
   rehome?: ReactNode;
   undo?: ReactNode;
+  alternate?: string | null;
 }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -118,7 +120,7 @@ function NoticeBar({ notice, held = false, onDismiss, rehome, undo }: {
     >
       <span className="manage-undo-text">
         {error && <CircleAlert size={16} aria-hidden="true" />}
-        {notice.message}
+        <span>{notice.message}{alternate && <><br /><small>可復原：{alternate}</small></>}</span>
       </span>
       <div className="manage-undo-actions">
         {rehome}

@@ -14,7 +14,7 @@ import type { ManageNotice } from './manageNotice';
 import { basketChoices, basketNotice, changeBasket } from './objectBasket';
 import type { BasketItem } from './objectBasket';
 import { protectionGuidance, protectionText } from './protection';
-import { isTypingTarget } from './shortcuts';
+import { usesFieldKey } from './shortcuts';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 import { categoryPath, indexCategories } from './taxonomy';
 import { TreePicker } from './TreePicker';
@@ -154,7 +154,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   useEffect(() => {
     if (!shortcuts || location || menu || picker || form) return;
     function keydown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isTypingTarget(event.target)) return;
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || usesFieldKey(event)) return;
       const dialog = root.current?.closest('dialog[open]');
       const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1);
       if (top !== (dialog ?? undefined) || document.querySelector('[role="menu"]')) return;

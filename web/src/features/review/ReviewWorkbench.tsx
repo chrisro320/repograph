@@ -17,7 +17,7 @@ import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { isTypingTarget, shortcutLabel } from '../../shared/shortcuts';
+import { shortcutLabel, usesFieldKey } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { indexCategories } from '../../shared/taxonomy';
 import { basketCount } from '../../shared/objectBasket';
@@ -203,7 +203,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     finally { writing.current = false; setBusy(false); }
   }
   function keys(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.isComposing || isTypingTarget(event.target) || !(event.target instanceof HTMLElement) ||
+    if (event.defaultPrevented || event.isComposing || usesFieldKey(event) || !(event.target instanceof HTMLElement) ||
         event.target.closest('audio, video, [role="menu"], [role="tree"], [role="treeitem"], [role="separator"]')) return;
     const dialog = root.current?.closest('dialog[open]');
     if (!dialog || (event.target === document.body ? Array.from(document.querySelectorAll('dialog[open]')).at(-1) : event.target.closest('dialog')) !== dialog) return;
