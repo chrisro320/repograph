@@ -66,10 +66,12 @@
 .code-native-source ::selection, .code-fence-native ::selection { background-color: Highlight; color: HighlightText; }
 .code-preview-skeleton { position: relative; }
 .code-preview-skeleton > .skeleton-block { position: absolute; inset: 0; }
-.code-viewport[aria-busy=true] :is(.code-viewport-surface, .code-viewport-gutter) { visibility: hidden; }
-.code-loading-rows { grid-area: 1 / 1; position: sticky; inset: 0 auto auto 0; align-self: start; justify-self: start; block-size: var(--code-view-height); inline-size: var(--code-view-width); pointer-events: none;
-  mask-image: repeating-linear-gradient(to bottom, transparent 0 .22lh, black .22lh .78lh, transparent .78lh 1lh); }
-.code-viewport { outline: 1px solid var(--line); outline-offset: -1px; }
+.code-preview-frame { position: relative; border: 1px solid var(--control-border); background: var(--wash); }
+.code-glyphs { display: block; }
+.code-viewport[aria-busy=true] .code-glyphs { opacity: 0; }
+.code-loading-overlay { position: absolute; inset: 0; overflow: clip; pointer-events: none; font: var(--xs)/1.6 var(--font-code); }
+.code-loading-rows { position: absolute; inset: 0 var(--space-3) 0 calc(var(--code-gutter-width) + var(--space-1)); --skeleton-base: var(--line); --skeleton-sheen: var(--wash);
+  mask-image: repeating-linear-gradient(to bottom, transparent 0 .24lh, black .24lh .72lh, transparent .72lh 1lh); }
 .code-size-note { color: var(--muted); font: var(--xs)/1.5 var(--font-ui); }
 .markdown pre:has(> .source-code, > .code-fence-skeleton) { font: var(--sm)/1.6 var(--font-code); }
 .markdown pre > .code-size-note { display: block; white-space: normal; user-select: none; }

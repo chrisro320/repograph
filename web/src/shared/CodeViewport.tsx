@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, KeyboardEvent, UIEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { spring, switchIn } from '../design/motion';
+import { spring } from '../design/motion';
 import { codePages, linesPerPage } from './syntaxMarkup';
 import type { HighlightedCode, SourcePage } from './syntaxMarkup';
 
@@ -40,14 +40,17 @@ export function CodeViewport({ content, highlighted, line, late, pending }: {
   const pane = useRef<HTMLPreElement>(null);
   const surface = useRef<HTMLSpanElement>(null);
   const gutter = useRef<HTMLSpanElement>(null);
-  const wasPending = useRef(pending);
+  const overlay = useRef<HTMLSpanElement>(null);
+  const [keepOverlay, setKeepOverlay] = useState(pending);
   useLayoutEffect(() => {
-    if (wasPending.current && !pending) {
-      switchIn(surface.current!, 0, false);
-      switchIn(gutter.current!, 0, false);
-    }
-    wasPending.current = pending;
-  }, [pending]);
+    if (pending) { setKeepOverlay(true); return; }
+    if (!keepOverlay) return;
+    const timing = spring('smooth');
+    const out = overlay.current!.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, fill: 'forwards' });
+    const enter = [surface.current!, gutter.current!].map(node => node.animate([{ opacity: 0 }, { opacity: 1 }], timing));
+    out.onfinish = () => setKeepOverlay(false);
+    return () => { out.cancel(); for (const animation of enter) animation.cancel(); };
+  }, [pending, keepOverlay]);
   const { pages, sample: widthSample } = useMemo(() => codePages(content), [content]);
   const lines = (pages.length - 1) * linesPerPage + pages[pages.length - 1].lines;
   const [view, setView] = useState({ top: 0, left: 0, height: 0, width: 0, lineHeight: 0 });
@@ -97,21 +100,23 @@ export function CodeViewport({ content, highlighted, line, late, pending }: {
   const end = pageHeight ? Math.min(pages.length, Math.ceil((view.top + view.height) / pageHeight) + 1) : 1;
   const paint = pages.slice(first, end);
   const target = line !== null && line > 0 && line <= lines ? line : null;
-  return <pre className="code-preview code-viewport" tabIndex={0} aria-label={pending ? '準備程式碼…' : '原文，可上下及左右捲動'} aria-busy={pending || undefined}
+  return <div className="code-preview-frame" style={{ '--code-gutter-width': `${String(lines).length + 3.5}ch` } as CSSProperties}>
+    <pre className="code-preview code-viewport" tabIndex={0} aria-label={pending ? '準備程式碼…' : '原文，可上下及左右捲動'} aria-busy={pending || undefined}
     onKeyDown={onKeyDown} onScroll={onScroll} onCopy={onCopy} ref={pane}>
     <span className="code-viewport-track" data-width-sample={widthSample} style={{
-      '--code-total-lines': lines, '--code-gutter-width': `${String(lines).length + 3.5}ch`, '--code-view-width': `${view.width}px`,
+      '--code-total-lines': lines, '--code-view-width': `${view.width}px`,
       '--code-view-height': `${view.height}px`, '--code-scroll-top': `${view.top}px`, '--code-scroll-left': `${view.left}px`,
     } as CSSProperties}>
-      <span ref={surface} className="code-viewport-surface source-code" aria-hidden="true" inert>
+      <span className="code-viewport-surface source-code" aria-hidden="true" inert><span className="code-glyphs" ref={surface}>
         {target !== null && <span className="code-line-band" data-marked={target} style={{ '--code-page-line': target - 1 } as CSSProperties} />}
         {paint.map((chunk, i) => <PaintPage key={chunk.start} content={content} chunk={chunk} html={highlighted?.chunks[first + i].html} index={first + i} />)}
-      </span>
+      </span></span>
       <NativeSource content={content} pages={pages} />
-      <span ref={gutter} className="code-viewport-gutter" aria-hidden="true" inert>
+      <span className="code-viewport-gutter" aria-hidden="true" inert><span className="code-glyphs" ref={gutter}>
         {paint.map((chunk, i) => <GutterPage key={chunk.start} lines={chunk.lines} index={first + i} />)}
-      </span>
-      {pending && <span className="code-loading-rows skeleton-block" aria-hidden="true" />}
+      </span></span>
     </span>
-  </pre>;
+    </pre>
+    {(pending || keepOverlay) && <span ref={overlay} className="code-loading-overlay" aria-hidden="true" inert><span className="code-loading-rows skeleton-block" /></span>}
+  </div>;
 }
