@@ -1,6 +1,6 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentProps } from 'react';
-import Markdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown';
+import { Children, cloneElement, createContext, isValidElement, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentProps, MouseEvent, ReactNode } from 'react';
+import Markdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import { Expand } from 'lucide-react';
 import type { Element, Root as HtmlRoot } from 'hast';
 import type { Root } from 'mdast';
@@ -46,6 +46,8 @@ interface MarkdownProps {
   annotations?: MarkdownAnnotations;
 }
 
+const MarkdownLinks = createContext<(Omit<MarkdownProps, 'text'> & { version: number }) | null>(null);
+
 const frontmatter = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 const markdownText = (text: string) => text.replace(frontmatter, block => block.replace(/[^\r\n]/g, ''));
 const markdownPlugins = (annotations?: MarkdownAnnotations) => annotations ? [remarkGfm, annotations.plugin] : [remarkGfm];
@@ -85,7 +87,25 @@ function mermaidSource(node?: Element) {
   return content?.type === 'text' ? content.value.replace(/\n$/, '') : '';
 }
 
-function TableRegion(props: ComponentProps<'table'>) {
+function MarkdownCode({ node, ...attrs }: ComponentProps<'pre'> & ExtraProps) {
+  const source = mermaidSource(node);
+  return source === undefined ? <pre {...attrs} /> : <MermaidPreview source={source} />;
+}
+
+function copyWithoutIds(children: ReactNode): ReactNode {
+  return Children.map(children, child => {
+    if (!isValidElement<{ id?: string; children?: ReactNode }>(child)) return child;
+    const { id, children } = child.props;
+    if (id === undefined && children == null) return child;
+    return cloneElement(child, id === undefined ? undefined : { id: undefined }, copyWithoutIds(children));
+  });
+}
+
+function followsLink(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.defaultPrevented;
+}
+
+function TableRegion({ node, ...props }: ComponentProps<'table'> & ExtraProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
   const [wide, setWide] = useState(false);
@@ -114,36 +134,53 @@ function TableRegion(props: ComponentProps<'table'>) {
     }}>
       <div className="markdown-table-wide" tabIndex={0} role="region" aria-label="完整表格，可橫向及直向捲動"
         onClick={event => {
-          if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.defaultPrevented
-            && event.target instanceof HTMLElement && event.target.closest('a[href]:not([target])')) close();
-        }}><table {...props} /></div>
+          if (followsLink(event) && event.target instanceof HTMLElement && event.target.closest('a[href]:not([target])')) close();
+        }}><table {...props} id={undefined}>{copyWithoutIds(props.children)}</table></div>
     </Dialog>}
   </div>;
 }
 
+function MarkdownLink({ node, href: target, children, ...attrs }: ComponentProps<'a'> & ExtraProps) {
+  const { path, annotations, linkHref } = useContext(MarkdownLinks)!;
+  if (!target) return <span>{children}</span>;
+  const resolved = resolveRelative(target, path, annotations?.referenceOf(node));
+  if (resolved) {
+    const note = node?.properties.dataFootnoteRef !== undefined || node?.properties.dataFootnoteBackref !== undefined;
+    return <a {...attrs} data-markdown-note={note ? resolved.hash : undefined}
+      href={linkHref(resolved.path, resolved.hash, resolved.directory)}>{children}</a>;
+  }
+  return externalUrl.test(target) ? <a {...attrs} href={target} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span>;
+}
+
+function MarkdownImage({ node, src, alt, title }: ComponentProps<'img'> & ExtraProps) {
+  const { path, annotations, version } = useContext(MarkdownLinks)!;
+  const source = imageSrc(src, path, version, annotations?.referenceOf(node));
+  if (!source) return <span>{alt}</span>;
+  const prepared = imageState(source) === 'ready';
+  return <img src={source} alt={alt ?? ''} title={title} loading={prepared ? undefined : 'lazy'} decoding={prepared ? 'sync' : undefined} />;
+}
+
+const components = { a: MarkdownLink, img: MarkdownImage, pre: MarkdownCode, table: TableRegion } satisfies Components;
+
+function followFootnote(event: MouseEvent<HTMLDivElement>) {
+  if (!followsLink(event) || !(event.target instanceof HTMLElement)) return;
+  const id = event.target.closest<HTMLAnchorElement>('a[data-markdown-note]')?.dataset.markdownNote;
+  const note = id ? event.currentTarget.querySelector<HTMLElement>(`#${CSS.escape(id)}`) : null;
+  if (!note) return;
+  event.preventDefault();
+  requestAnimationFrame(() => {
+    if (!note.hasAttribute('tabindex')) note.tabIndex = -1;
+    note.scrollIntoView({ block: 'nearest' });
+    note.focus({ preventScroll: true });
+  });
+}
+
 export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkHref, annotations }: MarkdownProps) {
   const version = useScanVersion();
-  return <div className="markdown">
-    <Markdown skipHtml remarkPlugins={markdownPlugins(annotations)} remarkRehypeOptions={footnotes} components={{
-      a: ({ node, href: target, children, ...attrs }) => {
-        if (!target) return <span>{children}</span>;
-        const resolved = resolveRelative(target, path, annotations?.referenceOf(node));
-        if (resolved) {
-          return <a {...attrs} href={linkHref(resolved.path, resolved.hash, resolved.directory)}>{children}</a>;
-        }
-        return externalUrl.test(target) ? <a {...attrs} href={target} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span>;
-      },
-      img: ({ node, src, alt, title }) => {
-        const source = imageSrc(src, path, version, annotations?.referenceOf(node));
-        if (!source) return <span>{alt}</span>;
-        const prepared = imageState(source) === 'ready';
-        return <img src={source} alt={alt ?? ''} title={title} loading={prepared ? undefined : 'lazy'} decoding={prepared ? 'sync' : undefined} />;
-      },
-      pre: ({ node, ...attrs }) => {
-        const source = mermaidSource(node);
-        return source === undefined ? <pre {...attrs} /> : <MermaidPreview source={source} />;
-      },
-      table: ({ node, ...attrs }) => <TableRegion {...attrs} />,
-    }}>{markdownText(text)}</Markdown>
-  </div>;
+  const links = useMemo(() => ({ path, linkHref, annotations, version }), [path, linkHref, annotations, version]);
+  const content = useMemo(() => <Markdown key={path} skipHtml remarkPlugins={markdownPlugins(annotations)}
+    remarkRehypeOptions={footnotes} components={components}>{markdownText(text)}</Markdown>, [path, text, annotations]);
+  return <MarkdownLinks.Provider value={links}>
+    <div className="markdown" onClick={followFootnote}>{content}</div>
+  </MarkdownLinks.Provider>;
 });

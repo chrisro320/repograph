@@ -43,6 +43,7 @@ before(async () => {
     markdownTestMermaidLoad: () => { mermaidLoads++; },
     HTMLElement: window.HTMLElement, HTMLDialogElement: window.HTMLDialogElement, NodeFilter: window.NodeFilter,
     DOMParser: window.DOMParser, getComputedStyle: window.getComputedStyle.bind(window),
+    CSS: window.CSS, requestAnimationFrame: window.requestAnimationFrame.bind(window),
   });
   Object.defineProperties(window.HTMLElement.prototype, {
     getAnimations: { value: () => [] },
@@ -115,6 +116,49 @@ test('inline text and other fenced languages do not fetch Mermaid; oversized fen
   assert.equal(mount.querySelector('pre .language-text')?.textContent, 'mermaid\n');
   assert.match(mount.querySelector('[role=status]')?.textContent ?? '', /太大/);
   assert.equal(mount.querySelector('pre .language-mermaid')?.textContent, large);
+});
+
+test('changing only link routing preserves the open wide table and already-rendered diagram', async () => {
+  const text = '| 項目 |\n|---|\n| [參考](guide.md) |\n\n```mermaid\nflowchart LR\n  A --> B\n```';
+  await show(text);
+  const scroller = mount.querySelector('.markdown-table-scroll')!;
+  Object.defineProperties(scroller, { clientWidth: { value: 300 }, scrollWidth: { value: 800 } });
+  await act(async () => { for (const measure of measurements) measure(); });
+  await act(async () => mount.querySelector('button')!.click());
+  await settle(() => mount.querySelectorAll('.markdown-mermaid img').length === 2);
+  const dialog = mount.querySelector('dialog[open]');
+  assert.ok(dialog);
+  const diagram = mount.querySelector('.markdown-mermaid img')?.getAttribute('src');
+  const drawCount = draws.length;
+
+  await act(async () => {
+    root?.render(createElement(preview, { text, path: 'notes.md', linkHref: path => `#/docs?path=${path}` }));
+    await setImmediate();
+  });
+  assert.ok(dialog === mount.querySelector('dialog[open]'), 'the original wide table remains open');
+  assert.equal(dialog.querySelector('a')?.getAttribute('href'), '#/docs?path=guide.md');
+  assert.equal(mount.querySelector('.markdown-mermaid img')?.getAttribute('src'), diagram);
+  assert.equal(draws.length, drawCount);
+});
+
+test('wide table footnotes keep unique inline ids and close the dialog before focusing the note', async () => {
+  await show('| 項目 |\n|---|\n| 記錄[^note] |\n\n[^note]: 註腳內容。');
+  const scroller = mount.querySelector('.markdown-table-scroll')!;
+  Object.defineProperties(scroller, { clientWidth: { value: 300 }, scrollWidth: { value: 800 } });
+  await act(async () => { for (const measure of measurements) measure(); });
+  await act(async () => mount.querySelector('button')!.click());
+  const dialog = mount.querySelector('dialog[open]')!;
+  const inline = scroller.querySelector('a[data-footnote-ref]')!;
+  const wide = dialog.querySelector('a[data-footnote-ref]')!;
+  assert.match(inline.id, /^user-content-fnref-/);
+  assert.equal(wide.hasAttribute('id'), false);
+  assert.equal(mount.querySelectorAll(`[id="${inline.id}"]`).length, 1);
+  const note = mount.querySelector('li[id^="user-content-fn-"]')!;
+  await act(async () => wide.click());
+  await settle(() => document.activeElement === note);
+  assert.equal(mount.querySelector('dialog[open]'), null);
+  await act(async () => note.querySelector('a[data-footnote-backref]')!.click());
+  await settle(() => document.activeElement === inline);
 });
 
 test('a Mermaid fence prepares both color variants in place with one accessible image description', async () => {
