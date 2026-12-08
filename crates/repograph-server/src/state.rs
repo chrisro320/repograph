@@ -575,18 +575,20 @@ impl App {
             None if plugins.remove(id).is_none() => return,
             None => {}
         }
-        let (refs, contributions) = if graph_changed {
+        let (refs, contributions, symbols) = if graph_changed {
             let next = base.with_contributions(plugins);
             base.hygiene.refresh_refs(&base.repo, &next.refs);
-            (next.refs, next.contributions)
+            (next.refs, next.contributions, next.symbols)
         } else {
-            (base.refs.clone(), Arc::new(plugins))
+            let symbols = Arc::new(repograph_core::search::Symbols::build(&plugins));
+            (base.refs.clone(), Arc::new(plugins), symbols)
         };
         self.0.scan.send_if_modified(|p| {
             let Some(generation) = p.index.as_mut().filter(|g| Arc::ptr_eq(owner, &g.extracts)) else { return false; };
             let g = Arc::make_mut(generation);
             g.index.refs = refs;
             g.index.contributions = contributions;
+            g.index.symbols = symbols;
             p.status.version += u64::from(graph_changed);
             true
         });
@@ -596,6 +598,7 @@ impl App {
             if let Some(latest) = &p.index {
                 index.refs = latest.refs.clone();
                 index.contributions = latest.contributions.clone();
+                index.symbols = latest.symbols.clone();
             }
             p.index = Some(Arc::new(Generation {
                 index,

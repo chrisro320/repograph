@@ -7,6 +7,7 @@ import type {
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
+  SearchQuery, SearchResults,
   FileDiff, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetCandidateDismissalInput, SetCandidateReview,
@@ -68,6 +69,8 @@ interface ReadEndpoints {
   docShelves(): Promise<DocShelves>;
   docPage(query: DocPageQuery): Promise<DocPage>;
   docContent(q: string): Promise<DocContent>;
+  search(query: SearchQuery): Promise<SearchResults>;
+  searchExcerpt(path: string, plugin: string): Promise<TextFile>;
   doc(path: string): Promise<DocDetail>;
   units(): Promise<UnitList>;
   unit(type: string, id: string): Promise<UnitDetail>;

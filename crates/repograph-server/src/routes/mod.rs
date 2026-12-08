@@ -13,6 +13,7 @@ pub(crate) mod overview;
 pub(crate) mod plugins;
 mod query;
 pub(crate) mod refs;
+pub(crate) mod search;
 pub(crate) mod sets;
 pub(crate) mod thumbs;
 pub(crate) mod tools;

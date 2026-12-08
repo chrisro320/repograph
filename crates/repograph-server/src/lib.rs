@@ -193,6 +193,8 @@ fn project_routes(app: App) -> Router {
         .route("/api/docs/page", get(routes::docs::page))
         .route("/api/docs/suggestions", get(routes::docs::suggestions))
         .route("/api/docs/content", get(routes::docs::content))
+        .route("/api/search", get(routes::search::get))
+        .route("/api/search/excerpt", get(routes::search::excerpt))
         .route("/api/doc", get(routes::docs::detail))
         .route("/api/hygiene", get(routes::hygiene::get))
         .route("/api/hygiene/checks", get(routes::hygiene::checks))

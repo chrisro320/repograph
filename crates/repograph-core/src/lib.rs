@@ -24,6 +24,7 @@ pub mod paths;
 pub mod plugins;
 pub mod refs;
 pub mod scan;
+pub mod search;
 pub mod sets;
 pub mod taxonomy;
 pub mod text;

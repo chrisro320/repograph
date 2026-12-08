@@ -9,6 +9,7 @@ import { assets, missing, nodes, pathRefs, sourceOf, textFile } from './files';
 import { hygieneState, waitForScan } from './jobs';
 import { assetRuleCategory, classified, coverage } from './taxonomy';
 import { acceptsMockUnitMoves, mockUnitStatus, moveMockUnit } from './unitMoves';
+import { search } from './search';
 
 const docIndex = new Map(docs.map(doc => [doc.path, doc]));
 function docLink(path: string) {
@@ -80,7 +81,9 @@ function summarize({ members, manifest: _manifest, ...identity }: Seed): UnitSum
   return { ...identity, docs, media, files, bytes, mtime };
 }
 
-export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docContent' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit' | 'moveUnit'> = {
+export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docContent' | 'search' | 'searchExcerpt' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit' | 'moveUnit'> = {
+  search,
+  searchExcerpt: async (path, _plugin, signal) => { await waitForScan(signal); return missing(path); },
   taxonomy: async signal => {
     await waitForScan(signal);
     const media = coverage('assets', Array.from(assets.values(), a => ({ path: a.path, category: assetRuleCategory(a.path, a.category) })), entries);

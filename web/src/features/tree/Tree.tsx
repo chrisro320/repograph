@@ -60,11 +60,12 @@ function ProjectTree({ params, meta, root, overview }: {
   params: URLSearchParams; meta: Meta; root: TreeNode[]; overview: Overview | null;
 }) {
   const { zone, zoneMeta, path, target, includeNoise, line, heading } = readTreeLocation(params, overview);
+  const excerpt = params.get('excerpt');
   const { resource, retry } = useRead('tree', target ? [parentPath(target), true] : null);
   const node = resource.state === 'ready' ? resource.data.children.find(child => child.path === target) : undefined;
   const selected = node?.type !== 'dir' ? path : '';
   const revealTo = node?.type === 'dir' ? target : parentPath(target);
-  const navigation = target ? JSON.stringify([target, revealTo, zone, line, heading]) : '';
+  const navigation = target ? JSON.stringify([target, revealTo, zone, line, heading, excerpt]) : '';
   const [fileView, setFileView] = useState<{ navigation: string; tab: FileTab }>({ navigation, tab: 'preview' });
   if (fileView.navigation !== navigation) {
     setFileView({ navigation, tab: line !== null || heading !== null ? 'preview' : fileView.tab });
@@ -171,7 +172,7 @@ function ProjectTree({ params, meta, root, overview }: {
       <p className="tree-keys" id="tree-keys"><kbd>↑</kbd><kbd>↓</kbd> 選取項目　<kbd>←</kbd><kbd>→</kbd> 收合・展開　<kbd>Enter</kbd> 開啟{importer && <>　<kbd>I</kbd> 匯入到資料夾</>}</p>
     </section>
     <Panel label="檔案詳情" className="tree-panel"><div ref={panelBody}>
-      {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} heading={heading} node={node} tab={fileView.tab}
+      {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} excerpt={excerpt} heading={heading} node={node} tab={fileView.tab}
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }}
         onAction={action => setChange({ kind: 'action', action, paths: [selected] })} undoing={undoing} onUndoChange={batch => void undoChange(batch.id, batch.label)}
         onBasketNotice={(next, basketChange) => setNotice({ ...next, basketChange })} />
@@ -290,18 +291,20 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </li>;
 }
 
-function TreeSelection({ path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onBasketNotice }: {
-  path: string; labels: ReadonlyMap<string, string>; line: number | null; heading: string | null; node: TreeNode | undefined;
+function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onBasketNotice }: {
+  path: string; labels: ReadonlyMap<string, string>; line: number | null; excerpt: string | null; heading: string | null; node: TreeNode | undefined;
   tab: FileTab; chooseTab: (tab: FileTab) => void; resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
   onAction: (action: FileActionPlugin) => void; undoing: boolean; onUndoChange: (batch: ChangeBatch) => void;
   onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void;
 }) {
   const refs = useRead('refs', [requestedPath]);
-  const isText = requestedNode ? isTreeText(requestedNode) : false;
+  const isText = requestedLine !== null || !!excerpt || !!requestedNode && isTreeText(requestedNode);
   const previewPath = requestedTab === 'preview' && requestedNode?.type === 'file' ? requestedNode.path : null;
   const { meta } = useMeta();
-  const previewed = !!meta && previewApplies(meta.previewers, previewPath);
-  const text = useRead('text', previewPath && isText && !previewed ? [previewPath] : null);
+  const previewed = requestedLine === null && !excerpt && !!meta && previewApplies(meta.previewers, previewPath);
+  const sourceText = useRead('text', previewPath && isText && !previewed && !excerpt ? [previewPath] : null);
+  const excerptText = useRead('searchExcerpt', previewPath && excerpt ? [previewPath, excerpt] : null);
+  const text = excerpt ? excerptText : sourceText;
   const asset = useTreeMediaPreview(isText || previewed ? null : previewPath);
   const plugin = usePluginPreview(previewed ? previewPath : null, 1);
   const changeable = !!meta && (meta.file_actions.length > 0 || meta.importers.length > 0) && requestedNode?.type === 'file';
@@ -309,7 +312,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
   const loaded = tree.state !== 'ready' ? tree : requestedTab !== 'preview' ? refs.resource
     : !previewPath ? tree : previewed ? plugin.resource : isText ? text.resource : asset.resource;
   const active = changeable && change.resource.state === 'loading' && loaded.state === 'ready' ? change.resource : loaded;
-  const request = { path: requestedPath, line: requestedLine, heading: requestedHeading, node: requestedNode,
+  const request = { path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode,
     tab: requestedTab, tree, refs: refs.resource, text: text.resource, media: asset.resource, change: changeable ? change.resource : null };
   const held = useHeld(active.state === 'ready' ? { state: 'ready', data: request } : active);
   const shown = held.state === 'ready' ? held.data : request;
@@ -366,7 +369,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
     <div ref={tabContent} role="tabpanel" className={tab === 'preview' ? 'panel-section' : 'panel-section refs-panel'} data-flip={`${path}:content`}>
       {tab === 'preview'
         ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
-          ? <><FilePreview key={path} node={node} line={line} heading={heading} resource={shown.text} retry={text.retry}
+          ? <><FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} retry={text.retry}
             media={{ resource: shown.media, retry: asset.retry }} /><PluginPanels path={path} mount="file_detail" /></>
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
             <Button onClick={() => { chooseTab('inbound'); inboundTab.current?.focus(); }}>查看誰用到它</Button></Empty>
@@ -380,11 +383,11 @@ function TreeSelection({ path: requestedPath, line: requestedLine, heading: requ
   </div>;
 }
 
-function FilePreview({ node, line, heading, resource, retry, media }: { node: TreeNode; line: number | null; heading: string | null;
+function FilePreview({ node, line, excerpt, heading, resource, retry, media }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
   resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead }) {
   const { meta } = useMeta();
-  const previewed = !!meta && previewApplies(meta.previewers, node.path);
-  const isText = isTreeText(node) && !previewed;
+  const previewed = line === null && !excerpt && !!meta && previewApplies(meta.previewers, node.path);
+  const isText = (line !== null || excerpt || isTreeText(node)) && !previewed;
   const referenceMode = line !== null || heading !== null;
   const root = useRef<HTMLDivElement>(null);
   const text = resource.state === 'ready' ? resource.data : null;
@@ -397,6 +400,7 @@ function FilePreview({ node, line, heading, resource, retry, media }: { node: Tr
     {previewed && <PagedPreview key={node.path} path={node.path} />}
     {!isText && !previewed && <TreeMediaPreview {...media} />}
     {isText && (resource.state === 'loading' ? <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
+      {excerpt && <p className="inline-note">擷取文字</p>}
       {resource.data.truncated && <p className="inline-note">只顯示檔案的開頭。</p>}
       {resource.data.language === 'markdown' && !referenceMode ? <MarkdownPreview text={resource.data.content} path={node.path} linkHref={treeHref} />
         : <CodePreview text={resource.data} line={targetLine} />}

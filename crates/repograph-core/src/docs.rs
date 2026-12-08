@@ -41,7 +41,7 @@ pub struct Docs {
 
 pub struct ExtractedText {
     pub source: Arc<str>,
-    pub text: String,
+    pub text: Arc<str>,
 }
 
 fn find_folded(hay: &str, needle: &str) -> Option<usize> {
@@ -267,7 +267,7 @@ impl Docs {
         let Some(&lead) = terms.first() else { return Vec::new() };
         let markdown = self.files.iter().filter_map(|(path, doc)| Some((path.as_ref(), doc.title.as_str(), self.source(path)?, None)));
         let plugins = extracted.iter().filter(|(path, _)| self.source(path).is_none())
-            .map(|(path, e)| (path.as_ref(), self.title(path).unwrap_or_else(|| name(path)), e.text.as_str(), Some(e.source.as_ref())));
+            .map(|(path, e)| (path.as_ref(), self.title(path).unwrap_or_else(|| name(path)), e.text.as_ref(), Some(e.source.as_ref())));
         let phrase = terms.join(" ");
         let mut hits: Vec<_> = markdown.chain(plugins).filter_map(|(path, title, text, source)| {
             let mut rank = 0u8;

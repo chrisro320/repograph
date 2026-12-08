@@ -26,6 +26,8 @@ pub struct Index {
     pub repo: Arc<Repo>,
     pub refs: Arc<RefIndex>,
     pub contributions: Arc<crate::refs::extracted::Contributions>,
+    pub paths: Arc<crate::search::Paths>,
+    pub symbols: Arc<crate::search::Symbols>,
     builtin_refs: Arc<RefIndex>,
     pub docs: Arc<Docs>,
     pub units: Arc<crate::units::Units>,
@@ -36,6 +38,7 @@ pub struct Index {
 impl Index {
     pub fn with_contributions(&self, contributions: crate::refs::extracted::Contributions) -> Self {
         Self { refs: self.builtin_refs.with_extracted(&self.repo, &contributions),
+            symbols: Arc::new(crate::search::Symbols::build(&contributions)),
             contributions: Arc::new(contributions), ..self.clone() }
     }
     fn rules(repo: &Repo) -> Arc<[Option<usize>]> {
@@ -82,6 +85,8 @@ impl Index {
             refs: self.refs.clone(),
             builtin_refs: self.builtin_refs.clone(),
             contributions: self.contributions.clone(),
+            paths: self.paths.clone(),
+            symbols: self.symbols.clone(),
             docs: self.docs.clone(),
             units: self.units.clone(),
             cover_scores: self.cover_scores.clone(),
@@ -113,6 +118,8 @@ impl Index {
             }
         }
         Ok(Self {
+            paths: Arc::new(crate::search::Paths::build(&repo)),
+            symbols: Arc::default(),
             repo,
             builtin_refs: refs.clone(),
             contributions: Arc::default(),

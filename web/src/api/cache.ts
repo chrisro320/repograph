@@ -15,6 +15,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   setCandidates: { catalog: true },
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
   docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true }, panels: { views: true }, preview: { views: true },
+  search: { extracts: true }, searchExcerpt: { extracts: true },
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
@@ -130,6 +131,8 @@ export function createApiState(transport: Client) {
     docShelves: (_, signal) => transport.docShelves(signal),
     docPage: ([query], signal) => transport.docPage(query, signal),
     docContent: ([q], signal) => transport.docContent(q, signal),
+    search: ([query], signal) => transport.search(query, signal),
+    searchExcerpt: ([path, plugin], signal) => transport.searchExcerpt(path, plugin, signal),
     doc: ([path], signal) => transport.doc(path, signal),
     units: (_, signal) => transport.units(signal),
     unit: ([type, id], signal) => transport.unit(type, id, signal),

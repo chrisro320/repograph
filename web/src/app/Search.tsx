@@ -14,8 +14,9 @@ import { currentSections, sectionLevel } from '../shared/commandRegistry';
 import type { RegisteredSection } from '../shared/commandRegistry';
 import { readVisits, returnableVisits } from '../shared/recentVisits';
 import type { Visit, VisitKind } from '../shared/recentVisits';
+import { searchGroups } from './searchGroups';
 
-type Hit = { name: string; detail: string; icon?: LucideIcon } & ({ to: string } | { run: () => void });
+type Hit = { name: string; detail: string; ranges?: [number, number][]; icon?: LucideIcon } & ({ to: string } | { run: () => void });
 type Group = { label: string; action: string; icon: LucideIcon; hits: Hit[] };
 const noGroups: Group[] = [];
 const resultsId = 'project-search-results';
@@ -85,18 +86,20 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     });
   }, [command, sections, needle]);
 
-  const searching = !!typed && !command;
+  const searching = open && !!typed && !command;
   const enabled = searching && typed === query;
   const taxonomy = useRead('taxonomy', searching && !settledOnly ? [] : null);
   const documents = useRead('docs', searching ? [] : null);
   const assets = useRead('assets', enabled && !settledOnly ? [{ q: query, include_noise: false, limit: 6 }] : null);
   const textSearch = enabled && searchesContent(query);
   const contents = useRead('docContent', textSearch ? [query] : null);
+  const project = useRead('search', enabled && !settledOnly ? [{ q: query, limit: 6 }] : null);
+  const results = enabled && !settledOnly && project.resource.state === 'ready' ? project.resource.data : null;
   const tax = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const docs = documents.resource.state === 'ready' ? documents.resource.data.docs : null;
   const images = assets.resource.state === 'ready' ? assets.resource.data.items : null;
   const matches = textSearch && contents.resource.state === 'ready' ? contents.resource.data.matches : null;
-  const sources = [...(settledOnly ? [documents] : [taxonomy, documents, assets]), ...(textSearch ? [contents] : [])];
+  const sources = [...(settledOnly ? [documents] : [taxonomy, documents, assets, project]), ...(textSearch ? [contents] : [])];
   const pending = searching && (!enabled || sources.some(read => read.resource.state === 'loading'));
   const failed = enabled ? sources.filter(read => read.resource.state === 'error') : [];
   const categories = useMemo(() => (['assets', 'docs'] as const).flatMap(scope =>
@@ -124,6 +127,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     const path = query.replace(/^\.\//, '').replace(/\/$/, '');
     const directPath = path.includes('/') || /\.[^.\s]+$/.test(path);
     return [
+      ...searchGroups(results),
       { label: '文件', action: '開啟', icon: FileText, hits },
       { label: '文件內文', action: '開啟', icon: FileSearch, hits: textHits },
       { label: '分類', action: '打開分類', icon: Tags, hits: matchingCategories },
@@ -135,7 +139,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
         ...(directPath ? [{ name: '在專案結構中開啟檔案位置', detail: path, to: href('tree', { path }) }] : []),
       ] },
     ].filter(group => group.hits.length > 0 && (!settledOnly || group.label === '文件' || group.label === '文件內文'));
-  }, [categories, docs, images, matches, query, settledOnly]);
+  }, [categories, docs, images, matches, results, query, settledOnly]);
   useLayoutEffect(() => {
     if (!enabled || pending) return;
     setPrevious(groups);
@@ -149,12 +153,12 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const count = shown.reduce((total, group) => total + group.hits.length, 0);
   const selected = !pending && count ? Math.min(active, count - 1) : -1;
   const resultId = (index: number) => `${resultsId}-${index}`;
-  const partial = failed.length ? '部分內容暫時無法搜尋。' : '';
+  const partial = failed.length ? '部分內容暫時無法搜尋。' : results?.partial ? '僅顯示部分內容，請縮小搜尋範圍。' : '';
   const summary = command ? count ? `${count} 個指令` : `找不到「${typed.slice(1).trim()}」相關的指令。`
     : home ? visits.length ? `按 Enter 回到「${visits[0].title}」。` : '不用離開現在的頁面，就能找到要看的東西。'
     : pending ? '正在搜尋…'
-    : count ? `找到 ${count} 個入口。${partial}` : partial ? '暫時無法搜尋所有內容。'
-    : settledOnly ? '找不到相符的定案文件。取消「只看定案」可查其他內容。' : `找不到「${typed}」。試試較短的名稱。`;
+    : count ? `找到 ${count} 個入口。${partial}` : partial || (
+      settledOnly ? '找不到相符的定案文件。取消「只看定案」可查其他內容。' : `找不到「${typed}」。試試較短的名稱。`);
   function move(index: number) {
     setActive(index);
     document.getElementById(resultId(index))?.scrollIntoView({ block: 'nearest' });
@@ -174,10 +178,10 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       }
     }}>
     <div className="project-search-input"><SearchIcon size={20} aria-hidden="true" />
-      <input ref={input} type="search" role="combobox" autoComplete="off" aria-label="搜尋素材、文件或分類，或輸入 > 執行指令"
+      <input ref={input} type="search" role="combobox" autoComplete="off" aria-label="搜尋檔案、宣告、內容或分類，或輸入 > 執行指令"
         aria-controls={resultsId} aria-expanded={open && count > 0 && !pending} aria-describedby={keysId}
         aria-activedescendant={selected >= 0 ? resultId(selected) : undefined}
-        placeholder="搜尋素材、文件或分類，或輸入 > 執行指令" value={text}
+        placeholder="搜尋檔案、宣告、內容… 或輸入 > 執行指令" value={text}
         onChange={event => { setText(event.target.value); setActive(0); }} />
     </div>
     <div className="project-search-content">
@@ -194,10 +198,12 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
           {hits.map(hit => {
             const index = row++;
             const Icon = hit.icon ?? GroupIcon;
-            const body = <><Icon size={20} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{hit.detail}</small></span>
+            const detail = hit.ranges?.length ? <>{hit.ranges.map(([start, end], i, ranges) =>
+              <span key={start}>{hit.detail.slice(i ? ranges[i - 1][1] : 0, start)}<mark>{hit.detail.slice(start, end)}</mark></span>)}{hit.detail.slice(hit.ranges.at(-1)![1])}</> : hit.detail;
+            const body = <><Icon size={20} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{detail}</small></span>
               <span className="project-search-action">{action}<ArrowRight size={16} aria-hidden="true" /></span></>;
             return 'to' in hit
-              ? <a className="project-search-hit select-row" key={hit.to} id={resultId(index)} href={hit.to} role="option"
+              ? <a className="project-search-hit select-row" key={`${hit.to}:${index}`} id={resultId(index)} href={hit.to} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>
               : <div className="project-search-hit select-row" key={hit.name} id={resultId(index)} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={() => { onClose(); hit.run(); }}>{body}</div>;

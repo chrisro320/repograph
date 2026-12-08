@@ -836,6 +836,19 @@ export interface DocContent {
   matches: DocContentMatch[];
 }
 
+export interface SearchQuery {
+  q: string;
+  kind?: "files" | "symbols" | "text";
+  limit?: number;
+  include_noise?: boolean;
+}
+export interface SearchResults {
+  files: { path: string; hidden: boolean }[];
+  symbols: { path: string; name: string; kind: string | null; scope: string | null; line: number | null; origin: { plugin_id: string; revision: string } }[];
+  text: { path: string; line: number; column: number; snippet: string; ranges: [number, number][]; excerpt: string | null }[];
+  partial: boolean;
+}
+
 export type DocMaturityCounts = Record<Maturity | "none", number>;
 export interface DocShelfCategory {
   id: string;

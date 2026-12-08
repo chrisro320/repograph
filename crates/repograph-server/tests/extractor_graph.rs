@@ -41,6 +41,7 @@ for raw in sys.stdin:
             if p!='input.csv': continue
             target=Path('/repo',p).read_text().strip()+'.png'
             items.append({'path':p,'facets':{'target':target},'symbols':['legacy',{'name':'icon','kind':'slot','line':3,'scope':'page'}], 'refs':[{'target':target,'kind':'asset','line':4},{'target':'missing.png','kind':'example','line':7,'strength':'informal'}]})
+            items[-1]['text_excerpt']='Title\nextracted '+target
         result={'items':items}
     print(json.dumps({'id':q['id'],'ok':True,'result':result}),flush=True)
 "#).unwrap();
@@ -86,6 +87,12 @@ fn extractor_graph_lifecycle() {
         assert_eq!(detail["contributions"][0]["symbols"], json!([
             {"name":"legacy","line":null,"scope":null,"kind":null}, {"name":"icon","kind":"slot","line":3,"scope":"page"}]));
         assert_eq!(call(addr,"GET","/api/extracts?path=empty.csv","").await["contributions"], json!([]));
+        let declarations = call(addr,"GET","/api/search?kind=symbols&q=icn","").await;
+        assert_eq!(declarations["symbols"], json!([{"path":"input.csv","name":"icon","kind":"slot","line":3,"scope":"page","origin":origin}]));
+        let text = call(addr,"GET","/api/search?kind=text&q=extracted","").await;
+        assert_eq!(text["text"], json!([{"path":"input.csv","excerpt":id,"line":2,"column":1,"snippet":"extracted first.png","ranges":[[0,9]]}]));
+        let excerpt_url = format!("/api/search/excerpt?path=input.csv&plugin={id}");
+        assert_eq!(call(addr,"GET",&excerpt_url,"").await["content"], "Title\nextracted first.png");
         let meta = call(addr,"GET","/api/meta","").await;
         let negative = Path::new(meta["cache_dir"].as_str().unwrap()).join("derived").join(&id).join(&revision).join("files/empty.csv");
         let cached = fs::read_dir(negative).unwrap().next().unwrap().unwrap().path();
@@ -110,6 +117,8 @@ fn extractor_graph_lifecycle() {
         call(addr,"PUT",&enabled,&json!({"enabled":false,"revision":revision}).to_string()).await;
         assert_eq!(call(addr,"GET","/api/refs?path=first.png","").await["inbound"], json!([]));
         assert_eq!(call(addr,"GET","/api/extracts?path=input.csv","").await["contributions"], json!([]));
+        assert_eq!(call(addr,"GET","/api/search?kind=symbols&q=icn","").await["symbols"], json!([]));
+        assert_eq!(send(addr,"GET",&excerpt_url,"","").await.status, 404);
         let builtin = call(addr,"GET","/api/refs?path=input.csv","").await;
         assert_eq!(builtin["inbound"][0]["from"], "guide.md");
         assert!(builtin["inbound"][0].get("origin").is_none());

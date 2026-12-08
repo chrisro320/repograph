@@ -123,9 +123,9 @@ impl Extracts {
     fn merge(&self, name: &Arc<str>, cancel: &CancellationToken, indexed: &mut Files, items: Vec<(Arc<str>, ExtractedFile)>) {
         let mut map = self.texts.write().expect("extracts");
         if cancel.is_cancelled() { return; }
-        for (path, mut item) in items {
-            if let Some(text) = item.text_excerpt.take().filter(|t| !t.trim().is_empty()) {
-                map.entry(path.clone()).or_insert_with(|| ExtractedText { source: name.clone(), text });
+        for (path, item) in items {
+            if let Some(text) = item.text_excerpt.as_ref().filter(|t| !t.trim().is_empty()) {
+                map.entry(path.clone()).or_insert_with(|| ExtractedText { source: name.clone(), text: text.clone() });
             }
             indexed.insert(path, item);
         }

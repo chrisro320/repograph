@@ -51,7 +51,7 @@ pub struct ExtractedFile {
     #[serde(default, skip_serializing)]
     pub refs: Vec<Edge>,
     #[serde(skip_serializing)]
-    pub text_excerpt: Option<String>,
+    pub text_excerpt: Option<Arc<str>>,
 }
 
 pub struct Contribution {
