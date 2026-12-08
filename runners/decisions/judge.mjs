@@ -19,7 +19,6 @@ const BASES = [
   { value: 'context', description: '縮圖中的細節與檔名或位置提供的線索相符。' },
   { value: 'insufficient', description: '看不出足以區分類別的特徵。' },
 ];
-const SET_ROLES = ['concept', 'render', 'screenshot', 'wireframe', 'image', 'texture', 'reference'];
 const SUBJECT_CHOICES = [
   { value: 'yes', description: '都是同一個遊戲內主體的不同視角、版本或衍生檔' },
   { value: 'no', description: '混有不同主體' },
@@ -451,7 +450,7 @@ function setPreviewItems(detail) {
   const raster = detail.items.filter(item => RASTER.has(item.ext));
   const cover = raster.find(item => item.path === detail.cover_path);
   const selected = cover ? [cover] : [];
-  for (const role of SET_ROLES) {
+  for (const role of new Set(raster.map(item => item.role))) {
     const next = raster.find(item => item.role === role && !selected.includes(item));
     if (next) selected.push(next);
     if (selected.length === 4) break;

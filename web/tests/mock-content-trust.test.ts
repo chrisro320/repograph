@@ -13,6 +13,7 @@ test('scan carries unique records and set keys; byte replacements invalidate onl
   assert.equal((await api.meta()).scan.carried, 0);
   await api.patchAsset(from, { status: 'approved' });
   const { item: set } = await api.createSet({ title: '審閱組', paths: [from, second] });
+  await api.choosePack('visual-assets', { choice: true });
   await api.patchSet(set.id, { cover: from, roles: { [from]: 'concept' } });
   setFileSource(from, null); setFileSource(destination, from);
   await api.rescan(); t.mock.timers.tick(1100);

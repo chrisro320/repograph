@@ -316,7 +316,7 @@ test('run-candidates inspects all 5 images of a small subject folder, splits sub
   });
   mkdirSync(join(repo, 'UserSpace/pic/char/White_OWL'), { recursive: true });
   mkdirSync(join(repo, 'UserSpace/pic/char/Red_Golem'), { recursive: true });
-  writeFileSync(join(repo, 'repograph.toml'), "[[taxonomy.assets]]\nid='art'\nlabel='Art'\n");
+  writeFileSync(join(repo, 'repograph.toml'), "use=['visual-assets']\n[[taxonomy.assets]]\nid='art'\nlabel='Art'\n");
   const owlPaths = [
     'UserSpace/pic/char/White_OWL/Layer 0.png',
     'UserSpace/pic/char/White_OWL/Layer 0 2.png',
@@ -417,7 +417,7 @@ test('run-candidates free-only mode reports retryable failure without falling ba
     rmSync(tmp, { recursive: true, force: true });
   });
   mkdirSync(join(repo, 'UserSpace/pic/char/White_OWL'), { recursive: true });
-  writeFileSync(join(repo, 'repograph.toml'), "[[taxonomy.assets]]\nid='art'\nlabel='Art'\n");
+  writeFileSync(join(repo, 'repograph.toml'), "use=['visual-assets']\n[[taxonomy.assets]]\nid='art'\nlabel='Art'\n");
   writeFileSync(join(repo, 'UserSpace/pic/char/White_OWL/Layer 0.png'), red);
   writeFileSync(join(repo, 'UserSpace/pic/char/White_OWL/Pasted Image.png'), red);
   model.listen(0, '127.0.0.1');
@@ -491,6 +491,7 @@ test('run-candidates verifies server repo_root and config, works without asset t
     rmSync(tmp, { recursive: true, force: true });
   });
   mkdirSync(join(repo, 'UserSpace/pic/char/Iron_Owl'), { recursive: true });
+  writeFileSync(join(repo, 'repograph.toml'), "use=['visual-assets']\n");
   mkdirSync(join(otherRepo, 'UserSpace/pic/char/Iron_Owl'), { recursive: true });
   writeFileSync(otherConfig, "[[taxonomy.assets]]\nid='art'\nlabel='Art'\n");
   const bmpA = join(repo, 'UserSpace/pic/char/Iron_Owl/Layer 0.bmp');
