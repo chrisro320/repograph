@@ -1,6 +1,7 @@
 import type { Root } from 'hast';
 import { refractor } from 'refractor/core';
 import { syntaxColors } from './syntaxColors';
+import type { HighlightedCode } from './syntaxMarkup';
 
 const grammars = {
   bash: () => import('refractor/bash'),
@@ -36,7 +37,7 @@ const grammars = {
 
 export type SyntaxLanguage = keyof typeof grammars;
 export type SyntaxRequest = { language: SyntaxLanguage } & ({ id: number; content: string } | { id?: never; content?: never });
-export type SyntaxResult = { id: number; runs: Uint32Array<ArrayBuffer> | null };
+export type SyntaxResult = { id: number; highlighted: HighlightedCode | null };
 
 export async function loadSyntax(language: SyntaxLanguage) {
   if (!refractor.registered(language)) refractor.register((await grammars[language]()).default);

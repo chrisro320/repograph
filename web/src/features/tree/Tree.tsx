@@ -9,7 +9,9 @@ import { CodePreview } from '../../shared/previews';
 import { StructureSummary } from '../../shared/StructureSummary';
 import '../../shared/structureSummary.css';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
-import { warmSyntax } from '../../shared/CodeText';
+import { useSyntax, warmSyntax } from '../../shared/CodeText';
+import type { SyntaxPreview } from '../../shared/CodeText';
+import { centerCodeLine } from '../../shared/CodeViewport';
 import { syntaxLanguage } from '../../shared/syntaxLanguage';
 import { ArrowLink, Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
@@ -326,15 +328,19 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   useEffect(() => {
     if (warmingLanguage && (warmingLanguage !== 'markdown' || requestedLine !== null || requestedHeading !== null)) warmSyntax(warmingLanguage);
   }, [warmingLanguage, requestedLine, requestedHeading]);
+  const input = previewPath && isText && !previewed && text.resource.state === 'ready' ? text.resource.data : null;
+  const code = input && (input.language !== 'markdown' || requestedLine !== null || requestedHeading !== null) ? input : null;
+  const syntax = useSyntax(code?.content ?? '', code ? syntaxLanguage(code.language, code.path) : null);
+  const displayedText: Resource<TextFile> = syntax.pending ? { state: 'loading' } : text.resource;
   const asset = useTreeMediaPreview(isText || previewed ? null : previewPath);
   const plugin = usePluginPreview(previewed ? previewPath : null, 1);
   const changeable = !!meta && (meta.file_actions.length > 0 || meta.importers.length > 0) && requestedNode?.type === 'file';
   const change = useRead('lastChange', changeable ? [requestedPath] : null);
   const loaded = tree.state !== 'ready' ? tree : selectedTab === 'summary' ? structure.resource
-    : selectedTab !== 'preview' ? refs.resource : !previewPath ? tree : previewed ? plugin.resource : isText ? text.resource : asset.resource;
+    : selectedTab !== 'preview' ? refs.resource : !previewPath ? tree : previewed ? plugin.resource : isText ? displayedText : asset.resource;
   const active = changeable && change.resource.state === 'loading' && loaded.state === 'ready' ? change.resource : loaded;
   const request = { path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode,
-    tab: selectedTab, tree, refs: refs.resource, text: text.resource, media: asset.resource, change: changeable ? change.resource : null,
+    tab: selectedTab, tree, refs: refs.resource, text: displayedText, syntax, code: code !== null, media: asset.resource, change: changeable ? change.resource : null,
     structured, structure: structure.resource, summaryError };
   const held = useHeld(active.state === 'ready' ? { state: 'ready', data: request } : active);
   const shown = held.state === 'ready' ? held.data : request;
@@ -350,11 +356,12 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     if (!ready) return;
     const previous = displayed.current;
     displayed.current = { path, tab };
+    if (shown.code) return;
     if (previous && previous.path !== path && panelContent.current) switchIn(panelContent.current);
     else if (previous && previous.tab !== tab && tabContent.current) {
       switchIn(tabContent.current, Math.sign(fileTabs.indexOf(tab) - fileTabs.indexOf(previous.tab)), false);
     }
-  }, [ready, path, tab]);
+  }, [ready, path, tab, shown.code]);
   useLayoutEffect(() => {
     const panel = panelContent.current?.closest('.panel');
     if (panel) panel.scrollTop = 0;
@@ -397,7 +404,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
         : tab === 'preview'
         ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
           ? <>{shown.summaryError && <p className="inline-note" role="status">{shown.summaryError}</p>}
-            <FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} retry={text.retry}
+            <FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} retry={text.retry} syntax={shown.syntax}
               raw={shown.structured} declarationHref={declarationHref} media={{ resource: shown.media, retry: asset.retry }} />
             <PluginPanels path={path} mount="file_detail" /></>
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
@@ -412,8 +419,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   </div>;
 }
 
-function FilePreview({ node, line, excerpt, heading, resource, retry, media, raw, declarationHref }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
-  resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead; raw: boolean; declarationHref: (path: string, line: number) => string }) {
+function FilePreview({ node, line, excerpt, heading, resource, retry, media, raw, declarationHref, syntax }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
+  resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead; raw: boolean; declarationHref: (path: string, line: number) => string; syntax: SyntaxPreview }) {
   const { meta } = useMeta();
   const { resource: extracted } = useRead('extracts', node.type === 'file' && !excerpt && meta?.extracts.plugins.length ? [node.path] : null);
   const previewed = !raw && line === null && !excerpt && !!meta && previewApplies(meta.previewers, node.path);
@@ -435,14 +442,17 @@ function FilePreview({ node, line, excerpt, heading, resource, retry, media, raw
   useEffect(() => { if (referenceMode) root.current?.focus({ preventScroll: true }); }, [referenceMode, targetLine]);
   return <div ref={root} className="file-preview" tabIndex={-1}>
     <FileOutline extracts={extracts} line={targetLine} lineHref={line => line > 0 && line <= outlineLines ? declarationHref(node.path, line) : null}
-      onCurrentLine={() => root.current?.querySelector('[data-marked]')?.scrollIntoView({ block: 'center', inline: 'nearest' })} />
+      onCurrentLine={() => {
+        const viewport = root.current?.querySelector<HTMLElement>('.code-preview');
+        if (viewport && targetLine !== null) centerCodeLine(viewport, targetLine);
+      }} />
     {previewed && <PagedPreview key={node.path} path={node.path} />}
     {!isText && !previewed && <TreeMediaPreview {...media} />}
     {isText && (resource.state === 'loading' ? <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
       {excerpt && <p className="inline-note">擷取文字</p>}
       {resource.data.truncated && <p className="inline-note">只顯示檔案的開頭。</p>}
       {resource.data.language === 'markdown' && !referenceMode ? <MarkdownPreview text={resource.data.content} path={node.path} linkHref={treeHref} />
-        : <CodePreview text={resource.data} line={targetLine} />}
+        : <CodePreview text={resource.data} line={targetLine} highlighted={syntax.highlighted} late={syntax.late} />}
     </>)}
   </div>;
 }

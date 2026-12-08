@@ -1,33 +1,42 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { FileImage, FileVideo } from 'lucide-react';
 import type { MediaKind, TextFile } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
 import { Empty, Skeleton } from '../design/ui';
-import { CodeText, useSyntax } from './CodeText';
+import { CodeText, syntaxLimitNotice } from './CodeText';
+import { CodeViewport, centerCodeLine } from './CodeViewport';
 import { syntaxLanguage } from './syntaxLanguage';
+import type { HighlightedCode } from './syntaxMarkup';
 import { prepareImage, preparedImage, watchImage } from './imagePreparation';
 import './previews.css';
 
 const ModelPreview = lazy(() => import('./ModelPreview'));
 
-export function CodePreview({ text, line }: { text: TextFile; line: number | null }) {
+export function CodePreview({ text, line, highlighted, late }: { text: TextFile; line: number | null; highlighted?: HighlightedCode | null; late?: boolean }) {
   const { content, path } = text;
-  const { runs, notice } = useSyntax(content, syntaxLanguage(text.language, path));
+  const notice = syntaxLimitNotice(content, syntaxLanguage(text.language, path));
+  const virtual = content.length > 32 * 1024 || (highlighted?.chunks.length ?? 0) > 2;
   const marked = useRef<HTMLSpanElement>(null);
   const numbers = useMemo(() => {
+    if (virtual) return '';
     let result = '1';
     for (let at = content.indexOf('\n'), n = 2; at !== -1; at = content.indexOf('\n', at + 1), n++) result += `\n${n}`;
     return result;
-  }, [content]);
-  useEffect(() => {
-    marked.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [content, virtual]);
+  useLayoutEffect(() => {
+    const target = marked.current;
+    const viewport = target?.closest('pre');
+    if (target && viewport && line !== null) centerCodeLine(viewport, line);
   }, [content, line, path]);
+  if (virtual) return <>{notice && <p className="code-size-note">{notice}</p>}
+    <CodeViewport content={content} highlighted={highlighted ?? null} line={line} late={!!late} /></>;
   return <>{notice && <p className="code-size-note">{notice}</p>}
-    <pre className="code-preview"><span className="line-number" aria-hidden="true">{numbers}</span>
-      <CodeText content={content} runs={runs} line={line} marked={marked} />
-    </pre>
+    <pre className="code-preview" tabIndex={0} aria-label="原文，可上下及左右捲動"><span className="code-layout">
+      <span className="line-number" aria-hidden="true">{numbers}</span>
+      <CodeText content={content} highlighted={highlighted} late={late} line={line} marked={marked} />
+    </span></pre>
   </>;
 }
 

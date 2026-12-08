@@ -9,6 +9,7 @@ import { CodeText } from '../src/shared/CodeText';
 import { highlightCode, syntaxRuns } from '../src/shared/syntax';
 import { syntaxColors } from '../src/shared/syntaxColors';
 import { syntaxLanguage } from '../src/shared/syntaxLanguage';
+import { codeMarkup } from '../src/shared/syntaxMarkup';
 
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
@@ -35,22 +36,33 @@ test('token output is stable across other grammar loads and safely renders sourc
   const second = syntaxRuns(await highlightCode(content, 'javascript'));
   assert.deepEqual(second, first);
   assert.deepEqual([...second], [0, 5, syntaxColors.indexOf('keyword'), 14, 25, syntaxColors.indexOf('string')]);
-  const html = renderToStaticMarkup(createElement(CodeText, { content, runs: second }));
-  assert.match(html, /&quot;&lt;script&gt;&amp;&quot;/);
+  const html = renderToStaticMarkup(createElement(CodeText, { content, highlighted: codeMarkup(content, second) }));
+  assert.match(html, /<span class="syntax-string">"&lt;script&gt;&amp;"<\/span>/);
   assert.doesNotMatch(html, /<script>/);
 });
 
 test('line marks preserve multi-line comment tokens and share selectable source without line numbers', async () => {
   const content = '/* begins\n   marked\n   ends */\n';
   const runs = syntaxRuns(await highlightCode(content, 'javascript'));
-  const render = (line: number) => renderToStaticMarkup(createElement(CodeText, { content, runs, line }));
+  const render = (line: number) => renderToStaticMarkup(createElement(CodeText, { content, highlighted: codeMarkup(content, runs), line }));
   const html = render(2);
   assert.deepEqual([...runs], [0, content.length - 1, syntaxColors.indexOf('comment')]);
-  assert.match(html, /<span class="code-marked" data-marked="true">   marked<\/span>/);
+  assert.match(html, /data-marked="true"><span><span class="syntax-comment">   marked<\/span><\/span><\/span>/);
   assert.equal(html.replace(/<[^>]+>/g, ''), content);
   assert.match(render(4), /<span class="code-marked" data-marked="true"><\/span>/);
   assert.doesNotMatch(render(0), /data-marked/);
   assert.doesNotMatch(render(5), /data-marked/);
+});
+
+test('long highlighted source keeps every character and shares multiline tokens between chunks', async () => {
+  const content = `/* ${'漢字🙂<tag>&\r\n'.repeat(900)}*/`;
+  const tree = await highlightCode(content, 'javascript');
+  const { chunks } = codeMarkup(content, syntaxRuns(tree));
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every(chunk => chunk.html.startsWith('<span class="syntax-comment">')));
+  const restored = chunks.map(chunk => chunk.html.replace(/<[^>]+>/g, '')).join('')
+    .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#13;', '\r').replaceAll('&amp;', '&');
+  assert.equal(restored, content);
 });
 
 test('the maximum file preview keeps highlighting enabled and preserves the target line and gutter', () => {
@@ -60,7 +72,7 @@ test('the maximum file preview keeps highlighting enabled and preserves the targ
   const html = renderToStaticMarkup(createElement(CodePreview, { text, line: 2 }));
   assert.doesNotMatch(html, /程式碼超過/);
   assert.match(html, /<span class="line-number" aria-hidden="true">1\n2<\/span>/);
-  assert.match(html, /<span class="code-marked" data-marked="true">const y = 1<\/span>/);
+  assert.match(html, /data-marked="true">const y = 1<\/span>/);
 });
 
 test('only a Markdown fence with a supported language gets a highlighting size notice', () => {
