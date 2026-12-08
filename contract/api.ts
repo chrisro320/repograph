@@ -298,6 +298,29 @@ export interface TextFile {
   size: number;
 }
 
+export interface StructureFile {
+  path: string;
+  root: StructureNode | null;
+  error: string | null;
+  truncated: StructureTruncation;
+}
+
+export interface StructureTruncation {
+  input: boolean;
+  depth: boolean;
+  nodes: boolean;
+  links: boolean;
+  parser: boolean;
+}
+
+export type StructureNode =
+  | { kind: "object"; count: number; entries: { key: string; value: StructureNode }[] }
+  | { kind: "array"; count: number; items: StructureNode[] }
+  | { kind: "string"; value: string; paths: string[] }
+  | { kind: "number" | "datetime"; value: string }
+  | { kind: "boolean"; value: boolean }
+  | { kind: "null" };
+
 export type RefKind =
   | "md_link" // [text](target)
   | "md_image" // ![alt](target)

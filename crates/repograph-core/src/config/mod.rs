@@ -123,6 +123,7 @@ pub struct Config {
     pub taxonomy: TaxonomyConfig,
     pub units: Vec<UnitConfig>,
     pub references: ReferenceRules,
+    pub structure: StructureRules,
     pub cleanup: CleanupRules,
     pub infer: Inference,
     pub review: Review,

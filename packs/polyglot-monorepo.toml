@@ -31,6 +31,16 @@ extensions = ["toml"]
 regex = '''members\s*=\s*\[\s*"([^"\r\n]+)"'''
 try = ["{path}/Cargo.toml"]
 
+[[structure.paths]]
+id = "cargo-workspace-members"
+glob = "**/Cargo.toml"
+key = "workspace.members.*"
+
+[[structure.paths]]
+id = "pnpm-workspace-packages"
+glob = "**/pnpm-workspace.yaml"
+key = "packages.*"
+
 [scan]
 noise_dirs = [".turbo", "target", "node_modules", ".nx"]
 

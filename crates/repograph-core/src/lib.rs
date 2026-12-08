@@ -26,6 +26,7 @@ pub mod refs;
 pub mod scan;
 pub mod search;
 pub mod sets;
+pub mod structure;
 pub mod taxonomy;
 pub mod text;
 pub mod thumbs;

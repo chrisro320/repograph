@@ -19,6 +19,7 @@ import { scenario } from './mock/scenario';
 import { scanCatalog } from './mock/scanCatalog';
 import { setFacts, setOf } from './mock/setFacts';
 import { setMethods } from './mock/sets';
+import { structureFile } from './mock/structure';
 import { RequestError } from './client';
 import type { Client } from './client';
 import type { judgeTools as HttpTools, projects as HttpProjects } from './fetch';
@@ -179,6 +180,7 @@ export const api: Client = {
     return { path, children: treeChildren(path, includeNoise) };
   },
   text: async (path, signal) => { await waitForScan(signal); return textFile(path); },
+  structure: async (path, signal) => { await waitForScan(signal); return structureFile(path); },
   refs: async (path, signal) => { await waitForScan(signal); return pathRefs(path); },
   extracts: async (path, signal) => { await waitForScan(signal); return fileExtracts(path); },
   panels: async (_path, _mount, signal) => { await waitForScan(signal); return { panels: [] }; },

@@ -104,6 +104,7 @@ export function createApiState(transport: Client) {
     overview: (_, signal) => transport.overview(signal),
     tree: ([path, noise], signal) => transport.tree(path, noise, signal),
     text: ([path], signal) => transport.text(path, signal),
+    structure: ([path], signal) => transport.structure(path, signal),
     refs: ([path], signal) => transport.refs(path, signal),
     extracts: ([path], signal) => transport.extracts(path, signal),
     panels: ([path, mount], signal) => transport.panels(path, mount, signal),

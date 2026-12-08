@@ -13,7 +13,7 @@ import type {
   SetCandidateDismissalInput, SetCandidateReview,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
   KeyDocsInput, ProjectConfigCreated, ProjectConfigInput, ScanIncludeInput,
-  TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
+  StructureFile, TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
 } from '@contract';
 
 export interface AssetQuery {
@@ -50,6 +50,7 @@ interface ReadEndpoints {
   overview(): Promise<Overview>;
   tree(path: string, includeNoise?: boolean): Promise<TreeResponse>;
   text(path: string): Promise<TextFile>;
+  structure(path: string): Promise<StructureFile>;
   refs(path: string): Promise<RefsResponse>;
   extracts(path: string): Promise<FileExtracts>;
   panels(path: string, mount: PanelMount): Promise<PanelList>;

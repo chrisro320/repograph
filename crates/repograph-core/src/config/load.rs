@@ -123,6 +123,7 @@ impl Settings {
                 zones: c.zones.clone(),
                 units: c.units.clone(),
                 references: c.references.clone(),
+                structure: c.structure.clone(),
                 cleanup: c.cleanup.clone(),
                 infer: c.infer.clone(),
                 review: c.review.clone(),

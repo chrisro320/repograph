@@ -4,7 +4,7 @@ pub(crate) const LIMIT: u64 = 512 * 1024;
 
 pub(crate) fn read(repo: &Repo, f: &FileEntry) -> Result<String> {
     let ext = extension(&f.path).to_ascii_lowercase();
-    if f.kind.media() && !matches!(ext.as_str(), "gltf" | "obj" | "svg") {
+    if f.kind.media() && !matches!(ext.as_str(), "gltf" | "obj" | "svg" | "toml" | "json" | "yaml" | "yml") {
         return Err(crate::error::DomainError::Binary.into());
     }
     let b = repo.read_limited(f, LIMIT)?;

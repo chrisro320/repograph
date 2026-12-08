@@ -1,4 +1,4 @@
-import type { CoverPreview, FileExtracts, Ref, RefHit, RefsResponse, TreeNode } from '@contract';
+import type { CoverPreview, FileExtracts, Ref, RefHit, RefsResponse, TextFile, TreeNode } from '@contract';
 import { cleanupAssets, cleanupNodes } from '../../../mock/snapshot/cleanup';
 import { texts } from '../../../mock/snapshot/documents';
 import { assets as curatedAssets, nodes as curatedNodes } from '../../../mock/snapshot/files';
@@ -12,7 +12,22 @@ import { scenario } from './scenario';
 
 export const isUnder = (path: string, parent: string) => path === parent || !parent || path.startsWith(`${parent}/`);
 export const missing = (path: string): never => { throw new RequestError(404, 'not_found', path); };
-const extra = scenario === 'paging' ? pagingNodes : scenario === 'cleanup' ? cleanupNodes : {};
+const structureTexts: Record<string, TextFile> = {};
+if (scenario === 'structure') {
+  const examples = {
+    'manifest.json': JSON.stringify({
+      title: '專案目錄', directory: 'docs', active: true,
+      options: { order: 'name', compact: false }, batches: Array.from({ length: 12 }, (_, i) => i + 1),
+    }, null, 2),
+    'invalid.json': '{"title": }',
+  };
+  for (const [path, content] of Object.entries(examples)) {
+    structureTexts[path] = { path, content, language: 'json', size: new TextEncoder().encode(content).length, truncated: false };
+  }
+}
+const structureNodes: Record<string, TreeNode> = Object.fromEntries(Object.values(structureTexts).map(({ path, size }) =>
+  [path, { path, name: path, type: 'file', kind: 'data', size, files: null, zone: null, role: null, noise: false, has_children: false, git: null }]));
+const extra = scenario === 'paging' ? pagingNodes : scenario === 'cleanup' ? cleanupNodes : structureNodes;
 export const originalNodes = new Map(Object.entries({ ...curatedNodes, ...extra }));
 export const nodes = new Map(originalNodes);
 export const assets = new Map([...curatedAssets, ...(scenario === 'paging' ? pagingAssets : scenario === 'cleanup' ? cleanupAssets : [])]
@@ -70,7 +85,7 @@ export function treeChildren(path: string, includeNoise: boolean) {
 export function textFile(path: string) {
   const source = sourceOf(path);
   if (source === null || !nodes.has(path)) return missing(path);
-  const text = texts[source];
+  const text = structureTexts[source] ?? texts[source];
   if (!text) throw new RequestError(415, 'bad_request', '此檔案沒有文字預覽。');
   return source === path ? text : { ...text, path };
 }
@@ -107,7 +122,7 @@ export function mediaUrl(path: string, suffix: string) {
 export function capturedUrl(source: string) {
   const kind = originalNodes.get(source)?.kind;
   if (kind === 'image' || kind === 'model' || kind === 'video') return localUrl(`file/${source}${kind === 'image' ? '.webp' : ''}`);
-  const text = texts[source];
+  const text = structureTexts[source] ?? texts[source];
   return text ? `data:text/plain;charset=utf-8,${encodeURIComponent(text.content)}` : localUrl(`file/${source}`);
 }
 export function fileUrl(path: string) {

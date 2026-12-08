@@ -7,7 +7,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use repograph_core::{scan::Repo, text};
+use repograph_core::{scan::Repo, structure, text};
 use std::{
     fs::File,
     io::{Seek, SeekFrom},
@@ -151,6 +151,12 @@ pub(crate) async fn file(
 pub(crate) async fn text(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |_, i| {
         Ok(ok(&text::preview(&i.repo, &q.path(&i.repo)?)?))
+    })
+    .await
+}
+pub(crate) async fn structure(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    run(app, move |_, i| {
+        Ok(ok(&structure::preview(&i.repo, &q.path(&i.repo)?)?))
     })
     .await
 }

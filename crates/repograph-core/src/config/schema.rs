@@ -42,6 +42,8 @@ pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
         table.get("taxonomy").and_then(|v| v.get("rules")),
         Some("glob"),
     )?;
+    list("structure.paths.glob", table.get("structure").and_then(|v| v.get("paths")), Some("glob"))
+        .map_err(|e| anyhow::anyhow!("structure.paths.glob：規則太多或檔案樣式太長。{e}"))?;
     if let Some(units) = table.get("units").and_then(Value::as_array) {
         for unit in units {
             list("units.roots", unit.get("roots"), None)?;
@@ -209,6 +211,27 @@ impl Default for ReferenceRules {
             resolvers: Vec::new(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct StructureRules {
+    pub paths: Vec<StructurePath>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct StructurePath {
+    pub id: String,
+    #[serde(deserialize_with = "structure_glob")]
+    pub glob: PathGlob,
+    pub key: String,
+    pub base: Option<String>,
+}
+
+fn structure_glob<'de, D: Deserializer<'de>>(d: D) -> Result<PathGlob, D::Error> {
+    PathGlob::deserialize(d).map_err(|e| {
+        serde::de::Error::custom(format!("structure.paths.glob：請使用有效的檔案樣式。{e}"))
+    })
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]

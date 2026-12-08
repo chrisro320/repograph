@@ -13,6 +13,7 @@ fn keyed(path: &str) -> bool {
             | "units"
             | "families"
             | "references.patterns"
+            | "structure.paths"
             | "sets.roles"
             | "review.fields"
     )
@@ -132,6 +133,7 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
                 | "kinds"
                 | "families"
                 | "references"
+                | "structure"
                 | "cleanup"
                 | "review"
                 | "units"

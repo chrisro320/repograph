@@ -82,6 +82,20 @@ impl Config {
             self.references.patterns.iter().map(|p| p.id.as_ref()),
             false,
         )?;
+        let mut structure_ids = HashSet::new();
+        for rule in &self.structure.paths {
+            let id = &rule.id;
+            ensure!(slug(id), "structure.paths.id「{id}」只能使用小寫英文、數字、底線與連字號。");
+            ensure!(structure_ids.insert(id), "structure.paths.id「{id}」重複。");
+            let glob = &rule.glob.pattern;
+            ensure!(!glob.trim().is_empty() && normalize(glob).is_ok_and(|p| p == glob.as_str()),
+                "結構路徑規則「{id}」的 glob 必須是正規化的專案相對檔案樣式。");
+            ensure!(rule.key.len() <= 4096 && rule.key.split('.').all(|part| !part.trim().is_empty()
+                && part.trim() == part && (part == "*" || !part.contains(['*', '\0', '\r', '\n']))),
+                "結構路徑規則「{id}」的 key 必須是以點分隔的非空欄位，萬用字元請使用獨立的 *。");
+            ensure!(rule.base.as_ref().is_none_or(|base| !base.trim().is_empty() && base.len() <= 4096 && normalize(base).is_ok()),
+                "結構路徑規則「{id}」的 base 必須是專案內的相對目錄，根目錄請使用「.」。");
+        }
         ids(
             "review.fields",
             self.review.fields.iter().map(|f| f.id.as_str()),
