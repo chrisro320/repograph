@@ -1,4 +1,4 @@
-:root {
+:root, .theme-scope {
   color-scheme: light;
   --paper: #f3ede2;
   --side: #ebe3d5;
@@ -95,7 +95,7 @@
   --slide-easing: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-:root[data-theme='stone'] {
+:is(:root, .theme-scope)[data-theme='stone'] {
   color-scheme: dark;
   --paper: #15171b;
   --side: #1b1e24;

@@ -76,16 +76,13 @@
 .docs-page .doc-reader .markdown { font-size: var(--lead); line-height: 1.85; }
 .docs-page .doc-title, .docs-page .doc-reader .markdown h1 { font: 400 var(--title)/1.22 var(--font-display); letter-spacing: -.025em; margin-block: 0 var(--space-5); text-wrap: pretty; overflow-wrap: anywhere; }
 .docs-page .doc-title { margin-block-end: var(--space-2); }
-.docs-page .doc-reader .markdown h2 { font-size: var(--section); padding-block-end: var(--space-2); margin-block: var(--space-6) var(--space-3); border-block-end: 1px solid var(--line); }
+.docs-page .doc-reader .markdown h2:where(:not(.dialog h2)) { font-size: var(--section); padding-block-end: var(--space-2); margin-block: var(--space-6) var(--space-3); border-block-end: 1px solid var(--line); }
 .docs-page .doc-reader .markdown h3 { font-size: 1.23rem; margin-block-start: var(--space-5); }
 .docs-page .doc-reader .markdown :is(h4, h5, h6) { font: 600 var(--lead)/1.55 var(--font-ui); margin-block-start: var(--space-4); }
-.docs-page .doc-reader .markdown :is(pre, .markdown-table, blockquote) { margin-block: var(--space-4); }
-.docs-page .doc-reader .markdown th { text-align: start; background: var(--wash); }
-.docs-page .doc-reader .markdown :is(td, th) { padding: var(--space-2); }
-.docs-page .doc-reader .markdown table { overflow-wrap: normal; }
-.docs-page .doc-reader .markdown :is(th, td) { min-inline-size: 6em; }
-.docs-page .doc-reader .markdown tr:has(> :nth-child(2):last-child) > :first-child { min-inline-size: calc(8em + 2 * var(--space-2)); }
-.docs-page .doc-reader .markdown tr:has(> :nth-child(2):last-child) > :nth-child(2) { min-inline-size: 19em; }
+.docs-page .doc-reader .markdown :is(pre, .markdown-table, .markdown-mermaid, blockquote) { margin-block: var(--space-4); }
+.docs-page .doc-reader .markdown-table :is(td, th) { padding: var(--space-2); }
+.docs-page .doc-reader .markdown-table-scroll tr:has(> :nth-child(2):last-child) > :first-child { min-inline-size: calc(8em + 2 * var(--space-2)); }
+.docs-page .doc-reader .markdown-table-scroll tr:has(> :nth-child(2):last-child) > :nth-child(2) { min-inline-size: 19em; }
 .docs-page .doc-reader .markdown hr { border: 0; border-block-start: 1px solid var(--line); margin-block: var(--space-5); }
 .docs-page .doc-reader .markdown :not(pre) > code { font-size: .88em; background: var(--wash); border-radius: var(--radius); padding-inline: .22em; }
 .docs-page .doc-reader .markdown pre { font-size: var(--sm); line-height: 1.65; }

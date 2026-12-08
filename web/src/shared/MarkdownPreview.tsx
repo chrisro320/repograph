@@ -1,12 +1,15 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import Markdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown';
+import { Expand } from 'lucide-react';
 import type { Element, Root as HtmlRoot } from 'hast';
 import type { Root } from 'mdast';
 import remarkGfm from 'remark-gfm';
 import type { Ref } from '@contract';
 import { fileUrl } from '../api';
 import { getScanVersion, useScanVersion } from '../api/hooks';
+import { Button, Dialog } from '../design/ui';
+import { MermaidPreview } from './MermaidPreview';
 import { imageState, prepareImage } from './imagePreparation';
 import './previews.css';
 
@@ -73,9 +76,19 @@ export async function prepareMarkdownImages(text: string, path: string, signal: 
   await Promise.allSettled(pending);
 }
 
+function mermaidSource(node?: Element) {
+  const code = node?.children[0];
+  if (code?.type !== 'element' || code.tagName !== 'code') return;
+  const classes = code.properties.className;
+  if (!Array.isArray(classes) || !classes.some(name => String(name).toLowerCase() === 'language-mermaid')) return;
+  const content = code.children[0];
+  return content?.type === 'text' ? content.value.replace(/\n$/, '') : '';
+}
+
 function TableRegion(props: ComponentProps<'table'>) {
   const scroller = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
+  const [wide, setWide] = useState(false);
   useLayoutEffect(() => {
     const element = scroller.current!;
     const measure = () => setOverflowing(element.scrollWidth > element.clientWidth);
@@ -85,9 +98,26 @@ function TableRegion(props: ComponentProps<'table'>) {
     observer.observe(element.firstElementChild!);
     return () => observer.disconnect();
   }, []);
+  const close = () => setWide(false);
   return <div className="markdown-table">
+    {overflowing && <div className="markdown-table-tools">
+      <Button className="markdown-table-expand" aria-haspopup="dialog" onClick={event => {
+        event.currentTarget.focus({ preventScroll: true });
+        setWide(true);
+      }}><Expand size={14} aria-hidden="true" />寬讀</Button>
+    </div>}
     <div ref={scroller} className="markdown-table-scroll" tabIndex={overflowing ? 0 : undefined} role={overflowing ? 'region' : undefined}
       aria-label={overflowing ? '表格，可左右捲動' : undefined}><table {...props} /></div>
+    {wide && <Dialog title="表格寬讀" open onClose={close} onKeyDown={event => {
+      event.stopPropagation();
+      if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close(); }
+    }}>
+      <div className="markdown-table-wide" tabIndex={0} role="region" aria-label="完整表格，可橫向及直向捲動"
+        onClick={event => {
+          if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.defaultPrevented
+            && event.target instanceof HTMLElement && event.target.closest('a[href]:not([target])')) close();
+        }}><table {...props} /></div>
+    </Dialog>}
   </div>;
 }
 
@@ -108,6 +138,10 @@ export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkH
         if (!source) return <span>{alt}</span>;
         const prepared = imageState(source) === 'ready';
         return <img src={source} alt={alt ?? ''} title={title} loading={prepared ? undefined : 'lazy'} decoding={prepared ? 'sync' : undefined} />;
+      },
+      pre: ({ node, ...attrs }) => {
+        const source = mermaidSource(node);
+        return source === undefined ? <pre {...attrs} /> : <MermaidPreview source={source} />;
       },
       table: ({ node, ...attrs }) => <TableRegion {...attrs} />,
     }}>{markdownText(text)}</Markdown>
