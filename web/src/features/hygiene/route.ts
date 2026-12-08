@@ -15,7 +15,7 @@ export interface RadarRoute {
 }
 
 const firstPage = { page: 1, selected: null, detailPage: 1 };
-const noiseSections: Partial<Record<Section, true>> = { orphans: true, broken: true, formats: true };
+const noiseSections: Partial<Record<Section, true>> = { hotspots: true, duplicates: true, orphans: true, broken: true, formats: true };
 function positivePage(value: string | null) {
   const n = Number(value);
   return Number.isSafeInteger(n) && n > 0 ? n : 1;

@@ -18,7 +18,12 @@ const role = (value: string | null) => value === null ? null : member(value, rol
 
 export const scan = {
   ...source, state: member(source.state, jobs), progress: { ...source.progress, state: member(source.progress.state, jobs) },
-  hotspots: source.hotspots.map(row => ({ ...row, role: role(row.role) })),
+  hotspots: source.hotspots.flatMap(row => {
+    const noise = row.role === 'ephemeral';
+    if (noise && source.hotspots.some(other => other.role === 'ephemeral' && row.path.startsWith(`${other.path}/`))) return [];
+    return [{ ...row, role: role(row.role), noise }];
+  }),
+  duplicates: source.duplicates.map(group => ({ ...group, noise: false })),
   orphans: source.orphans.map(row => ({ ...row, role: role(row.role), kind: member(row.kind, media) })),
   broken: source.broken.map(row => ({ ...row, kind: member(row.kind, refs), target_type: member(row.target_type, targets) })),
   ref_scope: { ...source.ref_scope, skipped: source.ref_scope.skipped.map(row => ({ ...row, reason: member(row.reason, skipReasons) })) },

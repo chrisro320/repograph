@@ -176,7 +176,7 @@ pub struct Health<'a> {
     pub orphan_assets: usize,
     pub naming_violations: usize,
     pub format_mismatches: usize,
-    pub bloat: &'a [SizeEntry],
+    pub bloat: Vec<&'a SizeEntry>,
 }
 #[derive(Serialize)]
 pub struct IgnoredDir {

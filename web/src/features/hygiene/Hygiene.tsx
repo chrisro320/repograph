@@ -59,10 +59,10 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   const counts = useMemo(() => report && ({
     broken: report.broken.reduce((sum, ref) => sum + Number(!ref.source_noise), 0),
     formats: report.format_mismatches.reduce((sum, item) => sum + Number(!item.noise), 0),
-    duplicates: report.duplicates.length,
+    duplicates: report.duplicates.reduce((sum, group) => sum + Number(!group.noise), 0),
     orphans: report.orphans.reduce((sum, item) => sum + Number(!item.noise), 0),
     naming: report.naming.length,
-    hotspots: report.hotspots.length,
+    hotspots: report.hotspots.reduce((sum, dir) => sum + Number(!dir.noise), 0),
     plugins: checkList?.reduce((sum, check) => sum + check.findings.length, 0) ?? 0,
   }), [report, checkList]);
   const Screen = route.section === 'plugins' ? null : screens[route.section];

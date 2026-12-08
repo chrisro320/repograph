@@ -39,8 +39,9 @@ fn scan(path: &Path, config: Option<&Path>, catalog: Option<&Path>) -> Result<Re
     Repo::scan(root, settings)
 }
 fn print_hygiene(out: &mut impl Write, h: &Hygiene, top: usize) -> Result<()> {
-    writeln!(out, "Hotspots · {} directories", h.hotspots.len())?;
-    for d in h.hotspots.iter().take(top) {
+    let hotspots: Vec<_> = h.hotspots.iter().filter(|d| !d.noise).collect();
+    writeln!(out, "Hotspots · {} directories", hotspots.len())?;
+    for d in hotspots.iter().take(top) {
         writeln!(
             out,
             "  {} · {} files · {}/",
@@ -49,13 +50,14 @@ fn print_hygiene(out: &mut impl Write, h: &Hygiene, top: usize) -> Result<()> {
             d.path
         )?;
     }
+    let duplicates: Vec<_> = h.duplicates.iter().filter(|g| !g.noise).collect();
     writeln!(
         out,
         "\nDuplicates · {} groups · {} wasted",
-        h.duplicates.len(),
-        outline::bytes(h.duplicate_wasted_bytes)
+        duplicates.len(),
+        outline::bytes(duplicates.iter().map(|g| g.wasted).sum())
     )?;
-    for g in h.duplicates.iter().take(top) {
+    for g in duplicates.iter().take(top) {
         writeln!(
             out,
             "  {} · {} copies · {}",

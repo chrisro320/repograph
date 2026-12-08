@@ -305,6 +305,8 @@ Strength (drives cleanup protection, never hygiene): each `exact` ref is graded 
 
 Noise for hygiene headlines: a broken ref whose source is a noise path or sits in an `ephemeral` / `ignore_by_default` zone has `source_noise: true`; an orphan that is itself such a file has `noise: true`. Both stay in `Hygiene` lists (the UI hides them by default with a toggle), but `Health.broken_refs` and `Health.orphan_assets` count only non-noise entries, so third-party addons, task notes and build output never inflate the overview.
 
+Health defaults to managed content. `Hygiene.hotspots` ranks up to 30 directories by the bytes and files of their non-noise files only (`noise: false`; nested directories allowed), plus up to 30 top-most noise directories with their full size (`noise: true`); the list is sorted by `bytes`. A `DuplicateGroup` has `noise: true` when fewer than two of its copies are non-noise files. `Hygiene.duplicate_wasted_bytes` still sums every group, while `Health.duplicate_groups`, `Health.duplicate_wasted_bytes` and `Health.bloat` (top 3 non-noise hotspots) cover managed content only; the radar hides noise entries until the user shows them, and `repograph hygiene` prints only managed hotspots and duplicates.
+
 Format mismatches: during hygiene every media file's first bytes are checked against its extension (png, jpg/jpeg, webp, gif, glb, mp4/m4v/mov, wav, ogg); a contradiction becomes a `FormatMismatch` (e.g. a JPEG named `.png`). Engines and build tools pick importers by extension, so these files break pipelines silently. `noise` follows the orphan rule; `Health.format_mismatches` counts non-noise entries.
 
 ## Catalog v3

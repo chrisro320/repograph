@@ -46,6 +46,7 @@ pub(super) fn duplicates(
             hash: hex::encode(hash.0),
             size,
             wasted: size * (fs.len() - 1) as u64,
+            noise: fs.iter().filter(|f| !f.noise).count() < 2,
             paths: fs.into_iter().map(|f| f.path.clone()).collect(),
         })
         .collect();

@@ -6,7 +6,7 @@ import { ArrowLink } from '../../design/ui';
 import { bytes, number } from '../../shared/format';
 import { zoneName } from '../../shared/zones';
 import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
-import { DETAIL_SIZE, eligibleFormats, groupBroken, paginate } from './model';
+import { DETAIL_SIZE, groupBroken, managedEntries, paginate } from './model';
 import type { BrokenSource } from './model';
 import { Pager, RadarSection } from './RadarSection';
 import type { SectionProps } from './RadarSection';
@@ -61,7 +61,7 @@ function FormatPair({ ext, detected }: Pick<FormatMismatch, 'ext' | 'detected'>)
 
 export function Formats(props: SectionProps) {
   const { report, route, zones } = props;
-  const { items, noise } = useMemo(() => eligibleFormats(report.format_mismatches, route.noise), [report.format_mismatches, route.noise]);
+  const { items, noise } = useMemo(() => managedEntries(report.format_mismatches, route.noise), [report.format_mismatches, route.noise]);
   return <RadarSection {...props} items={items} identify={item => item.path} title="副檔名與內容不符" count={`${number.format(items.length)} 個檔案`}
     note="檔名和實際格式不同，其他程式或預覽工具可能讀不到。先確認內容，再決定改檔名或重新匯出。"
     filters={<NoiseToggle route={route} count={noise} unit="檔" />} columns={['檔案路徑', '檔名格式 → 實際格式', '檔案大小']} empty="目前範圍沒有發現副檔名與內容不符的檔案"

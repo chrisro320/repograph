@@ -282,6 +282,7 @@ fn ephemeral_hotspots(repo: &Repo) -> Vec<SizeEntry> {
             files: dir.files,
             zone: Some(dir.zone.into()),
             role: Some(ZoneRole::Ephemeral),
+            noise: true,
         })
         .collect()
 }
@@ -508,12 +509,12 @@ pub fn build<'a>(
         health: Health {
             hygiene_state: h.state,
             broken_refs: h.broken.iter().filter(|r| !r.source_noise).count(),
-            duplicate_groups: ready.then(|| h.duplicates.len()),
-            duplicate_wasted_bytes: ready.then_some(h.duplicate_wasted_bytes),
+            duplicate_groups: ready.then(|| h.duplicates.iter().filter(|g| !g.noise).count()),
+            duplicate_wasted_bytes: ready.then(|| h.duplicates.iter().filter(|g| !g.noise).map(|g| g.wasted).sum()),
             orphan_assets: h.orphans.iter().filter(|o| !o.noise).count(),
             naming_violations: h.naming.len(),
             format_mismatches: h.format_mismatches.iter().filter(|m| !m.noise).count(),
-            bloat: &h.hotspots[..h.hotspots.len().min(3)],
+            bloat: h.hotspots.iter().filter(|d| !d.noise).take(3).collect(),
         },
     })
 }

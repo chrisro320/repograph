@@ -28,7 +28,7 @@ export function duplicateIndex() {
       }
       groups = [];
       for (const [hash, { size, paths }] of copies) {
-        if (paths.size > 1) groups.push({ hash, size, paths: [...paths].sort(comparePath), wasted: size * (paths.size - 1) });
+        if (paths.size > 1) groups.push({ hash, size, paths: [...paths].sort(comparePath), wasted: size * (paths.size - 1), noise: false });
       }
       groups.sort((a, b) => b.wasted - a.wasted || comparePath(a.hash, b.hash));
     }

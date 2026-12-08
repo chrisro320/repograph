@@ -134,18 +134,18 @@ function overview(): Overview {
     }
     return true;
   }).sort((a, b) => b.bytes - a.bytes || comparePath(a.path, b.path)).slice(0, 6)
-    .map(d => ({ path: d.path, bytes: d.bytes, files: d.files, zone: d.zone, role: 'ephemeral' }));
+    .map(d => ({ path: d.path, bytes: d.bytes, files: d.files, zone: d.zone, role: 'ephemeral', noise: true }));
   return {
     project: base.project, totals, ephemeral_hotspots,
     ignored_dirs: [],
     zones: zones.map(zone => ({ ...zone, cover: covers.get(zone.id) ?? null, review_todo: reviewByZone.get(zone.id === '_unzoned' ? null : zone.id) ?? 0 })),
     catalog: { planned: plans.length, planned_fulfilled: plans.filter(plan => planItem(plan).fulfilled).length, by_status },
     health: { hygiene_state: health.state, broken_refs: health.broken.filter(ref => !ref.source_noise).length,
-      duplicate_groups: health.state === 'ready' ? health.duplicates.length : null,
-      duplicate_wasted_bytes: health.state === 'ready' ? health.duplicate_wasted_bytes : null,
+      duplicate_groups: health.state === 'ready' ? health.duplicates.filter(group => !group.noise).length : null,
+      duplicate_wasted_bytes: health.state === 'ready' ? health.duplicates.reduce((sum, group) => sum + (group.noise ? 0 : group.wasted), 0) : null,
       orphan_assets: health.orphans.filter(file => !file.noise).length, naming_violations: health.naming.length,
       format_mismatches: health.format_mismatches.filter(file => !file.noise).length,
-      bloat: health.hotspots.slice(0, 3) },
+      bloat: health.hotspots.filter(dir => !dir.noise).slice(0, 3) },
     git: gitSummary(),
   };
 }

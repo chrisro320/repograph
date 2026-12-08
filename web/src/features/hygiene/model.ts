@@ -1,4 +1,4 @@
-import type { BrokenRef, CheckFinding, FindingSeverity, FormatMismatch, Orphan, PluginCheck, Progress } from '@contract';
+import type { BrokenRef, CheckFinding, FindingSeverity, Orphan, PluginCheck, Progress } from '@contract';
 import type { RadarRoute } from './route';
 
 export const LIST_SIZE = 8;
@@ -65,7 +65,7 @@ export function partitionOrphans(entries: readonly Orphan[], includeNoise: boole
   return { silent, indirect, noise };
 }
 
-export function eligibleFormats(entries: readonly FormatMismatch[], includeNoise: boolean) {
+export function managedEntries<T extends { noise: boolean }>(entries: readonly T[], includeNoise: boolean) {
   const items = includeNoise ? entries : entries.filter(item => !item.noise);
   const noise = includeNoise ? entries.reduce((n, item) => n + Number(item.noise), 0) : entries.length - items.length;
   return { items, noise };

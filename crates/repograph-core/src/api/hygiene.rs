@@ -15,6 +15,7 @@ pub struct SizeEntry {
     pub files: usize,
     pub zone: Option<String>,
     pub role: Option<ZoneRole>,
+    pub noise: bool,
 }
 #[derive(Debug, Serialize)]
 pub struct Orphan {
@@ -48,6 +49,7 @@ pub struct DuplicateGroup {
     pub size: u64,
     pub paths: Vec<Arc<str>>,
     pub wasted: u64,
+    pub noise: bool,
 }
 
 #[derive(Debug, Default, Serialize)]

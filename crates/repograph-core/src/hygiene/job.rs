@@ -196,6 +196,34 @@ mod tests {
         assert_eq!(h.hotspots[0].path.as_ref(), "dist");
     }
     #[test]
+    fn hotspots_and_duplicates_rank_managed_content_and_flag_noise() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        for (p, data) in [
+            ("web/src/a.png", "abcde"),
+            ("web/cache/big.bin", "0123456789012345678901234567890123456789"),
+            ("web/cache/deep/b.png", "abcde"),
+            ("cache/c.png", "abcde"),
+            ("art/one.png", "same"),
+            ("art/two.png", "same"),
+        ] {
+            fs::create_dir_all(root.join(p).parent().unwrap()).unwrap();
+            fs::write(root.join(p), data).unwrap();
+        }
+        fs::write(root.join("rg.toml"), "[scan]\ngitignore=false\nnoise_dirs=['cache']\n").unwrap();
+        let settings = Settings::load(root, Some(&root.join("rg.toml"))).unwrap();
+        let repo = Arc::new(Repo::scan(root.into(), settings).unwrap());
+        let refs = Arc::new(RefIndex::scan(&repo).unwrap());
+        let h = HygieneJob::start(repo, refs).unwrap().wait().unwrap();
+        let rows: Vec<_> = h.hotspots.iter().map(|s| (s.path.as_ref(), s.bytes, s.files, s.noise)).collect();
+        assert!(rows.contains(&("web", 5, 1, false)), "{rows:?}");
+        assert!(rows.contains(&("web/cache", 45, 2, true)), "{rows:?}");
+        assert!(rows.contains(&("cache", 5, 1, true)), "{rows:?}");
+        assert!(!rows.iter().any(|r| r.0 == "web/cache/deep"), "{rows:?}");
+        let groups: Vec<_> = h.duplicates.iter().map(|g| (g.paths.len(), g.noise)).collect();
+        assert_eq!(groups, [(3, true), (2, false)]);
+    }
+    #[test]
     fn exact_stable_source_required_for_usage() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

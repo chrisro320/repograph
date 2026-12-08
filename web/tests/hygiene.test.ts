@@ -12,7 +12,7 @@ import { Orphans } from '../src/features/hygiene/Orphans';
 import { duplicateSelection, suggestedCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateAccess } from '../src/features/hygiene/DuplicateEvidence';
-import { DETAIL_SIZE, eligibleFormats, groupBroken, jobProgress, LIST_SIZE, paginate, partitionOrphans, selectPage } from '../src/features/hygiene/model';
+import { DETAIL_SIZE, groupBroken, jobProgress, LIST_SIZE, managedEntries, paginate, partitionOrphans, selectPage } from '../src/features/hygiene/model';
 import type { SectionProps } from '../src/features/hygiene/RadarSection';
 import { radarHref, readRoute } from '../src/features/hygiene/route';
 
@@ -64,7 +64,7 @@ test('the real scan keeps the same byte totals, group membership and diagnostic 
   assert.deepEqual([full.total, full.groups.length], [247, 47]);
   assert.equal(clean.groups[0].refs.length, 9);
   assert.equal(real.naming.length, 0);
-  const formats = eligibleFormats(real.format_mismatches, false);
+  const formats = managedEntries(real.format_mismatches, false);
   assert.deepEqual([formats.items.length, formats.noise, real.format_mismatches.length], [7, 39, 46]);
   t.diagnostic(`${real.hotspots.length} hotspots; ${real.duplicates.length} groups / ${copies} files / ${occupied} B; ` +
     `orphans ${quiet.silent.length} + ${quiet.indirect.length} (${quiet.noise} hidden); broken ${clean.total} in ${clean.groups.length} sources (${clean.noise} hidden); ` +
@@ -103,8 +103,8 @@ test('groups by source before paging; raw targets and same-line positions are no
 
 test('format mismatches retain exact named/detected formats, zone, size, path and independent hidden count', () => {
   const data = [format('art/hero.png', false), format('dist/a.png', true)];
-  assert.deepEqual(eligibleFormats(data, false), { items: [data[0]], noise: 1 });
-  assert.deepEqual(eligibleFormats(data, true), { items: data, noise: 1 });
+  assert.deepEqual(managedEntries(data, false), { items: [data[0]], noise: 1 });
+  assert.deepEqual(managedEntries(data, true), { items: data, noise: 1 });
   const report = { ...empty('ready'), format_mismatches: data };
   const html = render(Formats, report, '#/hygiene?section=formats');
   for (const text of ['副檔名與內容不符', 'art/hero.png', '.png', 'jpg', 'art', '2,049 位元組', '含過程檔與第三方（1 檔）']) assert.ok(html.includes(text), text);

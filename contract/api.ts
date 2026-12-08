@@ -236,7 +236,7 @@ export interface Health {
   orphan_assets: number; // non-noise media only (Orphan.noise = false)
   naming_violations: number;
   format_mismatches: number; // non-noise only
-  bloat: SizeEntry[]; // top 3 directories by bytes
+  bloat: SizeEntry[];
 }
 
 export interface SizeEntry {
@@ -245,6 +245,7 @@ export interface SizeEntry {
   files: number;
   zone: string | null;
   role: ZoneRole | null;
+  noise: boolean;
 }
 
 // ───────────────────────── tree ─────────────────────────
@@ -1123,7 +1124,7 @@ export type ClassifyStatus = Taxonomy["counts"] & { oversized: string[] };
 export interface Hygiene {
   state: JobState;
   progress: Progress;
-  hotspots: SizeEntry[]; // top 30 directories by bytes, any depth, nested dirs allowed
+  hotspots: SizeEntry[];
   duplicates: DuplicateGroup[]; // sorted by wasted desc; empty (0-byte) files are never duplicate candidates
   duplicate_wasted_bytes: number;
   orphans: Orphan[]; // media with no exact ref from an analysed, non-ephemeral source (API.md §Usage); "not found in analysed sources", not proof of non-use
@@ -1327,6 +1328,7 @@ export interface DuplicateGroup {
   size: number; // per copy
   paths: string[]; // sorted
   wasted: number; // size * (paths.length - 1)
+  noise: boolean;
 }
 
 export interface Orphan {

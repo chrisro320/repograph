@@ -13,7 +13,8 @@ test('failed hashing retains partial lists and headlines; a read-only rescan rec
   assert.ok(failed.progress.done < failed.progress.total);
   assert.equal(failed.broken.length, 247);
   assert.equal(failed.orphans.length, 3399);
-  assert.equal(failed.hotspots.length, 30);
+  assert.equal(failed.hotspots.filter(dir => !dir.noise).length, 12);
+  assert.deepEqual(failed.hotspots.filter(dir => dir.noise).map(dir => dir.path), ['.tasks', 'prototype/dist']);
   const mismatches = failed.format_mismatches;
   assert.equal(mismatches.length, 46);
   assert.ok(mismatches.every(file => file.ext === 'png' && file.detected === 'jpg' && file.size > 0));
@@ -28,7 +29,7 @@ test('failed hashing retains partial lists and headlines; a read-only rescan rec
   assert.equal(health.broken_refs, failed.broken.filter(ref => !ref.source_noise).length);
   assert.equal(health.orphan_assets, failed.orphans.filter(file => !file.noise).length);
   assert.equal(health.format_mismatches, 7);
-  assert.deepEqual(health.bloat, failed.hotspots.slice(0, 3));
+  assert.deepEqual(health.bloat, failed.hotspots.filter(dir => !dir.noise).slice(0, 3));
   assert.deepEqual((await api.meta()).hygiene, failed.progress);
   t.mock.timers.tick(60_000);
   assert.deepEqual((await api.hygiene()).progress, failed.progress);
