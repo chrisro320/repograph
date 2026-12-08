@@ -33,7 +33,7 @@ async function* jsonLines(stream) {
 async function fakePi() {
   const { default: assert } = await import('node:assert/strict');
   const { createInterface } = await import('node:readline');
-  const { existsSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { appendFileSync, existsSync, readFileSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
   const args = process.argv.slice(2);
@@ -51,12 +51,17 @@ async function fakePi() {
   }
   const extensions = args.flatMap((arg, i) => arg === '-e' ? [args[i + 1]] : []);
   assert.match(extensions[0], /\/staged-tools\.mjs$/);
-  assert.deepEqual(extensions.slice(1), process.env.PI_ASSISTANT_EXTENSIONS?.split(':').filter(Boolean) ?? []);
+  const listed = process.env.PI_ASSISTANT_EXTENSIONS?.split(':').filter(Boolean) ?? [];
+  assert.deepEqual(extensions.slice(1, 1 + listed.length), listed);
+  const remote = extensions.slice(1 + listed.length);
+  assert.deepEqual(remote, remote.length ? [process.env.PI_ASSISTANT_REMOTE_COMPACTION] : []);
+  appendFileSync(process.env.FIXTURE_SPAWNS, JSON.stringify(remote.length > 0) + '\n');
   for (const flag of ['--no-builtin-tools', '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-themes', '--no-context-files', '--no-approve', '--offline']) {
     assert.ok(args.includes(flag));
   }
-  for (const [flag, value] of [['--model', 'test-model'], ['--provider', 'test-provider'], ['--thinking', 'low']]) {
-    assert.equal(args[args.indexOf(flag) + 1], value);
+  for (const [flag, value] of [['--model', 'test-model'], ['--provider', process.env.PI_ASSISTANT_PROVIDER], ['--thinking', 'low']]) {
+    if (value) assert.equal(args[args.indexOf(flag) + 1], value);
+    else assert.equal(args.includes(flag), false);
   }
   assert.match(args[args.indexOf('--system-prompt') + 1], /Reply in the user's language.*[\s\S]*agent_policy/);
   const { default: register } = await import(pathToFileURL(args[args.indexOf('-e') + 1]));
@@ -69,7 +74,7 @@ async function fakePi() {
   assert.deepEqual([...tools.keys()].sort(), ['list_directory', 'propose_delete', 'propose_write', 'read_file', 'search_text', 'view_image']);
   const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
   const resp = ({ id, type: command }, success, error) => emit({ type: 'response', id, command, success, ...(error ? { error } : {}) });
-  const model = { input: process.env.TEXT_ONLY === 'yes' ? ['text'] : ['text', 'image'] };
+  const model = { provider: process.env.FIXTURE_MODEL_PROVIDER, input: process.env.TEXT_ONLY === 'yes' ? ['text'] : ['text', 'image'] };
   const update = (type, extra = {}) => emit({ type: 'message_update', assistantMessageEvent: { type, contentIndex: 0, ...extra } });
   const delta = text => update('text_delta', { delta: text });
   const start = () => emit({ type: 'message_start', message: { role: 'assistant', content: [], stopReason: 'pending' } });
@@ -191,6 +196,15 @@ async function fakePi() {
         update('toolcall_delta', { contentIndex: 1, delta: '{}' });
         delta('wrong');
         end('Final [[cited.txt:2]]', 'length', { input: 1, output: 2, cacheRead: 4, cacheWrite: 5 });
+      } else if (scenario === 'remote-fold') {
+        agentEnd('', 'error');
+        emit({ type: 'compaction_start', reason: 'overflow' });
+        emit({ type: 'compaction_end', reason: 'overflow', aborted: true, willRetry: false });
+      } else if (scenario === 'remote-fold-late') {
+        delta('Answered.');
+        agentEnd('Answered.');
+        emit({ type: 'compaction_start', reason: 'threshold' });
+        emit({ type: 'compaction_end', reason: 'threshold', aborted: true, willRetry: false });
       } else if (scenario.startsWith('compact-')) {
         end('keep [[README.md]]', 'toolUse');
         start();
@@ -255,7 +269,8 @@ async function fakePi() {
   }
 }
 
-async function fixture(t, { missing = false, silence = 600, textOnly = false, conversation, extensions = '', openError = false } = {}) {
+async function fixture(t, { missing = false, silence = 600, textOnly = false, conversation, extensions = '', openError = false,
+  provider = 'test-provider', modelProvider = provider, remote = '' } = {}) {
   const temp = await mkdtemp(join(tmpdir(), 'repograph-pi-assistant-test-'));
   const root = join(temp, 'project');
   const session = join(temp, 'session');
@@ -277,8 +292,9 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
   const child = spawn(process.execPath, [assistant, root], {
     env: { ...process.env, PI_CODING_AGENT_DIR: join(temp, 'agent'), PI_ASSISTANT_PI: missing ? join(temp, 'missing') : fake,
       PI_ASSISTANT_SILENCE_SEC: String(silence), TEXT_ONLY: textOnly ? 'yes' : 'no',
-      FIXTURE_CONVERSATION: conversation ?? '', PI_ASSISTANT_EXTENSIONS: extensions,
-      PI_ASSISTANT_MODEL: 'test-model', PI_ASSISTANT_PROVIDER: 'test-provider', PI_ASSISTANT_THINKING: 'low', OUTSIDE_FILE: join(outside, 'secret.txt') },
+      FIXTURE_CONVERSATION: conversation ?? '', PI_ASSISTANT_EXTENSIONS: extensions, PI_ASSISTANT_REMOTE_COMPACTION: remote,
+      FIXTURE_MODEL_PROVIDER: modelProvider, FIXTURE_SPAWNS: join(temp, 'spawns.log'),
+      PI_ASSISTANT_MODEL: 'test-model', PI_ASSISTANT_PROVIDER: provider, PI_ASSISTANT_THINKING: 'low', OUTSIDE_FILE: join(outside, 'secret.txt') },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let diagnostics = '';
@@ -300,7 +316,8 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
   if (!missing && !openError) assert.deepEqual(opened, { id: 2, ok: true, result: {} }, diagnostics);
   let id = 2;
   return {
-    opened, root, outside, read, request,
+    opened, root, outside, session, read, request,
+    spawns: async () => (await readFile(join(temp, 'spawns.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)),
     diagnostics: () => diagnostics,
     async turn(text, params = {}) {
       const turnId = ++id;
@@ -479,6 +496,37 @@ for (const reason of ['error', 'length']) {
     assert.deepEqual(events.filter(e => e.event === 'text_rewind').map(e => e.data), [{ length: 'keep README.md'.length }]);
     assert.deepEqual(events.filter(e => e.event === 'evidence_links').flatMap(e => e.data.links), [{ path: 'README.md' }]);
     assert.ok(events.some(e => e.data.text === '對話太長，正在整理對話記憶。'));
+    await io.close();
+  });
+}
+
+test('loads remote compaction only for ChatGPT sign-in models', options, async t => {
+  const remote = '/opt/pi/codex-compact';
+  for (const [config, expected] of [
+    [{ provider: '', modelProvider: 'openai-codex', remote }, [false, true]],
+    [{ provider: 'openai-codex', remote }, [true]],
+    [{ provider: '', modelProvider: 'openai', remote }, [false]],
+    [{ provider: '', modelProvider: 'openai-codex' }, [false]],
+  ]) {
+    const io = await fixture(t, config);
+    assert.equal((await exchange(io, 'retry')).final.ok, true);
+    assert.deepEqual(await io.spawns(), expected, JSON.stringify(config));
+    await io.close();
+  }
+  const io = await fixture(t, { remote: 'relative/codex-compact', openError: true });
+  assert.match(io.opened.error.message, /PI_ASSISTANT_REMOTE_COMPACTION/);
+  await io.close();
+});
+
+for (const [scenario, ok] of [['remote-fold', false], ['remote-fold-late', true]]) {
+  test(`a cancelled remote compaction switches the conversation to Pi's own compaction (${scenario})`, options, async t => {
+    const io = await fixture(t, { provider: '', modelProvider: 'openai-codex', remote: '/opt/pi/codex-compact', conversation: 'topic_7' });
+    const { final } = await exchange(io, scenario);
+    if (ok) assert.equal(final.ok, true);
+    else assert.deepEqual(final.error, { code: 'upstream_unavailable', message: '遠端整理對話記憶失敗，已改用一般整理方式。這次回答沒有完成，請再問一次。' });
+    assert.equal((await exchange(io, 'retry')).final.ok, true);
+    assert.deepEqual(await io.spawns(), [false, true, false]);
+    assert.ok((await readdir(io.session)).includes('topic_7.native-compaction'));
     await io.close();
   });
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,8 @@ const waiting = '正在等待模型回應。';
 const compacting = '對話太長，正在整理對話記憶。';
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const extraExtensions = process.env.PI_ASSISTANT_EXTENSIONS ? process.env.PI_ASSISTANT_EXTENSIONS.split(':') : [];
+const remoteCompaction = process.env.PI_ASSISTANT_REMOTE_COMPACTION || undefined;
+const compactionFallback = '遠端整理對話記憶失敗，已改用一般整理方式。這次回答沒有完成，請再問一次。';
 
 function lines(stream, onMessage) {
   stream.setEncoding('utf8');
@@ -91,6 +93,8 @@ let sessionDir;
 let conversation;
 let piReady = false;
 let lastProject;
+let provider = process.env.PI_ASSISTANT_PROVIDER;
+let withRemote = false;
 const cancels = new Set();
 
 const send = (stream, value) => stream.write(JSON.stringify(value) + '\n');
@@ -221,6 +225,14 @@ function piMessage(msg) {
   if (turn && !turn.timedOut) turn.silence.refresh();
   if (msg.type === 'response') {
     if (msg.command === 'get_state' && (msg.id === 'ready' || (turn && msg.id === `state-${turn.id}`))) {
+      if (msg.success) {
+        provider = msg.data?.model?.provider;
+        if (remoteWanted() !== withRemote) {
+          retire();
+          spawnPi();
+          return;
+        }
+      }
       piReady = msg.success;
       if (openId !== undefined) {
         if (msg.success) success(openId);
@@ -246,8 +258,11 @@ function piMessage(msg) {
   }
   if (!turn) return;
   if (msg.type === 'agent_settled') {
-    const failed = ['error', 'aborted'].includes(turn.stopReason);
-    finish(turn, failed ? 'upstream_unavailable' : undefined, failed && turn.emitted > 0 ? interrupted : undefined);
+    const active = turn;
+    const failed = ['error', 'aborted'].includes(active.stopReason);
+    finish(active, failed ? 'upstream_unavailable' : undefined,
+      !failed ? undefined : active.nativeFallback ? compactionFallback : active.emitted > 0 ? interrupted : undefined);
+    if (active.nativeFallback) retire();
     return;
   }
   if (turn.cancelId !== undefined || turn.timedOut) return;
@@ -272,6 +287,9 @@ function piMessage(msg) {
   } else if (msg.type === 'auto_retry_start') {
     rewind(turn);
     status(turn, `連線不穩，正在重試（第 ${msg.attempt}/${msg.maxAttempts} 次）。`);
+  } else if (msg.type === 'compaction_end' && msg.aborted && !msg.result && withRemote) {
+    writeFileSync(nativeMarker(), '');
+    turn.nativeFallback = true;
   } else if (msg.type === 'compaction_end' && msg.willRetry) {
     rewind(turn);
   } else if (msg.type === 'compaction_start' || msg.type.startsWith('summarization_retry_')) {
@@ -296,6 +314,19 @@ function piStopped(code) {
   cancels.clear();
 }
 
+function retire() {
+  const pi = child;
+  child = undefined;
+  piReady = false;
+  pi.stdin.end();
+  const timer = setTimeout(() => pi.kill('SIGKILL'), 1_000);
+  pi.once('close', () => clearTimeout(timer));
+  timer.unref();
+}
+
+const nativeMarker = () => join(sessionDir, `${conversation}.native-compaction`);
+const remoteWanted = () => Boolean(remoteCompaction) && provider === 'openai-codex' && !existsSync(nativeMarker());
+
 function openSession(id, params) {
   let cwd;
   if (child) {
@@ -304,6 +335,10 @@ function openSession(id, params) {
   }
   if (!extraExtensions.every(isAbsolute)) {
     failure(id, 'upstream_unavailable', 'PI_ASSISTANT_EXTENSIONS 的每個項目都必須是本機絕對路徑。');
+    return;
+  }
+  if (remoteCompaction && !isAbsolute(remoteCompaction)) {
+    failure(id, 'upstream_unavailable', 'PI_ASSISTANT_REMOTE_COMPACTION 必須是本機絕對路徑。');
     return;
   }
   const sessionId = params.conversation === undefined ? 'repograph-assistant' : params.conversation;
@@ -398,12 +433,14 @@ function spawnPi() {
     '--system-prompt', prompts, '--append-system-prompt', '', '-e', extension,
   ];
   for (const path of extraExtensions) args.push('-e', path);
+  withRemote = remoteWanted();
+  if (withRemote) args.push('-e', remoteCompaction);
   for (const [name, flag] of [['PROVIDER', '--provider'], ['MODEL', '--model'], ['THINKING', '--thinking']]) {
     const value = process.env[`PI_ASSISTANT_${name}`];
     if (value) args.push(flag, value);
   }
   const command = process.env.PI_ASSISTANT_PI || 'pi';
-  child = spawn(command.includes('/') ? resolve(command) : command, args, {
+  const pi = child = spawn(command.includes('/') ? resolve(command) : command, args, {
     cwd: sessionDir,
     env: {
       ...process.env,
@@ -413,15 +450,16 @@ function spawnPi() {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let launchError;
-  const reportStderr = stderrTail(child.stderr);
-  child.on('error', err => { launchError = err; });
-  child.stdin.on('error', () => {});
-  child.on('close', () => {
-    if (!closing && !child.killed) reportStderr();
+  const reportStderr = stderrTail(pi.stderr);
+  pi.on('error', err => { launchError = err; });
+  pi.stdin.on('error', () => {});
+  pi.on('close', () => {
+    if (child !== pi) return;
+    if (!closing && !pi.killed) reportStderr();
     piStopped(launchError?.code === 'ENOENT' ? 'tool_missing' : 'upstream_unavailable');
   });
-  lines(child.stdout, piMessage);
-  send(child.stdin, { id: 'ready', type: 'get_state' });
+  lines(pi.stdout, msg => { if (child === pi) piMessage(msg); });
+  send(pi.stdin, { id: 'ready', type: 'get_state' });
 }
 
 function prompt(active, model) {
@@ -481,13 +519,7 @@ function closeSession(id) {
   if (turn) stopWatching(turn);
   if (id !== undefined) success(id);
   process.stdin.destroy();
-  if (child) {
-    const pi = child;
-    pi.stdin.end();
-    const timer = setTimeout(() => pi.kill('SIGKILL'), 1_000);
-    pi.once('close', () => clearTimeout(timer));
-    timer.unref();
-  }
+  if (child) retire();
 }
 
 lines(process.stdin, ({ id, method, params }) => {

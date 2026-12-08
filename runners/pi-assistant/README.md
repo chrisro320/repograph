@@ -41,7 +41,7 @@ writable_state_dirs = ["/home/<使用者>/.pi/agent"]
 
 若要明確載入額外的 Pi 延伸套件，可設定 `PI_ASSISTANT_EXTENSIONS`，以冒號分隔已安裝的本機絕對路徑。套件會在內建工具之後依列出的順序載入；保持順序不變有助於提示詞快取。Pi 仍以 `--offline` 啟動，不會下載套件。延伸套件會在 Pi 的權限下執行，請只指定信任的套件。
 
-**遠端對話壓縮（選用）**：先把套件裝到本機資料夾，例如 `npm install --prefix ~/.local/share/pi-extensions @narumitw/pi-codex-compact`，再設定 `PI_ASSISTANT_EXTENSIONS=$HOME/.local/share/pi-extensions/node_modules/@narumitw/pi-codex-compact`。對話太長時，用 ChatGPT 帳號登入的 `openai-codex` 模型會把較早的對話交給 OpenAI 壓縮成加密檢查點，細節比 Pi 內建的文字摘要保留得更完整；其他供應商仍使用 Pi 內建摘要。部分帳號的後端可能拒絕遠端壓縮，這時會改用 Pi 內建摘要。啟用後請不要移除套件，否則已壓縮的對話只剩最近的訊息。
+**遠端對話壓縮（選用，只限 ChatGPT 登入）**：先把套件裝到本機資料夾，例如 `npm install --prefix ~/.local/share/pi-extensions @narumitw/pi-codex-compact`，再設定 `PI_ASSISTANT_REMOTE_COMPACTION=$HOME/.local/share/pi-extensions/node_modules/@narumitw/pi-codex-compact`，不要把它放進 `PI_ASSISTANT_EXTENSIONS`。只有用 ChatGPT 帳號登入的 `openai-codex` 模型會載入它：對話太長時，較早的對話交給 OpenAI 壓縮成加密檢查點，細節比 Pi 內建的文字摘要保留得更完整。其他模型，包括用 API 金鑰的 OpenAI，一律使用 Pi 內建摘要。遠端壓縮失敗（例如連線中斷或後端拒絕）時當場改用 Pi 內建摘要；若這次整理只能取消（例如檢查點損壞），這段對話之後都改用 Pi 內建摘要，當輪回答會請你再問一次。刪除工作階段目錄裡的 `<對話識別碼>.native-compaction` 可讓該對話重新使用遠端壓縮。啟用後請不要移除套件，也不要把已遠端壓縮的對話換到其他模型，否則較早的內容只剩最近的訊息。
 
 ```sh
 node --test runners/pi-assistant/*.test.mjs
