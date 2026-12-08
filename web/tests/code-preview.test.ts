@@ -44,12 +44,14 @@ test('token output is stable across other grammar loads and safely renders sourc
 test('line marks preserve multi-line comment tokens and share selectable source without line numbers', async () => {
   const content = '/* begins\n   marked\n   ends */\n';
   const runs = syntaxRuns(await highlightCode(content, 'javascript'));
-  const render = (line: number) => renderToStaticMarkup(createElement(CodeText, { content, highlighted: codeMarkup(content, runs), line }));
+  const text = { path: 'src.js', language: 'javascript', size: content.length, truncated: false, content };
+  const render = (line: number) => renderToStaticMarkup(createElement(CodePreview, { text, highlighted: codeMarkup(content, runs), line }));
   const html = render(2);
   assert.deepEqual([...runs], [0, content.length - 1, syntaxColors.indexOf('comment')]);
-  assert.match(html, /data-marked="true"><span><span class="syntax-comment">   marked<\/span><\/span><\/span>/);
-  assert.equal(html.replace(/<[^>]+>/g, ''), content);
-  assert.match(render(4), /<span class="code-marked" data-marked="true"><\/span>/);
+  assert.match(html, /data-marked="2"/);
+  assert.match(html, /<span class="syntax-comment">\/\* begins\n   marked\n   ends \*\/<\/span>/);
+  assert.match(html, /class="code-native-source"[^>]*><span[^>]*>\/\* begins\n   marked\n   ends \*\/\n<\/span>/);
+  assert.match(render(4), /data-marked="4"/);
   assert.doesNotMatch(render(0), /data-marked/);
   assert.doesNotMatch(render(5), /data-marked/);
 });
@@ -71,8 +73,8 @@ test('the maximum file preview keeps highlighting enabled and preserves the targ
   const text = { path: 'script.ts', language: 'typescript', size: 512 * 1024, content: first + end, truncated: true };
   const html = renderToStaticMarkup(createElement(CodePreview, { text, line: 2 }));
   assert.doesNotMatch(html, /程式碼超過/);
-  assert.match(html, /<span class="line-number" aria-hidden="true">1\n2<\/span>/);
-  assert.match(html, /data-marked="true">const y = 1<\/span>/);
+  assert.match(html, /<span class="line-number"[^>]*>1\n2<\/span>/);
+  assert.match(html, /data-marked="2"/);
 });
 
 test('only a Markdown fence with a supported language gets a highlighting size notice', () => {
@@ -104,4 +106,55 @@ test('declarations merge duplicate contributions and link only available lines',
   assert.match(html, /<span class="file-outline-symbol"><code>unplaced<\/code>/);
   assert.equal(html.match(/<code>start<\/code>/g)?.length, 1);
   assert.ok(html.indexOf('>start<') < html.indexOf('>later<'));
+});
+
+test('native source preserves offscreen text, selection, scrolling and exact copy as tokens arrive', async t => {
+  const { Window } = await import('happy-dom');
+  const { act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const window = new Window();
+  const bindings = { window, document: window.document, ResizeObserver: window.ResizeObserver, getComputedStyle: window.getComputedStyle.bind(window), IS_REACT_ACT_ENVIRONMENT: true };
+  const originals = Object.getOwnPropertyDescriptors(globalThis);
+  Object.assign(globalThis, bindings);
+  t.after(async () => {
+    for (const key of Object.keys(bindings)) {
+      if (originals[key]) Object.defineProperty(globalThis, key, originals[key]);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+    await window.close();
+  });
+  const mount = window.document.createElement('div');
+  window.document.body.append(mount);
+  const root = createRoot(mount as unknown as HTMLElement);
+  try {
+    const content = Array.from({ length: 300 }, (_, i) => `const entry${i} = "${i}";\r\n`).join('');
+    const text = { content, size: content.length, path: 'src.ts', language: 'typescript', truncated: false };
+    await act(async () => root.render(createElement(CodePreview, { text, line: null })));
+    const pre = mount.querySelector('pre')!;
+    const native = pre.querySelector('code')!;
+    const anchor = native.lastElementChild!.firstChild!;
+    assert.equal(native.textContent, content);
+    assert.match(anchor.textContent!, /entry299/);
+    assert.equal(native.closest('[aria-hidden=true],[inert]'), null);
+    const selection = window.getSelection()!;
+    const range = window.document.createRange();
+    range.setStart(anchor, 6);
+    range.setEnd(anchor, 14);
+    selection.addRange(range);
+    pre.scrollTop = 600;
+    const highlighted = codeMarkup(content, syntaxRuns(await highlightCode(content, 'typescript')));
+    await act(async () => root.render(createElement(CodePreview, { text, highlighted, line: null })));
+    assert.ok(pre === mount.querySelector('pre') && native === pre.querySelector('code'));
+    assert.equal(pre.scrollTop, 600);
+    assert.ok(selection.anchorNode === anchor);
+    assert.equal(selection.getRangeAt(0).toString(), 'entry256');
+    const copy = () => {
+      const transfer = new window.DataTransfer();
+      pre.dispatchEvent(new window.ClipboardEvent('copy', { clipboardData: transfer, bubbles: true, cancelable: true }));
+      return transfer.getData('text/plain');
+    };
+    assert.equal(copy(), 'entry256');
+    pre.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true }));
+    assert.equal(copy(), content);
+  } finally { await act(async () => root.unmount()); }
 });

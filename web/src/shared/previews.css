@@ -48,20 +48,26 @@
 :root[data-theme='stone'] .markdown-mermaid-scroll img[data-diagram-theme='stone'] { display: block; }
 .markdown-mermaid-status { color: var(--muted); font-size: var(--sm); }
 .code-preview { min-inline-size: 0; margin: 0; max-block-size: 440px; overflow: auto; scrollbar-gutter: stable; background: var(--wash); padding-block: var(--space-2); font: var(--xs)/1.6 var(--font-code); }
-.code-layout { display: grid; inline-size: max-content; min-inline-size: 100%; grid-template-columns: max-content minmax(max-content, 1fr); }
 .source-code { display: block; white-space: pre; font-variant-ligatures: none; }
 .source-code[data-width-sample]::before { content: attr(data-width-sample); display: block; block-size: 0; visibility: hidden; user-select: none; }
 .code-page { display: block; block-size: calc(var(--code-page-lines) * 1lh); content-visibility: auto; contain-intrinsic-block-size: calc(var(--code-page-lines) * 1lh); }
-.code-preview .source-code { padding-inline: var(--space-1) var(--space-2); font: inherit; }
 .line-number { color: var(--subtle); padding-inline: var(--space-2) var(--space-3); min-inline-size: 3.4em; text-align: end; user-select: none; }
-.code-marked { display: inline-block; min-inline-size: 100%; min-block-size: 1lh; vertical-align: top; background: var(--accent-wash); box-shadow: inset 2px 0 var(--accent); }
-.code-viewport { padding-block: 0; }
-.code-viewport-track { display: block; inline-size: max-content; min-inline-size: 100%; block-size: calc(var(--code-total-lines) * 1lh); }
-.code-viewport-track::before { content: attr(data-width-sample); display: block; block-size: 0; visibility: hidden; user-select: none; padding-inline: calc(var(--code-gutter-width) + var(--space-1)) var(--space-2); }
-.code-viewport .code-viewport-surface { position: sticky; inset-block-start: 0; block-size: var(--code-view-height); overflow: clip; padding-inline: 0; background: var(--wash); transform: translateZ(0); }
-.code-viewport-page { position: absolute; inset-block-start: calc(var(--code-page-line) * 1lh - var(--code-scroll-top)); inset-inline: 0; display: grid; grid-template-columns: var(--code-gutter-width) minmax(0, 1fr); }
-.code-page-source { padding-inline: var(--space-1) var(--space-2); }
+.code-viewport { padding-block: 0; font-variant-ligatures: none; }
+.code-viewport-track { display: grid; position: relative; grid-template: minmax(0, 1fr) / minmax(0, 1fr); inline-size: max-content; min-inline-size: 100%; block-size: calc(var(--code-total-lines) * 1lh); }
+.code-viewport-track::before { content: attr(data-width-sample); grid-area: 1 / 1; align-self: start; block-size: 0; visibility: hidden; user-select: none; padding-inline: calc(var(--code-gutter-width) + var(--space-1)) var(--space-2); }
+.code-viewport-surface, .code-viewport-gutter { grid-area: 1 / 1; position: sticky; inset-block-start: 0; inset-inline-start: 0; align-self: start; justify-self: start; block-size: var(--code-view-height); overflow: clip; background: var(--wash); pointer-events: none; user-select: none; transform: translateZ(0); }
+.code-viewport-surface { inline-size: var(--code-view-width); }
+.code-viewport-gutter { inline-size: var(--code-gutter-width); }
+.code-viewport-page, .code-viewport-gutter .line-number, .code-line-band { position: absolute; inset-block-start: calc(var(--code-page-line) * 1lh - var(--code-scroll-top)); }
+.code-viewport-page { inset-inline-start: calc(var(--code-gutter-width) + var(--space-1) - var(--code-scroll-left)); }
+.code-viewport-gutter .line-number { inset-inline: 0; }
+.code-line-band { inset-inline: var(--code-gutter-width) 0; block-size: 1lh; background: var(--syntax-current-line); border-inline-start: 3px solid var(--accent); }
+.code-native-source { position: absolute; inset-block-start: 0; inset-inline: calc(var(--code-gutter-width) + var(--space-1)) var(--space-2); white-space: pre; color: transparent; font: inherit; }
+.code-native-source ::selection { background-color: Highlight; color: HighlightText; }
+.code-preview-skeleton { position: relative; }
+.code-preview-skeleton > .skeleton-block { position: absolute; inset: 0; }
 .code-size-note { color: var(--muted); font: var(--xs)/1.5 var(--font-ui); }
+.markdown pre:has(> .source-code, > .code-fence-skeleton) { font: var(--sm)/1.6 var(--font-code); }
 .markdown pre > .code-size-note { display: block; white-space: normal; user-select: none; }
 .code-fence-skeleton { display: block; position: relative; }
 .code-fence-skeleton > :first-child { visibility: hidden; }

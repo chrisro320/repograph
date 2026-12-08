@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, Ref } from 'react';
+import type { CSSProperties } from 'react';
 import { spring } from '../design/motion';
 import type { SyntaxLanguage, SyntaxRequest, SyntaxResult } from './syntax';
-import { codePages, syntaxMarkup } from './syntaxMarkup';
+import { codePages } from './syntaxMarkup';
 import type { HighlightedCode } from './syntaxMarkup';
 
 const highlightLimit = 512 * 1024;
@@ -80,18 +80,8 @@ export function useSyntax(content: string, language: SyntaxLanguage | null): Syn
   };
 }
 
-function lineStart(content: string, line: number) {
-  if (line < 1) return null;
-  let at = 0;
-  for (let i = 1; i < line; i++) {
-    at = content.indexOf('\n', at) + 1;
-    if (!at) return null;
-  }
-  return at;
-}
-
-export function CodeText({ content, highlighted = null, line = null, marked, className, late = false }: {
-  content: string; highlighted?: HighlightedCode | null; line?: number | null; marked?: Ref<HTMLSpanElement>; className?: string; late?: boolean;
+export function CodeText({ content, highlighted = null, className, late = false }: {
+  content: string; highlighted?: HighlightedCode | null; className?: string; late?: boolean;
 }) {
   const code = useRef<HTMLElement>(null);
   const plain = useMemo(() => highlighted ? null : codePages(content), [content, highlighted]);
@@ -104,19 +94,9 @@ export function CodeText({ content, highlighted = null, line = null, marked, cla
       return () => reveal.cancel();
     }
   }, [highlighted, late]);
-  function slice(start: number, end: number, html?: string) {
-    if (start === end) return null;
-    if (!highlighted) return <span>{content.slice(start, end)}</span>;
-    return <span dangerouslySetInnerHTML={{ __html: html ?? syntaxMarkup(content, highlighted.runs, start, end) }} />;
-  }
   const classes = className ? `source-code ${className}` : 'source-code';
-  const start = line === null ? null : lineStart(content, line);
-  const newline = start === null ? -1 : content.indexOf('\n', start);
-  const end = newline === -1 ? content.length : start !== null && newline > start && content[newline - 1] === '\r' ? newline - 1 : newline;
   return <code ref={code} className={classes} data-width-sample={sample}>{chunks.map((chunk, index) => {
-    const inside = start !== null && start >= chunk.start && (start < chunk.end || index === chunks.length - 1);
-    const children = inside ? <>{slice(chunk.start, start)}<span ref={marked} className="code-marked" data-marked>{slice(start, end)}</span>{slice(end, chunk.end)}</>
-      : slice(chunk.start, chunk.end, highlighted?.chunks[index].html);
+    const children = highlighted ? <span dangerouslySetInnerHTML={{ __html: highlighted.chunks[index].html }} /> : content.slice(chunk.start, chunk.end);
     return paged ? <span key={chunk.start} className="code-page" style={{ '--code-page-lines': chunk.lines } as CSSProperties}>{children}</span> : <span key={chunk.start}>{children}</span>;
   })}</code>;
 }

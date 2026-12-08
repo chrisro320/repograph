@@ -5,7 +5,7 @@ import type { ChangeBatch, FileActionPlugin, Meta, Overview, Ref, TextFile, Tree
 import { api, fileUrl, loadRead } from '../../api';
 import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
-import { CodePreview } from '../../shared/previews';
+import { CodePreview, CodePreviewSkeleton } from '../../shared/previews';
 import { StructureSummary } from '../../shared/StructureSummary';
 import '../../shared/structureSummary.css';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
@@ -92,7 +92,7 @@ function ProjectTree({ params, meta, root, overview }: {
   const tree = useRef<HTMLUListElement>(null);
   const pendingFolders = useRef(new Set<string>());
   const panelBody = useRef<HTMLDivElement>(null);
-  useSwitchMotion(panelBody, selected ? 'selection' : 'empty');
+  useSwitchMotion(panelBody, selected && !syntaxLanguage('', selected) ? 'selection' : 'empty');
   const [focusPath, setFocusPath] = useState('');
   useLayoutEffect(() => {
     if (focusPath && !tree.current?.querySelector('[role="treeitem"][tabindex="0"]')) setFocusPath('');
@@ -187,14 +187,18 @@ function ProjectTree({ params, meta, root, overview }: {
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }}
         onAction={action => setChange({ kind: 'action', action, paths: [selected] })} undoing={undoing} onUndoChange={batch => void undoChange(batch.id, batch.label)}
         onBasketNotice={(next, basketChange) => setNotice({ ...next, basketChange })} />
-        : <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。<br />
-          <ArrowLink to={href('docs')}>前往文件書架</ArrowLink></Empty></div>}
+        : <EmptyFilePanel />}
     </div></Panel>
     {change && <ChangeDialog target={change} readOnly={meta.read_only} onClose={() => setChange(null)}
       onApplied={applied => setNotice({ message: `「${applied.label}」已完成，改了 ${number.format(applied.files)} 個檔案。`, undoable: true, batch: applied.batch_id, label: applied.label })} />}
     <UndoBar notice={notice} canJudge={false} canUndo={!!notice?.batch || !!notice?.basketChange} undoing={undoing} onDismiss={() => setNotice(null)}
       onUndo={() => { if (undoing) return; if (notice?.batch) void undoChange(notice.batch, notice.label ?? ''); else if (notice?.basketChange) void undoBasket(notice.basketChange); }} />
   </div>;
+}
+
+function EmptyFilePanel() {
+  return <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。<br />
+    <ArrowLink to={href('docs')}>前往文件書架</ArrowLink></Empty></div>;
 }
 
 interface BranchProps {
@@ -340,7 +344,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     : selectedTab !== 'preview' ? refs.resource : !previewPath ? tree : previewed ? plugin.resource : isText ? displayedText : asset.resource;
   const active = changeable && change.resource.state === 'loading' && loaded.state === 'ready' ? change.resource : loaded;
   const request = { path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode,
-    tab: selectedTab, tree, refs: refs.resource, text: displayedText, syntax, code: code !== null, media: asset.resource, change: changeable ? change.resource : null,
+    tab: selectedTab, tree, refs: refs.resource, text: displayedText, pendingSource: syntax.pending ? code?.content : undefined, syntax, code: code !== null, media: asset.resource, change: changeable ? change.resource : null,
     structured, structure: structure.resource, summaryError };
   const held = useHeld(active.state === 'ready' ? { state: 'ready', data: request } : active);
   const shown = held.state === 'ready' ? held.data : request;
@@ -352,6 +356,13 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const displayed = useRef<{ path: string; tab: FileTab } | null>(null);
   const chip = usePresenceMotion<HTMLSpanElement>();
   const ready = held.state === 'ready';
+  const coldCode = held.state === 'loading' && selectedTab === 'preview' && !!syntaxLanguage('', requestedPath);
+  const [hintFor, setHintFor] = useState('');
+  useEffect(() => {
+    if (!coldCode) return;
+    const timer = window.setTimeout(() => setHintFor(requestedPath), 160);
+    return () => window.clearTimeout(timer);
+  }, [coldCode, requestedPath]);
   useLayoutEffect(() => {
     if (!ready) return;
     const previous = displayed.current;
@@ -372,6 +383,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const media = node?.kind === 'image' || node?.kind === 'video' || node?.kind === 'audio' || node?.kind === 'model';
   const lastChange = shown.change?.state === 'ready' ? shown.change.data : null;
   const actions = meta && !meta.read_only && node?.type === 'file' ? meta.file_actions.filter(action => action.extensions.some(ext => ext.toLowerCase() === extension(path))) : [];
+  if (coldCode && hintFor !== requestedPath) return <EmptyFilePanel />;
   return <div ref={panelContent}>
     <PanelHeading onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
     <code className="panel-path">{path}</code>
@@ -404,7 +416,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
         : tab === 'preview'
         ? shown.tree.state === 'loading' ? <Skeleton variant="detail" label="讀取檔案詳情…" /> : shown.tree.state === 'error' ? <Failure error={shown.tree.error} retry={retry} /> : node
           ? <>{shown.summaryError && <p className="inline-note" role="status">{shown.summaryError}</p>}
-            <FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} retry={text.retry} syntax={shown.syntax}
+            <FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} pendingSource={shown.pendingSource} retry={text.retry} syntax={shown.syntax}
               raw={shown.structured} declarationHref={declarationHref} media={{ resource: shown.media, retry: asset.retry }} />
             <PluginPanels path={path} mount="file_detail" /></>
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
@@ -419,8 +431,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   </div>;
 }
 
-function FilePreview({ node, line, excerpt, heading, resource, retry, media, raw, declarationHref, syntax }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
-  resource: Resource<TextFile>; retry: () => void; media: TreeMediaRead; raw: boolean; declarationHref: (path: string, line: number) => string; syntax: SyntaxPreview }) {
+function FilePreview({ node, line, excerpt, heading, resource, pendingSource, retry, media, raw, declarationHref, syntax }: { node: TreeNode; line: number | null; excerpt: string | null; heading: string | null;
+  resource: Resource<TextFile>; pendingSource?: string; retry: () => void; media: TreeMediaRead; raw: boolean; declarationHref: (path: string, line: number) => string; syntax: SyntaxPreview }) {
   const { meta } = useMeta();
   const { resource: extracted } = useRead('extracts', node.type === 'file' && !excerpt && meta?.extracts.plugins.length ? [node.path] : null);
   const previewed = !raw && line === null && !excerpt && !!meta && previewApplies(meta.previewers, node.path);
@@ -428,6 +440,12 @@ function FilePreview({ node, line, excerpt, heading, resource, retry, media, raw
   const referenceMode = line !== null || heading !== null;
   const root = useRef<HTMLDivElement>(null);
   const text = resource.state === 'ready' ? resource.data : null;
+  const codeSkeleton = isText && resource.state === 'loading' && (referenceMode || syntaxLanguage('', node.path) !== 'markdown');
+  const hadSkeleton = useRef(false);
+  useLayoutEffect(() => {
+    if (hadSkeleton.current && text && root.current) switchIn(root.current, 0, false);
+    hadSkeleton.current = codeSkeleton;
+  }, [codeSkeleton, text]);
   const extracts = extracted.state === 'ready' ? extracted.data : null;
   const outlineLines = useMemo(() => {
     if (!text || !extracts?.contributions.some(entry => entry.symbols.some(symbol => symbol.line !== null))) return 0;
@@ -448,7 +466,7 @@ function FilePreview({ node, line, excerpt, heading, resource, retry, media, raw
       }} />
     {previewed && <PagedPreview key={node.path} path={node.path} />}
     {!isText && !previewed && <TreeMediaPreview {...media} />}
-    {isText && (resource.state === 'loading' ? <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
+    {isText && (resource.state === 'loading' ? codeSkeleton ? <CodePreviewSkeleton content={pendingSource} bytes={node.size} /> : <Skeleton variant="article" label="讀取檔案內容…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <>
       {excerpt && <p className="inline-note">擷取文字</p>}
       {resource.data.truncated && <p className="inline-note">只顯示檔案的開頭。</p>}
       {resource.data.language === 'markdown' && !referenceMode ? <MarkdownPreview text={resource.data.content} path={node.path} linkHref={treeHref} />

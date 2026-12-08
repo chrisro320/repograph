@@ -1,12 +1,13 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { FileImage, FileVideo } from 'lucide-react';
 import type { MediaKind, TextFile } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
 import { Empty, Skeleton } from '../design/ui';
-import { CodeText, syntaxLimitNotice } from './CodeText';
-import { CodeViewport, centerCodeLine } from './CodeViewport';
+import { syntaxLimitNotice } from './CodeText';
+import { CodeViewport } from './CodeViewport';
+import { codePages, linesPerPage } from './syntaxMarkup';
 import { syntaxLanguage } from './syntaxLanguage';
 import type { HighlightedCode } from './syntaxMarkup';
 import { prepareImage, preparedImage, watchImage } from './imagePreparation';
@@ -17,27 +18,17 @@ const ModelPreview = lazy(() => import('./ModelPreview'));
 export function CodePreview({ text, line, highlighted, late }: { text: TextFile; line: number | null; highlighted?: HighlightedCode | null; late?: boolean }) {
   const { content, path } = text;
   const notice = syntaxLimitNotice(content, syntaxLanguage(text.language, path));
-  const virtual = content.length > 32 * 1024 || (highlighted?.chunks.length ?? 0) > 2;
-  const marked = useRef<HTMLSpanElement>(null);
-  const numbers = useMemo(() => {
-    if (virtual) return '';
-    let result = '1';
-    for (let at = content.indexOf('\n'), n = 2; at !== -1; at = content.indexOf('\n', at + 1), n++) result += `\n${n}`;
-    return result;
-  }, [content, virtual]);
-  useLayoutEffect(() => {
-    const target = marked.current;
-    const viewport = target?.closest('pre');
-    if (target && viewport && line !== null) centerCodeLine(viewport, line);
-  }, [content, line, path]);
-  if (virtual) return <>{notice && <p className="code-size-note">{notice}</p>}
-    <CodeViewport content={content} highlighted={highlighted ?? null} line={line} late={!!late} /></>;
   return <>{notice && <p className="code-size-note">{notice}</p>}
-    <pre className="code-preview" tabIndex={0} aria-label="原文，可上下及左右捲動"><span className="code-layout">
-      <span className="line-number" aria-hidden="true">{numbers}</span>
-      <CodeText content={content} highlighted={highlighted} late={late} line={line} marked={marked} />
-    </span></pre>
-  </>;
+    <CodeViewport content={content} highlighted={highlighted ?? null} line={line} late={!!late} /></>;
+}
+export function CodePreviewSkeleton({ content, bytes }: { content?: string; bytes: number }) {
+  const layout = useMemo(() => content === undefined ? null : codePages(content), [content]);
+  const lines = layout ? (layout.pages.length - 1) * linesPerPage + layout.pages.at(-1)!.lines : Math.max(1, Math.min(30, Math.ceil(bytes / 36)));
+  return <div className="code-preview-skeleton" role="status" aria-label="讀取檔案內容…">
+    <pre aria-hidden="true" inert className="code-preview code-viewport"><span className="code-viewport-track" data-width-sample={layout?.sample}
+      style={{ '--code-total-lines': lines, '--code-gutter-width': `${String(lines).length + 3.5}ch` } as CSSProperties} /></pre>
+    <span className="skeleton-block" aria-hidden="true" />
+  </div>;
 }
 
 export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path: string; kind: MediaKind; w?: number; mtime: string; modelPoster?: ReactNode }) {
