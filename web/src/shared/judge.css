@@ -26,7 +26,7 @@
 .judge-paid span { display: grid; gap: var(--space-1); }
 .judge-paid small { color: var(--muted); }
 .judge-paid input, .judge-dispute-checkbox input { accent-color: var(--accent); }
-.judge-draft { max-inline-size: 72rem; margin-inline: auto; }
+.judge-draft { inline-size: min(100%, 72rem); margin-inline: auto; }
 .judge-draft-status, .judge-rationale, .judge-node-detail, .judge-draft-tree, .judge-dispute { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); padding: var(--space-4); }
 .judge-draft-status { min-block-size: 13rem; }
 .judge-draft-status h2, .judge-rationale p { margin: 0 0 var(--space-2); }
