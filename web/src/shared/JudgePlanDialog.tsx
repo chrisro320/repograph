@@ -31,7 +31,10 @@ export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput;
   }, [closing]);
   const pending = useDelayedPending(planning || starting);
   const count = (plan?.items.assets ?? 0) + (plan?.items.docs ?? 0);
-  const models = plan ? [...plan.free_models, ...(plan.paid ? [plan.paid.label] : [])] : [];
+  const models = plan ? [
+    ...plan.free_models.map(label => ({ label })),
+    ...(plan.paid ? [{ label: plan.paid.label }] : []),
+  ] : [];
   const ready = !!plan && count > 0 && models.length > 0 && !planning && !starting && !stale && !closing;
 
   useEffect(() => {
@@ -69,14 +72,22 @@ export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput;
       <div className="judge-confirm-estimate" aria-busy={planning}>
         {plan ? <>
           <div>
-            <p><strong>{number.format(count)} 個檔案</strong> · {plan.kinds.map(scope => `${judgeKinds[scope]} ${number.format(plan.items[scope])}`).join('、')}</p>
+            {count > 0
+              ? <p><strong>{number.format(count)} 個檔案</strong> · {plan.kinds.map(scope => `${judgeKinds[scope]} ${number.format(plan.items[scope])}`).join('、')}</p>
+              : <p className="judge-warning">目前沒有待分類檔案。</p>}
             {plan.bootstrap.length > 0 && <p>{plan.bootstrap.map(scope => judgeKinds[scope]).join('、')}還沒有資料夾，會先自動建立。</p>}
           </div>
-          <div><strong>模型</strong>
-            {models.length ? <ol>{models.map((model, index) => <li key={`${index}:${model}`}>{model}</li>)}</ol>
-              : <p className="judge-missing">{input.kinds.length === 1 && input.kinds[0] === 'assets' ? '沒有能讀圖片的模型。' : '沒有可用的模型。'}<ArrowLink to={href('settings', { section: 'models' })}>調整模型</ArrowLink></p>}
-          </div>
-          {plan.paid && <p>最多 {judgeMoney(plan.paid.max_usd)}</p>}
+          {models.length === 1
+            ? <p className="judge-model-single"><strong>模型</strong><span>{models[0].label}</span></p>
+            : <div><strong>模型</strong>
+              {models.length > 1
+                ? <ol className="judge-model-list">{models.map((model, index) => <li key={`${index}:${model.label}`}>
+                  <span className="judge-model-role">{index === 0 ? '優先' : models.length > 2 ? `備用 ${index}` : '備用'}</span>
+                  <span>{model.label}</span>
+                </li>)}</ol>
+                : <p className="judge-missing">{input.kinds.length === 1 && input.kinds[0] === 'assets' ? '沒有能讀圖片的模型。' : '沒有可用的模型。'}<ArrowLink to={href('settings', { section: 'models' })}>調整模型</ArrowLink></p>}
+            </div>}
+          {count > 0 && plan.paid && <p>最多 {judgeMoney(plan.paid.max_usd)}</p>}
         </> : <PendingStatus label="估算中…" show={pending && planning} />}
       </div>
       <div className="judge-feedback" aria-live="polite">{error ? <p className="judge-warning">{error}{stale && ' 請重新估算後再開始。'}</p>

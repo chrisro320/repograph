@@ -108,11 +108,20 @@ export function JudgingModule({
   const [work, setWork] = useState<JudgePlanInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [undoneStage, setUndoneStage] = useState<{ id: string; stage: 'placed' | 'folders' } | null>(null);
   const active = !!batch && ['organizing', 'running', 'cancelling', 'applying', 'paused'].includes(batch.state);
-  const undo = usePageUndo(canUndo ? batch : null, canUndo, () => { if (batch) void undoBatch(batch); }, canUndo ? '復原這批判讀' : null);
+  const indeterminate = !!batch && ['organizing', 'applying', 'cancelling'].includes(batch.state);
+  const hasPlacements = !!batch && (batch.placed > 0 || batch.disputed > 0);
+  const batchUndone = !!batch && undone === batch.id;
+  const undoStage: 'placed' | 'folders' = batchUndone || !hasPlacements ? 'folders' : 'placed';
+  const undoLabel = undoStage === 'placed' ? '復原放入' : '刪除自動建立的資料夾';
+  const runUndo = (target: JudgeBatch) => {
+    setUndoneStage({ id: target.id, stage: undoStage });
+    return undoBatch(target);
+  };
+  const undo = usePageUndo(canUndo ? batch : null, canUndo, () => { if (batch) void runUndo(batch); }, canUndo ? undoLabel : null);
 
   if (!canClassify) return null;
-
   const assetUnjudged = taxonomy?.counts.assets.unjudged ?? 0;
   const docUnjudged = taxonomy?.counts.docs.unjudged ?? 0;
   const unjudged = assetUnjudged + docUnjudged;
@@ -137,26 +146,36 @@ export function JudgingModule({
 
   const dialog = work && <JudgePlanDialog input={work} close={() => setWork(null)} done={() => setWork(null)} />;
 
+  const batchHeading = !batch ? ''
+    : active || batch.state === 'error' ? batchLabels[batch.state]
+      : batchUndone
+        ? (canUndo ? '已收回放好的檔案'
+          : !batchError && undoneStage?.id === batch.id && undoneStage.stage === 'folders' ? '已刪除自動建立的資料夾' : '已收回放好的檔案')
+        : batch.state === 'cancelled' && !hasPlacements
+          ? (canUndo ? '已建立資料夾（已取消）' : '判讀已取消')
+          : `已放入 ${number.format(batch.placed)} 個檔案${batch.state === 'cancelled' ? '（已取消）' : ''}`;
+
   const batchStatus = batch && <div className="ov-judge-batch">
     <div className="ov-judge-batch-head">
-      <strong role="status">
-        {active || batch.state === 'error' ? batchLabels[batch.state]
-          : undone === batch.id ? '已復原這批判讀'
-            : `已放入 ${number.format(batch.placed)} 個檔案${batch.state === 'cancelled' ? '（已取消）' : ''}`}
-      </strong>
+      <strong role="status">{batchHeading}</strong>
       <div className="ov-judge-batch-actions">
         {active && <Button className="quiet" disabled={busy || !['organizing', 'running', 'paused'].includes(batch.state)} onClick={() => void update('cancel')}>取消</Button>}
         {batch.state === 'paused' && <Button className="primary" disabled={busy} onClick={() => void update('resume')}>繼續</Button>}
-        {!active && canUndo && <Button className="quiet" disabled={!undo.active} onClick={() => void undoBatch(batch)}>復原</Button>}
+        {!active && canUndo && <Button className="quiet" disabled={!undo.active} onClick={() => void runUndo(batch)}>{undoLabel}</Button>}
       </div>
     </div>
-    {active && <progress className="ov-judge-progress" aria-label="判讀進度" value={batch.done} max={batch.total || 1} />}
+    {active && (indeterminate
+      ? <progress className="ov-judge-progress" aria-label="判讀進度" />
+      : <progress className="ov-judge-progress" aria-label="判讀進度" value={batch.done} max={batch.total || 1} />)}
     <small className="ov-judge-meta">
-      {number.format(batch.done)}／{number.format(batch.total)} · 已放入 {number.format(batch.agreed)} · 待決定 {number.format(batch.disputed)} · 已花 {judgeMoney(batch.cost_usd)}
-      {batch.max_usd != null ? `／上限 ${judgeMoney(batch.max_usd)}` : ''}
+      {batch.state === 'organizing'
+        ? `共 ${number.format(batch.total)} 個檔案${batch.max_usd != null ? ` · 上限 ${judgeMoney(batch.max_usd)}` : ''}`
+        : `${number.format(batch.done)}／${number.format(batch.total)} · 已放入 ${number.format(batch.agreed)} · 待決定 ${number.format(batch.disputed)} · 已花 ${judgeMoney(batch.cost_usd)}${batch.max_usd != null ? `／上限 ${judgeMoney(batch.max_usd)}` : ''}`}
     </small>
     {batch.error && <p className="judge-warning">{batch.error}</p>}
   </div>;
+
+  const showControls = (!active && batchKinds.length > 0) || disputed > 0;
 
   return <section className="ov-mod ov-mod-judge" aria-labelledby="ov-judge-title">
     <header className="ov-mod-head">
@@ -169,13 +188,13 @@ export function JudgingModule({
         <span>個未分類檔案{breakdown ? ` · ${breakdown}` : ''}</span>
       </div> : <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />無未分類檔案</p>}
     </div>
-    <div className="ov-judge-controls">
-      {batchKinds.length > 0 && <Button className="ov-judge-cta" disabled={active}
+    {showControls && <div className="ov-judge-controls">
+      {!active && batchKinds.length > 0 && <Button className="ov-judge-cta"
         onClick={() => { setMessage(''); setWork({ work: 'classify', kinds: batchKinds }); }}>
         <Sparkles size={14} aria-hidden="true" />送去判讀 · {number.format(batchKinds.reduce((sum, kind) => sum + (taxonomy?.counts[kind].unjudged ?? 0), 0))}
       </Button>}
       {disputed > 0 && <a className="button quiet" href={href('inbox', { queue: 'disputes' })}>待決定 {number.format(disputed)}<ArrowRight size={14} aria-hidden="true" /></a>}
-    </div>
+    </div>}
     {batchStatus}
     {batchError && <div className="ov-inline-error"><p className="judge-warning">{batchError}</p><Button className="quiet" onClick={retry}>重試</Button></div>}
     {message && <p className="judge-warning" role="status">{message}</p>}

@@ -6,6 +6,7 @@ import { errorMessage, useCatalogRevision, useHeld, useRead } from '../../api/ho
 import { Button, Empty, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
+import { AccessNote } from '../../shared/AccessNote';
 import { JudgeThumbnail } from '../../shared/JudgeThumbnail';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
@@ -26,11 +27,14 @@ function option(answer: JudgeAnswer, categories: CategoryIndex) {
 }
 
 function Opinion({ answer, heading, categories }: { answer: JudgeAnswer; heading: string; categories: CategoryIndex }) {
+  const hasCategory = !!answer.category;
+  const reason = answer.reason.trim();
+  const redundantReason = !hasCategory && (!reason || reason.replace(/[。.!！]+$/, '') === '沒有合適的類別');
   return <section aria-label={heading} className="judge-opinion"><h3>{heading}</h3>
     <dl>
       <div><dt>類別</dt><dd>{answer.category ? categories.has(answer.category) ? categoryPath(categories, answer.category) : `${answer.label ?? answer.category}（已移除）` : '沒有合適的類別'}</dd></div>
-      <div><dt>把握度</dt><dd>{percent.format(answer.confidence)}</dd></div>
-      <div><dt>理由</dt><dd>{answer.reason || '沒有提供理由。'}</dd></div>
+      {hasCategory && <div><dt>把握度</dt><dd>{percent.format(answer.confidence)}</dd></div>}
+      {!redundantReason && <div><dt>理由</dt><dd>{reason || '沒有提供理由。'}</dd></div>}
       <div><dt>模型</dt><dd>{answer.model}</dd></div>
     </dl>
   </section>;
@@ -50,10 +54,11 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [notice, setNotice] = useState<ManageNotice | null>(null);
   const [work, setWork] = useState<'resolve' | 'undo' | null>(null);
-  const [creating, setCreating] = useState<{ key: string; label: string; category?: string } | null>(null);
+  const [creating, setCreating] = useState<{ key: string; label: string; category?: string; empty?: boolean } | null>(null);
   const [error, setError] = useState('');
   const [undoRevision, setUndoRevision] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const createInput = useRef<HTMLInputElement>(null);
   const anchor = useRef<{ key: string; top: number; data: typeof data } | null>(null);
   const pending = useDelayedPending(work !== null);
   const writable = meta.catalog_writable && !!revision;
@@ -80,37 +85,50 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
     anchor.current = node ? { key: node.dataset.disputeKey!, top: node.getBoundingClientRect().top, data } : null;
   }
 
-  async function place(targets: JudgeResolveInput['items'], at: string) {
+  async function place(targets: JudgeResolveInput['items'], at: string, skipped = 0) {
     const excluded = new Set(targets.map(item => `${item.kind}:${item.path}`));
     remember(excluded);
     const result = await api.resolveDisputes({ items: targets }, at);
     setSelected(previous => new Set([...previous].filter(key => !excluded.has(key))));
-    setNotice({ message: `已分類 ${number.format(result.item.placed)} 個檔案。`, undoable: true });
+    const suffix = skipped > 0 ? `，略過 ${number.format(skipped)} 個無建議` : '';
+    setNotice({ message: `已分類 ${number.format(result.item.placed)} 個檔案${suffix}。`, undoable: true });
     setUndoRevision(result.revision);
   }
 
-  async function resolve(targets: JudgeResolveInput['items']) {
+  async function resolve(targets: JudgeResolveInput['items'], skipped = 0) {
     if (!targets.length || !revision || locked) return;
     setWork('resolve'); setError('');
     try {
-      await place(targets, revision);
+      await place(targets, revision, skipped);
     } catch (failure) { anchor.current = null; setError(errorMessage(failure)); }
     finally { setWork(null); }
   }
 
   async function createAndPlace(target: Omit<JudgeResolveInput['items'][number], 'category'>) {
-    if (locked || !revision || !creating?.label.trim()) return;
+    if (locked || !revision || !creating) return;
+    const name = creating.label.trim();
+    if (!name) {
+      setCreating({ ...creating, empty: true });
+      createInput.current?.focus();
+      return;
+    }
     setWork('resolve'); setError('');
     try {
       let { category } = creating;
       let at = revision;
       if (!category) {
-        await requireProjectConfig(meta, '新增類別');
-        const create = target.kind === 'assets' ? api.createAssetCategory : api.createDocCategory;
-        const created = await create({ label: creating.label.trim(), parent: null }, revision);
-        category = created.item.id;
-        at = created.revision;
-        setCreating({ ...creating, category });
+        const roots = target.kind === 'assets' ? taxonomyAssets : taxonomyDocs;
+        const existing = roots.find(node => node.label.trim().toLocaleLowerCase() === name.toLocaleLowerCase());
+        if (existing) {
+          category = existing.id;
+        } else {
+          await requireProjectConfig(meta, '新增類別');
+          const create = target.kind === 'assets' ? api.createAssetCategory : api.createDocCategory;
+          const created = await create({ label: name, parent: null }, revision);
+          category = created.item.id;
+          at = created.revision;
+          setCreating({ ...creating, category, empty: false });
+        }
       }
       await place([{ ...target, category }], at);
       setCreating(null);
@@ -135,17 +153,30 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
     finally { setWork(null); }
   }
 
-  const proposed = chosen.flatMap(item => {
+  const proposal = (item: JudgeDispute) => {
     const category = option(item.first, categories[item.kind]);
     return category ? [{ kind: item.kind, path: item.path, sha256: item.sha256, category }] : [];
-  });
+  };
+  const hasSelection = chosen.length > 0;
+  const batchSource = hasSelection ? chosen : items;
+  const batchTargets = batchSource.flatMap(proposal);
+  const batchSkipped = batchSource.length - batchTargets.length;
+  const batchLabel = hasSelection
+    ? `採用所選建議（${number.format(batchTargets.length)}）`
+    : `整批採用建議（${number.format(batchTargets.length)}）`;
+  const batchEmptyReason = hasSelection && !batchTargets.length ? '所選項目無模型建議'
+    : !hasSelection && items.length > 0 && !batchTargets.length ? '本頁無模型建議' : '';
   const pageHref = (to: number) => href('inbox', { queue: 'disputes', page: to || null });
   return <div className="judge-review">
     <div className="judge-review-tools">
-      <div><strong>{data ? `${number.format(data.total)} 個需要你決定` : '需要你決定'}</strong><small>模型把握不足或答不出來的檔案。</small></div>
+      <div>
+        <strong>{data ? `${number.format(data.total)} 個需要你決定` : '需要你決定'}</strong>
+        <AccessNote meta={meta} />
+      </div>
       <div className="judge-actions">
-        <span>{number.format(chosen.length)} 個已選取</span>
-        <Button disabled={locked || !proposed.length} onClick={() => void resolve(proposed)}>整批採用建議</Button>
+        {hasSelection && <span>{number.format(chosen.length)} 個已選取</span>}
+        {batchEmptyReason && <span className="judge-inline-note">{batchEmptyReason}</span>}
+        <Button disabled={locked || !batchTargets.length} onClick={() => void resolve(batchTargets, batchSkipped)}>{batchLabel}</Button>
       </div>
     </div>
     <div className="judge-review-status"><PendingStatus label={work === 'undo' ? '正在復原…' : '正在套用分類…'} show={pending} />
@@ -168,24 +199,24 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
               <div className="judge-dispute-title"><h2>{item.title}</h2><small>{item.path}</small>
                 {item.kind === 'docs' && <p>{excerpts.get(item.path) || (documentList ? '沒有可預覽的內文。' : '正在讀取內文…')}</p>}</div>
             </header>
-            {item.second
-              ? <div className="judge-opinions"><Opinion answer={item.first} heading="左邊意見" categories={index} /><Opinion answer={item.second} heading="右邊意見" categories={index} /></div>
-              : <Opinion answer={item.first} heading="模型意見" categories={index} />}
+            <Opinion answer={item.first} heading="模型意見" categories={index} />
             <div className="judge-actions">
               {first && <Button className="primary" disabled={locked} onClick={() => void resolve([{ ...target, category: first }])}>採用「{index.get(first)?.at(-1)?.label ?? item.first.label ?? first}」</Button>}
               {canOrganize(meta) && (creating?.key === key
                 ? <form className="judge-actions judge-create" onSubmit={event => { event.preventDefault(); void createAndPlace(target); }}>
-                  <input type="text" aria-label="新類別名稱" placeholder="類別名稱" value={creating.label} autoFocus
+                  <input ref={createInput} type="text" aria-label="新類別名稱" placeholder="類別名稱" value={creating.label} autoFocus
                     disabled={locked || !!creating.category}
-                    onChange={event => setCreating({ key, label: event.currentTarget.value })}
+                    onChange={event => setCreating({ key, label: event.currentTarget.value, empty: false })}
                     onKeyDown={event => {
                       if (event.key !== 'Escape' || event.nativeEvent.isComposing || locked) return;
                       event.preventDefault(); setCreating(null);
                     }} />
-                  <Button type="submit" disabled={locked || !creating.label.trim()}>建立並放入</Button>
+                  <Button className="primary" type="submit" disabled={locked}>建立並放入</Button>
                   <Button className="quiet" disabled={locked} onClick={() => setCreating(null)}>取消</Button>
+                  {creating.empty && <span className="judge-warning" role="alert">請輸入名稱</span>}
                 </form>
                 : <Button disabled={locked} onClick={() => setCreating({ key, label: '' })}>新類別…</Button>)}
+              {!first && !canOrganize(meta) && writable && <span className="judge-inline-note">無法新增類別（設定檔不可寫入）</span>}
             </div>
           </li>;
         })}</ul>}

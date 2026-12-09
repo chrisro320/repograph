@@ -11,9 +11,13 @@
 .judge-confirm p { margin: 0; }
 .judge-confirm .judge-feedback { min-block-size: 24px; }
 .judge-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); }
-.judge-confirm-estimate { display: grid; align-content: start; gap: var(--space-3); block-size: min(18.5rem, 37dvh); overflow: auto; scrollbar-gutter: stable; }
-.judge-confirm ol { margin-block: var(--space-1) 0; padding-inline-start: 1.5em; }
+.judge-confirm-estimate { display: grid; align-content: start; gap: var(--space-3); min-block-size: 7rem; max-block-size: min(18.5rem, 37dvh); overflow: auto; scrollbar-gutter: stable; }
+.judge-model-single { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.judge-model-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); }
+.judge-model-list li { display: flex; align-items: baseline; gap: var(--space-2); }
+.judge-model-role { min-inline-size: 2.6em; color: var(--muted); font-size: var(--xs); font-weight: 600; }
 .judge-confirm .judge-actions { justify-content: flex-end; }
+.judge-inline-note { color: var(--muted); font-size: var(--sm); }
 .judge-dispute-checkbox input { accent-color: var(--accent); }
 .judge-thumb, .judge-thumb .set-thumb, .judge-doc-icon { display: grid; place-items: center; overflow: hidden; background: var(--wash); color: var(--muted); border-radius: var(--radius); }
 .judge-thumb, .judge-doc-icon { inline-size: 5rem; aspect-ratio: 4 / 3; }
@@ -33,8 +37,7 @@
 .judge-dispute-title h2 { font-size: var(--body); }
 .judge-dispute-title small, .judge-opinion dt { font-size: var(--sm); color: var(--muted); }
 .judge-dispute-title p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-block-size: 2.8em; color: var(--muted); }
-.judge-opinions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.judge-opinion { min-inline-size: 0; min-block-size: 7rem; padding: var(--space-3); overflow-wrap: anywhere; background: var(--wash); border-radius: var(--radius); }
+.judge-opinion { min-inline-size: 0; padding: var(--space-3); overflow-wrap: anywhere; background: var(--wash); border-radius: var(--radius); }
 .judge-opinion h3, .judge-opinion dl, .judge-opinion dd, .judge-opinion p { margin: 0; }
 .judge-opinion h3 { font-size: var(--sm); margin-block-end: var(--space-1); }
 .judge-opinion dl { display: grid; gap: var(--space-1); }

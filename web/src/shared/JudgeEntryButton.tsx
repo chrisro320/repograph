@@ -45,7 +45,7 @@ export function JudgeEntryButton({ meta, scope, taxonomy }: { meta: Meta; scope:
       <span>送去判讀</span>
       <b className="judge-entry-count">{number.format(unjudged)}</b>
     </button>}
-    {!canRun && disputed > 0 && <a className="button judge-entry-btn" href={href('inbox', { queue: 'disputes' })}>
+    {disputed > 0 && <a className="button judge-entry-btn" href={href('inbox', { queue: 'disputes' })}>
       <span>待決定</span>
       <b className="judge-entry-count">{number.format(disputed)}</b>
     </a>}
