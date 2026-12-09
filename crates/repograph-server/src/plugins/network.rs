@@ -15,6 +15,9 @@ fn public(ip: IpAddr) -> bool {
         }
     }
 }
+fn routed(ip: IpAddr) -> bool {
+    public(ip) || matches!(ip, IpAddr::V4(v) if v.octets()[0] == 198 && matches!(v.octets()[1], 18 | 19))
+}
 fn destination<'a>(header: &'a [u8], domains: &[String]) -> Option<&'a str> {
     let mut fields = std::str::from_utf8(header).ok()?.split("\r\n").next()?.split(' ');
     if fields.next()? != "CONNECT" { return None; }
@@ -33,7 +36,7 @@ async fn tunnel(mut source: UnixStream, domains: &[String]) -> io::Result<()> {
     let host = header.ends_with(b"\r\n\r\n").then(|| destination(&header, domains)).flatten();
     let mut remote = None;
     if let Some(host) = host {
-        for addr in lookup_host((host, 443)).await?.filter(|a| public(a.ip())) {
+        for addr in lookup_host((host, 443)).await?.filter(|a| routed(a.ip())) {
             if let Ok(stream) = TcpStream::connect(addr).await { remote = Some(stream); break; }
         }
     }
@@ -98,6 +101,8 @@ mod tests {
         for header in ["CONNECT other.example.org:443 HTTP/1.1", "CONNECT models.example.org:7878 HTTP/1.1", "GET /api/plugins HTTP/1.1"] { assert!(destination(header.as_bytes(), &domains).is_none()); }
         for address in ["127.0.0.1", "10.1.2.3", "169.254.1.1", "::1", "::ffff:127.0.0.1", "fe80::1", "fc00::1", "2002:7f00:1::"] { assert!(!public(address.parse().unwrap())); }
         assert!(public(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1))));
+        assert!(routed("198.18.0.50".parse().unwrap()) && routed("198.19.255.1".parse().unwrap()) && !public("198.18.0.50".parse().unwrap()));
+        for address in ["127.0.0.1", "10.1.2.3", "100.64.0.1", "169.254.1.1", "::1", "198.17.255.1"] { assert_eq!(routed(address.parse().unwrap()), public(address.parse().unwrap())); }
         assert!(public(IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111))));
     }
 }
