@@ -105,6 +105,9 @@ static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:[\pL\pM\pN_./~@+*{}<>\-]|\$\{[^}\r\n]*\}|%[0-9]*[sd])+$").unwrap()
 });
 static PRINTF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"%[0-9]*[sd]").unwrap());
+pub(super) fn templated(raw: &str) -> bool {
+    raw.contains(['<', '>', '{', '}', '*']) || PRINTF.is_match(raw)
+}
 type Resolution = (Option<Arc<str>>, TargetType, Option<String>, bool);
 const PROBE: [&str; 6] = ["ts", "tsx", "js", "jsx", "mjs", "json"];
 

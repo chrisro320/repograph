@@ -19,5 +19,29 @@ pub(crate) fn dependency_with<'a>(repo: &'a Repo, r: &Ref, include_noise: bool, 
         return None;
     }
     let source = repo.file(&r.from).filter(|f| managed(repo, f) || (include_noise && !f.private_key && !repo.settings.is_metadata(&f.path)))?;
-    (r.kind != RefKind::Mention || matches!(source.kind, FileKind::Code | FileKind::Data)).then_some(source)
+    let guessed = matches!(r.kind, RefKind::Mention | RefKind::Pattern(_)) && super::resolve::templated(&r.raw);
+    (!guessed && (r.kind != RefKind::Mention || matches!(source.kind, FileKind::Code | FileKind::Data))).then_some(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::Settings, refs::index::RefIndex};
+    use std::fs;
+
+    #[test]
+    fn templated_mentions_point_at_a_prefix_and_are_not_dependencies() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("packs")).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("packs/base.toml"), "name = \"base\"\n").unwrap();
+        fs::write(dir.path().join("src/load.ts"), "const a = `packs/${name}.toml`;\nconst b = \"packs/base.toml\";\n").unwrap();
+        let root = crate::scan::root(dir.path()).unwrap();
+        let settings = Settings::load(&root, None).unwrap();
+        let repo = crate::scan::Repo::scan(root, settings).unwrap();
+        let refs = RefIndex::scan(&repo).unwrap();
+        let rows: Vec<_> = refs.outbound_file("src/load.ts").iter().map(|r| (r.line, r.target.as_deref().map(str::to_owned), dependency(&repo, r).is_some())).collect();
+        assert!(rows.contains(&(1, Some("packs".into()), false)), "{rows:?}");
+        assert!(rows.contains(&(2, Some("packs/base.toml".into()), true)), "{rows:?}");
+    }
 }
