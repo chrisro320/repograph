@@ -162,17 +162,18 @@ function ProjectTree({ params, meta, root, overview }: {
   }, sectionLevel.page);
   return <div className="tree-workspace">
     <section className="work-main tree-page">
-      <PageHeading name="" title="專案結構" tools={<>
-        <TreeViewSwitch modules={false} />
+      <PageHeading name="專案結構" title="專案結構" tools={<TreeViewSwitch modules={false} />} />
+      <div className="module-toolbar">
+        <nav className="breadcrumbs" aria-label="路徑導覽">
+          <a href={link('')}>專案根目錄</a>{location.map((part, i) => <span key={i}><ChevronRight size={14} aria-hidden="true" />
+            <a href={link(location.slice(0, i + 1).join('/'))} aria-current={i === location.length - 1 ? 'page' : undefined}>{part}</a></span>)}
+        </nav>
         <label className="toggle"><input type="checkbox" checked={includeNoise} onChange={event => {
           const next = new URLSearchParams(params);
           if (event.target.checked) next.set('noise', '1'); else next.delete('noise');
           window.location.hash = href('tree', Object.fromEntries(next));
-        }} /><span>顯示平常隱藏的檔案</span></label></>} />
-      <nav className="breadcrumbs" aria-label="路徑導覽">
-        <a href={link('')}>專案根目錄</a>{location.map((part, i) => <span key={i}><ChevronRight size={14} aria-hidden="true" />
-          <a href={link(location.slice(0, i + 1).join('/'))} aria-current={i === location.length - 1 ? 'page' : undefined}>{part}</a></span>)}
-      </nav>
+        }} /><span>顯示平常隱藏的檔案</span></label>
+      </div>
       {zoneMeta && <div className="tree-zone">
         <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneLabel(zoneMeta)}</strong>
           {zoneMeta.inferred && <span>{inferredZoneLabel}</span>}<span>{number.format(zoneMeta.files)} 個檔案 / {bytes(zoneMeta.bytes)}</span></div>

@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ContextFocus, DriftCommit } from '@contract';
-import { edgeGeometry, mapGeometry, moduleHref, nodeHeight, nodeWidth, readModuleLocation } from '../src/features/tree/moduleState';
+import { edgeGeometry, mapGeometry, moduleHref, nodeHeight, nodeWidth, readModuleLocation, visibleEdgeBadges } from '../src/features/tree/moduleState';
 import { appendFocus, focusKey, focusLabel } from '../src/shared/assistantFocus';
 import { driftCopy } from '../src/shared/driftFindings';
 import { parseHash } from '../src/routes';
 
 const commit: DriftCommit = { sha: '0123456789', short: '0123456', date: '2026-12-01T00:00:00Z', subject: '移除舊名稱' };
+
+test('dense edge counts yield to the highest-priority count without hiding nearby separate counts', () => {
+  const selected = { x: 50, y: 114, width: 30 };
+  const overlaps = { x: 70, y: 132, width: 22 };
+  const separateRow = { x: 49, y: 145, width: 22 };
+  const separateColumn = { x: 100, y: 114, width: 22 };
+  assert.deepEqual([...visibleEdgeBadges([selected, overlaps, separateRow, separateColumn])], [selected, separateRow, separateColumn]);
+});
 
 test('the map uses published order and layer regardless of arrival order', () => {
   const nodes = [{ id: 'right', layer: 0, order: 1 }, { id: 'lower', layer: 1, order: 0 }, { id: 'left', layer: 0, order: 0 }];

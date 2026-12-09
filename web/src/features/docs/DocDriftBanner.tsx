@@ -19,16 +19,16 @@ export function DocDriftBanner({ path, writable, canDismiss, askable, undoing, o
   path: string; writable: boolean; canDismiss: boolean; askable: boolean; undoing: boolean; onNotice: (notice: DriftNotice) => void;
 }) {
   const { resource, retry } = useRead('drift', [path]);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<Rename | true | null>(null);
   const report = resource.state === 'ready' ? resource.data : null;
   const pending = report?.state === 'pending' || report?.state === 'running';
   useBackgroundRead(pending, retry);
   const doc = report?.docs.find(item => item.path === path);
-  const busy = saving || undoing;
+  const busy = saving !== null || undoing;
 
   async function write(rename?: Rename) {
     if (!doc || busy) return;
-    setSaving(true);
+    setSaving(rename ?? true);
     try {
       if (rename) {
         if (!doc.sha256) return;
@@ -41,7 +41,7 @@ export function DocDriftBanner({ path, writable, canDismiss, askable, undoing, o
     } catch (failure) {
       onNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
       retry();
-    } finally { setSaving(false); }
+    } finally { setSaving(null); }
   }
 
   if (resource.state === 'error' || report?.state === 'error') return <aside className="doc-relation doc-drift" aria-label="文件過期">
@@ -60,10 +60,12 @@ export function DocDriftBanner({ path, writable, canDismiss, askable, undoing, o
         <code>{subject}</code>{detail && <span>{finding.kind === 'renamed' ? ' → ' : ' · '}{detail}</span>}
         {finding.kind === 'removed_name' && <p className="doc-drift-proof"><code>{finding.evidence.text}</code>{!commit && <small>尚未提交的變動</small>}</p>}
         {commit && <p className="doc-drift-proof"><a href={href('git', { sha: commit.sha })} title={commit.date}><code>{commit.short}</code> {commit.subject}<ArrowUpRight size={14} aria-hidden="true" /></a></p>}
-        {writable && finding.kind === 'renamed' && doc.sha256 && <Button className="quiet" disabled={busy || pending} onClick={() => void write(finding)}>改成 {finding.new_path}</Button>}
+        {writable && finding.kind === 'renamed' && doc.sha256 && <Button className="quiet" aria-busy={saving === finding} disabled={busy || pending} onClick={() => void write(finding)}>
+          {saving === finding ? '正在更新路徑…' : '改成 ' + finding.new_path}
+        </Button>}
       </li>;
     })}</ul>
-    <div className="phase-actions">{canDismiss && <Button disabled={busy || pending} onClick={() => void write()}>已確認</Button>}
+    <div className="phase-actions">{canDismiss && <Button aria-busy={saving === true} disabled={busy || pending} onClick={() => void write()}>{saving === true ? '正在確認…' : '已確認'}</Button>}
       {askable && <Button className="quiet" onClick={() => openAssistant([], { kind: 'drift', path }, doc.title)}><Sparkles size={16} aria-hidden="true" />交給助理</Button>}</div>
   </aside>;
 }

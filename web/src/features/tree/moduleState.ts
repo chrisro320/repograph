@@ -16,8 +16,8 @@ export function moduleLabel(node: ModuleNode) {
 export const nodeWidth = 136;
 export const nodeHeight = 52;
 const column = 154;
-const row = 116;
-const padding = 36;
+const row = 126;
+const padding = 60;
 
 type Point = { x: number; y: number; layer: number; order: number };
 
@@ -44,9 +44,10 @@ export function edgeGeometry(from: Point, to: Point, width: number) {
   const a = from.x + nodeWidth / 2, b = to.x + nodeWidth / 2;
   if (from.layer === to.layer) {
     const lower = from.order < to.order;
-    const y = from.y + (lower ? nodeHeight : 0), bend = y + (lower ? 38 : -38);
+    const depth = Math.min(62, 24 + 6 * Math.abs(from.order - to.order));
+    const y = from.y + (lower ? nodeHeight : 0), bend = y + (lower ? depth : -depth);
     return { path: 'M ' + a + ' ' + y + ' C ' + a + ' ' + bend + ', ' + b + ' ' + bend + ', ' + b + ' ' + y,
-      x: (a + b) / 2, y: y + (lower ? 28 : -28) };
+      x: (a + b) / 2, y: y + (lower ? .75 : -.75) * depth };
   }
   const down = from.layer < to.layer;
   const y1 = from.y + (down ? nodeHeight : 0), y2 = to.y + (down ? 0 : nodeHeight);
@@ -58,4 +59,17 @@ export function edgeGeometry(from: Point, to: Point, width: number) {
   const bend = down ? 26 : -26;
   return { path: 'M ' + a + ' ' + y1 + ' Q ' + a + ' ' + (y1 + bend) + ', ' + lane + ' ' + (y1 + bend) + ' L ' + lane + ' ' + (y2 - bend)
     + ' Q ' + b + ' ' + (y2 - bend) + ', ' + b + ' ' + y2, x: lane, y: middle };
+}
+
+type Badge = { x: number; y: number; width: number };
+
+export function visibleEdgeBadges<T extends Badge>(ordered: readonly T[]) {
+  const shown = new Set<T>();
+  next: for (const badge of ordered) {
+    for (const other of shown) {
+      if (Math.abs(badge.y - other.y) < 24 && Math.abs(badge.x - other.x) < (badge.width + other.width) / 2 + 4) continue next;
+    }
+    shown.add(badge);
+  }
+  return shown;
 }

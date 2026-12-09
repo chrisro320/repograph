@@ -6,7 +6,7 @@
 .module-workspace { --module-cycle: var(--pending); --module-normal: var(--subtle); --module-context: var(--control-border); }
 .module-page { min-inline-size: 0; }
 .module-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); margin-block-end: var(--space-2); }
-.module-page .module-toolbar .breadcrumbs { flex: 1 1 auto; margin-block-end: 0; }
+.tree-page .module-toolbar .breadcrumbs { flex: 1 1 auto; margin-block-end: 0; }
 .module-toolbar .breadcrumbs strong { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .module-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); list-style: none; margin: 0 0 var(--space-3); padding: 0; font-size: var(--xs); color: var(--muted); }
 .module-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
@@ -17,6 +17,7 @@
 .module-coverage { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); min-block-size: 3.4rem; margin-block-end: var(--space-3); padding: var(--space-2) var(--space-3); border-inline-start: 2px solid var(--module-cycle); background: var(--wash); font-size: var(--sm); }
 .module-coverage[data-complete] { border-inline-start-color: var(--ok); color: var(--muted); }
 .module-coverage small { display: block; color: var(--muted); }
+.module-stage { min-block-size: 0; flex: 1; display: flex; flex-direction: column; }
 .module-canvas { flex: 1; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
 .module-canvas > svg { display: block; inline-size: clamp(var(--module-min-width), 100%, var(--module-width)); block-size: auto; max-inline-size: none; margin-inline: auto; overflow: visible; }
 .module-node, .module-edge { cursor: pointer; outline: none; }
@@ -40,6 +41,9 @@
 .module-edge[data-tone='cycle'] .module-edge-line { stroke-dasharray: 6 4; }
 .module-edge[data-tone='violation'] .module-edge-line { stroke-dasharray: 2 3; }
 .module-edge[data-tone='context'] .module-edge-line { stroke-dasharray: 5 3; }
+.module-canvas svg[data-dense] .module-edge:not([data-tone='violation']) .module-edge-line { opacity: .65; }
+.module-edge[data-secondary]:not(:hover, :focus-visible) { opacity: .23; }
+.module-edge[data-compact]:not(:hover, :focus-visible) :is(.module-edge-count, .module-edge-number) { visibility: hidden; }
 .module-edge-count { fill: var(--surface); stroke: var(--line-strong); }
 .module-edge:hover .module-edge-count, .module-edge[aria-pressed='true'] .module-edge-count { fill: var(--accent-wash); stroke: var(--accent); stroke-width: 2; }
 .module-edge text { fill: var(--ink); font: var(--xs)/1 var(--font-code); pointer-events: none; }

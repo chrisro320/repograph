@@ -4,6 +4,7 @@ import { ArrowRight, ChevronRight, FolderTree, Network, Sparkles } from 'lucide-
 import type { BoundaryRule, Meta, ModuleEdge, ModuleGraph, ModuleNode } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
+import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { openAssistant } from '../../shared/assistantStore';
@@ -14,12 +15,12 @@ import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
-import { edgeGeometry, mapGeometry, moduleHref, moduleLabel, nodeHeight, nodeWidth } from './moduleState';
+import { edgeGeometry, mapGeometry, moduleHref, moduleLabel, nodeHeight, nodeWidth, visibleEdgeBadges } from './moduleState';
 import { isUnder, parentPath } from './treeState';
 import './modules.css';
 
 export function TreeViewSwitch({ modules, scope, docs = false }: { modules: boolean; scope?: string; docs?: boolean }) {
-  return <SlidingSelection look="chip" className="tree-view-switch" role="tablist" aria-label="專案結構檢視方式">
+  return <SlidingSelection look="chip" className="tree-view-switch" role="tablist" aria-label="專案結構檢視方式" continuity="tree-view">
     <a className="select-row" role="tab" aria-selected={!modules} tabIndex={modules ? -1 : 0} href={href('tree')}><FolderTree size={16} aria-hidden="true" />檔案樹</a>
     <a className="select-row" role="tab" aria-selected={modules} tabIndex={modules ? 0 : -1} href={moduleHref(scope, docs)}><Network size={16} aria-hidden="true" />模組圖</a>
   </SlidingSelection>;
@@ -59,28 +60,39 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
   const { width, height, points } = useMemo(() => mapGeometry(graph.nodes), [graph.nodes]);
   const names = useMemo(() => mapLabels(graph.nodes), [graph.nodes]);
   const context = useMemo(() => new Set(graph.nodes.filter(node => node.context).map(node => node.id)), [graph.nodes]);
+  const routes = useMemo(() => graph.edges.flatMap(edge => {
+    const from = points.get(edge.from), to = points.get(edge.to);
+    if (!from || !to) return [];
+    const digits = number.format(edge.refs);
+    return [{ edge, digits, width: digits.length * 8 + 12, ...edgeGeometry(from, to, width) }];
+  }), [graph.edges, points, width]);
+  const activeEdge = selection && 'from' in selection ? routes.find(({ edge }) => edge.from === selection.from && edge.to === selection.to) : undefined;
+  const badges = useMemo(() => {
+    const score = (edge: ModuleEdge) => Number(edge.violations > 0) * 2 + Number(edge.cycle);
+    return visibleEdgeBadges(routes.slice().sort((a, b) =>
+      Number(b === activeEdge) - Number(a === activeEdge) || score(b.edge) - score(a.edge) || b.edge.refs - a.edge.refs,
+    ));
+  }, [activeEdge, routes]);
   const dimensions = { '--module-width': width + 'px', '--module-min-width': Math.floor(width * .82) + 'px' } as CSSProperties;
   return <div className="module-canvas" ref={canvas} tabIndex={0} aria-label="模組圖，可捲動查看其他模組">
-    <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} style={dimensions} role="group" aria-label="模組與引用方向">
+    <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} style={dimensions} role="group" aria-label="模組與引用方向" data-dense={routes.length > 24 || undefined}>
       <defs>{['normal', 'cycle', 'violation', 'context'].map(tone => <marker key={tone} id={id + tone} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
         <path className="module-arrow" data-tone={tone} d="M 0 0 L 10 5 L 0 10 z" />
       </marker>)}</defs>
-      {graph.edges.map(edge => {
-        const from = points.get(edge.from), to = points.get(edge.to);
-        if (!from || !to) return null;
-        const chosen = selection !== null && 'from' in selection && selection.from === edge.from && selection.to === edge.to;
-        const { path, x, y } = edgeGeometry(from, to, width);
+      {(activeEdge ? [...routes.filter(route => route !== activeEdge), activeEdge] : routes).map(route => {
+        const { edge, digits, width: badgeWidth, x, y, path } = route;
+        const chosen = route === activeEdge;
+        const related = !selection || ('node' in selection ? edge.from === selection.node || edge.to === selection.node : chosen);
         const tone = edge.violations ? 'violation' : edge.cycle ? 'cycle' : context.has(edge.from) || context.has(edge.to) ? 'context' : 'normal';
         const label = names.get(edge.from) + ' → ' + names.get(edge.to) + '，' + number.format(edge.refs) + ' 處引用' + (edge.cycle ? '，循環引用' : '') + (edge.violations ? '，違反模組邊界' : '');
-        const digits = number.format(edge.refs);
-        return <g key={edgeId(edge)} className="module-edge" data-tone={tone} role="button" tabIndex={0} aria-label={label} aria-pressed={chosen}
-          onClick={() => select(edge)} onKeyDown={event => activate(event, () => select(edge))}>
+        return <g key={edgeId(edge)} className="module-edge" data-tone={tone} data-secondary={!related || undefined} data-compact={!badges.has(route) || undefined}
+          role="button" tabIndex={0} aria-label={label} aria-pressed={chosen} onClick={() => select(edge)} onKeyDown={event => activate(event, () => select(edge))}>
           <title>{label}</title>
           <path className="module-edge-hit" d={path} />
           {edge.violations > 0 && edge.cycle && <path className="module-edge-cycle-ring" d={path} />}
           <path className="module-edge-line" d={path} strokeWidth={Math.min(6, 1 + Math.log2(edge.refs + 1))} markerEnd={'url(#' + id + tone + ')'} />
-          <rect className="module-edge-count" x={x - (digits.length * 4 + 6)} y={y - 10} width={digits.length * 8 + 12} height="20" rx="8" />
-          <text x={x} y={y} textAnchor="middle" dominantBaseline="central">{digits}</text>
+          <rect className="module-edge-count" x={x - badgeWidth / 2} y={y - 10} width={badgeWidth} height="20" rx="8" />
+          <text className="module-edge-number" x={x} y={y} textAnchor="middle" dominantBaseline="central">{digits}</text>
         </g>;
       })}
       {graph.nodes.map(node => {
@@ -179,7 +191,7 @@ function NodePanel({ graph, node, scope, docs, writable, busy, edit, askable, cl
   }
   return <>
     <PanelHeading kicker={node.context ? '範圍外的模組' : '模組'} onClose={close}>{moduleLabel(node)}</PanelHeading>
-    <p className="module-panel-note">{number.format(node.files)} 個檔案{node.cycle !== null ? ' · 有循環引用' : ''}</p>
+    <p className="module-panel-note" role="status">{number.format(node.files)} 個檔案{node.cycle !== null ? ' · 有循環引用' : ''}{busy ? ' · 正在處理變更…' : ''}</p>
     <div className="phase-actions">
       {node.drill && !node.context && scope !== node.id && <a className="button primary" href={moduleHref(node.id, docs)}>展開模組<ChevronRight size={16} aria-hidden="true" /></a>}
       {node.paths.length === 1 && <><a className="button quiet" href={href('tree', { path: pathOf(node.paths[0]) })}>在檔案樹中顯示</a>
@@ -240,7 +252,7 @@ function EdgePanel({ graph, edge, from, to, writable, askable, busy, edit, close
   };
   return <>
     <PanelHeading kicker="引用方向" onClose={close}>{moduleLabel(from)} <ArrowRight size={16} aria-hidden="true" /> {moduleLabel(to)}</PanelHeading>
-    <p className="module-panel-note">{number.format(edge.refs)} 處引用 · 來自 {number.format(edge.files)} 個檔案{edge.cycle ? ' · 循環引用' : ''}</p>
+    <p className="module-panel-note" role="status">{number.format(edge.refs)} 處引用 · 來自 {number.format(edge.files)} 個檔案{edge.cycle ? ' · 循環引用' : ''}{busy ? ' · 正在處理變更…' : ''}</p>
     <section className="module-panel-section"><h3>模組邊界</h3>
       <p>{rule ? rule.label + (rule.enabled ? '（已啟用）' : '（已停用）') : '此方向未設邊界規則。'}{edge.violations > 0 && <strong> · {number.format(edge.violations)} 處違規</strong>}</p>
       {writable && <div className="phase-actions"><Button disabled={busy} onClick={() => save(rule)}>{rule ? rule.enabled ? '停用規則' : '啟用規則' : '禁止這個方向'}</Button>
@@ -274,6 +286,15 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
   const edgeFrom = selectedEdge && graph?.nodes.find(node => node.id === selectedEdge.from);
   const edgeTo = selectedEdge && graph?.nodes.find(node => node.id === selectedEdge.to);
   const scopeNode = scope && top.resource.state === 'ready' ? top.resource.data.nodes.find(node => node.id === scope) : undefined;
+  const stage = useRef<HTMLDivElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  const detailKey = selectedNode?.id ?? (selectedEdge && edgeId(selectedEdge)) ?? null;
+  useSwitchMotion(stage, graph ? graph.scope ?? '' : null, scope ? 1 : 0, false);
+  useSwitchMotion(detail, detailKey, undefined, false);
+  useLayoutEffect(() => {
+    const panel = detail.current?.closest('.panel');
+    if (panel) panel.scrollTop = 0;
+  }, [detailKey]);
   const edit: Edit = async (reason, run, done) => {
     if (busy) return;
     setBusy(true);
@@ -300,7 +321,7 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
   if (resource.state === 'loading') body = <Skeleton variant="panel" label="讀取模組圖…" />;
   else if (resource.state === 'error') body = <Failure error={resource.error} retry={retry} />;
   else if (!graph?.nodes.length) body = <Empty title="這個範圍還沒有模組" />;
-  else body = <Diagram graph={graph} selection={current} select={select} />;
+  else body = <Diagram graph={graph} selection={selectedNode || selectedEdge ? current : null} select={select} />;
   return <div className="tree-workspace module-workspace">
     <section className="work-main tree-page module-page">
       <PageHeading name="專案結構" title="專案結構" tools={<TreeViewSwitch modules scope={scope} docs={docs} />} />
@@ -312,17 +333,20 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
       <ul className="module-legend" aria-label="圖例">
         <li><i data-tone="normal" />引用方向</li><li><i data-tone="cycle" />循環引用</li><li><i data-tone="violation" />違反邊界</li>
         {scope && <li><i data-tone="context" />範圍外模組</li>}
+        {graph && graph.edges.length > 24 && <li>選取模組可凸顯相關引用</li>}
       </ul>
       {graph && <Coverage coverage={graph.coverage} readOnly={meta.read_only} retry={retry} />}
-      {body}
+      <div className="module-stage" ref={stage}>{body}</div>
     </section>
     <Panel label="模組明細" className="tree-panel module-panel">
-      {selectedNode && graph ? <NodePanel key={selectedNode.id} graph={graph} node={selectedNode} scope={scope} docs={docs} writable={writable}
-        busy={busy} edit={edit} askable={askable} close={close} select={select} />
-        : graph && selectedEdge && edgeFrom && edgeTo ? <EdgePanel key={edgeId(selectedEdge)} graph={graph} edge={selectedEdge} from={edgeFrom} to={edgeTo}
-          writable={writable} busy={busy} edit={edit} askable={askable} close={close} />
-        : <><PanelHeading>模組明細</PanelHeading><p className="module-panel-note">選取模組或箭頭，查看檔案、引用與邊界規則。</p></>}
-      {meta.read_only && <p className="module-panel-note">唯讀模式：可查看，不會修改專案。</p>}
+      <div ref={detail}>
+        {selectedNode && graph ? <NodePanel key={selectedNode.id} graph={graph} node={selectedNode} scope={scope} docs={docs} writable={writable}
+          busy={busy} edit={edit} askable={askable} close={close} select={select} />
+          : graph && selectedEdge && edgeFrom && edgeTo ? <EdgePanel key={edgeId(selectedEdge)} graph={graph} edge={selectedEdge} from={edgeFrom} to={edgeTo}
+            writable={writable} busy={busy} edit={edit} askable={askable} close={close} />
+          : <><PanelHeading>模組明細</PanelHeading><p className="module-panel-note">選取模組或箭頭，查看檔案、引用與邊界規則。</p></>}
+        {meta.read_only && <p className="module-panel-note">唯讀模式：可查看，不會修改專案。</p>}
+      </div>
     </Panel>
     <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={busy} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
   </div>;
