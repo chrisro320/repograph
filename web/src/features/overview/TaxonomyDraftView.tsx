@@ -61,7 +61,7 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget, remember }
   const read = useRead('taxonomyDraft', [id]);
   const held = useHeld(read.resource);
   const draft = held.state === 'ready' ? held.data : null;
-  const [discardState, setDiscardState] = useState<'pending' | 'committing' | 'done' | null>(null);
+  const [discardState, setDiscardState] = useState<'pending' | 'committing' | 'failed' | 'done' | null>(null);
   const discarding = discardState !== null;
   const [discardError, setDiscardError] = useState('');
   const [notice, setNotice] = useState<ManageNotice | null>(null);
@@ -76,6 +76,7 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget, remember }
   useBackgroundRead(draft?.state === 'running' && !adopted && !discarding, read.retry);
 
   function discard() {
+    forget();
     setDiscardState('pending'); setDiscardError('');
     setNotice({ message: '已捨棄分類草稿。', undoable: true });
   }
@@ -84,14 +85,14 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget, remember }
     if (closing.current || cleaned) return;
     closing.current = true;
     setDiscardError('');
-    if (discardState === 'pending') setDiscardState('committing');
+    if (discarding) setDiscardState('committing');
     if (adopted?.revision) setAdopted({ ...adopted, revision: null });
     try {
       await api.discardTaxonomyDraft(id);
     } catch (failure) {
       if (!(failure instanceof RequestError && failure.status === 404)) {
         closing.current = false;
-        if (discarding) setDiscardState(null);
+        if (discarding) { setDiscardState('failed'); remember(); }
         setDiscardError(errorMessage(failure)); read.retry();
         return;
       }
@@ -115,7 +116,7 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget, remember }
 
   async function undo() {
     if (discardState === 'pending') {
-      setDiscardState(null); setNotice(null); read.retry();
+      remember(); setDiscardState(null); setNotice(null); read.retry();
     } else if (adopted?.revision && canUndoAdopt && !undoing) {
       setUndoing(true);
       try {
@@ -135,7 +136,7 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget, remember }
   const missing = read.resource.state === 'error' && read.resource.error instanceof RequestError && read.resource.error.status === 404;
   useEffect(() => { if (missing) forget(); }, [missing, forget]);
   return <section className="work-main judge-draft">
-    <PageHeading title={title} name="專案總覽" tools={(!discarding || discardState === 'done') &&
+    <PageHeading title={title} name="專案總覽" tools={
       <a className="button quiet" href={backHref}><ArrowLeft size={16} aria-hidden="true" />返回總覽</a>} />
     {discardError && <div role="alert" className="judge-warning">{discardError}
       {adopted && !cleaned && <Button className="quiet" onClick={() => void finishDraft()}>重試清除草稿</Button>}</div>}
@@ -144,10 +145,9 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget, remember }
       <p>分類樹已建立，檔案尚未移動。</p>
       {meta.judging.classify && <Button className="primary" onClick={() => setPlan({ work: 'classify', kinds: [adopted.kind] })}>送去判讀</Button>}
     </div> : discarding ? <div className="judge-draft-status" aria-live="polite"><h2>已捨棄分類草稿</h2>
-      <div className="judge-discard-return">
-        {discardState === 'done' ? <a className="button" href={backHref}><ArrowLeft size={16} aria-hidden="true" />返回總覽</a>
-          : <p>可用下方提示復原。</p>}
-      </div></div>
+      <a className="button" href={backHref}><ArrowLeft size={16} aria-hidden="true" />返回總覽</a>
+      {discardState === 'failed' && <Button className="quiet" onClick={() => void finishDraft()}>重試捨棄草稿</Button>}
+    </div>
       : missing ? <Empty title="找不到這份草稿">草稿可能已過期、已採用，或已由另一份草稿取代。請返回總覽重新產生。</Empty>
       : held.state === 'error' ? <Failure error={held.error} retry={read.retry} />
       : !draft ? <Skeleton variant="panel" label="正在讀取分類草稿…" />

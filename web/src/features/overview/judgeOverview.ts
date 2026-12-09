@@ -21,6 +21,7 @@ export function useJudgeOverview(meta: Meta, visible: boolean) {
   const [error, setError] = useState('');
   const [attempt, retryCoverage] = useState(0);
   const previous = useRef<{ batch: JudgeBatch | null; coverage: Coverage | null }>({ batch: null, coverage: null });
+  const presented = useRef<string | null>(null);
   const fetched = read.resource.state === 'ready' ? read.resource.data : previous.current.batch;
   const key = enabled && fetched && !active(fetched) ? `${fetched.id}:${fetched.state}` : null;
   const waiting = key !== null && key !== snapshot?.key;
@@ -34,7 +35,15 @@ export function useJudgeOverview(meta: Meta, visible: boolean) {
   const coverage = hold ? previous.current.coverage ?? live : live ?? (settled ? snapshot?.coverage : null) ?? previous.current.coverage;
   const batch = enabled ? (waiting ? previous.current.batch : fetched) : null;
 
-  useLayoutEffect(() => { previous.current = { batch, coverage }; });
+  const available = visible && !meta.read_only && (enabled || meta.judging.draft_taxonomy);
+  const batchReady = !enabled || read.resource.state === 'error' ||
+    (!read.fetching && read.resource.state === 'ready' && (!waiting || !!error));
+  const sectionReady = available && (presented.current === meta.project_session || (!!coverage && batchReady));
+
+  useLayoutEffect(() => {
+    previous.current = { batch, coverage };
+    presented.current = sectionReady ? meta.project_session : null;
+  });
   useEffect(() => {
     if (!waiting || key === null) return;
     const abort = new AbortController();
@@ -75,6 +84,7 @@ export function useJudgeOverview(meta: Meta, visible: boolean) {
   }
 
   return {
+    sectionReady,
     batch, taxonomy: coverage?.taxonomy ?? null, counts: coverage ? inboxCounts(coverage.taxonomy, coverage.reviews) : null,
     taxonomyRead: reads.taxonomy, reviewRead: reads.review, batchError: error || (read.resource.state === 'error' ? errorMessage(read.resource.error) : ''),
     canUndo: enabled && !waiting && !undoing && !read.fetching && read.resource.state === 'ready' && !!batch?.undoable && batch.id !== undoResult?.id,

@@ -30,8 +30,6 @@
 .judge-draft-status, .judge-rationale, .judge-node-detail, .judge-draft-tree, .judge-dispute { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); padding: var(--space-4); }
 .judge-draft-status { min-block-size: 13rem; }
 .judge-draft-status h2, .judge-rationale p { margin: 0 0 var(--space-2); }
-.judge-discard-return { min-block-size: 2.5rem; }
-.judge-discard-return p { margin: 0; }
 .judge-rationale { margin-block-end: var(--space-4); }
 .judge-rationale small { color: var(--muted); }
 .judge-draft-grid { display: grid; grid-template-columns: minmax(15rem, 2fr) minmax(20rem, 3fr); align-items: start; gap: var(--space-4); }

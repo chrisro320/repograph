@@ -108,12 +108,12 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     <PackSuggestions meta={meta} />
     <NextActions counts={counts} health={health} git={data.git} taxonomy={tax}
       failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
-    <JudgeReminders meta={meta} taxonomy={tax} batch={classification.batch} batchError={classification.batchError} canUndo={classification.canUndo}
+    {classification.sectionReady && <JudgeReminders meta={meta} taxonomy={tax} batch={classification.batch} batchError={classification.batchError} canUndo={classification.canUndo}
       undone={classification.undone} retry={classification.retry} undoBatch={classification.undo} resumeDraft={resumeDraft} openDraft={id => {
       sessionStorage.setItem(draftSlot, id);
       overviewParams.set('draft', id);
       window.location.hash = href('overview', overviewParams);
-    }} />
+    }} />}
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
     <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={tax ? { state: 'ready', data: tax } : taxonomy.resource} plannedCount={data.catalog.planned} />
     <ActiveSpace space={space} data={data} meta={meta} mode={params.get('zones')} />
