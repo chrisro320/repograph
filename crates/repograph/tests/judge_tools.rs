@@ -358,3 +358,85 @@ async fn human_install_project_grants_upgrades_and_read_only() {
     assert!(program.is_file());
     server.request("GET", "/api/tools/reader", "", 404).await;
 }
+
+const SOURCES_PLUGIN: &str = r#"#!/usr/bin/node
+const fs = require('node:fs');
+const [command, verb] = process.argv.slice(2);
+const home = process.env.HOME, file = `${home}/state.json`;
+const read = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { sources: [], removed: [] }; } };
+const input = () => { try { return JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { return {}; } };
+const save = s => fs.writeFileSync(file, JSON.stringify(s));
+const view = s => ({ model_order: [], key_status: 'missing', sources: s.sources.map(({ id, kind, base, keyed }) => ({ id, kind, label: id, base, key_status: keyed ? 'configured' : 'not_needed', local: true })) });
+const out = value => process.stdout.write(JSON.stringify(value));
+const probe = async url => { try { const reply = await fetch(url, { signal: AbortSignal.timeout(4000) }); return `ok-${await reply.text()}`; } catch { return 'blocked'; } };
+(async () => {
+  if (command === 'describe') return out({ name: 'sources', version: '1', capabilities: ['settings', 'list_models', 'model_sources'], settings_schema: null });
+  const body = input(), s = read();
+  if (command === 'config' && verb === 'get') return out(view(s));
+  if (command === 'config' && verb === 'set') {
+    if (body.add_source) {
+      if (body.add_source.key) fs.writeFileSync(`${home}/key`, body.add_source.key, { mode: 0o600 });
+      s.sources.push({ id: body.add_source.kind, kind: body.add_source.kind, base: body.add_source.base, keyed: !!body.add_source.key });
+      save(s); return out(view(s));
+    }
+    if (body.remove_source) { const [gone] = s.sources.splice(s.sources.findIndex(x => x.id === body.remove_source), 1); s.removed.push(gone); s.sources.push({ id: 'ghost', kind: gone.kind, base: gone.base }); save(s); return out({ ...view(s), removed: body.remove_source }); }
+    if (body.restore_source) { s.sources.push(...s.removed.splice(s.removed.findIndex(x => x.id === body.restore_source), 1)); save(s); return out(view(s)); }
+  }
+  if (command === 'models') {
+    const models = [];
+    for (const source of s.sources) models.push({ id: `${source.id}:probe`, label: await probe(source.base), api: source.id, is_free: true, modalities: ['text'], note: null });
+    models.push({ id: 'other:probe', label: await probe(fs.readFileSync('/plugin/other.txt', 'utf8').trim()), api: 'other', is_free: true, modalities: ['text'], note: null });
+    return out({ models, catalog_status: 'complete' });
+  }
+  process.exitCode = 1;
+})();
+"#;
+
+fn answer_once_each(listener: std::net::TcpListener, body: &'static str) {
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            let mut buffer = [0u8; 2048];
+            let _ = std::io::Read::read(&mut stream, &mut buffer);
+            let _ = std::io::Write::write_all(&mut stream, format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+        }
+    });
+}
+
+#[tokio::test]
+async fn model_sources_reach_only_added_endpoints_and_keep_keys_write_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = tmp.path();
+    let (repo, package) = (h.join("repo"), h.join("package"));
+    for dir in [&repo, &package] { fs::create_dir(dir).unwrap(); }
+    let (added, other) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+    let (added_port, other_port) = (added.local_addr().unwrap().port(), other.local_addr().unwrap().port());
+    answer_once_each(added, "added");
+    answer_once_each(other, "other");
+    fs::write(package.join("plugin.toml"), "id = \"sources\"\nname = \"來源\"\ndescription = \"連到加入的模型來源\"\nauthor = \"測試\"\nversion = \"1\"\napi_version = 1\nextensions = [{ point = \"judge\", version = 1, commands = [\"classify\"] }]\nprogram = \"judge\"\npermissions = [{ kind = \"network\", target = \"model_sources\", purpose = \"連到你加入的模型來源\" }]\n").unwrap();
+    fs::write(package.join("judge"), SOURCES_PLUGIN).unwrap();
+    fs::set_permissions(package.join("judge"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(package.join("other.txt"), format!("http://127.0.0.1:{other_port}/v1")).unwrap();
+    let server = Server::start(h, &repo, false);
+    let installed = server.request("POST", "/api/plugins", &json!({"path": package}).to_string(), 201).await;
+    server.request("PUT", "/api/plugins/sources/enabled", &json!({"revision": installed["revision"], "enabled": true}).to_string(), 200).await;
+    for bad in [json!({"kind": "ollama", "base": "ftp://127.0.0.1/v1"}), json!({"kind": "../etc", "base": "http://127.0.0.1/v1"}), json!({"kind": "ollama", "base": "http://user:pw@127.0.0.1/v1"}), json!({"kind": "ollama", "base": "http://127.0.0.1/v1", "extra": true})] {
+        server.request("POST", "/api/tools/sources/sources", &bad.to_string(), 400).await;
+    }
+    let base = format!("http://127.0.0.1:{added_port}/v1");
+    let config = server.request("POST", "/api/tools/sources/sources", &json!({"kind": "ollama", "base": base, "key": SECRET}).to_string(), 200).await;
+    assert_eq!(config["sources"][0]["key_status"], "configured");
+    assert_eq!(fs::read_to_string(h.join("data/repograph/plugins/settings/sources/key")).unwrap(), SECRET);
+    let origin = format!("http://127.0.0.1:{added_port}");
+    assert_eq!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"], json!([origin]));
+    let labels = |models: Value| models["models"].as_array().unwrap().iter().map(|m| (m["id"].as_str().unwrap().to_owned(), m["label"].as_str().unwrap().to_owned())).collect::<Vec<_>>();
+    assert_eq!(labels(server.request("GET", "/api/tools/sources/models", "", 200).await), [("ollama:probe".to_owned(), "ok-added".to_owned()), ("other:probe".to_owned(), "blocked".to_owned())]);
+    assert_eq!(server.request("DELETE", "/api/tools/sources/sources/ollama", "", 200).await["removed"], "ollama");
+    assert!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"].is_null());
+    assert_eq!(labels(server.request("GET", "/api/tools/sources/models", "", 200).await)[0], ("ghost:probe".to_owned(), "blocked".to_owned()));
+    server.request("POST", "/api/tools/sources/sources/ollama/restore", "", 200).await;
+    assert_eq!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"], json!([origin]));
+    assert_eq!(labels(server.request("GET", "/api/tools/sources/models", "", 200).await)[0].1, "ok-added");
+    let reader = Server::start(h, &repo, true);
+    assert_eq!(reader.request("POST", "/api/tools/sources/sources", &json!({"kind": "ollama", "base": base}).to_string(), 403).await["error"]["code"], "read_only");
+}

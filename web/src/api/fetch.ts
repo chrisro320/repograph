@@ -1,4 +1,4 @@
-import type { ApiError, FolderListing, JudgeConnection, JudgeToolConfig, JudgeToolUpdate, Meta, PluginList, ProjectList, ProjectOpened } from '@contract';
+import type { ApiError, FolderListing, JudgeConnection, JudgeSourceInput, JudgeToolConfig, JudgeToolUpdate, Meta, PluginList, ProjectList, ProjectOpened } from '@contract';
 import { RequestError } from './client';
 import type { Client } from './client';
 import { readEvents } from './events';
@@ -195,4 +195,7 @@ const tool = (id: string) => `tools/${encodeURIComponent(id)}`;
 export const judgeTools = {
   save: (id: string, input: JudgeToolUpdate) => request<JudgeToolConfig>(`${tool(id)}/config`, undefined, write('PUT', input)),
   test: (id: string) => request<JudgeConnection>(`${tool(id)}/test`, undefined, write('POST', {})),
+  addSource: (id: string, input: JudgeSourceInput) => request<JudgeToolConfig>(`${tool(id)}/sources`, undefined, write('POST', input)),
+  removeSource: (id: string, source: string) => request<JudgeToolConfig>(`${tool(id)}/sources/${encodeURIComponent(source)}`, undefined, write('DELETE')),
+  restoreSource: (id: string, source: string) => request<JudgeToolConfig>(`${tool(id)}/sources/${encodeURIComponent(source)}/restore`, undefined, write('POST', {})),
 };

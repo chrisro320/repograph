@@ -26,8 +26,7 @@ fn packaged(cmd: &mut Command, point: &PointProgram, root: &Path, read_project: 
 }
 
 fn broker(point: &PointProgram, limit: Duration) -> Result<Option<Broker>> {
-    let domains = &point.program.domains;
-    if domains.is_empty() { Ok(None) } else { Ok(Some(Broker::open(domains.clone(), limit).map_err(|_| launch_error())?)) }
+    Broker::for_program(&point.program, limit).map_err(|_| launch_error())
 }
 
 pub(super) fn start(run: &Prepared, stage: &Path, cancel: CancellationToken) -> Result<Process> {

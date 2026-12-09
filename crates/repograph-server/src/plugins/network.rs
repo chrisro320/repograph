@@ -1,3 +1,4 @@
+use repograph_core::plugins::Program;
 use std::{io, net::{IpAddr, Ipv4Addr, SocketAddr}, path::{Path, PathBuf}, sync::Arc, time::Duration};
 use tokio::{io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, copy_bidirectional}, net::{TcpStream, UnixListener, UnixStream, lookup_host}, task::{JoinHandle, JoinSet}, time::timeout};
 
@@ -18,14 +19,17 @@ fn public(ip: IpAddr) -> bool {
 fn routed(ip: IpAddr) -> bool {
     public(ip) || matches!(ip, IpAddr::V4(v) if v.octets()[0] == 198 && matches!(v.octets()[1], 18 | 19))
 }
-fn destination<'a>(header: &'a [u8], domains: &[String]) -> Option<&'a str> {
+fn destination<'a>(header: &'a [u8], domains: &[String], endpoints: &[String]) -> Option<(&'a str, u16, bool)> {
     let mut fields = std::str::from_utf8(header).ok()?.split("\r\n").next()?.split(' ');
     if fields.next()? != "CONNECT" { return None; }
-    let host = fields.next()?.strip_suffix(":443")?;
-    if !matches!(fields.next()?, "HTTP/1.1" | "HTTP/1.0") || fields.next().is_some() || !domains.iter().any(|d| d.eq_ignore_ascii_case(host)) { return None; }
-    Some(host)
+    let target = fields.next()?;
+    if !matches!(fields.next()?, "HTTP/1.1" | "HTTP/1.0") || fields.next().is_some() { return None; }
+    let (host, port) = target.rsplit_once(':')?;
+    let port = port.parse::<u16>().ok().filter(|p| *p > 0)?;
+    if endpoints.iter().any(|e| e.eq_ignore_ascii_case(target)) { return Some((host, port, true)); }
+    (port == 443 && domains.iter().any(|d| d.eq_ignore_ascii_case(host))).then_some((host, port, false))
 }
-async fn tunnel(mut source: UnixStream, domains: &[String]) -> io::Result<()> {
+async fn tunnel(mut source: UnixStream, domains: &[String], endpoints: &[String]) -> io::Result<()> {
     let mut header = Vec::new();
     let mut input = BufReader::new(&mut source);
     while header.len() < 8192 {
@@ -33,10 +37,11 @@ async fn tunnel(mut source: UnixStream, domains: &[String]) -> io::Result<()> {
         if (&mut input).take(remaining).read_until(b'\n', &mut header).await? == 0 { return Ok(()); }
         if header.ends_with(b"\r\n\r\n") { break; }
     }
-    let host = header.ends_with(b"\r\n\r\n").then(|| destination(&header, domains)).flatten();
+    let target = header.ends_with(b"\r\n\r\n").then(|| destination(&header, domains, endpoints)).flatten();
     let mut remote = None;
-    if let Some(host) = host {
-        for addr in lookup_host((host, 443)).await?.filter(|a| routed(a.ip())) {
+    if let Some((host, port, exact)) = target {
+        let name = host.trim_start_matches('[').trim_end_matches(']');
+        for addr in lookup_host((name, port)).await?.filter(|a| exact || routed(a.ip())) {
             if let Ok(stream) = TcpStream::connect(addr).await { remote = Some(stream); break; }
         }
     }
@@ -49,7 +54,11 @@ async fn tunnel(mut source: UnixStream, domains: &[String]) -> io::Result<()> {
 
 pub(super) struct Broker { dir: tempfile::TempDir, task: JoinHandle<()> }
 impl Broker {
-    pub fn open(domains: Arc<[String]>, limit: Duration) -> io::Result<Self> {
+    pub fn for_program(program: &Program, limit: Duration) -> io::Result<Option<Self>> {
+        if program.domains.is_empty() && program.endpoints.is_empty() { return Ok(None); }
+        Self::open(program.domains.clone(), program.endpoints.clone(), limit).map(Some)
+    }
+    fn open(domains: Arc<[String]>, endpoints: Arc<[String]>, limit: Duration) -> io::Result<Self> {
         let dir = tempfile::tempdir()?;
         let listener = UnixListener::bind(dir.path().join("connect"))?;
         let task = tokio::spawn(async move {
@@ -59,8 +68,8 @@ impl Broker {
                     Some(_) = active.join_next(), if !active.is_empty() => (),
                     result = listener.accept(), if active.len() < 16 => {
                         let Ok((source, _)) = result else { break };
-                        let domains = domains.clone();
-                        active.spawn(async move { let _ = timeout(limit, tunnel(source, &domains)).await; });
+                        let (domains, endpoints) = (domains.clone(), endpoints.clone());
+                        active.spawn(async move { let _ = timeout(limit, tunnel(source, &domains, &endpoints)).await; });
                     }
                 }
             }
@@ -74,7 +83,7 @@ impl Drop for Broker { fn drop(&mut self) { self.task.abort(); } }
 pub async fn run_bridge(executable: &Path, args: impl Iterator<Item = std::ffi::OsString>) -> io::Result<std::process::ExitCode> {
     let endpoint = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await?;
     let proxy = format!("http://{}", endpoint.local_addr()?);
-    let mut child = tokio::process::Command::new(executable).args(args).env("HTTPS_PROXY", &proxy).env("https_proxy", &proxy).env("NODE_USE_ENV_PROXY", "1").kill_on_drop(true).spawn()?;
+    let mut child = tokio::process::Command::new(executable).args(args).env("HTTPS_PROXY", &proxy).env("https_proxy", &proxy).env("HTTP_PROXY", &proxy).env("http_proxy", &proxy).env("NODE_USE_ENV_PROXY", "1").kill_on_drop(true).spawn()?;
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
@@ -97,12 +106,24 @@ mod tests {
     #[test]
     fn only_declared_public_tls_destinations_are_reachable() {
         let domains = [String::from("models.example.org")];
-        assert_eq!(destination(b"CONNECT models.example.org:443 HTTP/1.1\r\n\r\n", &domains), Some("models.example.org"));
-        for header in ["CONNECT other.example.org:443 HTTP/1.1", "CONNECT models.example.org:7878 HTTP/1.1", "GET /api/plugins HTTP/1.1"] { assert!(destination(header.as_bytes(), &domains).is_none()); }
+        assert_eq!(destination(b"CONNECT models.example.org:443 HTTP/1.1\r\n\r\n", &domains, &[]), Some(("models.example.org", 443, false)));
+        for header in ["CONNECT other.example.org:443 HTTP/1.1", "CONNECT models.example.org:7878 HTTP/1.1", "GET /api/plugins HTTP/1.1"] { assert!(destination(header.as_bytes(), &domains, &[]).is_none()); }
         for address in ["127.0.0.1", "10.1.2.3", "169.254.1.1", "::1", "::ffff:127.0.0.1", "fe80::1", "fc00::1", "2002:7f00:1::"] { assert!(!public(address.parse().unwrap())); }
         assert!(public(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1))));
         assert!(routed("198.18.0.50".parse().unwrap()) && routed("198.19.255.1".parse().unwrap()) && !public("198.18.0.50".parse().unwrap()));
         for address in ["127.0.0.1", "10.1.2.3", "100.64.0.1", "169.254.1.1", "::1", "198.17.255.1"] { assert_eq!(routed(address.parse().unwrap()), public(address.parse().unwrap())); }
         assert!(public(IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111))));
+    }
+    #[test]
+    fn user_added_sources_reach_only_their_exact_host_and_port() {
+        let endpoints = [String::from("127.0.0.1:11434"), String::from("[::1]:8080"), String::from("gpu.local:1234")];
+        let request = |target: &str| format!("CONNECT {target} HTTP/1.1\r\n\r\n");
+        assert_eq!(destination(request("127.0.0.1:11434").as_bytes(), &[], &endpoints), Some(("127.0.0.1", 11434, true)));
+        assert_eq!(destination(request("[::1]:8080").as_bytes(), &[], &endpoints), Some(("[::1]", 8080, true)));
+        assert_eq!(destination(request("GPU.local:1234").as_bytes(), &[], &endpoints), Some(("GPU.local", 1234, true)));
+        for target in ["127.0.0.1:11435", "localhost:11434", "127.0.0.2:11434", "[::1]:8081", "gpu.local:443", "127.0.0.1:7878"] {
+            assert!(destination(request(target).as_bytes(), &[], &endpoints).is_none(), "{target}");
+        }
+        assert!(destination(request("models.example.org:443").as_bytes(), &[], &endpoints).is_none());
     }
 }

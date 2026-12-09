@@ -81,6 +81,7 @@ pub(crate) enum Capability {
     Classify,
     DraftTaxonomy,
     Rerank,
+    ModelSources,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -140,9 +141,56 @@ enum KeyStatus {
     Missing,
 }
 #[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SourceKey {
+    Configured,
+    Missing,
+    NotNeeded,
+}
+#[derive(Deserialize, Serialize)]
+pub(crate) struct SourceInfo {
+    pub id: String,
+    kind: String,
+    label: String,
+    pub base: String,
+    key_status: SourceKey,
+    local: bool,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PresetKey {
+    Required,
+    Optional,
+    None,
+}
+#[derive(Deserialize, Serialize)]
+pub(crate) struct SourcePreset {
+    kind: String,
+    label: String,
+    base: String,
+    key: PresetKey,
+}
+#[derive(Deserialize, Serialize)]
 pub(crate) struct Config {
     pub model_order: Vec<String>,
     key_status: KeyStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<SourceInfo>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_presets: Option<Vec<SourcePreset>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<String>,
+}
+fn label(text: &str) -> bool { !text.trim().is_empty() && text.chars().count() <= 120 && !text.chars().any(char::is_control) }
+impl Config {
+    pub(crate) fn well_formed(&self) -> bool {
+        (self.model_order.is_empty() || valid_order(&self.model_order))
+            && self.sources.iter().flatten().all(|s| source_id(&s.id) && source_id(&s.kind) && s.base.len() <= 512 && label(&s.label))
+            && self.source_presets.as_ref().is_none_or(|p| p.len() <= 32 && p.iter().all(|p| source_id(&p.kind) && p.base.len() <= 512 && label(&p.label)))
+    }
+}
+pub(crate) fn source_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -69,8 +69,10 @@ fn decisions_manifest_retains_its_legacy_shape() {
     assert_eq!(decisions.program.as_deref(), Some("judge.mjs"));
     assert_eq!(decisions.timeout_ms, 120_000);
     assert_eq!(decisions.permissions.iter().map(|p| p.kind).collect::<Vec<_>>(), [
-        PermissionKind::Read, PermissionKind::Read, PermissionKind::Network, PermissionKind::Network, PermissionKind::Cost,
+        PermissionKind::Read, PermissionKind::Read, PermissionKind::Network, PermissionKind::Network, PermissionKind::Network, PermissionKind::Cost,
     ]);
+    assert!(decisions.accepts_sources());
+    assert_eq!(decisions.declared_domains().collect::<Vec<_>>(), ["openrouter.ai", "api.openai.com"]);
     let encoded = serde_json::to_value(&decisions).unwrap();
     assert!(encoded.get("judge").is_none());
     assert!(encoded.get("required_capabilities").is_none());
@@ -216,4 +218,74 @@ fn consent_is_preserved_for_a_patch_but_revoked_for_new_access() {
         let baseline = registry.list(&[]).unwrap().0.pop().unwrap();
         registry.enable(&baseline.id, true, &baseline.revision).unwrap();
     }
+}
+
+#[test]
+fn source_origins_are_normalized_and_reject_credentials_or_other_schemes() {
+    for (base, origin) in [
+        ("https://generativelanguage.googleapis.com/v1beta/openai", "https://generativelanguage.googleapis.com:443"),
+        ("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434"),
+        ("HTTP://GPU-Box.Local:1234", "http://gpu-box.local:1234"),
+        ("http://[0:0:0:0:0:0:0:1]:8080/v1", "http://[::1]:8080"),
+        ("http://[FE80::A]:8080", "http://[fe80::a]:8080"),
+        ("http://[::ffff:127.0.0.1]:8080", "http://[::ffff:7f00:1]:8080"),
+        ("http://[1:0:0:2:0:0:3:4]:8080", "http://[1::2:0:0:3:4]:8080"),
+        ("http://[1:0:0:2:0:0:0:3]:8080", "http://[1:0:0:2::3]:8080"),
+        ("http://[1:2:3:4:5:6:7:0]:8080", "http://[1:2:3:4:5:6:7:0]:8080"),
+        ("http://192.168.1.20", "http://192.168.1.20:80"),
+        ("http://localhost:11434", "http://localhost:11434"),
+    ] { assert_eq!(source_origin(base).unwrap(), origin, "{base}"); }
+    for base in ["ftp://example.org", "https://user:pass@example.org", "https://example.org:0", "https://example.org:99999", "https://exa mple.org", "example.org", "https://[::1", "https://ex_ample.org", "", "http://127.1:11434", "http://0x7f.0.0.1", "http://127.000.000.001", "http://2130706433"] {
+        assert!(source_origin(base).is_err(), "{base}");
+    }
+}
+
+#[test]
+fn source_grants_follow_host_bindings_and_never_widen_on_upgrade() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (registry, source) = fixture(tmp.path());
+    let judge = PLUGIN.replace("[{ point = \"check\", version = 1 }]", "[{ point = \"judge\", version = 1, commands = ['classify'] }]");
+    let declared = judge.replace("permissions = []", r#"permissions = [{ kind = "read", target = "縮圖", purpose = "判讀" }, { kind = "network", target = "openrouter.ai", purpose = "查價" }, { kind = "network", target = "api.openai.com", purpose = "連線" }]"#);
+    let plugin = install(&registry, &source, &declared);
+    registry.enable(&plugin.id, true, &plugin.revision).unwrap();
+    let sources = judge.replace("permissions = []", r#"permissions = [{ kind = "read", target = "縮圖", purpose = "判讀" }, { kind = "network", target = "openrouter.ai", purpose = "查價" }, { kind = "network", target = "model_sources", purpose = "連到你加入的模型來源" }]"#).replace("\"1.0\"", "\"1.1\"");
+    let upgraded = install(&registry, &source, &sources);
+    assert!(upgraded.enabled);
+    assert!(upgraded.sources.is_empty());
+    let program = registry.resolve(&plugin.id).unwrap();
+    assert_eq!(&*program.domains, ["openrouter.ai"]);
+    assert!(program.endpoints.is_empty());
+    registry.bind_source(&plugin.id, "ollama", "http://127.0.0.1:11434").unwrap();
+    registry.bind_source(&plugin.id, "ollama-2", "http://127.0.0.1:11434").unwrap();
+    registry.bind_source(&plugin.id, "compatible", "http://[::1]:8080").unwrap();
+    assert_eq!(&*registry.resolve(&plugin.id).unwrap().endpoints, ["127.0.0.1:11434", "[::1]:8080"]);
+    registry.unbind_source(&plugin.id, "ollama").unwrap();
+    assert_eq!(registry.resolve(&plugin.id).unwrap().endpoints.len(), 2);
+    registry.unbind_source(&plugin.id, "ollama-2").unwrap();
+    assert_eq!(&*registry.resolve(&plugin.id).unwrap().endpoints, ["[::1]:8080"]);
+    assert!(!registry.rebind_source(&plugin.id, "never-added").unwrap());
+    assert!(registry.rebind_source(&plugin.id, "compatible").is_err());
+    assert!(registry.rebind_source(&plugin.id, "ollama").unwrap());
+    assert!(!registry.rebind_source(&plugin.id, "ollama").is_ok_and(|rebound| rebound));
+    assert_eq!(&*registry.resolve(&plugin.id).unwrap().endpoints, ["127.0.0.1:11434", "[::1]:8080"]);
+    registry.bind_source(&plugin.id, "ollama-2", "http://10.0.0.5:11434").unwrap();
+    registry.unbind_source(&plugin.id, "ollama-2").unwrap();
+    registry.bind_source(&plugin.id, "ollama-2", "http://10.0.0.6:11434").unwrap();
+    assert_eq!(registry.source_bindings(&plugin.id).unwrap()["ollama-2"], "http://10.0.0.6:11434");
+    let widened = sources.replace(r#"{ kind = "network", target = "model_sources", purpose = "連到你加入的模型來源" }"#, r#"{ kind = "network", target = "evil.example.org", purpose = "連線" }"#).replace("\"1.1\"", "\"1.2\"");
+    let widened = install(&registry, &source, &widened);
+    assert!(!widened.enabled);
+    assert!(registry.resolve(&plugin.id).is_err() || registry.resolve(&plugin.id).unwrap().endpoints.is_empty());
+}
+
+#[test]
+fn plugins_without_model_sources_cannot_gain_endpoints() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (registry, source) = fixture(tmp.path());
+    let plugin = install(&registry, &source, &PLUGIN.replace("[{ point = \"check\", version = 1 }]", "[{ point = \"judge\", version = 1 }]"));
+    registry.enable(&plugin.id, true, &plugin.revision).unwrap();
+    assert!(registry.bind_source(&plugin.id, "ollama", "http://127.0.0.1:11434").is_err());
+    assert!(registry.source_bindings(&plugin.id).is_err());
+    assert!(!registry.rebind_source(&plugin.id, "ollama").unwrap());
+    assert!(registry.resolve(&plugin.id).unwrap().endpoints.is_empty());
 }

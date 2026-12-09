@@ -170,12 +170,14 @@ export const authorization = key => key ? { Authorization: `Bearer ${key}` } : {
 export const containsKey = (value, key) => Boolean(key && (typeof value === 'string' ? value.includes(key)
   : value && typeof value === 'object' && Object.values(value).some(item => containsKey(item, key))));
 
+const PRESETS = [['ollama', 'none'], ['google', 'required'], ['openrouter', 'required'], ['openai', 'required'], ['compatible', 'optional']]
+  .map(([kind, key]) => ({ kind, label: KINDS[kind].label, base: KINDS[kind].base ?? '', key }));
 export function publicConfig({ order, active: [primary], sources }) {
   return { model_order: order, key_status: sourceKey(primary) ? 'configured' : 'missing',
     sources: [...sources.values()].map(source => {
       const { id, kind, label, base, local } = source;
       return { id, kind, label, base, key_status: sourceKey(source) ? 'configured' : needsKey(source) ? 'missing' : 'not_needed', local };
-    }) };
+    }), source_presets: PRESETS };
 }
 
 export const publicCatalogUrl = endpoint(KINDS.openrouter.base, '/models');

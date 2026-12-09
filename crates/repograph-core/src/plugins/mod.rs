@@ -4,7 +4,7 @@ mod manifest;
 mod package;
 mod sections;
 pub use package::bundled_packages;
-pub use manifest::{CapabilitySet, Extension, Lifecycle, Manifest, NegotiatedCapabilities, Permission, PermissionKind, Point, negotiate_capabilities, valid_id};
+pub use manifest::{CapabilitySet, Extension, Lifecycle, Manifest, NegotiatedCapabilities, Permission, PermissionKind, Point, MODEL_SOURCES, negotiate_capabilities, valid_id};
 pub use sections::{AssistantSection, CheckCategory, CheckSection, ExtractorOutput, ExtractorSection, FileAction, FileActionSection, ImporterSection, ImporterSourceKind, JudgeModality, JudgeSection, MountPoint, PanelSection, PreviewerSection, RenderMode, WorkbenchSection};
 use crate::{error::{conflict, invalid, missing}, thumbs::cache::ensure_outside};
 use anyhow::{Context, Result};
@@ -24,6 +24,10 @@ struct Inventory {
     disabled_local: BTreeMap<String, BTreeSet<PathBuf>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     exec_overrides: BTreeMap<String, BTreeMap<String, PathBuf>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sources: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    removed_sources: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Inventory {
@@ -54,6 +58,8 @@ pub struct PluginInfo {
     pub programs: Vec<ProgramStatus>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub writable_dirs: Vec<PathBuf>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
 }
 #[derive(Clone, Serialize)]
 pub struct AssistantInfo {
@@ -80,6 +86,7 @@ pub struct Program {
     pub package: Option<PathBuf>,
     pub settings: PathBuf,
     pub domains: Arc<[String]>,
+    pub endpoints: Arc<[String]>,
     pub reads_items: bool,
     pub writable_dirs: Arc<[PathBuf]>,
 }
@@ -139,6 +146,41 @@ fn local_name(id: &str, p: &legacy::Entry) -> (String, String) {
 fn unknown() -> anyhow::Error { missing("這台電腦沒有安裝這個外掛。") }
 fn stale() -> anyhow::Error { conflict("外掛版本已變更，請重新查看用途與權限。") }
 fn disabled() -> anyhow::Error { conflict("這個外掛尚未在本專案啟用，請到設定開啟。") }
+fn authority(origin: &str) -> Option<&str> { origin.split_once("://").map(|(_, a)| a) }
+fn ipv6_host(address: std::net::Ipv6Addr) -> String {
+    let parts = address.segments();
+    let (mut best, mut run) = ((0, 0), (0, 0));
+    for (i, part) in parts.iter().enumerate() {
+        run = if *part == 0 { (if run.1 == 0 { i } else { run.0 }, run.1 + 1) } else { (0, 0) };
+        if run.1 > best.1 { best = run; }
+    }
+    let hex = |range: &[u16]| range.iter().map(|p| format!("{p:x}")).collect::<Vec<_>>().join(":");
+    if best.1 < 2 { return format!("[{}]", hex(&parts)); }
+    format!("[{}::{}]", hex(&parts[..best.0]), hex(&parts[best.0 + best.1..]))
+}
+pub fn source_origin(base: &str) -> Result<String> {
+    let bad = || invalid("請輸入 http:// 或 https:// 開頭、不含帳號密碼的網址。");
+    if base.len() > 512 || base.chars().any(|c| c.is_control() || c.is_whitespace()) { return Err(bad()); }
+    let (scheme, rest) = base.split_once("://").ok_or_else(bad)?;
+    let scheme = scheme.to_ascii_lowercase();
+    let fallback = match scheme.as_str() { "https" => 443, "http" => 80, _ => return Err(bad()) };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') { return Err(bad()); }
+    let (host, port) = if let Some(v6) = authority.strip_prefix('[') {
+        let (address, tail) = v6.split_once(']').ok_or_else(bad)?;
+        let address = address.parse::<std::net::Ipv6Addr>().map_err(|_| bad())?;
+        if !tail.is_empty() && !tail.starts_with(':') { return Err(bad()); }
+        (ipv6_host(address), tail.strip_prefix(':'))
+    } else {
+        let (host, port) = authority.rsplit_once(':').map_or((authority, None), |(h, p)| (h, Some(p)));
+        if !manifest::domain(host) { return Err(bad()); }
+        let numeric = host.rsplit('.').next().is_some_and(|last| last.starts_with(|c: char| c.is_ascii_digit()));
+        let host = match host.parse::<std::net::Ipv4Addr>() { Ok(ip) => ip.to_string(), Err(_) if numeric => return Err(bad()), Err(_) => host.to_ascii_lowercase() };
+        (host, port)
+    };
+    let port = match port { None => fallback, Some(p) => p.parse::<u16>().ok().filter(|n| *n > 0).ok_or_else(bad)? };
+    Ok(format!("{scheme}://{host}:{port}"))
+}
 
 impl Installed {
     fn require_enabled(&self, root: &Path) -> Result<()> {
@@ -263,6 +305,8 @@ impl Registry {
         let p = self.write(|s| {
             if let Some(p) = s.installed.remove(id) {
                 s.exec_overrides.remove(id);
+                s.sources.remove(id);
+                s.removed_sources.remove(id);
                 return Ok(p);
             }
             if self.local()?.tools.contains_key(id) { return Err(conflict("本機登記不由主程式移除。可先在此專案停用，或自行移除 tools.toml 裡的登記。")); }
@@ -295,6 +339,41 @@ impl Registry {
             Ok(())
         })
     }
+    fn sourced<'a>(s: &'a mut Inventory, id: &str) -> Result<&'a mut BTreeMap<String, String>> {
+        let p = s.installed.get(id).ok_or_else(unknown)?;
+        if !p.current.manifest.accepts_sources() { return Err(invalid("這個外掛無法加入模型來源。")); }
+        Ok(s.sources.entry(id.to_owned()).or_default())
+    }
+    pub fn source_bindings(&self, id: &str) -> Result<BTreeMap<String, String>> {
+        let s = self.packages()?;
+        let p = s.installed.get(id).ok_or_else(unknown)?;
+        if !p.current.manifest.accepts_sources() { return Err(invalid("這個外掛無法加入模型來源。")); }
+        Ok(s.sources.get(id).cloned().unwrap_or_default())
+    }
+    pub fn bind_source(&self, id: &str, source: &str, origin: &str) -> Result<()> {
+        self.write(|s| {
+            Self::sourced(s, id)?.insert(source.to_owned(), origin.to_owned());
+            if let Some(removed) = s.removed_sources.get_mut(id) { removed.remove(source); }
+            Ok(())
+        })
+    }
+    pub fn unbind_source(&self, id: &str, source: &str) -> Result<()> {
+        self.write(|s| {
+            if let Some(origin) = s.sources.get_mut(id).and_then(|bound| bound.remove(source)) {
+                s.removed_sources.entry(id.to_owned()).or_default().insert(source.to_owned(), origin);
+            }
+            Ok(())
+        })
+    }
+    pub fn rebind_source(&self, id: &str, source: &str) -> Result<bool> {
+        self.write(|s| {
+            if s.sources.get(id).is_some_and(|bound| bound.contains_key(source)) { return Err(conflict("已有同名的模型來源。")); }
+            let Some(origin) = s.removed_sources.get(id).and_then(|removed| removed.get(source)).cloned() else { return Ok(false) };
+            Self::sourced(s, id)?.insert(source.to_owned(), origin);
+            if let Some(removed) = s.removed_sources.get_mut(id) { removed.remove(source); }
+            Ok(true)
+        })
+    }
     pub fn list(&self, recommendations: &[String]) -> Result<(Vec<PluginInfo>, Option<String>)> {
         let s = self.packages()?;
         let local = self.local();
@@ -304,7 +383,7 @@ impl Registry {
             let m = &p.current.manifest;
             list.push(PluginInfo { id: id.clone(), name: m.name.clone(), description: m.description.clone(), author: Some(m.author.clone()), author_verified: false,
                 version: Some(m.version.clone()), source_url: m.source_url.clone(), source: Source::Package, extensions: m.extensions.clone(), permissions: m.permissions.clone(), revision: p.current.key.to_string(), previous_version: p.previous.as_ref().map(|v| v.manifest.version.clone()), enabled: p.enabled_in.contains(&self.root), recommended: recommendations.contains(id),
-                programs: p.programs(id, &s, &self.root, search_path.as_deref()), writable_dirs: vec![] });
+                programs: p.programs(id, &s, &self.root, search_path.as_deref()), writable_dirs: vec![], sources: s.sources.get(id).into_iter().flat_map(|o| o.values()).cloned().collect::<BTreeSet<_>>().into_iter().collect() });
         }
         let warning = match local {
             Ok(l) => {
@@ -312,7 +391,7 @@ impl Registry {
                     if s.installed.contains_key(id) { continue; }
                     let (name, description) = local_name(id, p);
                     let extensions = [Point::Judge, Point::Assistant].into_iter().filter(|point| p.has(*point)).map(|point| Extension { point, version: 1, commands: if point == Point::Judge { vec!["rehome".into()] } else { vec![] } }).collect();
-                    list.push(PluginInfo { id: id.clone(), name, description, author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions, permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![], writable_dirs: p.writable_state_dirs.clone() });
+                    list.push(PluginInfo { id: id.clone(), name, description, author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions, permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![], writable_dirs: p.writable_state_dirs.clone(), sources: vec![] });
                 }
                 l.warning.map(str::to_owned)
             }
@@ -442,7 +521,8 @@ impl Registry {
             let program = Program {
                 id: id.to_owned(), revision: p.current.key.to_string(), path: dir.join(file), timeout_ms: m.timeout_ms,
                 package: Some(dir), settings: self.data.join("settings").join(id),
-                domains: m.permissions.iter().filter(|p| p.kind == PermissionKind::Network).map(|p| p.target.clone()).collect(),
+                domains: m.declared_domains().map(str::to_owned).collect(),
+                endpoints: if m.accepts_sources() { s.sources.get(id).into_iter().flat_map(|o| o.values()).filter_map(|o| authority(o)).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect() } else { Arc::default() },
                 reads_items: m.permissions.iter().any(|p| p.kind == PermissionKind::Read), writable_dirs: Arc::default(),
             };
             return Ok(PointProgram { program, point, manifest: Some(m.clone()), capabilities, exec_paths, missing_exec });
@@ -456,7 +536,7 @@ impl Registry {
         point.ensure_runnable()?;
         let writable_dirs = self.state_dirs(p)?.into();
         let program = Program { id: id.to_owned(), revision: registered_key(p), path: p.path.clone(), timeout_ms: p.timeout_ms,
-            package: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), reads_items: true, writable_dirs };
+            package: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), endpoints: Arc::default(), reads_items: true, writable_dirs };
         Ok(PointProgram { program, point, manifest: None, capabilities: NegotiatedCapabilities::default(), exec_paths, missing_exec: Vec::new() })
     }
 }

@@ -27,7 +27,14 @@ function fixture(t) {
     assert.equal(code, status, `unexpected exit for ${args[0]}: ${out} ${err}`);
     return out;
   }
-  const call = async (...args) => JSON.parse(await run(...args));
+  const call = async (...args) => {
+    const reply = JSON.parse(await run(...args));
+    if (reply && typeof reply === 'object' && 'source_presets' in reply) {
+      assert.deepEqual(reply.source_presets.map(p => [p.kind, p.key]), [['ollama', 'none'], ['google', 'required'], ['openrouter', 'required'], ['openai', 'required'], ['compatible', 'optional']]);
+      delete reply.source_presets;
+    }
+    return reply;
+  };
   return { home, dir, file, call, run };
 }
 

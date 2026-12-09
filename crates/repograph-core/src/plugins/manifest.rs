@@ -9,6 +9,7 @@ use std::{collections::BTreeSet, path::{Component, Path}};
 
 pub const API_VERSION: u16 = 1;
 pub const DEFAULT_TIMEOUT: u64 = 15_000;
+pub const MODEL_SOURCES: &str = "model_sources";
 
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
@@ -147,7 +148,7 @@ fn check_tags<T: DeserializeOwned>(table: &toml::Table, array: &str, key: &str, 
     Ok(())
 }
 
-fn domain(s: &str) -> bool {
+pub(super) fn domain(s: &str) -> bool {
     !s.is_empty() && s.len() <= 253 && s.split('.').all(|p| !p.is_empty() && p.len() <= 63
         && !p.starts_with('-') && !p.ends_with('-') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
@@ -176,7 +177,7 @@ impl Manifest {
         for p in &m.permissions {
             if !text(&p.target) || !text(&p.purpose) { return Err(invalid("請說明每項權限要用在哪裡，以及為什麼需要它。")); }
             match p.kind {
-                PermissionKind::Network if !domain(&p.target) => return Err(invalid("連線對象請逐一填網域名稱，不可填整段網址或萬用字元。")),
+                PermissionKind::Network if p.target != MODEL_SOURCES && !domain(&p.target) => return Err(invalid("連線對象請逐一填網域名稱，不可填整段網址或萬用字元。")),
                 PermissionKind::Exec if !valid_program_name(&p.target) => return Err(invalid("執行權限請填程式名稱，不可加上路徑或參數，且最多 64 個英數或 ._- 字元，首字須為英數。")),
                 PermissionKind::Gpu if p.target != "dri" => return Err(invalid("顯示卡權限的對象請填 dri，不可指定裝置路徑。")),
                 PermissionKind::StageWrite if p.target != "staged_patches" => return Err(invalid("暫存寫入權限的對象請填 staged_patches，不可指定寫入路徑。")),
@@ -222,6 +223,14 @@ impl Manifest {
 
     pub fn has_point(&self, point: Point) -> bool { self.extensions.iter().any(|e| e.point == point) }
 
+    pub fn declared_domains(&self) -> impl Iterator<Item = &str> {
+        self.permissions.iter().filter(|p| p.kind == PermissionKind::Network && p.target != MODEL_SOURCES).map(|p| p.target.as_str())
+    }
+
+    pub fn accepts_sources(&self) -> bool {
+        self.permissions.iter().any(|p| p.kind == PermissionKind::Network && p.target == MODEL_SOURCES)
+    }
+
     pub fn check_runnable(&self, point: Point, host: &CapabilitySet) -> Result<NegotiatedCapabilities> {
         if !self.has_point(point) {
             return Err(if point == Point::Judge {
@@ -236,7 +245,7 @@ impl Manifest {
 
     pub(super) fn needs_consent(&self, old: &Self) -> bool {
         self.author != old.author || self.source_url != old.source_url || self.description != old.description
-            || self.permissions.iter().any(|p| !old.permissions.contains(p))
+            || self.permissions.iter().any(|p| !(old.permissions.contains(p) || p.kind == PermissionKind::Network && p.target == MODEL_SOURCES))
             || self.extensions.iter().any(|e| !old.extensions.contains(e))
             || !self.required_capabilities.is_subset(&old.required_capabilities)
             || !self.optional_capabilities.is_subset(&old.optional_capabilities)

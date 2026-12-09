@@ -26,4 +26,14 @@ purpose = "將判讀用的縮圖或文字交給所選模型。"
 [[permissions]]
 kind = "network"
 target = "openrouter.ai"
-purpose = "查詢模型價格，計算花費上限。"
+purpose = "查詢模型與價格，並連線到 OpenRouter 模型。"
+
+[[permissions]]
+kind = "network"
+target = "api.openai.com"
+purpose = "連線到 OpenAI 模型。"
+
+[[permissions]]
+kind = "cost"
+target = "付費模型的使用費"
+purpose = "整批判讀只在你確認的上限內使用付費模型；測試與重新歸位依所選模型收費。"

@@ -63,4 +63,20 @@ test('the demo cannot read or change a real local tool, even with a guessed ID',
   await assert.rejects(demoApi.judgeConfig('local'));
   await assert.rejects(demo.save('local', { model_order: ['a'], expected_order: ['b'] }));
   await assert.rejects(demo.test('local'));
+  await assert.rejects(demo.addSource('local', { kind: 'ollama', base: 'http://127.0.0.1:11434/v1' }));
+});
+test('model sources post the key once and address removal and restore by source ID', async t => {
+  const calls: { url: string; method?: string; body?: unknown }[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return Response.json({ model_order: [], key_status: 'missing', sources: [] });
+  });
+  await judgeTools.addSource('art', { kind: 'google', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: 'k' });
+  await judgeTools.removeSource('art', 'google/2');
+  await judgeTools.restoreSource('art', 'google');
+  assert.deepEqual(calls, [
+    { url: '/api/tools/art/sources', method: 'POST', body: { kind: 'google', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: 'k' } },
+    { url: '/api/tools/art/sources/google%2F2', method: 'DELETE', body: undefined },
+    { url: '/api/tools/art/sources/google/restore', method: 'POST', body: {} },
+  ]);
 });

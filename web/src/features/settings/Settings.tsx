@@ -8,6 +8,7 @@ import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { href } from '../../routes';
 import { ModelEditor } from './ModelEditor';
+import { ModelSources } from './ModelSources';
 import { orderable } from './settingsPreparation';
 import { Plugins } from './Plugins';
 import { chooseJudge, isJudge, settingsView } from './pluginPresentation';
@@ -22,11 +23,15 @@ function OrderForm({ id, description, readOnly }: { id: string; description: Jud
   if (config.resource.state === 'loading') return <Skeleton variant="rows" count={3} label="讀取模型順序…" />;
   if (config.resource.state === 'error') return <Failure error={config.resource.error} retry={config.retry} />;
   const available = catalog.resource.state === 'ready' ? catalog.resource.data : null;
-  return <ModelEditor tool={id} models={available?.models ?? []} initial={config.resource.data} readOnly={readOnly}
-    canTest={description.capabilities.includes('test_connection')} catalogReady={!!available} reload={config.retry}
-    catalogNote={available?.catalog_status === 'local_only' ? '僅顯示此工具已知模型。'
-      : catalog.resource.state === 'error' ? '暫時無法取得可新增的模型。' : ''}
-    retryCatalog={catalog.resource.state === 'error' ? catalog.retry : undefined} />;
+  return <>
+    {description.capabilities.includes('model_sources') && <ModelSources tool={id} config={config.resource.data} readOnly={readOnly}
+      changed={() => { config.retry(); catalog.retry(); }} />}
+    <ModelEditor tool={id} models={available?.models ?? []} initial={config.resource.data} readOnly={readOnly}
+      canTest={description.capabilities.includes('test_connection')} catalogReady={!!available} reload={config.retry}
+      catalogNote={available?.catalog_status === 'local_only' ? '僅顯示此工具已知模型。'
+        : catalog.resource.state === 'error' ? '暫時無法取得可新增的模型。' : ''}
+      retryCatalog={catalog.resource.state === 'error' ? catalog.retry : undefined} />
+  </>;
 }
 
 function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {

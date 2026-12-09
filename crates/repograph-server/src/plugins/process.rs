@@ -106,7 +106,7 @@ impl Process {
     pub fn start(program: &Program, action: &Action<'_>, root: &Path, cancel: CancellationToken) -> Result<Self> {
         if cancel.is_cancelled() { return Err(stopped()); }
         let limit = if matches!(action, Action::Rerank) { Action::RERANK_TIMEOUT } else { Duration::from_millis(program.timeout_ms) };
-        let broker = if !program.domains.is_empty() && !matches!(action, Action::Describe | Action::Get) { Some(Broker::open(program.domains.clone(), limit).map_err(|_| launch_error())?) } else { None };
+        let broker = if matches!(action, Action::Describe | Action::Get) { None } else { Broker::for_program(program, limit).map_err(|_| launch_error())? };
         Self::spawn(sandbox(program, action, root, broker.as_ref())?, limit, cancel, broker, false)
     }
     pub(super) fn spawn(mut command: Command, limit: Duration, cancel: CancellationToken, broker: Option<Broker>, group: bool) -> Result<Self> {

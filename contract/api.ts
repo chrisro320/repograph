@@ -837,6 +837,7 @@ export interface PluginDetail {
   last_result: PluginResult | null;
   programs: PluginProgram[];
   writable_dirs?: string[];
+  sources?: string[];
 }
 
 export interface PluginProgram {
@@ -924,7 +925,7 @@ export interface JudgeToolList {
 export interface JudgeToolDescription {
   name: string;
   version: string;
-  capabilities: ("settings" | "list_models" | "test_connection" | "judge_set" | "rehome" | "estimate" | "draft_taxonomy" | "classify" | "rerank")[];
+  capabilities: ("settings" | "list_models" | "test_connection" | "judge_set" | "rehome" | "estimate" | "draft_taxonomy" | "classify" | "rerank" | "model_sources")[];
   settings_schema: { model_order: "ordered_model_ids" } | null;
 }
 
@@ -947,6 +948,31 @@ export interface JudgeModels {
 export interface JudgeToolConfig {
   model_order: string[];
   key_status: "configured" | "missing";
+  sources?: JudgeModelSource[];
+  source_presets?: JudgeSourcePreset[];
+  removed?: string;
+}
+
+export interface JudgeSourcePreset {
+  kind: string;
+  label: string;
+  base: string;
+  key: "required" | "optional" | "none";
+}
+
+export interface JudgeModelSource {
+  id: string;
+  kind: string;
+  label: string;
+  base: string;
+  key_status: "configured" | "missing" | "not_needed";
+  local: boolean;
+}
+
+export interface JudgeSourceInput {
+  kind: string;
+  base: string;
+  key?: string;
 }
 
 /** Only model IDs are writable. Reject a stale order rather than overwriting another save or undo. */

@@ -82,14 +82,13 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
         if line.contains("`packs/${") {
             routes.insert(if line.contains("/suggestion`") { "/api/packs/{param}/suggestion" } else if line.contains("/copy`") { "/api/packs/{param}/copy" } else { "/api/packs/{param}" }.into());
         }
-        if line.contains("${tool(id)}") {
-            if line.contains("/models") {
-                routes.insert("/api/tools/{param}/models".into());
-            } else if line.contains("/config") {
-                routes.insert("/api/tools/{param}/config".into());
-            } else if line.contains("/test") {
-                routes.insert("/api/tools/{param}/test".into());
+        if let Some((_, tail)) = line.split_once("`${tool(id)}") {
+            let mut suffix = tail.split('`').next().unwrap_or("").to_string();
+            while let Some(start) = suffix.find("${") {
+                let end = suffix[start..].find('}').map_or(suffix.len(), |end| start + end + 1);
+                suffix.replace_range(start..end, "{param}");
             }
+            routes.insert(format!("/api/tools/{{param}}{suffix}"));
         } else if line.contains("tool(id)") && !line.contains("const tool") {
             routes.insert("/api/tools/{param}".into());
         }
