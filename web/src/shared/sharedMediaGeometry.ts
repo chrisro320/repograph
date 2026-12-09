@@ -5,11 +5,6 @@ export interface Rect {
   height: number;
 }
 
-export interface MediaDimensions {
-  width?: number | null;
-  height?: number | null;
-}
-
 export function renderedImageRect(box: Rect, naturalWidth: number, naturalHeight: number, objectFit = 'contain'): Rect {
   if (box.width <= 0 || box.height <= 0 || naturalWidth <= 0 || naturalHeight <= 0) return box;
   if (objectFit === 'cover' || objectFit === 'fill') return box;
@@ -26,20 +21,6 @@ export function renderedImageRect(box: Rect, naturalWidth: number, naturalHeight
     width,
     height,
   };
-}
-
-export function stageImageRect(
-  stageBox: Rect,
-  intrinsic: MediaDimensions | undefined,
-  fallbackWidth: number,
-  fallbackHeight: number,
-): Rect | null {
-  if (stageBox.width < 4 || stageBox.height < 4) return null;
-  const hasIntrinsic = !!intrinsic?.width && intrinsic.width > 0 && !!intrinsic.height && intrinsic.height > 0;
-  const naturalWidth = hasIntrinsic ? intrinsic.width! : fallbackWidth;
-  const naturalHeight = hasIntrinsic ? intrinsic.height! : fallbackHeight;
-  const rect = renderedImageRect(stageBox, naturalWidth, naturalHeight, 'contain');
-  return rect.width >= 4 && rect.height >= 4 ? rect : null;
 }
 
 export function intersectRect(a: Rect, b: Rect): Rect | null {
@@ -65,7 +46,7 @@ export function flightKeyframes(from: Rect, to: Rect, fromRadius: string, toRadi
   const sx = from.width / Math.max(to.width, 1);
   const sy = from.height / Math.max(to.height, 1);
   return [
-    { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, borderRadius: fromRadius },
+    { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, borderRadius: scaledRadius(fromRadius, Math.min(sx, sy)) },
     { transform: 'translate(0px, 0px) scale(1, 1)', borderRadius: toRadius },
   ];
 }

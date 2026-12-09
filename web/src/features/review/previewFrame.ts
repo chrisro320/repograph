@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { fileUrl, thumbUrl } from '../../api';
 import { useMeta } from '../../api/hooks';
-import { imageState, prepareImage } from '../../shared/imagePreparation';
+import { prepareImage, preparedImage } from '../../shared/imagePreparation';
 import { modelThumbnailKey, subscribeModelThumbnail } from '../../shared/modelThumbnailCache';
 import type { Snapshot } from './catalog';
 
@@ -37,36 +37,30 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
   const thumbnail = asset?.kind === 'image' ? thumbUrl(asset.path, 1024, asset.mtime) : null;
   useEffect(() => {
     if (!source || source === decoded?.src) return;
+    let live = true;
+    if (!modelPath) {
+      void (async () => {
+        await prepareImage(source);
+        const original = preparedImage(source);
+        if (live && !original && thumbnail) await prepareImage(thumbnail);
+        if (live) setDecoded({ src: source, image: original ?? (thumbnail ? preparedImage(thumbnail) ?? null : null), fullSize: !!original });
+      })();
+      return () => { live = false; };
+    }
     const image = new Image();
-    let pending = true;
-    const finish = (image: HTMLImageElement | null, fullSize = false) => {
-      if (!pending) return;
-      pending = false;
-      setDecoded({ src: source, image, fullSize });
-    };
-    const decode = (url: string | null, fullSize = false) => {
-      if (!url || !pending) { finish(null); return; }
+    const release = subscribeModelThumbnail(source, modelPath, url => {
+      if (!url) { if (live) setDecoded({ src: source, image: null, fullSize: false }); return; }
       image.src = url;
-      void image.decode().then(() => { if (fullSize && !modelPath) void prepareImage(url); finish(image, fullSize); }, () => {
-        if (fullSize && thumbnail && thumbnail !== url) decode(thumbnail);
-        else finish(null);
-      });
-    };
-    const release = modelPath ? subscribeModelThumbnail(source, modelPath, decode) : undefined;
-    if (!modelPath) decode(source, true);
-    return () => {
-      release?.();
-      if (pending) {
-        pending = false;
-        image.removeAttribute('src');
-      }
-    };
+      void image.decode().then(
+        () => { if (live) setDecoded({ src: source, image, fullSize: false }); },
+        () => { if (live) setDecoded({ src: source, image: null, fullSize: false }); },
+      );
+    });
+    return () => { live = false; release(); };
   }, [source, thumbnail, modelPath, decoded?.src]);
-  if (source && !modelPath && source !== decoded?.src && imageState(source) === 'ready') {
-    const image = new Image();
-    image.decoding = 'sync';
-    image.src = source;
-    setDecoded({ src: source, image, fullSize: true });
+  const warm = source && !modelPath ? preparedImage(source) : null;
+  if (source && warm && source !== decoded?.src) {
+    setDecoded({ src: source, image: warm, fullSize: true });
   }
   const base = freshOpen ? null : previous;
   const frame = expanded ? selectPreviewFrame(base, snapshot, source, decoded) : null;

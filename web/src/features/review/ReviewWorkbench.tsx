@@ -24,7 +24,7 @@ import { basketCount } from '../../shared/objectBasket';
 import { SelectionOutcome } from '../../shared/SelectionOutcome';
 import { ObjectActions } from '../../shared/ObjectActions';
 import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, snapshotStageImage, takeSharedMediaOrigin } from '../../shared/sharedMediaTransition';
-import type { SharedMediaOrigin } from '../../shared/sharedMediaTransition';
+import type { SharedMediaOrigin, SharedReviewSource } from '../../shared/sharedMediaTransition';
 import { Failure } from '../../shared/ui';
 import './workbench.css';
 
@@ -55,6 +55,8 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const imageArea = useRef<HTMLDivElement>(null);
   const previousImage = useRef<{ key: unknown; path?: string }>({ key: undefined });
   const launchedOpen = useRef(false);
+  const [opening, setOpening] = useState(true);
+  const retainedSource = useRef<SharedReviewSource | null>(null);
   const openOrigin = useRef<SharedMediaOrigin | null>(null);
   const openFlightPath = useRef<string | null>(null);
   const mounted = useRef(false);
@@ -89,10 +91,11 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   });
   const upcomingKey = upcoming.join('\n');
   useEffect(() => {
+    if (opening) return;
     let live = true;
     void upcoming.reduce<Promise<void>>((chain, source) => chain.then(() => live ? prepareImage(source) : undefined), Promise.resolve());
     return () => { live = false; };
-  }, [upcomingKey]);
+  }, [opening, upcomingKey]);
   useLayoutEffect(() => {
     const previous = previousImage.current;
     if (!shownImage || previous.key === shownImage) return;
@@ -119,14 +122,31 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     stageSnapshot.current = { path: displayedPath ?? '', area: imageArea.current, visible: !showContact && !actual && !roundComplete };
   });
   useLayoutEffect(() => {
-    if (launchedOpen.current || !asset || !imageArea.current || actual || showContact) return;
-    launchedOpen.current = true;
-    openOrigin.current = takeSharedMediaOrigin(openPath);
-    if (asset.kind !== 'image' || !original) return;
-    if (launchSharedOpen(openPath, imageArea.current, openOrigin.current, { width: asset.width, height: asset.height }, quickLook ? 'card' : undefined)) {
-      openFlightPath.current = openPath;
-    }
+    const dialog = root.current?.closest('dialog');
+    if (!dialog || launchedOpen.current || !asset || actual || showContact) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const area = imageArea.current;
+        if (!area || !dialog.open) return;
+        launchedOpen.current = true;
+        openOrigin.current = takeSharedMediaOrigin(openPath);
+        const retained = asset.kind === 'image' && original
+          ? launchSharedOpen(openPath, area, openOrigin.current, quickLook ? 'card' : undefined) : null;
+        retainedSource.current = retained;
+        dialog.setAttribute('data-review-ready', '');
+        if (retained) {
+          openFlightPath.current = openPath;
+          void retained.settled.then(() => { if (mounted.current) setOpening(false); });
+        } else setOpening(false);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [openPath, asset, original, actual, showContact, quickLook]);
+  useLayoutEffect(() => {
+    const dialog = root.current?.closest('dialog');
+    const hint = window.setTimeout(() => { dialog?.setAttribute('data-review-ready', ''); }, 350);
+    return () => window.clearTimeout(hint);
+  }, []);
   useLayoutEffect(() => {
     if (openFlightPath.current && openPath && openPath !== openFlightPath.current) {
       openFlightPath.current = null;
@@ -151,11 +171,13 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
       }
       const { path: closingPath, area, visible } = stageSnapshot.current;
       const captured = closingPath && area && visible ? snapshotStageImage(area, closingPath) : null;
+      const retained = retainedSource.current;
       queueMicrotask(() => queueMicrotask(() => {
         if (mounted.current) return;
         openFlightPath.current = null;
-        if (captured && area && launchSharedClose(captured, openOrigin.current, quickLook ? 'card' : undefined)) area.style.opacity = '0';
-        else cancelSharedMediaFlight();
+        if (launchSharedClose(captured, openOrigin.current, quickLook ? 'card' : undefined, retained, dialog ?? null)) {
+          if (area) area.style.opacity = '0';
+        } else cancelSharedMediaFlight();
       }));
     };
   }, [quickLook]);

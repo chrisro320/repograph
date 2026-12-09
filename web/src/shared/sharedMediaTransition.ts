@@ -1,7 +1,7 @@
 import { spring } from '../design/motion';
 import type { SpringName } from '../design/motion';
-import { coverFlightKeyframes, flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, stageImageRect, visibleCoverage } from './sharedMediaGeometry';
-import type { MediaDimensions, Rect } from './sharedMediaGeometry';
+import { coverFlightKeyframes, flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, visibleCoverage } from './sharedMediaGeometry';
+import type { Rect } from './sharedMediaGeometry';
 
 export type SharedMediaRole = 'drawer' | 'card';
 
@@ -10,6 +10,7 @@ export interface SharedMediaMatch {
   image: HTMLImageElement;
   rect: Rect;
   radius: string;
+  filter: string;
   cover: boolean;
 }
 
@@ -25,6 +26,13 @@ export interface SharedMediaSnapshot {
   image?: HTMLImageElement;
   rect: Rect;
   radius: string;
+  filter: string;
+}
+
+export interface SharedReviewSource {
+  origin: SharedMediaOrigin;
+  settled: Promise<void>;
+  reveal: (afterOverlay?: HTMLElement | null) => void;
 }
 
 interface ActiveFlight {
@@ -33,7 +41,8 @@ interface ActiveFlight {
   promote: () => void;
   to: Rect;
   progress: () => number | null;
-  reverseTo: (target: SharedMediaMatch) => boolean;
+  settled: Promise<void>;
+  reverseTo: (target: SharedMediaMatch, onEnd?: () => void) => boolean;
 }
 
 interface PendingOriginEntry {
@@ -46,6 +55,7 @@ interface PendingOriginEntry {
 
 let activeFlight: ActiveFlight | null = null;
 let pendingOrigin: PendingOriginEntry | null = null;
+const retainedSources = new WeakMap<HTMLElement, object>();
 export function cancelSharedMediaFlight() {
   activeFlight?.cancel();
   activeFlight = null;
@@ -87,11 +97,15 @@ function toRect(box: DOMRect): Rect {
   return { left: box.left, top: box.top, width: box.width, height: box.height };
 }
 
-function imageRect(image: HTMLImageElement): Rect | null {
-  const box = toRect(image.getBoundingClientRect());
-  if (box.width < 4 || box.height < 4) return null;
-  const style = getComputedStyle(image);
-  const rect = renderedImageRect(box, image.naturalWidth, image.naturalHeight, style.objectFit || 'contain');
+function imageRect(image: HTMLImageElement, style: CSSStyleDeclaration): Rect | null {
+  const box = image.getBoundingClientRect();
+  const left = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0);
+  const right = (parseFloat(style.borderRightWidth) || 0) + (parseFloat(style.paddingRight) || 0);
+  const top = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.paddingTop) || 0);
+  const bottom = (parseFloat(style.borderBottomWidth) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const rect = renderedImageRect({
+    left: box.left + left, top: box.top + top, width: box.width - left - right, height: box.height - top - bottom,
+  }, image.naturalWidth, image.naturalHeight, style.objectFit || 'contain');
   return rect.width >= 4 && rect.height >= 4 ? rect : null;
 }
 
@@ -140,10 +154,10 @@ function loadedImage(host: HTMLElement): HTMLImageElement | null {
 function measureHost(host: HTMLElement): SharedMediaMatch | null {
   const image = loadedImage(host);
   if (!image) return null;
-  const rect = imageRect(image);
+  const style = getComputedStyle(image);
+  const rect = imageRect(image, style);
   if (!rect) return null;
-  const cover = getComputedStyle(image).objectFit === 'cover';
-  return { host, image, rect, radius: imageRadius(host, image), cover };
+  return { host, image, rect, radius: imageRadius(host, image), filter: style.filter, cover: style.objectFit === 'cover' };
 }
 
 function measureVisibleHost(host: HTMLElement): SharedMediaMatch | null {
@@ -301,12 +315,47 @@ export function findSharedMedia(path: string, preferRole: SharedMediaRole, onlyR
 }
 
 export function snapshotStageImage(container: HTMLElement | null, path: string): SharedMediaSnapshot | null {
-  if (!container) return null;
-  const image = loadedImage(container);
-  if (!image) return null;
-  const rect = imageRect(image);
-  if (!rect) return null;
-  return { path, src: image.currentSrc || image.src, image, rect, radius: imageRadius(container, image) };
+  const match = container && measureHost(container);
+  if (!match) return null;
+  const { image, rect, radius, filter } = match;
+  return { path, src: image.currentSrc || image.src, image, rect, radius, filter };
+}
+
+function retainReviewSource(origin: SharedMediaOrigin, settled: Promise<void>): SharedReviewSource {
+  const { host, path } = origin;
+  const owner = {};
+  retainedSources.set(host, owner);
+  host.removeAttribute('data-shared-review-reveal');
+  host.setAttribute('data-shared-review-origin', '');
+  const release = (fade: boolean) => {
+    if (retainedSources.get(host) !== owner) return;
+    retainedSources.delete(host);
+    invalidated.disconnect();
+    if (fade && host.isConnected && host.dataset.sharedMedia === path) host.setAttribute('data-shared-review-reveal', '');
+    host.removeAttribute('data-shared-review-origin');
+    if (!host.hasAttribute('data-shared-review-reveal')) return;
+    const animations = host.getAnimations({ subtree: true }).filter(animation =>
+      animation instanceof CSSAnimation && animation.animationName === 'shared-review-source-reveal');
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+      if (!retainedSources.has(host)) host.removeAttribute('data-shared-review-reveal');
+    });
+  };
+  const invalidated = new MutationObserver(() => {
+    if (!host.isConnected || host.dataset.sharedMedia !== path || retainedSources.get(host) !== owner) {
+      invalidated.disconnect();
+      release(false);
+    }
+  });
+  invalidated.observe(host, { attributes: true, attributeFilter: ['data-shared-media', 'data-shared-review-origin'] });
+  return { origin, settled, reveal(afterOverlay) {
+    if (afterOverlay === undefined) { release(false); return; }
+    const animations = afterOverlay?.getAnimations({ subtree: true }).filter(animation => {
+      const effect = animation.effect;
+      return effect instanceof KeyframeEffect && Number.isFinite(effect.getComputedTiming().endTime) &&
+        (effect.target === afterOverlay || effect.target?.parentElement === afterOverlay);
+    });
+    void Promise.allSettled(animations?.map(animation => animation.finished) ?? []).then(() => release(true));
+  } };
 }
 
 function createFlightMedia(bitmap: HTMLImageElement | undefined, src: string, from: Rect, to: Rect): HTMLElement {
@@ -353,22 +402,25 @@ function aspectsDiffer(a: Rect, b: Rect) {
   return Math.abs(ra - rb) / Math.max(ra, rb) > 0.02;
 }
 
-function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideHost, hideElements, motion, coverDirection, reversible }: {
+function runFlight({ bitmap, src, from, to, fromRadius, toRadius, fromFilter, toFilter, hideHost, hideElements, motion, coverDirection, reversible, onEnd }: {
   bitmap?: HTMLImageElement;
   src: string;
   from: Rect;
   to: Rect;
   fromRadius: string;
   toRadius: string;
+  fromFilter: string;
+  toFilter: string;
   hideHost?: HTMLElement | null;
   hideElements: HTMLElement[];
   motion: SpringName;
   coverDirection?: 'open' | 'close';
   reversible?: boolean;
+  onEnd?: () => void;
 }) {
   cancelSharedMediaFlight();
   const distance = Math.hypot(from.left - to.left, from.top - to.top) + Math.abs(from.width - to.width) + Math.abs(from.height - to.height);
-  if (distance < 4) return false;
+  if (distance < 4) return null;
   const media = createFlightMedia(bitmap, src, from, to);
   const saved = hideElements.map(el => [el, el.style.opacity] as const);
   for (const el of hideElements) el.style.opacity = '0';
@@ -377,9 +429,12 @@ function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideHost, hide
   let reversed = false;
   let layer: HTMLDivElement | null = null;
   let animation: Animation | null = null;
+  let stageFades: Animation[] = [];
+  const { promise: settled, resolve } = Promise.withResolvers<void>();
   const cleanup = () => {
     if (finished) return;
     finished = true;
+    for (const fade of stageFades) fade.cancel();
     for (const [el, opacity] of saved) el.style.opacity = opacity;
     if (hideHost) hideHost.removeAttribute('data-shared-flight-hidden');
     if (layer) {
@@ -389,6 +444,8 @@ function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideHost, hide
       layer.remove();
       layer = null;
     }
+    onEnd?.();
+    resolve();
     if (activeFlight?.cancel === cancel) activeFlight = null;
   };
   const cancel = () => {
@@ -419,7 +476,17 @@ function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideHost, hide
     : flightKeyframes(from, to, fromRadius, toRadius);
   const bindAnimation = (atTime?: CSSNumberish | null) => {
     if (finished || !layer) return;
-    const next = layer.animate(keyframes, spring(motion));
+    const frames = fromFilter === 'none' && toFilter === 'none' ? keyframes
+      : [{ ...keyframes[0], filter: fromFilter }, { ...keyframes[1], filter: toFilter }];
+    const timing = { ...spring(motion), fill: 'both' } as const;
+    const next = layer.animate(hideElements.length ? [
+      { ...frames[0], offset: 0, opacity: 1 }, { offset: .998, opacity: 1 }, { ...frames[1], offset: 1, opacity: 0 },
+    ] : frames, timing);
+    for (const fade of stageFades) fade.cancel();
+    stageFades = hideElements.map(el => el.animate([
+      { opacity: 0 }, { offset: .996, opacity: 0 }, { offset: .998, opacity: 1 }, { opacity: 1 },
+    ], timing));
+    if (atTime != null) for (const fade of stageFades) fade.currentTime = atTime;
     if (atTime != null) next.currentTime = atTime;
     animation = next;
     void next.finished.then(() => {
@@ -446,80 +513,87 @@ function runFlight({ bitmap, src, from, to, fromRadius, toRadius, hideHost, hide
       bindAnimation(atTime);
     }
   };
-  const flight: ActiveFlight = { cancel, finish, promote, to, progress, reverseTo(target) {
+  const flight: ActiveFlight = { cancel, finish, promote, to, progress, settled, reverseTo(target, returnLanded) {
     const box = target.rect;
     if (!reversible || reversed || target.host !== hideHost || !animation || animation.playState !== 'running' ||
         Math.max(Math.abs(box.left - from.left), Math.abs(box.top - from.top), Math.abs(box.width - from.width), Math.abs(box.height - from.height)) > 2) return false;
     reversed = true;
+    onEnd = returnLanded;
     flight.to = box;
     animation.reverse();
+    for (const fade of stageFades) fade.reverse();
     promote();
     return true;
   } };
   activeFlight = flight;
   layer = mountFlightLayer(media, layerBox);
   bindAnimation();
-  return true;
+  return flight;
 }
 
 export function launchSharedOpen(
   path: string,
   stageContainer: HTMLElement | null,
   origin: SharedMediaOrigin | null,
-  intrinsic?: MediaDimensions,
   onlyRole?: SharedMediaRole,
-): boolean {
-  if (!stageContainer) return false;
+): SharedReviewSource | null {
+  if (!stageContainer) return null;
   const liveOrigin = origin && origin.path === path && origin.host.isConnected && origin.host.dataset.sharedMedia === path
     ? measureHost(origin.host)
     : null;
   const source = liveOrigin ?? (origin && origin.path === path && origin.host.isConnected ? origin.snapshot : null) ?? findSharedMedia(path, onlyRole ?? 'drawer', !!onlyRole);
-  if (!source) return false;
-  const target = loadedImage(stageContainer);
-  const to = intrinsic !== undefined
-    ? stageImageRect(
-      toRect(stageContainer.getBoundingClientRect()),
-      intrinsic,
-      target?.naturalWidth || source.image.naturalWidth,
-      target?.naturalHeight || source.image.naturalHeight,
-    ) ?? (target ? imageRect(target) : null)
-    : target ? imageRect(target) : null;
-  if (!to) return false;
-  const bitmap = target && target.naturalWidth > source.image.naturalWidth ? target : source.image;
-  const src = bitmap.currentSrc || bitmap.src;
-  const hideHost = source.host.isConnected && source.host.dataset.sharedMedia === path ? source.host : null;
-  return runFlight({
-    bitmap,
-    src,
+  const target = measureHost(stageContainer);
+  if (!source || !target || !source.host.isConnected || source.host.dataset.sharedMedia !== path) return null;
+  const { image } = target;
+  const flight = runFlight({
+    bitmap: image,
+    src: image.currentSrc || image.src,
     from: source.rect,
-    to,
+    to: target.rect,
     fromRadius: source.radius,
-    toRadius: '0px',
-    hideHost,
+    toRadius: target.radius,
+    fromFilter: source.filter,
+    toFilter: target.filter,
+    hideHost: source.host,
     hideElements: [stageContainer],
     motion: 'smooth',
     coverDirection: source.cover ? 'open' : undefined,
     reversible: true,
   });
+  const role = source.host.dataset.sharedRole === 'drawer' ? 'drawer' : 'card';
+  return flight ? retainReviewSource({ path, role, host: source.host, snapshot: source }, flight.settled) : null;
 }
 
-export function launchSharedClose(snapshot: SharedMediaSnapshot, origin: SharedMediaOrigin | null = null, onlyRole?: SharedMediaRole): boolean {
-  const sameOrigin = origin && (!onlyRole || origin.role === onlyRole) && origin.path === snapshot.path && origin.host.isConnected && origin.host.dataset.sharedMedia === snapshot.path
-    ? measureVisibleHost(origin.host)
-    : null;
-  const destination = sameOrigin ?? findSharedMedia(snapshot.path, onlyRole ?? origin?.role ?? 'drawer', !!onlyRole);
-  if (!destination) return false;
-  if (activeFlight?.reverseTo(destination)) return true;
-  return runFlight({
+export function launchSharedClose(
+  snapshot: SharedMediaSnapshot | null,
+  origin: SharedMediaOrigin | null,
+  onlyRole: SharedMediaRole | undefined,
+  held: SharedReviewSource | null,
+  overlay: HTMLElement | null,
+): boolean {
+  const source = held?.origin ?? origin;
+  const sameOrigin = snapshot && source && (!onlyRole || source.role === onlyRole) && source.path === snapshot.path &&
+    source.host.isConnected && source.host.dataset.sharedMedia === snapshot.path ? measureVisibleHost(source.host) : null;
+  const destination = snapshot && (sameOrigin ?? findSharedMedia(snapshot.path, onlyRole ?? source?.role ?? 'drawer', !!onlyRole));
+  const landed = held && destination && destination.host === held.origin.host ? () => held.reveal() : undefined;
+  if (!landed) held?.reveal(overlay);
+  if (!snapshot || !destination) return false;
+  if (activeFlight?.reverseTo(destination, landed)) return true;
+  const flight = runFlight({
     bitmap: snapshot.image,
     src: snapshot.src,
     from: snapshot.rect,
     to: destination.rect,
     fromRadius: snapshot.radius,
     toRadius: destination.radius,
+    fromFilter: snapshot.filter,
+    toFilter: destination.filter,
     hideHost: destination.host,
     hideElements: [],
     motion: 'snappy',
     coverDirection: destination.cover ? 'close' : undefined,
+    onEnd: landed,
   });
+  if (!flight) landed?.();
+  return !!flight;
 }
