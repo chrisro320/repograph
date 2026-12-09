@@ -1,5 +1,5 @@
 import type { AssetItem, DocSummary, SetSummary } from '@contract';
-import { loadRead } from '../../api';
+import { currentMeta, loadRead } from '../../api';
 import { inboxCounts, reviewCountArgs } from '../../shared/inboxCounts';
 import { prepareMediaThumbnail } from './galleryPreparation';
 import { prepareInboxItem } from './inboxItemPreparation';
@@ -9,6 +9,14 @@ import { categoryMatches } from '../../shared/taxonomy';
 
 export async function prepareInbox(params: URLSearchParams, repoRoot: string, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return;
+  const meta = currentMeta();
+  if (params.get('queue') === 'disputes' && meta && !meta.read_only && meta.judging.classify) {
+    const page = Math.max(0, Number.parseInt(params.get('page') ?? '0', 10) || 0);
+    await Promise.allSettled([
+      loadRead('planned', []), loadRead('taxonomy', []), loadRead('judgeDisputes', [{ limit: inboxPageSize, offset: page * inboxPageSize }]),
+    ]);
+    return;
+  }
   await Promise.allSettled([loadRead('planned', [])]);
   if (signal.aborted) return;
 

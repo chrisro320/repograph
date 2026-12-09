@@ -4,7 +4,7 @@ import { RequestError } from '../client';
 import type { Client } from '../client';
 import { examplePlugin, graphDemo } from './graphFixtures';
 import { readOnly, requireWritable } from './jobs';
-import { scenario } from './scenario';
+import { judgeDemo, scenario } from './scenario';
 
 function fixture(id: string, name: string, description: string, point: PluginPoint): PluginDetail {
   return { id, name, description, source: 'package', author: '範例工作室', author_verified: false, source_url: null, version: '1.0',
@@ -36,6 +36,8 @@ const previous = new Map<string, PluginDetail>();
 const controllers = new Map<string, AbortController>();
 const recommended = scenario === 'plugins' ? [judge.id, preview.id] : [];
 if (scenario === 'plugins' || scenario === 'models') installed.set(judge.id, { ...judge, enabled: true, recommended: recommended.includes(judge.id) });
+if (judgeDemo) installed.set(judge.id, { ...judge, name: '示範判讀', enabled: true,
+  extensions: [{ point: 'judge', version: 1, commands: ['rehome', 'estimate', 'classify', 'draft_taxonomy'] }] });
 if (scenario === 'plugins') installed.set(panel.id, { ...panel });
 if (scenario === 'phase3-installed') installed.set(codeSymbols.id, { ...codeSymbols });
 let codeReadyAt = 0;
@@ -104,6 +106,12 @@ function checked(id: string, revision: string) {
 }
 function cancel(id: string) { controllers.get(id)?.abort(); controllers.delete(id); }
 export function judgeIds() { return [...installed.values()].filter(p => p.enabled && p.extensions.some(e => e.point === 'judge')).map(p => p.id).sort(); }
+export function judgeFeatures() {
+  const plugin = judgeIds().map(id => installed.get(id)!).find(row => row.extensions.some(extension => extension.commands?.includes('classify')));
+  const commands = plugin?.extensions.find(extension => extension.point === 'judge')?.commands ?? [];
+  return { plugin: plugin?.id ?? null, label: plugin?.name ?? null, draft_taxonomy: commands.includes('draft_taxonomy'),
+    classify: commands.includes('classify'), rerank: commands.includes('rerank') };
+}
 export function requireJudge(id: string) {
   const p = installedPlugin(id);
   if (!p.enabled) conflict('這個外掛尚未在本專案啟用。');

@@ -104,11 +104,11 @@ export function ReviewClassification({ asset, nodes, disagreement, compact, acce
           onPointerLeave={visuals && currentNode ? event => preview.leave(event.currentTarget) : undefined}
         >目前：{asset.category_unknown ? '已移除的類別' : categoryPath(categories, category)}</span></div>
       <div className="review-opinions">
-        <Opinion label="原建議" model={modelName(suggestion.by)} reason={suggestion.reason} confidence={suggestion.confidence}
+        <Opinion label="原建議" model={modelName(suggestion.model ?? suggestion.by)} reason={suggestion.reason} confidence={suggestion.confidence}
           category={suggestion.category} node={suggestedNode} preview={visuals ? preview : undefined} categories={categories} disabled={locked} onChoose={accept} />
         <Opinion label="獨立複核" model={modelName(disagreement.model || disagreement.provider)} reason={disagreement.reason}
           confidence={disagreement.confidence} category={disagreement.category} node={disagreementNode} preview={visuals ? preview : undefined} categories={categories} disabled={locked}
-          onChoose={() => choose(disagreement.category)} />
+          onChoose={disagreement.category === null ? undefined : () => { if (disagreement.category !== null) choose(disagreement.category); }} />
       </div>
     </div> : suggestion ? <dl className="review-comparison">
       <div
@@ -146,13 +146,13 @@ export function ReviewClassification({ asset, nodes, disagreement, compact, acce
 function Opinion({ label, model, reason, confidence, category, node, preview, categories, disabled, onChoose }: {
   label: string; model: string; reason: string | null; confidence: number; category: string | null;
   node: TaxNode | null; preview?: CategoryPreviewController;
-  categories: CategoryIndex; disabled: boolean; onChoose: () => void;
+  categories: CategoryIndex; disabled: boolean; onChoose?: () => void;
 }) {
   const id = useId();
-  const path = category ? categories.has(category) ? categoryPath(categories, category) : '已移除的類別' : '保持原類別';
+  const path = category ? categories.has(category) ? categoryPath(categories, category) : '已移除的類別' : '沒有合適的類別';
   const canPreview = !!(preview && node);
-  return <button className="review-opinion" type="button" disabled={disabled || !!category && !categories.has(category)}
-    onClick={() => { preview?.dismiss(); onChoose(); }}
+  return <button className="review-opinion" type="button" disabled={disabled || !onChoose || !!category && !categories.has(category)}
+    onClick={() => { preview?.dismiss(); onChoose?.(); }}
     onPointerEnter={canPreview ? event => preview.enter({ node, anchor: event.currentTarget }, event) : undefined}
     onPointerLeave={canPreview ? event => preview.leave(event.currentTarget) : undefined}
     aria-label={`採用${label}：${path}`} aria-describedby={`${id}-reason ${id}-model ${id}-level`}>
@@ -161,6 +161,6 @@ function Opinion({ label, model, reason, confidence, category, node, preview, ca
     <span id={`${id}-reason`} className="review-opinion-reason" title={reason || undefined}>{reason || '未留下理由。'}</span>
     <span id={`${id}-model`} className="review-opinion-model" title={model}>{model}</span>
     <span id={`${id}-level`} className="review-opinion-level">信心：{confidenceLevel(confidence)}</span>
-    <span className="review-opinion-pick"><Check size={14} aria-hidden="true" />採用這個類別</span>
+    {onChoose && <span className="review-opinion-pick"><Check size={14} aria-hidden="true" />採用這個類別</span>}
   </button>;
 }

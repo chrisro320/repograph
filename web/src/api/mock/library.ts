@@ -1,6 +1,6 @@
 import type { DocMaturityCounts, DocPageQuery, DocShelfCategory, DocShelves, DocSummary, UnitDetail, UnitSummary } from '@contract';
 import { docs, headings } from '../../../mock/snapshot/documents';
-import { docNodes, settings } from '../../../mock/snapshot/taxonomy';
+import { settings } from '../../../mock/snapshot/taxonomy';
 import { unitSeeds, unitTypes } from '../../../mock/snapshot/units';
 import type { Client } from '../client';
 import { RequestError } from '../client';
@@ -8,7 +8,7 @@ import { assetItem } from './assetFacts';
 import { authorize, docEntries, entries, revision } from './catalog';
 import { assets, missing, nodes, pathRefs, sourceOf, textFile } from './files';
 import { hygieneState, waitForScan } from './jobs';
-import { assetRuleCategory, classified, coverage } from './taxonomy';
+import { assetRuleCategory, classified, coverage, currentDocNodes } from './taxonomy';
 import { acceptsMockUnitMoves, mockUnitStatus, moveMockUnit } from './unitMoves';
 import { search } from './search';
 
@@ -30,7 +30,7 @@ const emptyCounts = (): DocMaturityCounts => ({ discussing: 0, settled: 0, archi
 
 function docShelves(): DocShelves {
   const documents = liveDocs();
-  const categories: DocShelfCategory[] = docNodes.map(({ id, label }) => ({ id, label, direct: emptyCounts() }));
+  const categories: DocShelfCategory[] = currentDocNodes().map(({ id, label }) => ({ id, label, direct: emptyCounts() }));
   const byId = new Map(categories.map(node => [node.id, node]));
   const summary: DocShelves = { counts: emptyCounts(), categories, recent: documents.slice(0, 5).map(({ title, path, mtime }) => ({ title, path, mtime })),
     current: [],

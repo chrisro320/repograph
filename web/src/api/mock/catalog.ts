@@ -9,7 +9,7 @@ import { contentHash, pendingSuggestion, visibleMeta } from './content';
 import { assets, missing, nodes } from './files';
 import { delay, requireWritable, waitForScan } from './jobs';
 import { changed, revision } from './revision';
-import { scenario } from './scenario';
+import { judgeDemo, scenario } from './scenario';
 import { knownCategory } from './taxonomy';
 import { registerUndoSource, runUndoable } from './undo';
 
@@ -79,6 +79,14 @@ if (agreed?.sha256 && agreed.category) {
     accepted_first: { category: agreed.category, reason, by: '圖錄校對', confidence: 0.92, at,
       tags: [], needs_vision: false, maturity: null, sha256: agreed.sha256 },
   };
+}
+if (judgeDemo) {
+  for (const records of [entries, docEntries]) for (const [path, entry] of records) {
+    const next = { ...entry, category: null, category_source: null, suggestion: null };
+    delete next.second_opinion;
+    if (records === entries) entries.set(path, next as AssetMeta);
+    else docEntries.set(path, next as DocMeta);
+  }
 }
 
 export function trackMember(path: string, clear: boolean, now: string) {

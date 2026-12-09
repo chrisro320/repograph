@@ -3,6 +3,8 @@ import type {
   AssistantTurnInput, BoundaryRule, BoundaryRuleInput, ChangeBatch, ChangePlan, DriftDismissInput, DriftReport, DriftRewriteInput, FileActionInput, Impact, ImportInput,
   ModuleGraph, ModuleGroupInput, ModuleQuery,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
+  JudgeBatch, JudgeBatchInput, JudgeDisputeQuery, JudgeDisputes, JudgePlan, JudgePlanInput, JudgeResolveInput,
+  TaxonomyAdoptInput, TaxonomyDraft, TaxonomyDraftInput,
   PackChoiceInput, PackState, PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   PackSuggestions, PackSuggestionInput, PackInstallInput, PackInstalled, PackRemoved, PackLibraryResult,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
@@ -90,6 +92,9 @@ interface ReadEndpoints {
   plugins(): Promise<PluginList>;
   packSuggestions(): Promise<PackSuggestions>;
   plugin(id: string): Promise<PluginDetail>;
+  judgeBatch(): Promise<JudgeBatch | null>;
+  judgeDisputes(query?: JudgeDisputeQuery): Promise<JudgeDisputes>;
+  taxonomyDraft(id: string): Promise<TaxonomyDraft>;
   judgeTools(): Promise<JudgeToolList>;
   judgeTool(id: string): Promise<JudgeToolDescription>;
   judgeModels(id: string): Promise<JudgeModels>;
@@ -152,6 +157,14 @@ export interface Client extends ReadTransport {
   copyPack(name: string): Promise<PackLibraryResult<PackInstalled>>;
   startRehome(input: RehomeInput): Promise<JudgeJob>;
   judge(signal?: AbortSignal): Promise<JudgeJob>;
+  planJudge(input: JudgePlanInput): Promise<JudgePlan>;
+  startJudgeBatch(input: JudgeBatchInput): Promise<JudgeBatch>;
+  cancelJudgeBatch(id: string): Promise<JudgeBatch>;
+  resumeJudgeBatch(id: string): Promise<JudgeBatch>;
+  resolveDisputes(input: JudgeResolveInput, revision?: string): Promise<WriteResult<{ placed: number }>>;
+  startTaxonomyDraft(input: TaxonomyDraftInput): Promise<TaxonomyDraft>;
+  discardTaxonomyDraft(id: string): Promise<{ id: string }>;
+  adoptTaxonomyDraft(id: string, input: TaxonomyAdoptInput, revision?: string): Promise<WriteResult<{ created: number }>>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;

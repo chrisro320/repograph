@@ -24,6 +24,8 @@ import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPrevi
 import { categoryHref, OverviewSearch } from './OverviewSearch';
 import { compositionSegments, layoutTreemap, lensParam, planOverviewSpace, spaceLens, spaceLenses, zoneHref } from './treemap';
 import type { OverviewSpace, SpaceLens, SpaceTile } from './treemap';
+import { JudgeReminders } from './JudgeReminders';
+import { TaxonomyDraftView } from './TaxonomyDraftView';
 import { PackSuggestions } from './PackSuggestions';
 import { prepareWorkLists, WorkLists } from './WorkLists';
 import './overview.css';
@@ -64,6 +66,16 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   const data = resource.state === 'ready' ? resource.data : null;
   const lens = spaceLens(params.get('lens'));
   const space = useMemo(() => planOverviewSpace(data?.zones ?? [], lens), [data?.zones, lens]);
+  const draftId = params.get('draft');
+  const canDraft = !meta.read_only && meta.judging.draft_taxonomy;
+  const draftSlot = `repograph.judgeDraft:${meta.project_session}:${meta.repo_root}`;
+  const resumeDraft = canDraft ? sessionStorage.getItem(draftSlot) : null;
+  const overviewParams = new URLSearchParams(params);
+  overviewParams.delete('draft');
+  const backHref = href('overview', overviewParams);
+  if (canDraft && draftId) return <TaxonomyDraftView key={draftId} id={draftId} meta={meta} backHref={backHref}
+    forget={() => { if (sessionStorage.getItem(draftSlot) === draftId) sessionStorage.removeItem(draftSlot); }}
+    back={() => { window.location.hash = backHref; }} />;
   if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
   const { project, totals, zones, health } = data;
@@ -93,6 +105,11 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     <PackSuggestions meta={meta} />
     <NextActions counts={counts} health={health} git={data.git} taxonomy={tax}
       failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
+    <JudgeReminders meta={meta} taxonomy={tax} resumeDraft={resumeDraft} openDraft={id => {
+      sessionStorage.setItem(draftSlot, id);
+      overviewParams.set('draft', id);
+      window.location.hash = href('overview', overviewParams);
+    }} />
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
     <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy.resource} plannedCount={data.catalog.planned} />
     <ActiveSpace space={space} data={data} meta={meta} mode={params.get('zones')} />

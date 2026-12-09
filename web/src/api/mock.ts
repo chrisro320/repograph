@@ -15,6 +15,7 @@ import { manageMethods } from './mock/manage';
 import { graphMethods } from './mock/graph';
 import { graphAssistantMethods } from './mock/graphAssistant';
 import { driftHistory, graphDemo } from './mock/graphFixtures';
+import { advanceJudge, judgeMethods } from './mock/judging';
 import { modelReads, modelWrites } from './mock/models';
 import { pluginMethods } from './mock/plugins';
 import { comparePath } from './mock/order';
@@ -165,7 +166,7 @@ function overview(): Overview {
 registerScanCatalog(scanCatalog);
 export const mockControls = { toggleReadOnly: toggleMockReadOnly };
 export const api: Client = {
-  meta: async signal => meta(signal),
+  meta: async signal => { signal?.throwIfAborted(); advanceJudge(); return meta(signal); },
   rescan,
   setKeyDocs: async ({ paths }) => {
     requireWritable();
@@ -272,6 +273,7 @@ export const api: Client = {
   ...libraryMethods,
   ...manageMethods,
   ...graphMethods,
+  ...judgeMethods,
   hygiene: async signal => { await waitForScan(signal); return hygiene(); },
   pluginChecks: async signal => { await waitForScan(signal); return { checks: [] }; },
   gitSummary: async signal => { await waitForScan(signal); return gitSummary(); },

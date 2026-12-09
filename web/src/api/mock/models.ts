@@ -21,7 +21,13 @@ const current = (id: string): JudgeToolConfig => configs.get(id) ?? { model_orde
 
 export const modelReads: Pick<Client, 'judgeTools' | 'judgeTool' | 'judgeModels' | 'judgeConfig'> = {
   judgeTools: async signal => { signal?.throwIfAborted(); return { tools: judgeIds(), read_only: readOnly }; },
-  judgeTool: async id => { const row = requireJudge(id); notePluginResult(id, '讀取外掛資料完成。'); return { ...tool, name: row.name, version: row.version ?? tool.version }; },
+  judgeTool: async id => {
+    const row = requireJudge(id);
+    const commands = row.extensions.find(extension => extension.point === 'judge')?.commands;
+    notePluginResult(id, '讀取外掛資料完成。');
+    const extra = (['estimate', 'classify', 'draft_taxonomy', 'rerank'] as const).filter(command => commands?.includes(command));
+    return { ...tool, name: row.name, version: row.version ?? tool.version, capabilities: [...tool.capabilities, ...extra] };
+  },
   judgeModels: async id => { requireJudge(id); notePluginResult(id, '取得模型清單完成。'); return catalog; },
   judgeConfig: async id => { requireJudge(id); notePluginResult(id, '讀取模型順序完成。'); return structuredClone(current(id)); },
 };

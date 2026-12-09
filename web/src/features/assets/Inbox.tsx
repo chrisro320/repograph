@@ -28,6 +28,7 @@ import { SetThumb } from '../../shared/SetThumb';
 import { isPlainNavigationClick, markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
 import type { DrawerTarget } from './useDrawerPresentation';
+import { DisputeReview } from './DisputeReview';
 import { applySuggestionBatch, splitSuggestionBatch } from './suggestionBatch';
 import './gallery.css';
 import './inbox.css';
@@ -64,7 +65,36 @@ function roundAddress(entry: RoundEntry, queue: Queue, category: string): Change
 
 const queueLabel = (queue: Queue, kind: RoundKind) => queue === 'docs' ? '核對文件建議' : roundNames[kind];
 
-export default function Inbox({ params, meta, review: ReviewDrawer }: { params: URLSearchParams; meta: Meta; review: ComponentType<FileReviewProps> }) {
+interface InboxProps { params: URLSearchParams; meta: Meta; review: ComponentType<FileReviewProps> }
+
+function DisputeTab({ selected, taxonomy }: { selected: boolean; taxonomy: Taxonomy | null }) {
+  const count = taxonomy && taxonomy.counts.assets.disputed + taxonomy.counts.docs.disputed;
+  return <a className="select-row" role="tab" href={href('inbox', { queue: 'disputes' })} aria-selected={selected} tabIndex={selected ? 0 : -1}>
+    需要你決定<span>{count === null ? '—' : number.format(count)}</span>
+  </a>;
+}
+
+function DisputeInbox({ meta, params }: Pick<InboxProps, 'meta' | 'params'>) {
+  const { counts, taxonomy } = useInboxCounts();
+  const tree = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
+  const page = Math.max(0, Number.parseInt(params.get('page') ?? '0', 10) || 0);
+  return <section className="work-main inbox-page">
+    <PageHeading name="待處理收件匣" title="待處理收件匣" />
+    <div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label="待辦種類">
+      {queueTabs.map(([key, label]) => <a className="select-row" role="tab" key={key} href={href('inbox', { queue: key })} aria-selected={false} tabIndex={-1}>
+        {label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}
+      <DisputeTab selected taxonomy={tree} />
+    </SlidingSelection></div>
+    <DisputeReview key={page} meta={meta} taxonomy={tree} page={page} />
+  </section>;
+}
+
+export default function Inbox(props: InboxProps) {
+  return !props.meta.read_only && props.meta.judging.classify && props.params.get('queue') === 'disputes'
+    ? <DisputeInbox {...props} /> : <InboxQueue {...props} />;
+}
+
+function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   const { counts, taxonomy, review } = useInboxCounts();
   const queue = requestedInboxQueue(params) ?? defaultInboxQueue(counts);
   const { category, page, suggestions, assets: assetArgs } = inboxListQuery(params, queue);
@@ -581,7 +611,9 @@ export default function Inbox({ params, meta, review: ReviewDrawer }: { params: 
   return <section className="work-main inbox-page">
     <PageHeading name="待處理收件匣" title="待處理收件匣" />
     <div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label="待辦種類">{queueTabs.map(([key, label]) =>
-      <a className="select-row" role="tab" key={key} href={url(key)} aria-selected={key === queue} tabIndex={key === queue ? 0 : -1}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}</SlidingSelection>
+      <a className="select-row" role="tab" key={key} href={url(key)} aria-selected={key === queue} tabIndex={key === queue ? 0 : -1}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}
+      {!meta.read_only && meta.judging.classify && <DisputeTab selected={false} taxonomy={snapshot} />}
+    </SlidingSelection>
       <div className="inbox-scope-tools">
       {queue !== 'review' && (scopes.length > 0 || category || !!counts?.[queue]) && <label className="inbox-scope">建議類別<select value={category} onChange={event => { window.location.hash = url(queue, event.target.value); }}>
         <option value="">全部類別</option>{scopes.map(node => <option key={node.id} value={node.id}>{categoryPath(categories, node.id)}（{node.suggested}）</option>)}

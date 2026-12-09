@@ -1,6 +1,6 @@
 import { hashKey, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
 import type { QueryFunctionContext, QueryKey } from '@tanstack/query-core';
-import type { AssetDetail, AssetItem, AssetPage, Meta } from '@contract';
+import type { AssetDetail, AssetItem, AssetPage, JudgeBatch, Meta, TaxonomyDraftInput } from '@contract';
 import { RequestError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
@@ -17,6 +17,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
   docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true }, panels: { views: true }, preview: { views: true },
   search: { extracts: true }, searchExcerpt: { extracts: true },
+  judgeBatch: { catalog: true }, judgeDisputes: { catalog: true },
 };
 type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => Promise<ReadData<M>> };
 
@@ -161,18 +162,22 @@ export function createApiState(transport: Client) {
       }
     },
     plugin: ([id], signal) => transport.plugin(id, signal),
+    judgeBatch: (_, signal) => transport.judgeBatch(signal),
+    judgeDisputes: ([query], signal) => transport.judgeDisputes(query, signal),
+    taxonomyDraft: ([id], signal) => transport.taxonomyDraft(id, signal),
     judgeTools: (_, signal) => transport.judgeTools(signal),
     judgeTool: ([id], signal) => transport.judgeTool(id, signal),
     judgeModels: ([id], signal) => transport.judgeModels(id, signal),
     judgeConfig: ([id], signal) => transport.judgeConfig(id, signal),
   };
 
+  const judgeReads: Partial<Record<ReadMethod, true>> = { judgeBatch: true, judgeDisputes: true, taxonomyDraft: true };
   function options<M extends ReadMethod>(name: M, args: ReadArgs<M>) {
     const live = name === 'asset' || name === 'planned' || name === 'cleanupPlan' || name === 'trash' || name === 'gitSummary' || name === 'gitStatus' ||
       name === 'setSimilar' || name === 'setFolder' || name === 'setCandidates' || name === 'gitLog' || (name === 'gitDiff' && (!args[1] || args[1] === 'WORKTREE')) ||
       name === 'plugins' || name === 'packSuggestions' || name === 'plugin' || name === 'judgeTools' || name === 'judgeTool' || name === 'judgeModels' || name === 'judgeConfig';
     return { queryKey: [name, ...args], queryFn: ({ signal }: QueryFunctionContext) => readers[name](args, signal),
-      staleTime: live ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity, retryOnMount: name !== 'text' };
+      staleTime: live || judgeReads[name] ? 0 : name !== 'set' && dependencies[name]?.catalog ? 15_000 : Infinity, retryOnMount: name !== 'text' };
   }
 
   function warmPackSuggestions() {
@@ -298,10 +303,21 @@ export function createApiState(transport: Client) {
     };
   }
 
+  function batchWrite<A extends unknown[]>(operation: (...args: A) => Promise<JudgeBatch>) {
+    return async (...args: A) => {
+      const batch = await operation(...args);
+      const queryKey = ['judgeBatch'];
+      await cache.cancelQueries({ queryKey });
+      cache.setQueryData(queryKey, batch);
+      if (batch.finished) scan.refresh();
+      return batch;
+    };
+  }
+
   return {
     scan,
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
-    loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: name === 'plugins' ? 0 : Infinity }),
+    loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: name === 'plugins' || judgeReads[name] ? 0 : Infinity }),
     review: (path: string) => new QueryObserver(cache, reviewOptions(path)),
     loadReview: (path: string) => cache.fetchQuery({ ...reviewOptions(path), staleTime: Infinity }),
     cachedRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => {
@@ -401,6 +417,21 @@ export function createApiState(transport: Client) {
       undo: write(transport.undo, null, true),
       startRehome: transport.startRehome,
       judge: transport.judge,
+      judgeBatch: () => cache.fetchQuery(options('judgeBatch', [])),
+      judgeDisputes: (query?: ReadArgs<'judgeDisputes'>[0]) => cache.fetchQuery(options('judgeDisputes', [query])),
+      taxonomyDraft: (id: string) => cache.fetchQuery(options('taxonomyDraft', [id])),
+      planJudge: transport.planJudge,
+      startJudgeBatch: batchWrite(transport.startJudgeBatch),
+      cancelJudgeBatch: batchWrite(transport.cancelJudgeBatch),
+      resumeJudgeBatch: batchWrite(transport.resumeJudgeBatch),
+      resolveDisputes: write(transport.resolveDisputes, 1),
+      startTaxonomyDraft: async (input: TaxonomyDraftInput) => {
+        const draft = await transport.startTaxonomyDraft(input);
+        cache.setQueryData(['taxonomyDraft', draft.id], draft);
+        return draft;
+      },
+      discardTaxonomyDraft: transport.discardTaxonomyDraft,
+      adoptTaxonomyDraft: write(transport.adoptTaxonomyDraft, 2, true),
       refreshCatalog: () => invalidate('catalog'),
       applyCleanup: async (input: Parameters<Client['applyCleanup']>[0]) => {
         const result = await transport.applyCleanup(input);
