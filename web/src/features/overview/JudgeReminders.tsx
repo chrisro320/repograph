@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import type { ClassifyScope, JudgeBatch, JudgePlanInput, Meta, Taxonomy } from '@contract';
-import { api } from '../../api';
+import { api, RequestError } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { href } from '../../routes';
@@ -28,11 +28,11 @@ export function JudgeReminders({ meta, taxonomy, openDraft, resumeDraft }: { met
   const [work, setWork] = useState<JudgePlanInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [undone, setUndone] = useState<string | null>(null);
+  const [undoOutcome, setUndoOutcome] = useState<{ id: string; result: 'undone' | 'expired' } | null>(null);
   const running = !!batch && (batch.state === 'running' || batch.state === 'cancelling' || batch.state === 'applying');
   useBackgroundRead(canClassify && running, read.retry);
   const active = !!batch && (running || batch.state === 'paused');
-  const canUndo = canClassify && !!batch?.undoable && batch.id !== undone && !busy;
+  const canUndo = canClassify && read.resource.state === 'ready' && !read.fetching && !!batch?.undoable && batch.id !== undoOutcome?.id && !busy;
   const undo = usePageUndo(canUndo ? batch : null, canUndo, () => void update('undo'), canUndo ? '復原這批判讀' : null);
   const unjudged = (taxonomy?.counts.assets.unjudged ?? 0) + (taxonomy?.counts.docs.unjudged ?? 0);
   const disputed = (taxonomy?.counts.assets.disputed ?? 0) + (taxonomy?.counts.docs.disputed ?? 0);
@@ -44,12 +44,21 @@ export function JudgeReminders({ meta, taxonomy, openDraft, resumeDraft }: { met
     setMessage(''); setBusy(true);
     try {
       if (action === 'undo') {
+        if (!canUndo) return;
+        const { revision } = await api.planned();
         const current = await api.judgeBatch();
-        if (current?.id !== batch.id || !current.undoable) { setMessage('這批判讀已不是最近一次可復原的操作。'); return; }
-        await api.undo();
-        setUndone(batch.id); setMessage('已復原這批判讀。');
+        if (current?.id !== batch.id || !current.undoable) {
+          setUndoOutcome({ id: batch.id, result: 'expired' });
+          setMessage('這個復原已過期，其他變更已在之後寫入。');
+          return;
+        }
+        await api.undo(revision);
+        setUndoOutcome({ id: batch.id, result: 'undone' }); setMessage('已復原這批判讀。');
       } else await (action === 'resume' ? api.resumeJudgeBatch(batch.id) : api.cancelJudgeBatch(batch.id));
-    } catch (failure) { setMessage(errorMessage(failure)); read.retry(); }
+    } catch (failure) {
+      if (action === 'undo' && failure instanceof RequestError && failure.status === 409) setUndoOutcome({ id: batch.id, result: 'expired' });
+      setMessage(errorMessage(failure)); read.retry();
+    }
     finally { setBusy(false); }
   }
 
@@ -68,7 +77,7 @@ export function JudgeReminders({ meta, taxonomy, openDraft, resumeDraft }: { met
       {canClassify && disputed > 0 && <li><div><strong>{number.format(disputed)} 個需要你決定</strong><small>比較判讀理由，選擇適合的類別。</small></div>
         <a className="button" href={href('inbox', { queue: 'disputes' })}>查看需要你決定 <ArrowRight size={16} aria-hidden="true" /></a></li>}
       {canClassify && batch && <li className="judge-batch-row"><div className="judge-batch-copy">
-        <strong role="status">{active || batch.state === 'error' ? labels[batch.state] : undone === batch.id ? '已復原這批判讀' :
+        <strong role="status">{active || batch.state === 'error' ? labels[batch.state] : undoOutcome?.id === batch.id && undoOutcome.result === 'undone' ? '已復原這批判讀' :
           `已放入 ${number.format(batch.placed)} 個檔案${batch.state === 'cancelled' ? '（判讀已取消）' : ''}`}</strong>
         <div className="judge-progress-slot">{active && <progress aria-label="判讀進度" value={batch.done} max={batch.total || 1} />}</div>
         <small>{number.format(batch.done)}／{number.format(batch.total)} · 一致 {number.format(batch.agreed)} · 需要你決定 {number.format(batch.disputed)} · 失敗 {number.format(batch.failed)}
@@ -78,7 +87,7 @@ export function JudgeReminders({ meta, taxonomy, openDraft, resumeDraft }: { met
       </div><div className="judge-actions">
         {active && <Button disabled={busy || (batch.state !== 'running' && batch.state !== 'paused')} onClick={() => void update('cancel')}>取消判讀</Button>}
         {batch.state === 'paused' && <Button className="primary" disabled={busy} onClick={() => void update('resume')}>繼續判讀</Button>}
-        {!active && batch.undoable && undone !== batch.id && <Button disabled={busy || !undo.active} onClick={() => void update('undo')}>復原</Button>}
+        {!active && canUndo && <Button disabled={!undo.active} onClick={() => void update('undo')}>復原</Button>}
       </div></li>}
       {canClassify && read.resource.state === 'error' && <li><p className="judge-warning">無法取得判讀進度：{errorMessage(read.resource.error)}</p><Button onClick={read.retry}>重試</Button></li>}
     </ul>

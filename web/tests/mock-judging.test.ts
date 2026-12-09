@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ClassifyScope } from '@contract';
+import { createApiState } from '../src/api/cache';
 
 const location = Object.getOwnPropertyDescriptor(globalThis, 'location');
 Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=judge-paused&mockReadOnly=0') });
@@ -90,4 +91,47 @@ test('a cancelled free batch preserves single answers and dispute resolution is 
   await api.undo();
   await api.undo();
   assert.deepEqual((await api.taxonomy()).docs, []);
+});
+
+test('a completed batch supersedes an open dispute receipt without sending its undo', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await api.rescan();
+  t.mock.timers.tick(1050);
+  const kinds: ClassifyScope[] = ['docs'];
+  const draftPlan = await api.planJudge({ work: 'draft', kinds });
+  const draft = await api.startTaxonomyDraft({ token: draftPlan.token, allow_paid: false });
+  t.mock.timers.tick(2000);
+  const ready = await api.taxonomyDraft(draft.id);
+  await api.adoptTaxonomyDraft(draft.id, { nodes: ready.nodes });
+
+  const firstPlan = await api.planJudge({ work: 'classify', kinds });
+  const firstBatch = await api.startJudgeBatch({ token: firstPlan.token, allow_paid: false });
+  await api.cancelJudgeBatch(firstBatch.id);
+  t.mock.timers.tick(500);
+  assert.equal((await api.judgeBatch())?.state, 'cancelled');
+
+  let posted = 0;
+  const state = createApiState({ ...api, undo: revision => { posted++; return api.undo(revision); } });
+  await state.scan.filesChanged();
+  const { kind, path, sha256, first } = (await api.judgeDisputes({ kind: 'docs' })).items[0];
+  const plan = await api.planJudge({ work: 'classify', kinds });
+  await state.api.startJudgeBatch({ token: plan.token, allow_paid: true });
+  const receipt = await state.api.resolveDisputes({ items: [{ kind, path, sha256, category: first.category! }] }, state.catalogRevision()!);
+  const revisions: (string | null)[] = [];
+  const unsubscribe = state.subscribeCatalogRevision(() => revisions.push(state.catalogRevision()));
+  t.after(unsubscribe);
+  assert.equal(state.catalogRevision(), receipt.revision);
+
+  t.mock.timers.tick(5000);
+  assert.equal((await api.judgeBatch())?.state, 'applying');
+  t.mock.timers.tick(1000);
+  assert.equal((await api.judgeBatch())?.state, 'done');
+  await state.scan.filesChanged();
+  assert.notEqual(state.catalogRevision(), receipt.revision);
+  assert.deepEqual(revisions, [state.catalogRevision()]);
+  await assert.rejects(state.api.undo(receipt.revision), { status: 409, message: '這個復原已過期，其他變更已在之後寫入。' });
+  assert.equal(posted, 0);
+  await assert.rejects(api.undo(receipt.revision), { status: 409 });
+  assert.equal((await api.judgeBatch())?.undoable, true);
+  assert.equal((await api.doc(path)).category_source, 'human');
 });

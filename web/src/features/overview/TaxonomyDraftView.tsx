@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, GripVertical, Plus, Trash2 } from 'lucide-react';
 import type { ClassifyScope, DraftNode, JudgePlanInput, Meta, TaxNode, TaxonomyDraft } from '@contract';
 import { api, RequestError } from '../../api';
-import { errorMessage, useHeld, useRead } from '../../api/hooks';
+import { errorMessage, useCatalogRevision, useHeld, useRead } from '../../api/hooks';
 import { Button, Empty, PageHeading, PanelHeading, Skeleton } from '../../design/ui';
 import { useBackgroundRead } from '../../shared/backgroundRead';
 import { number } from '../../shared/format';
@@ -59,49 +59,53 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget }: { id: st
   const read = useRead('taxonomyDraft', [id]);
   const held = useHeld(read.resource);
   const draft = held.state === 'ready' ? held.data : null;
-  const [discarding, setDiscarding] = useState(false);
-  const [committingDiscard, setCommittingDiscard] = useState(false);
+  const [discardState, setDiscardState] = useState<'pending' | 'committing' | null>(null);
+  const discarding = discardState !== null;
   const [discardError, setDiscardError] = useState('');
   const [notice, setNotice] = useState<ManageNotice | null>(null);
-  const [adopted, setAdopted] = useState<{ kind: ClassifyScope; created: number } | null>(null);
+  const [adopted, setAdopted] = useState<{ kind: ClassifyScope; created: number; revision: string | null } | null>(null);
   const [plan, setPlan] = useState<JudgePlanInput | null>(null);
-  const timer = useRef<number | null>(null);
   const [undoing, setUndoing] = useState(false);
+  const revision = useCatalogRevision();
+  const canUndoAdopt = adopted?.revision != null && revision === adopted.revision;
   const pending = useDelayedPending(draft?.state === 'running');
   useBackgroundRead(draft?.state === 'running' && !adopted && !discarding, read.retry);
 
   function discard() {
-    if (timer.current !== null) return;
-    setDiscarding(true); setDiscardError('');
+    setDiscardState('pending'); setDiscardError('');
     setNotice({ message: '已捨棄分類草稿。', undoable: true });
+  }
+
+  async function dismissNotice() {
+    setNotice(null);
+    if (discardState !== 'pending') return;
     const address = window.location.hash;
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      setCommittingDiscard(true);
-      void api.discardTaxonomyDraft(id).catch(failure => {
-        if (!(failure instanceof RequestError && failure.status === 404)) throw failure;
-      }).then(() => {
-        forget();
-        if (window.location.hash === address) back();
-      }, failure => {
-        setCommittingDiscard(false);
-        setDiscarding(false); setNotice(null); setDiscardError(errorMessage(failure)); read.retry();
-      });
-    }, 8000);
+    setDiscardState('committing');
+    try {
+      await api.discardTaxonomyDraft(id);
+    } catch (failure) {
+      if (!(failure instanceof RequestError && failure.status === 404)) {
+        setDiscardState(null); setDiscardError(errorMessage(failure)); read.retry();
+        return;
+      }
+    }
+    forget();
+    if (window.location.hash === address) back();
   }
 
   async function undo() {
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current); timer.current = null;
-      setDiscarding(false); setNotice(null); read.retry();
-    } else if (adopted && !undoing) {
+    if (discardState === 'pending') {
+      setDiscardState(null); setNotice(null); read.retry();
+    } else if (adopted?.revision && canUndoAdopt && !undoing) {
       setUndoing(true);
       try {
-        await api.undo();
+        await api.undo(adopted.revision);
         setNotice({ message: '已復原：這次建立的類別已移除。', undoable: false });
-        setAdopted({ ...adopted, created: 0 });
+        setAdopted({ ...adopted, created: 0, revision: null });
       } catch (failure) {
-        setNotice({ tone: 'error', message: errorMessage(failure), undoable: true });
+        const expired = failure instanceof RequestError && failure.status === 409;
+        if (expired) setAdopted({ ...adopted, revision: null });
+        setNotice({ tone: 'error', message: errorMessage(failure), undoable: !expired });
       } finally { setUndoing(false); }
     }
   }
@@ -116,8 +120,8 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget }: { id: st
       <h2>{adopted.created ? `已建立 ${number.format(adopted.created)} 個類別` : '已復原分類草稿的採用'}</h2>
       {adopted.created > 0 && <p>分類樹已建立，檔案尚未移動。</p>}
       {adopted.created > 0 && meta.judging.classify && <Button className="primary" onClick={() => setPlan({ work: 'classify', kinds: [adopted.kind] })}>送去判讀</Button>}
-    </div> : discarding ? <div className="judge-draft-status" aria-live="polite"><h2>{committingDiscard ? '正在捨棄分類草稿…' : '已捨棄分類草稿'}</h2>
-      {!committingDiscard && <p>可在返回總覽前復原。</p>}</div>
+    </div> : discarding ? <div className="judge-draft-status" aria-live="polite"><h2>{discardState === 'committing' ? '正在捨棄分類草稿…' : '已捨棄分類草稿'}</h2>
+      {discardState === 'pending' && <p>可在返回總覽前復原。</p>}</div>
       : missing ? <Empty title="找不到這份草稿">草稿可能已過期、已採用，或已由另一份草稿取代。請返回總覽重新產生。</Empty>
       : held.state === 'error' ? <Failure error={held.error} retry={read.retry} />
       : !draft ? <Skeleton variant="panel" label="正在讀取分類草稿…" />
@@ -125,16 +129,17 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget }: { id: st
         <PendingStatus show={pending} label="正在等候模型回覆…" /><Button className="quiet" onClick={discard}>捨棄</Button></div>
       : draft.state === 'error' ? <div className="judge-draft-status"><p className="judge-warning" role="alert">{draft.error ?? '無法產生分類草稿。'}</p><Button onClick={discard}>捨棄</Button></div>
       : null}
-    {!adopted && draft?.state === 'ready' && <DraftEditor draft={draft} hidden={discarding} revision={meta.catalog_revision} discard={discard} adopted={created => {
-      forget(); setAdopted({ kind: draft.kind, created });
+    {!adopted && draft?.state === 'ready' && <DraftEditor draft={draft} hidden={discarding} revision={revision} discard={discard} adopted={(created, revision) => {
+      forget(); setAdopted({ kind: draft.kind, created, revision: created ? revision : null });
       setNotice({ message: `已建立 ${number.format(created)} 個類別。`, undoable: created > 0 });
     }} />}
-    {(discarding || adopted) && <UndoBar notice={notice} canUndo={(discarding && !committingDiscard) || !!adopted?.created} canJudge={false} undoing={undoing} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />}
+    {(discarding || adopted) && <UndoBar notice={notice} canUndo={discardState === 'pending' || canUndoAdopt} canJudge={false}
+      undoing={undoing} onUndo={() => void undo()} onDismiss={() => void dismissNotice()} />}
     {plan && meta.judging.classify && <JudgePlanDialog input={plan} close={() => setPlan(null)} done={back} />}
   </section>;
 }
 
-function DraftEditor({ draft, hidden, revision, discard, adopted }: { draft: TaxonomyDraft; hidden: boolean; revision: string | null; discard: () => void; adopted: (created: number) => void }) {
+function DraftEditor({ draft, hidden, revision, discard, adopted }: { draft: TaxonomyDraft; hidden: boolean; revision: string | null; discard: () => void; adopted: (created: number, revision: string) => void }) {
   const [nodes, setNodes] = useState(draft.nodes);
   const [key, setKey] = useState(draft.nodes[0]?.key ?? '');
   const [focusKey, setFocusKey] = useState('');
@@ -192,7 +197,7 @@ function DraftEditor({ draft, hidden, revision, discard, adopted }: { draft: Tax
     setSaving(true);
     try {
       const result = await api.adoptTaxonomyDraft(draft.id, { nodes: rows.map(({ node: { key, parent, label, note, existing } }) => ({ key, parent, label, note, existing })) }, revision);
-      adopted(result.item.created);
+      adopted(result.item.created, result.revision);
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setSaving(false); }
   }

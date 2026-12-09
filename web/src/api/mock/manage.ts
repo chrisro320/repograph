@@ -235,7 +235,7 @@ export const manageMethods: Pick<
     });
   },
 
-  undo: async () => applyUndo(),
+  undo: async match => applyUndo(match),
 
   startRehome: async (input: RehomeInput) => {
     requireWritable();

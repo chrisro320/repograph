@@ -37,6 +37,10 @@ export function useRead<M extends ReadMethod>(name: M, args: ReadArgs<M> | null)
   return { resource: resource<ReadData<M>>(result), retry, fetching: result?.isFetching ?? false };
 }
 
+export function useCatalogRevision() {
+  return useSyncExternalStore(state.subscribeCatalogRevision, state.catalogRevision, state.catalogRevision);
+}
+
 export function useReview(path: string | null) {
   const observer = useMemo(() => path === null ? null : state.review(path), [path]);
   const result = useResult(observer);

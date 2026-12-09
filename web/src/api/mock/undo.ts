@@ -34,8 +34,9 @@ export function runUndoable<T>(mutate: () => T, projectEdit = false): T {
   return result;
 }
 
-export function applyUndo(): UndoResult {
+export function applyUndo(expected?: string): UndoResult {
   requireWritable();
+  if (expected !== undefined && expected !== revision()) throw new RequestError(409, 'conflict', '這個復原已過期，其他變更已在之後寫入。');
   const top = stack.at(-1);
   if (!top) throw new RequestError(409, 'conflict', '沒有可復原的步驟。');
   if (top.afterRev !== revision()) {

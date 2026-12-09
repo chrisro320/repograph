@@ -38,6 +38,15 @@ export function createApiState(transport: Client) {
   let plannedEpoch = new AbortController();
   let detailEpoch = new AbortController();
   const samplingRevision = new Map<QueryKey, AbortSignal>();
+  const revisionListeners = new Set<() => void>();
+
+  function setRevision(next: string | null) {
+    if (revision === next) return;
+    revision = next;
+    for (const notify of revisionListeners) notify();
+  }
+
+  const expiredUndo = () => new RequestError(409, 'conflict', '這個復原已過期，其他變更已在之後寫入。');
 
   function observe(next: string) {
     if (lineage.has(next)) return;
@@ -86,7 +95,7 @@ export function createApiState(transport: Client) {
     const viewKey = (value: Meta) => [...value.panels, ...value.previewers].map(plugin => `${plugin.id}:${plugin.revision}`).join();
     const views = !!previous && viewKey(previous) !== viewKey(meta);
     if (catalog) {
-      revision = meta.catalog_revision;
+      setRevision(meta.catalog_revision);
       if (meta.catalog_revision) observe(meta.catalog_revision);
     }
     if (meta.scan.version !== (previous?.scan.version ?? 0)) {
@@ -127,7 +136,7 @@ export function createApiState(transport: Client) {
       signal.throwIfAborted();
       observe(list.revision);
       if (revision !== list.revision) {
-        revision = list.revision;
+        setRevision(list.revision);
         invalidate('catalog', { observedPlan: true });
       }
       return list;
@@ -227,7 +236,7 @@ export function createApiState(transport: Client) {
           lineage.add(result.revision);
           head = result.revision;
           if (revision !== result.revision || (editsConfig && before === revision)) {
-            revision = result.revision;
+            setRevision(result.revision);
             invalidate('catalog');
           }
           return result;
@@ -254,7 +263,7 @@ export function createApiState(transport: Client) {
       checkScan();
       const changed = revision !== null && revision !== list.revision;
       observe(list.revision);
-      revision = list.revision;
+      setRevision(list.revision);
       if (changed) {
         invalidate('catalog');
         throw new Error('圖錄已變更，請重新選取。');
@@ -316,6 +325,11 @@ export function createApiState(transport: Client) {
 
   return {
     scan,
+    catalogRevision: () => revision,
+    subscribeCatalogRevision: (listener: () => void) => {
+      revisionListeners.add(listener);
+      return () => { revisionListeners.delete(listener); };
+    },
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
     loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: name === 'plugins' || judgeReads[name] ? 0 : Infinity }),
     review: (path: string) => new QueryObserver(cache, reviewOptions(path)),
@@ -414,7 +428,18 @@ export function createApiState(transport: Client) {
       patchAssetCategory: write(transport.patchAssetCategory, 2, true),
       deleteAssetCategory: write(transport.deleteAssetCategory, 1, true),
       moveAssets: write(transport.moveAssets, 1),
-      undo: write(transport.undo, null, true),
+      undo: write(async (expected?: string) => {
+        if (expected !== undefined && expected !== revision) throw expiredUndo();
+        try {
+          return await transport.undo(expected);
+        } catch (failure) {
+          if (expected !== undefined && failure instanceof RequestError && failure.status === 409) {
+            scan.refresh();
+            throw expiredUndo();
+          }
+          throw failure;
+        }
+      }, null, true),
       startRehome: transport.startRehome,
       judge: transport.judge,
       judgeBatch: () => cache.fetchQuery(options('judgeBatch', [])),

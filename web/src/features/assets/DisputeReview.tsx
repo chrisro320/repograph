@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { JudgeAnswer, JudgeDispute, JudgeResolveInput, Meta, TaxNode, Taxonomy } from '@contract';
-import { api } from '../../api';
-import { errorMessage, useHeld, useRead } from '../../api/hooks';
+import { api, RequestError } from '../../api';
+import { errorMessage, useCatalogRevision, useHeld, useRead } from '../../api/hooks';
 import { Button, Empty, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
@@ -47,17 +47,17 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
   const docs = useRead('docs', items.some(item => item.kind === 'docs') ? [] : null);
   const documentList = docs.resource.state === 'ready' ? docs.resource.data.docs : null;
   const excerpts = useMemo(() => new Map(documentList?.map(doc => [doc.path, doc.excerpt])), [documentList]);
-  const catalog = useRead('planned', []);
-  const revision = catalog.resource.state === 'ready' ? catalog.resource.data.revision : meta.catalog_revision;
+  const revision = useCatalogRevision();
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [notice, setNotice] = useState<ManageNotice | null>(null);
   const [work, setWork] = useState<'resolve' | 'undo' | null>(null);
   const [error, setError] = useState('');
-  const [undoable, setUndoable] = useState(false);
+  const [undoRevision, setUndoRevision] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ key: string; top: number; data: typeof data } | null>(null);
   const pending = useDelayedPending(work !== null);
   const writable = meta.catalog_writable && !!revision;
+  const canUndo = writable && undoRevision !== null && revision === undoRevision;
   const locked = !writable || work !== null || read.fetching;
   const chosen = items.filter(item => selected.has(itemKey(item)));
   const last = Math.max(0, Math.ceil((data?.total ?? 0) / inboxPageSize) - 1);
@@ -88,16 +88,23 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
       const result = await api.resolveDisputes({ items: targets }, revision);
       setSelected(previous => new Set([...previous].filter(key => !excluded.has(key))));
       setNotice({ message: `已分類 ${number.format(result.item.placed)} 個檔案。`, undoable: true });
-      setUndoable(true);
+      setUndoRevision(result.revision);
     } catch (failure) { anchor.current = null; setError(errorMessage(failure)); }
     finally { setWork(null); }
   }
 
   async function undo() {
-    if (!undoable || work) return;
+    if (!canUndo || undoRevision === null || work) return;
     remember(new Set()); setWork('undo'); setError('');
-    try { await api.undo(); setNotice({ message: '已復原分類，檔案回到「需要你決定」。', undoable: false }); setUndoable(false); }
-    catch (failure) { anchor.current = null; setError(errorMessage(failure)); }
+    try {
+      await api.undo(undoRevision);
+      setNotice({ message: '已復原分類，檔案回到「需要你決定」。', undoable: false });
+      setUndoRevision(null);
+    } catch (failure) {
+      anchor.current = null;
+      if (failure instanceof RequestError && failure.status === 409) setUndoRevision(null);
+      setError(errorMessage(failure));
+    }
     finally { setWork(null); }
   }
 
@@ -151,6 +158,6 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
       {data && (page > 0 || last > 0) && <span>第 {number.format(Math.min(page, last) + 1)}／{number.format(last + 1)} 頁</span>}
       {page < last && <a className="button quiet" href={pageHref(page + 1)}>下一頁<ChevronRight size={16} aria-hidden="true" /></a>}
     </nav>
-    <UndoBar notice={notice} canUndo={undoable && writable} canJudge={false} undoing={work === 'undo'} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
+    <UndoBar notice={notice} canUndo={canUndo} canJudge={false} undoing={work === 'undo'} onUndo={() => void undo()} onDismiss={() => { setNotice(null); setUndoRevision(null); }} />
   </div>;
 }

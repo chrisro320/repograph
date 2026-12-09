@@ -143,7 +143,7 @@ export interface Client extends ReadTransport {
   deleteBoundaryRule(id: string, revision?: string): Promise<{ revision: string }>;
   dismissDrift(input: DriftDismissInput, revision?: string): Promise<WriteResult<{ path: string }>>;
   rewriteDrift(input: DriftRewriteInput): Promise<AppliedChange>;
-  undo(): Promise<UndoResult>;
+  undo(revision?: string): Promise<UndoResult>;
   installPlugin(input: PluginInstallInput): Promise<PluginDetail>;
   removePlugin(id: string): Promise<{ id: string }>;
   enablePlugin(id: string, input: PluginEnableInput): Promise<PluginDetail>;
