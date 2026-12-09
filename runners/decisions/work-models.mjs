@@ -1,4 +1,4 @@
-import { apiKey, catalogLookup, chatEndpoint, modelName, openaiPrices, routerUrl } from './model-settings.mjs';
+import { authorization, chatEndpoint, containsKey, fetchJson, modelName, modelsEndpoint, needsKey, openaiPrices, publicCatalogUrl, sourceKey } from './model-settings.mjs';
 
 const outputLimits = { classify: 384, draft: 8192, rerank: 2048 };
 const units = dollars => Math.ceil(dollars * 1e12);
@@ -6,7 +6,8 @@ const usd = units => units / 1e12;
 const nonnegative = n => Number.isFinite(n) && n >= 0;
 const modality = kind => kind === 'assets' ? 'image' : 'text';
 const errorText = { no_model: '沒有符合資料種類與條件的模型。', budget: '剩餘金額不足以支付下一次判讀。', provider: '模型未能完成判讀或未回傳有效答案。' };
-const identity = id => id.replace(/^(?:openrouter:|openai[:/])/, '').replace(/:free$/, '').replace(/^(gpt-.+)-\d{4}-\d{2}-\d{2}$/, '$1');
+const identity = id => id.replace(/^(?:openrouter|openai|google|ollama|compatible)(?:-\d+)?:/, '').replace(/^(?:openai|google)\//, '')
+  .replace(/:free$/, '').replace(/^(gpt-.+)-\d{4}-\d{2}-\d{2}$/, '$1');
 
 const priced = new Set(['prompt', 'completion', 'image', 'request', 'input_cache_read', 'web_search', 'audio', 'input_audio_cache', 'image_output', 'input_cache_write', 'internal_reasoning']);
 function tier(pricing) {
@@ -30,38 +31,148 @@ function rates(pricing) {
   return { prompt: Math.max(top('prompt'), top('input_cache_write'), top('input_cache_read')), completion: top('completion'), image: top('image'), request: top('request') };
 }
 
-function capability(p, row) {
-  const price = p.name === 'openai' && openaiPrices.get(p.model);
-  if (price) {
-    const [context, input, output] = price;
-    return { context, modalities: ['text', 'image'], rate: { prompt: input / 1e6, completion: output / 1e6, request: 0, image: 0 } };
+const freeRate = { prompt: 0, completion: 0, request: 0, image: 0 };
+const isFree = rate => Boolean(rate && Object.values(rate).every(n => n === 0));
+const validLimit = n => Number.isSafeInteger(n) && n > 0;
+
+function catalogProfile(row, legacyRouter) {
+  if (!row) return null;
+  const inputs = row.architecture?.input_modalities ?? (legacyRouter ? ['image'] : ['text']);
+  const modalities = Array.isArray(inputs) ? inputs.filter(m => m === 'image' || m === 'text') : [];
+  const outputs = row.architecture?.output_modalities ?? (legacyRouter ? modalities.includes('image') ? ['decisions'] : [] : ['text']);
+  const protocol = !Array.isArray(outputs) ? null : outputs.includes('decisions') ? 'decisions' : outputs.includes('text') ? 'chat' : null;
+  return { modalities: protocol ? modalities : [], protocol, chat: Array.isArray(outputs) && outputs.includes('text') };
+}
+
+function legacyProfile(p) {
+  const knownChat = p.kind === 'openai' && openaiPrices.has(p.model);
+  const defaultModel = p.model === (p.kind === 'openrouter' ? 'perplexity/pplx-decider-v1.3:free' : 'gpt-6-luna');
+  const standard = new URL(p.base).origin === (p.kind === 'openrouter' ? 'https://openrouter.ai' : 'https://api.openai.com');
+  const decisions = defaultModel || !standard;
+  const modalities = p.modalities ?? (knownChat || decisions && p.protocol !== 'chat' ? ['text', 'image'] : ['text']);
+  return { modalities, protocol: p.protocol ?? (knownChat || !decisions || !modalities.includes('image') ? 'chat' : 'decisions') };
+}
+
+function inventory(sources) {
+  const requests = new Map(), shows = new Map();
+  const listing = (url, key, sourceId) => {
+    const id = key ? `${url.href}\0${sourceId}` : url.href;
+    if (!requests.has(id)) requests.set(id, fetchJson(url, { headers: authorization(key) })
+      .then(body => Array.isArray(body?.data) ? body.data : null));
+    return requests.get(id);
+  };
+  const readSource = source => source.legacy && source.kind === 'openai' ? []
+    : listing(modelsEndpoint(source), source.kind === 'openrouter' ? undefined : sourceKey(source), source.id);
+  const legacyRouter = sources.find(source => source.legacy && source.kind === 'openrouter');
+  async function priceRow(source) {
+    const { kind, model, legacy } = source;
+    const endpointSource = legacy ? kind === 'openrouter' ? source : legacyRouter : undefined;
+    const rows = (endpointSource ? await readSource(endpointSource) : await listing(publicCatalogUrl)) ?? [];
+    if (kind === 'openai' || kind === 'google') return rows.find(row => row?.id === `${kind}/${model}`);
+    if (kind === 'openrouter') return rows.find(row => row?.id === model);
+    const matches = rows.filter(row => typeof row?.id === 'string' && row.id.endsWith(`/${model}`));
+    return matches.length === 1 ? matches[0] : undefined;
   }
-  if (!row || !row.architecture?.output_modalities?.includes('text') || !Array.isArray(row.architecture.input_modalities)) return null;
-  const rate = rates(row.pricing);
-  if (!rate || !Number.isSafeInteger(row.context_length) || row.context_length <= 0) return null;
-  const output = row.top_provider?.max_completion_tokens;
-  return { context: row.context_length, maxOutput: Number.isSafeInteger(output) && output > 0 ? output : row.context_length,
-    modalities: row.architecture.input_modalities, canonical: row.canonical_slug, rate };
+  async function ollamaProfile(source) {
+    const url = new URL('/api/show', source.base);
+    const id = `${url.href}\0${source.name}\0${source.model}`;
+    if (!shows.has(id)) shows.set(id, fetchJson(url, { method: 'POST', headers: { ...authorization(sourceKey(source)), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: source.model }) }));
+    const info = await shows.get(id);
+    const capabilities = info?.capabilities;
+    if (Array.isArray(capabilities) && !capabilities.some(value => value === 'completion' || value === 'vision')) return [];
+    return Array.isArray(capabilities) && capabilities.includes('vision') ? ['text', 'image'] : ['text'];
+  }
+  async function meta(p, listed, forWork = false) {
+    if (p.legacy) {
+      const price = p.kind === 'openai' && openaiPrices.get(p.model);
+      const needsRow = !price && (forWork || p.kind === 'openrouter' && !(p.protocol && p.modalities));
+      const row = listed ?? (needsRow ? await priceRow(p) : null);
+      const profile = p.kind === 'openrouter' && catalogProfile(row, true);
+      const routing = profile && !(p.modalities && p.protocol)
+        ? { modalities: profile.modalities.filter(m => !p.modalities || p.modalities.includes(m)), protocol: p.protocol ?? profile.protocol }
+        : legacyProfile(p);
+      const context = price ? price[0] : row?.context_length;
+      const inputs = row?.architecture?.input_modalities;
+      const outputs = row?.architecture?.output_modalities;
+      return { ...routing, chat: Boolean(price || Array.isArray(outputs) && outputs.includes('text')), context,
+        maxOutput: row?.top_provider?.max_completion_tokens, canonical: row?.canonical_slug,
+        workModalities: (price ? ['text', 'image'] : Array.isArray(inputs) ? inputs : []).filter(m => !p.modalities || p.modalities.includes(m)),
+        rate: price ? { ...freeRate, prompt: price[1] / 1e6, completion: price[2] / 1e6 } : rates(row?.pricing) };
+    }
+    const row = p.local && p.kind === 'openrouter' ? listed ?? (await readSource(p))?.find(row => row?.id === p.model)
+      : p.local && p.kind === 'ollama' ? undefined : await priceRow(p);
+    const profile = catalogProfile(row, false) ?? catalogProfile(listed, false);
+    const modalities = profile?.modalities ?? (p.kind === 'ollama' ? await ollamaProfile(p) : ['text']);
+    return { modalities, workModalities: modalities, chat: p.kind !== 'openrouter' || (profile?.chat ?? true),
+      protocol: p.kind === 'openrouter' ? profile?.protocol ?? 'chat' : 'chat',
+      context: p.local ? row?.context_length ?? 8192 : row?.context_length,
+      maxOutput: row?.top_provider?.max_completion_tokens, canonical: row?.canonical_slug,
+      rate: p.local ? freeRate : rates(row?.pricing) };
+  }
+  return { readSource, meta };
+}
+
+export async function routingProfiles(providers) {
+  const { meta } = inventory(providers);
+  return Promise.all(providers.map(async p => {
+    const spec = await meta(p);
+    return { ...p, modalities: spec.modalities, protocol: spec.protocol,
+      priced: p.legacy || Boolean(spec.rate), free: p.legacy ? p.free : isFree(spec.rate) };
+  }));
+}
+
+export async function discoverModels(settings, selected) {
+  const sources = [...settings.sources.values()];
+  const { readSource, meta } = inventory(sources);
+  const ids = selected && new Set([...selected].map(id => id.split(':', 1)[0]));
+  const groups = await Promise.all(sources.map(async source => {
+    if (ids && !ids.has(source.id)) return { status: 'complete', entries: [] };
+    const key = sourceKey(source);
+    const rows = await readSource(source);
+    const candidates = new Map();
+    const prior = source.legacy ? settings.legacy.filter(p => p.kind === source.kind) : settings.active.filter(p => p.name === source.id);
+    for (const p of prior) if (!selected || selected.has(p.id)) candidates.set(p.id, { p });
+    for (const listed of rows ?? []) {
+      const name = source.kind === 'google' && typeof listed?.id === 'string' ? listed.id.replace(/^models\//, '') : listed?.id;
+      const id = `${source.id}:${name}`;
+      if (!modelName(name) || id.length > 256 || containsKey(name, key) || selected && !selected.has(id)) continue;
+      const old = candidates.get(id);
+      candidates.set(id, { p: old?.p ?? { ...source, name: source.id, id, model: name, free: name.endsWith(':free'), raw: undefined, protocol: undefined, modalities: undefined }, listed });
+    }
+    const entries = await Promise.all([...candidates.values()].map(async ({ p, listed }) => {
+      if (containsKey(p.model, key)) return null;
+      const spec = await meta(p, source.kind === 'openrouter' ? listed : undefined);
+      if (!spec.modalities.length && !p.raw) return null;
+      const label = typeof listed?.name === 'string' && listed.name.trim() && listed.name.length <= 160 && !containsKey(listed.name, key) ? listed.name : p.model;
+      const is_free = p.legacy ? listed && source.kind === 'openrouter'
+        ? listed.pricing ? isFree(spec.rate) : p.model.endsWith(':free')
+        : p.free : isFree(spec.rate);
+      const note = !p.legacy && !p.local && (!spec.rate || !validLimit(spec.context)) ? '查不到價格' : !listed && p.legacy ? '本機設定' : null;
+      const raw = p.raw ?? source.raw;
+      const legacy = raw && listed && spec.protocol && spec.modalities.length ? { ...raw, model: p.model, protocol: spec.protocol, modalities: spec.modalities, free: is_free } : undefined;
+      return [p.id, { model: { id: p.id, label, api: source.id, is_free, modalities: spec.modalities, note }, legacy }];
+    }));
+    return { status: rows ? 'complete' : 'local_only', entries: entries.filter(Boolean) };
+  }));
+  const entries = new Map(groups.flatMap(group => group.entries));
+  return selected ? entries : { models: [...entries.values()].map(entry => entry.model),
+    catalog_status: groups.some(group => group.status === 'local_only') ? 'local_only' : 'complete' };
 }
 
 export async function workModels(settings) {
-  const lookup = catalogLookup(), router = routerUrl(settings.active);
-  const models = [], seen = new Set();
-  for (const p of settings.active) {
-    if (seen.has(p.id)) continue;
-    const key = apiKey(p.keyFile, p.keyEnv, p.barePrefix);
-    if (!key) continue;
-    const listed = p.name !== 'openai' ? p : openaiPrices.has(p.model) ? null : { name: 'openrouter', url: router, model: `openai/${p.model}` };
-    const spec = capability(p, listed && await lookup(listed));
-    if (!spec) continue;
-    if (p.modalities) spec.modalities = spec.modalities.filter(m => p.modalities.includes(m));
-    const url = chatEndpoint(p);
-    const free = Object.values(spec.rate).every(n => n === 0);
-    const aliases = new Set([p.model, spec.canonical].filter(Boolean).map(identity));
-    models.push({ ...spec, name: p.name, model: p.model, key, url, free, aliases });
-    seen.add(p.id);
-  }
-  return models.filter(m => m.free).concat(models.filter(m => !m.free));
+  const { meta } = inventory([...settings.sources.values()]);
+  const models = (await Promise.all(settings.active.map(async p => {
+    const key = sourceKey(p);
+    if ((!key && needsKey(p)) || containsKey(p.model, key)) return null;
+    const spec = await meta(p, undefined, true);
+    if (!spec.chat || !spec.rate || !validLimit(spec.context)) return null;
+    const aliases = new Set([p.model, spec.canonical].filter(name => modelName(name) && !containsKey(name, key)).map(identity));
+    return { ...spec, modalities: spec.workModalities, maxOutput: validLimit(spec.maxOutput) ? spec.maxOutput : undefined,
+      id: p.id, kind: p.kind, model: p.model, key, url: chatEndpoint(p), local: p.local && !p.legacy, free: isFree(spec.rate), aliases };
+  }))).filter(Boolean);
+  const unique = models.filter((model, i) => models.findIndex(candidate => candidate.id === model.id) === i);
+  return unique.filter(m => m.free).concat(unique.filter(m => !m.free));
 }
 
 function price(rate, input, output, images) {
@@ -100,6 +211,7 @@ export function estimate(models, { work, assets, docs, lanes }) {
 }
 
 function charge(usage, m, images, worst) {
+  if (m.local) return 0;
   if (nonnegative(usage?.cost)) return units(usage.cost);
   if (!nonnegative(usage?.prompt_tokens) || !nonnegative(usage?.completion_tokens)) return worst;
   return price(m.rate, usage.prompt_tokens, usage.completion_tokens, images);
@@ -117,24 +229,26 @@ export async function ask(models, work, input, request) {
       if (!nonnegative(input.budget_usd) || usd(spent + worst) > input.budget_usd) { blocked = true; continue; }
     }
     const { prompt, completion, request: perRequest, image } = m.rate;
+    const openai = m.kind === 'openai' && m.url.hostname === 'api.openai.com';
     const body = JSON.stringify({ model: m.model, messages: [{ role: 'system', content: request.prompt }, { role: 'user', content: request.content }],
-      max_tokens: maxTokens(m, work), ...(m.name === 'openrouter'
-        ? { provider: { allow_fallbacks: false, require_parameters: true, max_price: { prompt: prompt * 1e6, completion: completion * 1e6, request: perRequest, image } } } : { service_tier: 'default' }) });
+      [openai ? 'max_completion_tokens' : 'max_tokens']: maxTokens(m, work), ...(m.kind === 'openrouter'
+        ? { provider: { allow_fallbacks: false, require_parameters: true, max_price: { prompt: prompt * 1e6, completion: completion * 1e6, request: perRequest, image } } }
+        : openai ? { service_tier: 'default' } : {}) });
     attempted = true;
     let envelope;
     try {
       const reply = await fetch(m.url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(16000),
-        headers: { Authorization: `Bearer ${m.key}`, 'Content-Type': 'application/json' }, body });
+        headers: { ...authorization(m.key), 'Content-Type': 'application/json' }, body });
       envelope = await reply.json();
       spent += charge(envelope?.usage, m, images, worst);
       if (!reply.ok) { if (invalid) break; continue; }
     } catch { spent += worst; if (invalid) break; continue; }
     const actual = envelope?.model;
-    if (modelName(actual) && actual !== m.key && !avoid.includes(identity(actual))) {
+    if (modelName(actual) && !containsKey(actual, m.key) && !avoid.includes(identity(actual))) {
       m.aliases.add(identity(actual));
       let answer;
       try { answer = request.parse(JSON.parse(envelope.choices[0].message.content)); } catch {}
-      if (answer) return { ...answer, model: actual, ...(work !== 'rerank' && { cost_usd: usd(spent) }) };
+      if (answer && !containsKey(answer, m.key)) return { ...answer, model: actual, ...(work !== 'rerank' && { cost_usd: usd(spent) }) };
     }
     if (work === 'classify') {
       if (invalid) break;

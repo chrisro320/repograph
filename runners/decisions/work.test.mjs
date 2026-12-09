@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { chatProvider } from './mock.mjs';
+import { chatProvider, mockCloud, modelSourceProvider } from './mock.mjs';
 
 const runner = fileURLToPath(new URL('judge.mjs', import.meta.url));
 const catalog = [
@@ -46,6 +46,128 @@ async function setup(t, respond, order = catalog.map(m => m.id), available = cat
   }
   return { dir, calls, start, run };
 }
+async function sourceSetup(t, provider, origins = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'judge-source-'));
+  provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
+  t.after(() => new Promise(resolve => provider.close(() => { rmSync(home, { recursive: true, force: true }); resolve(); })));
+  const base = `http://127.0.0.1:${provider.address().port}`;
+  const env = { HOME: home, PATH: process.env.PATH };
+  const nodeArgs = mockCloud(base, { ...origins, [base]: '' });
+  const key = 'test-model-source-private';
+  async function run(...args) {
+    const input = typeof args.at(-1) === 'object' ? args.pop() : {};
+    const child = spawn(process.execPath, [...nodeArgs, runner, ...args], { env });
+    let out = '', err = '';
+    child.stderr.on('data', c => { err += c; }); child.stdout.on('data', c => { out += c; });
+    child.stdin.end(JSON.stringify(input));
+    assert.equal((await once(child, 'close'))[0], 0, '模型來源命令失敗');
+    assert.ok(!out.includes(key) && !err.includes(key), '金鑰出現在輸出');
+    return JSON.parse(out);
+  }
+  return { base, key, run };
+}
+
+test('Ollama 走原生能力查詢，使用相容聊天端點且費用為零', async t => {
+  const calls = [], shown = [];
+  const provider = modelSourceProvider({
+    '/custom/v1/models': req => {
+      assert.equal(req.method, 'GET');
+      assert.equal(req.headers.authorization, undefined);
+      return { data: [{ id: 'writer:latest' }, { id: 'vision:latest' }, { id: 'embedding:latest' }] };
+    },
+    '/api/show': (req, { model }) => {
+      assert.equal(req.method, 'POST');
+      assert.equal(req.headers.authorization, undefined);
+      shown.push(model);
+      return { capabilities: model === 'vision:latest' ? ['completion', 'vision'] : model === 'embedding:latest' ? ['embedding'] : ['completion'] };
+    },
+  }, (req, { model }) => {
+    assert.equal(req.url, '/custom/v1/chat/completions');
+    assert.equal(req.headers.authorization, undefined);
+    calls.push(model);
+    return { result: good, usage: { cost: 9 } };
+  });
+  const { base, run } = await sourceSetup(t, provider);
+  const cfg = await run('config', 'set', { add_source: { kind: 'ollama', base: `${base}/custom/v1` } });
+  assert.equal(cfg.sources[0].key_status, 'not_needed');
+  assert.equal(cfg.sources[0].local, true);
+  assert.deepEqual((await run('models')).models, [
+    { id: 'ollama:writer:latest', api: 'ollama', label: 'writer:latest', is_free: true, modalities: ['text'], note: null },
+    { id: 'ollama:vision:latest', api: 'ollama', label: 'vision:latest', is_free: true, modalities: ['text', 'image'], note: null },
+  ]);
+  assert.deepEqual(shown.sort(), ['embedding:latest', 'vision:latest', 'writer:latest']);
+  await run('config', 'set', { model_order: ['ollama:writer:latest'] });
+  assert.deepEqual(await run('classify', item), { decision: 'category', ...good, model: 'writer:latest', cost_usd: 0 });
+  assert.deepEqual(calls, ['writer:latest']);
+});
+
+test('Google 採用指定供應商最高費率，未定價或價格不唯一的相容模型不執行', async t => {
+  const calls = [];
+  const google = 'https://generativelanguage.googleapis.com';
+  const compatible = 'https://models.example.test';
+  const pricing = { ...catalog[0].pricing, input_cache_write: '0.0000015',
+    overrides: [{ min_prompt_tokens: 5000, prompt: '0.000002', completion: '0.000004' }] };
+  const provider = modelSourceProvider({
+    '/catalog/api/v1/models': req => {
+      assert.equal(req.headers.authorization, undefined);
+      return { data: [
+        { ...catalog[0], id: 'google/gemini-mock', pricing },
+        { ...catalog[1], id: 'other/gemini-mock' },
+        { ...catalog[1], id: 'first/ambiguous' },
+        { ...catalog[1], id: 'second/ambiguous' },
+        { ...catalog[1], id: 'deepseek/unique' },
+      ] };
+    },
+    '/google/v1beta/openai/models': req => {
+      assert.ok(req.headers.authorization === `Bearer ${key}`);
+      return { data: [{ id: 'models/gemini-mock' }] };
+    },
+    '/compatible/v1/models': req => {
+      assert.equal(req.headers.authorization, undefined);
+      return { data: [{ id: 'unlisted:free' }, { id: 'ambiguous' }, { id: 'unique' }] };
+    },
+  }, (req, { model, service_tier }) => {
+    calls.push({ path: req.url, model });
+    assert.equal(service_tier, undefined);
+    if (model === 'unique') {
+      assert.equal(req.headers.authorization, undefined);
+      return { result: good };
+    }
+    assert.ok(req.headers.authorization === `Bearer ${key}`);
+    return { result: good, usage: { prompt_tokens: 100, completion_tokens: 10 } };
+  });
+  const { key, run } = await sourceSetup(t, provider, {
+    [google]: '/google', [compatible]: '/compatible', 'https://openrouter.ai': '/catalog',
+  });
+  await run('config', 'set', { add_source: { kind: 'google', key } });
+  await run('config', 'set', { add_source: { kind: 'compatible', base: `${compatible}/v1` } });
+  const { models } = await run('models');
+  assert.deepEqual(models.find(m => m.api === 'google'), {
+    id: 'google:gemini-mock', api: 'google', label: 'gemini-mock', is_free: false, modalities: ['text', 'image'], note: null,
+  });
+  assert.deepEqual(models.filter(m => m.api === 'compatible').map(({ id, is_free, note }) => [id, is_free, note]), [
+    ['compatible:unlisted:free', false, '查不到價格'], ['compatible:ambiguous', false, '查不到價格'], ['compatible:unique', true, null],
+  ]);
+  const unknown = ['compatible:unlisted:free', 'compatible:ambiguous'];
+  const plan = { work: 'classify', assets: 0, docs: 1, lanes: 2 };
+  const paid = { ...item, allow_paid: true, budget_usd: 1 };
+  await run('config', 'set', { model_order: unknown });
+  assert.deepEqual(await run('estimate', plan), { free_models: [], distinct_free: false, paid: null });
+  assert.equal((await run('classify', paid)).code, 'no_model');
+  assert.deepEqual(calls, []);
+  await run('config', 'set', { model_order: [...unknown, 'google:gemini-mock'] });
+  assert.deepEqual((await run('estimate', plan)).paid, { label: 'gemini-mock', max_usd: 0.045072, max_usd_per_call: 0.022536 });
+  assert.equal((await run('classify', item)).code, 'no_model');
+  assert.equal((await run('classify', { ...paid, budget_usd: 0.02 })).code, 'budget');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await run('classify', paid), { decision: 'category', ...good, model: 'gemini-mock', cost_usd: 0.00124 });
+  await run('config', 'set', { model_order: ['compatible:unique'] });
+  assert.deepEqual(await run('classify', item), { decision: 'category', ...good, model: 'unique', cost_usd: 0 });
+  assert.deepEqual(calls, [
+    { path: '/google/v1beta/openai/chat/completions', model: 'gemini-mock' },
+    { path: '/compatible/v1/chat/completions', model: 'unique' },
+  ]);
+});
 
 test('estimate accounts for modalities, both lanes and just one multi-image draft call', async t => {
   const { run, calls } = await setup(t, () => assert.fail('estimate sent evidence'));

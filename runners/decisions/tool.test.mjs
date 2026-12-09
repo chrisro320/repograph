@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { chatProvider } from './mock.mjs';
+import { chatProvider, mockCloud, modelSourceProvider } from './mock.mjs';
 
 const runner = fileURLToPath(new URL('./judge.mjs', import.meta.url));
 const key = 'sk-or-local-redaction-canary';
@@ -18,8 +18,8 @@ function fixture(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const dir = join(home, '.config/repograph'); mkdirSync(dir, { recursive: true });
   const file = join(dir, 'decisions.json');
-  async function run(args, input = {}, status = 0) {
-    const child = spawn(process.execPath, [runner, ...args], { env: { HOME: home, PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] });
+  async function run(args, input = {}, status = 0, nodeArgs = []) {
+    const child = spawn(process.execPath, [...nodeArgs, runner, ...args], { env: { HOME: home, PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = ''; child.stdout.on('data', c => { out += c; }); child.stderr.on('data', c => { err += c; });
     child.stdin.end(JSON.stringify(input));
     const [code] = await once(child, 'close');
@@ -31,17 +31,68 @@ function fixture(t) {
   return { home, dir, file, call, run };
 }
 
-test('fresh installation only enables free judgment; protocol never accepts credentials or changes files on read', async t => {
+test('初次安裝沒有模型來源，讀取設定不建立檔案', async t => {
   const { file, call } = fixture(t);
   const desc = await call(['describe']);
   assert.ok(desc.capabilities.includes('rehome'));
+  assert.ok(desc.capabilities.includes('model_sources'));
+  assert.equal(desc.version, '1.4');
   assert.equal(desc.settings_schema.model_order, 'ordered_model_ids');
   const cfg = await call(['config', 'get']);
-  assert.equal(cfg.key_status, 'missing'); assert.equal(cfg.model_order.length, 1); assert.match(cfg.model_order[0], /:free$/);
+  assert.deepEqual(cfg, { key_status: 'missing', model_order: [], sources: [] });
+  assert.deepEqual(await call(['models']), { models: [], catalog_status: 'complete' });
   assert.deepEqual(await call(['config', 'set'], { model_order: cfg.model_order, key_file: key }, 1), { error: 'invalid_request' });
   assert.deepEqual(await call(['config', 'get'], { api_key: key }, 1), { error: 'invalid_request' });
-  assert.deepEqual(await call(['config', 'set'], { model_order: [] }, 1), { error: 'invalid_request' });
+  assert.deepEqual(await call(['config', 'set'], { model_order: [], remove_source: 'openai' }, 1), { error: 'invalid_request' });
   assert.equal(existsSync(file), false);
+});
+
+test('新增、移除與復原來源，金鑰不出現在回應或設定', async t => {
+  const { home, file, call } = fixture(t);
+  const requests = [];
+  const provider = modelSourceProvider({
+    '/google/v1beta/openai/models': req => {
+      requests.push(req.headers.authorization === `Bearer ${key}`);
+      return { data: [{ id: 'models/gemini-mock', name: key }, { id: `models/${key}` }] };
+    },
+    '/catalog/api/v1/models': req => {
+      assert.equal(req.headers.authorization, undefined);
+      return { data: [{ id: 'google/gemini-mock', architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+        context_length: 10000, pricing: { prompt: '0.000001', completion: '0.000002' } }] };
+    },
+  }, () => { throw new Error(); });
+  provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
+  t.after(() => new Promise(resolve => provider.close(resolve)));
+  const nodeArgs = mockCloud(`http://127.0.0.1:${provider.address().port}`, {
+    'https://generativelanguage.googleapis.com': '/google', 'https://openrouter.ai': '/catalog',
+  });
+  const config = (input, status = 0) => call(['config', 'set'], input, status, nodeArgs);
+  const list = () => call(['models'], {}, 0, nodeArgs);
+  const base = 'https://generativelanguage.googleapis.com/v1beta/openai';
+  const added = await config({ add_source: { kind: 'google', base: `${base}/`, key } });
+  const google = { id: 'google', kind: 'google', label: 'Google AI Studio', base, key_status: 'configured', local: false };
+  assert.deepEqual(added, { key_status: 'missing', model_order: [], sources: [google] });
+  const secretFile = join(home, 'keys/google.key');
+  assert.equal(statSync(secretFile).mode & 0o777, 0o600);
+  assert.ok(readFileSync(secretFile, 'utf8') === key);
+  assert.ok(!readFileSync(file, 'utf8').includes(key));
+  const id = 'google:gemini-mock';
+  assert.deepEqual(await list(), { catalog_status: 'complete', models: [
+    { id, label: 'gemini-mock', api: 'google', is_free: false, modalities: ['text', 'image'], note: null },
+  ] });
+  assert.deepEqual((await config({ model_order: [id], expected_order: [] })).model_order, [id]);
+  const removed = await config({ remove_source: 'google' });
+  assert.deepEqual(removed, { key_status: 'missing', model_order: [], sources: [], removed: 'google' });
+  assert.ok(existsSync(secretFile));
+  assert.deepEqual(await list(), { catalog_status: 'complete', models: [] });
+  assert.deepEqual(await config({ remove_source: 'google' }, 1), { error: 'unknown_source' });
+  assert.equal((await config({ add_source: { kind: 'google' } })).sources[0].id, 'google-2');
+  const restored = await config({ restore_source: 'google' });
+  assert.deepEqual(restored.model_order, []);
+  assert.deepEqual(restored.sources[1], google);
+  assert.deepEqual((await config({ model_order: [], expected_order: [] })).model_order, []);
+  assert.deepEqual(requests, [true, true]);
+  assert.ok(!readFileSync(`${file}.before-settings`, 'utf8').includes(key));
 });
 
 test('live catalog, persisted primary/fallback, one-model connection test, key redaction and conditional undo', async t => {
@@ -71,17 +122,21 @@ test('live catalog, persisted primary/fallback, one-model connection test, key r
   });
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening'); t.after(() => new Promise(resolve => provider.close(resolve)));
   const base = `http://127.0.0.1:${provider.address().port}`;
-  const original = { providers: [{ api: 'openrouter', model: 'original:free', key_env: 'CUSTOM_KEY', key_file: 'key.env', base, rpm: 900 }], retained: 'keep this field' };
+  const original = { providers: [{ api: 'openrouter', model: 'original:free', key_env: 'CUSTOM_KEY', key_file: '~/.config/repograph/key.env', base, rpm: 900 }], retained: 'keep this field' };
   writeFileSync(file, JSON.stringify(original));
   writeFileSync(join(dir, 'key.env'), `CUSTOM_KEY="${key}"\nNOT_RUN=$(touch ${join(home, 'executed')})\n`);
-  const saved = await call(['config', 'get']); assert.deepEqual(saved, { key_status: 'configured', model_order: ['openrouter:original:free'] });
+  const saved = await call(['config', 'get']);
+  assert.deepEqual(saved, { key_status: 'configured', model_order: ['openrouter:original:free'], sources: [
+    { id: 'openrouter', kind: 'openrouter', label: 'OpenRouter', base: `${base}/api/v1`, key_status: 'configured', local: true },
+  ] });
+  assert.deepEqual(JSON.parse(readFileSync(file)), original);
   const menu = await call(['models']); assert.equal(menu.catalog_status, 'complete');
   assert.equal(menu.models.find(m => m.id === 'openrouter:new:free').label, 'Free Image');
   assert.equal(menu.models.find(m => m.id === 'openrouter:metered').is_free, false);
   assert.equal(menu.models.find(m => m.id === 'openrouter:zero').is_free, true);
   assert.equal(menu.models.some(m => m.id === 'openrouter:wrong'), false);
   const order = ['openrouter:new:free', ...saved.model_order];
-  assert.deepEqual(await call(['config', 'set'], { model_order: order, expected_order: saved.model_order }), { key_status: 'configured', model_order: order });
+  assert.deepEqual(await call(['config', 'set'], { model_order: order, expected_order: saved.model_order }), { ...saved, model_order: order });
   const disk = JSON.parse(readFileSync(file)); assert.equal(disk.retained, original.retained);
   assert.equal(disk.providers[1].key_env, 'CUSTOM_KEY'); assert.equal(disk.providers[1].rpm, 900); assert.equal(disk.providers[1].base, base);
   assert.deepEqual(JSON.parse(readFileSync(`${file}.before-settings`)), original); assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -144,10 +199,12 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
   });
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
   const base = `http://127.0.0.1:${provider.address().port}`;
-  writeFileSync(file, JSON.stringify({ providers: ['a', 'b'].map(model => ({ api: 'openai', model, key_file: 'probe.env', base })) }));
+  writeFileSync(file, JSON.stringify({ providers: ['a', 'b'].map(model => ({ api: 'openai', model, key_file: '~/.config/repograph/probe.env', base })),
+    model_order: ['openai:a', 'openai:b'] }));
   writeFileSync(join(dir, 'probe.env'), `OPENAI_API_KEY=${key}\n`);
   const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
-  const child = spawn(bin, ['serve', repo, '--no-open', '--port', '0'], { env: { HOME: home, PATH: process.env.PATH, XDG_CACHE_HOME: join(home, 'cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const data = join(home, 'data');
+  const child = spawn(bin, ['serve', repo, '--no-open', '--port', '0'], { env: { HOME: home, PATH: process.env.PATH, XDG_CACHE_HOME: join(home, 'cache'), XDG_DATA_HOME: data }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stderr.on('data', chunk => { log += chunk; });
   try {
     const [server] = await once(createInterface({ input: child.stdout }), 'line', { signal: t.signal });
@@ -165,8 +222,22 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
     assert.deepEqual(await request(test, 'POST', {}), { ok: true });
     assert.deepEqual(await request(config, 'PUT', { model_order: initial.model_order, expected_order: order }), initial);
     await request(test, 'POST', {}); assert.deepEqual(used, ['b', 'a']);
+    const legacyPackage = join(home, 'legacy-package'); mkdirSync(legacyPackage);
+    for (const module of ['judge.mjs', 'tool.mjs', 'model-settings.mjs', 'work.mjs', 'work-models.mjs']) {
+      copyFileSync(fileURLToPath(new URL(module, import.meta.url)), join(legacyPackage, module));
+    }
+    writeFileSync(join(legacyPackage, 'plugin.toml'), `id = "decisions"
+name = "素材與文件判讀"
+description = "建議素材類別"
+author = "Repograph contributors"
+version = "1.3"
+api_version = 1
+extensions = [{ point = "judge", version = 1, commands = ["rehome"] }]
+program = "judge.mjs"
+permissions = [{ kind = "read", target = "模型設定", purpose = "取得模型順序" }, { kind = "network", target = "localhost", purpose = "測試連線" }]
+`);
     const installed = await fetch(`${server}/api/plugins`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: fileURLToPath(new URL('.', import.meta.url)) }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: legacyPackage }),
     });
     const detail = await installed.json();
     assert.equal(installed.status, 201, JSON.stringify(detail));
@@ -176,9 +247,14 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
     });
     assert.equal(enabled.status, 200, await enabled.text());
     assert.ok((await request(`/${detail.id}`)).capabilities.includes('rehome'));
+    const pluginDir = join(data, 'repograph/plugins/settings', detail.id, '.config/repograph');
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(join(pluginDir, 'decisions.json'), JSON.stringify({
+      providers: [{ api: 'openai', model: 'sandbox', key_file: '~/.config/repograph/probe.env' }],
+    }));
     const separate = await request(`/${detail.id}/config`);
     assert.equal(separate.key_status, 'missing');
-    assert.match(separate.model_order[0], /:free$/);
+    assert.deepEqual(separate.model_order, ['openai:sandbox']);
     assert.deepEqual(await request(config), initial);
   } finally {
     if (child.exitCode === null && child.signalCode === null) { const closed = once(child, 'close'); child.kill(); await closed; }

@@ -2,7 +2,7 @@ id = "decisions"
 name = "素材與文件判讀"
 description = "用縮圖或文件摘錄建議類別、草擬分類樹，並依問題重排搜尋結果。"
 author = "Repograph contributors"
-version = "1.3"
+version = "1.4"
 api_version = 1
 extensions = [{ point = "judge", version = 1, commands = ["rehome", "estimate", "classify", "draft_taxonomy", "rerank"] }]
 program = "judge.mjs"
@@ -11,24 +11,19 @@ timeout_ms = 120000
 [[permissions]]
 kind = "read"
 target = "素材縮圖、文件摘錄、檔名、相對路徑、分類指引、搜尋問題與候選片段"
-purpose = "依這次提供的資料草擬類別、判讀歸屬或排列結果，不讀取素材或文件原檔。"
+purpose = "依提供的資料草擬類別、判讀歸屬或重排搜尋結果。"
 
 [[permissions]]
 kind = "read"
-target = "外掛設定中的模型順序與供應商金鑰"
-purpose = "依你指定的模型順序連線；金鑰不會回傳給畫面。"
+target = "外掛設定中的模型來源、金鑰與順序"
+purpose = "依設定的順序連線到模型來源。"
+
+[[permissions]]
+kind = "network"
+target = "model_sources"
+purpose = "將判讀用的縮圖或文字交給所選模型。"
 
 [[permissions]]
 kind = "network"
 target = "openrouter.ai"
-purpose = "查詢模型與價格，將這次判讀用的縮圖或文字交給所選模型。"
-
-[[permissions]]
-kind = "network"
-target = "api.openai.com"
-purpose = "選用此供應商時，向模型取得測試結果或分類建議。"
-
-[[permissions]]
-kind = "cost"
-target = "所選供應商的模型使用費"
-purpose = "整批分類與草稿僅在你確認的金額內使用付費備援；既有的測試及重新歸位仍依所選模型收費。"
+purpose = "查詢模型價格，計算花費上限。"

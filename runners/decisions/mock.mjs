@@ -140,6 +140,33 @@ export function chatProvider(catalog, answer) {
     } catch (error) { json(response, 400, { error: error.message }); }
   });
 }
+export function modelSourceProvider(routes, answer) {
+  return createServer(async (request, response) => {
+    try {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const payload = chunks.length ? JSON.parse(Buffer.concat(chunks)) : null;
+      const route = routes[request.url];
+      if (route) return json(response, 200, route(request, payload));
+      if (request.method !== 'POST' || !request.url.endsWith('/chat/completions')) return json(response, 404, {});
+      const { status = 200, model = payload.model, result, usage } = await answer(request, payload);
+      json(response, status, { model, choices: [{ message: { content: JSON.stringify(result) } }], usage });
+    } catch { json(response, 400, {}); }
+  });
+}
+
+export function mockCloud(origin, paths) {
+  const source = `
+    const routes = ${JSON.stringify(paths)};
+    const fetch = globalThis.fetch;
+    globalThis.fetch = (resource, options) => {
+      const url = new URL(resource);
+      if (routes[url.origin] === undefined) throw new Error('未設定測試端點');
+      return fetch(${JSON.stringify(origin)} + routes[url.origin] + url.pathname + url.search, options);
+    };
+  `;
+  return ['--import', `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`];
+}
 
 if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? '')) createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/stats') {

@@ -1,8 +1,9 @@
 import { readFileSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { DEFAULT_SETTINGS, ToolError, models, publicConfig, readSettings, saveOrder } from './model-settings.mjs';
+import { DEFAULT_SETTINGS, ToolError, publicConfig, readSettings, saveConfig } from './model-settings.mjs';
+import { discoverModels } from './work-models.mjs';
 
-const description = { name: '素材與文件判讀', version: '1.3', capabilities: ['settings', 'list_models', 'test_connection', 'rehome', 'estimate', 'classify', 'draft_taxonomy', 'rerank'], settings_schema: { model_order: 'ordered_model_ids' } };
+const description = { name: '素材與文件判讀', version: '1.4', capabilities: ['settings', 'model_sources', 'list_models', 'test_connection', 'rehome', 'estimate', 'classify', 'draft_taxonomy', 'rerank'], settings_schema: { model_order: 'ordered_model_ids' } };
 async function inputObject() {
   if (process.stdin.isTTY) return {};
   let bytes = 0;
@@ -44,9 +45,9 @@ export async function toolCommand(command, args, testConnection) {
     if (command === 'describe') result = description;
     else {
       const settings = readSettings(values.settings);
-      if (command === 'models') result = await models(settings);
+      if (command === 'models') result = await discoverModels(settings);
       else if (command === 'config' && verb === 'get') result = publicConfig(settings);
-      else if (command === 'config' && verb === 'set') result = await saveOrder(settings, input);
+      else if (command === 'config' && verb === 'set') result = await saveConfig(settings, input, discoverModels);
       else if (command === 'test' && values.image) result = await testConnection(settings.active[0], values.image);
       else throw new ToolError('invalid_request');
     }
