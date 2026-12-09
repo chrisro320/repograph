@@ -20,5 +20,5 @@ purpose = "唯讀解析程式碼，讀取專案設定以辨識引用路徑；不
 [extractor]
 extensions = ["rs", "ts", "mts", "cts", "tsx", "js", "mjs", "cjs", "jsx", "py", "pyi", "go", "c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "cs", "java", "kt", "kts", "gd", "gdshader", "gdshaderinc", "luau", "swift", "html", "htm", "css", "xml"]
 outputs = ["symbols", "refs"]
-context = ["**/*.json", "**/pnpm-workspace.yaml", "**/Cargo.toml", "**/pyproject.toml", "**/go.mod", "**/go.work", "**/project.godot", "**/CMakeLists.txt"]
+context = ["**/tsconfig*.json", "**/jsconfig*.json", "**/package.json", "**/pnpm-workspace.yaml", "**/Cargo.toml", "**/pyproject.toml", "**/go.mod", "**/go.work", "**/project.godot", "**/CMakeLists.txt"]
 max_file_mb = 2
