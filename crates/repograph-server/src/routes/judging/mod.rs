@@ -99,6 +99,10 @@ fn collect(app: &App, i: &Generation, c: &CatalogFile, req: &Request, mut emit: 
     }
     counts
 }
+fn classifiable(i: &Generation, req: &Request) -> Result<()> {
+    if req.work == Work::Classify && req.kinds.iter().any(|kind| i.repo.settings.config.taxonomy.nodes(*kind).is_empty()) { return Err(bad("這個種類還沒有分類，請先建立分類樹。")); }
+    Ok(())
+}
 pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
     response(async {
         writable(&app)?;
@@ -114,6 +118,7 @@ pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
         })?;
         if !has_estimate || !lease.program.reads_items { return Err(unavailable()); }
         let i = app.index().await?;
+        classifiable(&i, &req)?;
         let counts = { let app = app.clone(); let req = req.clone(); tokio::task::spawn_blocking(move || -> Result<_> { Ok(collect(&app, &i, &app.catalog(&i)?.read()?.1, &req, |_,_| {})) }).await?? };
         let input = json!({"work":req.work,"assets":counts.assets,"docs":counts.docs,"lanes":if req.work == Work::Classify {2} else {1}});
         let estimate = lease.call::<Estimate>(Action::Estimate, &serde_json::to_vec(&input)?, |e| e.free_models.iter().all(|s| !s.trim().is_empty()) && e.paid.as_ref().is_none_or(|p| !p.label.trim().is_empty() && p.max_usd.is_finite() && p.max_usd >= 0.0 && p.max_usd_per_call.is_finite() && p.max_usd_per_call >= 0.0)).await?;
@@ -131,6 +136,7 @@ fn consume(app: &App, i: &Generation, start: &Start, work: Work) -> Result<(Plan
     let plan = app.0.judging.lock().plans.get(&start.token).cloned().ok_or_else(stale)?;
     if plan.request.work != work || plan.expires <= Instant::now() || start.allow_paid && plan.estimate.paid.is_none() { return Err(stale()); }
     let mut items = Vec::new();
+    classifiable(i, &plan.request)?;
     let counts = collect(app, i, &app.catalog(i)?.read()?.1, &plan.request, |kind,path| items.push(Item {kind,path:path.into()}));
     if plan.counts != counts { return Err(stale()); }
     let program = app.0.plugins.registry.resolve(&plan.plugin)?;

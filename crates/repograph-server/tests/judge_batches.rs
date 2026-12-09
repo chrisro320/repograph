@@ -104,6 +104,12 @@ fn judge_lifecycle() {
         }
         let ro=Api::open(&root,true).await;ro.post("/api/judge/plan",json!({"work":"classify","kinds":["docs"]}),403).await;
     });
+    let root=project(home,"uncategorized",&["loose.md".into()]);
+    fs::write(root.join("repograph.toml"),"[[taxonomy.assets]]\nid='one'\nlabel='One'\n").unwrap();
+    runtime().block_on(async {let a=Api::open(&root,false).await;
+        a.post("/api/judge/plan",json!({"work":"classify","kinds":["docs"]}),400).await;
+        a.plan("draft",&["docs"]).await;
+    });
     let root=project(home,"paused",&(0..8).map(|n|format!("slow{n}.md")).collect::<Vec<_>>());
     let id=runtime().block_on(async {let a=Api::open(&root,false).await;let b=a.start("classify",&["docs"],false).await;
         loop {if a.get("/api/judge/batch").await["done"].as_u64().unwrap()>0 {break;}tokio::time::sleep(Duration::from_millis(10)).await;}
