@@ -377,6 +377,170 @@ export interface FileExtracts {
   contributions: { origin: ExtractOrigin; facets: Record<string, unknown>; symbols: ExtractSymbol[] }[];
 }
 
+export type ModuleKind = "dir" | "group" | "loose" | "rest";
+export interface ModuleNode {
+  id: string;
+  kind: ModuleKind;
+  label: string;
+  paths: string[];
+  files: number;
+  kinds: Partial<Record<FileKind, number>>;
+  layer: number;
+  order: number;
+  cycle: number | null;
+  drill: boolean;
+  context?: true;
+}
+export interface ModuleEdge {
+  from: string;
+  to: string;
+  refs: number;
+  files: number;
+  cycle: boolean;
+  rule: string | null;
+  violations: number;
+}
+export interface BoundaryRule {
+  id: string;
+  label: string;
+  from: string[];
+  to: string[];
+  source: "project" | `pack:${string}`;
+  enabled: boolean;
+}
+export interface BoundaryViolation {
+  rule: string;
+  from: string;
+  line: number;
+  col: number;
+  raw: string;
+  kind: RefKind;
+  target: string;
+  from_module: string;
+  to_module: string;
+}
+export interface ModuleCoverage {
+  code_files: number;
+  covered: number;
+  pending: boolean;
+  suggest: { plugin_id: string; name: string; files: number; installed: boolean } | null;
+}
+export interface ModuleGraph {
+  scope: string | null;
+  docs: boolean;
+  nodes: ModuleNode[];
+  edges: ModuleEdge[];
+  cycles: string[][];
+  rules: BoundaryRule[];
+  violations: { total: number; items: BoundaryViolation[] };
+  coverage: ModuleCoverage;
+}
+export interface ModuleQuery {
+  scope?: string;
+  docs?: boolean;
+}
+export interface ModuleGroupInput {
+  id?: string;
+  label: string;
+  paths: string[];
+}
+export interface BoundaryRuleInput {
+  id?: string;
+  label?: string;
+  from: string[];
+  to: string[];
+  enabled?: boolean;
+}
+
+export interface ImpactLine {
+  line: number;
+  kind: RefKind;
+  target: string;
+}
+export interface ImpactItem {
+  path: string;
+  kind: FileKind;
+  refs: number;
+  lines: ImpactLine[];
+  via: string[];
+}
+export interface ImpactGroup {
+  module: string;
+  label: string;
+  kind: ModuleKind;
+  files: number;
+  refs: number;
+  items: ImpactItem[];
+}
+export interface ImpactHop {
+  files: number;
+  refs: number;
+  groups: ImpactGroup[];
+  complete: boolean;
+}
+export interface Impact {
+  path: string;
+  type: "file" | "dir" | "missing";
+  files: number;
+  direct: ImpactHop;
+  second: ImpactHop;
+}
+
+export interface DriftCommit {
+  sha: string;
+  short: string;
+  date: string;
+  subject: string;
+}
+export type DriftFinding =
+  | { kind: "renamed"; line: number; col: number; raw: string; old_path: string; new_path: string; replacement: string; commit: DriftCommit | null }
+  | { kind: "gone"; line: number; col: number; raw: string; old_path: string; commit: DriftCommit | null }
+  | { kind: "removed_name"; line: number; name: string; evidence: { commit: DriftCommit | null; path: string; text: string } }
+  | { kind: "changed_after"; line: number; target: string; commits: number; lines: number; last: DriftCommit };
+export interface DocDrift {
+  path: string;
+  title: string;
+  sha256: string | null;
+  since: DriftCommit | null;
+  basis: string;
+  findings: DriftFinding[];
+}
+export interface DriftReport {
+  state: JobState;
+  git: boolean;
+  complete: boolean;
+  docs: DocDrift[];
+  dismissed: number;
+}
+export interface DriftDismissInput {
+  path: string;
+  basis: string;
+  dismissed: boolean;
+}
+export interface DriftRewriteInput {
+  path: string;
+  sha256: string;
+  old_path: string;
+  new_path: string;
+}
+
+export type ContextFocus =
+  | { kind: "impact"; path: string }
+  | { kind: "module"; id: string }
+  | { kind: "rule"; id: string }
+  | { kind: "drift"; path: string };
+export interface FocusPointer {
+  path: string;
+  line?: number;
+  note: string;
+}
+export interface FocusView {
+  kind: ContextFocus["kind"];
+  title: string;
+  pointers: FocusPointer[];
+  total: number;
+}
+
 // ───────────────────────── taxonomy ─────────────────────────
 
 /** GET /api/taxonomy */
@@ -757,6 +921,7 @@ export interface DocMeta {
   maturity: Maturity | null;
   maturity_source: CatalogSource | null;
   replaced_by?: string;
+  drift_ack?: string;
   note: string;
   suggestion: Suggestion | null;
   sha256: string | null; // content this record describes; finds the file again after a move
@@ -1353,6 +1518,7 @@ export interface AssistantTurnInput {
   text: string;
   paths: string[];
   images: string[];
+  focus?: ContextFocus[];
 }
 export interface AssistantTopic {
   id: string;
@@ -1390,6 +1556,7 @@ export interface ContextPacket {
     files: number;
   };
   items: ContextItem[];
+  focus?: FocusView[];
   truncated: boolean;
 }
 export interface ContextItem {

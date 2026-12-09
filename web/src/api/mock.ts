@@ -12,6 +12,7 @@ import { hygieneState, meta, progress, registerScanCatalog, requireWritable, res
 import { revision } from './mock/revision';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
+import { graphMethods } from './mock/graph';
 import { modelReads, modelWrites } from './mock/models';
 import { pluginMethods } from './mock/plugins';
 import { comparePath } from './mock/order';
@@ -280,6 +281,7 @@ export const api: Client = {
   ...cleanupMethods,
   ...libraryMethods,
   ...manageMethods,
+  ...graphMethods,
   hygiene: async signal => { await waitForScan(signal); return hygiene(); },
   pluginChecks: async signal => { await waitForScan(signal); return { checks: [] }; },
   gitSummary: async signal => { await waitForScan(signal); return gitSummary(); },

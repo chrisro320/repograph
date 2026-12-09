@@ -1,6 +1,7 @@
 import type {
   AppliedChange, AssistantEvent, AssistantImageInput, AssistantImageReceipt, AssistantRecord, AssistantSession, AssistantSessionInput, AssistantTopic, AssistantTopicInput, AssistantTopicRename,
-  AssistantTurnInput, ChangeBatch, ChangePlan, FileActionInput, ImportInput,
+  AssistantTurnInput, BoundaryRule, BoundaryRuleInput, ChangeBatch, ChangePlan, DriftDismissInput, DriftReport, DriftRewriteInput, FileActionInput, Impact, ImportInput,
+  ModuleGraph, ModuleGroupInput, ModuleQuery,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
   PackChoiceInput, PackState, PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   PackSuggestions, PackSuggestionInput, PackInstallInput, PackInstalled, PackRemoved, PackLibraryResult,
@@ -53,6 +54,9 @@ interface ReadEndpoints {
   structure(path: string): Promise<StructureFile>;
   refs(path: string): Promise<RefsResponse>;
   extracts(path: string): Promise<FileExtracts>;
+  modules(query?: ModuleQuery): Promise<ModuleGraph>;
+  impact(path: string, includeNoise?: boolean): Promise<Impact>;
+  drift(path?: string): Promise<DriftReport>;
   panels(path: string, mount: PanelMount): Promise<PanelList>;
   preview(path: string, page: number): Promise<PreviewPage>;
   lastChange(path: string): Promise<ChangeBatch | null>;
@@ -127,6 +131,12 @@ export interface Client extends ReadTransport {
   patchAssetCategory(id: string, patch: TaxPatchInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
   deleteAssetCategory(id: string, revision?: string): Promise<WriteResult<TaxNodeRef | null>>;
   moveAssets(input: MoveInput, revision?: string): Promise<WriteResult<{ moved: number }>>;
+  saveModuleGroup(input: ModuleGroupInput, revision?: string): Promise<WriteResult<{ id: string }>>;
+  deleteModuleGroup(id: string, revision?: string): Promise<{ revision: string }>;
+  saveBoundaryRule(input: BoundaryRuleInput, revision?: string): Promise<WriteResult<BoundaryRule>>;
+  deleteBoundaryRule(id: string, revision?: string): Promise<{ revision: string }>;
+  dismissDrift(input: DriftDismissInput, revision?: string): Promise<WriteResult<{ path: string }>>;
+  rewriteDrift(input: DriftRewriteInput): Promise<AppliedChange>;
   undo(): Promise<UndoResult>;
   installPlugin(input: PluginInstallInput): Promise<PluginDetail>;
   removePlugin(id: string): Promise<{ id: string }>;
