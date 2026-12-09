@@ -16,19 +16,16 @@ struct State {
     behind: usize,
     changes: Vec<ChangeEntry>,
 }
+pub(super) const STATUS: &[&str] = &["status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z", "--"];
 fn parse(root: &Path, rules: &ScanRules) -> Result<State> {
     require(root)?;
-    let bytes = command(
-        root,
-        &[
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "--untracked-files=all",
-            "-z",
-            "--",
-        ],
-    )?;
+    parse_bytes(&command(root, STATUS)?, rules)
+}
+pub(super) fn snapshot(bytes: &[u8], rules: &ScanRules) -> Result<(Option<String>, Vec<ChangeEntry>)> {
+    let state = parse_bytes(bytes, rules)?;
+    Ok((state.oid, state.changes))
+}
+fn parse_bytes(bytes: &[u8], rules: &ScanRules) -> Result<State> {
     let mut lines = bytes.split(|&b| b == 0).filter(|v| !v.is_empty());
     let mut s = State {
         branch: None,

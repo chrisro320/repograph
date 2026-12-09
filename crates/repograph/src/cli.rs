@@ -12,6 +12,7 @@ use clap::Parser;
 mod args;
 mod classify;
 mod cleanup;
+mod drift;
 mod packs;
 mod modules;
 mod sets;
@@ -121,6 +122,7 @@ pub fn run() -> Result<ExitCode> {
         Command::Serve(_) => unreachable!("handled before locking stdout"),
         Command::Extensions(action) => return extensions::run(action, config, catalog.as_deref(), &mut out),
         Command::Modules(action) => return modules::run(action, config, catalog.as_deref(), &mut out),
+        Command::Drift(args) => drift::run(args, config, catalog.as_deref(), &mut out)?,
         Command::Tree {
             path,
             zone,

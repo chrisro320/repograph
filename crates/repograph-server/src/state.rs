@@ -88,6 +88,7 @@ pub(crate) struct Inner {
     pub(crate) sessions: Arc<crate::plugins::runtime::Sessions>,
     pub(crate) topics: crate::topics::Topics,
     pub(crate) judge: crate::judge::Judge,
+    pub(crate) drift: Arc<crate::routes::drift::Job>,
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
     recover_watch: watch::Sender<u64>,
@@ -169,6 +170,7 @@ impl App {
             sessions: crate::plugins::runtime::Sessions::new(&root)?,
             topics: crate::topics::Topics::new(&root)?,
             judge: crate::judge::Judge::new(judge)?,
+            drift: Arc::default(),
             taxonomy_gate: Default::default(),
             root,
             initial_project_name: (settings.config.project.name != name)
@@ -207,6 +209,7 @@ impl App {
         if self.0.closed.swap(true, Relaxed) {
             return;
         }
+        self.0.drift.stop();
         if let Some(current) = self.0.scan.borrow().index.clone() {
             current.impacts.cancel();
             current.hygiene.cancel();
@@ -435,6 +438,7 @@ impl App {
                             p.status.completed_at = Some(chrono::Utc::now().to_rfc3339());
                             p.status.state = JobState::Ready;
                             let generation = Arc::new(idx);
+                            app.0.drift.start(&generation.index);
                             impacts::Impacts::start(app.clone(), generation.clone());
                             let prewarm = generation.clone();
                             let _ = std::thread::Builder::new()
@@ -589,6 +593,7 @@ impl App {
             g.index.refs = refs;
             g.index.contributions = contributions;
             g.index.symbols = symbols;
+            self.0.drift.start(&g.index);
             p.status.version += u64::from(graph_changed);
             true
         });

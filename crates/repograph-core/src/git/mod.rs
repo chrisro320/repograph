@@ -2,6 +2,7 @@ mod blob;
 mod diff;
 mod history;
 pub(crate) mod parsers;
+pub(crate) mod range;
 pub(crate) mod runner;
 mod status;
 pub use blob::blob;

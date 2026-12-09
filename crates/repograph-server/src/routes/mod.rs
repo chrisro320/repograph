@@ -4,6 +4,7 @@ pub(crate) mod catalog;
 pub(crate) mod changes;
 pub(crate) mod classification;
 pub(crate) mod docs;
+pub(crate) mod drift;
 pub(crate) mod files;
 pub(crate) mod git;
 pub(crate) mod hygiene;

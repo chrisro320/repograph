@@ -35,6 +35,7 @@ pub(crate) struct ServeArgs {
 #[derive(Subcommand)]
 pub(super) enum Command {
     Serve(ServeArgs),
+    Drift(super::drift::Args),
     #[command(flatten)]
     Extensions(super::extensions::Command),
     #[command(flatten)]

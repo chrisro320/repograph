@@ -7,6 +7,7 @@ pub mod cleanup;
 pub mod config;
 pub mod context;
 pub mod docs;
+pub mod drift;
 pub mod error;
 pub mod git;
 pub mod graph;

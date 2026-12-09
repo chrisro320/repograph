@@ -108,8 +108,8 @@ impl CatalogFile {
             }
         }
         if matches!(
-            (&p.category, &p.maturity, &p.note, &p.replaced_by),
-            (Change::Keep, Change::Keep, Change::Keep, Change::Keep)
+            (&p.category, &p.maturity, &p.note, &p.replaced_by, &p.drift_ack),
+            (Change::Keep, Change::Keep, Change::Keep, Change::Keep, Change::Keep)
         ) {
             static EMPTY: std::sync::LazyLock<DocMeta> = std::sync::LazyLock::new(DocMeta::default);
             return Ok(Edit {
@@ -124,6 +124,7 @@ impl CatalogFile {
         changed |= human(&p.maturity, &mut m.maturity, &mut m.maturity_source);
         changed |= p.note.apply(&mut m.note);
         changed |= p.replaced_by.apply(&mut m.replaced_by);
+        changed |= p.drift_ack.apply(&mut m.drift_ack);
         if (!matches!(p.category, Change::Keep) || !matches!(p.maturity, Change::Keep))
             && m.suggestion.as_ref().is_some_and(|s| {
                 (s.category.is_none() || s.category == m.category)
