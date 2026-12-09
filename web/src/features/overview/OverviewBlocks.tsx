@@ -135,10 +135,9 @@ export function JudgingModule({
     }
   }
 
-  const breakdown = [
-    assetUnjudged > 0 ? `素材 ${number.format(assetUnjudged)}` : null,
-    docUnjudged > 0 ? `文件 ${number.format(docUnjudged)}` : null,
-  ].filter(Boolean).join(' · ');
+  const breakdown = scopes.filter(kind => (kind === 'assets' ? assetUnjudged : docUnjudged) > 0)
+    .map(kind => `${judgeKinds[kind]} ${number.format(kind === 'assets' ? assetUnjudged : docUnjudged)}${taxonomy && !taxonomy[kind].length ? '，尚無分類' : ''}`)
+    .join(' · ');
 
   const dialog = work && (work.work === 'draft' ? canDraft : canClassify) && <JudgePlanDialog input={work} close={() => setWork(null)} done={id => {
     setWork(null);
@@ -179,12 +178,13 @@ export function JudgingModule({
     </div>
     <div className="ov-judge-controls">
       {resumeDraft && <Button className="quiet" onClick={() => openDraft(resumeDraft)}>開啟分類草稿</Button>}
-      {draftKinds.map(kind => <Button key={kind} disabled={active} onClick={() => { setMessage(''); setWork({ work: 'draft', kinds: [kind] }); }}>
-        產生{judgeKinds[kind]}分類草稿
+      {draftKinds.map(kind => <Button key={kind} className={batchKinds.length ? undefined : 'ov-judge-cta'} disabled={active}
+        onClick={() => { setMessage(''); setWork({ work: 'draft', kinds: [kind] }); }}>
+        <Sparkles size={14} aria-hidden="true" />產生{judgeKinds[kind]}分類草稿
       </Button>)}
-      {canClassify && <Button className="ov-judge-cta" disabled={active || !batchKinds.length}
+      {canClassify && batchKinds.length > 0 && <Button className="ov-judge-cta" disabled={active}
         onClick={() => { setMessage(''); setWork({ work: 'classify', kinds: batchKinds }); }}>
-        <Sparkles size={14} aria-hidden="true" />送去判讀{batchKinds.length ? ` · ${number.format(unjudged)}` : ''}
+        <Sparkles size={14} aria-hidden="true" />送去判讀 · {number.format(batchKinds.reduce((sum, kind) => sum + (taxonomy?.counts[kind].unjudged ?? 0), 0))}
       </Button>}
       {disputed > 0 && <a className="button quiet" href={href('inbox', { queue: 'disputes' })}>待決定 {number.format(disputed)}<ArrowRight size={14} aria-hidden="true" /></a>}
     </div>

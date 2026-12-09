@@ -214,7 +214,8 @@ export const judgeMethods: Pick<Client, 'judgeBatch' | 'judgeDisputes' | 'taxono
     const items = { assets: files.assets.length, docs: files.docs.length };
     const count = items.assets + items.docs;
     const token = crypto.randomUUID();
-    const plan: JudgePlan = { ...input, token, items, distinct_free: false, free_models: [free], paid: { label: paid, max_usd: Math.round(count * unitPrice * 1000) / 1000 } };
+    if (scenario === 'judge-paid-only') await new Promise(resolve => setTimeout(resolve, 1800));
+    const plan: JudgePlan = { ...input, token, items, distinct_free: false, free_models: scenario === 'judge-paid-only' && input.kinds.includes('assets') ? [] : [free], paid: { label: paid, max_usd: Math.round(count * unitPrice * 1000) / 1000 } };
     const time = Date.now();
     for (const [key, saved] of plans) if (saved.expires <= time) plans.delete(key);
     plans.set(token, { plan, expires: time + 600_000, basis: plan.kinds.map(treeSignature).join() });

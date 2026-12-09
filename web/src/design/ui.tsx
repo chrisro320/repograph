@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { usePresenceMotion } from './motion';
@@ -146,9 +146,12 @@ function onDialogBackdrop(event: ReactMouseEvent<HTMLDialogElement>) {
 export function Dialog({ title, open, onClose, onKeyDown, children }: { title: string; open: boolean; onClose: () => void;
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDialogElement>) => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const exit = usePresenceMotion(ref);
+  const shown = useRef(open);
+  const stillOpen = useCallback(() => shown.current, []);
+  const exit = usePresenceMotion(ref, stillOpen);
   const backdropPressed = useRef(false);
   const id = useId();
+  useLayoutEffect(() => { shown.current = open; }, [open]);
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
