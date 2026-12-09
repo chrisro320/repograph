@@ -65,30 +65,58 @@ fn bounded_partition_collapses_chains_and_drills_into_the_remainder() {
     assert_eq!(renamed.nodes[0].id, "a001/mid/leaf");
 }
 #[test]
-fn dense_modules_keep_splitting_after_ten_while_unaffordable_splits_are_skipped() {
+fn wide_split_keeps_the_most_connected_children_and_restores_the_others_on_drill() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    for i in 0..26 {
+    for i in 0..30 {
         put(root, &format!("wide/d{i:02}/x"), "");
     }
-    for i in 0..2 {
-        for j in 0..10 {
-            put(root, &format!("medium/d{i}/only/{j}"), "");
-        }
-    }
+    put(root, "wide/direct", "");
+    put(root, "wide/d29/y", "");
+    put(root, "wide/d27/y", "");
     for i in 0..9 {
         put(root, &format!("small{i}/x"), "");
     }
-    let edges = [
-        ("wide/d00/x", "wide/d01/x", 1),
-        ("wide/d00/x", "wide/d01/x", 2),
-        ("medium/d0/only/0", "medium/d1/only/0", 1),
+    let sources: Vec<_> = (0..20).map(|i| format!("wide/d{i:02}/x")).collect();
+    let mut edges = vec![
+        ("wide/d29/x", "wide/d29/y", 1),
+        ("wide/d29/x", "wide/d29/y", 2),
+        ("wide/d28/x", "wide/d28", 1),
+        ("wide/d28/x", "wide/d28", 2),
+        ("wide/d27/x", "small0/x", 1),
+        ("wide/d26/x", "small0/x", 1),
+        ("wide/d26/x", "small0/x", 2),
+        ("small0/x", "wide/d25/x", 1),
+        ("small0/x", "wide/d25/x", 2),
+        ("wide/d24/x", "wide/d24", 1),
     ];
-    let map = index(&scan(root), &edges).modules(None, false).unwrap();
-    let has = |id: &str| map.nodes.iter().any(|n| n.id == id);
-    assert!(has("wide") && !has("medium"));
-    assert!(has("medium/d0/only") && has("medium/d1/only"));
-    assert_eq!(map.nodes.len(), 12);
+    edges.extend(sources.iter().map(|p| (p.as_str(), "small0/x", 1)));
+    let partition = index(&scan(root), &edges);
+    let map = partition.modules(None, false).unwrap();
+    assert_eq!(map.nodes.len(), 25);
+    let children: Vec<_> = map
+        .nodes
+        .iter()
+        .filter(|n| n.kind == ModuleKind::Dir && n.id.starts_with("wide/"))
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(
+        children,
+        [
+            "wide/d00", "wide/d01", "wide/d02", "wide/d03", "wide/d04", "wide/d05", "wide/d06", "wide/d07",
+            "wide/d08", "wide/d09", "wide/d25", "wide/d26", "wide/d27", "wide/d28", "wide/d29"
+        ]
+    );
+    let rest = map.nodes.iter().find(|n| n.id == "rest:wide").unwrap();
+    assert!(rest.drill && rest.paths.iter().any(|p| p == "wide/direct"));
+    let inner = partition.modules(Some(&rest.id), false).unwrap();
+    let mut visible: Vec<_> = inner.nodes.iter().filter(|n| !n.context).flat_map(|n| &n.paths).collect();
+    visible.sort_unstable();
+    assert_eq!(visible, rest.paths.iter().collect::<Vec<_>>());
+    put(root, "repograph.toml", "[[modules.groups]]\nid='wide'\nlabel='Wide'\npaths=['wide']\n");
+    let grouped = index(&scan(root), &edges);
+    let inner = grouped.modules(Some("rest:wide@group:wide"), false).unwrap();
+    assert!(inner.nodes.iter().any(|n| n.id == "loose:wide@group:wide" && !n.context));
 }
 
 #[test]
@@ -155,7 +183,7 @@ fn internal_rows_outrank_files_and_inbound_rows_when_slots_compete() {
     let map = index(&repo, &edges).modules(None, false).unwrap();
     let has = |id: &str| map.nodes.iter().any(|n| n.id == id);
     assert!(has("dense/d13") && !has("dense"));
-    assert!(has("media") && has("users"));
+    assert!(has("media") && has("users/d00") && has("users/d01") && has("rest:users"));
 }
 
 #[test]

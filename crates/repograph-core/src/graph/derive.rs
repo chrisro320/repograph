@@ -28,7 +28,7 @@ pub(super) fn under(p: &str, root: &str) -> bool {
 #[derive(Default)]
 struct Density {
     internal: usize,
-    crossing: bool,
+    crossing: usize,
 }
 pub(super) struct Derivation {
     pub repo: Arc<Repo>,
@@ -124,14 +124,14 @@ impl Derivation {
                 if below(row.target, p) {
                     d.internal += 1;
                 } else {
-                    d.crossing = true;
+                    d.crossing += 1;
                 }
             }
             for p in std::iter::once(row.target)
                 .chain(parents(row.target))
                 .take_while(|p| !p.is_empty() && !below(&row.source.path, p))
             {
-                density.entry(p).or_default().crossing = true;
+                density.entry(p).or_default().crossing += 1;
             }
         }
         Self { repo, density: density.into_iter().map(|(p, d)| (p.into(), d)).collect(), files: 0, refs }
@@ -211,14 +211,17 @@ impl Derivation {
         }
         let mut parts: Vec<_> = by_dir.into_iter().map(|(dir, files)| self.directory(dir, files)).collect();
         let rank = |b: &Bucket| {
-            (Reverse(self.density.get(b.id.as_str()).is_some_and(|d| d.crossing)), Reverse(b.members.len()))
+            (
+                Reverse(self.density.get(b.id.as_str()).is_some_and(|d| d.crossing != 0)),
+                Reverse(b.members.len()),
+            )
         };
         parts.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.id.cmp(&b.id)));
         let keep = parts
             .iter()
             .take_while(|b| {
                 b.members.len() * 100 >= self.files
-                    || self.density.get(b.id.as_str()).is_some_and(|d| d.crossing)
+                    || self.density.get(b.id.as_str()).is_some_and(|d| d.crossing != 0)
             })
             .count();
         let slots = MAX.saturating_sub(outside + usize::from(!loose.is_empty()));
@@ -251,7 +254,7 @@ impl Derivation {
     fn tiny(&self, b: &Bucket) -> bool {
         b.kind == ModuleKind::Dir
             && b.members.len() * 100 < self.files
-            && !self.density.get(b.id.as_str()).is_some_and(|d| d.crossing)
+            && self.density.get(b.id.as_str()).is_none_or(|d| d.crossing == 0)
     }
 
     fn reclaimable(&self, parts: &[Bucket]) -> Vec<(String, Vec<usize>)> {
@@ -261,7 +264,7 @@ impl Derivation {
                 if let Some(p) = b.sibling_parent.as_deref() {
                     sets.entry(p).or_default().push(i);
                 }
-            } else if b.kind == ModuleKind::Rest && b.folded.iter().all(|c| self.tiny(c)) {
+            } else if b.kind == ModuleKind::Rest && b.id.strip_prefix("rest:") == Some(&b.label) {
                 sets.entry(&b.label).or_default().push(i);
             }
         }
@@ -292,11 +295,32 @@ impl Derivation {
         parts.extend(nodes.into_iter().flatten());
         parts.extend(children);
     }
-    fn internal_rows(&self, b: &Bucket, index: &RefIndex) -> usize {
-        if b.kind == ModuleKind::Dir
+    fn full_directory(&self, b: &Bucket) -> bool {
+        b.kind == ModuleKind::Dir
             && (self.repo.settings.config.modules.groups.is_empty()
                 || self.repo.dirs.get(b.id.as_str()).is_some_and(|d| d.files == b.members.len()))
-        {
+    }
+
+    fn contains_target(&self, b: &Bucket, target: &str) -> bool {
+        if let Some(f) = self.repo.file(target) {
+            return b.members.binary_search(&f.ordinal).is_ok();
+        }
+        let prefix = if target.is_empty() { String::new() } else { format!("{target}/") };
+        let files = &self.repo.files;
+        let start = files.partition_point(|f| f.path.as_ref() < prefix.as_str());
+        let mut managed_files = files[start..]
+            .iter()
+            .take_while(|f| f.path.starts_with(&prefix))
+            .filter(|f| managed(&self.repo, f))
+            .peekable();
+        if managed_files.peek().is_none() {
+            return b.paths.iter().any(|p| under(target, p));
+        }
+        managed_files.all(|f| b.members.binary_search(&f.ordinal).is_ok())
+    }
+
+    fn internal_rows(&self, b: &Bucket, index: &RefIndex) -> usize {
+        if self.full_directory(b) {
             return self.density.get(b.id.as_str()).map_or(0, |d| d.internal);
         }
         let mut directories = HashMap::new();
@@ -306,24 +330,53 @@ impl Derivation {
                 if let Some(f) = self.repo.file(row.target) {
                     return b.members.binary_search(&f.ordinal).is_ok();
                 }
-                *directories.entry(row.target).or_insert_with(|| {
-                    let prefix =
-                        if row.target.is_empty() { String::new() } else { format!("{}/", row.target) };
-                    let files = &self.repo.files;
-                    let start = files.partition_point(|f| f.path.as_ref() < prefix.as_str());
-                    let mut managed_files = files[start..]
-                        .iter()
-                        .take_while(|f| f.path.starts_with(&prefix))
-                        .filter(|f| managed(&self.repo, f))
-                        .peekable();
-                    if managed_files.peek().is_none() {
-                        return b.paths.iter().any(|p| under(row.target, p));
-                    }
-                    managed_files.all(|f| b.members.binary_search(&f.ordinal).is_ok())
-                })
+                *directories.entry(row.target).or_insert_with(|| self.contains_target(b, row.target))
             })
             .count()
     }
+    fn touching_rows(&self, b: &Bucket, index: &RefIndex) -> usize {
+        if self.full_directory(b) {
+            return self.density.get(b.id.as_str()).map_or(0, |d| d.internal + d.crossing);
+        }
+        let outbound = b.members.iter().flat_map(|&i| index.outbound_file(&self.repo.files[i].path));
+        let prefix = format!("{}/", b.id);
+        let incoming: usize = std::iter::once(b.id.as_str())
+            .chain(index.target_paths(&prefix))
+            .filter(|p| self.contains_target(b, p))
+            .map(|p| {
+                from_refs(&self.repo, index.exact(p).map(|(r, _)| r))
+                    .filter(|row| b.members.binary_search(&row.source.ordinal).is_err())
+                    .count()
+            })
+            .sum();
+        from_refs(&self.repo, outbound).count() + incoming
+    }
+
+    fn partial_split(
+        &self,
+        mut children: Vec<Bucket>,
+        slots: usize,
+        parent: &str,
+        index: &RefIndex,
+    ) -> Vec<Bucket> {
+        if let Some(i) = children.iter().position(|b| b.kind == ModuleKind::Rest) {
+            let folded = children.swap_remove(i);
+            children.extend(folded.folded);
+        }
+        let mut ranked: Vec<_> = children
+            .into_iter()
+            .map(|b| {
+                let dir = b.kind == ModuleKind::Dir;
+                let rows = if dir { self.touching_rows(&b, index) } else { 0 };
+                ((!dir, Reverse(rows), Reverse(b.members.len())), b)
+            })
+            .collect();
+        ranked.sort_unstable_by(|(ra, a), (rb, b)| ra.cmp(rb).then_with(|| a.id.cmp(&b.id)));
+        let mut children: Vec<_> = ranked.into_iter().map(|(_, b)| b).collect();
+        fold(&mut children, slots - 1, parent);
+        children
+    }
+
     fn refine(&self, mut parts: Vec<Bucket>, population_rows: usize, index: &RefIndex) -> Vec<Bucket> {
         let mut counts = HashMap::new();
         loop {
@@ -376,6 +429,11 @@ impl Derivation {
                     split = Some((i, used, children));
                     break;
                 }
+                let slots = MAX + reclaimed - outside;
+                if slots >= 2 {
+                    split = Some((i, used, self.partial_split(children, slots, &b.id, index)));
+                    break;
+                }
             }
             let Some((i, groups, children)) = split else {
                 break;
@@ -397,7 +455,7 @@ impl Derivation {
         if !b.folded.is_empty() {
             let mut parts = b.folded.clone();
             bound(&mut parts, None);
-            return self.refine(parts, self.internal_rows(b, index), index);
+            return self.refine_inside(b, parts, index);
         }
         let mut base = if b.kind == ModuleKind::Dir {
             b.id.as_str()
@@ -408,13 +466,25 @@ impl Derivation {
         while !below(last, base) {
             base = parent(base);
         }
-        let mut parts =
-            self.refine(self.children(base, &b.members, 0, true), self.internal_rows(b, index), index);
-        if b.kind == ModuleKind::Group {
+        let mut children = self.children(base, &b.members, 0, false);
+        if children.len() > MAX {
+            children = self.partial_split(children, MAX, display(base), index);
+        }
+        self.refine_inside(b, children, index)
+    }
+
+    fn refine_inside(&self, b: &Bucket, children: Vec<Bucket>, index: &RefIndex) -> Vec<Bucket> {
+        let mut parts = self.refine(children, self.internal_rows(b, index), index);
+        let scope = match b.kind {
+            ModuleKind::Group => Some(b.id.as_str()),
+            ModuleKind::Rest => b.id.rfind("@group:").map(|i| &b.id[i + 1..]),
+            _ => None,
+        };
+        if let Some(scope) = scope {
             for part in &mut parts {
                 if matches!(part.kind, ModuleKind::Loose | ModuleKind::Rest) {
                     part.id.push('@');
-                    part.id.push_str(&b.id);
+                    part.id.push_str(scope);
                 }
             }
         }
