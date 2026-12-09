@@ -110,7 +110,7 @@ impl Index {
         cfg: Settings,
         previous: Option<&Index>,
     ) -> Result<Self> {
-        let mut repo = Repo::scan(root, cfg)?;
+        let mut repo = Repo::scan_with_previous(root, cfg, previous.map(|i| i.repo.as_ref()))?;
         let docs = Docs::scan_with(&repo, previous.filter(|old| old.repo.root == repo.root))?;
         let units = crate::units::Units::scan(&mut repo, &docs);
         let repo = Arc::new(repo);

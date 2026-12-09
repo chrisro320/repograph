@@ -19,6 +19,7 @@ pub(super) struct Walk<'a> {
     pub(super) ignores: &'a IgnoreRules,
     pub(super) tracked: &'a [&'a str],
     pub(super) inventory: &'a Mutex<Inventory>,
+    pub(super) previous: Option<&'a Repo>,
 }
 
 impl Walk<'_> {
@@ -153,20 +154,30 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
             }
         } else if meta.is_file() {
             let declared = settings.config.kind_override(&path);
+            let identity = crate::identity::Identity::of(&meta);
+            let cached = walk.previous.and_then(|old| old.file(&path)).filter(|f| f.identity == identity && f.header_ready);
             let mut kind = declared.unwrap_or_else(|| FileKind::of(&path));
             let mut private_key = false;
             let mut verify_pem = false;
+            let mut header_ready = true;
             let unknown = declared.is_none() && kind == FileKind::Other;
-            if (unknown && meta.len() >= 3 || !kind.media() && meta.len() >= b"-----BEGIN PRIVATE KEY-----".len() as u64)
-                && let Ok(fd) = header::scan(&physical)
-                && let Ok(bytes) = header::read(&fd, &mut header_buffer, meta.len())
-            {
-                verify_pem = meta.len() > header::LIMIT as u64 && header::pem_container(bytes);
-                private_key = private_key_header(bytes) || (verify_pem && meta.len() > CONTENT_LIMIT);
-                if !private_key && unknown
-                    && let Some(format) = crate::media::Format::detect(&bytes[..bytes.len().min(512)])
+            if let Some(f) = cached {
+                kind = f.kind;
+                private_key = f.private_key;
+                verify_pem = f.verify_pem;
+            } else if unknown && meta.len() >= 3 || !kind.media() && meta.len() >= b"-----BEGIN PRIVATE KEY-----".len() as u64 {
+                header_ready = false;
+                if let Ok(fd) = header::scan(&physical)
+                    && let Ok(bytes) = header::read(&fd, &mut header_buffer, meta.len())
                 {
-                    kind = FileKind::of_ext(format.ext());
+                    header_ready = fd.metadata().is_ok_and(|m| crate::identity::Identity::of(&m) == identity);
+                    verify_pem = meta.len() > header::LIMIT as u64 && header::pem_container(bytes);
+                    private_key = private_key_header(bytes) || (verify_pem && meta.len() > CONTENT_LIMIT);
+                    if !private_key && unknown
+                        && let Some(format) = crate::media::Format::detect(&bytes[..bytes.len().min(512)])
+                    {
+                        kind = FileKind::of_ext(format.ext());
+                    }
                 }
             }
             let scope = settings.config.classification.iter()
@@ -179,14 +190,15 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
                 git_ignored,
                 verify_pem,
                 private_key,
+                header_ready,
                 scope,
                 path: path.into(),
                 size: meta.len(),
-                identity: crate::identity::Identity::of(&meta),
+                identity,
                 sha256: Default::default(),
                 mtime: meta.modified()?,
-                width: None,
-                height: None,
+                width: cached.and_then(|f| f.width),
+                height: cached.and_then(|f| f.height),
                 zone: None,
                 ordinal: 0,
                 unit: None,

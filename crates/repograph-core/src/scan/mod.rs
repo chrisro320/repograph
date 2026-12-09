@@ -48,6 +48,7 @@ pub struct FileEntry {
     pub git_ignored: bool,
     pub private_key: bool,
     pub(crate) verify_pem: bool,
+    header_ready: bool,
     pub(crate) scope: Option<Scope>,
     pub mtime: SystemTime,
     pub width: Option<usize>,
@@ -131,7 +132,11 @@ impl Repo {
             composition: self.composition,
         }
     }
-    pub fn scan(root: PathBuf, mut settings: Settings) -> Result<Self> {
+    pub fn scan(root: PathBuf, settings: Settings) -> Result<Self> {
+        Self::scan_with_previous(root, settings, None)
+    }
+    pub(crate) fn scan_with_previous(root: PathBuf, mut settings: Settings, previous: Option<&Repo>) -> Result<Self> {
+        let previous = previous.filter(|old| old.root == root && old.settings.config.kinds == settings.config.kinds);
         let inventory = Mutex::new(Inventory::default());
         let git = git_states(&root)?;
         let mut tracked: Vec<_> = git.iter().flatten()
@@ -139,7 +144,7 @@ impl Repo {
             .map(|(p, _)| p.as_str()).collect();
         tracked.sort_unstable();
         let ignores = Arc::new(IgnoreRules::new(&root, &settings.config));
-        let walk = walk::Walk { root: &root, settings: &settings, ignores: &ignores, tracked: &tracked, inventory: &inventory };
+        let walk = walk::Walk { root: &root, settings: &settings, ignores: &ignores, tracked: &tracked, inventory: &inventory, previous };
         walk::visit(&walk, &root, "", None)?;
         let Inventory {
             mut files,
@@ -183,7 +188,7 @@ impl Repo {
                     .unwrap_or(GitFileState::Ignored);
                 f.git = Some(state);
             }
-            if !f.private_key && f.kind == FileKind::Image
+            if !f.private_key && f.kind == FileKind::Image && f.width.is_none()
                 && let Ok(path) = checked(&root, &settings.config.scan, &f.path)
                 && let Some((width, height)) = dimensions(&path, extension(&f.path))
             {
@@ -300,6 +305,27 @@ mod tests {
         assert_eq!(f.git, Some(GitFileState::Ignored));
         assert_eq!((f.width, f.height), (Some(320), Some(160)));
         assert!(f.git_ignored && f.noise);
+    }
+    #[test]
+    fn incremental_headers_follow_replacements_and_kind_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let p = root.join("sample.bin");
+        fs::write(&p, "-----BEGIN PRIVATE KEY-----\nprotected").unwrap();
+        let scan = |previous, kind| {
+            let mut settings = Settings::inferred(root).unwrap();
+            if let Some(kind) = kind { settings.config.kinds.insert("bin".into(), kind); }
+            Repo::scan_with_previous(root.into(), settings, previous).unwrap()
+        };
+        let first = scan(None, None);
+        assert!(first.file("sample.bin").unwrap().private_key);
+        fs::write(&p, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x20\0\0\0\x10\x08\x06\0\0\0").unwrap();
+        let next = scan(Some(&first), None);
+        let f = next.file("sample.bin").unwrap();
+        assert!(!f.private_key);
+        assert_eq!(f.kind, FileKind::Image);
+        let last = scan(Some(&next), Some(FileKind::Data));
+        assert_eq!(last.file("sample.bin").unwrap().kind, FileKind::Data);
     }
     #[test]
     fn svg_viewbox_supplies_intrinsic_aspect_ratio() {
