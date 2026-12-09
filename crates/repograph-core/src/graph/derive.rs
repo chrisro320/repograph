@@ -1,7 +1,10 @@
-use super::{ModuleKind, ModuleNode, rows::Row};
+use super::{
+    ModuleKind, ModuleNode,
+    rows::{Row, from_refs},
+};
 use crate::{
     paths::{below, name, parent, parents},
-    refs::deps::managed,
+    refs::{deps::managed, index::RefIndex},
     scan::Repo,
 };
 use std::{
@@ -40,6 +43,7 @@ pub(super) struct Bucket {
     pub label: String,
     pub paths: Vec<String>,
     pub members: Vec<usize>,
+    sibling_parent: Option<Box<str>>,
     pub folded: Vec<Bucket>,
 }
 impl Bucket {
@@ -85,7 +89,15 @@ fn fold(parts: &mut Vec<Bucket>, keep: usize, anchor: &str) {
     }
     paths.sort_unstable();
     members.sort_unstable();
-    parts.push(Bucket { kind: ModuleKind::Rest, id, label: anchor.into(), paths, members, folded });
+    parts.push(Bucket {
+        kind: ModuleKind::Rest,
+        id,
+        label: anchor.into(),
+        paths,
+        members,
+        folded,
+        sibling_parent: None,
+    });
 }
 fn bound(parts: &mut Vec<Bucket>, parent: Option<&str>) {
     if parts.len() <= MAX {
@@ -124,7 +136,7 @@ impl Derivation {
         }
         Self { repo, density: density.into_iter().map(|(p, d)| (p.into(), d)).collect(), files: 0, refs }
     }
-    pub fn top(&mut self) -> Vec<Bucket> {
+    pub fn top(&mut self, index: &RefIndex) -> Vec<Bucket> {
         let cfg = &self.repo.settings.config.modules;
         let mut buckets: Vec<_> = cfg
             .groups
@@ -136,6 +148,7 @@ impl Derivation {
                 paths: g.paths.clone(),
                 members: Vec::new(),
                 folded: Vec::new(),
+                sibling_parent: None,
             })
             .collect();
         let owners: HashMap<_, _> = cfg
@@ -163,9 +176,9 @@ impl Derivation {
             }
         }
         buckets.retain(|b| !b.members.is_empty());
-        buckets.extend(self.children("", &auto, MAX.saturating_sub(buckets.len()).max(1)));
+        buckets.extend(self.children("", &auto, buckets.len(), true));
         bound(&mut buckets, Some("."));
-        self.refine(buckets)
+        self.refine(buckets, self.refs, index)
     }
     fn directory(&self, base: &str, members: Vec<usize>) -> Bucket {
         let first = &self.repo.files[members[0]].path;
@@ -180,10 +193,11 @@ impl Derivation {
             label: name(p).into(),
             paths: vec![p.into()],
             members,
+            sibling_parent: Some(display(parent(base)).into()),
             folded: Vec::new(),
         }
     }
-    fn children(&self, p: &str, members: &[usize], cap: usize) -> Vec<Bucket> {
+    fn children(&self, p: &str, members: &[usize], outside: usize, bound_initial: bool) -> Vec<Bucket> {
         let mut by_dir: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         let mut loose = Vec::new();
         let start = p.len() + usize::from(!p.is_empty());
@@ -207,12 +221,10 @@ impl Derivation {
                     || self.density.get(b.id.as_str()).is_some_and(|d| d.crossing)
             })
             .count();
-        let slots = cap.saturating_sub(usize::from(!loose.is_empty()));
-        let keep = keep.max(
-            (MIN.saturating_sub(MAX.saturating_sub(cap) + 1 + usize::from(!loose.is_empty())))
-                .min(parts.len()),
-        );
-        let keep = if parts.len() > slots {
+        let slots = MAX.saturating_sub(outside + usize::from(!loose.is_empty()));
+        let keep =
+            keep.max(MIN.saturating_sub(outside + 1 + usize::from(!loose.is_empty())).min(parts.len()));
+        let keep = if bound_initial && parts.len() > slots {
             keep.min(slots.saturating_sub(1))
         } else if parts.len() - keep > 1 {
             keep
@@ -230,46 +242,162 @@ impl Derivation {
                 kind: ModuleKind::Loose,
                 paths,
                 members: loose,
+                sibling_parent: None,
                 folded: Vec::new(),
             });
         }
         parts
     }
-    fn refine(&self, mut parts: Vec<Bucket>) -> Vec<Bucket> {
-        while parts.len() < MIN {
+    fn tiny(&self, b: &Bucket) -> bool {
+        b.kind == ModuleKind::Dir
+            && b.members.len() * 100 < self.files
+            && !self.density.get(b.id.as_str()).is_some_and(|d| d.crossing)
+    }
+
+    fn reclaimable(&self, parts: &[Bucket]) -> Vec<(String, Vec<usize>)> {
+        let mut sets: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (i, b) in parts.iter().enumerate() {
+            if self.tiny(b) {
+                if let Some(p) = b.sibling_parent.as_deref() {
+                    sets.entry(p).or_default().push(i);
+                }
+            } else if b.kind == ModuleKind::Rest && b.folded.iter().all(|c| self.tiny(c)) {
+                sets.entry(&b.label).or_default().push(i);
+            }
+        }
+        sets.into_iter().filter(|(_, v)| v.len() > 1).map(|(p, v)| (p.into(), v)).collect()
+    }
+
+    fn reclaim(
+        parts: &mut Vec<Bucket>,
+        chosen: usize,
+        groups: &[(String, Vec<usize>)],
+        children: Vec<Bucket>,
+    ) {
+        let mut nodes: Vec<_> = std::mem::take(parts).into_iter().map(Some).collect();
+        nodes[chosen].take();
+        for (p, group) in groups {
+            let mut siblings = Vec::new();
+            for &i in group {
+                let b = nodes[i].take().expect("distinct siblings");
+                if b.kind == ModuleKind::Rest {
+                    siblings.extend(b.folded);
+                } else {
+                    siblings.push(b);
+                }
+            }
+            fold(&mut siblings, 0, p);
+            parts.extend(siblings);
+        }
+        parts.extend(nodes.into_iter().flatten());
+        parts.extend(children);
+    }
+    fn internal_rows(&self, b: &Bucket, index: &RefIndex) -> usize {
+        if b.kind == ModuleKind::Dir
+            && (self.repo.settings.config.modules.groups.is_empty()
+                || self.repo.dirs.get(b.id.as_str()).is_some_and(|d| d.files == b.members.len()))
+        {
+            return self.density.get(b.id.as_str()).map_or(0, |d| d.internal);
+        }
+        let mut directories = HashMap::new();
+        let outbound = b.members.iter().flat_map(|&i| index.outbound_file(&self.repo.files[i].path));
+        from_refs(&self.repo, outbound)
+            .filter(|row| {
+                if let Some(f) = self.repo.file(row.target) {
+                    return b.members.binary_search(&f.ordinal).is_ok();
+                }
+                *directories.entry(row.target).or_insert_with(|| {
+                    let prefix =
+                        if row.target.is_empty() { String::new() } else { format!("{}/", row.target) };
+                    let files = &self.repo.files;
+                    let start = files.partition_point(|f| f.path.as_ref() < prefix.as_str());
+                    let mut managed_files = files[start..]
+                        .iter()
+                        .take_while(|f| f.path.starts_with(&prefix))
+                        .filter(|f| managed(&self.repo, f))
+                        .peekable();
+                    if managed_files.peek().is_none() {
+                        return b.paths.iter().any(|p| under(row.target, p));
+                    }
+                    managed_files.all(|f| b.members.binary_search(&f.ordinal).is_ok())
+                })
+            })
+            .count()
+    }
+    fn refine(&self, mut parts: Vec<Bucket>, population_rows: usize, index: &RefIndex) -> Vec<Bucket> {
+        let mut counts = HashMap::new();
+        loop {
             let mut candidates: Vec<_> = parts
                 .iter()
                 .enumerate()
                 .filter(|(_, b)| b.kind == ModuleKind::Dir)
-                .map(|(i, b)| {
-                    let score = b.members.len() as u128 * self.refs.max(1) as u128
-                        + self.density.get(b.id.as_str()).map_or(0, |d| d.internal) as u128
-                            * self.files as u128;
-                    (Reverse(score), b.id.as_str(), i)
+                .filter_map(|(i, b)| {
+                    let internal = if let Some(&n) = counts.get(b.id.as_str()) {
+                        n
+                    } else {
+                        let n = self.internal_rows(b, index);
+                        counts.insert(b.id.clone(), n);
+                        n
+                    };
+                    (parts.len() < MIN || internal > population_rows / 8).then_some((
+                        Reverse(internal),
+                        Reverse(b.members.len()),
+                        b.id.as_str(),
+                        i,
+                    ))
                 })
                 .collect();
             candidates.sort_unstable();
-            let Some((i, children)) = candidates.into_iter().find_map(|(_, _, i)| {
+            let mut reclaimable = None;
+            let mut split = None;
+            for (_, _, _, i) in candidates {
                 let b = &parts[i];
-                let children = self.children(&b.id, &b.members, MAX + 1 - parts.len());
-                (children.len() > 1 && parts.len() - 1 + children.len() <= MAX).then_some((i, children))
-            }) else {
+                let outside = parts.len() - 1;
+                let children = self.children(&b.id, &b.members, outside, false);
+                if children.len() < 2 {
+                    continue;
+                }
+                let need = (outside + children.len()).saturating_sub(MAX);
+                if need == 0 {
+                    split = Some((i, Vec::new(), children));
+                    break;
+                }
+                let groups = reclaimable.get_or_insert_with(|| self.reclaimable(&parts));
+                let mut reclaimed = 0;
+                let mut used = Vec::new();
+                for (p, indices) in groups.iter().filter(|(_, ids)| !ids.contains(&i)) {
+                    reclaimed += indices.len() - 1;
+                    used.push((p.clone(), indices.clone()));
+                    if reclaimed >= need {
+                        break;
+                    }
+                }
+                if reclaimed >= need {
+                    split = Some((i, used, children));
+                    break;
+                }
+            }
+            let Some((i, groups, children)) = split else {
                 break;
             };
-            parts.swap_remove(i);
-            parts.extend(children);
+            if groups.is_empty() {
+                parts.swap_remove(i);
+                parts.extend(children);
+            } else {
+                Self::reclaim(&mut parts, i, &groups, children);
+            }
         }
         parts.sort_by(|a, b| a.id.cmp(&b.id));
         parts
     }
-    pub fn inside(&self, b: &Bucket) -> Vec<Bucket> {
+    pub fn inside(&self, b: &Bucket, index: &RefIndex) -> Vec<Bucket> {
         if b.members.is_empty() {
             return Vec::new();
         }
         if !b.folded.is_empty() {
             let mut parts = b.folded.clone();
             bound(&mut parts, None);
-            return self.refine(parts);
+            return self.refine(parts, self.internal_rows(b, index), index);
         }
         let mut base = if b.kind == ModuleKind::Dir {
             b.id.as_str()
@@ -280,7 +408,8 @@ impl Derivation {
         while !below(last, base) {
             base = parent(base);
         }
-        let mut parts = self.refine(self.children(base, &b.members, MAX));
+        let mut parts =
+            self.refine(self.children(base, &b.members, 0, true), self.internal_rows(b, index), index);
         if b.kind == ModuleKind::Group {
             for part in &mut parts {
                 if matches!(part.kind, ModuleKind::Loose | ModuleKind::Rest) {

@@ -13,9 +13,16 @@ pub(super) struct Row<'a> {
 }
 
 pub(super) fn rows<'a>(repo: &'a Repo, refs: &'a RefIndex) -> impl Iterator<Item = Row<'a>> {
+    from_refs(repo, refs.iter())
+}
+
+pub(super) fn from_refs<'a>(
+    repo: &'a Repo,
+    refs: impl Iterator<Item = &'a Ref> + 'a,
+) -> impl Iterator<Item = Row<'a>> {
     let mut last = None;
     let mut targets = HashSet::new();
-    refs.iter().filter_map(move |r| {
+    refs.filter_map(move |r| {
         let source = dependency(repo, r)?;
         let key = (source.ordinal, r.line);
         if last != Some(key) {

@@ -19,7 +19,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 pub use types::*;
 
-fn scope_parts(d: &Derivation, top: &[Bucket], id: &str) -> Option<(usize, Bucket, Vec<Bucket>)> {
+fn scope_parts(
+    d: &Derivation,
+    top: &[Bucket],
+    index: &RefIndex,
+    id: &str,
+) -> Option<(usize, Bucket, Vec<Bucket>)> {
     let synthetic = id.strip_prefix("loose:").or_else(|| id.strip_prefix("rest:"));
     let (hint, group) = synthetic
         .and_then(|s| s.rsplit_once("@group:"))
@@ -31,7 +36,7 @@ fn scope_parts(d: &Derivation, top: &[Bucket], id: &str) -> Option<(usize, Bucke
             continue;
         }
         if b.id == id {
-            let inside = d.inside(&b);
+            let inside = d.inside(&b, index);
             return Some((n, b, inside));
         }
         if b.kind != ModuleKind::Loose
@@ -39,7 +44,7 @@ fn scope_parts(d: &Derivation, top: &[Bucket], id: &str) -> Option<(usize, Bucke
                 || !b.folded.is_empty() && (id.starts_with("group:") || group.is_some())
                 || b.paths.iter().any(|p| under(hint, p) || under(p, hint)))
         {
-            todo.extend(d.inside(&b).into_iter().filter(|p| p.id != b.id).map(|p| (n, p)));
+            todo.extend(d.inside(&b, index).into_iter().filter(|p| p.id != b.id).map(|p| (n, p)));
         }
     }
     None
@@ -55,7 +60,7 @@ pub struct Partition {
 impl Partition {
     pub fn new(repo: Arc<Repo>, refs: Arc<RefIndex>) -> Self {
         let mut derivation = Derivation::new(repo.clone(), rows::rows(&repo, &refs));
-        let top = derivation.top();
+        let top = derivation.top(&refs);
         let owners = Owners::new(&repo, &top);
         Self { derivation, refs, top, owners }
     }
@@ -70,7 +75,9 @@ impl Partition {
         let top = &self.top;
         let top_owner = &self.owners;
         let scoped = scope
-            .map(|id| scope_parts(&self.derivation, top, id).ok_or_else(|| missing("找不到這個模組。")))
+            .map(|id| {
+                scope_parts(&self.derivation, top, &self.refs, id).ok_or_else(|| missing("找不到這個模組。"))
+            })
             .transpose()?;
         let mut inside_len = 0;
         let scoped_buckets = if let Some((idx, scope, mut inside)) = scoped {

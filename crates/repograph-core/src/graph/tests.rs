@@ -65,6 +65,122 @@ fn bounded_partition_collapses_chains_and_drills_into_the_remainder() {
     assert_eq!(renamed.nodes[0].id, "a001/mid/leaf");
 }
 #[test]
+fn dense_modules_keep_splitting_after_ten_while_unaffordable_splits_are_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for i in 0..26 {
+        put(root, &format!("wide/d{i:02}/x"), "");
+    }
+    for i in 0..2 {
+        for j in 0..10 {
+            put(root, &format!("medium/d{i}/only/{j}"), "");
+        }
+    }
+    for i in 0..9 {
+        put(root, &format!("small{i}/x"), "");
+    }
+    let edges = [
+        ("wide/d00/x", "wide/d01/x", 1),
+        ("wide/d00/x", "wide/d01/x", 2),
+        ("medium/d0/only/0", "medium/d1/only/0", 1),
+    ];
+    let map = index(&scan(root), &edges).modules(None, false).unwrap();
+    let has = |id: &str| map.nodes.iter().any(|n| n.id == id);
+    assert!(has("wide") && !has("medium"));
+    assert!(has("medium/d0/only") && has("medium/d1/only"));
+    assert_eq!(map.nodes.len(), 12);
+}
+
+#[test]
+fn one_eighth_threshold_is_strict() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for i in 0..10 {
+        put(root, &format!("pivot/branch{}/{i}", i % 2), "");
+        for n in 0..7 {
+            put(root, &format!("peer{i}/f{n}"), "");
+        }
+    }
+    let repo = scan(root);
+    let mut edges: Vec<_> = (1..=7).map(|line| ("peer0/f0", "peer1/f0", line)).collect();
+    edges.push(("pivot/branch0/0", "pivot/branch1/1", 1));
+    let before = index(&repo, &edges).modules(None, false).unwrap();
+    assert!(before.nodes.iter().any(|n| n.id == "pivot" && n.files == 10));
+    edges.push(("pivot/branch0/0", "pivot/branch1/1", 2));
+    let expanded = index(&repo, &edges).modules(None, false).unwrap();
+    assert!(expanded.nodes.iter().any(|n| n.id == "pivot/branch0"));
+    assert!(!expanded.nodes.iter().any(|n| n.id == "pivot"));
+}
+
+#[test]
+fn small_edgeless_siblings_release_slots_for_a_large_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for i in 0..18 {
+        for j in 0..6 {
+            put(root, &format!("big/d{i:02}/{j}"), "");
+        }
+    }
+    for i in 0..10 {
+        put(root, &format!("tiny{i}/leaf/x"), "");
+    }
+    let map = index(&scan(root), &[("big/d00/0", "big/d01/0", 1)]).modules(None, false).unwrap();
+    assert!(map.nodes.iter().any(|n| n.id == "big/d17"));
+    assert_eq!(map.nodes.iter().find(|n| n.id == "rest:.").unwrap().files, 10);
+    assert_eq!(map.nodes.iter().map(|n| n.files).sum::<usize>(), 118);
+    assert!(map.nodes.len() <= 25);
+}
+
+#[test]
+fn internal_rows_outrank_files_and_inbound_rows_when_slots_compete() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for i in 0..14 {
+        put(root, &format!("dense/d{i:02}/x.js"), "");
+        for file in ["x.js", "y.js"] {
+            put(root, &format!("users/d{i:02}/{file}"), "");
+        }
+    }
+    for i in 0..40 {
+        put(root, &format!("media/batch{}/{i}.png", i % 4), "");
+    }
+    for i in 0..7 {
+        put(root, &format!("peer{i}/x"), "");
+    }
+    let repo = scan(root);
+    assert_eq!(index(&repo, &[]).modules(None, false).unwrap().nodes.len(), 10);
+    let mut edges: Vec<_> = (1..=16).map(|line| ("dense/d00/x.js", "dense/d01/x.js", line)).collect();
+    edges.extend((1..=6).map(|line| ("users/d00/x.js", "users/d01/x.js", line)));
+    edges.extend((1..=20).map(|line| ("peer0/x", "users/d01/x.js", line)));
+    let map = index(&repo, &edges).modules(None, false).unwrap();
+    let has = |id: &str| map.nodes.iter().any(|n| n.id == id);
+    assert!(has("dense/d13") && !has("dense"));
+    assert!(has("media") && has("users"));
+}
+
+#[test]
+fn pinned_files_do_not_inflate_residual_directory_density() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for p in ["mixed/pinned/file", "mixed/a/x", "mixed/b/y"] {
+        put(root, p, "");
+    }
+    for i in 0..8 {
+        put(root, &format!("peer{i}/x"), "");
+    }
+    put(root, "repograph.toml", "[[modules.groups]]\nid='g'\nlabel='Pinned'\npaths=['mixed/pinned']\n");
+    let repo = scan(root);
+    let mut edges: Vec<_> = (1..=9).map(|line| ("mixed/a/x", "mixed/pinned/file", line)).collect();
+    edges.push(("mixed/b/y", "mixed", 1));
+    let before = index(&repo, &edges).modules(None, false).unwrap();
+    assert!(before.nodes.iter().any(|n| n.id == "mixed" && n.files == 2));
+    edges.extend((1..=2).map(|line| ("mixed/a/x", "mixed/b", line)));
+    let after = index(&repo, &edges).modules(None, false).unwrap();
+    assert!(after.nodes.iter().any(|n| n.id == "mixed/b"));
+    assert!(!after.nodes.iter().any(|n| n.id == "mixed"));
+}
+
+#[test]
 fn map_marks_cycles_layers_and_scope_context_but_checks_all_rules() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
