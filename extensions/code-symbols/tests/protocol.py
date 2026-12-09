@@ -41,12 +41,14 @@ class Protocol(unittest.TestCase):
 
     def file(self, path, source):
         data = source.encode()
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
         (self.root / path).write_bytes(data)
         return dict(path=path, sha256=hashlib.sha256(data).hexdigest())
 
     def test_language_fixtures(self):
         self.hello()
         fixtures = json.loads((HERE / 'fixtures.json').read_text())
+        del fixtures['imports']
         files = [self.file(path, case['source']) for path, case in fixtures.items()]
         rows = self.batch(files)['result']['items']
         self.assertEqual(rows, self.batch(files)['result']['items'])
@@ -55,6 +57,17 @@ class Protocol(unittest.TestCase):
             with self.subTest(path=path):
                 expected = [dict(name=n, kind=k, line=int(l), **({'scope':s[0]} if s else {})) for n,k,l,*s in case['declarations']]
                 self.assertEqual(index.get(path), expected)
+
+    def test_project_imports(self):
+        self.hello()
+        cases = json.loads((HERE / 'fixtures.json').read_text())['imports']
+        files = {p: self.file(p, s) for p, s in cases['files'].items()}
+        rows = self.batch([files[p] for p in cases['expected']])['result']['items']
+        edges = {r['path']: r.get('refs', []) for r in rows}
+        for path, expected in cases['expected'].items():
+            with self.subTest(path=path):
+                resolved = [[e['line'], e['kind'], next((t for t in [e['target'], *e.get('alternatives', [])] if (self.root / t).exists()), e['target'])] for e in edges[path]]
+                self.assertEqual(resolved, expected)
 
     def test_negotiation_errors(self):
         for mismatch in [dict(protocol_version=2), dict(required_capabilities=['future'])]:

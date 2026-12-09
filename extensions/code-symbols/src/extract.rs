@@ -1,4 +1,4 @@
-use crate::languages::Grammar;
+use crate::{imports::{Imports, Edge}, languages::Grammar};
 use rustix::fs::{Mode, OFlags, openat};
 use serde::Serialize;
 use serde_json::value::{RawValue, to_raw_value};
@@ -12,7 +12,8 @@ pub fn valid_path(path: &str) -> bool {
     !path.contains('\\') && !path.chars().any(char::is_control) && path.split('/').all(|s| !matches!(s, "" | "." | ".."))
 }
 
-fn source(root: &File, path: &str) -> Option<String> {
+pub(crate) fn open(root: &File, path: &str) -> Option<File> {
+    if !valid_path(path) { return None; }
     let mut parent = None;
     let mut parts = path.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -21,23 +22,32 @@ fn source(root: &File, path: &str) -> Option<String> {
         if directory { flags |= OFlags::DIRECTORY; }
         let file = File::from(openat(parent.as_ref().unwrap_or(root), part, flags, Mode::empty()).ok()?);
         if directory { parent = Some(file); continue; }
-        let meta = file.metadata().ok()?;
-        if !meta.is_file() || meta.len() > SIZE { return None; }
-        let mut text = String::with_capacity(meta.len() as usize);
-        file.take(SIZE + 1).read_to_string(&mut text).ok()?;
-        return (text.len() <= SIZE as usize).then_some(text);
+        return Some(file);
     }
     None
+}
+
+pub(crate) fn source(root: &File, path: &str) -> Option<String> {
+    let file = open(root, path)?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > SIZE { return None; }
+    let mut text = String::with_capacity(meta.len() as usize);
+    file.take(SIZE + 1).read_to_string(&mut text).ok()?;
+    (text.len() <= SIZE as usize).then_some(text)
 }
 
 #[derive(Serialize)]
 struct Symbol<'a> { name: &'a str, kind: &'a str, line: usize, #[serde(skip_serializing_if = "Option::is_none")] scope: Option<&'a str> }
 struct Container<'a> { end: usize, name: &'a str, kind: &'a str }
 #[derive(Serialize)]
-struct Item<'a> { path: &'a str, facets: serde_json::Map<String, serde_json::Value>, symbols: Vec<Symbol<'a>> }
+struct Item<'a> {
+    path: &'a str, facets: serde_json::Map<String, serde_json::Value>, symbols: Vec<Symbol<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    refs: Vec<Edge>,
+}
 
 #[derive(Default)]
-pub struct Engine { configs: HashMap<Grammar, TagsConfiguration>, context: TagsContext }
+pub struct Engine { configs: HashMap<Grammar, TagsConfiguration>, context: TagsContext, imports: Imports }
 
 impl Engine {
     pub fn file(&mut self, root: &File, path: &str) -> Option<Box<RawValue>> {
@@ -88,7 +98,8 @@ impl Engine {
                 parents.push(Container { end: if raw.starts_with("file") { text.len() } else { end }, name, kind });
             }
         }
-        let item = to_raw_value(&Item { path, facets: Default::default(), symbols }).ok()?;
+        let refs = self.imports.collect(root, lang, &mut self.context.parser, path, &text)?;
+        let item = to_raw_value(&Item { path, facets: Default::default(), symbols, refs }).ok()?;
         (item.get().len() <= ITEM_LIMIT).then_some(item)
     }
 }

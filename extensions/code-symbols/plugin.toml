@@ -1,8 +1,8 @@
 id = "code-symbols"
-name = "程式宣告索引"
-description = "在本機解析程式碼，將宣告名稱、種類、行號與所屬範圍加入搜尋和檔案大綱。"
+name = "程式宣告與引用"
+description = "在檔案大綱查看程式宣告，在模組圖與影響範圍查看哪些檔案引用了其他程式碼。"
 author = "Repograph Extensions"
-version = "1.0.0"
+version = "1.1.0"
 api_version = 1
 program = "bin/code-symbols"
 timeout_ms = 60000
@@ -15,9 +15,10 @@ version = 1
 [[permissions]]
 kind = "read"
 target = "project_readonly"
-purpose = "在沙箱內唯讀解析程式碼宣告；不執行專案程式，也不連線或寫入檔案。"
+purpose = "唯讀解析程式碼，讀取專案設定以辨識引用路徑；不執行專案程式，也不連線或寫入檔案。"
 
 [extractor]
 extensions = ["rs", "ts", "mts", "cts", "tsx", "js", "mjs", "cjs", "jsx", "py", "pyi", "go", "c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "cs", "java", "kt", "kts", "gd", "gdshader", "gdshaderinc", "luau", "swift", "html", "htm", "css", "xml"]
-outputs = ["symbols"]
+outputs = ["symbols", "refs"]
+context = ["**/*.json", "**/pnpm-workspace.yaml", "**/Cargo.toml", "**/pyproject.toml", "**/go.mod", "**/go.work", "**/project.godot", "**/CMakeLists.txt"]
 max_file_mb = 2
