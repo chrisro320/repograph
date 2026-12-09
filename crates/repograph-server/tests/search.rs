@@ -25,9 +25,10 @@ async fn read_only_project_search_returns_tree_destinations_and_rejects_invalid_
     server.abort();
 }
 
-fn install_judge(registry: &repograph_core::plugins::Registry, home: &Path, id: &str, command: &str) {
+fn install_judge(registry: &repograph_core::plugins::Registry, home: &Path, id: &str, command: &str, reads: bool) {
     let dir = home.join(id);
     fs::create_dir(&dir).unwrap();
+    let permissions = if reads { r#"[{kind = "read", target = "search_results", purpose = "讀取搜尋結果節錄"}]"# } else { "[]" };
     fs::write(dir.join("plugin.toml"), format!(r#"id = "{id}"
 name = "搜尋測試"
 description = "核對搜尋結果排序"
@@ -36,7 +37,7 @@ version = "1.0"
 api_version = 1
 program = "judge"
 extensions = [{{point = "judge", version = 1, commands = ["{command}"]}}]
-permissions = [{{kind = "read", target = "search_results", purpose = "讀取搜尋結果節錄"}}]
+permissions = {permissions}
 "#)).unwrap();
     let script = dir.join("judge");
     fs::write(&script, r#"#!/usr/bin/env python3
@@ -88,7 +89,7 @@ fn rerank_reads_only_eligible_indexed_context_and_cancels_superseded_requests() 
     fs::write(&config, "[scan]\ngitignore = false\n").unwrap();
     let catalog = home.join("catalog.json");
     let registry = repograph_core::plugins::Registry::for_project(&root).unwrap();
-    install_judge(&registry, &home, "a-classify", "classify");
+    install_judge(&registry, &home, "a-classify", "classify", true);
 
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -104,12 +105,16 @@ fn rerank_reads_only_eligible_indexed_context_and_cancels_superseded_requests() 
             {"key":"outside","path":"../catalog.json","line":null},
         ]});
         assert_eq!(rerank(addr, body("Which file?")).await.status, 501);
+        install_judge(&registry, &home, "b-rerank-without-read", "rerank", false);
+        let no_consent = rerank(addr, body("Which file?")).await;
+        assert_eq!(no_consent.status, 501);
+        assert_eq!(send(addr, "GET", "/api/meta", "", "").await.json()["judging"]["rerank"], false);
         assert_eq!(send(addr, "POST", "/api/undo", "", "{}").await.status, 403);
         assert_eq!(send(addr, "POST", "/api/search/rerank", "Origin: http://example.test\r\n", &body("Which file?").to_string()).await.status, 403);
         assert_eq!(rerank(addr, body(&"問".repeat(129))).await.status, 400);
         assert_eq!(rerank(addr, json!({"q":"Which file?","candidates":vec![json!({"key":"first","path":"guide.md","line":null});31]})).await.status, 400);
 
-        install_judge(&registry, &home, "b-rerank", "rerank");
+        install_judge(&registry, &home, "c-rerank", "rerank", true);
         let reply = rerank(addr, body("Which file?")).await;
         assert_eq!(reply.status, 200, "{}", reply.json());
         let ranked = reply.json();

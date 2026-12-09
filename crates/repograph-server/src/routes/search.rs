@@ -99,6 +99,8 @@ async fn judge_rerank(app: App, input: RerankInput) -> anyhow::Result<Reranked> 
         let host = host.clone();
         move || app.0.judge.for_command(&host.registry, "rerank")
     }).await??.ok_or_else(|| Fault(StatusCode::NOT_IMPLEMENTED, "bad_request", "請先啟用能依問題排序的判讀外掛。".into()))?;
+    let lease = host.lease(judge).await?;
+    if !lease.program.reads_items { return Err(bad("外掛沒有說明讀取搜尋結果的用途，請安裝列明用途的版本。")); }
     app.index().await?;
     let (request, keys) = tokio::task::spawn_blocking(move || {
         let current = app.current_index();
@@ -115,7 +117,6 @@ async fn judge_rerank(app: App, input: RerankInput) -> anyhow::Result<Reranked> 
         let request = serde_json::to_vec(&input)?;
         Ok::<_, serde_json::Error>((request, input.candidates.into_iter().map(|hit| hit.key).collect::<HashSet<_>>()))
     }).await??;
-    let lease = host.lease(judge).await?;
     let reply = lease.call::<JudgeReply>(Action::Rerank, &request, |_| true).await?;
     match reply {
         JudgeReply::Ranked(mut ranked) => {
