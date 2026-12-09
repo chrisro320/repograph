@@ -164,6 +164,16 @@ test('an unpriced model cannot spend, even with a free suffix or an approved bud
   assert.equal(calls.length, 0);
 });
 
+test('a direct OpenAI model missing from the built-in price list is priced from its catalog listing at its highest tier', async t => {
+  const pricing = { ...catalog[0].pricing, input_cache_write: '0.0000015', overrides: [{ min_prompt_tokens: 5000, prompt: '0.000002', completion: '0.000004' }] };
+  const listed = { ...catalog[0], id: 'openai/gpt-new', canonical_slug: 'openai/gpt-new-20261201', pricing };
+  const { run, calls } = await setup(t, ({ model }) => model === 'gpt-new' ? { result: good, usage: { prompt_tokens: 100, completion_tokens: 10 } } : { status: 502 }, ['text:free', 'gpt-new'], [...catalog, listed]);
+  assert.deepEqual(await run('estimate', { work: 'classify', assets: 0, docs: 1, lanes: 2 }), { free_models: ['text:free'], distinct_free: false, paid: { label: 'gpt-new', max_usd: 0.045072, max_usd_per_call: 0.022536 } });
+  const reply = await run('classify', { ...item, allow_paid: true, budget_usd: 0.03 });
+  assert.equal(reply.model, 'gpt-new'); assert.equal(reply.cost_usd, 0.00124);
+  assert.deepEqual(calls.map(c => c.model), ['text:free', 'gpt-new']);
+});
+
 test('a failed paid request without usage reserves its worst case before switching models', async t => {
   const { run, calls } = await setup(t, () => ({ status: 502 }), ['paid', 'gpt-4o-mini']);
   const { paid } = await run('estimate', { work: 'classify', docs: 1, assets: 0, lanes: 2 });

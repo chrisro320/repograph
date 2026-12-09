@@ -1,4 +1,4 @@
-import { apiKey, catalogLookup, chatEndpoint, modelName, openaiPrices } from './model-settings.mjs';
+import { apiKey, catalogLookup, chatEndpoint, modelName, openaiPrices, routerUrl } from './model-settings.mjs';
 
 const outputLimits = { classify: 384, draft: 8192, rerank: 2048 };
 const units = dollars => Math.ceil(dollars * 1e12);
@@ -8,23 +8,31 @@ const modality = kind => kind === 'assets' ? 'image' : 'text';
 const errorText = { no_model: '沒有符合資料種類與條件的模型。', budget: '剩餘金額不足以支付下一次判讀。', provider: '模型未能完成判讀或未回傳有效答案。' };
 const identity = id => id.replace(/^(?:openrouter:|openai[:/])/, '').replace(/:free$/, '').replace(/^(gpt-.+)-\d{4}-\d{2}-\d{2}$/, '$1');
 
-function rates(pricing) {
-  if (!pricing || pricing.prompt == null || pricing.completion == null) return null;
-  const allowed = new Set(['prompt', 'completion', 'image', 'request', 'input_cache_read', 'web_search', 'audio', 'input_audio_cache', 'image_output', 'input_cache_write', 'internal_reasoning']);
+const priced = new Set(['prompt', 'completion', 'image', 'request', 'input_cache_read', 'web_search', 'audio', 'input_audio_cache', 'image_output', 'input_cache_write', 'internal_reasoning']);
+function tier(pricing) {
+  if (!pricing || typeof pricing !== 'object' || Array.isArray(pricing)) return null;
   const p = {};
   for (const [k, value] of Object.entries(pricing)) {
+    if (k === 'overrides' || k === 'min_prompt_tokens') continue;
     const n = typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN;
-    if (!nonnegative(n) || !allowed.has(k) && n !== 0) return null;
+    if (!nonnegative(n) || !priced.has(k) && n !== 0) return null;
     p[k] = n;
   }
-  if (p.internal_reasoning || p.input_cache_write > p.prompt || p.input_cache_read > p.prompt) return null;
-  return { prompt: p.prompt, completion: p.completion, image: p.image ?? 0, request: p.request ?? 0 };
+  return p.internal_reasoning ? null : p;
+}
+function rates(pricing) {
+  if (!pricing || pricing.prompt == null || pricing.completion == null) return null;
+  const overrides = pricing.overrides ?? [];
+  if (!Array.isArray(overrides)) return null;
+  const tiers = [pricing, ...overrides].map(tier);
+  if (tiers.some(p => !p)) return null;
+  const top = key => Math.max(0, ...tiers.map(p => p[key] ?? 0));
+  return { prompt: Math.max(top('prompt'), top('input_cache_write'), top('input_cache_read')), completion: top('completion'), image: top('image'), request: top('request') };
 }
 
 function capability(p, row) {
-  if (p.name === 'openai') {
-    const price = openaiPrices.get(p.model);
-    if (!price) return null;
+  const price = p.name === 'openai' && openaiPrices.get(p.model);
+  if (price) {
     const [context, input, output] = price;
     return { context, modalities: ['text', 'image'], rate: { prompt: input / 1e6, completion: output / 1e6, request: 0, image: 0 } };
   }
@@ -37,13 +45,14 @@ function capability(p, row) {
 }
 
 export async function workModels(settings) {
-  const lookup = catalogLookup();
+  const lookup = catalogLookup(), router = routerUrl(settings.active);
   const models = [], seen = new Set();
   for (const p of settings.active) {
     if (seen.has(p.id)) continue;
     const key = apiKey(p.keyFile, p.keyEnv, p.barePrefix);
     if (!key) continue;
-    const spec = capability(p, await lookup(p));
+    const listed = p.name !== 'openai' ? p : openaiPrices.has(p.model) ? null : { name: 'openrouter', url: router, model: `openai/${p.model}` };
+    const spec = capability(p, listed && await lookup(listed));
     if (!spec) continue;
     if (p.modalities) spec.modalities = spec.modalities.filter(m => p.modalities.includes(m));
     const url = chatEndpoint(p);

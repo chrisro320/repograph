@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { DEFAULT_SETTINGS, ToolError, models, publicConfig, readSettings, saveOrder } from './model-settings.mjs';
 
-const description = { name: '素材與文件判讀', version: '1.2', capabilities: ['settings', 'list_models', 'test_connection', 'rehome', 'estimate', 'classify', 'draft_taxonomy', 'rerank'], settings_schema: { model_order: 'ordered_model_ids' } };
+const description = { name: '素材與文件判讀', version: '1.3', capabilities: ['settings', 'list_models', 'test_connection', 'rehome', 'estimate', 'classify', 'draft_taxonomy', 'rerank'], settings_schema: { model_order: 'ordered_model_ids' } };
 async function inputObject() {
   if (process.stdin.isTTY) return {};
   let bytes = 0;

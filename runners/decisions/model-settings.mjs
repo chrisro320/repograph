@@ -152,6 +152,9 @@ export function catalogLookup() {
     return (await requests.get(p.url.href)).get(p.model);
   };
 }
+export function routerUrl(providers) {
+  return providers.find(p => p.name === 'openrouter')?.url ?? decisionUrl(APIS.openrouter.base, 'base', APIS.openrouter.endpoint);
+}
 function localProfile(p) {
   const api = p.name ?? p.api, origin = p.url?.origin ?? (p.base && new URL(p.base).origin);
   const knownChat = api === 'openai' && openaiPrices.has(p.model);
