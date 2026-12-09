@@ -15,11 +15,15 @@ const reasonLine = value => validText(value) && !/[\r\n]/.test(value.trim());
 function classify({ guide, categories, item }, file) {
   const content = [message({ guide, categories, evidence: { path: item.path, title: item.title, excerpt: item.excerpt } })];
   if (item.kind === 'assets' && item.image) content.push(picture(file));
-  return { content, prompt: `${rules}依 guide 的收錄界線及證據，從 categories 的 id 選一個最合適的類別，沒有合適者選 null。回覆 {"category":類別識別碼或 null,"confidence":0 到 1 的數字,"reason":"繁體中文一句理由"}。`,
+  const named = new Map();
+  for (const c of categories) for (const name of new Set([c.label, c.path].filter(Boolean))) named.set(name, named.has(name) ? null : c.id);
+  const resolve = value => categories.some(c => c.id === value) ? value : named.get(value) ?? undefined;
+  return { content, prompt: `${rules}依 guide 的收錄界線及證據，從 categories 的 id 選一個最合適的類別，沒有合適者選 null。回覆 {"category":類別的 id 或 null,"confidence":0 到 1 的數字,"reason":"繁體中文一句理由"}。`,
     parse({ category, confidence, reason }) {
       if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1 || !reasonLine(reason)) return null;
-      if (category !== null && !categories.some(c => c.id === category)) return null;
-      return { ...(category === null ? { decision: 'none' } : { decision: 'category', category }), confidence, reason: reason.trim() };
+      const id = category === null ? null : resolve(category);
+      if (id === undefined) return null;
+      return { ...(id === null ? { decision: 'none' } : { decision: 'category', category: id }), confidence, reason: reason.trim() };
     } };
 }
 

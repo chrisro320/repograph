@@ -99,7 +99,7 @@ function inventory(sources) {
       const context = price ? price[0] : row?.context_length;
       const inputs = row?.architecture?.input_modalities;
       const outputs = row?.architecture?.output_modalities;
-      return { ...routing, chat: Boolean(price || Array.isArray(outputs) && outputs.includes('text')), context,
+      return { ...routing, chat: Boolean(price || Array.isArray(outputs) && outputs.includes('text')), context, reasoning: p.kind === 'openrouter' && thinks(row),
         maxOutput: row?.top_provider?.max_completion_tokens, canonical: row?.canonical_slug,
         workModalities: (price ? ['text', 'image'] : Array.isArray(inputs) ? inputs : []).filter(m => !p.modalities || p.modalities.includes(m)),
         rate: price ? { ...freeRate, prompt: price[1] / 1e6, completion: price[2] / 1e6 } : rates(row?.pricing) };
@@ -112,7 +112,7 @@ function inventory(sources) {
     return { modalities, workModalities: modalities, chat: p.kind !== 'openrouter' || (profile?.chat ?? true),
       protocol: p.kind === 'openrouter' ? profile?.protocol ?? 'chat' : 'chat',
       context: p.local ? row?.context_length ?? ollama?.context ?? 8192 : row?.context_length,
-      maxOutput: row?.top_provider?.max_completion_tokens, canonical: row?.canonical_slug,
+      maxOutput: row?.top_provider?.max_completion_tokens, canonical: row?.canonical_slug, reasoning: p.kind === 'openrouter' && thinks(row),
       rate: p.local ? freeRate : rates(row?.pricing) };
   }
   return { readSource, meta };
@@ -184,8 +184,10 @@ function price(rate, input, output, images) {
   return input * units(rate.prompt) + output * units(rate.completion) + units(rate.request) + images * units(rate.image);
 }
 
+const reasoningLimits = { classify: 2048, draft: 8192, rerank: 1024 };
+const thinks = row => Array.isArray(row?.supported_parameters) && row.supported_parameters.includes('reasoning');
 function maxTokens(model, work) {
-  return Math.min(outputLimits[work], model.maxOutput ?? model.context, model.context);
+  return Math.min(outputLimits[work] + (model.reasoning ? reasoningLimits[work] : 0), model.maxOutput ?? model.context, model.context);
 }
 
 function quote(model, work, images) {
@@ -262,7 +264,8 @@ export async function ask(models, work, input, request) {
     const openai = m.kind === 'openai' && m.url.hostname === 'api.openai.com';
     const body = native?.body ?? JSON.stringify({ model: m.model, messages: [{ role: 'system', content: request.prompt }, { role: 'user', content: request.content }],
       [openai ? 'max_completion_tokens' : 'max_tokens']: maxTokens(m, work), ...(m.kind === 'openrouter'
-        ? { provider: { allow_fallbacks: false, require_parameters: true, max_price: { prompt: prompt * 1e6, completion: completion * 1e6, request: perRequest, image } } }
+        ? { ...(m.reasoning && { reasoning: { effort: 'low', exclude: true } }),
+          provider: { allow_fallbacks: false, require_parameters: true, max_price: { prompt: prompt * 1e6, completion: completion * 1e6, request: perRequest, image } } }
         : openai ? { service_tier: 'default' } : {}) });
     attempted = true;
     let envelope;

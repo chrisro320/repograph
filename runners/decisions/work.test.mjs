@@ -240,6 +240,24 @@ test('classification retries an invalid id on exactly one new candidate, never t
   assert.deepEqual(calls.map(c => c.model), ['text:free', 'vision:free']);
 });
 
+test('a unique category label or path is accepted as its id; an ambiguous one is invalid', async t => {
+  let answer = '紀錄';
+  const { run, calls } = await setup(t, () => ({ result: { ...good, category: answer } }));
+  assert.deepEqual(await run('classify', item), { decision: 'category', ...good, category: 'notes', model: 'text:free', cost_usd: 0 });
+  const twins = { ...item, categories: [...item.categories, { id: 'notes-2', label: '紀錄', note: '另一份', path: '其他 / 紀錄' }] };
+  calls.splice(0);
+  assert.equal((await run('classify', twins)).code, 'provider');
+  answer = '其他 / 紀錄';
+  assert.equal((await run('classify', twins)).category, 'notes-2');
+});
+
+test('reasoning models get a low-effort hidden reasoning budget on top of the answer limit; others do not', async t => {
+  const thinking = catalog.map(m => m.id === 'text:free' ? { ...m, supported_parameters: ['max_tokens', 'reasoning'] } : m);
+  const { run, calls } = await setup(t, ({ model }) => ({ result: { ...good, category: model === 'text:free' ? 'invented' : 'notes' } }), ['text:free', 'vision:free'], thinking);
+  assert.equal((await run('classify', item)).model, 'vision:free');
+  assert.deepEqual(calls.map(c => [c.model, c.max_tokens, c.reasoning ?? null]), [['text:free', 384 + 2048, { effort: 'low', exclude: true }], ['vision:free', 384, null]]);
+});
+
 test('metered attempts count even on invalid output; unreported spend uses pricing, not an assumed zero', async t => {
   let missingUsage = false;
   const { run, calls } = await setup(t, ({ model }) => model === 'paid' ? { result: {}, usage: { cost: 0.001 } }
