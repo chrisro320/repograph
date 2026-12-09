@@ -67,25 +67,31 @@ async function sourceSetup(t, provider, origins = {}) {
   return { base, key, run };
 }
 
-test('Ollama 走原生能力查詢，使用相容聊天端點且費用為零', async t => {
+test('Ollama 走原生能力查詢與原生聊天，依輸入大小設定上下文且費用為零', async t => {
   const calls = [], shown = [];
+  const context = { 'writer:latest': 32768, 'vision:latest': 8192, 'tiny:latest': 1024 };
   const provider = modelSourceProvider({
     '/custom/v1/models': req => {
       assert.equal(req.method, 'GET');
       assert.equal(req.headers.authorization, undefined);
-      return { data: [{ id: 'writer:latest' }, { id: 'vision:latest' }, { id: 'embedding:latest' }] };
+      return { data: [{ id: 'writer:latest' }, { id: 'vision:latest' }, { id: 'tiny:latest' }, { id: 'embedding:latest' }] };
     },
     '/api/show': (req, { model }) => {
       assert.equal(req.method, 'POST');
       assert.equal(req.headers.authorization, undefined);
       shown.push(model);
-      return { capabilities: model === 'vision:latest' ? ['completion', 'vision'] : model === 'embedding:latest' ? ['embedding'] : ['completion'] };
+      return { capabilities: model === 'vision:latest' ? ['completion', 'vision'] : model === 'embedding:latest' ? ['embedding'] : ['completion'],
+        model_info: { 'general.architecture': 'mock', ...(context[model] && { 'mock.context_length': context[model] }) } };
     },
-  }, (req, { model }) => {
-    assert.equal(req.url, '/custom/v1/chat/completions');
+  }, (req, payload) => {
+    assert.equal(req.url, '/api/chat');
     assert.equal(req.headers.authorization, undefined);
-    calls.push(model);
-    return { result: good, usage: { cost: 9 } };
+    assert.equal(payload.stream, false);
+    assert.equal(payload.format, 'json');
+    assert.equal(payload.messages[0].role, 'system');
+    assert.equal(typeof payload.messages[1].content, 'string');
+    calls.push([payload.model, payload.options.num_ctx, payload.options.num_predict]);
+    return { result: good, usage: { prompt_tokens: 900, completion_tokens: 40 } };
   });
   const { base, run } = await sourceSetup(t, provider);
   const cfg = await run('config', 'set', { add_source: { kind: 'ollama', base: `${base}/custom/v1` } });
@@ -94,11 +100,25 @@ test('Ollama 走原生能力查詢，使用相容聊天端點且費用為零', a
   assert.deepEqual((await run('models')).models, [
     { id: 'ollama:writer:latest', api: 'ollama', label: 'writer:latest', is_free: true, modalities: ['text'], note: null },
     { id: 'ollama:vision:latest', api: 'ollama', label: 'vision:latest', is_free: true, modalities: ['text', 'image'], note: null },
+    { id: 'ollama:tiny:latest', api: 'ollama', label: 'tiny:latest', is_free: true, modalities: ['text'], note: null },
   ]);
-  assert.deepEqual(shown.sort(), ['embedding:latest', 'vision:latest', 'writer:latest']);
-  await run('config', 'set', { model_order: ['ollama:writer:latest'] });
+  assert.deepEqual(shown.sort(), ['embedding:latest', 'tiny:latest', 'vision:latest', 'writer:latest']);
+  await run('config', 'set', { model_order: ['ollama:tiny:latest'] });
+  assert.equal((await run('classify', item)).code, 'no_model');
+  assert.deepEqual(calls, []);
+  await run('config', 'set', { model_order: ['ollama:tiny:latest', 'ollama:writer:latest'], expected_order: ['ollama:tiny:latest'] });
   assert.deepEqual(await run('classify', item), { decision: 'category', ...good, model: 'writer:latest', cost_usd: 0 });
-  assert.deepEqual(calls, ['writer:latest']);
+  const long = { ...item, item: { ...item.item, excerpt: '會議決定。'.repeat(5000) } };
+  assert.deepEqual(await run('classify', long), { decision: 'category', ...good, model: 'writer:latest', cost_usd: 0 });
+  assert.deepEqual(calls, [['writer:latest', 8192, 384], ['writer:latest', 32768, 384]]);
+  const crowded = { ...draftInput, samples: [{ ...sample, excerpt: '會議決定。'.repeat(5000) }] };
+  assert.equal((await run('draft_taxonomy', crowded)).decision, 'unavailable');
+  const [model, num_ctx, num_predict] = calls[2];
+  assert.deepEqual([model, num_ctx], ['writer:latest', 32768]);
+  assert.ok(num_predict >= 4096 && num_predict < 8192, `num_predict ${num_predict}`);
+  const flooded = { ...draftInput, samples: [{ ...sample, excerpt: '會議決定。'.repeat(6000) }] };
+  assert.equal((await run('draft_taxonomy', flooded)).code, 'no_model');
+  assert.equal(calls.length, 3);
 });
 
 test('Google 採用指定供應商最高費率，未定價或價格不唯一的相容模型不執行', async t => {

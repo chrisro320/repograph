@@ -148,8 +148,10 @@ export function modelSourceProvider(routes, answer) {
       const payload = chunks.length ? JSON.parse(Buffer.concat(chunks)) : null;
       const route = routes[request.url];
       if (route) return json(response, 200, route(request, payload));
-      if (request.method !== 'POST' || !request.url.endsWith('/chat/completions')) return json(response, 404, {});
+      const native = request.method === 'POST' && request.url === '/api/chat';
+      if (!native && (request.method !== 'POST' || !request.url.endsWith('/chat/completions'))) return json(response, 404, {});
       const { status = 200, model = payload.model, result, usage } = await answer(request, payload);
+      if (native) return json(response, status, { model, message: { role: 'assistant', content: JSON.stringify(result) }, prompt_eval_count: usage?.prompt_tokens, eval_count: usage?.completion_tokens, done: true });
       json(response, status, { model, choices: [{ message: { content: JSON.stringify(result) } }], usage });
     } catch { json(response, 400, {}); }
   });

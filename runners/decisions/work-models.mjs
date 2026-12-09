@@ -1,6 +1,9 @@
 import { authorization, chatEndpoint, containsKey, fetchJson, modelName, modelsEndpoint, needsKey, openaiPrices, publicCatalogUrl, sourceKey } from './model-settings.mjs';
 
 const outputLimits = { classify: 384, draft: 8192, rerank: 2048 };
+const attemptLimits = { classify: 45_000, draft: 110_000, rerank: 16_000 };
+const workBudgets = { classify: 110_000, draft: 115_000, rerank: 18_000 };
+const contextSizes = [8192, 16384, 32768, 65536, 131072];
 const units = dollars => Math.ceil(dollars * 1e12);
 const usd = units => units / 1e12;
 const nonnegative = n => Number.isFinite(n) && n >= 0;
@@ -80,8 +83,9 @@ function inventory(sources) {
       body: JSON.stringify({ model: source.model }) }));
     const info = await shows.get(id);
     const capabilities = info?.capabilities;
-    if (Array.isArray(capabilities) && !capabilities.some(value => value === 'completion' || value === 'vision')) return [];
-    return Array.isArray(capabilities) && capabilities.includes('vision') ? ['text', 'image'] : ['text'];
+    const context = Object.entries(info?.model_info ?? {}).find(([name, value]) => name.endsWith('.context_length') && validLimit(value))?.[1];
+    if (Array.isArray(capabilities) && !capabilities.some(value => value === 'completion' || value === 'vision')) return { modalities: [], context };
+    return { modalities: Array.isArray(capabilities) && capabilities.includes('vision') ? ['text', 'image'] : ['text'], context };
   }
   async function meta(p, listed, forWork = false) {
     if (p.legacy) {
@@ -103,10 +107,11 @@ function inventory(sources) {
     const row = p.local && p.kind === 'openrouter' ? listed ?? (await readSource(p))?.find(row => row?.id === p.model)
       : p.local && p.kind === 'ollama' ? undefined : await priceRow(p);
     const profile = catalogProfile(row, false) ?? catalogProfile(listed, false);
-    const modalities = profile?.modalities ?? (p.kind === 'ollama' ? await ollamaProfile(p) : ['text']);
+    const ollama = !profile && p.kind === 'ollama' ? await ollamaProfile(p) : null;
+    const modalities = profile?.modalities ?? ollama?.modalities ?? ['text'];
     return { modalities, workModalities: modalities, chat: p.kind !== 'openrouter' || (profile?.chat ?? true),
       protocol: p.kind === 'openrouter' ? profile?.protocol ?? 'chat' : 'chat',
-      context: p.local ? row?.context_length ?? 8192 : row?.context_length,
+      context: p.local ? row?.context_length ?? ollama?.context ?? 8192 : row?.context_length,
       maxOutput: row?.top_provider?.max_completion_tokens, canonical: row?.canonical_slug,
       rate: p.local ? freeRate : rates(row?.pricing) };
   }
@@ -217,9 +222,30 @@ function charge(usage, m, images, worst) {
   return price(m.rate, usage.prompt_tokens, usage.completion_tokens, images);
 }
 
+const wide = /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/gu;
+function roughTokens(request) {
+  const text = request.prompt + request.content.filter(p => p.type === 'text').map(p => p.text).join('\n');
+  const wideChars = text.match(wide)?.length ?? 0;
+  return wideChars + Math.ceil((text.length - wideChars) / 3) + request.content.filter(p => p.type === 'image_url').length * 1024;
+}
+function ollamaCall(m, work, request) {
+  const input = roughTokens(request) + 512, wanted = maxTokens(m, work), room = m.context - input;
+  if (room < Math.min(wanted, 4096)) return null;
+  const num_predict = Math.min(wanted, room);
+  const num_ctx = Math.min(m.context, contextSizes.find(size => size >= input + num_predict) ?? m.context);
+  const images = request.content.filter(p => p.type === 'image_url').map(p => p.image_url.url.replace(/^data:[^,]*,/, ''));
+  const content = request.content.filter(p => p.type === 'text').map(p => p.text).join('\n');
+  return { url: new URL('/api/chat', m.url), body: JSON.stringify({ model: m.model, stream: false, format: 'json',
+    options: { num_ctx, num_predict },
+    messages: [{ role: 'system', content: request.prompt }, { role: 'user', content, ...(images.length && { images }) }] }) };
+}
+const fromOllama = reply => reply && typeof reply === 'object' ? { model: reply.model, choices: [{ message: { content: reply.message?.content } }],
+  usage: { prompt_tokens: reply.prompt_eval_count, completion_tokens: reply.eval_count } } : reply;
+
 export async function ask(models, work, input, request) {
   const avoid = (input.avoid_models ?? []).map(identity), images = request.content.filter(p => p.type === 'image_url').length;
   const needed = modality(input.kind ?? input.item?.kind);
+  const deadline = Date.now() + workBudgets[work];
   let spent = 0, blocked = false, attempted = false, invalid = false;
   for (const m of models) {
     if (!m.modalities.includes(needed) || avoid.some(id => m.aliases.has(id))) continue;
@@ -228,18 +254,22 @@ export async function ask(models, work, input, request) {
       if (work === 'rerank' || input.allow_paid !== true) continue;
       if (!nonnegative(input.budget_usd) || usd(spent + worst) > input.budget_usd) { blocked = true; continue; }
     }
+    const native = m.kind === 'ollama' ? ollamaCall(m, work, request) : undefined;
+    if (native === null) continue;
+    const wait = Math.min(attemptLimits[work], deadline - Date.now());
+    if (wait < 1000) break;
     const { prompt, completion, request: perRequest, image } = m.rate;
     const openai = m.kind === 'openai' && m.url.hostname === 'api.openai.com';
-    const body = JSON.stringify({ model: m.model, messages: [{ role: 'system', content: request.prompt }, { role: 'user', content: request.content }],
+    const body = native?.body ?? JSON.stringify({ model: m.model, messages: [{ role: 'system', content: request.prompt }, { role: 'user', content: request.content }],
       [openai ? 'max_completion_tokens' : 'max_tokens']: maxTokens(m, work), ...(m.kind === 'openrouter'
         ? { provider: { allow_fallbacks: false, require_parameters: true, max_price: { prompt: prompt * 1e6, completion: completion * 1e6, request: perRequest, image } } }
         : openai ? { service_tier: 'default' } : {}) });
     attempted = true;
     let envelope;
     try {
-      const reply = await fetch(m.url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(16000),
+      const reply = await fetch(native?.url ?? m.url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(wait),
         headers: { ...authorization(m.key), 'Content-Type': 'application/json' }, body });
-      envelope = await reply.json();
+      envelope = native ? fromOllama(await reply.json()) : await reply.json();
       spent += charge(envelope?.usage, m, images, worst);
       if (!reply.ok) { if (invalid) break; continue; }
     } catch { spent += worst; if (invalid) break; continue; }
