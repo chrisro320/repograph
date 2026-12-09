@@ -3,7 +3,7 @@ use crate::{changes, error::{Fault, bad, classify, ok}, plugins::runtime::{Link,
 use anyhow::Result;
 use axum::{body::{Body, Bytes}, extract::{Path, State}, http::{StatusCode, header}, response::{IntoResponse, Response}};
 use base64::Engine;
-use repograph_core::api::FileKind;
+use repograph_core::{api::FileKind, context::focus::{Focus, MAX_FOCUS, resolve}};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -127,11 +127,12 @@ struct Turn { text: String, context: Value, images: Vec<TurnImage>, previews: Ve
 pub(crate) async fn turn(State(app): State<App>, Path(id): Path<String>, b: Bytes) -> Response {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Input { text: String, #[serde(default)] paths: Vec<String>, #[serde(default)] images: Vec<String> }
+    struct Input { text: String, #[serde(default)] paths: Vec<String>, #[serde(default)] images: Vec<String>, #[serde(default)] focus: Vec<Focus> }
     let ready = async {
         let input: Input = body(&b)?;
         if input.text.trim().is_empty() || input.text.chars().count() > TEXT { return Err(bad(format!("請輸入要問助理的內容，最多 {TEXT} 字。"))); }
         if input.images.len() > IMAGES { return Err(bad(format!("每次最多附上 {IMAGES} 張圖片。"))); }
+        if input.focus.len() > MAX_FOCUS { return Err(bad(format!("每次最多附上 {MAX_FOCUS} 個要助理看的範圍。"))); }
         let session = app.0.sessions.get(&id).ok_or_else(gone)?;
         if session.busy() { return Err(Fault(StatusCode::CONFLICT, "conflict", "上一個問題還在回答，請等它結束或先按停止。".into()).into()); }
         let (topic, names) = (session.topic.clone(), input.images.clone());
@@ -145,9 +146,11 @@ pub(crate) async fn turn(State(app): State<App>, Path(id): Path<String>, b: Byte
         }).await?;
         let generation = app.index().await?;
         let previews = input.paths.iter().filter(|p| generation.repo.file(p).is_some_and(|f| matches!(f.kind, FileKind::Image | FileKind::Video))).take(PREVIEWS).cloned().collect();
-        let (packed, paths) = (generation.clone(), input.paths.clone());
+        let (packed, paths, focus, drift) = (generation.clone(), input.paths.clone(), input.focus, app.0.drift.latest());
         let context = tokio::task::spawn_blocking(move || -> Result<Value> {
-            Ok(serde_json::to_value(repograph_core::context::packet(&packed.repo, &packed.refs, &paths)?)?)
+            let mut packet = repograph_core::context::packet(&packed.repo, &packed.refs, &paths)?;
+            packet.focus = resolve(&packed.partition, Some(&drift), &focus);
+            Ok(serde_json::to_value(packet)?)
         }).await??;
         let record = json!({"role": "user", "text": input.text, "paths": input.paths, "images": input.images, "at": now()});
         let (topic, title) = (session.topic.clone(), input.text.clone());

@@ -8,6 +8,8 @@ use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeSet;
 
+pub mod focus;
+
 pub const MAX_PATHS: usize = 64;
 const OUTBOUND: usize = 20;
 
@@ -16,6 +18,8 @@ pub struct ContextPacket<'a> {
     pub version: u8,
     pub project: Project<'a>,
     pub items: Vec<Item<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub focus: Vec<focus::FocusView>,
     pub truncated: bool,
 }
 
@@ -126,6 +130,7 @@ pub fn packet<'a>(repo: &'a Repo, refs: &'a RefIndex, paths: &[String]) -> Resul
             files: repo.files.len(),
         },
         items: wanted.into_iter().map(|path| item(repo, refs, path)).collect(),
+        focus: Vec::new(),
         truncated,
     })
 }
