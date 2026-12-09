@@ -5,6 +5,7 @@ pub struct Inventory {
     pub files: Vec<FileEntry>,
     pub dirs: BTreeMap<Arc<str>, DirInfo>,
     pub ignored_dirs: Vec<IgnoredDir>,
+    pub(super) pruned: std::collections::HashSet<Box<str>>,
 }
 
 pub(super) struct Ancestor<'a> {
@@ -29,7 +30,12 @@ impl Walk<'_> {
             .is_some_and(|p| p.starts_with(&prefix))
     }
 
+    fn pruned(&self, rel: &str) {
+        self.inventory.lock().unwrap().pruned.insert(rel.into());
+    }
+
     fn skipped(&self, rel: &str, disk: &Path) {
+        self.pruned(rel);
         if !rel.is_empty() && !rel.contains('/')
             && let Some(reason) = self.ignores.skipped(rel, disk).or_else(|| self.ignores.skipped(rel, &self.root.join(rel))) {
             self.inventory.lock().unwrap().ignored_dirs.push(reason);
@@ -79,6 +85,7 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
             format!("{rel}/{name}")
         };
         if settings.config.scan.excluded(&path) || normalize(&path).is_err() {
+            walk.pruned(&path);
             continue;
         }
         let ty = match entry.file_type() {
@@ -86,6 +93,7 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
             r => r?,
         };
         let physical = if ty.is_symlink() {
+            walk.pruned(&path);
             match checked(root, &settings.config.scan, &path) {
                 Ok(p) => p,
                 Err(e)
@@ -134,7 +142,7 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
         };
         let included = git_ignored && ignores.included(&path, is_dir);
         if git_ignored && settings.config.scan.gitignore && !included {
-            if is_dir { walk.skipped(&path, &physical); }
+            if is_dir { walk.skipped(&path, &physical); } else { walk.pruned(&path); }
             continue;
         }
         if meta.is_dir() {

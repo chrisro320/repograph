@@ -43,18 +43,25 @@ pub(super) fn exclude_present(index: &Index, missing: &mut HashSet<String>, canc
     }
     Ok(())
 }
-pub(super) fn evidence(git: &History<'_>, repo: &Repo, since: &str, head: &str, dirty: &HashSet<String>, names: &HashSet<&str>, complete: &mut bool) -> HashMap<String,Evidence> {
+pub(super) fn eligible_deleted(repo: &Repo, path: &str) -> bool {
+    let settings = &repo.settings;
+    let zone = settings.config.owner(path).map(|(i,_)| i);
+    !repo.excluded_reference(path) && !settings.noise(path, false, zone)
+        && settings.config.kind_override(path).unwrap_or_else(|| FileKind::of(path)) != FileKind::Doc
+}
+pub(super) fn evidence(git: &History<'_>, repo: &Repo, (since, head): (&str, &str), dirty: &HashSet<String>, names: &HashSet<&str>, policy: &mut HashMap<String, bool>, complete: &mut bool) -> HashMap<String,Evidence> {
     let mut found = HashMap::<String,(String,String)>::new();
     let paths = partial(git.changed_paths(since), complete);
     let paths: Vec<_> = paths.iter().filter_map(|(path, deleted)| {
         let eligible = if let Some(f) = repo.file(path) {
             f.kind != FileKind::Doc && managed(repo, f)
-        } else {
-            let settings = &repo.settings;
-            let zone = settings.config.owner(path).map(|(i,_)| i);
-            *deleted && !repo.excluded(path) && !settings.noise(path, false, zone)
-                && settings.config.kind_override(path).unwrap_or_else(|| FileKind::of(path)) != FileKind::Doc
-        };
+        } else if *deleted {
+            if let Some(&allowed) = policy.get(path) { allowed } else {
+                let allowed = eligible_deleted(repo, path);
+                policy.insert(path.clone(), allowed);
+                allowed
+            }
+        } else { false };
         eligible.then_some(path.as_str())
     }).collect();
     let mut safe_paths = HashMap::new();

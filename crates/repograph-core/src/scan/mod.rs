@@ -10,6 +10,7 @@ pub use families::LogicalFamily;
 pub use header::{private_file, private_key_header};
 pub(crate) use header::{CONTENT_LIMIT, private_stream};
 
+mod probes;
 mod walk;
 use crate::kinds::extension;
 use crate::{
@@ -99,6 +100,7 @@ pub struct Repo {
     pub root: PathBuf,
     pub settings: Settings,
     inventory: Arc<Inventory>,
+    probes: probes::Probes,
     pub(crate) omitted: Option<Vec<bool>>,
     pub ignores: Arc<IgnoreRules>,
     pub(crate) configured_zones: usize,
@@ -121,6 +123,7 @@ impl Repo {
             root: self.root.clone(),
             settings,
             inventory: self.inventory.clone(),
+            probes: Default::default(),
             omitted: None,
             ignores: self.ignores.clone(),
             configured_zones: self.configured_zones,
@@ -142,6 +145,7 @@ impl Repo {
             mut files,
             mut dirs,
             mut ignored_dirs,
+            pruned,
         } = inventory.into_inner().expect("inventory lock");
         ignored_dirs.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         files.par_sort_unstable_by(|a, b| a.path.cmp(&b.path));
@@ -192,7 +196,8 @@ impl Repo {
         Ok(Self {
             root,
             settings,
-            inventory: Arc::new(Inventory { files, dirs, ignored_dirs }),
+            inventory: Arc::new(Inventory { files, dirs, ignored_dirs, pruned }),
+            probes: Default::default(),
             omitted: None,
             ignores,
             configured_zones,

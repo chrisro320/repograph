@@ -57,13 +57,25 @@ fn covered(ranges: &[Range<usize>], p: usize) -> bool {
         .get(ranges.partition_point(|r| r.end <= p))
         .is_some_and(|r| r.start <= p)
 }
-pub(super) fn extract(
+pub(super) struct Candidate {
+    start: usize,
+    line: usize,
+    col: usize,
+    kind: RefKind,
+    raw: Box<str>,
+    decoded: Option<String>,
+}
+
+pub(super) fn extract(repo: &Repo, from: &Arc<str>, text: &str, builtin: bool, roots: &Roots<'_>) -> Vec<Ref> {
+    resolve_all(repo, from, &candidates(repo, from, text, builtin), roots)
+}
+
+pub(super) fn candidates(
     repo: &Repo,
-    from: &Arc<str>,
+    from: &str,
     text: &str,
     builtin: bool,
-    roots: &Roots<'_>,
-) -> Vec<Ref> {
+) -> Vec<Candidate> {
     let ext = extension(from).to_ascii_lowercase();
     let mut hits = Vec::new();
     let mut fences = Vec::new();
@@ -127,29 +139,16 @@ pub(super) fn extract(
         mention::collect(text, &mut hits, masks);
     }
     hits.sort_by_key(|h| h.span.start);
-    let bases = roots.for_source(from);
-    let mut out = Vec::new();
     let mut cursor = 0;
     let mut line = 1;
     let mut col = 1;
-    let mut previous_end = 0;
-    for h in hits {
-        if h.span.start < previous_end {
-            continue;
-        }
+    hits.into_iter().map(|h| {
         let raw = &text[h.span.clone()];
         let kind = if raw.contains("${") {
             RefKind::Mention
         } else {
             h.kind
         };
-        let token = h.decoded.as_deref().unwrap_or(raw);
-        let Some((target, target_type, anchor, broken)) = roots.resolvers.target(repo, from, token, &kind)
-            .map(|p| (Some(p), crate::api::TargetType::File, None, false))
-            .or_else(|| resolve(repo, from, token, &kind, &bases)) else {
-            continue;
-        };
-        previous_end = h.span.end;
         let advance = &text[cursor..h.span.start];
         if let Some(last) = advance.rfind('\n') {
             line += advance.bytes().filter(|&b| b == b'\n').count();
@@ -158,12 +157,27 @@ pub(super) fn extract(
             col += advance.encode_utf16().count();
         }
         cursor = h.span.start;
+        Candidate { start: cursor, line, col, kind, raw: raw.into(), decoded: h.decoded }
+    }).collect()
+}
+
+pub(super) fn resolve_all(repo: &Repo, from: &Arc<str>, candidates: &[Candidate], roots: &Roots<'_>) -> Vec<Ref> {
+    let bases = roots.for_source(from);
+    let mut previous_end = 0;
+    let mut out = Vec::new();
+    for hit in candidates {
+        if hit.start < previous_end { continue; }
+        let token = hit.decoded.as_deref().unwrap_or(&hit.raw);
+        let Some((target, target_type, anchor, broken)) = roots.resolvers.target(repo, from, token, &hit.kind)
+            .map(|p| (Some(p), crate::api::TargetType::File, None, false))
+            .or_else(|| resolve(repo, from, token, &hit.kind, &bases)) else { continue };
+        previous_end = hit.start + hit.raw.len();
         out.push(Ref {
             from: from.clone(),
-            line,
-            col,
-            raw: raw.into(),
-            kind,
+            line: hit.line,
+            col: hit.col,
+            raw: hit.raw.to_string(),
+            kind: hit.kind.clone(),
             target,
             anchor,
             target_type,

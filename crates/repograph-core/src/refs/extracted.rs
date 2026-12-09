@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, fs, io::ErrorKind, num::NonZeroUsize, path::{Path, PathBuf}, sync::Arc};
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Origin {
     pub plugin_id: String,
     pub revision: String,
@@ -88,6 +88,19 @@ pub fn eligible<'a>(repo: &'a Repo, section: &'a ExtractorSection) -> impl Itera
         && section.extensions.iter().any(|e| e.eq_ignore_ascii_case(extension(&f.path))))
 }
 
+pub fn same_inputs(old: &Repo, new: &Repo, section: &ExtractorSection) -> anyhow::Result<bool> {
+    fn key(f: &FileEntry) -> (&str, crate::identity::Identity, bool, bool) {
+        (&f.path, f.identity, f.private_key, f.verify_pem)
+    }
+    if old.root != new.root || eligible(old, section).map(key).ne(eligible(new, section).map(key)) {
+        return Ok(false);
+    }
+    if section.context.is_empty() { return Ok(true); }
+    let matcher = section.context_matcher()?;
+    let context = |f: &&FileEntry| matcher.is_match(f.path.as_ref());
+    Ok(old.files.iter().filter(context).map(key).eq(new.files.iter().filter(context).map(key)))
+}
+
 pub enum Cached<T> { Miss, Hit(Option<T>) }
 
 pub fn load_cache<T: serde::de::DeserializeOwned>(dir: &Path, path: &str, sha: &str) -> anyhow::Result<Cached<T>> {
@@ -141,7 +154,7 @@ impl Edge {
         } else if !local(path) || primary.as_deref().is_some_and(|p| super::resolve::excluded_on_disk(repo, p)) {
             (None, TargetType::External, false)
         } else if let Some(p) = primary {
-            (Some(Arc::from(p.as_ref())), TargetType::Missing, !repo.excluded(&p))
+            (Some(Arc::from(p.as_ref())), TargetType::Missing, !repo.excluded_reference(&p))
         } else {
             (None, TargetType::Missing, true)
         };

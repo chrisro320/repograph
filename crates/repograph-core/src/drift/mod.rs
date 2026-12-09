@@ -1,3 +1,5 @@
+mod cache;
+pub use cache::DriftCache;
 mod names;
 mod paths;
 mod word_scan;
@@ -50,14 +52,35 @@ fn linked<'a>(repo: &'a Repo, r: &'a Ref) -> Option<&'a str> {
 }
 struct Pending<'a> { path: &'a str, findings: Vec<DriftFinding>, names: Vec<(usize, String)>, links: BTreeSet<(usize, &'a str)> }
 fn compute(index: &Index, doc: Option<&str>, cancel: &AtomicBool, limits: Limits) -> Result<DriftReport> {
+    let git = History { root: &index.repo.root, limits, cancel };
+    let snapshot = Snapshot::read(&git, &index.repo);
+    evaluate(index, &git, &snapshot, &mut HistoryCache::default(), |p| doc.is_none_or(|d| d == p))
+}
+
+struct Snapshot { head: Option<String>, dirty: HashSet<String>, complete: bool }
+impl Snapshot {
+    fn read(git: &History<'_>, repo: &Repo) -> Self {
+        let mut complete = true;
+        let (head, dirty) = if repo.git_available { partial(git.snapshot(&repo.settings.config.scan), &mut complete) } else { Default::default() };
+        Self { head, dirty, complete }
+    }
+}
+
+#[derive(Default)]
+struct HistoryCache {
+    moves: Option<crate::git::range::Moves>,
+    deleted: HashMap<String, bool>,
+}
+
+fn evaluate(index: &Index, git: &History<'_>, snapshot: &Snapshot, cache: &mut HistoryCache, select: impl Fn(&str) -> bool) -> Result<DriftReport> {
     let repo = &index.repo;
-    let git = History { root: &repo.root, limits, cancel };
+    let cancel = git.cancel;
+    let Snapshot { head, dirty, complete } = snapshot;
     let mut report = DriftReport::empty(JobState::Ready, repo.git_available);
-    let (head, dirty) = if report.git { partial(git.snapshot(&repo.settings.config.scan), &mut report.complete) } else { Default::default() };
-    let mut moves = None;
+    report.complete = *complete;
     let mut pending = Vec::new();
     let mut missing = HashSet::new();
-    for f in repo.files.iter().filter(|f| f.kind == FileKind::Doc && managed(repo, f) && doc.is_none_or(|p| p == f.path.as_ref())) {
+    for f in repo.files.iter().filter(|f| f.kind == FileKind::Doc && managed(repo, f) && select(&f.path)) {
         anyhow::ensure!(!cancel.load(Ordering::Relaxed), "superseded generation");
         let path = f.path.as_ref();
         let clean = head.is_some() && !dirty.contains(path);
@@ -65,7 +88,7 @@ fn compute(index: &Index, doc: Option<&str>, cancel: &AtomicBool, limits: Limits
         let refs = index.refs.outbound_file(path);
         for r in refs {
             if let Some(old) = paths::broken(r) {
-                let moves = moves.get_or_insert_with(|| head.as_ref().map(|h| partial(git.moves(h), &mut report.complete)).unwrap_or_default());
+                let moves = cache.moves.get_or_insert_with(|| head.as_ref().map(|h| partial(git.moves(h), &mut report.complete)).unwrap_or_default());
                 item.findings.push(paths::finding(repo, moves, r, old));
             } else if clean && let Some(target) = linked(repo, r) { item.links.insert((r.line, target)); }
         }
@@ -84,13 +107,13 @@ fn compute(index: &Index, doc: Option<&str>, cancel: &AtomicBool, limits: Limits
         anyhow::ensure!(!cancel.load(Ordering::Relaxed), "superseded generation");
         let mut stats = HashMap::<String,Stats>::new();
         let mut removed = HashMap::new();
-        if let (Some(id), Some(head)) = (since_id, &head) && id != *head {
+        if let (Some(id), Some(head)) = (since_id, head) && id != *head {
             let targets: Vec<_> = items.iter().flat_map(|item| item.links.iter().map(|(_,p)| *p)).collect::<BTreeSet<_>>().into_iter().collect();
             for paths in targets.chunks(128) { stats.extend(partial(git.stats(&id, head, paths), &mut report.complete)); }
         }
-        if let (Some(since), Some(head)) = (&since, &head) {
+        if let (Some(since), Some(head)) = (&since, head) {
             let names = items.iter().flat_map(|i| i.names.iter().map(|(_,n)| n.as_str())).collect::<HashSet<_>>();
-            if !names.is_empty() { removed = names::evidence(&git, repo, &since.sha, head, &dirty, &names, &mut report.complete); }
+            if !names.is_empty() { removed = names::evidence(git, repo, (&since.sha, head), dirty, &names, &mut cache.deleted, &mut report.complete); }
         }
         for mut item in items {
             for (line, target) in item.links { if let Some(s) = stats.get(target) && (s.commits >= 3 || s.lines >= 80) {

@@ -34,7 +34,7 @@ pub enum TargetType {
     Missing,
     External,
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Ref {
     pub from: Arc<str>,
     pub line: usize,

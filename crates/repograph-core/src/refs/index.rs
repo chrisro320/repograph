@@ -1,5 +1,5 @@
 use super::{
-    extract::extract,
+    extract::{Candidate, candidates, resolve_all},
     resolve::{Roots, existing},
 };
 use crate::{api::*, kinds::extension, paths::parents, scan::Repo};
@@ -48,6 +48,7 @@ pub struct RefIndex {
     by_target: BTreeMap<Arc<str>, TargetRefs>,
     pub(crate) scope: Arc<RefScope>,
     pub(super) resolvers: Arc<super::declarative::Resolvers>,
+    lexed: Vec<Option<Arc<[Candidate]>>>,
 }
 impl RefIndex {
     pub fn iter(&self) -> impl Iterator<Item = &Ref> {
@@ -69,41 +70,58 @@ impl RefIndex {
             .flat_map(|t| t.rows.iter().map(|&i| &self.all[i]))
     }
     pub fn scan(repo: &Repo) -> Result<Self> {
-        Self::scan_with(repo, |_| None)
+        Self::scan_sources(repo, |_| None, Vec::new(), None, false)
     }
     pub(crate) fn scan_with<'a>(
         repo: &Repo,
         cached: impl Fn(&str) -> Option<&'a str> + Sync,
+        previous: Option<(&Repo, &RefIndex)>,
     ) -> Result<Self> {
-        Self::scan_sources(repo, cached, Vec::new())
+        Self::scan_sources(repo, cached, Vec::new(), previous, true)
     }
 
     fn scan_sources<'a>(repo: &Repo, cached: impl Fn(&str) -> Option<&'a str> + Sync,
-        edges: Vec<Ref>) -> Result<Self> {
+        edges: Vec<Ref>, previous: Option<(&Repo, &RefIndex)>, remember: bool) -> Result<Self> {
         use RefSkipReason::{Extension, TooLarge};
         use SourceScan::{Analysed, Skipped};
         let roots = Roots::new(repo);
         let rules = &repo.settings.config.references;
+        let previous = previous.filter(|(old, _)| {
+            let old_rules = &old.settings.config.references;
+            old.root == repo.root && old_rules.extensions == rules.extensions && old_rules.patterns.len() == rules.patterns.len()
+                && old_rules.patterns.iter().zip(&rules.patterns).all(|(a,b)| a.id == b.id && a.regex.0.as_str() == b.regex.0.as_str() && a.extensions == b.extensions)
+        });
         let batches: Result<Vec<_>> = repo
             .files
             .par_iter()
             .map(|f| {
                 if f.private_key || repo.settings.is_metadata(&f.path) {
-                    return Ok((Vec::new(), None));
+                    return Ok((Vec::new(), None, None));
                 }
                 let ext = extension(&f.path);
                 let builtin = rules.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext));
                 if !builtin && !rules.patterns.iter().any(|p| p.scans(ext, false)) {
-                    return Ok((Vec::new(), Some(Skipped(Extension))));
+                    return Ok((Vec::new(), Some(Skipped(Extension)), None));
                 }
                 if f.size > LIMIT {
-                    return Ok((Vec::new(), Some(Skipped(TooLarge))));
+                    return Ok((Vec::new(), Some(Skipped(TooLarge)), None));
                 }
+                if let Some(tokens) = previous.and_then(|(old, refs)| {
+                    let old = old.file(&f.path)?;
+                    refs.lexed.get(old.ordinal)?.as_ref().filter(|_| old.identity == f.identity)
+                }) {
+                    return Ok((resolve_all(repo, &f.path, tokens, &roots), Some(Analysed), Some(tokens.clone())));
+                }
+                let parse = |text: &str| {
+                    let tokens = candidates(repo, &f.path, text, builtin);
+                    let resolved = resolve_all(repo, &f.path, &tokens, &roots);
+                    (resolved, Some(Analysed), remember.then(|| tokens.into()))
+                };
                 if let Some(md) = cached(&f.path) {
                     return Ok(if md.len() <= LIMIT as usize {
-                        (extract(repo, &f.path, md, builtin, &roots), Some(Analysed))
+                        parse(md)
                     } else {
-                        (Vec::new(), Some(Skipped(TooLarge)))
+                        (Vec::new(), Some(Skipped(TooLarge)), None)
                     });
                 }
                 let bytes = match repo.read_limited(f, LIMIT + 1) {
@@ -111,29 +129,22 @@ impl RefIndex {
                         if crate::error::vanished(&e)
                             || repo.settings.is_unit_manifest(&f.path) =>
                     {
-                        return Ok((Vec::new(), None));
+                        return Ok((Vec::new(), None, None));
                     }
                     r => r.with_context(|| format!("read reference source {}", f.path))?,
                 };
                 if bytes.len() as u64 > LIMIT {
-                    return Ok((Vec::new(), Some(Skipped(TooLarge))));
+                    return Ok((Vec::new(), Some(Skipped(TooLarge)), None));
                 }
-                Ok((
-                    extract(
-                        repo,
-                        &f.path,
-                        &String::from_utf8_lossy(&bytes),
-                        builtin,
-                        &roots,
-                    ),
-                    Some(Analysed),
-                ))
+                Ok(parse(&String::from_utf8_lossy(&bytes)))
             })
             .collect();
         let batches = batches?;
-        let mut all = Vec::with_capacity(edges.len() + batches.iter().map(|(refs, _)| refs.len()).sum::<usize>());
+        let mut all = Vec::with_capacity(edges.len() + batches.iter().map(|(refs, _, _)| refs.len()).sum::<usize>());
+        let mut lexed = Vec::with_capacity(if remember { batches.len() } else { 0 });
         let mut counts = BTreeMap::new();
-        for (f, (batch, scan)) in repo.files.iter().zip(batches) {
+        for (f, (batch, scan, tokens)) in repo.files.iter().zip(batches) {
+            if remember { lexed.push(tokens); }
             if !f.noise
                 && let Some(scan) = scan
                 && (scan == Analysed || matches!(f.kind, FileKind::Doc | FileKind::Code | FileKind::Data))
@@ -162,11 +173,13 @@ impl RefIndex {
             all.extend(Self::novel(&all, edges));
             Self::order(&mut all);
         }
-        Ok(Self::from_rows(repo, all, Arc::new(scope), roots.resolvers))
+        let mut result = Self::from_rows(repo, all, Arc::new(scope), roots.resolvers);
+        result.lexed = lexed;
+        Ok(result)
     }
 
     pub fn scan_cached(repo: &Repo) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self::scan_sources(repo, |_| None, super::extracted::cached_edges(repo)?)?))
+        Ok(Arc::new(Self::scan_sources(repo, |_| None, super::extracted::cached_edges(repo)?, None, false)?))
     }
 
     pub(crate) fn with_extracted(self: &Arc<Self>, repo: &Repo, plugins: &super::extracted::Contributions) -> Arc<Self> {
@@ -221,6 +234,7 @@ impl RefIndex {
             by_target,
             scope,
             resolvers,
+            lexed: Vec::new(),
         }
     }
 

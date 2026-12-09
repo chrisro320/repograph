@@ -21,8 +21,7 @@ pub(super) fn existing(repo: &Repo, path: &str) -> Option<(Arc<str>, TargetType)
         })
 }
 pub(super) fn excluded_on_disk(repo: &Repo, path: &str) -> bool {
-    repo.omitted.is_none() && repo.excluded(path)
-        && repo.root.join(path).canonicalize().is_ok_and(|p| p.starts_with(&repo.root))
+    repo.external_reference(path)
 }
 pub(super) fn scheme(raw: &str) -> bool {
     raw.split_once(':').is_some_and(|(s, _)| {
@@ -235,7 +234,7 @@ pub(super) fn resolve(
         if !rooted {
             let broken = first_missing
                 .as_ref()
-                .map_or(has_base, |p| !repo.excluded(p));
+                .map_or(has_base, |p| !repo.excluded_reference(p));
             return Some((
                 first_missing.map(Into::into),
                 TargetType::Missing,
@@ -297,7 +296,7 @@ pub(super) fn resolve(
             return None;
         }
     }
-    let broken = !repo.excluded(&candidate);
+    let broken = !repo.excluded_reference(&candidate);
     Some((
         Some(candidate.into()),
         TargetType::Missing,

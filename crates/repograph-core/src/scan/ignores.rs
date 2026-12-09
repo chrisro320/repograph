@@ -134,6 +134,15 @@ impl IgnoreRules {
         ctx
     }
 
+    pub(super) fn missing(&self, rel: &str) -> bool {
+        let path = self.root.join(rel);
+        let dirs = self.directories.read().unwrap();
+        let mut ancestors = path.ancestors().skip(1);
+        let Some((base, ctx)) = ancestors.find_map(|p| dirs.get(p).map(|ctx| (p, ctx))) else { return false };
+        ctx.matches(&path, rel.ends_with('/'))
+            || path.ancestors().skip(1).take_while(|p| *p != base).any(|p| ctx.matches(p, true))
+    }
+
     pub fn ignored(&self, path: &Path, is_dir: bool) -> bool {
         if !path.starts_with(&self.root) || path == self.root { return false; }
         if is_dir {

@@ -31,6 +31,56 @@ fn rename_chain_directory_deletion_and_relative_rewrite() {
     file(p,"after/item.rs","subject changed\n"); assert_ne!(run(&index(p)).docs[0].basis,d.basis);
     file(p,"notes/guide.md",&format!("{text}\n")); assert_ne!(run(&index(p)).docs[0].basis,d.basis);
 }
+
+#[test]
+fn incremental_writes_match_cold_references_modules_and_drift() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q"]);
+    file(root, ".gitignore", "hidden/\n*.skip\n");
+    file(root, "hidden/yes.rs", "ignored");
+    file(root, "old/file.rs", "LegacyIdentifier");
+    file(root, "docs/guide.md", "[item](../old/file.rs)\n");
+    file(root, "docs/names.md", "`LegacyIdentifier`\n");
+    file(root, "docs/refs.md", "[exists](../hidden/yes.rs) [missing](../hidden/no.rs) [absent](../a/b.skip) [future](../future/x.rs)\n");
+    commit(root, "documented");
+    git(root, &["mv", "old", "new"]);
+    commit(root, "moved");
+    let mut previous = index(root);
+    let mut cache = DriftCache::default();
+    let mut compare = |p: &Index| {
+        let cold = index(root);
+        assert!(p.refs.iter().eq(cold.refs.iter()));
+        assert_eq!(serde_json::to_value(p.partition.modules(None, true).unwrap()).unwrap(),
+            serde_json::to_value(cold.partition.modules(None, true).unwrap()).unwrap());
+        let report = cache.refresh(p, &AtomicBool::new(false)).unwrap();
+        assert_eq!(serde_json::to_value(&*report).unwrap(), serde_json::to_value(run(&cold)).unwrap());
+        report
+    };
+    let before = compare(&previous);
+    let guide = before.docs.iter().find(|d| d.path == "docs/guide.md").unwrap();
+    let text = rewrite(&previous, &guide.path, guide.sha256.as_deref().unwrap(), "old/file.rs", "new/file.rs").unwrap();
+    for (path, text) in [("docs/guide.md", text.as_str()), ("docs/guide.md", "[item](../old/file.rs)\n"),
+        ("future/x.rs", "new target"), ("new/file.rs", "replacement"), ("future/x.rs", "LegacyIdentifier")] {
+        file(root, path, text);
+        previous = Index::build_with_previous(root.into(), Settings::inferred(root).unwrap(), Some(&previous)).unwrap();
+        compare(&previous);
+    }
+    let rows = previous.refs.outbound_file("docs/refs.md");
+    assert!(rows.iter().any(|r| r.raw == "../hidden/yes.rs" && r.target_type == crate::api::TargetType::External));
+    assert!(rows.iter().any(|r| r.raw == "../hidden/no.rs" && !r.broken && r.target_type == crate::api::TargetType::Missing));
+    assert!(rows.iter().any(|r| r.raw == "../a/b.skip" && !r.broken && r.target_type == crate::api::TargetType::Missing));
+    assert!(rows.iter().any(|r| r.target.as_deref() == Some("future/x.rs") && r.target_type == crate::api::TargetType::File));
+    file(root, "hidden/no.rs", "now exists");
+    previous = Index::build_with_previous(root.into(), Settings::inferred(root).unwrap(), Some(&previous)).unwrap();
+    compare(&previous);
+    assert!(previous.refs.outbound_file("docs/refs.md").iter().any(|r| r.raw == "../hidden/no.rs" && r.target_type == crate::api::TargetType::External));
+    fs::remove_file(root.join("hidden/no.rs")).unwrap();
+    file(root, ".gitignore", "hidden/\n");
+    previous = Index::build_with_previous(root.into(), Settings::inferred(root).unwrap(), Some(&previous)).unwrap();
+    compare(&previous);
+    assert!(previous.refs.outbound_file("docs/refs.md").iter().any(|r| r.raw == "../a/b.skip" && r.broken));
+}
 #[test]
 fn whole_word_removed_evidence_with_dirty_file_and_thresholds() {
     let temp = tempfile::tempdir().unwrap(); let p = temp.path(); git(p,&["init","-q"]);
@@ -127,6 +177,12 @@ fn deleted_public_declarations_keep_evidence_without_exposing_private_or_exclude
     commit(p,"remove declarations");
     let r = run(&build());
     assert!(matches!(&r.docs[0].findings[..],[DriftFinding::RemovedName {name,evidence,..}] if name=="LastDeclaration" && evidence.text=="LastDeclaration" && evidence.commit.as_ref().unwrap().subject=="remove declarations"));
+    let mut cache = DriftCache::default();
+    assert_eq!(cache.refresh(&build(), &false.into()).unwrap().docs.len(), 1);
+    file(p, ".git/info/exclude", "removed.rs\n");
+    assert!(cache.refresh(&build(), &false.into()).unwrap().docs.is_empty());
+    file(p, ".git/info/exclude", "");
+    assert_eq!(cache.refresh(&build(), &false.into()).unwrap().docs.len(), 1);
 }
 
 #[test]

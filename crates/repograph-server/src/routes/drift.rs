@@ -35,6 +35,7 @@ async fn read_head(repo: Arc<repograph_core::scan::Repo>) -> Option<String> {
 async fn worker(owner: Weak<Job>, wake: Arc<Notify>) {
     let mut finished = None;
     let mut head = None;
+    let mut cache = drift::DriftCache::default();
     loop {
         let Some(job) = owner.upgrade() else { return; };
         let Some((index, cancel)) = job.slot.lock().unwrap().current.as_ref().map(|r| (r.index.clone(), r.cancel.clone())) else { return; };
@@ -54,7 +55,10 @@ async fn worker(owner: Weak<Job>, wake: Arc<Notify>) {
         }
         head = next;
         let token = cancel.clone();
-        let mut task = tokio::task::spawn_blocking(move || drift::report(&index,None,&token));
+        let mut task = tokio::task::spawn_blocking(move || {
+            let result = cache.refresh(&index, &token);
+            (cache, result)
+        });
         let result = loop {
             tokio::select! {
                 result = &mut task => break result,
@@ -70,10 +74,13 @@ async fn worker(owner: Weak<Job>, wake: Arc<Notify>) {
                 }
             }
         };
+        let report = match result {
+            Ok((updated, report)) => { cache = updated; report.ok() }
+            Err(_) => { cache = drift::DriftCache::default(); None }
+        };
         let mut slot = job.slot.lock().unwrap();
         if !cancel.load(Ordering::Relaxed) {
-            let report = result.ok().and_then(Result::ok).unwrap_or_else(|| DriftReport::empty(JobState::Error,git));
-            slot.report = Some(Arc::new(report));
+            slot.report = Some(report.unwrap_or_else(|| Arc::new(DriftReport::empty(JobState::Error, git))));
             finished = Some(cancel);
         }
     }

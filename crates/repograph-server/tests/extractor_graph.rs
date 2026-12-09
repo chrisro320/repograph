@@ -159,6 +159,17 @@ fn extractor_graph_lifecycle() {
         assert_eq!(cached_detail["contributions"][0]["facets"]["nonce"], detail["contributions"][0]["facets"]["nonce"]);
         assert!(to_pictures(&graph().await));
         assert_eq!(call(addr, "GET", "/api/meta", "").await["scan"]["completed_at"], completed);
+        let file_cache = fs::read_dir(generation.join("files/input.csv")).unwrap().next().unwrap().unwrap().path();
+        fs::remove_file(file_cache).unwrap();
+        fs::write(root.join("unrelated.txt"), "unrelated").unwrap();
+        call(addr,"POST","/api/rescan","").await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while call(addr, "GET", "/api/meta", "").await["scan"]["completed_at"] == completed {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+        assert_eq!(call(addr,"GET","/api/extracts?path=input.csv","").await["contributions"][0]["facets"]["nonce"], detail["contributions"][0]["facets"]["nonce"]);
+        assert!(to_pictures(&graph().await));
         fs::write(root.join("options.cfg"), "second").unwrap();
         call(addr,"POST","/api/rescan","").await;
         extracted(addr, "second.png").await;

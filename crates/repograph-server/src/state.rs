@@ -388,11 +388,16 @@ impl App {
                 }
                 let worker = app.clone();
                 let result = tokio::task::spawn_blocking(move || -> Result<_> {
-                    let index = result?;
+                    let mut index = result?;
                     let previous = base.as_ref().map(|old| old.repo.as_ref());
                     if let Some(old) = previous {
                         index.repo.reuse_hashes(old);
                     }
+                    let extracts = if let Some(old) = &base {
+                        let (extracts, kept) = old.extracts.carry(&worker, &old.repo, &index.repo);
+                        if !kept.is_empty() { index = index.with_contributions(kept); }
+                        extracts
+                    } else { Default::default() };
                     let carried = if worker.catalog_writable() {
                         worker
                             .external_writer(&index)?
@@ -411,7 +416,7 @@ impl App {
                             index,
                             hygiene: Arc::new(hygiene),
                             checks: Arc::default(),
-                            extracts: Arc::default(),
+                            extracts: Arc::new(extracts),
                             fingerprints: Arc::new(fingerprints),
                             impacts: Arc::default(),
                             customization: Arc::new(customization),

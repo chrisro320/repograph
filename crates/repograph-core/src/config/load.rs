@@ -132,6 +132,10 @@ impl Settings {
         current().unwrap_or(false)
     }
 
+    pub(crate) fn same_scan_as(&self, other: &Self) -> bool {
+        self.scan_key == other.scan_key
+    }
+
     fn scan_key(config: &mut Config) -> Result<[u8; 32]> {
         use sha2::{Digest, Sha256};
         let taxonomy = std::mem::take(&mut config.taxonomy);

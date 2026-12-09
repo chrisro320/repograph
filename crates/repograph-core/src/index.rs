@@ -114,7 +114,7 @@ impl Index {
         let docs = Docs::scan_with(&repo, previous.filter(|old| old.repo.root == repo.root))?;
         let units = crate::units::Units::scan(&mut repo, &docs);
         let repo = Arc::new(repo);
-        let refs = Arc::new(RefIndex::scan_with(&repo, |p| docs.source(p))?);
+        let refs = Arc::new(RefIndex::scan_with(&repo, |p| docs.source(p), previous.map(|i| (i.repo.as_ref(), i.builtin_refs.as_ref())))?);
         let rules = Self::rules(&repo);
         let mut seeded = HashMap::new();
         if let Some(old) = previous.filter(|old| old.repo.root == repo.root) {
