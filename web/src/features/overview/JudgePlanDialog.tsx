@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import type { JudgePlan, JudgePlanInput } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
+import { spring } from '../../design/motion';
 import { Button, Dialog } from '../../design/ui';
 import { number } from '../../shared/format';
 import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
@@ -18,6 +19,16 @@ export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput;
   const [stale, setStale] = useState(false);
   const [planning, setPlanning] = useState(true);
   const [starting, setStarting] = useState(false);
+  const [closing, setClosing] = useState<{ saved: boolean; id?: string } | null>(null);
+  const closed = useEffectEvent((outcome: { saved: boolean; id?: string }) => {
+    if (outcome.saved) done(outcome.id);
+    else close();
+  });
+  useEffect(() => {
+    if (!closing) return;
+    const timer = window.setTimeout(() => closed(closing), spring('smooth').duration);
+    return () => window.clearTimeout(timer);
+  }, [closing]);
   const pending = useDelayedPending(planning || starting);
   const draft = input.work === 'draft';
   const kind = judgeKinds[input.kinds[0]];
@@ -42,8 +53,8 @@ export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput;
     setStarting(true); setError('');
     try {
       const request = { token: plan.token, allow_paid: paid && plan.paid !== null };
-      if (draft) done((await api.startTaxonomyDraft(request)).id);
-      else { await api.startJudgeBatch(request); done(); }
+      if (draft) setClosing({ saved: true, id: (await api.startTaxonomyDraft(request)).id });
+      else { await api.startJudgeBatch(request); setClosing({ saved: true }); }
     } catch (failure) {
       setError(errorMessage(failure));
       if (failure instanceof RequestError && failure.status === 409) { setStale(true); setPaid(false); }
@@ -52,7 +63,8 @@ export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput;
     }
   }
 
-  return <Dialog title={draft ? `產生${kind}分類草稿` : '確認送去判讀'} open onClose={() => { if (!starting) close(); }}>
+  const dismiss = () => { if (!starting && !closing) setClosing({ saved: false }); };
+  return <Dialog title={draft ? `產生${kind}分類草稿` : '確認送去判讀'} open={!closing} onClose={dismiss}>
     <div className="judge-confirm">
       <p>{draft ? '模型會查看樣本，提出分類樹草稿。不會直接改動分類。' : '兩個模型各自判讀。類別一致且把握度皆達 80% 才會自動放入；其餘有回答的檔案由你決定。'}</p>
       <div className="judge-confirm-estimate" aria-busy={planning}>
@@ -70,7 +82,7 @@ export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput;
       <PendingStatus label={starting ? '正在啟動工作…' : '正在估算檔案與花費…'} show={pending} />
       <div className="judge-feedback" aria-live="polite">{error && <p className="judge-warning">{error}{stale && ' 請重新估算後再開始。'}</p>}</div>
       <div className="judge-actions">
-        <Button className="quiet" onClick={close} disabled={starting}>返回</Button>
+        <Button className="quiet" onClick={dismiss} disabled={starting || !!closing}>返回</Button>
         {stale || (!planning && !plan) ? <Button className="primary" onClick={replan}>重新估算</Button> :
           <Button className="primary" disabled={!plan || !count || planning || starting} onClick={() => void start()}>
             {draft ? '產生草稿' : '送去判讀'}（{paid ? '允許付費備援' : '只用免費模型'}）

@@ -9,7 +9,7 @@ import { usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { bytes, number, roles } from '../../shared/format';
 import { HygieneJob } from '../../shared/HygieneJob';
-import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
+import { reviewQuery } from '../../shared/inboxCounts';
 import { prepareImage } from '../../shared/imagePreparation';
 import { ContactImage } from '../../shared/previews';
 import { Failure } from '../../shared/ui';
@@ -26,6 +26,7 @@ import { compositionSegments, layoutTreemap, lensParam, planOverviewSpace, space
 import type { OverviewSpace, SpaceLens, SpaceTile } from './treemap';
 import { JudgeReminders } from './JudgeReminders';
 import { TaxonomyDraftView } from './TaxonomyDraftView';
+import { useJudgeOverview } from './judgeOverview';
 import { PackSuggestions } from './PackSuggestions';
 import { prepareWorkLists, WorkLists } from './WorkLists';
 import './overview.css';
@@ -60,7 +61,8 @@ export async function prepareOverview(repoRoot: string, signal: AbortSignal) {
 export default function Overview({ meta, params }: { meta: Meta; params: URLSearchParams }) {
   const { rescan, rescanning } = useRescan();
   const { resource, retry } = useRead('overview', []);
-  const { counts, taxonomy, review } = useInboxCounts();
+  const classification = useJudgeOverview(meta, !params.has('draft') || meta.read_only || !meta.judging.draft_taxonomy);
+  const { counts, taxonomyRead: taxonomy, reviewRead: review } = classification;
   const units = useRead('units', []);
   const unitTypes = units.resource.state === 'ready' ? units.resource.data.types : [];
   const data = resource.state === 'ready' ? resource.data : null;
@@ -74,12 +76,13 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   overviewParams.delete('draft');
   const backHref = href('overview', overviewParams);
   if (canDraft && draftId) return <TaxonomyDraftView key={draftId} id={draftId} meta={meta} backHref={backHref}
+    remember={() => sessionStorage.setItem(draftSlot, draftId)}
     forget={() => { if (sessionStorage.getItem(draftSlot) === draftId) sessionStorage.removeItem(draftSlot); }}
     back={() => { window.location.hash = backHref; }} />;
   if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
   const { project, totals, zones, health } = data;
-  const tax = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
+  const tax = classification.taxonomy;
   const eligible = tax ? tax.counts.assets.total + tax.counts.docs.total : 0;
   const classified = tax && eligible ? Math.round((eligible - tax.counts.assets.none - tax.counts.docs.none) / eligible * 100) : null;
   const segments = compositionSegments(totals);
@@ -105,13 +108,14 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     <PackSuggestions meta={meta} />
     <NextActions counts={counts} health={health} git={data.git} taxonomy={tax}
       failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
-    <JudgeReminders meta={meta} taxonomy={tax} resumeDraft={resumeDraft} openDraft={id => {
+    <JudgeReminders meta={meta} taxonomy={tax} batch={classification.batch} batchError={classification.batchError} canUndo={classification.canUndo}
+      undone={classification.undone} retry={classification.retry} undoBatch={classification.undo} resumeDraft={resumeDraft} openDraft={id => {
       sessionStorage.setItem(draftSlot, id);
       overviewParams.set('draft', id);
       window.location.hash = href('overview', overviewParams);
     }} />
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
-    <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={taxonomy.resource} plannedCount={data.catalog.planned} />
+    <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={tax ? { state: 'ready', data: tax } : taxonomy.resource} plannedCount={data.catalog.planned} />
     <ActiveSpace space={space} data={data} meta={meta} mode={params.get('zones')} />
     <div className="bd2-split">
       <section>

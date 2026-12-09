@@ -9,6 +9,7 @@ pub(super) struct Draft {
     id: String, kind: Scope, state: &'static str, nodes: Vec<DraftNode>, reason: String, model: Option<String>, cost_usd: f64, samples: usize, error: Option<String>, created: String,
     #[serde(skip)] expires: Instant,
     #[serde(skip)] original: Vec<Node>,
+    #[serde(skip)] before_adopt: Option<String>,
 }
 impl Draft { pub(super) fn running(&self) -> bool { self.state == "running" && self.expires > Instant::now() } }
 #[derive(Serialize)]
@@ -47,7 +48,7 @@ pub(crate) async fn start_draft(State(app): State<App>, b: Bytes) -> Response {
         jobs.take_token(&start.token)?;
         if let Some(old) = jobs.task.take() { old.abort(); }
         let id = id(); let kind = plan.request.kinds[0];
-        let d = Draft {id:id.clone(),kind,state:"running",nodes:vec![],reason:String::new(),model:None,cost_usd:0.0,samples:items.len(),error:None,created:now(),expires:Instant::now()+Duration::from_secs(3600),original:i.repo.settings.config.taxonomy.nodes(kind).to_vec()};
+        let d = Draft {id:id.clone(),kind,state:"running",nodes:vec![],reason:String::new(),model:None,cost_usd:0.0,samples:items.len(),error:None,created:now(),expires:Instant::now()+Duration::from_secs(3600),original:i.repo.settings.config.taxonomy.nodes(kind).to_vec(),before_adopt:None};
         let out = json_response(StatusCode::ACCEPTED,&d); jobs.draft = Some(d);
         let weak = std::sync::Arc::downgrade(&app.0);
         let (app,i) = (app.clone(),i.clone());
@@ -135,9 +136,17 @@ pub(crate) async fn adopt(State(app): State<App>, Path(id): Path<String>, h: Hea
         if d.state != "ready" {return Err(conflict("草稿尚未完成。"));}
         let pinned:HashMap<_,_> = d.nodes.iter().filter_map(|n|Some((n.entry.key.as_str(),n.entry.existing.as_deref()?))).collect();
         if input.nodes.iter().filter(|n|n.existing.is_some()).count() != pinned.len() || input.nodes.iter().any(|n|n.existing.as_deref() != pinned.get(n.key.as_str()).copied()) {return Err(bad("請保留草稿中的原有類別。"));}
-        let (revision,(created,next))=app.catalog(i)?.edit_project(super::super::catalog::expected(&h)?,|text,_|adopt_nodes(i,text,d.kind,&input.nodes,&d.original))?;
+        let catalog = app.catalog(i)?;
+        let (before, _) = catalog.read()?;
+        let expected = super::super::catalog::expected(&h)?;
+        if d.before_adopt.as_ref().is_some_and(|rev| rev != &before) {
+            return Err(conflict("草稿已採用；請先復原上一次採用。"));
+        }
+        let (revision,(created,next))=catalog.edit_project(expected.or(Some(before.as_str())),|text,_|adopt_nodes(i,text,d.kind,&input.nodes,&d.original))?;
         if let Some(next)=next { app.publish_config(next); }
-        jobs.draft=None;
+        if created > 0 {
+            jobs.draft.as_mut().expect("locked draft exists").before_adopt = Some(before);
+        }
         Ok(ok(&WriteResult {revision,item:json!({"created":created})}))
     }).await
 }

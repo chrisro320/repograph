@@ -93,6 +93,13 @@ fn judge_lifecycle() {
             a.post(&format!("{url}/adopt"),json!({"nodes":nodes}),409).await;
             a.post("/api/undo",json!({}),200).await;
             let before=fs::read(root.join("repograph.toml")).unwrap();assert_eq!(a.post(&format!("{url}/adopt"),json!({"nodes":nodes}),200).await["item"]["created"],1);assert!(fs::read_to_string(root.join("repograph.toml")).unwrap().contains("one/draft"));
+            assert_eq!(a.get(&url).await["state"], "ready");
+            a.post(&format!("{url}/adopt"),json!({"nodes":nodes}),409).await;
+            a.post("/api/undo",json!({}),200).await;assert_eq!(before,fs::read(root.join("repograph.toml")).unwrap());
+            assert_eq!(a.get(&url).await["nodes"], json!(nodes));
+            assert_eq!(a.post(&format!("{url}/adopt"),json!({"nodes":nodes}),200).await["item"]["created"],1);
+            a.call("DELETE", &url, Value::Null, 200).await;
+            a.call("GET", &url, Value::Null, 404).await;
             a.post("/api/undo",json!({}),200).await;assert_eq!(before,fs::read(root.join("repograph.toml")).unwrap());
         }
         let ro=Api::open(&root,true).await;ro.post("/api/judge/plan",json!({"work":"classify","kinds":["docs"]}),403).await;

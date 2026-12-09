@@ -450,6 +450,21 @@ export function createApiState(transport: Client) {
       cancelJudgeBatch: batchWrite(transport.cancelJudgeBatch),
       resumeJudgeBatch: batchWrite(transport.resumeJudgeBatch),
       resolveDisputes: write(transport.resolveDisputes, 1),
+      refreshJudgeCoverage: async (review: AssetQuery, signal?: AbortSignal) => {
+        const assetsKey = ['assets', review], taxonomyKey = ['taxonomy'];
+        const [taxonomy, page] = await Promise.all([transport.taxonomy(signal), transport.assets(review, signal)]);
+        signal?.throwIfAborted();
+        await Promise.all([
+          cache.cancelQueries({ queryKey: taxonomyKey, exact: true }),
+          cache.cancelQueries({ queryKey: assetsKey, exact: true }),
+        ]);
+        signal?.throwIfAborted();
+        notifyManager.batch(() => {
+          cache.setQueryData(taxonomyKey, taxonomy);
+          cache.setQueryData(assetsKey, page);
+        });
+        return { taxonomy, reviews: page.total };
+      },
       startTaxonomyDraft: async (input: TaxonomyDraftInput) => {
         const draft = await transport.startTaxonomyDraft(input);
         cache.setQueryData(['taxonomyDraft', draft.id], draft);

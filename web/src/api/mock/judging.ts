@@ -85,7 +85,7 @@ function startPlan(input: { token: string; allow_paid: boolean }, work: JudgePla
 interface Judged extends WorkItem { first: JudgeAnswer; second: JudgeAnswer | null; agreed: boolean }
 interface BatchRun { view: JudgeBatch; files: WorkItem[]; results: Judged[]; tick: number; pause: boolean; receipt?: string }
 let batch: BatchRun | null = null;
-let draft: { view: TaxonomyDraft; readyAt: number; basis: string; nodes: DraftNode[] } | null = null;
+let draft: { view: TaxonomyDraft; readyAt: number; basis: string; nodes: DraftNode[]; beforeAdopt?: string } | null = null;
 const active = (view?: JudgeBatch) => view && !view.finished;
 
 function put(item: WorkItem, patch: Partial<AssetMeta & DocMeta>) {
@@ -274,6 +274,8 @@ export const judgeMethods: Pick<Client, 'judgeBatch' | 'judgeDisputes' | 'taxono
     const ready = currentDraft(id);
     const { kind } = ready.view;
     if (ready.view.state !== 'ready' || treeSignature(kind) !== ready.basis) conflict('分類草稿尚未備妥，或分類樹已變更。');
+    const before = revision();
+    if (ready.beforeAdopt !== undefined && ready.beforeAdopt !== before) conflict('草稿已採用；請先復原上一次採用。');
     const existing = treeFor(kind), next = [...existing], ids = new Set(existing.map(row => row.id));
     const keys = new Map<string, string>();
     for (const node of nodes) {
@@ -296,7 +298,7 @@ export const judgeMethods: Pick<Client, 'judgeBatch' | 'judgeDisputes' | 'taxono
     if (existing.some(row => keys.get(row.id) !== row.id)) invalid('草稿必須保留既有類別。');
     return runUndoable(() => {
       (kind === 'assets' ? replaceAssetNodes : replaceDocNodes)(next);
-      draft = null;
+      if (next.length > existing.length) ready.beforeAdopt = before;
       return { revision: next.length > existing.length ? changed() : revision(), item: { created: next.length - existing.length } };
     });
   },

@@ -135,3 +135,50 @@ test('a completed batch supersedes an open dispute receipt without sending its u
   assert.equal((await api.judgeBatch())?.undoable, true);
   assert.equal((await api.doc(path)).category_source, 'human');
 });
+
+test('draft adoption keeps the draft readable, blocks duplicate adoption, and permits editing after undo', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await api.rescan();
+  t.mock.timers.tick(1050);
+  const planned = await api.planJudge({ work: 'draft', kinds: ['assets'] });
+  const { id } = await api.startTaxonomyDraft({ token: planned.token, allow_paid: false });
+  t.mock.timers.tick(2000);
+  const original = await api.taxonomyDraft(id);
+  const edited = { nodes: original.nodes.map((node, index) => index ? node : { ...node, label: '調整後的名稱' }) };
+  const adopted = await api.adoptTaxonomyDraft(id, edited);
+  assert.deepEqual(await api.taxonomyDraft(id), original);
+  await assert.rejects(api.adoptTaxonomyDraft(id, edited, adopted.revision), { status: 409 });
+  const { revision } = await api.undo(adopted.revision);
+  assert.deepEqual(await api.taxonomyDraft(id), original);
+  const readopted = await api.adoptTaxonomyDraft(id, edited, revision);
+  assert.equal(readopted.item.created, original.nodes.length);
+  assert.equal((await api.taxonomy()).assets[0].label, '調整後的名稱');
+  await api.discardTaxonomyDraft(id);
+  await assert.rejects(api.taxonomyDraft(id), { status: 404 });
+  await api.undo(readopted.revision);
+});
+
+test('coverage refresh holds both previous reads until taxonomy and review totals have arrived', async () => {
+  const taxonomy = await api.taxonomy();
+  const query = { limit: 1 };
+  const page = await api.assets(query);
+  const taxRead = Promise.withResolvers<typeof taxonomy>(), reviewRead = Promise.withResolvers<typeof page>();
+  let fresh = false;
+  const state = createApiState({
+    ...api,
+    taxonomy: async () => fresh ? taxRead.promise : taxonomy,
+    assets: async () => fresh ? reviewRead.promise : page,
+  });
+  await Promise.all([state.loadRead('taxonomy', []), state.loadRead('assets', [query])]);
+  fresh = true;
+  const pending = state.api.refreshJudgeCoverage(query);
+  const updated = { ...taxonomy, counts: { ...taxonomy.counts, assets: { ...taxonomy.counts.assets, disputed: 9 } } };
+  taxRead.resolve(updated);
+  await Promise.resolve();
+  assert.equal(state.cachedRead('taxonomy', []), taxonomy);
+  assert.equal(state.cachedRead('assets', [query]), page);
+  reviewRead.resolve({ ...page, total: 11 });
+  assert.deepEqual(await pending, { taxonomy: updated, reviews: 11 });
+  assert.equal(state.cachedRead('taxonomy', []), updated);
+  assert.equal(state.cachedRead('assets', [query])?.total, 11);
+});

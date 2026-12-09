@@ -2,13 +2,16 @@
 .judge-reminders h2 { display: flex; align-items: center; gap: var(--space-2); }
 .judge-reminders ul, .judge-draft-tree ul, .judge-examples ul, .judge-disputes { list-style: none; margin: 0; padding: 0; }
 .judge-reminders ul { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.judge-reminders li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: var(--space-3); }
-.judge-reminders li + li { border-block-start: 1px solid var(--line); }
-.judge-reminders li > div:first-child, .judge-review-tools > div:first-child { display: grid; gap: var(--space-1); }
-.judge-reminders li small, .judge-review-tools small { color: var(--muted); font-size: var(--sm); }
+.judge-reminder-row { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--motion-smooth), opacity var(--motion-snappy), visibility var(--motion-smooth) allow-discrete; }
+.judge-reminder-row[data-shown] { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+.judge-reminder-content { min-block-size: 0; overflow: clip; }
+.judge-reminder-line { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: var(--space-3); box-shadow: inset 0 -1px var(--line); }
+.judge-reminder-line > div:first-child, .judge-review-tools > div:first-child { display: grid; gap: var(--space-1); }
+.judge-reminder-line small, .judge-review-tools small { color: var(--muted); font-size: var(--sm); }
 .judge-batch-copy { flex: 1 1 32rem; }
 .judge-progress-slot { display: flex; align-items: center; min-block-size: 10px; }
-.judge-batch-copy small { font-variant-numeric: tabular-nums; }
+.judge-reminder-line strong, .judge-batch-copy small, .judge-review-tools { font-variant-numeric: tabular-nums; }
+.judge-number { display: inline-block; font-family: var(--font-code); text-align: end; white-space: nowrap; }
 .judge-batch-copy progress { accent-color: var(--accent); inline-size: min(100%, 25rem); block-size: 10px; }
 .judge-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .judge-feedback { min-block-size: 1.5em; overflow-wrap: anywhere; }
@@ -16,7 +19,7 @@
 .judge-warning { color: var(--pending); }
 .judge-confirm { display: grid; gap: var(--space-2); }
 .judge-confirm p { margin: 0; }
-.judge-confirm-estimate { display: grid; align-content: start; gap: var(--space-3); min-block-size: 11rem; }
+.judge-confirm-estimate { display: grid; align-content: start; gap: var(--space-3); block-size: min(18.5rem, 37dvh); overflow: auto; scrollbar-gutter: stable; }
 .judge-confirm ol { margin-block: var(--space-1) 0; padding-inline-start: 1.5em; }
 .judge-confirm .judge-actions, .judge-draft-footer { justify-content: flex-end; }
 .judge-paid { display: flex; align-items: start; gap: var(--space-2); padding: var(--space-3); background: var(--wash); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -27,6 +30,8 @@
 .judge-draft-status, .judge-rationale, .judge-node-detail, .judge-draft-tree, .judge-dispute { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); padding: var(--space-4); }
 .judge-draft-status { min-block-size: 13rem; }
 .judge-draft-status h2, .judge-rationale p { margin: 0 0 var(--space-2); }
+.judge-discard-return { min-block-size: 2.5rem; }
+.judge-discard-return p { margin: 0; }
 .judge-rationale { margin-block-end: var(--space-4); }
 .judge-rationale small { color: var(--muted); }
 .judge-draft-grid { display: grid; grid-template-columns: minmax(15rem, 2fr) minmax(20rem, 3fr); align-items: start; gap: var(--space-4); }
