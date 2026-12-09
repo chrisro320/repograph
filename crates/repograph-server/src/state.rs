@@ -579,17 +579,22 @@ impl App {
             None if plugins.remove(id).is_none() => return,
             None => {}
         }
-        let (refs, contributions, symbols) = if graph_changed {
+        let (refs, partition, contributions, symbols) = if graph_changed {
             let next = base.with_contributions(plugins);
             base.hygiene.refresh_refs(&base.repo, &next.refs);
-            (next.refs, next.contributions, next.symbols)
+            (next.refs, next.partition, next.contributions, next.symbols)
         } else {
             let symbols = Arc::new(repograph_core::search::Symbols::build(&plugins));
-            (base.refs.clone(), Arc::new(plugins), symbols)
+            (base.refs.clone(), base.partition.clone(), Arc::new(plugins), symbols)
         };
         self.0.scan.send_if_modified(|p| {
             let Some(generation) = p.index.as_mut().filter(|g| Arc::ptr_eq(owner, &g.extracts)) else { return false; };
             let g = Arc::make_mut(generation);
+            if graph_changed {
+                g.index.partition = if Arc::ptr_eq(&base.repo, &g.repo) { partition } else {
+                    Arc::new(repograph_core::graph::Partition::new(g.repo.clone(), refs.clone()))
+                };
+            }
             g.index.refs = refs;
             g.index.contributions = contributions;
             g.index.symbols = symbols;
@@ -598,22 +603,16 @@ impl App {
             true
         });
     }
-    pub(crate) fn publish_taxonomy(&self, current: &Generation, mut index: Index) {
+    pub(crate) fn publish_config(&self, mut index: Index) {
         self.0.scan.send_modify(|p| {
-            if let Some(latest) = &p.index {
-                index.refs = latest.refs.clone();
-                index.contributions = latest.contributions.clone();
-                index.symbols = latest.symbols.clone();
+            let generation = Arc::make_mut(p.index.as_mut().expect("config edit requires a published index"));
+            if !Arc::ptr_eq(&generation.refs, &index.refs) {
+                index.refs = generation.refs.clone();
+                index.partition = Arc::new(repograph_core::graph::Partition::new(index.repo.clone(), index.refs.clone()));
             }
-            p.index = Some(Arc::new(Generation {
-                index,
-                hygiene: current.hygiene.clone(),
-                checks: current.checks.clone(),
-                extracts: current.extracts.clone(),
-                fingerprints: current.fingerprints.clone(),
-                impacts: current.impacts.clone(),
-                customization: current.customization.clone(),
-            }));
+            index.contributions = generation.contributions.clone();
+            index.symbols = generation.symbols.clone();
+            generation.index = index;
         });
     }
     pub(crate) fn config_writable(&self, path: Option<&Path>) -> bool {

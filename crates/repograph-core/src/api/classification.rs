@@ -23,7 +23,7 @@ pub enum PackSource {
     #[default]
     Bundled,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PackInfo {
     pub name: String,
     pub label: String,

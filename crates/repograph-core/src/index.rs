@@ -75,27 +75,31 @@ impl Index {
                 .as_str()
         })
     }
-    pub fn with_taxonomy(&self, taxonomy: crate::config::TaxonomyConfig) -> Self {
-        let same = taxonomy.same_matchers(&self.repo.settings.config.taxonomy);
-        let repo = Arc::new(self.repo.with_taxonomy(taxonomy));
+    pub fn edited_config(&self, text: &str) -> Result<Option<Self>> {
+        let settings = &self.repo.settings;
+        let (cfg, reusable) = settings.organization_edit(&self.repo.root, text)?;
+        Ok(reusable.then(|| self.with_organization(cfg, text)))
+    }
+    pub(crate) fn with_organization(&self, cfg: crate::config::Config, text: &str) -> Self {
+        let old = &self.repo.settings;
+        let same = cfg.taxonomy.same_matchers(&old.config.taxonomy);
+        let modules_changed = cfg.modules != old.config.modules;
+        let repo = Arc::new(self.repo.with_settings(old.with_organization(cfg.taxonomy, cfg.modules, text)));
         let rules = if same {
             self.rules.clone()
         } else {
             Self::rules(&repo)
         };
+        let partition = if modules_changed {
+            Arc::new(crate::graph::Partition::new(repo.clone(), self.refs.clone()))
+        } else {
+            self.partition.clone()
+        };
         Self {
             repo,
             rules,
-            refs: self.refs.clone(),
-            partition: self.partition.clone(),
-            builtin_refs: self.builtin_refs.clone(),
-            contributions: self.contributions.clone(),
-            paths: self.paths.clone(),
-            symbols: self.symbols.clone(),
-            docs: self.docs.clone(),
-            units: self.units.clone(),
-            cover_scores: self.cover_scores.clone(),
-            cover_prewarm_lock: self.cover_prewarm_lock.clone(),
+            partition,
+            ..self.clone()
         }
     }
     pub fn build(root: PathBuf, cfg: Settings) -> Result<Self> {

@@ -1,5 +1,5 @@
 use super::{
-    access,
+    access, with_unit_refresh,
     catalog::{body, expected},
     query::Params,
     run,
@@ -38,7 +38,7 @@ fn edit(
     headers: &HeaderMap,
     scope: Scope,
     operation: Operation<'_>,
-) -> Result<Response> {
+) -> Result<(Response, bool)> {
     require_config(app, i)?;
     let status = if matches!(operation, Operation::Create(_)) {
         StatusCode::CREATED
@@ -50,25 +50,25 @@ fn edit(
         .edit_project(expected(headers)?, |text, c| {
             manage::edit(i, c, text, scope, operation)
         })?;
-    if let Some(index) = edit.index {
-        app.publish_taxonomy(i, index);
+    if !edit.rescan && let Some(index) = edit.index {
+        app.publish_config(index);
     }
-    Ok(json_response(
+    Ok((json_response(
         status,
         &WriteResult {
             revision,
             item: edit.id.map(|id| json!({ "id": id })),
         },
-    ))
+    ), edit.rescan))
 }
 pub(crate) async fn create(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
-    access(app, true, move |app, i| {
+    with_unit_refresh(app, move |app, i| {
         edit(app, i, &h, Scope::Assets, Operation::Create(body(&b)?))
     })
     .await
 }
 pub(crate) async fn create_doc(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
-    access(app, true, move |app, i| {
+    with_unit_refresh(app, move |app, i| {
         edit(app, i, &h, Scope::Docs, Operation::Create(body(&b)?))
     })
     .await
@@ -79,7 +79,7 @@ pub(crate) async fn patch(
     h: HeaderMap,
     b: Bytes,
 ) -> Response {
-    access(app, true, move |app, i| {
+    with_unit_refresh(app, move |app, i| {
         edit(app, i, &h, Scope::Assets, Operation::Patch(q.required("id")?, body(&b)?))
     })
     .await
@@ -89,7 +89,7 @@ pub(crate) async fn delete(
     Query(q): Query<Params>,
     h: HeaderMap,
 ) -> Response {
-    access(app, true, move |app, i| {
+    with_unit_refresh(app, move |app, i| {
         edit(app, i, &h, Scope::Assets, Operation::Delete(q.required("id")?))
     })
     .await
@@ -148,15 +148,13 @@ pub(crate) async fn scan_include(State(app): State<App>, h: HeaderMap, b: Bytes)
     saved
 }
 pub(crate) async fn undo(State(app): State<App>) -> Response {
-    super::with_unit_refresh(app, |app, i| {
-        let (revision, taxonomy, moved_unit) = app
-            .catalog(i)?
-            .undo(|text| i.repo.settings.edited_taxonomy(&i.repo.root, text))?;
-        let config_changed = taxonomy.is_some();
-        if let Some(taxonomy) = taxonomy {
-            app.publish_taxonomy(i, i.with_taxonomy(taxonomy));
+    with_unit_refresh(app, |app, i| {
+        let (revision, snapshot, moved_unit) = app.catalog(i)?.undo(|text| i.edited_config(text))?;
+        let rescan = moved_unit || matches!(snapshot, Some(None));
+        if let Some(Some(index)) = snapshot {
+            app.publish_config(index);
         }
-        Ok((ok(&json!({"revision": revision})), moved_unit || config_changed))
+        Ok((ok(&json!({"revision": revision})), rescan))
     })
     .await
 }

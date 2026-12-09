@@ -19,6 +19,8 @@ pub struct Settings {
     noise_files: GlobSet,
     noise_dirs: GlobSet,
     metadata_files: Vec<PathBuf>,
+    project_text: Box<str>,
+    scan_key: [u8; 32],
 }
 
 impl Settings {
@@ -94,6 +96,7 @@ impl Settings {
         };
         let mut settings = Self::finish(root, config, source, Some(path), packs, guide)
             .with_context(|| format!("config {}", files.config_dir().join(file_name).display()))?;
+        settings.project_text = text.into();
         settings.pack_defaults = defaults;
         settings.pack_choices = choices;
         Ok(settings)
@@ -104,15 +107,44 @@ impl Settings {
     }
 
     pub(crate) fn edited_config(&self, root: &Path, text: &str) -> Result<Config> {
+        Ok(self.organization_edit(root, text)?.0)
+    }
+
+    pub(crate) fn organization_edit(&self, root: &Path, text: &str) -> Result<(Config, bool)> {
         let path = self.path.as_deref().context("no project config file")?;
         let external = self.source == ConfigSource::External;
         let files = files::Files::new(root, external.then_some(path))?;
-        let (mut cfg, ..) = layers::load(&files, path, text, &self.pack_choices)?;
+        let (mut cfg, packs, defaults) = layers::load(&files, path, text, &self.pack_choices)?;
+        let reusable = packs == self.packs && defaults == self.pack_defaults && Self::scan_key(&mut cfg)? == self.scan_key;
         cfg.validate()?;
-        Ok(cfg)
+        Ok((cfg, reusable))
     }
 
-    pub(crate) fn with_taxonomy(&self, taxonomy: TaxonomyConfig) -> Self {
+    pub fn project_file_matches(&self, root: &Path) -> bool {
+        let Some(path) = self.path.as_deref() else { return false };
+        let current = || -> Result<bool> {
+            let files = files::Files::new(root, (self.source == ConfigSource::External).then_some(path))?;
+            let Some(file) = files.file(path)? else { return Ok(false) };
+            let bytes = self.project_text.len() as u64;
+            Ok(file.metadata()?.len() == bytes
+                && std::io::read_to_string(std::io::Read::take(file, bytes + 1))? == *self.project_text)
+        };
+        current().unwrap_or(false)
+    }
+
+    fn scan_key(config: &mut Config) -> Result<[u8; 32]> {
+        use sha2::{Digest, Sha256};
+        let taxonomy = std::mem::take(&mut config.taxonomy);
+        let modules = std::mem::take(&mut config.modules);
+        let mut digest = Sha256::new();
+        let encoded = serde_json::to_writer(&mut digest, &(&*config, &taxonomy.guide));
+        config.taxonomy = taxonomy;
+        config.modules = modules;
+        encoded?;
+        Ok(digest.finalize().into())
+    }
+
+    pub(crate) fn with_organization(&self, taxonomy: TaxonomyConfig, modules: ModuleConfig, text: &str) -> Self {
         let c = &self.config;
         Self {
             config: Config {
@@ -128,7 +160,7 @@ impl Settings {
                 units: c.units.clone(),
                 references: c.references.clone(),
                 structure: c.structure.clone(),
-                modules: c.modules.clone(),
+                modules,
                 cleanup: c.cleanup.clone(),
                 infer: c.infer.clone(),
                 review: c.review.clone(),
@@ -143,6 +175,8 @@ impl Settings {
             noise_files: self.noise_files.clone(),
             noise_dirs: self.noise_dirs.clone(),
             metadata_files: self.metadata_files.clone(),
+            project_text: text.into(),
+            scan_key: self.scan_key,
         }
     }
 
@@ -174,6 +208,7 @@ impl Settings {
         packs: Vec<PackInfo>,
         guide: Option<String>,
     ) -> Result<Self> {
+        let scan_key = Self::scan_key(&mut config)?;
         if config.project.name.is_empty() {
             config.project.name = root
                 .file_name()
@@ -222,6 +257,8 @@ impl Settings {
             noise_files: globs.build().context("scan.noise_files")?,
             noise_dirs: dirs.build().context("scan.noise_dirs")?,
             metadata_files: Vec::new(),
+            project_text: Default::default(),
+            scan_key,
         })
     }
 

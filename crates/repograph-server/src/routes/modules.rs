@@ -1,5 +1,5 @@
 use super::{
-    access,
+    with_unit_refresh,
     catalog::{body, expected},
     manage::require_config,
     query::Params,
@@ -39,22 +39,24 @@ async fn write(
     headers: HeaderMap,
     op: impl FnOnce() -> Result<ModuleEdit> + Send + 'static,
 ) -> Response {
-    let saved = access(app.clone(), true, move |app, i| {
+    with_unit_refresh(app, move |app, i| {
         require_config(app, i)?;
         let op = op()?;
-        let (revision, item) =
-            app.catalog(i)?.edit_project(expected(&headers)?, |text, _| edit_module(&i.repo, text, op))?;
-        Ok(if item.is_null() {
+        let (revision, update) =
+            app.catalog(i)?.edit_project(expected(&headers)?, |text, _| edit_module(i, text, op))?;
+        let item = update.item;
+        let rescan = update.index.is_none();
+        if let Some(index) = update.index {
+            app.publish_config(index);
+        }
+        let response = if item.is_null() {
             ok(&json!({"revision":revision}))
         } else {
             ok(&WriteResult { revision, item })
-        })
+        };
+        Ok((response, rescan))
     })
-    .await;
-    if saved.status().is_success() {
-        app.refresh_after_move().await;
-    }
-    saved
+    .await
 }
 pub(crate) async fn group(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
     write(app, h, move || Ok(ModuleEdit::Group(body(&b)?))).await

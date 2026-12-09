@@ -72,6 +72,8 @@ fn extractor_graph_lifecycle() {
     fs::write(root.join("first.png"), b"first image").unwrap();
     fs::write(root.join("second.png"), b"second image").unwrap();
     fs::write(root.join("guide.md"), "[index](input.csv)").unwrap();
+    let config = home.join("graph.toml");
+    fs::write(&config, "[[modules.groups]]\nid='pictures'\nlabel='Pictures'\npaths=['first.png','second.png']\n").unwrap();
     let catalog = home.join("catalog.json");
     let mut basket = repograph_core::api::CatalogFile::default();
     basket.assets.entry("first.png".into()).or_default().cleanup = Some(repograph_core::api::Cleanup::ToClean);
@@ -85,7 +87,7 @@ fn extractor_graph_lifecycle() {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
-        let router = repograph_server::router(root.clone(), None, Some(&catalog), addr.port(), false, None).unwrap();
+        let router = repograph_server::router(root.clone(), Some(&config), Some(&catalog), addr.port(), false, None).unwrap();
         let server = tokio::spawn(repograph_server::listen(l, router));
         let detail = extracted(addr, "first.png").await;
         let origin = json!({"plugin_id":id, "revision":revision});
@@ -137,10 +139,16 @@ fn extractor_graph_lifecycle() {
         assert_eq!(applied["skipped"][0]["reason"], "protected");
         extracted(addr, "first.png").await;
         let enabled = format!("/api/plugins/{id}/enabled");
+        let graph = || call(addr, "GET", "/api/modules", "");
+        let to_pictures = |graph: &Value| graph["edges"].as_array().unwrap().iter()
+            .any(|e| e["from"] == "loose:." && e["to"] == "group:pictures");
+        assert!(to_pictures(&graph().await));
+        let completed = call(addr, "GET", "/api/meta", "").await["scan"]["completed_at"].clone();
         call(addr,"PUT",&enabled,&json!({"enabled":false,"revision":revision}).to_string()).await;
         assert_eq!(call(addr,"GET","/api/refs?path=first.png","").await["inbound"], json!([]));
         assert_eq!(call(addr,"GET","/api/extracts?path=input.csv","").await["contributions"], json!([]));
         assert_eq!(call(addr,"GET","/api/search?kind=symbols&q=icn","").await["symbols"], json!([]));
+        assert!(!to_pictures(&graph().await));
         assert_eq!(send(addr,"GET",&excerpt_url,"","").await.status, 404);
         let builtin = call(addr,"GET","/api/refs?path=input.csv","").await;
         assert_eq!(builtin["inbound"][0]["from"], "guide.md");
@@ -149,6 +157,8 @@ fn extractor_graph_lifecycle() {
         call(addr,"PUT",&enabled,&json!({"enabled":true,"revision":revision}).to_string()).await;
         let cached_detail = extracted(addr, "first.png").await;
         assert_eq!(cached_detail["contributions"][0]["facets"]["nonce"], detail["contributions"][0]["facets"]["nonce"]);
+        assert!(to_pictures(&graph().await));
+        assert_eq!(call(addr, "GET", "/api/meta", "").await["scan"]["completed_at"], completed);
         fs::write(root.join("options.cfg"), "second").unwrap();
         call(addr,"POST","/api/rescan","").await;
         extracted(addr, "second.png").await;

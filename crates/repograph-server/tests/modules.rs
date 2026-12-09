@@ -54,6 +54,8 @@ name='Example'
     let groups = "/api/modules/groups";
     let rules = "/api/modules/rules";
     assert_eq!(get().await["rules"][0]["source"], "pack:base");
+    let scan = || call(addr, "GET", "/api/meta", Value::Null, 200);
+    let initial_scan = scan().await["scan"].clone();
     let a = call(addr, "POST", groups, json!({"label":"A","paths":["a"]}), 200).await["item"]["id"].clone();
     let b = call(addr, "POST", groups, json!({"label":"B","paths":["b"]}), 200).await["item"]["id"].clone();
     let before = fs::read(&config).unwrap();
@@ -81,6 +83,16 @@ name='Example'
     call(addr, "DELETE", &format!("{rules}?id={id}"), Value::Null, 200).await;
     undo().await;
     assert_eq!(get().await["rules"][0], r);
+    assert_eq!(scan().await["scan"], initial_scan);
+    tokio::time::sleep(std::time::Duration::from_millis(1250)).await;
+    assert_eq!(scan().await["scan"], initial_scan);
+    fs::write(&config, original).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while scan().await["scan"]["version"] == initial_scan["version"] {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(get().await["rules"].as_array().unwrap().len(), 1);
     call(addr, "POST", groups, json!({"label":"Gone","paths":["outside"]}), 400).await;
     call(addr, "GET", "/api/modules?scope=missing", Value::Null, 404).await;
     let impact = call(addr, "GET", "/api/impact?path=b/file.md", Value::Null, 200).await;

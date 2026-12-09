@@ -219,7 +219,7 @@ pub struct StructureRules {
     pub paths: Vec<StructurePath>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ModuleConfig {
     pub groups: Vec<ModuleGroup>,
@@ -230,14 +230,14 @@ pub struct ModuleConfig {
     pub pack_groups: std::collections::BTreeSet<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ModuleGroup {
     pub id: String,
     pub label: String,
     pub paths: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct BoundaryRule {
     pub id: String,
     pub label: String,

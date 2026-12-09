@@ -116,9 +116,6 @@ impl Repo {
     pub(crate) fn inventory_mut(&mut self) -> &mut Inventory {
         Arc::get_mut(&mut self.inventory).expect("inventory not yet published")
     }
-    pub(crate) fn with_taxonomy(&self, taxonomy: crate::config::TaxonomyConfig) -> Self {
-        self.with_settings(self.settings.with_taxonomy(taxonomy))
-    }
     pub(crate) fn with_settings(&self, settings: Settings) -> Self {
         Self {
             root: self.root.clone(),

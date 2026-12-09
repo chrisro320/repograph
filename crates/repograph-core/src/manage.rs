@@ -274,6 +274,7 @@ fn new_id(tax: &TaxonomyConfig, scope: Scope, parent: Option<&str>, label: &str)
 pub struct TreeEdit {
     pub id: Option<String>,
     pub index: Option<Index>,
+    pub rescan: bool,
 }
 pub fn edit(
     index: &Index,
@@ -406,19 +407,21 @@ pub fn edit(
         })?;
     }
     let next = doc.to_string();
+    let mut rescan = false;
     let updated = if next == text {
         None
     } else {
-        let cfg = repo
+        let (cfg, reusable) = repo
             .settings
-            .edited_taxonomy(&repo.root, &next)
+            .organization_edit(&repo.root, &next)
             .map_err(|e| conflict(format!("無法修改設定檔中的類別：{e:#}")))?;
         if let Some(m) = &migration
-            && cfg.nodes(scope).iter().any(|n| below(&n.id, m.from))
+            && cfg.taxonomy.nodes(scope).iter().any(|n| below(&n.id, m.from))
         {
             return Err(conflict("此分支含有來自設定套件的類別，不能整支搬移或刪除"));
         }
-        Some(index.with_taxonomy(cfg))
+        rescan = !reusable;
+        Some(index.with_organization(cfg, &next))
     };
     let changed = match &op {
         Operation::Create(_) if scope == Scope::Docs => false,
@@ -436,7 +439,7 @@ pub fn edit(
     Ok((
         next,
         Edit {
-            item: TreeEdit { id, index: updated },
+            item: TreeEdit { id, index: updated, rescan },
             changed,
         },
     ))
@@ -617,7 +620,13 @@ fn rule_row(rule: &crate::config::BoundaryRule) -> Table {
     row
 }
 
-pub fn edit_module(repo: &Repo, text: &str, op: ModuleEdit) -> Result<(String, Edit<serde_json::Value>)> {
+pub struct ModuleUpdate {
+    pub item: serde_json::Value,
+    pub index: Option<Index>,
+}
+
+pub fn edit_module(index: &Index, text: &str, op: ModuleEdit) -> Result<(String, Edit<ModuleUpdate>)> {
+    let repo = &index.repo;
     let mut doc: DocumentMut = text.parse()?;
     if !doc.contains_key("modules") {
         doc.insert("modules", Item::Table(Table::new()));
@@ -700,10 +709,6 @@ pub fn edit_module(repo: &Repo, text: &str, op: ModuleEdit) -> Result<(String, E
         }
     };
     let next = doc.to_string();
-    if next != text {
-        repo.settings
-            .edited_taxonomy(&repo.root, &next)
-            .map_err(|e| invalid(format!("無法儲存模組設定：{e:#}")))?;
-    }
-    Ok((next, Edit { item, changed: false }))
+    let snapshot = index.edited_config(&next).map_err(|e| invalid(format!("無法儲存模組設定：{e:#}")))?;
+    Ok((next, Edit { item: ModuleUpdate { item, index: snapshot }, changed: false }))
 }

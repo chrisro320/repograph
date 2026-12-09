@@ -62,7 +62,7 @@ pub(super) struct Events {
     root: PathBuf,
     initial: ScanRules,
     initial_ignores: IgnoreRules,
-    dirty: watch::Sender<Instant>,
+    dirty: watch::Sender<(Instant, u64)>,
     runtime: Handle,
 }
 
@@ -89,9 +89,15 @@ impl Events {
         let phase = inner.scan.borrow();
         let rules = phase.index.as_ref().map_or(&self.initial, |i| &i.repo.settings.config.scan);
         let catalog = &inner.catalog_path;
+        let config = phase.index.as_ref().and_then(|i| i.repo.settings.path.as_deref());
+        let mut config_event = false;
         let relevant = event.paths.iter().any(|path| {
-            if path == catalog || (path.parent() == catalog.parent() && path.file_name()
-                .and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(".repograph-") && n.ends_with(".tmp"))) {
+            if config == Some(path.as_path()) {
+                config_event = true;
+                return false;
+            }
+            if path == catalog || ((path.parent() == catalog.parent() || path.parent() == config.and_then(|p| p.parent()))
+                && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(".repograph-") && n.ends_with(".tmp"))) {
                 return false;
             }
             let Some(rel) = path.strip_prefix(&self.root).ok().and_then(|p| p.to_str()) else { return false };
@@ -106,8 +112,11 @@ impl Events {
             }
         });
         drop(phase);
-        if relevant {
-            self.dirty.send_replace(Instant::now());
+        if relevant || config_event {
+            self.dirty.send_modify(|(at, inventory)| {
+                *at = Instant::now();
+                *inventory += u64::from(relevant);
+            });
         }
     }
 
@@ -168,7 +177,7 @@ impl App {
         F: Fn(Arc<Events>) -> notify::Result<W> + Clone + Send + 'static,
     {
         let app = Arc::downgrade(&self.0);
-        let (dirty, changes) = watch::channel(Instant::now());
+        let (dirty, changes) = watch::channel((Instant::now(), 0));
         debounce(app.clone(), changes);
         let events = Arc::new(Events {
             app: app.clone(), root: self.0.root.clone(), initial: initial.scan.clone(),
@@ -244,8 +253,9 @@ impl App {
     }
 }
 
-fn debounce(app: Weak<Inner>, mut changes: watch::Receiver<Instant>) {
+fn debounce(app: Weak<Inner>, mut changes: watch::Receiver<(Instant, u64)>) {
     tokio::spawn(async move {
+        let mut inventory_seen = 0;
         while changes.changed().await.is_ok() {
             let limit = time::Instant::now() + 2 * DEBOUNCE;
             loop {
@@ -260,8 +270,20 @@ fn debounce(app: Weak<Inner>, mut changes: watch::Receiver<Instant>) {
                 }
             }
             let Some(inner) = app.upgrade() else { break };
-            let change = *changes.borrow_and_update();
-            App(inner).scan_after(change, None);
+            let (change, inventory) = *changes.borrow_and_update();
+            let owner = App(inner);
+            if inventory == inventory_seen {
+                let _gate = owner.0.taxonomy_gate.read().await;
+                let snapshot = owner.0.scan.borrow().index.clone();
+                if let Some(snapshot) = snapshot
+                    && tokio::task::spawn_blocking(move || snapshot.repo.settings.project_file_matches(&snapshot.repo.root))
+                        .await.unwrap_or(false)
+                {
+                    continue;
+                }
+            }
+            inventory_seen = inventory;
+            owner.scan_after(change, None);
         }
     });
 }
@@ -280,7 +302,7 @@ mod tests {
         fs::write(root.join("nested/.gitignore"), "silent/\n*.log\n!keep.log").unwrap();
         let cfg = Settings::inferred(root).unwrap();
         let app = App::new(root.into(), None, None, 7878, true, &cfg, None).unwrap();
-        let (dirty, mut changes) = watch::channel(Instant::now());
+        let (dirty, mut changes) = watch::channel((Instant::now(), 0));
         let source = Events {
             app: Arc::downgrade(&app.0), root: root.into(), initial: cfg.config.scan.clone(),
             initial_ignores: IgnoreRules::new(root, &cfg.config), dirty, runtime: Handle::current(),
