@@ -77,6 +77,10 @@ pub(crate) enum Capability {
     TestConnection,
     JudgeSet,
     Rehome,
+    Estimate,
+    Classify,
+    DraftTaxonomy,
+    Rerank,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]

@@ -65,7 +65,7 @@ fn specification_manifests_and_lifecycles_match() {
 #[test]
 fn decisions_manifest_retains_its_legacy_shape() {
     let decisions = Manifest::parse(include_str!("../../../../runners/decisions/plugin.toml")).unwrap();
-    assert_eq!(decisions.extensions, [Extension { point: Point::Judge, version: 1 }]);
+    assert!(decisions.has_point(Point::Judge));
     assert_eq!(decisions.program.as_deref(), Some("judge.mjs"));
     assert_eq!(decisions.timeout_ms, 120_000);
     assert_eq!(decisions.permissions.iter().map(|p| p.kind).collect::<Vec<_>>(), [

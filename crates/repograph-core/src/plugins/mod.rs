@@ -311,7 +311,7 @@ impl Registry {
                 for (id, p) in &l.tools {
                     if s.installed.contains_key(id) { continue; }
                     let (name, description) = local_name(id, p);
-                    let extensions = [Point::Judge, Point::Assistant].into_iter().filter(|point| p.has(*point)).map(|point| Extension { point, version: 1 }).collect();
+                    let extensions = [Point::Judge, Point::Assistant].into_iter().filter(|point| p.has(*point)).map(|point| Extension { point, version: 1, commands: if point == Point::Judge { vec!["rehome".into()] } else { vec![] } }).collect();
                     list.push(PluginInfo { id: id.clone(), name, description, author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions, permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![], writable_dirs: p.writable_state_dirs.clone() });
                 }
                 l.warning.map(str::to_owned)

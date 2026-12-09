@@ -55,7 +55,7 @@ pub enum Lifecycle { OneShot, StreamingBatch, WarmSession }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Extension { pub point: Point, pub version: u16 }
+pub struct Extension { pub point: Point, pub version: u16, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub commands: Vec<String> }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -171,7 +171,8 @@ impl Manifest {
         if ![&m.name, &m.description, &m.author, &m.version].into_iter().all(|s| text(s)) { return Err(invalid("請填寫外掛名稱、用途、作者和版本，不可留白。")); }
         if m.source_url.as_deref().is_some_and(|s| !source_url(s)) { return Err(invalid("來源請填不含帳密的網頁網址。")); }
         if m.api_version != API_VERSION || m.extensions.iter().any(|e| e.version != 1) { return Err(invalid("這版外掛與目前的主程式不相容，請改用相容版本。")); }
-        if m.extensions.is_empty() || m.extensions.iter().enumerate().any(|(i,e)| m.extensions[..i].contains(e)) { return Err(invalid("請列出外掛提供的功能，同一功能不要重複填寫。")); }
+        if m.extensions.is_empty() || m.extensions.iter().enumerate().any(|(i,e)| m.extensions[..i].iter().any(|prior| prior.point == e.point)) { return Err(invalid("請列出外掛提供的功能，同一功能不要重複填寫。")); }
+        if m.extensions.iter().any(|e| e.commands.iter().enumerate().any(|(i, c)| e.point != Point::Judge || !matches!(c.as_str(), "rehome" | "estimate" | "classify" | "draft_taxonomy" | "rerank") || e.commands[..i].contains(c))) { return Err(invalid("判讀命令未知或重複，請檢查外掛清單。")); }
         for p in &m.permissions {
             if !text(&p.target) || !text(&p.purpose) { return Err(invalid("請說明每項權限要用在哪裡，以及為什麼需要它。")); }
             match p.kind {

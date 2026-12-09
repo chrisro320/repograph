@@ -37,6 +37,7 @@ pub(crate) struct Job {
 
 pub(crate) struct Judge {
     selected: Option<String>,
+    rerank: Mutex<tokio_util::sync::CancellationToken>,
     job: Arc<Mutex<Job>>,
     monitor: Mutex<Option<JoinHandle<()>>>,
 }
@@ -45,9 +46,34 @@ impl Judge {
         ensure!(selected.is_none_or(valid_id), "--judge 只接受本機外掛的識別碼，不接受路徑或命令。");
         Ok(Self {
             selected: selected.map(str::to_owned),
+            rerank: Default::default(),
             job: Arc::default(),
             monitor: Mutex::default(),
         })
+    }
+    pub(crate) fn for_command(&self, registry: &Registry, command: &str) -> Result<Option<(String, String)>> {
+        let mut selected = None;
+        registry.visit_packages(|m, _, enabled| {
+            if enabled && self.selected.as_ref().is_none_or(|id| id == &m.id)
+                && selected.as_ref().is_none_or(|(id, _)| &m.id < id)
+                && m.extensions.iter().any(|e| e.point == repograph_core::plugins::Point::Judge && e.commands.iter().any(|c| c == command)) {
+                selected = Some((m.id.clone(), m.name.clone()));
+            }
+        })?;
+        Ok(selected)
+    }
+    pub(crate) fn begin_rerank(&self) -> tokio_util::sync::CancellationToken {
+        let mut token = self.rerank.lock().expect("rerank");
+        std::mem::take(&mut *token).cancel();
+        token.clone()
+    }
+    pub(crate) fn features(&self, registry: &Registry) -> serde_json::Value {
+        let pick = |cmd| self.for_command(registry, cmd).unwrap_or_default();
+        let classify = pick("classify");
+        let draft = pick("draft_taxonomy");
+        let rerank = pick("rerank");
+        let selected = classify.as_ref().or(draft.as_ref()).or(rerank.as_ref());
+        serde_json::json!({"plugin":selected.map(|s| &s.0),"label":selected.map(|s| &s.1),"classify":classify.is_some(),"draft_taxonomy":draft.is_some(),"rerank":rerank.is_some()})
     }
     fn candidates(&self, registry: &Registry) -> Result<Vec<String>> {
         let mut ids = registry.judges()?;
@@ -97,6 +123,7 @@ impl Judge {
 }
 impl Drop for Judge {
     fn drop(&mut self) {
+        self.begin_rerank();
         if let Some(task) = self.monitor.get_mut().expect("judge monitor").take() {
             task.abort();
         }
