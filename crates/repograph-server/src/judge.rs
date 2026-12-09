@@ -54,7 +54,7 @@ impl Judge {
     pub(crate) fn for_command(&self, registry: &Registry, command: &str) -> Result<Option<(String, String)>> {
         let mut selected = None;
         registry.visit_packages(|m, _, enabled| {
-            if enabled && self.selected.as_ref().is_none_or(|id| id == &m.id)
+            if enabled && m.permissions.iter().any(|p|p.kind == repograph_core::plugins::PermissionKind::Read) && self.selected.as_ref().is_none_or(|id| id == &m.id)
                 && selected.as_ref().is_none_or(|(id, _)| &m.id < id)
                 && m.extensions.iter().any(|e| e.point == repograph_core::plugins::Point::Judge && e.commands.iter().any(|c| c == command)) {
                 selected = Some((m.id.clone(), m.name.clone()));

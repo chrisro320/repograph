@@ -95,8 +95,21 @@ struct Schema {
 pub(crate) struct Description {
     name: String,
     version: String,
+    #[serde(deserialize_with="known_capabilities")]
     pub capabilities: Vec<Capability>,
     settings_schema: Option<Schema>,
+}
+fn known_capabilities<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Capability>,D::Error> {
+    Ok(Vec::<String>::deserialize(d)?.into_iter().filter_map(|s| Capability::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(s)).ok()).collect())
+}
+#[cfg(test)]
+#[test]
+fn describe_keeps_known_capabilities_from_newer_plugins() {
+    let mut value = serde_json::json!({"name":"judge","version":"2","capabilities":["future_command","classify","rehome"]});
+    let desc: Description = serde_json::from_value(value.clone()).unwrap();
+    assert!(matches!(desc.capabilities.as_slice(), [Capability::Classify, Capability::Rehome]));
+    value["capabilities"][0] = serde_json::json!(3);
+    assert!(serde_json::from_value::<Description>(value).is_err());
 }
 #[derive(Deserialize, Serialize)]
 struct Model {
