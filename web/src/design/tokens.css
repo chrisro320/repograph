@@ -18,6 +18,9 @@
   --pending: #914710;
   --ok: #456249;
   --ok-wash: #e4eadc;
+  --vital-fine: #218348;
+  --vital-caution: #c68410;
+  --vital-danger: #c9302c;
   --wash: #efe8da;
   --syntax-keyword: #821188;
   --syntax-string: #076324;
@@ -126,6 +129,9 @@
   --pending: #e9a363;
   --ok: #a5c5a3;
   --ok-wash: #27332c;
+  --vital-fine: #46d97c;
+  --vital-caution: #f2c249;
+  --vital-danger: #f25555;
   --wash: #2a2f38;
   --syntax-keyword: #ef9ef5;
   --syntax-string: #99e69d;

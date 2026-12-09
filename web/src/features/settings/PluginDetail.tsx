@@ -6,20 +6,24 @@ import { href } from '../../routes';
 import { useReflow } from '../../shared/listMotion';
 import { featureNames, isJudge, permissionLabels } from './pluginPresentation';
 
-const none: Partial<Record<PluginPermission['kind'], string>> = { read: '未要求讀取資料', network: '未要求連線', cost: '未列出費用' };
-const always: PluginPermission['kind'][] = ['read', 'network', 'cost'];
-const declared: PluginPermission['kind'][] = ['exec', 'gpu', 'stage_write'];
+type PermissionPlugin = Pick<Detail, 'permissions'> & Partial<Pick<Detail, 'source' | 'writable_dirs' | 'extensions'>>;
+const order: Exclude<PluginPermission['kind'], 'cost'>[] = ['read', 'network', 'exec', 'gpu', 'stage_write'];
 const when = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-export function Permissions({ plugin }: { plugin: Pick<Detail, 'permissions'> & Partial<Pick<Detail, 'source' | 'writable_dirs'>> }) {
+export function Permissions({ plugin }: { plugin: PermissionPlugin }) {
   if (plugin.source === 'local_registration') return <>
-    <p className="plugin-permission-note">未宣告權限與費用。</p>
+    <p className="plugin-permission-note">未宣告權限。</p>
     {!!plugin.writable_dirs?.length && <dl className="plugin-permissions"><div><dt>可寫入的資料夾</dt><dd>{plugin.writable_dirs.map(dir => <div key={dir}>
       <strong>{dir}</strong><span>由 tools.toml 授權寫入。</span></div>)}</dd></div></dl>}
   </>;
-  const kinds = [...always, ...declared.filter(kind => plugin.permissions.some(p => p.kind === kind))];
+  const kinds = order.filter(kind => plugin.permissions.some(p => p.kind === kind));
+  if (!kinds.length) return null;
   return <dl className="plugin-permissions">{kinds.map(kind => {
     const rows = plugin.permissions.filter(p => p.kind === kind);
-    return <div key={kind}><dt>{permissionLabels[kind]}</dt><dd>{rows.length ? rows.map((p, i) => <div key={i}><strong>{p.target}</strong><span>{p.purpose}</span></div>) : <span>{none[kind]}</span>}</dd></div>;
+    const configured = rows.filter(p => kind === 'network' && p.target === 'model_sources');
+    return <div key={kind}><dt>{permissionLabels[kind]}</dt><dd>
+      {!!configured.length && <div><strong>依外掛設定端點連線</strong></div>}
+      {rows.filter(p => !configured.includes(p)).map((p, i) => <div key={i}><strong>{p.target}</strong><span>{p.purpose}</span></div>)}
+    </dd></div>;
   })}</dl>;
 }
 export function BundledChoice({ item, locked, recommended, install }: { item: BundledPlugin; locked: boolean; recommended?: boolean; install: (path: string) => void }) {
@@ -58,7 +62,7 @@ export function PluginDetail({ plugin: p, missing, bundled, locked, install, ins
         <dl className="plugin-facts"><div><dt>作者</dt><dd>{p.author || '未提供'} <Tag>未驗證</Tag></dd></div><div><dt>版本</dt><dd>{p.version ?? '未提供'}</dd></div>
           <div><dt>來源</dt><dd>{local ? '本機登記' : '本機資料夾'}{p.source_url && <a href={p.source_url} target="_blank" rel="noreferrer">來源網頁 <ExternalLink size={14} aria-hidden="true" /></a>}</dd></div></dl>
       </div>
-      <section className="plugin-info-block"><h3>用途與權限</h3><Permissions plugin={p} /></section>
+      {(local || order.some(kind => p.permissions.some(permission => permission.kind === kind))) && <section className="plugin-info-block"><h3>用途與權限</h3><Permissions plugin={p} /></section>}
       {p.programs.length > 0 && <section className="plugin-info-block"><h3>本機程式</h3><Programs plugin={p.id} programs={p.programs} locked={locked} choose={chooseProgram} clear={clearProgram} /></section>}
       <section className="plugin-info-block" data-flip={`${p.id}:settings`}><h3>外掛設定</h3>{isJudge(p) ? p.enabled ? <a className="arrow-link" href={models}>調整判讀模型 <ArrowRight size={16} aria-hidden="true" /></a> : <p>啟用後可調整模型順序。</p> : <p>無可調整設定。</p>}</section>
       <section className="plugin-info-block" data-flip={`${p.id}:result`}><h3>最近結果</h3>{last ? <><p className={last.ok ? 'plugin-result' : 'plugin-result needs-help'}>{last.ok ? <CircleCheck size={16} /> : <CircleAlert size={16} />}<span>{last.message} <small>{when.format(new Date(last.at))}</small></span></p>

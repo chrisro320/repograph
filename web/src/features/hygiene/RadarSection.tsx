@@ -37,6 +37,7 @@ interface ListProps<T> extends SectionProps {
   count: string;
   note?: ReactNode;
   filters?: ReactNode;
+  visuals?: (route: RadarRoute) => ReactNode;
   columns: [string, string, string];
   empty: string;
   row: (item: T) => ReactNode;
@@ -44,7 +45,7 @@ interface ListProps<T> extends SectionProps {
   detailMotion?: boolean;
 }
 
-export function RadarSection<T>({ header, report, route, items, identify, title, count, note, filters, columns, empty, row, detail, detailMotion = true }: ListProps<T>) {
+export function RadarSection<T>({ header, report, route, items, identify, title, count, note, filters, visuals, columns, empty, row, detail, detailMotion = true }: ListProps<T>) {
   const list = selectPage(items, identify, route);
   const current = { ...route, page: list.page };
   const selected = list.selection === undefined ? null : identify(list.selection);
@@ -63,6 +64,7 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
       <div className="radar-section-head"><div><h2>{title}</h2><span className="radar-count">{report.state !== 'ready' && '目前 '}{count}</span></div>
         <Pager {...list} label="線索清單分頁" link={page => radarHref(current, { page })} /></div>
       {note && <p className="radar-note">{note}</p>}{filters}
+      {report.state === 'ready' && visuals?.({ ...current, selected })}
       <div ref={listContent}>
       {!list.items.length ? <Empty title={report.state === 'ready' ? empty : '這一節尚無檢查結果'}>
         {report.state === 'error' ? '健檢已中止。' : report.state !== 'ready' ? '健檢進行中…' : undefined}

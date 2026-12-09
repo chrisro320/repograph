@@ -177,7 +177,7 @@ test('the directory shows the effective count, never a second proposal count or 
     editable: false, writable: false, canJudge: false, drag: null, judgeJob: null, params: new URLSearchParams(), value: null,
     startDrag: noop, onCreateCategory: unusedWrite, onRenameCategory: unusedWrite,
     onReparentCategory: unusedWrite, onDeleteCategory: unusedWrite, onDropAssets: unusedWrite, onOpenRehome: noop }));
-  assert.match(render(), /此專案尚未設定類別。/);
+  assert.match(render(), /尚未建立分類（唯讀模式）。/);
   taxonomy.assets = [{ id: 'a', label: '素材', note: '', children: [], count: 11, suggested: 57, oversized: false, cover: null, previews: [] }];
   const html = render();
   assert.match(html, /href="#\/assets\?category=a"/);

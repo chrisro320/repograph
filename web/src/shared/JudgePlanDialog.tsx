@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { JudgePlan, JudgePlanInput } from '@contract';
-import { api, RequestError } from '../../api';
-import { errorMessage } from '../../api/hooks';
-import { spring } from '../../design/motion';
-import { Button, Dialog } from '../../design/ui';
-import { number } from '../../shared/format';
-import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
+import { api, RequestError } from '../api';
+import { errorMessage } from '../api/hooks';
+import { spring } from '../design/motion';
+import { Button, Dialog } from '../design/ui';
+import { number } from './format';
+import { PendingStatus, useDelayedPending } from './PendingStatus';
 
 const usd = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
 export const judgeMoney = (amount: number) => `US$${usd.format(amount)}`;
@@ -66,20 +66,20 @@ export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput;
   const dismiss = () => { if (!starting && !closing) setClosing({ saved: false }); };
   return <Dialog title={draft ? `產生${kind}分類草稿` : '確認送去判讀'} open={!closing} onClose={dismiss}>
     <div className="judge-confirm">
-      {!draft && <p>兩個模型各自判讀；類別一致且把握度皆達 80% 才會自動放入，其餘有回答的檔案由你決定。</p>}
+      {!draft && <p>兩個模型分類一致且把握度皆達 80% 時自動歸類，其餘有效結果送至「需要你決定」。</p>}
       <div className="judge-confirm-estimate" aria-busy={planning}>
         {plan && <>
           <p><strong>{number.format(count)} {draft ? '個樣本' : '個檔案'}</strong> · {plan.kinds.map(scope => `${judgeKinds[scope]} ${number.format(plan.items[scope])}`).join('、')}</p>
           <div><strong>免費模型（依序嘗試）</strong>
             {plan.free_models.length ? <ol>{plan.free_models.map(model => <li key={model}>{model}</li>)}</ol> : <p>沒有可用的免費模型。</p>}
           </div>
-          {!plan.distinct_free && <p className="judge-warning">{draft ? '沒有兩個不同的免費模型，草稿由一個模型產生。' : '沒有兩個不同的免費模型；僅用免費模型時，每個有回答的檔案最多只有一份意見，會送到「需要你決定」。'}</p>}
+          {!draft && !plan.distinct_free && <p className="judge-warning">免費模型不足兩個；單一判讀結果送至「需要你決定」。</p>}
           {plan.paid ? <label className="judge-paid"><input type="checkbox" checked={paid} disabled={planning || starting || stale} onChange={event => setPaid(event.currentTarget.checked)} />
-            <span><strong>同意使用付費備援：{plan.paid.label}，最多 {judgeMoney(plan.paid.max_usd)}</strong><small>{draft ? '所有免費模型都無法產生草稿時才使用。' : '只有當這個檔案的免費模型都未能回答時才會使用。'}</small></span>
+            <span><strong>同意使用付費備援：{plan.paid.label}，最多 {judgeMoney(plan.paid.max_usd)}</strong><small>{draft ? '免費模型皆未產生草稿時使用。' : '免費模型皆未回覆該檔案時使用。'}</small></span>
           </label> : <p>未設定付費備援。</p>}
         </>}
       </div>
-      <PendingStatus label={starting ? '正在啟動工作…' : '正在估算檔案與花費…'} show={pending} />
+      <PendingStatus label={starting ? '啟動中…' : '估算中…'} show={pending} />
       <div className="judge-feedback" aria-live="polite">{error && <p className="judge-warning">{error}{stale && ' 請重新估算後再開始。'}</p>}</div>
       <div className="judge-actions">
         <Button className="quiet" onClick={dismiss} disabled={starting || !!closing}>返回</Button>

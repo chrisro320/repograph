@@ -36,7 +36,7 @@ purpose = "唯讀讀取 PDF、Office 文件、Excalidraw 與 Markdown 進行全�
 [[permissions]]
 kind = "stage_write"
 target = "staged_patches"
-purpose = "在主程式暫存區產生 PDF 影像與待匯入的文件，不直接修改專案"
+purpose = "在暫存區產生預覽與待匯入文件"
 
 [[permissions]]
 kind = "exec"
@@ -56,7 +56,7 @@ purpose = "離線擷取 PDF 的可搜尋文字"
 [[permissions]]
 kind = "exec"
 target = "pdftohtml"
-purpose = "離線擷取 PDF 書籤大綱與跨文件跳轉，只讀取結構資料，不輸出網頁"
+purpose = "離線擷取 PDF 書籤大綱與跨文件連結"
 
 [[permissions]]
 kind = "exec"

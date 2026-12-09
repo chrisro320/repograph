@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, FileImage, FileSearch, FileText, FolderTree, Layers3, Search as SearchIcon, Sparkles, Tags, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { errorMessage, useMeta, useRead } from '../api/hooks';
-import { api, partialSearchQuery } from '../api';
+import { api, partialSearchQuery, thumbUrl } from '../api';
 import { href } from '../routes';
 import { Button, Dialog } from '../design/ui';
 import { switchIn } from '../design/motion';
@@ -30,6 +30,13 @@ const visitKinds: Record<VisitKind, string> = { doc: '文件', asset: '素材', 
 const shownVisits = 8;
 const shownActions = 4;
 const animatedRows = '[data-flip]';
+const imagePath = /\.(png|jpe?g|webp|gif|avif|bmp|ico|svg)$/i;
+
+function SearchLeading({ src, icon: Icon }: { src?: string; icon: LucideIcon }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return <span className="project-search-icon"><Icon size={20} aria-hidden="true" /></span>;
+  return <span className="project-search-thumb"><img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} /></span>;
+}
 
 function rowIdentity(label: string, index: number, to: string, name: string) {
   return JSON.stringify([label, index, to, name]);
@@ -44,6 +51,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const [opened, setOpened] = useState(false);
   const [sections, setSections] = useState<readonly RegisteredSection[]>([]);
   const [visits, setVisits] = useState<readonly Visit[]>([]);
+  const [thumbVersion] = useState(() => Date.now().toString(36));
   const [ranking, setRanking] = useState<Ranking | null>(null);
   const request = useRef<AbortController | null>(null);
   const { meta } = useMeta();
@@ -85,16 +93,25 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     if (previous.open) switchIn(list.current);
   }, [open, mode]);
 
+  const needsSetCovers = visits.some(visit => visit.kind === 'set' && !visit.thumb);
+  const recentSets = useRead('sets', open && home && needsSetCovers ? [{}] : null);
+  const setItems = recentSets.resource.state === 'ready' ? recentSets.resource.data.items : null;
+
   const homeGroups = useMemo<Group[]>(() => {
     if (!home) return noGroups;
     const actions = sections.flatMap(entry => entry.level === sectionLevel.site ? [] : entry.section.commands?.filter(item => item.frequent) ?? [])
       .slice(0, shownActions).map(item => ({ name: item.label, detail: item.detail ?? '', run: item.run }));
+    const covers = new Map(setItems?.map(set => [set.id, set.cover]));
     return [
-      { label: '最近造訪', action: '返回', icon: FileText, hits: visits.map(visit => ({ name: visit.title, icon: visitIcons[visit.kind],
-        detail: visit.kind === 'set' ? visitKinds.set : `${visitKinds[visit.kind]} · ${visit.id}`, to: visit.hash })) },
+      { label: '最近造訪', action: '返回', icon: FileText, hits: visits.map(visit => {
+        const legacyPath = visit.kind === 'asset' ? visit.id : visit.kind === 'set' ? covers.get(visit.id) : undefined;
+        const path = visit.thumb || (legacyPath && imagePath.test(legacyPath) ? legacyPath : undefined);
+        return { name: visit.title, icon: visitIcons[visit.kind], detail: visit.kind === 'set' ? visitKinds.set : `${visitKinds[visit.kind]} · ${visit.id}`,
+          to: visit.hash, thumb: path ? { path, mtime: visit.thumb ? visit.mtime : undefined } : undefined };
+      }) },
       { label: '本頁動作', action: '執行', icon: Zap, hits: actions },
     ].filter(group => group.hits.length > 0);
-  }, [home, sections, visits]);
+  }, [home, sections, visits, setItems]);
   const needle = command ? typed.slice(1).trim().toLocaleLowerCase() : '';
   const commandGroups = useMemo<Group[]>(() => {
     if (!command) return noGroups;
@@ -154,6 +171,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       { label: '分類', action: '打開分類', icon: Tags, hits: matchingCategories },
       { label: '素材', action: '開啟審閱', icon: FileImage, hits: images?.map(asset => ({
         name: asset.name, detail: asset.path, to: href('assets', { path: asset.path, preview: 1 }), file: { path: asset.path, line: null },
+        thumb: asset.kind === 'image' ? { path: asset.path, mtime: asset.mtime } : undefined,
       })) ?? [] },
       { label: '其他入口', action: '前往', icon: FolderTree, hits: [
         ...(images?.length ? [{ name: '在畫廊查看全部素材', detail: `搜尋「${query}」`, to: href('assets', { q: query }) }] : []),
@@ -296,7 +314,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       <SlidingSelection className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label={command ? '指令' : '搜尋結果'} inert={pending} aria-busy={pending} options=".select-row">
         {offer && <div className="project-search-hit select-row" id={resultId(0)} role="option" aria-selected={selected === 0}
           aria-disabled={sorting} tabIndex={-1} onClick={() => void rank()}>
-          <Sparkles size={20} aria-hidden="true" /><span><strong>依問題排序結果</strong></span>
+          <SearchLeading icon={Sparkles} /><span><strong>依問題排序結果</strong></span>
           <span className="project-search-action"><kbd>Enter</kbd></span>
         </div>}
         {shown.map(({ label, action, icon: GroupIcon, hits }) => <section key={label} role="group" aria-label={label}>
@@ -304,12 +322,13 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
           {hits.map((hit, groupIndex) => {
             const index = row++;
             const Icon = hit.icon ?? GroupIcon;
+            const src = hit.thumb ? thumbUrl(hit.thumb.path, 128, hit.thumb.mtime || `${repoRoot ?? ''}:${meta?.scan.version ?? 0}:${thumbVersion}`) : undefined;
             const flip = question && 'to' in hit ? hit.flip ?? rowIdentity(label, groupIndex, hit.to, hit.name) : undefined;
             const detail = hit.ranges?.length ? <>{hit.ranges.map(([start, end], i, ranges) =>
               <span key={start}>{hit.detail.slice(i ? ranges[i - 1][1] : 0, start)}<mark>{hit.detail.slice(start, end)}</mark></span>)}{hit.detail.slice(hit.ranges.at(-1)![1])}</> : hit.detail;
             const reason = hit.reason || departing?.get(flip);
             const phase = reason ? hit.reason ? 'enter' : 'exit' : undefined;
-            const body = <><Icon size={20} aria-hidden="true" /><span><strong>{hit.name}</strong>
+            const body = <><SearchLeading key={src} src={src} icon={Icon} /><span><strong>{hit.name}</strong>
               <span className="project-search-detail" data-reason={phase}>
                 <small aria-hidden={phase === 'enter' || undefined} style={phase === 'exit' ? detailStyle : undefined} title={hit.detail}>{detail}</small>
                 {reason && <small className="project-search-reason" aria-hidden={phase === 'exit' || undefined}

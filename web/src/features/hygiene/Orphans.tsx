@@ -17,6 +17,7 @@ import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, 
 import { DETAIL_SIZE, paginate, partitionOrphans } from './model';
 import { Pager, RadarSection } from './RadarSection';
 import type { SectionProps } from './RadarSection';
+import { OrphanVisuals } from './RadarVisuals';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
@@ -31,6 +32,7 @@ export function Orphans(props: SectionProps) {
   const { analysed, skipped } = report.ref_scope;
   const basket = useBasketNotices();
   return <><RadarSection {...props} items={groups[route.orphan]} identify={item => item.path} title="孤立素材"
+    visuals={current => <OrphanVisuals {...groups} zones={zones} route={current} />}
     count={`${number.format(groups.silent.length + groups.indirect.length)} 件素材`} columns={['素材路徑', '引用線索', '檔案大小']} empty={`目前範圍沒有「${orphanLabels[route.orphan]}」的素材`}
     note={<>
       已分析：{analysed.map(scopeCount).join('、') || '無'}<br />

@@ -49,23 +49,28 @@ export function ModelSources({ tool, config, readOnly, changed }: { tool: string
 
   return <section className="settings-card settings-sources" aria-labelledby="settings-sources-title">
     <header className="settings-card-head"><h2 id="settings-sources-title">模型來源</h2></header>
-    {sources.length > 0 && <ul className="settings-source-list">{sources.map(source => <li key={source.id} className="settings-source">
-      <span className="settings-model-name"><b>{source.label}</b><small>{source.base}</small></span>
-      <span className="settings-source-tags">
-        {source.local && <Tag>本機</Tag>}
-        {source.key_status === 'missing' && <Tag className="tag-warm">缺少金鑰</Tag>}
+    {sources.length > 0 && <ul className="settings-source-list" aria-label="已加入的模型來源">{sources.map(source => <li key={source.id} className="select-row settings-source">
+      <span className="settings-model-name">
+        <span className="settings-model-title">
+          <b>{source.label}</b>
+          {source.local && <Tag>本機</Tag>}
+          {source.key_status === 'missing' && <Tag className="tag-warm">缺少金鑰</Tag>}
+        </span>
+        <small>{source.base}</small>
       </span>
-      {!readOnly && <Button className="quiet settings-row-action" disabled={busy} aria-label={`移除 ${source.label}`} title={`移除 ${source.label}`}
-        onClick={() => remove(source)}><X size={16} aria-hidden="true" /></Button>}
+      {!readOnly && <div className="settings-row-actions">
+        <Button className="quiet settings-row-action" disabled={busy} aria-label={`移除 ${source.label}`} title={`移除 ${source.label}`}
+          onClick={() => remove(source)}><X size={16} aria-hidden="true" /></Button>
+      </div>}
     </li>)}</ul>}
-    {!readOnly && preset && <form className="settings-source-form" onSubmit={event => void add(event)}>
-      <label>來源<select value={preset.kind} disabled={busy} onChange={event => { setChosen(event.target.value); setEdited(null); setError(''); }}>
+    {!readOnly && preset && <form className="settings-source-form" data-no-key={preset.key === 'none' || undefined} onSubmit={event => void add(event)}>
+      <label><span>來源</span><select value={preset.kind} disabled={busy} onChange={event => { setChosen(event.target.value); setEdited(null); setError(''); }}>
         {presets.map(p => <option key={p.kind} value={p.kind}>{p.label}</option>)}</select></label>
-      <label>網址<input type="url" required value={base} disabled={busy} placeholder="https://…/v1" spellCheck={false}
+      <label><span>網址</span><input type="url" required value={base} disabled={busy} placeholder="https://…/v1" spellCheck={false}
         onChange={event => setEdited(event.target.value)} /></label>
-      {preset.key !== 'none' && <label>金鑰<input key={preset.kind} ref={key} type="password" autoComplete="off" disabled={busy} spellCheck={false}
-        required={preset.key === 'required'} /></label>}
-      <Button className="primary" type="submit" disabled={busy || !base.trim()}><Plus size={16} aria-hidden="true" />{busy ? '正在加入…' : '加入'}</Button>
+      {preset.key !== 'none' && <label><span>金鑰</span><input key={preset.kind} ref={key} type="password" autoComplete="off" disabled={busy} spellCheck={false}
+        placeholder={preset.key === 'optional' ? '選填' : undefined} required={preset.key === 'required'} /></label>}
+      <Button className="primary settings-source-submit" type="submit" disabled={busy || !base.trim()}><Plus size={16} aria-hidden="true" />{busy ? '正在加入…' : '加入'}</Button>
     </form>}
     {error && <p role="alert" className="accent-ink">{error}</p>}
     <UndoBar notice={notice} canUndo={!!removed.current && !!notice?.undoable && !readOnly} canJudge={false} undoing={busy}

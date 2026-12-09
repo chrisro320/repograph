@@ -1,6 +1,9 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { ArrowRight, ChevronDown, FileText, Images, List, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import {
+  ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileText,
+  GripVertical, List, Pencil, Plus, RefreshCw, RotateCcw, Search, X,
+} from 'lucide-react';
 import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
 import { api, loadRead, thumbUrl } from '../../api';
 import { errorMessage, useRead, useRescan } from '../../api/hooks';
@@ -21,18 +24,32 @@ import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { zoneLabel } from '../../shared/zones';
 import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
 import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPreview';
+import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import { categoryHref, OverviewSearch } from './OverviewSearch';
 import { compositionSegments, layoutTreemap, lensParam, planOverviewSpace, spaceLens, spaceLenses, zoneHref } from './treemap';
 import type { OverviewSpace, SpaceLens, SpaceTile } from './treemap';
-import { JudgeReminders } from './JudgeReminders';
 import { TaxonomyDraftView } from './TaxonomyDraftView';
 import { useJudgeOverview } from './judgeOverview';
 import { PackSuggestions } from './PackSuggestions';
 import { prepareWorkLists, WorkLists } from './WorkLists';
+import {
+  isCustomCardOrder, loadCardOrder, moveCardInOrder, resetCardOrder,
+  resolveOverviewModules, saveCardOrder, stepCardInOrder,
+} from './modules';
+import type { OverviewCardId } from './modules';
+import {
+  AssistantModule, CoreJumpStrip, ExtensionsStrip, InboxModule,
+  JudgingModule, OverviewPanelModule, PulseModule, UnitsModule,
+} from './OverviewBlocks';
 import './overview.css';
 
-type PendingCounts = { assets: number; docs: number; review: number; total: number };
 const percent = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
+
+interface ModuleCardEntry {
+  id: OverviewCardId;
+  label: string;
+  node: ReactNode;
+}
 
 export async function prepareOverview(repoRoot: string, signal: AbortSignal) {
   const counts = loadRead('assets', [{ ...reviewQuery, limit: 1 }]);
@@ -58,6 +75,70 @@ export async function prepareOverview(repoRoot: string, signal: AbortSignal) {
   await Promise.allSettled([counts, workLists, coverWork, units]);
 }
 
+function withOverviewParams(params: URLSearchParams, patch: Record<string, string | null | undefined>) {
+  const next = new URLSearchParams(params);
+  for (const [key, value] of Object.entries(patch)) {
+    if (value == null || value === '') next.delete(key);
+    else next.set(key, value);
+  }
+  return href('overview', next);
+}
+
+function EditableModuleArea({
+  cards,
+  editing,
+  onReorder,
+  onStep,
+}: {
+  cards: readonly ModuleCardEntry[];
+  editing: boolean;
+  onReorder: (fromId: OverviewCardId, toId: OverviewCardId) => void;
+  onStep: (id: OverviewCardId, delta: -1 | 1) => void;
+}) {
+  const zoneRef = useRef<HTMLDivElement>(null);
+  const { drag, start, ghost } = usePointerDrag<OverviewCardId>();
+  const dragPayloadRef = useRef<OverviewCardId | null>(null);
+  dragPayloadRef.current = drag?.payload ?? null;
+  usePointerDrop(zoneRef, targetKey => {
+    const from = dragPayloadRef.current;
+    if (!from) return;
+    onReorder(from, targetKey as OverviewCardId);
+  });
+
+  function beginDrag(event: ReactPointerEvent<HTMLDivElement>, card: ModuleCardEntry) {
+    if (!editing) return;
+    if ((event.target as Element | null)?.closest('button')) return;
+    dragPayloadRef.current = card.id;
+    start(event, () => ({ payload: card.id, preview: card.node }));
+  }
+  return <>
+    <div ref={zoneRef} className={`ov-bento-grid${editing ? ' is-editing' : ''}`} data-count={cards.length} data-pointer-zone={editing ? '' : undefined}>
+      {cards.map((card, index) => {
+        const dragging = drag?.payload === card.id;
+        return <div
+          key={card.id}
+          className={`ov-bento-cell${editing ? ' ov-edit-cell' : ''}`}
+          data-pointer-source={editing ? '' : undefined}
+          data-pointer-drop={editing ? card.id : undefined}
+          data-dragging={dragging || undefined}
+          onPointerDown={editing ? event => beginDrag(event, card) : undefined}
+        >
+          {editing && <div className="ov-card-edit-pill">
+            <GripVertical size={14} className="ov-card-edit-icon" aria-hidden="true" />
+            <button type="button" className="icon-button" disabled={index === 0} aria-label={`把「${card.label}」往前移`}
+              onClick={() => onStep(card.id, -1)}><ChevronLeft size={14} aria-hidden="true" /></button>
+            <button type="button" className="icon-button" disabled={index === cards.length - 1} aria-label={`把「${card.label}」往後移`}
+              onClick={() => onStep(card.id, 1)}><ChevronRight size={14} aria-hidden="true" /></button>
+          </div>}
+          {editing && <div className="ov-drop-pill" data-pointer-feedback="">{pointerDropLabel({ action: 'position', target: index + 1 })}</div>}
+          <div className="ov-edit-card-body">{card.node}</div>
+        </div>;
+      })}
+    </div>
+    <PointerDragOverlay drag={drag} ghost={ghost} className="ov-drag-layer" />
+  </>;
+}
+
 export default function Overview({ meta, params }: { meta: Meta; params: URLSearchParams }) {
   const { rescan, rescanning } = useRescan();
   const { resource, retry } = useRead('overview', []);
@@ -68,6 +149,22 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   const data = resource.state === 'ready' ? resource.data : null;
   const lens = spaceLens(params.get('lens'));
   const space = useMemo(() => planOverviewSpace(data?.zones ?? [], lens), [data?.zones, lens]);
+  const [editing, setEditing] = useState(false);
+  const [orderState, setOrderState] = useState<{ root: string; ids: OverviewCardId[] }>(() => ({
+    root: meta.repo_root,
+    ids: loadCardOrder(meta.repo_root),
+  }));
+  const cardOrder = orderState.root === meta.repo_root ? orderState.ids : loadCardOrder(meta.repo_root);
+
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) setEditing(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editing]);
+
   const draftId = params.get('draft');
   const canDraft = !meta.read_only && meta.judging.draft_taxonomy;
   const draftSlot = `repograph.judgeDraft:${meta.project_session}:${meta.repo_root}`;
@@ -81,16 +178,120 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     back={() => { window.location.hash = backHref; }} />;
   if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
+
   const { project, totals, zones, health } = data;
   const tax = classification.taxonomy;
   const eligible = tax ? tax.counts.assets.total + tax.counts.docs.total : 0;
   const classified = tax && eligible ? Math.round((eligible - tax.counts.assets.none - tax.counts.docs.none) / eligible * 100) : null;
   const segments = compositionSegments(totals);
+  const countsFailed = taxonomy.resource.state === 'error' || review.resource.state === 'error';
+  const resolved = resolveOverviewModules({
+    meta,
+    unitTypes,
+    data,
+    judgingReady: classification.sectionReady,
+  });
+
+  const openDraft = (id: string) => {
+    sessionStorage.setItem(draftSlot, id);
+    window.location.hash = withOverviewParams(params, { draft: id });
+  };
+
+  const updateOrder = (next: OverviewCardId[]) => {
+    setOrderState({ root: meta.repo_root, ids: next });
+    saveCardOrder(meta.repo_root, next);
+  };
+
+  const handleResetOrder = () => {
+    setOrderState({ root: meta.repo_root, ids: resetCardOrder(meta.repo_root) });
+  };
+
+  const summaryLine = `${number.format(totals.files)} 檔案 · ${bytes(totals.bytes)} · ${tax && !eligible ? '無可歸類檔案' : tax && !tax.assets.length && !tax.docs.length ? '尚未建立分類' : `已歸類 ${classified === null ? '—' : `${classified}%`}`}`;
+
+  const judgingProps = {
+    meta,
+    taxonomy: tax,
+    batch: classification.batch,
+    batchError: classification.batchError,
+    canUndo: classification.canUndo,
+    undone: classification.undone,
+    retry: classification.retry,
+    undoBatch: classification.undo,
+    openDraft,
+    resumeDraft,
+  };
+
+  const catalogNode = taxonomy.resource.state === 'error'
+    ? <Failure error={taxonomy.resource.error} retry={taxonomy.retry} />
+    : tax ? <CategoryCatalog taxonomy={tax} active={space.active} params={params} />
+      : <Skeleton variant="cards" count={4} label="正在讀取分類圖錄…" />;
+
+  const cardsById = new Map<OverviewCardId, ModuleCardEntry>();
+  if (resolved.activeIds.has('plugin.judging')) {
+    cardsById.set('judging', {
+      id: 'judging',
+      label: meta.judging.label ?? '檔案判讀',
+      node: <JudgingModule {...judgingProps} />,
+    });
+  }
+  cardsById.set('inbox', {
+    id: 'inbox',
+    label: '待你確認',
+    node: <InboxModule counts={counts} taxonomy={tax} failed={countsFailed} />,
+  });
+  if (resolved.activeIds.has('pack.units')) {
+    cardsById.set('units', {
+      id: 'units',
+      label: unitTypes[0]?.label ?? '專案單元',
+      node: <UnitsModule unitTypes={unitTypes} />,
+    });
+  }
+  cardsById.set('pulse', {
+    id: 'pulse',
+    label: '健康與變更',
+    node: <PulseModule health={health} git={data.git} />,
+  });
+  if (resolved.activeIds.has('plugin.assistant')) {
+    cardsById.set('assistant', {
+      id: 'assistant',
+      label: meta.assistants[0]?.label ?? '專案助理',
+      node: <AssistantModule meta={meta} />,
+    });
+  }
+  if (resolved.activeIds.has('plugin.panels')) {
+    cardsById.set('panels', {
+      id: 'panels',
+      label: '外掛元件',
+      node: <OverviewPanelModule meta={meta} />,
+    });
+  }
+  cardsById.set('keyDocs', {
+    id: 'keyDocs',
+    label: '核心文件',
+    node: <section className="ov-mod ov-mod-docs" aria-labelledby="ov-bento-docs-title">
+      <header className="ov-mod-head">
+        <h2 id="ov-bento-docs-title"><FileText size={16} aria-hidden="true" />核心文件</h2>
+        <div className="ov-mod-head-end">
+          <span className="ov-source-tag" data-source="core">核心</span>
+          <ArrowLink to={href('docs')}>全部文件</ArrowLink>
+        </div>
+      </header>
+      <KeyDocuments docs={project.key_docs} meta={meta} />
+    </section>,
+  });
+  const bentoCards: ModuleCardEntry[] = [];
+  for (const id of cardOrder) {
+    const card = cardsById.get(id);
+    if (card) bentoCards.push(card);
+  }
+  const visibleCardIds = bentoCards.map(card => card.id);
+  const customOrdered = isCustomCardOrder(cardOrder);
+
   return <section className="work-main overview overview-bd2">
-    <header className="bd2-top">
+    <header className="bd2-top ov-header">
       <div>
         <div className="bd2-title-line"><h1 tabIndex={-1}>{project.name}</h1>
-          <span className="bd2-summary">{number.format(totals.files)} 檔案 · {bytes(totals.bytes)} · {tax && !eligible ? '無可歸類檔案' : tax && !tax.assets.length && !tax.docs.length ? '尚未建立分類' : `已歸類 ${classified === null ? '—' : `${classified}%`}`}</span>
+          <span className="bd2-summary">{summaryLine}</span>
           <button type="button" className="icon-button bd2-rescan" onClick={rescan} disabled={rescanning}
             aria-label="重新掃描" title="重新掃描"><RefreshCw size={16} className={rescanning ? 'spinning' : ''} aria-hidden="true" /></button>
         </div>
@@ -102,32 +303,34 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       </div>
       <div className="bd2-right">
         <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
-        {unitTypes.map(type => <a key={type.id} className="bd2-inbox" href={href('units', { type: type.id })}>{type.label}<ArrowRight size={16} aria-hidden="true" /></a>)}
+        <div className="ov-edit-actions">
+          {editing && customOrdered && <Button className="quiet" onClick={handleResetOrder}>
+            <RotateCcw size={14} aria-hidden="true" />重設順序
+          </Button>}
+          <Button className="quiet" aria-pressed={editing} onClick={() => setEditing(value => !value)}>
+            {editing ? <Check size={14} aria-hidden="true" /> : <Pencil size={14} aria-hidden="true" />}
+            {editing ? '完成編輯' : '編輯版面'}
+          </Button>
+        </div>
       </div>
     </header>
+
     <PackSuggestions meta={meta} />
-    <NextActions counts={counts} health={health} git={data.git} taxonomy={tax}
-      failed={taxonomy.resource.state === 'error' || review.resource.state === 'error'} />
-    {classification.sectionReady && <JudgeReminders meta={meta} taxonomy={tax} batch={classification.batch} batchError={classification.batchError} canUndo={classification.canUndo}
-      undone={classification.undone} retry={classification.retry} undoBatch={classification.undo} resumeDraft={resumeDraft} openDraft={id => {
-      sessionStorage.setItem(draftSlot, id);
-      overviewParams.set('draft', id);
-      window.location.hash = href('overview', overviewParams);
-    }} />}
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
-    <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={tax ? { state: 'ready', data: tax } : taxonomy.resource} plannedCount={data.catalog.planned} />
-    <ActiveSpace space={space} data={data} meta={meta} mode={params.get('zones')} />
-    <div className="bd2-split">
-      <section>
-        {taxonomy.resource.state === 'error' ? <Failure error={taxonomy.resource.error} retry={taxonomy.retry} /> :
-          tax ? <CategoryCatalog taxonomy={tax} active={space.active} /> : <Skeleton variant="cards" count={4} label="正在讀取分類圖錄…" />}
-        <a className="health-inline" href={href('hygiene')}>查看完整健檢報告<ArrowRight size={14} aria-hidden="true" /></a>
-      </section>
-      <section>
-        <div className="bd2-section-head"><h2>核心文件</h2><ArrowLink to={href('docs')}>全部文件</ArrowLink></div>
-        <KeyDocuments docs={project.key_docs} meta={meta} />
-      </section>
+    <CoreJumpStrip data={data} taxonomy={tax} />
+    <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={tax ? { state: 'ready', data: tax } : taxonomy.resource} plannedCount={data.catalog.planned} hideWhenEmpty />
+
+    <EditableModuleArea
+      cards={bentoCards}
+      editing={editing}
+      onReorder={(from, to) => updateOrder(moveCardInOrder(cardOrder, from, to))}
+      onStep={(id, delta) => updateOrder(stepCardInOrder(cardOrder, visibleCardIds, id, delta))}
+    />
+    <div className="ov-bento-lower">
+      <section>{catalogNode}</section>
+      <ActiveSpace space={space} data={data} meta={meta} params={params} mode={params.get('zones')} />
     </div>
+    <ExtensionsStrip items={resolved.extensions} />
   </section>;
 }
 
@@ -146,7 +349,7 @@ function tileDetails(tile: SpaceTile, lens: SpaceLens) {
   return `${tile.label} · ${tile.role ? roles[tile.role] : '合併分區'} · ${tileMetric(tile, lens)} · ${lensLabels[lens].share} ${percent.format(tile.share)}%`;
 }
 
-function ActiveSpace({ data, space, meta, mode }: { data: OverviewData; space: OverviewSpace; meta: Meta; mode: string | null }) {
+function ActiveSpace({ data, space, meta, params, mode }: { data: OverviewData; space: OverviewSpace; meta: Meta; params: URLSearchParams; mode: string | null }) {
   const chart = useRef<HTMLDivElement>(null);
   const lensView = useRef<HTMLDivElement>(null);
   const [aspect, setAspect] = useState(0);
@@ -169,8 +372,8 @@ function ActiveSpace({ data, space, meta, mode }: { data: OverviewData; space: O
   const tiles = useMemo(() => aspect ? layoutTreemap(space.tiles, aspect) : [], [space.tiles, aspect]);
   const highlighted = tiles[hovered ?? focused ?? -1];
   const listOpen = mode === 'all' || mode === 'rest';
-  const overviewAt = (zones?: string) => href('overview', { zones, lens: lensParam(lens) });
-  const choose = (next: SpaceLens) => { window.location.hash = href('overview', { zones: mode ?? undefined, lens: lensParam(next) }); };
+  const overviewAt = (zones?: string) => withOverviewParams(params, { zones: zones ?? null, lens: lensParam(lens) ?? null });
+  const choose = (next: SpaceLens) => { window.location.hash = withOverviewParams(params, { zones: mode ?? null, lens: lensParam(next) ?? null }); };
   const summary = lens === 'heat'
     ? `${number.format(space.ranked)} 個分區近 30 天有變動 · ${number.format(space.activeRecent)} 檔`
     : `${number.format(space.active.length)} 個分區 · ${number.format(space.activeFiles)} 檔 · ${bytes(space.activeBytes)}`;
@@ -236,8 +439,8 @@ function HiddenStrip({ zones, hotspots, totalBytes, allZones }: { zones: ZoneSum
   const partial = shownFiles < files || shownBytes < size;
   return <>
     <div className="eph-strip">
-      <span className="eph-pill">平常隱藏 {bytes(size)} · 佔全倉 {percent.format(totalBytes ? size / totalBytes * 100 : 0)}%</span>
-      <span className="eph-summary">{number.format(files)} 檔，暫存、快取與預設略過的分區不列入版圖{largest && <> · 最大：
+      <span className="eph-pill">隱藏檔案 {bytes(size)} · 佔全倉 {percent.format(totalBytes ? size / totalBytes * 100 : 0)}%</span>
+      <span className="eph-summary">{number.format(files)} 檔，暫存、快取與預設略過的分區{largest && <> · 最大：
         <a href={largest.to}><bdi>{largest.label}</bdi>（{bytes(largest.bytes)}）</a></>}</span>
       <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-space-detail" onClick={() => setOpen(!open)}>
         {open ? '收合明細 ▴' : '展開明細 ▾'}</button>
@@ -306,7 +509,7 @@ function SkippedFolders({ dirs, meta }: { dirs: OverviewData['ignored_dirs']; me
   return <>
     <div className="eph-strip">
       <span className="eph-pill">未掃描 {number.format(dirs.length)} 個資料夾</span>
-      <span className="eph-summary">依忽略規則整個略過，不計入檔案數與容量</span>
+      <span className="eph-summary">依忽略規則略過</span>
       <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-skipped-folders" onClick={() => setOpen(!open)}>
         {open ? '收合清單 ▴' : '展開清單 ▾'}</button>
     </div>
@@ -363,7 +566,7 @@ function overviewCatalog(taxonomy: Taxonomy, assetPopulated: Taxonomy['assets'],
   return { scope, title, items };
 }
 
-function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: ZoneSummary[] }) {
+function CategoryCatalog({ taxonomy, active, params }: { taxonomy: Taxonomy; active: ZoneSummary[]; params: URLSearchParams }) {
   const assets = useMemo(() => populatedAssetCategories(taxonomy), [taxonomy]);
   const docs = useRead('docs', !assets.length && taxonomy.docs.length ? [] : null);
   const documents = docs.resource.state === 'ready' ? docs.resource.data.docs : null;
@@ -371,7 +574,12 @@ function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: Zon
   const visuals = useMemo(() => scope === 'assets' && taxonomyHasVisuals(taxonomy.assets), [scope, taxonomy.assets]);
   const preview = useCategoryPreview(!visuals);
   return <>
-    <div className="bd2-section-head"><h2>{title}</h2>{!scope && <ArrowLink to={href('overview', { zones: 'all' })}>全部分區</ArrowLink>}</div>
+    <div className="bd2-section-head">
+      <h2>{title}</h2>
+      {scope === 'assets' ? <ArrowLink to={href('assets')}>資產畫廊</ArrowLink>
+        : scope === 'docs' ? <ArrowLink to={href('docs')}>文件書架</ArrowLink>
+          : <ArrowLink to={withOverviewParams(params, { zones: 'all' })}>全部分區</ArrowLink>}
+    </div>
     {items.length ? <div className="cat-tiles">{items.map(n => {
       const taxNode = visuals ? findCategoryNode(taxonomy.assets, n.id) : null;
       return <a
@@ -390,50 +598,6 @@ function CategoryCatalog({ taxonomy, active }: { taxonomy: Taxonomy; active: Zon
     })}</div> : <p className="muted">目前沒有可瀏覽的分類或分區。</p>}
     {visuals && <CategoryPreviewPopover controller={preview} onSelect={entry => { window.location.hash = href('assets', { category: entry.id }); }} />}
   </>;
-}
-
-const inboxQueues = [
-  { key: 'assets', scope: 'assets', title: '確認素材分類', unit: '組', icon: Images },
-  { key: 'docs', scope: 'docs', title: '確認文件分類', unit: '份', icon: FileText },
-  { key: 'review', scope: 'assets', title: '審閱素材', unit: '件', icon: List },
-] as const;
-
-function NextActions({ counts, health, git, taxonomy, failed }: {
-  counts: PendingCounts | null; health: OverviewData['health']; git: OverviewData['git']; taxonomy: Taxonomy | null; failed: boolean;
-}) {
-  const maintenance = [
-    { title: '修正失效連結', value: health.broken_refs ? `${number.format(health.broken_refs)} 處` : '未發現', to: href('hygiene', { section: 'broken' }) },
-    { title: '核對檔案格式', value: health.format_mismatches ? `${number.format(health.format_mismatches)} 檔` : '未發現', to: href('hygiene', { section: 'formats' }) },
-    { title: '檢查重複檔案', value: health.duplicate_groups === null ? health.hygiene_state === 'error' ? '健檢未完成' : '檢查中' : `${number.format(health.duplicate_groups)} 組`, to: href('hygiene', { section: 'duplicates' }) },
-  ];
-  const queues = inboxQueues.filter(queue => !taxonomy || taxonomy.counts[queue.scope].total > 0);
-  const unsorted = taxonomy ? taxonomy.counts.assets.none + taxonomy.counts.docs.none : 0;
-  const bare = (key: typeof inboxQueues[number]['key']) => key !== 'review' && !!taxonomy && !taxonomy[key].length;
-  const organized = !!taxonomy && taxonomy.assets.length + taxonomy.docs.length > 0;
-  const summary = !counts ? null : counts.total ? `共 ${number.format(counts.total)} 筆`
-    : unsorted ? organized ? `沒有待確認的建議，還有 ${number.format(unsorted)} 項尚未分類` : `還沒有建立分類，${number.format(unsorted)} 項都未分類` : '都處理完了';
-  return <section className="overview-next" aria-labelledby="overview-next-title">
-    <div className="bd2-section-head"><h2 id="overview-next-title">接下來做什麼</h2><ArrowLink to={href('inbox')}>全部收件匣</ArrowLink></div>
-    <div className="overview-next-grid">
-      <div className="overview-next-review">
-        <h3>待你確認 {summary && <span>{summary}</span>}</h3>
-        {!counts && <p className="bd2-calm">{failed ? '待辦數量暫時無法取得。' : '正在確認待辦數量…'}</p>}
-        <ul>{queues.map(({ key, title, unit, icon: Icon }) =>
-          <li key={key}><a href={href('inbox', { queue: key })} data-pending={!!counts?.[key]}>
-            <Icon size={16} aria-hidden="true" /><strong>{title}</strong>
-            <small>{counts ? counts[key] ? `${number.format(counts[key])} ${unit}` : bare(key) ? '還沒有分類' : '沒有待辦' : '查看'}</small><ArrowRight size={16} aria-hidden="true" />
-          </a></li>)}</ul>
-      </div>
-      <div className="overview-next-maintenance">
-        <h3>專案維護 <a href={href('cleanup')}>清理與回收<ArrowRight size={14} aria-hidden="true" /></a></h3>
-        <ul>{maintenance.map(item => <li key={item.to}><a href={item.to}><strong>{item.title}</strong><small>{item.value}</small><ArrowRight size={16} aria-hidden="true" /></a></li>)}</ul>
-      </div>
-    </div>
-    {git && <div className="overview-next-git"><strong>最近變更</strong>
-      {git.head && <a href={href('git', { sha: git.head.sha })} title={git.head.subject}>{git.head.subject || '沒有標題的版本'}</a>}
-      <ArrowLink to={href('git', { worktree: 1 })}>{git.changed || git.untracked ? `${number.format(git.changed + git.untracked)} 檔尚未提交` : '沒有尚未提交的改動'}</ArrowLink>
-    </div>}
-  </section>;
 }
 
 function KeyDocuments({ docs, meta }: { docs: KeyDoc[]; meta: Meta }) {

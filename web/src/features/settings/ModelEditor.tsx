@@ -87,7 +87,6 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
         const source = dragFrom === i, destination = sortable && dragFrom !== -1 && !source;
         const modelName = <span className="settings-model-name">
           <span className="settings-model-title"><b>{label}</b>{m && <Price model={m} />}</span>{m && <small>{m.api}</small>}
-          {i > 0 && m?.is_free === false && <small className="settings-billing">使用時由供應商計費</small>}
         </span>;
         return <li key={id} className="select-row" data-flip={id} data-pointer-source={sortable || undefined} data-row-selected={i === 0 || undefined}
           data-pointer-drop={destination ? id : undefined} data-dragging={source || undefined}
@@ -153,7 +152,6 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
         </div>
         {saved.key_status === 'missing' && <p>請先在判讀工具設定連線金鑰。</p>}
         {canTest && <>
-          {primary?.is_free === false && <p className="settings-test-details">此模型測試可能產生費用。</p>}
           <Button disabled={!!busy || dirty} onClick={() => void act('test')}><PlugZap size={16} aria-hidden="true" />{busy === 'test' ? '正在測試…' : '測試目前模型'}</Button>
           <p role={connection?.error ? 'alert' : 'status'} className={`settings-test-message${connection?.error ? ' accent-ink' : connection ? ' settings-test-ok' : ''}`}>
             {connection && !connection.error && <Check size={16} aria-hidden="true" />}

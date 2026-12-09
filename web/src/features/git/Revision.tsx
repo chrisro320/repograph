@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, GitCommitHorizontal, List } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { RefObject } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, List, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import type { CommitDetail, FileDiff } from '@contract';
 import { blobUrl, fileUrl } from '../../api';
 import { useHeld, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { Button, Empty, PageHeading, Panel, PanelHeading } from '../../design/ui';
+import { Button, Empty, PageHeading, Panel } from '../../design/ui';
 import { fullDate, number } from '../../shared/format';
 import { imageState, prepareImage, watchImage } from '../../shared/imagePreparation';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -41,16 +42,38 @@ function useDiffImagesPending(resource: Resource<FileDiff>) {
   return pending;
 }
 
-function CommitNotes({ commit, skip }: { commit: CommitDetail; skip: number }) {
-  return <><PanelHeading kicker="已提交的版本">{commit.subject || '（沒有版本標題）'}</PanelHeading>
-    <p className="git-commit-id"><GitCommitHorizontal size={16} aria-hidden="true" /><code title={commit.sha}>{commit.short}</code></p>
-    <p className="git-notes">{commit.author} · <time dateTime={commit.date}>{fullDate.format(new Date(commit.date))}</time></p>
-    <div className="git-totals"><span>{number.format(commit.files_changed)} 個變更檔案
-      {commit.files.length < commit.files_changed && `（清單列出 ${number.format(commit.files.length)} 個）`}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
-    <details className="git-details"><summary>版本詳細資料</summary><code className="git-full-sha">{commit.sha}</code>
-      {commit.body && <p>{commit.body}</p>}<div>比較基準：{commit.parents.length ? commit.parents.map(parent =>
-        <a key={parent} href={gitHref({ rev: parent, skip })} title={parent}><code>{version(parent)}</code></a>) : '無（首次提交）'}</div></details>
-  </>;
+function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip: number; motionRef: RefObject<HTMLElement | null> }) {
+  const [expanded, setExpanded] = useState(true);
+  const details = useId();
+  const toggle = expanded ? '收合版本摘要' : '展開版本摘要';
+  const body = commit.body.trimEnd();
+  return <aside ref={motionRef} className="git-commit-summary" aria-label="版本摘要" data-expanded={expanded}>
+    <header><span className="kicker">版本摘要</span>
+      <button type="button" className="icon-button" aria-controls={details} aria-expanded={expanded} aria-label={toggle} title={toggle} onClick={() => setExpanded(!expanded)}>
+        {expanded ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
+      </button>
+    </header>
+    <div id={details} hidden={!expanded} className="git-commit-details">
+      <h2>{commit.subject || '（沒有版本標題）'}</h2>
+      <div className="git-commit-meta">
+        <code className="git-commit-id" title={commit.sha}>{commit.short}</code>
+        <span>{commit.author} · <time dateTime={commit.date}>{fullDate.format(new Date(commit.date))}</time></span>
+      </div>
+      <div className="git-totals"><span>{number.format(commit.files_changed)} 個變更檔案
+        {commit.files.length < commit.files_changed && `（列出 ${number.format(commit.files.length)} 個）`}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
+      {body && <div className="git-commit-body">{body.split(/\r?\n(?:[ \t]*\r?\n)+/).map((paragraph, i) =>
+        <p key={i}>{paragraph.split(/\r?\n/).map((line, j) => {
+          const list = /^([ \t]*(?:[-*+•]|\d+[.)]))[ \t]+(.+)$/.exec(line);
+          return list ? <span className="git-commit-list-line" key={j}><span>{list[1]}</span>{' '}<span>{list[2]}</span></span>
+            : <span key={j}>{line}</span>;
+        })}</p>)}</div>}
+      <footer>
+        <div><span>比較基準</span>{commit.parents.length ? commit.parents.map(parent =>
+          <a key={parent} href={gitHref({ rev: parent, skip })} title={parent}><code>{version(parent)}</code></a>) : '無（首次提交）'}</div>
+        <code className="git-full-sha">{commit.sha}</code>
+      </footer>
+    </div>
+  </aside>;
 }
 
 function Comparison({ route, path, file, resource, retry, onBasketNotice }: { route: GitLocation; path: string; file?: ChangedFile;
@@ -93,10 +116,13 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   const file = position >= 0 ? files?.[position] : undefined;
   const toFile = (path: string) => gitHref({ ...route, path, part: 1, filePage: 0 });
   const imageCount = useMemo(() => allFiles?.reduce((count, f) => count + Number(f.kind === 'image'), 0) ?? 0, [allFiles]);
+  const worktreeTotals = useMemo(() => data && 'changes' in data ? data.changes.reduce((totals, { status }) => ({
+    added: totals.added + Number(status === 'added' || status === 'untracked'), deleted: totals.deleted + Number(status === 'deleted'),
+  }), { added: 0, deleted: 0 }) : null, [data]);
   const commit = data && 'sha' in data ? data : null;
   const diff = comparison.state === 'ready' ? comparison.data : null;
   const content = useRef<HTMLDivElement>(null);
-  const notes = useRef<HTMLDivElement>(null);
+  const notes = useRef<HTMLElement>(null);
   const shownRevision = data ? route.rev : undefined;
   const shownComparison = diff ? `${route.rev}:${diff.path}` : data && !selected ? `${route.rev}:` : undefined;
   useLayoutEffect(() => { page.current?.scrollIntoView({ block: 'start' }); }, [shownRevision]);
@@ -113,14 +139,21 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
       <span>第 {number.format(position + 1)} / {number.format(files.length)} 檔</span>
       {files[position + 1] ? <a href={toFile(files[position + 1].path)}>下一個檔案<ChevronRight size={16} aria-hidden="true" /></a> : <span aria-disabled="true">下一個檔案<ChevronRight size={16} aria-hidden="true" /></span>}
     </nav>}
-    <div ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} />
+    <div className="git-revision-stage">
+    {commit && <CommitSummary key={commit.sha} commit={commit} skip={route.skip} motionRef={notes} />}
+    <div className="git-revision-comparison" ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} />
       <Pending resource={resource} retry={retry} label="讀取檔案變更…"
         missing="找不到這個版本。" /></>
       : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} resource={comparison} retry={retryDiff} onBasketNotice={basket.report} />
       : <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} /><Empty title={route.imagesOnly ? '這個版本沒有圖片變更' : working ? '沒有尚未提交的變更' : '沒有可列出的檔案'}>
         {route.imagesOnly && <a className="arrow-link" href={gitHref({ ...route, imagesOnly: false })}>查看所有檔案</a>}</Empty></>}</div>
-    </section><Panel label="版本與變更檔案" className="git-view git-panel git-revision-panel">
-      <div ref={data ? notes : undefined}>{commit ? <CommitNotes key={commit.sha} commit={commit} skip={route.skip} /> : <PanelHeading kicker="現在的專案">{working ? '尚未提交的變更' : '選取的版本'}</PanelHeading>}</div>
+    </div>
+    </section><Panel label="變更檔案" className={`git-view git-panel git-revision-panel${working ? ' git-working-index' : ''}`}>
+      <header className="git-revision-index"><h2>變更檔案</h2>
+        {worktreeTotals && allFiles && <div className="git-totals"><span>{number.format(allFiles.length)} 個檔案</span>
+          <span>新增 {number.format(worktreeTotals.added)} · 刪除 {number.format(worktreeTotals.deleted)}</span>
+        </div>}
+      </header>
       {allFiles && allFiles.length > 0 && <SlidingSelection as="nav" className="git-file-filters" aria-label="篩選變更檔案">
         <a className="select-row" href={gitHref({ ...route, path: selected, imagesOnly: false, filePage: 0 })} aria-current={!route.imagesOnly || undefined}>全部檔案 <b>{number.format(allFiles.length)}</b></a>
         <a className="select-row" href={gitHref({ ...route, path: file?.kind === 'image' ? selected : null, imagesOnly: true, part: 1, filePage: 0 })} aria-current={route.imagesOnly || undefined}>只看圖片 <b>{number.format(imageCount)}</b></a>

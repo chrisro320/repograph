@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Folder, LayoutGrid, List } from 'lucide-react';
-import type { DocPage, DocScope, DocShelves, Meta } from '@contract';
+import type { DocPage, DocScope, DocShelves, Meta, Taxonomy } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
@@ -8,6 +8,7 @@ import { Button, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { number } from '../../shared/format';
+import { JudgeEntryButton } from '../../shared/JudgeEntryButton';
 import { SavedViewControls } from '../../shared/SaveViewDialog';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Failure } from '../../shared/ui';
@@ -43,8 +44,8 @@ function AcceptGroup({ id, data, location, disabled, onNotice }: { id: string; d
     {busy ? '正在接受…' : `整批接受 ${number.format(data.total)} 份建議`}</Button>;
 }
 
-export function ShelfBrowse({ sections, index, location, params, meta, accessIssue, onNotice }: { sections: DocSection[];
-  index: DocShelves; location: DocLocation; params: URLSearchParams; meta: Meta; accessIssue: string | null; onNotice: (s: string, undoable?: boolean) => void }) {
+export function ShelfBrowse({ sections, index, location, params, meta, taxonomy, accessIssue, onNotice }: { sections: DocSection[];
+  index: DocShelves; location: DocLocation; params: URLSearchParams; meta: Meta; taxonomy: Taxonomy | null; accessIssue: string | null; onNotice: (s: string, undoable?: boolean) => void }) {
   const { shelf, maturity, view } = location;
   const selected = shelfSection(sections, shelf);
   const scope: DocScope | undefined = shelf ? selected?.scope : { scope: 'all' };
@@ -81,7 +82,8 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
     <nav className="doc-breadcrumb" aria-label="書架位置"><a href={href('docs')}>文件書架</a>
       {ancestors.map(key => <Fragment key={key}><ChevronRight size={14} /><a href={href('docs', { shelf: key, maturity })}>{shelfSection(sections, key)?.label ?? '上一層'}</a></Fragment>)}
       <ChevronRight size={14} /><span aria-current="page">{selected?.label ?? (shelf ? '原分類' : '全部文件')}</span></nav>
-    <PageHeading title={selected?.label ?? (shelf ? '找不到這個分類' : '全部文件')} name={counts ? `${number.format(shelfCount(counts, maturity))} 份文件` : ''} />
+    <PageHeading title={selected?.label ?? (shelf ? '找不到這個分類' : '全部文件')} name={counts ? `${number.format(shelfCount(counts, maturity))} 份文件` : ''}
+      tools={<JudgeEntryButton meta={meta} scope="docs" taxonomy={taxonomy} />} />
     {counts && <div className="doc-filter-bar"><SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
       <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
         onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1, maturity: maturity === key ? null : key }); }}>

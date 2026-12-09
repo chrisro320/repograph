@@ -90,7 +90,9 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '目前無法儲存變更' : null;
   const shelves = useRead('docShelves', []);
   const detail = useRead('doc', path ? [path] : null);
-  const categories = useRead('taxonomy', path ? [] : null);
+  const canJudgeDocs = !meta.read_only && (meta.judging.classify || meta.judging.draft_taxonomy);
+  const categories = useRead('taxonomy', path || canJudgeDocs ? [] : null);
+  const taxonomy = categories.resource.state === 'ready' ? categories.resource.data : null;
   const directory = useRead('units', []);
   const index = shelves.resource.state === 'ready' ? shelves.resource.data : null;
   const held = useHeld(!path ? { state: 'ready', data: null }
@@ -215,8 +217,8 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
           readOnly={meta.read_only} askable={meta.assistants.length > 0} undoing={undoing} onNotice={setNotice}
           onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
           {held.state === 'error' ? <Failure error={held.error} retry={detail.retry} /> : <Skeleton variant="article" label="讀取文件內文…" />}</>
-        : !index || !sections ? indexStatus : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} />
-        : <ShelfBrowse sections={sections} index={index} location={location} params={params} meta={meta} accessIssue={accessIssue} onNotice={onNotice} />}</div>
+        : !index || !sections ? indexStatus : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} meta={meta} taxonomy={taxonomy} />
+        : <ShelfBrowse sections={sections} index={index} location={location} params={params} meta={meta} taxonomy={taxonomy} accessIssue={accessIssue} onNotice={onNotice} />}</div>
     </section>
     {path && <Panel label="文件與章節導覽" className="docs-panel"><div ref={panelStart} className="doc-panel-start" tabIndex={-1}>
       <PanelHeading kicker="閱讀工具">閱讀導覽</PanelHeading></div>

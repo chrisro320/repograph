@@ -34,7 +34,9 @@ export async function prepareWorkLists(repoRoot: string) {
   await Promise.allSettled(requests);
 }
 
-export function WorkLists({ meta, zones, taxonomy, plannedCount }: { meta: Meta; zones: ZoneSummary[]; taxonomy: Resource<Taxonomy>; plannedCount: number }) {
+export function WorkLists({ meta, zones, taxonomy, plannedCount, hideWhenEmpty = false, className = '' }: {
+  meta: Meta; zones: ZoneSummary[]; taxonomy: Resource<Taxonomy>; plannedCount: number; hideWhenEmpty?: boolean; className?: string;
+}) {
   const { views, renameView, deleteView, restoreView } = useSavedViews(meta.repo_root);
   const [edit, setEdit] = useState<SavedView | null>(null);
   const [undo, setUndo] = useState<{ view: SavedView; index: number } | null>(null);
@@ -77,9 +79,9 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount }: { meta: Meta;
   }
   const media = planning || zones.some(zone => zone.kinds.image + zone.kinds.model + zone.kinds.audio + zone.kinds.video > 0);
   const texts = zones.some(zone => zone.kinds.doc > 0);
-  if (!views.length && !undo && !error && !media && !texts) return null;
+  if (!views.length && !undo && !error && (hideWhenEmpty || (!media && !texts))) return null;
   const places = [media && <a key="assets" href={href('assets')}>資產畫廊</a>, texts && <a key="docs" href={href('docs')}>文件閱覽</a>].filter(Boolean);
-  return <section className="overview-work-lists" aria-labelledby="overview-work-lists">
+  return <section className={`overview-work-lists ${className}`.trim()} aria-labelledby="overview-work-lists">
     <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>我的工作清單</h2>
     {!views.length && !undo && places.length > 0 && <p className="work-list-empty">在 {places.length > 1 ? <>{places[0]} 或 {places[1]}</> : places[0]} 儲存篩選條件。</p>}
     {views.length > 0 && <ul className="work-list-chips">{views.map(view => {

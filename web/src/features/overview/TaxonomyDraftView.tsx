@@ -13,7 +13,7 @@ import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } 
 import { TreePicker } from '../../shared/TreePicker';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
-import { judgeKinds, judgeMoney, JudgePlanDialog } from './JudgePlanDialog';
+import { judgeKinds, judgeMoney, JudgePlanDialog } from '../../shared/JudgePlanDialog';
 import '../../shared/judge.css';
 
 const rootDrop = '@draft-root';

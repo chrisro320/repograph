@@ -15,7 +15,7 @@ version = 1
 [[permissions]]
 kind = "read"
 target = "project_readonly"
-purpose = "唯讀解析程式碼，讀取專案設定以辨識引用路徑；不執行專案程式，也不連線或寫入檔案。"
+purpose = "唯讀解析程式碼與專案設定"
 
 [extractor]
 extensions = ["rs", "ts", "mts", "cts", "tsx", "js", "mjs", "cjs", "jsx", "py", "pyi", "go", "c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "cs", "java", "kt", "kts", "gd", "gdshader", "gdshaderinc", "luau", "swift", "html", "htm", "css", "xml"]

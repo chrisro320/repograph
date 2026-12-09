@@ -9,6 +9,7 @@ import { driftKinds } from '../../shared/driftFindings';
 import { number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
 import '../../shared/dependencyEvidence.css';
+import { BoundaryVisuals, DriftVisuals } from './RadarVisuals';
 
 export function EvidenceSection({ header, title, note, children }: { header: ReactNode; title: string; note: string; children: ReactNode }) {
   return <><section className="work-main radar-page" aria-label={title}>{header}
@@ -25,7 +26,7 @@ export function Boundaries({ resource, retry, askable }: { resource: Resource<Mo
     const rows = byRule.get(row.rule);
     if (rows) rows.push(row); else byRule.set(row.rule, [row]);
   }
-  return <div className="radar-evidence">
+  return <>{!coverage.pending && <BoundaryVisuals rules={rules} violations={violations} />}<div className="radar-evidence">
     {coverage.pending && <p className="radar-note" role="status">正在分析程式引用…</p>}
     {coverage.covered < coverage.code_files && <p className="radar-note">有些程式檔還沒分析引用，可能漏列違規。<a href={href('tree', { view: 'modules' })}>查看模組圖</a></p>}
     {!violations.total ? <Empty title={coverage.pending ? '目前沒有找到違規' : rules.some(rule => rule.enabled) ? '未發現違反模組邊界的引用' : '還沒有啟用的邊界規則'}>
@@ -44,7 +45,7 @@ export function Boundaries({ resource, retry, askable }: { resource: Resource<Mo
         </section>;
       })}
     </>}
-  </div>;
+  </div></>;
 }
 
 export function DriftSection({ resource, retry }: { resource: Resource<DriftReport>; retry: () => void }) {
@@ -52,7 +53,7 @@ export function DriftSection({ resource, retry }: { resource: Resource<DriftRepo
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   const report = resource.data;
   const pending = report.state === 'pending' || report.state === 'running';
-  return <div className="radar-evidence">
+  return <>{report.state === 'ready' && <DriftVisuals docs={report.docs} dismissed={report.dismissed} />}<div className="radar-evidence">
     {pending && <p className="radar-note" role="status">正在比對文件與程式變動…</p>}
     {report.state === 'error' && <p className="radar-note" role="status">文件過期檢查失敗。<Button className="quiet" onClick={retry}>重試</Button></p>}
     {!report.git && <p className="radar-note">沒有 Git 紀錄，只能檢查找不到的路徑。</p>}
@@ -71,5 +72,5 @@ export function DriftSection({ resource, retry }: { resource: Resource<DriftRepo
         })}</ul>
       </li>;
     })}</ul>
-  </div>;
+  </div></>;
 }

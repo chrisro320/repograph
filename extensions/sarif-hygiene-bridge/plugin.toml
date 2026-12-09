@@ -39,7 +39,7 @@ purpose = "離線檢查容器建置檔安全性與最佳實務"
 [[permissions]]
 kind = "stage_write"
 target = "staged_patches"
-purpose = "將修正後的副本寫入主程式的暫存區，不寫入專案"
+purpose = "將修正後的副本寫入暫存區待審核"
 
 [check]
 suite_label = "跨語言 SARIF 規範與安全掃描"

@@ -131,7 +131,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const maxLeaf = taxonomy.state === 'ready' ? taxonomy.data.max_leaf : null;
   const reviewFields = meta?.review_fields ?? [];
   const asset = observed?.asset;
-  useVisit(asset?.path === path ? { kind: 'asset', id: path, title: asset.name } : null);
+  useVisit(asset?.path === path ? { kind: 'asset', id: path, title: asset.name, thumb: asset.kind === 'image' ? asset.path : undefined, mtime: asset.mtime } : null);
   const disagreement = asset ? pendingDisagreement(asset) : null;
   const agreement = !asset?.suggestion && asset?.meta?.second_opinion?.accepted_first ? asset.meta.second_opinion : null;
   const editor = useReviewEditor(path, observed, writable, onSaved);

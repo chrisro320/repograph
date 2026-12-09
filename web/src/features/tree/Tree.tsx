@@ -173,7 +173,7 @@ function ProjectTree({ params, meta, root, overview }: {
           const next = new URLSearchParams(params);
           if (event.target.checked) next.set('noise', '1'); else next.delete('noise');
           window.location.hash = href('tree', Object.fromEntries(next));
-        }} /><span>顯示平常隱藏的檔案</span></label>
+        }} /><span>顯示隱藏檔案</span></label>
       </div>
       {zoneMeta && <div className="tree-zone">
         <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneLabel(zoneMeta)}</strong>

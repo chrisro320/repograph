@@ -92,7 +92,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   const cover = set?.items.find(item => item.path === set.cover_path) ?? set?.items[0];
   const selection = draft && draft.revision === set?.revision ? draft : emptyPathSelection;
   const selecting = selection.paths.size > 0;
-  useVisit(set && !covered ? { kind: 'set', id: set.id, title: set.title } : null);
+  useVisit(set && !covered ? { kind: 'set', id: set.id, title: set.title, thumb: cover?.kind === 'image' ? cover.path : undefined, mtime: cover?.mtime } : null);
   useCommandSection(covered || !set ? null : {
     title: '素材組',
     shortcuts: [

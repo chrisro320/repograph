@@ -14,7 +14,6 @@ const judge = fixture('asset-judge', '素材判讀', '依模型順序看縮圖�
 judge.permissions = [
   { kind: 'read', target: '縮圖與類別說明', purpose: '比對圖片內容與分類用途。' },
   { kind: 'network', target: 'models.example.org', purpose: '把縮圖交給你選的模型。' },
-  { kind: 'cost', target: '模型使用費', purpose: '選到付費模型時按次計費。' },
 ];
 const systemPrograms: Record<string, string> = { pandoc: '/usr/bin/pandoc' };
 function programStatus(name: string, purpose: string, custom: string | null): PluginProgram {
@@ -182,7 +181,7 @@ export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' 
   installPlugin: async ({ path }) => {
     requireWritable();
     const sample = samples.get(path);
-    if (!sample) throw new RequestError(400, 'bad_request', '範例模式不會讀取電腦資料夾。可用 /demo/plugins/image-preview 體驗安裝。');
+    if (!sample) throw new RequestError(400, 'bad_request', '範例模式支援 /demo/plugins/image-preview 等示範外掛。');
     const prior = installed.get(sample.id);
     if (prior) previous.set(sample.id, prior);
     const next = { ...structuredClone(sample), recommended: recommended.includes(sample.id), enabled: prior?.enabled ?? false,

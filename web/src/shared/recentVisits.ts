@@ -3,7 +3,7 @@ import { useMeta } from '../api/hooks';
 import { parseHash } from '../routes';
 
 export type VisitKind = 'doc' | 'asset' | 'set';
-export interface Visit { kind: VisitKind; id: string; title: string; hash: string }
+export interface Visit { kind: VisitKind; id: string; title: string; hash: string; thumb?: string; mtime?: string }
 type Identity = Pick<Visit, 'kind' | 'id'>;
 
 const prefix = 'repograph.recent.';
@@ -14,7 +14,8 @@ function isVisit(value: unknown): value is Visit {
   if (!value || typeof value !== 'object') return false;
   const visit = value as Record<string, unknown>;
   return typeof visit.kind === 'string' && !!kinds[visit.kind] && typeof visit.id === 'string' && typeof visit.title === 'string'
-    && typeof visit.hash === 'string' && visit.hash.startsWith('#/');
+    && typeof visit.hash === 'string' && visit.hash.startsWith('#/')
+    && (visit.thumb === undefined || typeof visit.thumb === 'string') && (visit.mtime === undefined || typeof visit.mtime === 'string');
 }
 
 export function readVisits(root: string, storage: Pick<Storage, 'getItem'> = localStorage): Visit[] {
@@ -59,10 +60,10 @@ const currentHash = () => window.location.hash;
 export function useVisit(visit: Omit<Visit, 'hash'> | null) {
   const root = useMeta().meta?.repo_root;
   const hash = useSyncExternalStore(subscribeHash, currentHash, currentHash);
-  const kind = visit?.kind, id = visit?.id, title = visit?.title;
+  const kind = visit?.kind, id = visit?.id, title = visit?.title, thumb = visit?.thumb, mtime = visit?.mtime;
   useEffect(() => {
     if (!root || !kind || !id || !title) return;
     const shown = routeVisit(hash);
-    if (shown?.kind === kind && shown.id === id) rememberVisit(root, { kind, id, title, hash });
-  }, [root, kind, id, title, hash]);
+    if (shown?.kind === kind && shown.id === id) rememberVisit(root, { kind, id, title, hash, thumb, mtime });
+  }, [root, kind, id, title, hash, thumb, mtime]);
 }

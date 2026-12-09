@@ -8,7 +8,7 @@ import { Button } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
 import { usePageUndo } from '../../shared/pageUndo';
-import { judgeKinds, judgeMoney, JudgePlanDialog } from './JudgePlanDialog';
+import { judgeKinds, judgeMoney, JudgePlanDialog } from '../../shared/JudgePlanDialog';
 import '../../shared/judge.css';
 
 const scopes: ClassifyScope[] = ['assets', 'docs'];

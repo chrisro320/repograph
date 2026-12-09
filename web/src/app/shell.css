@@ -150,7 +150,10 @@ button.access-tag:not(:disabled):hover { color: var(--ink); background: color-mi
 .project-search-results h3 { margin: var(--space-1) var(--space-2); color: var(--muted); font-size: var(--xs); font-weight: 650; letter-spacing: .1em; }
 .project-search-hit { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-block-size: 47px; padding: var(--space-1) var(--space-2); border: 1px solid transparent; border-radius: var(--radius); }
 div.project-search-hit { cursor: pointer; }
-.project-search-hit > svg, .project-search-action { color: var(--accent); }
+.project-search-icon, .project-search-action { color: var(--accent); }
+.project-search-icon, .project-search-thumb { display: grid; place-items: center; inline-size: 36px; block-size: 36px; }
+.project-search-thumb { box-sizing: border-box; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--side); }
+.project-search-thumb img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
 .project-search-hit strong, .project-search-hit small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-search-hit small { color: var(--muted); font-size: var(--xs); }
 .project-search-detail { display: grid; grid-template-areas: "line"; }

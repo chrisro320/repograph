@@ -35,6 +35,7 @@ import { StackGallery, stackSession } from './StackDrag';
 import { PointerDragOverlay, usePointerDrag } from '../../shared/pointerDrag';
 import { RehomePopover } from './RehomePopover';
 import { UndoBar } from '../../shared/UndoBar';
+import { JudgeEntryButton } from '../../shared/JudgeEntryButton';
 import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { rewriteCategoryPrefix } from './taxonomyManage';
 import { drawerKind, drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
@@ -611,7 +612,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     <section className="work-main gallery-page" aria-label="資產畫廊">
       <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆${planLabel}` : page ? `${number.format(page.total)} ${query.sets ? '張素材卡' : '件素材'}${plans.length ? ` · ${number.format(plans.length)} 筆${planLabel}` : ''}` : '素材圖錄'}
         title={plannedOnly ? category ? `${categoryPath(categories, category)} · ${planLabel}` : planLabel : category ? categoryPath(categories, category) : '資產畫廊'}
-        tools={activeFilterStrip || undefined} />
+        tools={<>{activeFilterStrip}<JudgeEntryButton meta={meta} scope="assets" taxonomy={taxonomy} /></>} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
           <SlidingSelection look="chip" role="group" aria-label="依引用情況篩選孤立素材">{([['', '全部', orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>

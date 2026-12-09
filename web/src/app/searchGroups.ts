@@ -4,7 +4,7 @@ import type { SearchResults, SearchRerankInput } from '@contract';
 import { href } from '../routes';
 
 type Candidate = SearchRerankInput['candidates'][number];
-export type SearchHit = { name: string; detail: string; ranges?: [number, number][]; icon?: LucideIcon; reason?: string; action?: string; flip?: string }
+export type SearchHit = { name: string; detail: string; ranges?: [number, number][]; icon?: LucideIcon; reason?: string; action?: string; flip?: string; thumb?: { path: string; mtime?: string } }
   & ({ to: string; file?: Omit<Candidate, 'key'> } | { run: () => void });
 export type SearchGroup = { label: string; action: string; icon: LucideIcon; hits: SearchHit[] };
 
@@ -29,7 +29,8 @@ export function searchGroups(result: SearchResults | null, allowed?: ReadonlySet
   const selectedFiles = <T extends { path: string }>(hits: T[]) => allowed ? hits.filter(hit => allowed.has(hit.path)) : hits;
   return [
     { label: '檔案', action: '開啟', icon: FolderTree, hits: selectedFiles(result.files).map(({ path, hidden }) => ({
-      name: path.split('/').at(-1)!, detail: hidden ? `平常隱藏 · ${path}` : path, to: href('tree', { path }), file: { path, line: null },
+      name: path.split('/').at(-1)!, detail: hidden ? `隱藏 · ${path}` : path, to: href('tree', { path }), file: { path, line: null },
+      thumb: /\.(png|jpe?g|webp|gif|avif|bmp|ico|svg)$/i.test(path) ? { path } : undefined,
     })) },
     { label: '宣告', action: '前往宣告', icon: Braces, hits: selectedFiles(result.symbols).map(({ name, path, kind, scope, origin, line }) => ({
       name, detail: [kind, scope, origin.plugin_id, line ? `${path}:${line}` : path].filter(Boolean).join(' · '), to: href('tree', { path, line }), file: { path, line },

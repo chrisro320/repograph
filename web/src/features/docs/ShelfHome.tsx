@@ -1,18 +1,19 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, Bookmark, BookOpen, ChevronRight, Clock3, FolderOpen, LibraryBig, Search, X } from 'lucide-react';
-import type { DocShelves } from '@contract';
+import type { DocShelves, Meta, Taxonomy } from '@contract';
 import { useSwitchMotion } from '../../design/motion';
 import { Empty, PageHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { fullDate, number, shortDate } from '../../shared/format';
 import { savedViewHref, useSavedViews } from '../../shared/savedViews';
+import { JudgeEntryButton } from '../../shared/JudgeEntryButton';
 import { Failure } from '../../shared/ui';
 import { DocShelf } from './DocShelf';
 import { shelfCount, shelfKey, useDocSearch, useListPosition } from './groups';
 import type { DocLocation, DocSection } from './groups';
 
-export function ShelfHome({ index, sections, repoRoot, location }: {
-  index: DocShelves; sections: DocSection[]; repoRoot: string; location: DocLocation;
+export function ShelfHome({ index, sections, repoRoot, location, meta, taxonomy }: {
+  index: DocShelves; sections: DocSection[]; repoRoot: string; location: DocLocation; meta: Meta; taxonomy: Taxonomy | null;
 }) {
   const [text, setText] = useState(location.q ?? '');
   const [touched, setTouched] = useState(!!location.q);
@@ -30,7 +31,8 @@ export function ShelfHome({ index, sections, repoRoot, location }: {
   const content = useRef<HTMLDivElement>(null);
   useSwitchMotion(content, searching ? settledOnly ? 'settled' : 'search' : 'home');
   return <>
-    <PageHeading title="文件書架" name={`${number.format(shelfCount(index.counts))} 份文件`} />
+    <PageHeading title="文件書架" name={`${number.format(shelfCount(index.counts))} 份文件`}
+      tools={<JudgeEntryButton meta={meta} scope="docs" taxonomy={taxonomy} />} />
     <div className="doc-home-tools">
       <form className="doc-search" role="search" aria-label="搜尋文件書架" onSubmit={event => {
         event.preventDefault();
