@@ -955,8 +955,6 @@ export interface JudgeToolUpdate {
   expected_order: string[];
 }
 
-/** POST /api/tools/{id}/test: tests only the saved primary using a built-in image, not repository assets.
- * CLI `test --image <path>`; on failure the server translates known tool error codes, never stderr. */
 export interface JudgeConnection {
   ok: true;
 }
@@ -971,7 +969,7 @@ export interface JudgeEstimateInput {
 export interface JudgeEstimateReply {
   free_models: string[];
   distinct_free: boolean;
-  paid: { label: string; max_usd: number } | null;
+  paid: { label: string; max_usd: number; max_usd_per_call: number } | null;
 }
 
 export interface JudgeClassifyItem {

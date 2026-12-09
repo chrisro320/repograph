@@ -1,9 +1,5 @@
-import { apiKey, modelName, routerCatalog } from './model-settings.mjs';
+import { apiKey, catalogLookup, chatEndpoint, modelName, openaiPrices } from './model-settings.mjs';
 
-const openai = new Map([
-  ['gpt-4o-mini', [128000, 0.15, 0.60]], ['gpt-4o', [128000, 2.50, 10]],
-  ['gpt-4.1-mini', [1047576, 0.40, 1.60]], ['gpt-4.1', [1047576, 2, 8]],
-]);
 const outputLimits = { classify: 384, draft: 8192, rerank: 2048 };
 const units = dollars => Math.ceil(dollars * 1e12);
 const usd = units => units / 1e12;
@@ -27,7 +23,7 @@ function rates(pricing) {
 
 function capability(p, row) {
   if (p.name === 'openai') {
-    const price = openai.get(p.model);
+    const price = openaiPrices.get(p.model);
     if (!price) return null;
     const [context, input, output] = price;
     return { context, modalities: ['text', 'image'], rate: { prompt: input / 1e6, completion: output / 1e6, request: 0, image: 0 } };
@@ -41,19 +37,16 @@ function capability(p, row) {
 }
 
 export async function workModels(settings) {
-  const catalogs = new Map();
-  for (const p of settings.active) {
-    if (p.name === 'openrouter' && !catalogs.has(p.url.href)) catalogs.set(p.url.href, routerCatalog(p.url).then(rows => new Map(rows?.map(r => [r?.id, r]))));
-  }
+  const lookup = catalogLookup();
   const models = [], seen = new Set();
   for (const p of settings.active) {
     if (seen.has(p.id)) continue;
     const key = apiKey(p.keyFile, p.keyEnv, p.barePrefix);
     if (!key) continue;
-    const spec = capability(p, (await catalogs.get(p.url.href))?.get(p.model));
+    const spec = capability(p, await lookup(p));
     if (!spec) continue;
-    const url = new URL(p.url);
-    url.pathname = url.pathname.replace(/(?:\/api\/alpha|\/v1)\/decisions$/, p.name === 'openrouter' ? '/api/v1/chat/completions' : '/v1/chat/completions');
+    if (p.modalities) spec.modalities = spec.modalities.filter(m => p.modalities.includes(m));
+    const url = chatEndpoint(p);
     const free = Object.values(spec.rate).every(n => n === 0);
     const aliases = new Set([p.model, spec.canonical].filter(Boolean).map(identity));
     models.push({ ...spec, name: p.name, model: p.model, key, url, free, aliases });
@@ -79,22 +72,22 @@ export function estimate(models, { work, assets, docs, lanes }) {
   const kinds = [['assets', assets], ['docs', docs]].filter(([, count]) => count > 0);
   const free = models.filter(m => m.free && kinds.some(([k]) => m.modalities.includes(modality(k))));
   const distinct_free = kinds.length > 0 && kinds.every(([k]) => new Set(free.filter(m => m.modalities.includes(modality(k))).map(m => identity(m.canonical ?? m.model))).size >= 2);
-  let total = 0;
+  let total = 0, perCall = 0;
   const labels = new Set();
   for (const [kind, count] of kinds) {
     const paid = models.filter(m => !m.free && m.modalities.includes(modality(kind)));
     if (!paid.length) continue;
     const images = kind === 'assets' ? work === 'draft' ? count : 1 : 0;
-    const first = quote(paid[0], work, images);
-    labels.add(paid[0].model);
-    if (work === 'draft') total += first;
-    else {
-      const second = lanes === 2 && paid[1] ? quote(paid[1], work, images) : first;
-      if (lanes === 2 && paid[1]) labels.add(paid[1].model);
-      total += count * (first + (lanes - 1) * Math.max(first, second));
+    let highest = 0;
+    for (const m of paid) {
+      labels.add(m.model);
+      highest = Math.max(highest, quote(m, work, images));
     }
+    total += highest * (work === 'draft' ? 1 : count * lanes);
+    perCall = Math.max(perCall, highest);
   }
-  return { free_models: [...new Set(free.map(m => m.model))], distinct_free, paid: labels.size ? { label: [...labels].join('、'), max_usd: usd(total) } : null };
+  return { free_models: [...new Set(free.map(m => m.model))], distinct_free,
+    paid: labels.size ? { label: [...labels].join('、'), max_usd: usd(total), max_usd_per_call: usd(perCall) } : null };
 }
 
 function charge(usage, m, images, worst) {

@@ -47,7 +47,7 @@ export async function toolCommand(command, args, testConnection) {
       if (command === 'models') result = await models(settings);
       else if (command === 'config' && verb === 'get') result = publicConfig(settings);
       else if (command === 'config' && verb === 'set') result = await saveOrder(settings, input);
-      else if (command === 'test' && values.image) result = await testConnection(settings.active[0], imageUrl(values.image));
+      else if (command === 'test' && values.image) result = await testConnection(settings.active[0], values.image);
       else throw new ToolError('invalid_request');
     }
     console.log(JSON.stringify(result));

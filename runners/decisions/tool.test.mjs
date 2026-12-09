@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { chatProvider } from './mock.mjs';
 
 const runner = fileURLToPath(new URL('./judge.mjs', import.meta.url));
 const key = 'sk-or-local-redaction-canary';
@@ -99,6 +100,33 @@ test('live catalog, persisted primary/fallback, one-model connection test, key r
   assert.deepEqual(calls, ['original:free']);
   rmSync(join(dir, 'key.env')); assert.deepEqual(await call(['test', '--image', image], {}, 1), { error: 'missing_key' });
   assert.equal(existsSync(join(home, 'executed')), false);
+});
+
+test('saved text-only primary uses a text probe; rehome sends its image only to the visual fallback', async t => {
+  const { home, dir, file, call } = fixture(t);
+  const rows = ['words', 'visual'].map(id => ({ id, architecture: { input_modalities: id === 'words' ? ['text'] : ['text', 'image'], output_modalities: ['text'] } }));
+  const calls = [];
+  const answer = choice => ({ type: 'choice', choice, confidence: 1, probabilities: { [choice]: 1 } });
+  const provider = chatProvider(rows, ({ model, messages }) => {
+    const content = messages[1].content;
+    calls.push({ model, questions: JSON.parse(content[0].text).questions.map(q => q.name), images: content.filter(p => p.type === 'image_url').length });
+    return { result: { probe: answer('yes'), side: answer('left'), category: answer('keep'), reason: answer('subject') } };
+  });
+  provider.listen(0, '127.0.0.1'); await once(provider, 'listening'); t.after(() => new Promise(resolve => provider.close(resolve)));
+  const base = `http://127.0.0.1:${provider.address().port}`;
+  writeFileSync(join(dir, 'key'), 'sk-or-local-mock');
+  writeFileSync(file, JSON.stringify({ providers: [{ api: 'openrouter', model: 'words', key_file: 'key', base }] }));
+  const model_order = ['openrouter:words', 'openrouter:visual'];
+  await call(['config', 'set'], { model_order, expected_order: ['openrouter:words'] });
+  rows.length = 0;
+  const image = join(home, 'probe.png');
+  assert.deepEqual(await call(['test', '--image', image]), { ok: true });
+  writeFileSync(image, png);
+  const input = { target: { id: 'art', label: '圖', note: '' }, note: '', item: { path: 'a.png', sha256: '1'.repeat(64), current: null } };
+  assert.deepEqual(await call(['rehome', '--image', image], input), { decision: 'keep' });
+  await call(['config', 'set'], { model_order: [...model_order].reverse(), expected_order: model_order });
+  assert.deepEqual(await call(['test', '--image', image]), { ok: true });
+  assert.deepEqual(calls, [{ model: 'words', questions: ['probe'], images: 0 }, { model: 'visual', questions: ['category', 'reason'], images: 1 }, { model: 'visual', questions: ['side'], images: 1 }]);
 });
 
 test('registered executable: HTTP save, primary probe, reload and undo use the same tool-owned file', { timeout: 10_000 }, async t => {

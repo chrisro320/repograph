@@ -25,9 +25,9 @@ const draftInput = { kind: 'docs', allow_paid: false, budget_usd: 0, guide: null
 const tree = { nodes: ['紀錄', '指引', '參考'].map((label, i) => ({ key: ['notes', 'guide', 'ref'][i], label, note: ['決定與討論', '說明步驟', '提供背景'][i], parent: null, existing: i === 0 ? 'notes' : null, examples: i === 0 ? ['s'] : [] })), reason: '依資料用途區分。' };
 const rank = { question: '哪裡記錄了決定？', candidates: [{ key: 'm', path: 'memo.md', text: '會議決定' }] };
 
-async function setup(t, respond, order = catalog.map(m => m.id)) {
+async function setup(t, respond, order = catalog.map(m => m.id), available = catalog) {
   const dir = mkdtempSync(join(tmpdir(), 'judge-work-')), calls = [];
-  const server = chatProvider(catalog, payload => { calls.push(payload); return respond(payload); });
+  const server = chatProvider(available, payload => { calls.push(payload); return respond(payload); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(() => { rmSync(dir, { recursive: true, force: true }); resolve(); })));
   const base = `http://127.0.0.1:${server.address().port}`, settings = join(dir, 'settings.json');
@@ -50,10 +50,21 @@ async function setup(t, respond, order = catalog.map(m => m.id)) {
 test('estimate accounts for modalities, both lanes and just one multi-image draft call', async t => {
   const { run, calls } = await setup(t, () => assert.fail('estimate sent evidence'));
   const plan = { work: 'classify', assets: 2, docs: 1, lanes: 2 };
-  assert.deepEqual(await run('estimate', plan, [], true), { free_models: ['text:free', 'vision:free'], distinct_free: false, paid: { label: 'paid', max_usd: 0.078608 } });
+  assert.deepEqual(await run('estimate', plan, [], true), { free_models: ['text:free', 'vision:free'], distinct_free: false, paid: { label: 'paid', max_usd: 0.078608, max_usd_per_call: 0.013768 } });
   assert.equal((await run('estimate', { ...plan, assets: 0 })).distinct_free, true);
   assert.equal((await run('estimate', { ...plan, work: 'draft', docs: 0, lanes: 1 })).paid.max_usd, 0.031384);
   assert.equal(calls.length, 0);
+});
+
+test('the last paid fallback sets the ceiling only for kinds it can actually process', async t => {
+  const extra = { ...catalog[1], id: 'expensive-text', pricing: { prompt: '0', completion: '0', request: '0.5' } };
+  const { run } = await setup(t, () => assert.fail('estimate sent evidence'), ['paid', 'gpt-4o-mini', extra.id], [...catalog, extra]);
+  const plan = { work: 'classify', assets: 2, docs: 1, lanes: 2 };
+  const { paid } = await run('estimate', plan);
+  assert.equal(paid.max_usd, 1.0777216);
+  assert.equal(paid.max_usd_per_call, 0.5);
+  assert.equal((await run('estimate', { work: 'draft', assets: 0, docs: 80, lanes: 1 })).paid.max_usd, 0.5);
+  assert.equal((await run('estimate', { work: 'draft', assets: 2, docs: 0, lanes: 1 })).paid.max_usd, 0.031384);
 });
 
 test('free candidates go first, avoided model is skipped, paid fallback requires consent and sufficient remaining money', async t => {
@@ -151,4 +162,13 @@ test('an unpriced model cannot spend, even with a free suffix or an approved bud
   assert.deepEqual(await run('estimate', { work: 'classify', assets: 0, docs: 1, lanes: 2 }), { free_models: [], distinct_free: false, paid: null });
   assert.equal((await run('classify', { ...item, allow_paid: true, budget_usd: 50 })).code, 'no_model');
   assert.equal(calls.length, 0);
+});
+
+test('a failed paid request without usage reserves its worst case before switching models', async t => {
+  const { run, calls } = await setup(t, () => ({ status: 502 }), ['paid', 'gpt-4o-mini']);
+  const { paid } = await run('estimate', { work: 'classify', docs: 1, assets: 0, lanes: 2 });
+  const reply = await run('classify', { ...item, allow_paid: true, budget_usd: paid.max_usd_per_call });
+  assert.equal(reply.code, 'budget');
+  assert.equal(reply.cost_usd, 0.011768);
+  assert.deepEqual(calls.map(c => c.model), ['paid']);
 });

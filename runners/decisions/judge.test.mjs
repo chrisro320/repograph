@@ -287,6 +287,7 @@ test('run-candidates inspects all 5 images of a small subject folder, splits sub
   const results = join(tmp, 'candidates.jsonl');
   const seenBatches = [];
   const model = createServer(async (req, res) => {
+    if (req.url === '/api/v1/models') return res.writeHead(404).end();
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -465,6 +466,7 @@ test('run-candidates verifies server repo_root and config, works without asset t
   const seenQuestions = [];
   let modelCalls = 0;
   const model = createServer(async (req, res) => {
+    if (req.url === '/api/v1/models') return res.writeHead(404).end();
     modelCalls++;
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
