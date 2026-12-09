@@ -1,4 +1,5 @@
 mod declarative;
+pub mod deps;
 mod extract;
 pub mod extracted;
 pub(crate) mod impact;
