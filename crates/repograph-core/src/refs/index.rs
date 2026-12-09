@@ -159,7 +159,7 @@ impl RefIndex {
         scope.analysed.sort_by_key(|row| Reverse(row.files));
         scope.skipped.sort_by_key(|row| Reverse(row.files));
         if !edges.is_empty() {
-            all.extend(edges);
+            all.extend(Self::novel(&all, edges));
             Self::order(&mut all);
         }
         Ok(Self::from_rows(repo, all, Arc::new(scope), roots.resolvers))
@@ -176,10 +176,21 @@ impl RefIndex {
                 edges.extend(file.refs.iter().map(|edge| edge.resolve(repo, path, &plugin.origin)));
             }
         }
+        let mut edges = Self::novel(&self.all, edges);
         if edges.is_empty() { return self.clone(); }
         edges.extend(self.all.iter().cloned());
         Self::order(&mut edges);
         Arc::new(Self::from_rows(repo, edges, self.scope.clone(), self.resolvers.clone()))
+    }
+
+    fn novel(builtins: &[Ref], mut edges: Vec<Ref>) -> Vec<Ref> {
+        edges.retain(|edge| {
+            let Some(target) = &edge.target else { return true; };
+            let start = builtins.partition_point(|r| (&r.from, r.line) < (&edge.from, edge.line));
+            !builtins[start..].iter().take_while(|r| r.from == edge.from && r.line == edge.line)
+                .any(|r| r.target.as_ref() == Some(target))
+        });
+        edges
     }
 
     fn order(edges: &mut [Ref]) {

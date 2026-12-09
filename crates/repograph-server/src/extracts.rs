@@ -47,7 +47,7 @@ impl Extracts {
             if runs.contains_key(&id) { continue; }
             let name: Arc<str> = name.into();
             let cancel = self.cancel.child_token();
-            let dir = extracted::cache_dir(&app.0.cache_dir, &id, &revision);
+            let dir = app.0.cache_dir.clone();
             let origin = Arc::new(Origin { plugin_id: id.clone(), revision: revision.clone() });
             runs.insert(id, Run { revision, name: name.clone(), running: true, cancel: cancel.clone() });
             tokio::spawn(self.clone().execute(app.clone(), Job { root: repo.root.clone(), dir, repo: repo.clone(), origin, name, cancel }));
@@ -62,12 +62,14 @@ impl Extracts {
             if let Some(run) = self.runs.lock().expect("extracts").get_mut(id).filter(|r| Arc::ptr_eq(&r.name, &name)) {
                 if !cancel.is_cancelled() {
                     match result {
-                        Ok(files) if !files.is_empty() => {
-                            let data = Contribution { origin: origin.clone(), files };
-                            app.update_contribution(&self, id, Some(Arc::new(data)));
+                        Ok((files, old_dirs)) => {
+                            let data = (!files.is_empty()).then(|| Arc::new(Contribution { origin: origin.clone(), files }));
+                            app.update_contribution(&self, id, data);
+                            if !cancel.is_cancelled() && Arc::ptr_eq(&app.current_index().extracts, &self) {
+                                retire(old_dirs);
+                            }
                         }
                         Err(e) => eprintln!("repograph: 外掛 {id} 擷取失敗：{}", classify(e).2),
-                        _ => {}
                     }
                 }
                 run.running = false;
@@ -75,16 +77,18 @@ impl Extracts {
             FINISHED.fetch_add(1, Ordering::Relaxed);
         }).await.expect("extract publication");
     }
-    async fn extract(&self, job: Job) -> Result<Files> {
+    async fn extract(&self, job: Job) -> Result<(Files, Vec<PathBuf>)> {
         let Job { root, dir, repo, origin, name, cancel } = job;
         let id = &origin.plugin_id;
         let scan = {
-            let (dir, cancel, origin, repo) = (dir.clone(), cancel.clone(), origin.clone(), repo.clone());
+            let (cancel, origin, repo) = (cancel.clone(), origin.clone(), repo.clone());
             tokio::task::spawn_blocking(move || -> Result<_> {
                 let prepared = Prepared::resolve(&root, &origin.plugin_id, Point::Extractor, &runtime::capabilities())?;
                 ensure!(prepared.revision() == origin.revision, "外掛版本已更新。");
                 prepared.require_project_read()?;
                 let section = prepared.manifest().extractor.as_ref().ok_or_else(runtime::invalid_reply)?;
+                let dir = extracted::scoped_cache_dir(&dir, &origin.plugin_id, &origin.revision, &repo, section)?;
+                let old_dirs = siblings(&dir);
                 let mut cached = Vec::new();
                 let mut pending = Vec::new();
                 for f in extracted::eligible(&repo, section) {
@@ -96,10 +100,10 @@ impl Extracts {
                         Cached::Miss => pending.push((f.path.clone(), sha)),
                     }
                 }
-                Ok((prepared, cached, pending))
+                Ok((prepared, cached, pending, dir, old_dirs))
             })
         };
-        let (prepared, cached, pending) = scan.await??;
+        let (prepared, cached, pending, dir, old_dirs) = scan.await??;
         let mut indexed = Files::new();
         self.merge(&name, &cancel, &mut indexed, cached);
         for batch in pending.chunks(BATCH) {
@@ -118,7 +122,7 @@ impl Extracts {
             self.merge(&name, &cancel, &mut indexed, items);
             FINISHED.fetch_add(1, Ordering::Relaxed);
         }
-        Ok(indexed)
+        Ok((indexed, old_dirs))
     }
     fn merge(&self, name: &Arc<str>, cancel: &CancellationToken, indexed: &mut Files, items: Vec<(Arc<str>, ExtractedFile)>) {
         let mut map = self.texts.write().expect("extracts");
@@ -128,6 +132,23 @@ impl Extracts {
                 map.entry(path.clone()).or_insert_with(|| ExtractedText { source: name.clone(), text: text.clone() });
             }
             indexed.insert(path, item);
+        }
+    }
+}
+
+fn siblings(files: &Path) -> Vec<PathBuf> {
+    let generation = files.parent().expect("cache generation");
+    fs::read_dir(generation.parent().expect("plugin cache")).into_iter().flatten().flatten()
+        .filter(|e| e.file_type().is_ok_and(|ty| ty.is_dir()))
+        .map(|e| e.path()).filter(|p| p != generation && p.join("files").is_dir()).collect()
+}
+
+fn retire(old_dirs: Vec<PathBuf>) {
+    for old in old_dirs {
+        match fs::remove_dir_all(old.join("files")) {
+            Ok(()) => { let _ = fs::remove_dir(old); }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!("repograph: 無法刪除舊的擷取快取：{e}"),
         }
     }
 }

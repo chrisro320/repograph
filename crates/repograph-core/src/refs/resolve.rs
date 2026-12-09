@@ -20,6 +20,10 @@ pub(super) fn existing(repo: &Repo, path: &str) -> Option<(Arc<str>, TargetType)
                 .map(|(p, _)| (p.clone(), TargetType::Dir))
         })
 }
+pub(super) fn excluded_on_disk(repo: &Repo, path: &str) -> bool {
+    repo.omitted.is_none() && repo.excluded(path)
+        && repo.root.join(path).canonicalize().is_ok_and(|p| p.starts_with(&repo.root))
+}
 pub(super) fn scheme(raw: &str) -> bool {
     raw.split_once(':').is_some_and(|(s, _)| {
         s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
@@ -190,13 +194,7 @@ pub(super) fn resolve(
         {
             return Some((Some(p), ty, anchor(), false));
         }
-        if repo.omitted.is_none() && repo.excluded(candidate)
-            && repo
-                .root
-                .join(candidate)
-                .canonicalize()
-                .is_ok_and(|p| p.starts_with(&repo.root))
-        {
+        if excluded_on_disk(repo, candidate) {
             return Some((None, TargetType::External, anchor(), false));
         }
         None

@@ -17,6 +17,8 @@ pub enum Strength { #[default] Formal, Informal }
 #[serde(deny_unknown_fields)]
 pub struct Edge {
     pub target: String,
+    #[serde(default)]
+    pub alternatives: Vec<String>,
     pub kind: Arc<str>,
     pub line: Option<NonZeroUsize>,
     #[serde(default)]
@@ -64,6 +66,22 @@ pub fn cache_dir(cache: &Path, id: &str, revision: &str) -> PathBuf {
     cache.join("derived").join(id).join(revision).join("files")
 }
 
+pub fn scoped_cache_dir(cache: &Path, id: &str, revision: &str, repo: &Repo, section: &ExtractorSection) -> anyhow::Result<PathBuf> {
+    use sha2::{Digest, Sha256};
+    if section.context.is_empty() { return Ok(cache_dir(cache, id, revision)); }
+    let matcher = section.context_matcher()?;
+    let mut digest = Sha256::new();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    for f in &repo.files {
+        if matcher.is_match(f.path.as_ref()) && let Some(hash) = repo.indexed_hash(f, &cancel)? {
+            digest.update(f.path.as_bytes());
+            digest.update([0]);
+            digest.update(hash.0);
+        }
+    }
+    Ok(cache_dir(cache, id, &format!("{revision}-{}", hex::encode(&digest.finalize()[..8]))))
+}
+
 pub fn eligible<'a>(repo: &'a Repo, section: &'a ExtractorSection) -> impl Iterator<Item = &'a FileEntry> {
     let limit = section.max_file_mb.map_or(u64::MAX, |mb| u64::from(mb) << 20);
     repo.files.iter().filter(move |f| !f.private_key && !f.noise && f.size <= limit && !repo.settings.is_metadata(&f.path)
@@ -89,7 +107,7 @@ pub(super) fn cached_edges(repo: &Repo) -> anyhow::Result<Vec<Ref>> {
     if plugins.is_empty() { return Ok(edges); }
     let cache = crate::thumbs::cache::location(&repo.root)?;
     for (plugin_id, revision, section) in plugins {
-        let dir = cache_dir(&cache, &plugin_id, &revision);
+        let dir = scoped_cache_dir(&cache, &plugin_id, &revision, repo, &section)?;
         if !dir.try_exists()? { continue; }
         let origin = Arc::new(Origin { plugin_id, revision });
         for f in eligible(repo, &section) {
@@ -108,17 +126,22 @@ impl Edge {
         let raw = &self.target;
         let anchor = raw.split_once('#').map(|(_, a)| a.to_owned());
         let path = raw.split(['#', '?']).next().unwrap();
-        let (target, target_type, broken) = if super::resolve::scheme(path) || path.starts_with("//") {
+        let local = |path: &str| !super::resolve::scheme(path) && !path.starts_with("//");
+        let primary = local(path).then(|| normalize(path.trim_start_matches('/')).ok()).flatten();
+        let hit = if path.is_empty() { Some((from.clone(), TargetType::File)) }
+            else { primary.as_deref().and_then(|p| super::resolve::existing(repo, p)) };
+        let hit = hit.or_else(|| self.alternatives.iter().find_map(|alt| {
+            let path = alt.split(['#', '?']).next()?;
+            if !local(path) { return None; }
+            let p = normalize(path.trim_start_matches('/')).ok()?;
+            super::resolve::existing(repo, &p)
+        }));
+        let (target, target_type, broken) = if let Some((p, ty)) = hit {
+            (Some(p), ty, false)
+        } else if !local(path) || primary.as_deref().is_some_and(|p| super::resolve::excluded_on_disk(repo, p)) {
             (None, TargetType::External, false)
-        } else if path.is_empty() {
-            (Some(from.clone()), TargetType::File, false)
-        } else if let Ok(p) = normalize(path.trim_start_matches('/')) {
-            if let Some((p, ty)) = super::resolve::existing(repo, &p) {
-                (Some(p), ty, false)
-            } else {
-                let broken = !repo.settings.config.scan.excluded(&p);
-                (Some(Arc::from(p.as_ref())), TargetType::Missing, broken)
-            }
+        } else if let Some(p) = primary {
+            (Some(Arc::from(p.as_ref())), TargetType::Missing, !repo.excluded(&p))
         } else {
             (None, TargetType::Missing, true)
         };

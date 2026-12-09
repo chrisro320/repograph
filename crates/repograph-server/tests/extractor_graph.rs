@@ -25,7 +25,7 @@ async fn extracted(addr: SocketAddr, target: &str) -> Value {
 fn package(dir: &Path) {
     fs::create_dir(dir).unwrap();
     let manifest = include_str!("../../../docs/architecture/reference-plugins/ref-inspector-py/plugin.toml");
-    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    fs::write(dir.join("plugin.toml"), manifest.replace("extensions = [\"csv\"]", "extensions = [\"csv\", \"md\"]\ncontext = [\"**/*.cfg\"]")).unwrap();
     let worker = dir.join("worker.py");
     fs::write(&worker, r#"#!/usr/bin/env python3
 import json,sys
@@ -38,9 +38,11 @@ for raw in sys.stdin:
         items=[]
         for f in q['params']['files']:
             p=f['path']
+            if p=='guide.md':
+                items.append({'path':p,'facets':{},'refs':[{'target':'input.csv','kind':'duplicate','line':1}]})
             if p!='input.csv': continue
-            target=Path('/repo',p).read_text().strip()+'.png'
-            items.append({'path':p,'facets':{'target':target},'symbols':['legacy',{'name':'icon','kind':'slot','line':3,'scope':'page'}], 'refs':[{'target':target,'kind':'asset','line':4},{'target':'missing.png','kind':'example','line':7,'strength':'informal'}]})
+            target=Path('/repo/options.cfg').read_text().strip()+'.png'
+            items.append({'path':p,'facets':{'target':target,'nonce':__import__('uuid').uuid4().hex},'symbols':['legacy',{'name':'icon','kind':'slot','line':3,'scope':'page'}], 'refs':[{'target':'fallback.png','alternatives':[target],'kind':'asset','line':4},{'target':'missing.png','kind':'example','line':7,'strength':'informal'},{'target':'ignored.png','kind':'asset','line':9}]})
             items[-1]['text_excerpt']='Title\nextracted '+target
         result={'items':items}
     print(json.dumps({'id':q['id'],'ok':True,'result':result}),flush=True)
@@ -62,6 +64,10 @@ fn extractor_graph_lifecycle() {
     let root = home.join("repo");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("input.csv"), "first").unwrap();
+    fs::write(root.join("options.cfg"), "first").unwrap();
+    fs::write(root.join(".gitignore"), "ignored.png\n").unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join("ignored.png"), b"ignored").unwrap();
     fs::write(root.join("empty.csv"), "first").unwrap();
     fs::write(root.join("first.png"), b"first image").unwrap();
     fs::write(root.join("second.png"), b"second image").unwrap();
@@ -94,9 +100,26 @@ fn extractor_graph_lifecycle() {
         let excerpt_url = format!("/api/search/excerpt?path=input.csv&plugin={id}");
         assert_eq!(call(addr,"GET",&excerpt_url,"").await["content"], "Title\nextracted first.png");
         let meta = call(addr,"GET","/api/meta","").await;
-        let negative = Path::new(meta["cache_dir"].as_str().unwrap()).join("derived").join(&id).join(&revision).join("files/empty.csv");
+        let parent = Path::new(meta["cache_dir"].as_str().unwrap()).join("derived").join(&id);
+        let generation = fs::read_dir(&parent).unwrap().next().unwrap().unwrap().path();
+        let negative = generation.join("files/empty.csv");
         let cached = fs::read_dir(negative).unwrap().next().unwrap().unwrap().path();
         assert_eq!(fs::read(&cached).unwrap(), b"null");
+        let inbound = call(addr,"GET","/api/refs?path=input.csv","").await;
+        assert_eq!(inbound["inbound"].as_array().unwrap().len(), 1);
+        assert!(inbound["inbound"][0].get("origin").is_none());
+        assert!(inbound["outbound"].as_array().unwrap().iter().any(|r| r["raw"] == "ignored.png" && r["target_type"] == "external" && r["broken"] == false));
+        let offline = || {
+            let settings = repograph_core::config::Settings::load(&root, None).unwrap();
+            let repo = repograph_core::scan::Repo::scan(root.clone(), settings).unwrap();
+            repograph_core::refs::index::RefIndex::scan_cached(&repo).unwrap()
+        };
+        let cached_graph = offline();
+        assert_eq!(cached_graph.outbound_file("guide.md").len(), 1);
+        assert!(cached_graph.outbound_file("input.csv").iter().any(|r| r.target.as_deref() == Some("first.png") && r.origin.is_some()));
+        let panel = parent.join(&revision).join("panel.json");
+        fs::create_dir_all(panel.parent().unwrap()).unwrap();
+        fs::write(&panel, b"{}").unwrap();
         let refs = call(addr,"GET","/api/refs?path=first.png","").await;
         let hit = &refs["inbound"][0];
         assert_eq!(hit["origin"], origin);
@@ -124,10 +147,14 @@ fn extractor_graph_lifecycle() {
         assert!(builtin["inbound"][0].get("origin").is_none());
         assert_eq!(call(addr,"GET","/api/cleanup/plan","").await["items"][0]["reasons"], json!(other));
         call(addr,"PUT",&enabled,&json!({"enabled":true,"revision":revision}).to_string()).await;
-        extracted(addr, "first.png").await;
-        fs::write(root.join("input.csv"), "second").unwrap();
+        let cached_detail = extracted(addr, "first.png").await;
+        assert_eq!(cached_detail["contributions"][0]["facets"]["nonce"], detail["contributions"][0]["facets"]["nonce"]);
+        fs::write(root.join("options.cfg"), "second").unwrap();
         call(addr,"POST","/api/rescan","").await;
         extracted(addr, "second.png").await;
+        assert!(!generation.exists());
+        assert!(panel.is_file());
+        assert!(offline().outbound_file("input.csv").iter().any(|r| r.target.as_deref() == Some("second.png") && r.origin.is_some()));
         assert_eq!(call(addr,"GET","/api/refs?path=first.png","").await["inbound"], json!([]));
         assert_eq!(call(addr,"GET","/api/refs?path=second.png","").await["inbound"][0]["origin"], origin);
         registry.install(&dir).unwrap();
@@ -146,6 +173,7 @@ fn extractor_graph_lifecycle() {
 #[test]
 fn malformed_extractor_rows_fail_the_batch() {
     for (key, entry) in [("symbols",json!({"kind":"x"})),("symbols",json!({"name":"x","line":0})),
+        ("refs",json!({"target":"a","kind":"x","alternatives":[42]})),
         ("refs",json!({"target":"a","kind":"x","strength":"unknown"})),("refs",json!({"target":"a","kind":"x","typo":1}))] {
         let mut row = json!({"path":"a","facets":{}});
         row[key] = json!([entry]);

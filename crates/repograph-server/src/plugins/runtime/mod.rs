@@ -42,7 +42,8 @@ fn valid_entry(point: Point, v: &Value) -> bool {
                 || fields(s, &["name", "kind", "line", "scope"]) && text(&s["name"])
                     && s.get("kind").is_none_or(text) && s.get("line").is_none_or(line) && s.get("scope").is_none_or(Value::is_string))))
             && v.get("refs").is_none_or(|r| r.as_array().is_some_and(|a| a.iter().all(|edge|
-                fields(edge, &["target", "kind", "line", "strength"]) && text(&edge["target"]) && text(&edge["kind"])
+                fields(edge, &["target", "alternatives", "kind", "line", "strength"]) && text(&edge["target"]) && text(&edge["kind"])
+                    && edge.get("alternatives").is_none_or(|v| v.as_array().is_some_and(|a| a.iter().all(text)))
                     && edge.get("line").is_none_or(line) && edge.get("strength").is_none_or(|s| matches!(s.as_str(), Some("formal" | "informal"))))))
     }
 }

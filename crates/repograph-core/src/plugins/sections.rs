@@ -27,6 +27,8 @@ pub enum ExtractorOutput { Text, Facets, Refs, Symbols, Schema }
 pub struct ExtractorSection {
     pub extensions: Vec<String>,
     pub outputs: Vec<ExtractorOutput>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<String>,
     pub max_file_mb: Option<u16>,
 }
 
@@ -146,7 +148,20 @@ impl ValidateSection for ExtractorSection {
         if self.max_file_mb.is_some_and(|n| !(1..=512).contains(&n)) {
             return Err(invalid("擷取的檔案大小上限必須介於 1 到 512 MB。"));
         }
+        self.context_matcher()?;
         Ok(())
+    }
+}
+
+impl ExtractorSection {
+    pub(crate) fn context_matcher(&self) -> Result<globset::GlobSet> {
+        let mut set = globset::GlobSetBuilder::new();
+        for pattern in &self.context {
+            if !text(pattern) { return Err(invalid("擷取設定的路徑樣式不可空白。")); }
+            set.add(globset::GlobBuilder::new(pattern).literal_separator(true).build()
+                .map_err(|e| invalid(format!("擷取設定的路徑樣式無效：{e}")))?);
+        }
+        set.build().map_err(|e| invalid(format!("擷取設定的路徑樣式無效：{e}")))
     }
 }
 
