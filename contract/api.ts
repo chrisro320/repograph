@@ -87,6 +87,7 @@ export interface Meta {
   config_creatable: boolean;
   config_home: string | null;
   judge: boolean;
+  judging: JudgeFeatures;
   cache_dir: string; // absolute
   scan: ScanStatus;
   composition: FileComposition | null;
@@ -574,6 +575,8 @@ export interface CoverageCounts {
   suggested: number; // overlaps the effective-category counts above
   suggested_sets: number; // non-noise proposed sets + ungrouped suggestions (never confirmed sets); equals suggested for docs
   needs_vision: number; // subset of suggested
+  unjudged: number;
+  disputed: number;
 }
 
 export interface Suggestion {
@@ -666,6 +669,118 @@ export interface JudgeJob {
   done: number;
   suggested: number; // suggestions written for target
   error: string | null;
+}
+
+export interface JudgeFeatures {
+  plugin: string | null;
+  label: string | null;
+  draft_taxonomy: boolean;
+  classify: boolean;
+  rerank: boolean;
+}
+
+export interface JudgePlanInput {
+  work: "classify" | "draft";
+  kinds: ClassifyScope[];
+}
+
+export interface JudgePlan {
+  work: "classify" | "draft";
+  kinds: ClassifyScope[];
+  items: { assets: number; docs: number };
+  free_models: string[];
+  distinct_free: boolean;
+  paid: { label: string; max_usd: number } | null;
+  token: string;
+}
+
+export interface JudgeBatchInput {
+  token: string;
+  allow_paid: boolean;
+}
+
+export type JudgeBatchState = "running" | "cancelling" | "paused" | "applying" | "done" | "cancelled" | "error";
+
+export interface JudgeBatch {
+  id: string;
+  state: JudgeBatchState;
+  kinds: ClassifyScope[];
+  total: number;
+  done: number;
+  agreed: number;
+  disputed: number;
+  failed: number;
+  skipped: number;
+  placed: number;
+  cost_usd: number;
+  max_usd: number | null;
+  undoable: boolean;
+  started: string;
+  finished: string | null;
+  error: string | null;
+}
+
+export interface JudgeAnswer {
+  category: string | null;
+  label: string | null;
+  confidence: number;
+  reason: string;
+  model: string;
+}
+
+export interface JudgeDispute {
+  kind: ClassifyScope;
+  path: string;
+  title: string;
+  sha256: string;
+  first: JudgeAnswer;
+  second: JudgeAnswer | null;
+}
+
+export interface JudgeDisputes {
+  items: JudgeDispute[];
+  total: number;
+}
+
+export interface JudgeDisputeQuery {
+  kind?: ClassifyScope;
+  limit?: number;
+  offset?: number;
+}
+
+export interface JudgeResolveInput {
+  items: { kind: ClassifyScope; path: string; sha256: string; category: string }[];
+}
+
+export interface TaxonomyDraftInput {
+  token: string;
+  allow_paid: boolean;
+}
+
+export interface TaxonomyDraft {
+  id: string;
+  kind: ClassifyScope;
+  state: "running" | "ready" | "error";
+  nodes: DraftNode[];
+  reason: string;
+  model: string | null;
+  cost_usd: number;
+  samples: number;
+  error: string | null;
+  created: string;
+}
+
+export interface DraftNode {
+  key: string;
+  parent: string | null;
+  label: string;
+  note: string;
+  existing: string | null;
+  examples: { path: string; title: string }[];
+}
+
+export interface TaxonomyAdoptInput {
+  nodes: { key: string; parent: string | null; label: string; note: string; existing: string | null }[];
 }
 
 export type PluginPoint = "judge" | "extractor" | "previewer" | "panel" | "check" | "file_action" | "importer" | "workbench" | "assistant";
@@ -807,7 +922,7 @@ export interface JudgeToolList {
 export interface JudgeToolDescription {
   name: string;
   version: string;
-  capabilities: ("settings" | "list_models" | "test_connection" | "judge_set" | "rehome")[];
+  capabilities: ("settings" | "list_models" | "test_connection" | "judge_set" | "rehome" | "estimate" | "draft_taxonomy" | "classify" | "rerank")[];
   settings_schema: { model_order: "ordered_model_ids" } | null;
 }
 
@@ -842,6 +957,61 @@ export interface JudgeToolUpdate {
  * CLI `test --image <path>`; on failure the server translates known tool error codes, never stderr. */
 export interface JudgeConnection {
   ok: true;
+}
+
+export interface JudgeEstimateInput {
+  work: "classify" | "draft";
+  assets: number;
+  docs: number;
+  lanes: 1 | 2;
+}
+
+export interface JudgeEstimateReply {
+  free_models: string[];
+  distinct_free: boolean;
+  paid: { label: string; max_usd: number } | null;
+}
+
+export interface JudgeClassifyItem {
+  lane: "first" | "second";
+  avoid_models: string[];
+  allow_paid: boolean;
+  budget_usd: number;
+  categories: { id: string; label: string; note: string; path: string }[];
+  guide: string | null;
+  item: { kind: ClassifyScope; path: string; sha256: string; title: string; excerpt: string | null; image: boolean };
+}
+
+export type JudgeClassifyReply =
+  | { decision: "category"; category: string; confidence: number; reason: string; model: string; cost_usd: number | null }
+  | { decision: "none"; confidence: number; reason: string; model: string; cost_usd: number | null }
+  | { decision: "unavailable"; code: "no_model" | "budget" | "provider"; message: string; cost_usd: number | null };
+
+export interface JudgeDraftInput {
+  kind: ClassifyScope;
+  allow_paid: boolean;
+  budget_usd: number;
+  guide: string | null;
+  existing: { id: string; label: string; note: string; parent: string | null }[];
+  max_leaf: number | null;
+  samples: { key: string; path: string; title: string; excerpt: string | null; image: boolean }[];
+}
+
+export interface JudgeDraftReply {
+  nodes: { key: string; parent: string | null; label: string; note: string; existing: string | null; examples: string[] }[];
+  reason: string;
+  model: string;
+  cost_usd: number | null;
+}
+
+export interface JudgeRerankInput {
+  question: string;
+  candidates: { key: string; path: string; text: string }[];
+}
+
+export interface JudgeRerankReply {
+  order: { key: string; reason: string }[];
+  model: string;
 }
 
 // ───────────────────────── assets & catalog ─────────────────────────
@@ -922,6 +1092,7 @@ export interface DocMeta {
   maturity_source: CatalogSource | null;
   replaced_by?: string;
   drift_ack?: string;
+  second_opinion?: SecondOpinion;
   note: string;
   suggestion: Suggestion | null;
   sha256: string | null; // content this record describes; finds the file again after a move
@@ -1050,6 +1221,16 @@ export interface SearchResults {
   symbols: { path: string; name: string; kind: string | null; scope: string | null; line: number | null; origin: { plugin_id: string; revision: string } }[];
   text: { path: string; line: number; column: number; snippet: string; ranges: [number, number][]; excerpt: string | null }[];
   partial: boolean;
+}
+
+export interface SearchRerankInput {
+  q: string;
+  candidates: { key: string; path: string; line: number | null }[];
+}
+
+export interface SearchRerank {
+  order: { key: string; reason: string }[];
+  model: string;
 }
 
 export type DocMaturityCounts = Record<Maturity | "none", number>;

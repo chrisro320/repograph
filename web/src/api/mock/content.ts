@@ -9,7 +9,7 @@ const differs = (path: string, saved: string | null) => {
 };
 export const contentChanged = (path: string, entry?: AssetMeta) => entry?.status === 'approved' && differs(path, entry.status_sha256);
 export const pendingSuggestion = (path: string, s?: Suggestion | null) => s && !differs(path, s.sha256) ? s : null;
-export function secondOpinion(path: string, meta?: AssetMeta) {
+export function secondOpinion(path: string, meta?: Pick<AssetMeta, 'suggestion' | 'second_opinion'>) {
   const second = meta?.second_opinion;
   if (!second || second.sha256 !== contentHash(path)) return;
   const first = meta?.suggestion ?? second.accepted_first;

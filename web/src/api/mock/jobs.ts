@@ -85,6 +85,7 @@ export function meta(signal?: AbortSignal): Meta {
     repo_name: project.name, project_name: project.name, read_only: readOnly, project_session: 'mock', switchable: false,
     config_source: projectConfigured ? 'external' : 'inferred', catalog_writable: !readOnly,
     taxonomy_editable: !readOnly && projectConfigured, config_creatable: !readOnly && !projectConfigured, config_home: null, judge: judgeIds().length > 0,
+    judging: { plugin: null, label: null, draft_taxonomy: false, classify: false, rerank: false },
     catalog_version: catalogVersion(), catalog_revision: revision(),
     planning,
     composition,
