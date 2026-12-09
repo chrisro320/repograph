@@ -7,12 +7,16 @@ use crate::{
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap},
+    sync::Arc,
 };
 
 const MIN: usize = 10;
 const MAX: usize = 25;
 fn display(p: &str) -> &str {
     if p.is_empty() { "." } else { p }
+}
+fn indexed_dir(path: &str) -> &str {
+    if path == "." { "" } else { path }
 }
 pub(super) fn under(p: &str, root: &str) -> bool {
     root == "." || below(p, root)
@@ -23,9 +27,9 @@ struct Density {
     internal: usize,
     crossing: bool,
 }
-pub(super) struct Derivation<'a> {
-    repo: &'a Repo,
-    density: HashMap<&'a str, Density>,
+pub(super) struct Derivation {
+    pub repo: Arc<Repo>,
+    density: HashMap<Box<str>, Density>,
     files: usize,
     refs: usize,
 }
@@ -47,7 +51,7 @@ impl Bucket {
         let drill = match self.kind {
             ModuleKind::Dir => self.members.iter().any(|&i| parent(&repo.files[i].path) != self.id),
             ModuleKind::Group | ModuleKind::Rest => {
-                self.paths.len() > 1 || self.paths.iter().any(|p| repo.dirs.contains_key(p.as_str()))
+                self.paths.len() > 1 || self.paths.iter().any(|p| repo.dirs.contains_key(indexed_dir(p)))
             }
             ModuleKind::Loose => false,
         };
@@ -97,8 +101,8 @@ fn bound(parts: &mut Vec<Bucket>, parent: Option<&str>) {
     let anchor = parent.unwrap_or(&parts[MAX - 1].paths[0]).to_owned();
     fold(parts, MAX - 1, &anchor);
 }
-impl<'a> Derivation<'a> {
-    pub fn new(repo: &'a Repo, rows: impl Iterator<Item = Row<'a>>) -> Self {
+impl Derivation {
+    pub fn new<'a>(repo: Arc<Repo>, rows: impl Iterator<Item = Row<'a>>) -> Self {
         let mut density: HashMap<&str, Density> = HashMap::new();
         let mut refs = 0;
         for row in rows {
@@ -118,7 +122,7 @@ impl<'a> Derivation<'a> {
                 density.entry(p).or_default().crossing = true;
             }
         }
-        Self { repo, density, files: 0, refs }
+        Self { repo, density: density.into_iter().map(|(p, d)| (p.into(), d)).collect(), files: 0, refs }
     }
     pub fn top(&mut self) -> Vec<Bucket> {
         let cfg = &self.repo.settings.config.modules;
@@ -142,7 +146,7 @@ impl<'a> Derivation<'a> {
             .collect();
         let mut auto = Vec::new();
         for f in &self.repo.files {
-            if !managed(self.repo, f) {
+            if !managed(&self.repo, f) {
                 continue;
             }
             self.files += 1;
@@ -289,27 +293,33 @@ impl<'a> Derivation<'a> {
     }
 }
 
-pub(super) struct Owners<'a> {
-    files: HashMap<&'a str, usize>,
-    dirs: HashMap<&'a str, Option<usize>>,
-    prefixes: HashMap<&'a str, usize>,
+pub(super) struct Owners {
+    files: HashMap<Arc<str>, usize>,
+    dirs: HashMap<Arc<str>, (Option<usize>, usize)>,
+    prefixes: HashMap<Arc<str>, usize>,
 }
-impl<'a> Owners<'a> {
-    pub fn new(repo: &'a Repo, buckets: &'a [Bucket]) -> Self {
+impl Owners {
+    pub fn new(repo: &Repo, buckets: &[Bucket]) -> Self {
         let mut files = HashMap::new();
         let mut dirs = HashMap::new();
         let mut prefixes = HashMap::new();
         for (n, b) in buckets.iter().enumerate() {
             for p in &b.paths {
-                if repo.dirs.contains_key(if p == "." { "" } else { p.as_str() }) {
-                    prefixes.entry(p.as_str()).or_insert(n);
+                if let Some((key, _)) = repo.dirs.get_key_value(indexed_dir(p)) {
+                    prefixes.entry(key.clone()).or_insert(n);
                 }
             }
             for &i in &b.members {
                 let p = repo.files[i].path.as_ref();
-                files.insert(p, n);
+                files.insert(repo.files[i].path.clone(), n);
                 for dir in parents(p) {
-                    let owner = dirs.entry(dir).or_insert(Some(n));
+                    let (owner, count) = if let Some(owner) = dirs.get_mut(dir) {
+                        owner
+                    } else {
+                        let key = repo.dirs.get_key_value(dir).expect("indexed ancestor").0;
+                        dirs.entry(key.clone()).or_insert((Some(n), 0))
+                    };
+                    *count += 1;
                     if *owner != Some(n) {
                         *owner = None;
                     }
@@ -318,13 +328,19 @@ impl<'a> Owners<'a> {
         }
         Self { files, dirs, prefixes }
     }
+    pub fn file_count(&self, dir: &str) -> usize {
+        self.dirs.get(dir).map_or(0, |&(_, n)| n)
+    }
+    pub fn has_file(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
     pub fn get(&self, p: &str) -> Option<usize> {
         if let Some(&n) = self.files.get(p) {
             return Some(n);
         }
-        if let Some(&owner) = self.dirs.get(p) {
+        if let Some(&(owner, _)) = self.dirs.get(p) {
             return owner;
         }
-        std::iter::once(p).chain(parents(p)).find_map(|p| self.prefixes.get(display(p)).copied())
+        std::iter::once(p).chain(parents(p)).find_map(|p| self.prefixes.get(p).copied())
     }
 }

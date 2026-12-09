@@ -235,6 +235,12 @@ impl RefIndex {
             .flat_map(|r| r.rows.iter().map(|&i| (&self.all[i], self.grades[i])))
     }
 
+    pub(crate) fn target_paths<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+        use std::ops::Bound::{Included, Unbounded};
+        self.by_target.range::<str, _>((Included(prefix), Unbounded))
+            .map(|(p, _)| p.as_ref()).take_while(move |p| p.starts_with(prefix))
+    }
+
     pub(crate) fn via_dir(&self, path: &str) -> usize {
         parents(path)
             .filter(|p| !p.is_empty())

@@ -2,7 +2,7 @@ use super::{json, scan};
 use anyhow::Result;
 use clap::Subcommand;
 use repograph_core::{
-    graph,
+    graph::Partition,
     paths::normalize,
     plugins::{Registry, bundled_packages},
     refs::index::RefIndex,
@@ -11,6 +11,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::Arc,
 };
 
 #[derive(Subcommand)]
@@ -46,12 +47,16 @@ pub(super) fn run(
     let path = match &cmd {
         Command::Modules { repo, .. } | Command::Impact { repo, .. } => repo,
     };
-    let repo = scan(path, config, catalog)?;
+    let repo = Arc::new(scan(path, config, catalog)?);
     let refs = RefIndex::scan_cached(&repo)?;
+    let partition = Partition::new(repo.clone(), refs);
     match cmd {
         Command::Modules { scope, docs, check, json: as_json, .. } => {
-            let build = if check && !as_json { graph::modules_for_check } else { graph::modules };
-            let mut graph = build(&repo, &refs, scope.as_deref(), docs)?;
+            let mut graph = if check && !as_json {
+                partition.modules_for_check(scope.as_deref(), docs)?
+            } else {
+                partition.modules(scope.as_deref(), docs)?
+            };
             let registry = Registry::for_project(&repo.root)?;
             let bundled = std::env::var_os("REPOGRAPH_BUNDLED_EXTENSIONS")
                 .map_or_else(Vec::new, |dir| bundled_packages(&repo.root, Path::new(&dir)));
@@ -79,7 +84,7 @@ pub(super) fn run(
         Command::Impact { target, include_noise, json: as_json, .. } => {
             let path = normalize(&target)?;
             repo.disk(&path)?;
-            let result = graph::impact(&repo, &refs, &path, include_noise)?;
+            let result = partition.impact(&path, include_noise)?;
             if as_json {
                 json(out, &result)?;
             } else {

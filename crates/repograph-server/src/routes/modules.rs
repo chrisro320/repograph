@@ -15,19 +15,14 @@ use axum::{
 };
 use repograph_core::{
     api::WriteResult,
-    graph,
     manage::{ModuleEdit, edit_module},
 };
 use serde_json::json;
 
 pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
-        let mut graph = graph::modules(
-            &i.repo,
-            &i.refs,
-            q.get("scope").filter(|s| !s.is_empty()),
-            q.flag("docs", false)?,
-        )?;
+        let mut graph =
+            i.partition.modules(q.get("scope").filter(|s| !s.is_empty()), q.flag("docs", false)?)?;
         graph.cover(&app.0.plugins.registry, &app.0.plugins.bundled, |id, revision| {
             i.extracts.pending(id, revision)
         })?;
@@ -36,10 +31,8 @@ pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Resp
     .await
 }
 pub(crate) async fn impact(State(app): State<App>, Query(q): Query<Params>) -> Response {
-    run(app, move |_, i| {
-        Ok(ok(&graph::impact(&i.repo, &i.refs, &q.path(&i.repo)?, q.flag("include_noise", false)?)?))
-    })
-    .await
+    run(app, move |_, i| Ok(ok(&i.partition.impact(&q.path(&i.repo)?, q.flag("include_noise", false)?)?)))
+        .await
 }
 async fn write(
     app: App,

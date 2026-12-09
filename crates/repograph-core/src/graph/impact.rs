@@ -1,16 +1,12 @@
 use super::{
-    Impact, ImpactGroup, ImpactHop, ImpactItem, ImpactLine, ModuleKind,
-    derive::{Bucket, Derivation, Owners},
-    rows,
+    Impact, ImpactGroup, ImpactHop, ImpactItem, ImpactLine, ModuleKind, Partition,
+    derive::{Bucket, Owners},
 };
 use crate::{
     api::{RefKind, TargetType},
     error::missing,
     paths::{below, parent},
-    refs::{
-        deps::{dependency_with, managed},
-        index::RefIndex,
-    },
+    refs::{deps::dependency_with, index::RefIndex},
     scan::Repo,
 };
 use std::{
@@ -55,14 +51,20 @@ struct Walk<'a> {
     missing: Option<&'a str>,
 }
 impl Walk<'_> {
-    fn hop(
+    fn hop<'a>(
         &self,
-        keys: BTreeMap<&str, Target<'_>>,
+        keys: impl IntoIterator<Item = (&'a str, Target<'a>)>,
         previous: &HashMap<usize, ImpactItem>,
         budget: &mut Budget,
     ) -> (HashMap<usize, ImpactItem>, bool) {
         let mut items = HashMap::new();
         for (target, key) in keys {
+            if Instant::now() >= budget.until {
+                return (items, false);
+            }
+            if !key.exact && key.packages.is_empty() {
+                continue;
+            }
             let mut last = None;
             for (r, _) in self.refs.exact(target) {
                 if !budget.visit() {
@@ -125,7 +127,7 @@ fn group(
     items: HashMap<usize, ImpactItem>,
     complete: bool,
     buckets: &[Bucket],
-    owners: &Owners<'_>,
+    owners: &Owners,
 ) -> ImpactHop {
     let mut groups: BTreeMap<String, ImpactGroup> = BTreeMap::new();
     let files = items.len();
@@ -163,74 +165,74 @@ fn group(
     groups.sort_by(|a, b| (Reverse(a.files), &a.module).cmp(&(Reverse(b.files), &b.module)));
     ImpactHop { files, refs, groups, complete }
 }
-pub fn impact(repo: &Repo, refs: &RefIndex, path: &str, include_noise: bool) -> anyhow::Result<Impact> {
-    limited(repo, refs, path, include_noise, 200_000, Duration::from_millis(250))
-}
-pub(super) fn limited(
-    repo: &Repo,
-    refs: &RefIndex,
-    path: &str,
-    include_noise: bool,
-    rows: usize,
-    duration: Duration,
-) -> anyhow::Result<Impact> {
-    let mut budget = Budget { until: Instant::now() + duration, rows };
-    let mut keys = BTreeMap::new();
-    let mut files = 0;
-    let ty = if let Some(f) = repo.file(path) {
-        Target::add_file(&mut keys, &f.path);
-        files = 1;
-        TargetType::File
-    } else if repo.dirs.contains_key(path) || path.is_empty() {
-        keys.entry(path).or_default().exact = true;
-        for f in &repo.files {
-            if below(&f.path, path) && managed(repo, f) {
-                Target::add_file(&mut keys, &f.path);
-                files += 1;
+impl Partition {
+    pub fn impact(&self, path: &str, include_noise: bool) -> anyhow::Result<Impact> {
+        self.limited(path, include_noise, 200_000, Duration::from_millis(250))
+    }
+    pub(super) fn limited(
+        &self,
+        path: &str,
+        include_noise: bool,
+        rows: usize,
+        duration: Duration,
+    ) -> anyhow::Result<Impact> {
+        let repo = &self.derivation.repo;
+        let refs = &self.refs;
+        let mut budget = Budget { until: Instant::now() + duration, rows };
+        let mut walk = Walk { repo, refs, path, include_noise, missing: None };
+        let empty = HashMap::new();
+        let exact = |p| (p, Target { exact: true, packages: Vec::new() });
+        let (ty, files, (direct, done)) = if let Some(f) = repo.file(path) {
+            let mut keys = BTreeMap::new();
+            Target::add_file(&mut keys, &f.path);
+            (TargetType::File, 1, walk.hop(keys, &empty, &mut budget))
+        } else if repo.dirs.contains_key(path) || path.is_empty() {
+            let prefix = if path.is_empty() { String::new() } else { format!("{path}/") };
+            let keys = std::iter::once(exact(path)).chain(
+                refs.target_paths(&prefix).filter(|p| *p != path).map(|p| {
+                    (
+                        p,
+                        Target {
+                            exact: self.owners.has_file(p) || repo.dirs.contains_key(p),
+                            packages: Vec::new(),
+                        },
+                    )
+                }),
+            );
+            (TargetType::Dir, self.owners.file_count(path), walk.hop(keys, &empty, &mut budget))
+        } else {
+            if refs.exact(path).next().is_none() {
+                return Err(missing("找不到這個路徑，也沒有檔案引用它。"));
             }
-        }
-        for dir in repo.dirs.keys() {
-            if below(dir, path) {
-                keys.entry(dir).or_default().exact = true;
+            walk.missing = Some(path);
+            (TargetType::Missing, 0, walk.hop([exact(path)], &empty, &mut budget))
+        };
+        let (second, done2) = if done {
+            let mut keys = BTreeMap::new();
+            let mut ordinals: Vec<_> = direct.keys().copied().collect();
+            ordinals.sort_unstable();
+            for i in ordinals {
+                Target::add_file(&mut keys, &repo.files[i].path);
             }
+            walk.hop(keys, &direct, &mut budget)
+        } else {
+            (HashMap::new(), false)
+        };
+        if direct.is_empty() {
+            return Ok(Impact {
+                path: path.into(),
+                ty,
+                files,
+                direct: ImpactHop { complete: done, ..Default::default() },
+                second: ImpactHop { complete: done2, ..Default::default() },
+            });
         }
-        TargetType::Dir
-    } else {
-        if refs.exact(path).next().is_none() {
-            return Err(missing("找不到這個路徑，也沒有檔案引用它。"));
-        }
-        keys.entry(path).or_default().exact = true;
-        TargetType::Missing
-    };
-    let walk = Walk { repo, refs, path, include_noise, missing: (ty == TargetType::Missing).then_some(path) };
-    let (direct, done) = walk.hop(keys, &HashMap::new(), &mut budget);
-    let (second, done2) = if done {
-        let mut keys = BTreeMap::new();
-        let mut ordinals: Vec<_> = direct.keys().copied().collect();
-        ordinals.sort_unstable();
-        for i in ordinals {
-            Target::add_file(&mut keys, &repo.files[i].path);
-        }
-        walk.hop(keys, &direct, &mut budget)
-    } else {
-        (HashMap::new(), false)
-    };
-    if direct.is_empty() {
-        return Ok(Impact {
+        Ok(Impact {
             path: path.into(),
             ty,
             files,
-            direct: ImpactHop { complete: done, ..Default::default() },
-            second: ImpactHop { complete: done2, ..Default::default() },
-        });
+            direct: group(direct, done, &self.top, &self.owners),
+            second: group(second, done2, &self.top, &self.owners),
+        })
     }
-    let buckets = Derivation::new(repo, rows::rows(repo, refs)).top();
-    let owners = Owners::new(repo, &buckets);
-    Ok(Impact {
-        path: path.into(),
-        ty,
-        files,
-        direct: group(direct, done, &buckets, &owners),
-        second: group(second, done2, &buckets, &owners),
-    })
 }

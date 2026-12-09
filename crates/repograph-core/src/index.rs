@@ -25,6 +25,7 @@ type CoverScoreCache = Arc<RwLock<HashMap<CoverKey, CoverScore>>>;
 pub struct Index {
     pub repo: Arc<Repo>,
     pub refs: Arc<RefIndex>,
+    pub partition: Arc<crate::graph::Partition>,
     pub contributions: Arc<crate::refs::extracted::Contributions>,
     pub paths: Arc<crate::search::Paths>,
     pub symbols: Arc<crate::search::Symbols>,
@@ -37,7 +38,10 @@ pub struct Index {
 }
 impl Index {
     pub fn with_contributions(&self, contributions: crate::refs::extracted::Contributions) -> Self {
-        Self { refs: self.builtin_refs.with_extracted(&self.repo, &contributions),
+        let refs = self.builtin_refs.with_extracted(&self.repo, &contributions);
+        let partition = if Arc::ptr_eq(&refs, &self.refs) { self.partition.clone() }
+            else { Arc::new(crate::graph::Partition::new(self.repo.clone(), refs.clone())) };
+        Self { refs, partition,
             symbols: Arc::new(crate::search::Symbols::build(&contributions)),
             contributions: Arc::new(contributions), ..self.clone() }
     }
@@ -83,6 +87,7 @@ impl Index {
             repo,
             rules,
             refs: self.refs.clone(),
+            partition: self.partition.clone(),
             builtin_refs: self.builtin_refs.clone(),
             contributions: self.contributions.clone(),
             paths: self.paths.clone(),
@@ -120,6 +125,7 @@ impl Index {
         Ok(Self {
             paths: Arc::new(crate::search::Paths::build(&repo)),
             symbols: Arc::default(),
+            partition: Arc::new(crate::graph::Partition::new(repo.clone(), refs.clone())),
             repo,
             builtin_refs: refs.clone(),
             contributions: Arc::default(),
