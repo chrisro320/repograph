@@ -4,7 +4,6 @@ import type {
   ModuleGraph, ModuleGroupInput, ModuleQuery,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
   JudgeBatch, JudgeBatchInput, JudgeDisputeQuery, JudgeDisputes, JudgePlan, JudgePlanInput, JudgeResolveInput,
-  TaxonomyAdoptInput, TaxonomyDraft, TaxonomyDraftInput,
   PackChoiceInput, PackState, PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   PackSuggestions, PackSuggestionInput, PackInstallInput, PackInstalled, PackRemoved, PackLibraryResult,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
@@ -94,7 +93,6 @@ interface ReadEndpoints {
   plugin(id: string): Promise<PluginDetail>;
   judgeBatch(): Promise<JudgeBatch | null>;
   judgeDisputes(query?: JudgeDisputeQuery): Promise<JudgeDisputes>;
-  taxonomyDraft(id: string): Promise<TaxonomyDraft>;
   judgeTools(): Promise<JudgeToolList>;
   judgeTool(id: string): Promise<JudgeToolDescription>;
   judgeModels(id: string): Promise<JudgeModels>;
@@ -162,9 +160,6 @@ export interface Client extends ReadTransport {
   cancelJudgeBatch(id: string): Promise<JudgeBatch>;
   resumeJudgeBatch(id: string): Promise<JudgeBatch>;
   resolveDisputes(input: JudgeResolveInput, revision?: string): Promise<WriteResult<{ placed: number }>>;
-  startTaxonomyDraft(input: TaxonomyDraftInput): Promise<TaxonomyDraft>;
-  discardTaxonomyDraft(id: string): Promise<{ id: string }>;
-  adoptTaxonomyDraft(id: string, input: TaxonomyAdoptInput, revision?: string): Promise<WriteResult<{ created: number }>>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;

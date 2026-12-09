@@ -22,7 +22,7 @@ export type HealthVitalState = 'fine' | 'caution' | 'danger' | 'scanning';
 
 const scopes: ClassifyScope[] = ['assets', 'docs'];
 const batchLabels: Record<JudgeBatch['state'], string> = {
-  running: '正在判讀', paused: '判讀已暫停', applying: '正在放入分類', cancelling: '正在停止判讀',
+  organizing: '正在建立資料夾', running: '正在判讀', paused: '判讀已暫停', applying: '正在放入分類', cancelling: '正在停止判讀',
   done: '判讀完成', cancelled: '判讀已取消', error: '判讀未完成',
 };
 
@@ -99,29 +99,25 @@ export interface JudgingModuleProps {
   undone: string | null;
   retry: () => void;
   undoBatch: (batch: JudgeBatch) => Promise<void>;
-  openDraft: (id: string) => void;
-  resumeDraft: string | null;
 }
 
 export function JudgingModule({
-  meta, taxonomy, batch, batchError, canUndo, undone, retry, undoBatch, openDraft, resumeDraft,
+  meta, taxonomy, batch, batchError, canUndo, undone, retry, undoBatch,
 }: JudgingModuleProps) {
   const canClassify = !meta.read_only && meta.judging.classify;
-  const canDraft = !meta.read_only && meta.judging.draft_taxonomy;
   const [work, setWork] = useState<JudgePlanInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const active = !!batch && (batch.state === 'running' || batch.state === 'cancelling' || batch.state === 'applying' || batch.state === 'paused');
+  const active = !!batch && ['organizing', 'running', 'cancelling', 'applying', 'paused'].includes(batch.state);
   const undo = usePageUndo(canUndo ? batch : null, canUndo, () => { if (batch) void undoBatch(batch); }, canUndo ? '復原這批判讀' : null);
 
-  if (!canClassify && !canDraft) return null;
+  if (!canClassify) return null;
 
   const assetUnjudged = taxonomy?.counts.assets.unjudged ?? 0;
   const docUnjudged = taxonomy?.counts.docs.unjudged ?? 0;
   const unjudged = assetUnjudged + docUnjudged;
   const disputed = (taxonomy?.counts.assets.disputed ?? 0) + (taxonomy?.counts.docs.disputed ?? 0);
-  const draftKinds = canDraft && taxonomy ? scopes.filter(kind => !taxonomy[kind].length && taxonomy.counts[kind].total > 0) : [];
-  const batchKinds = taxonomy ? scopes.filter(kind => taxonomy[kind].length > 0 && taxonomy.counts[kind].unjudged > 0) : [];
+  const batchKinds = taxonomy ? scopes.filter(kind => (taxonomy[kind].length > 0 || meta.judging.draft_taxonomy) && taxonomy.counts[kind].unjudged > 0) : [];
 
   async function update(action: 'cancel' | 'resume') {
     if (!batch || busy) return;
@@ -136,15 +132,12 @@ export function JudgingModule({
   }
 
   const breakdown = scopes.filter(kind => (kind === 'assets' ? assetUnjudged : docUnjudged) > 0)
-    .map(kind => `${judgeKinds[kind]} ${number.format(kind === 'assets' ? assetUnjudged : docUnjudged)}${taxonomy && !taxonomy[kind].length ? '，尚無分類' : ''}`)
+    .map(kind => `${judgeKinds[kind]} ${number.format(kind === 'assets' ? assetUnjudged : docUnjudged)}`)
     .join(' · ');
 
-  const dialog = work && (work.work === 'draft' ? canDraft : canClassify) && <JudgePlanDialog input={work} close={() => setWork(null)} done={id => {
-    setWork(null);
-    if (id) openDraft(id);
-  }} />;
+  const dialog = work && <JudgePlanDialog input={work} close={() => setWork(null)} done={() => setWork(null)} />;
 
-  const batchStatus = canClassify && batch && <div className="ov-judge-batch">
+  const batchStatus = batch && <div className="ov-judge-batch">
     <div className="ov-judge-batch-head">
       <strong role="status">
         {active || batch.state === 'error' ? batchLabels[batch.state]
@@ -152,14 +145,14 @@ export function JudgingModule({
             : `已放入 ${number.format(batch.placed)} 個檔案${batch.state === 'cancelled' ? '（已取消）' : ''}`}
       </strong>
       <div className="ov-judge-batch-actions">
-        {active && <Button className="quiet" disabled={busy || (batch.state !== 'running' && batch.state !== 'paused')} onClick={() => void update('cancel')}>取消</Button>}
+        {active && <Button className="quiet" disabled={busy || !['organizing', 'running', 'paused'].includes(batch.state)} onClick={() => void update('cancel')}>取消</Button>}
         {batch.state === 'paused' && <Button className="primary" disabled={busy} onClick={() => void update('resume')}>繼續</Button>}
         {!active && canUndo && <Button className="quiet" disabled={!undo.active} onClick={() => void undoBatch(batch)}>復原</Button>}
       </div>
     </div>
     {active && <progress className="ov-judge-progress" aria-label="判讀進度" value={batch.done} max={batch.total || 1} />}
     <small className="ov-judge-meta">
-      {number.format(batch.done)}／{number.format(batch.total)} · 一致 {number.format(batch.agreed)} · 待決定 {number.format(batch.disputed)} · 已花 {judgeMoney(batch.cost_usd)}
+      {number.format(batch.done)}／{number.format(batch.total)} · 已放入 {number.format(batch.agreed)} · 待決定 {number.format(batch.disputed)} · 已花 {judgeMoney(batch.cost_usd)}
       {batch.max_usd != null ? `／上限 ${judgeMoney(batch.max_usd)}` : ''}
     </small>
     {batch.error && <p className="judge-warning">{batch.error}</p>}
@@ -177,19 +170,14 @@ export function JudgingModule({
       </div> : <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />無未分類檔案</p>}
     </div>
     <div className="ov-judge-controls">
-      {resumeDraft && <Button className="quiet" onClick={() => openDraft(resumeDraft)}>開啟分類草稿</Button>}
-      {draftKinds.map(kind => <Button key={kind} className={batchKinds.length ? undefined : 'ov-judge-cta'} disabled={active}
-        onClick={() => { setMessage(''); setWork({ work: 'draft', kinds: [kind] }); }}>
-        <Sparkles size={14} aria-hidden="true" />產生{judgeKinds[kind]}分類草稿
-      </Button>)}
-      {canClassify && batchKinds.length > 0 && <Button className="ov-judge-cta" disabled={active}
+      {batchKinds.length > 0 && <Button className="ov-judge-cta" disabled={active}
         onClick={() => { setMessage(''); setWork({ work: 'classify', kinds: batchKinds }); }}>
         <Sparkles size={14} aria-hidden="true" />送去判讀 · {number.format(batchKinds.reduce((sum, kind) => sum + (taxonomy?.counts[kind].unjudged ?? 0), 0))}
       </Button>}
       {disputed > 0 && <a className="button quiet" href={href('inbox', { queue: 'disputes' })}>待決定 {number.format(disputed)}<ArrowRight size={14} aria-hidden="true" /></a>}
     </div>
     {batchStatus}
-    {canClassify && batchError && <div className="ov-inline-error"><p className="judge-warning">{batchError}</p><Button className="quiet" onClick={retry}>重試</Button></div>}
+    {batchError && <div className="ov-inline-error"><p className="judge-warning">{batchError}</p><Button className="quiet" onClick={retry}>重試</Button></div>}
     {message && <p className="judge-warning" role="status">{message}</p>}
     {dialog}
   </section>;

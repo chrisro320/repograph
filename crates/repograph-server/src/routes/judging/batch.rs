@@ -3,7 +3,7 @@ use repograph_core::{api::{CatalogSource, SecondOpinion, Suggestion}, catalog::E
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all="lowercase")]
-enum Phase { Running, Cancelling, Paused, Applying, Done, Cancelled, Error }
+enum Phase { Organizing, Running, Cancelling, Paused, Applying, Done, Cancelled, Error }
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Progress {
     id: String, state: Phase, kinds: Vec<Scope>, total: usize, done: usize, agreed: usize, disputed: usize, failed: usize, skipped: usize, placed: usize,
@@ -12,14 +12,14 @@ pub(super) struct Progress {
     #[serde(skip)] current: Option<ItemCheckpoint>,
 }
 impl Progress {
-    pub(super) fn active(&self) -> bool { matches!(self.state, Phase::Running | Phase::Paused | Phase::Applying | Phase::Cancelling) }
+    pub(super) fn active(&self) -> bool { matches!(self.state, Phase::Organizing | Phase::Running | Phase::Paused | Phase::Applying | Phase::Cancelling) }
 }
 #[derive(Serialize, Deserialize)]
-struct Order { max_usd_per_call: f64, plugin: String, revision: String, free: Vec<String>, items: Vec<Item> }
+struct Order { max_usd_per_call: f64, plugin: String, revision: String, free: Vec<String>, items: Vec<Item>, #[serde(default)] bootstrap: Vec<Scope>, #[serde(default)] draft_per_call: f64 }
 #[derive(Serialize, Deserialize)]
 struct Row { item: Item, sha: ContentHash, first: Answer, second: Option<Answer> }
 impl Row {
-    fn agreed(&self) -> bool { self.first.category.is_some() && self.first.confidence >= 0.8 && self.second.as_ref().is_some_and(|s| s.category == self.first.category && s.confidence >= 0.8) }
+    fn placed(&self) -> bool { self.first.category.is_some() && self.first.confidence >= 0.8 && self.second.as_ref().is_none_or(|s| s.category == self.first.category && s.confidence >= 0.8) }
 }
 #[derive(Deserialize, Serialize)]
 struct Snapshot { info: Progress, cancelling: bool, reserved: f64, #[serde(default)] current: Option<ItemCheckpoint> }
@@ -72,9 +72,9 @@ fn spawn(app: App, jobs: &mut JobsInner, id: String, owner: std::sync::Arc<fs::F
 pub(crate) async fn start_batch(State(app): State<App>, b: Bytes) -> Response {
     super::super::run(app, move |app,i| {
         let start: Start = body(&b)?;
-        let (plan, items) = consume(app, i, &start, Work::Classify)?;
+        let (plan, items) = consume(app, i, &start)?;
         let mut jobs = app.0.judging.lock();
-        if jobs.batch.as_ref().is_some_and(Progress::active) || jobs.draft.as_ref().is_some_and(super::drafts::Draft::running) { return Err(conflict("已有判讀工作，請先完成或取消。")); }
+        if jobs.batch.as_ref().is_some_and(Progress::active) { return Err(conflict("已有判讀工作，請先完成或取消。")); }
         let owner = app.0.judging.claim(&mut jobs)?;
         if restore(&app.0.judging.dir)?.is_some() { return Err(conflict("請先完成或取消暫停的判讀。")); }
         jobs.take_token(&start.token)?;
@@ -82,9 +82,9 @@ pub(crate) async fn start_batch(State(app): State<App>, b: Bytes) -> Response {
         let dir = app.0.judging.dir.join(&id);
         private_dir(&dir)?;
         let max_usd_per_call = plan.estimate.paid.as_ref().map_or(0.0,|p|p.max_usd_per_call);
-        let p = Progress {id:id.clone(),state:Phase::Running,kinds:plan.request.kinds,total:items.len(),done:0,agreed:0,disputed:0,failed:0,skipped:0,placed:0,
+        let p = Progress {id:id.clone(),state:if plan.bootstrap.is_empty() {Phase::Running} else {Phase::Organizing},kinds:plan.request.kinds,total:items.len(),done:0,agreed:0,disputed:0,failed:0,skipped:0,placed:0,
             cost_usd:0.0,max_usd:plan.estimate.paid.filter(|_|start.allow_paid).map(|p|p.max_usd),undoable:false,started:now(),finished:None,error:None,cancelling:false,current:None};
-        save(&dir.join("order.json"), &Order {max_usd_per_call,plugin:plan.plugin,revision:plan.revision,free:plan.estimate.free_models,items})?;
+        save(&dir.join("order.json"), &Order {max_usd_per_call,plugin:plan.plugin,revision:plan.revision,free:plan.estimate.free_models,items,bootstrap:plan.bootstrap,draft_per_call:plan.draft_per_call})?;
         persist(&app.0.judging.dir, &p, 0.0)?;
         let out = json_response(StatusCode::ACCEPTED, &p);
         jobs.batch = Some(p);
@@ -108,7 +108,7 @@ async fn control(app: App, id: String, cancel: bool) -> Response {
         let reserved = jobs.reserved;
         let p = jobs.batch.as_mut().filter(|p| p.id == id).ok_or_else(|| crate::error::missing("找不到這批判讀。"))?;
         let paused = p.state == Phase::Paused;
-        if !(paused || cancel && matches!(p.state,Phase::Running | Phase::Cancelling)) { return Err(conflict("這批判讀的狀態已改變。")); }
+        if !(paused || cancel && matches!(p.state,Phase::Organizing | Phase::Running | Phase::Cancelling)) { return Err(conflict("這批判讀的狀態已改變。")); }
         p.cancelling |= cancel;
         p.state = if p.cancelling { Phase::Cancelling } else { Phase::Running };
         persist(&app.0.judging.dir, p, reserved)?;
@@ -180,41 +180,58 @@ impl Classifier for Worker<'_> {
         }
     }
 }
-async fn judge_lane(jobs: &Jobs, order: &Order, ev: &Evidence, cats: &[Value], guide: Option<&str>, worker: &mut impl Classifier) -> Result<bool> {
-    let (second, avoid, budget) = {
+async fn judge_item(jobs: &Jobs, order: &Order, ev: &Evidence, cats: &[Value], guide: Option<&str>, worker: &mut impl Classifier) -> Result<()> {
+    let budget = {
         let mut guard = jobs.lock();
         let p = guard.batch.as_ref().expect("batch");
-        let current = p.current.as_ref();
-        if current.is_some_and(|c| c.sha != ev.sha || c.second.is_some()) { return Ok(false); }
-        let second = current.is_some();
-        let avoid = current.and_then(|c|c.first.model.clone());
+        if p.current.as_ref().is_some_and(|c| c.sha != ev.sha) { return Ok(()); }
         let budget = (p.max_usd.unwrap_or_default() - p.cost_usd).max(0.0).min(order.max_usd_per_call);
         if budget > 0.0 {
             persist(&jobs.dir, p, budget)?;
             guard.reserved = budget;
         }
-        (second, avoid, budget)
+        budget
     };
-    let avoid = avoid.as_deref();
-    let req = ClassifyRequest { lane:if second {"second"} else {"first"}, avoid_models:avoid.as_slice(),
-        allow_paid:budget > 0.0, budget_usd:budget, categories:cats, guide, item:&ev.payload };
+    let req = ClassifyRequest { lane:"first", avoid_models:&[], allow_paid:budget > 0.0, budget_usd:budget, categories:cats, guide, item:&ev.payload };
     let reply = worker.send(&req).await?;
     let model = reply.as_ref().and_then(|v|v["model"].as_str());
     let free = model.is_some_and(|m|order.free.iter().any(|f| f == m));
     let cost = reply.as_ref().and_then(|v|v["cost_usd"].as_f64()).unwrap_or(if free {0.0} else {budget});
     if cost < 0.0 || cost > budget && (budget == 0.0 || cost - budget > f64::EPSILON * cost) { return Err(bad("外掛回報的費用超出確認上限，已停止工作。")); }
-    let result = LaneResult { answer:reply.as_ref().and_then(|v|answer(v,cats,avoid)), model:model.map(str::to_owned), cost_usd:cost };
+    let result = LaneResult { answer:reply.as_ref().and_then(|v|answer(v,cats,None)), model:model.map(str::to_owned), cost_usd:cost };
     update(jobs, |p| {
         p.cost_usd = (p.cost_usd + cost).min(p.max_usd.unwrap_or_default());
-        if second { p.current.as_mut().expect("first lane").second = Some(result); }
-        else { p.current = Some(ItemCheckpoint {sha:ev.sha, first:result, second:None}); }
+        p.current = Some(ItemCheckpoint {sha:ev.sha, first:result, second:None});
     })?;
-    Ok(!second)
+    Ok(())
 }
+async fn organize(app: &App, id: &str, order: &Order, lease: &Lease) -> Result<()> {
+    let jobs = &app.0.judging;
+    for &kind in &order.bootstrap {
+        if app.index().await?.repo.settings.config.taxonomy.nodes(kind).is_empty() {
+            update(jobs, |p| if p.state == Phase::Running { p.state = Phase::Organizing })?;
+            let budget = {
+                let mut guard = jobs.lock();
+                let p = guard.batch.as_ref().expect("batch");
+                let budget = (p.max_usd.unwrap_or_default() - p.cost_usd).max(0.0).min(order.draft_per_call);
+                if budget > 0.0 { persist(&jobs.dir, p, budget)?; guard.reserved = budget; }
+                budget
+            };
+            let folders = super::drafts::Folders { budget, free: &order.free, tag: id, plugin: &order.plugin, revision: &order.revision };
+            let (spent, outcome) = super::drafts::organize(app, lease, kind, folders).await;
+            let cost = spent.unwrap_or_else(|| jobs.lock().reserved);
+            update(jobs, |p| p.cost_usd = (p.cost_usd + cost).min(p.max_usd.unwrap_or_default()))?;
+            outcome?;
+        }
+    }
+    update(jobs, |p| if p.state == Phase::Organizing { p.state = Phase::Running })
+}
+fn jobs_cancelling(app: &App) -> bool { app.0.judging.lock().batch.as_ref().is_some_and(|p| p.cancelling) }
 async fn work(app: &App, id: &str, owner: &std::sync::Arc<fs::File>) -> Result<()> {
     let dir = app.0.judging.dir.join(id);
     let order: Order = load(&dir.join("order.json"))?;
     let lease = lease(app,&order.plugin,&order.revision).await?;
+    if !jobs_cancelling(app) { organize(app, id, &order, &lease).await?; }
     let i = app.index().await?;
     fs::create_dir_all(&app.0.cache_dir)?;
     let temp = std::sync::Arc::new(tempfile::tempdir_in(&app.0.cache_dir)?);
@@ -223,17 +240,17 @@ async fn work(app: &App, id: &str, owner: &std::sync::Arc<fs::File>) -> Result<(
     let jobs = &app.0.judging;
     let start = jobs.lock().batch.as_ref().expect("batch").done;
     for (n,it) in order.items.iter().enumerate().skip(start) {
-        let (cancelling, started, complete) = {
+        let (cancelling, complete) = {
             let guard = jobs.lock(); let p = guard.batch.as_ref().expect("batch");
-            (p.cancelling, p.current.is_some(), p.current.as_ref().is_some_and(|c| c.second.is_some()))
+            (p.cancelling, p.current.is_some())
         };
-        if cancelling && !started { break; }
+        if cancelling && !complete { break; }
         if lease.cancel.is_cancelled() { return Err(crate::plugins::stopped().into()); }
         if !cancelling && !complete {
             let evidence = { let (app,i,it,temp) = (app.clone(),i.clone(),it.clone(),temp.clone()); tokio::task::spawn_blocking(move || evidence(&app,&i,&it,temp.path())).await? };
             if let Some(ev) = evidence {
                 let cats = if it.kind == Scope::Assets { &assets } else { &docs };
-                while judge_lane(jobs, &order, &ev, cats, guide(&i), &mut worker).await? {}
+                judge_item(jobs, &order, &ev, cats, guide(&i), &mut worker).await?;
             }
         }
         let completed = jobs.lock().batch.as_ref().expect("batch").current.clone();
@@ -241,7 +258,7 @@ async fn work(app: &App, id: &str, owner: &std::sync::Arc<fs::File>) -> Result<(
         if let Some(row) = &row { save(&dir.join(n.to_string()), row)?; }
         update(jobs, |p| {
             p.current = None;
-            match row { Some(r) if r.agreed() => p.agreed += 1, Some(_) => p.disputed += 1, None => p.failed += 1 }
+            match row { Some(r) if r.placed() => p.agreed += 1, Some(_) => p.disputed += 1, None => p.failed += 1 }
             p.done += 1;
         })?;
     }
@@ -281,7 +298,7 @@ fn apply(i: &repograph_core::index::Index, c: &mut CatalogFile, id: &str, plugin
         };
         *sha = Some(r.sha); updated.clone_from(&at);
         *opinion = r.second.as_ref().map(|a| SecondOpinion { sha256:r.sha,suggestion_at:at.clone(),category:a.category.clone(),provider:plugin.into(),model:a.model.clone(),confidence:a.confidence,reason:Some(a.reason.clone()),judged_at:Some(at.clone()),accepted_first:None });
-        if r.agreed() { category.clone_from(&first.category); *source = Some(CatalogSource::Agent); *suggestion = None; opinion.as_mut().expect("agreement").accepted_first = Some(first); placed += 1; }
+        if r.placed() { category.clone_from(&first.category); *source = Some(CatalogSource::Agent); *suggestion = None; if let Some(o) = opinion.as_mut() { o.accepted_first = Some(first); } placed += 1; }
         else { *suggestion = Some(first); }
     }
     Ok(Edit::new((placed,skipped),rows.len() > skipped))
@@ -289,65 +306,54 @@ fn apply(i: &repograph_core::index::Index, c: &mut CatalogFile, id: &str, plugin
 
 #[cfg(test)]
 #[tokio::test]
-async fn restart_between_paid_lanes_buys_each_answer_once() {
-    struct Meter<'a> { dir: &'a FsPath, bought: Vec<String>, spend: f64 }
+async fn restart_after_paid_answer_buys_it_once() {
+    struct Meter<'a> { dir: &'a FsPath, bought: usize, spend: f64 }
     impl Classifier for Meter<'_> {
         async fn send(&mut self, q: &ClassifyRequest<'_>) -> Result<Option<Value>> {
             let state: Snapshot = load(&self.dir.join("state.json"))?;
             assert!(q.allow_paid);
+            assert_eq!(q.lane, "first");
+            assert!(q.avoid_models.is_empty());
             assert_eq!(state.reserved, q.budget_usd);
             assert_eq!(state.info.cost_usd, self.spend);
-            let (model, cost) = match q.lane {
-                "first" => { assert!(q.avoid_models.is_empty()); ("first-model", 0.0625) }
-                "second" => { assert_eq!(q.avoid_models, ["first-model"]); ("second-model", 0.03125) }
-                _ => unreachable!(),
-            };
-            self.bought.push(q.lane.into());
-            self.spend += cost;
-            if q.item["invalid_first"] == true && q.lane == "first" { return Ok(Some(json!({"decision":"category","category":"unknown","model":model,"cost_usd":cost}))); }
-            Ok(Some(json!({"decision":"category", "category":"one", "confidence":0.9, "reason":"符合類別", "model":model, "cost_usd":cost})))
+            self.bought += 1;
+            self.spend += 0.0625;
+            if q.item["invalid"] == true { return Ok(Some(json!({"decision":"category","category":"unknown","model":"paid","cost_usd":0.0625}))); }
+            Ok(Some(json!({"decision":"category", "category":"one", "confidence":if q.item["unsure"] == true {0.6} else {0.9}, "reason":"符合類別", "model":"paid", "cost_usd":0.0625})))
         }
     }
     let tmp = tempfile::tempdir().unwrap();
     let open = |batch| Jobs { dir: tmp.path().to_owned(), inner: Mutex::new(JobsInner {batch, ..Default::default()}) };
-    let order = Order { max_usd_per_call:0.125, plugin:"judge".into(), revision:"1".into(), free:vec![], items:vec![Item {kind:Scope::Docs, path:"one.md".into()}] };
+    let order = Order { max_usd_per_call:0.125, plugin:"judge".into(), revision:"1".into(), free:vec![], items:vec![Item {kind:Scope::Docs, path:"one.md".into()}], bootstrap:vec![], draft_per_call:0.0 };
     let p = Progress { id:id(), state:Phase::Running, kinds:vec![Scope::Docs], total:1, done:0, agreed:0, disputed:0, failed:0, skipped:0, placed:0, cost_usd:0.0, max_usd:Some(0.25), undoable:false, started:now(), finished:None, error:None, cancelling:false, current:None };
     let cats = [json!({"id":"one"})];
     let ev = Evidence {sha:serde_json::from_value(json!("11".repeat(32))).unwrap(), payload:json!({"kind":"docs","path":"one.md"})};
-    let mut meter = Meter {dir:tmp.path(), bought:vec![], spend:0.0};
+    let mut meter = Meter {dir:tmp.path(), bought:0, spend:0.0};
     let jobs = open(Some(p));
-    assert!(judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
+    judge_item(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap();
     drop(jobs);
     let paused = restore(tmp.path()).unwrap().unwrap();
     assert!(paused.state == Phase::Paused);
     assert_eq!(paused.cost_usd, 0.0625);
     assert_eq!(paused.current.as_ref().unwrap().first.cost_usd, 0.0625);
-    let jobs = open(Some(paused));
-    assert!(!judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
-    drop(jobs);
-    let jobs = open(restore(tmp.path()).unwrap());
-    assert!(!judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
-    assert_eq!(meter.bought, ["first", "second"]);
-    assert_eq!(meter.spend, 0.09375);
-    let mut p = jobs.lock().batch.take().unwrap();
-    assert_eq!(p.cost_usd, meter.spend);
+    let mut p = open(Some(paused)).lock().batch.take().unwrap();
+    assert_eq!(meter.bought, 1);
     let row = p.current.take().unwrap().row(&order.items[0]).unwrap();
-    assert!(row.agreed());
-    assert_eq!(row.first.model, "first-model");
-    assert_eq!(row.second.unwrap().model, "second-model");
+    assert!(row.placed());
+    assert!(row.second.is_none());
     p.cost_usd = 0.0;
+    meter.spend = 0.0;
     let jobs = open(Some(p));
-    meter.spend = 0.0; meter.bought.clear();
-    let ev = Evidence { payload:json!({"invalid_first":true}), ..ev };
-    assert!(judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
-    drop(jobs);
-    let jobs = open(restore(tmp.path()).unwrap());
-    assert!(!judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
-    assert_eq!(meter.bought, ["first", "second"]);
-    assert_eq!(meter.spend, 0.09375);
-    let checkpoint = jobs.lock().batch.take().unwrap().current.unwrap();
+    judge_item(&jobs, &order, &Evidence { payload:json!({"invalid":true}), ..ev }, &cats, None, &mut meter).await.unwrap();
+    let mut p = jobs.lock().batch.take().unwrap();
+    let checkpoint = p.current.take().unwrap();
     assert!(checkpoint.first.answer.is_none());
-    assert_eq!(checkpoint.row(&order.items[0]).unwrap().first.model, "second-model");
+    assert!(checkpoint.row(&order.items[0]).is_none());
+    let jobs = open(Some(p));
+    judge_item(&jobs, &order, &Evidence { payload:json!({"unsure":true}), ..ev }, &cats, None, &mut meter).await.unwrap();
+    let row = jobs.lock().batch.take().unwrap().current.unwrap().row(&order.items[0]).unwrap();
+    assert!(!row.placed());
+    assert_eq!(row.first.category.as_deref(), Some("one"));
 }
 
 #[cfg(test)]
@@ -362,7 +368,7 @@ fn apply_five_hundred_is_one_undoable_patch_and_skips_live_changes() {
     let c = CatalogFile::default();
     let rows:Vec<_> = i.judge_population(&c).map(|(f,kind,_)| {
         let a = Answer {category:Some("one".into()),confidence:0.9,reason:"對應樣本".into(),model:"first".into()};
-        Row {item:Item {kind,path:f.path.to_string()},sha:i.repo.hash(f).unwrap(),second:Some(Answer {model:"second".into(),..a.clone()}),first:a}
+        Row {item:Item {kind,path:f.path.to_string()},sha:i.repo.hash(f).unwrap(),second:None,first:a}
     }).collect();
     assert_eq!(rows.len(),500);
     let store = CatalogStore::new(root,&i.repo.settings.config.scan,None).unwrap().with_history(std::sync::Arc::new(UndoHistory::new(root,Some(&cfg)).unwrap())).tag_undo("bench".into());

@@ -28,7 +28,6 @@ import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } 
 import { categoryHref, OverviewSearch } from './OverviewSearch';
 import { compositionSegments, layoutTreemap, lensParam, planOverviewSpace, spaceLens, spaceLenses, zoneHref } from './treemap';
 import type { OverviewSpace, SpaceLens, SpaceTile } from './treemap';
-import { TaxonomyDraftView } from './TaxonomyDraftView';
 import { useJudgeOverview } from './judgeOverview';
 import { PackSuggestions } from './PackSuggestions';
 import { prepareWorkLists, WorkLists } from './WorkLists';
@@ -142,7 +141,7 @@ function EditableModuleArea({
 export default function Overview({ meta, params }: { meta: Meta; params: URLSearchParams }) {
   const { rescan, rescanning } = useRescan();
   const { resource, retry } = useRead('overview', []);
-  const classification = useJudgeOverview(meta, !params.has('draft') || meta.read_only || !meta.judging.draft_taxonomy);
+  const classification = useJudgeOverview(meta);
   const { counts, taxonomyRead: taxonomy, reviewRead: review } = classification;
   const units = useRead('units', []);
   const unitTypes = units.resource.state === 'ready' ? units.resource.data.types : [];
@@ -165,17 +164,6 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     return () => window.removeEventListener('keydown', onKey);
   }, [editing]);
 
-  const draftId = params.get('draft');
-  const canDraft = !meta.read_only && meta.judging.draft_taxonomy;
-  const draftSlot = `repograph.judgeDraft:${meta.project_session}:${meta.repo_root}`;
-  const resumeDraft = canDraft ? sessionStorage.getItem(draftSlot) : null;
-  const overviewParams = new URLSearchParams(params);
-  overviewParams.delete('draft');
-  const backHref = href('overview', overviewParams);
-  if (canDraft && draftId) return <TaxonomyDraftView key={draftId} id={draftId} meta={meta} backHref={backHref}
-    remember={() => sessionStorage.setItem(draftSlot, draftId)}
-    forget={() => { if (sessionStorage.getItem(draftSlot) === draftId) sessionStorage.removeItem(draftSlot); }}
-    back={() => { window.location.hash = backHref; }} />;
   if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
 
@@ -191,11 +179,6 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     data,
     judgingReady: classification.sectionReady,
   });
-
-  const openDraft = (id: string) => {
-    sessionStorage.setItem(draftSlot, id);
-    window.location.hash = withOverviewParams(params, { draft: id });
-  };
 
   const updateOrder = (next: OverviewCardId[]) => {
     setOrderState({ root: meta.repo_root, ids: next });
@@ -217,8 +200,6 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     undone: classification.undone,
     retry: classification.retry,
     undoBatch: classification.undo,
-    openDraft,
-    resumeDraft,
   };
 
   const catalogNode = taxonomy.resource.state === 'error'

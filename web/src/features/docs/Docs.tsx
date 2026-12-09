@@ -90,7 +90,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '目前無法儲存變更' : null;
   const shelves = useRead('docShelves', []);
   const detail = useRead('doc', path ? [path] : null);
-  const canJudgeDocs = !meta.read_only && (meta.judging.classify || meta.judging.draft_taxonomy);
+  const canJudgeDocs = !meta.read_only && meta.judging.classify;
   const categories = useRead('taxonomy', path || canJudgeDocs ? [] : null);
   const taxonomy = categories.resource.state === 'ready' ? categories.resource.data : null;
   const directory = useRead('units', []);

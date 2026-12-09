@@ -145,8 +145,10 @@ export const manageMethods: Pick<
     if (input.parent !== null && !knownCategory('docs', input.parent)) invalid(`找不到上層類別：${input.parent}`);
     const segment = uniqueSegment(input.parent, slugify(label), new Set(currentDocNodes().map(node => node.id)));
     const id = input.parent ? `${input.parent}/${segment}` : segment;
-    addDocNode({ id, label, note: (input.note ?? '').trim() });
-    return { revision: revision(), item: { id } };
+    return runUndoable(() => {
+      addDocNode({ id, label, note: (input.note ?? '').trim() });
+      return { revision: changed(), item: { id } };
+    });
   },
 
   createAssetCategory: async (input: TaxCreateInput, match) => {

@@ -41,7 +41,7 @@ export function classifyExtensions(meta: Meta, unitTypes: readonly UnitType[]): 
       label: meta.judging.label ?? meta.judging.plugin,
       source: 'plugin',
       role: 'workbench',
-      showsOnOverview: !meta.read_only && (meta.judging.classify || meta.judging.draft_taxonomy),
+      showsOnOverview: !meta.read_only && meta.judging.classify,
     });
   }
   for (const assistant of meta.assistants) {
@@ -111,7 +111,7 @@ export function resolveOverviewModules(input: {
   judgingReady: boolean;
 }): ResolvedOverviewModules {
   const { meta, unitTypes, data, judgingReady } = input;
-  const hasJudging = !meta.read_only && (meta.judging.classify || meta.judging.draft_taxonomy) && judgingReady;
+  const hasJudging = !meta.read_only && meta.judging.classify && judgingReady;
   const hasUnits = unitTypes.length > 0;
   const hasAssistant = meta.assistants.length > 0;
   const hasOverviewPanels = overviewPanels(meta).length > 0;

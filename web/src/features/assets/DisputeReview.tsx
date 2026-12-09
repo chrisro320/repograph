@@ -9,9 +9,9 @@ import { number } from '../../shared/format';
 import { JudgeThumbnail } from '../../shared/JudgeThumbnail';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
+import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
-import { TreePicker } from '../../shared/TreePicker';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
 import { inboxPageSize } from './inboxItems';
@@ -21,18 +21,18 @@ const noNodes: TaxNode[] = [];
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 const itemKey = (item: JudgeDispute) => `${item.kind}:${item.path}`;
 
-function option(answer: JudgeAnswer | null, categories: CategoryIndex) {
-  return answer?.category && categories.has(answer.category) ? answer.category : null;
+function option(answer: JudgeAnswer, categories: CategoryIndex) {
+  return answer.category && categories.has(answer.category) ? answer.category : null;
 }
 
-function Opinion({ answer, side, categories }: { answer: JudgeAnswer | null; side: string; categories: CategoryIndex }) {
-  return <section aria-label={side} className="judge-opinion"><h3>{side}</h3>
-    {answer ? <dl>
+function Opinion({ answer, heading, categories }: { answer: JudgeAnswer; heading: string; categories: CategoryIndex }) {
+  return <section aria-label={heading} className="judge-opinion"><h3>{heading}</h3>
+    <dl>
       <div><dt>類別</dt><dd>{answer.category ? categories.has(answer.category) ? categoryPath(categories, answer.category) : `${answer.label ?? answer.category}（已移除）` : '沒有合適的類別'}</dd></div>
       <div><dt>把握度</dt><dd>{percent.format(answer.confidence)}</dd></div>
       <div><dt>理由</dt><dd>{answer.reason || '沒有提供理由。'}</dd></div>
       <div><dt>模型</dt><dd>{answer.model}</dd></div>
-    </dl> : <p>沒有收到第二個模型的意見。</p>}
+    </dl>
   </section>;
 }
 
@@ -43,7 +43,6 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
   const items = data?.items ?? [];
   const taxonomyAssets = taxonomy?.assets ?? noNodes, taxonomyDocs = taxonomy?.docs ?? noNodes;
   const categories = useMemo(() => ({ assets: indexCategories(taxonomyAssets), docs: indexCategories(taxonomyDocs) }), [taxonomyAssets, taxonomyDocs]);
-  const tree = { assets: taxonomyAssets, docs: taxonomyDocs };
   const docs = useRead('docs', items.some(item => item.kind === 'docs') ? [] : null);
   const documentList = docs.resource.state === 'ready' ? docs.resource.data.docs : null;
   const excerpts = useMemo(() => new Map(documentList?.map(doc => [doc.path, doc.excerpt])), [documentList]);
@@ -51,6 +50,7 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [notice, setNotice] = useState<ManageNotice | null>(null);
   const [work, setWork] = useState<'resolve' | 'undo' | null>(null);
+  const [creating, setCreating] = useState<{ key: string; label: string; category?: string } | null>(null);
   const [error, setError] = useState('');
   const [undoRevision, setUndoRevision] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -80,17 +80,44 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
     anchor.current = node ? { key: node.dataset.disputeKey!, top: node.getBoundingClientRect().top, data } : null;
   }
 
+  async function place(targets: JudgeResolveInput['items'], at: string) {
+    const excluded = new Set(targets.map(item => `${item.kind}:${item.path}`));
+    remember(excluded);
+    const result = await api.resolveDisputes({ items: targets }, at);
+    setSelected(previous => new Set([...previous].filter(key => !excluded.has(key))));
+    setNotice({ message: `已分類 ${number.format(result.item.placed)} 個檔案。`, undoable: true });
+    setUndoRevision(result.revision);
+  }
+
   async function resolve(targets: JudgeResolveInput['items']) {
     if (!targets.length || !revision || locked) return;
-    const excluded = new Set(targets.map(item => `${item.kind}:${item.path}`));
-    remember(excluded); setWork('resolve'); setError('');
+    setWork('resolve'); setError('');
     try {
-      const result = await api.resolveDisputes({ items: targets }, revision);
-      setSelected(previous => new Set([...previous].filter(key => !excluded.has(key))));
-      setNotice({ message: `已分類 ${number.format(result.item.placed)} 個檔案。`, undoable: true });
-      setUndoRevision(result.revision);
+      await place(targets, revision);
     } catch (failure) { anchor.current = null; setError(errorMessage(failure)); }
     finally { setWork(null); }
+  }
+
+  async function createAndPlace(target: Omit<JudgeResolveInput['items'][number], 'category'>) {
+    if (locked || !revision || !creating?.label.trim()) return;
+    setWork('resolve'); setError('');
+    try {
+      let { category } = creating;
+      let at = revision;
+      if (!category) {
+        await requireProjectConfig(meta, '新增類別');
+        const create = target.kind === 'assets' ? api.createAssetCategory : api.createDocCategory;
+        const created = await create({ label: creating.label.trim(), parent: null }, revision);
+        category = created.item.id;
+        at = created.revision;
+        setCreating({ ...creating, category });
+      }
+      await place([{ ...target, category }], at);
+      setCreating(null);
+    } catch (failure) {
+      anchor.current = null;
+      setError(errorMessage(failure));
+    } finally { setWork(null); }
   }
 
   async function undo() {
@@ -108,18 +135,17 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
     finally { setWork(null); }
   }
 
-  function fromSide(side: 'first' | 'second') {
-    return chosen.map(item => ({ kind: item.kind, path: item.path, sha256: item.sha256, category: option(item[side], categories[item.kind]) }));
-  }
-  const left = fromSide('first'), right = fromSide('second');
+  const proposed = chosen.flatMap(item => {
+    const category = option(item.first, categories[item.kind]);
+    return category ? [{ kind: item.kind, path: item.path, sha256: item.sha256, category }] : [];
+  });
   const pageHref = (to: number) => href('inbox', { queue: 'disputes', page: to || null });
   return <div className="judge-review">
     <div className="judge-review-tools">
-      <div><strong>{data ? `${number.format(data.total)} 個需要你決定` : '需要你決定'}</strong><small>兩個意見不同、把握度不足，或只收到一份意見。</small></div>
+      <div><strong>{data ? `${number.format(data.total)} 個需要你決定` : '需要你決定'}</strong><small>模型把握不足或答不出來的檔案。</small></div>
       <div className="judge-actions">
         <span>{number.format(chosen.length)} 個已選取</span>
-        <Button disabled={locked || !left.length || left.some(item => !item.category)} onClick={() => void resolve(left.flatMap(item => item.category ? [{ ...item, category: item.category }] : []))}>整批採用左邊</Button>
-        <Button disabled={locked || !right.length || right.some(item => !item.category)} onClick={() => void resolve(right.flatMap(item => item.category ? [{ ...item, category: item.category }] : []))}>整批採用右邊</Button>
+        <Button disabled={locked || !proposed.length} onClick={() => void resolve(proposed)}>整批採用建議</Button>
       </div>
     </div>
     <div className="judge-review-status"><PendingStatus label={work === 'undo' ? '正在復原…' : '正在套用分類…'} show={pending} />
@@ -130,7 +156,7 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
         : <ul className="judge-disputes" aria-label="需要你決定的檔案">{items.map(item => {
           const key = itemKey(item);
           const index = categories[item.kind];
-          const first = option(item.first, index), second = option(item.second, index);
+          const first = option(item.first, index);
           const target = { kind: item.kind, path: item.path, sha256: item.sha256 };
           return <li key={key} className="judge-dispute" data-dispute-key={key}>
             <header>
@@ -142,13 +168,24 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
               <div className="judge-dispute-title"><h2>{item.title}</h2><small>{item.path}</small>
                 {item.kind === 'docs' && <p>{excerpts.get(item.path) || (documentList ? '沒有可預覽的內文。' : '正在讀取內文…')}</p>}</div>
             </header>
-            <div className="judge-opinions"><Opinion answer={item.first} side="左邊意見" categories={index} /><Opinion answer={item.second} side="右邊意見" categories={index} /></div>
+            {item.second
+              ? <div className="judge-opinions"><Opinion answer={item.first} heading="左邊意見" categories={index} /><Opinion answer={item.second} heading="右邊意見" categories={index} /></div>
+              : <Opinion answer={item.first} heading="模型意見" categories={index} />}
             <div className="judge-actions">
-              <Button disabled={locked || !first} onClick={() => { if (first) void resolve([{ ...target, category: first }]); }}>採用左邊</Button>
-              <Button disabled={locked || !second} onClick={() => { if (second) void resolve([{ ...target, category: second }]); }}>採用右邊</Button>
-              <TreePicker label={`為 ${item.title} 選其他類別`} placeholder="選其他類別…" triggerClassName="button" value={null} clearable={false}
-                nodes={tree[item.kind]} maxLeaf={taxonomy?.max_leaf ?? null} disabled={locked || !tree[item.kind].length}
-                onChange={category => { if (category !== null) void resolve([{ ...target, category }]); }} />
+              {first && <Button className="primary" disabled={locked} onClick={() => void resolve([{ ...target, category: first }])}>採用「{index.get(first)?.at(-1)?.label ?? item.first.label ?? first}」</Button>}
+              {canOrganize(meta) && (creating?.key === key
+                ? <form className="judge-actions judge-create" onSubmit={event => { event.preventDefault(); void createAndPlace(target); }}>
+                  <input type="text" aria-label="新類別名稱" placeholder="類別名稱" value={creating.label} autoFocus
+                    disabled={locked || !!creating.category}
+                    onChange={event => setCreating({ key, label: event.currentTarget.value })}
+                    onKeyDown={event => {
+                      if (event.key !== 'Escape' || event.nativeEvent.isComposing || locked) return;
+                      event.preventDefault(); setCreating(null);
+                    }} />
+                  <Button type="submit" disabled={locked || !creating.label.trim()}>建立並放入</Button>
+                  <Button className="quiet" disabled={locked} onClick={() => setCreating(null)}>取消</Button>
+                </form>
+                : <Button disabled={locked} onClick={() => setCreating({ key, label: '' })}>新類別…</Button>)}
             </div>
           </li>;
         })}</ul>}

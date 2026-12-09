@@ -186,8 +186,7 @@ export async function workModels(settings) {
     return { ...spec, modalities: spec.workModalities, maxOutput: validLimit(spec.maxOutput) ? spec.maxOutput : undefined,
       id: p.id, kind: p.kind, model: p.model, key, url: chatEndpoint(p), local: p.local && !p.legacy, free: isFree(spec.rate), aliases };
   }))).filter(Boolean);
-  const unique = models.filter((model, i) => models.findIndex(candidate => candidate.id === model.id) === i);
-  return unique.filter(m => m.free).concat(unique.filter(m => !m.free));
+  return models.filter((model, i) => models.findIndex(candidate => candidate.id === model.id) === i);
 }
 
 function price(rate, input, output, images) {
@@ -209,7 +208,6 @@ const boundTokens = (chars, images) => 2 * (chars + promptAllowance + images * (
 export function estimate(models, { work, assets, docs, lanes, item_chars }) {
   const kinds = [['assets', assets], ['docs', docs]].filter(([, count]) => count > 0);
   const free = models.filter(m => m.free && kinds.some(([k]) => m.modalities.includes(modality(k))));
-  const distinct_free = kinds.length > 0 && kinds.every(([k]) => new Set(free.filter(m => m.modalities.includes(modality(k))).map(m => identity(m.canonical ?? m.model))).size >= 2);
   let total = 0, perCall = 0;
   const labels = new Set();
   for (const [kind, count] of kinds) {
@@ -226,7 +224,7 @@ export function estimate(models, { work, assets, docs, lanes, item_chars }) {
     total += highest * (work === 'draft' ? 1 : count * lanes);
     perCall = Math.max(perCall, highest);
   }
-  return { free_models: [...new Set(free.map(m => m.model))], distinct_free,
+  return { free_models: [...new Set(free.map(m => m.model))],
     paid: labels.size ? { label: [...labels].join('、'), max_usd: usd(total), max_usd_per_call: usd(perCall) } : null };
 }
 

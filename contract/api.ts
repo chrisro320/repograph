@@ -681,16 +681,16 @@ export interface JudgeFeatures {
 }
 
 export interface JudgePlanInput {
-  work: "classify" | "draft";
+  work: "classify";
   kinds: ClassifyScope[];
 }
 
 export interface JudgePlan {
-  work: "classify" | "draft";
+  work: "classify";
   kinds: ClassifyScope[];
+  bootstrap: ClassifyScope[];
   items: { assets: number; docs: number };
   free_models: string[];
-  distinct_free: boolean;
   paid: { label: string; max_usd: number } | null;
   token: string;
 }
@@ -700,7 +700,7 @@ export interface JudgeBatchInput {
   allow_paid: boolean;
 }
 
-export type JudgeBatchState = "running" | "cancelling" | "paused" | "applying" | "done" | "cancelled" | "error";
+export type JudgeBatchState = "organizing" | "running" | "cancelling" | "paused" | "applying" | "done" | "cancelled" | "error";
 
 export interface JudgeBatch {
   id: string;
@@ -751,37 +751,6 @@ export interface JudgeDisputeQuery {
 
 export interface JudgeResolveInput {
   items: { kind: ClassifyScope; path: string; sha256: string; category: string }[];
-}
-
-export interface TaxonomyDraftInput {
-  token: string;
-  allow_paid: boolean;
-}
-
-export interface TaxonomyDraft {
-  id: string;
-  kind: ClassifyScope;
-  state: "running" | "ready" | "error";
-  nodes: DraftNode[];
-  reason: string;
-  model: string | null;
-  cost_usd: number;
-  samples: number;
-  error: string | null;
-  created: string;
-}
-
-export interface DraftNode {
-  key: string;
-  parent: string | null;
-  label: string;
-  note: string;
-  existing: string | null;
-  examples: { path: string; title: string }[];
-}
-
-export interface TaxonomyAdoptInput {
-  nodes: { key: string; parent: string | null; label: string; note: string; existing: string | null }[];
 }
 
 export type PluginPoint = "judge" | "extractor" | "previewer" | "panel" | "check" | "file_action" | "importer" | "workbench" | "assistant";
