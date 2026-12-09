@@ -68,7 +68,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     void write(async revision => {
       await requireProjectConfig(meta, '列為核心文件');
       await api.setKeyDocs({ paths }, revision);
-    }, pinned ? '已從核心文件移除。' : '已列為核心文件，會顯示在專案總覽。');
+    }, pinned ? '已從核心文件移除。' : '已列為核心文件。');
   }
   function resolveSuggestion(accept: boolean) {
     void write(async revision => {
@@ -100,7 +100,6 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     {doc.pending_replaced_by ? <aside className="doc-suggestion" aria-label="新版位置待確認">
       <strong>新版位置待確認</strong>
       <p>在原來的位置找不到新版：<code>{doc.pending_replaced_by}</code></p>
-      <p>確認之前，這份文件不會列入「目前可採用」。</p>
       <div className="doc-suggestion-footer"><div>
         <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}>選擇新版位置</Button>
         <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => setReplacement(null)}>不再指向新版</Button>
@@ -108,7 +107,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     </aside> : <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => void chooseReplacement()}><ArrowRightLeft size={16} aria-hidden="true" />改以這份為準</Button>}
     {keyDocs && canOrganize(meta) && <Button disabled={disabled} title={accessIssue ?? undefined} aria-pressed={pinned} onClick={togglePinned}>
       {pinned ? <><PinOff size={16} aria-hidden="true" />不再列為核心文件</> : <><Pin size={16} aria-hidden="true" />列為核心文件</>}</Button>}
-    {choices && <DocPicker title="改以這份為準" caption={`選擇取代「${doc.title}」的文件。原本的內容會保留。`} searchLabel="搜尋新版文件"
+    {choices && <DocPicker title="改以這份為準" caption={`選擇取代「${doc.title}」的文件。`} searchLabel="搜尋新版文件"
       docs={choices.filter(item => item.path !== doc.path && !item.replaced_by && !item.pending_replaced_by)}
       disabled={item => item.path === doc.replaced_by?.path} close={() => setChoices(null)} select={setReplacement}
       footer={doc.replaced_by && <button className="button quiet" type="button" onClick={() => setReplacement(null)}>取消取代關係</button>} />}
@@ -120,7 +119,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
       <div className="doc-suggestion-footer"><small>來自 {suggestion.by} · <span title={`信心：${suggestion.confidence}`}>信心：{suggestion.confidence >= .8 ? '高' : suggestion.confidence >= .5 ? '中' : '低'}</span></small>
         <div><Button className="primary" disabled={disabled} onClick={() => resolveSuggestion(true)}>接受</Button><Button disabled={disabled} onClick={() => resolveSuggestion(false)}>忽略</Button></div></div>
     </section>}
-    {accessIssue && <small className="doc-source"><Lock size={14} aria-hidden="true" />{accessIssue}，僅能檢視分類。</small>}
+    {accessIssue && <small className="doc-source"><Lock size={14} aria-hidden="true" />{accessIssue}</small>}
     {notice && <p className="doc-warning" role="alert">{notice}</p>}
   </div>;
 }

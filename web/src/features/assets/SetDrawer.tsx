@@ -195,7 +195,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
         </div>
         <div className="set-group-actions"><ObjectActions target={{ kind: 'set', set }} revision={set.revision} writable={writable} onNotice={onManageAction}
           onBusy={setWorking} blocked={blocked} shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} detach={detach} /></div>
-        {!writable && <p className="review-access">目前為唯讀，仍可瀏覽組內素材。</p>}
+        {!writable && <p className="review-access">{meta?.read_only ? '唯讀模式' : '圖錄無法寫入'}</p>}
         {error && <p className="review-warning" role="alert">{error}</p>}
         <SlidingSelection look="underline" className="set-drawer-tabs" role="tablist" aria-label="素材組內容">
           <button type="button" role="tab" aria-selected={section === 'members'} tabIndex={section === 'members' ? 0 : -1} onClick={() => setSection('members')}>組內素材</button>
@@ -247,7 +247,6 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
             <small>{set.by}{set.confidence !== null ? ` · 信心 ${percent.format(set.confidence)}` : ''}</small>
           </div>}
           <h3>管理成員</h3>
-          <p className="set-join-hint">加入檔案：在畫廊多選後選擇「加入素材組…」。</p>
           <MemberList className="set-edit-list">{set.items.map(item => <li key={item.path} data-flip={item.path}>
             <span title={item.path}>{item.name}</span>
             <div className="suggestion-actions">
@@ -274,7 +273,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
         {section === 'members' && <div className="set-drawer-footer" ref={footer}>
           <section className="selection-bar" aria-label="批次選取組內素材">
             <div className="selection-actions">
-              <strong role="status">{selecting ? `已選 ${number.format(selection.paths.size)} 件` : '勾選縮圖可一次整理多件'}</strong>
+              <strong role="status">{selecting ? `已選 ${number.format(selection.paths.size)} 件` : '尚未選取素材'}</strong>
               {selecting && <>
                 <ObjectActions target={{ kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }}
                   revision={set.revision} writable={writable} onBusy={setWorking} blocked={blocked}

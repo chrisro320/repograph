@@ -206,13 +206,13 @@ function ActiveSpace({ data, space, meta, mode }: { data: OverviewData; space: O
             <span className="tm-mobile-bar" aria-hidden="true"><i /></span>
           </div>
         </a>;
-      }) : <Empty title="最近 30 天沒有變動的檔案">切換到「容量」或「檔案數」可以查看整體分布。</Empty>}</div>
+      }) : <Empty title="最近 30 天沒有變動的檔案" />}</div>
       {rest ? <a className="tm-remainder-bar" href={overviewAt('rest')}>
         <span>另有 <strong>{number.format(rest.count)} 個{lens === 'heat' ? '變動較少的' : '小型'}分區</strong> · {lens === 'heat'
           ? `近期變動 ${number.format(rest.recent)} 檔` : `${number.format(rest.files)} 檔 · ${bytes(rest.bytes)}`}（{lensLabels[lens].share} {percent.format(rest.share)}%）</span>
         <span className="tm-remainder-cta">查看全部<ArrowRight size={14} aria-hidden="true" /></span>
       </a> : restSlot && <div className="tm-remainder-bar tm-remainder-slot" aria-hidden="true"><span>&nbsp;</span></div>}
-    </div> : <Empty title="沒有可列出的分區">掃描未找到任何可瀏覽的檔案。</Empty>}
+    </div> : <Empty title="沒有可列出的分區" />}
     <HiddenStrip zones={space.hidden} hotspots={data.ephemeral_hotspots} totalBytes={data.totals.bytes} allZones={overviewAt('all')} />
     <SkippedFolders dirs={data.ignored_dirs} meta={meta} />
     {listOpen && <ZoneList key={mode} zones={mode === 'rest' ? space.remainder : data.zones} remainder={mode === 'rest'} allZones={overviewAt('all')} />}
@@ -417,7 +417,7 @@ function NextActions({ counts, health, git, taxonomy, failed }: {
     <div className="overview-next-grid">
       <div className="overview-next-review">
         <h3>待你確認 {summary && <span>{summary}</span>}</h3>
-        {!counts && <p className="bd2-calm">{failed ? '待辦數量暫時無法取得，可直接開啟收件匣。' : '正在確認待辦數量…'}</p>}
+        {!counts && <p className="bd2-calm">{failed ? '待辦數量暫時無法取得。' : '正在確認待辦數量…'}</p>}
         <ul>{queues.map(({ key, title, unit, icon: Icon }) =>
           <li key={key}><a href={href('inbox', { queue: key })} data-pending={!!counts?.[key]}>
             <Icon size={16} aria-hidden="true" /><strong>{title}</strong>
@@ -471,9 +471,9 @@ function KeyDocuments({ docs, meta }: { docs: KeyDoc[]; meta: Meta }) {
         {editable && <button type="button" className="icon-button doc-chip-remove" disabled={busy} aria-label={`從核心文件移除「${d.title}」`} title="從核心文件移除"
           onClick={() => void save(paths.filter(path => path !== d.path), '移除核心文件')}><X size={14} aria-hidden="true" /></button>}</span>)}
       {add}</div>
-      : <div className="bd2-no-docs"><p>還沒有核心文件。{editable ? '挑出最常回頭查的幾份文件，會固定顯示在這裡。' : ''}</p>{add}</div>}
+      : <div className="bd2-no-docs"><p>還沒有核心文件。</p>{add}</div>}
     {error && <p className="doc-chip-error" role="alert">{error}</p>}
-    {choices && <DocPicker title="挑選核心文件" caption="選一份文件固定顯示在專案總覽；之後也可以在文件頁直接加入或移除。" searchLabel="搜尋文件"
+    {choices && <DocPicker title="挑選核心文件" caption="選擇要釘選在總覽的文件。" searchLabel="搜尋文件"
       docs={choices} close={() => setChoices(null)} select={path => { setChoices(null); void save([...paths, path], '加入核心文件'); }} />}
   </>;
 }

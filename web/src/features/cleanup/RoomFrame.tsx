@@ -36,7 +36,7 @@ function Skips({ items }: { items: CleanupSkip[] }) {
 export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt: Receipt; retry: () => void; reviewFields: ReviewField[]; onUndo?: () => void }) {
   if (receipt.kind === 'failure') return <section className="cleanup-receipt failure" data-cleanup="receipt" role="alert">
     <h3>無法確認「{actions[receipt.action]}」的結果</h3><p>{errorMessage(receipt.error)}</p>
-    <p>請重新讀取清單，再核對要操作的檔案。不會自動重送。</p>
+    <p>清單已變更，請重新讀取後再核對。</p>
     <Button onClick={retry}><RefreshCw size={16} aria-hidden="true" />重新讀取清單</Button>
   </section>;
   let title: string, body: ReactNode, link: string | null = null;
@@ -60,7 +60,7 @@ export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt:
     case 'remove': {
       const { updated, rejected } = receipt.result;
       title = updated.length ? `已取消清理標記 · ${number.format(updated.length)} 件` : '清理籃未變更';
-      body = <>{updated.length > 0 && <><p>只取消清理標記，檔案仍在原處。</p>
+      body = <>{updated.length > 0 && <><p>已移出清理籃。</p>
         <ul>{updated.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
         {rejected.length > 0 && <><h4>未變更 · {number.format(rejected.length)} 件</h4><ul>{rejected.map(item =>
           <li key={item.path}><code>{item.path}</code><span>{protectionText(item.reasons, reviewFields)}</span></li>)}</ul></>}</>;
@@ -119,7 +119,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
         <div className="cleanup-feedback">
           {state.pending ? <p role="status">正在{actions[state.pending]}…</p> : state.receipt ? <ReceiptView receipt={state.receipt} retry={retry}
             reviewFields={meta?.review_fields ?? []} onUndo={owner.active ? owner.undo : undefined} /> :
-            <p>{tab === 'basket' ? '清理籃裡的檔案目前仍在原處。' : '還原會把檔案放回原本的位置。'}</p>}
+            null}
         </div>
         {action}
       </div>

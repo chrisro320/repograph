@@ -128,8 +128,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
       </div>
     </div>
     <DetailHeading count={`${number.format(page.total)} 份`}>各份檔案</DetailHeading>
-    {data ? <p className="radar-duplicate-tip">{keep ? '優先保留有明確用途的檔案，再勾選要清理的副本。' : '沒有足夠依據建議保留哪一份，請先核對各位置。'}</p>
-      : <Skeleton variant="rows" count={3} label="讀取重複檔案明細…" />}
+    {!data && <Skeleton variant="rows" count={3} label="讀取重複檔案明細…" />}
     <ol ref={list} className="radar-duplicate-copies" start={page.start + 1} data-radar-copies>
       {page.items.map(path => {
         const copy = copies?.get(path);
@@ -153,8 +152,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
           <strong title={exactBytes(selected.bytes)}>{bytes(selected.bytes)}</strong></div>
         <Button className="primary" aria-disabled={!canAdd} onClick={() => void add()}><Archive size={16} aria-hidden="true" />加入清理籃</Button>
       </div>
-      <p>{selected.valid ? '只計選取的副本，不含附屬檔。永久清除後才會釋出空間。' : '至少留一份在清理籃之外，請取消勾選。'}</p>
-      {writable && selected.valid && selected.eligible.size > selected.limit && <p>至少留一份在清理籃之外。</p>}
+      {!selected.valid && <p>至少留一份在清理籃之外。</p>}
       {!writable && <p>目前無法寫入清冊。</p>}
       <ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink>
     </div>
@@ -194,7 +192,7 @@ function CopyDetails({ path, copy, keep, zones, reviewFields }: {
     {exact + folders > 0 && <p className="radar-duplicate-ref">{[
       exact ? `直接提及 ${number.format(exact)} 筆` : '', folders ? `資料夾提及 ${number.format(folders)} 筆` : '',
     ].filter(Boolean).join(' · ')}</p>}
-    {copy && !asset && (file ? !reasons : true) && <p className="radar-duplicate-ref">{file ? '無法確認為可清理的素材。' : '無法核對這個位置，不加入清理籃。'}</p>}
+    {copy && !asset && (file ? !reasons : true) && <p className="radar-duplicate-ref">{file ? '無法確認為可清理的素材。' : '無法核對位置。'}</p>}
     {asset && !reasons && !exact && !folders && <p className="radar-duplicate-ref">已分析來源未找到引用。</p>}
   </div>;
 }

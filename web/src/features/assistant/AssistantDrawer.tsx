@@ -91,7 +91,7 @@ function Turn({ message, readOnly }: { message: Message; readOnly: boolean }) {
         <FileText size={14} aria-hidden="true" /><span>{linkLabel(link)}</span></a></li>)}</ul>}
     {message.proposals.map(plan => <StagedProposalCard key={plan.plan_id ?? plan.label} plan={plan} variant="inline" readOnly={readOnly} />)}
     {message.error && <p className="assistant-error" role="alert">{message.error}</p>}
-    {message.incomplete && !message.error && <p className="assistant-note">這段回答被模型的長度上限截斷了，可能不完整。可以請它繼續。</p>}
+    {message.incomplete && !message.error && <p className="assistant-note">回答已達模型長度上限。</p>}
     {message.cancelled && !message.error && <p className="assistant-note">已停止回答。</p>}
     {empty && !message.streaming && !message.cancelled && <p className="assistant-note">助理沒有回覆內容。</p>}
   </div>;
@@ -166,7 +166,7 @@ function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
         <Button className="primary" onClick={() => void remove(topic.id)}>刪除</Button>
         <Button onClick={() => { setConfirming(null); setRefocus(topic.id); }}>取消</Button>
       </div>}
-    </li>)}</ul> : <p className="assistant-note">還沒有主題。直接提問就會建立第一個主題。</p>}
+    </li>)}</ul> : <p className="assistant-note">尚無對話主題。</p>}
   </div>;
 }
 
@@ -277,8 +277,7 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
       {assistant.messages.length ? assistant.messages.map(message => <Turn key={message.id} message={message} readOnly={meta.read_only} />)
         : assistant.loading ? <p className="assistant-note">正在載入對話…</p>
         : <div className="assistant-empty"><strong>問問這個專案</strong>
-          <p>RepoGraph 會把你的問題、目前頁面、專案結構和附上的檔案交給「{current.label}」。助理若提出修改，只會先列出修改預覽，由你決定要不要套用。</p>
-          {meta.read_only && <p>目前為唯讀模式，可以提問，但修改預覽無法套用。</p>}</div>}
+          {meta.read_only && <p>唯讀模式，無法套用修改提案。</p>}</div>}
       {assistant.busy && <p className="assistant-status" role="status"><LoaderCircle size={14} className="spinning" aria-hidden="true" />
         <span>{assistant.stopping ? '正在停止…' : assistant.status || '正在思考…'}</span>{assistant.since > 0 && <Elapsed since={assistant.since} />}</p>}
     </div>}
@@ -301,16 +300,15 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
           <button type="button" aria-label={`不要附上 ${label}`} onClick={() => detachFocus(key)}><X size={14} /></button>
         </li>;
       })}</ul>}
-      <textarea ref={input} value={draft} rows={3} maxLength={limit} placeholder="輸入問題，Enter 送出，Shift+Enter 換行；可貼上或拖進圖片" aria-label={`問${current.label}`}
+      <textarea ref={input} value={draft} rows={3} maxLength={limit} placeholder="輸入問題" aria-label={`問${current.label}`}
         onChange={event => setDraft(event.target.value)} onKeyDown={composeKeys} onPaste={paste} />
       <div className="assistant-compose-row">
         <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden
           onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
         <button type="button" className="icon-button" aria-label="附上圖片" title="附上圖片" disabled={assistant.busy}
           onClick={() => picker.current?.click()}><ImagePlus size={20} /></button>
-        <small>{assistant.busy ? '回答完成前可以按停止。' : '附上的圖片會一起送出；看不看得懂圖片取決於助理使用的模型。'}</small>
-        {assistant.busy ? <Button disabled={assistant.stopping} onClick={stop}><Square size={14} />停止</Button>
-          : <Button type="submit" className="primary" disabled={!draft.trim() || assistant.loading}><Send size={14} />送出</Button>}
+        {assistant.busy ? <Button style={{ marginInlineStart: 'auto' }} disabled={assistant.stopping} onClick={stop}><Square size={14} />停止</Button>
+          : <Button type="submit" className="primary" style={{ marginInlineStart: 'auto' }} disabled={!draft.trim() || assistant.loading}><Send size={14} />送出</Button>}
       </div>
     </form>
   </aside>;

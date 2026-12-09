@@ -17,7 +17,7 @@ const none: readonly PluginCheck[] = [];
 
 function checkStatus(check: PluginCheck) {
   const state = check.state === 'running' ? '檢查中…' : check.state === 'error' ? check.error ?? '檢查失敗。' : `完成，${number.format(check.findings.length)} 筆。`;
-  const missing = check.missing_tools.length ? `找不到 ${check.missing_tools.join('、')}，相關檢查已略過；安裝後按「重新掃描」。` : '';
+  const missing = check.missing_tools.length ? `找不到 ${check.missing_tools.join('、')}，相關檢查已略過。` : '';
   return `${check.name}：${state}${missing}`;
 }
 
@@ -25,11 +25,11 @@ export function PluginChecks({ checks, error, ...props }: SectionProps & { check
   const list = checks ?? none;
   const { groups, total } = useMemo(() => groupFindings(list), [list]);
   const running = error === undefined && (checks === null || list.some(check => check.state === 'running'));
-  const status = error !== undefined ? errorMessage(error) : list.length ? `${list.map(checkStatus).join(' ')} 選一個檔案，就能直接打開出問題的行。` : undefined;
+  const status = error !== undefined ? errorMessage(error) : list.length ? list.map(checkStatus).join(' ') : undefined;
   return <RadarSection {...props} items={groups} identify={source => source.path} title="外掛檢查結果"
     count={`${number.format(total)} 筆 · ${number.format(groups.length)} 個檔案`} note={status}
     columns={['檔案路徑', '最嚴重', '問題數']}
-    empty={running ? '外掛仍在檢查，完成後結果會自動出現' : error !== undefined ? '沒有取得外掛檢查結果' : list.length ? '外掛沒有發現問題' : '這個專案沒有啟用檢查外掛'}
+    empty={running ? '外掛檢查中…' : error !== undefined ? '沒有取得外掛檢查結果' : list.length ? '外掛沒有發現問題' : '這個專案沒有啟用檢查外掛'}
     row={source => <><PathLabel path={source.path} /><span className="radar-meta">{severityLabel[source.worst]}</span>
       <strong className="radar-value">{number.format(source.findings.length)} 筆</strong></>}
     detail={(source, current) => <FindingEvidence key={source.path} source={source} route={current} />} />;
@@ -40,7 +40,6 @@ function FindingEvidence({ source, route }: { source: FindingSource; route: Rada
   const list = useRef<HTMLOListElement>(null);
   useSwitchMotion(list, `${findings.page}`, findings.page);
   return <><PathHeading label="外掛健檢" path={source.path} />
-    <p className="radar-next-step">打開出問題的那一行，照說明修改後按「重新掃描」確認。</p>
     <Facts entries={[['最嚴重', severityLabel[source.worst]], ['來源外掛', source.plugins.join('、')]]} />
     <DetailHeading count={`${number.format(findings.total)} 筆`}>前往出問題的位置</DetailHeading>
     <ol ref={list} className="radar-reference-list" start={findings.start + 1} data-radar-refs>

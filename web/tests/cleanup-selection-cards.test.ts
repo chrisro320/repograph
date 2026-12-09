@@ -146,7 +146,7 @@ test('partial receipt reports both counts and every rejected path with its reaso
   assert.match(html, /正式引用 1 處 · 移走會斷鏈/);
   assert.match(html, /無正式引用 · 僅分區保護/);
   assert.match(html, /看過證據，仍要加入這 2 件/);
-  assert.match(html, /其中共有 1 處正式引用/);
+  assert.match(html, /其中有 1 處正式引用/);
   await notice.basket!.admit!(result.rejected.map(item => item.path));
   assert.deepEqual(admitted, [['art/hero.png', 'release/key.png']]);
   assert.equal(notice.queueHref, '#/cleanup');

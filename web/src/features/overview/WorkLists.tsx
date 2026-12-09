@@ -81,7 +81,7 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount }: { meta: Meta;
   const places = [media && <a key="assets" href={href('assets')}>資產畫廊</a>, texts && <a key="docs" href={href('docs')}>文件閱覽</a>].filter(Boolean);
   return <section className="overview-work-lists" aria-labelledby="overview-work-lists">
     <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>我的工作清單</h2>
-    {!views.length && !undo && <p className="work-list-empty">常用的{media && texts ? '素材或文件' : media ? '素材' : '文件'}篩選條件，可在 {places.length > 1 ? <>{places[0]} 或 {places[1]}</> : places[0]} 儲存，之後從這裡直接開啟。</p>}
+    {!views.length && !undo && places.length > 0 && <p className="work-list-empty">在 {places.length > 1 ? <>{places[0]} 或 {places[1]}</> : places[0]} 儲存篩選條件。</p>}
     {views.length > 0 && <ul className="work-list-chips">{views.map(view => {
       const asset = view.target === 'assets';
       const summary = `${asset ? '資產畫廊' : '文件閱覽'} · ${summarizeSavedView(view, labels)}`;

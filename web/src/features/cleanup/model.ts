@@ -7,7 +7,7 @@ export function cleanupTab(params: URLSearchParams) {
 }
 
 export function cleanupLock(meta: Pick<Meta, 'read_only' | 'catalog_writable'>) {
-  return meta.read_only ? '唯讀模式：可以核對清單，不能移動、還原或永久清除檔案，也不能變更清理籃。'
+  return meta.read_only ? '唯讀模式，無法變更或清理檔案。'
     : !meta.catalog_writable ? '圖錄無法寫入，清理與回收操作已停用。請檢查圖錄目錄的權限。' : null;
 }
 

@@ -24,7 +24,7 @@ function OrderForm({ id, description, readOnly }: { id: string; description: Jud
   const available = catalog.resource.state === 'ready' ? catalog.resource.data : null;
   return <ModelEditor tool={id} models={available?.models ?? []} initial={config.resource.data} readOnly={readOnly}
     canTest={description.capabilities.includes('test_connection')} catalogReady={!!available} reload={config.retry}
-    catalogNote={available?.catalog_status === 'local_only' ? '目前只能顯示這個工具已經知道的模型。'
+    catalogNote={available?.catalog_status === 'local_only' ? '僅顯示此工具已知模型。'
       : catalog.resource.state === 'error' ? '暫時無法取得可新增的模型。' : ''}
     retryCatalog={catalog.resource.state === 'error' ? catalog.retry : undefined} />;
 }
@@ -35,9 +35,9 @@ function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   const tool = resource.data;
   return <><div className="settings-byline"><b>{tool.name}</b>
-    {readOnly && <Tag className="tag-warm">唯讀，無法儲存變更</Tag>}</div>
+    {readOnly && <Tag className="tag-warm">唯讀模式</Tag>}</div>
     {orderable(tool)
-      ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <Empty title="這個工具的模型順序無法在這裡調整。" />}</>;
+      ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <Empty title="此工具的模型順序無法調整。" />}</>;
 }
 
 type SettingsProps = { meta: Meta; params: URLSearchParams };
@@ -54,8 +54,7 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
         <label className="settings-choose">判讀外掛 <select value={judge.id} onChange={event => { window.location.hash = href('settings', { section: 'models', tool: event.target.value }); }}>
           {judges.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</header>
         <ToolSettings key={`${judge.id}:${judge.revision}`} id={judge.id} readOnly={readOnly} /></>
-      : <div className="settings-empty"><ScanLine size={24} aria-hidden="true" /><Empty title="本專案還沒有啟用判讀外掛">
-        <p>先在「外掛」安裝或啟用判讀外掛，即可調整模型順序與測試連線。</p>
+      : <div className="settings-empty"><ScanLine size={24} aria-hidden="true" /><Empty title="尚未啟用判讀外掛">
         <a href={href('settings')} className="button">查看本專案外掛</a></Empty></div>;
 }
 

@@ -82,7 +82,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
     const group = dock.find(item => item.id === key.replace(/^dock:/, ''));
     if (drag && move && !busy && group) move.drop({ id: drag.payload.id, group, revision: move.revision });
   });
-  if (!groups.length) return <Empty title="尚無單元">這裡目前沒有單元可瀏覽。<br /><ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink></Empty>;
+  if (!groups.length) return <Empty title="尚無單元"><ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink></Empty>;
   const total = groups.reduce((count, group) => count + group.units.length, 0);
 
   return <div ref={board} className="unit-directory" data-pointer-zone="">
@@ -90,7 +90,6 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
       <div><strong>{number.format(total)} 項</strong>{groups.map(group => <button type="button" key={group.id} onClick={() => {
         jumpToSection(board.current?.querySelector<HTMLElement>(`[data-unit-group="${CSS.escape(group.id)}"] h2`));
       }}>{group.label}<small>{number.format(group.units.length)}</small></button>)}</div>
-      {targets.length > 0 && <small>可拖曳卡片，或用「移到分組」</small>}
     </nav>
     <div className="unit-groups">
     {groups.map(group => {

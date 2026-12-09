@@ -88,7 +88,7 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
     ));
   }, [activeEdge, routes]);
   const dimensions = { '--module-width': width + 'px', '--module-min-width': Math.floor(width * .70) + 'px' } as CSSProperties;
-  return <div className="module-canvas" ref={canvas} tabIndex={0} aria-label="模組圖，可捲動查看其他模組">
+  return <div className="module-canvas" ref={canvas} tabIndex={0} aria-label="模組圖">
     <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} style={dimensions} role="group" aria-label="模組與引用方向" data-dense={routes.length > 24 || undefined}>
       <defs>{['normal', 'cycle', 'violation', 'context'].map(tone => <marker key={tone} id={id + tone} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
         <path className="module-arrow" data-tone={tone} d="M 0 0 L 10 5 L 0 10 z" />
@@ -153,8 +153,8 @@ function Coverage({ coverage, readOnly, updating, analyzing, retry }: {
   return <div className="module-coverage" data-complete={!!coverage && !pending && missing === 0 || undefined}>
     {showPending ? <PendingStatus show label={analyzing || state.busy ? '正在分析程式引用…' : '正在更新模組圖…'} />
       : <p role={state.error ? 'alert' : undefined}>{state.error || (suggest
-        ? <>還有 {number.format(missing)} 個程式檔未分析引用。啟用「{suggest.name}」可補上圖中的連線。</>
-        : missing > 0 ? <>有 {number.format(missing)} 個程式檔的語言目前無法分析引用，圖上可能缺少它們的連線。</>
+        ? <>還有 {number.format(missing)} 個程式檔未分析引用。</>
+        : missing > 0 ? <>有 {number.format(missing)} 個程式檔的語言目前無法分析引用。</>
         : coverage && coverage.code_files > 0 ? <>已分析 {number.format(coverage.covered)} 個程式檔的引用。</> : coverage && '這個範圍沒有程式檔。')}</p>}
     {suggest && !readOnly && <Button disabled={pending} onClick={() => void enable(suggest)}>{suggest.installed ? '啟用外掛' : '安裝並啟用外掛'}</Button>}
   </div>;
@@ -362,7 +362,6 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
         <li><i data-tone="normal" />引用方向</li><li><i data-tone="cycle" />循環引用</li><li><i data-tone="violation" />違反邊界</li>
         <li><i data-tone="context" />範圍外模組</li>
       </ul>
-      <p className="module-hint">點選方塊可看模組內容；點選箭頭可查看或設定這個方向的邊界規則。</p>
       <Coverage coverage={graph?.coverage} readOnly={meta.read_only} updating={fetching && (awaitingScope || !graph)} analyzing={!!live?.coverage.pending} retry={retry} />
       <div className="module-stage" ref={stage}>{body}</div>
     </section>
@@ -373,8 +372,8 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
           busy={busy} edit={edit} askable={askable} close={close} select={select} />
           : graph && selectedEdge && edgeFrom && edgeTo ? <EdgePanel key={edgeId(selectedEdge)} graph={graph} edge={selectedEdge} from={edgeFrom} to={edgeTo}
             writable={writable} busy={busy} edit={edit} askable={askable} close={close} />
-          : <><PanelHeading>模組明細</PanelHeading><p className="module-panel-note">選取模組或箭頭，查看檔案、引用與邊界規則。</p></>}
-        {meta.read_only && <p className="module-panel-note">唯讀模式：可查看，不會修改專案。</p>}
+          : <><PanelHeading>模組明細</PanelHeading><p className="module-panel-note">選取模組或連線查看詳情。</p></>}
+        {meta.read_only && <p className="module-panel-note">唯讀模式</p>}
       </div>
     </Panel>
     <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={busy} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />

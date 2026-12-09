@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, GripVertical, KeyRound, PlugZap, Undo2, X } from 'lucide-react';
 import type { JudgeModel, JudgeToolConfig } from '@contract';
 import { judgeTools, RequestError } from '../../api';
@@ -29,7 +29,7 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
   useReflow(list, ':scope > li');
   const { drag, start, ghost } = usePointerDrag<{ id: string; row: HTMLLIElement }>();
   const refocus = useRef<HTMLLIElement | null>(null);
-  const help = useId(), modelMap = useMemo(() => new Map(models.map(m => [m.id, m])), [models]);
+  const modelMap = useMemo(() => new Map(models.map(m => [m.id, m])), [models]);
   const dirty = !sameOrder(saved.model_order, draft), locked = readOnly || !!busy;
   const sortable = !locked && draft.length > 1;
   const dragFrom = drag ? draft.indexOf(drag.payload.id) : -1;
@@ -57,12 +57,12 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
         const result = await judgeTools.save(tool, changeOrder(saved, action === 'undo' ? previous! : draft));
         const undo = action === 'save' ? saved.model_order : null;
         rememberUndo(tool, undo, result.model_order); setPrevious(undo); setSaved(result); setDraft(result.model_order); setConnection(null);
-        setNotice({ message: action === 'save' ? '已儲存。下次判讀會使用新順序。' : '已復原原本的模型順序。', undoable: action === 'save' });
+        setNotice({ message: action === 'save' ? '已儲存順序。' : '已復原原本的模型順序。', undoable: action === 'save' });
         reload();
       }
     } catch (error) {
       const conflict = error instanceof RequestError && error.code === 'conflict';
-      const text = conflict ? '模型順序已在別處變更。重新讀取後再調整。' : errorMessage(error);
+      const text = conflict ? '模型順序已在別處變更。' : errorMessage(error);
       if (action === 'test') setConnection({ text, error: true });
       else setNotice({ message: text, undoable: false, tone: 'error', conflict });
     } finally { working.current = false; setBusy(null); }
@@ -79,7 +79,7 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
   useCommandSection(sortable && !readOnly ? { title: '判讀順序', shortcuts: [{ keys: ['↑', '↓'], label: '把聚焦的模型往上或往下移' }] } : null, sectionLevel.page);
   return <div className="settings-workbench">
     <section className="settings-card" aria-label="判讀順序">
-      <header className="settings-card-head"><div><h2>判讀順序</h2><p>每次先用第一個模型；判讀不成功才會依序嘗試備用模型。</p></div>
+      <header className="settings-card-head"><div><h2>判讀順序</h2><p>失敗時依序嘗試備用模型。</p></div>
         {!readOnly && <ModelPicker models={models} order={draft} disabled={locked || !catalogReady} onAdd={id => edit(order => order.includes(id) ? order : [...order, id])} />}
       </header>
       <ol ref={list} className="settings-order" aria-label="主要與備援模型" data-pointer-zone>{draft.map((id, i) => {
@@ -87,11 +87,11 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
         const source = dragFrom === i, destination = sortable && dragFrom !== -1 && !source;
         const modelName = <span className="settings-model-name">
           <span className="settings-model-title"><b>{label}</b>{m && <Price model={m} />}</span>{m && <small>{m.api}</small>}
-          {i > 0 && m?.is_free === false && <small className="settings-billing">如果用到這個模型，供應商會計費</small>}
+          {i > 0 && m?.is_free === false && <small className="settings-billing">使用時由供應商計費</small>}
         </span>;
         return <li key={id} className="select-row" data-flip={id} data-pointer-source={sortable || undefined} data-row-selected={i === 0 || undefined}
           data-pointer-drop={destination ? id : undefined} data-dragging={source || undefined}
-          tabIndex={sortable ? 0 : -1} aria-label={`${rank}：${label}`} aria-describedby={sortable ? help : undefined}
+          tabIndex={sortable ? 0 : -1} aria-label={`${rank}：${label}`}
           onKeyDown={e => {
             if (!sortable || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
             e.preventDefault();
@@ -133,11 +133,10 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
           </span>}
         </li>;
       })}</ol>
-      {!readOnly && <p className="settings-help" id={help}>可拖曳、點箭頭，或用 Tab 選到一列後按 ↑／↓。</p>}
       {catalogNote && <div className="settings-catalog-note" role="status"><span>{catalogNote}</span>
         {retryCatalog && <Button onClick={retryCatalog}>重讀模型清單</Button>}</div>}
       {!readOnly && <footer className="settings-save"><span role={notice?.tone === 'error' ? 'alert' : 'status'} className={notice?.tone === 'error' ? 'accent-ink' : 'muted'}>
-        {notice?.tone === 'error' ? notice.message : dirty ? '尚未儲存 · 不影響現在的判讀' : '下次判讀會使用這份順序'}
+        {notice?.tone === 'error' ? notice.message : dirty ? '尚未儲存' : ''}
       </span><div>{notice?.conflict ? <Button onClick={reload}>重新讀取順序</Button> :
         <Button className="quiet" aria-disabled={!canUndo || !!busy}
           onClick={() => void act('undo')} title={`復原上次儲存（${shortcutLabel('Z')}）`}><Undo2 size={16} aria-hidden="true" />復原</Button>}
@@ -152,13 +151,13 @@ export function ModelEditor({ tool, models, initial, readOnly, canTest, catalogR
           <Tag className={saved.key_status === 'configured' ? 'tag-good' : 'tag-warm'}>
             {saved.key_status === 'configured' ? '已設定連線金鑰' : '缺少連線金鑰'}</Tag>
         </div>
-        <p>{saved.key_status === 'missing' ? '請先在電腦上的判讀工具設定連線金鑰。' : '金鑰留在這台電腦，不會顯示在這裡。'}</p>
+        {saved.key_status === 'missing' && <p>請先在判讀工具設定連線金鑰。</p>}
         {canTest && <>
-          <p className="settings-test-details">測試只會傳送一張內建測試圖，不會傳送專案素材。{primary?.is_free === false && '此模型的測試可能產生費用。'}</p>
+          {primary?.is_free === false && <p className="settings-test-details">此模型測試可能產生費用。</p>}
           <Button disabled={!!busy || dirty} onClick={() => void act('test')}><PlugZap size={16} aria-hidden="true" />{busy === 'test' ? '正在測試…' : '測試目前模型'}</Button>
           <p role={connection?.error ? 'alert' : 'status'} className={`settings-test-message${connection?.error ? ' accent-ink' : connection ? ' settings-test-ok' : ''}`}>
             {connection && !connection.error && <Check size={16} aria-hidden="true" />}
-            {dirty ? '先儲存新順序，才能測試變更後的模型。' : connection?.text}
+            {dirty ? '儲存順序後才能測試。' : connection?.text}
           </p>
         </>}
       </section>

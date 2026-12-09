@@ -57,7 +57,7 @@ function Reader({ doc, location, categories, accessIssue, readOnly, askable, und
       {doc.replaces.map(old => <a key={old.path} href={href('docs', { path: old.path })}>{old.title}<ArrowUpRight size={16} /></a>)}</aside>}
     <DocDriftBanner path={doc.path} writable={!readOnly} canDismiss={!accessIssue} askable={askable} undoing={undoing} onNotice={onNotice} />
     {/\S/.test(doc.markdown) ? <MarkdownPreview path={doc.path} text={doc.markdown} linkHref={documentHref} annotations={annotations} />
-      : <Empty title="這份文件沒有內文">可從文件書架繼續瀏覽。</Empty>}
+      : <Empty title="這份文件沒有內文" />}
   </article>;
 }
 
@@ -226,7 +226,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
             <ul>{broken.map(ref => <li key={`${ref.line}:${ref.col}:${ref.kind}`}><a href={href('tree', { path: ref.from, line: ref.line })}>
               <span>第 {ref.line} 行</span><code>{ref.raw}</code></a></li>)}</ul></details>}
           <div className="doc-outline-heading"><h3>本頁目錄</h3>{doc && <small>{number.format(doc.headings.length)} 個標題</small>}</div>
-          {held.state === 'error' ? <p className="doc-note">無法取得這份文件的目錄。可重試讀取，或切換文件。</p> : !shown ? <Skeleton variant="inline" count={5} label="讀取章節…" />
+          {held.state === 'error' ? <p className="doc-note">無法讀取目錄。</p> : !shown ? <Skeleton variant="inline" count={5} label="讀取章節…" />
             : !shown.doc.headings.length ? <p className="doc-note">這份文件沒有章節標題。</p> : <SlidingSelection as="nav" aria-label="本頁目錄" onClick={followCurrent} options=".select-row">
               <ol className="doc-outline">{shown.doc.headings.map(h => <li key={h.line} style={{ '--doc-depth': h.level - 1 } as CSSProperties}>
                 <a className="select-row" href={href('docs', { ...shown.location, path: shown.doc.path, heading: h.slug })} aria-current={shown.heading === h.slug ? 'location' : undefined}>{h.text}</a></li>)}</ol></SlidingSelection>}

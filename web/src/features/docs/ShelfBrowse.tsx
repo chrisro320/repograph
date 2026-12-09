@@ -111,8 +111,8 @@ export function ShelfBrowse({ sections, index, location, params, meta, accessIss
         held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Skeleton variant={compact ? 'rows' : 'cards'} count={6} label="讀取這一頁文件…" />
         : data.total ? <DocShelf docs={data.docs} {...shownLocation} list={compact} />
         : scope.scope === 'suggested' ? <Empty title="這批建議已處理完畢"><a href={href('docs', { shelf: 'uncategorized', maturity })}>查看其他待分類文件</a></Empty>
-        : selected?.children.length && visibleChildren.length ? <p className="doc-empty-note">本層沒有直接收錄的文件，可從上方子分類繼續瀏覽。</p>
-        : <Empty title={maturity ? '沒有符合此成熟度的文件' : '目前沒有文件'}>{maturity ? <a href={href('docs', { shelf, all: shelf ? undefined : 1 })}>清除成熟度篩選</a> : '可以從目錄或書架選擇其他分類。'}</Empty>
+        : selected?.children.length && visibleChildren.length ? <p className="doc-empty-note">本層無直接文件。</p>
+        : <Empty title={maturity ? '沒有符合此成熟度的文件' : '目前沒有文件'}>{maturity && <a href={href('docs', { shelf, all: shelf ? undefined : 1 })}>清除成熟度篩選</a>}</Empty>
         : !visibleChildren.length && <Empty title={selected ? '目前沒有符合條件的文件' : '這個分類已不存在或沒有文件'}>
           {maturity && selected ? <a href={href('docs', { shelf })}>清除成熟度篩選</a> : <a href={href('docs')}>返回文件書架</a>}</Empty>}</div>
       {!!data?.total && <DocPagination total={data.total} location={shownLocation} />}

@@ -123,7 +123,7 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget, remember }
         await api.undo(adopted.revision);
         pendingCleanup.current = false;
         remember(); setAdopted(null);
-        setNotice({ message: '已復原分類草稿的採用，原本的修改已保留。', undoable: false });
+        setNotice({ message: '已復原分類草稿。', undoable: false });
       } catch (failure) {
         const expired = failure instanceof RequestError && failure.status === 409;
         if (expired) setAdopted({ ...adopted, revision: null });
@@ -142,16 +142,16 @@ export function TaxonomyDraftView({ id, meta, back, backHref, forget, remember }
       {adopted && !cleaned && <Button className="quiet" onClick={() => void finishDraft()}>重試清除草稿</Button>}</div>}
     {adopted ? <div className="judge-draft-status">
       <h2>已建立 {number.format(adopted.created)} 個類別</h2>
-      <p>分類樹已建立，檔案尚未移動。</p>
+      <p>分類樹已建立。</p>
       {meta.judging.classify && <Button className="primary" onClick={() => setPlan({ work: 'classify', kinds: [adopted.kind] })}>送去判讀</Button>}
     </div> : discarding ? <div className="judge-draft-status" aria-live="polite"><h2>已捨棄分類草稿</h2>
       <a className="button" href={backHref}><ArrowLeft size={16} aria-hidden="true" />返回總覽</a>
       {discardState === 'failed' && <Button className="quiet" onClick={() => void finishDraft()}>重試捨棄草稿</Button>}
     </div>
-      : missing ? <Empty title="找不到這份草稿">草稿可能已過期、已採用，或已由另一份草稿取代。請返回總覽重新產生。</Empty>
+      : missing ? <Empty title="找不到這份草稿" />
       : held.state === 'error' ? <Failure error={held.error} retry={read.retry} />
       : !draft ? <Skeleton variant="panel" label="正在讀取分類草稿…" />
-      : draft.state === 'running' ? <div className="judge-draft-status" aria-busy="true"><h2>正在產生草稿</h2><p>已送出 {number.format(draft.samples)} 個樣本，你可以先回總覽，稍後再檢視。</p>
+      : draft.state === 'running' ? <div className="judge-draft-status" aria-busy="true"><h2>正在產生草稿</h2><p>已送出 {number.format(draft.samples)} 個樣本，正在背景產生。</p>
         <PendingStatus show={pending} label="正在等候模型回覆…" /><Button className="quiet" onClick={discard}>捨棄</Button></div>
       : draft.state === 'error' ? <div className="judge-draft-status"><p className="judge-warning" role="alert">{draft.error ?? '無法產生分類草稿。'}</p><Button onClick={discard}>捨棄</Button></div>
       : null}
@@ -249,7 +249,7 @@ function DraftEditor({ draft, hidden, revision, discard, adopted }: { draft: Tax
             </Button>
             {drop && <small data-pointer-feedback>{pointerDropLabel({ action: 'nest', target: name })}</small>}
           </li>;
-        })}</ul> : <Empty title="草稿沒有類別">新增頂層類別，或復原上一次刪除。</Empty>}
+        })}</ul> : <Empty title="草稿沒有類別" />}
       </section>
       <section className="judge-node-detail" aria-label="選取的類別"><PanelHeading kicker={selected?.existing ? '既有類別・唯讀' : '草稿類別'}>{selected?.label || (selected ? '未命名類別' : '未選取類別')}</PanelHeading>
         {selected && <>

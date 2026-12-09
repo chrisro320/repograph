@@ -92,10 +92,10 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialCategory, writ
           : <>
             <p className="folder-set-intro">
               {preview.items.length < 2
-                ? `資料夾「${preview.folder || '根目錄'}」中未成組的素材不足 2 件，無法建立素材組。`
+                ? `資料夾「${preview.folder || '根目錄'}」未成組素材不足 2 件。`
                 : preview.subject_folder
-                  ? `資料夾「${preview.folder}」符合同主體資料夾，已預選全部 ${number.format(preview.items.length)} 件未成組素材，可依需要勾選調整。`
-                  : `資料夾「${preview.folder || '根目錄'}」可能包含不同物件，請明確勾選要組成一組的素材（至少 2 件）。`}
+                  ? `資料夾「${preview.folder || '根目錄'}」；至少選取 2 件。`
+                  : `資料夾「${preview.folder || '根目錄'}」可能包含不同物件；至少選取 2 件。`}
             </p>
             {preview.items.length >= 2 && <fieldset className="folder-set-members" disabled={locked}>
               <div className="folder-set-head">
@@ -120,7 +120,7 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialCategory, writ
             </fieldset>}
           </>
       ) : (
-        <p>將 {number.format(count)} 件素材組在一起。已屬於其他組的素材會移入新組，不會搬動原始檔案。</p>
+        <p>將 {number.format(count)} 件素材組成一組（原屬他組的素材會移入新組）。</p>
       )}
       <label className="gallery-field">組名<input required value={title} onChange={event => { titleEdited.current = true; setTitle(event.target.value); }} disabled={locked} /></label>
       <CategoryDraft label="素材組類別" nodes={nodes} maxLeaf={maxLeaf} value={category} onChange={chooseCategory} disabled={locked} onCreate={onCreateCategory} />

@@ -61,14 +61,14 @@ export function JudgeReminders({ meta, taxonomy, batch, batchError, canUndo, und
   return <section className="judge-reminders" aria-labelledby="judge-reminders-title">
     <div className="bd2-section-head"><h2 id="judge-reminders-title"><Sparkles size={16} aria-hidden="true" /> 檔案分類</h2></div>
     <ul>
-      <ReminderRow show={!!resumeDraft}><div className="judge-reminder-line"><div><strong>有一份分類草稿</strong><small>檢查或繼續編輯上次產生的草稿。</small></div>
+      <ReminderRow show={!!resumeDraft}><div className="judge-reminder-line"><div><strong>有一份分類草稿</strong></div>
         <Button onClick={() => { if (resumeDraft) openDraft(resumeDraft); }}>開啟分類草稿</Button></div></ReminderRow>
-      {scopes.map(kind => <ReminderRow key={kind} show={draftKinds.includes(kind)}><div className="judge-reminder-line"><div><strong>尚未建立{judgeKinds[kind]}分類</strong><small>{resumeDraft ? '產生新的草稿會取代上一份。' : '先從現有檔案取樣，草稿可在採用前調整。'}</small></div>
+      {scopes.map(kind => <ReminderRow key={kind} show={draftKinds.includes(kind)}><div className="judge-reminder-line"><div><strong>尚未建立{judgeKinds[kind]}分類</strong>{resumeDraft && <small>產生新草稿將取代目前草稿。</small>}</div>
         <Button disabled={active} onClick={() => { setMessage(''); setWork({ work: 'draft', kinds: [kind] }); }}>產生{judgeKinds[kind]}分類草稿</Button></div></ReminderRow>)}
       <ReminderRow show={canClassify && unjudged > 0}><div className="judge-reminder-line"><div><strong>有 {number.format(unjudged)} 個新檔案未分類</strong>
-        <small>{!batchKinds.length ? '先建立分類，才能送去判讀。' : batchKinds.length === 1 ? `這次只送已有分類的${judgeKinds[batchKinds[0]]}。` : '確認模型與費用後才會送出。'}</small></div>
+        {!batchKinds.length ? <small>需先建立分類。</small> : batchKinds.length === 1 && <small>僅含已有分類的{judgeKinds[batchKinds[0]]}。</small>}</div>
         <Button disabled={active || !batchKinds.length} onClick={() => { setMessage(''); setWork({ work: 'classify', kinds: batchKinds }); }}>送去判讀</Button></div></ReminderRow>
-      <ReminderRow show={canClassify && disputed > 0}><div className="judge-reminder-line"><div><strong>{number.format(disputed)} 個需要你決定</strong><small>比較判讀理由，選擇適合的類別。</small></div>
+      <ReminderRow show={canClassify && disputed > 0}><div className="judge-reminder-line"><div><strong>{number.format(disputed)} 個需要你決定</strong></div>
         <a className="button" href={href('inbox', { queue: 'disputes' })}>查看需要你決定 <ArrowRight size={16} aria-hidden="true" /></a></div></ReminderRow>
       <ReminderRow show={canClassify && !!batch}>{batch && <div className="judge-reminder-line judge-batch-row"><div className="judge-batch-copy">
         <strong role="status">{active || batch.state === 'error' ? labels[batch.state] : undone === batch.id ? '已復原這批判讀' :

@@ -62,14 +62,14 @@ export function ProjectConfigDialog() {
   }
   return <Dialog title="建立專案設定檔" open={!!request} onClose={close}>
     <form className="project-config-form" aria-describedby={`${id}-why`} onSubmit={event => { event.preventDefault(); if (!saving) void create(); }}>
-      <p id={`${id}-why`}>{request?.reason}需要一份專案設定檔來記住你的整理結果，例如分類與核心文件。這個專案還沒有設定檔，建立後就會繼續剛才的動作。</p>
+      <p id={`${id}-why`}>{home ? <>選擇「{request?.reason}」使用的設定檔位置：</> : <>「{request?.reason}」需要專案設定檔。</>}</p>
       {home ? <fieldset className="project-config-places" disabled={saving}>
         <legend>設定檔要放在哪裡</legend>
         <label><input type="radio" name={`${id}-place`} checked={chosen === 'data'} onChange={() => setLocation('data')} />
-          <span><strong>RepoGraph 資料夾（建議）</strong><small>不會寫進專案資料夾，和這個專案的清冊放在一起。</small><code title={home}>{home}</code></span></label>
+          <span><strong>RepoGraph 資料夾（建議）</strong><code title={home}>{home}</code></span></label>
         <label><input type="radio" name={`${id}-place`} checked={chosen === 'repo'} onChange={() => setLocation('repo')} />
-          <span><strong>專案根目錄</strong><small>建立 repograph.toml，可以隨專案一起提交到 Git。</small><code title={meta?.repo_root}>{meta?.repo_root}/repograph.toml</code></span></label>
-      </fieldset> : <p className="project-config-only">這個專案的清冊放在專案資料夾裡，所以設定檔會建立在專案根目錄：<code>{meta?.repo_root}/repograph.toml</code></p>}
+          <span><strong>專案根目錄</strong><small>可隨專案提交至 Git</small><code title={meta?.repo_root}>{meta?.repo_root}/repograph.toml</code></span></label>
+      </fieldset> : <p className="project-config-only">設定檔將建立於：<code>{meta?.repo_root}/repograph.toml</code></p>}
       {error && <p className="project-config-error" role="alert">{error}</p>}
       <div className="project-config-actions"><Button className="quiet" disabled={saving} onClick={close}>取消</Button>
         <Button className="primary" type="submit" disabled={saving}>{saving ? '建立中…' : '建立並繼續'}</Button></div>

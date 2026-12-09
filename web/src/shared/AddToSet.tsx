@@ -31,11 +31,11 @@ export function AddToSet({ count, writable, onClose, onAdd }: {
 
   return <Dialog title="加入素材組…" open onClose={close}>
     <form className="set-picker" onSubmit={event => { event.preventDefault(); void add(); }}>
-      <p>選擇要接收 {number.format(count)} 件素材的組。原始檔案不會搬動。</p>
+      <p>將 {number.format(count)} 件素材加入：</p>
       <label className="gallery-field">搜尋組名<input type="search" placeholder="輸入組名" value={search} disabled={working}
         onChange={event => { setSearch(event.target.value); setSelected(null); setError(''); }} /></label>
       {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !items ? <Skeleton variant="rows" count={4} label="搜尋素材組…" /> : !items.length
-        ? <Empty title={q ? '找不到符合的素材組' : '目前沒有素材組'}>{q ? '試試其他組名。' : '可先在畫廊使用「組成一組」。'}</Empty>
+        ? <Empty title={q ? '找不到符合的素材組' : '目前沒有素材組'} />
         : <fieldset className="set-picker-options" disabled={working}><legend className="visually-hidden">目標素材組</legend>
           {items.map(set => <label key={set.id}>
             <input type="radio" name={group} value={set.id} checked={selected === set.id} onChange={() => { setSelected(set.id); setError(''); }} />

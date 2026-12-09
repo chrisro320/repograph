@@ -61,16 +61,13 @@ export function ChangeDialog({ target, readOnly, onClose, onApplied }: {
     catch (failure) { setError(errorMessage(failure)); }
   }
   const title = target.kind === 'action' ? target.action.label : `匯入到「${target.dest}」`;
-  const lead = target.kind === 'action'
-    ? '先看看外掛會怎麼改，確認後才會寫入；套用後可以從提示列或檔案頁整批復原。'
-    : `檔案會複製到「${target.dest}」。內容相同的會略過，同名但內容不同的會取代，套用後可以整批復原。`;
   const ready = plan?.state === 'ready' ? plan.data : null;
   return <Dialog open title={title} onClose={() => { if (!applying) onClose(); }}>
     <form className="change-dialog" onSubmit={event => {
       event.preventDefault();
       if (!ready && (!importing || source.trim())) load(planFor(target, source.trim()));
     }}>
-      <p className="change-lead">{lead}</p>
+      {importing && <p className="change-lead">相同內容會略過；同名但內容不同的檔案將被取代。</p>}
       {target.kind === 'import' && (pathPicker ? <div className="change-source">
         <span>外部資料夾</span>
         <div className="change-source-pick"><Button disabled={applying} onClick={() => void pickSource()}>選擇資料夾…</Button><code>{source || '尚未選擇資料夾'}</code></div>
@@ -83,9 +80,8 @@ export function ChangeDialog({ target, readOnly, onClose, onApplied }: {
         onApplied={change => { session.plan = null; onApplied(change); onClose(); }}
         onFailed={message => { session.plan = null; setError(message); setPlan(null); }} /> : <>
         <div className="change-body">
-          {plan === null ? <p className="change-placeholder">{importing ? `${pathPicker ? '選好' : '填好'}來源資料夾後，按「產生預覽」看看會匯入哪些檔案。` : ''}</p>
-            : plan.state === 'loading' ? <Skeleton variant="rows" count={4} label="正在產生預覽…" />
-            : plan.state === 'error' && <Failure error={plan.error} retry={() => load(planFor(target, source.trim()))} />}
+          {plan?.state === 'loading' ? <Skeleton variant="rows" count={4} label="正在產生預覽…" />
+            : plan?.state === 'error' && <Failure error={plan.error} retry={() => load(planFor(target, source.trim()))} />}
         </div>
         {error && <p className="change-error" role="alert">{error}</p>}
         <div className="change-actions">

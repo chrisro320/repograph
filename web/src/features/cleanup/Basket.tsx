@@ -18,7 +18,6 @@ import type { RoomControls } from './RoomFrame';
 import { readVersion } from './session';
 
 const icons = { safe: ShieldCheck, review: TriangleAlert, protected: LockKeyhole };
-const subtitles = { safe: '預先勾選。不想移動的檔案可以取消勾選。', review: '只勾選你確定想移動的檔案。', protected: '預設不移動。看過下方證據、確認風險後才勾選；移入後仍可還原。' };
 function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle }: {
   risk: CleanupRisk; items: CleanupCandidate[]; enabled: boolean; remove: (path: string) => void; reviewFields: ReviewField[];
   picked: ReadonlySet<string>; toggle: (item: CleanupCandidate, on: boolean) => void;
@@ -30,7 +29,7 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
   return <section className="cleanup-group" data-cleanup-risk={risk} aria-label={risks[risk]}>
     <div className="cleanup-group-heading"><Icon size={20} strokeWidth={1.5} aria-hidden="true" /><h2>{risks[risk]}</h2>
       <span>{number.format(items.length)} 件 · {bytes(size)}</span></div>
-    <p className="cleanup-group-note">{subtitles[risk]}</p>
+    {risk === 'protected' && <p className="cleanup-group-note">需先確認風險證據</p>}
     <Pages items={items} label={risks[risk]}>{page =>
       <ul ref={cards} className="atlas-cards cleanup-cards">{page.map(item => <li className="atlas-card atlas-card-body cleanup-card" key={item.path} data-flip={item.path} data-cleanup-path={item.path}>
         <div className="cleanup-card-head"><label className="cleanup-pick"><input type="checkbox" data-cleanup-pick={item.path} checked={picked.has(item.path)}
@@ -50,7 +49,7 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
           {item.notes.map((note, i) => <p className="cleanup-note" key={i}>{note}</p>)}
           <Paths title="相同內容" paths={item.duplicates} /><Paths title="附屬檔" paths={item.sidecars} />
         </div></details>
-        <Button className="quiet cleanup-row-action" data-cleanup="remove" disabled={!enabled} aria-label={`從清理籃移出 ${item.path}，只取消標記`}
+        <Button className="quiet cleanup-row-action" data-cleanup="remove" disabled={!enabled} aria-label={`從清理籃移出 ${item.path}`}
           onClick={() => remove(item.path)}>取消清理標記</Button></li>)}
       </ul>}</Pages>
   </section>;
@@ -113,15 +112,13 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
       <small>{bytes(selection.bytes)}{selection.sidecars > 0 && ` · 另含 ${number.format(selection.sidecars)} 個附屬檔`}</small>
     </div><dl className="cleanup-counts">{riskOrder.map(risk => <div key={risk}><dt>{risks[risk]}</dt><dd>{number.format(grouped.groups[risk].length)} 件</dd></div>)}</dl></>}
     {catalog.resource.state === 'error' && !lock && <Failure error={catalog.resource.error} retry={retry} />}
-    <div className="cleanup-instructions"><h3>檔案會去哪裡？</h3>
-      <p>移到回收區不會永久刪除。移錯可以馬上復原，或稍後到回收區把檔案放回原處。</p>
-      <p>「取消清理標記」只會移出清理籃，檔案仍在原處。</p>
+    <div className="cleanup-instructions">
       <ArrowLink to={href('cleanup', { tab: 'trash' })}>到回收區找回檔案</ArrowLink>
     </div>
   </Panel>;
   const action = plan && plan.items.length > 0 && <div className="cleanup-action-bar">
     <div><strong>本次選取 {number.format(selection.items.length)} 件 · {bytes(selection.bytes)}</strong>
-      <p>清理籃共有 {number.format(plan.items.length)} 件。沒勾選的檔案留在原處。{selection.acknowledged > 0 &&
+      <p>清理籃共有 {number.format(plan.items.length)} 件。{selection.acknowledged > 0 &&
         `其中 ${number.format(selection.acknowledged)} 件受保護，${selection.breaks > 0 ? `移走會讓 ${number.format(selection.breaks)} 處正式引用失效` : '沒有正式引用'}。`}</p></div>
     <Button className="primary" data-cleanup="apply" disabled={!enabled || !selection.items.length} onClick={apply}>
       <Archive size={16} aria-hidden="true" />移到回收區
@@ -131,9 +128,9 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]}
         enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :
-      hasAssets ? <Empty title="清理籃是空的">在健檢報告的重複檔案或孤立素材、專案結構的檔案詳情、尚未提交的新圖片，或在資產畫廊勾選素材，都可以加入清理籃；這裡會列出移動前要核對的檔案。<br />
+      hasAssets ? <Empty title="清理籃是空的">
         <ArrowLink to={href('hygiene', { section: 'duplicates' })}>查看重複檔案</ArrowLink><ArrowLink to={href('hygiene', { section: 'orphans' })}>查看孤立素材</ArrowLink><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></Empty>
-      : <Empty title="清理籃是空的">清理籃只收圖片、影音與 3D 素材；這個專案目前沒有這類檔案，所以不會有要清理的項目。</Empty>}</> :
+      : <Empty title="清理籃是空的">目前沒有圖片、影音與 3D 素材。</Empty>}</> :
       basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取清理籃…" />}
   </RoomFrame>;
 }

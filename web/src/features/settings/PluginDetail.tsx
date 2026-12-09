@@ -12,9 +12,9 @@ const declared: PluginPermission['kind'][] = ['exec', 'gpu', 'stage_write'];
 const when = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function Permissions({ plugin }: { plugin: Pick<Detail, 'permissions'> & Partial<Pick<Detail, 'source' | 'writable_dirs'>> }) {
   if (plugin.source === 'local_registration') return <>
-    <p className="plugin-permission-note">原本的本機登記沒有列出讀取內容、連線對象或費用。請只使用你認識的工具。</p>
+    <p className="plugin-permission-note">未宣告權限與費用。</p>
     {!!plugin.writable_dirs?.length && <dl className="plugin-permissions"><div><dt>可寫入的資料夾</dt><dd>{plugin.writable_dirs.map(dir => <div key={dir}>
-      <strong>{dir}</strong><span>你在 tools.toml 允許這個工具寫入，例如保存登入狀態；專案本身仍然只能讀取。</span></div>)}</dd></div></dl>}
+      <strong>{dir}</strong><span>由 tools.toml 授權寫入。</span></div>)}</dd></div></dl>}
   </>;
   const kinds = [...always, ...declared.filter(kind => plugin.permissions.some(p => p.kind === kind))];
   return <dl className="plugin-permissions">{kinds.map(kind => {
@@ -53,16 +53,16 @@ export function PluginDetail({ plugin: p, missing, bundled, locked, install, ins
   const root = useRef<HTMLElement>(null);
   useReflow(root, '[data-flip]');
   return <aside className="plugin-detail" aria-label="外掛詳情" ref={root}><header><span className="plugin-symbol"><Box aria-hidden="true" size={20} /></span><div><small>外掛詳情</small><h2>{p?.name ?? missing ?? '尚未選擇外掛'}</h2></div></header>
-    {!p ? <div className="plugin-info-block">{bundled ? <><p>專案建議使用這個內附外掛。安裝後仍需為本專案啟用。</p><BundledChoice item={bundled} locked={locked} recommended install={installBundle} /></> : <p>{missing ? '專案建議使用這個外掛，但這台電腦還沒安裝。請向作者取得資料夾，安裝後才能查看用途與權限。' : '安裝外掛後，可在這裡查看作者、用途與設定。'}</p>}</div> : <>
+    {!p ? (bundled ? <div className="plugin-info-block"><p>專案建議使用這個內附外掛。</p><BundledChoice item={bundled} locked={locked} recommended install={installBundle} /></div> : missing ? <div className="plugin-info-block"><p>專案建議使用這個外掛，但尚未安裝。</p></div> : null) : <>
       <div className="plugin-info-block"><p>{p.description}</p><p className="plugin-features">{featureNames(p)}</p>
         <dl className="plugin-facts"><div><dt>作者</dt><dd>{p.author || '未提供'} <Tag>未驗證</Tag></dd></div><div><dt>版本</dt><dd>{p.version ?? '未提供'}</dd></div>
           <div><dt>來源</dt><dd>{local ? '本機登記' : '本機資料夾'}{p.source_url && <a href={p.source_url} target="_blank" rel="noreferrer">來源網頁 <ExternalLink size={14} aria-hidden="true" /></a>}</dd></div></dl>
       </div>
       <section className="plugin-info-block"><h3>用途與權限</h3><Permissions plugin={p} /></section>
       {p.programs.length > 0 && <section className="plugin-info-block"><h3>本機程式</h3><Programs plugin={p.id} programs={p.programs} locked={locked} choose={chooseProgram} clear={clearProgram} /></section>}
-      <section className="plugin-info-block" data-flip={`${p.id}:settings`}><h3>外掛設定</h3>{isJudge(p) ? p.enabled ? <a className="arrow-link" href={models}>調整判讀模型 <ArrowRight size={16} aria-hidden="true" /></a> : <p>在本專案啟用後，就能調整模型順序。</p> : <p>這個外掛在目前版本沒有可調整的設定。</p>}</section>
+      <section className="plugin-info-block" data-flip={`${p.id}:settings`}><h3>外掛設定</h3>{isJudge(p) ? p.enabled ? <a className="arrow-link" href={models}>調整判讀模型 <ArrowRight size={16} aria-hidden="true" /></a> : <p>啟用後可調整模型順序。</p> : <p>無可調整設定。</p>}</section>
       <section className="plugin-info-block" data-flip={`${p.id}:result`}><h3>最近結果</h3>{last ? <><p className={last.ok ? 'plugin-result' : 'plugin-result needs-help'}>{last.ok ? <CircleCheck size={16} /> : <CircleAlert size={16} />}<span>{last.message} <small>{when.format(new Date(last.at))}</small></span></p>
-        {!last.ok && (last.fix === 'reinstall' ? local ? <p>請檢查本機登記的判讀程式與版本。</p> : <Button disabled={locked} onClick={install}>重新選擇外掛資料夾</Button> : p.enabled && isJudge(p) ? <a className="arrow-link" href={models}>{last.fix === 'retry' ? '前往判讀模型重試' : '檢查判讀設定'} <ArrowRight size={16} /></a> : <Button disabled={locked} onClick={enable}>查看啟用用途</Button>)}</> : <p>本次開啟專案後，還沒有使用紀錄。</p>}</section>
-      <footer className="plugin-detail-actions" data-flip={`${p.id}:actions`}>{local ? <p>原有登記會保留；不想在此專案使用時，可關閉開關。</p> : <>{p.previous_version && <Button className="quiet" disabled={locked} onClick={rollback}><RotateCcw size={14} />回到 {p.previous_version} 版</Button>}<Button className="quiet plugin-remove" disabled={locked} onClick={remove}><Trash2 size={14} />移除外掛</Button></>}</footer>
+        {!last.ok && (last.fix === 'reinstall' ? local ? <p>請檢查本機登記的判讀程式與版本。</p> : <Button disabled={locked} onClick={install}>重新選擇外掛資料夾</Button> : p.enabled && isJudge(p) ? <a className="arrow-link" href={models}>{last.fix === 'retry' ? '前往判讀模型重試' : '檢查判讀設定'} <ArrowRight size={16} /></a> : <Button disabled={locked} onClick={enable}>查看啟用用途</Button>)}</> : <p>尚無使用紀錄。</p>}</section>
+      {!local && <footer className="plugin-detail-actions" data-flip={`${p.id}:actions`}>{p.previous_version && <Button className="quiet" disabled={locked} onClick={rollback}><RotateCcw size={14} />回到 {p.previous_version} 版</Button>}<Button className="quiet plugin-remove" disabled={locked} onClick={remove}><Trash2 size={14} />移除外掛</Button></footer>}
     </>}</aside>;
 }

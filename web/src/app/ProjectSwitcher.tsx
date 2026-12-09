@@ -13,7 +13,7 @@ interface Busy { key: string; abort: AbortController }
 
 function Failed({ error }: { error: unknown }) {
   return <p className="project-failure" role="alert"><CircleAlert size={16} aria-hidden="true" />
-    <span><strong>沒有切換，目前的專案保持開啟。</strong><small>{errorMessage(error)}</small></span></p>;
+    <span><strong>操作失敗</strong><small>{errorMessage(error)}</small></span></p>;
 }
 
 export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, refresh }: {
@@ -106,10 +106,10 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
         {list ? others.length ? <ul className="project-list">{others.map(entry => <ProjectRow key={entry.id} entry={entry} busy={busy}
           open={() => void run(entry.id, signal => host.open(entry.id, signal))} remove={() => void remove(entry)}
           cancel={host.desktop ? null : () => busy?.abort.abort()} />)}</ul>
-          : <p className="project-note">清單裡還沒有其他專案，可以用下方按鈕加入。</p>
+          : <p className="project-note">尚無其他專案。</p>
           : listError != null ? <p className="project-note" role="alert">讀不到本機專案清單：{errorMessage(listError)}</p>
           : <p className="project-note">正在讀取本機專案清單…</p>}
-        {removed && <p className="project-note" role="status">已從清單移除「{removed.name}」，資料夾本身沒有變動。
+        {removed && <p className="project-note" role="status">已從清單移除「{removed.name}」。
           <button type="button" className="project-link" onClick={() => void restore(removed)}>復原</button></p>}
         {failure != null && <Failed error={failure} />}
         <div className="project-actions">
@@ -134,11 +134,11 @@ function ProjectRow({ entry, busy, open, remove, cancel }: {
     <button type="button" className="project-row" disabled={!!busy || !!entry.issue} onClick={open} title={entry.root}>
       <span className="project-row-name"><span>{entry.name}</span>
         {opening ? <LoaderCircle size={14} className="spinning" aria-hidden="true" /> : entry.read_only && <Lock size={14} aria-label="唯讀" />}</span>
-      <small data-issue={entry.issue ? '' : undefined}>{opening ? '正在開啟，較大的專案需要多一點時間…' : entry.issue ?? entry.root}</small>
+      <small data-issue={entry.issue ? '' : undefined}>{opening ? '正在開啟…' : entry.issue ?? entry.root}</small>
     </button>
     {opening ? cancel && <button type="button" className="button quiet project-row-action" onClick={cancel}>取消</button>
       : <button type="button" className="icon-button project-row-action" disabled={!!busy} onClick={remove}
-        aria-label={`從清單移除「${entry.name}」`} title="從清單移除，不會刪除資料夾"><X size={14} aria-hidden="true" /></button>}
+        aria-label={`從清單移除「${entry.name}」`} title="從清單移除"><X size={14} aria-hidden="true" /></button>}
   </li>;
 }
 
@@ -198,10 +198,9 @@ function AddProject({ host, onClose }: { host: ProjectHost; onClose: () => void 
         {listing?.dirs.map(dir => <button type="button" key={dir.path} className="folder-row" disabled={!!opening} onClick={() => browse(dir.path)}>
           <Folder size={16} aria-hidden="true" />{dir.name}</button>)}
         {listing && !listing.dirs.length && <p className="project-note">這個資料夾裡沒有子資料夾。</p>}
-        {listing?.truncated && <p className="project-note">只列出前 500 個資料夾，其餘請直接輸入路徑。</p>}
+        {listing?.truncated && <p className="project-note">只列出前 500 個資料夾。</p>}
         {browseError != null && <p className="project-note" role="alert">{errorMessage(browseError)}</p>}
       </div>
-      <p className="project-note">第一次加入的資料夾，分類與審閱紀錄會存放在你的使用者資料夾，不會寫進這個專案。</p>
       {error != null && <Failed error={error} />}
       <div className="add-project-actions">
         <button type="button" className="button" onClick={close}>{opening ? '停止開啟' : '取消'}</button>

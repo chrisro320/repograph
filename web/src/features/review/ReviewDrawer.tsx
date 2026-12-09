@@ -369,7 +369,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
       <Button onClick={() => { if (transitionError) retryTransition(); else { setStepError(''); navigation.retry(); } }}>重新載入</Button></p>}
   </>, rail);
   const questionDialog = question && <Dialog title={question === 'busy' ? '操作尚在進行' : '放棄未儲存的修改？'} open onClose={keepOpen}>
-    <div className="review-close-question"><p>{question === 'busy' ? '請先確認操作結果，再關閉審閱面板。' : '離開後，不會將這份草稿寫入圖錄。'}</p>
+    <div className="review-close-question"><p>{question === 'busy' ? '請先確認操作結果，再關閉審閱面板。' : '有未儲存的修改，確定離開？'}</p>
       <div><Button onClick={keepOpen}>{question === 'busy' ? '返回審閱' : '繼續編輯'}</Button>
         {question === 'close' && <Button onClick={() => { discarding.current = true; setQuestion(null); leave.current(); }}>放棄並離開</Button>}</div>
     </div>
@@ -380,7 +380,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     <code className="panel-path">{path}</code>
     {reviewDecisions(false)}
     {stepError && <p className="review-step-error" role="alert">無法載入相鄰素材：{stepError}</p>}
-    {editor.readOnly && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
+    {editor.readOnly && <p className="review-access" role="note" data-review="read-only">{meta?.read_only ? '唯讀模式' : '圖錄無法寫入。'}</p>}
     {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
     {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
       open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}

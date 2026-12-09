@@ -98,12 +98,10 @@ export function RehomePopover({
             type="text"
             value={note}
             disabled={busy}
-            placeholder="例如：這個類別收哪些檔案、和相鄰類別怎麼區分"
             onChange={event => setNote(event.target.value)}
           />
         </label>
 
-        <p className="rehome-hint">結果只會寫入待確認建議，不會直接改動現有分類。</p>
         {error && <p className="rehome-error" role="alert">{error}</p>}
 
         <div className="rehome-actions">

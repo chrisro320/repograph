@@ -461,9 +461,9 @@ test('the index loader is only rendered before the first published version', asy
     const details = (rescanning = false) => renderToStaticMarkup(createElement(WatchDetails, { meta: moved, rescan() {}, rescanning, error: null }));
     assert.match(details(), /<time[^>]+datetime="2026-12-03T12:00:00Z"[^>]*>\d\d:\d\d:\d\d.*<button[^>]*>立即掃描<\/button>/is);
     moved.watch = { state: 'paused', error: '監看已中斷。', since: moved.scan.completed_at };
-    assert.match(details(true), /自動更新暫停.*繼續查看上次掃描.*<details><summary>查看原因<\/summary><p>監看已中斷。.*<button[^>]+disabled=""[^>]*>掃描中/s);
+    assert.match(details(true), /自動更新暫停.*<details><summary>查看原因<\/summary><p>監看已中斷。.*<button[^>]+disabled=""[^>]*>掃描中/s);
     moved.watch.state = 'recovering';
-    assert.match(details(), /正在恢復自動更新.*繼續查看上次掃描/s);
+    assert.match(details(), /正在恢復自動更新.*立即掃描/s);
   } finally { css.deregister(); }
 });
 

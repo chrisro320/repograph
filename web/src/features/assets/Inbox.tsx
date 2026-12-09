@@ -633,10 +633,10 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
           <a href={href('docs', { shelf: 'uncategorized' })}>整理未分類文件</a>}
       </div>
     </div>
-    {!writable && <div className="inbox-feedback"><span>目前為唯讀，仍可開啟項目檢視。</span></div>}
+    {!writable && <div className="inbox-feedback"><span>{meta.read_only ? '唯讀模式' : '圖錄無法寫入'}</span></div>}
     {category && count > 1 && <div className="inbox-batch"><span>{category === UNCATEGORIZED ? '未提出類別變更' : categoryPath(categories, category)} · {number.format(count)} 筆</span>
       <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
-      <Button disabled={disabled} onClick={() => batch('accept')} title="只接受同一類別、沒有模型分歧的建議">整批接受</Button></div>}
+      <Button disabled={disabled} onClick={() => batch('accept')} title="接受同類別、無模型分歧的建議">整批接受</Button></div>}
     <div className="inbox-body">
       <div className="inbox-list-column">
       <header className="inbox-list-toolbar">
@@ -670,7 +670,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
                 : <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button>}</div>
           </li>;
         })}</ul></div>
-        : <div className="inbox-clear"><InboxIcon size={32} strokeWidth={1.5} /><InboxClear queue={queue} category={category} snapshot={snapshot} pending={counts?.total ?? 0} /></div>}
+        : <div className="inbox-clear"><InboxIcon size={32} strokeWidth={1.5} /><InboxClear queue={queue} category={category} snapshot={snapshot} /></div>}
       </div>
       {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={16} />上一頁</a>}
         <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={16} /></a>}</nav>}
@@ -685,19 +685,17 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   </section>;
 }
 
-function InboxClear({ queue, category, snapshot, pending }: { queue: Queue; category: string; snapshot: Taxonomy | null; pending: number }) {
-  const other = pending ? '可以切換其他種類，或回到館藏繼續瀏覽。' : '';
-  if (category || queue === 'review' || !snapshot) return <Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`}>{other || '待辦已清空，可以回到館藏繼續瀏覽。'}</Empty>;
+function InboxClear({ queue, category, snapshot }: { queue: Queue; category: string; snapshot: Taxonomy | null }) {
+  if (category || queue === 'review' || !snapshot) return <Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`} />;
   const docs = queue === 'docs';
   const noun = docs ? '文件' : '素材';
   const unsorted = snapshot.counts[docs ? 'docs' : 'assets'].none;
   const sortHref = docs ? href('docs', { shelf: 'uncategorized' }) : href('assets', { category: UNCATEGORIZED });
-  if (!(docs ? snapshot.docs : snapshot.assets).length) return <Empty title={`還沒有${noun}分類`}>
-    建立第一個{noun}分類後，RepoGraph 才會提出分類建議。{other}
-    <a className="arrow-link inbox-clear-link" href={docs ? sortHref : href('assets')}>{docs ? '打開未分類文件，直接輸入新類別' : '到素材館藏新增第一個分類'}<ArrowRight size={14} aria-hidden="true" /></a>
+  if (!(docs ? snapshot.docs : snapshot.assets).length) return <Empty title={`尚未建立${noun}分類`}>
+    <a className="arrow-link inbox-clear-link" href={docs ? sortHref : href('assets')}>{docs ? '整理未分類文件' : '前往素材館藏'}<ArrowRight size={14} aria-hidden="true" /></a>
   </Empty>;
   return <Empty title={`沒有${queues[queue]}`}>
-    {unsorted ? `目前沒有待核對的建議，但還有 ${number.format(unsorted)} ${docs ? '份文件' : '個素材'}未分類，可以直接整理。` : `${noun}都已分類，待辦已清空。`}{other}
+    {unsorted ? `未分類：${number.format(unsorted)} ${docs ? '份文件' : '件素材'}。` : '待辦已清空。'}
     {!!unsorted && <a className="arrow-link inbox-clear-link" href={sortHref}>整理未分類{noun}<ArrowRight size={14} aria-hidden="true" /></a>}
   </Empty>;
 }

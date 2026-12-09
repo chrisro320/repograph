@@ -40,7 +40,7 @@ export function PackSuggestions({ meta }: { meta: Meta }) {
       else await api.setPackSuggestion(pack.name, { dismissed: !restoring });
       setShown(list => restoring ? list.some(p => p.name === pack.name) ? list : [...list, pack] : list.filter(p => p.name !== pack.name));
       const message = restoring ? `已復原：「${pack.label}」${kind === 'enable' ? '回到未啟用' : '的建議會再次顯示'}。`
-        : kind === 'enable' ? `已在本專案啟用「${pack.label}」，索引已依新規則更新。` : `之後不再建議「${pack.label}」；設定的規則包清單仍可隨時啟用。`;
+        : kind === 'enable' ? `已在本專案啟用「${pack.label}」，索引已依新規則更新。` : `不再建議「${pack.label}」。`;
       setNotice({ message, undoable: !restoring, revert: restoring ? undefined : { kind, pack } });
     } catch (failure) {
       setNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
@@ -66,11 +66,10 @@ export function PackSuggestions({ meta }: { meta: Meta }) {
               {pack.evidence.length > 0 && <p>偵測到：{pack.evidence.map(item => item.path).join('、')}</p>}
               <dl>{effects.map(([key, label]) => <div key={key}><dt>{label}</dt>
                 <dd>{pack.impact[key].examples.join('、')}{pack.impact[key].count > pack.impact[key].examples.length ? ' 等' : ''}</dd></div>)}</dl>
-              <p>只影響這台電腦上的「{meta.project_name}」，之後可在設定的規則包清單關閉。</p>
             </details>
           </div>
           <div className="pack-suggestion-actions">
-            {meta.read_only ? <small>唯讀模式下不能啟用</small>
+            {meta.read_only ? <small>唯讀模式</small>
               : <Button className="primary" disabled={!!busy} onClick={() => void act(pack, 'enable')}>{working ? '正在套用…' : '啟用'}</Button>}
             <Button className="quiet" disabled={!!busy} onClick={() => void act(pack, 'dismiss')}>不再建議</Button>
           </div>

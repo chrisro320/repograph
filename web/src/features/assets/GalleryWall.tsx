@@ -654,7 +654,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       { keys: ['Shift+F10'], label: '開啟操作選單' },
     ] : [],
     commands: planned || selectionLocked ? [] : [{ label: state.draft ? '完成選取' : query.sets ? '選取單檔' : '選取素材',
-      detail: state.draft ? undefined : '勾選多件後一起移動、成組或加入清理籃', run: toggleSelection, frequent: true }],
+      run: toggleSelection, frequent: true }],
   }, sectionLevel.page);
 
   const batch = useMemo<ActionTarget | null>(() => {
@@ -683,11 +683,11 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label="讀取資產…" />)}
       {page && !plates && planned && <Empty title={`沒有符合條件的${planLabel}`} />}
       {page && !plates && !planned && (medialess
-        ? <Empty title="這個專案沒有圖片或媒體檔案">資產畫廊收錄圖片、3D 模型、音訊與影片。{medialess.ignored > 0 && `另有 ${medialess.ignored} 個資料夾因忽略規則沒有掃描，可到專案總覽查看。`}
+        ? <Empty title="這個專案沒有圖片或媒體檔案">{medialess.ignored > 0 && `${medialess.ignored} 個資料夾因忽略規則未掃描。`}
           <a className="gallery-empty-link" href={href('tree')}>瀏覽專案結構</a></Empty>
         : tagClearHref
         ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
-        : <Empty title="沒有符合條件的資產">調整上方條件，或清除篩選重新瀏覽。</Empty>)}
+        : <Empty title="沒有符合條件的資產" />)}
       <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" aria-label="素材卡片" data-layout={arrange}
         tabIndex={plates ? shownCursor === null ? 0 : -1 : undefined} onKeyDown={wallKeys}
         onPointerDownCapture={warmDetail} style={{ height: wallShape.height, ...gridBackdrop } as CSSProperties}>
@@ -729,9 +729,10 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       <div className="wall-marquee" aria-hidden="true" ref={marqueeFrame} />
     </GalleryScroller>
     {!planned && <div className="gallery-sort-dock">
-      {!state.draft && !state.notice && <span className="gallery-sort-help">
-        {!query.sets && !!assetCount && '從空白處拖曳可框選，按住 Shift 可加選。'}
-        {readonlyReason ? query.sets && '選取素材以查看範圍。' : '拖到左側改類別，拖到另一張卡上成組。'}
+      {!state.draft && !state.notice && ((!query.sets && !!assetCount) || !readonlyReason) && <span className="gallery-sort-help">
+        {!query.sets && !!assetCount && '框選 · Shift 加選'}
+        {!query.sets && !!assetCount && !readonlyReason && ' · '}
+        {!readonlyReason && '拖曳分類／成組'}
       </span>}
       <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} actions={batch && renderActions(batch)}
         collect={() => void selection.collect(query)} clear={() => selection.clear()} />

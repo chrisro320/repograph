@@ -19,11 +19,11 @@ test('bundled quick picks disclose purpose and permissions, distinguishing repla
   assert.match(render('not_installed', true), /<button[^>]*disabled=""/);
 });
 
-test('a missing recommendation with a shipped package offers installation instead of directing the person to its author', () => {
+test('a missing recommendation with a shipped package offers installation instead of a plain uninstalled status', () => {
   const render = (bundled?: BundledPlugin) => renderToStaticMarkup(createElement(PluginDetail, { bundled, missing: item.id, locked: false,
     install: noWrite, installBundle: noWrite, remove: noWrite, rollback: noWrite, enable: noWrite, chooseProgram: noWrite, clearProgram: noWrite }));
   assert.match(render(item), /<button[^>]*>安裝內附版本<\/button>/);
-  assert.doesNotMatch(render(item), /請向作者取得/);
-  assert.match(render(), /請向作者取得/);
+  assert.doesNotMatch(render(item), /但尚未安裝/);
+  assert.match(render(), /但尚未安裝/);
   assert.doesNotMatch(render(), /安裝內附版本/);
 });

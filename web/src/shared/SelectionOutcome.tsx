@@ -37,10 +37,10 @@ export function SelectionOutcome({ outcome }: { outcome: NonNullable<ManageNotic
     {pages > 1 && <nav className="rejection-pages" aria-label="未加入項目分頁"><button type="button" className="icon-button" disabled={!current} aria-label="上一頁未加入項目" onClick={() => setPage(current - 1)}><ChevronLeft size={16} /></button>
       <span>第 {number.format(current + 1)} / {number.format(pages)} 頁</span><button type="button" className="icon-button" disabled={current + 1 >= pages} aria-label="下一頁未加入項目" onClick={() => setPage(current + 1)}><ChevronRight size={16} /></button></nav>}
     {admit && <div className="selection-admit" data-selection="admit">
-      {admission.state === 'done' ? <p role="status">已確認風險並加入 {number.format(admission.count)} 件。到清理籃勾選後才會移動，移動後也能還原。</p> : <>
+      {admission.state === 'done' ? <p role="status">已加入清理籃（{number.format(admission.count)} 件）。</p> : <>
         <button type="button" className="button" data-selection-admit="" disabled={admission.state === 'working'} onClick={() => void confirm()}>
           <ShieldAlert size={14} aria-hidden="true" />{admission.state === 'working' ? '加入中…' : `看過證據，仍要加入這 ${number.format(rejected.length)} 件`}</button>
-        <p>{breaks > 0 ? `其中共有 ${number.format(breaks)} 處正式引用，移走後會失效。` : '這些檔案沒有正式引用。'}只會放進清理籃，不會立即移動。</p>
+        <p>{breaks > 0 ? `其中有 ${number.format(breaks)} 處正式引用，移走後會失效。` : '沒有正式引用。'}</p>
         {admission.state === 'error' && <p role="alert">{admission.message}</p>}
       </>}
     </div>}

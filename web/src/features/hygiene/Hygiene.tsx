@@ -89,17 +89,16 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}
   </>;
   return <div ref={root} className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
-    {route.section === 'boundaries' ? <EvidenceSection header={header} title="模組邊界" note="列出仍違反規則的引用。選取檔名可開啟該行；規則可以在模組圖的連線上設定。">
+    {route.section === 'boundaries' ? <EvidenceSection header={header} title="模組邊界" note="違反規則的引用。">
       <Boundaries {...graph} askable={meta.assistants.length > 0} />
-    </EvidenceSection> : route.section === 'drift' ? <EvidenceSection header={header} title="文件過期" note="檢查失效路徑、已移除的名稱，以及文件之後才有明顯變動的程式。標為「可能」的項目需要讀過再判斷。">
+    </EvidenceSection> : route.section === 'drift' ? <EvidenceSection header={header} title="文件過期" note="檢查失效路徑、已移除的名稱與文件更新後的程式變動。">
       <DriftSection {...drift} />
     </EvidenceSection> : resource.state === 'ready' ? Screen ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} />
       : <PluginChecks checks={checkList} error={checkError} report={resource.data} route={route} header={header} zones={zones} /> : <>
       <section className="work-main radar-page" aria-label="健檢雷達">{header}
         {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取健檢報告…" />}
       </section>
-      <Panel label="線索明細" className="radar-panel"><PanelHeading kicker="檢視筆記 / 06">線索明細</PanelHeading>
-        <p className="radar-panel-note">讀取報告後可選取項目，核對路徑、體積或引用位置。</p></Panel>
+      <Panel label="線索明細" className="radar-panel"><PanelHeading kicker="檢視筆記 / 06">線索明細</PanelHeading></Panel>
     </>}
   </div>;
 }

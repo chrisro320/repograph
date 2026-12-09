@@ -72,7 +72,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     previous.current = token;
   }, [token]);
   const dismissPicker = useCallback(() => setPicker(null), []);
-  const readOnly = !writable ? '目前為唯讀，不能修改。' : blocked || (!token || working ? '請等目前的操作完成。' : undefined);
+  const readOnly = !writable ? meta?.read_only ? '唯讀模式' : '圖錄無法寫入' : blocked || (!token || working ? '請等目前的操作完成。' : undefined);
   const needItems = readOnly || (!count ? group ? '這組沒有可用的檔案。' : '請先選取素材。' : undefined);
   const { removeFirst, both } = basketChoices(items ?? []);
   const protectedHint = asset && asset.cleanup !== 'to_clean' && asset.protect.length ? `${protectionText(asset.protect, fields)}。${protectionGuidance(asset.protect, fields)}` : undefined;
@@ -141,7 +141,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   }
   if (group) {
     add('rename', '改名', Pencil, () => { setName(membership!.title); setForm('rename'); }, readOnly);
-    add('dissolve', '解散素材組', Ungroup, () => void run(async () => ({ ...await api.deleteSet(membership!.id, token!), message: `已解散${title}，檔案仍在原處` }), 'dissolve', true), readOnly, false, membership?.state === 'proposed' ? 'X' : undefined);
+    add('dissolve', '解散素材組', Ungroup, () => void run(async () => ({ ...await api.deleteSet(membership!.id, token!), message: `已解散${title}` }), 'dissolve', true), readOnly, false, membership?.state === 'proposed' ? 'X' : undefined);
   } else {
     if (asset && onReview) add('review', '審閱台', Expand, onReview, undefined, true, 'Space');
     if (asset) add('download', '下載原檔', Download, () => {

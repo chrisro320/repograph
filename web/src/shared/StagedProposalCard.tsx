@@ -98,8 +98,8 @@ export function StagedProposalCard({ plan, variant, readOnly, importing = false,
     <div className="proposal-files"><ProposalFiles plan={plan} importing={importing} /></div>
     {failure}
     <div className="change-actions">
-      {pending && readOnly && <p className="change-note">目前為唯讀模式，提案只能檢視，無法套用。</p>}
-      {pending && !id && !readOnly && plan.files.length > 0 && <p className="change-note">這份提案已套用、捨棄或過期；需要的話請再問一次。</p>}
+      {pending && readOnly && <p className="change-note">唯讀模式，無法套用。</p>}
+      {pending && !id && !readOnly && plan.files.length > 0 && <p className="change-note">提案已失效。</p>}
       {pending && id && !readOnly && <Button className="quiet" disabled={phase === 'applying'} onClick={dismiss}>捨棄</Button>}
       {applyButton}
       {(phase === 'applied' || phase === 'undoing') && applied && <>

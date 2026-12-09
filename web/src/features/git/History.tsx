@@ -25,8 +25,8 @@ const clock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-dig
 function Timeline({ data, skip, head }: { data: GitLog; skip: number; head?: string }) {
   return <><header className="git-section-title"><h2>已提交的版本</h2>{data.commits.length > 0 &&
     <small>第 {number.format(skip + 1)}–{number.format(skip + data.commits.length)} 筆</small>}</header>
-    {data.commits.length === 0 ? <Empty title={skip ? '這一頁沒有提交' : '尚未建立提交'}>
-      {skip ? <a className="arrow-link" href={gitHref()}>回到最新提交</a> : '建立首次提交後，就能在這裡追溯檔案的變更。'}</Empty> :
+    {data.commits.length === 0 ? <Empty title={skip ? '這一頁沒有提交' : '尚無提交紀錄。'}>
+      {skip > 0 && <a className="arrow-link" href={gitHref()}>回到最新提交</a>}</Empty> :
       <ol className="git-timeline">{data.commits.map((c, i) => {
         const day = dayKey(c.date), time = new Date(c.date);
         return <li key={c.sha}>
@@ -91,7 +91,7 @@ export function History({ skip, returnPoint }: { skip: number; returnPoint: RefO
   return <><section ref={page} className="work-main git-view" id="git-start"><PageHeading name="專案版本" title="Git 變更" />
     <a data-git="worktree" href={gitHref({ rev: WORKTREE, skip: shownSkip ?? skip })} className="git-worktree-link"><FolderGit2 size={20} aria-hidden="true" />
       <div><strong>尚未提交的變更</strong>
-        <span>{repo ? repo.changed || repo.untracked ? `${number.format(repo.changed)} 檔有修改 · ${number.format(repo.untracked)} 個新檔案` : '目前檔案和最新版本相同' : '比較現在的檔案與最新版本'}</span></div>
+        {repo && <span>{repo.changed || repo.untracked ? `${number.format(repo.changed)} 檔有修改 · ${number.format(repo.untracked)} 個新檔案` : '目前檔案和最新版本相同'}</span>}</div>
       <ArrowRight size={16} aria-hidden="true" /></a>
     <div ref={shown ? timeline : undefined}>{held.state === 'ready' ? <Timeline data={held.data.log} skip={held.data.skip} head={repo?.head?.sha} />
       : <Pending resource={held} retry={log.retry} label="讀取提交時間軸…" />}</div></section>

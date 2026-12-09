@@ -66,16 +66,16 @@ export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput;
   const dismiss = () => { if (!starting && !closing) setClosing({ saved: false }); };
   return <Dialog title={draft ? `產生${kind}分類草稿` : '確認送去判讀'} open={!closing} onClose={dismiss}>
     <div className="judge-confirm">
-      <p>{draft ? '模型會查看樣本，提出分類樹草稿。不會直接改動分類。' : '兩個模型各自判讀。類別一致且把握度皆達 80% 才會自動放入；其餘有回答的檔案由你決定。'}</p>
+      {!draft && <p>兩個模型各自判讀；類別一致且把握度皆達 80% 才會自動放入，其餘有回答的檔案由你決定。</p>}
       <div className="judge-confirm-estimate" aria-busy={planning}>
         {plan && <>
           <p><strong>{number.format(count)} {draft ? '個樣本' : '個檔案'}</strong> · {plan.kinds.map(scope => `${judgeKinds[scope]} ${number.format(plan.items[scope])}`).join('、')}</p>
           <div><strong>免費模型（依序嘗試）</strong>
             {plan.free_models.length ? <ol>{plan.free_models.map(model => <li key={model}>{model}</li>)}</ol> : <p>沒有可用的免費模型。</p>}
           </div>
-          {!plan.distinct_free && <p className="judge-warning">沒有兩個不同的免費模型。{draft ? '草稿由一個模型產生；' : ''}只用免費模型判讀時，每個有回答的檔案最多只有一份意見，會送到「需要你決定」。</p>}
+          {!plan.distinct_free && <p className="judge-warning">{draft ? '沒有兩個不同的免費模型，草稿由一個模型產生。' : '沒有兩個不同的免費模型；僅用免費模型時，每個有回答的檔案最多只有一份意見，會送到「需要你決定」。'}</p>}
           {plan.paid ? <label className="judge-paid"><input type="checkbox" checked={paid} disabled={planning || starting || stale} onChange={event => setPaid(event.currentTarget.checked)} />
-            <span><strong>同意使用付費備援：{plan.paid.label}，最多 {judgeMoney(plan.paid.max_usd)}</strong><small>{draft ? '所有免費模型都無法產生草稿時才使用。' : '只有當這個檔案的免費模型都未能回答時才會使用。'}總花費不會超過上限。</small></span>
+            <span><strong>同意使用付費備援：{plan.paid.label}，最多 {judgeMoney(plan.paid.max_usd)}</strong><small>{draft ? '所有免費模型都無法產生草稿時才使用。' : '只有當這個檔案的免費模型都未能回答時才會使用。'}</small></span>
           </label> : <p>未設定付費備援。</p>}
         </>}
       </div>

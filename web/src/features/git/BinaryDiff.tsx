@@ -14,14 +14,14 @@ export function BinaryDiff({ diff }: { diff: FileDiff }) {
   const images = sides.flatMap(({ id, source, url }) => source && url ? [{ id, name: filename(source.path), src: url, label: labels[id] }] : []);
   const image = diff.kind === 'image', pair = images.length === 2;
 
-  if (!diff.before && !diff.after) return <Empty title="沒有可檢視的版本">這個差異未提供變更前或變更後的檔案。</Empty>;
+  if (!diff.before && !diff.after) return <Empty title="沒有可檢視的版本" />;
   return <section className="git-binary" aria-label={image ? '圖片版本對照' : '檔案版本對照'}>
     {image ? <>
       <div className="git-compare-tools"><h2>{pair ? '變更前後' : diff.before ? '刪除前的圖片' : '新增的圖片'}</h2>
         {pair && <ComparisonTrigger items={images} differences label="開啟大圖比較" />}</div>
       <ImageComparison items={images} differences={pair} />
     </> : <div className="git-raw"><File size={32} aria-hidden="true" /><div><h2>{kinds[diff.kind]}檔案</h2>
-      <p>這類檔案不能直接預覽差異。你可以下載並分別打開兩個版本。</p></div></div>}
+      <p>無法預覽此格式差異。</p></div></div>}
     <div className="git-sides">{sides.map(({ id, source, url }) => <div key={id} className="git-side-info">
       <div className="git-side-line"><b>{labels[id]}</b>{source && <code title={source.rev}>{version(source.rev)}</code>}
         {source && url && <a data-git={`download-${id}`} href={url} download={filename(source.path)} aria-label={`下載${labels[id]}檔案：${source.path}`}>

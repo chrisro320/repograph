@@ -183,7 +183,7 @@ function ProjectTree({ params, meta, root, overview }: {
             aria-current={target && isUnder(target, path) ? 'location' : undefined}>{path}</a>)}
         </nav>}
       </div>}
-      {zoneMeta?.files === 0 ? <Empty title="空分區">這個分區還沒有檔案。<br /><ArrowLink to={href('overview', { zones: 'all' })}>查看其他分區</ArrowLink></Empty> :
+      {zoneMeta?.files === 0 ? <Empty title="空分區"><ArrowLink to={href('overview', { zones: 'all' })}>查看其他分區</ArrowLink></Empty> :
         <SlidingSelection className="tree-frame" options=".tree-row" reflow=".tree-row"><ul ref={tree} className="tree-list" role="tree" aria-label="專案目錄" aria-describedby="tree-keys" onKeyDown={moveInTree} onFocus={event => {
           if (event.target instanceof HTMLElement && event.target.matches('[role="treeitem"]')) setFocusPath(event.target.dataset.path ?? '');
         }}>
@@ -210,7 +210,7 @@ function ProjectTree({ params, meta, root, overview }: {
 }
 
 function EmptyFilePanel() {
-  return <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">可預覽內容、查看有哪些檔案用到它，或到文件書架與資產畫廊繼續查看。<br />
+  return <div><PanelHeading>檔案詳情</PanelHeading><Empty title="選一個檔案">
     <ArrowLink to={href('docs')}>前往文件書架</ArrowLink></Empty></div>;
 }
 
@@ -435,7 +435,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
             <FilePreview key={`${path}:${shown.excerpt ?? ''}`} node={node} line={line} excerpt={shown.excerpt} heading={heading} resource={shown.text} retry={text.retry} syntax={shown.syntax}
               raw={shown.structured} declarationHref={declarationHref} media={{ resource: shown.media, retry: asset.retry }} />
             <PluginPanels path={path} mount="file_detail" /></>
-          : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
+          : <Empty title="找不到這個檔案">
             <Button onClick={() => { chooseTab('inbound'); inboundTab.current?.focus(); }}>查看誰用到它</Button></Empty>
         : tab === 'impact' ? <ImpactView path={path} resource={shown.impact} retry={impact.retry} showPending={showPending} askable={!!meta?.assistants.length} />
         : shown.refs.state === 'error' ? <Failure error={shown.refs.error} retry={refs.retry} />

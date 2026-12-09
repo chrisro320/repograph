@@ -150,9 +150,9 @@ export function App() {
     commands: [
       { label: `切換為${otherTheme}主題`, run: toggle },
       ...hasDirectory ? [{ label: directoryOpen ? '收合目錄樹' : '展開目錄樹', run: toggleDirectory }] : [],
-      ...meta && !rescanning ? [{ label: '重新掃描專案', detail: '重新核對專案裡的檔案', run: () => void rescan() }] : [],
-      ...hasAssistant ? [{ label: assistant.open ? '關閉助理' : '開啟助理', detail: '問問這個專案', run: toggleAssistant }] : [],
-      { label: '查看這一頁的快捷鍵', detail: '也可以按 ?', run: () => {
+      ...meta && !rescanning ? [{ label: '重新掃描專案', run: () => void rescan() }] : [],
+      ...hasAssistant ? [{ label: assistant.open ? '關閉助理' : '開啟助理', run: toggleAssistant }] : [],
+      { label: '查看這一頁的快捷鍵', run: () => {
         const dialogs = Array.from(document.querySelectorAll('dialog[open]'));
         setShortcutMap({ open: true, groups: shortcutsFor(dialogs.at(search ? -2 : -1) ?? null) });
       } },
@@ -334,7 +334,7 @@ export function App() {
       <CircleAlert size={20} aria-hidden="true" /><span><strong>未能重新掃描</strong><small>{errorMessage(rescanError)}</small></span>
       <Button onClick={() => void rescan()}>再掃描一次</Button>
     </div> : active && error ? <div className="workspace-notice is-error" role="alert" ref={notice}>
-      <CircleAlert size={20} aria-hidden="true" /><span><strong>專案暫時無法更新</strong><small>目前的畫面會保留，可以繼續閱讀。</small></span>
+      <CircleAlert size={20} aria-hidden="true" /><span><strong>專案暫時無法更新</strong></span>
       <Button onClick={refresh}>重新連線</Button>
     </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
       <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>

@@ -62,7 +62,7 @@ function Comparison({ route, path, file, resource, retry, onBasketNotice }: { ro
     {file?.old_path && <p className="git-old-path">原路徑 <code>{file.old_path}</code></p>}
     {!file && <p className="git-notes">這個路徑不在目前的變更清單中。</p>}
     {resource.state === 'ready' ? resource.data.binary ? <BinaryDiff diff={resource.data} /> : <TextDiff diff={resource.data} route={route} />
-      : <Pending resource={resource} retry={retry} label="讀取檔案差異…" missing="找不到這個版本的檔案差異。請從變更清單選擇其他檔案，或重新讀取。" />}
+      : <Pending resource={resource} retry={retry} label="讀取檔案差異…" missing="找不到這個版本的檔案差異。" />}
   </>;
 }
 
@@ -115,13 +115,12 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
     </nav>}
     <div ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} />
       <Pending resource={resource} retry={retry} label="讀取檔案變更…"
-        missing="找不到這個版本。請回到「所有版本」重新選擇。" /></>
+        missing="找不到這個版本。" /></>
       : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} resource={comparison} retry={retryDiff} onBasketNotice={basket.report} />
       : <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} /><Empty title={route.imagesOnly ? '這個版本沒有圖片變更' : working ? '沒有尚未提交的變更' : '沒有可列出的檔案'}>
-        {route.imagesOnly ? <a className="arrow-link" href={gitHref({ ...route, imagesOnly: false })}>查看所有檔案</a> : !working && '這個版本沒有可供比對的檔案。'}</Empty></>}</div>
+        {route.imagesOnly && <a className="arrow-link" href={gitHref({ ...route, imagesOnly: false })}>查看所有檔案</a>}</Empty></>}</div>
     </section><Panel label="版本與變更檔案" className="git-view git-panel git-revision-panel">
-      <div ref={data ? notes : undefined}>{commit ? <CommitNotes key={commit.sha} commit={commit} skip={route.skip} /> : <><PanelHeading kicker="現在的專案">{working ? '尚未提交的變更' : '選取的版本'}</PanelHeading>
-        {working && <p className="git-notes">比較最新提交與你現在的檔案。</p>}</>}</div>
+      <div ref={data ? notes : undefined}>{commit ? <CommitNotes key={commit.sha} commit={commit} skip={route.skip} /> : <PanelHeading kicker="現在的專案">{working ? '尚未提交的變更' : '選取的版本'}</PanelHeading>}</div>
       {allFiles && allFiles.length > 0 && <SlidingSelection as="nav" className="git-file-filters" aria-label="篩選變更檔案">
         <a className="select-row" href={gitHref({ ...route, path: selected, imagesOnly: false, filePage: 0 })} aria-current={!route.imagesOnly || undefined}>全部檔案 <b>{number.format(allFiles.length)}</b></a>
         <a className="select-row" href={gitHref({ ...route, path: file?.kind === 'image' ? selected : null, imagesOnly: true, part: 1, filePage: 0 })} aria-current={route.imagesOnly || undefined}>只看圖片 <b>{number.format(imageCount)}</b></a>

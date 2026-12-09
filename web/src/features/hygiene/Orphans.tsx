@@ -76,7 +76,6 @@ function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: R
     <PathLinks path={item.path} noise={item.noise} asset />
     <div className="radar-basket-action"><BasketAction path={item.path} onNotice={report} /></div>
     {children}
-    <DetailHeading>孤立素材如何判定</DetailHeading><p className="radar-panel-note">在已分析的非過程檔中找不到直接引用，即列為孤立素材；這不代表素材沒有被使用。資料夾指向與過程檔引用仍可追查。</p>
   </>;
 }
 

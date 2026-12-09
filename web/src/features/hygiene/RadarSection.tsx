@@ -65,7 +65,7 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
       {note && <p className="radar-note">{note}</p>}{filters}
       <div ref={listContent}>
       {!list.items.length ? <Empty title={report.state === 'ready' ? empty : '這一節尚無檢查結果'}>
-        {report.state === 'error' ? '健檢已中止，不能據此判定沒有問題。' : report.state !== 'ready' ? '健檢仍在進行。可先查看其他已列出的線索。' : undefined}
+        {report.state === 'error' ? '健檢已中止。' : report.state !== 'ready' ? '健檢進行中…' : undefined}
       </Empty> : <SlidingSelection className="radar-table" data-radar-list={route.section} options=".select-row">
         <div className="radar-grid radar-columns" aria-hidden="true"><span>序</span>{columns.map(col => <span key={col}>{col}</span>)}<span /></div>
         <ol start={list.start + 1} aria-label={title}>
@@ -85,8 +85,8 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
       <div id="radar-inspector" data-radar-inspect={selected ?? ''} ref={panelTop} tabIndex={-1}>
         {list.selection !== undefined ? detail(list.selection, { ...current, selected }, position) : <>
           <PanelHeading kicker="專案健檢">檢查明細</PanelHeading>
-          {route.selected ? <Empty title="目前清單沒有這筆線索"><code>{route.selected}</code><br />
-            <a className="arrow-link" href={radarHref(current, { selected: null })}>返回目前清單</a></Empty> : <p className="radar-panel-note">此節有檢查結果時，可在這裡查看依據與對應路徑。</p>}
+          {route.selected && <Empty title="目前清單沒有這筆線索"><code>{route.selected}</code><br />
+            <a className="arrow-link" href={radarHref(current, { selected: null })}>返回目前清單</a></Empty>}
         </>}
       </div>
     </Panel>

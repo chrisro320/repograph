@@ -38,7 +38,6 @@ export function WatchDetails({ meta: { scan, watch }, rescan, rescanning, error 
   return <div className="watch-details">
     {degraded && <>
       <strong>{watch.state === 'paused' ? '自動更新暫停' : '正在恢復自動更新'}</strong>
-      <p>目前可繼續查看上次掃描的內容；要確認最新變更，可以手動掃描。</p>
       {watch.error && <details><summary>查看原因</summary><p>{watch.error}</p></details>}
       {watch.since && <p>自 <time dateTime={watch.since} title={watch.since}>{localClock.format(new Date(watch.since))}</time> 起</p>}</>}
     <div className="watch-verification">

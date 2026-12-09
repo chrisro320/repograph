@@ -114,13 +114,12 @@ function InlineCategoryForm({
         type="text"
         value={note}
         disabled={saving}
-        placeholder="說明（選填，給自己與模型看）"
+        placeholder="說明（選填）"
         aria-label="類別說明"
         onChange={event => setNote(event.target.value)}
       />
       {error && <p className="category-inline-error" role="alert">{error}</p>}
       <div className="category-inline-foot">
-        <small>Enter {submitLabel}</small>
         <div className="category-inline-btns">
           <button type="button" className="button quiet" disabled={saving} onClick={onCancel}>取消</button>
           <button type="submit" className="button primary" disabled={saving || !label.trim()}>{saving ? '儲存中…' : submitLabel}</button>
@@ -406,11 +405,11 @@ export function GalleryCategoryRail({
         </Fragment>;
       })}
       {!rows.length && (editable ? !(editor?.kind === 'create' && editor.parent === null) && <div className="category-rail-empty">
-        <span>這個專案還沒有分類。</span>
+        <span>尚未建立分類。</span>
         <button type="button" className="button quiet category-rail-add" data-category-add="first"
           onClick={() => { setContextMenu(null); setEditor({ kind: 'create', parent: null, depth: 0 }); }}>
           <Plus size={14} aria-hidden="true" />新增第一個分類</button>
-      </div> : <p className="category-rail-empty">{writable ? '這個專案還沒有分類；設定檔目前無法寫入，暫時不能新增。' : '這個專案還沒有分類；唯讀模式下不能新增。'}</p>)}
+      </div> : <p className="category-rail-empty">{writable ? '尚未建立分類（設定檔無法寫入）。' : '尚未建立分類（唯讀模式）。'}</p>)}
       <div className="category-rail-footer">
         {option(UNCATEGORIZED, '未分類', counts.none, assetCount === undefined ? undefined
           : pointerDropLabel({ action: 'rehome', target: '未分類', count: assetCount }))}

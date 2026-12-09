@@ -132,7 +132,7 @@ test('selection and both page levels round-trip; section/filter changes reset in
   assert.equal(route('#/hygiene?page=-2&detailPage=NaN').detailPage, 1);
 });
 
-test('duplicates have bounded group and copy pages, exact byte counts and a non-deletion warning', () => {
+test('duplicates have bounded group and copy pages and exact byte counts', () => {
   const copies = Array.from({ length: 2 * DETAIL_SIZE + 1 }, (_, i) => `prototype/copy-${i}.png`);
   const head = { hash: 'a'.repeat(64), size: 2049, paths: copies, wasted: 2049 * (copies.length - 1) };
   const report = { ...real, duplicates: [head, ...real.duplicates], duplicate_wasted_bytes: real.duplicate_wasted_bytes + head.wasted };
@@ -142,7 +142,7 @@ test('duplicates have bounded group and copy pages, exact byte counts and a non-
   assert.doesNotMatch(html, /prototype\/copy-11.png/);
   assert.match(html, /2,049 位元組/);
   assert.match(html, /24,588 位元組/);
-  assert.match(html, /不等於可刪除/);
+  assert.match(html, /重複占用/);
   assert.match(html, /重複路徑分頁：上一頁/);
 });
 
@@ -187,7 +187,7 @@ test('pending, running and failed jobs pass through usable sections and never ca
     const noGroups = render(Duplicates, empty(state), '#/hygiene?section=duplicates');
     assert.match(noGroups, /尚無檢查結果/);
     assert.doesNotMatch(noGroups, /沒有內容相同/);
-    assert.match(noGroups, state === 'error' ? /健檢已中止/ : /健檢仍在進行/);
+    assert.match(noGroups, state === 'error' ? /健檢已中止/ : /健檢進行中/);
   }
   assert.match(render(Duplicates, empty('ready'), '#/hygiene?section=duplicates'), /沒有內容相同/);
   assert.match(render(Naming, real, '#/hygiene?section=naming'), /沒有違反分區命名規則/);

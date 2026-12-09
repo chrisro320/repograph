@@ -204,14 +204,14 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const count = shown.reduce((total, group) => total + group.hits.length, Number(offer));
   const selected = !pending && count ? Math.min(active, count - 1) : -1;
   const resultId = (index: number) => `${resultsId}-${index}`;
-  const partial = failed.length ? '部分內容暫時無法搜尋。' : (fallback ?? results)?.partial ? '僅顯示部分內容，請縮小搜尋範圍。' : '';
+  const partial = failed.length ? '部分內容暫時無法搜尋。' : (fallback ?? results)?.partial ? '僅顯示部分內容。' : '';
   const summary = command ? count ? `${count} 個指令` : `找不到「${typed.slice(1).trim()}」相關的指令。`
-    : home ? visits.length ? `按 Enter 回到「${visits[0].title}」。` : '不用離開現在的頁面，就能找到要看的東西。'
+    : home ? ''
     : pending ? '正在搜尋…'
     : ranked && !count ? '沒有與問題相關的結果。'
     : fallback && !ranked && count ? `沒有完全相符的結果，以下包含部分字詞。${partial}`
     : count ? `找到 ${count - Number(offer)} 個入口。${ranked ? '' : partial}` : partial || (
-      settledOnly ? '找不到相符的定案文件。取消「只看定案」可查其他內容。' : `找不到「${typed}」。試試較短的名稱。`);
+      settledOnly ? '找不到相符的定案文件。' : `找不到「${typed}」。`);
   function resetRanking() {
     request.current?.abort();
     request.current = null;
