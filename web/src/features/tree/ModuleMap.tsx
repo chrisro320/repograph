@@ -324,6 +324,6 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
         : <><PanelHeading>模組明細</PanelHeading><p className="module-panel-note">選取模組或箭頭，查看檔案、引用與邊界規則。</p></>}
       {meta.read_only && <p className="module-panel-note">唯讀模式：可查看，不會修改專案。</p>}
     </Panel>
-    <UndoBar notice={notice} canUndo={writable && !!notice?.undoable} canJudge={false} undoing={busy} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
+    <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={busy} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
   </div>;
 }
