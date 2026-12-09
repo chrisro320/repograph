@@ -31,6 +31,9 @@ import { SlidingSelection } from '../../shared/SlidingSelection';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href } from '../../routes';
 import { FileOutline } from './FileOutline';
+import { ImpactView } from './ImpactView';
+import { ModuleMap, TreeViewSwitch } from './ModuleMap';
+import { readModuleLocation } from './moduleState';
 import { TreeMediaPreview, useTreeMediaPreview } from './TreeMediaPreview';
 import type { TreeMediaRead } from './TreeMediaPreview';
 import { firstOpenFolders, folderTrail, isTreeText, isUnder, nodeAnnotation, parentPath, readOpenFolders, readTreeLocation, saveOpenFolders, visibleTreeNode, zoneAnnotations } from './treeState';
@@ -39,7 +42,7 @@ import './tree.css';
 
 const iconForKind = { image: FileImage, video: FileVideo, audio: FileAudio, model: Package, doc: FileText, code: FileCode, data: FileCode, other: File };
 const gitState = { tracked: '已納入版本管理', ignored: '不納入版本管理', untracked: '尚未納入版本管理' };
-const fileTabs = ['summary', 'preview', 'inbound', 'outbound'] as const;
+const fileTabs = ['summary', 'preview', 'inbound', 'outbound', 'impact'] as const;
 type FileTab = (typeof fileTabs)[number];
 const hasStructure = (node?: TreeNode) => node?.type === 'file' && /^(?:toml|json|ya?ml)$/.test(extension(node.path));
 type ChangeNotice = ManageNotice & { batch?: string; label?: string; basketChange?: BasketChange };
@@ -53,10 +56,15 @@ function treeHref(path: string, heading: string) {
 }
 
 export default function Tree({ params, meta }: { params: URLSearchParams; meta: Meta }) {
+  const location = readModuleLocation(params);
+  return location.modules ? <ModuleMap key={meta.repo_root} {...location} meta={meta} /> : <TreeBrowser params={params} meta={meta} />;
+}
+
+function TreeBrowser({ params, meta }: { params: URLSearchParams; meta: Meta }) {
   const { resource: overview } = useRead('overview', []);
   const { resource, retry } = useRead('tree', ['', true]);
   if (resource.state !== 'ready' || overview.state === 'loading') return <section className="work-main tree-page">
-    <PageHeading name="專案結構" title="專案結構" />
+    <PageHeading name="專案結構" title="專案結構" tools={<TreeViewSwitch modules={false} />} />
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="tree" count={10} label="讀取專案結構…" />}
   </section>;
   return <ProjectTree key={meta.repo_root} params={params} meta={meta} root={resource.data.children}
@@ -70,14 +78,15 @@ function ProjectTree({ params, meta, root, overview }: {
   const excerpt = params.get('excerpt');
   const { resource, retry } = useRead('tree', target ? [parentPath(target), true] : null);
   const node = resource.state === 'ready' ? resource.data.children.find(child => child.path === target) : undefined;
-  const selected = node?.type !== 'dir' ? path : '';
+  const selected = path;
   const revealTo = node?.type === 'dir' ? target : parentPath(target);
   const hasReference = line !== null || heading !== null || !!excerpt;
-  const navigation = target ? JSON.stringify([target, revealTo, zone, line, heading, excerpt]) : '';
+  const navigation = target ? JSON.stringify([target, revealTo, zone, line, heading, excerpt, params.get('tab')]) : '';
   const [fileView, setFileView] = useState<{ navigation: string; tab: FileTab | null }>({ navigation, tab: null });
   if (fileView.navigation !== navigation) {
     const previous = fileView.tab;
-    setFileView({ navigation, tab: hasReference ? 'preview' : previous === 'inbound' || previous === 'outbound' ? previous : null });
+    setFileView({ navigation, tab: hasReference ? 'preview' : params.get('tab') === 'impact' || node?.type === 'dir' ? 'impact'
+      : previous === 'inbound' || previous === 'outbound' ? previous : null });
   }
   const [layout, setLayout] = useState(() => ({
     navigation,
@@ -153,12 +162,13 @@ function ProjectTree({ params, meta, root, overview }: {
   }, sectionLevel.page);
   return <div className="tree-workspace">
     <section className="work-main tree-page">
-      <PageHeading name="" title="專案結構" tools={
+      <PageHeading name="" title="專案結構" tools={<>
+        <TreeViewSwitch modules={false} />
         <label className="toggle"><input type="checkbox" checked={includeNoise} onChange={event => {
           const next = new URLSearchParams(params);
           if (event.target.checked) next.set('noise', '1'); else next.delete('noise');
           window.location.hash = href('tree', Object.fromEntries(next));
-        }} /><span>顯示平常隱藏的檔案</span></label>} />
+        }} /><span>顯示平常隱藏的檔案</span></label></>} />
       <nav className="breadcrumbs" aria-label="路徑導覽">
         <a href={link('')}>專案根目錄</a>{location.map((part, i) => <span key={i}><ChevronRight size={14} aria-hidden="true" />
           <a href={link(location.slice(0, i + 1).join('/'))} aria-current={i === location.length - 1 ? 'page' : undefined}>{part}</a></span>)}
@@ -183,7 +193,8 @@ function ProjectTree({ params, meta, root, overview }: {
     </section>
     <Panel label="檔案詳情" className="tree-panel"><div ref={panelBody}>
       {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} excerpt={excerpt} heading={heading} node={node} declarationHref={declarationHref}
-        tab={fileView.tab ?? (!hasReference && hasStructure(node) ? 'summary' : 'preview')}
+        tab={fileView.tab ?? (hasReference ? 'preview' : params.get('tab') === 'impact' || node?.type === 'dir' ? 'impact' : hasStructure(node) ? 'summary' : 'preview')}
+        includeNoise={includeNoise}
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }}
         onAction={action => setChange({ kind: 'action', action, paths: [selected] })} undoing={undoing} onUndoChange={batch => void undoChange(batch.id, batch.label)}
         onBasketNotice={(next, basketChange) => setNotice({ ...next, basketChange })} />
@@ -238,6 +249,8 @@ function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
       break;
     }
     case 'Enter':
+      (item.querySelector<HTMLAnchorElement>(':scope > .tree-row > .tree-folder-link') ?? row)?.click();
+      break;
     case ' ':
       row?.click();
       break;
@@ -289,7 +302,8 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   const content = <>
     <span className="tree-chevron" aria-hidden="true">{expandable && <ChevronRight size={16} className="disclosure" data-open={open || undefined} />}</span>
     <Icon size={16} aria-hidden="true" className="tree-icon" />
-    <span className="tree-name" title={path || name}>{name}</span>
+    {folder && path ? <a className="tree-name tree-folder-link" href={props.link(path)} tabIndex={-1} title={`檢視 ${path} 的影響範圍`}
+      onClick={event => event.stopPropagation()}>{name}</a> : <span className="tree-name" title={path || name}>{name}</span>}
     {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
     {folder && path && props.importTo && <button type="button" className="tree-row-action" tabIndex={-1} title="匯入到這裡" aria-label={`匯入外部資料夾到「${name}」`}
       onClick={event => { event.stopPropagation(); props.importTo?.(path); }}><FolderInput size={16} aria-hidden="true" /></button>}
@@ -306,9 +320,10 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </li>;
 }
 
-function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, declarationHref, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onBasketNotice }: {
+function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, declarationHref, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onBasketNotice, includeNoise }: {
   path: string; labels: ReadonlyMap<string, string>; line: number | null; excerpt: string | null; heading: string | null; node: TreeNode | undefined;
   tab: FileTab; chooseTab: (tab: FileTab) => void; resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
+  includeNoise: boolean;
   onAction: (action: FileActionPlugin) => void; undoing: boolean; onUndoChange: (batch: ChangeBatch) => void;
   onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void;
   declarationHref: (path: string, line: number) => string;
@@ -319,7 +334,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     || requestedTab === 'preview' && requestedLine === null && requestedHeading === null && !excerpt) ? [requestedPath] : null);
   const summaryError = structure.resource.state === 'ready' ? structure.resource.data.error
     : structure.resource.state === 'error' ? errorMessage(structure.resource.error) : null;
-  const selectedTab = requestedTab === 'summary' && summaryError ? 'preview' : requestedTab;
+  const selectedTab = requestedNode?.type === 'dir' ? 'impact' : requestedTab === 'summary' && summaryError ? 'preview' : requestedTab;
   const isText = structured || requestedLine !== null || !!excerpt || !!requestedNode && isTreeText(requestedNode);
   const previewPath = selectedTab === 'preview' && requestedNode?.type === 'file' ? requestedNode.path : null;
   const { meta } = useMeta();
@@ -341,6 +356,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const changeable = !!meta && (meta.file_actions.length > 0 || meta.importers.length > 0) && requestedNode?.type === 'file';
   const change = useRead('lastChange', changeable ? [requestedPath] : null);
   const loaded = tree.state !== 'ready' ? tree : selectedTab === 'summary' ? structure.resource
+    : selectedTab === 'impact' ? tree
     : selectedTab !== 'preview' ? refs.resource : !previewPath ? tree : previewed ? plugin.resource : isText ? displayedText : asset.resource;
   const active = changeable && change.resource.state === 'loading' && loaded.state === 'ready' ? change.resource : loaded;
   const request = { path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode,
@@ -388,25 +404,27 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     <PanelHeading onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
     <code className="panel-path">{path}</code>
     {node && <>
-      <div className="preview-metadata" key={path}><strong>{node.kind && kinds[node.kind]}</strong><span>{bytes(node.size)}</span>
+      <div className="preview-metadata" key={path}><strong>{node.type === 'dir' ? '資料夾' : node.kind && kinds[node.kind]}</strong><span>{node.type === 'dir' ? `${number.format(node.files ?? 0)} 個檔案` : bytes(node.size)}</span>
         {node.zone && <span>{labels.get(node.zone) ?? node.zone}</span>}
         {node.git && <span>{gitState[node.git]}</span>}
         {lastChange && <span ref={chip} className="tree-change">「{lastChange.label}」在 {fullDate.format(new Date(lastChange.created * 1000))} 改過
           {!meta?.read_only && <button type="button" className="tree-change-undo" disabled={undoing} onClick={() => onUndoChange(lastChange)}>復原整批</button>}</span>}</div>
-      <div className="tree-file-actions">
+      {node.type === 'file' && <div className="tree-file-actions">
         {markdown && <a className="button primary" href={href('docs', { path, heading })}><FileText size={16} aria-hidden="true" />閱讀文件<ArrowUpRight size={14} aria-hidden="true" /></a>}
         {media && !node.noise && <a className="button primary" href={href('assets', { path })}><FileImage size={16} aria-hidden="true" />在資產畫廊查看<ArrowUpRight size={14} aria-hidden="true" /></a>}
         {media && <BasketAction path={node.path} onNotice={onBasketNotice} />}
         <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={16} aria-hidden="true" />下載原檔</a>
         {actions.map(action => <Button key={`${action.plugin}:${action.id}`} className="quiet" onClick={() => onAction(action)}><Wand2 size={16} aria-hidden="true" />{action.label}</Button>)}
-      </div>
+      </div>}
     </>}
     <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="檔案檢視方式">
-      {shown.structured && <button type="button" role="tab" className={tab === 'summary' ? 'active' : ''} aria-selected={tab === 'summary'} tabIndex={tab === 'summary' ? 0 : -1}
+      {node?.type !== 'dir' && <>{shown.structured && <button type="button" role="tab" className={tab === 'summary' ? 'active' : ''} aria-selected={tab === 'summary'} tabIndex={tab === 'summary' ? 0 : -1}
         disabled={!!shown.summaryError} onClick={() => chooseTab('summary')}>摘要</button>}
       <button type="button" role="tab" className={tab === 'preview' ? 'active' : ''} aria-selected={tab === 'preview'} tabIndex={tab === 'preview' ? 0 : -1} onClick={() => chooseTab('preview')}>{shown.structured ? '原文' : '預覽'}</button>
       <button type="button" role="tab" ref={inboundTab} className={tab === 'inbound' ? 'active' : ''} aria-selected={tab === 'inbound'} tabIndex={tab === 'inbound' ? 0 : -1} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
       <button type="button" role="tab" className={tab === 'outbound' ? 'active' : ''} aria-selected={tab === 'outbound'} tabIndex={tab === 'outbound' ? 0 : -1} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
+      </>}
+      <button type="button" role="tab" aria-selected={tab === 'impact'} tabIndex={tab === 'impact' ? 0 : -1} onClick={() => chooseTab('impact')}>影響範圍</button>
     </SlidingSelection>
     <div ref={tabContent} key={tab} role="tabpanel" className={tab === 'inbound' || tab === 'outbound' ? 'panel-section refs-panel' : 'panel-section'}>
       {tab === 'summary'
@@ -421,6 +439,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
             <PluginPanels path={path} mount="file_detail" /></>
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
             <Button onClick={() => { chooseTab('inbound'); inboundTab.current?.focus(); }}>查看誰用到它</Button></Empty>
+        : tab === 'impact' ? <ImpactView key={path} path={path} includeNoise={includeNoise} askable={!!meta?.assistants.length} />
         : shown.refs.state === 'error' ? <Failure error={shown.refs.error} retry={refs.retry} />
         : !available ? <Skeleton variant="rows" count={4} label="讀取引用清單…" />
         : tab === 'inbound' ? <RefSection key={`${path}:${tab}`} refs={inbound ?? []} direction="inbound" sourceHref={sourceHref} />

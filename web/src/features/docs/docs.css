@@ -174,3 +174,19 @@
   .docs-page .doc-field { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   :where(.docs-page, .docs-panel) .doc-branch .doc-branch { margin-inline-start: 2px; padding-inline-start: var(--space-1); }
 }
+
+.doc-drift { gap: var(--space-3); border-inline-start-color: var(--pending); background: var(--wash); }
+.doc-drift header { display: flex; align-items: center; gap: var(--space-2); color: var(--pending); }
+.doc-drift h2 { margin: 0; font: 650 var(--body)/1.5 var(--font-ui); color: var(--ink); }
+.doc-drift p, .doc-drift-status { margin: 0; color: var(--muted); font-size: var(--sm); }
+.doc-drift-status { padding-block: var(--space-2); }
+.doc-drift .button { justify-self: start; }
+.doc-drift-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.doc-drift-list li { min-inline-size: 0; overflow-wrap: anywhere; border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); font-size: var(--sm); }
+.doc-drift-list li > code { color: var(--ink); }
+.doc-drift-list li > span { color: var(--muted); }
+.doc-drift-list li > .button { display: flex; margin-block-start: var(--space-2); text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.doc-drift-finding { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.doc-drift-finding > a { font-size: var(--xs); }
+.doc-drift-proof { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.doc-drift-proof > a { font-size: var(--xs); }

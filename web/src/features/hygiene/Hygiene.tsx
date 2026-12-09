@@ -4,11 +4,13 @@ import type { Meta, PluginCheck } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { switchIn } from '../../design/motion';
 import { Button, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
+import { useBackgroundRead } from '../../shared/backgroundRead';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
 import { zoneLabels } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { Boundaries, DriftSection, EvidenceSection } from './GraphSections';
 import { Broken, Formats, Naming } from './IssueSections';
 import { jobProgress } from './model';
 import { Orphans } from './Orphans';
@@ -19,7 +21,7 @@ import { Duplicates, Hotspots } from './StorageSections';
 import './radar.css';
 
 const screens = { hotspots: Hotspots, duplicates: Duplicates, orphans: Orphans, broken: Broken, formats: Formats, naming: Naming };
-const sectionKeys: readonly Section[] = ['broken', 'formats', 'duplicates', 'orphans', 'naming', 'hotspots', 'plugins'];
+const sectionKeys: readonly Section[] = ['broken', 'formats', 'duplicates', 'orphans', 'naming', 'hotspots', 'plugins', 'boundaries', 'drift'];
 
 export default function Hygiene({ params, meta }: { params: URLSearchParams; meta: Meta }) {
   const { resource, retry } = useRead('hygiene', []);
@@ -28,6 +30,13 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   const zones = useMemo(() => zoneLabels(zoneList ?? []), [zoneList]);
   const { rescan, rescanning } = useRescan();
   const route = readRoute(params);
+  const graph = useRead('modules', [{}]);
+  const drift = useRead('drift', []);
+  const moduleReport = graph.resource.state === 'ready' ? graph.resource.data : null;
+  const driftReport = drift.resource.state === 'ready' ? drift.resource.data : null;
+  const driftPending = !driftReport || driftReport.state === 'running' || driftReport.state === 'pending';
+  useBackgroundRead(!!moduleReport?.coverage.pending, graph.retry);
+  useBackgroundRead(!!driftReport && driftPending, drift.retry);
   const pluginTab = meta.checks.plugins.length > 0 || route.section === 'plugins';
   const checks = useRead('pluginChecks', pluginTab ? [] : null);
   const heldChecks = useRef(new Map<string, PluginCheck>());
@@ -46,7 +55,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   const progress = jobProgress(resource.state === 'ready' ? resource.data.progress : undefined, meta.hygiene);
   const report = resource.state === 'ready' ? resource.data : null;
   const root = useRef<HTMLDivElement>(null);
-  const shownSection = report ? route.section : undefined;
+  const shownSection = report || route.section === 'boundaries' || route.section === 'drift' ? route.section : undefined;
   const previous = useRef(shownSection);
   useLayoutEffect(() => {
     if (!shownSection || previous.current === shownSection) return;
@@ -65,20 +74,26 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
     hotspots: report.hotspots.reduce((sum, dir) => sum + Number(!dir.noise), 0),
     plugins: checkList?.reduce((sum, check) => sum + check.findings.length, 0) ?? 0,
   }), [report, checkList]);
-  const Screen = route.section === 'plugins' ? null : screens[route.section];
+  const Screen = route.section in screens ? screens[route.section as keyof typeof screens] : null;
   const header = <>
     <PageHeading name="專案維護" title="健檢雷達" tools={progress.state === 'ready' ?
       <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={16} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}</Button> : undefined} />
     <SlidingSelection className="radar-sections" role="tablist" aria-label="健檢分類" continuity="hygiene-sections">{sectionKeys.filter(key => key !== 'plugins' || pluginTab).map(key =>
       <a className="select-row" role="tab" key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-selected={route.section === key} tabIndex={route.section === key ? 0 : -1}>
-        {sections[key]}{counts && <span>{!counts[key] && (key === 'plugins' ? checksPending : progress.state !== 'ready') ? '—' : number.format(counts[key])}</span>}
+        {sections[key]}{key === 'boundaries' ? <span>{moduleReport && (moduleReport.violations.total || !moduleReport.coverage.pending) ? number.format(moduleReport.violations.total) : '—'}</span>
+          : key === 'drift' ? <span>{driftReport && (driftReport.docs.length || !driftPending) && driftReport.state !== 'error' ? number.format(driftReport.docs.length) : '—'}</span>
+          : counts && <span>{!counts[key] && (key === 'plugins' ? checksPending : progress.state !== 'ready') ? '—' : number.format(counts[key])}</span>}
       </a>)}
     </SlidingSelection>
     {progress.state !== 'ready' && <div className="radar-job" data-radar-job={progress.state}><HygieneJob progress={progress} />
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}
   </>;
   return <div ref={root} className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
-    {resource.state === 'ready' ? Screen ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} />
+    {route.section === 'boundaries' ? <EvidenceSection header={header} title="模組邊界" note="列出仍違反規則的引用。選取檔名可開啟該行；規則可以在模組圖的連線上設定。">
+      <Boundaries {...graph} askable={meta.assistants.length > 0} />
+    </EvidenceSection> : route.section === 'drift' ? <EvidenceSection header={header} title="文件過期" note="檢查失效路徑、已移除的名稱，以及文件之後才有明顯變動的程式。標為「可能」的項目需要讀過再判斷。">
+      <DriftSection {...drift} />
+    </EvidenceSection> : resource.state === 'ready' ? Screen ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} />
       : <PluginChecks checks={checkList} error={checkError} report={resource.data} route={route} header={header} zones={zones} /> : <>
       <section className="work-main radar-page" aria-label="健檢雷達">{header}
         {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取健檢報告…" />}

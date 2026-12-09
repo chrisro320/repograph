@@ -13,7 +13,7 @@ const dependencies: Record<string, Partial<Record<Scope, true>> | undefined> = {
   assets: { catalog: true, hygiene: true }, assetPages: { catalog: true, hygiene: true }, review: { catalog: true, hygiene: true },
   sets: { catalog: true, hygiene: true }, set: { catalog: true, hygiene: true }, setSimilar: { catalog: true, hygiene: true }, setFolder: { catalog: true, hygiene: true },
   setCandidates: { catalog: true },
-  extracts: { extracts: true }, modules: { extracts: true }, impact: { extracts: true }, drift: { catalog: true, extracts: true },
+  extracts: { extracts: true }, modules: { catalog: true, extracts: true }, impact: { catalog: true, extracts: true }, drift: { catalog: true, extracts: true },
   taxonomy: { catalog: true }, docs: { catalog: true }, doc: { catalog: true }, unit: { catalog: true, hygiene: true },
   docShelves: { catalog: true }, docPage: { catalog: true }, pluginChecks: { checks: true }, docContent: { extracts: true }, panels: { views: true }, preview: { views: true },
   search: { extracts: true }, searchExcerpt: { extracts: true },
@@ -369,6 +369,16 @@ export function createApiState(transport: Client) {
       acceptSuggestions: write(transport.acceptSuggestions, 1), dismissSuggestions: write(transport.dismissSuggestions, 1),
       createAssetCategory: write(transport.createAssetCategory, 1, true),
       createDocCategory: write(transport.createDocCategory, 1, true),
+      saveModuleGroup: write(transport.saveModuleGroup, 1, true),
+      deleteModuleGroup: write(transport.deleteModuleGroup, 1, true),
+      saveBoundaryRule: write(transport.saveBoundaryRule, 1, true),
+      deleteBoundaryRule: write(transport.deleteBoundaryRule, 1, true),
+      dismissDrift: write(transport.dismissDrift, 1),
+      rewriteDrift: async (input: Parameters<Client['rewriteDrift']>[0]) => {
+        const result = await transport.rewriteDrift(input);
+        await scan.filesChanged();
+        return result;
+      },
       setKeyDocs: async (...args: Parameters<Client['setKeyDocs']>) => {
         const result = await transport.setKeyDocs(...args);
         await scan.filesChanged();

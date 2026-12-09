@@ -5,11 +5,12 @@ import { base } from '../../../mock/snapshot/project';
 import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
 import { nodes } from './files';
+import { graphDemo, graphGit, mockAssistant } from './graphFixtures';
 import { scan } from './hygieneData';
 import { catalogVersion, revision } from './revision';
 import { readOnlyFlag, scenario } from './scenario';
 import { roleDefinitions } from './setFacts';
-import { enabledPacks, judgeIds } from './plugins';
+import { codeExtractState, enabledPacks, judgeIds } from './plugins';
 
 const { project } = base;
 const scanMs = 1000;
@@ -68,23 +69,30 @@ export function progress(): Progress {
   const done = Math.floor(total * fraction * (failHygiene ? 0.5 : 1));
   return { state, total, done, error: state === 'error' ? '讀取檔案失敗，無法完成重複檔案比對。' : null };
 }
+let projectConfigured = scenario !== 'phase3-configless';
+export function markProjectConfigured() { projectConfigured = true; }
+
 export function meta(signal?: AbortSignal): Meta {
   signal?.throwIfAborted();
   publish();
   const ready = elapsed() >= scanMs;
   const completed = previousVersion + Number(ready);
   const root = nodes.get('')!;
+  const extracts = codeExtractState();
   return {
     set_roles: roleDefinitions(),
     ...paths, ...configuredMeta, packs: enabledPacks(), version: '0.1.0', build_commit: '4a8c2d1', build_dirty: true, build_date: '2026-12-06',
     repo_name: project.name, project_name: project.name, read_only: readOnly, project_session: 'mock', switchable: false,
-    config_source: 'external', catalog_writable: !readOnly, taxonomy_editable: !readOnly, config_creatable: false, config_home: null, judge: judgeIds().length > 0,
+    config_source: projectConfigured ? 'external' : 'inferred', catalog_writable: !readOnly,
+    taxonomy_editable: !readOnly && projectConfigured, config_creatable: !readOnly && !projectConfigured, config_home: null, judge: judgeIds().length > 0,
     catalog_version: catalogVersion(), catalog_revision: revision(),
     planning,
     composition,
     scan: { state: ready ? 'ready' : 'running', version: completed, carried, files: completed ? root.files! : 0,
       bytes: completed ? root.size : 0, duration_ms: completed ? scanMs : null, completed_at: completedAt, error: null },
-    watch, hygiene: progress(), checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [], file_actions: [], importers: [], assistants: [], git_available: true,
+    watch, hygiene: progress(), checks: { running: false, finished: 0, plugins: [] },
+    extracts: { running: extracts === 'running', finished: Number(extracts === 'ready'), plugins: extracts === 'off' ? [] : ['code-symbols'] },
+    panels: [], previewers: [], file_actions: [], importers: [], assistants: graphDemo ? [mockAssistant] : [], git_available: graphGit,
   };
 }
 function beginScan(completed: boolean) {

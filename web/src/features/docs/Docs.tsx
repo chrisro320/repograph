@@ -14,12 +14,13 @@ import { MarkdownPreview } from '../../shared/MarkdownPreview';
 import { Failure } from '../../shared/ui';
 import { useHoverIntent } from '../../shared/hoverIntent';
 import { useVisit } from '../../shared/recentVisits';
-import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { docAnnotations } from './annotations';
 import { DocControls } from './DocControls';
 import type { DocControlsProps } from './DocControls';
+import { DocDriftBanner } from './DocDriftBanner';
+import type { DriftNotice } from './DocDriftBanner';
 import { DocDirectory } from './DocDirectory';
 import { prepareDocs } from './docsPreparation';
 import { DocPagination, ShelfBrowse } from './ShelfBrowse';
@@ -31,7 +32,9 @@ import './docs.css';
 const mediaLink = /\.(png|jpe?g|webp|gif|bmp|tga|svg|avif|glb|gltf|fbx|obj|blend|mp4|webm|mov|m4v|wav|mp3|ogg|flac|m4a)$/i;
 const hoverSignal = new AbortController().signal;
 
-function Reader({ doc, location, categories, accessIssue, onSaved }: DocControlsProps & { location: DocLocation }) {
+function Reader({ doc, location, categories, accessIssue, readOnly, askable, undoing, onSaved, onNotice }: DocControlsProps & {
+  location: DocLocation; readOnly: boolean; askable: boolean; undoing: boolean; onNotice: (notice: DriftNotice) => void;
+}) {
   const annotations = useMemo(() => docAnnotations(doc), [doc]);
   const documentHref = useCallback((path: string, heading: string, directory: boolean) =>
     !directory && /\.(md|markdown)$/i.test(path) ? href('docs', { ...location, path, heading })
@@ -52,6 +55,7 @@ function Reader({ doc, location, categories, accessIssue, onSaved }: DocControls
     </aside>}
     {!!doc.replaces?.length && <aside className="doc-relation" aria-label="被取代的文件"><strong>這份文件取代了</strong>
       {doc.replaces.map(old => <a key={old.path} href={href('docs', { path: old.path })}>{old.title}<ArrowUpRight size={16} /></a>)}</aside>}
+    <DocDriftBanner path={doc.path} writable={!readOnly} canDismiss={!accessIssue} askable={askable} undoing={undoing} onNotice={onNotice} />
     {/\S/.test(doc.markdown) ? <MarkdownPreview path={doc.path} text={doc.markdown} linkHref={documentHref} annotations={annotations} />
       : <Empty title="這份文件沒有內文">可從文件書架繼續瀏覽。</Empty>}
   </article>;
@@ -114,7 +118,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const next = position >= 0 && readingList![position + 1] ? { doc: readingList![position + 1], page: pageNumber } : laterDoc ? { doc: laterDoc, page: pageNumber + 1 } : undefined;
   const readingHref = (target: { doc: DocSummary; page: number }) => href('docs', { ...location, page: target.page > 1 ? target.page : null, path: target.doc.path });
 
-  const [notice, setNotice] = useState<ManageNotice | null>(null);
+  const [notice, setNotice] = useState<DriftNotice | null>(null);
   const [undoing, setUndoing] = useState(false);
   const undoPending = useRef(false);
   const advanceFocus = useRef('');
@@ -123,7 +127,11 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     if (undoPending.current) return;
     undoPending.current = true;
     setUndoing(true);
-    try { await api.undo(); onNotice('已復原上一步。'); }
+    try {
+      if (notice?.batch) await api.undoChange(notice.batch);
+      else await api.undo();
+      onNotice('已復原上一步。');
+    }
     catch (error) { setNotice({ message: errorMessage(error), tone: 'error', undoable: false }); }
     finally { undoPending.current = false; setUndoing(false); }
   }
@@ -203,7 +211,9 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
             }}><List size={16} aria-hidden="true" />章節導覽</Button>
         </div></nav>}
       <div ref={shownContent ? content : undefined}>{path ?
-        shown ? <Reader key={shown.doc.path} doc={shown.doc} categories={categories} location={shown.location} accessIssue={accessIssue} onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
+        shown ? <Reader key={shown.doc.path} doc={shown.doc} categories={categories} location={shown.location} accessIssue={accessIssue}
+          readOnly={meta.read_only} askable={meta.assistants.length > 0} undoing={undoing} onNotice={setNotice}
+          onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
           {held.state === 'error' ? <Failure error={held.error} retry={detail.retry} /> : <Skeleton variant="article" label="讀取文件內文…" />}</>
         : !index || !sections ? indexStatus : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} />
         : <ShelfBrowse sections={sections} index={index} location={location} params={params} meta={meta} accessIssue={accessIssue} onNotice={onNotice} />}</div>
@@ -223,6 +233,6 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
         </div>
     </Panel>}
     </div>
-    <UndoBar notice={notice} canUndo={!accessIssue} canJudge={false} undoing={undoing} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
+    <UndoBar notice={notice} canUndo={!meta.read_only && (!!notice?.batch || !accessIssue)} canJudge={false} undoing={undoing} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
   </div>;
 }

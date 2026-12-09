@@ -2,6 +2,7 @@ import type { PackInfo, PackInstalled, PackLibraryResult, PackState, PluginDetai
 import { configuredMeta } from '../../../mock/snapshot/taxonomy';
 import { RequestError } from '../client';
 import type { Client } from '../client';
+import { examplePlugin, graphDemo } from './graphFixtures';
 import { readOnly, requireWritable } from './jobs';
 import { scenario } from './scenario';
 
@@ -27,7 +28,8 @@ panel.permissions = [
 ];
 panel.programs = panel.permissions.map(p => programStatus(p.target, p.purpose, null));
 const preview = fixture('image-preview', '圖片預覽', '提供選取圖片的預覽。', 'previewer');
-const samples = new Map([judge, panel, preview].map(p => [`/demo/plugins/${p.id}`, p]));
+const codeSymbols = fixture(examplePlugin.id, examplePlugin.name, examplePlugin.description, 'extractor');
+const samples = new Map([judge, panel, preview, codeSymbols].map(p => [`/demo/plugins/${p.id}`, p]));
 samples.set('/demo/plugins/asset-judge-v2', { ...judge, version: '2.0' });
 const installed = new Map<string, PluginDetail>();
 const previous = new Map<string, PluginDetail>();
@@ -35,6 +37,12 @@ const controllers = new Map<string, AbortController>();
 const recommended = scenario === 'plugins' ? [judge.id, preview.id] : [];
 if (scenario === 'plugins' || scenario === 'models') installed.set(judge.id, { ...judge, enabled: true, recommended: recommended.includes(judge.id) });
 if (scenario === 'plugins') installed.set(panel.id, { ...panel });
+if (scenario === 'phase3-installed') installed.set(codeSymbols.id, { ...codeSymbols });
+let codeReadyAt = 0;
+export function codeExtractState() {
+  return !installed.get(codeSymbols.id)?.enabled ? 'off' : Date.now() < codeReadyAt ? 'running' : 'ready';
+}
+export const codeExtractInstalled = () => installed.has(codeSymbols.id);
 
 const projectPacks = new Set(configuredMeta.packs.map(p => p.name));
 if (scenario === 'sets') projectPacks.add('visual-assets');
@@ -149,8 +157,10 @@ export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' 
   plugins: async (signal): Promise<PluginList> => {
     signal?.throwIfAborted();
     return { installed: structuredClone([...installed.values()].sort((a, b) => a.id.localeCompare(b.id))), recommended_missing: recommended.filter(id => !installed.has(id)),
-      bundled: scenario === 'plugins' ? [{ id: preview.id, name: preview.name, description: preview.description, permissions: preview.permissions,
-        version: preview.version!, path: `/demo/plugins/${preview.id}`, status: !installed.has(preview.id) ? 'not_installed' : installed.get(preview.id)?.version === preview.version ? 'installed' : 'different_version' }] : [],
+      bundled: (graphDemo ? [codeSymbols] : scenario === 'plugins' ? [preview] : []).map(plugin => ({
+        id: plugin.id, name: plugin.name, description: plugin.description, permissions: plugin.permissions,
+        version: plugin.version!, path: `/demo/plugins/${plugin.id}`, status: !installed.has(plugin.id) ? 'not_installed' : installed.get(plugin.id)?.version === plugin.version ? 'installed' : 'different_version',
+      })),
       packs: packStates(), read_only: readOnly, warning: null };
   },
   choosePack: async (name, { choice }) => {
@@ -176,6 +186,7 @@ export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' 
     requireWritable();
     const p = checked(id, revision);
     p.enabled = enabled;
+    if (id === codeSymbols.id && enabled) codeReadyAt = Date.now() + 1400;
     if (!enabled) cancel(id);
     return structuredClone(p);
   },

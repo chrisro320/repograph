@@ -7,7 +7,9 @@ import { mediaRefs } from '../../../mock/snapshot/mediaRefs';
 import { pagingAssets, pagingNodes } from '../../../mock/snapshot/paging';
 import { refs as sampledRefs } from '../../../mock/snapshot/refs';
 import { RequestError } from '../client';
+import { demoDoc, graphCodeRefs, graphDemo, graphNodes, graphRefs, graphTexts, movedRaw } from './graphFixtures';
 import { comparePath } from './order';
+import { codeExtractState } from './plugins';
 import { scenario } from './scenario';
 
 export const isUnder = (path: string, parent: string) => path === parent || !parent || path.startsWith(`${parent}/`);
@@ -28,7 +30,7 @@ if (scenario === 'structure') {
 const structureNodes: Record<string, TreeNode> = Object.fromEntries(Object.values(structureTexts).map(({ path, size }) =>
   [path, { path, name: path, type: 'file', kind: 'data', size, files: null, zone: null, role: null, noise: false, has_children: false, git: null }]));
 const extra = scenario === 'paging' ? pagingNodes : scenario === 'cleanup' ? cleanupNodes : structureNodes;
-export const originalNodes = new Map(Object.entries({ ...curatedNodes, ...extra }));
+export const originalNodes = new Map(Object.entries({ ...curatedNodes, ...graphNodes, ...extra }));
 export const nodes = new Map(originalNodes);
 export const assets = new Map([...curatedAssets, ...(scenario === 'paging' ? pagingAssets : scenario === 'cleanup' ? cleanupAssets : [])]
   .map(asset => [asset.path, asset]));
@@ -44,6 +46,9 @@ for (const node of originalNodes.values()) {
 for (const kids of dirChildren.values()) kids.sort((a, b) => Number(a.type === 'file') - Number(b.type === 'file') || comparePath(a.name, b.name));
 
 export const fileEdits = new Map<string, string | null>();
+export type TextEdit = { text: TextFile; refs: Map<string, Ref> };
+export const textEdits = new Map<string, TextEdit>();
+export const refPosition = (ref: Ref) => JSON.stringify([ref.line, ref.col, ref.kind, ref.raw]);
 export let fileGeneration = 0;
 export function sourceOf(path: string): string | null {
   const source = fileEdits.get(path);
@@ -85,26 +90,34 @@ export function treeChildren(path: string, includeNoise: boolean) {
 export function textFile(path: string) {
   const source = sourceOf(path);
   if (source === null || !nodes.has(path)) return missing(path);
-  const text = structureTexts[source] ?? texts[source];
+  const text = textEdits.get(source)?.text ?? graphTexts[source] ?? structureTexts[source] ?? texts[source];
   if (!text) throw new RequestError(415, 'bad_request', '此檔案沒有文字預覽。');
   return source === path ? text : { ...text, path };
 }
-const refs = [...sampledRefs.filter(ref => ref.target === null || !Object.hasOwn(mediaRefs, ref.target)), ...Object.values(mediaRefs).flat()]
+const refs = [...sampledRefs.filter(ref => ref.target === null || !Object.hasOwn(mediaRefs, ref.target)), ...Object.values(mediaRefs).flat(), ...graphRefs]
+  .map(ref => graphDemo && ref.from === demoDoc && ref.raw === movedRaw ? { ...ref, target: movedRaw.slice(0, -1) } : ref)
   .sort((a, b) => comparePath(a.from, b.from) || a.line - b.line || a.col - b.col);
-const liveRef = (ref: Ref): Ref => ref.target !== null && fileEdits.get(ref.target) === null
-  ? { ...ref, target_type: 'missing', broken: true } : ref;
+function liveRef(row: Ref): Ref {
+  const ref = textEdits.get(row.from)?.refs.get(refPosition(row)) ?? row;
+  return ref.target !== null && fileEdits.get(ref.target) === null ? { ...ref, target_type: 'missing', broken: true } : ref;
+}
+
+export function currentRefs() {
+  return (codeExtractState() === 'ready' ? [...refs, ...graphCodeRefs] : refs).map(liveRef);
+}
 
 export function pathRefs(path: string): RefsResponse {
   const type = nodes.get(path)?.type ?? 'missing';
+  const rows = currentRefs();
   const inbound: RefHit[] = [];
-  for (const ref of refs) {
-    if (ref.target === path) inbound.push({ ...liveRef(ref), match: 'exact' });
+  for (const ref of rows) {
+    if (ref.target === path) inbound.push({ ...ref, match: 'exact' });
     else if (ref.target !== null) {
       if (ref.target && ref.target_type === 'dir' && isUnder(path, ref.target)) inbound.push({ ...ref, match: 'via_dir' });
-      else if (type === 'dir' && isUnder(ref.target, path)) inbound.push({ ...liveRef(ref), match: 'inside' });
+      else if (type === 'dir' && isUnder(ref.target, path)) inbound.push({ ...ref, match: 'inside' });
     }
   }
-  return { path, type, inbound, outbound: refs.filter(ref => ref.from === path || type === 'dir' && isUnder(ref.from, path)).map(liveRef) };
+  return { path, type, inbound, outbound: rows.filter(ref => ref.from === path || type === 'dir' && isUnder(ref.from, path)) };
 }
 
 export function fileExtracts(path: string): FileExtracts {
@@ -126,6 +139,8 @@ export function capturedUrl(source: string) {
   return text ? `data:text/plain;charset=utf-8,${encodeURIComponent(text.content)}` : localUrl(`file/${source}`);
 }
 export function fileUrl(path: string) {
+  const sample = textEdits.get(path)?.text ?? graphTexts[path];
+  if (sample) return `data:text/plain;charset=utf-8,${encodeURIComponent(sample.content)}`;
   const source = sourceOf(path);
   return source === null ? localUrl(`missing/${path}`) : capturedUrl(source);
 }

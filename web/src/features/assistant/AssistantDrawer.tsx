@@ -6,13 +6,14 @@ import { useOutsideDismiss } from '../../design/outsideDismiss';
 import { Button, ResizeHandle } from '../../design/ui';
 import { href, parseHash } from '../../routes';
 import { fullDate } from '../../shared/format';
+import { focusKey, focusLabel } from '../../shared/assistantFocus';
 import { routeVisit } from '../../shared/recentVisits';
 import { StagedProposalCard } from '../../shared/StagedProposalCard';
 import { finishSharedMediaCovering, sharedMediaCovering } from '../../shared/sharedMediaTransition';
 import type { Message } from '../../shared/assistantStore';
 import { streamingMarkdown } from '../../shared/assistantMessages';
 import {
-  addImages, choose, closeAssistant, configure, deleteTopic, detach, dismissNotice, newTopic, removeImage, renameTopic, selectTopic, send, stop, useAssistant,
+  addImages, choose, closeAssistant, configure, deleteTopic, detach, detachFocus, dismissNotice, newTopic, removeImage, renameTopic, selectTopic, send, stop, useAssistant,
 } from '../../shared/assistantStore';
 import './assistant.css';
 
@@ -293,6 +294,13 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
         <Paperclip size={14} aria-hidden="true" /><span>{path === pageChip ? `目前頁面：${baseName(path)}` : baseName(path)}</span>
         <button type="button" aria-label={`不要附上 ${path}`} onClick={() => path === pageChip ? setSkipped(path) : detach(path)}><X size={14} /></button>
       </li>)}</ul>}
+      {assistant.focus.length > 0 && <ul className="assistant-chips" aria-label="這次會附上的檢查結果">{assistant.focus.map(entry => {
+        const key = focusKey(entry), label = focusLabel(entry, assistant.focusNames[key]);
+        return <li key={key} className="assistant-chip" title={label}>
+          <Paperclip size={14} aria-hidden="true" /><span>{label}</span>
+          <button type="button" aria-label={`不要附上 ${label}`} onClick={() => detachFocus(key)}><X size={14} /></button>
+        </li>;
+      })}</ul>}
       <textarea ref={input} value={draft} rows={3} maxLength={limit} placeholder="輸入問題，Enter 送出，Shift+Enter 換行；可貼上或拖進圖片" aria-label={`問${current.label}`}
         onChange={event => setDraft(event.target.value)} onKeyDown={composeKeys} onPaste={paste} />
       <div className="assistant-compose-row">

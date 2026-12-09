@@ -5,7 +5,7 @@ import type { Client } from '../client';
 import { authorize, changed, entries, plans, revision, setPlans, trackMember } from './catalog';
 import { contentHash } from './content';
 import { assets, isUnder, missing, nodes } from './files';
-import { requireWritable, waitForScan } from './jobs';
+import { markProjectConfigured, requireWritable, waitForScan } from './jobs';
 import { judgeIds, judgeSignal, notePluginResult } from './plugins';
 import { replaceSet, setOf, sets } from './setFacts';
 import { addDocNode, assetRuleCategory, classified, currentAssetNodes, currentDocNodes, knownCategory, replaceAssetNodes, ruleOverrides } from './taxonomy';
@@ -133,6 +133,7 @@ export const manageMethods: Pick<
 > = {
   createProjectConfig: async () => {
     requireWritable();
+    markProjectConfigured();
     return { path: '/mock/repograph.toml' };
   },
 

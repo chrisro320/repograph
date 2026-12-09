@@ -13,6 +13,8 @@ import { revision } from './mock/revision';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
 import { graphMethods } from './mock/graph';
+import { graphAssistantMethods } from './mock/graphAssistant';
+import { driftHistory, graphDemo } from './mock/graphFixtures';
 import { modelReads, modelWrites } from './mock/models';
 import { pluginMethods } from './mock/plugins';
 import { comparePath } from './mock/order';
@@ -186,23 +188,11 @@ export const api: Client = {
   extracts: async (path, signal) => { await waitForScan(signal); return fileExtracts(path); },
   panels: async (_path, _mount, signal) => { await waitForScan(signal); return { panels: [] }; },
   preview: async (path, _page, signal) => { await waitForScan(signal); return missing(path); },
-  lastChange: async (_path, signal) => { await waitForScan(signal); return null; },
   planAction: async ({ plugin }) => missing(plugin),
   planImport: async ({ plugin }) => missing(plugin),
   applyPlan: async id => missing(id),
   discardPlan: async id => ({ plan_id: id }),
-  undoChange: async id => missing(id),
-  openAssistant: async plugin => missing(plugin),
-  assistantTurn: async session => missing(session),
-  cancelAssistant: async session => missing(session),
-  closeAssistant: async session => ({ session_id: session, closed: false }),
-  assistantTopics: async () => [],
-  createAssistantTopic: async ({ plugin }) => missing(plugin),
-  renameAssistantTopic: async id => missing(id),
-  deleteAssistantTopic: async id => missing(id),
-  assistantMessages: async () => [],
-  uploadAssistantImage: async id => missing(id),
-  assistantImageUrl: (id, name) => `/api/assistant-topics/${id}/images/${name}`,
+  ...graphAssistantMethods,
   assets: async (query = {}, signal) => {
     await waitForScan(signal);
     const needle = query.q?.trim().toLowerCase();
@@ -288,18 +278,28 @@ export const api: Client = {
   gitStatus: async signal => { await waitForScan(signal); return { changes: workingChanges() }; },
   gitLog: async ({ limit = 50, skip = 0, path } = {}, signal) => {
     await waitForScan(signal);
-    const commits = history.filter(commit => !path || commit.files.some(file => isUnder(file.path, path)));
+    const samples = path && graphDemo ? [...history, ...Object.values(driftHistory)].sort((a, b) => b.date.localeCompare(a.date)) : history;
+    const commits = samples.filter(commit => !path || commit.files.some(file => isUnder(file.path, path)));
     return { commits: commits.slice(skip, skip + limit).map(commit => ({ ...brief(commit), files_changed: commit.files_changed,
       insertions: commit.insertions, deletions: commit.deletions })), has_more: skip + limit < commits.length };
   },
   gitCommit: async (sha, signal) => {
     await waitForScan(signal);
-    return history.find(commit => commit.sha.startsWith(sha)) ?? missing(sha);
+    return history.find(commit => commit.sha.startsWith(sha)) ?? (graphDemo ? Object.values(driftHistory).find(commit => commit.sha.startsWith(sha)) : undefined) ?? missing(sha);
   },
   gitDiff: async (path, rev = 'WORKTREE', signal) => {
     await waitForScan(signal);
     if (scenario === 'git-worktree' && rev === 'WORKTREE' && path === worktreeDiff.path) return worktreeDiff;
     if (rev === 'WORKTREE') return workingDiff(path) ?? missing(`${rev}:${path}`);
+    const { removal, move } = driftHistory;
+    if (graphDemo && removal.sha.startsWith(rev) && path === removal.files[0].path) return {
+      path, rev: removal.sha, kind: 'code', binary: false, before: { path, rev: removal.parents[0] }, after: { path, rev: removal.sha },
+      diff: '@@ -1,2 +1 @@\n-export const paintedMaterial = createPaintLayer();\n export const mountScene = () => mountHud();', truncated: false,
+    };
+    if (graphDemo && move.sha.startsWith(rev) && path === move.files[0].path) return {
+      path, rev: move.sha, kind: 'doc', binary: false, before: { path: move.files[0].old_path!, rev: move.parents[0] }, after: { path, rev: move.sha },
+      diff: '', truncated: false,
+    };
     return diffs.find(diff => diff.path === path && diff.rev.startsWith(rev)) ?? missing(`${rev}:${path}`);
   },
   ...pluginMethods,

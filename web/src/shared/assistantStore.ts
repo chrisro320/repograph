@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import type { AssistantEvent, AssistantPlugin, AssistantTopic, AssistantTurnInput } from '@contract';
+import type { AssistantEvent, AssistantPlugin, AssistantTopic, AssistantTurnInput, ContextFocus } from '@contract';
 import { api, RequestError, StreamStalled } from '../api';
 import { errorMessage } from '../api/hooks';
+import { appendFocus, focusKey } from './assistantFocus';
 import { base64, decodeImage, imageLimit, isImage, prepareImage } from './assistantImages';
 import type { Message } from './assistantMessages';
 import { applyEvent, fromRecords, message } from './assistantMessages';
@@ -28,6 +29,8 @@ export interface AssistantState {
   status: string;
   since: number;
   attached: string[];
+  focus: ContextFocus[];
+  focusNames: Record<string, string>;
   images: PendingImage[];
   notice: string;
 }
@@ -37,7 +40,7 @@ interface Turn { controller: AbortController; reply: number; session: string | n
 const listeners = new Set<() => void>();
 let state: AssistantState = {
   assistants: [], plugin: '', open: false, opened: 0, topics: [], topic: null, loading: false, messages: [],
-  busy: false, stopping: false, status: '', since: 0, attached: [], images: [], notice: '',
+  busy: false, stopping: false, status: '', since: 0, attached: [], focus: [], focusNames: {}, images: [], notice: '',
 };
 let session: { id: string; topic: string } | null = null;
 let turn: Turn | null = null;
@@ -159,9 +162,16 @@ export function choose(plugin: string) {
   if (latest) void selectTopic(latest.id);
 }
 
-export function openAssistant(paths: string[] = []) {
+export function openAssistant(paths: string[] = [], entry?: ContextFocus, name?: string) {
   if (!state.assistants.length) return;
-  set({ open: true, opened: state.opened + 1, attached: [...new Set([...state.attached, ...paths])] });
+  const focus = entry ? appendFocus(state.focus, [entry]) : state.focus;
+  const key = entry && focusKey(entry);
+  const retained = key && focus.some(item => focusKey(item) === key);
+  set({
+    open: true, opened: state.opened + 1, attached: [...new Set([...state.attached, ...paths])], focus,
+    focusNames: retained && name ? { ...state.focusNames, [key]: name } : state.focusNames,
+    ...(entry && !retained ? { notice: '每次最多附上 4 項檢查結果。移除一項後再加入。' } : {}),
+  });
   if (!listed) void loadTopics();
 }
 
@@ -176,6 +186,12 @@ export function toggleAssistant() {
 
 export function detach(path: string) {
   set({ attached: state.attached.filter(item => item !== path) });
+}
+
+export function detachFocus(key: string) {
+  const focusNames = { ...state.focusNames };
+  delete focusNames[key];
+  set({ focus: state.focus.filter(entry => focusKey(entry) !== key), focusNames });
 }
 
 export function dismissNotice() {
@@ -273,12 +289,13 @@ export async function send(text: string, extra: string[] = []) {
   const assistant = state.assistants.find(item => item.plugin === state.plugin);
   if (!body || state.busy || state.loading || !assistant) return false;
   const paths = [...new Set([...state.attached, ...extra])];
+  const focus = state.focus;
   const shots = state.images;
   const question = message('user', body, { paths, images: shots.map(shot => shot.url) });
   const reply = message('assistant', '', { streaming: true });
   const current: Turn = { controller: new AbortController(), reply: reply.id, session: null, ended: false, titled: false };
   turn = current;
-  set({ messages: [...state.messages, question, reply], attached: [], images: [], busy: true, stopping: false, status: '', since: Date.now(), notice: '' });
+  set({ messages: [...state.messages, question, reply], attached: [], focus: [], focusNames: {}, images: [], busy: true, stopping: false, status: '', since: Date.now(), notice: '' });
   try {
     const topic = await topicFor(assistant);
     const names: string[] = [];
@@ -288,7 +305,7 @@ export async function send(text: string, extra: string[] = []) {
     }
     if (names.length) void showUploaded(question.id, topic, names, shots);
     if (turn !== current) return true;
-    await ask(current, assistant, topic, { text: body, paths, images: names }, true);
+    await ask(current, assistant, topic, { text: body, paths, images: names, ...(focus.length ? { focus } : {}) }, true);
     if (turn === current && !current.ended) update(reply.id, () => ({ error: '連線中斷了，這段回答可能不完整。' }));
   } catch (failure) {
     if (turn === current) {
