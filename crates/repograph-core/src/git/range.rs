@@ -68,14 +68,18 @@ impl History<'_> {
         let head = revision(head)?;
         let boundary = self.run(&["log","--skip=19999","-1","--format=%P",head,"--"])?;
         let excluded = std::str::from_utf8(&boundary)?.split_ascii_whitespace().map(|p| revision(p).map(|p| format!("^{p}"))).collect::<Result<Vec<_>>>()?;
-        let mut args = vec!["log", "--no-ext-diff", "--no-textconv", "-M", "--max-count=20000", "--name-status", "--diff-filter=RD", "-z", FORMAT, head];
+        let mut args = vec!["log", "--topo-order", "--no-ext-diff", "--no-textconv", "-M", "--max-count=20000", "--name-status", "--diff-filter=RD", "-z", FORMAT, head];
         args.extend(excluded.iter().map(String::as_str));
         args.push("--");
         let bytes = self.run(&args)?;
         let mut moves = Moves::default();
         let mut rank = 0;
+        let mut previous = None;
         records(&bytes, |commit, row, fields| {
-            rank += 1;
+            if previous.as_ref().is_none_or(|c| !Arc::ptr_eq(c,commit)) {
+                rank += 1;
+                previous = Some(commit.clone());
+            }
             let event = |dest: Option<&str>| Move { target: dest.map(str::to_owned), commit: commit.clone(), rank };
             let path = fields.next().context("missing changed path")?;
             let dest = if row.starts_with('R') { Some(fields.next().context("missing renamed path")?) } else { None };
@@ -84,11 +88,15 @@ impl History<'_> {
                 while let (Some((pa, na)), Some((pb, nb))) = (a.rsplit_once('/'), b.rsplit_once('/')) {
                     if na != nb { break; }
                     a = pa; b = pb;
-                    let entry = moves.dirs.entry(a.to_owned()).or_insert_with(|| Some(event(Some(b))));
-                    if entry.as_ref().is_some_and(|e| e.target.as_deref() != Some(b) && e.commit.sha == commit.sha) { *entry = None; }
+                    let events = moves.dirs.entry(a.to_owned()).or_default();
+                    match events.last_mut().filter(|e| e.rank == rank) {
+                        Some(e) if e.target.as_deref() != Some(b) => e.target = None,
+                        Some(_) => (),
+                        None => events.push(event(Some(b))),
+                    }
                 }
             }
-            moves.files.entry(path.to_owned()).or_insert_with(|| event(dest));
+            moves.files.entry(path.to_owned()).or_default().push(event(dest));
             Ok(())
         })?;
         Ok(moves)
@@ -109,8 +117,23 @@ impl History<'_> {
         })?;
         Ok(out)
     }
-    pub fn changed_paths(&self, since: &str) -> Result<Vec<String>> {
-        Ok(super::parsers::paths(&self.run(&["diff", "--no-renames", "--name-only", "-z", revision(since)?, "--"])?) .map(str::to_owned).collect())
+    pub fn changed_paths(&self, since: &str) -> Result<Vec<(String,bool)>> {
+        let bytes = self.run(&["diff","--no-renames","--raw","--diff-filter=MDT","-z",revision(since)?,"--"])?;
+        let mut fields = bytes.split(|&b| b == 0);
+        let mut paths = Vec::new();
+        while let Some(record) = fields.next().filter(|r| !r.is_empty()) {
+            let path = fields.next().context("missing changed file path")?;
+            if record.starts_with(b":100") && let Ok(path) = std::str::from_utf8(path) {
+                paths.push((path.to_owned(),record.ends_with(b" D")));
+            }
+        }
+        Ok(paths)
+    }
+    pub fn public_text(&self, since: &str, path: &str) -> Result<bool> {
+        let bytes = self.run(&["cat-file","blob",&format!("{}:{path}",revision(since)?)])?;
+        if bytes.contains(&0) || std::str::from_utf8(&bytes).is_err() { return Ok(false); }
+        let mut blob = bytes.as_slice();
+        Ok(!crate::scan::private_stream(|buf| blob.read(buf), || Ok(bytes.len() as u64))?)
     }
     pub fn removed(&self, since: &str, paths: &[&str], mut visit: impl FnMut(&str, &str)) -> Result<()> {
         let mut args = vec!["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U0", revision(since)?, "--"];
@@ -168,7 +191,7 @@ fn records(bytes: &[u8], mut visit: impl FnMut(&Arc<DriftCommit>, &str, &mut Fie
 pub(crate) struct Move { pub target: Option<String>, pub commit: Arc<DriftCommit>, pub rank: usize }
 #[derive(Default)]
 pub(crate) struct Moves {
-    pub files: HashMap<String, Move>,
-    pub dirs: HashMap<String, Option<Move>>,
+    pub files: HashMap<String, Vec<Move>>,
+    pub dirs: HashMap<String, Vec<Move>>,
 }
 pub(crate) struct Stats { pub last: Arc<DriftCommit>, pub commits: usize, pub lines: usize }

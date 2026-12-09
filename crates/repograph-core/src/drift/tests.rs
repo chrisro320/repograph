@@ -80,3 +80,89 @@ fn an_extinct_directory_move_cannot_expand_its_own_prefix() {
     let r = run(&index(p));
     assert!(matches!(&r.docs[0].findings[0],DriftFinding::Gone {old_path,commit:None,..} if old_path=="before/never.rs"));
 }
+
+#[test]
+fn renames_distinguish_recreated_intermediate_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    git(p,&["init","-q"]);
+    file(p,"guide.md","[original](a.rs)\n[reused](b.rs)\n");
+    file(p,"a.rs","first incarnation\n");
+    commit(p,"original");
+    git(p,&["mv","a.rs","b.rs"]); commit(p,"first move");
+    git(p,&["mv","b.rs","c.rs"]); commit(p,"second move");
+    file(p,"b.rs","unrelated incarnation\n"); commit(p,"reuse path");
+    git(p,&["mv","b.rs","d.rs"]); commit(p,"unrelated move");
+    let r = run(&index(p));
+    let renamed: Vec<_> = r.docs[0].findings.iter().filter_map(|f| match f {
+        DriftFinding::Renamed { old_path, new_path, .. } => Some((old_path.as_str(), new_path.as_str())),
+        _ => None,
+    }).collect();
+    assert_eq!(renamed,[("a.rs","c.rs"),("b.rs","d.rs")]);
+    file(p,"b.rs","third incarnation");
+    let r = run(&index(p));
+    assert!(matches!(&r.docs[0].findings[0], DriftFinding::Renamed {old_path,new_path,..} if old_path=="a.rs" && new_path=="c.rs"));
+    assert!(matches!(&r.docs[0].findings[1], DriftFinding::ChangedAfter {target,..} if target=="b.rs"));
+}
+
+#[test]
+fn deleted_public_declarations_keep_evidence_without_exposing_private_or_excluded_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    git(p,&["init","-q"]);
+    file(p,"guide.md","`LastDeclaration` `DocOnlyWord` `ExcludedWord` `ProtectedWord`");
+    file(p,"removed.rs","LastDeclaration\n");
+    file(p,"old.md","DocOnlyWord\n");
+    file(p,"ignored/old.rs","ExcludedWord\n");
+    file(p,"old.key","-----BEGIN PRIVATE KEY-----\nProtectedWord\n");
+    commit(p,"documented");
+    git(p,&["rm","-r","removed.rs","old.md","ignored","old.key"]);
+    let build = || {
+        let mut settings = Settings::inferred(p).unwrap();
+        settings.config.scan.exclude.push("ignored".into());
+        Index::build(p.into(),settings).unwrap()
+    };
+    let r = run(&build());
+    assert!(matches!(&r.docs[0].findings[..],[DriftFinding::RemovedName {name,evidence,..}] if name=="LastDeclaration" && evidence.path=="removed.rs" && evidence.commit.is_none()));
+    commit(p,"remove declarations");
+    let r = run(&build());
+    assert!(matches!(&r.docs[0].findings[..],[DriftFinding::RemovedName {name,evidence,..}] if name=="LastDeclaration" && evidence.text=="LastDeclaration" && evidence.commit.as_ref().unwrap().subject=="remove declarations"));
+}
+
+#[test]
+fn name_scan_handles_long_lines_chunk_boundaries_and_incomplete_searches() {
+    use std::io::{Read, Write};
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    git(p,&["init","-q"]);
+    file(p,"guide.md","`CrossChunk` `FullyGone`");
+    file(p,"before.rs","CrossChunk FullyGone\n");
+    commit(p,"documented");
+    file(p,"before.rs","replacement");
+    let mut text = vec![b' ';8190];
+    text.extend_from_slice(b"CrossChunk ");
+    text.resize(16383,b' ');
+    text.extend_from_slice("界FullyGoneExtended".as_bytes());
+    fs::write(p.join("long.dat"),&text).unwrap();
+    assert!(matches!(&run(&index(p)).docs[0].findings[..], [DriftFinding::RemovedName {name,..}] if name=="FullyGone"));
+    let mut long = fs::File::create(p.join("long.dat")).unwrap();
+    std::io::copy(&mut std::io::repeat(b'x').take(word_scan::LIMIT as u64),&mut long).unwrap();
+    long.write_all(b" FullyGone ").unwrap();
+    let r = report(&index(p),None,&Default::default()).unwrap();
+    assert!(!r.complete && r.docs.is_empty());
+}
+
+#[test]
+fn interrupted_name_scan_stops_before_reading_another_chunk() {
+    struct Slow<'a>(&'a AtomicBool);
+    impl std::io::Read for Slow<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            assert!(!self.0.swap(true,Ordering::Relaxed));
+            buf.fill(b'x');
+            Ok(buf.len())
+        }
+    }
+    let cancel = AtomicBool::new(false);
+    let mut missing = HashSet::from(["AbsentName".into()]);
+    assert!(word_scan::scan(Slow(&cancel),&mut missing,10,word_scan::LIMIT,&cancel).is_err());
+}

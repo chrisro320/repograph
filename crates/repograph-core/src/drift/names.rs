@@ -2,7 +2,7 @@ use super::{Evidence, History, managed, partial};
 use crate::{api::FileKind, index::Index, scan::Repo};
 use anyhow::Result;
 use pulldown_cmark::{Event, Parser};
-use std::{collections::{HashMap, HashSet}, io::{BufRead, BufReader}, sync::{Arc, atomic::{AtomicBool, Ordering}}};
+use std::{collections::{HashMap, HashSet}, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 
 fn word(c: char) -> bool { c == '_' || c.is_ascii_alphanumeric() }
 fn words(line: &str) -> impl Iterator<Item=&str> { line.split(|c| !word(c)).filter(|s| s.len() >= 4) }
@@ -33,36 +33,44 @@ pub(super) fn exclude_present(index: &Index, missing: &mut HashSet<String>, canc
     for file in index.contributions.values().flat_map(|p| p.files.values()) {
         for symbol in &file.symbols { for name in words(&symbol.name) { missing.remove(name); } }
     }
-    let mut line = Vec::new();
+    let max_name = missing.iter().map(String::len).max().unwrap_or(0);
     for f in index.repo.files.iter().filter(|f| f.kind != FileKind::Doc && managed(&index.repo,f)) {
         if missing.is_empty() { break; }
         anyhow::ensure!(!cancel.load(Ordering::Relaxed), "superseded generation");
-        let mut scan = || -> Result<()> {
-            let mut reader = BufReader::new(index.repo.open(&f.path)?);
-            if reader.fill_buf()?.contains(&0) { return Ok(()); }
-            loop {
-                line.clear();
-                if reader.read_until(b'\n', &mut line)? == 0 || line.contains(&0) { break; }
-                let Ok(text) = std::str::from_utf8(&line) else { break; };
-                for name in words(text) { missing.remove(name); }
-                if missing.is_empty() { break; }
-            }
-            Ok(())
-        };
-        if scan().is_err() { *complete = false; missing.clear(); break; }
+        let scanned = index.repo.open(&f.path).and_then(|fd| super::word_scan::scan(fd, missing, max_name, super::word_scan::LIMIT, cancel));
+        anyhow::ensure!(!cancel.load(Ordering::Relaxed), "superseded generation");
+        if !scanned.unwrap_or(false) { *complete = false; missing.clear(); break; }
     }
     Ok(())
 }
 pub(super) fn evidence(git: &History<'_>, repo: &Repo, since: &str, head: &str, dirty: &HashSet<String>, names: &HashSet<&str>, complete: &mut bool) -> HashMap<String,Evidence> {
     let mut found = HashMap::<String,(String,String)>::new();
     let paths = partial(git.changed_paths(since), complete);
-    let paths: Vec<_> = paths.iter().filter_map(|p| repo.file(p).filter(|f| f.kind != FileKind::Doc && managed(repo, f)).map(|_| p.as_str())).collect();
+    let paths: Vec<_> = paths.iter().filter_map(|(path, deleted)| {
+        let eligible = if let Some(f) = repo.file(path) {
+            f.kind != FileKind::Doc && managed(repo, f)
+        } else {
+            let settings = &repo.settings;
+            let zone = settings.config.owner(path).map(|(i,_)| i);
+            *deleted && !repo.excluded(path) && !settings.noise(path, false, zone)
+                && settings.config.kind_override(path).unwrap_or_else(|| FileKind::of(path)) != FileKind::Doc
+        };
+        eligible.then_some(path.as_str())
+    }).collect();
+    let mut safe_paths = HashMap::new();
     for chunk in paths.chunks(128) {
-        partial(git.removed(since, chunk, |path, line| {
+        let result = git.removed(since, chunk, |path, line| {
             for name in words(line) { if names.contains(name) && !found.contains_key(name) {
+                let safe = safe_paths.get(path).copied().unwrap_or_else(|| {
+                    let safe = partial(git.public_text(since,path),complete);
+                    safe_paths.insert(path.to_owned(),safe);
+                    safe
+                });
+                if !safe { break; }
                 found.insert(name.into(), (path.into(), excerpt(line,name)));
             }}
-        }), complete);
+        });
+        partial(result, complete);
         if found.len() == names.len() { break; }
     }
     let changed: Vec<_> = found.values().map(|(p,_)| p.as_str()).filter(|p| dirty.contains(*p)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();

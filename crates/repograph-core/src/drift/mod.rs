@@ -1,5 +1,6 @@
 mod names;
 mod paths;
+mod word_scan;
 pub use paths::rewrite;
 use crate::{api::{CatalogFile, FileKind, JobState, Ref}, git::range::{History, Limits, Stats}, index::Index, refs::deps::{dependency, managed}, scan::Repo};
 use anyhow::Result;

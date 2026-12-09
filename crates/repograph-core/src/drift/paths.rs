@@ -31,26 +31,35 @@ fn rewrite_style(from: &str, raw: &str, target: &str) -> String {
     encoded.push_str(suffix);
     encoded
 }
+fn departure(events: &[crate::git::range::Move], rank: Option<usize>) -> Option<&crate::git::range::Move> {
+    match rank {
+        None => events.first(),
+        Some(rank) => events[..events.partition_point(|e| e.rank < rank)].last(),
+    }
+}
 pub(super) fn finding(repo: &Repo, moves: &Moves, r: &Ref, old: &str) -> DriftFinding {
     let mut path = old.to_owned();
-    let mut rank = usize::MAX;
+    let mut rank = None;
     let mut evidence = None;
     let mut deletion = None;
     loop {
-        let next = moves.files.get(&path).map(|e| (path.len(),e)).or_else(|| {
+        let next = moves.files.get(&path).and_then(|events| departure(events,rank)).map(|e| (path.len(),e,false)).or_else(|| {
             std::iter::once(path.as_str()).chain(parents(&path)).find_map(|dir| {
                 if repo.dirs.contains_key(dir) { return None; }
-                moves.dirs.get(dir)?.as_ref().map(|entry| (dir.len(),entry))
+                departure(moves.dirs.get(dir)?,rank).map(|e| (dir.len(),e,true))
             })
         });
-        let Some((prefix,e)) = next.filter(|(_,e)| e.rank < rank) else { break; };
-        let Some(dest) = &e.target else { deletion = Some(e.commit.clone()); break; };
+        let Some((prefix,e,directory)) = next else { break; };
+        let Some(dest) = &e.target else {
+            if !directory { deletion = Some(e.commit.clone()); }
+            break;
+        };
         evidence.get_or_insert_with(|| e.commit.clone());
-        rank = e.rank;
+        rank = Some(e.rank);
         path.replace_range(..prefix,dest);
-        if (repo.file(&path).is_some() || repo.dirs.contains_key(path.as_str())) && !repo.excluded(&path) {
-            return DriftFinding::Renamed { line:r.line, col:r.col, raw:r.raw.clone(), old_path:old.into(), replacement:rewrite_style(&r.from,&r.raw,&path), new_path:path, commit:evidence };
-        }
+    }
+    if deletion.is_none() && evidence.is_some() && (repo.file(&path).is_some() || repo.dirs.contains_key(path.as_str())) && !repo.excluded(&path) {
+        return DriftFinding::Renamed { line:r.line, col:r.col, raw:r.raw.clone(), old_path:old.into(), replacement:rewrite_style(&r.from,&r.raw,&path), new_path:path, commit:evidence };
     }
     DriftFinding::Gone { line:r.line, col:r.col, raw:r.raw.clone(), old_path:old.into(), commit:deletion }
 }
