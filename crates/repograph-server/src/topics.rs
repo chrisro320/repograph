@@ -46,14 +46,22 @@ pub(crate) fn image_kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
 }
 
 pub(crate) fn private_dir(path: &Path) -> Result<()> {
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(path).map_err(|_| storage().into())
+    if path.is_dir() { return Ok(()); }
+    let parent = path.parent().ok_or_else(storage)?;
+    private_dir(parent)?;
+    match fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => (),
+        Err(_) => return Err(storage().into()),
+    }
+    fs::File::open(parent).and_then(|dir| dir.sync_all()).map_err(|_| storage().into())
 }
 
 pub(crate) fn private_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
     let mut file = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(|_| storage())?;
     file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|_| storage())?;
-    fs::rename(&tmp, path).map_err(|_| storage().into())
+    fs::rename(&tmp, path).and_then(|()| fs::File::open(path.parent().expect("private file directory"))?.sync_all()).map_err(|_| storage().into())
 }
 
 fn now() -> i64 { chrono::Utc::now().timestamp() }

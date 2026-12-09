@@ -125,6 +125,30 @@ fn judge_lifecycle() {
         a.post(&format!("/api/judge/batches/{id}/resume"),json!({}),200).await;
         let b=a.wait("/api/judge/batch","done").await;assert_eq!(b["cost_usd"],0.5);assert_eq!(b["agreed"],1);assert_eq!(b["disputed"],1);
     });
+    let root=project(home,"between",&[String::from("paid-lanecount.md")]);
+    let (id, first_answer)=runtime().block_on(async {
+        let a=Api::open(&root,false).await;
+        let b=a.start("classify",&["docs"],true).await;
+        let dir=fs::read_dir(home.join("data/repograph/judge")).unwrap().flatten().find(|d|d.file_name().to_string_lossy().starts_with("between-")).unwrap().path();
+        let first=tokio::time::timeout(Duration::from_secs(3),async {loop {
+            let state:Value=serde_json::from_slice(&fs::read(dir.join("state.json")).unwrap()).unwrap();
+            if state["current"]["first"]["answer"].is_object() && state["reserved"] == 0.125 {
+                assert_eq!(state["current"]["second"],Value::Null);
+                break state["current"]["first"]["answer"]["reason"].clone();
+            }
+            tokio::time::sleep(Duration::from_millis(4)).await;
+        }}).await.unwrap();
+        (b["id"].as_str().unwrap().to_owned(), first)
+    });
+    runtime().block_on(async {
+        let a=Api::open(&root,false).await;
+        assert_eq!(a.get("/api/judge/batch").await["cost_usd"],0.1875);
+        a.post(&format!("/api/judge/batches/{id}/resume"),json!({}),200).await;
+        let b=a.wait("/api/judge/batch","done").await;
+        assert_eq!(b["cost_usd"],0.25);assert_eq!(b["agreed"],1);
+        let catalog:Value=serde_json::from_slice(&fs::read(root.join(".repograph/catalog.json")).unwrap()).unwrap();
+        assert_eq!(catalog["docs"]["paid-lanecount.md"]["second_opinion"]["accepted_first"]["reason"],first_answer);
+    });
     let root=project(home,"measure",&(0..500).map(|n|format!("file{n}.md")).collect::<Vec<_>>());
     runtime().block_on(async {let a=Api::open(&root,false).await;a.get("/api/taxonomy").await;let t=Instant::now();let p=a.plan("classify",&["docs"]).await;assert_eq!(p["items"]["docs"],500);println!("plan-500: {:?}",t.elapsed());});
 }

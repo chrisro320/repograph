@@ -9,6 +9,7 @@ pub(super) struct Progress {
     id: String, state: Phase, kinds: Vec<Scope>, total: usize, done: usize, agreed: usize, disputed: usize, failed: usize, skipped: usize, placed: usize,
     cost_usd: f64, max_usd: Option<f64>, undoable: bool, started: String, finished: Option<String>, error: Option<String>,
     #[serde(skip)] cancelling: bool,
+    #[serde(skip)] current: Option<ItemCheckpoint>,
 }
 impl Progress {
     pub(super) fn active(&self) -> bool { matches!(self.state, Phase::Running | Phase::Paused | Phase::Applying | Phase::Cancelling) }
@@ -21,14 +22,26 @@ impl Row {
     fn agreed(&self) -> bool { self.first.category.is_some() && self.first.confidence >= 0.8 && self.second.as_ref().is_some_and(|s| s.category == self.first.category && s.confidence >= 0.8) }
 }
 #[derive(Deserialize, Serialize)]
-struct Snapshot { info: Progress, cancelling: bool, reserved: f64 }
+struct Snapshot { info: Progress, cancelling: bool, reserved: f64, #[serde(default)] current: Option<ItemCheckpoint> }
+#[derive(Clone, Deserialize, Serialize)]
+struct LaneResult { answer: Option<Answer>, model: Option<String>, cost_usd: f64 }
+#[derive(Clone, Deserialize, Serialize)]
+struct ItemCheckpoint { sha: ContentHash, first: LaneResult, second: Option<LaneResult> }
+impl ItemCheckpoint {
+    fn row(self, item: &Item) -> Option<Row> {
+        let second = self.second.and_then(|lane|lane.answer);
+        let (first, second) = match self.first.answer { Some(answer) => (answer, second), None => (second?, None) };
+        Some(Row { item:item.clone(), sha:self.sha, first, second })
+    }
+}
 fn persist(dir: &FsPath, p: &Progress, reserved: f64) -> Result<()> {
-    save(&dir.join("state.json"), &json!({"info":p,"cancelling":p.cancelling,"reserved":reserved}))
+    save(&dir.join("state.json"), &json!({"info":p,"cancelling":p.cancelling,"reserved":reserved,"current":p.current}))
 }
 pub(super) fn restore(dir: &FsPath) -> Result<Option<Progress>> {
     let path = dir.join("state.json");
     if !path.try_exists()? { return Ok(None); }
-    let Snapshot { mut info, cancelling, reserved } = load(&path)?;
+    let Snapshot { mut info, cancelling, reserved, current } = load(&path)?;
+    info.current = current;
     info.cancelling = cancelling;
     info.cost_usd = (info.cost_usd + reserved).min(info.max_usd.unwrap_or_default());
     if !info.active() { return Ok(None); }
@@ -36,8 +49,7 @@ pub(super) fn restore(dir: &FsPath) -> Result<Option<Progress>> {
     info.state = Phase::Paused;
     Ok(Some(info))
 }
-fn update<T>(app: &App, f: impl FnOnce(&mut Progress) -> T) -> Result<T> {
-    let jobs = &app.0.judging;
+fn update<T>(jobs: &Jobs, f: impl FnOnce(&mut Progress) -> T) -> Result<T> {
     let mut guard = jobs.lock();
     guard.reserved = 0.0;
     let p = guard.batch.as_mut().expect("batch");
@@ -50,7 +62,7 @@ fn spawn(app: App, jobs: &mut JobsInner, id: String, owner: std::sync::Arc<fs::F
         let result = work(&app, &id, &owner).await;
         if let Err(e) = result {
             let reserved = app.0.judging.lock().reserved;
-            if update(&app, |p| {
+            if update(&app.0.judging, |p| {
                 p.cost_usd = (p.cost_usd + reserved).min(p.max_usd.unwrap_or_default());
                 p.state = Phase::Error; p.finished = Some(now()); p.error = Some(classify(e).2);
             }).is_ok() { let _ = fs::remove_dir_all(app.0.judging.dir.join(&id)); }
@@ -71,7 +83,7 @@ pub(crate) async fn start_batch(State(app): State<App>, b: Bytes) -> Response {
         private_dir(&dir)?;
         let max_usd_per_call = plan.estimate.paid.as_ref().map_or(0.0,|p|p.max_usd_per_call);
         let p = Progress {id:id.clone(),state:Phase::Running,kinds:plan.request.kinds,total:items.len(),done:0,agreed:0,disputed:0,failed:0,skipped:0,placed:0,
-            cost_usd:0.0,max_usd:plan.estimate.paid.filter(|_|start.allow_paid).map(|p|p.max_usd),undoable:false,started:now(),finished:None,error:None,cancelling:false};
+            cost_usd:0.0,max_usd:plan.estimate.paid.filter(|_|start.allow_paid).map(|p|p.max_usd),undoable:false,started:now(),finished:None,error:None,cancelling:false,current:None};
         save(&dir.join("order.json"), &Order {max_usd_per_call,plugin:plan.plugin,revision:plan.revision,free:plan.estimate.free_models,items})?;
         persist(&app.0.judging.dir, &p, 0.0)?;
         let out = json_response(StatusCode::ACCEPTED, &p);
@@ -151,6 +163,54 @@ fn answer(v: &Value, cats: &[Value], avoid: Option<&str>) -> Option<Answer> {
     if avoid == Some(model) || model.trim().is_empty() || !(0.0..=1.0).contains(&confidence) || reason.trim().is_empty() || reason.len() > 4096 { return None; }
     Some(Answer { category,confidence,model:model.into(),reason:reason.into() })
 }
+trait Classifier {
+    async fn send(&mut self, request: &ClassifyRequest<'_>) -> Result<Option<Value>>;
+}
+struct Worker<'a> { lease: &'a Lease, image: &'a FsPath, process: Option<crate::plugins::Process> }
+impl Classifier for Worker<'_> {
+    async fn send(&mut self, request: &ClassifyRequest<'_>) -> Result<Option<Value>> {
+        if self.process.is_none() { self.process = Some(self.lease.start(&Action::Classify {image:self.image})?); }
+        match self.process.as_mut().expect("process").exchange(request).await {
+            Ok(value) => Ok(Some(value)),
+            Err(_) => {
+                self.process = None;
+                if self.lease.cancel.is_cancelled() { return Err(crate::plugins::stopped().into()); }
+                Ok(None)
+            }
+        }
+    }
+}
+async fn judge_lane(jobs: &Jobs, order: &Order, ev: &Evidence, cats: &[Value], guide: Option<&str>, worker: &mut impl Classifier) -> Result<bool> {
+    let (second, avoid, budget) = {
+        let mut guard = jobs.lock();
+        let p = guard.batch.as_ref().expect("batch");
+        let current = p.current.as_ref();
+        if current.is_some_and(|c| c.sha != ev.sha || c.second.is_some()) { return Ok(false); }
+        let second = current.is_some();
+        let avoid = current.and_then(|c|c.first.model.clone());
+        let budget = (p.max_usd.unwrap_or_default() - p.cost_usd).max(0.0).min(order.max_usd_per_call);
+        if budget > 0.0 {
+            persist(&jobs.dir, p, budget)?;
+            guard.reserved = budget;
+        }
+        (second, avoid, budget)
+    };
+    let avoid = avoid.as_deref();
+    let req = ClassifyRequest { lane:if second {"second"} else {"first"}, avoid_models:avoid.as_slice(),
+        allow_paid:budget > 0.0, budget_usd:budget, categories:cats, guide, item:&ev.payload };
+    let reply = worker.send(&req).await?;
+    let model = reply.as_ref().and_then(|v|v["model"].as_str());
+    let free = model.is_some_and(|m|order.free.iter().any(|f| f == m));
+    let cost = reply.as_ref().and_then(|v|v["cost_usd"].as_f64()).unwrap_or(if free {0.0} else {budget});
+    if cost < 0.0 || cost > budget && (budget == 0.0 || cost - budget > f64::EPSILON * cost) { return Err(bad("外掛回報的費用超出確認上限，已停止工作。")); }
+    let result = LaneResult { answer:reply.as_ref().and_then(|v|answer(v,cats,avoid)), model:model.map(str::to_owned), cost_usd:cost };
+    update(jobs, |p| {
+        p.cost_usd = (p.cost_usd + cost).min(p.max_usd.unwrap_or_default());
+        if second { p.current.as_mut().expect("first lane").second = Some(result); }
+        else { p.current = Some(ItemCheckpoint {sha:ev.sha, first:result, second:None}); }
+    })?;
+    Ok(!second)
+}
 async fn work(app: &App, id: &str, owner: &std::sync::Arc<fs::File>) -> Result<()> {
     let dir = app.0.judging.dir.join(id);
     let order: Order = load(&dir.join("order.json"))?;
@@ -158,48 +218,35 @@ async fn work(app: &App, id: &str, owner: &std::sync::Arc<fs::File>) -> Result<(
     let i = app.index().await?;
     fs::create_dir_all(&app.0.cache_dir)?;
     let temp = std::sync::Arc::new(tempfile::tempdir_in(&app.0.cache_dir)?);
-    let mut proc = None;
+    let mut worker = Worker {lease:&lease, image:temp.path(), process:None};
     let assets = categories(&i,Scope::Assets); let docs = categories(&i,Scope::Docs);
-    let (start, max) = { let jobs = app.0.judging.lock(); let p = jobs.batch.as_ref().expect("batch"); (p.done,p.max_usd) };
+    let jobs = &app.0.judging;
+    let start = jobs.lock().batch.as_ref().expect("batch").done;
     for (n,it) in order.items.iter().enumerate().skip(start) {
-        if app.0.judging.lock().batch.as_ref().is_some_and(|p|p.cancelling) { break; }
+        let (cancelling, started, complete) = {
+            let guard = jobs.lock(); let p = guard.batch.as_ref().expect("batch");
+            (p.cancelling, p.current.is_some(), p.current.as_ref().is_some_and(|c| c.second.is_some()))
+        };
+        if cancelling && !started { break; }
         if lease.cancel.is_cancelled() { return Err(crate::plugins::stopped().into()); }
-        let evidence = { let (app,i,it,temp) = (app.clone(),i.clone(),it.clone(),temp.clone()); tokio::task::spawn_blocking(move || evidence(&app,&i,&it,temp.path())).await? };
-        let mut row = None;
-        if let Some(ev) = &evidence {
-            let cats = if it.kind == Scope::Assets { &assets } else { &docs };
-            let mut first: Option<Answer> = None;
-            let mut first_model = None;
-            let mut second = None;
-            for lane in ["first","second"] {
-                let avoid = first_model.as_deref();
-                let spent = app.0.judging.lock().batch.as_ref().expect("batch").cost_usd;
-                let remaining = (max.unwrap_or_default() - spent).max(0.0).min(order.max_usd_per_call);
-                if remaining > 0.0 {
-                    let mut jobs = app.0.judging.lock(); jobs.reserved = remaining;
-                    persist(&app.0.judging.dir, jobs.batch.as_ref().expect("batch"), remaining)?;
-                }
-                let req = ClassifyRequest { lane, avoid_models: avoid.as_slice(), allow_paid:remaining > 0.0,
-                    budget_usd: remaining, categories: cats, guide: guide(&i), item: &ev.payload };
-                if proc.is_none() { proc = Some(lease.start(&Action::Classify {image:temp.path()})?); }
-                let reply = proc.as_mut().expect("process").exchange::<Value>(&req).await;
-                let v = match reply { Ok(v) => v, Err(_) => { proc = None; if remaining > 0.0 { update(app, |p|p.cost_usd = (spent + remaining).min(max.unwrap_or_default()))?; }
-                    if lease.cancel.is_cancelled() { return Err(crate::plugins::stopped().into()); } continue; } };
-                let free = v["model"].as_str().is_some_and(|m| order.free.iter().any(|f| f == m));
-                let cost = v["cost_usd"].as_f64().unwrap_or(if free { 0.0 } else { remaining });
-                if cost < 0.0 || cost > remaining && (remaining == 0.0 || cost - remaining > f64::EPSILON * cost) { return Err(bad("外掛回報的費用超出確認上限，已停止工作。")); }
-                if remaining > 0.0 { update(app, |p| p.cost_usd = (spent + cost).min(max.unwrap_or_default()))?; }
-                let a = answer(&v,cats,avoid);
-                if lane == "first" { first = a; first_model = v["model"].as_str().map(str::to_owned); } else { second = a; }
+        if !cancelling && !complete {
+            let evidence = { let (app,i,it,temp) = (app.clone(),i.clone(),it.clone(),temp.clone()); tokio::task::spawn_blocking(move || evidence(&app,&i,&it,temp.path())).await? };
+            if let Some(ev) = evidence {
+                let cats = if it.kind == Scope::Assets { &assets } else { &docs };
+                while judge_lane(jobs, &order, &ev, cats, guide(&i), &mut worker).await? {}
             }
-            let (first,second) = match first { Some(a) => (Some(a),second), None => (second,None) };
-            row = first.map(|first| Row { item:it.clone(),sha:ev.sha,first,second });
         }
-        if let Some(row) = &row { save(&dir.join(n.to_string()),row)?; }
-        update(app, |p| { p.done += 1; match &row { Some(r) if r.agreed() => p.agreed += 1, Some(_) => p.disputed += 1, None => p.failed += 1 } })?;
+        let completed = jobs.lock().batch.as_ref().expect("batch").current.clone();
+        let row = completed.and_then(|c|c.row(it));
+        if let Some(row) = &row { save(&dir.join(n.to_string()), row)?; }
+        update(jobs, |p| {
+            p.current = None;
+            match row { Some(r) if r.agreed() => p.agreed += 1, Some(_) => p.disputed += 1, None => p.failed += 1 }
+            p.done += 1;
+        })?;
     }
-    if let Some(proc) = proc { proc.finish().await?; }
-    update(app,|p|p.state = Phase::Applying)?;
+    if let Some(process) = worker.process { process.finish().await?; }
+    update(jobs,|p|p.state = Phase::Applying)?;
     let gate = app.0.taxonomy_gate.clone().read_owned().await;
     let (app,id,owner) = (app.clone(),id.to_owned(),owner.clone());
     tokio::task::spawn_blocking(move || -> Result<()> {
@@ -210,7 +257,7 @@ async fn work(app: &App, id: &str, owner: &std::sync::Arc<fs::File>) -> Result<(
         let i = app.current_index();
         let store = app.catalog(&i)?.tag_undo(id.clone());
         let (_, (placed,skipped)) = app.0.plugins.registry.with_grant(&order.plugin,&order.revision, || store.patch(None,|c| apply(&i,c,&id,&order.plugin,&rows)))?;
-        update(&app,|p| {p.placed = placed; p.skipped = skipped; p.finished = Some(now()); p.state = if p.cancelling {Phase::Cancelled} else {Phase::Done};})?;
+        update(&app.0.judging,|p| {p.placed = placed; p.skipped = skipped; p.finished = Some(now()); p.state = if p.cancelling {Phase::Cancelled} else {Phase::Done};})?;
         let _ = fs::remove_dir_all(dir);
         Ok(())
     }).await??;
@@ -238,6 +285,69 @@ fn apply(i: &repograph_core::index::Index, c: &mut CatalogFile, id: &str, plugin
         else { *suggestion = Some(first); }
     }
     Ok(Edit::new((placed,skipped),rows.len() > skipped))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn restart_between_paid_lanes_buys_each_answer_once() {
+    struct Meter<'a> { dir: &'a FsPath, bought: Vec<String>, spend: f64 }
+    impl Classifier for Meter<'_> {
+        async fn send(&mut self, q: &ClassifyRequest<'_>) -> Result<Option<Value>> {
+            let state: Snapshot = load(&self.dir.join("state.json"))?;
+            assert!(q.allow_paid);
+            assert_eq!(state.reserved, q.budget_usd);
+            assert_eq!(state.info.cost_usd, self.spend);
+            let (model, cost) = match q.lane {
+                "first" => { assert!(q.avoid_models.is_empty()); ("first-model", 0.0625) }
+                "second" => { assert_eq!(q.avoid_models, ["first-model"]); ("second-model", 0.03125) }
+                _ => unreachable!(),
+            };
+            self.bought.push(q.lane.into());
+            self.spend += cost;
+            if q.item["invalid_first"] == true && q.lane == "first" { return Ok(Some(json!({"decision":"category","category":"unknown","model":model,"cost_usd":cost}))); }
+            Ok(Some(json!({"decision":"category", "category":"one", "confidence":0.9, "reason":"符合類別", "model":model, "cost_usd":cost})))
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let open = |batch| Jobs { dir: tmp.path().to_owned(), inner: Mutex::new(JobsInner {batch, ..Default::default()}) };
+    let order = Order { max_usd_per_call:0.125, plugin:"judge".into(), revision:"1".into(), free:vec![], items:vec![Item {kind:Scope::Docs, path:"one.md".into()}] };
+    let p = Progress { id:id(), state:Phase::Running, kinds:vec![Scope::Docs], total:1, done:0, agreed:0, disputed:0, failed:0, skipped:0, placed:0, cost_usd:0.0, max_usd:Some(0.25), undoable:false, started:now(), finished:None, error:None, cancelling:false, current:None };
+    let cats = [json!({"id":"one"})];
+    let ev = Evidence {sha:serde_json::from_value(json!("11".repeat(32))).unwrap(), payload:json!({"kind":"docs","path":"one.md"})};
+    let mut meter = Meter {dir:tmp.path(), bought:vec![], spend:0.0};
+    let jobs = open(Some(p));
+    assert!(judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
+    drop(jobs);
+    let paused = restore(tmp.path()).unwrap().unwrap();
+    assert!(paused.state == Phase::Paused);
+    assert_eq!(paused.cost_usd, 0.0625);
+    assert_eq!(paused.current.as_ref().unwrap().first.cost_usd, 0.0625);
+    let jobs = open(Some(paused));
+    assert!(!judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
+    drop(jobs);
+    let jobs = open(restore(tmp.path()).unwrap());
+    assert!(!judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
+    assert_eq!(meter.bought, ["first", "second"]);
+    assert_eq!(meter.spend, 0.09375);
+    let mut p = jobs.lock().batch.take().unwrap();
+    assert_eq!(p.cost_usd, meter.spend);
+    let row = p.current.take().unwrap().row(&order.items[0]).unwrap();
+    assert!(row.agreed());
+    assert_eq!(row.first.model, "first-model");
+    assert_eq!(row.second.unwrap().model, "second-model");
+    p.cost_usd = 0.0;
+    let jobs = open(Some(p));
+    meter.spend = 0.0; meter.bought.clear();
+    let ev = Evidence { payload:json!({"invalid_first":true}), ..ev };
+    assert!(judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
+    drop(jobs);
+    let jobs = open(restore(tmp.path()).unwrap());
+    assert!(!judge_lane(&jobs, &order, &ev, &cats, None, &mut meter).await.unwrap());
+    assert_eq!(meter.bought, ["first", "second"]);
+    assert_eq!(meter.spend, 0.09375);
+    let checkpoint = jobs.lock().batch.take().unwrap().current.unwrap();
+    assert!(checkpoint.first.answer.is_none());
+    assert_eq!(checkpoint.row(&order.items[0]).unwrap().first.model, "second-model");
 }
 
 #[cfg(test)]

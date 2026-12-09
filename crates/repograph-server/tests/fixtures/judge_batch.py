@@ -9,6 +9,7 @@ def emit(value):
 
 
 verb = sys.argv[1]
+first_calls = {}
 if verb == "estimate":
     request = json.load(sys.stdin)
     assert request["lanes"] == (2 if request["work"] == "classify" else 1)
@@ -25,13 +26,17 @@ elif verb == "classify":
             assert os.stat(sys.argv[3]).st_size > 0 and item["excerpt"] is None
         else:
             assert len(item["excerpt"]) <= 1500 and not os.path.exists(sys.argv[3])
+        if "lanecount" in path and second:
+            time.sleep(0.35)
         if "flight" in path:
             time.sleep(0.25)
         if path.startswith("slow"):
             time.sleep(0.09)
         model = "free-b" if second else "free-a"
+        cost = 0
         if path.startswith("paid"):
-            if not q["allow_paid"] or q["budget_usd"] < 0.125:
+            cost = 0.0625 if "lanecount" in path else 0.125
+            if not q["allow_paid"] or q["budget_usd"] < cost:
                 emit({"decision": "unavailable", "code": "budget", "message": "預算不足", "cost_usd": 0})
                 continue
             model = "paid-b" if second else "paid-a"
@@ -39,8 +44,10 @@ elif verb == "classify":
             emit({"decision": "unavailable", "code": "no_model", "message": "無其他模型", "cost_usd": 0})
             continue
         assert not q["avoid_models"] if not second else q["avoid_models"] == ["paid-a" if path.startswith("paid") else "free-a"]
-        cost = 0.125 if path.startswith("paid") else 0
         answer = {"decision": "category", "category": "two" if second and path.startswith("split") else "one", "confidence": 0.65 if second and path.startswith("low") else 0.9, "reason": "符合文件內容", "model": model, "cost_usd": cost}
+        if "lanecount" in path and not second:
+            first_calls[path] = first_calls.get(path, 0) + 1
+            answer["reason"] = f"{os.getpid()}:{first_calls[path]}"
         if second and path.startswith("none"):
             answer.pop("category")
             answer["decision"] = "none"
