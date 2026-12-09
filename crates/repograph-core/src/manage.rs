@@ -504,3 +504,206 @@ pub fn include_in_scan(index: &Index, text: &str, path: &str) -> Result<(String,
     }
     Ok((next, Edit { item: list, changed: false }))
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModuleGroupInput {
+    pub id: Option<String>,
+    pub label: String,
+    pub paths: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoundaryRuleInput {
+    pub id: Option<String>,
+    pub label: Option<String>,
+    pub from: Vec<String>,
+    pub to: Vec<String>,
+    pub enabled: Option<bool>,
+}
+
+pub enum ModuleEdit {
+    Group(ModuleGroupInput),
+    Rule(BoundaryRuleInput),
+    DeleteGroup(String),
+    DeleteRule(String),
+}
+
+fn module_id(id: Option<String>, prefix: char) -> String {
+    id.unwrap_or_else(|| format!("{prefix}-{}", hex::encode(&uuid::Uuid::new_v4().as_bytes()[..4])))
+}
+fn indexed_paths(repo: &Repo, paths: Vec<String>) -> Result<Vec<String>> {
+    let mut paths: Vec<String> = paths
+        .into_iter()
+        .map(|p| {
+            let path = crate::paths::normalize(&p)?;
+            if p.is_empty() || (repo.file(&path).is_none() && !repo.dirs.contains_key(path.as_ref())) {
+                return Err(invalid(format!("找不到已索引的路徑「{p}」。")));
+            }
+            Ok(if path.is_empty() { ".".into() } else { path.into_owned() })
+        })
+        .collect::<Result<_>>()?;
+    paths.sort_unstable();
+    paths.dedup();
+    if paths.is_empty() {
+        return Err(invalid("請至少選擇一個路徑。"));
+    }
+    Ok(paths)
+}
+
+fn module_path(p: &str) -> &str {
+    if p == "." { "" } else { p }
+}
+fn remaining_paths(repo: &Repo, old: &[String], selected: &[String]) -> Option<Vec<String>> {
+    let selected = || selected.iter().map(|p| module_path(p));
+    if !old.iter().any(|p| selected().any(|s| below(s,module_path(p)) || below(module_path(p),s))) {
+        return None;
+    }
+    let mut result = std::collections::BTreeSet::new();
+    let split: HashSet<_> = selected().flat_map(crate::paths::parents).collect();
+    for p in old {
+        let base = module_path(p);
+        if selected().any(|s| below(base, s)) {
+            continue;
+        }
+        if !split.contains(base) {
+            result.insert(p.clone());
+            continue;
+        }
+        for path in repo.files.iter().map(|f| f.path.as_ref()).chain(repo.dirs.keys().map(|p| p.as_ref())) {
+            if !path.is_empty() && below(path,base) && split.contains(parent(path))
+                && !split.contains(path) && !selected().any(|s| below(path,s))
+            {
+                result.insert(path.into());
+            }
+        }
+    }
+    Some(result.into_iter().collect())
+}
+
+fn put_module_row(list: &mut Vec<Item>, id: &str, row: Option<Table>) {
+    if let Some(pos) = list.iter().position(|r| field(r, "id") == Some(id)) {
+        if let Some(row) = row {
+            list[pos] = Item::Table(row);
+        } else {
+            list.remove(pos);
+        }
+    } else if let Some(row) = row {
+        list.push(Item::Table(row));
+    }
+}
+fn named_row(id: &str, label: &str) -> Table {
+    let mut row = Table::new();
+    row["id"] = value(id);
+    row["label"] = value(label);
+    row
+}
+fn path_array(paths: &[String]) -> Item {
+    value(paths.iter().map(String::as_str).collect::<toml_edit::Array>())
+}
+fn group_row(id: &str, label: &str, paths: &[String], inherited: bool) -> Option<Table> {
+    if paths.is_empty() && !inherited {
+        return None;
+    }
+    let mut row = named_row(id, label);
+    row["paths"] = path_array(paths);
+    Some(row)
+}
+fn rule_row(rule: &crate::config::BoundaryRule) -> Table {
+    let mut row = named_row(&rule.id, &rule.label);
+    row["from"] = path_array(&rule.from);
+    row["to"] = path_array(&rule.to);
+    row["enabled"] = value(rule.enabled);
+    row
+}
+
+pub fn edit_module(repo: &Repo, text: &str, op: ModuleEdit) -> Result<(String, Edit<serde_json::Value>)> {
+    let mut doc: DocumentMut = text.parse()?;
+    if !doc.contains_key("modules") {
+        doc.insert("modules", Item::Table(Table::new()));
+    }
+    let table = doc["modules"].as_table_like_mut().context("expected modules table")?;
+    let current = repo.settings.edited_config(&repo.root, text)?;
+    let cfg = &current.modules;
+    let item = match op {
+        ModuleEdit::Group(input) => {
+            let id = module_id(input.id, 'g');
+            let label = input.label.trim();
+            if label.is_empty() {
+                return Err(invalid("請填寫模組名稱。"));
+            }
+            let paths = indexed_paths(repo, input.paths)?;
+            rows(table, "groups", |list| {
+                for g in cfg.groups.iter().filter(|g| g.id != id) {
+                    if let Some(kept) = remaining_paths(repo, &g.paths, &paths) {
+                        put_module_row(
+                            list,
+                            &g.id,
+                            group_row(&g.id, &g.label, &kept, cfg.pack_groups.contains(&g.id)),
+                        );
+                    }
+                }
+                put_module_row(list, &id, group_row(&id, label, &paths, false));
+                Ok(())
+            })?;
+            serde_json::json!({"id":id})
+        }
+        ModuleEdit::Rule(input) => {
+            let id = module_id(input.id, 'r');
+            let from = indexed_paths(repo, input.from)?;
+            let to = indexed_paths(repo, input.to)?;
+            let old = cfg.rules.iter().find(|r| r.id == id);
+            let label = input
+                .label
+                .or_else(|| old.map(|r| r.label.clone()))
+                .unwrap_or_else(|| format!("{} 不可引用 {}", from[0], to[0]));
+            let label = label.trim();
+            if label.is_empty() {
+                return Err(invalid("請填寫邊界規則名稱。"));
+            }
+            let rule = crate::config::BoundaryRule {
+                id,
+                label: label.into(),
+                from,
+                to,
+                enabled: input.enabled.unwrap_or_else(|| old.is_none_or(|r| r.enabled)),
+                source: "project".into(),
+            };
+            rows(table, "rules", |list| {
+                put_module_row(list, &rule.id, Some(rule_row(&rule)));
+                Ok(())
+            })?;
+            serde_json::to_value(rule)?
+        }
+        ModuleEdit::DeleteGroup(id) => {
+            let group =
+                cfg.groups.iter().find(|g| g.id == id).ok_or_else(|| missing("找不到這個模組群組。"))?;
+            rows(table, "groups", |list| {
+                put_module_row(list, &id, group_row(&id, &group.label, &[], cfg.pack_groups.contains(&id)));
+                Ok(())
+            })?;
+            serde_json::Value::Null
+        }
+        ModuleEdit::DeleteRule(id) => {
+            let rule =
+                cfg.rules.iter().find(|r| r.id == id).ok_or_else(|| missing("找不到這條邊界規則。"))?;
+            let disabled = cfg.pack_rules.contains(&id).then(|| {
+                let mut row = rule_row(rule);
+                row["enabled"] = value(false);
+                row
+            });
+            rows(table, "rules", |list| {
+                put_module_row(list, &id, disabled);
+                Ok(())
+            })?;
+            serde_json::Value::Null
+        }
+    };
+    let next = doc.to_string();
+    if next != text {
+        repo.settings
+            .edited_taxonomy(&repo.root, &next)
+            .map_err(|e| invalid(format!("無法儲存模組設定：{e:#}")))?;
+    }
+    Ok((next, Edit { item, changed: false }))
+}

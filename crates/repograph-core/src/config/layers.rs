@@ -14,6 +14,8 @@ fn keyed(path: &str) -> bool {
             | "families"
             | "references.patterns"
             | "structure.paths"
+            | "modules.groups"
+            | "modules.rules"
             | "sets.roles"
             | "review.fields"
     )
@@ -134,6 +136,7 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
                 | "families"
                 | "references"
                 | "structure"
+                | "modules"
                 | "cleanup"
                 | "review"
                 | "units"
@@ -222,6 +225,28 @@ pub(super) fn load(files: &Files, path: &Path, text: &str, choices: &PackChoices
     );
     check_glob_budget(merged.as_table().expect("merged config table"))?;
     let mut cfg: Config = merged.try_into()?;
+    let mut sources = std::collections::HashMap::new();
+    for (name, pack) in &packs {
+        if let Some(groups) = pack.data.get("modules").and_then(|m| m.get("groups")) {
+            cfg.modules.pack_groups.extend(entries_by_id(groups).map(|(id, _)| id.to_owned()));
+        }
+        if let Some(rules) = pack.data.get("modules").and_then(|m| m.get("rules")) {
+            for (id, _) in entries_by_id(rules) {
+                cfg.modules.pack_rules.insert(id.to_owned());
+                sources.insert(id, name);
+            }
+        }
+    }
+    if let Some(rules) = project.get("modules").and_then(|m| m.get("rules")) {
+        for (id, _) in entries_by_id(rules) { sources.remove(id); }
+    }
+    for rule in &mut cfg.modules.rules {
+        rule.source = sources.get(rule.id.as_str()).map_or_else(|| "project".into(), |n| format!("pack:{n}"));
+    }
+    for group in &cfg.modules.groups {
+        ensure!(!group.paths.is_empty() || cfg.modules.pack_groups.contains(&group.id), "請選擇至少一個模組路徑。");
+    }
+    cfg.modules.groups.retain(|g| !g.paths.is_empty());
     cfg.validate_links().with_context(|| {
         format!(
             "taxonomy in {}",

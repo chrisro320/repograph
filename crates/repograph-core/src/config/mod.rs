@@ -124,6 +124,7 @@ pub struct Config {
     pub units: Vec<UnitConfig>,
     pub references: ReferenceRules,
     pub structure: StructureRules,
+    pub modules: ModuleConfig,
     pub cleanup: CleanupRules,
     pub infer: Inference,
     pub review: Review,

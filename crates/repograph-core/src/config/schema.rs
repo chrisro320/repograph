@@ -219,6 +219,38 @@ pub struct StructureRules {
     pub paths: Vec<StructurePath>,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ModuleConfig {
+    pub groups: Vec<ModuleGroup>,
+    pub rules: Vec<BoundaryRule>,
+    #[serde(skip)]
+    pub pack_rules: std::collections::BTreeSet<String>,
+    #[serde(skip)]
+    pub pack_groups: std::collections::BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ModuleGroup {
+    pub id: String,
+    pub label: String,
+    pub paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct BoundaryRule {
+    pub id: String,
+    pub label: String,
+    pub from: Vec<String>,
+    pub to: Vec<String>,
+    #[serde(default = "enabled_rule")]
+    pub enabled: bool,
+    #[serde(skip_deserializing)]
+    pub source: String,
+}
+
+fn enabled_rule() -> bool { true }
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct StructurePath {
     pub id: String,

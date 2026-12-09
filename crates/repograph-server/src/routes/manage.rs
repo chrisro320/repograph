@@ -21,7 +21,7 @@ use repograph_core::{
 };
 use serde_json::json;
 
-fn require_config(app: &App, i: &Generation) -> Result<()> {
+pub(super) fn require_config(app: &App, i: &Generation) -> Result<()> {
     if !app.catalog_writable() || !app.config_writable(i.repo.settings.path.as_deref()) {
         return Err(Fault(
             StatusCode::FORBIDDEN,

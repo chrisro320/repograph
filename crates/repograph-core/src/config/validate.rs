@@ -28,6 +28,20 @@ fn component(s: &str) -> bool {
 }
 impl Config {
     pub(super) fn validate_layer(&self) -> Result<()> {
+        ids("modules.groups", self.modules.groups.iter().map(|g| g.id.as_str()), false)?;
+        ids("modules.rules", self.modules.rules.iter().map(|r| r.id.as_str()), false)?;
+        let check = |label: &str, paths: &[String]| -> Result<()> {
+            ensure!(!label.trim().is_empty() && !paths.is_empty(), "請填寫模組名稱並選擇至少一個路徑。");
+            for p in paths {
+                ensure!(!p.is_empty() && (p == "." || normalize(p)?.as_ref() == p), "模組路徑必須是專案相對路徑：{p}");
+            }
+            Ok(())
+        };
+        for group in self.modules.groups.iter().filter(|g| !g.paths.is_empty()) { check(&group.label, &group.paths)?; }
+        for rule in &self.modules.rules {
+            check(&rule.label, &rule.from)?;
+            check(&rule.label, &rule.to)?;
+        }
         ensure!(self.project.recommended_plugins.iter().all(|id| crate::plugins::valid_id(id)), "專案只能推薦外掛識別碼，不能填入路徑或命令。");
         ids("zones", self.zones.keys().map(String::as_str), false)?;
         ensure!(
@@ -195,6 +209,16 @@ impl Config {
         Ok(())
     }
     pub(super) fn validate_links(&mut self) -> Result<()> {
+        let mut owners = HashMap::new();
+        for g in &self.modules.groups {
+            for p in &g.paths {
+                ensure!(owners.insert(p.as_str(), &g.id).is_none_or(|id| id == &g.id), "模組路徑重複：{p}");
+            }
+        }
+        for (&p, &id) in &owners {
+            ensure!(!crate::paths::parents(p).map(|p| if p.is_empty() { "." } else { p })
+                .any(|ancestor| owners.get(ancestor).is_some_and(|other| *other != id)), "模組路徑重疊：{p}");
+        }
         for (scope, nodes) in [
             (Scope::Assets, &mut self.taxonomy.assets),
             (Scope::Docs, &mut self.taxonomy.docs),

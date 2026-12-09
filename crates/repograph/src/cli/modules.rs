@@ -1,0 +1,108 @@
+use super::{json, scan};
+use anyhow::Result;
+use clap::Subcommand;
+use repograph_core::{
+    graph,
+    paths::normalize,
+    plugins::{Registry, bundled_packages},
+    refs::index::RefIndex,
+};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+#[derive(Subcommand)]
+pub(super) enum Command {
+    Modules {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        scope: Option<String>,
+        #[arg(long)]
+        docs: bool,
+        #[arg(long)]
+        check: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    Impact {
+        target: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        include_noise: bool,
+        #[arg(long)]
+        json: bool,
+    },
+}
+pub(super) fn run(
+    cmd: Command,
+    config: Option<&Path>,
+    catalog: Option<&Path>,
+    out: &mut impl Write,
+) -> Result<ExitCode> {
+    let path = match &cmd {
+        Command::Modules { repo, .. } | Command::Impact { repo, .. } => repo,
+    };
+    let repo = scan(path, config, catalog)?;
+    let refs = RefIndex::scan_cached(&repo)?;
+    match cmd {
+        Command::Modules { scope, docs, check, json: as_json, .. } => {
+            let build = if check && !as_json { graph::modules_for_check } else { graph::modules };
+            let mut graph = build(&repo, &refs, scope.as_deref(), docs)?;
+            let registry = Registry::for_project(&repo.root)?;
+            let bundled = std::env::var_os("REPOGRAPH_BUNDLED_EXTENSIONS")
+                .map_or_else(Vec::new, |dir| bundled_packages(&repo.root, Path::new(&dir)));
+            graph.cover(&registry, &bundled, |_, _| false)?;
+            if as_json {
+                json(out, &graph)?;
+            } else {
+                for n in &graph.nodes {
+                    writeln!(out, "{}  {} files", n.id, n.files)?;
+                }
+                for e in &graph.edges {
+                    writeln!(out, "{} → {}  {} refs", e.from, e.to, e.refs)?;
+                }
+                for c in &graph.cycles {
+                    writeln!(out, "Cycle: {}", c.join(", "))?;
+                }
+                for v in &graph.violations.items {
+                    writeln!(out, "{}:{} → {} ({})", v.from, v.line, v.target, v.rule)?;
+                }
+            }
+            if check && graph.violations.total > 0 {
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+        Command::Impact { target, include_noise, json: as_json, .. } => {
+            let path = normalize(&target)?;
+            repo.disk(&path)?;
+            let result = graph::impact(&repo, &refs, &path, include_noise)?;
+            if as_json {
+                json(out, &result)?;
+            } else {
+                writeln!(out, "{} · {} files", result.path, result.files)?;
+                for (label, hop) in [("Direct", result.direct), ("Second", result.second)] {
+                    writeln!(
+                        out,
+                        "{label}: {} files · {} refs{}",
+                        hop.files,
+                        hop.refs,
+                        if hop.complete { "" } else { " (partial)" }
+                    )?;
+                    for g in hop.groups {
+                        writeln!(out, "  {}: {} files · {} refs", g.label, g.files, g.refs)?;
+                        for item in g.items {
+                            for line in item.lines {
+                                writeln!(out, "    {}:{} → {}", item.path, line.line, line.target)?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}

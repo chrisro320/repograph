@@ -37,6 +37,8 @@ pub(super) enum Command {
     Serve(ServeArgs),
     #[command(flatten)]
     Extensions(super::extensions::Command),
+    #[command(flatten)]
+    Modules(super::modules::Command),
     Tree {
         #[arg(default_value = ".")]
         path: PathBuf,

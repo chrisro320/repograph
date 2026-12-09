@@ -321,6 +321,12 @@ impl Registry {
         list.sort_unstable_by(|a,b| a.id.cmp(&b.id));
         Ok((list, warning))
     }
+    pub fn visit_packages(&self, mut visit: impl FnMut(&Manifest, Uuid, bool)) -> Result<()> {
+        for p in self.packages()?.installed.values() {
+            visit(&p.current.manifest, p.current.key, p.enabled_in.contains(&self.root));
+        }
+        Ok(())
+    }
     pub fn sections<T: Clone>(&self, point: Point, section: impl Fn(&Manifest) -> Option<&T>) -> Result<Vec<(String, String, T)>> {
         let s = self.packages()?;
         Ok(s.installed.iter().filter(|(_, p)| p.enabled_in.contains(&self.root) && p.current.manifest.has_point(point))

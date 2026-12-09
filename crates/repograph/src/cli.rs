@@ -13,6 +13,7 @@ mod args;
 mod classify;
 mod cleanup;
 mod packs;
+mod modules;
 mod sets;
 mod extensions;
 use args::{CatalogCommand, Cli, Command};
@@ -119,6 +120,7 @@ pub fn run() -> Result<ExitCode> {
     match command {
         Command::Serve(_) => unreachable!("handled before locking stdout"),
         Command::Extensions(action) => return extensions::run(action, config, catalog.as_deref(), &mut out),
+        Command::Modules(action) => return modules::run(action, config, catalog.as_deref(), &mut out),
         Command::Tree {
             path,
             zone,

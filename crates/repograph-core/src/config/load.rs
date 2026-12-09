@@ -100,12 +100,16 @@ impl Settings {
     }
 
     pub fn edited_taxonomy(&self, root: &Path, text: &str) -> Result<TaxonomyConfig> {
+        Ok(self.edited_config(root, text)?.taxonomy)
+    }
+
+    pub(crate) fn edited_config(&self, root: &Path, text: &str) -> Result<Config> {
         let path = self.path.as_deref().context("no project config file")?;
         let external = self.source == ConfigSource::External;
         let files = files::Files::new(root, external.then_some(path))?;
         let (mut cfg, ..) = layers::load(&files, path, text, &self.pack_choices)?;
         cfg.validate()?;
-        Ok(cfg.taxonomy)
+        Ok(cfg)
     }
 
     pub(crate) fn with_taxonomy(&self, taxonomy: TaxonomyConfig) -> Self {
@@ -124,6 +128,7 @@ impl Settings {
                 units: c.units.clone(),
                 references: c.references.clone(),
                 structure: c.structure.clone(),
+                modules: c.modules.clone(),
                 cleanup: c.cleanup.clone(),
                 infer: c.infer.clone(),
                 review: c.review.clone(),

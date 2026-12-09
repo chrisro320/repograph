@@ -27,6 +27,9 @@ pub(crate) struct Extracts { cancel: CancellationToken, runs: Mutex<BTreeMap<Str
 impl Extracts {
     pub(crate) fn cancel(&self) { self.cancel.cancel(); }
     pub(crate) fn running(&self) -> bool { self.runs.lock().expect("extracts").values().any(|r| r.running) }
+    pub(crate) fn pending(&self, id: &str, revision: &str) -> bool {
+        self.runs.lock().expect("extracts").get(id).is_none_or(|r| r.revision != revision || r.running)
+    }
     pub(crate) fn texts(&self) -> RwLockReadGuard<'_, Texts> { self.texts.read().expect("extracts") }
     pub(crate) fn plugins(&self) -> Vec<String> {
         self.runs.lock().expect("extracts").iter().map(|(id, r)| format!("{id}:{}", r.revision)).collect()

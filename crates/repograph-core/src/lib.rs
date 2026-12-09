@@ -9,6 +9,7 @@ pub mod context;
 pub mod docs;
 pub mod error;
 pub mod git;
+pub mod graph;
 pub mod hygiene;
 mod identity;
 pub mod impact;

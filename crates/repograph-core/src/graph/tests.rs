@@ -1,0 +1,269 @@
+use super::*;
+use crate::{
+    config::Settings,
+    refs::extracted::{Contribution, Contributions, Origin},
+    scan::Repo,
+};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, fs, path::Path, sync::Arc, time::Duration};
+
+fn put(root: &Path, path: &str, text: &str) {
+    let p = root.join(path);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, text).unwrap();
+}
+fn scan(root: &Path) -> Repo {
+    Repo::scan(root.into(), Settings::load(root, None).unwrap()).unwrap()
+}
+fn index(repo: &Repo, edges: &[(&str, &str, usize)]) -> Arc<RefIndex> {
+    let mut items: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+    for &(from, to, line) in edges {
+        items.entry(from).or_default().push(json!({"kind":"uses","line":line,"target":to}));
+    }
+    let files = items
+        .into_iter()
+        .map(|(p, refs)| (p.into(), serde_json::from_value(json!({"refs":refs,"facets":{}})).unwrap()))
+        .collect();
+    let plugin = Contribution {
+        origin: Arc::new(Origin { plugin_id: "fixture".into(), revision: "1".into() }),
+        files,
+    };
+    Arc::new(RefIndex::scan(repo).unwrap())
+        .with_extracted(repo, &Contributions::from([("fixture".into(), Arc::new(plugin))]))
+}
+fn graph(root: &Path) -> ModuleGraph {
+    let repo = scan(root);
+    modules(&repo, &index(&repo, &[]), None, false).unwrap()
+}
+#[test]
+fn bounded_partition_collapses_chains_and_drills_into_the_remainder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for i in 0..112 {
+        put(root, &format!("d{i:03}/mid/leaf/x.zz"), "");
+    }
+    let a = graph(root);
+    assert!((10..=25).contains(&a.nodes.len()));
+    assert_eq!(a.nodes.iter().map(|b| b.files).sum::<usize>(), 112);
+    let rest = a.nodes.iter().find(|b| b.kind == ModuleKind::Rest).unwrap();
+    assert!(rest.drill);
+    assert_eq!(rest.files, rest.paths.len());
+    assert!(a.nodes.iter().filter(|b| b.kind == ModuleKind::Dir).all(|b| b.id.ends_with("/mid/leaf")));
+    let repo = scan(root);
+    let inner = modules(&repo, &index(&repo, &[]), Some(&rest.id), false).unwrap();
+    assert!(inner.nodes.len() <= 25 && inner.nodes.len() > 1);
+    assert_eq!(inner.nodes.iter().map(|b| b.files).sum::<usize>(), rest.files);
+    let snapshot =
+        |g: &ModuleGraph| g.nodes.iter().map(|b| (b.id.clone(), b.layer, b.order)).collect::<Vec<_>>();
+    assert_eq!(snapshot(&a), snapshot(&graph(root)));
+    put(root, "d000/mid/leaf/y.zz", "");
+    assert_eq!(snapshot(&a), snapshot(&graph(root)));
+    fs::rename(root.join("d000"), root.join("a001")).unwrap();
+    let renamed = graph(root);
+    assert_eq!(a.nodes.len(), renamed.nodes.len());
+    assert_eq!(renamed.nodes[0].id, "a001/mid/leaf");
+}
+#[test]
+fn map_marks_cycles_layers_and_scope_context_but_checks_all_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for p in ["a/a/one.js", "a/b/two.js", "b/x.js", "b/y.js", "c/x.js", "d/read.md"] {
+        put(root, p, "");
+    }
+    put(
+        root,
+        "repograph.toml",
+        "[[modules.groups]]
+id='aa'
+label='A'
+paths=['a']
+[[modules.rules]]
+id='limit'
+label='Limit'
+from=['.']
+to=['b']
+",
+    );
+    let repo = scan(root);
+    let refs = index(
+        &repo,
+        &[
+            ("a/a/one.js", "b/x.js", 2),
+            ("a/a/one.js", "b/x.js", 2),
+            ("b/x.js", "a/a/one.js", 1),
+            ("b/y.js", "b/x.js", 3),
+            ("c/x.js", "a/a/one.js", 1),
+            ("d/read.md", "b/x.js", 1),
+        ],
+    );
+    let g = modules(&repo, &refs, None, false).unwrap();
+    assert_eq!(g.cycles, vec![vec!["b", "group:aa"]]);
+    let e = g.edges.iter().find(|e| e.from == "group:aa").unwrap();
+    assert_eq!((e.files, e.refs, e.cycle, e.violations), (1, 1, true, 1));
+    assert_eq!(e.rule.as_deref(), Some("limit"));
+    assert_eq!(g.violations.total, 1);
+    assert_eq!(g.violations.items[0].line, 2);
+    let layer = |id| g.nodes.iter().find(|b| b.id == id).unwrap().layer;
+    assert!(layer("c") < layer("b"));
+    assert_eq!(layer("group:aa"), layer("b"));
+    let docs = modules(&repo, &refs, None, true).unwrap();
+    assert_eq!(docs.edges.len(), g.edges.len() + 1);
+    assert_eq!(docs.violations.total, 1);
+    let inside = modules(&repo, &refs, Some("group:aa"), false).unwrap();
+    assert_eq!(inside.violations.total, 1);
+    assert_eq!(
+        inside.nodes.iter().filter(|n| n.context).map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["b", "c"]
+    );
+    assert!(inside.edges.iter().any(|e| e.from == "a/a" && e.to == "b"));
+    assert!(modules(&repo, &refs, Some("nowhere"), false).is_err());
+}
+#[test]
+fn reverse_walk_bounds_samples_and_counts_directory_imports_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for p in ["pkg/x.js", "pkg/y.js", "other/second.js", "other/doc.md"] {
+        put(root, p, "");
+    }
+    put(root, "other/doc.md", "[folder](../pkg)");
+    let paths: Vec<_> = (0..36).map(|i| format!("direct/p{i:02}.js")).collect();
+    let mut edges = Vec::new();
+    for p in &paths {
+        put(root, p, "");
+        for line in 1..=4 {
+            edges.push((p.as_str(), "pkg", line));
+        }
+        edges.push(("other/second.js", p.as_str(), 1));
+    }
+    let repo = scan(root);
+    let refs = index(&repo, &edges);
+    let result = impact(&repo, &refs, "pkg/x.js", false).unwrap();
+    let first = &result.direct.groups[0];
+    assert_eq!((result.direct.files, first.items.len(), result.direct.refs), (36, 30, 144));
+    assert_eq!(first.items[0].lines.iter().map(|l| l.line).collect::<Vec<_>>(), [1, 2, 3]);
+    let second = &result.second.groups[0].items[0];
+    assert_eq!(second.path.as_ref(), "other/second.js");
+    assert_eq!(second.refs, 36);
+    assert_eq!(
+        second.via.iter().map(|p| p.as_ref()).collect::<Vec<_>>(),
+        ["direct/p00.js", "direct/p01.js", "direct/p02.js"]
+    );
+    let directory = impact(&repo, &refs, "pkg", false).unwrap();
+    assert_eq!((directory.files, directory.direct.files, directory.direct.refs), (2, 37, 145));
+    let limited = impact::limited(&repo, &refs, "pkg/x.js", false, 2, Duration::from_secs(60)).unwrap();
+    assert!(!limited.direct.complete && !limited.second.complete);
+    assert_eq!(limited.direct.refs, 2);
+    let limited = impact::limited(&repo, &refs, "pkg/x.js", false, 145, Duration::from_secs(60)).unwrap();
+    assert!(limited.direct.complete && !limited.second.complete);
+    assert!(impact(&repo, &refs, "gone.zz", false).is_err());
+}
+#[test]
+fn directory_target_spanning_modules_does_not_create_edges_or_violations() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for p in ["use/x.js", "lib/a/x.js", "lib/b/y.js"] {
+        put(root, p, "");
+    }
+    put(
+        root,
+        "repograph.toml",
+        "[[modules.rules]]
+id='r'
+label='r'
+from=['use']
+to=['lib']
+",
+    );
+    let repo = scan(root);
+    let refs = index(&repo, &[("use/x.js", "lib", 1), ("use/x.js", "lib/a", 2)]);
+    let g = modules(&repo, &refs, None, false).unwrap();
+    assert_eq!(g.edges.len(), 1);
+    assert_eq!((g.edges[0].to.as_str(), g.edges[0].refs, g.violations.total), ("lib/a", 1, 1));
+    assert_eq!(impact(&repo, &refs, "lib/a/x.js", false).unwrap().direct.refs, 1);
+}
+
+#[test]
+fn overflow_keeps_the_largest_human_groups_and_recovers_the_rest_on_drill() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut cfg = String::new();
+    for n in 0..28 {
+        put(root, &format!("p{n:02}/x.zz"), "");
+        cfg.push_str(&format!("[[modules.groups]]\nid='g{n:02}'\nlabel='G{n}'\npaths=['p{n:02}']\n"));
+    }
+    put(root, "p27/y.zz", "");
+    put(root, "ungrouped/file.zz", "");
+    put(root, "repograph.toml", &cfg);
+    let repo = scan(root);
+    let refs = index(&repo, &[]);
+    let top = modules(&repo, &refs, None, false).unwrap();
+    assert_eq!(top.nodes.len(), 25);
+    assert!(top.nodes.iter().any(|n| n.id == "group:g27"));
+    assert!(!top.nodes.iter().any(|n| n.id == "group:g23"));
+    let inner = modules(&repo, &refs, Some("rest:."), false).unwrap();
+    assert_eq!(
+        inner.nodes.iter().filter(|n| n.kind == ModuleKind::Group).map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["group:g23", "group:g24", "group:g25", "group:g26"]
+    );
+    assert!(inner.nodes.iter().any(|n| n.paths.iter().any(|p| p == "ungrouped")));
+    assert!(modules(&repo, &refs, Some("group:g23"), false).unwrap().nodes.iter().any(|n| n.files == 1));
+}
+
+#[test]
+fn bounds_response_evidence_without_hiding_violations_from_the_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for p in ["a/x.js", "b/y.js"] {
+        put(root, p, "");
+    }
+    put(root, "repograph.toml", "[[modules.rules]]\nid='limit'\nlabel='Limit'\nfrom=['a']\nto=['b']\n");
+    let repo = scan(root);
+    let edges: Vec<_> = (1..=503).map(|line| ("a/x.js", "b/y.js", line)).collect();
+    let refs = index(&repo, &edges);
+    let g = modules(&repo, &refs, None, false).unwrap();
+    assert_eq!((g.violations.total, g.violations.items.len(), g.violations.items[499].line), (503, 500, 500));
+    assert_eq!(modules_for_check(&repo, &refs, None, false).unwrap().violations.items[502].line, 503);
+}
+
+#[test]
+fn noise_sources_require_opt_in_and_broken_targets_retain_inbound_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    put(root, "repograph.toml", "[scan]\nnoise_dirs=['scratch']\n");
+    put(root, "scratch/reader.md", "[target](../main/x.txt)");
+    put(root, "main/x.txt", "");
+    put(root, "notes/link.md", "[gone](../main/gone.txt)");
+    let repo = scan(root);
+    let refs = index(&repo, &[]);
+    assert_eq!(impact(&repo, &refs, "main/x.txt", false).unwrap().direct.files, 0);
+    let with_noise = impact(&repo, &refs, "main/x.txt", true).unwrap();
+    assert_eq!(with_noise.direct.groups[0].module, "scratch");
+    assert_eq!(with_noise.direct.groups[0].items[0].path.as_ref(), "scratch/reader.md");
+    let missing = impact(&repo, &refs, "main/gone.txt", false).unwrap();
+    assert_eq!(missing.ty, TargetType::Missing);
+    assert_eq!(missing.direct.groups[0].items[0].path.as_ref(), "notes/link.md");
+}
+
+#[test]
+fn partial_group_has_stable_distinct_loose_id_even_when_its_neighbour_is_absent() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for p in ["p/left.js", "p/right.js", "p/shared.js", "p/nested/x.js"] {
+        put(root, p, "");
+    }
+    put(
+        root,
+        "repograph.toml",
+        "[scan]\nnoise_files=['repograph.toml']\n[[modules.groups]]\nid='pair'\nlabel='Pair'\npaths=['p/left.js','p/right.js']\n",
+    );
+    let repo = scan(root);
+    let scope = Some("group:pair");
+    let refs = index(&repo, &[]);
+    let isolated = modules(&repo, &refs, scope, false).unwrap();
+    assert_eq!(isolated.nodes[0].id, "loose:p@group:pair");
+    let refs = index(&repo, &[("p/shared.js", "p/left.js", 1)]);
+    let linked = modules(&repo, &refs, scope, false).unwrap();
+    assert!(linked.nodes.iter().any(|n| n.id == "loose:p" && n.context));
+    assert!(linked.nodes.iter().any(|n| n.id == "loose:p@group:pair" && !n.context));
+    assert_eq!((&linked.edges[0].from[..], &linked.edges[0].to[..]), ("loose:p", "loose:p@group:pair"));
+}
