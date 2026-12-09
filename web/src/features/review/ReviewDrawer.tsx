@@ -145,7 +145,8 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const reviewQueue = inbox?.kind === 'review';
   const setQueue = inbox?.kind === 'set' && !!asset?.set;
   const routeAtRender = window.location.hash;
-  const locked = editor.locked || suggestion.writing || stepping || transitioning || undoing || acting;
+  const drawerLocked = editor.locked || suggestion.writing || stepping || undoing || acting;
+  const locked = drawerLocked || transitioning;
   const categoryLocked = locked || taxonomy.state !== 'ready';
   const canAccept = !!asset?.suggestion && !categoryLocked && !editor.dirty;
   const [tab, setTab] = useState<(typeof tabs)[number]>('review');
@@ -302,7 +303,6 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     };
   }, [guardEdits, path, editor.pending, suggestion.writing, routeAtRender, quickLook, setPage]);
   const changed = asset?.content_changed === true;
-  const docked = expanded && !!rail;
   const status = changed ? 'in_review' : copy?.status ?? asset?.status;
   useCommandSection(setPage || expanded ? null : {
     title: '檔案頁',
@@ -314,12 +314,12 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   }, sectionLevel.panel, heading);
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
   const feedback = <ReviewFeedback editor={editor} reviewFields={reviewFields} />;
-  const classification = asset && copy && <ReviewClassification asset={asset}
+  const classification = (compact: boolean) => asset && copy && <ReviewClassification asset={asset}
     openSet={id => requestLeave(() => onOpenSet(id))}
     nodes={categories} disagreement={disagreement} maxLeaf={maxLeaf}
-    compact={docked} acceptKey={!setQueue && !reviewQueue && (expanded || navigation.suggestionQueue)}
-    actionRail={!setQueue && !reviewQueue ? actionRail : null}
-    disabled={categoryLocked} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
+    compact={compact} acceptKey={!setQueue && !reviewQueue && (compact || navigation.suggestionQueue)}
+    actionRail={compact && !setQueue && !reviewQueue ? actionRail : null}
+    disabled={compact ? categoryLocked : drawerLocked || taxonomy.state !== 'ready'} dirty={editor.dirty} writing={suggestion.writing} error={suggestion.error}
     accept={() => decideSuggestion('accept')} dismiss={() => decideSuggestion('dismiss')} choose={category => decideSuggestion({ category })}
     createCategory={canOrganize(meta) ? async (label, parent) => {
       await requireProjectConfig(meta, '新增分類');
@@ -328,11 +328,12 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
         rehomeTarget: { id: item.id, label, sources: [parent ?? UNCATEGORIZED] } });
       return item.id;
     } : undefined} />;
-  const reviewDecisions = reviewQueue && status === 'in_review' && <div className="suggestion-actions review-queue-actions">
-    <Button className="primary" disabled={locked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={16} />通過 <kbd>Enter</kbd></Button>
-    <Button className="quiet" disabled={locked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">退修 <kbd>X</kbd></Button>
+  const showDecisions = reviewQueue && status === 'in_review';
+  const reviewDecisions = (inWorkbench: boolean) => showDecisions && <div className="suggestion-actions review-queue-actions">
+    <Button className="primary" disabled={inWorkbench ? locked : drawerLocked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={16} />通過 <kbd>Enter</kbd></Button>
+    <Button className="quiet" disabled={inWorkbench ? locked : drawerLocked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">退修 <kbd>X</kbd></Button>
   </div>;
-  const reviewDetails = copy && <ReviewMore automatic={!expanded && hasReviewDetails(copy.status, copy.base)}>
+  const reviewDetails = (inWorkbench: boolean) => copy && <ReviewMore automatic={!inWorkbench && hasReviewDetails(copy.status, copy.base)}>
     <div className="review-sheet" data-review="sheet">
       {agreement && <p className="review-agreement">兩個模型都選了「{categoryPath(indexCategories(categories), agreement.category)}」
         {agreement.judged_at ? <> · <time dateTime={agreement.judged_at}>{fullDate.format(new Date(agreement.judged_at))}</time></> : null}。</p>}
@@ -340,28 +341,30 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
         <div className="review-section-head"><h3>審閱狀態</h3>
           <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{changed ? changedContentLabel : statuses[copy.status]}</Tag>
         </div>
-        <SlidingSelection look="chip" className="review-status-actions" role="group" aria-label="變更審閱狀態">{stampActions.filter(action => !reviewDecisions || (action !== 'approved' && action !== 'rejected')).map(action => {
-          const Icon = stampIcons[action];
-          return <Button data-review={action} data-tone={action} key={action} className={`review-action action-${action}`} disabled={locked}
-            aria-pressed={status === action} onClick={() => stamp(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
-        })}</SlidingSelection>
+        <SlidingSelection look="chip" className="review-status-actions" role="group" aria-label="變更審閱狀態">
+          {stampActions.filter(action => !showDecisions || (action !== 'approved' && action !== 'rejected')).map(action => {
+            const Icon = stampIcons[action];
+            return <Button data-review={action} data-tone={action} key={action} className={`review-action action-${action}`} disabled={inWorkbench ? locked : drawerLocked}
+              aria-pressed={status === action} onClick={() => stamp(action)}><Icon size={14} aria-hidden="true" />{actions[action]}</Button>;
+          })}
+        </SlidingSelection>
       </section>
-      {copy.base.cleanup !== 'to_clean' && <label className="review-check"><input type="checkbox" checked={copy.draft.cleanup === 'to_archive'} disabled={locked}
+      {copy.base.cleanup !== 'to_clean' && <label className="review-check"><input type="checkbox" checked={copy.draft.cleanup === 'to_archive'} disabled={inWorkbench ? locked : drawerLocked}
         onChange={event => editor.edit({ ...copy.draft, cleanup: event.target.checked ? 'to_archive' : null }, copy.tagInput)} />標記為待封存</label>}
       <ReviewFields fields={copy.draft} tagInput={copy.tagInput} reviewFields={reviewFields}
-        disabled={locked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
+        disabled={inWorkbench ? locked : drawerLocked} dirty={editor.dirty} edit={editor.edit} save={() => void editor.save('fields')} />
     </div>
   </ReviewMore>;
   const showClassification = !inbox?.round || !reviewQueue;
   const compareAtTop = !!opinionRail && !!disagreement && !setQueue && showClassification;
-  const comparison = compareAtTop && createPortal(classification, opinionRail);
+  const comparison = compareAtTop && createPortal(classification(true), opinionRail);
   const inspector = rail && createPortal(<>
-    {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={16} /></summary>{!inbox.round && classification}{asset && <AssetTags item={asset} />}
+    {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={16} /></summary>{!inbox.round && classification(true)}{asset && <AssetTags item={asset} />}
         {inbox.round && asset && <p>{categoryPath(indexCategories(categories), asset.category)}</p>}</details>
-      : <>{!compareAtTop && showClassification && classification}{asset && <AssetTags item={asset} />}</>}
+      : <>{!compareAtTop && showClassification && classification(true)}{asset && <AssetTags item={asset} />}</>}
     {feedback}
-    {!inbox?.round && reviewDetails}
-    {actionRail && reviewDecisions && createPortal(reviewDecisions, actionRail)}
+    {!inbox?.round && reviewDetails(true)}
+    {actionRail && showDecisions && createPortal(reviewDecisions(true), actionRail)}
     {(transitionError || stepError) && <p className="review-step-error" role="alert">無法載入相鄰素材：{transitionError || stepError}
       <Button onClick={() => { if (transitionError) retryTransition(); else { setStepError(''); navigation.retry(); } }}>重新載入</Button></p>}
   </>, rail);
@@ -375,14 +378,14 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   return <div onKeyDown={handleKeys}>
     <div ref={heading} tabIndex={-1}><PanelHeading kicker="館藏檔案 / 素材" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
     <code className="panel-path">{path}</code>
-    {!docked && reviewDecisions}
-    {!docked && stepError && <p className="review-step-error" role="alert">無法載入相鄰素材：{stepError}</p>}
-    {editor.readOnly && !docked && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
+    {reviewDecisions(false)}
+    {stepError && <p className="review-step-error" role="alert">無法載入相鄰素材：{stepError}</p>}
+    {editor.readOnly && <p className="review-access" role="note" data-review="read-only">圖錄無法寫入：服務為唯讀，或圖錄路徑沒有寫入權限。仍可預覽素材與查看引用。</p>}
     {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
-    {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={docked}
+    {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
       open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}
-    {asset && !docked && <ObjectActions target={{ kind: 'asset', item: asset }} revision={copy?.revision ?? null} writable={writable}
-      blocked={editor.dirty ? '請先儲存審閱資料。' : locked ? '請等目前的操作完成。' : undefined} shortcuts={!moveShortcutBlocked && !expanded}
+    {asset && <ObjectActions target={{ kind: 'asset', item: asset }} revision={copy?.revision ?? null} writable={writable}
+      blocked={editor.dirty ? '請先儲存審閱資料。' : drawerLocked ? '請等目前的操作完成。' : undefined} shortcuts={!moveShortcutBlocked && !expanded}
       onNotice={onManageAction} onBusy={setActing} onOpenSet={id => requestLeave(() => onOpenSet(id))} onReview={() => onExpand(true)}
       beforeChange={async (kind, dissolves) => kind === 'remove' ? afterMemberRemoval(navigation, dissolves, onDetach, onClose)
         : kind === 'move' && inbox?.kind === 'suggestion' ? inbox.afterDecision() : null}
@@ -391,21 +394,21 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
         inbox.settle({ id: path, kind: 'suggestion', title: asset.name }, write);
         return true;
       }} />}
-    {asset && !docked && <AssetTags item={asset} />}
-    {!docked && classification}{comparison}{inspector}
-    {copy && !docked && <>
+    {asset && <AssetTags item={asset} />}
+    {classification(false)}{comparison}{inspector}
+    {copy && <>
       {feedback}
       <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="素材檢視方式">
         {tabs.map(id => <button type="button" role="tab" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-selected={tab === id}
           tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
       </SlidingSelection>
       <div ref={tabContent} role="tabpanel">
-        {tab === 'review' ? reviewDetails : asset && <div className="panel-section" data-review="refs">
+        {tab === 'review' ? reviewDetails(false) : asset && <div className="panel-section" data-review="refs">
           <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
         </div>}
       </div>
     </>}
-    {asset && !docked && <PluginPanels path={path} mount="review_drawer" />}
+    {asset && <PluginPanels path={path} mount="review_drawer" />}
     {questionDialog}
   </div>;
 }

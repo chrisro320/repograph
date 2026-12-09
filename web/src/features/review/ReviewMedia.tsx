@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, Music2 } from 'lucide-react';
 import type { AssetDetail } from '@contract';
 import { fileUrl } from '../../api';
@@ -12,17 +12,21 @@ import type { StampAction } from './catalog';
 export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDetail; stamp: { action: StampAction; revision: string } | null;
   open: () => void; expanded: boolean }) {
   const [mediaError, setMediaError] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (expanded) stage.current?.querySelector<HTMLMediaElement>('video, audio')?.pause();
+  }, [asset.path, expanded]);
   const supported = asset.kind !== 'model' || asset.ext === 'glb';
   const download = <a className="arrow-link" href={fileUrl(asset.path, asset.mtime)} download={asset.name}>
     下載原檔<ArrowDownToLine size={16} aria-hidden="true" />
   </a>;
-  const player = (!expanded || asset.kind === 'image') && <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={640} />;
+  const player = <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={640} />;
   return <figure className="review-plate" data-review="preview">
-    <div className={`review-stage review-stage-${asset.kind}`} data-shared-media={asset.path} data-shared-role="drawer" onErrorCapture={event => {
+    <div ref={stage} className={`review-stage review-stage-${asset.kind}`} data-shared-media={asset.path} data-shared-role="drawer" onErrorCapture={event => {
       if (event.target instanceof HTMLMediaElement) setMediaError(true);
     }}>
       {!supported ? <Empty title="此模型格式不支援預覽">可下載原檔，在製作工具中檢視。<br />{download}</Empty>
-        : !expanded && mediaError ? <Empty title="無法播放此格式">可下載原檔檢視。<br />{download}</Empty>
+        : mediaError ? <Empty title="無法播放此格式">可下載原檔檢視。<br />{download}</Empty>
         : asset.kind === 'image'
           ? <button type="button" className="dossier-cover" onClick={event => { markSharedMediaOrigin(event.currentTarget, asset.path, 'drawer'); open(); }} aria-label={`進入審閱台：${asset.name}`}>{player}</button>
           : <>{asset.kind === 'audio' && <Music2 size={32} aria-hidden="true" />}{player}</>}
@@ -30,7 +34,7 @@ export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDeta
     </div>
     <figcaption><span>{kinds[asset.kind]} · <code>{asset.ext.toUpperCase()}</code> · {bytes(asset.size)}
       {asset.width !== null && asset.height !== null && <> · {asset.width} × {asset.height}</>}</span>
-      {supported && !expanded && !mediaError && <span className="review-preview-download">{download}</span>}
+      {supported && !mediaError && <span className="review-preview-download">{download}</span>}
     </figcaption>
   </figure>;
 }
