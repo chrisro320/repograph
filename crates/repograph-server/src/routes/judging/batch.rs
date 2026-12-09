@@ -260,7 +260,7 @@ fn apply_five_hundred_is_one_undoable_patch_and_skips_live_changes() {
     let (_,stats) = store.patch(None,|c|apply(&i,c,"bench","fixture",&rows)).unwrap();
     println!("apply-500 (catalog patch, including journal and fsync): {:?}",start.elapsed());
     assert_eq!(stats,(500,0)); assert!(store.latest_undo_is("bench"));
-    store.undo(|_|Ok(())).unwrap();assert_eq!(store.read().unwrap().0,"empty");
+    store.undo(None, |_|Ok(())).unwrap();assert_eq!(store.read().unwrap().0,"empty");
     fs::write(root.join("doc0.md"),"# Edited by human").unwrap();fs::rename(root.join("doc1.md"),root.join("moved.md")).unwrap();
     let (_,stats) = store.patch(None,|c|apply(&i,c,"second","fixture",&rows)).unwrap();assert_eq!(stats,(498,2));
 }

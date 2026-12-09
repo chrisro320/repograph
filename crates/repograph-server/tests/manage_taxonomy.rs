@@ -164,6 +164,22 @@ async fn move_confirms_a_proposal_and_clears_member_suggestions_not_file_categor
 }
 
 #[tokio::test]
+async fn undo_checks_the_callers_catalog_revision_before_consuming_the_step() {
+    let f = Fixture::new().await;
+    let path = "/api/catalog/asset?path=loose.png";
+    let first = f.api("PATCH", path, json!({"review_note":"first"}), 200).await;
+    let second = f.api("PATCH", path, json!({"review_note":"second"}), 200).await;
+    let header = |result: &Value| format!("If-Match: \"{}\"\r\n", result["revision"].as_str().unwrap());
+    let stale = send(f.addr, "POST", "/api/undo", &header(&first), "{}").await;
+    assert_eq!(stale.status, 409);
+    assert_eq!(f.disk()["assets"]["loose.png"]["review_note"], "second");
+    let current = send(f.addr, "POST", "/api/undo", &header(&second), "{}").await;
+    assert_eq!(current.status, 200);
+    assert_eq!(current.json()["revision"], first["revision"]);
+    assert_eq!(f.disk()["assets"]["loose.png"]["review_note"], "first");
+}
+
+#[tokio::test]
 async fn undo_restores_exact_bytes_and_refuses_an_external_config_or_catalog_write() {
     let f = Fixture::new().await;
     f.api("GET", "/api/catalog/planned", Value::Null, 200).await;

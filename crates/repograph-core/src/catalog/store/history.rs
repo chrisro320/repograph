@@ -197,7 +197,7 @@ impl UndoHistory {
 }
 
 impl CatalogStore {
-    pub fn undo<T>(&self, prepare: impl FnOnce(&str) -> Result<T>) -> Result<(String, Option<T>, bool)> {
+    pub fn undo<T>(&self, expected: Option<&str>, prepare: impl FnOnce(&str) -> Result<T>) -> Result<(String, Option<T>, bool)> {
         let history = self
             .history
             .as_ref()
@@ -219,6 +219,7 @@ impl CatalogStore {
         let step = steps.back().ok_or_else(|| conflict("沒有可復原的操作"))?;
         let current = self.bytes_at(&dir)?;
         let current_rev = current.as_deref().map_or_else(|| "empty".into(), revision);
+        super::check_revision(expected, &current_rev)?;
         if current_rev != step.after_revision
             || history.text().map_err(|_| changed())? != step.after_config
         {

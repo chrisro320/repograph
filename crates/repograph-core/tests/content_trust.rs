@@ -61,7 +61,7 @@ fn doc_replacement_survives_edits_and_missing_files_until_resolved() {
         assert_eq!(first.doc_detail(&c, "", "new.md").unwrap().replaces[0].path, old);
         assert_eq!(fs::read_to_string(root.join(old)).unwrap(), "# Earlier rules");
         assert_eq!(fs::read_to_string(root.join("new.md")).unwrap(), "# Current rules");
-        store.undo(|_| Ok(())).unwrap();
+        store.undo(None, |_| Ok(())).unwrap();
         assert!(store.read().unwrap().1.docs[old].replaced_by.is_none());
         patch(old, json!({"replaced_by":"new.md"})).unwrap();
         fs::write(root.join(old), "# Earlier rules\nA correction").unwrap();
@@ -95,7 +95,7 @@ fn doc_replacement_survives_edits_and_missing_files_until_resolved() {
             let (_, c) = store.read().unwrap();
             let shelves = serde_json::to_value(remaining.doc_shelves(&c)).unwrap();
             assert_eq!(shelves["current"][0]["path"], old);
-            store.undo(|_| Ok(())).unwrap();
+            store.undo(None, |_| Ok(())).unwrap();
             pending();
             fs::write(root.join("replacement.md"), "# Replacement").unwrap();
             let restored = scan(root);
@@ -103,7 +103,7 @@ fn doc_replacement_survives_edits_and_missing_files_until_resolved() {
             store.patch(None, |c| c.patch_doc(&restored.repo, old, &patch).map(|e| e.map(|_| ()))).unwrap();
             let (_, c) = store.read().unwrap();
             assert_eq!(restored.doc_detail(&c, "", old).unwrap().classification.replaced_by.unwrap().path, "replacement.md");
-            store.undo(|_| Ok(())).unwrap();
+            store.undo(None, |_| Ok(())).unwrap();
             pending();
         }
     }

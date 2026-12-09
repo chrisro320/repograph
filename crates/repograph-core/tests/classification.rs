@@ -459,6 +459,6 @@ fn second_opinion_preserves_evidence_checks_content_and_version_and_undoes_the_b
     assert_eq!(revised["disagreement"], false);
     put(r, "agree.png", "replaced after acceptance");
     assert!(detail(&index(r), &c, "agree.png")["meta"].get("second_opinion").is_none());
-    store.undo(|_| Ok(())).unwrap();
+    store.undo(None, |_| Ok(())).unwrap();
     assert_eq!(fs::read(&store.path).unwrap(), before);
 }

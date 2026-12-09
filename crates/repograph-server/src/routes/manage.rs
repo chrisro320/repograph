@@ -147,9 +147,9 @@ pub(crate) async fn scan_include(State(app): State<App>, h: HeaderMap, b: Bytes)
     }
     saved
 }
-pub(crate) async fn undo(State(app): State<App>) -> Response {
-    with_unit_refresh(app, |app, i| {
-        let (revision, snapshot, moved_unit) = app.catalog(i)?.undo(|text| i.edited_config(text))?;
+pub(crate) async fn undo(State(app): State<App>, h: HeaderMap) -> Response {
+    with_unit_refresh(app, move |app, i| {
+        let (revision, snapshot, moved_unit) = app.catalog(i)?.undo(expected(&h)?, |text| i.edited_config(text))?;
         let rescan = moved_unit || matches!(snapshot, Some(None));
         if let Some(Some(index)) = snapshot {
             app.publish_config(index);
