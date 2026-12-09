@@ -114,32 +114,37 @@ function freePricing(pricing) {
   const zero = n => (typeof n === 'number' || typeof n === 'string' && n.trim() !== '') && Number(n) === 0;
   return zero(pricing?.prompt) && zero(pricing?.completion) && Object.values(pricing).every(zero);
 }
+export async function routerCatalog(endpoint) {
+  const url = new URL(endpoint);
+  url.pathname = url.pathname.replace(/\/api\/alpha\/decisions$/, '/api/v1/models');
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(6500), redirect: 'error' });
+    if (!res.ok) { await res.body?.cancel(); return null; }
+    const { data } = await res.json();
+    return Array.isArray(data) ? data : null;
+  } catch { return null; }
+}
 async function discover(settings, entries) {
   const template = settings.doc.providers.find(p => p.api === 'openrouter');
   if (!template) return 'complete';
-  const url = decisionUrl(template.base ?? APIS.openrouter.base, 'base', APIS.openrouter.endpoint);
-  url.pathname = url.pathname.replace(/\/api\/alpha\/decisions$/, '/api/v1/models');
-  url.search = new URLSearchParams({ output_modalities: 'decisions', input_modalities: 'image' });
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(6500), redirect: 'error' });
-    if (!res.ok) { await res.body?.cancel(); return 'local_only'; }
-    const { data } = await res.json();
-    if (!Array.isArray(data)) return 'local_only';
-    for (const row of data) {
-      if (!modelName(row?.id) || row.id.length > 230) continue;
-      const modalities = row.architecture?.input_modalities ?? ['image'];
-      if (!Array.isArray(modalities) || !modalities.includes('image')
-        || row.architecture?.output_modalities && !row.architecture.output_modalities.includes('decisions')) continue;
-      const free = row.id.endsWith(':free') || freePricing(row.pricing);
-      const config = { api: template.api, model: row.id, key_file: template.key_file, key_env: template.key_env, base: template.base, rpm: template.rpm, free };
-      const id = idOf(config);
-      const label = typeof row.name === 'string' && row.name.trim() && row.name.length <= 160 ? row.name : row.id;
-      const existing = entries.get(id);
-      if (existing) { existing.model.label = label; continue; }
-      entries.set(id, { config, model: { id, label, api: template.api, is_free: free, modalities: modalities.filter(m => m === 'image' || m === 'text'), note: null } });
-    }
-    return 'complete';
-  } catch { return 'local_only'; }
+  const rows = await routerCatalog(decisionUrl(template.base ?? APIS.openrouter.base, 'base', APIS.openrouter.endpoint));
+  if (!rows) return 'local_only';
+  for (const row of rows) {
+    if (!modelName(row?.id) || row.id.length > 230) continue;
+    const inputs = row.architecture?.input_modalities ?? ['image'];
+    if (!Array.isArray(inputs)) continue;
+    const modalities = inputs.filter(m => m === 'image' || m === 'text');
+    const outputs = row.architecture?.output_modalities ?? ['decisions'];
+    if (!Array.isArray(outputs) || !modalities.length || !(outputs.includes('text') || modalities.includes('image') && outputs.includes('decisions'))) continue;
+    const free = row.pricing ? freePricing(row.pricing) : row.id.endsWith(':free');
+    const config = { api: template.api, model: row.id, key_file: template.key_file, key_env: template.key_env, base: template.base, rpm: template.rpm, free };
+    const id = idOf(config);
+    const label = typeof row.name === 'string' && row.name.trim() && row.name.length <= 160 ? row.name : row.id;
+    const existing = entries.get(id);
+    if (existing) Object.assign(existing.model, { label, modalities, is_free: free });
+    else entries.set(id, { config, model: { id, label, api: template.api, is_free: free, modalities, note: null } });
+  }
+  return 'complete';
 }
 export async function models(settings) {
   const entries = localCatalog(settings);

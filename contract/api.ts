@@ -984,10 +984,12 @@ export interface JudgeClassifyItem {
   item: { kind: ClassifyScope; path: string; sha256: string; title: string; excerpt: string | null; image: boolean };
 }
 
+export type JudgeUnavailable = { decision: "unavailable"; code: "no_model" | "budget" | "provider"; message: string; cost_usd: number | null };
+
 export type JudgeClassifyReply =
   | { decision: "category"; category: string; confidence: number; reason: string; model: string; cost_usd: number | null }
   | { decision: "none"; confidence: number; reason: string; model: string; cost_usd: number | null }
-  | { decision: "unavailable"; code: "no_model" | "budget" | "provider"; message: string; cost_usd: number | null };
+  | JudgeUnavailable;
 
 export interface JudgeDraftInput {
   kind: ClassifyScope;
@@ -999,22 +1001,22 @@ export interface JudgeDraftInput {
   samples: { key: string; path: string; title: string; excerpt: string | null; image: boolean }[];
 }
 
-export interface JudgeDraftReply {
+export type JudgeDraftReply = {
   nodes: { key: string; parent: string | null; label: string; note: string; existing: string | null; examples: string[] }[];
   reason: string;
   model: string;
   cost_usd: number | null;
-}
+} | JudgeUnavailable;
 
 export interface JudgeRerankInput {
   question: string;
   candidates: { key: string; path: string; text: string }[];
 }
 
-export interface JudgeRerankReply {
+export type JudgeRerankReply = {
   order: { key: string; reason: string }[];
   model: string;
-}
+} | JudgeUnavailable;
 
 // ───────────────────────── assets & catalog ─────────────────────────
 

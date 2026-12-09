@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { DEFAULT_OPENAI, DEFAULT_SETTINGS, ToolError, apiKey, httpUrl, loadSettings, modelName, optionalFile } from './model-settings.mjs';
 import { imageUrl, toolCommand } from './tool.mjs';
+import { workCommand } from './work.mjs';
 
 const QUESTION = '依素材用途與主體選擇一個最合適的類別。';
 const BASES = [
@@ -43,6 +44,7 @@ const HELP = `用法：
     [--limit N] [--keys FILE] [--concurrency 4] [--max-images 8] [--settings FILE] [--threshold 0.8]
     [--guide FILE] [--free-only | --allow-paid]
   node judge.mjs rehome --image FILE
+  node judge.mjs estimate | classify [--image FILE] | draft_taxonomy [--images DIR] | rerank [--settings FILE]
   node judge.mjs apply --results FILE --repo DIR --config FILE --catalog FILE [--threshold 0.8] [--yes]
   node recover.mjs --catalog FILE --repo DIR [--dry-run | --out NEW_FILE]
   node judge.mjs apply-sets --results FILE --repo DIR --config FILE --catalog FILE [--threshold 0.8] [--yes]
@@ -1270,6 +1272,8 @@ try {
     console.log(HELP);
   } else if (['describe', 'models', 'config', 'test'].includes(command)) {
     await toolCommand(command, args, testConnection);
+  } else if (['estimate', 'classify', 'draft_taxonomy', 'rerank'].includes(command)) {
+    await workCommand(command, args);
   } else if (command === 'rehome') {
     try { await rehome(args); }
     catch (error) {

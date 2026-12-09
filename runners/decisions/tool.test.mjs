@@ -48,8 +48,8 @@ test('live catalog, persisted primary/fallback, one-model connection test, key r
   const calls = []; let refusal = false, offline = false;
   const answer = choice => ({ type: 'choice', choice, confidence: 1, probabilities: { [choice]: 1 } });
   const provider = createServer(async (req, res) => {
-    if (req.url.startsWith('/api/v1/models?')) {
-      assert.equal(req.headers.authorization, undefined); assert.match(req.url, /output_modalities=decisions/); assert.match(req.url, /input_modalities=image/);
+    if (req.url === '/api/v1/models') {
+      assert.equal(req.headers.authorization, undefined);
       if (offline) return res.writeHead(503).end(key);
       return res.end(JSON.stringify({ data: [
         { id: 'new:free', name: 'Free Image', architecture: { input_modalities: ['image'], output_modalities: ['decisions'] } },
@@ -128,7 +128,7 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
       const text = await reply.text();
       assert.ok(!text.includes(key), 'response exposed a credential'); assert.equal(reply.status, 200, text); return JSON.parse(text);
     };
-    assert.deepEqual((await request('')).tools, ['local']); assert.equal((await request('/local')).name, '素材判讀');
+    assert.deepEqual((await request('')).tools, ['local']); assert.equal((await request('/local')).name, '素材與文件判讀');
     const models = (await request('/local/models')).models; assert.equal(models.find(m => m.id === 'openai:b').is_free, false);
     const config = '/local/config', test = '/local/test';
     const initial = await request(config), order = [...initial.model_order].reverse();

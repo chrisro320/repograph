@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const OVERVIEW = 'art-lab/buildings-v1/overview.jpg';
 const PREVIEWS = 'art-lab/buildings-v1/previews/';
@@ -122,7 +124,24 @@ function mockAnswer(type, name, choice, confidence, probabilities, router) {
   }) };
 }
 
-createServer(async (request, response) => {
+export function chatProvider(catalog, answer) {
+  return createServer(async (request, response) => {
+    if (request.url === '/api/v1/models') return json(response, 200, { data: catalog });
+    try {
+      assert.equal(request.method, 'POST');
+      assert.ok(['/api/v1/chat/completions', '/v1/chat/completions'].includes(request.url));
+      assert.equal(request.headers.authorization, 'Bearer sk-or-local-mock');
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const payload = JSON.parse(Buffer.concat(chunks));
+      for (const part of payload.messages[1].content) if (part.type === 'image_url') verifyImage(part.image_url.url);
+      const { status = 200, model = payload.model, result, usage } = await answer(payload);
+      json(response, status, { model, choices: [{ message: { content: JSON.stringify(result) } }], usage });
+    } catch (error) { json(response, 400, { error: error.message }); }
+  });
+}
+
+if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? '')) createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/stats') {
     json(response, 200, stats);
     return;
