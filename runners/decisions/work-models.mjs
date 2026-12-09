@@ -64,8 +64,8 @@ function inventory(sources) {
       .then(body => Array.isArray(body?.data) ? body.data : null));
     return requests.get(id);
   };
-  const readSource = source => source.legacy && source.kind === 'openai' ? []
-    : listing(modelsEndpoint(source), source.kind === 'openrouter' ? undefined : sourceKey(source), source.id);
+  const readSource = source => listing(modelsEndpoint(source),
+    source.kind === 'openrouter' && source.legacy ? undefined : sourceKey(source), source.id);
   const legacyRouter = sources.find(source => source.legacy && source.kind === 'openrouter');
   async function priceRow(source) {
     const { kind, model, legacy } = source;
@@ -90,8 +90,8 @@ function inventory(sources) {
   async function meta(p, listed, forWork = false) {
     if (p.legacy) {
       const price = p.kind === 'openai' && openaiPrices.get(p.model);
-      const needsRow = !price && (forWork || p.kind === 'openrouter' && !(p.protocol && p.modalities));
-      const row = listed ?? (needsRow ? await priceRow(p) : null);
+      const needsRow = !price && (forWork || !p.local || p.kind === 'openrouter' && !(p.protocol && p.modalities));
+      const row = p.kind === 'openai' && needsRow ? await priceRow(p) : listed ?? (needsRow ? await priceRow(p) : null);
       const profile = p.kind === 'openrouter' && catalogProfile(row, true);
       const routing = profile && !(p.modalities && p.protocol)
         ? { modalities: profile.modalities.filter(m => !p.modalities || p.modalities.includes(m)), protocol: p.protocol ?? profile.protocol }
@@ -104,7 +104,7 @@ function inventory(sources) {
         workModalities: (price ? ['text', 'image'] : Array.isArray(inputs) ? inputs : []).filter(m => !p.modalities || p.modalities.includes(m)),
         rate: price ? { ...freeRate, prompt: price[1] / 1e6, completion: price[2] / 1e6 } : rates(row?.pricing) };
     }
-    const row = p.local && p.kind === 'openrouter' ? listed ?? (await readSource(p))?.find(row => row?.id === p.model)
+    const row = p.kind === 'openrouter' ? listed ?? (await readSource(p))?.find(row => row?.id === p.model)
       : p.local && p.kind === 'ollama' ? undefined : await priceRow(p);
     const profile = catalogProfile(row, false) ?? catalogProfile(listed, false);
     const ollama = !profile && p.kind === 'ollama' ? await ollamaProfile(p) : null;
@@ -115,7 +115,7 @@ function inventory(sources) {
       maxOutput: row?.top_provider?.max_completion_tokens, canonical: row?.canonical_slug, reasoning: p.kind === 'openrouter' && thinks(row),
       rate: p.local ? freeRate : rates(row?.pricing) };
   }
-  return { readSource, meta };
+  return { readSource, meta, preloadCatalog: () => listing(publicCatalogUrl) };
 }
 
 export async function routingProfiles(providers) {
@@ -123,46 +123,56 @@ export async function routingProfiles(providers) {
   return Promise.all(providers.map(async p => {
     const spec = await meta(p);
     return { ...p, modalities: spec.modalities, protocol: spec.protocol,
-      priced: p.legacy || Boolean(spec.rate), free: p.legacy ? p.free : isFree(spec.rate) };
+      priced: p.local || Boolean(spec.rate), free: spec.rate ? isFree(spec.rate) : Boolean(p.local && p.free) };
   }));
 }
 
-export async function discoverModels(settings, selected) {
-  const sources = [...settings.sources.values()];
-  const { readSource, meta } = inventory(sources);
+export async function discoverModels(settings, selected, onlySource) {
+  const sources = [...settings.sources.values()].filter(source => !onlySource || source.id === onlySource);
+  const { readSource, meta, preloadCatalog } = inventory(sources);
   const ids = selected && new Set([...selected].map(id => id.split(':', 1)[0]));
   const groups = await Promise.all(sources.map(async source => {
     if (ids && !ids.has(source.id)) return { status: 'complete', entries: [] };
     const key = sourceKey(source);
-    const rows = await readSource(source);
+    const pending = readSource(source);
+    if (!source.local && source.kind !== 'openrouter') void preloadCatalog();
+    const rows = await pending;
     const candidates = new Map();
     const prior = source.legacy ? settings.legacy.filter(p => p.kind === source.kind) : settings.active.filter(p => p.name === source.id);
     for (const p of prior) if (!selected || selected.has(p.id)) candidates.set(p.id, { p });
+    for (const id of settings.manual ?? []) {
+      if (!id.startsWith(`${source.id}:`) || selected && !selected.has(id) || candidates.has(id)) continue;
+      candidates.set(id, { p: { ...source, name: source.id, id, model: id.slice(source.id.length + 1), free: false, raw: undefined, protocol: source.kind === 'openrouter' ? undefined : 'chat', modalities: undefined }, manual: true });
+    }
     for (const listed of rows ?? []) {
       const name = source.kind === 'google' && typeof listed?.id === 'string' ? listed.id.replace(/^models\//, '') : listed?.id;
       const id = `${source.id}:${name}`;
       if (!modelName(name) || id.length > 256 || containsKey(name, key) || selected && !selected.has(id)) continue;
       const old = candidates.get(id);
-      candidates.set(id, { p: old?.p ?? { ...source, name: source.id, id, model: name, free: name.endsWith(':free'), raw: undefined, protocol: undefined, modalities: undefined }, listed });
+      candidates.set(id, { p: old?.p ?? { ...source, name: source.id, id, model: name, free: name.endsWith(':free'), raw: undefined, protocol: source.kind === 'openrouter' ? undefined : 'chat', modalities: undefined }, listed, manual: old?.manual });
     }
-    const entries = await Promise.all([...candidates.values()].map(async ({ p, listed }) => {
+    const entries = await Promise.all([...candidates.values()].map(async ({ p, listed, manual }) => {
       if (containsKey(p.model, key)) return null;
+      const outputs = listed?.architecture?.output_modalities;
+      if (!p.raw && Array.isArray(outputs) && !outputs.includes('text') && !outputs.includes('decisions')) return null;
       const spec = await meta(p, source.kind === 'openrouter' ? listed : undefined);
       if (!spec.modalities.length && !p.raw) return null;
       const label = typeof listed?.name === 'string' && listed.name.trim() && listed.name.length <= 160 && !containsKey(listed.name, key) ? listed.name : p.model;
-      const is_free = p.legacy ? listed && source.kind === 'openrouter'
-        ? listed.pricing ? isFree(spec.rate) : p.model.endsWith(':free')
-        : p.free : isFree(spec.rate);
-      const note = !p.legacy && !p.local && (!spec.rate || !validLimit(spec.context)) ? '查不到價格' : !listed && p.legacy ? '本機設定' : null;
+      const is_free = spec.rate ? isFree(spec.rate) : Boolean(p.local && p.free);
+      const note = !p.local && (!spec.rate || !validLimit(spec.context)) ? '查不到價格' : !listed && p.legacy && !manual ? '本機設定' : null;
       const raw = p.raw ?? source.raw;
-      const legacy = raw && listed && spec.protocol && spec.modalities.length ? { ...raw, model: p.model, protocol: spec.protocol, modalities: spec.modalities, free: is_free } : undefined;
-      return [p.id, { model: { id: p.id, label, api: source.id, is_free, modalities: spec.modalities, note }, legacy }];
+      const legacy = raw && (listed || manual) && spec.protocol && spec.modalities.length ? {
+        ...raw, model: p.model, protocol: spec.protocol, modalities: spec.modalities, free: is_free,
+      } : undefined;
+      return [p.id, { model: { id: p.id, label, api: source.id, is_free, modalities: spec.modalities, note,
+        ...(validLimit(spec.context) && { context_length: spec.context }) }, legacy }];
     }));
-    return { status: rows ? 'complete' : 'local_only', entries: entries.filter(Boolean) };
+    return { id: source.id, status: rows ? 'complete' : 'local_only', entries: entries.filter(Boolean) };
   }));
   const entries = new Map(groups.flatMap(group => group.entries));
   return selected ? entries : { models: [...entries.values()].map(entry => entry.model),
-    catalog_status: groups.some(group => group.status === 'local_only') ? 'local_only' : 'complete' };
+    catalog_status: groups.some(group => group.status === 'local_only') ? 'local_only' : 'complete',
+    ...(groups.length && { source_status: Object.fromEntries(groups.map(group => [group.id, group.status])) }) };
 }
 
 export async function workModels(settings) {

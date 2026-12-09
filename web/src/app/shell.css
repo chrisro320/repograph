@@ -154,6 +154,8 @@ div.project-search-hit { cursor: pointer; }
 .project-search-icon, .project-search-thumb { display: grid; place-items: center; inline-size: 36px; block-size: 36px; }
 .project-search-thumb { box-sizing: border-box; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--side); }
 .project-search-thumb img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.project-search-thumb .model-thumbnail { inline-size: 100%; block-size: 100%; }
+.project-search-thumb .model-thumbnail-wait { display: none; }
 .project-search-hit strong, .project-search-hit small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-search-hit small { color: var(--muted); font-size: var(--xs); }
 .project-search-detail { display: grid; grid-template-areas: "line"; }

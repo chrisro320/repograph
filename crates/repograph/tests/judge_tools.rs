@@ -379,10 +379,23 @@ const probe = async url => { try { const reply = await fetch(url, { signal: Abor
       s.sources.push({ id: body.add_source.kind, kind: body.add_source.kind, base: body.add_source.base, keyed: !!body.add_source.key });
       save(s); return out(view(s));
     }
+    if (body.update_source) {
+      const row = s.sources.find(row => row.id === body.update_source.id);
+      if (!row || body.update_source.base?.endsWith('/reject')) { process.exitCode = 1; return; }
+      if (body.update_source.base) row.base = body.update_source.base;
+      if (body.update_source.key) fs.writeFileSync(`${home}/key`, body.update_source.key, { mode: 0o600 });
+      save(s); return out(view(s));
+    }
     if (body.remove_source) { const [gone] = s.sources.splice(s.sources.findIndex(x => x.id === body.remove_source), 1); s.removed.push(gone); s.sources.push({ id: 'ghost', kind: gone.kind, base: gone.base }); save(s); return out({ ...view(s), removed: body.remove_source }); }
     if (body.restore_source) { s.sources.push(...s.removed.splice(s.removed.findIndex(x => x.id === body.restore_source), 1)); save(s); return out(view(s)); }
   }
   if (command === 'models') {
+    if (body.source) {
+      const source = s.sources.find(row => row.id === body.source);
+      return out(source
+        ? { status: 'complete', models: [{ id: 'probe', label: await probe(source.base), context_window: 8192 }] }
+        : { status: 'failed', models: [] });
+    }
     const models = [];
     for (const source of s.sources) models.push({ id: `${source.id}:probe`, label: await probe(source.base), api: source.id, is_free: true, modalities: ['text'], note: null });
     models.push({ id: 'other:probe', label: await probe(fs.readFileSync('/plugin/other.txt', 'utf8').trim()), api: 'other', is_free: true, modalities: ['text'], note: null });
@@ -431,12 +444,99 @@ async fn model_sources_reach_only_added_endpoints_and_keep_keys_write_only() {
     assert_eq!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"], json!([origin]));
     let labels = |models: Value| models["models"].as_array().unwrap().iter().map(|m| (m["id"].as_str().unwrap().to_owned(), m["label"].as_str().unwrap().to_owned())).collect::<Vec<_>>();
     assert_eq!(labels(server.request("GET", "/api/tools/sources/models", "", 200).await), [("ollama:probe".to_owned(), "ok-added".to_owned()), ("other:probe".to_owned(), "blocked".to_owned())]);
+    let scoped = "/api/tools/sources/models?source=ollama";
+    assert_eq!(server.request("GET", scoped, "", 200).await, json!({"status":"complete","models":[{"id":"probe","label":"ok-added","context_length":8192}]}));
+    let route = "/api/tools/sources/sources/ollama";
+    let updated_origin = format!("http://127.0.0.1:{other_port}");
+    server.request("PATCH", route, &json!({"base": format!("{updated_origin}/reject")}).to_string(), 502).await;
+    assert_eq!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"], json!([origin]));
+    let updated = server.request("PATCH", route, &json!({"base": format!("{updated_origin}/v1")}).to_string(), 200).await;
+    assert_eq!(updated["sources"][0]["key_status"], "configured");
+    assert_eq!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"], json!([updated_origin]));
+    assert_eq!(server.request("GET", scoped, "", 200).await["models"][0]["label"], "ok-other");
+    server.request("PATCH", route, "{}", 400).await;
+    server.request("PATCH", route, &json!({"key": SECRET}).to_string(), 200).await;
+    assert_eq!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"], json!([updated_origin]));
     assert_eq!(server.request("DELETE", "/api/tools/sources/sources/ollama", "", 200).await["removed"], "ollama");
     assert!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"].is_null());
     assert_eq!(labels(server.request("GET", "/api/tools/sources/models", "", 200).await)[0], ("ghost:probe".to_owned(), "blocked".to_owned()));
     server.request("POST", "/api/tools/sources/sources/ollama/restore", "", 200).await;
-    assert_eq!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"], json!([origin]));
-    assert_eq!(labels(server.request("GET", "/api/tools/sources/models", "", 200).await)[0].1, "ok-added");
+    assert_eq!(server.request("GET", "/api/plugins/sources", "", 200).await["sources"], json!([updated_origin]));
+    assert_eq!(server.request("GET", scoped, "", 200).await["models"][0]["label"], "ok-other");
     let reader = Server::start(h, &repo, true);
     assert_eq!(reader.request("POST", "/api/tools/sources/sources", &json!({"kind": "ollama", "base": base}).to_string(), 403).await["error"]["code"], "read_only");
+}
+
+const ASSISTANT_TOOL: &str = r#"#!/usr/bin/node
+const fs = require('node:fs');
+const [action, verb] = process.argv.slice(2);
+const file = `${process.env.HOME}/.config/repograph/dialog.json`;
+const send = value => process.stdout.write(JSON.stringify(value));
+const input = () => JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
+const settings = (() => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {model: null, thinking: null, sources: []}; } })();
+const config = extra => send({ ...settings, model_order: [], key_status: 'missing', ...extra, key: process.env.CANARY });
+if (action === 'describe') {
+  send({name: '對話', version: '1', capabilities: ['settings', 'list_models', 'model_sources'], settings_schema: null});
+} else if (action === 'config' && verb === 'get') {
+  config();
+} else if (action === 'config' && verb === 'set') {
+  const body = input();
+  let extra;
+  if (body.add_source) {
+    const {kind, base, key} = body.add_source;
+    settings.sources.push({id: kind, kind, base, label: kind, key_status: key ? 'configured' : 'not_needed', local: true});
+  } else if (body.update_source) {
+    const {id, base} = body.update_source;
+    settings.sources.find(row => row.id === id).base = base;
+  } else if (body.remove_source) {
+    settings.deleted = settings.sources.pop(); extra = {removed: body.remove_source};
+  } else if (body.restore_source) {
+    settings.sources.push(settings.deleted); delete settings.deleted;
+  } else {
+    Object.assign(settings, body);
+  }
+  fs.writeFileSync(file, JSON.stringify(settings), { mode: 0o600 });
+  config(extra);
+} else if (action === 'models') {
+  const {source} = input();
+  send({status: 'complete', models: [{id: 'probe', api: source, key: process.env.CANARY}]});
+}
+"#;
+
+#[tokio::test]
+async fn local_assistant_uses_the_same_tool_settings_and_source_routes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let repo = home.join("repo");
+    let config = home.join(".config/repograph");
+    fs::create_dir(&repo).unwrap();
+    fs::create_dir_all(&config).unwrap();
+    let runner = home.join("dialog");
+    fs::write(&runner, ASSISTANT_TOOL).unwrap();
+    fs::set_permissions(&runner, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(config.join("tools.toml"), format!("[tools.dialog]\npath = {:?}\npoints = ['assistant']\n", runner)).unwrap();
+    let server = Server::start(home, &repo, false);
+    let tool = "/api/tools/dialog";
+    let settings = "/api/tools/dialog/config";
+    let sources = "/api/tools/dialog/sources";
+    let source = "/api/tools/dialog/sources/local";
+    assert_eq!(server.request("GET", tool, "", 200).await["capabilities"], json!(["settings","list_models","model_sources"]));
+    assert_eq!(server.request("GET", settings, "", 200).await["model"], Value::Null);
+    let added = json!({"kind":"local","base":"http://127.0.0.1:8080/v1","key":SECRET});
+    assert_eq!(server.request("POST", sources, &added.to_string(), 200).await["sources"][0]["id"], "local");
+    let chosen = json!({"model":{"source":"local","id":"probe"},"thinking":"high"});
+    let saved = server.request("PUT", settings, &chosen.to_string(), 200).await;
+    assert_eq!((&saved["model"], &saved["thinking"]), (&chosen["model"], &chosen["thinking"]));
+    let scoped = server.request("GET", "/api/tools/dialog/models?source=local", "", 200).await;
+    assert_eq!(scoped["models"], json!([{"id":"probe","api":"local"}]));
+    server.request("PATCH", source, r#"{"base":"http://127.0.0.1:9999/v1"}"#, 200).await;
+    server.request("DELETE", source, "", 200).await;
+    let restored = server.request("POST", "/api/tools/dialog/sources/local/restore", "", 200).await;
+    assert_eq!(restored["sources"][0]["base"], "http://127.0.0.1:9999/v1");
+    assert_eq!(server.request("PUT", settings, r#"{"model":null}"#, 200).await["thinking"], "high");
+    assert_eq!(fs::metadata(config.join("dialog.json")).unwrap().permissions().mode() & 0o777, 0o600);
+    let info = server.request("GET", "/api/plugins/dialog", "", 200).await;
+    assert!(info["sources"].is_null());
+    server.request("PUT", "/api/plugins/dialog/enabled", &json!({"revision": info["revision"], "enabled": false}).to_string(), 200).await;
+    server.request("GET", settings, "", 409).await;
 }

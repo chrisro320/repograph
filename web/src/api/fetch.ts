@@ -1,4 +1,4 @@
-import type { ApiError, FolderListing, JudgeConnection, JudgeSourceInput, JudgeToolConfig, JudgeToolUpdate, Meta, PluginList, ProjectList, ProjectOpened } from '@contract';
+import type { ApiError, FolderListing, JudgeConnection, JudgeSourceInput, JudgeSourceModels, JudgeSourceUpdate, JudgeToolConfig, JudgeToolDescription, JudgeToolUpdate, Meta, PluginList, ProjectList, ProjectOpened, ToolAssistantSettings } from '@contract';
 import { RequestError } from './client';
 import type { Client } from './client';
 import { readEvents } from './events';
@@ -194,8 +194,13 @@ const plugin = (id: string) => `plugins/${encodeURIComponent(id)}`;
 const tool = (id: string) => `tools/${encodeURIComponent(id)}`;
 export const judgeTools = {
   save: (id: string, input: JudgeToolUpdate) => request<JudgeToolConfig>(`${tool(id)}/config`, undefined, write('PUT', input)),
+  describe: (id: string) => request<JudgeToolDescription>(`${tool(id)}`),
+  config: (id: string) => request<JudgeToolConfig>(`${tool(id)}/config`),
+  sourceModels: (id: string, source: string) => request<JudgeSourceModels>(`${tool(id)}/models`, { source }),
+  saveAssistant: (id: string, input: ToolAssistantSettings) => request<JudgeToolConfig>(`${tool(id)}/config`, undefined, write('PUT', input)),
   test: (id: string) => request<JudgeConnection>(`${tool(id)}/test`, undefined, write('POST', {})),
   addSource: (id: string, input: JudgeSourceInput) => request<JudgeToolConfig>(`${tool(id)}/sources`, undefined, write('POST', input)),
+  updateSource: (id: string, source: string, input: JudgeSourceUpdate) => request<JudgeToolConfig>(`${tool(id)}/sources/${encodeURIComponent(source)}`, undefined, write('PATCH', input)),
   removeSource: (id: string, source: string) => request<JudgeToolConfig>(`${tool(id)}/sources/${encodeURIComponent(source)}`, undefined, write('DELETE')),
   restoreSource: (id: string, source: string) => request<JudgeToolConfig>(`${tool(id)}/sources/${encodeURIComponent(source)}/restore`, undefined, write('POST', {})),
 };

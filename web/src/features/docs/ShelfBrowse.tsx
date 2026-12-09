@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, Folder, LayoutGrid, List } from 'lucide-react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Folder, LayoutGrid, List, SlidersHorizontal } from 'lucide-react';
 import type { DocPage, DocScope, DocShelves, Meta, Taxonomy } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
@@ -9,7 +9,7 @@ import { href } from '../../routes';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { number } from '../../shared/format';
 import { JudgeEntryButton } from '../../shared/JudgeEntryButton';
-import { SavedViewControls } from '../../shared/SaveViewDialog';
+import { useSavedViewControls } from '../../shared/SaveViewDialog';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Failure } from '../../shared/ui';
 import { DocShelf } from './DocShelf';
@@ -78,19 +78,31 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
   const showingResults = scope ? !!data : !visibleChildren.length;
   useSwitchMotion(children, sectionKey);
   useSwitchMotion(results, showingResults ? `${sectionKey}:${current}:${compact}` : undefined, current);
+  const filterId = useId();
+  const savedViews = useSavedViewControls({
+    repoRoot: meta.repo_root, target: 'docs', params, activeId: view,
+    labels: { shelf: key => shelfSection(sections, key)?.label }, onNotice,
+  });
   return <>
     <nav className="doc-breadcrumb" aria-label="書架位置"><a href={href('docs')}>文件書架</a>
       {ancestors.map(key => <Fragment key={key}><ChevronRight size={14} /><a href={href('docs', { shelf: key, maturity })}>{shelfSection(sections, key)?.label ?? '上一層'}</a></Fragment>)}
       <ChevronRight size={14} /><span aria-current="page">{selected?.label ?? (shelf ? '原分類' : '全部文件')}</span></nav>
     <PageHeading title={selected?.label ?? (shelf ? '找不到這個分類' : '全部文件')} name={counts ? `${number.format(shelfCount(counts, maturity))} 份文件` : ''}
       tools={<JudgeEntryButton meta={meta} scope="docs" taxonomy={taxonomy} />} />
-    {counts && <div className="doc-filter-bar"><SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
-      <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
-        onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1, maturity: maturity === key ? null : key }); }}>
-        {key === 'settled' ? '只看定案' : maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}</SlidingSelection>
+    {counts && <div className="doc-filter-bar">
+      <button type="button" className="button doc-filter-trigger" popoverTarget={filterId}>
+        <SlidersHorizontal size={16} aria-hidden="true" />篩選{maturity && <span> · {maturityLabels[maturity]}</span>}</button>
+      <div className="doc-filter-menu" id={filterId} popover="auto" aria-label="篩選條件">
+        <SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
+          <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
+            onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1, maturity: maturity === key ? null : key }); }}>
+            {key === 'settled' ? '只看定案' : maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}</SlidingSelection>
+        {savedViews.saveAction}
+      </div>
       {selected?.unit && <a className="doc-unit-link" href={href('units', selected.unit)}>查看單元檔案<ArrowUpRight size={14} /></a>}
-      <SavedViewControls repoRoot={meta.repo_root} target="docs" params={params} activeId={view}
-        labels={{ shelf: key => shelfSection(sections, key)?.label }} onNotice={onNotice} /></div>}
+      {savedViews.picker}
+    </div>}
+    {savedViews.dialog}
     <div ref={visibleChildren.length || suggestedTotal ? children : undefined}>
     {visibleChildren.length > 0 && <section className="doc-subsection"><h2 className="doc-section-label">{scope?.scope === 'uncategorized' ? '分類建議' : '子分類'}</h2>
       <ul className="doc-subcategories">{visibleChildren.map(child => <li key={child.id}><a href={href('docs', { shelf: shelfKey(shelf, child.id), maturity })}>

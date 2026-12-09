@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ArrowRight, FileImage, FileSearch, FileText, FolderTree, Layers3, Search as SearchIcon, Sparkles, Tags, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { errorMessage, useMeta, useRead } from '../api/hooks';
@@ -6,6 +7,9 @@ import { api, partialSearchQuery, thumbUrl } from '../api';
 import { href } from '../routes';
 import { Button, Dialog } from '../design/ui';
 import { switchIn } from '../design/motion';
+import { HoverPreview, useHoverPreview } from '../shared/HoverPreview';
+import type { HoverMedia } from '../shared/HoverPreview';
+import { ModelThumbnail } from '../shared/ModelThumbnail';
 import { indexCategories } from '../shared/taxonomy';
 import { searchesContent } from '../features/docs/groups';
 import { findShelfDocs } from '../shared/docSearch';
@@ -31,11 +35,26 @@ const shownVisits = 8;
 const shownActions = 4;
 const animatedRows = '[data-flip]';
 const imagePath = /\.(png|jpe?g|webp|gif|avif|bmp|ico|svg)$/i;
+const modelPath = /\.(glb|gltf|fbx|obj|blend)$/i;
 
-function SearchLeading({ src, icon: Icon }: { src?: string; icon: LucideIcon }) {
+function SearchLeading({ src, media, icon: Icon }: { src?: string; media?: HoverMedia; icon: LucideIcon }) {
   const [broken, setBroken] = useState(false);
+  if (media?.kind === 'model') return <span className="project-search-thumb">
+    <ModelThumbnail path={media.path} mtime={media.mtime} size={media.size ?? 0} fallback={<Icon size={20} aria-hidden="true" />} eager />
+  </span>;
   if (!src || broken) return <span className="project-search-icon"><Icon size={20} aria-hidden="true" /></span>;
   return <span className="project-search-thumb"><img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} /></span>;
+}
+
+function SearchResultLink({ id, to, flip, selected, media, enabled, onClose, children }: {
+  id: string; to: string; flip?: string; selected: boolean; media?: HoverMedia; enabled: boolean; onClose: () => void; children: ReactNode;
+}) {
+  const hover = useHoverPreview(enabled && !!media);
+  return <>
+    <a className="project-search-hit select-row" data-flip={flip} id={id} href={to} role="option" aria-selected={selected} tabIndex={-1}
+      onClick={onClose} onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>{children}</a>
+    {media && hover.preview && <HoverPreview {...hover.preview} media={media} />}
+  </>;
 }
 
 function rowIdentity(label: string, index: number, to: string, name: string) {
@@ -105,7 +124,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     return [
       { label: '最近造訪', action: '返回', icon: FileText, hits: visits.map(visit => {
         const legacyPath = visit.kind === 'asset' ? visit.id : visit.kind === 'set' ? covers.get(visit.id) : undefined;
-        const path = visit.thumb || (legacyPath && imagePath.test(legacyPath) ? legacyPath : undefined);
+        const path = visit.thumb || (legacyPath && (imagePath.test(legacyPath) || modelPath.test(legacyPath)) ? legacyPath : undefined);
         return { name: visit.title, icon: visitIcons[visit.kind], detail: visit.kind === 'set' ? visitKinds.set : `${visitKinds[visit.kind]} · ${visit.id}`,
           to: visit.hash, thumb: path ? { path, mtime: visit.thumb ? visit.mtime : undefined } : undefined };
       }) },
@@ -135,6 +154,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const tax = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const docs = documents.resource.state === 'ready' ? documents.resource.data.docs : null;
   const images = assets.resource.state === 'ready' ? assets.resource.data.items : null;
+  const mediaByPath = useMemo(() => new Map(images?.map(asset => [asset.path, asset])), [images]);
   const matches = textSearch && contents.resource.state === 'ready' ? contents.resource.data.matches : null;
   const sources = [...(settledOnly ? [documents] : [taxonomy, documents, assets, project]), ...(textSearch ? [contents] : [])];
   const literalPending = searching && (!enabled || sources.some(read => read.resource.state === 'loading'));
@@ -170,8 +190,8 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       { label: '文件內文', action: '開啟', icon: FileSearch, hits: textHits },
       { label: '分類', action: '打開分類', icon: Tags, hits: matchingCategories },
       { label: '素材', action: '開啟審閱', icon: FileImage, hits: images?.map(asset => ({
-        name: asset.name, detail: asset.path, to: href('assets', { path: asset.path, preview: 1 }), file: { path: asset.path, line: null },
-        thumb: asset.kind === 'image' ? { path: asset.path, mtime: asset.mtime } : undefined,
+        name: asset.name, detail: asset.path, to: href('assets', { quick: asset.path }), file: { path: asset.path, line: null },
+        thumb: asset.kind === 'image' || asset.kind === 'model' ? { path: asset.path, mtime: asset.mtime } : undefined,
       })) ?? [] },
       { label: '其他入口', action: '前往', icon: FolderTree, hits: [
         ...(images?.length ? [{ name: '在畫廊查看全部素材', detail: `搜尋「${query}」`, to: href('assets', { q: query }) }] : []),
@@ -322,13 +342,18 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
           {hits.map((hit, groupIndex) => {
             const index = row++;
             const Icon = hit.icon ?? GroupIcon;
-            const src = hit.thumb ? thumbUrl(hit.thumb.path, 128, hit.thumb.mtime || `${repoRoot ?? ''}:${meta?.scan.version ?? 0}:${thumbVersion}`) : undefined;
+            const modelFile = 'to' in hit && hit.to.startsWith('#/tree?') && hit.file?.line === null && modelPath.test(hit.file.path) ? hit.file.path : undefined;
+            const path = hit.thumb?.path ?? modelFile;
+            const known = path ? mediaByPath.get(path) : undefined;
+            const mtime = hit.thumb?.mtime || known?.mtime || `${repoRoot ?? ''}:${meta?.scan.version ?? 0}:${thumbVersion}`;
+            const media: HoverMedia | undefined = path ? { path, mtime, kind: known?.kind ?? (modelPath.test(path) ? 'model' : 'image'), size: known?.size } : undefined;
+            const src = media && media.kind !== 'model' ? thumbUrl(media.path, 128, media.mtime) : undefined;
             const flip = question && 'to' in hit ? hit.flip ?? rowIdentity(label, groupIndex, hit.to, hit.name) : undefined;
             const detail = hit.ranges?.length ? <>{hit.ranges.map(([start, end], i, ranges) =>
               <span key={start}>{hit.detail.slice(i ? ranges[i - 1][1] : 0, start)}<mark>{hit.detail.slice(start, end)}</mark></span>)}{hit.detail.slice(hit.ranges.at(-1)![1])}</> : hit.detail;
             const reason = hit.reason || departing?.get(flip);
             const phase = reason ? hit.reason ? 'enter' : 'exit' : undefined;
-            const body = <><SearchLeading key={src} src={src} icon={Icon} /><span><strong>{hit.name}</strong>
+            const body = <><SearchLeading key={src ?? path} src={src} media={media} icon={Icon} /><span><strong>{hit.name}</strong>
               <span className="project-search-detail" data-reason={phase}>
                 <small aria-hidden={phase === 'enter' || undefined} style={phase === 'exit' ? detailStyle : undefined} title={hit.detail}>{detail}</small>
                 {reason && <small className="project-search-reason" aria-hidden={phase === 'exit' || undefined}
@@ -336,8 +361,8 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
               </span></span>
               <span className="project-search-action">{hit.action ?? action}<ArrowRight size={16} aria-hidden="true" /></span></>;
             return 'to' in hit
-              ? <a className="project-search-hit select-row" key={flip ?? `${hit.to}:${index}`} data-flip={flip} id={resultId(index)} href={hit.to} role="option"
-                aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>
+              ? <SearchResultLink key={flip ?? `${hit.to}:${index}`} flip={flip} id={resultId(index)} to={hit.to} selected={selected === index}
+                media={media} enabled={open && !pending} onClose={onClose}>{body}</SearchResultLink>
               : <div className="project-search-hit select-row" key={hit.name} id={resultId(index)} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={() => { onClose(); hit.run(); }}>{body}</div>;
           })}

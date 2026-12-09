@@ -230,59 +230,68 @@ pub fn page<'a>(
         return Err(invalid("invalid asset sort"));
     }
     let needle = q.text.filter(|s| !s.is_empty()).map(str::to_lowercase);
+    let filtered = q.kind.is_some()
+        || q.zone.is_some()
+        || q.status.is_some()
+        || q.category.is_some()
+        || q.suggested
+        || q.suggestion.is_some()
+        || q.tag.is_some()
+        || q.reference.is_some()
+        || q.cleanup.is_some()
+        || needle.is_some()
+        || !q.include_noise
+        || q.orphan_class.is_some();
     let mut rows = Vec::new();
+    let mut seen_sets = std::collections::HashSet::new();
+    let mut matching_members = std::collections::HashMap::<&str, std::collections::HashSet<&str>>::new();
     let owners = crate::sets::ownership(c);
-    let orphan_sets = q.orphan_class.filter(|_| q.collapse).map(|class| {
-        let files = AssetQuery {
-            collapse: false,
-            suggested: false,
-            suggestion: None,
-            ..*q
-        };
-        i.repo
-            .files
-            .iter()
-            .filter_map(|f| {
-                let set = owners.get(f.path.as_ref()).copied()?;
-                matching_row(i, h, c, f, Some(set), &files, needle.as_deref())
-                    .filter(|r| r.matches_orphan(class))
-                    .map(|_| set.info.id.as_str())
-            })
-            .collect::<std::collections::HashSet<_>>()
-    });
-    let mut views = std::collections::HashMap::new();
     for f in &i.repo.files {
         let set = owners.get(f.path.as_ref()).copied();
-        if q.collapse && set.is_some_and(|s| views.contains_key(s.info.id.as_str())) {
+        if q.collapse && !filtered && set.is_some_and(|s| seen_sets.contains(s.info.id.as_str())) {
             continue;
         }
         let Some(r) = matching_row(i, h, c, f, set, q, needle.as_deref()) else {
             continue;
         };
-        if q.orphan_class.is_some_and(|class| match (set, &orphan_sets) {
-            (Some(set), Some(ids)) => !ids.contains(set.info.id.as_str()),
-            _ => !r.matches_orphan(class),
-        }) {
+        if q.orphan_class.is_some_and(|class| !r.matches_orphan(class)) {
             continue;
         }
-        if q.collapse
-            && let Some(s) = set
-        {
-            let view = views
-                .entry(s.info.id.as_str())
-                .or_insert_with(|| crate::sets::Presentation::new(&i.repo, s));
-            if view.cover != f.path.as_ref() {
-                rows.push(Row::new(
-                    i,
-                    h,
-                    c,
-                    i.repo.file(view.cover).expect("indexed set cover"),
-                    set,
-                ));
+        if q.collapse && let Some(s) = set {
+            if filtered {
+                matching_members.entry(s.info.id.as_str()).or_default().insert(f.path.as_ref());
+            }
+            if !seen_sets.insert(s.info.id.as_str()) {
                 continue;
             }
         }
         rows.push(r);
+    }
+    let mut views = std::collections::HashMap::new();
+    if q.collapse {
+        for r in &mut rows {
+            if let Some(s) = r.set {
+                let view = if filtered {
+                    crate::sets::Presentation::matching(
+                        &i.repo,
+                        s,
+                        matching_members.get(s.info.id.as_str()).expect("matching set members"),
+                    )
+                } else {
+                    crate::sets::Presentation::new(&i.repo, s)
+                };
+                if view.cover != r.file.path.as_ref() {
+                    *r = Row::new(
+                        i,
+                        h,
+                        c,
+                        i.repo.file(view.cover).expect("indexed set cover"),
+                        Some(s),
+                    );
+                }
+                views.insert(s.info.id.as_str(), view);
+            }
+        }
     }
     if key == "path" {
         if q.collapse && !views.is_empty() {

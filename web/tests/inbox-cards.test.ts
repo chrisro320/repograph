@@ -93,11 +93,13 @@ test('masonry keeps left-to-right reading order across minor height differences 
   assert.equal(mixed.cells[9].y, 0);
 });
 
-test('a review round skips finished entries and returns to an earlier unfinished entry at the end', () => {
+test('a review round wraps in both directions, skips finished entries, and does not repeat the same item', () => {
   const entries = ['draft.png', 'pose.png', 'cover.png', 'detail.png'].map(path => ({ path, id: path, kind: 'suggestion' as const }));
   const round: ReviewRound = { scope: 'assets|character', kind: 'suggestion', entries, completed: new Set(['pose.png']) };
   assert.equal(pendingRoundEntry(round, 'draft.png', 1)?.path, 'cover.png');
   assert.equal(pendingRoundEntry(round, 'detail.png', 1), null);
   assert.equal(pendingRoundEntry(round, 'detail.png', 1, true)?.path, 'draft.png');
+  assert.equal(pendingRoundEntry(round, 'draft.png', -1, true)?.path, 'detail.png');
+  assert.equal(pendingRoundEntry({ ...round, completed: new Set(['detail.png', 'pose.png']) }, 'draft.png', -1, true)?.path, 'cover.png');
   assert.equal(pendingRoundEntry({ ...round, completed: new Set(['draft.png', 'pose.png', 'cover.png']) }, 'detail.png', 1, true), null);
 });

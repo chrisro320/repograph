@@ -11,7 +11,7 @@ pub(crate) fn invalid_order() -> Fault {
     fault(
         StatusCode::BAD_REQUEST,
         "bad_request",
-        "請從工具的模型清單選擇不重複的模型，並保留一個主要模型。",
+        "請選擇不重複的模型。",
     )
 }
 pub(crate) fn malformed() -> Fault {
@@ -120,6 +120,8 @@ struct Model {
     is_free: bool,
     modalities: Vec<String>,
     note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    context_length: Option<u64>,
 }
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -133,6 +135,76 @@ pub(crate) struct Models {
     models: Vec<Model>,
     #[serde(default)]
     catalog_status: CatalogStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_status: Option<std::collections::BTreeMap<String, CatalogStatus>>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SourceStatus { Complete, Failed }
+
+#[derive(Deserialize, Serialize)]
+struct SourceModel {
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    api: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_free: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    modalities: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Option::is_none")]
+    note: Option<Option<String>>,
+    #[serde(alias = "context_window", skip_serializing_if = "Option::is_none")]
+    context_length: Option<u64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct SourceModels {
+    status: SourceStatus,
+    models: Vec<SourceModel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+impl SourceModels {
+    pub fn well_formed(&self) -> bool { self.models.iter().all(|model| valid_order(std::slice::from_ref(&model.id))) }
+}
+
+#[derive(Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SelectedModel { source: String, id: String }
+
+impl SelectedModel {
+    fn well_formed(&self) -> bool { source_id(&self.source) && !self.id.trim().is_empty() && valid_order(std::slice::from_ref(&self.id)) }
+}
+
+#[derive(Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Thinking { Off, Low, Medium, High }
+
+fn nullable<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(value: D) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(value).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AssistantUpdate {
+    #[serde(default, deserialize_with = "nullable")]
+    model: Option<Option<SelectedModel>>,
+    #[serde(default, deserialize_with = "nullable")]
+    thinking: Option<Option<Thinking>>,
+}
+
+impl AssistantUpdate {
+    pub(crate) fn well_formed(&self) -> bool {
+        (self.model.is_some() || self.thinking.is_some()) && self.model.as_ref().and_then(Option::as_ref).is_none_or(SelectedModel::well_formed)
+    }
+    pub(crate) fn matches(&self, config: &Config) -> bool {
+        self.model.as_ref().is_none_or(|model| config.model.as_ref() == Some(model))
+            && self.thinking.as_ref().is_none_or(|thinking| config.thinking.as_ref() == Some(thinking))
+    }
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -180,6 +252,10 @@ pub(crate) struct Config {
     source_presets: Option<Vec<SourcePreset>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<String>,
+    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Option::is_none")]
+    model: Option<Option<SelectedModel>>,
+    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Option::is_none")]
+    thinking: Option<Option<Thinking>>,
 }
 fn label(text: &str) -> bool { !text.trim().is_empty() && text.chars().count() <= 120 && !text.chars().any(char::is_control) }
 impl Config {
@@ -187,6 +263,7 @@ impl Config {
         (self.model_order.is_empty() || valid_order(&self.model_order))
             && self.sources.iter().flatten().all(|s| source_id(&s.id) && source_id(&s.kind) && s.base.len() <= 512 && label(&s.label))
             && self.source_presets.as_ref().is_none_or(|p| p.len() <= 32 && p.iter().all(|p| source_id(&p.kind) && p.base.len() <= 512 && label(&p.label)))
+            && self.model.as_ref().and_then(Option::as_ref).is_none_or(SelectedModel::well_formed)
     }
 }
 pub(crate) fn source_id(id: &str) -> bool {
@@ -197,6 +274,8 @@ pub(crate) fn source_id(id: &str) -> bool {
 pub(crate) struct Update {
     pub model_order: Vec<String>,
     pub expected_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_model: Option<String>,
 }
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Connection {
@@ -204,8 +283,7 @@ pub(crate) struct Connection {
 }
 
 pub(crate) fn valid_order(order: &[String]) -> bool {
-    !order.is_empty()
-        && order.len() <= 128
+    order.len() <= 128
         && order.iter().enumerate().all(|(i, id)| {
             !id.is_empty()
                 && id.len() <= 256

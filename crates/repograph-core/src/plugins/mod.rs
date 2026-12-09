@@ -357,6 +357,12 @@ impl Registry {
             Ok(())
         })
     }
+    pub fn replace_source_binding(&self, id: &str, source: &str, origin: Option<&str>) -> Result<Option<String>> {
+        self.write(|state| {
+            let bindings = Self::sourced(state, id)?;
+            Ok(if let Some(origin) = origin { bindings.insert(source.to_owned(), origin.to_owned()) } else { bindings.remove(source) })
+        })
+    }
     pub fn unbind_source(&self, id: &str, source: &str) -> Result<()> {
         self.write(|s| {
             if let Some(origin) = s.sources.get_mut(id).and_then(|bound| bound.remove(source)) {
@@ -493,6 +499,13 @@ impl Registry {
 
     pub fn resolve(&self, id: &str) -> Result<Program> {
         Ok(self.resolve_point(id, Point::Judge, &CapabilitySet::new())?.program)
+    }
+
+    pub fn resolve_tool(&self, id: &str) -> Result<(Program, Point)> {
+        let installed = self.packages()?.installed.contains_key(id);
+        let local_assistant = !installed && self.local()?.tools.get(id).is_some_and(|entry| entry.has(Point::Assistant) && !entry.has(Point::Judge));
+        let point = if local_assistant { Point::Assistant } else { Point::Judge };
+        self.resolve_point(id, point, &CapabilitySet::new()).map(|resolved| (resolved.program, point))
     }
 
     pub fn resolve_point(&self, id: &str, point: Point, host: &CapabilitySet) -> Result<PointProgram> {

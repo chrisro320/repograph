@@ -20,7 +20,7 @@ pub(crate) use edit::{confirm_members, require_media, validate_catalog};
 pub use edit::{confirm, create, dissolve, patch, propose, propose_unowned, stack};
 pub use folders::{membership_key, propose_folders, set_candidate_dismissal};
 pub use similar::{folder_preview, similar};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(crate) fn ownership(c: &CatalogFile) -> HashMap<&str, &AssetSet> {
     c.sets
@@ -50,9 +50,16 @@ pub(crate) struct Presentation<'a> {
     pub cover: &'a str,
     previews: [Option<((bool, i16), &'a str)>; 4],
     kinds: MediaKinds,
+    matching_size: Option<usize>,
+    matching_members: Option<Vec<&'a str>>,
 }
 impl<'a> Presentation<'a> {
-    fn build(repo: &'a Repo, set: &'a AssetSet, mut present: impl FnMut(&'a str) -> Option<FileKind>) -> Self {
+    fn build(
+        repo: &'a Repo,
+        set: &'a AssetSet,
+        matches: Option<&HashSet<&str>>,
+        mut present: impl FnMut(&'a str) -> Option<FileKind>,
+    ) -> Self {
         let policy = &repo.settings.config.sets;
         let fallback_kind = |p: &str| repo.settings.config.kind_override(p).unwrap_or_else(|| FileKind::of(p));
         let rank = |p: &str, kind| (
@@ -63,6 +70,9 @@ impl<'a> Presentation<'a> {
         let mut kinds = MediaKinds::default();
         let mut cover = None;
         for p in &set.members {
+            if matches.is_some_and(|members| !members.contains(p.as_str())) {
+                continue;
+            }
             let Some(kind) = present(p) else {
                 kinds.add(fallback_kind(p));
                 continue;
@@ -95,10 +105,18 @@ impl<'a> Presentation<'a> {
             cover,
             previews,
             kinds,
+            matching_size: matches.map(HashSet::len),
+            matching_members: matches.map(|members| set.members.iter()
+                .map(String::as_str)
+                .filter(|p| members.contains(p))
+                .collect()),
         }
     }
     pub(crate) fn new(repo: &'a Repo, set: &'a AssetSet) -> Self {
-        Self::build(repo, set, |p| repo.file(p).map(|f| f.kind))
+        Self::build(repo, set, None, |p| repo.file(p).map(|f| f.kind))
+    }
+    pub(crate) fn matching(repo: &'a Repo, set: &'a AssetSet, members: &HashSet<&str>) -> Self {
+        Self::build(repo, set, Some(members), |p| repo.file(p).map(|f| f.kind))
     }
     pub(crate) fn reference(&self, f: &FileEntry) -> SetRef<'a> {
         let mut previews = self
@@ -113,6 +131,8 @@ impl<'a> Presentation<'a> {
             state: self.set.info.state,
             role: role(self.policy, self.set.roles.get(f.path.as_ref()).map(String::as_str), &f.path, f.kind).0,
             size: self.set.members.len(),
+            matching_size: self.matching_size,
+            matching_members: self.matching_members.clone(),
             kinds: self.kinds,
             previews: std::array::from_fn(|_| previews.next()),
         }
@@ -164,7 +184,7 @@ pub fn detail<'a>(
     let set = c.sets.get(id).ok_or_else(|| missing(id))?;
     let mut missing = Vec::new();
     let mut files = Vec::with_capacity(set.members.len());
-    let v = Presentation::build(&i.repo, set, |p| {
+    let v = Presentation::build(&i.repo, set, None, |p| {
         if let Some(f) = i.repo.file(p)
             && i.repo.disk(p).is_ok_and(|disk| disk.is_file())
         {

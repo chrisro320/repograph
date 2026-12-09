@@ -188,7 +188,7 @@ fn project_routes(app: App) -> Router {
         )
         .route("/api/tools/{id}/test", post(routes::tools::test))
         .route("/api/tools/{id}/sources", post(routes::tools::add_source))
-        .route("/api/tools/{id}/sources/{source}", axum::routing::delete(routes::tools::remove_source))
+        .route("/api/tools/{id}/sources/{source}", patch(routes::tools::update_source).delete(routes::tools::remove_source))
         .route("/api/tools/{id}/sources/{source}/restore", post(routes::tools::restore_source))
         .route("/api/units", get(routes::classification::units))
         .route("/api/unit", get(routes::classification::unit))

@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { SetCandidateGroup, SetCandidateReview as Review } from '@contract';
 import { api, RequestError } from '../../api';
 import { useRead } from '../../api/hooks';
-import { Empty, Panel, PanelHeading } from '../../design/ui';
+import { Dialog, Empty } from '../../design/ui';
 import { SetThumb } from '../../shared/SetThumb';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { Failure } from '../../shared/ui';
 
-export function SetCandidateReview({ onClose, onNotice, onSkipped }: {
-  onClose: () => void; onNotice: (notice: ManageNotice) => void; onSkipped: (key: string, title: string) => void;
+export function SetCandidateReview({ onClose, onNotice, onSkipped, receipt }: {
+  onClose: () => void; onNotice: (notice: ManageNotice) => void; onSkipped: (key: string, title: string) => void; receipt: ReactNode;
 }) {
   const { resource, retry } = useRead('setCandidates', []);
   const review = resource.state === 'ready' ? resource.data : null;
@@ -49,11 +50,8 @@ export function SetCandidateReview({ onClose, onNotice, onSkipped }: {
   }
 
   const items = handled && handled.review === review ? review.items.filter(group => group.key !== handled.key) : review?.items;
-  return <div className="asset-aside" id="set-candidate-review" ref={region} tabIndex={-1} onKeyDown={event => {
-    if (event.key === 'Escape') { event.stopPropagation(); onClose(); }
-  }}>
-    <Panel label="素材組候選">
-      <PanelHeading onClose={onClose}>素材組候選</PanelHeading>
+  return <Dialog title="素材組候選" open onClose={() => { if (!pending.current) onClose(); }}>
+    <div className="set-candidate-review" ref={region} tabIndex={-1}>
       {resource.state === 'error' ? <Failure error={resource.error} retry={retry} />
         : !review?.ready ? <p className="muted" role="status">正在比對素材…</p> : <>
           {error && <Failure error={error.error} />}
@@ -70,6 +68,7 @@ export function SetCandidateReview({ onClose, onNotice, onSkipped }: {
             </div>
           </section>)}</div> : <div className="panel-section" role="status"><Empty title="沒有找到新的候選" /></div>}
         </>}
-    </Panel>
-  </div>;
+    </div>
+    {receipt}
+  </Dialog>;
 }

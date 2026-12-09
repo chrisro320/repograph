@@ -11,6 +11,7 @@ import { number, statuses } from '../../shared/format';
 import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { FileReviewProps, QueueItem, ReviewNavigation, ReviewQueue } from '../../shared/reviewNavigation';
+import { wrappedReviewIndex } from '../../shared/reviewNavigation';
 import { categoryMatches, categoryPath, indexCategories, UNCATEGORIZED } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
@@ -277,14 +278,15 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
       .map(doc => docRow(doc, categories)).filter((row): row is InboxRow => !!row);
     if (!assetArgs) return [];
     const data = await loadRead('assets', [{ ...assetArgs[0], offset }]);
-    return data.items.map(asset => assetRow(asset, queue, categories, sets)).filter((row): row is InboxRow => !!row);
+    return data.items.map(asset => assetRow(asset, queue, categories, sets)).filter((row): row is InboxRow =>
+      !!row && !settlingRef.current.has(itemKey(row.kind, row.id)));
   }
   function visit(row: InboxRow, index: number, expand = expanded) {
     return () => navigate({ ...opened(row, expand), page: index ? String(index) : null }, true);
   }
-  async function neighbour(direction: -1 | 1) {
+  async function neighbour(direction: -1 | 1, wrap = false) {
     if (activeRound) {
-      const row = pendingRoundEntry(activeRound, openId, direction);
+      const row = pendingRoundEntry(activeRound, openId, direction, wrap);
       if (!row) return null;
       await prepareRoundEntry(row, queue, meta.repo_root, new AbortController().signal);
       return () => navigate(roundAddress(row, queue, category), true);
@@ -292,11 +294,18 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     const index = current < 0 ? remembered + (direction === -1 ? -1 : 0) : current + direction;
     const row = rows[index];
     if (row) return visit(row, page);
-    const targetPage = page + direction;
-    if (targetPage < 0 || targetPage > last) return null;
-    const adjacent = await loadPage(targetPage);
-    const target = direction === 1 ? adjacent[0] : adjacent.at(-1);
-    return target ? visit(target, targetPage) : null;
+    const total = queue === 'docs' ? pendingDocs.length : assets.resource.state === 'ready' ? assets.resource.data.total : 0;
+    const pages = Math.ceil(total / pageSize);
+    if (wrap && (!pages || count <= 1 && current >= 0)) return null;
+    for (let jump = 1; jump <= pages; jump++) {
+      const adjacentPage = page + direction * jump;
+      if (!wrap && (adjacentPage < 0 || adjacentPage >= pages)) break;
+      const targetPage = ((adjacentPage % pages) + pages) % pages;
+      const adjacent = (targetPage === page ? rows : await loadPage(targetPage)).filter(item => item.id !== openId);
+      const target = direction === 1 ? adjacent[0] : adjacent.at(-1);
+      if (target) return visit(target, targetPage);
+    }
+    return null;
   }
   async function afterDecision() {
     if (activeRound) {
@@ -311,7 +320,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     if (rows[current + 1]) return visit(rows[current + 1], page);
     if (page < last) {
       const adjacent = await loadPage(page + 1);
-      if (adjacent[0]) return visit(adjacent[0], page);
+      if (adjacent[0]) return visit(adjacent[0], page + 1);
     }
     return neighbour(-1);
   }
@@ -444,9 +453,9 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     label: activeRound ? queueLabel(queue, activeRound.kind) : queues[queue],
     position: activeRound ? activeRound.entries.findIndex(item => item.id === openId) + 1 : position,
     remaining: activeRound ? activeRound.entries.length - activeRound.completed.size : count,
-    previous: activeRound ? !!pendingRoundEntry(activeRound, openId, -1) : previous,
-    next: activeRound ? !!pendingRoundEntry(activeRound, openId, 1) : next,
-    find: neighbour, afterDecision, settle,
+    previous: activeRound ? !!pendingRoundEntry(activeRound, openId, -1, true) : count > Number(current >= 0),
+    next: activeRound ? !!pendingRoundEntry(activeRound, openId, 1, true) : count > Number(current >= 0),
+    find: direction => neighbour(direction, true), afterDecision, settle,
     round: activeRound ? {
       total: activeRound.entries.length,
       nextLabel: otherKind ? `接著${queueLabel(queue, otherKind)}` :
@@ -476,14 +485,13 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   const shownOpenId = shownDrawerSet || shownDrawerPath;
   const shownCurrent = rows.findIndex(row => row.id === shownOpenId);
   const shownPosition = shownCurrent < 0 ? null : pageStart + shownCurrent + 1;
-  const shownPrevious = shownCurrent > 0 || page > 0;
-  const shownNext = shownCurrent < 0 ? rows.length > 0 : shownCurrent + 1 < rows.length || page < last;
+  const shownCanStep = count > Number(shownCurrent >= 0);
   const reviewInbox: ReviewQueue = {
     ...inbox,
     kind: queue === 'review' ? 'review' : shownDrawerSet ? 'set' : 'suggestion',
     position: activeRound ? activeRound.entries.findIndex(item => item.id === shownOpenId) + 1 : shownPosition,
-    previous: activeRound ? !!pendingRoundEntry(activeRound, shownOpenId, -1) : shownPrevious,
-    next: activeRound ? !!pendingRoundEntry(activeRound, shownOpenId, 1) : shownNext,
+    previous: activeRound ? !!pendingRoundEntry(activeRound, shownOpenId, -1, true) : shownCanStep,
+    next: activeRound ? !!pendingRoundEntry(activeRound, shownOpenId, 1, true) : shownCanStep,
   };
   const waitingNotice = usePresenceMotion<HTMLDivElement>();
   const detailScope = `${scope}|${activeRound?.kind ?? ''}`;
@@ -506,11 +514,13 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   const adjacentFiles = rows.slice(Math.max(0, shownCurrent - 2), Math.max(0, shownCurrent + 3))
     .flatMap(row => row.kind !== 'set' && row.media && (!activeRound ||
       (!activeRound.completed.has(row.id) && activeRound.entries.some(entry => entry.id === row.id))) ? [row.media] : []);
+  const hasSetNeighbour = wrappedReviewIndex(shownMemberIndex, shownSequence.length, 1) !== undefined;
 
   const navigation: ReviewNavigation = shownInSet ? {
-    previous: shownMemberIndex > 0, next: shownMemberIndex >= 0 && shownMemberIndex + 1 < shownSequence.length, neighbours: [], inSet: true, suggestionQueue: false, inbox: reviewInbox,
+    previous: hasSetNeighbour, next: hasSetNeighbour, neighbours: [], inSet: true, suggestionQueue: false, inbox: reviewInbox,
     find: async direction => {
-      const item = shownSequence[shownMemberIndex + direction];
+      const index = wrappedReviewIndex(shownMemberIndex, shownSequence.length, direction);
+      const item = index === undefined ? null : shownSequence[index];
       return item ? () => navigate(setPage ? { set: shownDrawerSet, path: null, preview: item.path } : { path: item.path }, true) : null;
     },
     findNextSet: async () => shownExpanded ? afterDecision() : (await afterDecision()) ?? close,
@@ -518,7 +528,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     retry: shownMembers.retry,
   } : {
     previous: reviewInbox.previous, next: reviewInbox.next, neighbours: adjacentFiles, inSet: false, suggestionQueue: queue === 'assets', inbox: reviewInbox,
-    find: neighbour,
+    find: reviewInbox.find,
     findNextSet: afterDecision,
     choose: (path, id) => navigate({ path, set: id ?? null, preview: '1' }, true),
     retry: () => { assets.retry(); proposed.retry(); },
@@ -536,12 +546,13 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
       <Failure error={drawerError.error} retry={drawerPresentation.retry} />
     </Panel>
     : <>
-      {shownDrawerSet && !shownDrawerPath && <SetDrawer id={shownDrawerSet} writable={writable} taxonomyEditable={meta.taxonomy_editable}
-        openPreview={path => navigate({ set: shownDrawerSet, path: null, preview: path }, true)} moveShortcutBlocked={shownExpanded} onManageAction={report}
-        nodes={tree} categories={categories} taxonomyReady={!!snapshot} maxLeaf={snapshot?.max_leaf ?? null} reviewFields={meta.review_fields}
+      {shownDrawerSet && !shownDrawerPath && !shownExpanded && <SetDrawer id={shownDrawerSet} writable={writable} categories={categories}
+        openPreview={path => navigate({ set: shownDrawerSet, path: null, preview: path }, true)} onManageAction={report}
         onClose={close} memberUrl={path => itemUrl({ set: shownDrawerSet, path, preview: null })} findNext={async () => (await afterDecision()) ?? close}
         settle={write => { const set = sets.get(shownDrawerSet); settle({ id: shownDrawerSet, kind: 'set', title: set?.title ?? shownDrawerSet }, write); }} />}
       {(shownDrawerPath || setPage) && reviewPath && <ReviewDrawer path={reviewPath} writable={writable} expanded={shownExpanded} setPage={setPage || !!activeRound} onClose={close}
+        setPanel={SetDrawer} setId={shownDrawerSet || undefined} showSet={setPage}
+        memberUrl={shownInSet ? (path, id) => itemUrl({ set: id, path, preview: '1' }) : undefined}
         onExpand={open => {
           if (!open && activeRound) { close(); return; }
           if (!open && (count === 0 || (inSet && !sets.has(openSet)))) { close(); return; }

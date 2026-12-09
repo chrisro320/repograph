@@ -24,7 +24,7 @@ export function readUndo(tool: string, current: string[]): string[] | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(`repograph.tool-undo.${tool}`) ?? 'null');
     if (Array.isArray(value?.after) && sameOrder(value.after, current) && Array.isArray(value.before)
-      && value.before.length && value.before.every((id: unknown) => typeof id === 'string')) return value.before;
+      && value.before.every((id: unknown) => typeof id === 'string')) return value.before;
   } catch {}
   return null;
 }

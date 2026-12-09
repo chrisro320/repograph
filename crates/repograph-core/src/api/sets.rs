@@ -55,6 +55,10 @@ pub struct SetRef<'a> {
     pub state: SetState,
     pub role: &'a str,
     pub size: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matching_size: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matching_members: Option<Vec<&'a str>>,
     #[serde(serialize_with = "previews")]
     pub previews: [Option<&'a str>; 3],
     pub kinds: MediaKinds,

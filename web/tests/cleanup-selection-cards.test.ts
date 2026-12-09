@@ -26,8 +26,7 @@ const asset: AssetItem = { path: 'art/hero.png', name: 'hero.png', kind: 'image'
 const plan: PlannedItem = { id: 'pl-10203040', title: '夜間渡口', status: 'planned', target_path: 'art/ford.png', category: null,
   fulfilled: true, used_in_hint: '', prompt_brief: '', priority: 'normal', note: '', created_at: '2026-12-03', updated_at: '2026-12-03' };
 const unexpected = () => assert.fail('rendering must not write or navigate');
-const navigation = { href: '#/assets?path=art%2Fhero.png', current: false, rememberOrigin: unexpected };
-const previewHref = `${navigation.href}&preview=1`;
+const navigation = { href: '#/assets?quick=art%2Fhero.png', current: false, rememberOrigin: unexpected };
 
 function bar(state: SelectionState, readonlyReason: string | null = null) {
   return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, actions: null,
@@ -36,18 +35,19 @@ function bar(state: SelectionState, readonlyReason: string | null = null) {
 
 test('a replaced approval shows the reason for review on its plate', () => {
   const html = renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, status: 'in_review', content_changed: true },
-    navigation, previewHref, stamp: null, reviewFields, choice: null }));
+    navigation, stamp: null, reviewFields, choice: null, menu: unexpected }));
   assert.match(html, /內容已變，待複核/);
 });
 
 test('protection reasons remain accessible; only selection mode adds the lock and check controls', () => {
-  const make = (picked: boolean | null) => renderToStaticMarkup(createElement(AssetPlate, { asset, navigation, previewHref, stamp: null, reviewFields,
+  const make = (picked: boolean | null) => renderToStaticMarkup(createElement(AssetPlate, { asset, navigation, stamp: null, reviewFields, menu: unexpected,
     choice: picked === null ? null : { picked, disabled: false, toggle: unexpected } }));
   const reason = `受保護：${protectionText(asset.protect, reviewFields)}`;
   const browsing = make(null);
   assert.ok(browsing.includes(reason));
-  assert.match(browsing, /<a [^>]*href="#\/assets\?path=/);
-  assert.match(browsing, /aria-label="快看 hero\.png"/);
+  assert.match(browsing, /<a [^>]*href="#\/assets\?quick=art%2Fhero\.png"/);
+  assert.equal(browsing.match(/<a\b/g)?.length, 1);
+  assert.match(browsing, /aria-label="更多操作：hero\.png"/);
   assert.doesNotMatch(browsing, /aria-pressed=|data-selection="lock"/);
   for (const picked of [false, true]) {
     const html = make(picked);
@@ -65,7 +65,7 @@ test('classification, pending proposals, and their reasons stay off browsing car
   const suggestion = { category: 'building/tower', tags: [], maturity: null, needs_vision: true, reason: '待看圖',
     confidence: 0.6, by: '人員', at: '2026-12-03T12:00:00Z', sha256: null };
   for (const value of [asset, { ...asset, suggestion }, { ...asset, category: 'building', category_source: 'rule' as const, suggestion }]) {
-    const html = renderToStaticMarkup(createElement(AssetPlate, { asset: value, navigation, previewHref, stamp: null, choice: null, reviewFields }));
+    const html = renderToStaticMarkup(createElement(AssetPlate, { asset: value, navigation, stamp: null, choice: null, reviewFields, menu: unexpected }));
     assert.match(html, /plate-name[^>]*>hero\.png/);
     assert.match(html, /class="atlas-status" data-tone="good"/);
     assert.doesNotMatch(html, /依規則判定|待確認建議|未分類|需看圖|待看圖|plate-category|plate-suggested/);
@@ -75,10 +75,11 @@ test('classification, pending proposals, and their reasons stay off browsing car
 test('group cards show their available member count and the number already in the basket', () => {
   const set: SetRef = { id: 'set-00000001', title: '風車', size: 2, state: 'proposed', role: 'concept', previews: [], kinds: ['image'] };
   const render = (value: SetRef, marked: boolean) => renderToStaticMarkup(createElement(SetPlate, {
-    set: value, cover: { ...asset, cleanup: marked ? 'to_clean' : null }, href: '#/assets?set=set-00000001', previewHref, current: false, rememberOrigin: unexpected,
-    menu: unexpected,
+    set: value, cover: { ...asset, cleanup: marked ? 'to_clean' : null }, href: `${navigation.href}&set=${value.id}`, current: false,
+    rememberOrigin: unexpected, memberHref: unexpected, menu: unexpected,
   }));
-  assert.match(render(set, true), /aria-label="快看 風車"/);
+  assert.match(render(set, true), /href="#\/assets\?quick=art%2Fhero\.png&amp;set=set-00000001"/);
+  assert.equal(render(set, true).match(/<a\b/g)?.length, 1);
   assert.match(render(set, true), /待核准素材組 · 1 件可閱/);
   assert.match(render({ ...set, state: 'confirmed' }, true), /class="set-plate-count">素材組 · 1 件可閱/);
   assert.doesNotMatch(render(set, true), /set-more-count/);
@@ -108,9 +109,9 @@ test('read-only sessions keep nonwriting selection controls and explain the rest
 });
 
 test('member cards retain their review link until selecting and identify files in the basket', () => {
-  const props = { item: { ...asset, cleanup: 'to_clean' as const }, caption: '概念圖 v1', href: navigation.href, picked: false, selecting: false, disabled: false, toggle: unexpected, preview: unexpected, onFollow: unexpected, open: unexpected };
+  const props = { item: { ...asset, cleanup: 'to_clean' as const }, caption: '概念圖 v1', href: `${navigation.href}&set=set-00000001`, picked: false, selecting: false, disabled: false, toggle: unexpected, preview: unexpected, onFollow: unexpected, open: unexpected };
   const browsing = renderToStaticMarkup(createElement(SetMemberCard, props));
-  assert.match(browsing, /<a href="#\/assets\?path=art%2Fhero\.png".+審閱 hero\.png/);
+  assert.match(browsing, /<a href="#\/assets\?quick=art%2Fhero\.png&amp;set=set-00000001".+審閱 hero\.png/);
   assert.match(browsing, /role="checkbox" aria-checked="false"/);
   assert.match(browsing, /已在清理籃/);
   assert.match(browsing, /概念圖 v1/);

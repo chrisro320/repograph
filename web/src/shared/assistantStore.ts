@@ -29,6 +29,7 @@ export interface AssistantState {
   status: string;
   since: number;
   attached: string[];
+  galleryAttached: string[];
   focus: ContextFocus[];
   focusNames: Record<string, string>;
   images: PendingImage[];
@@ -40,7 +41,7 @@ interface Turn { controller: AbortController; reply: number; session: string | n
 const listeners = new Set<() => void>();
 let state: AssistantState = {
   assistants: [], plugin: '', open: false, opened: 0, topics: [], topic: null, loading: false, messages: [],
-  busy: false, stopping: false, status: '', since: 0, attached: [], focus: [], focusNames: {}, images: [], notice: '',
+  busy: false, stopping: false, status: '', since: 0, attached: [], galleryAttached: [], focus: [], focusNames: {}, images: [], notice: '',
 };
 let session: { id: string; topic: string } | null = null;
 let turn: Turn | null = null;
@@ -184,8 +185,20 @@ export function toggleAssistant() {
   else openAssistant();
 }
 
+export function attachGallerySelection(paths: ReadonlySet<string>) {
+  const galleryAttached = [...new Set([...state.galleryAttached, ...paths])];
+  if (galleryAttached.length !== state.galleryAttached.length) set({ galleryAttached });
+}
+
+export function syncGallerySelection(paths: ReadonlySet<string>, previous: ReadonlySet<string> | null) {
+  const retained = state.galleryAttached.filter(path => paths.has(path));
+  const added = [...paths].filter(path => !previous || !previous.has(path));
+  const galleryAttached = [...new Set([...retained, ...added])];
+  if (galleryAttached.length !== state.galleryAttached.length || galleryAttached.some((path, index) => path !== state.galleryAttached[index])) set({ galleryAttached });
+}
+
 export function detach(path: string) {
-  set({ attached: state.attached.filter(item => item !== path) });
+  set({ attached: state.attached.filter(item => item !== path), galleryAttached: state.galleryAttached.filter(item => item !== path) });
 }
 
 export function detachFocus(key: string) {
@@ -288,14 +301,14 @@ export async function send(text: string, extra: string[] = []) {
   const body = text.trim();
   const assistant = state.assistants.find(item => item.plugin === state.plugin);
   if (!body || state.busy || state.loading || !assistant) return false;
-  const paths = [...new Set([...state.attached, ...extra])];
+  const paths = [...new Set([...state.attached, ...state.galleryAttached, ...extra])];
   const focus = state.focus;
   const shots = state.images;
   const question = message('user', body, { paths, images: shots.map(shot => shot.url) });
   const reply = message('assistant', '', { streaming: true });
   const current: Turn = { controller: new AbortController(), reply: reply.id, session: null, ended: false, titled: false };
   turn = current;
-  set({ messages: [...state.messages, question, reply], attached: [], focus: [], focusNames: {}, images: [], busy: true, stopping: false, status: '', since: Date.now(), notice: '' });
+  set({ messages: [...state.messages, question, reply], attached: [], galleryAttached: [], focus: [], focusNames: {}, images: [], busy: true, stopping: false, status: '', since: Date.now(), notice: '' });
   try {
     const topic = await topicFor(assistant);
     const names: string[] = [];

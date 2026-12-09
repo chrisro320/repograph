@@ -43,7 +43,7 @@ fn asset_defaults_include_noise_and_first_120() {
 }
 
 #[test]
-fn asset_orphan_classes_match_the_previous_post_filter_including_collapsed_sets() {
+fn asset_orphan_classes_choose_only_matching_collapsed_members() {
     use crate::{
         api::{CatalogFile, SetCreateInput},
         assets::{OrphanClass, page},
@@ -88,18 +88,11 @@ fn asset_orphan_classes_match_the_previous_post_filter_including_collapsed_sets(
         ..AssetQuery::default()
     };
     let files = page(&index, &view, &catalog, &query).unwrap();
-    let collapsed = page(
-        &index,
-        &view,
-        &catalog,
-        &AssetQuery { collapse: true, ..query },
-    )
-    .unwrap();
     assert!(index.refs.usage("cover.png").used);
     assert!(index.refs.usage("related/side.png").via_dir > 0);
     for (class, indirect, expected) in [
-        (OrphanClass::Silent, false, ["cover.png", "loose.png"]),
-        (OrphanClass::Indirect, true, ["cover.png", "related/single.png"]),
+        (OrphanClass::Silent, false, ["loose.png", "member.png"]),
+        (OrphanClass::Indirect, true, ["related/side.png", "related/single.png"]),
     ] {
         let matches = |path| {
             report.orphans.iter().any(|item| {
@@ -107,25 +100,14 @@ fn asset_orphan_classes_match_the_previous_post_filter_including_collapsed_sets(
             })
         };
         for collapse in [false, true] {
-            let old = if collapse { &collapsed } else { &files };
-            let before = old
-                .items
-                .iter()
-                .filter(|item| {
-                    if let Some(set) = item.set.as_ref().filter(|_| collapse) {
-                        files.items.iter().any(|member| {
-                            member.set.as_ref().is_some_and(|owner| owner.id == set.id)
-                                && matches(member.path)
-                        })
-                    } else {
-                        matches(item.path)
-                    }
-                })
-                .map(|item| item.path)
-                .collect::<Vec<_>>();
-            if collapse {
-                assert_eq!(before, expected);
-            }
+            let before = if collapse {
+                expected.to_vec()
+            } else {
+                files.items.iter()
+                    .filter(|item| matches(item.path))
+                    .map(|item| item.path)
+                    .collect::<Vec<_>>()
+            };
             let filtered_query = AssetQuery {
                 collapse,
                 orphan_class: Some(class),
@@ -138,6 +120,11 @@ fn asset_orphan_classes_match_the_previous_post_filter_including_collapsed_sets(
                 after.items.iter().map(|item| item.path).collect::<Vec<_>>(),
                 before
             );
+            if collapse {
+                let set = after.items.iter().find_map(|item| item.set.as_ref()).unwrap();
+                assert_eq!(set.matching_size, Some(1));
+                assert_eq!(set.matching_members.as_ref().unwrap().len(), 1);
+            }
             assert_eq!(after.layout.unwrap().len(), before.len());
             assert_eq!(after.layout_width.unwrap().len(), before.len());
             let jump = page(

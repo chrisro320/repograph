@@ -936,12 +936,14 @@ export interface JudgeModel {
   is_free: boolean;
   modalities: string[];
   note: string | null;
+  context_length?: number;
 }
 
 /** GET /api/tools/{id}/models / CLI `models`. A local-only list still includes the configured models. */
 export interface JudgeModels {
   models: JudgeModel[];
   catalog_status: "complete" | "local_only";
+  source_status?: Record<string, "complete" | "local_only">;
 }
 
 /** GET or PUT /api/tools/{id}/config / CLI `config get|set`. Status is for the saved primary model. */
@@ -951,6 +953,8 @@ export interface JudgeToolConfig {
   sources?: JudgeModelSource[];
   source_presets?: JudgeSourcePreset[];
   removed?: string;
+  model?: ToolAssistantSettings["model"];
+  thinking?: ToolAssistantSettings["thinking"];
 }
 
 export interface JudgeSourcePreset {
@@ -979,6 +983,33 @@ export interface JudgeSourceInput {
 export interface JudgeToolUpdate {
   model_order: string[];
   expected_order: string[];
+  manual_model?: string;
+}
+
+export interface JudgeSourceUpdate {
+  base?: string;
+  key?: string;
+}
+
+export interface JudgeSourceModel {
+  id: string;
+  context_length?: number;
+  api?: string;
+  label?: string;
+  is_free?: boolean;
+  modalities?: string[];
+  note?: string | null;
+}
+
+export interface JudgeSourceModels {
+  status: "complete" | "failed";
+  models: JudgeSourceModel[];
+  error?: string;
+}
+
+export interface ToolAssistantSettings {
+  model: { source: string; id: string } | null;
+  thinking: "off" | "low" | "medium" | "high" | null;
 }
 
 export interface JudgeConnection {
@@ -1409,6 +1440,8 @@ export interface SetRef {
   state: SetState;
   role: SetRole; // this file's role
   size: number; // member count
+  matching_size?: number;
+  matching_members?: string[];
   previews: string[]; // up to 3 other member paths, role order
   kinds: MediaKind[]; // distinct member kinds
 }

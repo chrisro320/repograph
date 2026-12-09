@@ -14,7 +14,7 @@ import { prepareImage } from '../../shared/imagePreparation';
 import { RefSection } from '../../shared/RefSection';
 import { PluginPanels } from '../../shared/PluginPanels';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
-import { afterMemberRemoval } from '../../shared/reviewNavigation';
+import { afterMemberRemoval, galleryReviewAddress } from '../../shared/reviewNavigation';
 import { AssetTags } from '../../shared/SetIdentity';
 import { usesFieldKey } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
@@ -37,7 +37,7 @@ import type { SuggestionDecision } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
 
-interface ReviewKeys { step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void; close: () => void }
+interface ReviewKeys { step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void; close: (action?: () => void) => void }
 interface EditorGate { dirty: boolean; pending: boolean }
 interface ReviewStep { from: string; to: string; direction: -1 | 1 }
 interface DossierNavigation extends EventTarget { traverseTo: (key: string) => unknown }
@@ -59,10 +59,10 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
 
 export function ReviewDrawer(props: FileReviewProps) {
   const { path, expanded, quickLook } = props;
-  const { resource, retry } = useReview(path);
+  const { resource, retry } = useReview(path || null);
   const snapshot = resource.state === 'ready' ? resource.data : null;
   const frame = usePreviewFrame(expanded, snapshot);
-  const observed = expanded ? frame?.snapshot ?? snapshot : snapshot;
+  const observed = expanded && path ? frame?.snapshot ?? snapshot : snapshot;
   const displayedPath = observed?.asset.path;
   const shownPath = displayedPath ?? path;
   const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label="讀取素材…" />;
@@ -103,13 +103,14 @@ export function ReviewDrawer(props: FileReviewProps) {
       ? Math.sign(position - previous.position) : step?.from === previous.path && step.to === displayedPath ? step.direction : 0;
     if (body.current) switchIn(body.current, direction);
   }, [displayedPath, position]);
-  const transitioning = expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
+  const transitioning = !!path && expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
   const content = <ReviewDrawerContent key={shownPath} {...props} onExpand={openWithOrigin} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
     rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning} motionStep={motionStep}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
-  return <>{expanded && <ReviewWorkbench path={shownPath} asset={frame?.snapshot.asset} revision={frame?.snapshot.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
-      quickLook={quickLook} fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty}
-      onClose={() => { if (quickLook) keys.current?.close(); else props.onExpand(false); }}
+  return <>{expanded && <ReviewWorkbench path={shownPath} asset={path ? frame?.snapshot.asset : undefined} revision={frame?.snapshot.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
+      quickLook={quickLook} setPanel={props.setPanel} setId={props.setId} showSet={props.showSet} memberUrl={props.memberUrl}
+      fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty}
+      onClose={() => keys.current?.close(quickLook ? props.onClose : () => props.onExpand(false))}
       step={(direction, queue) => keys.current?.step(direction, queue)} accept={() => keys.current?.accept()} inspector={setRail}
       dismiss={() => keys.current?.dismiss()} actionRail={setActionRail} opinionRail={setOpinionRail} onOpenSet={props.onOpenSet} onDetach={props.onDetach}
       navigation={navigation} onManageAction={props.onManageAction} writable={props.writable}
@@ -261,7 +262,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const pending = editor.pending || suggestion.writing || stepping || acting;
   useLayoutEffect(() => { setGate({ dirty: editor.dirty, pending }); }, [editor.dirty, pending, setGate]);
   useLayoutEffect(() => {
-    keys.current = { step: (direction, queue) => { void previewStep(direction, queue); }, accept, dismiss, close: () => requestLeave() };
+    keys.current = { step: (direction, queue) => { void previewStep(direction, queue); }, accept, dismiss, close: requestLeave };
     return () => { keys.current = null; };
   });
   const guardEdits = editor.dirty || editor.pending || suggestion.writing;
@@ -271,8 +272,13 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     const leavingFile = (hash: string) => {
       const next = parseHash(hash);
       const current = parseHash(routeAtRender);
-      const nextPath = quickLook ? next.params.get('quick') : setPage ? next.params.get('preview') : next.params.get('path');
-      return next.view !== current.view || nextPath !== path || next.params.get('set') !== current.params.get('set');
+      if (next.view !== current.view) return true;
+      if (quickLook) {
+        const from = galleryReviewAddress(current.params), to = galleryReviewAddress(next.params);
+        return from.path !== to.path || from.setId !== to.setId;
+      }
+      const nextPath = next.params.get('path') || (setPage ? next.params.get('preview') : null);
+      return nextPath !== path || next.params.get('set') !== current.params.get('set');
     };
     const navigate = (event: Event) => {
       const move = event as DossierNavigateEvent;
@@ -333,7 +339,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     <Button className="primary" disabled={inWorkbench ? locked : drawerLocked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={16} />通過 <kbd>Enter</kbd></Button>
     <Button className="quiet" disabled={inWorkbench ? locked : drawerLocked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">退修 <kbd>X</kbd></Button>
   </div>;
-  const reviewDetails = (inWorkbench: boolean) => copy && <ReviewMore automatic={!inWorkbench && hasReviewDetails(copy.status, copy.base)}>
+  const reviewDetails = (inWorkbench: boolean) => copy && <ReviewMore automatic={hasReviewDetails(copy.status, copy.base)}>
     <div className="review-sheet" data-review="sheet">
       {agreement && <p className="review-agreement">兩個模型都選了「{categoryPath(indexCategories(categories), agreement.category)}」
         {agreement.judged_at ? <> · <time dateTime={agreement.judged_at}>{fullDate.format(new Date(agreement.judged_at))}</time></> : null}。</p>}
@@ -359,11 +365,16 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const compareAtTop = !!opinionRail && !!disagreement && !setQueue && showClassification;
   const comparison = compareAtTop && createPortal(classification(true), opinionRail);
   const inspector = rail && createPortal(<>
-    {setQueue ? <details className="review-more"><summary>目前這張素材 <ChevronDown size={16} /></summary>{!inbox.round && classification(true)}{asset && <AssetTags item={asset} />}
-        {inbox.round && asset && <p>{categoryPath(indexCategories(categories), asset.category)}</p>}</details>
-      : <>{!compareAtTop && showClassification && classification(true)}{asset && <AssetTags item={asset} />}</>}
+    {showClassification && !compareAtTop && classification(true)}
+    {asset && <AssetTags item={asset} />}
+    {editor.readOnly && <p className="review-access" role="note">{meta?.read_only ? '唯讀模式' : '圖錄無法寫入'}</p>}
+    {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
     {feedback}
-    {!inbox?.round && reviewDetails(true)}
+    {reviewDetails(true)}
+    {asset && <details className="review-more"><summary>使用位置 <span>{asset.refs.length}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+      <div className="panel-section" data-review="refs"><RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} /></div>
+    </details>}
+    {asset && expanded && <PluginPanels path={path} mount="review_drawer" />}
     {actionRail && showDecisions && createPortal(reviewDecisions(true), actionRail)}
     {(transitionError || stepError) && <p className="review-step-error" role="alert">無法載入相鄰素材：{transitionError || stepError}
       <Button onClick={() => { if (transitionError) retryTransition(); else { setStepError(''); navigation.retry(); } }}>重新載入</Button></p>}
@@ -408,7 +419,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
         </div>}
       </div>
     </>}
-    {asset && <PluginPanels path={path} mount="review_drawer" />}
+    {asset && !expanded && <PluginPanels path={path} mount="review_drawer" />}
     {questionDialog}
   </div>;
 }

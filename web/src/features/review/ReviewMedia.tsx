@@ -28,7 +28,7 @@ export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDeta
       {!supported ? <Empty title="此模型格式不支援預覽">可下載原檔，在製作工具中檢視。<br />{download}</Empty>
         : mediaError ? <Empty title="無法播放此格式">可下載原檔檢視。<br />{download}</Empty>
         : asset.kind === 'image'
-          ? <button type="button" className="dossier-cover" onClick={event => { markSharedMediaOrigin(event.currentTarget, asset.path, 'drawer'); open(); }} aria-label={`進入審閱台：${asset.name}`}>{player}</button>
+          ? <button type="button" className="dossier-cover" onClick={event => { markSharedMediaOrigin(event.currentTarget, asset.path, 'drawer'); open(); }} aria-label={`進入審閱臺：${asset.name}`}>{player}</button>
           : <>{asset.kind === 'audio' && <Music2 size={32} aria-hidden="true" />}{player}</>}
       {stamp && <Stamp key={stamp.revision} label={actions[stamp.action]} positive={stamp.action === 'approved'} />}
     </div>

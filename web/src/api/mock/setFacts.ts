@@ -62,8 +62,8 @@ export function roleOf(set: AssetSet, path: string): SetRole {
   return kind;
 }
 
-export function setFacts(set: AssetSet) {
-  const live = set.members.filter(path => nodes.has(path));
+export function setFacts(set: AssetSet, matching?: ReadonlySet<string>) {
+  const live = set.members.filter(path => nodes.has(path) && (!matching || matching.has(path)));
   const rules = activeRoles();
   const raster = (p: string) => Number(assets.get(p)?.kind === 'image' && !p.toLowerCase().endsWith('.svg'));
   const order = (p: string) => rules.findIndex(r => r.id === roleOf(set, p));
@@ -73,12 +73,15 @@ export function setFacts(set: AssetSet) {
     const asset = assets.get(path);
     return asset ? [asset.kind] : [];
   }))];
+  if (matching) kinds.sort((a, b) =>
+    ['image', 'model', 'video', 'audio'].indexOf(a) - ['image', 'model', 'video', 'audio'].indexOf(b));
   return { ordered, cover, kinds };
 }
 
-export function setRef(set: AssetSet, path: string): SetRef {
-  const { ordered, kinds } = setFacts(set);
+export function setRef(set: AssetSet, path: string, matching?: ReadonlySet<string>): SetRef {
+  const { ordered, kinds } = setFacts(set, matching);
   return { id: set.id, title: set.title, size: set.members.length, state: set.state, role: roleOf(set, path),
+    ...(matching ? { matching_size: matching.size, matching_members: set.members.filter(member => matching.has(member)) } : {}),
     previews: ordered.filter(member => member !== path).slice(0, 3), kinds };
 }
 

@@ -98,9 +98,9 @@ test('Ollama 走原生能力查詢與原生聊天，依輸入大小設定上下�
   assert.equal(cfg.sources[0].key_status, 'not_needed');
   assert.equal(cfg.sources[0].local, true);
   assert.deepEqual((await run('models')).models, [
-    { id: 'ollama:writer:latest', api: 'ollama', label: 'writer:latest', is_free: true, modalities: ['text'], note: null },
-    { id: 'ollama:vision:latest', api: 'ollama', label: 'vision:latest', is_free: true, modalities: ['text', 'image'], note: null },
-    { id: 'ollama:tiny:latest', api: 'ollama', label: 'tiny:latest', is_free: true, modalities: ['text'], note: null },
+    { id: 'ollama:writer:latest', api: 'ollama', label: 'writer:latest', is_free: true, modalities: ['text'], note: null, context_length: 32768 },
+    { id: 'ollama:vision:latest', api: 'ollama', label: 'vision:latest', is_free: true, modalities: ['text', 'image'], note: null, context_length: 8192 },
+    { id: 'ollama:tiny:latest', api: 'ollama', label: 'tiny:latest', is_free: true, modalities: ['text'], note: null, context_length: 1024 },
   ]);
   assert.deepEqual(shown.sort(), ['embedding:latest', 'tiny:latest', 'vision:latest', 'writer:latest']);
   await run('config', 'set', { model_order: ['ollama:tiny:latest'] });
@@ -163,7 +163,7 @@ test('Google 採用指定供應商最高費率，未定價或價格不唯一的�
   await run('config', 'set', { add_source: { kind: 'compatible', base: `${compatible}/v1` } });
   const { models } = await run('models');
   assert.deepEqual(models.find(m => m.api === 'google'), {
-    id: 'google:gemini-mock', api: 'google', label: 'gemini-mock', is_free: false, modalities: ['text', 'image'], note: null,
+    id: 'google:gemini-mock', api: 'google', label: 'gemini-mock', is_free: false, modalities: ['text', 'image'], note: null, context_length: 10000,
   });
   assert.deepEqual(models.filter(m => m.api === 'compatible').map(({ id, is_free, note }) => [id, is_free, note]), [
     ['compatible:unlisted:free', false, '查不到價格'], ['compatible:ambiguous', false, '查不到價格'], ['compatible:unique', true, null],

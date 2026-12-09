@@ -29,6 +29,7 @@ import type { NavEntry, ScreenProps } from './registry';
 import { themeNames, useTheme } from '../design/theme';
 import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
+import type { AssistantSpot } from '../features/assistant/assistantPlacement';
 import { toggleAssistant, useAssistant } from '../shared/assistantStore';
 import { ProjectConfigDialog } from '../shared/projectConfig';
 import './shell.css';
@@ -58,6 +59,7 @@ export function App() {
   const { rescan, rescanning, error: rescanError } = useRescan();
   const { theme, toggle } = useTheme();
   const assistant = useAssistant();
+  const [assistantSpot, setAssistantSpot] = useState<AssistantSpot | null>(null);
   const hasAssistant = !!meta?.assistants.length;
   const [search, setSearch] = useState(false);
   const [shortcutMap, setShortcutMap] = useState<{ open: boolean; groups: readonly ShortcutGroup[] }>({ open: false, groups: [] });
@@ -344,8 +346,8 @@ export function App() {
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
     <AnchorTooltip />
-    {hasAssistant && <AssistantBubble />}
-    {meta && <AssistantDrawer meta={meta} />}
+    {meta && <AssistantDrawer meta={meta} spot={assistantSpot} />}
+    {hasAssistant && <AssistantBubble onPositionChange={setAssistantSpot} />}
     <ProjectConfigDialog />
   </>;
 }

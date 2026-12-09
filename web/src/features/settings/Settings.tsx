@@ -1,7 +1,8 @@
-import { useRef } from 'react';
-import type { JudgeToolDescription, Meta } from '@contract';
+import { useEffect, useRef, useState } from 'react';
+import type { JudgeModels, JudgeToolConfig, JudgeToolDescription, Meta, ToolAssistantSettings } from '@contract';
 import { Boxes, Info, ScanLine, SlidersHorizontal } from 'lucide-react';
-import { useRead } from '../../api/hooks';
+import { judgeTools } from '../../api';
+import { errorMessage, useRead } from '../../api/hooks';
 import { Empty, PageHeading, Skeleton, Tag } from '../../design/ui';
 import { useSwitchMotion } from '../../design/motion';
 import { Failure } from '../../shared/ui';
@@ -10,6 +11,7 @@ import { href } from '../../routes';
 import { ModelEditor } from './ModelEditor';
 import { ModelSources } from './ModelSources';
 import { orderable } from './settingsPreparation';
+import { useModelOrder } from './useModelOrder';
 import { Plugins } from './Plugins';
 import { chooseJudge, isJudge, settingsView } from './pluginPresentation';
 import './settings.css';
@@ -17,21 +19,31 @@ import './plugins.css';
 
 const tabs = ['plugins', 'models', 'about'] as const;
 
+function OrderLoaded({ id, description, readOnly, initial, catalog, catalogError, reload, refreshCatalog }: {
+  id: string; description: JudgeToolDescription; readOnly: boolean; initial: JudgeToolConfig; catalog: JudgeModels | null;
+  catalogError: boolean; reload: () => void; refreshCatalog: () => void;
+}) {
+  const hasSources = description.capabilities.includes('model_sources');
+  const order = useModelOrder(id, initial, readOnly, refreshCatalog);
+  return <>
+    <ModelSources tool={id} config={initial} judgeModels={catalog?.models ?? []} order={hasSources ? order : null} assistant={null} readOnly={readOnly}
+      changed={() => { reload(); refreshCatalog(); }} />
+    <ModelEditor tool={id} models={catalog?.models ?? []} orderState={order} readOnly={readOnly} hasSources={hasSources}
+      canTest={description.capabilities.includes('test_connection')} catalogReady={!!catalog} reload={reload}
+      catalogNote={catalog?.catalog_status === 'local_only' ? '部分來源暫時無法取得模型清單。'
+        : catalogError ? '暫時無法取得可新增的模型。' : ''}
+      retryCatalog={catalogError ? refreshCatalog : undefined} />
+  </>;
+}
+
 function OrderForm({ id, description, readOnly }: { id: string; description: JudgeToolDescription; readOnly: boolean }) {
   const config = useRead('judgeConfig', [id]);
   const catalog = useRead('judgeModels', [id]);
   if (config.resource.state === 'loading') return <Skeleton variant="rows" count={3} label="讀取模型順序…" />;
   if (config.resource.state === 'error') return <Failure error={config.resource.error} retry={config.retry} />;
   const available = catalog.resource.state === 'ready' ? catalog.resource.data : null;
-  return <>
-    {description.capabilities.includes('model_sources') && <ModelSources tool={id} config={config.resource.data} readOnly={readOnly}
-      changed={() => { config.retry(); catalog.retry(); }} />}
-    <ModelEditor tool={id} models={available?.models ?? []} initial={config.resource.data} readOnly={readOnly}
-      canTest={description.capabilities.includes('test_connection')} catalogReady={!!available} reload={config.retry}
-      catalogNote={available?.catalog_status === 'local_only' ? '僅顯示此工具已知模型。'
-        : catalog.resource.state === 'error' ? '暫時無法取得可新增的模型。' : ''}
-      retryCatalog={catalog.resource.state === 'error' ? catalog.retry : undefined} />
-  </>;
+  return <OrderLoaded id={id} description={description} readOnly={readOnly} initial={config.resource.data} catalog={available}
+    catalogError={catalog.resource.state === 'error'} reload={config.retry} refreshCatalog={catalog.retry} />;
 }
 
 function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
@@ -45,6 +57,35 @@ function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
       ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <Empty title="此工具的模型順序無法調整。" />}</>;
 }
 
+function AssistantModelSettings({ id, label, readOnly }: { id: string; label: string; readOnly: boolean }) {
+  const [config, setConfig] = useState<JudgeToolConfig | null>(null), [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setConfig(null); setError('');
+    void Promise.all([judgeTools.describe(id), judgeTools.config(id)]).then(([description, result]) => {
+      if (!active) return;
+      if (!(['settings', 'list_models', 'model_sources'] as const).every(capability => description.capabilities.includes(capability))) {
+        setError('此外掛沒有提供模型來源設定。'); return;
+      }
+      setConfig(result);
+    }).catch(failure => { if (active) setError(errorMessage(failure)); });
+    return () => { active = false; };
+  }, [id]);
+  async function save(next: ToolAssistantSettings) {
+    if (saving || readOnly) return;
+    setSaving(true); setError('');
+    try { setConfig(await judgeTools.saveAssistant(id, next)); }
+    catch (failure) { setError(errorMessage(failure)); }
+    finally { setSaving(false); }
+  }
+  const assistant = config ? { model: config.model ?? null, thinking: config.thinking ?? null } : null;
+  return <section className="settings-tool-section" aria-label={`${label} 模型設定`}><header className="plugin-heading"><h2>助理</h2><span className="muted">{label}</span></header>
+    {error && <p role="alert" className="accent-ink">{error}</p>}
+    {config && assistant ? <ModelSources tool={id} config={config} judgeModels={[]} order={null} assistant={assistant} readOnly={readOnly || saving}
+      changed={setConfig} onAssistantChange={next => void save(next)} /> : !error && <Skeleton variant="rows" count={3} label="讀取助理模型設定…" />}
+  </section>;
+}
+
 type SettingsProps = { meta: Meta; params: URLSearchParams };
 
 function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins' | 'models' }) {
@@ -55,12 +96,13 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
   const judges = view === 'models' ? registry?.installed.filter(p => p.enabled && isJudge(p)) : undefined;
   return resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !registry ? <Skeleton variant="rows" count={4} label="讀取本機外掛…" />
       : view === 'plugins' ? <Plugins list={registry} readOnly={readOnly} project={meta.project_name || meta.repo_name} reload={retry} />
-      : judge ? <><header className="plugin-heading"><h2>判讀模型</h2>{judges && judges.length > 1 &&
+      : <>{judge ? <section className="settings-tool-section" aria-label="判讀模型設定"><header className="plugin-heading"><h2>判讀</h2>{judges && judges.length > 1 &&
         <label className="settings-choose">判讀外掛 <select value={judge.id} onChange={event => { window.location.hash = href('settings', { section: 'models', tool: event.target.value }); }}>
           {judges.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</header>
-        <ToolSettings key={`${judge.id}:${judge.revision}`} id={judge.id} readOnly={readOnly} /></>
-      : <div className="settings-empty"><ScanLine size={24} aria-hidden="true" /><Empty title="尚未啟用判讀外掛">
-        <a href={href('settings')} className="button">查看本專案外掛</a></Empty></div>;
+        <ToolSettings key={`${judge.id}:${judge.revision}`} id={judge.id} readOnly={readOnly} /></section>
+        : !meta.assistants.length && <div className="settings-empty"><ScanLine size={24} aria-hidden="true" /><Empty title="尚未啟用判讀或助理外掛">
+          <a href={href('settings')} className="button">查看本專案外掛</a></Empty></div>}
+        {meta.assistants.map(assistant => <AssistantModelSettings key={`${assistant.plugin}:${assistant.revision}`} id={assistant.plugin} label={assistant.label} readOnly={readOnly} />)}</>;
 }
 
 function About({ meta }: { meta: Meta }) {
@@ -85,7 +127,7 @@ export function SettingsScreen({ meta, params }: SettingsProps) {
     <PageHeading name="設定" title="設定" />
     <SlidingSelection look="underline" className="settings-tabs" role="tablist" aria-label="設定分類">
       <a role="tab" href={href('settings')} aria-selected={view === 'plugins'} tabIndex={view === 'plugins' ? 0 : -1}><Boxes size={16} />外掛</a>
-      {meta.judge && <a role="tab" href={href('settings', { section: 'models' })} aria-selected={view === 'models'} tabIndex={view === 'models' ? 0 : -1}><SlidersHorizontal size={16} />判讀模型</a>}
+      {(meta.judge || meta.assistants.length > 0) && <a role="tab" href={href('settings', { section: 'models' })} aria-selected={view === 'models'} tabIndex={view === 'models' ? 0 : -1}><SlidersHorizontal size={16} />模型</a>}
       <a role="tab" href={href('settings', { section: 'about' })} aria-selected={view === 'about'} tabIndex={view === 'about' ? 0 : -1}><Info size={16} />關於</a>
     </SlidingSelection>
     <div ref={content} role="tabpanel">{view === 'about' ? <About meta={meta} /> : <PluginSettings meta={meta} params={params} view={view} />}</div>

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import { Check, Expand, Layers3, ShoppingBasket } from 'lucide-react';
-import type { ReviewField, SetDetail, SetPatch, SetRole, SetSimilar, TaxNode } from '@contract';
+import type { SetDetail, SetPatch, SetRole, SetSimilar } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
@@ -15,7 +15,7 @@ import { SetThumb } from '../../shared/SetThumb';
 import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { basketCount } from '../../shared/objectBasket';
 import type { ManageNotice } from '../../shared/manageNotice';
-import type { CategoryIndex } from '../../shared/taxonomy';
+import type { SetReviewPanelProps } from '../../shared/reviewNavigation';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
@@ -29,32 +29,21 @@ import { prepareFileDetail } from './galleryPreparation';
 
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 
-type Props = {
-  id: string; writable: boolean; taxonomyEditable?: boolean; moveShortcutBlocked?: boolean;
-  nodes: TaxNode[]; categories: CategoryIndex; maxLeaf: number | null; taxonomyReady: boolean;
-  openPreview: (path: string) => void;
-  reviewFields: ReviewField[]; memberUrl: (path: string) => string; onClose: () => void; findNext?: () => Promise<(() => void) | null>; advanceOnConfirm?: boolean;
-  onManageAction: (notice: ManageNotice) => void;
-  settle?: (write: () => Promise<ManageNotice>) => void;
-  covered?: boolean;
-};
-
-export function SetDrawer(props: Props) {
-  const { id, covered } = props;
+export function SetDrawer(props: SetReviewPanelProps) {
+  const { id, embedded } = props;
   const { resource, retry } = useRead('set', [id]);
   const set = resource.state === 'ready' ? resource.data : null;
   const layout = useRef<HTMLDivElement>(null);
   useSwitchMotion(layout, set?.id);
-  return <Panel label="素材組審閱" className={`asset-review set-drawer${covered ? ' is-covered' : ''}`}>
-    <SetDrawerContent key={set?.id ?? id} {...props} set={set}
-      layout={set ? layout : undefined} transitioning={false}
-      fallback={resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label="讀取素材組…" />} />
-  </Panel>;
+  const content = <SetDrawerContent key={set?.id ?? id} {...props} set={set} layout={set ? layout : undefined}
+    fallback={resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label="讀取素材組…" />} />;
+  return embedded ? <section className="gallery-feature set-drawer set-drawer-embedded" aria-label="素材組管理">{content}</section>
+    : <Panel label="素材組審閱" className="asset-review set-drawer">{content}</Panel>;
 }
 
-function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl, onClose, openPreview, findNext, advanceOnConfirm = true,
-  onManageAction, settle, covered = false, set, layout, transitioning, fallback }: Props & {
-  set: SetDetail | null; layout: Ref<HTMLDivElement> | undefined; transitioning: boolean; fallback: ReactNode;
+function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, categories, activePath, memberUrl, onClose, openPreview, findNext, noNext,
+  onManageAction, settle, embedded, onBusy, set, layout, fallback }: SetReviewPanelProps & {
+  set: SetDetail | null; layout: Ref<HTMLDivElement> | undefined; fallback: ReactNode;
 }) {
   const { meta } = useMeta();
   const labels = useMemo(() => indexRoles(meta?.set_roles), [meta?.set_roles]);
@@ -64,8 +53,6 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   const footer = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const roleGrid = useRef<HTMLDivElement>(null);
-  const memberOpener = useRef<HTMLAnchorElement>(null);
-  const wasCovered = useRef(covered);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<(PathSelection & { revision: string }) | null>(null);
   const [memberMenu, setMemberMenu] = useState<{ path: string; location: ActionLocation; serial: number; revision: string } | null>(null);
@@ -74,7 +61,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   const [term, setTerm] = useState('');
   const [section, setSection] = useState<'members' | 'manage'>('members');
   const proposed = set?.state === 'proposed';
-  const blocked = working ? '請等目前的操作完成。' : transitioning ? '請等下一個素材組讀取完成。' : undefined;
+  const blocked = working ? '請等目前的操作完成。' : blockedReason;
   const locked = !writable || !!blocked;
   const roles = useMemo(() => set ? membersByRole(set.items, labels) : [], [set?.items, labels]);
   const captions = useMemo(() => set ? memberCaptions(set.items, labels) : new Map<string, string>(), [set?.items, labels]);
@@ -92,24 +79,24 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   const cover = set?.items.find(item => item.path === set.cover_path) ?? set?.items[0];
   const selection = draft && draft.revision === set?.revision ? draft : emptyPathSelection;
   const selecting = selection.paths.size > 0;
-  useVisit(set && !covered ? { kind: 'set', id: set.id, title: set.title, thumb: cover?.kind === 'image' ? cover.path : undefined, mtime: cover?.mtime } : null);
-  useCommandSection(covered || !set ? null : {
+  useVisit(set && !embedded ? { kind: 'set', id: set.id, title: set.title, thumb: cover?.kind === 'image' ? cover.path : undefined, mtime: cover?.mtime } : null);
+  useCommandSection(!set ? null : {
     title: '素材組',
     shortcuts: [
-      { keys: ['Space'], label: '快看聚焦的成員；不在成員上時開啟封面' },
+      ...embedded ? [] : [{ keys: ['Space'], label: '審閱聚焦的成員或封面' }],
       { keys: ['Shift+Space'], label: '連續勾選成員' },
       ...writable && !selecting ? [{ keys: ['M'], label: '把聚焦的成員移到類別' }] : [],
-      { keys: ['Esc'], label: selecting ? '清除勾選' : '關閉素材組' },
+      ...selecting ? [{ keys: ['Esc'], label: '清除勾選' }] : embedded ? [] : [{ keys: ['Esc'], label: '關閉素材組' }],
     ],
   }, sectionLevel.panel, heading);
-  const menuItem = !covered && memberMenu?.revision === set?.revision ? set?.items.find(item => item.path === memberMenu?.path) : null;
-  useLayoutEffect(() => { setMemberMenu(null); }, [covered, draft, section, set?.revision]);
+  const menuItem = memberMenu?.revision === set?.revision ? set?.items.find(item => item.path === memberMenu?.path) : null;
+  useLayoutEffect(() => { setMemberMenu(null); }, [draft, section, set?.revision]);
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [section, filteredRole, needle]);
-  useLayoutEffect(() => {
-    if (wasCovered.current && !covered && !focusInOverlay()) memberOpener.current?.focus({ preventScroll: true });
-    wasCovered.current = covered;
-  }, [covered]);
 
+  function changeBusy(next: boolean) {
+    setWorking(next);
+    onBusy?.(next);
+  }
   function clearSelection() {
     if (document.activeElement === document.body || footer.current?.contains(document.activeElement)) {
       heading.current?.focus({ preventScroll: true });
@@ -131,27 +118,32 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
   }
 
   useEffect(() => {
+    if (embedded) return;
     const origin = document.activeElement;
-    if (!covered && !document.querySelector('dialog[open]') && !focusInOverlay()) heading.current?.focus({ preventScroll: true });
+    if (!document.querySelector('dialog[open]') && !focusInOverlay()) heading.current?.focus({ preventScroll: true });
     return () => { if (origin instanceof HTMLElement && origin.isConnected && !focusInOverlay()) origin.focus({ preventScroll: true }); };
-  }, []);
-  const leavesQueue = (kind: ObjectChange, dissolves: boolean) => dissolves || (proposed && advanceOnConfirm && (kind === 'approve' || kind === 'move'));
+  }, [embedded]);
+  const leavesQueue = (kind: ObjectChange, dissolves: boolean) => dissolves || (proposed && (kind === 'approve' || kind === 'move'));
   async function afterChange(kind: ObjectChange, dissolves: boolean) {
-    if (leavesQueue(kind, dissolves)) return (await findNext?.()) ?? onClose;
+    if (leavesQueue(kind, dissolves)) return (await findNext?.()) ?? (dissolves ? onClose : noNext ?? onClose);
   }
   function detach(kind: ObjectChange, dissolves: boolean, write: () => Promise<ManageNotice>) {
     if (!settle || !leavesQueue(kind, dissolves)) return false;
     settle(write);
     return true;
   }
-  async function afterMemberChange(_kind: ObjectChange, dissolves: boolean) {
+  async function afterMemberChange(kind: ObjectChange, dissolves: boolean, paths: ReadonlySet<string>) {
     if (dissolves) return (await findNext?.()) ?? onClose;
+    if (kind !== 'remove' || !set || !activePath || !paths.has(activePath)) return;
+    const index = set.items.findIndex(item => item.path === activePath);
+    const next = [...set.items.slice(index + 1), ...set.items.slice(0, index)].find(item => !paths.has(item.path));
+    return next ? () => openPreview(next.path) : onClose;
   }
 
   function patch(changes: SetPatch, message?: string, revisionOverride?: string) {
     if (!set || locked || busy.current) return;
     busy.current = true;
-    setWorking(true); setError('');
+    changeBusy(true); setError('');
     const route = window.location.hash;
     void (async () => {
       const next = changes.remove && set.members.length - changes.remove.length < 2 ? await afterChange('remove', true) : null;
@@ -159,18 +151,18 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
       const result = await api.patchSet(set.id, changes, revisionOverride ?? set.revision);
       onManageAction({ message: result.item ? message ?? `已更新素材組「${set.title}」` : `已解散素材組「${set.title}」`, undoable: result.revision !== set.revision });
       if (!result.item && route === window.location.hash) next?.();
-    })().catch(reason => setError(errorMessage(reason))).finally(() => { busy.current = false; setWorking(false); });
+    })().catch(reason => setError(errorMessage(reason))).finally(() => { busy.current = false; changeBusy(false); });
   }
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest('dialog')) return;
-    if (event.key === ' ' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && cover && !working &&
+    if (event.defaultPrevented || event.nativeEvent.isComposing || !embedded && (event.target as HTMLElement).closest('dialog')) return;
+    if (!embedded && event.key === ' ' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && cover && !working &&
         !(event.target as HTMLElement).closest('button, a, input, textarea, select, summary, [contenteditable]')) {
       event.preventDefault();
       markSharedMediaOrigin(event.currentTarget.querySelector('.set-cover'), cover.path, 'drawer');
       openPreview(cover.path);
     }
-    if (event.key === 'Escape' && !working) {
+    if (event.key === 'Escape' && !working && (selecting || !embedded)) {
       event.preventDefault();
       if (selecting) clearSelection(); else onClose();
     }
@@ -178,13 +170,14 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
 
   return <div ref={layout} className="set-drawer-layout" tabIndex={-1} onKeyDown={handleKeys} aria-busy={working || undefined}>
       <div className="set-drawer-top">
-      <div tabIndex={-1} ref={heading}><PanelHeading kicker="素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading></div>
+      <div tabIndex={-1} ref={heading}>{embedded ? <h3>{set?.title ?? '素材組'}</h3>
+        : <PanelHeading kicker="素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading>}</div>
       {!set ? fallback : <>
         <div className="set-drawer-overview">
-          {cover && <button className="set-cover" type="button" data-shared-media={cover.path} data-shared-role="drawer" aria-label={`開啟中央審閱台：${set.title}`} aria-keyshortcuts="Space"
+          {cover && <button className="set-cover" type="button" disabled={!!blocked} data-shared-media={cover.path} data-shared-role="drawer" aria-label={`檢視封面：${cover.name}`}
             onPointerDown={event => { if (event.button === 0 && meta) void prepareFileDetail(cover.path, meta.repo_root, undefined, true, cover); }}
-            onClick={event => { markSharedMediaOrigin(event.currentTarget, cover.path, 'drawer'); openPreview(cover.path); }}>
-            <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />放大</span></button>}
+            onClick={event => { if (!embedded) markSharedMediaOrigin(event.currentTarget, cover.path, 'drawer'); openPreview(cover.path); }}>
+            <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />封面</span></button>}
           <div>
             <p className="set-drawer-meta"><Layers3 size={16} aria-hidden="true" />{set.missing.length
               ? `${number.format(set.items.length)} 件 · ${number.format(set.missing.length)} 件缺檔` : `${number.format(set.members.length)} 件素材`}
@@ -194,7 +187,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
           </div>
         </div>
         <div className="set-group-actions"><ObjectActions target={{ kind: 'set', set }} revision={set.revision} writable={writable} onNotice={onManageAction}
-          onBusy={setWorking} blocked={blocked} shortcuts={!covered && !moveShortcutBlocked && !selecting} beforeChange={afterChange} detach={detach} /></div>
+          onBusy={changeBusy} blocked={blocked} shortcuts={!moveShortcutBlocked && !selecting} beforeChange={afterChange} detach={detach} /></div>
         {!writable && <p className="review-access">{meta?.read_only ? '唯讀模式' : '圖錄無法寫入'}</p>}
         {error && <p className="review-warning" role="alert">{error}</p>}
         <SlidingSelection look="underline" className="set-drawer-tabs" role="tablist" aria-label="素材組內容">
@@ -235,8 +228,12 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
                 aria-label={`選這類：${labels.get(role) ?? role}`} onClick={() => selectMembers(members)}>選這類</Button>
             </div>
             <MemberList>{members.map(item => <SetMemberCard key={item.path} item={item} caption={captions.get(item.path)!} href={memberUrl(item.path)} selecting={selecting}
-              picked={selection.paths.has(item.path)} disabled={working} toggle={range => toggleMember(item.path, range)} preview={() => openPreview(item.path)}
-              onFollow={event => { memberOpener.current = event.currentTarget; }}
+              picked={selection.paths.has(item.path)} disabled={!!blocked} toggle={range => toggleMember(item.path, range)} preview={() => openPreview(item.path)}
+              onFollow={event => {
+                if (!embedded || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                event.preventDefault();
+                if (!blocked && item.path !== activePath) openPreview(item.path);
+              }}
               open={location => setMemberMenu({ path: item.path, location, serial: ++serial.current, revision: set.revision })} />)}</MemberList>
           </section>)}
         </div>
@@ -268,16 +265,18 @@ function SetDrawerContent({ writable, moveShortcutBlocked, categories, memberUrl
           ? { kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }
           : { kind: 'asset', item: menuItem }} revision={set.revision} location={memberMenu.location} writable={writable}
           onMenuDone={() => setMemberMenu(null)}
-          onBusy={setWorking} blocked={blocked} onNotice={onManageAction}
-          beforeChange={afterMemberChange} onChanged={clearSelection} onReview={() => openPreview(menuItem.path)} />}
+          onBusy={changeBusy} blocked={blocked} onNotice={onManageAction}
+          beforeChange={(kind, dissolves) => afterMemberChange(kind, dissolves, selection.paths.has(menuItem.path) ? selection.paths : new Set([menuItem.path]))}
+          onChanged={clearSelection} onReview={() => openPreview(menuItem.path)} />}
         {section === 'members' && <div className="set-drawer-footer" ref={footer}>
           <section className="selection-bar" aria-label="批次選取組內素材">
             <div className="selection-actions">
               <strong role="status">{selecting ? `已選 ${number.format(selection.paths.size)} 件` : '尚未選取素材'}</strong>
               {selecting && <>
                 <ObjectActions target={{ kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }}
-                  revision={set.revision} writable={writable} onBusy={setWorking} blocked={blocked}
-                  shortcuts={!covered && !moveShortcutBlocked} onNotice={onManageAction} beforeChange={afterMemberChange} onChanged={clearSelection} />
+                  revision={set.revision} writable={writable} onBusy={changeBusy} blocked={blocked}
+                  shortcuts={!moveShortcutBlocked} onNotice={onManageAction}
+                  beforeChange={(kind, dissolves) => afterMemberChange(kind, dissolves, selection.paths)} onChanged={clearSelection} />
                 <Button className="quiet" aria-keyshortcuts="Escape" disabled={working} onClick={clearSelection}>清除</Button>
               </>}
             </div>

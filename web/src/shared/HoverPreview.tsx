@@ -1,0 +1,167 @@
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { PointerEvent, ReactNode, RefObject } from 'react';
+import { AudioLines, Box, FileText } from 'lucide-react';
+import type { MediaKind } from '@contract';
+import { ModelThumbnail } from './ModelThumbnail';
+import { ContactImage } from './previews';
+import './hoverPreview.css';
+
+export const hoverPreviewDelay = 1000;
+
+export type HoverMedia = { path: string; kind: MediaKind | 'doc'; mtime: string; size?: number };
+
+export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = true) {
+  const surface = useRef<HTMLDivElement>(null);
+  const blocked = useRef<T | null>(null);
+  const session = useRef<{ anchor: T; stop: () => void; open: boolean; held?: boolean } | null>(null);
+  const [preview, setPreview] = useState<{ anchor: T; open: boolean } | null>(null);
+  const dismiss = useCallback(() => {
+    const running = session.current;
+    if (running?.held) return;
+    running?.stop();
+    session.current = null;
+    if (running?.open) setPreview({ anchor: running.anchor, open: false });
+  }, []);
+  useLayoutEffect(() => { if (!enabled) dismiss(); }, [enabled, dismiss]);
+  function hold() {
+    const running = session.current;
+    if (!running?.open || running.held) return;
+    running.held = true;
+    running.stop();
+    return () => {
+      if (session.current !== running) return;
+      session.current = null;
+      setPreview(null);
+    };
+  }
+  useLayoutEffect(() => () => {
+    session.current?.stop();
+    session.current = null;
+  }, []);
+
+  const aim = (event: PointerEvent<T>) => {
+    const anchor = event.currentTarget;
+    if (!enabled || event.pointerType === 'touch' || event.buttons || blocked.current === anchor || session.current?.anchor === anchor) return;
+    let { clientX, clientY } = event;
+    dismiss();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const clock = window.setTimeout(() => {
+      if (!anchor.isConnected) { dismiss(); return; }
+      running.open = true;
+      setPreview({ anchor, open: true });
+    }, hoverPreviewDelay);
+    const running = { anchor, open: false, stop: () => { clearTimeout(clock); controller.abort(); } };
+    session.current = running;
+    const dismissHeld = () => {
+      const box = anchor.getBoundingClientRect();
+      if (clientX >= box.left && clientX < box.right && clientY >= box.top && clientY < box.bottom) blocked.current = anchor;
+      dismiss();
+    };
+    const inside = (target: EventTarget | null) => target instanceof Node && !!surface.current?.contains(target);
+    window.addEventListener('scroll', event => { if (!inside(event.target)) dismissHeld(); }, { capture: true, passive: true, signal });
+    window.addEventListener('wheel', event => {
+      if (!running.open) return;
+      const scroller = event.target instanceof Element && event.target.closest<HTMLElement>('[data-hover-preview-scroll]');
+      if (!event.ctrlKey && scroller && inside(scroller) &&
+        (event.deltaY < 0 ? scroller.scrollTop > 0 : event.deltaY > 0 && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1)) return;
+      dismissHeld();
+    }, { capture: true, passive: true, signal });
+    window.addEventListener('pointerdown', event => { if (!inside(event.target)) dismiss(); }, { capture: true, signal });
+    window.addEventListener('pointermove', event => { ({ clientX, clientY } = event); }, { passive: true, signal });
+    window.addEventListener('pointercancel', dismiss, { signal });
+    window.addEventListener('focusin', event => {
+      const dialog = event.target instanceof Element && event.target.closest('dialog[open]');
+      if (dialog && !dialog.contains(anchor)) dismiss();
+    }, { signal });
+    window.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      if (running.open) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      dismissHeld();
+    }, { capture: true, signal });
+    window.addEventListener('hashchange', dismiss, { signal });
+    window.addEventListener('blur', dismiss, { signal });
+  };
+  const leave = (event: PointerEvent<HTMLElement>) => {
+    const next = event.relatedTarget;
+    if (next instanceof Node && surface.current?.contains(next)) return;
+    if (event.currentTarget === blocked.current) blocked.current = null;
+    dismiss();
+  };
+  return { preview, surface, trigger: aim, leave, hold };
+}
+
+function position(node: HTMLDivElement, anchor: HTMLElement, expanded: boolean) {
+  const gutter = 12, gap = 8;
+  const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+  const clamp = (value: number, lo: number, hi: number) => Math.max(lo, Math.min(value, hi));
+  const box = anchor.getBoundingClientRect();
+  node.style.setProperty('--hover-anchor-height', `${box.height}px`);
+  node.style.setProperty('--hover-anchor-width', `${box.width}px`);
+  const { offsetWidth: width, offsetHeight: height } = node;
+  let x = box.left + (box.width - width) / 2, y = box.top + (box.height - height) / 2;
+  if (!expanded) {
+    if (box.right + gap + width <= vw - gutter) x = box.right + gap;
+    else if (box.left - gap - width >= gutter) x = box.left - gap - width;
+    else if (box.bottom + gap + height <= vh - gutter) y = box.bottom + gap;
+    else if (box.top - gap - height >= gutter) y = box.top - gap - height;
+    else x = vw - box.right >= box.left ? box.right + gap : box.left - gap - width;
+  }
+  x = clamp(x, gutter, vw - width - gutter);
+  y = clamp(y, gutter, vh - height - gutter);
+  node.style.left = `${x}px`;
+  node.style.top = `${y}px`;
+  node.style.setProperty('--hover-origin', `${clamp(box.left + box.width / 2 - x, 0, width)}px ${clamp(box.top + box.height / 2 - y, 0, height)}px`);
+}
+
+export function HoverPreview({ anchor, open = true, surface, onPointerLeave, media, children, instant = false, label }: {
+  anchor: HTMLElement; open?: boolean; surface?: RefObject<HTMLDivElement | null>;
+  onPointerLeave?: (event: PointerEvent<HTMLElement>) => void;
+  media?: HoverMedia; children?: ReactNode; instant?: boolean; label?: string;
+}) {
+  const local = useRef<HTMLDivElement>(null);
+  const ref = surface ?? local;
+  const expanded = !media;
+  const [present, setPresent] = useState(open);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (!open) {
+      if (node.matches(':popover-open')) node.hidePopover();
+      const animations = node.getAnimations();
+      if (!animations.length) { setPresent(false); return; }
+      let active = true;
+      void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { if (active) setPresent(false); });
+      return () => { active = false; };
+    }
+    if (!node.matches(':popover-open')) node.showPopover();
+    const place = () => position(node, anchor, expanded);
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(node);
+    observer.observe(anchor);
+    window.addEventListener('resize', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+    };
+  }, [anchor, expanded, open, present, ref]);
+  if (open && !present) setPresent(true);
+  if (!present) return null;
+  return <div ref={ref} className="hover-preview" popover="manual" data-expanded={expanded || undefined} data-instant={instant || undefined}
+    aria-hidden={!expanded || undefined} aria-label={label} role={expanded ? 'region' : undefined} inert={!open} onPointerLeave={onPointerLeave}>
+    {media ? <HoverPreviewMedia media={media} /> : <div className="hover-preview-content">{children}</div>}
+  </div>;
+}
+
+function HoverPreviewMedia({ media: { kind, path, mtime, size = 0 } }: { media: HoverMedia }) {
+  const Icon = kind === 'model' ? Box : kind === 'audio' ? AudioLines : FileText;
+  const fallback = <span className="hover-preview-fallback"><Icon size={32} strokeWidth={1.5} /><span>{path.split('/').at(-1)}</span></span>;
+  return <div className="hover-preview-media">
+    {kind === 'image' || kind === 'video' ? <ContactImage path={path} kind={kind} mtime={mtime} w={1024} eager />
+      : kind === 'model' ? <ModelThumbnail path={path} mtime={mtime} size={size} fallback={fallback} eager /> : fallback}
+  </div>;
+}

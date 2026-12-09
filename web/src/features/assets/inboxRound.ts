@@ -10,12 +10,15 @@ export interface ReviewRound {
 }
 
 export function pendingRoundEntry(round: ReviewRound, id: string, direction: -1 | 1, wrap = false) {
-  const index = round.entries.findIndex(item => item.id === id);
-  for (let i = index + direction; i >= 0 && i < round.entries.length; i += direction) {
-    if (!round.completed.has(round.entries[i].id)) return round.entries[i];
-  }
-  if (wrap) for (let i = 0; i < index; i++) {
-    if (!round.completed.has(round.entries[i].id)) return round.entries[i];
+  const { entries } = round;
+  const index = entries.findIndex(item => item.id === id);
+  const start = index < 0 ? direction === 1 ? -1 : entries.length : index;
+  const limit = index < 0 ? entries.length : entries.length - 1;
+  for (let step = 1; step <= limit; step++) {
+    const next = start + step * direction;
+    if (!wrap && (next < 0 || next >= entries.length)) break;
+    const candidate = entries[(next + entries.length) % entries.length];
+    if (!round.completed.has(candidate.id)) return candidate;
   }
   return null;
 }

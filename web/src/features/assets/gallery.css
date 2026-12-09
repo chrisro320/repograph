@@ -2,13 +2,13 @@
 @property --plate-height { syntax: '<length>'; inherits: true; initial-value: 0px; }
 
 :where(.gallery-feature) .gallery-workspace { min-inline-size: 0; }
-.gallery-feature .asset-aside { position: fixed; z-index: var(--z-chrome); inset: var(--header-height) 0 0 auto; inline-size: min(100%, var(--drawer-user, clamp(350px, 27vw, 484px))); background: var(--panel); box-shadow: var(--elevation-3); overflow: clip; }
-.gallery-feature .asset-aside:has(> .set-drawer) { inline-size: min(100%, var(--drawer-user, clamp(410px, 34vw, 565px))); }
-.gallery-feature .asset-aside > .panel { position: relative; inset: auto; block-size: 100%; min-block-size: 0; max-block-size: none; }
+.inbox-detail .asset-aside { position: fixed; z-index: var(--z-chrome); inset: var(--header-height) 0 0 auto; inline-size: min(100%, var(--drawer-user, clamp(350px, 27vw, 484px))); background: var(--panel); box-shadow: var(--elevation-3); overflow: clip; }
+.inbox-detail .asset-aside:has(> .set-drawer) { inline-size: min(100%, var(--drawer-user, clamp(410px, 34vw, 565px))); }
+.inbox-detail .asset-aside > .panel { position: relative; inset: auto; block-size: 100%; min-block-size: 0; max-block-size: none; }
 @keyframes dossier-enter { from { translate: calc(100% + var(--space-5)) 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
 @keyframes dossier-exit { from { translate: 0 0; } to { translate: 100% 0; } }
-.gallery-feature .asset-aside[data-entering], .gallery-feature[data-entering] .asset-aside { animation: dossier-enter var(--motion-smooth) both; }
-.gallery-feature .asset-aside[data-leaving], .gallery-feature[data-leaving] .asset-aside { animation: dossier-exit var(--motion-smooth) forwards; }
+.inbox-detail[data-entering] .asset-aside { animation: dossier-enter var(--motion-smooth) both; }
+.inbox-detail[data-leaving] .asset-aside { animation: dossier-exit var(--motion-smooth) forwards; }
 :where(.gallery-feature) .gallery-page { min-height: 0; height: calc(100dvh - var(--header-height)); display: flex; flex-direction: column; padding: var(--space-4) var(--gutter) 10px; }
 :where(.gallery-feature) .gallery-page .page-heading { margin-bottom: var(--space-3); }
 :where(.gallery-feature) .gallery-page .heading-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -73,8 +73,6 @@
 :where(.gallery-feature) .plate-actions { position: absolute; inset: 6px 6px auto auto; display: flex; gap: 3px; }
 :where(.gallery-feature) .plate-actions > * { display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-block-size: 27px; min-inline-size: 27px; padding: 2px 5px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: var(--card-shadow); font-size: var(--xs); }
 :where(.gallery-feature) .plate-actions > :is(:hover, :focus-visible):not(:disabled) { color: var(--accent); border-color: var(--accent); }
-:where(.gallery-feature) .plate-actions > a { visibility: hidden; opacity: 0; scale: .9; transition: opacity var(--motion-snappy), scale var(--motion-snappy), visibility var(--motion-snappy), color var(--motion-snappy), border-color var(--motion-snappy); }
-:where(.gallery-feature) .plate:is(:hover, :focus-within) .plate-actions > a { visibility: visible; opacity: 1; scale: 1; }
 :where(.gallery-feature) button.plate-link { width: 100%; padding: 0; text-align: start; background: transparent; border: 0; }
 :where(.gallery-feature) .plate-link:focus-visible { outline-offset: -2px; }
 :where(.gallery-feature) .plate-image { position: relative; display: block; width: 100%; height: var(--plate-height); overflow: hidden; background: var(--wash); }
@@ -139,7 +137,7 @@
   :where(.gallery-feature) .gallery-sort-dock { min-block-size: 102px; }
 }
 @media (max-width: 780px) {
-  .gallery-feature .asset-aside { inline-size: min(100%, 420px); }
+  .inbox-detail .asset-aside { inline-size: min(100%, 420px); }
   :where(.gallery-feature) .gallery-page { padding-inline: var(--gutter); }
 }
 @media (max-width: 540px) {
@@ -226,6 +224,20 @@
 :where(.gallery-feature) .set-thumb-token { display: grid; place-items: center; color: var(--muted); }
 :where(.gallery-feature) .set-plate-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--sm); white-space: nowrap; }
 .set-plate-basket { position: absolute; inset: auto 6px 6px auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; color: var(--ink); background: var(--panel); border-radius: var(--radius); font-size: var(--xs); font-variant-numeric: tabular-nums; }
+.set-hover-content { display: grid; grid-template-rows: auto minmax(0, 1fr); max-block-size: min(518px, calc(100dvh - 26px)); }
+.set-hover-content > header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--line); }
+.set-hover-content > header strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-hover-content > header a:hover { color: var(--accent); }
+.set-hover-content > header > span, .set-hover-status { color: var(--muted); font-size: var(--sm); }
+.set-hover-status { margin: var(--space-2) 0 0; }
+.set-hover-actions > button { display: grid; place-items: center; min-block-size: 27px; min-inline-size: 27px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+.set-hover-actions > button:is(:hover, :focus-visible) { color: var(--accent); border-color: var(--accent); }
+.set-hover-scroll { overflow: auto; overscroll-behavior: contain; padding: var(--space-2) var(--space-3) var(--space-3); }
+.set-hover-members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 126px), 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.set-hover-members a { display: block; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.set-hover-members a:is(:hover, :focus-visible, [data-aimed]) { border-color: var(--accent); }
+.set-hover-thumb { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); aspect-ratio: var(--card-aspect); background: var(--wash); }
+.set-hover-name { display: block; padding: var(--space-1) var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--sm); }
 .object-basket-count { display: inline-flex; gap: 4px; align-items: center; font-size: var(--sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 :where(.gallery-feature) .set-drawer-meta, :where(.gallery-feature) .set-cover-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--sm); }
@@ -254,6 +266,8 @@
 :where(.gallery-feature) .set-role a { display: grid; gap: 3px; color: var(--ink); }
 :where(.gallery-feature) .set-role a:hover { color: var(--accent); }
 :where(.gallery-feature) .set-role .set-thumb { aspect-ratio: 4 / 3; }
+.dialog:has(.set-candidate-review) { inline-size: min(42rem, calc(100vw - 24px)); }
+.set-candidate-receipt { position: sticky; inset-block-end: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block-start: var(--space-3); padding: var(--space-2); border-block-start: 1px solid var(--line); background: var(--panel); font-size: var(--sm); }
 :where(.gallery-feature) .set-candidate-groups { display: grid; gap: var(--space-4); margin-block-start: var(--space-4); }
 :where(.gallery-feature) .set-candidate-groups > section + section { border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
 :where(.gallery-feature) .set-candidate-groups h3 { font-size: var(--sm); margin-block-end: var(--space-1); overflow-wrap: anywhere; }
@@ -270,7 +284,6 @@
 :is(.set-member a, .bench-frames button):is(:hover, :focus-visible) > .member-fullname { display: block; opacity: 1; translate: 0 0; }
 @starting-style { :is(.set-member a, .bench-frames button):is(:hover, :focus-visible) > .member-fullname { opacity: 0; translate: 0 4px; } }
 :where(.gallery-feature) .set-drawer.panel { padding: 0; overflow: clip; scrollbar-gutter: auto; }
-.gallery-feature .set-drawer.is-covered { display: none; }
 .gallery-feature .set-drawer > .panel-content { block-size: 100%; padding: 0; overflow: clip; scrollbar-gutter: auto; }
 :where(.gallery-feature) .set-drawer-layout { block-size: 100%; display: flex; flex-direction: column; min-block-size: 0; }
 :where(.gallery-feature) .set-drawer-top { padding: var(--space-3) var(--space-4) 0; }

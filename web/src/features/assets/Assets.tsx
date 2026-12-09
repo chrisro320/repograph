@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import { Columns3, ChevronDown, Grid2X2, Layers3, LoaderCircle, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Columns3, ChevronDown, Grid2X2, Layers3, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
-import { href, parseHash } from '../../routes';
+import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
-import { Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
-import { switchIn, usePresenceMotion } from '../../design/motion';
+import { Dialog, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { focusInOverlay } from '../../design/outsideDismiss';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
@@ -16,17 +15,18 @@ import { planningAvailable } from '../../shared/planning';
 import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
-import { SavedViewControls } from '../../shared/SaveViewDialog';
+import { useSavedViewControls } from '../../shared/SaveViewDialog';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import type { FileReviewProps, ReviewNavigation } from '../../shared/reviewNavigation';
+import { galleryReviewAddress, wrappedReviewIndex } from '../../shared/reviewNavigation';
 import { GalleryWall } from './GalleryWall';
 import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
-import { adjacentAssetChanges, galleryCardLinks, gallerySelectionClear, galleryUrl, navigateFilters, quickLookChanges, setChanges, setPreviewChanges } from './galleryRoutes';
+import { galleryCardLinks, gallerySelectionClear, galleryUrl, navigateFilters, quickLookChanges, setChanges } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, galleryStatusOptions, kindOptions, readQuery, refOptions, sortOptions } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 import { SetCandidateReview } from './SetCandidateReview';
@@ -38,8 +38,6 @@ import { UndoBar } from '../../shared/UndoBar';
 import { JudgeEntryButton } from '../../shared/JudgeEntryButton';
 import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { rewriteCategoryPrefix } from './taxonomyManage';
-import { drawerKind, drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
-import type { DrawerTarget } from './useDrawerPresentation';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import './gallery.css';
 const emptyZones: ZoneSummary[] = [];
@@ -52,7 +50,6 @@ type GalleryNotice = ManageNotice & { restoreCandidate?: string };
 interface StepRequest {
   direction: -1 | 1;
   afterSet?: string;
-  panel?: boolean;
   snapshot: string;
   resolve: (go: (() => void) | null) => void;
   reject: (error: unknown) => void;
@@ -88,7 +85,6 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const { density, arrange, setDensity, setArrange } = useGalleryLayout();
   const [creating, setCreating] = useState<string | null>(null);
   const [candidateProject, setCandidateProject] = useState<string | null>(null);
-  const candidateOpener = useRef<HTMLButtonElement>(null);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
   const opener = useRef<HTMLAnchorElement | null>(null);
   const { drag: dragSession, start: startDrag, ghost, cancel: cancelDrag } = usePointerDrag<DragPayload>();
@@ -133,79 +129,36 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     return { total: entries.length, silent: entries.length - indirect, indirect };
   }, [entries]);
   const { request: assetQuery, orphanClass } = useMemo(() => galleryPageQuery(query, new URLSearchParams(filterKey), planning), [query, filterKey, planning]);
-  const selected = params.get('path') || '';
-  const setId = params.get('set') || '';
-  const preview = params.get('preview');
-  const planId = planning ? params.get('plan') || '' : '';
-  const quickPath = params.get('quick') || '';
-  const requestedDrawer: DrawerTarget | null = !quickPath && (selected || planId || setId) ? { path: selected, setId, planId, preview } : null;
-  const hasRequestedDrawer = !!requestedDrawer;
-  const drawerName = drawerKind(requestedDrawer) === 'plan' ? planLabel : drawerLabel(requestedDrawer);
-  const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
+  const { path: selected, setId, planId, showSet } = galleryReviewAddress(params);
+  const reviewOpen = !!(selected || setId);
   const galleryBase = useMemo(() => galleryUrl(params, gallerySelectionClear), [params]);
-  const { assetUrl, setUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
+  const { assetUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
   const plannedOnly = onlyPlans(query);
-  const canFindCandidates = writable && !plannedOnly && !!query.sets && !!overviewData && !medialess;
-  const showCandidates = canFindCandidates && candidateProject === meta.repo_root && !quickPath;
+  const canFindCandidates = writable && !plannedOnly && !!overviewData && !medialess;
+  const showCandidates = canFindCandidates && candidateProject === meta.repo_root && !reviewOpen && !planId;
   useEffect(() => {
-    if (!canFindCandidates || selected || setId || planId || quickPath) setCandidateProject(null);
-  }, [canFindCandidates, selected, setId, planId, quickPath]);
-  function closeCandidates() {
-    setCandidateProject(null);
-    candidateOpener.current?.focus({ preventScroll: true });
-  }
+    if (!canFindCandidates || reviewOpen || planId) setCandidateProject(null);
+  }, [canFindCandidates, reviewOpen, planId]);
   const pages = useAssetPage(plannedOnly ? null : assetQuery, { layout: true });
   const { resource, retry } = pages;
   const firstPage = resource.state === 'ready' ? resource.data : null;
-  const plansReady = catalogResult.resource.state !== 'loading' && (!query.zone?.length || overview.resource.state !== 'loading');
-  const page = plansReady ? plannedOnly ? emptyPage : firstPage : null;
   const generation = firstPage?.generation;
-  const parentSetRef = useRef<readonly AssetItem[]>(emptyAssets);
-  const findKnownAsset = (path: string) => {
-    if (generation !== undefined) {
-      for (const chunk of pages.cached(generation)) {
-        const found = chunk.items.find(item => item.path === path);
-        if (found) return found;
-      }
-    }
-    return parentSetRef.current.find(item => item.path === path);
-  };
-  const drawerPresentation = useDrawerPresentation(requestedDrawer, meta.repo_root, findKnownAsset);
-  const shown = drawerPresentation.presented;
-  const drawerError = drawerPresentation.error;
-  const drawerWaiting = drawerPresentation.waiting;
-  const shownPath = shown?.path || '';
-  const shownSetId = shown?.setId || '';
-  const shownPlanId = shown?.planId || '';
-  const shownPreview = shown?.preview ?? null;
-  const expanded = !!quickPath || !!shownPreview && !!(shownPath || shownSetId);
-  const setPage = !quickPath && expanded && !shownPath && !!shownSetId;
-  const plan = shownPlanId ? catalog?.items.find(item => item.id === shownPlanId) : null;
-  const drawer = !!shown || !!drawerError;
-  const aside = useRef<HTMLDivElement>(null);
-  const workspace = useRef<HTMLDivElement>(null);
-  const allowDrawerExit = useCallback(() => !parseHash(window.location.hash).params.get('quick'), []);
-  const asideExit = usePresenceMotion(aside, allowDrawerExit);
-  const waitingNotice = usePresenceMotion<HTMLDivElement>();
-  const wasExpanded = useRef(expanded);
-  useEffect(() => {
-    if (wasExpanded.current && !expanded && aside.current && !aside.current.contains(document.activeElement) && !focusInOverlay()) {
-      const target = aside.current.querySelector<HTMLElement>('.set-drawer:not(.is-covered) .set-cover, [data-object-action="review"]') ?? aside.current.querySelector<HTMLElement>('.panel-heading button');
-      target?.focus({ preventScroll: true });
-    }
-    wasExpanded.current = expanded;
-  }, [expanded]);
-  const close = () => {
-    const parent = (shownPath || selected) && (shownSetId || setId) ? shownSetId || setId : null;
-    navigateFilters({ ...gallerySelectionClear, set: parent });
-    if (!parent) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
-  };
-  const previousQuick = useRef(quickPath);
+  const plansReady = catalogResult.resource.state !== 'loading' && (!query.zone?.length || overview.resource.state !== 'loading');
+  const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
+  const page = plansReady ? plannedOnly ? emptyPage : firstPage : null;
+  const parentSet = useRead('set', setId ? [setId] : null);
+  const group = parentSet.resource.state === 'ready' ? parentSet.resource.data : null;
+  const sequence = group?.items ?? emptyAssets;
+  const inSet = !!setId;
+  const reviewPath = selected || sequence.find(item => item.path === group?.cover_path)?.path || sequence[0]?.path || '';
+  const plan = planId ? catalog?.items.find(item => item.id === planId) : null;
+  const close = () => navigateFilters(gallerySelectionClear, true);
+  const overlayOpen = reviewOpen || !!planId;
+  const previousOverlay = useRef(overlayOpen);
   useLayoutEffect(() => {
-    const wasQuick = previousQuick.current;
-    previousQuick.current = quickPath;
-    if (quickPath) workspace.current?.querySelectorAll(':scope > .asset-aside[data-leaving]').forEach(node => node.remove());
-    if (!wasQuick || quickPath || hasRequestedDrawer) return;
+    const wasOpen = previousOverlay.current;
+    previousOverlay.current = overlayOpen;
+    if (!wasOpen || overlayOpen) return;
     const origin = opener.current;
     const frame = requestAnimationFrame(() => {
       if (window.location.hash !== hash || !origin?.isConnected || focusInOverlay()) return;
@@ -213,75 +166,58 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       if (document.activeElement !== origin) origin.closest('.plate')?.querySelector<HTMLElement>('.plate-link')?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [quickPath, hash, hasRequestedDrawer]);
-  const reviewSetId = quickPath ? setId : shownSetId;
-  const parentSet = useRead('set', reviewSetId ? [reviewSetId] : null);
-  const sequence = parentSet.resource.state === 'ready' ? parentSet.resource.data.items : emptyAssets;
-  parentSetRef.current = sequence;
-  const asideKind = drawerError ? 'error' : drawerKind(shown);
-  const previousAside = useRef<typeof asideKind>(null);
-  useLayoutEffect(() => {
-    const previous = previousAside.current;
-    previousAside.current = asideKind;
-    if (!aside.current || !previous || !asideKind || previous === asideKind) return;
-    switchIn(aside.current.querySelector<HTMLElement>(':scope > .panel:not(.is-covered) > .panel-content') ?? aside.current);
-  }, [asideKind]);
-  const inSet = expanded && !!reviewSetId;
-  const reviewPath = quickPath || (setPage ? shownPreview === '1' ? parentSet.resource.state === 'ready' ? parentSet.resource.data.cover_path : '' : shownPreview! : shownPath);
-  const walkPath = quickPath || shownPath;
+  }, [overlayOpen, hash]);
   const [request, setRequest] = useState<StepRequest | null>(null);
   const cachedIndex = useMemo(() => {
-    if (!walkPath || inSet || generation === undefined) return -1;
+    if (!reviewPath || inSet || generation === undefined) return -1;
     for (const chunk of pages.cached(generation)) {
-      const index = chunk.items.findIndex(item => item.path === walkPath);
+      const index = chunk.items.findIndex(item => item.path === reviewPath);
       if (index >= 0) return chunk.offset + index;
     }
     return -1;
-  }, [walkPath, inSet, generation, pages.cached]);
-  const setAt = request?.afterSet ?? (!inSet && !walkPath && suggestionMode ? shownSetId : '');
-  const pathAt = !setAt && !inSet && cachedIndex < 0 ? walkPath : '';
+  }, [reviewPath, inSet, generation, pages.cached]);
+  const setAt = request?.afterSet ?? '';
+  const pathAt = !setAt && !inSet && cachedIndex < 0 ? reviewPath : '';
   const cursor = useAssetPage(firstPage && (setAt || pathAt) ? assetQuery : null, {
     limit: 0, set_at: setAt || undefined, path_at: pathAt || undefined,
   });
   const located = cursor.resource.state === 'ready' && cursor.resource.data.generation === generation ? cursor.resource.data : null;
   const selectedIndex = inSet ? sequence.findIndex(item => item.path === reviewPath) : cachedIndex >= 0 ? cachedIndex : located?.position ?? -1;
-  const useCursor = !!(setAt || pathAt);
-  const locating = !plannedOnly && resource.state !== 'error' && useCursor && !located && !cursor.error;
-  const neighbours: number[] = [];
-  if (!inSet && selectedIndex >= 0 && firstPage) {
-    const [before, after] = expanded ? [3, 4] : [1, 1];
-    for (let i = Math.max(0, selectedIndex - before); i <= Math.min(firstPage.total - 1, selectedIndex + after); i++) {
-      if (expanded || i !== selectedIndex) neighbours.push(i);
-    }
-  }
-  const nextSetIndex = request?.afterSet ? located?.next_set : undefined;
-  const reviewPages = useAssetWindow(assetQuery, firstPage, nextSetIndex === undefined ? neighbours : [...neighbours, nextSetIndex]);
+  const locating = !plannedOnly && !!(setAt || pathAt) && (resource.state === 'loading' || !!firstPage && !located && !cursor.error);
   const length = inSet ? sequence.length : firstPage?.total ?? 0;
-  const previous = selectedIndex > 0, next = selectedIndex >= 0 && selectedIndex + 1 < length;
+  const canStep = length > 1;
+  const neighbours: number[] = [];
+  if (!inSet && selectedIndex >= 0) {
+    for (let i = Math.max(0, selectedIndex - 3); i <= Math.min(length - 1, selectedIndex + 4); i++) neighbours.push(i);
+    if (canStep && selectedIndex === 0) neighbours.unshift(length - 1);
+    if (canStep && selectedIndex === length - 1) neighbours.push(0);
+  }
   const galleryStep = !inSet || !!request?.afterSet;
-  const targetIndex = request?.afterSet ? nextSetIndex : request && selectedIndex >= 0 ? selectedIndex + request.direction : undefined;
+  const targetIndex = request?.afterSet ? located?.next_set : request && canStep
+    ? wrappedReviewIndex(selectedIndex, length, request.direction) ??
+      (!locating && (inSet || located) ? request.direction === 1 ? 0 : length - 1 : undefined)
+    : undefined;
+  const reviewPages = useAssetWindow(assetQuery, firstPage, targetIndex === undefined || !galleryStep ? neighbours : [...neighbours, targetIndex]);
   const target = targetIndex === undefined ? undefined : galleryStep ? reviewPages.get(targetIndex) : sequence[targetIndex];
   const stepError = galleryStep
     ? resource.state === 'error' ? resource.error : (!located ? cursor.error : null) ?? (targetIndex === undefined ? null : reviewPages.error(targetIndex))
     : parentSet.resource.state === 'error' ? parentSet.resource.error : null;
   const stepPending = galleryStep && (locating || (targetIndex !== undefined && targetIndex >= 0 && targetIndex < (firstPage?.total ?? 0)));
-  function findStep(direction: -1 | 1, afterSet?: string, panel?: boolean) {
+  function findStep(direction: -1 | 1, afterSet?: string) {
     const { promise, resolve, reject } = Promise.withResolvers<(() => void) | null>();
-    setRequest({ direction, afterSet, panel, snapshot: window.location.hash, resolve, reject });
+    setRequest({ direction, afterSet, snapshot: window.location.hash, resolve, reject });
     return promise;
   }
   const navigation: ReviewNavigation = {
-    previous: previous || (!inSet && locating),
-    next: next || (!inSet && locating),
+    previous: canStep,
+    next: canStep,
     inSet,
     suggestionQueue: suggestionMode,
-    neighbours: expanded && !inSet ? neighbours.flatMap(index => reviewPages.get(index) ?? []) : emptyAssets,
+    neighbours: [...new Set(neighbours)].flatMap(index => reviewPages.get(index) ?? []),
     retry: () => { if (inSet) parentSet.retry(); retry(); cursor.retry(); reviewPages.retry(); },
     find: findStep,
-    findNextSet: id => findStep(1, id),
-    choose: (path, id) => navigateFilters(quickPath ? quickLookChanges(path, id)
-      : id && !(shownPath && shownSetId === id)
-        ? setPreviewChanges(id, path) : { path, set: id ?? null, preview: '1', plan: null }, true),
+    findNextSet: id => query.sets && !plannedOnly ? findStep(1, id) : Promise.resolve(null),
+    choose: (path, id) => navigateFilters(quickLookChanges(path, id), true),
   };
   useEffect(() => {
     if (!request) return;
@@ -297,15 +233,14 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     if (request.snapshot !== window.location.hash) request.resolve(null);
     else if (request.afterSet && target?.set) {
       const { id } = target.set, { path } = target;
-      request.resolve(() => navigateFilters(request.panel ? setChanges(id) : quickPath ? quickLookChanges(path, id) : setPreviewChanges(id, path), true, request.snapshot));
+      request.resolve(() => navigateFilters(quickLookChanges(path, id), true, request.snapshot));
     } else if (!request.afterSet && target) {
-      const changes = quickPath ? quickLookChanges(target.path, reviewSetId) : setPage ? { preview: target.path } : adjacentAssetChanges(target.path, expanded, query.sets && target.set?.id);
-      request.resolve(() => navigateFilters(changes, expanded, request.snapshot));
+      request.resolve(() => navigateFilters(quickLookChanges(target.path, setId || null), true, request.snapshot));
     } else if (stepError) request.reject(stepError);
     else if (stepPending && !target) return;
     else request.resolve(null);
     setRequest(null);
-  }, [request, target, stepError, stepPending, query.sets, expanded, setPage, quickPath, reviewSetId]);
+  }, [request, target, stepError, stepPending, setId]);
   const rememberOrigin = useCallback((event: { currentTarget: HTMLAnchorElement }) => {
     opener.current = event.currentTarget;
   }, []);
@@ -550,15 +485,18 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       ...filterCount > 0 || query.q ? [{ label: '清除篩選', run: () => navigateFilters(resetSearch) }] : [],
     ],
   }, sectionLevel.page);
+  const savedViews = useSavedViewControls({
+    repoRoot: meta.repo_root, target: 'assets', params: filterParams, activeId: params.get('view'),
+    labels: { category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }), planned: planning ? planLabel : null },
+    onNotice: message => showNotice({ message, undoable: false, durationMs: 4500 }),
+  });
   const tools = <>
     <FilterText initial={query.q ?? ''} hash={hash} snapshot={requestedHash} />
     <button type="button" className="button filter-trigger" popoverTarget="gallery-filters">
       <SlidersHorizontal size={16} aria-hidden="true" />篩選{filterCount > 0 && <span>{filterCount}</span>}</button>
     {(filterCount > 0 || query.q) && <button type="button" className="clear-filters" onClick={() => navigateFilters(resetSearch)}>
       <X size={14} aria-hidden="true" />清除篩選</button>}
-    <SavedViewControls repoRoot={meta.repo_root} target="assets" params={filterParams} activeId={params.get('view')}
-      labels={{ category: id => categoryPath(categories, id), zone: id => zoneLabel(zones.find(zone => zone.id === id) ?? { id, label: id }), planned: planning ? planLabel : null }}
-      onNotice={message => showNotice({ message, undoable: false, durationMs: 4500 })} />
+    {savedViews.picker}
     {planning && <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
       <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
       <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }); }}>{planLabel}</button>
@@ -569,12 +507,6 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     {!plannedOnly && <SlidingSelection className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
       <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} aria-hidden="true" />疊成組</button>
       <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></SlidingSelection>}
-    {canFindCandidates && <button type="button" className="button" ref={candidateOpener} aria-expanded={showCandidates}
-      aria-controls={showCandidates ? 'set-candidate-review' : undefined} onClick={() => {
-        if (showCandidates) { closeCandidates(); return; }
-        if (requestedDrawer) navigateFilters(gallerySelectionClear);
-        setCandidateProject(meta.repo_root);
-      }}>找出可能的素材組</button>}
     <SlidingSelection className="atlas-switch" role="group" aria-label="卡片密度">{densityLabels.map(([value, label]) =>
       <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}</SlidingSelection>
     <SlidingSelection className="atlas-switch" role="group" aria-label="排列方式">
@@ -592,6 +524,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       <FilterSelect name="cleanup" label="整理標記" all="不限整理標記" value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
       <label className="gallery-show-archived"><input type="checkbox" checked={showArchived} onChange={event => navigateFilters({ archived: event.target.checked ? '1' : null })} />一併顯示已封存</label>
       {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
+      {savedViews.saveAction}
   </div>;
   const activeFilterStrip = filterCount > 0 && <div className="gallery-active-filters" aria-label="目前的篩選條件">{[...filterFields, ...(showArchived ? ['archived'] : [])].map(key => {
       const raw = filterParams.get(key);
@@ -608,11 +541,14 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       onCreateCategory={handleCreateCategory} onRenameCategory={handleRenameCategory} onReparentCategory={handleReparentCategory}
       onDeleteCategory={handleDeleteCategory} onDropAssets={handleDropAssets} onOpenRehome={openRehomeFor} />
       : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Skeleton variant="tree" label="讀取圖鑑目錄…" />}</AtlasDirectory>}
-    <div className="atlas-workspace gallery-workspace" ref={workspace}>
+    <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label="資產畫廊">
       <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆${planLabel}` : page ? `${number.format(page.total)} ${query.sets ? '張素材卡' : '件素材'}${plans.length ? ` · ${number.format(plans.length)} 筆${planLabel}` : ''}` : '素材圖錄'}
         title={plannedOnly ? category ? `${categoryPath(categories, category)} · ${planLabel}` : planLabel : category ? categoryPath(categories, category) : '資產畫廊'}
-        tools={<>{activeFilterStrip}<JudgeEntryButton meta={meta} scope="assets" taxonomy={taxonomy} /></>} />
+        tools={<>{activeFilterStrip}
+          {canFindCandidates && <button type="button" className="button" aria-haspopup="dialog"
+            onClick={() => setCandidateProject(meta.repo_root)}>找出可能的素材組</button>}
+          <JudgeEntryButton meta={meta} scope="assets" taxonomy={taxonomy} /></>} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
           <SlidingSelection look="chip" role="group" aria-label="依引用情況篩選孤立素材">{([['', '全部', orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
@@ -627,7 +563,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null} medialess={medialess}
               revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法修改圖錄。` : null}
-              selected={selected || planId || setId} assetUrl={assetUrl} planUrl={planUrl} setUrl={setUrl} rememberOrigin={rememberOrigin}
+              selected={setId || reviewPath || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
               onSelectFiles={() => {
                 const changes = { ...gallerySelectionClear, sets: 'files' };
@@ -640,37 +576,26 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         </StackGallery>
       {accessIssue && <p className="gallery-readonly"><Lock size={14} />{accessIssue}，仍可瀏覽與追查引用。</p>}
     </section>
-    {showCandidates && <SetCandidateReview onClose={closeCandidates} onNotice={showNotice}
-      onSkipped={(key, title) => showNotice({ message: `已略過「${title}」`, undoable: true, restoreCandidate: key })} />}
-    {quickPath && <ReviewDrawer quickLook path={quickPath} setPage={false} writable={writable} expanded
-      onClose={() => navigateFilters(gallerySelectionClear, true)} onExpand={open => { if (!open) navigateFilters(gallerySelectionClear, true); }}
-      onOpenSet={id => navigateFilters(setChanges(id))} onDetach={() => navigateFilters(quickLookChanges(reviewPath), true)}
+    {savedViews.dialog}
+    {showCandidates && <SetCandidateReview onClose={() => setCandidateProject(null)} onNotice={showNotice}
+      onSkipped={(key, title) => showNotice({ message: `已略過「${title}」`, undoable: true, restoreCandidate: key })}
+      receipt={notice && <div className="set-candidate-receipt">
+        <span role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.message}</span>
+        {notice.undoable && <button type="button" className="button quiet" disabled={undoing} onClick={() => void handleUndo()}>復原</button>}
+      </div>} />}
+    {reviewOpen && <ReviewDrawer quickLook path={reviewPath} setPanel={SetDrawer} setId={setId || undefined} showSet={showSet || !reviewPath} setPage={false} writable={writable} expanded
+      onClose={close} onExpand={open => { if (!open) close(); }}
+      onOpenSet={id => navigateFilters(setChanges(id), true)}
+      onDetach={() => { if (selected) navigateFilters(quickLookChanges(selected), true); else close(); }}
+      memberUrl={(path, id) => assetUrl(path, true, id)}
       moveShortcutBlocked={false} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
       notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
-    {!quickPath && !showCandidates && drawer && <div className="asset-aside" ref={asideExit}>
-      {drawerError ? <Panel label={`無法讀取${drawerName}`} className="asset-review">
-        <PanelHeading kicker={drawerName} onClose={close}>無法讀取{drawerName}</PanelHeading>
-        <Failure error={drawerError.error} retry={drawerPresentation.retry} />
-      </Panel> : <>
-        {shownSetId && <SetDrawer id={shownSetId} covered={!!shownPath} writable={writable} taxonomyEditable={taxonomyEditable}
-            openPreview={path => navigateFilters(setPreviewChanges(shownSetId, path), true)}
-            moveShortcutBlocked={expanded} onManageAction={showNotice} nodes={nodes} categories={categories}
-            taxonomyReady={!!taxonomy} maxLeaf={taxonomy?.max_leaf ?? null} reviewFields={meta.review_fields} onClose={close}
-            memberUrl={path => assetUrl(path, false, shownSetId)} advanceOnConfirm={suggestionMode}
-            findNext={query.sets ? () => findStep(1, shownSetId, true) : undefined} />}
-        {!shownPath && !shownSetId && (plan ? <PlanPanel plan={plan} planning={meta.planning} categories={categories} assetUrl={assetUrl} onClose={close} />
-          : shownPlanId ? <Panel label={planLabel}><PanelHeading kicker={planLabel} onClose={close}>{planLabel}</PanelHeading><Empty title="找不到這筆紀錄" /></Panel>
-            : null)}
-        {(shownPath || setPage) && reviewPath && <ReviewDrawer path={reviewPath} setPage={setPage} writable={writable} expanded={expanded} onClose={close}
-          onOpenSet={id => navigateFilters(setChanges(id))} onExpand={open => navigateFilters({ preview: open ? '1' : null }, true)}
-          onDetach={() => navigateFilters({ path: reviewPath, set: null, preview: expanded ? '1' : null }, true)}
-          moveShortcutBlocked={false} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
-          notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
-      </>}
-    </div>}
-    {drawerWaiting && <div className="workspace-notice" role="status" ref={waitingNotice}>
-      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{drawerName}…</span>
-    </div>}
+    {planId && (plan ? <PlanPanel plan={plan} planning={meta.planning} categories={categories} assetUrl={assetUrl} onClose={close} />
+      : <Dialog title={`${planLabel}詳情`} open onClose={close}>
+        {catalogResult.resource.state === 'loading' ? <Skeleton variant="detail" label={`讀取${planLabel}…`} />
+          : catalogResult.resource.state === 'error' ? <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />
+            : <Empty title="找不到這筆紀錄" />}
+      </Dialog>)}
     {planning && creating !== null && <CreatePlan revision={creating} writable={writable} planning={meta.planning} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
       onCreateCategory={taxonomyEditable ? (label, parent) => handleCreateCategory(parent, label) : undefined}
       initialCategory={category && categories.has(category) ? category : null}
@@ -694,7 +619,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       />
     )}
     <UndoBar
-      notice={expanded ? null : notice}
+      notice={overlayOpen || showCandidates ? null : notice}
       canUndo={writable}
       canJudge={canJudge}
       undoing={undoing}

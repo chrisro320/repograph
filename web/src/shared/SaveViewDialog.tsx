@@ -45,7 +45,7 @@ export function SaveViewDialog({ name, summary, rename = false, onSave, onClose 
   </Dialog>;
 }
 
-export function SavedViewControls({ repoRoot, target, params, activeId, labels, onNotice }: {
+export function useSavedViewControls({ repoRoot, target, params, activeId, labels, onNotice }: {
   repoRoot: string; target: SavedViewTarget; params: URLSearchParams; activeId?: string | null; labels?: SavedViewLabels; onNotice: (message: string) => void;
 }) {
   const { views, saveView, renameView } = useSavedViews(repoRoot);
@@ -57,7 +57,6 @@ export function SavedViewControls({ repoRoot, target, params, activeId, labels, 
   const trigger = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   const savable = hasSavableFilters(target, params);
-  if (!lists.length && !savable) return null;
   function create() {
     const view = { target, params: normalizeSavedParams(target, params) };
     setEdit({ view, name: suggestSavedViewName(target, view.params, labels) });
@@ -66,8 +65,7 @@ export function SavedViewControls({ repoRoot, target, params, activeId, labels, 
     picker.current?.hidePopover();
     trigger.current?.focus();
   }
-  return <div className="saved-view-controls">
-    {lists.length > 0 && <div className="saved-view-picker">
+  const savedPicker = lists.length > 0 && <div className="saved-view-controls"><div className="saved-view-picker">
       <button type="button" className="button saved-view-trigger" ref={trigger} popoverTarget={pickerId} aria-label={match ? `已存篩選：${match.name}` : '已存篩選'}>
         <Bookmark size={14} aria-hidden="true" /><span>{match?.name ?? '已存篩選'}</span><ChevronDown size={14} aria-hidden="true" /></button>
       <div className="saved-view-picker-sheet" id={pickerId} ref={picker} popover="auto">
@@ -76,12 +74,16 @@ export function SavedViewControls({ repoRoot, target, params, activeId, labels, 
           {view.name}{view.id === match?.id && <Check size={14} aria-hidden="true" />}</a></li>)}</ul></SlidingSelection>
         {match && <div className="saved-view-picker-actions">
           <Button className="quiet" onClick={() => { closePicker(); setEdit({ view: match, name: match.name, id: match.id }); }}><Pencil size={14} aria-hidden="true" />重新命名</Button>
-          <Button className="quiet" onClick={() => { closePicker(); create(); }}><Plus size={14} aria-hidden="true" />另存篩選條件</Button>
         </div>}
       </div>
-    </div>}
-    {!match && savable && <Button className="quiet saved-view-save" onClick={create}><Plus size={14} aria-hidden="true" />儲存篩選條件</Button>}
-    {edit && <SaveViewDialog name={edit.name} summary={summarizeSavedView(edit.view, labels)} rename={!!edit.id} onClose={() => setEdit(null)}
+    </div></div>;
+  const saveAction = <div className="saved-filter-footer">
+    <Button className="quiet" disabled={!savable} onClick={event => {
+      event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+      create();
+    }}><Plus size={14} aria-hidden="true" />存成常用篩選</Button>
+  </div>;
+  const dialog = edit && <SaveViewDialog name={edit.name} summary={summarizeSavedView(edit.view, labels)} rename={!!edit.id} onClose={() => setEdit(null)}
       onSave={async name => {
         if (edit.id) {
           await renameView(edit.id, name);
@@ -94,9 +96,9 @@ export function SavedViewControls({ repoRoot, target, params, activeId, labels, 
             window.location.replace(href(target, current.params));
           }
           window.requestAnimationFrame(() => trigger.current?.focus());
-          onNotice(`已儲存篩選條件「${name}」，可從專案總覽快速開啟`);
+          onNotice(`已儲存篩選條件「${name}」`);
         }
         setEdit(null);
-      }} />}
-  </div>;
+      }} />;
+  return { picker: savedPicker, saveAction, dialog };
 }

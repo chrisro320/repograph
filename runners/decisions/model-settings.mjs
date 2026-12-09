@@ -66,7 +66,7 @@ function localBase(base) {
   return a === 127 || a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 169 && b === 254;
 }
 
-export const sourceId = value => typeof value === 'string' && /^(?:openrouter|openai|google|ollama|compatible)(?:-[1-9]\d*)?$/.test(value);
+export const sourceId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
 const idOf = ({ api, model }) => `${api}:${model}`;
 const unique = values => [...new Set(values)];
 const keyPath = id => join(homedir(), 'keys', `${id}.key`);
@@ -116,8 +116,8 @@ function snapshot(file, text) {
   try { doc = text === null ? {} : JSON.parse(text); }
   catch { throw new Error('複核設定檔不是有效的 JSON'); }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('複核設定檔須為 JSON 物件');
-  const { providers = [], sources: explicit = [], removed_sources: removed = [] } = doc;
-  if (![providers, explicit, removed].every(Array.isArray)) throw new Error('模型來源設定須為陣列');
+  const { providers = [], sources: explicit = [], removed_sources: removed = [], manual_models: manual = [] } = doc;
+  if (![providers, explicit, removed, manual].every(Array.isArray)) throw new Error('模型來源設定須為陣列');
   const legacy = providers.map((row, i) => provider(row, i, file));
   const sources = new Map();
   for (const p of legacy) {
@@ -128,6 +128,7 @@ function snapshot(file, text) {
     if (sources.has(source.id)) throw new ToolError('invalid_request');
     sources.set(source.id, source);
   }
+  if (manual.some(id => typeof id !== 'string' || id.length > 256 || !sourceId(id.split(':', 1)[0]) || !modelName(id.slice(id.indexOf(':') + 1)) || !id.includes(':'))) throw new ToolError('invalid_request');
   const removedIds = new Set(removed.map(row => row.id));
   const usedIds = new Set([...sources.keys(), ...removedIds]);
   for (const id of removedIds) sources.delete(id);
@@ -142,7 +143,7 @@ function snapshot(file, text) {
     if (!matches.length) throw new Error('模型順序包含未知的模型');
     return matches;
   });
-  return { file, text, doc, sources, usedIds, legacy, order, active };
+  return { file, text, doc, sources, usedIds, legacy, order, active, manual };
 }
 
 export function readSettings(path) {
@@ -162,7 +163,7 @@ export function sourceKey(source) {
 }
 
 export function needsKey(source) {
-  const base = KINDS[source.kind].base;
+  const base = KINDS[source.kind]?.base;
   return source.legacy || Boolean(source.keyFile) || Boolean(!source.local && base && new URL(base).origin === new URL(source.base).origin);
 }
 
@@ -197,7 +198,7 @@ export async function fetchJson(url, options, timeout = 6500) {
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 function persist(settings, doc, newKey) {
   const dir = dirname(settings.file), lock = `${settings.file}.lock`;
-  let tmp, locked = false, keyWritten = false;
+  let tmp, locked = false, keyWritten = false, oldKey;
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     try { mkdirSync(lock, { mode: 0o700 }); locked = true; }
@@ -207,8 +208,14 @@ function persist(settings, doc, newKey) {
     const next = snapshot(settings.file, text);
     if (newKey) {
       mkdirSync(dirname(newKey.path), { recursive: true, mode: 0o700 });
-      writeFileSync(newKey.path, newKey.value, { mode: 0o600, flag: 'wx' });
-      keyWritten = true;
+      oldKey = optionalFile(newKey.path);
+      if (oldKey !== null && !newKey.replace) throw new ToolError('storage');
+      const keyTemp = mkdtempSync(join(dirname(newKey.path), '.key-'));
+      try {
+        writeFileSync(join(keyTemp, 'next'), newKey.value, { mode: 0o600, flag: 'wx' });
+        renameSync(join(keyTemp, 'next'), newKey.path);
+        keyWritten = true;
+      } finally { rmSync(keyTemp, { recursive: true, force: true }); }
     }
     const response = publicConfig(next);
     tmp = mkdtempSync(join(dir, '.decisions-'));
@@ -218,7 +225,10 @@ function persist(settings, doc, newKey) {
     renameSync(join(tmp, 'next'), settings.file);
     return response;
   } catch (error) {
-    if (keyWritten) rmSync(newKey.path, { force: true });
+    if (keyWritten) {
+      if (oldKey === null) rmSync(newKey.path, { force: true });
+      else writeFileSync(newKey.path, oldKey, { mode: 0o600 });
+    }
     throw error instanceof ToolError ? error : new ToolError('storage');
   } finally {
     if (tmp) rmSync(tmp, { recursive: true, force: true });
@@ -244,6 +254,27 @@ export async function saveConfig(settings, input, discover) {
     return persist(settings, { ...doc, sources: [...doc.sources ?? [], row], model_order: order },
       key ? { path: keyPath(id), value: key } : undefined);
   }
+  if (keys.length === 1 && keys[0] === 'update_source') {
+    const data = input.update_source;
+    if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(key => !['id', 'base', 'key'].includes(key))) throw new ToolError('invalid_request');
+    const source = settings.sources.get(data.id);
+    if (!source) throw new ToolError('unknown_source');
+    const key = data.key;
+    if (key !== undefined && (typeof key !== 'string' || !key || Buffer.byteLength(key) > 4096 || /[\p{Cc}]/u.test(key))) throw new ToolError('invalid_request');
+    let base;
+    try { base = sourceBase(data.base ?? source.base); } catch { throw new ToolError('invalid_request'); }
+    if (containsKey(base, key) || containsKey(base, sourceKey(source))) throw new ToolError('invalid_request');
+    if (source.legacy) {
+      const path = join(dirname(settings.file), 'source-keys', `${source.id}.key`);
+      const providers = doc.providers.map(p => p.api === source.kind ? {
+        ...p, base, ...(key && { key_file: path, key_env: 'REPOGRAPH_MODEL_KEY' }),
+      } : p);
+      const value = key && `REPOGRAPH_MODEL_KEY=${JSON.stringify(key)}\n`;
+      return persist(settings, { ...doc, providers, model_order: order }, key ? { path, value, replace: source.keyFile === path } : undefined);
+    }
+    const sources = doc.sources.map(row => row.id === source.id ? { ...row, base, ...(key && { has_key: true }) } : row);
+    return persist(settings, { ...doc, sources, model_order: order }, key ? { path: keyPath(source.id), value: key, replace: Boolean(source.keyFile) } : undefined);
+  }
   if (keys.length === 1 && keys[0] === 'remove_source') {
     const id = input.remove_source;
     if (!sourceId(id)) throw new ToolError('invalid_request');
@@ -260,17 +291,24 @@ export async function saveConfig(settings, input, discover) {
     return persist(settings, { ...doc, sources: [...doc.sources ?? [], ...(row.kind ? [row] : [])],
       removed_sources: doc.removed_sources.filter(row => row.id !== id), model_order: order });
   }
-  const { model_order, expected_order } = input;
-  if (keys.some(key => !['model_order', 'expected_order'].includes(key)) || !validOrder(model_order)
+  const { model_order, expected_order, manual_model } = input;
+  if (keys.some(key => !['model_order', 'expected_order', 'manual_model'].includes(key)) || !validOrder(model_order)
       || expected_order !== undefined && !validOrder(expected_order)) throw new ToolError('invalid_request');
   if (expected_order && JSON.stringify(expected_order) !== JSON.stringify(order)) throw new ToolError('conflict');
+  const manual = [...settings.manual];
+  if (manual_model !== undefined) {
+    if (typeof manual_model !== 'string' || !model_order.includes(manual_model) || manual_model.length > 256) throw new ToolError('invalid_request');
+    const split = manual_model.indexOf(':'), source = settings.sources.get(manual_model.slice(0, split)), model = manual_model.slice(split + 1);
+    if (split < 1 || !source || !modelName(model) || containsKey(model, sourceKey(source))) throw new ToolError('invalid_request');
+    if (!manual.includes(manual_model)) manual.push(manual_model);
+  }
   const legacy = new Map(settings.legacy.map(p => [p.id, p]));
   const selected = new Set(model_order.filter(id => !order.includes(id) || legacy.has(id) && !legacy.get(id).protocol));
-  const entries = selected.size ? await discover(settings, selected) : new Map();
+  const entries = selected.size ? await discover({ ...settings, manual }, selected) : new Map();
   if (model_order.some(id => !order.includes(id) && !entries.has(id))) throw new ToolError('invalid_order');
   const providers = (doc.providers ?? []).map(p => {
     const meta = entries.get(idOf(p))?.legacy;
     return meta ? { ...p, protocol: meta.protocol, modalities: meta.modalities, free: meta.free } : p;
   }).concat(model_order.filter(id => !legacy.has(id) && entries.get(id)?.legacy).map(id => entries.get(id).legacy));
-  return persist(settings, { ...doc, ...(doc.providers || providers.length ? { providers } : {}), model_order });
+  return persist(settings, { ...doc, ...(doc.providers || providers.length ? { providers } : {}), ...(manual.length && { manual_models: manual }), model_order });
 }

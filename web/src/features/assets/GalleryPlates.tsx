@@ -1,9 +1,10 @@
 import { useId } from 'react';
 import type { KeyboardEventHandler, MouseEventHandler, PointerEventHandler } from 'react';
-import { AudioLines, Box, Check, Eye, FilePlus2, Lock, MoreHorizontal } from 'lucide-react';
+import { AudioLines, Box, Check, FilePlus2, Lock, MoreHorizontal } from 'lucide-react';
 import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@contract';
 import { Stamp, StatusDot } from '../../design/ui';
 import { changedContentLabel } from '../../shared/format';
+import { HoverPreview, useHoverPreview } from '../../shared/HoverPreview';
 import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
@@ -17,13 +18,14 @@ interface Choice { picked: boolean; disabled: boolean; toggle: (range: boolean) 
 export interface PlateDrag { start: PointerEventHandler<HTMLElement>; dragging: boolean }
 const tones = { approved: 'good', in_review: 'warm', rejected: 'alert', unreviewed: 'empty', archived: 'neutral', planned: 'warm', draft: 'neutral' } as const;
 
-export function AssetPlate({ asset, stamp, navigation, previewHref, choice, reviewFields, drag, menu, tabbable, onContextMenu, onContextKeyDown }: {
-  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; previewHref: string; choice: Choice | null; reviewFields: ReviewField[]; drag?: PlateDrag;
-  tabbable?: boolean;
+export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, drag, menu, tabbable, hoverEnabled = true, onContextMenu, onContextKeyDown }: {
+  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; choice: Choice | null; reviewFields: ReviewField[]; drag?: PlateDrag;
+  tabbable?: boolean; hoverEnabled?: boolean;
   menu: (trigger: HTMLElement) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   const id = useId();
+  const hover = useHoverPreview(hoverEnabled && !choice && !drag?.dragging);
   const tab = tabbable === false ? -1 : undefined;
   const reason = asset.protect.length ? `受保護：${protectionText(asset.protect, reviewFields)}` : null;
   const description = reason ? id : undefined;
@@ -52,16 +54,16 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
           event.preventDefault();
           if (!event.repeat) choice.toggle(true);
         }
-      }}>{body}</button> : <a className="plate-link" tabIndex={tab} data-plate-path={asset.path} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}
+      }}>{body}</button> : <a className="plate-link" tabIndex={tab} data-plate-path={asset.path} href={navigation.href}
+        onClick={event => {
+          if (!isPlainNavigationClick(event)) return;
+          markSharedMediaOrigin(event.currentTarget, asset.path, 'card', event.currentTarget.hash);
+          navigation.rememberOrigin(event);
+        }} aria-current={navigation.current ? 'true' : undefined}
         data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
-        aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
-    {!choice && <div className="plate-actions"><a href={previewHref} onClick={event => {
-      if (isPlainNavigationClick(event)) {
-        markSharedMediaOrigin(event.currentTarget.closest('.plate')?.querySelector('[data-shared-media]') ?? null, asset.path, 'card', event.currentTarget.hash);
-        navigation.rememberOrigin(event);
-      }
-    }} tabIndex={tab} title="快看" aria-label={`快看 ${asset.name}`}><Eye size={16} /></a>
-      <PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
+        onPointerEnter={hover.trigger} onPointerLeave={hover.leave} aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
+    {!choice && <div className="plate-actions"><PlateCommands name={asset.name} menu={menu} tabIndex={-1} /></div>}
+    {hover.preview && <HoverPreview {...hover.preview} media={asset} />}
   </StackPlate>;
 }
 

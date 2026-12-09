@@ -84,8 +84,8 @@ test('新增、移除與復原來源，金鑰不出現在回應或設定', async
   assert.ok(readFileSync(secretFile, 'utf8') === key);
   assert.ok(!readFileSync(file, 'utf8').includes(key));
   const id = 'google:gemini-mock';
-  assert.deepEqual(await list(), { catalog_status: 'complete', models: [
-    { id, label: 'gemini-mock', api: 'google', is_free: false, modalities: ['text', 'image'], note: null },
+  assert.deepEqual(await list(), { catalog_status: 'complete', source_status: { google: 'complete' }, models: [
+    { id, label: 'gemini-mock', api: 'google', is_free: false, modalities: ['text', 'image'], note: null, context_length: 10000 },
   ] });
   assert.deepEqual((await config({ model_order: [id], expected_order: [] })).model_order, [id]);
   const removed = await config({ remove_source: 'google' });
@@ -99,7 +99,58 @@ test('新增、移除與復原來源，金鑰不出現在回應或設定', async
   assert.deepEqual(restored.sources[1], google);
   assert.deepEqual((await config({ model_order: [], expected_order: [] })).model_order, []);
   assert.deepEqual(requests, [true, true]);
+  const replacement = 'replacement-test-secret';
+  const changed = await config({ update_source: { id: 'google', base, key: replacement } });
+  assert.equal(changed.sources.find(source => source.id === 'google').key_status, 'configured');
+  assert.equal(readFileSync(secretFile, 'utf8'), replacement);
+  assert.equal(statSync(secretFile).mode & 0o777, 0o600);
+  assert.ok(!readFileSync(file, 'utf8').includes(replacement));
   assert.ok(!readFileSync(`${file}.before-settings`, 'utf8').includes(key));
+});
+
+test('直接來源列出未定價聊天模型，更新網址和金鑰並加入手動模型', async t => {
+  const { dir, file, call, run } = fixture(t);
+  const oldKey = 'sk-old-test-secret', newKey = 'new-test-secret', calls = [];
+  const provider = modelSourceProvider({
+    '/openai/v1/models': req => {
+      calls.push(req.headers.authorization === `Bearer ${oldKey}`);
+      return { data: [{ id: 'gpt-4o-mini' }, { id: 'gpt-unpriced' },
+        { id: 'embedding-only', architecture: { input_modalities: ['text'], output_modalities: ['embedding'] } }] };
+    },
+    '/updated/v1/models': req => {
+      calls.push(req.headers.authorization === `Bearer ${newKey}`);
+      return { data: [{ id: 'gpt-4o-mini' }, { id: 'gpt-unpriced' }] };
+    },
+    '/catalog/api/v1/models': () => ({ data: [] }),
+  }, () => { throw new Error(); });
+  provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
+  t.after(() => new Promise(resolve => provider.close(resolve)));
+  const nodeArgs = mockCloud(`http://127.0.0.1:${provider.address().port}`, {
+    'https://api.openai.com': '/openai', 'https://updated.example.test': '/updated', 'https://openrouter.ai': '/catalog',
+  });
+  writeFileSync(join(dir, 'legacy.env'), `OPENAI_API_KEY=${oldKey}\n`);
+  writeFileSync(file, JSON.stringify({ providers: [{ api: 'openai', model: 'original', key_file: 'legacy.env' }] }));
+  const listing = await call(['models'], { source: 'openai' }, 0, nodeArgs);
+  assert.equal(listing.status, 'complete');
+  assert.ok(listing.models.some(model => model.id === 'gpt-4o-mini'));
+  assert.equal(listing.models.find(model => model.id === 'gpt-unpriced').note, '查不到價格');
+  assert.equal(listing.models.some(model => model.id === 'embedding-only'), false);
+  const image = join(dir, 'probe.png'); writeFileSync(image, png);
+  assert.deepEqual(await call(['test', '--image', image], {}, 1, nodeArgs), { error: 'model_unavailable' });
+  const updated = await run(['config', 'set'], { update_source: { id: 'openai', base: 'https://updated.example.test/v1', key: newKey } }, 0, nodeArgs);
+  assert.ok(!updated.includes(oldKey) && !updated.includes(newKey));
+  assert.ok(!readFileSync(file, 'utf8').includes(newKey));
+  assert.equal((await call(['models'], { source: 'openai' }, 0, nodeArgs)).status, 'complete');
+  assert.ok(calls.length >= 2 && calls.every(Boolean));
+  const order = ['openai:original', 'openai:manual-chat'];
+  const saved = await call(['config', 'set'], { model_order: order, expected_order: order.slice(0, 1), manual_model: order[1] }, 0, nodeArgs);
+  assert.deepEqual(saved.model_order, order);
+  assert.ok((await call(['models'], { source: 'openai' }, 0, nodeArgs)).models.some(model => model.id === 'manual-chat'));
+  const reordered = [order[1], order[0]];
+  await call(['config', 'set'], { model_order: reordered, expected_order: order }, 0, nodeArgs);
+  assert.deepEqual(await call(['test', '--image', image], {}, 1, nodeArgs), { error: 'model_unavailable' });
+  const plan = await call(['estimate'], { work: 'classify', assets: 0, docs: 1, lanes: 1 }, 0, nodeArgs);
+  assert.equal(plan.paid, null);
 });
 
 test('live catalog, persisted primary/fallback, one-model connection test, key redaction and conditional undo', async t => {
@@ -197,6 +248,7 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
   writeFileSync(join(dir, 'tools.toml'), `[tools.local]\npath=${JSON.stringify(runner)}\n`);
   const used = [];
   const provider = createServer(async (req, res) => {
+    if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'a' }, { id: 'b' }] }));
     assert.equal(req.url, '/v1/decisions');
     const chunks = []; for await (const c of req) chunks.push(c);
     const body = JSON.parse(Buffer.concat(chunks));

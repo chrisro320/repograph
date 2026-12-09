@@ -81,7 +81,7 @@ test('group endpoints send revisioned writes and preserve the embedded read filt
   ]);
 });
 
-test('the sets scenario returns covers for matching non-cover members and dispatches batch writes by identity', async t => {
+test('the sets scenario returns matching representatives and dispatches batch writes by identity', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=sets&mockReadOnly=0') });
   const { api: mock, mockControls } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
@@ -94,8 +94,11 @@ test('the sets scenario returns covers for matching non-cover members and dispat
 
   const page = await mock.assets({ sets: 'collapse', q: 'building-barracks.png' });
   assert.equal(page.total, 1);
-  assert.equal(page.items[0].path, barracks.cover);
+  assert.equal(page.items[0].path, barracks.members[2]);
   assert.equal(page.items[0].set?.size, 3);
+  assert.equal(page.items[0].set?.matching_size, 1);
+  assert.deepEqual(page.items[0].set?.matching_members, [barracks.members[2]]);
+  assert.deepEqual(page.items[0].set?.previews, []);
   const wallQuery = { sets: 'collapse' as const };
   const wall = await mock.assets({ ...wallQuery, limit: 500 });
   const setPositions = wall.items.flatMap((item, i) => item.set ? [i] : []);
@@ -106,6 +109,23 @@ test('the sets scenario returns covers for matching non-cover members and dispat
     assert.equal(cursor.next_set, setPositions[i + 1]);
     assert.deepEqual(cursor.items, []);
   }
+  const model = 'art-lab/windmill-nrftw/experiments/windmill-lod-test.glb';
+  const image = similarSetSamples[0].path;
+  const mixed = await mock.createSet({ title: '混合素材', paths: [image, model] });
+  await mock.patchSet(mixed.item.id, { cover: image }, mixed.revision);
+  const matching = await mock.assets({ sets: 'collapse', q: '混合素材', kind: ['model'] });
+  assert.equal(matching.total, 1);
+  assert.equal(matching.items[0].path, model);
+  assert.equal(matching.items[0].set?.size, 2);
+  assert.equal(matching.items[0].set?.matching_size, 1);
+  assert.deepEqual(matching.items[0].set?.matching_members, [model]);
+  assert.deepEqual(matching.items[0].set?.previews, []);
+  assert.deepEqual(matching.items[0].set?.kinds, ['model']);
+  const normal = (await mock.assets({ ...wallQuery, limit: 500 })).items.find(item => item.set?.id === mixed.item.id)!;
+  assert.equal(normal.path, image);
+  assert.equal(normal.set?.matching_members, undefined);
+  await mock.undo();
+  await mock.undo();
   const unknown = await mock.assets({ ...wallQuery, set_at: 'outside-filter', limit: 0 });
   assert.equal(unknown.position, undefined);
   assert.equal(unknown.next_set, undefined);

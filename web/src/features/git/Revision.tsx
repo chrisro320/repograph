@@ -134,19 +134,21 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
     {!!files?.length && <Button className="git-mobile-index" onClick={() => {
       const nav = document.getElementById('git-files'); nav?.scrollIntoView({ block: 'start' }); nav?.focus({ preventScroll: true });
     }}><List size={16} aria-hidden="true" />變更清單</Button>}</nav>
+    <div className="git-revision-stage">
+    {commit && <CommitSummary key={commit.sha} commit={commit} skip={route.skip} motionRef={notes} />}
+    <div className="git-revision-main">
     {file && files && <nav className="git-file-steps" aria-label="依序比對檔案">
       {files[position - 1] ? <a href={toFile(files[position - 1].path)}><ChevronLeft size={16} aria-hidden="true" />上一個檔案</a> : <span aria-disabled="true"><ChevronLeft size={16} aria-hidden="true" />上一個檔案</span>}
       <span>第 {number.format(position + 1)} / {number.format(files.length)} 檔</span>
       {files[position + 1] ? <a href={toFile(files[position + 1].path)}>下一個檔案<ChevronRight size={16} aria-hidden="true" /></a> : <span aria-disabled="true">下一個檔案<ChevronRight size={16} aria-hidden="true" /></span>}
     </nav>}
-    <div className="git-revision-stage">
-    {commit && <CommitSummary key={commit.sha} commit={commit} skip={route.skip} motionRef={notes} />}
     <div className="git-revision-comparison" ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} />
       <Pending resource={resource} retry={retry} label="讀取檔案變更…"
         missing="找不到這個版本。" /></>
       : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} resource={comparison} retry={retryDiff} onBasketNotice={basket.report} />
       : <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} /><Empty title={route.imagesOnly ? '這個版本沒有圖片變更' : working ? '沒有尚未提交的變更' : '沒有可列出的檔案'}>
         {route.imagesOnly && <a className="arrow-link" href={gitHref({ ...route, imagesOnly: false })}>查看所有檔案</a>}</Empty></>}</div>
+    </div>
     </div>
     </section><Panel label="變更檔案" className={`git-view git-panel git-revision-panel${working ? ' git-working-index' : ''}`}>
       <header className="git-revision-index"><h2>變更檔案</h2>

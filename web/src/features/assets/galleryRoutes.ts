@@ -19,28 +19,15 @@ export function galleryCardLinks(base: string) {
   const prefix = base + (base.includes('?') ? '&' : '?');
   const encode = encodeURIComponent;
   return {
-    assetUrl(path: string, expand = false, fromSet: string | null = null) {
-      if (expand) return `${prefix}quick=${encode(path)}${fromSet ? `&set=${encode(fromSet)}` : ''}`;
-      let query = path ? `path=${encode(path)}` : '';
-      if (fromSet) query += `${query ? '&' : ''}set=${encode(fromSet)}`;
-      return query ? `${prefix}${query}` : base;
+    assetUrl(path: string, _preview = true, fromSet: string | null = null) {
+      return `${prefix}quick=${encode(path)}${fromSet ? `&set=${encode(fromSet)}` : ''}`;
     },
-    setUrl: (id: string) => id ? `${prefix}set=${encode(id)}` : base,
     planUrl: (id: string) => id ? `${prefix}plan=${encode(id)}` : base,
   };
 }
 
 export function setChanges(id: string): Changes {
   return { ...gallerySelectionClear, set: id };
-}
-
-export function setPreviewChanges(id: string, member: string): Changes {
-  return { ...gallerySelectionClear, set: id, preview: member };
-}
-
-export function adjacentAssetChanges(path: string, expanded: boolean, collapsedSet?: string): Changes {
-  if (expanded) return { path, plan: null };
-  return collapsedSet ? setChanges(collapsedSet) : { ...gallerySelectionClear, path };
 }
 
 export function navigateFilters(changes: Changes, replace = false, snapshot = window.location.hash) {

@@ -6,7 +6,7 @@ pub(crate) use process::{Action, Process};
 pub(crate) use protocol::*;
 use crate::error::{Fault, classify};
 use axum::http::StatusCode;
-use repograph_core::plugins::{Manifest, Program, Registry, bundled_packages};
+use repograph_core::plugins::{Manifest, Point, Program, Registry, bundled_packages};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use tokio_util::sync::CancellationToken;
@@ -18,6 +18,7 @@ struct Activity { cancel: CancellationToken, last: Option<(String, LastResult)> 
 pub(crate) struct Host { pub registry: Registry, pub root: PathBuf, pub bundled: Vec<(PathBuf, Manifest)>, activity: Mutex<BTreeMap<String, Activity>> }
 pub(crate) struct Lease {
     pub program: Arc<Program>,
+    pub point: Point,
     pub cancel: CancellationToken,
     host: Arc<Host>,
     monitor: tokio::task::JoinHandle<()>,
@@ -35,14 +36,21 @@ impl Host {
         self.activity.lock().expect("plugin activity").get(id)?.last.as_ref().filter(|(r, _)| r == revision).map(|(_, s)| s.clone())
     }
     pub async fn lease(self: &Arc<Self>, id: String) -> Result<Lease> {
+        self.resolve_lease(id, false).await
+    }
+    pub async fn tool_lease(self: &Arc<Self>, id: String) -> Result<Lease> {
+        self.resolve_lease(id, true).await
+    }
+    async fn resolve_lease(self: &Arc<Self>, id: String, tools: bool) -> Result<Lease> {
         let host = self.clone();
         tokio::task::spawn_blocking(move || {
             let mut activity = host.activity.lock().expect("plugin activity");
-            let program = Arc::new(host.registry.resolve(&id).map_err(classify)?);
+            let (program, point) = if tools { host.registry.resolve_tool(&id) } else { host.registry.resolve(&id).map(|program| (program, Point::Judge)) }.map_err(classify)?;
+            let program = Arc::new(program);
             let cancel = activity.entry(id).or_default().cancel.child_token();
             drop(activity);
             let monitor = tokio::spawn(watch_grant(host.clone(), program.clone(), cancel.clone()));
-            Ok(Lease { program, cancel, host, monitor })
+            Ok(Lease { program, point, cancel, host, monitor })
         }).await.map_err(|_| storage())?
     }
 }

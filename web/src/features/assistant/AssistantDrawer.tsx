@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent } from 'react';
-import { Check, ChevronDown, FileText, ImagePlus, LoaderCircle, MessageSquarePlus, Paperclip, Pencil, Send, Sparkles, Square, Trash2, X } from 'lucide-react';
+import type { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent } from 'react';
+import { Check, ChevronDown, FileText, ImagePlus, ListPlus, LoaderCircle, MessageSquarePlus, Paperclip, Pencil, Send, Sparkles, Square, Trash2, X } from 'lucide-react';
 import type { AssistantLink, AssistantTopic, Meta } from '@contract';
 import { useOutsideDismiss } from '../../design/outsideDismiss';
 import { Button, ResizeHandle } from '../../design/ui';
@@ -13,8 +13,11 @@ import { finishSharedMediaCovering, sharedMediaCovering } from '../../shared/sha
 import type { Message } from '../../shared/assistantStore';
 import { streamingMarkdown } from '../../shared/assistantMessages';
 import {
-  addImages, choose, closeAssistant, configure, deleteTopic, detach, detachFocus, dismissNotice, newTopic, removeImage, renameTopic, selectTopic, send, stop, useAssistant,
+  addImages, attachGallerySelection, choose, closeAssistant, configure, deleteTopic, detach, detachFocus, dismissNotice, newTopic, removeImage, renameTopic, selectTopic, send, stop, syncGallerySelection, useAssistant,
 } from '../../shared/assistantStore';
+import { assistantGallerySelection, subscribeAssistantGallerySelection } from '../../shared/assistantGalleryContext';
+import { placeAssistant } from './assistantPlacement';
+import type { AssistantPlacement, AssistantSpot } from './assistantPlacement';
 import './assistant.css';
 
 const limit = 20_000;
@@ -69,6 +72,11 @@ function pagePath(hash: string) {
 function baseName(path: string) {
   return path.slice(path.lastIndexOf('/') + 1) || path;
 }
+function closeAndFocus() {
+  closeAssistant();
+  document.getElementById('assistant-trigger')?.focus({ preventScroll: true });
+}
+
 
 function linkLabel(link: AssistantLink) {
   return link.line ? `${baseName(link.path)}:${link.line}` : baseName(link.path);
@@ -170,17 +178,39 @@ function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
   </div>;
 }
 
-export function AssistantDrawer({ meta }: { meta: Meta }) {
+export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpot | null }) {
   const assistant = useAssistant();
+  const selection = useSyncExternalStore(subscribeAssistantGallerySelection, assistantGallerySelection, assistantGallerySelection);
   const hash = useSyncExternalStore(subscribeHash, currentHash, currentHash);
   const page = pagePath(hash);
   const [skipped, setSkipped] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [shown, setShown] = useState(false);
+  const [placement, setPlacement] = useState<AssistantPlacement | null>(null);
+  const previousSelection = useRef<ReadonlySet<string> | null>(null);
   const drawer = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  useLayoutEffect(() => {
+    if (!assistant.open) { previousSelection.current = null; return; }
+    syncGallerySelection(selection, previousSelection.current);
+    previousSelection.current = selection;
+  }, [assistant.open, selection]);
+  useLayoutEffect(() => {
+    const element = drawer.current;
+    if (!element || !spot) return;
+    const position = () => {
+      const next = placeAssistant(spot, { width: window.innerWidth, height: window.innerHeight }, { width: element.offsetWidth, height: element.offsetHeight });
+      setPlacement(current => current && current.left === next.left && current.top === next.top && current.side === next.side
+        && current.originX === next.originX && current.originY === next.originY ? current : next);
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(element);
+    window.addEventListener('resize', position);
+    return () => { observer.disconnect(); window.removeEventListener('resize', position); };
+  }, [spot, assistant.assistants.length]);
   useEffect(() => configure(meta.assistants), [meta.assistants]);
   useEffect(() => { if (meta.assistants.length) void loadMarkdown(); }, [meta.assistants.length]);
   useEffect(() => {
@@ -188,6 +218,16 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
     return afterModals(drawer.current, revealOpacity, () => setShown(true));
   }, [assistant.open]);
   useOutsideDismiss(drawer, shown ? closeAssistant : undefined);
+  useEffect(() => {
+    if (!shown) return;
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || document.querySelector('dialog:modal, :popover-open, [role="menu"]')) return;
+      event.preventDefault();
+      closeAndFocus();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [shown]);
   useLayoutEffect(() => {
     const element = drawer.current;
     if (!shown) {
@@ -219,8 +259,10 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
   }, [topicsOpen, assistant.topic]);
   if (!assistant.assistants.length) return null;
   const current = assistant.assistants.find(item => item.plugin === assistant.plugin) ?? assistant.assistants[0]!;
-  const pageChip = page && page !== skipped && !assistant.attached.includes(page) ? page : null;
-  const context = pageChip ? [...assistant.attached, pageChip] : assistant.attached;
+  const attached = [...new Set([...assistant.attached, ...assistant.galleryAttached])];
+  const pageChip = page && page !== skipped && !attached.includes(page) ? page : null;
+  const context = pageChip ? [...attached, pageChip] : attached;
+  const contextPaths = new Set(context);
   function submit() {
     if (assistant.busy || !draft.trim()) return;
     pinned.current = true;
@@ -234,7 +276,7 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
       setTopicsOpen(false);
       topicButton.current?.focus({ preventScroll: true });
     }
-    else closeAssistant();
+    else closeAndFocus();
   }
   function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const files = [...event.clipboardData.files].filter(file => file.type.startsWith('image/'));
@@ -261,16 +303,17 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
     submit();
   }
   return <aside id="assistant-drawer" className="assistant-drawer" ref={drawer} data-open={shown || undefined} data-opening={assistant.open && !shown ? '' : undefined} data-overlay inert={!shown}
-    aria-label={current.label} onKeyDown={keys}>
-    <ResizeHandle edge="start" scope="root" property="--assistant-width" storageKey="repograph.assistant-width"
-      min={320} max={720} reserve={320} label="調整助理面板寬度" />
+    role="dialog" aria-label={current.label} onKeyDown={keys} style={placement ? { left: placement.left, top: placement.top,
+      '--assistant-origin-x': `${placement.originX}px`, '--assistant-origin-y': `${placement.originY}px` } as CSSProperties : undefined}>
+    <ResizeHandle edge={placement?.side === 'right' ? 'end' : 'start'} scope="root" property="--assistant-width" storageKey="repograph.assistant-width"
+      min={320} max={720} reserve={24} label="調整助理視窗寬度" />
     <header className="assistant-head">
       <Sparkles size={20} aria-hidden="true" />
       <button type="button" className="assistant-topic" ref={topicButton} aria-expanded={topicsOpen} aria-controls="assistant-topics" title="切換主題"
         onClick={() => setTopicsOpen(!topicsOpen)}><span>{topic?.title || '新主題'}</span><ChevronDown size={16} aria-hidden="true" /></button>
       <button type="button" className="icon-button" aria-label="開新主題" title="開新主題" disabled={assistant.busy || (!assistant.topic && !assistant.messages.length)}
         onClick={() => { setTopicsOpen(false); newTopic(); input.current?.focus({ preventScroll: true }); }}><MessageSquarePlus size={20} /></button>
-      <button type="button" className="icon-button" aria-label="關閉助理" title="關閉助理（Esc）" onClick={closeAssistant}><X size={20} /></button>
+      <button type="button" className="icon-button" aria-label="關閉助理" title="關閉助理（Esc）" onClick={closeAndFocus}><X size={20} /></button>
     </header>
     {topicsOpen ? <Topics busy={assistant.busy} onPick={() => { setTopicsOpen(false); input.current?.focus({ preventScroll: true }); }} /> : <div className="assistant-log" ref={log} role="log" aria-busy={assistant.busy || assistant.loading} tabIndex={-1}
       onScroll={event => { const element = event.currentTarget; pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 32; }}>
@@ -291,7 +334,7 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
       </li>)}</ul>}
       {context.length > 0 && <ul className="assistant-chips" aria-label="這次會附上的檔案">{context.map(path => <li key={path} className="assistant-chip" title={path}>
         <Paperclip size={14} aria-hidden="true" /><span>{path === pageChip ? `目前頁面：${baseName(path)}` : baseName(path)}</span>
-        <button type="button" aria-label={`不要附上 ${path}`} onClick={() => path === pageChip ? setSkipped(path) : detach(path)}><X size={14} /></button>
+        <button type="button" aria-label={`不要附上 ${path}`} onClick={() => { if (path === page) setSkipped(path); detach(path); }}><X size={14} /></button>
       </li>)}</ul>}
       {assistant.focus.length > 0 && <ul className="assistant-chips" aria-label="這次會附上的檢查結果">{assistant.focus.map(entry => {
         const key = focusKey(entry), label = focusLabel(entry, assistant.focusNames[key]);
@@ -307,6 +350,8 @@ export function AssistantDrawer({ meta }: { meta: Meta }) {
           onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
         <button type="button" className="icon-button" aria-label="附上圖片" title="附上圖片" disabled={assistant.busy}
           onClick={() => picker.current?.click()}><ImagePlus size={20} /></button>
+        {selection.size > 0 && <button type="button" className="assistant-add-selection" disabled={[...selection].every(path => contextPaths.has(path))}
+          onClick={() => attachGallerySelection(selection)}><ListPlus size={16} aria-hidden="true" />加入已選素材（{selection.size}）</button>}
         {assistant.busy ? <Button style={{ marginInlineStart: 'auto' }} disabled={assistant.stopping} onClick={stop}><Square size={14} />停止</Button>
           : <Button type="submit" className="primary" style={{ marginInlineStart: 'auto' }} disabled={!draft.trim() || assistant.loading}><Send size={14} />送出</Button>}
       </div>

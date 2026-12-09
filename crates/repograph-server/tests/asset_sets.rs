@@ -46,7 +46,12 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
                 .await
                 .json();
             assert_eq!(collapsed["total"], 1);
-            assert_eq!(collapsed["items"][0]["path"], "c-concept.png");
+            assert_eq!(collapsed["items"][0]["path"], "a.glb");
+            assert_eq!(collapsed["items"][0]["set"]["previews"], json!([]));
+            assert_eq!(collapsed["items"][0]["set"]["kinds"], json!(["model"]));
+            assert_eq!(collapsed["items"][0]["set"]["size"], 3);
+            assert_eq!(collapsed["items"][0]["set"]["matching_size"], 1);
+            assert_eq!(collapsed["items"][0]["set"]["matching_members"], json!(["a.glb"]));
             assert_eq!(
                 send(addr, "GET", "/api/assets?category=art", "", "")
                     .await
@@ -84,6 +89,20 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
             let changed = send(addr, "PATCH", &u, "", &patch).await.json();
             assert_eq!(changed["item"]["cover_path"], "b.png");
             assert_eq!(changed["item"]["items"][1]["role"], "wireframe");
+            let explicit = send(
+                addr,
+                "GET",
+                &format!("/api/assets?sets=collapse&kind=model&set_at={id}"),
+                "",
+                "",
+            ).await.json();
+            assert_eq!(explicit["position"], 0);
+            assert_eq!(explicit["items"][0]["path"], "a.glb");
+            assert_eq!(explicit["items"][0]["set"]["matching_members"], json!(["a.glb"]));
+            let unfiltered = send(addr, "GET", "/api/assets?sets=collapse", "", "").await.json();
+            assert_eq!(unfiltered["items"][0]["path"], "b.png");
+            assert!(unfiltered["items"][0]["set"].get("matching_size").is_none());
+            assert!(unfiltered["items"][0]["set"].get("matching_members").is_none());
             assert_eq!(
                 send(addr, "PATCH", &u, "", &patch).await.json()["revision"],
                 changed["revision"]

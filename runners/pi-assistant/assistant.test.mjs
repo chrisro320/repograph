@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -51,15 +52,48 @@ async function fakePi() {
   }
   const extensions = args.flatMap((arg, i) => arg === '-e' ? [args[i + 1]] : []);
   assert.match(extensions[0], /\/staged-tools\.mjs$/);
+  const sourceFile = process.env.REPOGRAPH_PI_MODEL_FILE;
+  const source = sourceFile ? JSON.parse(readFileSync(sourceFile, 'utf8')) : null;
+  const own = source ? 1 : 0;
+  if (source) {
+    assert.match(extensions[1], /\/model-provider\.mjs$/);
+    assert.equal(Object.hasOwn(source, 'key'), false);
+    assert.ok(process.env.REPOGRAPH_ASSISTANT_KEY);
+    assert.ok(!args.some(arg => arg.includes(process.env.REPOGRAPH_ASSISTANT_KEY)));
+    const { default: registerProvider } = await import(pathToFileURL(extensions[1]));
+    let registration;
+    registerProvider({ registerProvider: (name, config) => { registration = { name, config }; } });
+    assert.deepEqual(registration, {
+      name: `repograph-${source.id}`,
+      config: {
+        baseUrl: source.base, apiKey: '$REPOGRAPH_ASSISTANT_KEY', api: 'openai-completions',
+        models: [{
+          id: process.env.REPOGRAPH_PI_MODEL_ID, name: process.env.REPOGRAPH_PI_MODEL_ID,
+          reasoning: Boolean((process.env.REPOGRAPH_PI_THINKING || process.env.PI_ASSISTANT_THINKING)
+            && (process.env.REPOGRAPH_PI_THINKING || process.env.PI_ASSISTANT_THINKING) !== 'off'),
+          input: ['text'], contextWindow: 128000, maxTokens: 4096,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        }],
+      },
+    });
+  } else {
+    assert.equal(process.env.REPOGRAPH_ASSISTANT_KEY, undefined);
+  }
   const listed = process.env.PI_ASSISTANT_EXTENSIONS?.split(':').filter(Boolean) ?? [];
-  assert.deepEqual(extensions.slice(1, 1 + listed.length), listed);
-  const remote = extensions.slice(1 + listed.length);
+  assert.deepEqual(extensions.slice(1 + own, 1 + own + listed.length), listed);
+  const remote = extensions.slice(1 + own + listed.length);
   assert.deepEqual(remote, remote.length ? [process.env.PI_ASSISTANT_REMOTE_COMPACTION] : []);
   appendFileSync(process.env.FIXTURE_SPAWNS, JSON.stringify(remote.length > 0) + '\n');
+  appendFileSync(process.env.FIXTURE_LAUNCHES, JSON.stringify({
+    args, source, keyMatches: source ? process.env.REPOGRAPH_ASSISTANT_KEY === 'fake-test-api-key' : null,
+  }) + '\n');
   for (const flag of ['--no-builtin-tools', '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-themes', '--no-context-files', '--no-approve', '--offline']) {
     assert.ok(args.includes(flag));
   }
-  for (const [flag, value] of [['--model', 'test-model'], ['--provider', process.env.PI_ASSISTANT_PROVIDER], ['--thinking', 'low']]) {
+  for (const [flag, value] of [
+    ['--model', source ? process.env.REPOGRAPH_PI_MODEL_ID : process.env.PI_ASSISTANT_MODEL],
+    ['--provider', source ? `repograph-${source.id}` : process.env.PI_ASSISTANT_PROVIDER],
+  ]) {
     if (value) assert.equal(args[args.indexOf(flag) + 1], value);
     else assert.equal(args.includes(flag), false);
   }
@@ -74,7 +108,8 @@ async function fakePi() {
   assert.deepEqual([...tools.keys()].sort(), ['list_directory', 'propose_delete', 'propose_write', 'read_file', 'search_text', 'view_image']);
   const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
   const resp = ({ id, type: command }, success, error) => emit({ type: 'response', id, command, success, ...(error ? { error } : {}) });
-  const model = { provider: process.env.FIXTURE_MODEL_PROVIDER, input: process.env.TEXT_ONLY === 'yes' ? ['text'] : ['text', 'image'] };
+  const model = { provider: source ? `repograph-${source.id}` : process.env.FIXTURE_MODEL_PROVIDER,
+    input: process.env.TEXT_ONLY === 'yes' || source ? ['text'] : ['text', 'image'] };
   const update = (type, extra = {}) => emit({ type: 'message_update', assistantMessageEvent: { type, contentIndex: 0, ...extra } });
   const delta = text => update('text_delta', { delta: text });
   const start = () => emit({ type: 'message_start', message: { role: 'assistant', content: [], stopReason: 'pending' } });
@@ -222,6 +257,10 @@ async function fakePi() {
       } else if (scenario === 'quiet') {
         await new Promise(resolve => setTimeout(resolve, 1_300));
         agentEnd('Done.');
+      } else if (scenario === 'crash-key') {
+        await new Promise(resolve => process.stderr.write('key ' + process.env.REPOGRAPH_ASSISTANT_KEY.slice(0, 8), resolve));
+        await new Promise(resolve => process.stderr.write(process.env.REPOGRAPH_ASSISTANT_KEY.slice(8) + ' end', resolve));
+        process.exit(17);
       } else if (scenario === 'crash') {
         const header = { type: 'session', version: 3, id: conversation, cwd: root, timestamp: '2026-12-01T01:02:03.000Z' };
         writeFileSync(file, JSON.stringify(header) + '\n');
@@ -270,7 +309,8 @@ async function fakePi() {
 }
 
 async function fixture(t, { missing = false, silence = 600, textOnly = false, conversation, extensions = '', openError = false,
-  provider = 'test-provider', modelProvider = provider, remote = '' } = {}) {
+  provider = 'test-provider', modelProvider = provider, remote = '', source = null, sourceModel = 'selected/model',
+  thinking, fallbackModel = 'test-model', fallbackThinking = 'low' } = {}) {
   const temp = await mkdtemp(join(tmpdir(), 'repograph-pi-assistant-test-'));
   const root = join(temp, 'project');
   const session = join(temp, 'session');
@@ -288,13 +328,18 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
     writeFile(join(root, 'third.bin'), 'GIF89a'), writeFile(join(root, 'fourth.bin'), 'RIFF1234WEBP'),
     writeFile(join(outside, 'secret.txt'), 'secret needle\n'),
     symlink(outside, join(root, 'escape')), symlink(join(outside, 'secret.txt'), join(root, 'link.txt')),
+    writeFile(join(temp, 'pi-settings.json'), JSON.stringify({ sources: source ? [source] : [], removed_sources: [],
+      model: source ? { source: source.id, id: sourceModel } : null, thinking: thinking ?? null }), { mode: 0o600 }),
   ]);
+  const runnerEnv = { ...process.env, PI_CODING_AGENT_DIR: join(temp, 'agent'), PI_ASSISTANT_PI: missing ? join(temp, 'missing') : fake,
+    PI_ASSISTANT_SILENCE_SEC: String(silence), TEXT_ONLY: textOnly ? 'yes' : 'no',
+    FIXTURE_CONVERSATION: conversation ?? '', PI_ASSISTANT_EXTENSIONS: extensions, PI_ASSISTANT_REMOTE_COMPACTION: remote,
+    FIXTURE_MODEL_PROVIDER: modelProvider, FIXTURE_SPAWNS: join(temp, 'spawns.log'), FIXTURE_LAUNCHES: join(temp, 'launches.log'),
+    PI_ASSISTANT_MODEL: fallbackModel, PI_ASSISTANT_PROVIDER: provider, PI_ASSISTANT_THINKING: fallbackThinking,
+    PI_ASSISTANT_SETTINGS: join(temp, 'pi-settings.json'),
+    REPOGRAPH_ASSISTANT_KEY: undefined, OUTSIDE_FILE: join(outside, 'secret.txt') };
   const child = spawn(process.execPath, [assistant, root], {
-    env: { ...process.env, PI_CODING_AGENT_DIR: join(temp, 'agent'), PI_ASSISTANT_PI: missing ? join(temp, 'missing') : fake,
-      PI_ASSISTANT_SILENCE_SEC: String(silence), TEXT_ONLY: textOnly ? 'yes' : 'no',
-      FIXTURE_CONVERSATION: conversation ?? '', PI_ASSISTANT_EXTENSIONS: extensions, PI_ASSISTANT_REMOTE_COMPACTION: remote,
-      FIXTURE_MODEL_PROVIDER: modelProvider, FIXTURE_SPAWNS: join(temp, 'spawns.log'),
-      PI_ASSISTANT_MODEL: 'test-model', PI_ASSISTANT_PROVIDER: provider, PI_ASSISTANT_THINKING: 'low', OUTSIDE_FILE: join(outside, 'secret.txt') },
+    env: runnerEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let diagnostics = '';
@@ -316,8 +361,9 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
   if (!missing && !openError) assert.deepEqual(opened, { id: 2, ok: true, result: {} }, diagnostics);
   let id = 2;
   return {
-    opened, root, outside, session, read, request,
+    opened, root, outside, session, read, request, temp, runnerEnv,
     spawns: async () => (await readFile(join(temp, 'spawns.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)),
+    launches: async () => (await readFile(join(temp, 'launches.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)),
     diagnostics: () => diagnostics,
     async turn(text, params = {}) {
       const turnId = ++id;
@@ -349,7 +395,166 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
   };
 }
 
+async function tool(io, args, input = {}) {
+  const child = spawn(process.execPath, [assistant, ...args], { env: io.runnerEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+  let out = '', err = '';
+  child.stdout.setEncoding('utf8').on('data', text => { out += text; });
+  child.stderr.setEncoding('utf8').on('data', text => { err += text; });
+  const exited = once(child, 'close');
+  child.stdin.end(JSON.stringify(input));
+  const [code] = await exited;
+  assert.equal(err, '');
+  assert.equal(out.includes('fake-test-api-key'), false);
+  assert.equal(out.includes('new-test-key'), false);
+  return { code, result: JSON.parse(out) };
+}
+
 const options = { timeout: 5_000 };
+
+test('registers the selected source without exposing its key', options, async t => {
+  const source = { id: 'local-2', kind: 'compatible', base: 'http://127.0.0.1:12345/v1', key: 'fake-test-api-key' };
+  const io = await fixture(t, { source, sourceModel: 'team/chat', thinking: 'high' });
+  const [launch] = await io.launches();
+  assert.deepEqual(launch.source, { id: source.id, kind: source.kind, base: source.base });
+  assert.equal(launch.keyMatches, true);
+  assert.equal(launch.args[launch.args.indexOf('--provider') + 1], 'repograph-local-2');
+  assert.equal(launch.args[launch.args.indexOf('--model') + 1], 'team/chat');
+  assert.equal(launch.args[launch.args.indexOf('--thinking') + 1], 'high');
+  assert.equal(JSON.stringify(launch).includes(source.key), false);
+  assert.equal((await exchange(io, 'crash-key')).final.ok, false);
+  await io.close();
+  assert.equal(io.diagnostics(), 'key [redacted] end');
+});
+
+test('starts a keyless source with a non-secret Pi credential', options, async t => {
+  const source = { id: 'local', kind: 'compatible', base: 'http://127.0.0.1:12345/v1' };
+  const io = await fixture(t, { source, thinking: 'off' });
+  const [launch] = await io.launches();
+  assert.deepEqual(launch.source, source);
+  assert.equal(launch.keyMatches, false);
+  assert.equal(launch.args[launch.args.indexOf('--thinking') + 1], 'off');
+  assert.equal((await exchange(io, 'retry')).final.ok, true);
+  await io.close();
+});
+
+test('does not assume reasoning for a source model without an explicit level', options, async t => {
+  const source = { id: 'local', kind: 'compatible', base: 'http://127.0.0.1:12345/v1' };
+  const io = await fixture(t, { source, fallbackThinking: '' });
+  const [launch] = await io.launches();
+  assert.equal(launch.args.includes('--thinking'), false);
+  assert.equal((await exchange(io, 'retry')).final.ok, true);
+  await io.close();
+});
+
+test('falls back through environment and Pi defaults independently of thinking', options, async t => {
+  for (const [config, flags] of [
+    [{ thinking: 'high' }, { '--provider': 'test-provider', '--model': 'test-model', '--thinking': 'high' }],
+    [{ provider: '', fallbackModel: '', fallbackThinking: '', thinking: 'medium' }, { '--thinking': 'medium' }],
+    [{ provider: '', fallbackModel: '', fallbackThinking: '' }, {}],
+  ]) {
+    const io = await fixture(t, config);
+    const [launch] = await io.launches();
+    assert.equal(launch.source, null);
+    for (const flag of ['--provider', '--model', '--thinking']) {
+      if (flags[flag]) assert.equal(launch.args[launch.args.indexOf(flag) + 1], flags[flag]);
+      else assert.equal(launch.args.includes(flag), false);
+    }
+    await io.close();
+  }
+});
+
+test('restarts Pi on the next turn after settings change and preserves the conversation', options, async t => {
+  const source = { id: 'first', kind: 'compatible', base: 'https://first.example/v1', key: 'fake-test-api-key' };
+  const io = await fixture(t, { source, sourceModel: 'first-model', conversation: 'topic_change' });
+  assert.equal((await exchange(io, 'retry')).final.ok, true);
+  const saved = join(io.session, '2026-12-01T01-02-03-000Z_topic_change.jsonl');
+  await writeFile(saved, JSON.stringify({ type: 'session', version: 3, id: 'topic_change', cwd: io.root }) + '\n');
+  const pending = await io.turn('quiet');
+  const answer = io.collect(pending.id);
+  assert.equal((await tool(io, ['config', 'set'], { add_source: {
+    kind: 'compatible', base: 'https://second.example/v1', key: 'fake-test-api-key',
+  } })).code, 0);
+  assert.equal((await tool(io, ['config', 'set'], { model: { source: 'compatible', id: 'second-model' }, thinking: 'high' })).code, 0);
+  assert.equal((await answer).final.ok, true);
+  assert.equal((await io.launches()).length, 1);
+  assert.equal((await exchange(io, 'retry')).final.ok, true);
+  const [first, second] = await io.launches();
+  assert.equal(first.args[first.args.indexOf('--model') + 1], 'first-model');
+  assert.equal(second.args[second.args.indexOf('--provider') + 1], 'repograph-compatible');
+  assert.equal(second.args[second.args.indexOf('--model') + 1], 'second-model');
+  assert.equal(second.args[second.args.indexOf('--thinking') + 1], 'high');
+  assert.equal(second.args[second.args.indexOf('--session') + 1], saved);
+  assert.equal((await tool(io, ['config', 'set'], { model: null, thinking: 'medium' })).code, 0);
+  assert.equal((await exchange(io, 'retry')).final.ok, true);
+  const third = (await io.launches())[2];
+  assert.equal(third.source, null);
+  assert.equal(third.args[third.args.indexOf('--provider') + 1], 'test-provider');
+  assert.equal(third.args[third.args.indexOf('--thinking') + 1], 'medium');
+  await io.close();
+});
+
+test('manages private assistant sources and discovers models through the tool protocol', options, async t => {
+  let requestPath, authorized = false;
+  const server = createServer((request, response) => {
+    requestPath = request.url;
+    authorized = request.headers.authorization === 'Bearer fake-test-api-key';
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ data: [
+      { id: 'chat-alpha', name: 'Alpha', context_length: 32000,
+        architecture: { input_modalities: ['text', 'image'] }, pricing: { prompt: '0', completion: '0' } },
+      { id: 'fake-test-api-key', name: 'hidden' },
+    ] }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const io = await fixture(t);
+  const description = await tool(io, ['describe']);
+  assert.deepEqual(description.result.capabilities, ['settings', 'list_models', 'model_sources']);
+  assert.deepEqual((await tool(io, ['config', 'get'])).result.model, null);
+  const base = `http://127.0.0.1:${server.address().port}/v1`;
+  const added = await tool(io, ['config', 'set'], { add_source: { kind: 'compatible', base, key: 'fake-test-api-key' } });
+  assert.equal(added.code, 0);
+  assert.equal(added.result.sources[0].key_status, 'configured');
+  assert.equal((await stat(io.runnerEnv.PI_ASSISTANT_SETTINGS)).mode & 0o777, 0o600);
+  const catalog = await tool(io, ['models'], { source: 'compatible' });
+  assert.equal(catalog.result.status, 'complete');
+  assert.equal(requestPath, '/v1/models');
+  assert.equal(authorized, true);
+  assert.deepEqual(catalog.result.models, [{ id: 'chat-alpha', label: 'Alpha', api: 'compatible', is_free: true,
+    modalities: ['text', 'image'], note: null, context_length: 32000 }]);
+  assert.equal((await tool(io, ['config', 'set'], { model: { source: 'compatible', id: 'manual-model' }, thinking: 'low' })).code, 0);
+  const rejected = await tool(io, ['config', 'set'], { model: { source: 'compatible', id: 'fake-test-api-key' } });
+  assert.equal(rejected.code, 1);
+  assert.equal(rejected.result.error, 'invalid_request');
+  const updated = await tool(io, ['config', 'set'], { update_source: { id: 'compatible', base: `${base}/proxy` } });
+  assert.equal(updated.result.sources[0].base, `${base}/proxy`);
+  const rekeyed = await tool(io, ['config', 'set'], { update_source: { id: 'compatible', key: 'new-test-key' } });
+  assert.equal(rekeyed.result.sources[0].key_status, 'configured');
+  const removed = await tool(io, ['config', 'set'], { remove_source: 'compatible' });
+  assert.equal(removed.result.removed, 'compatible');
+  assert.deepEqual(removed.result.model, { source: 'compatible', id: 'manual-model' });
+  assert.equal((await exchange(io, 'retry')).final.ok, true);
+  assert.equal((await io.launches()).at(-1).source, null);
+  const restored = await tool(io, ['config', 'set'], { restore_source: 'compatible' });
+  assert.equal(restored.result.sources.length, 1);
+  assert.deepEqual(restored.result.model, { source: 'compatible', id: 'manual-model' });
+  assert.equal(JSON.stringify(restored.result).includes('new-test-key'), false);
+  assert.equal((await exchange(io, 'retry')).final.ok, true);
+  const afterRestore = (await io.launches()).at(-1);
+  assert.equal(afterRestore.args[afterRestore.args.indexOf('--provider') + 1], 'repograph-compatible');
+  assert.equal(afterRestore.args[afterRestore.args.indexOf('--model') + 1], 'manual-model');
+  await io.close();
+});
+
+test('rejects malformed selected sources without returning their contents', options, async t => {
+  const source = { id: 'broken', kind: 'compatible', base: 'file:///private', key: 'fake-test-api-key' };
+  const io = await fixture(t, { source, openError: true });
+  assert.equal(io.opened.error.code, 'upstream_unavailable');
+  assert.equal(JSON.stringify(io.opened).includes(source.key), false);
+  await io.close();
+});
+
 
 test('streams the Pi turn and stages only the final proposals for each project path', options, async t => {
   const io = await fixture(t);

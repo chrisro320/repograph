@@ -195,12 +195,11 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
         },
     );
     assert_eq!(filtered["total"], 1);
-    assert_eq!(filtered["items"][0]["path"], paths[1]);
-    assert_eq!(
-        filtered["items"][0]["set"]["kinds"],
-        json!(["image", "model"])
-    );
-    assert_eq!(filtered["items"][0]["set"]["role"], "concept");
+    assert_eq!(filtered["items"][0]["path"], paths[0]);
+    assert_eq!(filtered["items"][0]["set"]["kinds"], json!(["model"]));
+    assert_eq!(filtered["items"][0]["set"]["matching_size"], 1);
+    assert_eq!(filtered["items"][0]["set"]["matching_members"], json!([paths[0]]));
+    assert_eq!(filtered["items"][0]["set"]["role"], "model");
     assert_eq!(filtered["items"][0]["category_source"], "rule");
     for (path, category) in [
         (paths[0], "art/a"),
@@ -266,6 +265,127 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
     assert_eq!(tree.counts.assets.suggested, 0);
     let pending = classify::pending(&i, &c, Scope::Assets, &[], 0, 50).unwrap();
     assert!(pending.items.is_empty());
+}
+
+#[test]
+fn asset_sets_filter_cover_previews_and_members_across_all_member_filters() {
+    let paths = [
+        "lab/cover.png",
+        "lab/shape.glb",
+        "other.glb",
+        "lab/extra.png",
+        "build/noise.glb",
+    ];
+    let (_dir, i, store) = fixture(&paths);
+    assert!(i.repo.file(paths[4]).unwrap().noise);
+    let (_, mut c, id) = store.patch_snapshot(None, |c| {
+        sets::create(&i.repo, c, &input(json!({"title":"Machine","paths":paths})))
+    }).unwrap();
+    let set = c.sets.get_mut(&id).unwrap();
+    set.cover = Some(paths[0].into());
+    set.members.push("missing.wav".into());
+    c.assets.entry(paths[0].into()).or_default().tags.push("shared".into());
+    let meta = c.assets.entry(paths[2].into()).or_default();
+    meta.category = Some("art/a".into());
+    meta.category_source = Some(CatalogSource::Human);
+    meta.tags = vec!["shared".into(), "metal".into()];
+    meta.status = EffectiveStatus::Status(AssetStatus::Approved);
+    meta.cleanup = Some(Cleanup::ToClean);
+    let h = HygieneView::default();
+    let page = |q| payload(assets::page(&i, &h, &c, &q).unwrap());
+    let collapse = AssetQuery { collapse: true, ..Default::default() };
+
+    let unfiltered = page(collapse);
+    let item = &unfiltered["items"][0];
+    assert_eq!(item["path"], paths[0]);
+    assert_eq!(item["set"]["size"], 6);
+    assert_eq!(item["set"]["kinds"], json!(["image", "model", "audio"]));
+    assert_eq!(item["set"]["previews"], json!([paths[3], paths[1], paths[2]]));
+    assert!(item["set"].get("matching_size").is_none());
+    assert!(item["set"].get("matching_members").is_none());
+
+    let models = page(AssetQuery { kind: Some("model"), ..collapse });
+    let item = &models["items"][0];
+    assert_eq!(models["total"], 1);
+    assert_eq!(item["path"], paths[1]);
+    assert_eq!(item["kind"], "model");
+    assert_eq!(item["set"]["previews"], json!([paths[2], paths[4]]));
+    assert_eq!(item["set"]["kinds"], json!(["model"]));
+    assert_eq!(item["set"]["size"], 6);
+    assert_eq!(item["set"]["matching_size"], 3);
+    assert_eq!(item["set"]["matching_members"], json!([paths[1], paths[2], paths[4]]));
+
+    let no_noise = page(AssetQuery { kind: Some("model"), include_noise: false, ..collapse });
+    assert_eq!(no_noise["items"][0]["set"]["matching_members"], json!([paths[1], paths[2]]));
+    assert_eq!(no_noise["items"][0]["set"]["previews"], json!([paths[2]]));
+
+    let shared = page(AssetQuery { tag: Some("shared"), ..collapse });
+    assert_eq!(shared["items"][0]["path"], paths[0]);
+    assert_eq!(shared["items"][0]["set"]["matching_members"], json!([paths[0], paths[2]]));
+    assert_eq!(shared["items"][0]["set"]["previews"], json!([paths[2]]));
+    assert_eq!(shared["items"][0]["set"]["kinds"], json!(["image", "model"]));
+
+    for (label, q) in [
+        ("tag", AssetQuery { tag: Some("metal"), ..collapse }),
+        ("category", AssetQuery { category: Some("art"), ..collapse }),
+        ("status", AssetQuery { status: Some("approved"), ..collapse }),
+        ("cleanup", AssetQuery { cleanup: Some("to_clean"), ..collapse }),
+        ("text", AssetQuery { text: Some("other.glb"), ..collapse }),
+        ("combined", AssetQuery { kind: Some("model"), tag: Some("shared"), ..collapse }),
+    ] {
+        let filtered = page(q);
+        assert_eq!(filtered["total"], 1, "{label}");
+        assert_eq!(filtered["items"][0]["path"], paths[2]);
+        assert_eq!(filtered["items"][0]["set"]["previews"], json!([]));
+        assert_eq!(filtered["items"][0]["set"]["matching_size"], 1);
+        assert_eq!(filtered["items"][0]["set"]["matching_members"], json!([paths[2]]));
+    }
+    let zoned = page(AssetQuery { kind: Some("model"), zone: Some("lab"), ..collapse });
+    assert_eq!(zoned["items"][0]["path"], paths[1]);
+    assert_eq!(zoned["items"][0]["set"]["matching_members"], json!([paths[1]]));
+    let title = page(AssetQuery { text: Some("machine"), ..collapse });
+    assert_eq!(title["items"][0]["path"], paths[0]);
+    assert_eq!(title["items"][0]["set"]["matching_size"], 5);
+    let expanded = page(AssetQuery { collapse: false, kind: Some("model"), ..collapse });
+    assert_eq!(expanded["total"], 3);
+    assert!(expanded["items"][0]["set"].get("matching_members").is_none());
+}
+
+#[test]
+fn asset_sets_orphan_class_selects_a_matching_member() {
+    use repograph_core::assets::OrphanClass;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    put(root, "readme.md", "[used](cover.png)\n[dir](related/)");
+    for path in ["cover.png", "member.png", "related/side.png"] {
+        put(root, path, path);
+    }
+    let i = Index::build(root.into(), Settings::inferred(root).unwrap()).unwrap();
+    let mut c = CatalogFile::default();
+    sets::create(
+        &i.repo,
+        &mut c,
+        &input(json!({"title":"One","paths":["cover.png","member.png","related/side.png"]})),
+    ).unwrap();
+    let id = c.sets.keys().next().unwrap().clone();
+    c.sets.get_mut(&id).unwrap().cover = Some("cover.png".into());
+    let h = HygieneView::default();
+    for (class, expected) in [
+        (OrphanClass::Silent, "member.png"),
+        (OrphanClass::Indirect, "related/side.png"),
+    ] {
+        let page = payload(assets::page(&i, &h, &c, &AssetQuery {
+            collapse: true,
+            reference: Some("orphan"),
+            orphan_class: Some(class),
+            ..Default::default()
+        }).unwrap());
+        assert_eq!(page["total"], 1);
+        assert_eq!(page["items"][0]["path"], expected);
+        assert_eq!(page["items"][0]["set"]["matching_size"], 1);
+        assert_eq!(page["items"][0]["set"]["matching_members"], json!([expected]));
+        assert_eq!(page["items"][0]["set"]["previews"], json!([]));
+    }
 }
 
 #[test]

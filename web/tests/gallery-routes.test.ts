@@ -7,8 +7,9 @@ import type { Taxonomy } from '@contract';
 import { GalleryTags } from '../src/features/assets/GalleryFilters';
 import { parseHash } from '../src/routes/index';
 import { activeFilters, galleryFilterParams, galleryPageQuery, galleryRequest, galleryStatusOptions, readQuery } from '../src/features/assets/galleryQuery';
-import { adjacentAssetChanges, deferFilterEdit, galleryCardLinks, gallerySelectionClear, galleryUrl, quickLookChanges, setPreviewChanges } from '../src/features/assets/galleryRoutes';
+import { deferFilterEdit, galleryCardLinks, gallerySelectionClear, galleryUrl, quickLookChanges } from '../src/features/assets/galleryRoutes';
 import { planningAvailable } from '../src/shared/planning';
+import { galleryReviewAddress, wrappedReviewIndex } from '../src/shared/reviewNavigation';
 
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
@@ -60,11 +61,8 @@ test('card links retain filters and encode file, set, and plan identifiers', () 
   const path = '素材/a+b &?.png';
   const read = (value: string) => [...parseHash(value).params].sort(([a], [b]) => a.localeCompare(b));
   const expected = (changes: Record<string, string>) => read(galleryUrl(new URLSearchParams('tag=stone&tag=paper&q=a+b'), changes));
-  assert.deepEqual(read(links.assetUrl(path)), expected({ path }));
-  assert.deepEqual(read(links.assetUrl(path, false, id)), expected({ path, set: id }));
-  assert.deepEqual(read(links.assetUrl(path, true)), expected({ quick: path }));
+  assert.deepEqual(read(links.assetUrl(path)), expected({ quick: path }));
   assert.deepEqual(read(links.assetUrl(path, true, id)), expected({ quick: path, set: id }));
-  assert.deepEqual(read(links.setUrl(id)), expected({ set: id }));
   assert.deepEqual(read(links.planUrl(id)), expected({ plan: id }));
 });
 
@@ -81,26 +79,26 @@ test('quick look steps preserve the gallery origin in both single-file and set r
   }
 });
 
-test('stepping onto a collapsed set keeps its cover in the gallery preview, without entering the set drawer', () => {
-  const params = new URLSearchParams({ category: 'icon', path: 'first.png', preview: '1' });
-  const step = (path: string, set?: string) =>
-    parseHash(galleryUrl(params, adjacentAssetChanges(path, params.get('preview') === '1', set))).params;
-  assert.deepEqual(Object.fromEntries(step('cover.png', 'tower')), { category: 'icon', path: 'cover.png', preview: '1' });
-
-  params.set('set', 'tower');
-  assert.deepEqual(Object.fromEntries(step('member.png', 'tower')), { category: 'icon', path: 'member.png', preview: '1', set: 'tower' });
-  params.delete('preview');
-  assert.deepEqual(Object.fromEntries(step('cover.png', 'wall')), { category: 'icon', set: 'wall' });
+test('legacy file, set, member, and plan links open directly without a secondary drawer', () => {
+  const read = (search: string) => galleryReviewAddress(new URLSearchParams(search));
+  assert.deepEqual(read('path=folder%2Fcover.png'), { path: 'folder/cover.png', setId: '', showSet: false, planId: '' });
+  assert.deepEqual(read('path=cover.png&preview=1'), { path: 'cover.png', setId: '', showSet: false, planId: '' });
+  assert.deepEqual(read('set=group'), { path: '', setId: 'group', showSet: true, planId: '' });
+  assert.deepEqual(read('set=group&preview=1'), { path: '', setId: 'group', showSet: false, planId: '' });
+  assert.deepEqual(read('set=group&preview=member.png'), { path: 'member.png', setId: 'group', showSet: false, planId: '' });
+  assert.deepEqual(read('set=group&quick=member.png&path=old.png&plan=old'), { path: 'member.png', setId: 'group', showSet: false, planId: '' });
+  assert.deepEqual(read('plan=deliverable'), { path: '', setId: '', showSet: false, planId: 'deliverable' });
 });
 
-test('set workbench steps stay over the set dossier; Escape never introduces an extra file page', () => {
-  const base = new URLSearchParams('q=art&set=gallery-a');
-  const stage = parseHash(galleryUrl(base, setPreviewChanges('gallery-a', 'art/cover.png'))).params;
-  const flip = parseHash(galleryUrl(stage, { preview: 'art/side.png' })).params;
-  assert.equal(flip.get('path'), null);
-  assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(flip, { preview: null })).params), Object.fromEntries(base));
-  const file = parseHash(galleryUrl(base, { path: 'art/side.png', preview: '1' })).params;
-  assert.deepEqual(Object.fromEntries(parseHash(galleryUrl(file, { preview: null })).params), { q: 'art', set: 'gallery-a', path: 'art/side.png' });
+test('review navigation wraps by total result count, not the visible page or member boundary', () => {
+  assert.equal(wrappedReviewIndex(0, 241, -1), 240);
+  assert.equal(wrappedReviewIndex(240, 241, 1), 0);
+  assert.equal(wrappedReviewIndex(119, 241, 1), 120);
+  assert.equal(wrappedReviewIndex(120, 241, -1), 119);
+  assert.equal(wrappedReviewIndex(0, 2, -1), 1);
+  assert.equal(wrappedReviewIndex(1, 2, 1), 0);
+  assert.equal(wrappedReviewIndex(0, 1, -1), undefined);
+  assert.equal(wrappedReviewIndex(-1, 241, 1), undefined);
 });
 
 test('a delayed filter does not overwrite Back, even if another Forward restores exactly the same hash', t => {

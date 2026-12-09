@@ -18,7 +18,7 @@ writable_state_dirs = ["/home/<使用者>/.pi/agent"]
 若有設定 `PI_CODING_AGENT_DIR`，請改登記該目錄的絕對路徑。它必須是家目錄內已存在的子目錄，且不能與專案、RepoGraph 設定目錄或外掛資料目錄重疊。
 
 - **使用 Pi 的登入或全域設定**：保留 `writable_state_dirs`。Pi 需要在設定目錄建立鎖並更新登入憑證；請使用 Pi 可寫入且由目前使用者擁有的普通檔案，不要複製憑證到暫存目錄。
-- **只使用環境變數提供的 API 金鑰**：若不需要 Pi 的登入或全域設定，可省略 `writable_state_dirs`。有需要時請明確覆寫模型和供應商。
+- **使用助理自己的模型來源**：在設定的助理區塊新增來源及選擇模型。助理與判讀各自管理來源與金鑰；若不需要 Pi 的登入或全域設定，可省略 `writable_state_dirs`。
 
 ## 圖片與對話
 
@@ -35,7 +35,11 @@ writable_state_dirs = ["/home/<使用者>/.pi/agent"]
 
 ## 模型設定與測試
 
-預設使用 Pi 的模型與推理設定。在啟動 RepoGraph 伺服器時可設定 `PI_ASSISTANT_PROVIDER`（供應商）、`PI_ASSISTANT_MODEL`（模型）和 `PI_ASSISTANT_THINKING`（例如 `off`、`low`、`medium`、`high`）。`PI_ASSISTANT_PI` 可覆寫 `pi` 的執行檔，供指定安裝路徑或離線測試使用。
+在 RepoGraph 設定的助理區塊新增模型來源、選擇模型，或選擇「Pi 預設」沿用 Pi 的登入與模型設定；思考強度可以分開設定。設定儲存在 `~/.config/repograph/pi-assistant.json`，檔案權限為 0600，金鑰寫入後不會由設定介面顯示。助理只將選定來源的金鑰以環境變數交給 Pi；設定變更後，下一輪會重啟 Pi 並沿用原對話。來源須提供 OpenAI 相容的聊天完成介面；因所選模型的輸入能力未知，透過助理來源選擇的模型目前只接收文字。
+
+來源未提供模型的推理能力；若要使用推理模型，請明確選擇思考強度。未選強度且未設定 `PI_ASSISTANT_THINKING` 時，助理會保守地將來源模型視為不支援推理，避免一般模型端點拒絕不支援的參數。
+
+若沒有選擇助理模型，會依序使用啟動 RepoGraph 伺服器時的 `PI_ASSISTANT_PROVIDER`、`PI_ASSISTANT_MODEL` 設定，或 Pi 自己的預設。未在 RepoGraph 設定思考強度時，使用 `PI_ASSISTANT_THINKING`（例如 `off`、`low`、`medium`、`high`）或 Pi 的預設。`PI_ASSISTANT_PI` 可覆寫 `pi` 的執行檔，`PI_ASSISTANT_SETTINGS` 可覆寫助理設定檔的絕對路徑，供本機測試使用。
 
 `PI_ASSISTANT_SILENCE_SEC` 設定一輪內能等待 Pi 完全沒有輸出的秒數（正數，預設 600）。這不是整輪的時間上限。逾時會先中止回答；若 5 秒內仍未停止，會關閉 Pi，下次提問時再啟動。
 

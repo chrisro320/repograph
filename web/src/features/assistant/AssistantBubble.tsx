@@ -1,25 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 import { LoaderCircle, Sparkles } from 'lucide-react';
 import { toggleAssistant, useAssistant } from '../../shared/assistantStore';
+import type { AssistantSpot } from './assistantPlacement';
 import './assistant.css';
 
-type Spot = { right: number; bottom: number };
-type Drag = { id: number; x: number; y: number; from: Spot; at: Spot | null };
+type Drag = { id: number; x: number; y: number; from: AssistantSpot; at: AssistantSpot | null };
 
 const storageKey = 'repograph.assistant.bubble';
 const size = 48;
 const margin = 12;
 const travel = 4;
 const restDelay = 2_500;
-const home: Spot = { right: 28, bottom: 104 };
+const home: AssistantSpot = { right: 28, bottom: 104 };
 
-function clamp(spot: Spot): Spot {
+function clamp(spot: AssistantSpot): AssistantSpot {
   const limit = (value: number, extent: number) => Math.min(Math.max(value, margin), Math.max(margin, extent - size - margin));
   return { right: limit(spot.right, window.innerWidth), bottom: limit(spot.bottom, window.innerHeight) };
 }
 
-function savedSpot(): Spot {
+function savedSpot(): AssistantSpot {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (saved && typeof saved === 'object' && 'right' in saved && 'bottom' in saved
@@ -28,10 +28,10 @@ function savedSpot(): Spot {
   return home;
 }
 
-export function AssistantBubble() {
+export function AssistantBubble({ onPositionChange }: { onPositionChange: (spot: AssistantSpot) => void }) {
   const assistant = useAssistant();
   const [spot, setSpot] = useState(savedSpot);
-  const [live, setLive] = useState<Spot | null>(null);
+  const [live, setLive] = useState<AssistantSpot | null>(null);
   const [idle, setIdle] = useState(false);
   const [wake, setWake] = useState(0);
   const [, setViewport] = useState(0);
@@ -49,6 +49,7 @@ export function AssistantBubble() {
     return () => window.removeEventListener('resize', resized);
   }, []);
   const shown = live ?? clamp(spot);
+  useLayoutEffect(() => { onPositionChange(shown); }, [shown.right, shown.bottom, onPositionChange]);
   function nudge() {
     setIdle(false);
     setWake(n => n + 1);

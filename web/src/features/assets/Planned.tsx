@@ -5,7 +5,7 @@ import { AlertCircle, ArrowRight, Check, FilePlus2, Lock } from 'lucide-react';
 import type { PlannedInput, PlannedItem, PlanningConfig, TaxNode } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage } from '../../api/hooks';
-import { ArrowLink, Dialog, Panel, PanelHeading } from '../../design/ui';
+import { ArrowLink, Dialog } from '../../design/ui';
 import { useSwitchMotion } from '../../design/motion';
 import { shortDate } from '../../shared/format';
 import { CategoryDraft } from '../../shared/CategoryDraft';
@@ -122,9 +122,8 @@ export function PlanPanel({ plan, planning, categories, assetUrl, onClose }: { p
   const body = useRef<HTMLDivElement>(null);
   useSwitchMotion(body, plan.id);
   const status = plan.status === 'planned' ? planning.label : statusOptions[plan.status];
-  return <Panel label={`${planning.label}詳情`} className="planned-panel">
-    <div ref={body}>
-      <PanelHeading kicker={planning.label} onClose={onClose}>{plan.title}</PanelHeading>
+  return <Dialog title={plan.title} open onClose={onClose}>
+    <div className="planned-panel" ref={body}>
       <div className="plan-file"><FilePlus2 size={32} strokeWidth={1.5} /><span>{plan.fulfilled ? '檔案已就緒' : status}</span></div>
       <dl className="plan-summary">
         <dt>預計存放位置</dt><dd><code>{plan.target_path}</code></dd><dt>狀態</dt><dd>{status}</dd>
@@ -136,5 +135,5 @@ export function PlanPanel({ plan, planning, categories, assetUrl, onClose }: { p
       {plan.note && <section className="panel-section"><h3>備註</h3><p className="preserve-lines">{plan.note}</p></section>}
       <a className="arrow-link" href={href('tree', { path: plan.target_path.split('/').slice(0, -1).join('/') })}>查看目標資料夾 <ArrowRight size={16} /></a>
     </div>
-  </Panel>;
+  </Dialog>;
 }

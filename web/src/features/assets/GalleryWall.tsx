@@ -5,7 +5,7 @@ import { Box, Check, Layers3, ListChecks } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
 import { assetPageSize, useAssetWindow, useMeta } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
-import { api, loadAssetPage } from '../../api';
+import { api, loadAssetPage, loadRead } from '../../api';
 import type { AssetQuery } from '../../api';
 import { spring, switchIn } from '../../design/motion';
 import type { Timing } from '../../design/motion';
@@ -18,14 +18,14 @@ import { UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { cardContext, resolveAssetContextTarget } from '../../shared/contextMenu';
+import { registerAssistantGallerySelection } from '../../shared/assistantGalleryContext';
 import { useHoverIntent } from '../../shared/hoverIntent';
 import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
-import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { plannedKind } from './galleryQuery';
 import { captionHeight, densityLabels, galleryGap, plateHeight, usePixelRatio, wallLayout } from './galleryLayout';
 import type { Arrangement, Density, WallCell } from './galleryLayout';
-import { prepareFileDetail, prepareGalleryThumbnail, prepareSetDetail } from './galleryPreparation';
+import { prepareFileDetail, prepareGalleryThumbnail } from './galleryPreparation';
 
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp, PlateDrag } from './GalleryPlates';
@@ -36,7 +36,6 @@ import { SelectionBar } from './SelectionBar';
 import { SetPlate } from './SetPlate';
 import { buildMovePayload } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
-import { prepareDrawerTarget } from './useDrawerPresentation';
 import { stepCell, wallMoves } from './wallKeys';
 import { edgeVelocity, intersectsMarquee, marqueeBounds, marqueeItems } from './wallMarquee';
 import type { MarqueeBounds } from './wallMarquee';
@@ -45,7 +44,6 @@ type CardMenu = { target: ActionTarget; location: ActionLocation; serial: number
 
 type TileActions = {
   assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string;
-  setUrl: (id: string) => string;
   rememberOrigin: (event: { currentTarget: HTMLAnchorElement }) => void;
   open: (item: AssetItem, set: SetRef | null, location: ActionLocation) => void;
   assetDrag: (asset: AssetItem) => AssetDragPayload;
@@ -54,7 +52,6 @@ type TileActions = {
 };
 
 const measured = { width: 0, height: 0, aspect: 1.65 };
-const hoverSignal = new AbortController().signal;
 
 class MarqueePreview {
   private area: MarqueeBounds | null = null;
@@ -164,13 +161,13 @@ function trackMarquee(event: PointerEvent, viewport: HTMLElement, wall: HTMLElem
 }
 
 const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, dragging, index,
-  chunk, picked, disabled, tabbable, actions, marquee, cell }: {
+  chunk, picked, disabled, tabbable, hoverEnabled, actions, marquee, cell }: {
   asset: AssetItem; set: SetRef | null; stamp: CardStamp | null; reviewFields: ReviewField[];
   current: boolean; writable: boolean; dragging: boolean; index: number;
-  chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; tabbable: boolean; actions: TileActions;
+  chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; tabbable: boolean; hoverEnabled: boolean; actions: TileActions;
   marquee: MarqueePreview; cell: WallCell;
 }) {
-  const { assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset } = actions;
+  const { assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset } = actions;
   const checked = useSyncExternalStore(marquee.subscribe, () => marquee.picked(cell, picked));
   const payload = (): AssetDragPayload => set ? {
     kind: 'assets',
@@ -196,16 +193,16 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   const menu = (trigger: HTMLElement) => { const rect = trigger.getBoundingClientRect(); context(rect.left, rect.bottom, trigger); };
   const move = writable && !chunk ? (el: HTMLElement) => context(0, 0, el, true) : undefined;
   if (set) {
-    return <SetPlate set={set} cover={asset} href={setUrl(set.id)} previewHref={assetUrl(asset.path, true, set.id)} tabbable={tabbable}
-      current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />;
+    return <SetPlate set={set} cover={asset} href={assetUrl(asset.path, true, set.id)} memberHref={path => assetUrl(path, true, set.id)}
+      tabbable={tabbable} hoverEnabled={hoverEnabled} current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />;
   }
-  return <><AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path), current, rememberOrigin }} tabbable={tabbable}
-    previewHref={assetUrl(asset.path, true)} choice={chunk ? { picked: checked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
+  return <><AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path, true), current, rememberOrigin }}
+    tabbable={tabbable} hoverEnabled={hoverEnabled} choice={chunk ? { picked: checked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
     drag={drag} menu={menu} {...cardContext(context, move)} />
     {!chunk && checked && <span className="marquee-pick" aria-hidden="true"><span className="plate-check"><Check size={14} strokeWidth={2.5} /></span></span>}</>;
 });
 
-export function GalleryWall({ query, plans, planLabel, revision, readonlyReason, stamp, selected, assetUrl, planUrl, setUrl, rememberOrigin,
+export function GalleryWall({ query, plans, planLabel, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
   categories, reviewFields, tools, filterPanel, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
   drag, clearSelectionSignal, startDrag, onManageAction, onSelectFiles, hash, filterKey }: {
   hash: string; filterKey: string; onSelectFiles: () => string;
@@ -213,7 +210,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   tagClearHref: string | null; medialess: { ignored: number } | null;
   query: AssetQuery; plans: PlannedItem[]; planLabel: string;
   stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string; planUrl: (id: string) => string;
-  setUrl: (id: string) => string; onOpenSet: (id: string, snapshot: string) => void;
+  onOpenSet: (id: string, snapshot: string) => void;
   page: CatalogPage | null;
   pages: AssetPageRead;
   rememberOrigin: (event: { currentTarget: HTMLAnchorElement }) => void;
@@ -229,6 +226,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   const selectionToggle = useRef<HTMLButtonElement>(null);
   const pendingSelection = useRef<{ hash: string; offset: number } | null>(null);
   const [selection] = useState(() => new GallerySelection(api, () => selectionScope.current));
+  useEffect(() => registerAssistantGallerySelection(selection), [selection]);
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
   const { resource, retry } = pages;
   const page = collapsedPage;
@@ -253,27 +251,19 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       if (found) return found;
     }
   };
-  useHoverIntent('.plate-wall a[data-plate-path], .plate-wall a[data-set-plate]', element => {
-    if (!meta) return;
-    const { platePath = '', setPlate = '' } = element.dataset;
-    const target = { path: platePath, setId: setPlate, planId: '', preview: null };
-    void prepareDrawerTarget(target, meta.repo_root, hoverSignal, path =>
-      firstByPath.get(path) ?? lookup(item => item.path === path)).catch(() => {});
-  });
+  const warmLink = (element: HTMLElement) => {
+    if (!meta || !(element instanceof HTMLAnchorElement)) return;
+    const { view, params } = parseHash(element.hash);
+    const path = params.get('quick'), set = params.get('set');
+    if (view !== 'assets' || !path) return;
+    const known = firstByPath.get(path) ?? lookup(item => item.path === path);
+    void prepareFileDetail(path, meta.repo_root, undefined, true, known);
+    if (set) void loadRead('set', [set]).catch(() => {});
+  };
+  useHoverIntent('.plate-wall :is(a[data-plate-path], a[data-set-plate], a[data-set-hover-member])', warmLink);
   const warmDetail = (event: PointerEvent<HTMLElement>) => {
-    const link = event.button === 0 && meta ? (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]') : null;
-    if (!link || !meta) return;
-    const { view, params } = parseHash(link.getAttribute('href')!);
-    const quick = params.get('quick');
-    const path = quick || params.get('path'), set = params.get('set');
-    if (view !== 'assets') return;
-    if (path) {
-      const known = firstByPath.get(path) ?? lookup(item => item.path === path);
-      void prepareFileDetail(path, meta.repo_root, undefined, !!(quick || params.get('preview')), known);
-    } else if (set) {
-      const cover = lookup(item => item.set?.id === set);
-      void prepareSetDetail(set, !!params.get('preview'), meta.repo_root, undefined, cover);
-    }
+    const link = event.button === 0 && (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
+    if (link) warmLink(link);
   };
   useLayoutEffect(() => {
     if (!state.draft || state.working === 'submit' || !revision || state.draft.revision === revision || page?.revision !== revision) return;
@@ -322,7 +312,10 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       changes++;
       direction = Math.sign(delta);
     }
-    if (changes) switchIn(scroller.current, changes === 1 ? direction : 0, false);
+    if (changes) {
+      const content = scroller.current.querySelector<HTMLElement>(':scope > .gallery-scroll-content');
+      if (content) switchIn(content, changes === 1 ? direction : 0, false);
+    }
   }, [page, wallView]);
   const lastFilter = useRef(filterKey);
   const [width, setWidth] = useState(measured.width);
@@ -519,8 +512,8 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     }) };
   }, [selection]);
   const actions = useMemo<TileActions>(() => ({
-    assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset,
-  }), [assetUrl, setUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset]);
+    assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset,
+  }), [assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset]);
   const writable = readonlyReason === null;
   const assetDragging = drag?.kind === 'assets' ? drag : null;
   const usable = (index: number) => index < plates && (index < assetCount || !state.draft);
@@ -608,16 +601,12 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       if (to !== null) go(to);
       return;
     }
-    if (event.repeat || !target.matches('.plate-link')) return;
-    if (event.key === ' ' && !event.shiftKey && !state.draft) {
-      const previewLink = cell.querySelector<HTMLAnchorElement>('.plate-actions a[href]');
-      const preview = previewLink?.getAttribute('href');
-      if (!previewLink || !preview || !(target instanceof HTMLAnchorElement)) return;
+    if (!target.matches('.plate-link')) return;
+    if (event.key === ' ' && !event.shiftKey && !state.draft && target instanceof HTMLAnchorElement &&
+      target.matches('[data-plate-path], [data-set-plate]')) {
       event.preventDefault();
-      markSharedMediaOrigin(cell.querySelector('[data-shared-media]'), undefined, 'card', previewLink.hash);
-      rememberOrigin({ currentTarget: target });
-      window.location.hash = preview;
-    } else if (event.key.toLowerCase() === 'x' && !query.sets && !planned && !state.working) {
+      if (!event.repeat) target.click();
+    } else if (!event.repeat && event.key.toLowerCase() === 'x' && !query.sets && !planned && !state.working) {
       const asset = from < assetCount ? assetWindow.get(from) : undefined;
       const chunk = assetWindow.items(from);
       if (!asset || !chunk || (!state.draft && !revision)) return;
@@ -646,8 +635,8 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
         { keys: ['Space', 'X'], label: '勾選或取消這件素材' },
         { keys: ['Shift+Space', 'Shift+X'], label: '連續勾選到這一件' },
       ] : [
-        { keys: ['Enter'], label: '開啟檔案頁' },
-        { keys: ['Space'], label: '快看（中央審閱台）' },
+        { keys: ['Enter'], label: planned ? '開啟需求單' : '開啟審閱臺' },
+        ...planned ? [] : [{ keys: ['Space'], label: '開啟審閱臺' }],
         ...!query.sets && !planned && revision ? [{ keys: ['X'], label: '勾選這件素材，開始選取' }] : [],
         ...writable ? [{ keys: ['M'], label: '移到類別' }] : [],
       ],
@@ -704,7 +693,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
               current={current} writable={writable} marquee={marquee} cell={cell}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
               index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
-              disabled={!!state.working} tabbable={shownCursor === i} actions={actions} />;
+              disabled={!!state.working} tabbable={shownCursor === i} hoverEnabled={!drag && !state.draft && !contextMenu && !selected} actions={actions} />;
           } else if (plan) {
             current = selected === (plan.fulfilled ? plan.target_path : plan.id);
             plate = <PlannedPlate key={plan.id} plan={plan} label={planLabel} selecting={!!state.draft} tabbable={shownCursor === i} navigation={{ rememberOrigin,
