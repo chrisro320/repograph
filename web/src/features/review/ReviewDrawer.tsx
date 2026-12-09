@@ -37,7 +37,7 @@ import type { SuggestionDecision } from './ReviewSuggestion';
 import { useReviewEditor } from './useReviewEditor';
 import './review.css';
 
-interface ReviewKeys { step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void }
+interface ReviewKeys { step: (direction: -1 | 1, queue?: boolean) => void; accept: () => void; dismiss: () => void; close: () => void }
 interface EditorGate { dirty: boolean; pending: boolean }
 interface ReviewStep { from: string; to: string; direction: -1 | 1 }
 interface DossierNavigation extends EventTarget { traverseTo: (key: string) => unknown }
@@ -58,7 +58,7 @@ function ReviewMore({ automatic, children }: { automatic: boolean; children: Rea
 }
 
 export function ReviewDrawer(props: FileReviewProps) {
-  const { path, expanded } = props;
+  const { path, expanded, quickLook } = props;
   const { resource, retry } = useReview(path);
   const snapshot = resource.state === 'ready' ? resource.data : null;
   const frame = usePreviewFrame(expanded, snapshot);
@@ -107,16 +107,17 @@ export function ReviewDrawer(props: FileReviewProps) {
   const content = <ReviewDrawerContent key={shownPath} {...props} onExpand={openWithOrigin} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
     rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning} motionStep={motionStep}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
-  return <>{expanded && <ReviewWorkbench path={shownPath} asset={observed?.asset} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
-      fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} onClose={() => props.onExpand(false)}
+  return <>{expanded && <ReviewWorkbench path={shownPath} asset={frame?.snapshot.asset} revision={frame?.snapshot.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
+      quickLook={quickLook} fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty}
+      onClose={() => { if (quickLook) keys.current?.close(); else props.onExpand(false); }}
       step={(direction, queue) => keys.current?.step(direction, queue)} accept={() => keys.current?.accept()} inspector={setRail}
       dismiss={() => keys.current?.dismiss()} actionRail={setActionRail} opinionRail={setOpinionRail} onOpenSet={props.onOpenSet} onDetach={props.onDetach}
       navigation={navigation} onManageAction={props.onManageAction} writable={props.writable}
       notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}
-    {props.setPage ? content : <Panel className="asset-review" label="素材審閱"><div ref={body}>{content}</div></Panel>}</>;
+    {props.setPage || quickLook ? content : <Panel className="asset-review" label="素材審閱"><div ref={body}>{content}</div></Panel>}</>;
 }
 
-function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navigation, onClose, onOpenSet, onDetach, onSaved, moveShortcutBlocked, onManageAction, undoing,
+function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onExpand, navigation, onClose, onOpenSet, onDetach, onSaved, moveShortcutBlocked, onManageAction, undoing,
   observed, fallback, rail, actionRail, opinionRail, keys, setGate, transitioning, transitionError, retryTransition, motionStep }: FileReviewProps & {
     observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; actionRail: HTMLDivElement | null;
     opinionRail: HTMLDivElement | null;
@@ -209,7 +210,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         if (go) {
           go();
           const next = parseHash(window.location.hash).params;
-          const to = next.get('path') || next.get('preview');
+          const to = next.get('quick') || next.get('path') || next.get('preview');
           if (to && to !== path) motionStep.current = { from: path, to, direction };
         }
       } finally { advancing.current = false; }
@@ -259,7 +260,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
   const pending = editor.pending || suggestion.writing || stepping || acting;
   useLayoutEffect(() => { setGate({ dirty: editor.dirty, pending }); }, [editor.dirty, pending, setGate]);
   useLayoutEffect(() => {
-    keys.current = { step: (direction, queue) => { void previewStep(direction, queue); }, accept, dismiss };
+    keys.current = { step: (direction, queue) => { void previewStep(direction, queue); }, accept, dismiss, close: () => requestLeave() };
     return () => { keys.current = null; };
   });
   const guardEdits = editor.dirty || editor.pending || suggestion.writing;
@@ -269,7 +270,8 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
     const leavingFile = (hash: string) => {
       const next = parseHash(hash);
       const current = parseHash(routeAtRender);
-      return next.view !== current.view || next.params.get('path') !== path || next.params.get('set') !== current.params.get('set');
+      const nextPath = quickLook ? next.params.get('quick') : setPage ? next.params.get('preview') : next.params.get('path');
+      return next.view !== current.view || nextPath !== path || next.params.get('set') !== current.params.get('set');
     };
     const navigate = (event: Event) => {
       const move = event as DossierNavigateEvent;
@@ -298,7 +300,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
       document.removeEventListener('click', protectLink, true);
       window.removeEventListener('beforeunload', unload);
     };
-  }, [guardEdits, path, editor.pending, suggestion.writing, routeAtRender]);
+  }, [guardEdits, path, editor.pending, suggestion.writing, routeAtRender, quickLook, setPage]);
   const changed = asset?.content_changed === true;
   const docked = expanded && !!rail;
   const status = changed ? 'in_review' : copy?.status ?? asset?.status;
@@ -369,7 +371,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, onExpand, navi
         {question === 'close' && <Button onClick={() => { discarding.current = true; setQuestion(null); leave.current(); }}>放棄並離開</Button>}</div>
     </div>
   </Dialog>;
-  if (setPage) return <>{comparison}{inspector}{questionDialog}</>;
+  if (setPage || quickLook) return <>{comparison}{inspector}{questionDialog}</>;
   return <div onKeyDown={handleKeys}>
     <div ref={heading} tabIndex={-1}><PanelHeading kicker="館藏檔案 / 素材" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
     <code className="panel-path">{path}</code>

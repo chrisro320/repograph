@@ -85,7 +85,8 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
   const query = readQuery(filters);
   const { request } = galleryPageQuery(query, filters, planning);
   const setId = params.get('set');
-  const selected = params.get('path');
+  const quick = params.get('quick');
+  const selected = quick || params.get('path');
   const preview = params.get('preview');
   const detail = setId ? loadRead('set', [setId]).then(async set => {
     if (signal.aborted || selected) return;
@@ -101,8 +102,8 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     const { asset } = await loadReview(path);
     if (signal.aborted) return;
     await Promise.allSettled([asset.set && asset.set.id !== setId ? loadRead('set', [asset.set.id]) : undefined,
-      preview && asset.kind === 'image' ? prepareImage(fileUrl(asset.path, asset.mtime))
-        : asset.kind === 'image' || preview && asset.kind === 'model' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined]);
+      (quick || preview) && asset.kind === 'image' ? prepareImage(fileUrl(asset.path, asset.mtime))
+        : asset.kind === 'image' || (quick || preview) && asset.kind === 'model' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined]);
   }
   const support = Promise.allSettled([
     loadRead('taxonomy', []), loadRead('overview', []),

@@ -5,9 +5,9 @@
 .gallery-feature .asset-aside { position: fixed; z-index: var(--z-chrome); inset: var(--header-height) 0 0 auto; inline-size: min(100%, var(--drawer-user, clamp(350px, 27vw, 484px))); background: var(--panel); box-shadow: var(--elevation-3); overflow: clip; }
 .gallery-feature .asset-aside:has(> .set-drawer) { inline-size: min(100%, var(--drawer-user, clamp(410px, 34vw, 565px))); }
 .gallery-feature .asset-aside > .panel { position: relative; inset: auto; block-size: 100%; min-block-size: 0; max-block-size: none; }
-@keyframes dossier-enter { from { translate: 100% 0; } }
+@keyframes dossier-enter { from { translate: calc(100% + var(--space-5)) 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
 @keyframes dossier-exit { from { translate: 0 0; } to { translate: 100% 0; } }
-.gallery-feature .asset-aside[data-entering], .gallery-feature[data-entering] .asset-aside { animation: dossier-enter var(--motion-smooth); }
+.gallery-feature .asset-aside[data-entering], .gallery-feature[data-entering] .asset-aside { animation: dossier-enter var(--motion-smooth) both; }
 .gallery-feature .asset-aside[data-leaving], .gallery-feature[data-leaving] .asset-aside { animation: dossier-exit var(--motion-smooth) forwards; }
 :where(.gallery-feature) .gallery-page { min-height: 0; height: calc(100dvh - var(--header-height)); display: flex; flex-direction: column; padding: var(--space-4) var(--gutter) 10px; }
 :where(.gallery-feature) .gallery-page .page-heading { margin-bottom: var(--space-3); }

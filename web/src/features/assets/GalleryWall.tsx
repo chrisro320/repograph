@@ -264,11 +264,12 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     const link = event.button === 0 && meta ? (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]') : null;
     if (!link || !meta) return;
     const { view, params } = parseHash(link.getAttribute('href')!);
-    const path = params.get('path'), set = params.get('set');
+    const quick = params.get('quick');
+    const path = quick || params.get('path'), set = params.get('set');
     if (view !== 'assets') return;
     if (path) {
       const known = firstByPath.get(path) ?? lookup(item => item.path === path);
-      void prepareFileDetail(path, meta.repo_root, undefined, !!params.get('preview'), known);
+      void prepareFileDetail(path, meta.repo_root, undefined, !!(quick || params.get('preview')), known);
     } else if (set) {
       const cover = lookup(item => item.set?.id === set);
       void prepareSetDetail(set, !!params.get('preview'), meta.repo_root, undefined, cover);

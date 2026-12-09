@@ -98,8 +98,8 @@ function SetPlateFace({ set, cover, href, previewHref, current, rememberOrigin, 
     <div className="plate-actions"><a href={previewHref} onClick={event => {
       if (isPlainNavigationClick(event)) {
         markSharedMediaOrigin(event.currentTarget.closest('.plate')?.querySelector('[data-shared-media]') ?? null, cover.path, 'card', event.currentTarget.hash);
+        rememberOrigin(event);
       }
-      rememberOrigin(event);
     }} title="快看" aria-label={`快看 ${set.title}`} tabIndex={tab}><Eye size={16} /></a>
       <PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>
   </StackPlate>;

@@ -4,7 +4,7 @@ import { Columns3, ChevronDown, Grid2X2, Layers3, LoaderCircle, Lock, Plus, Slid
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
-import { href } from '../../routes';
+import { href, parseHash } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { switchIn, usePresenceMotion } from '../../design/motion';
@@ -26,7 +26,7 @@ import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
-import { adjacentAssetChanges, galleryCardLinks, galleryUrl, navigateFilters, setChanges, setPreviewChanges } from './galleryRoutes';
+import { adjacentAssetChanges, galleryCardLinks, gallerySelectionClear, galleryUrl, navigateFilters, quickLookChanges, setChanges, setPreviewChanges } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, galleryStatusOptions, kindOptions, readQuery, refOptions, sortOptions } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 import { SetCandidateReview } from './SetCandidateReview';
@@ -136,17 +136,19 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const setId = params.get('set') || '';
   const preview = params.get('preview');
   const planId = planning ? params.get('plan') || '' : '';
-  const requestedDrawer: DrawerTarget | null = selected || planId || setId ? { path: selected, setId, planId, preview } : null;
+  const quickPath = params.get('quick') || '';
+  const requestedDrawer: DrawerTarget | null = !quickPath && (selected || planId || setId) ? { path: selected, setId, planId, preview } : null;
+  const hasRequestedDrawer = !!requestedDrawer;
   const drawerName = drawerKind(requestedDrawer) === 'plan' ? planLabel : drawerLabel(requestedDrawer);
   const plans = useMemo(() => filteredPlans(catalog?.items ?? [], assetQuery, zones), [catalog, assetQuery, zones]);
-  const galleryBase = useMemo(() => galleryUrl(params, { path: null, plan: null, set: null, preview: null }), [params]);
+  const galleryBase = useMemo(() => galleryUrl(params, gallerySelectionClear), [params]);
   const { assetUrl, setUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
   const plannedOnly = onlyPlans(query);
   const canFindCandidates = writable && !plannedOnly && !!query.sets && !!overviewData && !medialess;
-  const showCandidates = canFindCandidates && candidateProject === meta.repo_root;
+  const showCandidates = canFindCandidates && candidateProject === meta.repo_root && !quickPath;
   useEffect(() => {
-    if (!canFindCandidates || selected || setId || planId) setCandidateProject(null);
-  }, [canFindCandidates, selected, setId, planId]);
+    if (!canFindCandidates || selected || setId || planId || quickPath) setCandidateProject(null);
+  }, [canFindCandidates, selected, setId, planId, quickPath]);
   function closeCandidates() {
     setCandidateProject(null);
     candidateOpener.current?.focus({ preventScroll: true });
@@ -175,12 +177,14 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const shownSetId = shown?.setId || '';
   const shownPlanId = shown?.planId || '';
   const shownPreview = shown?.preview ?? null;
-  const expanded = !!shownPreview && !!(shownPath || shownSetId);
-  const setPage = expanded && !shownPath && !!shownSetId;
+  const expanded = !!quickPath || !!shownPreview && !!(shownPath || shownSetId);
+  const setPage = !quickPath && expanded && !shownPath && !!shownSetId;
   const plan = shownPlanId ? catalog?.items.find(item => item.id === shownPlanId) : null;
   const drawer = !!shown || !!drawerError;
   const aside = useRef<HTMLDivElement>(null);
-  const asideExit = usePresenceMotion(aside);
+  const workspace = useRef<HTMLDivElement>(null);
+  const allowDrawerExit = useCallback(() => !parseHash(window.location.hash).params.get('quick'), []);
+  const asideExit = usePresenceMotion(aside, allowDrawerExit);
   const waitingNotice = usePresenceMotion<HTMLDivElement>();
   const wasExpanded = useRef(expanded);
   useEffect(() => {
@@ -192,10 +196,25 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   }, [expanded]);
   const close = () => {
     const parent = (shownPath || selected) && (shownSetId || setId) ? shownSetId || setId : null;
-    navigateFilters({ path: null, plan: null, set: parent, preview: null });
+    navigateFilters({ ...gallerySelectionClear, set: parent });
     if (!parent) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
-  const parentSet = useRead('set', shownSetId ? [shownSetId] : null);
+  const previousQuick = useRef(quickPath);
+  useLayoutEffect(() => {
+    const wasQuick = previousQuick.current;
+    previousQuick.current = quickPath;
+    if (quickPath) workspace.current?.querySelectorAll(':scope > .asset-aside[data-leaving]').forEach(node => node.remove());
+    if (!wasQuick || quickPath || hasRequestedDrawer) return;
+    const origin = opener.current;
+    const frame = requestAnimationFrame(() => {
+      if (window.location.hash !== hash || !origin?.isConnected || focusInOverlay()) return;
+      origin.focus({ preventScroll: true });
+      if (document.activeElement !== origin) origin.closest('.plate')?.querySelector<HTMLElement>('.plate-link')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [quickPath, hash, hasRequestedDrawer]);
+  const reviewSetId = quickPath ? setId : shownSetId;
+  const parentSet = useRead('set', reviewSetId ? [reviewSetId] : null);
   const sequence = parentSet.resource.state === 'ready' ? parentSet.resource.data.items : emptyAssets;
   parentSetRef.current = sequence;
   const asideKind = drawerError ? 'error' : drawerKind(shown);
@@ -206,19 +225,20 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     if (!aside.current || !previous || !asideKind || previous === asideKind) return;
     switchIn(aside.current.querySelector<HTMLElement>(':scope > .panel:not(.is-covered) > .panel-content') ?? aside.current);
   }, [asideKind]);
-  const inSet = expanded && !!shownSetId;
-  const reviewPath = setPage ? shownPreview === '1' ? parentSet.resource.state === 'ready' ? parentSet.resource.data.cover_path : '' : shownPreview! : shownPath;
+  const inSet = expanded && !!reviewSetId;
+  const reviewPath = quickPath || (setPage ? shownPreview === '1' ? parentSet.resource.state === 'ready' ? parentSet.resource.data.cover_path : '' : shownPreview! : shownPath);
+  const walkPath = quickPath || shownPath;
   const [request, setRequest] = useState<StepRequest | null>(null);
   const cachedIndex = useMemo(() => {
-    if (!shownPath || inSet || generation === undefined) return -1;
+    if (!walkPath || inSet || generation === undefined) return -1;
     for (const chunk of pages.cached(generation)) {
-      const index = chunk.items.findIndex(item => item.path === shownPath);
+      const index = chunk.items.findIndex(item => item.path === walkPath);
       if (index >= 0) return chunk.offset + index;
     }
     return -1;
-  }, [shownPath, inSet, generation, pages.cached]);
-  const setAt = request?.afterSet ?? (!inSet && !shownPath && suggestionMode ? shownSetId : '');
-  const pathAt = !setAt && !inSet && cachedIndex < 0 ? shownPath : '';
+  }, [walkPath, inSet, generation, pages.cached]);
+  const setAt = request?.afterSet ?? (!inSet && !walkPath && suggestionMode ? shownSetId : '');
+  const pathAt = !setAt && !inSet && cachedIndex < 0 ? walkPath : '';
   const cursor = useAssetPage(firstPage && (setAt || pathAt) ? assetQuery : null, {
     limit: 0, set_at: setAt || undefined, path_at: pathAt || undefined,
   });
@@ -258,8 +278,9 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     retry: () => { if (inSet) parentSet.retry(); retry(); cursor.retry(); reviewPages.retry(); },
     find: findStep,
     findNextSet: id => findStep(1, id),
-    choose: (path, id) => navigateFilters(id && !(shownPath && shownSetId === id)
-      ? setPreviewChanges(id, path) : { path, set: id ?? null, preview: '1', plan: null }, true),
+    choose: (path, id) => navigateFilters(quickPath ? quickLookChanges(path, id)
+      : id && !(shownPath && shownSetId === id)
+        ? setPreviewChanges(id, path) : { path, set: id ?? null, preview: '1', plan: null }, true),
   };
   useEffect(() => {
     if (!request) return;
@@ -275,15 +296,15 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     if (request.snapshot !== window.location.hash) request.resolve(null);
     else if (request.afterSet && target?.set) {
       const { id } = target.set, { path } = target;
-      request.resolve(() => navigateFilters(request.panel ? setChanges(id) : setPreviewChanges(id, path), true, request.snapshot));
+      request.resolve(() => navigateFilters(request.panel ? setChanges(id) : quickPath ? quickLookChanges(path, id) : setPreviewChanges(id, path), true, request.snapshot));
     } else if (!request.afterSet && target) {
-      const changes = setPage ? { preview: target.path } : adjacentAssetChanges(target.path, expanded, query.sets && target.set?.id);
+      const changes = quickPath ? quickLookChanges(target.path, reviewSetId) : setPage ? { preview: target.path } : adjacentAssetChanges(target.path, expanded, query.sets && target.set?.id);
       request.resolve(() => navigateFilters(changes, expanded, request.snapshot));
     } else if (stepError) request.reject(stepError);
     else if (stepPending && !target) return;
     else request.resolve(null);
     setRequest(null);
-  }, [request, target, stepError, stepPending, query.sets, expanded, setPage]);
+  }, [request, target, stepError, stepPending, query.sets, expanded, setPage, quickPath, reviewSetId]);
   const rememberOrigin = useCallback((event: { currentTarget: HTMLAnchorElement }) => {
     opener.current = event.currentTarget;
   }, []);
@@ -377,7 +398,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
           await api.set(setId);
         } catch (error) {
           if (error instanceof RequestError && error.status === 404) {
-            navigateFilters({ path: null, plan: null, set: null, preview: null }, true, snapshot);
+            navigateFilters(gallerySelectionClear, true, snapshot);
           }
         }
       } else if (planId && !(await api.planned()).items.some(item => item.id === planId)) {
@@ -524,7 +545,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       ...plannedOnly ? [] : [query.sets ? { label: '攤開成單檔', detail: '素材組裡的檔案一件一件列出', run: () => navigateFilters({ sets: 'files' }), frequent: true }
         : { label: '疊成素材組', run: () => navigateFilters({ sets: 'collapse' }), frequent: true }],
       ...plannedOnly ? [{ label: '改看素材', run: () => navigateFilters({ status: null, plan: null, view: null }) }]
-        : planning ? [{ label: `改看${planLabel}`, run: () => navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }) }] : [],
+        : planning ? [{ label: `改看${planLabel}`, run: () => navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }) }] : [],
       ...filterCount > 0 || query.q ? [{ label: '清除篩選', run: () => navigateFilters(resetSearch) }] : [],
     ],
   }, sectionLevel.page);
@@ -539,7 +560,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       onNotice={message => showNotice({ message, undoable: false, durationMs: 4500 })} />
     {planning && <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
       <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
-      <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ status: 'planned', path: null, set: null, preview: null, view: null }); }}>{planLabel}</button>
+      <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }); }}>{planLabel}</button>
     </SlidingSelection>}
     {plannedOnly && <button type="button" className="button add-plan-button"
       disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增${planLabel}。` : !catalog ? '正在讀取圖錄。' : undefined}
@@ -550,7 +571,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     {canFindCandidates && <button type="button" className="button" ref={candidateOpener} aria-expanded={showCandidates}
       aria-controls={showCandidates ? 'set-candidate-review' : undefined} onClick={() => {
         if (showCandidates) { closeCandidates(); return; }
-        if (requestedDrawer) navigateFilters({ path: null, plan: null, set: null, preview: null });
+        if (requestedDrawer) navigateFilters(gallerySelectionClear);
         setCandidateProject(meta.repo_root);
       }}>找出可能的素材組</button>}
     <SlidingSelection className="atlas-switch" role="group" aria-label="卡片密度">{densityLabels.map(([value, label]) =>
@@ -586,7 +607,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       onCreateCategory={handleCreateCategory} onRenameCategory={handleRenameCategory} onReparentCategory={handleReparentCategory}
       onDeleteCategory={handleDeleteCategory} onDropAssets={handleDropAssets} onOpenRehome={openRehomeFor} />
       : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Skeleton variant="tree" label="讀取圖鑑目錄…" />}</AtlasDirectory>}
-    <div className="atlas-workspace gallery-workspace">
+    <div className="atlas-workspace gallery-workspace" ref={workspace}>
     <section className="work-main gallery-page" aria-label="資產畫廊">
       <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆${planLabel}` : page ? `${number.format(page.total)} ${query.sets ? '張素材卡' : '件素材'}${plans.length ? ` · ${number.format(plans.length)} 筆${planLabel}` : ''}` : '素材圖錄'}
         title={plannedOnly ? category ? `${categoryPath(categories, category)} · ${planLabel}` : planLabel : category ? categoryPath(categories, category) : '資產畫廊'}
@@ -608,7 +629,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               selected={selected || planId || setId} assetUrl={assetUrl} planUrl={planUrl} setUrl={setUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
               onSelectFiles={() => {
-                const changes = { sets: 'files', path: null, plan: null, set: null, preview: null };
+                const changes = { ...gallerySelectionClear, sets: 'files' };
                 navigateFilters(changes, true);
                 return galleryUrl(params, changes);
               }}
@@ -620,7 +641,12 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     </section>
     {showCandidates && <SetCandidateReview onClose={closeCandidates} onNotice={showNotice}
       onSkipped={(key, title) => showNotice({ message: `已略過「${title}」`, undoable: true, restoreCandidate: key })} />}
-    {!showCandidates && drawer && <div className="asset-aside" ref={asideExit}>
+    {quickPath && <ReviewDrawer quickLook path={quickPath} setPage={false} writable={writable} expanded
+      onClose={() => navigateFilters(gallerySelectionClear, true)} onExpand={open => { if (!open) navigateFilters(gallerySelectionClear, true); }}
+      onOpenSet={id => navigateFilters(setChanges(id))} onDetach={() => navigateFilters(quickLookChanges(reviewPath), true)}
+      moveShortcutBlocked={false} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
+      notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
+    {!quickPath && !showCandidates && drawer && <div className="asset-aside" ref={asideExit}>
       {drawerError ? <Panel label={`無法讀取${drawerName}`} className="asset-review">
         <PanelHeading kicker={drawerName} onClose={close}>無法讀取{drawerName}</PanelHeading>
         <Failure error={drawerError.error} retry={drawerPresentation.retry} />
@@ -649,7 +675,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       initialCategory={category && categories.has(category) ? category : null}
       onClose={() => setCreating(null)} onSaved={item => {
         setCreating(null);
-        navigateFilters({ path: null, plan: item.id, set: null, preview: null });
+        navigateFilters({ ...gallerySelectionClear, plan: item.id });
         showNotice({ message: `已新增${planLabel}「${item.title}」`, undoable: true });
       }} />}
     {rehome && (

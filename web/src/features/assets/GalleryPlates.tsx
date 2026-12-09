@@ -58,8 +58,8 @@ export function AssetPlate({ asset, stamp, navigation, previewHref, choice, revi
     {!choice && <div className="plate-actions"><a href={previewHref} onClick={event => {
       if (isPlainNavigationClick(event)) {
         markSharedMediaOrigin(event.currentTarget.closest('.plate')?.querySelector('[data-shared-media]') ?? null, asset.path, 'card', event.currentTarget.hash);
+        navigation.rememberOrigin(event);
       }
-      navigation.rememberOrigin(event);
     }} tabIndex={tab} title="快看" aria-label={`快看 ${asset.name}`}><Eye size={16} /></a>
       <PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
   </StackPlate>;

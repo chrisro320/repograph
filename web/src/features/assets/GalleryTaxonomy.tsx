@@ -14,7 +14,7 @@ import { pointerDropLabel, usePointerDrop } from '../../shared/pointerDrag';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
 import { taxonomyHasVisuals } from '../../shared/categoryPreview';
-import { galleryUrl } from './galleryRoutes';
+import { gallerySelectionClear, galleryUrl } from './galleryRoutes';
 import { resolveCategoryDropParent } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 
@@ -483,6 +483,6 @@ export function GalleryCategoryRail({
 }
 
 export function categoryUrl(params: URLSearchParams, category: string | null) {
-  return galleryUrl(params, { category, suggested: null, suggestion: null, path: null, set: null, plan: null, preview: null });
+  return galleryUrl(params, { ...gallerySelectionClear, category, suggested: null, suggestion: null });
 }
 

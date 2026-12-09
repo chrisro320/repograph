@@ -23,14 +23,14 @@ import { indexCategories } from '../../shared/taxonomy';
 import { basketCount } from '../../shared/objectBasket';
 import { SelectionOutcome } from '../../shared/SelectionOutcome';
 import { ObjectActions } from '../../shared/ObjectActions';
-import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, promoteSharedMediaFlight, snapshotStageImage, takeSharedMediaOrigin } from '../../shared/sharedMediaTransition';
+import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, snapshotStageImage, takeSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import type { SharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { Failure } from '../../shared/ui';
 import './workbench.css';
 
 const grounds = { dark: '深色', light: '淺色', check: '棋盤格' } as const;
 type Ground = keyof typeof grounds;
-interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 'onUndo' | 'notice' | 'undoing' | 'writable' | 'onOpenSet' | 'onDetach'> {
+interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 'onUndo' | 'notice' | 'undoing' | 'writable' | 'onOpenSet' | 'onDetach' | 'quickLook'> {
   path: string;
   revision: string | null;
   asset?: AssetDetail; original?: HTMLImageElement | null; originalSize?: boolean; pending: boolean; dirty: boolean; transitioning: boolean; fallback: ReactNode;
@@ -39,7 +39,7 @@ interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 
   opinionRail: (node: HTMLDivElement | null) => void;
 }
 
-export function ReviewWorkbench({ path, asset, revision, original, originalSize, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, dismiss,
+export function ReviewWorkbench({ path, asset, revision, original, originalSize, fallback, transitioning, pending, dirty, navigation, onClose, step, accept, dismiss, quickLook,
   inspector, actionRail, opinionRail, onManageAction, onOpenSet, onDetach, notice, undoing, writable, onUndo }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
   const inspectorRail = useRailSlot(inspector), decisionRail = useRailSlot(actionRail), opinionsRail = useRailSlot(opinionRail);
@@ -119,23 +119,14 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     stageSnapshot.current = { path: displayedPath ?? '', area: imageArea.current, visible: !showContact && !actual && !roundComplete };
   });
   useLayoutEffect(() => {
-    if (launchedOpen.current) {
-      if (openFlightPath.current === openPath) promoteSharedMediaFlight();
-      return;
-    }
-    if (!openPath || !imageArea.current || actual || showContact) return;
-    const isImage = !asset || asset.kind === 'image';
-    if (!isImage && !shownImage) return;
+    if (launchedOpen.current || !asset || !imageArea.current || actual || showContact) return;
     launchedOpen.current = true;
     openOrigin.current = takeSharedMediaOrigin(openPath);
-    const launched = launchSharedOpen(
-      openPath,
-      imageArea.current,
-      openOrigin.current,
-      isImage ? { width: asset?.width, height: asset?.height } : undefined,
-    );
-    if (launched) openFlightPath.current = openPath;
-  }, [openPath, asset?.kind, asset?.width, asset?.height, shownImage, actual, showContact]);
+    if (asset.kind !== 'image' || !original) return;
+    if (launchSharedOpen(openPath, imageArea.current, openOrigin.current, { width: asset.width, height: asset.height }, quickLook ? 'card' : undefined)) {
+      openFlightPath.current = openPath;
+    }
+  }, [openPath, asset, original, actual, showContact, quickLook]);
   useLayoutEffect(() => {
     if (openFlightPath.current && openPath && openPath !== openFlightPath.current) {
       openFlightPath.current = null;
@@ -152,21 +143,22 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     mounted.current = true;
     return () => {
       mounted.current = false;
+      const dialog = root.current?.closest('dialog');
+      const shell = dialog?.querySelector<HTMLElement>(':scope > .dialog-inner');
+      if (dialog && shell) {
+        dialog.style.setProperty('--bench-exit-opacity', getComputedStyle(shell).opacity);
+        dialog.style.setProperty('--bench-backdrop-exit-opacity', getComputedStyle(dialog, '::backdrop').opacity);
+      }
       const { path: closingPath, area, visible } = stageSnapshot.current;
       const captured = closingPath && area && visible ? snapshotStageImage(area, closingPath) : null;
-      queueMicrotask(() => {
+      queueMicrotask(() => queueMicrotask(() => {
         if (mounted.current) return;
         openFlightPath.current = null;
-        cancelSharedMediaFlight();
-        if (!captured || !area) return;
-        area.style.opacity = '0';
-        queueMicrotask(() => {
-          if (mounted.current) { area.style.opacity = ''; return; }
-          if (!launchSharedClose(captured, openOrigin.current)) area.style.opacity = '';
-        });
-      });
+        if (captured && area && launchSharedClose(captured, openOrigin.current, quickLook ? 'card' : undefined)) area.style.opacity = '0';
+        else cancelSharedMediaFlight();
+      }));
     };
-  }, []);
+  }, [quickLook]);
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {
@@ -249,7 +241,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
       ...inbox && !roundComplete ? [{ keys: ['↑', '↓'], label: '上一筆或下一筆待辦' }] : [],
       ...decision ? [{ keys: ['Enter'], label: decision[0] }, { keys: ['X'], label: decision[1] }] : [],
       ...writable ? [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] : [],
-      { keys: ['Space', 'Esc'], label: showContact ? '返回單張' : round ? '返回收件匣' : '返回檔案頁' },
+      { keys: ['Space', 'Esc'], label: showContact ? '返回單張' : round ? '返回收件匣' : quickLook ? '返回畫廊' : '返回檔案頁' },
     ],
   }, sectionLevel.overlay, root);
   const heading = membership?.title ?? (inbox?.kind === 'review' ? '決定是否通過' : inbox?.kind === 'suggestion' ? '核對分類建議' : '素材檔案');
@@ -358,7 +350,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? '前往審閱'}<ArrowRight size={14} /></a>}
             {notice?.basket && <SelectionOutcome outcome={notice.basket} />}
           </div>
-          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {round ? '返回收件匣' : '返回檔案頁'}</span><span><kbd>?</kbd> 所有快捷鍵</span></p>
+          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {round ? '返回收件匣' : quickLook ? '返回畫廊' : '返回檔案頁'}</span><span><kbd>?</kbd> 所有快捷鍵</span></p>
         </footer>
       </aside>
     </div>

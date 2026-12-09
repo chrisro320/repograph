@@ -140,14 +140,14 @@ function enter(node: HTMLElement) {
   void Promise.allSettled(running.map(animation => animation.finished)).then(() => node.removeAttribute('data-entering'));
 }
 
-export function usePresenceMotion<T extends HTMLElement>(ref?: RefObject<T | null>) {
+export function usePresenceMotion<T extends HTMLElement>(ref?: RefObject<T | null>, shouldLeave?: () => boolean) {
   return useCallback((node: T | null) => {
     if (!node) return;
     if (ref) ref.current = node;
     enter(node);
     return () => {
       if (ref?.current === node) ref.current = null;
-      if (node.isConnected) leave(node, node.parentNode, node.nextSibling, snapshot(node));
+      if (node.isConnected && (!shouldLeave || shouldLeave())) leave(node, node.parentNode, node.nextSibling, snapshot(node));
     };
-  }, [ref]);
+  }, [ref, shouldLeave]);
 }

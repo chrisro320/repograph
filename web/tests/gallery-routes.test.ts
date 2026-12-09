@@ -7,7 +7,7 @@ import type { Taxonomy } from '@contract';
 import { GalleryTags } from '../src/features/assets/GalleryFilters';
 import { parseHash } from '../src/routes/index';
 import { activeFilters, galleryFilterParams, galleryPageQuery, galleryRequest, galleryStatusOptions, readQuery } from '../src/features/assets/galleryQuery';
-import { adjacentAssetChanges, deferFilterEdit, galleryCardLinks, galleryUrl, setPreviewChanges } from '../src/features/assets/galleryRoutes';
+import { adjacentAssetChanges, deferFilterEdit, galleryCardLinks, gallerySelectionClear, galleryUrl, quickLookChanges, setPreviewChanges } from '../src/features/assets/galleryRoutes';
 import { planningAvailable } from '../src/shared/planning';
 
 const css = registerHooks({ load(url, context, next) {
@@ -54,15 +54,31 @@ test('the planning filter is usable with either an enabled module or existing it
 });
 
 test('card links retain filters and encode file, set, and plan identifiers', () => {
-  const params = new URLSearchParams('set=old&tag=stone&tag=paper&path=old.png&q=a+b&preview=1&plan=old');
-  const links = galleryCardLinks(galleryUrl(params, { set: null, path: null, preview: null, plan: null }));
+  const params = new URLSearchParams('set=old&tag=stone&tag=paper&path=old.png&q=a+b&preview=1&plan=old&quick=old.png');
+  const links = galleryCardLinks(galleryUrl(params, gallerySelectionClear));
   const id = '組 + #1';
   const path = '素材/a+b &?.png';
   const read = (value: string) => [...parseHash(value).params].sort(([a], [b]) => a.localeCompare(b));
-  assert.deepEqual(read(links.assetUrl(path)), read(galleryUrl(params, { set: null, path, preview: null, plan: null })));
-  assert.deepEqual(read(links.assetUrl(path, true, id)), read(galleryUrl(params, setPreviewChanges(id, path))));
-  assert.deepEqual(read(links.setUrl(id)), read(galleryUrl(params, { set: id, path: null, preview: null, plan: null })));
-  assert.deepEqual(read(links.planUrl(id)), read(galleryUrl(params, { set: null, path: null, preview: null, plan: id })));
+  const expected = (changes: Record<string, string>) => read(galleryUrl(new URLSearchParams('tag=stone&tag=paper&q=a+b'), changes));
+  assert.deepEqual(read(links.assetUrl(path)), expected({ path }));
+  assert.deepEqual(read(links.assetUrl(path, false, id)), expected({ path, set: id }));
+  assert.deepEqual(read(links.assetUrl(path, true)), expected({ quick: path }));
+  assert.deepEqual(read(links.assetUrl(path, true, id)), expected({ quick: path, set: id }));
+  assert.deepEqual(read(links.setUrl(id)), expected({ set: id }));
+  assert.deepEqual(read(links.planUrl(id)), expected({ plan: id }));
+});
+
+test('quick look steps preserve the gallery origin in both single-file and set review', () => {
+  for (const set of [null, 'gallery-a']) {
+    const base = new URLSearchParams('q=art&tag=ink&tag=paper');
+    const open = parseHash(galleryUrl(base, quickLookChanges('art/cover.png', set))).params;
+    const step = parseHash(galleryUrl(open, quickLookChanges('art/side.png', set))).params;
+    assert.equal(step.get('quick'), 'art/side.png');
+    assert.equal(step.get('set'), set);
+    assert.equal(step.get('path'), null);
+    assert.equal(step.get('preview'), null);
+    assert.deepEqual([...parseHash(galleryUrl(step, gallerySelectionClear)).params], [...base]);
+  }
 });
 
 test('stepping onto a collapsed set keeps its cover in the gallery preview, without entering the set drawer', () => {
@@ -137,7 +153,7 @@ test('URL taxonomy filters retain exact tags, category and suggested mode as sep
 });
 
 test('returning to a gallery category clears the previous queue and inspector, not the other filters', () => {
-  const params = parseHash('#/assets?tag=equipment&category=props&suggestion=building%2Ftower&set=old&preview=1').params;
+  const params = parseHash('#/assets?tag=equipment&category=props&suggestion=building%2Ftower&set=old&preview=1&quick=cover.png').params;
   assert.deepEqual(Object.fromEntries(parseHash(categoryUrl(params, 'building')).params), { tag: 'equipment', category: 'building' });
   assert.deepEqual(Object.fromEntries(parseHash(categoryUrl(params, null)).params), { tag: 'equipment' });
   assert.equal(parseHash('#/inbox?queue=assets&category=building').view, 'inbox');

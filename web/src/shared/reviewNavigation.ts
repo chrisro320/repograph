@@ -51,6 +51,7 @@ export interface FileReviewProps {
   writable: boolean;
   expanded: boolean;
   setPage: boolean;
+  quickLook?: boolean;
   onClose: () => void;
   onExpand: (open: boolean) => void;
   onOpenSet: (id: string) => void;
