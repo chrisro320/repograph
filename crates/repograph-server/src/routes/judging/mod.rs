@@ -103,6 +103,22 @@ fn classifiable(i: &Generation, req: &Request) -> Result<()> {
     if req.work == Work::Classify && req.kinds.iter().any(|kind| i.repo.settings.config.taxonomy.nodes(*kind).is_empty()) { return Err(bad("這個種類還沒有分類，請先建立分類樹。")); }
     Ok(())
 }
+fn utf16(value: &Value) -> usize { value.to_string().encode_utf16().count() }
+fn item_chars(i: &Generation, req: &Request, items: &[(Scope, String)]) -> Result<Value> {
+    let mut out = serde_json::Map::new();
+    for &kind in &req.kinds {
+        let paths = items.iter().filter(|(k, _)| *k == kind).map(|(_, p)| p.as_str());
+        let size = if req.work == Work::Draft {
+            let samples: Vec<Value> = paths.enumerate().map(|(n, p)| json!({"key": format!("s{n}"), "path": p, "title": title(i, p), "excerpt": if kind == Scope::Docs { drafts::doc_sample(i, p) } else { None }, "image": kind == Scope::Assets})).collect();
+            utf16(&json!({"guide": guide(i), "existing": drafts::existing(i, kind), "max_leaf": i.repo.settings.config.taxonomy.max_leaf, "samples": samples}))
+        } else {
+            let base = utf16(&json!({"guide": guide(i), "categories": batch::categories(i, kind), "evidence": {}}));
+            base + paths.map(|p| utf16(&json!({"path": p, "title": title(i, p), "excerpt": if kind == Scope::Docs { excerpt(i, p, 1500) } else { None }}))).max().unwrap_or(0)
+        };
+        if let Value::String(name) = serde_json::to_value(kind)? { out.insert(name, json!(size)); }
+    }
+    Ok(Value::Object(out))
+}
 pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
     response(async {
         writable(&app)?;
@@ -119,8 +135,12 @@ pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
         if !has_estimate || !lease.program.reads_items { return Err(unavailable()); }
         let i = app.index().await?;
         classifiable(&i, &req)?;
-        let counts = { let app = app.clone(); let req = req.clone(); tokio::task::spawn_blocking(move || -> Result<_> { Ok(collect(&app, &i, &app.catalog(&i)?.read()?.1, &req, |_,_| {})) }).await?? };
-        let input = json!({"work":req.work,"assets":counts.assets,"docs":counts.docs,"lanes":if req.work == Work::Classify {2} else {1}});
+        let (counts, chars) = { let app = app.clone(); let req = req.clone(); tokio::task::spawn_blocking(move || -> Result<_> {
+            let mut items = Vec::new();
+            let counts = collect(&app, &i, &app.catalog(&i)?.read()?.1, &req, |kind, path| items.push((kind, path.to_owned())));
+            Ok((counts, item_chars(&i, &req, &items)?))
+        }).await?? };
+        let input = json!({"work":req.work,"assets":counts.assets,"docs":counts.docs,"lanes":if req.work == Work::Classify {2} else {1},"item_chars":chars});
         let estimate = lease.call::<Estimate>(Action::Estimate, &serde_json::to_vec(&input)?, |e| e.free_models.iter().all(|s| !s.trim().is_empty()) && e.paid.as_ref().is_none_or(|p| !p.label.trim().is_empty() && p.max_usd.is_finite() && p.max_usd >= 0.0 && p.max_usd_per_call.is_finite() && p.max_usd_per_call >= 0.0)).await?;
         let token = id();
         let out = ok(&json!({"token":token,"work":req.work,"kinds":req.kinds,"items":counts,"free_models":estimate.free_models,"distinct_free":estimate.distinct_free,"paid":estimate.paid.as_ref().map(|p|json!({"label":p.label,"max_usd":p.max_usd}))}));

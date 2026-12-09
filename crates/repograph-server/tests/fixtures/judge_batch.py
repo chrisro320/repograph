@@ -13,6 +13,7 @@ first_calls = {}
 if verb == "estimate":
     request = json.load(sys.stdin)
     assert request["lanes"] == (2 if request["work"] == "classify" else 1)
+    assert all(isinstance(request["item_chars"][kind], int) and request["item_chars"][kind] > 100 for kind in ("assets", "docs") if request[kind] > 0)
     emit({"free_models": ["free-a", "free-b"], "distinct_free": True, "paid": {"label": "Paid", "max_usd": 0.125 * ((request["assets"] + request["docs"]) * request["lanes"] if request["work"] == "classify" else 1), "max_usd_per_call": 0.125}})
 elif verb == "classify":
     for line in sys.stdin:

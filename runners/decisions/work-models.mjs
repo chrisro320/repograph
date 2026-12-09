@@ -190,12 +190,13 @@ function maxTokens(model, work) {
   return Math.min(outputLimits[work] + (model.reasoning ? reasoningLimits[work] : 0), model.maxOutput ?? model.context, model.context);
 }
 
-function quote(model, work, images) {
-  const { rate, context } = model;
-  return price(rate, context, maxTokens(model, work), images);
+function quote(model, work, images, input = model.context) {
+  return price(model.rate, Math.min(model.context, input), maxTokens(model, work), images);
 }
+const promptAllowance = 1024, imageTokens = 1024, imageLabel = 64;
+const boundTokens = (chars, images) => 2 * (chars + promptAllowance + images * (imageTokens + imageLabel)) + 256;
 
-export function estimate(models, { work, assets, docs, lanes }) {
+export function estimate(models, { work, assets, docs, lanes, item_chars }) {
   const kinds = [['assets', assets], ['docs', docs]].filter(([, count]) => count > 0);
   const free = models.filter(m => m.free && kinds.some(([k]) => m.modalities.includes(modality(k))));
   const distinct_free = kinds.length > 0 && kinds.every(([k]) => new Set(free.filter(m => m.modalities.includes(modality(k))).map(m => identity(m.canonical ?? m.model))).size >= 2);
@@ -205,10 +206,12 @@ export function estimate(models, { work, assets, docs, lanes }) {
     const paid = models.filter(m => !m.free && m.modalities.includes(modality(kind)));
     if (!paid.length) continue;
     const images = kind === 'assets' ? work === 'draft' ? count : 1 : 0;
+    const chars = item_chars?.[kind];
+    const input = Number.isSafeInteger(chars) && chars >= 0 ? boundTokens(chars, images) : undefined;
     let highest = 0;
     for (const m of paid) {
       labels.add(m.model);
-      highest = Math.max(highest, quote(m, work, images));
+      highest = Math.max(highest, quote(m, work, images, input));
     }
     total += highest * (work === 'draft' ? 1 : count * lanes);
     perCall = Math.max(perCall, highest);
@@ -228,7 +231,7 @@ const wide = /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f
 function roughTokens(request) {
   const text = request.prompt + request.content.filter(p => p.type === 'text').map(p => p.text).join('\n');
   const wideChars = text.match(wide)?.length ?? 0;
-  return wideChars + Math.ceil((text.length - wideChars) / 3) + request.content.filter(p => p.type === 'image_url').length * 1024;
+  return wideChars + Math.ceil((text.length - wideChars) / 3) + request.content.filter(p => p.type === 'image_url').length * imageTokens;
 }
 function ollamaCall(m, work, request) {
   const input = roughTokens(request) + 512, wanted = maxTokens(m, work), room = m.context - input;
@@ -251,7 +254,7 @@ export async function ask(models, work, input, request) {
   let spent = 0, blocked = false, attempted = false, invalid = false;
   for (const m of models) {
     if (!m.modalities.includes(needed) || avoid.some(id => m.aliases.has(id))) continue;
-    const worst = quote(m, work, images);
+    const worst = quote(m, work, images, 2 * roughTokens(request) + 256);
     if (!m.free) {
       if (work === 'rerank' || input.allow_paid !== true) continue;
       if (!nonnegative(input.budget_usd) || usd(spent + worst) > input.budget_usd) { blocked = true; continue; }

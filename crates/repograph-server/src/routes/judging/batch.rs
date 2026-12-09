@@ -120,7 +120,7 @@ async fn control(app: App, id: String, cancel: bool) -> Response {
 pub(crate) async fn resume(State(app): State<App>, Path(id): Path<String>) -> Response { control(app,id,false).await }
 pub(crate) async fn cancel(State(app): State<App>, Path(id): Path<String>) -> Response { control(app,id,true).await }
 
-fn categories(i: &Generation, kind: Scope) -> Vec<Value> {
+pub(super) fn categories(i: &Generation, kind: Scope) -> Vec<Value> {
     let ns = i.repo.settings.config.taxonomy.nodes(kind);
     let mut paths = HashMap::with_capacity(ns.len());
     ns.iter().map(|n| {

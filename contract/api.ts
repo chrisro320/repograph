@@ -990,6 +990,7 @@ export interface JudgeEstimateInput {
   assets: number;
   docs: number;
   lanes: 1 | 2;
+  item_chars?: Partial<Record<ClassifyScope, number>>;
 }
 
 export interface JudgeEstimateReply {

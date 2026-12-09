@@ -178,7 +178,7 @@ test('Google 採用指定供應商最高費率，未定價或價格不唯一的�
   await run('config', 'set', { model_order: [...unknown, 'google:gemini-mock'] });
   assert.deepEqual((await run('estimate', plan)).paid, { label: 'gemini-mock', max_usd: 0.045072, max_usd_per_call: 0.022536 });
   assert.equal((await run('classify', item)).code, 'no_model');
-  assert.equal((await run('classify', { ...paid, budget_usd: 0.02 })).code, 'budget');
+  assert.equal((await run('classify', { ...paid, budget_usd: 0.003811 })).code, 'budget');
   assert.deepEqual(calls, []);
   assert.deepEqual(await run('classify', paid), { decision: 'category', ...good, model: 'gemini-mock', cost_usd: 0.00124 });
   await run('config', 'set', { model_order: ['compatible:unique'] });
@@ -195,6 +195,9 @@ test('estimate accounts for modalities, both lanes and just one multi-image draf
   assert.deepEqual(await run('estimate', plan, [], true), { free_models: ['text:free', 'vision:free'], distinct_free: false, paid: { label: 'paid', max_usd: 0.078608, max_usd_per_call: 0.013768 } });
   assert.equal((await run('estimate', { ...plan, assets: 0 })).distinct_free, true);
   assert.equal((await run('estimate', { ...plan, work: 'draft', docs: 0, lanes: 1 })).paid.max_usd, 0.031384);
+  assert.deepEqual((await run('estimate', { ...plan, item_chars: { assets: 500, docs: 2000 } })).paid, { label: 'paid', max_usd: 0.053136, max_usd_per_call: 0.009248 });
+  assert.equal((await run('estimate', { ...plan, assets: 0, item_chars: { docs: 100000 } })).paid.max_usd, 0.023536);
+  assert.equal((await run('estimate', { ...plan, work: 'draft', docs: 0, lanes: 1, item_chars: { assets: 300 } })).paid.max_usd, 0.02864);
   assert.equal(calls.length, 0);
 });
 
@@ -213,7 +216,7 @@ test('free candidates go first, avoided model is skipped, paid fallback requires
   let failFree = false;
   const { calls, run } = await setup(t, ({ model }) => model === 'paid' ? { result: good, usage: { cost: 0.0002 } }
     : failFree ? { status: 503 } : { result: good });
-  const paid = { ...item, allow_paid: true, budget_usd: 0.011768 };
+  const paid = { ...item, allow_paid: true, budget_usd: 0.002406 };
   const expected = { decision: 'category', ...good, model: 'text:free', cost_usd: 0 };
   assert.deepEqual(await run('classify', paid, [], true), expected);
   assert.deepEqual(calls.splice(0).map(c => c.model), ['text:free']);
@@ -222,7 +225,7 @@ test('free candidates go first, avoided model is skipped, paid fallback requires
   failFree = true;
   assert.equal((await run('classify', item)).code, 'provider');
   assert.deepEqual(calls.splice(0).map(c => c.model), ['text:free', 'vision:free']);
-  assert.equal((await run('classify', { ...paid, budget_usd: 0.011767 })).code, 'budget');
+  assert.equal((await run('classify', { ...paid, budget_usd: 0.002405 })).code, 'budget');
   assert.deepEqual(calls.splice(0).map(c => c.model), ['text:free', 'vision:free']);
   assert.deepEqual(await run('classify', paid), { ...expected, model: 'paid', cost_usd: 0.0002 });
   assert.deepEqual(calls.splice(0).map(c => c.model), ['text:free', 'vision:free', 'paid']);
@@ -260,17 +263,17 @@ test('reasoning models get a low-effort hidden reasoning budget on top of the an
 
 test('metered attempts count even on invalid output; unreported spend uses pricing, not an assumed zero', async t => {
   let missingUsage = false;
-  const { run, calls } = await setup(t, ({ model }) => model === 'paid' ? { result: {}, usage: { cost: 0.001 } }
+  const { run, calls } = await setup(t, ({ model }) => model === 'paid' ? { result: {}, usage: { cost: 0.005 } }
     : { model: 'gpt-4o-mini-2024-07-18', result: good, usage: missingUsage ? {} : { prompt_tokens: 200, completion_tokens: 50 } }, ['paid', 'gpt-4o-mini']);
   const paid = { ...item, allow_paid: true, budget_usd: 0.1 };
   const reply = await run('classify', paid);
-  assert.equal(reply.model, 'gpt-4o-mini-2024-07-18'); assert.equal(reply.cost_usd, 0.00106);
+  assert.equal(reply.model, 'gpt-4o-mini-2024-07-18'); assert.equal(reply.cost_usd, 0.00506);
   assert.deepEqual(calls.splice(0).map(c => c.model), ['paid', 'gpt-4o-mini']);
-  const blocked = await run('classify', { ...paid, budget_usd: 0.0195 });
-  assert.equal(blocked.code, 'budget'); assert.equal(blocked.cost_usd, 0.001);
+  const blocked = await run('classify', { ...paid, budget_usd: 0.0053 });
+  assert.equal(blocked.code, 'budget'); assert.equal(blocked.cost_usd, 0.005);
   assert.deepEqual(calls.splice(0).map(c => c.model), ['paid']);
   missingUsage = true;
-  assert.equal((await run('classify', paid)).cost_usd, 0.0204304);
+  assert.equal((await run('classify', paid)).cost_usd, 0.0053261);
 });
 
 test('streamed items reread the changing image, keep lanes blind and reject a second use of the resolved model', async t => {
@@ -334,11 +337,12 @@ test('a direct OpenAI model missing from the built-in price list is priced from 
   assert.deepEqual(calls.map(c => c.model), ['text:free', 'gpt-new']);
 });
 
-test('a failed paid request without usage reserves its worst case before switching models', async t => {
+test('a failed paid request without usage reserves its request-size worst case, not the full context, before switching models', async t => {
   const { run, calls } = await setup(t, () => ({ status: 502 }), ['paid', 'gpt-4o-mini']);
-  const { paid } = await run('estimate', { work: 'classify', docs: 1, assets: 0, lanes: 2 });
-  const reply = await run('classify', { ...item, allow_paid: true, budget_usd: paid.max_usd_per_call });
+  const { paid } = await run('estimate', { work: 'classify', docs: 1, assets: 0, lanes: 2, item_chars: { docs: 144 } });
+  assert.equal(paid.max_usd_per_call, 0.00436);
+  const reply = await run('classify', { ...item, allow_paid: true, budget_usd: 0.002406 });
   assert.equal(reply.code, 'budget');
-  assert.equal(reply.cost_usd, 0.011768);
+  assert.equal(reply.cost_usd, 0.002406);
   assert.deepEqual(calls.map(c => c.model), ['paid']);
 });

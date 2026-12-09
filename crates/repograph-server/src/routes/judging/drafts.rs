@@ -85,6 +85,14 @@ fn validate(original: &[Node], proposed: Vec<Proposed>, samples: &HashMap<String
     }
     Ok(out)
 }
+pub(super) fn doc_sample(i: &Generation, path: &str) -> Option<String> {
+    let d = i.docs.get(path)?;
+    let outline = d.headings.iter().map(|h|format!("{} {}","#".repeat(h.level as usize),h.text)).collect::<Vec<_>>().join("\n");
+    Some(format!("{outline}\n\n{}",excerpt(i,path,600)?))
+}
+pub(super) fn existing(i: &Generation, kind: Scope) -> Vec<Value> {
+    i.repo.settings.config.taxonomy.nodes(kind).iter().map(|n|json!({"id":n.id,"label":n.label,"note":n.note,"parent":n.id.rsplit_once('/').map(|p|p.0)})).collect()
+}
 async fn work(app: &App, i: Generation, plan: Plan, items: Vec<Item>, allow: bool, id: &str) -> Result<()> {
     let lease = lease(app,&plan.plugin,&plan.revision).await?;
     let kind = plan.request.kinds[0];
@@ -98,7 +106,7 @@ async fn work(app: &App, i: Generation, plan: Plan, items: Vec<Item>, allow: boo
             let key = format!("s{n}"); let title = title(&i,&it.path);
             let text = match kind {
                 Scope::Assets => { let path = thumb(&app,&i,&it.path).ok_or_else(||bad("無法取得樣本縮圖。"))?; repograph_core::thumbs::cache::stage_jpeg(&path,&dir.path().join(format!("{key}.jpg")))?; None }
-                Scope::Docs => { let d = i.docs.get(&it.path).ok_or_else(||bad("找不到樣本文件。"))?; let outline = d.headings.iter().map(|h|format!("{} {}","#".repeat(h.level as usize),h.text)).collect::<Vec<_>>().join("\n"); Some(format!("{outline}\n\n{}",excerpt(&i,&it.path,600).ok_or_else(||bad("無法讀取文件文字。"))?)) }
+                Scope::Docs => { i.docs.get(&it.path).ok_or_else(||bad("找不到樣本文件。"))?; Some(doc_sample(&i,&it.path).ok_or_else(||bad("無法讀取文件文字。"))?) }
             };
             if !i.repo.unchanged(f) { return Err(conflict("樣本已變更，請重新估算。")); }
             samples.push(json!({"key":key,"path":it.path,"title":title,"excerpt":text,"image":kind == Scope::Assets}));
@@ -107,7 +115,7 @@ async fn work(app: &App, i: Generation, plan: Plan, items: Vec<Item>, allow: boo
         Ok((dir,samples,examples))
     }).await?? };
     let nodes = i.repo.settings.config.taxonomy.nodes(kind);
-    let existing: Vec<_> = nodes.iter().map(|n|json!({"id":n.id,"label":n.label,"note":n.note,"parent":n.id.rsplit_once('/').map(|p|p.0)})).collect();
+    let existing = existing(&i, kind);
     let req = json!({"kind":kind,"allow_paid":allow && budget > 0.0,"budget_usd":budget,"guide":guide(&i),"existing":existing,"max_leaf":i.repo.settings.config.taxonomy.max_leaf,"samples":samples});
     let result = lease.call::<Value>(Action::DraftTaxonomy{images:dir.path()},&serde_json::to_vec(&req)?,Value::is_object).await;
     let value = result.inspect_err(|_| {
