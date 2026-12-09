@@ -18,6 +18,8 @@
 .plugin-row-main { flex: 1; min-inline-size: 0; display: grid; align-content: center; justify-items: start; gap: 2px; min-block-size: 68px; text-align: start; border: 0; background: transparent; color: var(--ink); cursor: pointer; padding: var(--space-2); overflow-wrap: anywhere; }
 .plugin-row-main b { font-size: var(--body); }
 .plugin-controls { flex: none; gap: var(--space-2); }
+.plugin-control-stack { display: grid; justify-items: end; gap: var(--space-1); min-inline-size: 0; max-inline-size: 55%; text-align: end; }
+.plugin-control-error, .plugin-packs .plugin-control-error { color: var(--pending); font-size: var(--xs); overflow-wrap: anywhere; }
 .plugin-state { color: var(--muted); font-size: var(--xs); }
 .plugin-state[data-tone='on'] { color: var(--ok); }
 .plugin-state[data-tone='warn'], .plugin-result.needs-help { color: var(--pending); }

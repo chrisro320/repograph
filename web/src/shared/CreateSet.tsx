@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { TaxNode } from '@contract';
 import { errorMessage, useRead } from '../api/hooks';
 import { Button, Dialog, Skeleton } from '../design/ui';
@@ -13,20 +13,26 @@ type FolderSetSeed = {
   selectedPaths: string[];
 };
 
-export function CreateSet({ count, folder, nodes, maxLeaf, initialCategory, writable, onClose, onCreate, onCreateCategory }: {
+export function CreateSet({ count, folder, nodes, maxLeaf, initialName, initialCategory, blocked, pending, operationError, onClose, onCreate, onCreateCategory }: {
   count: number;
   folder?: FolderSetSeed | null;
   nodes: TaxNode[];
   maxLeaf: number | null;
+  initialName: string;
   initialCategory: string | null;
-  writable: boolean;
+  blocked?: string;
+  pending: boolean;
+  operationError: string;
   onClose: () => void;
   onCreate: (title: string, category: string | null, paths?: string[], previewRevision?: string) => Promise<void>;
   onCreateCategory?: (label: string, parent: string | null) => Promise<string>;
 }) {
   const folderRead = useRead('setFolder', folder ? [folder.path] : null);
   const preview = folder && folderRead.resource.state === 'ready' ? folderRead.resource.data : null;
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(initialName);
+  const titleHint = useId();
+  const titleInput = useRef<HTMLInputElement>(null);
+  const [nameError, setNameError] = useState(false);
   const titleEdited = useRef(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const initializedFor = useRef<string | null>(null);
@@ -62,8 +68,8 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialCategory, writ
     : undefined;
   const effectiveCount = folder ? (selectedPaths?.length ?? 0) : count;
   const loadingFolder = !!folder && folderRead.resource.state === 'loading';
-  const locked = !writable || working || loadingFolder;
-  const close = () => { if (!busy.current) onClose(); };
+  const locked = working || pending || loadingFolder;
+  const close = () => { if (!busy.current && !pending) onClose(); };
 
   function togglePath(path: string) {
     setPicked(current => {
@@ -77,7 +83,16 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialCategory, writ
   return <Dialog title={folder ? '從同資料夾建立素材組' : '組成一組'} open onClose={close}>
     <form className="plan-form" onSubmit={event => {
       event.preventDefault();
-      if (!writable || busy.current || loadingFolder || (folder && !preview) || effectiveCount < 2 || !title.trim()) return;
+      if (locked || busy.current) return;
+      if (!title.trim()) {
+        setNameError(true);
+        titleInput.current?.focus();
+        return;
+      }
+      if (blocked || !effectiveCount) {
+        setError(blocked || '請選取素材');
+        return;
+      }
       busy.current = true;
       setWorking(true);
       setError('');
@@ -91,19 +106,16 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialCategory, writ
           : !preview ? <Skeleton variant="rows" thumb count={4} label="讀取資料夾素材…" />
           : <>
             <p className="folder-set-intro">
-              {preview.items.length < 2
-                ? `資料夾「${preview.folder || '根目錄'}」未成組素材不足 2 件。`
-                : preview.subject_folder
-                  ? `資料夾「${preview.folder || '根目錄'}」；至少選取 2 件。`
-                  : `資料夾「${preview.folder || '根目錄'}」可能包含不同物件；至少選取 2 件。`}
+              {preview.items.length === 0 ? `資料夾「${preview.folder || '根目錄'}」沒有未成組的素材。`
+                : `資料夾「${preview.folder || '根目錄'}」`}
             </p>
-            {preview.items.length >= 2 && <fieldset className="folder-set-members" disabled={locked}>
+            {preview.items.length > 0 && <fieldset className="folder-set-members" disabled={locked}>
               <div className="folder-set-head">
                 <legend>成員（已選 {number.format(effectiveCount)} / {number.format(preview.items.length)} 件）</legend>
                 <span className="folder-set-quick">
-                  <button type="button" className="button quiet" disabled={locked || effectiveCount === preview.items.length}
+                  <button type="button" className="button quiet" disabled={locked}
                     onClick={() => setPicked(new Set(preview.items.map(item => item.path)))}>全選</button>
-                  <button type="button" className="button quiet" disabled={locked || effectiveCount === 0}
+                  <button type="button" className="button quiet" disabled={locked}
                     onClick={() => setPicked(new Set())}>清除</button>
                 </span>
               </div>
@@ -120,13 +132,16 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialCategory, writ
             </fieldset>}
           </>
       ) : (
-        <p>將 {number.format(count)} 件素材組成一組（原屬他組的素材會移入新組）。</p>
+        <p>將 {number.format(count)} 件素材組成一組。</p>
       )}
-      <label className="gallery-field">組名<input required value={title} onChange={event => { titleEdited.current = true; setTitle(event.target.value); }} disabled={locked} /></label>
+      <label className="gallery-field">組名<input ref={titleInput} value={title} disabled={locked}
+        aria-describedby={nameError ? titleHint : undefined} aria-invalid={nameError || undefined}
+        onChange={event => { titleEdited.current = true; setTitle(event.target.value); setNameError(false); }} /></label>
+      {nameError && <p id={titleHint} className="review-warning" role="alert">請輸入名稱</p>}
       <CategoryDraft label="素材組類別" nodes={nodes} maxLeaf={maxLeaf} value={category} onChange={chooseCategory} disabled={locked} onCreate={onCreateCategory} />
-      {error && <p className="review-warning" role="alert">{error}</p>}
-      <div className="plan-actions"><Button disabled={working} onClick={close}>取消</Button>
-        <Button type="submit" className="primary" disabled={locked || effectiveCount < 2 || !title.trim()}>{working ? '建立中…' : '建立素材組'}</Button></div>
+      {(error || operationError) && <p className="review-warning" role="alert">{error || operationError}</p>}
+      <div className="plan-actions"><Button disabled={working || pending} onClick={close}>取消</Button>
+        <Button type="submit" className="primary" disabled={locked}>{working || pending ? '建立中…' : '建立素材組'}</Button></div>
     </form>
   </Dialog>;
 }

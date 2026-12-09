@@ -37,9 +37,9 @@ export interface RehomeSourceOption {
   hint?: string;
 }
 
-export function resolveCategoryDropParent(dragId: string, target: string | 'root'): string | null | undefined {
+export function resolveCategoryDropParent(dragId: string, target: string | null): string | null | undefined {
   const currentParent = dragId.includes('/') ? dragId.slice(0, dragId.lastIndexOf('/')) : null;
-  if (target === 'root') return currentParent === null ? undefined : null;
+  if (target === null) return currentParent === null ? undefined : null;
   if (target === dragId || target.startsWith(`${dragId}/`)) return undefined;
   if (target === currentParent) return undefined;
   return target;
@@ -179,11 +179,11 @@ export function defaultRehomeSources(
   }
   if (picked.size > 0) return [...picked];
   const parentId = targetId.includes('/') ? targetId.slice(0, targetId.lastIndexOf('/')) : null;
-  if (parentId && valid.has(parentId)) {
-    picked.add(parentId);
-    return [...picked];
-  }
-
-  if (uncategorizedCount > 0 && valid.has(UNCATEGORIZED)) picked.add(UNCATEGORIZED);
-  return [...picked];
+  const parent = parentId ? optionById.get(parentId) : undefined;
+  if (parent && (parent.count > 0 || parent.suggested > 0)) return [parent.id];
+  if (uncategorizedCount > 0 && valid.has(UNCATEGORIZED)) return [UNCATEGORIZED];
+  const populated = options.find(option => option.count > 0 || option.suggested > 0);
+  if (populated) return [populated.id];
+  if (parent) return [parent.id];
+  return valid.has(UNCATEGORIZED) ? [UNCATEGORIZED] : [];
 }

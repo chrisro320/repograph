@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Sparkles } from 'lucide-react';
-import type { TaxNode } from '@contract';
+import type { Meta, TaxNode } from '@contract';
 import { Button, Dialog } from '../../design/ui';
+import { AccessNote } from '../../shared/AccessNote';
 import { number } from '../../shared/format';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { defaultRehomeSources, rehomeSourceOptions } from './taxonomyManage';
@@ -11,6 +12,7 @@ import { findCategoryNode, taxonomyHasVisuals } from '../../shared/categoryPrevi
 import { UNCATEGORIZED } from '../../shared/taxonomy';
 
 export function RehomePopover({
+  meta,
   target,
   nodes,
   categories,
@@ -21,6 +23,7 @@ export function RehomePopover({
   onClose,
   onStart,
 }: {
+  meta: Meta;
   target: TaxNode;
   nodes: readonly TaxNode[];
   categories: CategoryIndex;
@@ -39,12 +42,15 @@ export function RehomePopover({
     () => new Set(defaultRehomeSources(options, target.id, movedFrom, uncategorizedCount)),
   );
   const [note, setNote] = useState(target.note);
+  const [sourceError, setSourceError] = useState(false);
+  const sourceErrorId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const visuals = useMemo(() => taxonomyHasVisuals(nodes), [nodes]);
   const preview = useCategoryPreview(busy || !visuals);
   const selectableIds = useMemo(() => new Set(options.map(option => option.id)), [options]);
 
   function toggleSource(id: string) {
+    if (!selected.has(id)) setSourceError(false);
     setSelected(previous => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
@@ -55,7 +61,11 @@ export function RehomePopover({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !selected.size) return;
+    if (busy) return;
+    if (!selected.size) {
+      setSourceError(true);
+      return;
+    }
     const trimmed = note.trim();
     void onStart([...selected], trimmed, trimmed !== target.note.trim());
   }
@@ -101,12 +111,14 @@ export function RehomePopover({
             onChange={event => setNote(event.target.value)}
           />
         </label>
+        <AccessNote meta={meta} className="rehome-error" />
 
         {error && <p className="rehome-error" role="alert">{error}</p>}
 
         <div className="rehome-actions">
           <Button className="quiet" disabled={busy} onClick={onClose}>取消</Button>
-          <Button type="submit" className="primary" disabled={busy || !selected.size} data-rehome-start="true">
+          {sourceError && <span id={sourceErrorId} className="rehome-error" role="alert">至少選一個來源</span>}
+          <Button type="submit" className="primary" disabled={busy} aria-describedby={sourceError ? sourceErrorId : undefined} data-rehome-start="true">
             <Sparkles size={16} aria-hidden="true" />
             {busy ? '啟動中…' : '開始'}
           </Button>

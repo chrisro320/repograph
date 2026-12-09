@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react';
-import type { AppliedChange, ChangePlan, PlannedFile } from '@contract';
+import type { AppliedChange, ChangePlan, Meta, PlannedFile } from '@contract';
 import { api } from '../api';
-import { errorMessage } from '../api/hooks';
+import { errorMessage, useMeta } from '../api/hooks';
 import { Button, Empty } from '../design/ui';
+import { AccessNote } from './AccessNote';
 import { bytes, number } from './format';
 import { indexPatch, patchPage } from './patch';
 import { PatchTable } from './PatchTable';
 import './patch.css';
 import './stagedProposal.css';
 
-type Phase = 'ready' | 'applying' | 'applied' | 'undoing' | 'undone' | 'closed';
+type Phase = 'ready' | 'applying' | 'discarding' | 'applied' | 'undoing' | 'undone' | 'closed';
 
 function sizes(file: PlannedFile) {
   if (file.op === 'create') return file.after === null ? '' : bytes(file.after);
@@ -36,17 +37,20 @@ function ProposalFiles({ plan, importing }: { plan: ChangePlan; importing: boole
   </li>)}</ul>;
 }
 
-export function StagedProposalCard({ plan, variant, readOnly, importing = false, onApplied, onDismiss, onFailed, onApplying }: {
-  plan: ChangePlan; variant: 'dialog' | 'inline'; readOnly: boolean; importing?: boolean;
+export function StagedProposalCard({ plan, variant, readOnly, meta, importing = false, onApplied, onDismiss, onFailed, onApplying }: {
+  plan: ChangePlan; variant: 'dialog' | 'inline'; readOnly: boolean; meta?: Meta; importing?: boolean;
   onApplied?: (change: AppliedChange) => void; onDismiss?: () => void; onFailed?: (message: string) => void; onApplying?: (busy: boolean) => void;
 }) {
   const [phase, setPhase] = useState<Phase>('ready');
+  const { meta: currentMeta } = useMeta();
+  const access = meta ?? currentMeta;
+  const locked = readOnly || !!access?.read_only;
   const [applied, setApplied] = useState<AppliedChange | null>(null);
   const [error, setError] = useState('');
   const id = plan.plan_id;
   const count = number.format(plan.files.length);
   async function apply() {
-    if (!id) return;
+    if (!id || locked || phase !== 'ready') return;
     setPhase('applying');
     setError('');
     onApplying?.(true);
@@ -63,13 +67,21 @@ export function StagedProposalCard({ plan, variant, readOnly, importing = false,
       onApplying?.(false);
     }
   }
-  function dismiss() {
-    if (id && phase === 'ready') void api.discardPlan(id).catch(() => undefined);
+  async function dismiss() {
+    if (phase !== 'ready') return;
+    if (id) {
+      setPhase('discarding');
+      setError('');
+      onApplying?.(true);
+      try { await api.discardPlan(id); }
+      catch (failure) { setError(errorMessage(failure)); setPhase('ready'); return; }
+      finally { onApplying?.(false); }
+    }
     setPhase('closed');
     onDismiss?.();
   }
   async function undo() {
-    if (!applied) return;
+    if (!applied || locked) return;
     setPhase('undoing');
     setError('');
     try {
@@ -80,15 +92,17 @@ export function StagedProposalCard({ plan, variant, readOnly, importing = false,
       setPhase('applied');
     }
   }
-  const pending = phase === 'ready' || phase === 'applying';
-  const applyButton = id && pending && !readOnly && <Button className="primary" disabled={phase === 'applying'} onClick={() => void apply()}>
+  const pending = phase === 'ready' || phase === 'applying' || phase === 'discarding';
+  const inFlight = phase === 'applying' || phase === 'discarding';
+  const applyButton = id && pending && <Button className="primary" disabled={locked || inFlight} onClick={() => void apply()}>
     {phase === 'applying' ? '正在套用…' : `套用（${count} 個檔案）`}</Button>;
   const failure = error && <p className="change-error" role="alert">{error}</p>;
   if (variant === 'dialog') return <>
     <div className="change-body">{plan.files.length > 0 && <p className="change-summary">{plan.summary}</p>}<ProposalFiles plan={plan} importing={importing} /></div>
     {failure}
     <div className="change-actions">
-      <Button className="quiet" disabled={phase === 'applying'} onClick={dismiss}>{id ? '取消' : '關閉'}</Button>
+      {pending && <AccessNote meta={access} className="change-note" />}
+      <Button className="quiet" disabled={inFlight} onClick={() => void dismiss()}>{phase === 'discarding' ? '正在捨棄…' : id ? '取消' : '關閉'}</Button>
       {applyButton}
     </div>
   </>;
@@ -98,13 +112,13 @@ export function StagedProposalCard({ plan, variant, readOnly, importing = false,
     <div className="proposal-files"><ProposalFiles plan={plan} importing={importing} /></div>
     {failure}
     <div className="change-actions">
-      {pending && readOnly && <p className="change-note">唯讀模式，無法套用。</p>}
-      {pending && !id && !readOnly && plan.files.length > 0 && <p className="change-note">提案已失效。</p>}
-      {pending && id && !readOnly && <Button className="quiet" disabled={phase === 'applying'} onClick={dismiss}>捨棄</Button>}
+      {(pending || phase === 'applied' || phase === 'undoing') && <AccessNote meta={access} className="change-note" />}
+      {pending && !id && plan.files.length > 0 && <p className="change-note">提案已失效。</p>}
+      {pending && id && <Button className="quiet" disabled={inFlight} onClick={() => void dismiss()}>{phase === 'discarding' ? '正在捨棄…' : '捨棄'}</Button>}
       {applyButton}
       {(phase === 'applied' || phase === 'undoing') && applied && <>
         <span className="proposal-state" role="status">已套用 {number.format(applied.files)} 個檔案。</span>
-        <Button disabled={phase === 'undoing'} onClick={() => void undo()}>{phase === 'undoing' ? '正在復原…' : '復原整批'}</Button>
+        <Button disabled={locked || phase === 'undoing'} onClick={() => void undo()}>{phase === 'undoing' ? '正在復原…' : '復原整批'}</Button>
       </>}
       {phase === 'undone' && <span className="proposal-state" role="status">已整批復原。</span>}
       {phase === 'closed' && !error && <span className="proposal-state" role="status">已捨棄這份提案。</span>}

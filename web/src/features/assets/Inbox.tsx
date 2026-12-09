@@ -7,6 +7,7 @@ import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { switchIn, usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
+import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { number, statuses } from '../../shared/format';
 import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
 import type { ManageNotice } from '../../shared/manageNotice';
@@ -133,7 +134,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   const [undoing, setUndoing] = useState(false);
   const [session, setSession] = useState<{ current: ReviewRound; previous?: ReviewRound } | null>(null);
   const [kindChoice, setKindChoice] = useState<RoundKind>('set');
-  const writable = meta.catalog_writable && !meta.read_only;
+  const writable = accessIssue(meta) === null;
   const disabled = !writable || !revision || busy;
 
   const split = useSyncExternalStore(watchSplit, splitLayout);
@@ -241,7 +242,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
       setSession({ current: { scope: `${target}|${targetCategory}`, kind, entries: selected, completed: new Set() }, previous: activeRound ?? undefined });
       navigate({ ...roundAddress(selected[0], target, targetCategory), page: target === queue && targetCategory === category ? params.get('page') : null });
       return null;
-    });
+    }, false);
   }
 
   function updateRound(round: ReviewRound, completed: ReadonlySet<string>) {
@@ -333,8 +334,8 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     navigate(inSet && sets.has(openSet) ? { path: null, preview: null } : { set: null, path: null, preview: null, page: pageParam });
   }
 
-  async function run(operation: (token: string) => Promise<ManageNotice | null>) {
-    if (disabled || busyRef.current || undoingRef.current || changingRoute || !revision) return;
+  async function run(operation: (token: string) => Promise<ManageNotice | null>, requiresWrite = true) {
+    if ((requiresWrite && !writable) || !revision || busy || busyRef.current || undoingRef.current || changingRoute) return;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -635,7 +636,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
             <select value={kindChoice} onChange={event => setKindChoice(event.currentTarget.value === 'set' ? 'set' : 'suggestion')}>
               <option value="set">確認素材組</option><option value="suggestion">核對分類建議</option>
             </select></label>}
-          <Button className="primary" disabled={disabled || undoing || changingRoute} onClick={() => void startRound(queue, category,
+          <Button className="primary" disabled={!revision || busy || undoing || changingRoute} onClick={() => void startRound(queue, category,
             queue === 'assets' ? groupCount >= count ? 'set' : groupCount > 0 ? kindChoice : 'suggestion' : undefined)}>
             開始審閱這批<ArrowRight size={16} /></Button>
         </>}
@@ -644,7 +645,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
           <a href={href('docs', { shelf: 'uncategorized' })}>整理未分類文件</a>}
       </div>
     </div>
-    {!writable && <div className="inbox-feedback"><span>{meta.read_only ? '唯讀模式' : '圖錄無法寫入'}</span></div>}
+    <AccessNote meta={meta} className="inbox-feedback" />
     {category && count > 1 && <div className="inbox-batch"><span>{category === UNCATEGORIZED ? '未提出類別變更' : categoryPath(categories, category)} · {number.format(count)} 筆</span>
       <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
       <Button disabled={disabled} onClick={() => batch('accept')} title="接受同類別、無模型分歧的建議">整批接受</Button></div>}

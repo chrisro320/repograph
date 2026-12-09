@@ -137,7 +137,8 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
     const failure = authorize(match);
     if (failure) return failure;
     const members = [...new Set(paths)];
-    if (!title.trim() || members.length < 2) invalid('請輸入組名並選取至少 2 件素材。');
+    if (!title.trim() || !members.length) invalid('請輸入組名並選取素材。');
+    if (members.length !== paths.length) invalid('素材不能重複列入。');
     validatePaths(members);
     validateCategory('assets', category);
     if (key && (dismissedMemberships.has(key) || members.some(setOf))) {
@@ -208,15 +209,15 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
       if (role === null) delete set.roles[path]; else set.roles[path] = role;
     }
     if (equal(set, current)) return { revision: revision(), item: detail(current) };
-    const dissolved = set.members.length < 2 ? await membershipKey(current.members) : null;
+    const dissolved = set.members.length < 2 && current.members.some(path => remove.includes(path)) ? await membershipKey(current.members) : null;
     return runUndoable(() => {
       set.updated_at = new Date().toISOString();
       movePaths(id, add, set.updated_at);
       for (const path of add) trackMember(path, false, set.updated_at);
-      replaceSet(id, set.members.length >= 2 ? set : null);
+      replaceSet(id, dissolved ? null : set);
       if (dissolved) dismissedMemberships.add(dissolved);
       const rev = changed();
-      return { revision: rev, item: set.members.length >= 2 ? detail(set, rev) : null };
+      return { revision: rev, item: dissolved ? null : detail(set, rev) };
     });
   },
   confirmSet: async (id, { category }, match) => {

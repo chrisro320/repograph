@@ -13,7 +13,9 @@ pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fa
         let assistant = path.starts_with("/api/assistant-sessions/") || path == "/api/assistant-topics" || path.starts_with("/api/assistant-topics/") || path.strip_prefix("/api/assistants/").and_then(|tail| tail.strip_suffix("/sessions")).is_some_and(|id| !id.is_empty() && !id.contains('/'));
         let suggestion = req.method() == Method::PUT && path.strip_prefix("/api/packs/")
             .and_then(|s| s.strip_suffix("/suggestion")).is_some_and(|id| !id.is_empty() && !id.contains('/'));
-        if read_only && !assistant && !suggestion && !(req.method() == Method::POST && (matches!(path, "/api/rescan" | "/api/search/rerank") || tool_test)) {
+        let discard_plan = req.method() == Method::DELETE && path.strip_prefix("/api/plans/")
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'));
+        if read_only && !assistant && !suggestion && !discard_plan && !(req.method() == Method::POST && (matches!(path, "/api/rescan" | "/api/search/rerank") || tool_test)) {
             return Err(Fault(
                 StatusCode::FORBIDDEN,
                 "read_only",

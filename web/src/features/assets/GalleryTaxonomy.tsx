@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -71,6 +71,8 @@ function InlineCategoryForm({
   const [note, setNote] = useState(initialNote);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [nameError, setNameError] = useState(false);
+  const nameErrorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -80,8 +82,17 @@ function InlineCategoryForm({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     const trimmed = label.trim();
-    if (!trimmed || saving) return;
+    if (!trimmed) {
+      setNameError(true);
+      inputRef.current?.focus();
+      return;
+    }
+    if (initialLabel && trimmed === initialLabel.trim() && note.trim() === initialNote.trim()) {
+      onCancel();
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -108,8 +119,11 @@ function InlineCategoryForm({
         disabled={saving}
         placeholder={placeholder}
         aria-label="類別名稱"
-        onChange={event => setLabel(event.target.value)}
+        aria-invalid={nameError || undefined}
+        aria-describedby={nameError ? nameErrorId : undefined}
+        onChange={event => { setLabel(event.target.value); setNameError(false); }}
       />
+      {nameError && <p id={nameErrorId} className="category-inline-error" role="alert">請輸入名稱</p>}
       <input
         type="text"
         value={note}
@@ -122,7 +136,7 @@ function InlineCategoryForm({
       <div className="category-inline-foot">
         <div className="category-inline-btns">
           <button type="button" className="button quiet" disabled={saving} onClick={onCancel}>取消</button>
-          <button type="submit" className="button primary" disabled={saving || !label.trim()}>{saving ? '儲存中…' : submitLabel}</button>
+          <button type="submit" className="button primary" disabled={saving}>{saving ? '儲存中…' : submitLabel}</button>
         </div>
       </div>
     </form>
@@ -229,7 +243,7 @@ export function GalleryCategoryRail({
     if (drag?.kind === 'assets' && writable) {
       void onDropAssets(key === UNCATEGORIZED ? null : key, drag);
     } else if (drag?.kind === 'category' && editable) {
-      const parent = resolveCategoryDropParent(drag.id, key);
+      const parent = resolveCategoryDropParent(drag.id, key || null);
       if (parent === undefined) return;
       if (parent !== null) setExpanded(previous => new Set([...previous, parent]));
       void onReparentCategory(drag.id, drag.label, parent);
@@ -237,7 +251,7 @@ export function GalleryCategoryRail({
   }
   const counts = taxonomy.counts.assets;
   const rows = categoryRows(taxonomy.assets, '', expanded);
-  const canDropRoot = editable && drag?.kind === 'category' && resolveCategoryDropParent(drag.id, 'root') !== undefined;
+  const canDropRoot = editable && drag?.kind === 'category';
   const assetCount = writable && drag?.kind === 'assets' ? drag.count : undefined;
   usePointerDrop(railRef, dropOn, scheduleExpand);
   const createInPicker = editable ? (label: string, parent: string | null) => onCreateCategory(parent, label) : undefined;
@@ -279,9 +293,8 @@ export function GalleryCategoryRail({
       />
     )}
     <div className="category-rail-guide" aria-live="polite">
-      {canDropRoot ? <div className="category-root-drop" data-pointer-drop="root">
-        <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{pointerDropLabel({ action: 'top' })}</span></div> :
-        editable && drag?.kind === 'category' ? <span className="category-drag-hint">拖到另一類，成為子類別</span> :
+      {canDropRoot ? <div className="category-root-drop" data-pointer-drop="">
+        <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{resolveCategoryDropParent(drag.id, null) === undefined ? '維持原位' : pointerDropLabel({ action: 'top' })}</span></div> :
         drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> :
         <span>類別 <small>素材件數</small></span>}
     </div>
@@ -290,9 +303,11 @@ export function GalleryCategoryRail({
       {rows.map(row => {
         const node = row.node!;
         const isDraggingSelf = drag?.kind === 'category' && drag.id === row.id;
-        const acceptsCategory = editable && drag?.kind === 'category' && resolveCategoryDropParent(drag.id, row.id) !== undefined;
+        const categoryDrag = editable && drag?.kind === 'category' ? drag : null;
+        const invalidDescendant = !!categoryDrag && row.id.startsWith(`${categoryDrag.id}/`);
         const dropLabel = assetCount !== undefined ? pointerDropLabel({ action: 'rehome', target: row.label, count: assetCount })
-          : acceptsCategory ? pointerDropLabel({ action: 'nest', target: row.label }) : undefined;
+          : invalidDescendant ? '不能移入自己的子類別'
+          : categoryDrag ? resolveCategoryDropParent(categoryDrag.id, row.id) === undefined ? '維持原位' : pointerDropLabel({ action: 'nest', target: row.label }) : undefined;
         const activeJob = judgeJob?.state === 'running' && judgeJob.target === row.id ? judgeJob : null;
         const isMenuOpen = contextMenu?.node.id === row.id;
         const editingHere = editor?.kind === 'rename' && editor.node.id === row.id;
@@ -305,6 +320,7 @@ export function GalleryCategoryRail({
             data-category-id={row.id}
             data-dragging={isDraggingSelf || undefined}
             data-pointer-drop={dropLabel ? row.id : undefined}
+            data-pointer-invalid={invalidDescendant || undefined}
             data-menu-open={isMenuOpen || undefined}
             data-pointer-source={editable && !editingHere || undefined}
             onPointerEnter={visuals && !editingHere ? event => preview.enter({ node, anchor: event.currentTarget }, event) : undefined}
@@ -409,7 +425,7 @@ export function GalleryCategoryRail({
         <button type="button" className="button quiet category-rail-add" data-category-add="first"
           onClick={() => { setContextMenu(null); setEditor({ kind: 'create', parent: null, depth: 0 }); }}>
           <Plus size={14} aria-hidden="true" />新增第一個分類</button>
-      </div> : <p className="category-rail-empty">{writable ? '尚未建立分類（設定檔無法寫入）。' : '尚未建立分類（唯讀模式）。'}</p>)}
+      </div> : <p className="category-rail-empty">{writable ? '尚未建立分類（設定檔無法寫入）。' : '尚未建立分類。'}</p>)}
       <div className="category-rail-footer">
         {option(UNCATEGORIZED, '未分類', counts.none, assetCount === undefined ? undefined
           : pointerDropLabel({ action: 'rehome', target: '未分類', count: assetCount }))}
@@ -421,7 +437,7 @@ export function GalleryCategoryRail({
       nodes={withoutBranch(taxonomy.assets, moveCategory.node.id)} maxLeaf={taxonomy.max_leaf} value={null}
       anchor={moveCategory.trigger} clearable={moveCategory.node.id.includes('/')} clearLabel="移到最上層" onDismiss={dismissMoveCategory} onCreate={createInPicker}
       onChange={parent => {
-        const next = resolveCategoryDropParent(moveCategory.node.id, parent ?? 'root');
+        const next = resolveCategoryDropParent(moveCategory.node.id, parent);
         if (next === undefined) return;
         if (next) setExpanded(previous => new Set([...previous, next]));
         void onReparentCategory(moveCategory.node.id, moveCategory.node.label, next);

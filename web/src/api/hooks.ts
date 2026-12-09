@@ -112,6 +112,8 @@ export function useMeta() {
   return { meta, error, refresh: state.scan.refresh };
 }
 
+export const refreshMeta = () => state.scan.refresh();
+
 export function getScanVersion() {
   return state.scan.getSnapshot().meta?.scan.version ?? 0;
 }

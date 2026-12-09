@@ -60,6 +60,7 @@
 .module-form, .module-form label { display: grid; gap: var(--space-2); }
 .module-form label { font-size: var(--sm); }
 .module-form :is(input, select) { inline-size: 100%; min-inline-size: 0; border: 1px solid var(--control-border); border-radius: var(--radius); padding: var(--space-2); background: var(--surface); color: var(--ink); font: inherit; }
+.module-form .module-field-error { color: var(--accent); }
 .module-path { margin-block-end: var(--space-2); }
 .module-folder summary, .impact-group summary { padding-block: var(--space-1); overflow-wrap: anywhere; cursor: pointer; }
 .module-folder ul { padding-inline-start: var(--space-3); }

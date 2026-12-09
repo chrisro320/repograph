@@ -1,0 +1,37 @@
+import { useState } from 'react';
+import type { Meta } from '@contract';
+import { mockControls } from '../api';
+import { errorMessage, refreshMeta } from '../api/hooks';
+import { projectHost } from './projectHost';
+
+type Access = Pick<Meta, 'read_only' | 'catalog_writable'>;
+
+export function accessIssue(meta: Access | null | undefined) {
+  if (!meta) return null;
+  return meta.read_only ? '唯讀模式' : meta.catalog_writable ? null : '圖錄無法寫入';
+}
+
+function unlocker(meta: Meta) {
+  if (!meta.read_only) return null;
+  const host = projectHost(!!meta.switchable);
+  if (host) return () => host.setReadOnly(false);
+  const mock = mockControls;
+  return mock ? async () => { mock.toggleReadOnly(); refreshMeta(); } : null;
+}
+
+export function AccessNote({ meta, className = '', ...data }: { meta: Meta | null | undefined; className?: string; [key: `data-${string}`]: string | undefined }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const issue = accessIssue(meta);
+  if (!meta || !issue) return null;
+  const unlock = unlocker(meta);
+  async function run() {
+    if (!unlock) return;
+    setBusy(true);
+    setError(null);
+    try { await unlock(); } catch (failure) { setError(failure); } finally { setBusy(false); }
+  }
+  return <p className={`access-note ${className}`} role="note" {...data}>{issue}
+    {unlock && <button type="button" className="inline-link" disabled={busy} onClick={() => void run()}>{busy ? '解除中…' : '解除唯讀'}</button>}
+    {error != null && <span role="alert"> {errorMessage(error)}</span>}</p>;
+}

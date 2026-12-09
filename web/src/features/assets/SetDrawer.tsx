@@ -7,6 +7,7 @@ import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { focusInOverlay } from '../../design/outsideDismiss';
 import { Button, Panel, PanelHeading, Skeleton, StatusDot } from '../../design/ui';
+import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
 import { number } from '../../shared/format';
 import { useReflow } from '../../shared/listMotion';
@@ -42,7 +43,7 @@ export function SetDrawer(props: SetReviewPanelProps) {
 }
 
 function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, categories, activePath, memberUrl, onClose, openPreview, findNext, noNext,
-  onManageAction, settle, embedded, onBusy, set, layout, fallback }: SetReviewPanelProps & {
+  onManageAction, beforeWrite, settle, embedded, onBusy, set, layout, fallback }: SetReviewPanelProps & {
   set: SetDetail | null; layout: Ref<HTMLDivElement> | undefined; fallback: ReactNode;
 }) {
   const { meta } = useMeta();
@@ -63,6 +64,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
   const proposed = set?.state === 'proposed';
   const blocked = working ? '請等目前的操作完成。' : blockedReason;
   const locked = !writable || !!blocked;
+  const writeReason = !writable ? accessIssue(meta) ?? '圖錄無法寫入' : blocked;
   const roles = useMemo(() => set ? membersByRole(set.items, labels) : [], [set?.items, labels]);
   const captions = useMemo(() => set ? memberCaptions(set.items, labels) : new Map<string, string>(), [set?.items, labels]);
   const needle = term.trim().toLocaleLowerCase();
@@ -142,16 +144,20 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
 
   function patch(changes: SetPatch, message?: string, revisionOverride?: string) {
     if (!set || locked || busy.current) return;
-    busy.current = true;
-    changeBusy(true); setError('');
     const route = window.location.hash;
     void (async () => {
-      const next = changes.remove && set.members.length - changes.remove.length < 2 ? await afterChange('remove', true) : null;
-      if (route !== window.location.hash) return;
-      const result = await api.patchSet(set.id, changes, revisionOverride ?? set.revision);
-      onManageAction({ message: result.item ? message ?? `已更新素材組「${set.title}」` : `已解散素材組「${set.title}」`, undoable: result.revision !== set.revision });
-      if (!result.item && route === window.location.hash) next?.();
-    })().catch(reason => setError(errorMessage(reason))).finally(() => { busy.current = false; changeBusy(false); });
+      if (beforeWrite && !(await beforeWrite())) return;
+      if (route !== window.location.hash || busy.current) return;
+      busy.current = true;
+      changeBusy(true); setError('');
+      try {
+        const next = changes.remove && set.members.length - changes.remove.length < 2 ? await afterChange('remove', true) : null;
+        if (route !== window.location.hash) return;
+        const result = await api.patchSet(set.id, changes, revisionOverride ?? set.revision);
+        onManageAction({ message: result.item ? message ?? `已更新素材組「${set.title}」` : `已解散素材組「${set.title}」`, undoable: result.revision !== set.revision });
+        if (!result.item && route === window.location.hash) next?.();
+      } finally { busy.current = false; changeBusy(false); }
+    })().catch(reason => setError(errorMessage(reason)));
   }
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
@@ -187,8 +193,8 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           </div>
         </div>
         <div className="set-group-actions"><ObjectActions target={{ kind: 'set', set }} revision={set.revision} writable={writable} onNotice={onManageAction}
-          onBusy={changeBusy} blocked={blocked} shortcuts={!moveShortcutBlocked && !selecting} beforeChange={afterChange} detach={detach} /></div>
-        {!writable && <p className="review-access">{meta?.read_only ? '唯讀模式' : '圖錄無法寫入'}</p>}
+          onBusy={changeBusy} blocked={blocked} shortcuts={!moveShortcutBlocked && !selecting} beforeWrite={beforeWrite} beforeChange={afterChange} detach={detach} /></div>
+        <AccessNote meta={meta} className="review-access" />
         {error && <p className="review-warning" role="alert">{error}</p>}
         <SlidingSelection look="underline" className="set-drawer-tabs" role="tablist" aria-label="素材組內容">
           <button type="button" role="tab" aria-selected={section === 'members'} tabIndex={section === 'members' ? 0 : -1} onClick={() => setSection('members')}>組內素材</button>
@@ -237,7 +243,8 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
               open={location => setMemberMenu({ path: item.path, location, serial: ++serial.current, revision: set.revision })} />)}</MemberList>
           </section>)}
         </div>
-        <SimilarMembers id={set.id} locked={locked} onAdd={(paths, similarRevision) => patch({ add: paths }, `已加入 ${number.format(paths.length)} 件素材`, similarRevision)} />
+        <SimilarMembers id={set.id} locked={locked} writeReason={!working ? writeReason : undefined}
+          onAdd={(paths, similarRevision) => patch({ add: paths }, `已加入 ${number.format(paths.length)} 件素材`, similarRevision)} />
         </> : <section className="set-edit" aria-label="管理素材組">
           {(set.reason || set.confidence !== null) && <div className="set-reason">
             <h3>提案依據</h3>{set.reason && <p>{set.reason}</p>}
@@ -253,11 +260,13 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
                 {set.roles[item.path] && !labels.has(set.roles[item.path]) && <option disabled value={set.roles[item.path]}>未啟用：{set.roles[item.path]}</option>}
                 {Array.from(labels, ([role, label]) => <option key={role} value={role}>{label}</option>)}
               </select>
+              {!working && writeReason && <small>{writeReason}</small>}
               {item.path === set.cover_path && <span className="set-cover-label"><Check size={14} aria-hidden="true" />組封面</span>}
             </div>
           </li>)}</MemberList>
           {set.missing.length > 0 && <ul className="set-missing-list">{set.missing.map(path => <li key={path}>
             <code>{path}</code> · 檔案不存在 <Button className="quiet" disabled={locked} onClick={() => patch({ remove: [path] })}>移出</Button>
+            {!working && writeReason && <small>{writeReason}</small>}
           </li>)}</ul>}
         </section>}
         </div>
@@ -265,7 +274,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           ? { kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }
           : { kind: 'asset', item: menuItem }} revision={set.revision} location={memberMenu.location} writable={writable}
           onMenuDone={() => setMemberMenu(null)}
-          onBusy={changeBusy} blocked={blocked} onNotice={onManageAction}
+          onBusy={changeBusy} blocked={blocked} onNotice={onManageAction} beforeWrite={beforeWrite}
           beforeChange={(kind, dissolves) => afterMemberChange(kind, dissolves, selection.paths.has(menuItem.path) ? selection.paths : new Set([menuItem.path]))}
           onChanged={clearSelection} onReview={() => openPreview(menuItem.path)} />}
         {section === 'members' && <div className="set-drawer-footer" ref={footer}>
@@ -275,7 +284,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
               {selecting && <>
                 <ObjectActions target={{ kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }}
                   revision={set.revision} writable={writable} onBusy={changeBusy} blocked={blocked}
-                  shortcuts={!moveShortcutBlocked} onNotice={onManageAction}
+                  shortcuts={!moveShortcutBlocked} onNotice={onManageAction} beforeWrite={beforeWrite}
                   beforeChange={(kind, dissolves) => afterMemberChange(kind, dissolves, selection.paths)} onChanged={clearSelection} />
                 <Button className="quiet" aria-keyshortcuts="Escape" disabled={working} onClick={clearSelection}>清除</Button>
               </>}
@@ -292,7 +301,7 @@ function MemberList({ children, className }: { children: ReactNode; className?: 
   return <ul ref={list} className={className}>{children}</ul>;
 }
 
-function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; onAdd: (paths: string[], revision: string) => void }) {
+function SimilarMembers({ id, locked, writeReason, onAdd }: { id: string; locked: boolean; writeReason?: string; onAdd: (paths: string[], revision: string) => void }) {
   const { resource, retry } = useRead('setSimilar', [id, 24]);
   const latest = resource.state === 'ready' ? resource.data : null;
   const pending = !!latest && !latest.ready;
@@ -311,6 +320,7 @@ function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; on
     {items.length > 0 && similar && <>
       <div className="set-role-head"><h3>可能也屬於這一組</h3>
         <Button disabled={locked} onClick={() => onAdd(items.map(item => item.path), similar.revision)}>全部加入</Button>
+        {writeReason && <small>{writeReason}</small>}
       </div>
       <ul>{items.map(item => <li key={item.path}>
         <SetThumb item={item} kind={item.kind} />
@@ -319,7 +329,10 @@ function SimilarMembers({ id, locked, onAdd }: { id: string; locked: boolean; on
             ? <small className="set-similar-folder" title={`與組內成員位於同一主題資料夾：${item.match}`}>同資料夾</small>
             : <small title={item.match}>像：{item.match.split('/').at(-1)}</small>}
         </span>
-        <Button disabled={locked} aria-label={`加入 ${item.name}`} onClick={() => onAdd([item.path], similar.revision)}>加入</Button>
+        <div>
+          <Button disabled={locked} aria-label={`加入 ${item.name}`} onClick={() => onAdd([item.path], similar.revision)}>加入</Button>
+          {writeReason && <small>{writeReason}</small>}
+        </div>
       </li>)}</ul>
     </>}
     {pending && <p className="muted" role="status">正在比對圖片…</p>}

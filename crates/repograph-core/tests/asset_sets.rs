@@ -117,9 +117,7 @@ fn every_catalog_writer_enforces_set_invariants() {
         let r = s.update(Some(&rev), |c| {
             let set = c.sets.get_mut(id).unwrap();
             match n {
-                0 => {
-                    set.members.pop();
-                }
+                0 => set.members.clear(),
                 1 => set.members.push("a.png".into()),
                 2 => set.members.push("c.png".into()),
                 3 => set.cover = Some("d.png".into()),

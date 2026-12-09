@@ -2,8 +2,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, GripVertical, KeyRound, PlugZap, X } from 'lucide-react';
 import type { JudgeModel } from '@contract';
 import { judgeTools } from '../../api';
-import { errorMessage } from '../../api/hooks';
+import { errorMessage, useMeta } from '../../api/hooks';
 import { Button, Tag } from '../../design/ui';
+import { AccessNote } from '../../shared/AccessNote';
 import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { UndoBar } from '../../shared/UndoBar';
@@ -18,6 +19,7 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
   catalogReady: boolean; catalogNote: string; reload: () => void; retryCatalog?: () => void;
 }) {
   const { saved, order: draft, edit, busy, notice, setNotice, canUndo, undo } = orderState;
+  const { meta } = useMeta();
   const [testing, setTesting] = useState(false);
   const [connection, setConnection] = useState<Connection | null>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -48,8 +50,9 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
   return <div className="settings-workbench">
     <section className="settings-card" aria-label="判讀順序">
       <header className="settings-card-head"><div><h2>判讀順序</h2><p>失敗時依序嘗試備用模型。</p></div>
-        {!readOnly && !hasSources && <ModelPicker models={models} order={draft} disabled={locked || !catalogReady} onAdd={id => edit(order => order.includes(id) ? order : [...order, id])} />}
+        {!hasSources && <ModelPicker models={models} order={draft} disabled={locked || !catalogReady} onAdd={id => edit(order => order.includes(id) ? order : [...order, id])} />}
       </header>
+      <AccessNote meta={meta && readOnly && !meta.read_only ? { ...meta, read_only: true } : meta} className="settings-help" />
       <ol ref={list} className="settings-order" aria-label="主要與備援模型" data-pointer-zone>{draft.map((id, i) => {
         const m = modelMap.get(id), label = m?.label ?? id, rank = i === 0 ? '優先使用' : `備用 ${i}`;
         const source = dragFrom === i, destination = sortable && dragFrom !== -1 && !source;
@@ -77,7 +80,7 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
           } : undefined}>
           {!readOnly && <GripVertical aria-hidden="true" size={16} className="settings-grip" />}
           <span className="settings-position">{rank}</span>{modelName}
-          {!readOnly && <div className="settings-row-actions">
+          <div className="settings-row-actions">
             <Button className="quiet settings-row-action" disabled={!sortable || i === 0}
               title="往上移" aria-label={`向上移動 ${label}`} onClick={event => moveRow(event.currentTarget.closest('li'), id, i - 1)}>
               <ArrowUp size={16} aria-hidden="true" />
@@ -86,23 +89,24 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
               title="往下移" aria-label={`向下移動 ${label}`} onClick={event => moveRow(event.currentTarget.closest('li'), id, i + 1)}>
               <ArrowDown size={16} aria-hidden="true" />
             </Button>
-            <Button className="quiet settings-row-action" disabled={locked || !hasSources && draft.length === 1}
-              aria-label={`移除 ${label}`} title={!hasSources && draft.length === 1 ? '需保留一個模型' : `移除 ${label}`}
+            <Button className="quiet settings-row-action" disabled={locked}
+              aria-label={`移除 ${label}`} title={`移除 ${label}`}
               onClick={e => {
                 const row = e.currentTarget.closest('li');
                 const neighbor = row?.nextElementSibling ?? row?.previousElementSibling;
                 if (neighbor instanceof HTMLElement) neighbor.focus({ preventScroll: true });
                 edit(order => order.filter(key => key !== id));
               }}><X size={16} aria-hidden="true" /></Button>
-          </div>}
+          </div>
           {destination && <span className="settings-drop-slot" data-side={dragFrom > i ? 'before' : 'after'} data-pointer-feedback aria-hidden="true">
             <span className="settings-drop-rank">{pointerDropLabel({ action: 'position', target: i + 1 })}</span>
           </span>}
         </li>;
       })}</ol>
-      {!draft.length && <p className="settings-help">尚未加入判讀模型。</p>}
+      {!draft.length && <p className="settings-help">目前未指定模型，判讀將暫停</p>}
       {catalogNote && <div className="settings-catalog-note" role="status"><span>{catalogNote}</span>
         {retryCatalog && <Button onClick={retryCatalog}>重讀模型清單</Button>}</div>}
+      {!catalogReady && !catalogNote && <p className="settings-help">正在讀取模型清單…</p>}
       {!readOnly && notice?.tone === 'error' && <footer className="settings-save"><span role="alert" className="accent-ink">{notice.message}</span>
         {notice.conflict && <Button onClick={reload}>重新讀取順序</Button>}</footer>}
     </section>

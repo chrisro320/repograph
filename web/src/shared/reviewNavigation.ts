@@ -69,6 +69,7 @@ export interface SetReviewPanelProps {
   onManageAction: (notice: ManageNotice) => void;
   settle?: (write: () => Promise<ManageNotice>) => void;
   embedded?: boolean; onBusy?: (busy: boolean) => void;
+  beforeWrite?: () => Promise<boolean>;
 }
 
 export interface FileReviewProps {

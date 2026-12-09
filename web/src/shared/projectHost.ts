@@ -58,7 +58,8 @@ function desktopHost(bridge: DesktopProjects): ProjectHost {
   };
 }
 
-const desktop = window.repographProjects ? desktopHost(window.repographProjects) : null;
+const bridge = typeof window === 'undefined' ? undefined : window.repographProjects;
+const desktop = bridge ? desktopHost(bridge) : null;
 
 export function projectHost(switchable: boolean): ProjectHost | null {
   return desktop ?? (switchable ? webHost : null);

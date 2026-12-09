@@ -7,6 +7,7 @@ import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
+import { AccessNote } from '../../shared/AccessNote';
 import { openAssistant } from '../../shared/assistantStore';
 import { useBackgroundRead } from '../../shared/backgroundRead';
 import { number } from '../../shared/format';
@@ -128,8 +129,8 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
   </div>;
 }
 
-function Coverage({ coverage, readOnly, updating, analyzing, retry }: {
-  coverage?: ModuleGraph['coverage']; readOnly: boolean; updating: boolean; analyzing: boolean; retry: () => void;
+function Coverage({ coverage, meta, updating, analyzing, retry }: {
+  coverage?: ModuleGraph['coverage']; meta: Meta; updating: boolean; analyzing: boolean; retry: () => void;
 }) {
   const [state, setState] = useState({ busy: false, error: '' });
   const pending = state.busy || analyzing || updating;
@@ -156,7 +157,8 @@ function Coverage({ coverage, readOnly, updating, analyzing, retry }: {
         ? <>還有 {number.format(missing)} 個程式檔未分析引用。</>
         : missing > 0 ? <>有 {number.format(missing)} 個程式檔的語言目前無法分析引用。</>
         : coverage && coverage.code_files > 0 ? <>已分析 {number.format(coverage.covered)} 個程式檔的引用。</> : coverage && '這個範圍沒有程式檔。')}</p>}
-    {suggest && !readOnly && <Button disabled={pending} onClick={() => void enable(suggest)}>{suggest.installed ? '啟用外掛' : '安裝並啟用外掛'}</Button>}
+    {suggest && <Button disabled={pending} onClick={() => void enable(suggest)}>{suggest.installed ? '啟用外掛' : '安裝並啟用外掛'}</Button>}
+    {suggest && meta.read_only && <AccessNote meta={meta} className="module-panel-note" />}
   </div>;
 }
 
@@ -181,22 +183,40 @@ function ModuleFiles({ path, kind }: { path: string; kind: ModuleNode['kind'] })
   return <FolderFiles path={key} heading={path === '.' ? '根目錄' : path} directOnly={kind === 'loose'} />;
 }
 
-function NodePanel({ graph, node, scope, docs, writable, busy, edit, askable, close, select }: {
-  graph: ModuleGraph; node: ModuleNode; scope?: string; docs: boolean; writable: boolean; busy: boolean; edit: Edit; askable: boolean;
+function NodePanel({ graph, node, scope, docs, busy, edit, askable, close, select }: {
+  graph: ModuleGraph; node: ModuleNode; scope?: string; docs: boolean; busy: boolean; edit: Edit; askable: boolean;
   close: () => void; select: (edge: ModuleEdge) => void;
 }) {
+  const fieldId = useId();
+  const nameField = useRef<HTMLInputElement>(null);
+  const partnerField = useRef<HTMLSelectElement>(null);
   const [mode, setMode] = useState<'rename' | 'merge' | null>(null);
   const [partnerId, setPartner] = useState('');
   const [label, setLabel] = useState(moduleLabel(node));
+  const [nameError, setNameError] = useState('');
+  const [partnerError, setPartnerError] = useState('');
   const partner = graph.nodes.find(candidate => candidate.id === partnerId);
   const choices = graph.nodes.filter(candidate => candidate.id !== node.id && !candidate.context && candidate.paths.length > 0);
   const id = groupId(node);
-  const editable = writable && !node.context && node.paths.length > 0;
+  const editable = !node.context && node.paths.length > 0;
   const names = mapLabels(graph.nodes);
   const incoming = graph.edges.filter(edge => edge.to === node.id);
   const outgoing = graph.edges.filter(edge => edge.from === node.id);
   const save = () => {
-    if (!label.trim() || (mode === 'merge' && !partner)) return;
+    if (!label.trim()) {
+      setNameError('請輸入名稱');
+      nameField.current?.focus();
+      return;
+    }
+    if (mode === 'rename' && label.trim() === moduleLabel(node).trim()) {
+      setMode(null);
+      return;
+    }
+    if (mode === 'merge' && !partner) {
+      setPartnerError('請選擇模組');
+      partnerField.current?.focus();
+      return;
+    }
     const group = id ?? (mode === 'merge' && partner ? groupId(partner) : undefined);
     const paths = mode === 'merge' && partner ? [...new Set([...node.paths, ...partner.paths])] : node.paths;
     void edit(mode === 'merge' ? '合併模組' : '重新命名模組', () => api.saveModuleGroup({ id: group, label: label.trim(), paths }), close);
@@ -218,17 +238,23 @@ function NodePanel({ graph, node, scope, docs, writable, busy, edit, askable, cl
     </div>
     {editable && <section className="module-panel-section">
       <h3>整理模組</h3>
-      {!mode ? <div className="phase-actions"><Button disabled={busy} onClick={() => { setLabel(moduleLabel(node)); setMode('rename'); }}>重新命名</Button>
-        {choices.length > 0 && <Button disabled={busy} onClick={() => { setPartner(''); setLabel(moduleLabel(node)); setMode('merge'); }}>與另一個模組合併</Button>}
+      {!mode ? <div className="phase-actions"><Button disabled={busy} onClick={() => { setNameError(''); setLabel(moduleLabel(node)); setMode('rename'); }}>重新命名</Button>
+        {choices.length > 0 && <Button disabled={busy} onClick={() => { setNameError(''); setPartnerError(''); setPartner(''); setLabel(moduleLabel(node)); setMode('merge'); }}>與另一個模組合併</Button>}
         {id && <Button className="quiet" disabled={busy} onClick={() => void edit('取消分組', () => api.deleteModuleGroup(id), close)}>取消分組</Button>}</div>
         : <form className="module-form" onSubmit={event => { event.preventDefault(); if (!busy) save(); }}>
-          {mode === 'merge' && <label>要合併的模組<select value={partnerId} disabled={busy} onChange={event => {
+          {mode === 'merge' && <label>要合併的模組<select ref={partnerField} value={partnerId} disabled={busy}
+            aria-invalid={!!partnerError || undefined} aria-describedby={partnerError ? `${fieldId}-partner-error` : undefined} onChange={event => {
             const next = choices.find(item => item.id === event.target.value);
             if (!id && next && groupId(next) && label === moduleLabel(node)) setLabel(moduleLabel(next));
             setPartner(event.target.value);
-          }}><option value="">選擇模組</option>{choices.map(item => <option key={item.id} value={item.id}>{names.get(item.id)}</option>)}</select></label>}
-          <label>{mode === 'merge' ? '合併後名稱' : '模組名稱'}<input value={label} onChange={event => setLabel(event.target.value)} disabled={busy} /></label>
-          <div className="phase-actions"><Button className="primary" type="submit" disabled={busy || !label.trim() || mode === 'merge' && !partner}>{mode === 'merge' ? '合併模組' : '儲存名稱'}</Button>
+            if (next) setPartnerError('');
+          }}><option value="">選擇模組</option>{choices.map(item => <option key={item.id} value={item.id}>{names.get(item.id)}</option>)}</select>
+            {partnerError && <small className="module-field-error" id={`${fieldId}-partner-error`} role="alert">{partnerError}</small>}</label>}
+          <label>{mode === 'merge' ? '合併後名稱' : '模組名稱'}<input ref={nameField} value={label} disabled={busy}
+            aria-invalid={!!nameError || undefined} aria-describedby={nameError ? `${fieldId}-name-error` : undefined}
+            onChange={event => { setLabel(event.target.value); if (event.target.value.trim()) setNameError(''); }} />
+            {nameError && <small className="module-field-error" id={`${fieldId}-name-error`} role="alert">{nameError}</small>}</label>
+          <div className="phase-actions"><Button className="primary" type="submit" disabled={busy}>{mode === 'merge' ? '合併模組' : '儲存名稱'}</Button>
             <Button className="quiet" disabled={busy} onClick={() => setMode(null)}>取消</Button></div>
         </form>}
     </section>}
@@ -261,8 +287,8 @@ function EdgeExamples({ path, from, docs, violations }: { path: string; from: Mo
   </li>)}</ul>;
 }
 
-function EdgePanel({ graph, edge, from, to, writable, askable, busy, edit, close }: {
-  graph: ModuleGraph; edge: ModuleEdge; from: ModuleNode; to: ModuleNode; writable: boolean; askable: boolean; busy: boolean; edit: Edit; close: () => void;
+function EdgePanel({ graph, edge, from, to, askable, busy, edit, close }: {
+  graph: ModuleGraph; edge: ModuleEdge; from: ModuleNode; to: ModuleNode; askable: boolean; busy: boolean; edit: Edit; close: () => void;
 }) {
   const label = moduleLabel(from) + ' → ' + moduleLabel(to);
   const rule = graph.rules.find(rule => rule.id === edge.rule) ?? graph.rules.find(rule => samePaths(from.paths, rule.from) && samePaths(to.paths, rule.to));
@@ -277,8 +303,8 @@ function EdgePanel({ graph, edge, from, to, writable, askable, busy, edit, close
     <p className="module-panel-note">{number.format(edge.refs)} 處引用 · 來自 {number.format(edge.files)} 個檔案{edge.cycle ? ' · 循環引用' : ''}</p>
     <section className="module-panel-section"><h3>模組邊界</h3>
       <p>{rule ? rule.label + (rule.enabled ? '（已啟用）' : '（已停用）') : '此方向未設邊界規則。'}{edge.violations > 0 && <strong> · {number.format(edge.violations)} 處違規</strong>}</p>
-      {writable && <div className="phase-actions"><Button disabled={busy} onClick={() => save(rule)}>{rule ? rule.enabled ? '停用規則' : '啟用規則' : '禁止這個方向'}</Button>
-        {rule?.source === 'project' && <Button className="quiet" disabled={busy} onClick={() => void edit('移除邊界規則', () => api.deleteBoundaryRule(rule.id))}>移除規則</Button>}</div>}
+      <div className="phase-actions"><Button disabled={busy} onClick={() => save(rule)}>{rule ? rule.enabled ? '停用規則' : '啟用規則' : '禁止這個方向'}</Button>
+        {rule?.source === 'project' && <Button className="quiet" disabled={busy} onClick={() => void edit('移除邊界規則', () => api.deleteBoundaryRule(rule.id))}>移除規則</Button>}</div>
       {askable && rule && edge.violations > 0 && <Button className="quiet" onClick={() => openAssistant([], { kind: 'rule', id: rule.id }, rule.label)}><Sparkles size={16} aria-hidden="true" />交給助理</Button>}
     </section>
     <section className="module-panel-section"><h3>引用位置</h3>
@@ -362,18 +388,20 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
         <li><i data-tone="normal" />引用方向</li><li><i data-tone="cycle" />循環引用</li><li><i data-tone="violation" />違反邊界</li>
         <li><i data-tone="context" />範圍外模組</li>
       </ul>
-      <Coverage coverage={graph?.coverage} readOnly={meta.read_only} updating={fetching && (awaitingScope || !graph)} analyzing={!!live?.coverage.pending} retry={retry} />
+      <Coverage coverage={graph?.coverage} meta={meta} updating={fetching && (awaitingScope || !graph)} analyzing={!!live?.coverage.pending} retry={retry} />
       <div className="module-stage" ref={stage}>{body}</div>
     </section>
     <Panel label="模組明細" className="tree-panel module-panel">
       <div ref={detail}>
         <PendingStatus show={showBusy} label="正在儲存模組設定…" />
-        {selectedNode && graph ? <NodePanel key={selectedNode.id} graph={graph} node={selectedNode} scope={scope} docs={docs} writable={writable}
+        {selectedNode && graph ? <NodePanel key={selectedNode.id} graph={graph} node={selectedNode} scope={scope} docs={docs}
           busy={busy} edit={edit} askable={askable} close={close} select={select} />
           : graph && selectedEdge && edgeFrom && edgeTo ? <EdgePanel key={edgeId(selectedEdge)} graph={graph} edge={selectedEdge} from={edgeFrom} to={edgeTo}
-            writable={writable} busy={busy} edit={edit} askable={askable} close={close} />
+            busy={busy} edit={edit} askable={askable} close={close} />
           : <><PanelHeading>模組明細</PanelHeading><p className="module-panel-note">選取模組或連線查看詳情。</p></>}
-        {meta.read_only && <p className="module-panel-note">唯讀模式</p>}
+        <AccessNote meta={meta} className="module-panel-note" />
+        {!canOrganize(meta) && !meta.read_only && <p className="module-panel-note">專案設定無法寫入</p>}
+        {notice?.tone === 'error' && <p className="module-panel-note" role="alert">{notice.message}</p>}
       </div>
     </Panel>
     <UndoBar notice={notice} canUndo={writable} canJudge={false} undoing={busy} onUndo={() => void undo()} onDismiss={() => setNotice(null)} />

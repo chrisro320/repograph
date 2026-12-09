@@ -43,7 +43,7 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
     {reason && <span id={id} className={choice ? 'plate-lock-note' : 'visually-hidden'}>{reason}</span>}
     <span className="plate-caption"><span className="plate-name" title={asset.path}>{asset.name}</span><StatusDot quiet label={status} tone={tones[asset.status]} /></span>
   </>;
-  return <StackPlate card={{ path: asset.path, title: asset.name }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
+  return <StackPlate card={{ path: asset.path, title: asset.name, category: asset.category, memberOf: asset.set }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
     {choice ? <button type="button" className="plate-link" tabIndex={tab} data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
       aria-describedby={description} disabled={choice.disabled} data-pointer-source={!!drag && !choice.disabled || undefined}
       onPointerDown={choice.disabled ? undefined : drag?.start} onContextMenu={onContextMenu}

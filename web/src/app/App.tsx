@@ -16,7 +16,7 @@ import { SlidingSelection } from '../shared/SlidingSelection';
 import { UndoBar } from '../shared/UndoBar';
 import { ScanContent } from './Scan';
 import { ProjectSwitcher } from './ProjectSwitcher';
-import { useFollowProject } from './projectHost';
+import { useFollowProject } from '../shared/projectHost';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
@@ -31,7 +31,6 @@ import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
 import type { AssistantSpot } from '../features/assistant/assistantPlacement';
 import { toggleAssistant, useAssistant } from '../shared/assistantStore';
-import { ProjectConfigDialog } from '../shared/projectConfig';
 import './shell.css';
 
 const searchShortcut = shortcutLabel('K');
@@ -348,7 +347,6 @@ export function App() {
     <AnchorTooltip />
     {meta && <AssistantDrawer meta={meta} spot={assistantSpot} />}
     {hasAssistant && <AssistantBubble onPositionChange={setAssistantSpot} />}
-    <ProjectConfigDialog />
   </>;
 }
 

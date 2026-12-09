@@ -1,0 +1,338 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { after, afterEach, before, test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { Window, type HTMLDivElement as HappyDiv } from 'happy-dom';
+import { act, createElement } from 'react';
+import type { ReactElement } from 'react';
+import type { createRoot as CreateRoot, Root } from 'react-dom/client';
+import type { JudgeModel, JudgeToolConfig, Meta, PackState, PluginDetail, PluginList, ProjectList } from '@contract';
+import type * as ApiModule from '../src/api';
+import type { Plugins as PluginsComponent } from '../src/features/settings/Plugins';
+import type { ModelEditor as ModelEditorComponent } from '../src/features/settings/ModelEditor';
+import type { useModelOrder as useModelOrderHook } from '../src/features/settings/useModelOrder';
+import type { ProjectSwitcher as ProjectSwitcherComponent } from '../src/app/ProjectSwitcher';
+
+const win = new Window({ url: 'http://127.0.0.1/' });
+const doc = win.document;
+const meta = {
+  version: '1', repo_name: '目前專案', repo_root: '/current', project_name: '目前專案', read_only: false,
+  catalog_writable: true, project_session: 'session', switchable: true, catalog_version: 0, catalog_revision: null,
+  scan: { state: 'ready', version: 0, files: 0, bytes: 0, carried: 0, completed_at: null },
+  watch: { state: 'active', since: null, error: null }, hygiene: { state: 'ready' },
+  checks: { running: false, finished: 0, plugins: [] }, extracts: { running: false, finished: 0, plugins: [] },
+  panels: [], previewers: [],
+};
+const projectList: ProjectList = { current_id: 'current', recent: [
+  { id: 'current', name: '目前專案', root: '/current', config: null, catalog: null, read_only: false, last_opened_at: null, issue: null },
+  { id: 'broken', name: '其他專案', root: '/other', config: null, catalog: null, read_only: false, last_opened_at: null, issue: '資料夾原本不存在' },
+  { id: 'third', name: '第三專案', root: '/third', config: null, catalog: null, read_only: false, last_opened_at: null, issue: null },
+] };
+const bridge = {
+  list: async () => projectList,
+  open: async (_id: string) => {},
+  remove: async (_id: string) => projectList,
+  restore: async (_id: string) => projectList,
+  addFolder: async () => {},
+  setReadOnly: async (_readOnly: boolean) => {},
+  openLauncher: async () => {},
+};
+let apiMod: typeof ApiModule;
+let Plugins: typeof PluginsComponent;
+let ModelEditor: typeof ModelEditorComponent;
+let useModelOrder: typeof useModelOrderHook;
+let ProjectSwitcher: typeof ProjectSwitcherComponent;
+let createRoot: typeof CreateRoot;
+let root: Root | undefined;
+let mount: HappyDiv;
+let nextFrame = 0;
+
+before(async () => {
+  Object.assign(win, { repographProjects: bridge });
+  Object.assign(globalThis, {
+    window: win, document: doc, localStorage: win.localStorage, sessionStorage: win.sessionStorage,
+    HTMLElement: win.HTMLElement, HTMLInputElement: win.HTMLInputElement, HTMLButtonElement: win.HTMLButtonElement,
+    HTMLDialogElement: win.HTMLDialogElement, Element: win.Element, Node: win.Node, NodeFilter: win.NodeFilter,
+    Event: win.Event, ResizeObserver: win.ResizeObserver, MutationObserver: win.MutationObserver,
+    getComputedStyle: win.getComputedStyle.bind(win), CSS: win.CSS, IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: () => ++nextFrame, cancelAnimationFrame: () => {},
+    fetch: async () => Response.json(meta),
+  });
+  Object.defineProperties(win.HTMLElement.prototype, {
+    getAnimations: { value: () => [] },
+    animate: { value: () => ({ cancel() {} }) },
+    showPopover: { value: () => {} },
+    hidePopover: { value: () => {} },
+    showModal: { value(this: HTMLElement) { this.setAttribute('open', ''); } },
+    close: { value(this: HTMLElement) { this.removeAttribute('open'); } },
+  });
+  const hooks = registerHooks({ load(url, context, next) {
+    return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
+  } });
+  after(() => { hooks.deregister(); return win.close(); });
+  createRoot = (await import('react-dom/client')).createRoot;
+  apiMod = await import('../src/api');
+  Plugins = (await import('../src/features/settings/Plugins')).Plugins;
+  ModelEditor = (await import('../src/features/settings/ModelEditor')).ModelEditor;
+  useModelOrder = (await import('../src/features/settings/useModelOrder')).useModelOrder;
+  ProjectSwitcher = (await import('../src/app/ProjectSwitcher')).ProjectSwitcher;
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root?.unmount());
+  root = undefined;
+  mount?.remove();
+  doc.body.innerHTML = '';
+  win.sessionStorage.clear();
+});
+
+async function settle() {
+  for (let i = 0; i < 5; i++) await act(async () => { await setImmediate(); });
+}
+
+async function render(node: ReactElement) {
+  mount = doc.createElement('div');
+  doc.body.append(mount);
+  root = createRoot(mount as unknown as HTMLElement);
+  await act(async () => { root!.render(node); });
+  await settle();
+}
+
+const baseList: PluginList = {
+  installed: [], recommended_missing: ['reader', 'external'], read_only: false, warning: null, packs: [],
+  bundled: [{ id: 'reader', name: '閱讀器', description: '閱讀檔案', permissions: [], version: '1', path: '/bundles/reader', status: 'not_installed' }],
+};
+
+function pack(name: string, label: string, required_by: string[], project_default: boolean, choice: boolean | null): PackState {
+  return { name, label, description: '', recommended_plugins: [], source: 'bundled', path: `/packs/${name}.toml`,
+    enabled: true, project_default, choice, required_by, suggested: false, dismissed: false, impact: null, evidence: [] };
+}
+
+function packFixture() {
+  const rows = [pack('base', '基礎規則', ['middle'], true, null), pack('middle', '中層規則', ['top'], true, null), pack('top', '頂層規則', [], false, true)];
+  const choices = new Map(rows.map(row => [row.name, row.choice]));
+  function states() {
+    const enabled = new Set(rows.filter(row => choices.get(row.name) ?? row.project_default).map(row => row.name));
+    if (enabled.has('top')) enabled.add('middle');
+    if (enabled.has('middle')) enabled.add('base');
+    return rows.map(row => ({ ...row, choice: choices.get(row.name) ?? null, enabled: enabled.has(row.name),
+      required_by: row.required_by.filter(name => enabled.has(name)) }));
+  }
+  return { states, choices };
+}
+
+test('recommended bundled plugins install from their supplied path and failures appear beside the button', async t => {
+  const paths: string[] = [];
+  const mock = t.mock.method(apiMod.api, 'installPlugin', async input => {
+    paths.push(input.path);
+    throw new apiMod.RequestError(400, 'bad_request', '外掛資料夾無法讀取。');
+  });
+  await render(createElement(Plugins, { list: baseList, readOnly: false, project: '專案', reload: () => {} }));
+  const button = mount.querySelector('button[aria-label="安裝 reader"]') as unknown as HTMLButtonElement;
+  assert.equal(button.disabled, false);
+  assert.equal(button.closest('li')?.querySelector('[role="switch"]'), null);
+  await act(async () => { button.click(); });
+  await settle();
+  assert.deepEqual(paths, ['/bundles/reader']);
+  assert.equal(button.closest('li')?.querySelector('[role="alert"]')?.textContent, '外掛資料夾無法讀取。');
+  mock.mock.restore();
+});
+
+test('a recommendation without a bundled path opens the existing installer and posts the chosen path', async t => {
+  const paths: string[] = [];
+  t.mock.method(apiMod.api, 'installPlugin', async input => {
+    paths.push(input.path);
+    return { id: 'external', name: '外掛', enabled: false } as PluginDetail;
+  });
+  await render(createElement(Plugins, { list: baseList, readOnly: false, project: '專案', reload: () => {} }));
+  await act(async () => { (mount.querySelector('button[aria-label="安裝 external"]') as unknown as HTMLButtonElement).click(); });
+  const dialog = mount.querySelector('dialog')!;
+  const submit = dialog.querySelector('button[type="submit"]') as unknown as HTMLButtonElement;
+  assert.equal(submit.disabled, false);
+  await act(async () => { submit.click(); });
+  assert.equal(dialog.querySelector('[role="alert"]')?.textContent, '請選擇外掛資料夾');
+  const input = dialog.querySelector('input') as unknown as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(input, '/outside/plugin');
+    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+  });
+  await act(async () => { submit.click(); });
+  await settle();
+  assert.deepEqual(paths, ['/outside/plugin']);
+});
+
+test('read-only plugin settings keep write controls visible with an unlock action', async () => {
+  await render(createElement(Plugins, { list: { ...baseList, packs: packFixture().states() }, readOnly: true, project: '專案', reload: () => {} }));
+  assert.equal((mount.querySelector('button[aria-label="安裝 reader"]') as unknown as HTMLButtonElement).disabled, true);
+  assert.ok([...mount.querySelectorAll('button')].some(button => button.textContent?.includes('匯入規則包')));
+  assert.ok(mount.querySelector('.pack-action'));
+  assert.match(mount.querySelector('.access-note')!.textContent!, /唯讀模式/);
+  assert.ok([...mount.querySelectorAll('.access-note button')].some(button => button.textContent === '解除唯讀'));
+});
+
+test('dependent packs can be disabled recursively in one action and restored together', async t => {
+  const fixture = packFixture(), calls: Array<[string, boolean | null]> = [];
+  t.mock.method(apiMod.api, 'choosePack', async (name, input) => {
+    calls.push([name, input.choice]);
+    fixture.choices.set(name, input.choice);
+    return fixture.states();
+  });
+  await render(createElement(Plugins, { list: { ...baseList, packs: fixture.states() }, readOnly: false, project: '專案', reload: () => {} }));
+  const toggle = mount.querySelector('[role="switch"][aria-label="基礎規則：本專案開關"]') as unknown as HTMLButtonElement;
+  const row = toggle.closest('li')!;
+  assert.equal(toggle.disabled, false);
+  assert.match(row.textContent!, /由「中層規則」使用中/);
+  const together = [...row.querySelectorAll('button')].find(button => button.textContent === '一併停用')!;
+  await act(async () => { together.click(); });
+  await settle();
+  assert.deepEqual(calls, [['top', null], ['middle', false], ['base', false]]);
+  assert.deepEqual(fixture.states().map(item => item.enabled), [false, false, false]);
+  const undo = [...mount.querySelectorAll('button')].find(button => button.textContent?.includes('復原'))!;
+  assert.ok(undo);
+  await act(async () => { undo.click(); });
+  await settle();
+  assert.deepEqual(calls.slice(3), [['base', null], ['middle', null], ['top', true]]);
+  assert.deepEqual(fixture.states().map(item => item.enabled), [true, true, true]);
+});
+
+test('a rejected dependent pack change rolls back earlier changes and reports the reason beside its switch', async t => {
+  const fixture = packFixture(), calls: Array<[string, boolean | null]> = [];
+  t.mock.method(apiMod.api, 'choosePack', async (name, input) => {
+    calls.push([name, input.choice]);
+    if (name === 'middle' && input.choice === false) throw new apiMod.RequestError(400, 'bad_request', '中層規則無法停用。');
+    fixture.choices.set(name, input.choice);
+    return fixture.states();
+  });
+  await render(createElement(Plugins, { list: { ...baseList, packs: fixture.states() }, readOnly: false, project: '專案', reload: () => {} }));
+  const toggle = mount.querySelector('[role="switch"][aria-label="基礎規則：本專案開關"]') as unknown as HTMLButtonElement;
+  await act(async () => { toggle.click(); });
+  await settle();
+  assert.deepEqual(calls, [['top', null], ['middle', false], ['top', true]]);
+  assert.deepEqual(fixture.states().map(item => item.enabled), [true, true, true]);
+  assert.equal(toggle.closest('li')?.querySelector('[role="alert"]')?.textContent, '中層規則無法停用。');
+});
+
+test('shared recursive dependents are disabled only once', async t => {
+  const rows = [pack('base', '基礎', ['left', 'right'], true, null), pack('left', '左側', ['top'], true, null),
+    pack('right', '右側', ['top'], true, null), pack('top', '頂層', [], true, null)];
+  const calls: string[] = [];
+  t.mock.method(apiMod.api, 'choosePack', async (name, input) => {
+    calls.push(name);
+    const selected = rows.find(row => row.name === name)!;
+    selected.choice = input.choice;
+    selected.enabled = input.choice ?? selected.project_default;
+    return rows;
+  });
+  await render(createElement(Plugins, { list: { ...baseList, packs: rows }, readOnly: false, project: '專案', reload: () => {} }));
+  await act(async () => { (mount.querySelector('[role="switch"][aria-label="基礎：本專案開關"]') as unknown as HTMLButtonElement).click(); });
+  await settle();
+  assert.deepEqual(calls, ['top', 'left', 'right', 'base']);
+});
+
+test('a pack that remains required after a concurrent change reports the problem and restores its previous choice', async t => {
+  const row = pack('base', '基礎', [], true, null), calls: Array<boolean | null> = [];
+  t.mock.method(apiMod.api, 'choosePack', async (_name, input) => {
+    calls.push(input.choice);
+    return [{ ...row, choice: input.choice, enabled: true }];
+  });
+  await render(createElement(Plugins, { list: { ...baseList, packs: [row] }, readOnly: false, project: '專案', reload: () => {} }));
+  const toggle = mount.querySelector('[role="switch"][aria-label="基礎：本專案開關"]') as unknown as HTMLButtonElement;
+  await act(async () => { toggle.click(); });
+  await settle();
+  assert.deepEqual(calls, [false, null]);
+  assert.equal(toggle.closest('li')?.querySelector('[role="alert"]')?.textContent, '「基礎」仍由其他規則包使用。');
+});
+
+const models: JudgeModel[] = [{ id: 'one', label: '第一模型', api: '本機', is_free: true, modalities: ['image'], note: null }];
+const initial: JudgeToolConfig = { model_order: ['one'], key_status: 'missing' };
+function OrderHarness() {
+  const orderState = useModelOrder('art', initial, false);
+  return createElement(ModelEditor, { tool: 'art', models, orderState, readOnly: false, canTest: false,
+    catalogReady: true, catalogNote: '', reload: () => {}, hasSources: false });
+}
+
+test('the last model can be removed, an empty order is saved, and the existing picker can add it back', async t => {
+  const calls: string[][] = [];
+  t.mock.method(apiMod.judgeTools, 'save', async (_tool, input) => {
+    calls.push(input.model_order);
+    return { ...initial, model_order: input.model_order };
+  });
+  await render(createElement(OrderHarness));
+  const remove = mount.querySelector('button[aria-label="移除 第一模型"]') as unknown as HTMLButtonElement;
+  assert.equal(remove.disabled, false);
+  await act(async () => { remove.click(); });
+  await settle();
+  assert.deepEqual(calls, [[]]);
+  assert.match(mount.textContent!, /目前未指定模型，判讀將暫停/);
+  const add = [...mount.querySelectorAll('button')].find(button => button.textContent?.includes('新增模型'))!;
+  await act(async () => { add.click(); });
+  const option = doc.querySelector('[role="option"]')!;
+  await act(async () => { (option as unknown as HTMLDivElement).click(); });
+  await settle();
+  assert.deepEqual(calls, [[], ['one']]);
+  assert.doesNotMatch(mount.textContent!, /目前未指定模型/);
+});
+
+test('when a plugin rejects an empty model order its error remains inline and the previous model returns', async t => {
+  t.mock.method(apiMod.judgeTools, 'save', async () => { throw new apiMod.RequestError(400, 'bad_request', '此外掛需要保留模型。'); });
+  await render(createElement(OrderHarness));
+  await act(async () => { (mount.querySelector('button[aria-label="移除 第一模型"]') as unknown as HTMLButtonElement).click(); });
+  await settle();
+  assert.equal(mount.querySelector('.settings-save [role="alert"]')?.textContent, '此外掛需要保留模型。');
+  assert.ok(mount.querySelector('button[aria-label="移除 第一模型"]'));
+});
+
+test('read-only model settings keep add and remove visible beside the unlock action', async () => {
+  function ReadOnlyOrder() {
+    const orderState = useModelOrder('art', initial, true);
+    return createElement(ModelEditor, { tool: 'art', models, orderState, readOnly: true, canTest: false,
+      catalogReady: true, catalogNote: '', reload: () => {}, hasSources: false });
+  }
+  await render(createElement(ReadOnlyOrder));
+  assert.equal((mount.querySelector('button[aria-label="移除 第一模型"]') as unknown as HTMLButtonElement).disabled, true);
+  assert.ok([...mount.querySelectorAll('button')].some(button => button.textContent?.includes('新增模型') && button.disabled));
+  assert.match(mount.querySelector('.access-note')!.textContent!, /唯讀模式/);
+  assert.ok([...mount.querySelectorAll('.access-note button')].some(button => button.textContent === '解除唯讀'));
+});
+
+test('problem projects remain clickable and show the latest retry error beside the original issue', async t => {
+  let rejectOpen: (error: Error) => void = () => {};
+  const calls: string[] = [];
+  t.mock.method(bridge, 'open', id => {
+    calls.push(id);
+    const pending = Promise.withResolvers<void>();
+    rejectOpen = pending.reject;
+    return pending.promise;
+  });
+  await render(createElement(ProjectSwitcher, { meta: null, repo: '目前專案', rescan: () => {}, rescanning: false, rescanError: null, refresh: () => {} }));
+  const row = [...mount.querySelectorAll('button.project-row')].find(button => button.textContent?.includes('其他專案')) as unknown as HTMLButtonElement;
+  const third = [...mount.querySelectorAll('button.project-row')].find(button => button.textContent?.includes('第三專案')) as unknown as HTMLButtonElement;
+  assert.equal(row.disabled, false);
+  assert.ok(row.parentElement?.querySelector('button[aria-label="從清單移除「其他專案」"]'));
+  await act(async () => { row.click(); });
+  assert.equal(third.disabled, true);
+  assert.equal((row.parentElement?.querySelector('button[aria-label="從清單移除「其他專案」"]') as HTMLButtonElement).disabled, true);
+  assert.match(row.textContent!, /資料夾原本不存在/);
+  await act(async () => { rejectOpen(new Error('第一次開啟失敗')); });
+  await settle();
+  assert.equal(row.disabled, false);
+  assert.match(row.textContent!, /資料夾原本不存在/);
+  assert.equal(row.querySelector('[role="alert"]')?.textContent, '第一次開啟失敗');
+  await act(async () => { row.click(); });
+  await act(async () => { rejectOpen(new Error('最新開啟失敗')); });
+  await settle();
+  assert.equal(row.querySelector('[role="alert"]')?.textContent, '最新開啟失敗');
+  assert.match(row.textContent!, /資料夾原本不存在/);
+  assert.deepEqual(calls, ['broken', 'broken']);
+});
+
+test('project rows remain available while only the access mode is changing', async t => {
+  const pending = Promise.withResolvers<void>();
+  t.mock.method(bridge, 'setReadOnly', () => pending.promise);
+  await render(createElement(ProjectSwitcher, { meta: meta as unknown as Meta, repo: '目前專案', rescan: () => {},
+    rescanning: false, rescanError: null, refresh: () => {} }));
+  const row = [...mount.querySelectorAll('button.project-row')].find(button => button.textContent?.includes('其他專案')) as unknown as HTMLButtonElement;
+  await act(async () => { (mount.querySelector('button.access-tag') as unknown as HTMLButtonElement).click(); });
+  assert.equal(row.disabled, false);
+  await act(async () => { pending.resolve(); });
+});

@@ -151,6 +151,16 @@ test('the sets scenario returns matching representatives and dispatches batch wr
       assert.deepEqual((await mock.set(keyArt.id)).members, keyArt.members);
     }
   });
+  await t.test('manually created singleton sets can be renamed and undone', async () => {
+    const baseline = (await mock.sets()).revision;
+    const path = similarSetSamples[0].path;
+    const solo = await mock.createSet({ title: '單件', paths: [path] }, baseline);
+    const renamed = await mock.patchSet(solo.item.id, { title: '改名' }, solo.revision);
+    assert.equal(renamed.item?.title, '改名');
+    assert.deepEqual(renamed.item?.members, [path]);
+    assert.equal((await mock.undo()).revision, solo.revision);
+    assert.equal((await mock.undo()).revision, baseline);
+  });
   const coldSimilar = await mock.setSimilar(keyArt.id);
   assert.equal(coldSimilar.ready, false);
   assert.deepEqual(coldSimilar.items, []);

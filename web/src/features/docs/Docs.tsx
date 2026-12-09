@@ -8,6 +8,7 @@ import { href, parseHash } from '../../routes';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { number } from '../../shared/format';
+import { accessIssue as getAccessIssue } from '../../shared/AccessNote';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { DocumentRows } from '../../shared/DocumentRows';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
@@ -87,7 +88,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const location = useMemo(() => readDocLocation(params), [params]);
   const { maturity, shelf, q } = location;
   const home = isDocHome(location);
-  const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '目前無法儲存變更' : null;
+  const accessIssue = getAccessIssue(meta);
   const shelves = useRead('docShelves', []);
   const detail = useRead('doc', path ? [path] : null);
   const canJudgeDocs = !meta.read_only && meta.judging.classify;

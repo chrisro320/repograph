@@ -2,10 +2,11 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Archive, Files, LockKeyhole } from 'lucide-react';
 import type { DuplicateGroup, ReviewField } from '@contract';
 import { api } from '../../api';
-import { errorMessage, useHeld } from '../../api/hooks';
+import { errorMessage, useHeld, useMeta } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { ArrowLink, Button, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
+import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { bytes, number, roles } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import type { ManageNotice } from '../../shared/manageNotice';
@@ -48,8 +49,11 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
   data: Evidence | undefined; fresh: boolean; transitioning: boolean; redraw: () => void;
 }) {
   const { revision, scanVersion, writable, reviewFields } = access;
+  const { meta } = useMeta();
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const [notice, setNotice] = useState<ManageNotice | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [rejections, setRejections] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [action, setAction] = useState<'add' | 'undo' | null>(null);
   const busy = useRef(false);
   const revisionToUndo = useRef<string>(undefined);
@@ -72,17 +76,25 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
   const page = paginate(group.paths, route.detailPage, DETAIL_SIZE);
   const list = useRef<HTMLOListElement>(null);
   useSwitchMotion(list, page.page, page.page);
-  const canEdit = writable && !!revision && fresh && !action;
-  const canAdd = canEdit && selected.valid && selected.paths.length > 0;
+  const canAdd = writable && !!revision && fresh && !action;
+  const selectedBytes = group.size * selected.paths.length;
 
   async function add() {
     if (!canAdd || !revision || busy.current) return;
+    if (!selected.paths.length) {
+      setActionError('請選取副本。');
+      list.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)')?.focus();
+      return;
+    }
+    setActionError('');
+    setNotice(null);
     busy.current = true;
     setAction('add');
     try {
       const { revision: saved, item } = await api.patchAssets({ paths: selected.paths, patch: { cleanup: 'to_clean' } }, revision);
       const { updated, rejected } = item;
       const names = rejected.map(({ path, reasons }) => `「${path}」：${protectionText(reasons, reviewFields)}`);
+      setRejections(new Map(rejected.map(({ path, reasons }) => [path, protectionText(reasons, reviewFields)])));
       const added = updated.length > 0;
       revisionToUndo.current = added ? saved : undefined;
       setNotice({ message: `${added ? `已加入清理籃：${number.format(updated.length)} 份。` : ''}${names.length ? `未加入 ${names.join('；')}` : ''}`,
@@ -92,7 +104,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
       setPicked(new Set());
       redraw();
     } catch (error) {
-      setNotice({ message: errorMessage(error), undoable: false, tone: 'error' });
+      setActionError(errorMessage(error));
     } finally { busy.current = false; setAction(null); }
   }
 
@@ -136,24 +148,28 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
         const eligible = selected.eligible.has(path);
         return <li key={path} className="select-row" data-row-selected={checked || undefined}>
           {eligible ? <input type="checkbox" aria-label={`加入清理籃：${path}`} data-row-primary checked={checked}
-            disabled={!canEdit || (!checked && selected.paths.length >= selected.limit)} onChange={event => {
+            disabled={!fresh || !!action} onChange={event => {
+              setActionError('');
               const on = event.currentTarget.checked;
               setPicked(previous => { const next = new Set(previous); if (on) next.add(path); else next.delete(path); return next; });
             }} /> : copy?.asset?.protect.length || (!copy?.asset && (copy?.file?.role === 'canonical' || copy?.file?.role === 'production' || copy?.file?.role === 'code'))
             ? <LockKeyhole className="radar-duplicate-lock" aria-label="不能加入清理籃" size={16} /> : <span aria-hidden="true" />}
-          <CopyDetails path={path} copy={copy} keep={path === keep} zones={zones} reviewFields={reviewFields} />
+          <CopyDetails path={path} copy={copy} keep={path === keep} zones={zones} reviewFields={reviewFields} rejection={rejections.get(path)} />
         </li>;
       })}
     </ol>
     <Pager {...page} label="重複路徑分頁" link={detailPage => radarHref(route, { detailPage })} />
     <div className="radar-duplicate-actions">
       <div className="radar-duplicate-action-line">
-        <div aria-live="polite" aria-atomic="true"><span>清除 {number.format(selected.paths.length)} 份可回收</span>
-          <strong title={exactBytes(selected.bytes)}>{bytes(selected.bytes)}</strong></div>
-        <Button className="primary" aria-disabled={!canAdd} onClick={() => void add()}><Archive size={16} aria-hidden="true" />加入清理籃</Button>
+        <div aria-live="polite" aria-atomic="true"><span>已選 {number.format(selected.paths.length)} 份</span>
+          <strong title={exactBytes(selectedBytes)}>{bytes(selectedBytes)}</strong></div>
+        {selected.paths.length === group.paths.length && selected.paths.length > 0 && <p>將移入全部副本</p>}
+        <Button className="primary" disabled={!canAdd} onClick={() => void add()}><Archive size={16} aria-hidden="true" />加入清理籃</Button>
       </div>
-      {!selected.valid && <p>至少留一份在清理籃之外。</p>}
-      {!writable && <p>目前無法寫入清冊。</p>}
+      {actionError && <p role="alert">{actionError}</p>}
+      {!action && (!fresh || !revision) && <p>清冊尚未載入。</p>}
+      <AccessNote meta={meta} />
+      {!writable && !accessIssue(meta) && <p>無法讀取清冊狀態。</p>}
       <ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink>
     </div>
     <details className="radar-technical"><summary>查看比對依據</summary><div className="radar-hash"><b>SHA-256</b><code>{group.hash}</code></div></details>
@@ -162,8 +178,8 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
   </div>;
 }
 
-function CopyDetails({ path, copy, keep, zones, reviewFields }: {
-  path: string; copy?: DuplicateCopy; keep: boolean; zones: ReadonlyMap<string, string>; reviewFields: ReviewField[];
+function CopyDetails({ path, copy, keep, zones, reviewFields, rejection }: {
+  path: string; copy?: DuplicateCopy; keep: boolean; zones: ReadonlyMap<string, string>; reviewFields: ReviewField[]; rejection?: string;
 }) {
   const { asset, file, refs } = copy ?? {};
   const role = file?.role;
@@ -188,6 +204,7 @@ function CopyDetails({ path, copy, keep, zones, reviewFields }: {
       {asset?.cleanup === 'to_clean' && <span className="radar-duplicate-in-basket">已在清理籃</span>}
     </div>
     <a className="radar-file-link" href={href('tree', { path, noise: file?.noise ? 1 : null })} title={`開啟 ${path} 的位置和引用`}><code>{path}</code></a>
+    {rejection && <p className="radar-duplicate-reason" role="alert">{rejection}</p>}
     {reasons && <p className="radar-duplicate-reason">{reasons}</p>}
     {exact + folders > 0 && <p className="radar-duplicate-ref">{[
       exact ? `直接提及 ${number.format(exact)} 筆` : '', folders ? `資料夾提及 ${number.format(folders)} 筆` : '',

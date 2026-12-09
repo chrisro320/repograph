@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { after, afterEach, before, test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { Window, type HTMLDivElement } from 'happy-dom';
+import { act, createElement } from 'react';
+import type { ReactNode } from 'react';
+import type { createRoot as CreateRoot, Root } from 'react-dom/client';
+import '@tanstack/query-core';
+import type { AssistantTopic, ChangePlan, Meta } from '@contract';
+import type { api as Api } from '../src/api';
+import type { state as ApiState } from '../src/api/runtime';
+import type { AssistantDrawer as Drawer } from '../src/features/assistant/AssistantDrawer';
+import type { DuplicateEvidence as Evidence } from '../src/features/hygiene/DuplicateEvidence';
+import type * as RadarRoute from '../src/features/hygiene/route';
+import type { StagedProposalCard as Card } from '../src/shared/StagedProposalCard';
+import type * as AssistantGallery from '../src/shared/assistantGalleryContext';
+import type * as AssistantStore from '../src/shared/assistantStore';
+import { api as transport } from '../src/api/fetch';
+
+const win = new Window({ url: 'http://127.0.0.1/#/overview' });
+const doc = win.document;
+const plugin = { plugin: 'assistant', revision: 'r1', label: '助理' };
+const meta = {
+  read_only: false, catalog_writable: true, switchable: true, assistants: [plugin], catalog_version: 0, catalog_revision: 'r1',
+  repo_root: '/project', scan: { state: 'ready', version: 0 }, watch: { state: 'active' },
+  hygiene: { state: 'ready' }, checks: { running: false, finished: 0, plugins: [] },
+  extracts: { running: false, finished: 0, plugins: [] }, panels: [], previewers: [],
+} as unknown as Meta;
+let transportMeta = meta;
+const topic: AssistantTopic = { id: 't1', plugin: 'assistant', title: '自訂名稱', created: 1, updated: 1 };
+const records = [{ role: 'user' as const, text: '  第一行問題\n第二行', paths: [], images: [], at: 1 }];
+const group = { hash: 'abc', size: 2049, paths: ['lab/a.ogg', 'lab/b.ogg'], wasted: 2049 };
+const protectedGroup = { hash: 'def', size: 2049, paths: ['lab/safe.ogg', 'lab/used.ogg'], wasted: 2049 };
+const groups = [group, protectedGroup];
+const assets = new Map(groups.flatMap(item => item.paths.map(path => [path, {
+  path, name: path.split('/').at(-1)!, kind: 'audio' as const, mtime: '2026-12-01', zone: null,
+  dup_group: item.hash, cleanup: null, protect: path.endsWith('used.ogg') ? ['used'] : [], refs: [],
+}] as const)));
+let root: Root | undefined;
+let createRoot: typeof CreateRoot;
+let mount: HTMLDivElement;
+let api: typeof Api;
+let state: typeof ApiState;
+let AssistantDrawer: typeof Drawer;
+let StagedProposalCard: typeof Card;
+let DuplicateEvidence: typeof Evidence;
+let store: typeof AssistantStore;
+let gallery: typeof AssistantGallery;
+let route: typeof RadarRoute;
+
+before(async () => {
+  Object.assign(globalThis, {
+    window: win, document: doc, HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, NodeFilter: win.NodeFilter,
+    HTMLInputElement: win.HTMLInputElement, HTMLTextAreaElement: win.HTMLTextAreaElement,
+    MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver, getComputedStyle: win.getComputedStyle.bind(win),
+    requestAnimationFrame: win.requestAnimationFrame.bind(win), cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  createRoot = (await import('react-dom/client')).createRoot;
+  Object.defineProperties(win.HTMLElement.prototype, {
+    getAnimations: { value: () => [] }, animate: { value: () => ({ cancel() {} }) },
+  });
+  transport.meta = async () => transportMeta;
+  transport.tree = async path => ({ path, children: [...assets.keys()].map(name => ({ path: name, type: 'file', kind: 'audio' })) }) as never;
+  transport.asset = async path => assets.get(path) as never;
+  transport.assistantTopics = async () => [topic];
+  transport.assistantMessages = async () => records;
+  transport.renameAssistantTopic = async (_id, input) => ({ ...topic, title: input.title });
+  const hooks = registerHooks({ load(url, context, next) {
+    return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
+  } });
+  after(() => { hooks.deregister(); return win.close(); });
+  api = (await import('../src/api')).api;
+  state = (await import('../src/api/runtime')).state;
+  AssistantDrawer = (await import('../src/features/assistant/AssistantDrawer')).AssistantDrawer;
+  StagedProposalCard = (await import('../src/shared/StagedProposalCard')).StagedProposalCard;
+  DuplicateEvidence = (await import('../src/features/hygiene/DuplicateEvidence')).DuplicateEvidence;
+  store = await import('../src/shared/assistantStore');
+  gallery = await import('../src/shared/assistantGalleryContext');
+  route = await import('../src/features/hygiene/route');
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root?.unmount());
+  root = undefined;
+  mount?.remove();
+});
+
+async function render(element: ReactNode) {
+  mount = doc.createElement('div');
+  doc.body.append(mount);
+  root = createRoot(mount as unknown as HTMLElement);
+  await act(async () => root!.render(element));
+}
+
+async function settle(condition: () => boolean) {
+  for (let attempt = 0; attempt < 30 && !condition(); attempt++) await act(async () => { await setImmediate(); });
+  assert.ok(condition(), mount.innerHTML);
+}
+function button(text: string) {
+  const found = [...mount.querySelectorAll('button')].find(item => item.textContent?.includes(text));
+  assert.ok(found, `${text}: ${mount.innerHTML}`);
+  return found;
+}
+
+async function click(element: { click(): void }) {
+  await act(async () => element.click());
+}
+
+test('all duplicate copies can be selected, unselected, and added to the reversible basket', async () => {
+  const requests: string[][] = [];
+  api.patchAssets = async input => {
+    requests.push(input.paths);
+    return { revision: 'r2', item: { updated: input.paths, rejected: [] } };
+  };
+  await render(createElement(DuplicateEvidence, {
+    group, route: route.readRoute(new URLSearchParams('section=duplicates')), zones: new Map(),
+    access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0,
+  }));
+  await settle(() => mount.querySelectorAll('input[type=checkbox]').length === 2);
+  await click(button('加入清理籃'));
+  assert.match(mount.textContent!, /請選取副本/);
+  const [first, last] = [...mount.querySelectorAll('input[type=checkbox]')];
+  await click(first);
+  assert.equal(last.disabled, false);
+  await click(last);
+  assert.match(mount.textContent!, /將移入全部副本/);
+  assert.match(mount.textContent!, /4(?:,|，)098 位元組|4(?:,|\.)0(?:0)? KB|4 KB/i);
+  await click(first);
+  assert.doesNotMatch(mount.textContent!, /將移入全部副本/);
+  await click(first);
+  await click(button('加入清理籃'));
+  assert.deepEqual([...requests[0]].sort(), ['lab/a.ogg', 'lab/b.ogg']);
+});
+
+test('a basket rejection appears on the affected duplicate row', async () => {
+  api.patchAssets = async input => ({ revision: 'r3', item: {
+    updated: [], rejected: input.paths.map(path => ({ path, reasons: ['used'] })),
+  } }) as never;
+  await render(createElement(DuplicateEvidence, {
+    group: protectedGroup, route: route.readRoute(new URLSearchParams('section=duplicates')), zones: new Map(),
+    access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0,
+  }));
+  await settle(() => !!mount.querySelector<HTMLInputElement>('input[type=checkbox]:not(:disabled)'));
+  await click(mount.querySelector<HTMLInputElement>('input[type=checkbox]')!);
+  await click(button('加入清理籃'));
+  const row = mount.querySelector<HTMLInputElement>('[aria-label="加入清理籃：lab/safe.ogg"]')!.closest('li')!;
+  assert.match(row.querySelector('[role=alert]')?.textContent ?? '', /正式內容直接引用/);
+});
+
+test('read-only duplicate selection remains usable with an unlock reason next to the action', async () => {
+  transportMeta = { ...meta, read_only: true, catalog_writable: false };
+  await act(async () => state.scan.filesChanged());
+  try {
+    await render(createElement(DuplicateEvidence, {
+      group, route: route.readRoute(new URLSearchParams('section=duplicates')), zones: new Map(),
+      access: { revision: 'r1', scanVersion: 0, writable: false, reviewFields: [] }, position: 0,
+    }));
+    await settle(() => mount.querySelectorAll('input[type=checkbox]:not(:disabled)').length === 2);
+    await click(mount.querySelector<HTMLInputElement>('input[type=checkbox]')!);
+    assert.match(mount.textContent!, /已選 1 份/);
+    assert.equal(button('加入清理籃').disabled, true);
+    assert.ok(button('解除唯讀').closest('.radar-duplicate-actions'));
+  } finally {
+    transportMeta = meta;
+    await act(async () => state.scan.filesChanged());
+  }
+});
+
+test('protected duplicate rows keep a lock and explain their reference', async () => {
+  await render(createElement(DuplicateEvidence, {
+    group: protectedGroup, route: route.readRoute(new URLSearchParams('section=duplicates')), zones: new Map(),
+    access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0,
+  }));
+  await settle(() => !!mount.querySelector('[aria-label="不能加入清理籃"]'));
+  const row = mount.querySelector('[aria-label="不能加入清理籃"]')!.closest('li')!;
+  assert.match(row.textContent!, /正式內容直接引用這個檔案或附屬檔/);
+  assert.equal(row.querySelector('input'), null);
+});
+
+test('read-only proposal can be discarded, reports failure, and cannot be applied', async () => {
+  const plan: ChangePlan = { plan_id: 'p1', label: '修改', summary: '摘要', skipped: 0, files: [
+    { path: 'a.txt', op: 'replace', before: 1, after: 2, derived_from: null, diff: null, truncated: false },
+  ] };
+  let attempts = 0;
+  api.discardPlan = async id => {
+    attempts++;
+    if (attempts === 1) throw new Error('暫存服務無法回應');
+    return { plan_id: id };
+  };
+  await render(createElement(StagedProposalCard, { plan, variant: 'inline', readOnly: true, meta: { ...meta, read_only: true } }));
+  assert.equal(button('套用').disabled, true);
+  assert.equal(button('捨棄').disabled, false);
+  assert.ok(button('解除唯讀'));
+  await click(button('捨棄'));
+  assert.match(mount.textContent!, /暫存服務無法回應/);
+  assert.equal(button('捨棄').disabled, false);
+  await click(button('捨棄'));
+  assert.match(mount.textContent!, /已捨棄這份提案/);
+  assert.equal(attempts, 2);
+});
+
+test('empty topic names use the first message, unchanged names close, and attached selection is a status', async () => {
+  const renamed: string[] = [];
+  api.renameAssistantTopic = async (_id, input) => { renamed.push(input.title); return { ...topic, title: input.title }; };
+  await act(async () => { store.configure([plugin]); store.openAssistant(); });
+  await render(createElement(AssistantDrawer, { meta, spot: null }));
+  await settle(() => !!mount.querySelector('[data-open]'));
+  await settle(() => mount.querySelector('.assistant-topic')?.textContent?.includes(topic.title) ?? false);
+  await act(async () => store.newTopic());
+  const newThread = mount.querySelector<HTMLButtonElement>('[aria-label="開新主題"]')!;
+  assert.equal(newThread.disabled, false);
+  await click(newThread);
+  assert.equal(doc.activeElement, mount.querySelector('textarea'));
+  const selection = new Set(['lab/a.ogg', 'lab/b.ogg']);
+  let release = () => {};
+  await act(async () => { release = gallery.registerAssistantGallerySelection({ snapshot: () => ({ draft: { paths: selection } }), subscribe: () => () => {} }); });
+  assert.match(mount.querySelector('[role=status]')?.textContent ?? '', /已附加（2）/);
+  assert.equal([...mount.querySelectorAll('button')].some(item => item.textContent?.includes('已附加')), false);
+  await click(mount.querySelector<HTMLButtonElement>('.assistant-topic')!);
+  await click(mount.querySelector<HTMLButtonElement>('[aria-label^="重新命名"]')!);
+  await act(async () => mount.querySelector('form.assistant-topic-edit')!.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true })));
+  assert.deepEqual(renamed, []);
+  assert.equal(mount.querySelector('.assistant-topic-edit'), null);
+  await click(mount.querySelector<HTMLButtonElement>('[aria-label^="重新命名"]')!);
+  const field = mount.querySelector<HTMLInputElement>('[aria-label="主題名稱"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(field, '   ');
+    field.dispatchEvent(new win.Event('input', { bubbles: true }));
+  });
+  assert.equal(mount.querySelector<HTMLButtonElement>('[aria-label="儲存名稱"]')!.disabled, false);
+  const readMessages = api.assistantMessages;
+  api.assistantMessages = async () => { throw new Error('無法讀取對話'); };
+  await act(async () => mount.querySelector('form.assistant-topic-edit')!.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true })));
+  assert.equal(field.getAttribute('aria-describedby'), 'assistant-topic-title-error');
+  assert.match(mount.querySelector('#assistant-topic-title-error')?.textContent ?? '', /無法讀取對話/);
+  api.assistantMessages = readMessages;
+  await act(async () => mount.querySelector('form.assistant-topic-edit')!.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true })));
+  assert.deepEqual(renamed, ['第一行問題']);
+  assert.match(mount.querySelector('.assistant-topic-row')?.textContent ?? '', /第一行問題/);
+  await act(async () => release());
+});

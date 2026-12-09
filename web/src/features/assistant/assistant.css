@@ -84,8 +84,8 @@ a.assistant-chip:hover { border-color: var(--control-border); background: var(--
 .assistant-compose textarea::placeholder { color: var(--muted); }
 .assistant-compose-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .assistant-add-selection { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 44px; padding: var(--space-1) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: var(--sm)/1.3 var(--font-ui); }
-.assistant-add-selection:hover:not(:disabled) { border-color: var(--control-border); background: var(--wash); }
-.assistant-add-selection:disabled { opacity: .55; }
+.assistant-add-selection:hover { border-color: var(--control-border); background: var(--wash); }
+.assistant-selection-status { color: var(--muted); font: var(--sm)/1.3 var(--font-ui); }
 .assistant-compose-row small { flex: 1; min-inline-size: 0; color: var(--muted); }
 .assistant-compose-row .button { flex: none; }
 .assistant-turn .proposal-card { background: var(--paper); }

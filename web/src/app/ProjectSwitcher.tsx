@@ -6,8 +6,8 @@ import { mockControls } from '../api';
 import { errorMessage } from '../api/hooks';
 import { Dialog } from '../design/ui';
 import { ScanIndicator, WatchDetails } from './Scan';
-import { projectHost } from './projectHost';
-import type { ProjectHost } from './projectHost';
+import { projectHost } from '../shared/projectHost';
+import type { ProjectHost } from '../shared/projectHost';
 
 interface Busy { key: string; abort: AbortController }
 
@@ -24,7 +24,8 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
   const [list, setList] = useState<ProjectList | null>(null);
   const [listError, setListError] = useState<unknown>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
-  const [failure, setFailure] = useState<unknown>(null);
+  const [failure, setFailure] = useState<{ key: string; reason: unknown } | null>(null);
+  const [locking, setLocking] = useState(false);
   const [removed, setRemoved] = useState<ProjectEntry | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -63,7 +64,7 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
     try {
       await work(abort.signal);
     } catch (reason) {
-      if (!abort.signal.aborted) setFailure(reason);
+      if (!abort.signal.aborted) setFailure({ key, reason });
     } finally {
       setBusy(current => current?.abort === abort ? null : current);
     }
@@ -74,21 +75,23 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
       setList(await host.remove(entry.id));
       setRemoved(entry);
       setFailure(null);
-    } catch (reason) { setFailure(reason); }
+    } catch (reason) { setFailure({ key: entry.id, reason }); }
   }
   async function restore(entry: ProjectEntry) {
     if (!host) return;
     try {
       setList(await host.restore(entry.id));
       setRemoved(null);
-    } catch (reason) { setFailure(reason); }
+    } catch (reason) { setFailure({ key: entry.id, reason }); }
   }
 
   const readOnly = !!meta?.read_only;
   const mock = mockControls;
-  const toggleLock = host ? () => void run('lock', signal => host.setReadOnly(!readOnly, signal))
-    : mock ? () => { mock.toggleReadOnly(); refresh(); } : null;
-  const ModeIcon = busy?.key === 'lock' ? LoaderCircle : meta?.catalog_writable ? LockOpen : Lock;
+  const toggleLock = host ? () => {
+    setLocking(true); setFailure(null);
+    void host.setReadOnly(!readOnly).catch(reason => setFailure({ key: 'lock', reason })).finally(() => setLocking(false));
+  } : mock ? () => { mock.toggleReadOnly(); refresh(); } : null;
+  const ModeIcon = locking ? LoaderCircle : meta?.catalog_writable ? LockOpen : Lock;
   const access = readOnly ? '唯讀' : meta?.catalog_writable ? '可寫入' : '無法寫入';
   const others = list ? list.recent.filter(entry => entry.id !== list.current_id) : [];
   return <>
@@ -96,22 +99,23 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
       <span className="menu-label">目前開啟的專案</span>
       <strong>{repo}</strong>{meta && <p className="project-location">{meta.repo_root}</p>}
       <div className="project-facts"><ScanIndicator meta={meta} />
-        {meta && (toggleLock ? <button type="button" className="access-tag" onClick={toggleLock} disabled={!!busy} aria-pressed={readOnly}
+        {meta && (toggleLock ? <button type="button" className="access-tag" onClick={toggleLock} disabled={!!busy || locking} aria-pressed={readOnly}
           title={readOnly ? '解除唯讀，允許整理與寫入' : '改成唯讀，暫停所有寫入'}>
-          <ModeIcon size={14} className={busy?.key === 'lock' ? 'spinning' : undefined} aria-hidden="true" />{access}</button>
+          <ModeIcon size={14} className={locking ? 'spinning' : undefined} aria-hidden="true" />{access}</button>
           : <span className="access-tag"><ModeIcon size={14} aria-hidden="true" />{access}</span>)}</div>
       {meta && <WatchDetails meta={meta} rescan={rescan} rescanning={rescanning} error={rescanError} />}
       {host && <section className="project-switch" aria-label="切換專案">
         <span className="menu-label">切換專案</span>
         {list ? others.length ? <ul className="project-list">{others.map(entry => <ProjectRow key={entry.id} entry={entry} busy={busy}
+          failure={failure?.key === entry.id ? failure.reason : null}
           open={() => void run(entry.id, signal => host.open(entry.id, signal))} remove={() => void remove(entry)}
           cancel={host.desktop ? null : () => busy?.abort.abort()} />)}</ul>
           : <p className="project-note">尚無其他專案。</p>
           : listError != null ? <p className="project-note" role="alert">讀不到本機專案清單：{errorMessage(listError)}</p>
           : <p className="project-note">正在讀取本機專案清單…</p>}
         {removed && <p className="project-note" role="status">已從清單移除「{removed.name}」。
-          <button type="button" className="project-link" onClick={() => void restore(removed)}>復原</button></p>}
-        {failure != null && <Failed error={failure} />}
+          <button type="button" className="inline-link" onClick={() => void restore(removed)}>復原</button></p>}
+        {failure && !others.some(entry => entry.id === failure.key) && <Failed error={failure.reason} />}
         <div className="project-actions">
           {host.openFolder && <button type="button" className="button" disabled={!!busy} onClick={() => setAdding(true)}>
             <FolderPlus size={16} aria-hidden="true" />加入本機專案資料夾…</button>}
@@ -126,19 +130,21 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
   </>;
 }
 
-function ProjectRow({ entry, busy, open, remove, cancel }: {
-  entry: ProjectEntry; busy: Busy | null; open: () => void; remove: () => void; cancel: (() => void) | null;
+function ProjectRow({ entry, busy, failure, open, remove, cancel }: {
+  entry: ProjectEntry; busy: Busy | null; failure: unknown; open: () => void; remove: () => void; cancel: (() => void) | null;
 }) {
   const opening = busy?.key === entry.id;
   return <li data-opening={opening || undefined}>
-    <button type="button" className="project-row" disabled={!!busy || !!entry.issue} onClick={open} title={entry.root}>
+    <button type="button" className="project-row" disabled={!!busy} onClick={open} title={entry.root}>
       <span className="project-row-name"><span>{entry.name}</span>
         {opening ? <LoaderCircle size={14} className="spinning" aria-hidden="true" /> : entry.read_only && <Lock size={14} aria-label="唯讀" />}</span>
-      <small data-issue={entry.issue ? '' : undefined}>{opening ? '正在開啟…' : entry.issue ?? entry.root}</small>
+      <small data-issue={entry.issue ? '' : undefined}>{entry.issue ?? (opening ? '正在開啟…' : entry.root)}</small>
+      {opening && entry.issue && <small>正在開啟…</small>}
+      {failure != null && <small data-issue="" role="alert">{errorMessage(failure)}</small>}
     </button>
-    {opening ? cancel && <button type="button" className="button quiet project-row-action" onClick={cancel}>取消</button>
-      : <button type="button" className="icon-button project-row-action" disabled={!!busy} onClick={remove}
-        aria-label={`從清單移除「${entry.name}」`} title="從清單移除"><X size={14} aria-hidden="true" /></button>}
+    <div className="project-row-action">{opening && cancel && <button type="button" className="button quiet" onClick={cancel}>取消</button>}
+      <button type="button" className="icon-button" disabled={!!busy} onClick={remove}
+        aria-label={`從清單移除「${entry.name}」`} title="從清單移除"><X size={14} aria-hidden="true" /></button></div>
   </li>;
 }
 

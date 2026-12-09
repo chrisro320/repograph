@@ -27,8 +27,8 @@ function node(id: string, label: string, count = 2, suggested = 0, children: Tax
 }
 
 test('category drop-position computes new parent and rejects self, descendants and no-ops', () => {
-  assert.equal(resolveCategoryDropParent('building/tower', 'root'), null);
-  assert.equal(resolveCategoryDropParent('building', 'root'), undefined);
+  assert.equal(resolveCategoryDropParent('building/tower', null), null);
+  assert.equal(resolveCategoryDropParent('building', null), undefined);
   assert.equal(resolveCategoryDropParent('building/tower', 'props'), 'props');
   assert.equal(resolveCategoryDropParent('building', 'props'), 'props');
   assert.equal(resolveCategoryDropParent('building', 'building'), undefined);
@@ -36,6 +36,9 @@ test('category drop-position computes new parent and rejects self, descendants a
   assert.equal(resolveCategoryDropParent('building', 'building/tower/projectile'), undefined);
   assert.equal(resolveCategoryDropParent('building/tower', 'building'), undefined);
   assert.equal(resolveCategoryDropParent('building', 'buildings'), 'buildings');
+  assert.equal(resolveCategoryDropParent('root/item', 'root'), undefined);
+  assert.equal(resolveCategoryDropParent('props', 'root'), 'root');
+  assert.equal(resolveCategoryDropParent('root/item', null), null);
 
   assert.equal(rewriteCategoryPrefix('building/tower', 'building', 'solo/building', 'reparent'), 'solo/building/tower');
   assert.equal(rewriteCategoryPrefix('building', 'building', 'solo/building', 'reparent'), 'solo/building');
@@ -176,7 +179,7 @@ test('TreePicker create row becomes the Enter target when no node matches and si
   assert.equal(unfiltered.rows.some(r => r.id === CREATE_CATEGORY), false);
 });
 
-test('rehome source preselection prefers moved-from hints, then the parent, else only 未分類', () => {
+test('rehome source preselection prefers moved-from hints, then useful nearby or populated sources', () => {
   const tree = [
     node('building', '建築', 12, 3, [node('building/tower', '塔樓', 5), node('building/home', '民宅', 4)]),
     node('props', '道具', 4, 5),
@@ -189,11 +192,22 @@ test('rehome source preselection prefers moved-from hints, then the parent, else
   assert.equal(soloOpts.some(o => o.id === 'solo'), false);
   assert.deepEqual(defaultRehomeSources(soloOpts, 'solo', ['props/passive', UNCATEGORIZED], 6), ['props', UNCATEGORIZED]);
   assert.deepEqual(defaultRehomeSources(soloOpts, 'solo', [], 6), [UNCATEGORIZED]);
-  assert.deepEqual(defaultRehomeSources(soloOpts, 'solo', [], 0), []);
+  assert.deepEqual(defaultRehomeSources(rehomeSourceOptions(tree, idx, 'solo', 0), 'solo', [], 0), ['building']);
 
   const childOpts = rehomeSourceOptions(tree, idx, 'building/tower', 0);
   assert.equal(childOpts.some(o => o.id === 'building/tower'), false);
   assert.deepEqual(defaultRehomeSources(childOpts, 'building/tower', [], 0), ['building']);
+
+  const emptyParentTree = [
+    node('parent', '上層', 0, 0, [node('parent/target', '目標', 0)]),
+    node('other', '其他', 3),
+  ];
+  const emptyParentOptions = rehomeSourceOptions(emptyParentTree, indexCategories(emptyParentTree), 'parent/target', 2);
+  assert.deepEqual(defaultRehomeSources(emptyParentOptions, 'parent/target', [], 2), [UNCATEGORIZED]);
+  const noUncategorized = rehomeSourceOptions(emptyParentTree, indexCategories(emptyParentTree), 'parent/target', 0);
+  assert.deepEqual(defaultRehomeSources(noUncategorized, 'parent/target', [], 0), ['other']);
+  const emptyTree = [node('target', '目標', 0), node('empty', '空類', 0)];
+  assert.deepEqual(defaultRehomeSources(rehomeSourceOptions(emptyTree, indexCategories(emptyTree), 'target', 0), 'target', [], 0), [UNCATEGORIZED]);
 });
 
 test('HTTP transport maps all taxonomy management, move, undo and judge endpoints to the contract', async t => {

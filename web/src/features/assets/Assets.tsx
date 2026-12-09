@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import { Columns3, ChevronDown, Grid2X2, Layers3, Lock, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Columns3, ChevronDown, Grid2X2, Layers3, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
 import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
+import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { Dialog, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { focusInOverlay } from '../../design/outsideDismiss';
 import { Failure } from '../../shared/ui';
@@ -67,8 +68,8 @@ function findTaxNode(nodes: readonly TaxNode[], id: string): TaxNode | null {
 export function Assets({ meta, params, hash, requestedHash, directoryOpen, review: ReviewDrawer }: {
   meta: Meta; params: URLSearchParams; hash: string; requestedHash: string; directoryOpen: boolean; review: ComponentType<FileReviewProps>;
 }) {
-  const accessIssue = meta.read_only ? '唯讀模式' : !meta.catalog_writable ? '型錄無法寫入' : null;
-  const writable = accessIssue === null;
+  const access = accessIssue(meta);
+  const writable = access === null;
   const taxonomyEditable = canOrganize(meta);
   const canJudge = meta.judge && writable;
   const catalogResult = useRead('planned', []);
@@ -134,7 +135,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const galleryBase = useMemo(() => galleryUrl(params, gallerySelectionClear), [params]);
   const { assetUrl, planUrl } = useMemo(() => galleryCardLinks(galleryBase), [galleryBase]);
   const plannedOnly = onlyPlans(query);
-  const canFindCandidates = writable && !plannedOnly && !!overviewData && !medialess;
+  const canFindCandidates = !plannedOnly && !!overviewData && !medialess;
   const showCandidates = canFindCandidates && candidateProject === meta.repo_root && !reviewOpen && !planId;
   useEffect(() => {
     if (!canFindCandidates || reviewOpen || planId) setCandidateProject(null);
@@ -501,9 +502,10 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
       <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }); }}>{planLabel}</button>
     </SlidingSelection>}
-    {plannedOnly && <button type="button" className="button add-plan-button"
-      disabled={!writable || !catalog} title={accessIssue ? `${accessIssue}，無法新增${planLabel}。` : !catalog ? '正在讀取圖錄。' : undefined}
-      onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增{planLabel}</button>}
+    {plannedOnly && <><button type="button" className="button add-plan-button"
+      disabled={!catalog} aria-describedby={!catalog ? 'gallery-add-plan-status' : undefined}
+      onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增{planLabel}</button>
+      {!catalog && <span className="muted" id="gallery-add-plan-status">{catalogResult.resource.state === 'error' ? '圖錄無法載入' : '正在讀取圖錄'}</span>}</>}
     {!plannedOnly && <SlidingSelection className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
       <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} aria-hidden="true" />疊成組</button>
       <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></SlidingSelection>}
@@ -536,7 +538,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   return <div className="atlas-layout gallery-feature">
     <PointerDragOverlay drag={dragSession} ghost={ghost} className="gallery-feature" />
     {taxonomy ? <GalleryCategoryRail open={directoryOpen} taxonomy={taxonomy} categories={categories} params={params} value={category}
-      editable={taxonomyEditable} writable={writable} canJudge={canJudge} drag={drag} judgeJob={judgeJob}
+      editable={taxonomyEditable || !writable} writable={writable} canJudge={meta.judge} drag={drag} judgeJob={judgeJob}
       startDrag={startDrag}
       onCreateCategory={handleCreateCategory} onRenameCategory={handleRenameCategory} onReparentCategory={handleReparentCategory}
       onDeleteCategory={handleDeleteCategory} onDropAssets={handleDropAssets} onOpenRehome={openRehomeFor} />
@@ -562,7 +564,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               stamp={stamp} page={page} pages={pages}
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null} medialess={medialess}
-              revision={catalog?.revision ?? null} readonlyReason={accessIssue ? `${accessIssue}，無法修改圖錄。` : null}
+              revision={catalog?.revision ?? null} readonlyReason={access ? `${access}，無法修改圖錄。` : null}
               selected={setId || reviewPath || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
               onSelectFiles={() => {
@@ -574,15 +576,15 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               startDrag={startDrag}
               onManageAction={showNotice} />
         </StackGallery>
-      {accessIssue && <p className="gallery-readonly"><Lock size={14} />{accessIssue}，仍可瀏覽與追查引用。</p>}
+      <AccessNote meta={meta} className="gallery-readonly" />
     </section>
     {savedViews.dialog}
     {showCandidates && <SetCandidateReview onClose={() => setCandidateProject(null)} onNotice={showNotice}
       onSkipped={(key, title) => showNotice({ message: `已略過「${title}」`, undoable: true, restoreCandidate: key })}
-      receipt={notice && <div className="set-candidate-receipt">
+      receipt={<><AccessNote meta={meta} className="gallery-readonly" />{notice && <div className="set-candidate-receipt">
         <span role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.message}</span>
         {notice.undoable && <button type="button" className="button quiet" disabled={undoing} onClick={() => void handleUndo()}>復原</button>}
-      </div>} />}
+      </div>}</>} />}
     {reviewOpen && <ReviewDrawer quickLook path={reviewPath} setPanel={SetDrawer} setId={setId || undefined} showSet={showSet || !reviewPath} setPage={false} writable={writable} expanded
       onClose={close} onExpand={open => { if (!open) close(); }}
       onOpenSet={id => navigateFilters(setChanges(id), true)}
@@ -607,6 +609,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     {rehome && (
       <RehomePopover
         key={rehome.node.id}
+        meta={meta}
         target={rehome.node}
         nodes={nodes}
         categories={categories}

@@ -544,3 +544,54 @@ async fn stacking_gallery_cards_preserves_the_winner_and_undo_restores_both_side
     assert_eq!(fs::read(&catalog).unwrap(), before);
     server.abort();
 }
+
+#[tokio::test]
+async fn singleton_creation_and_batch_transfers_are_individually_undoable() {
+    let repo = tempfile::tempdir().unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let catalog = ext.path().join("catalog.json");
+    for path in ["a.png", "b.png", "c.png", "d.png", "e.png"] {
+        fs::write(repo.path().join(path), path).unwrap();
+    }
+    let (addr, server) = serve_sets(repo.path(), &catalog, false).await;
+    let empty = send(addr, "POST", "/api/sets", "", r#"{"title":"Empty","paths":[]}"#).await;
+    assert_eq!(empty.status, 400);
+    let single = send(addr, "POST", "/api/sets", "", r#"{"title":"Solo","paths":["a.png"]}"#).await;
+    assert_eq!(single.status, 201);
+    let single = single.json();
+    let url = |item: &Value| format!("/api/set?id={}", item["item"]["id"].as_str().unwrap());
+    let solo = url(&single);
+    let renamed = send(addr, "PATCH", &solo, "", r#"{"title":"Renamed"}"#).await.json();
+    assert_eq!(renamed["item"]["title"], "Renamed");
+    assert_eq!(renamed["item"]["members"], json!(["a.png"]));
+
+    let group = send(addr, "POST", "/api/sets", "", r#"{"title":"Pair","paths":["b.png","c.png"]}"#).await.json();
+    let pair = url(&group);
+    assert_eq!(send(addr, "GET", &solo, "", "").await.json()["members"], json!(["a.png"]));
+    let token = format!("If-Match: {}\r\n", group["revision"].as_str().unwrap());
+    let before = fs::read(&catalog).unwrap();
+
+    let moved = send(addr, "POST", "/api/sets", &token, r#"{"title":"Moved","paths":["b.png"]}"#).await.json();
+    assert_eq!(moved["item"]["members"], json!(["b.png"]));
+    assert_eq!(send(addr, "GET", &pair, "", "").await.status, 404);
+    assert_eq!(send(addr, "GET", &solo, "", "").await.json()["members"], json!(["a.png"]));
+    assert_eq!(send(addr, "POST", "/api/undo", "", "").await.json()["revision"], group["revision"]);
+    assert_eq!(fs::read(&catalog).unwrap(), before);
+
+    let joined = send(addr, "PATCH", &solo, &token, r#"{"add":["b.png","d.png"]}"#).await.json();
+    assert_eq!(joined["item"]["members"], json!(["a.png","b.png","d.png"]));
+    assert_eq!(send(addr, "GET", &pair, "", "").await.status, 404);
+    assert_eq!(send(addr, "POST", "/api/undo", "", "").await.json()["revision"], group["revision"]);
+    assert_eq!(fs::read(&catalog).unwrap(), before);
+
+    let batch = send(addr, "POST", "/api/sets", &token, r#"{"title":"Batch","paths":["e.png","a.png","d.png"]}"#).await.json();
+    assert_eq!(batch["item"]["members"], json!(["e.png","a.png","d.png"]));
+    assert_eq!(send(addr, "GET", &solo, "", "").await.status, 404);
+    assert_eq!(send(addr, "POST", "/api/undo", "", "").await.json()["revision"], group["revision"]);
+    assert_eq!(fs::read(&catalog).unwrap(), before);
+
+    let removed = send(addr, "PATCH", &solo, &token, r#"{"remove":["a.png"]}"#).await.json();
+    assert_eq!(removed["item"], Value::Null);
+    assert_eq!(send(addr, "GET", &solo, "", "").await.status, 404);
+    server.abort();
+}

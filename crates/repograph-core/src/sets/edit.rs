@@ -17,8 +17,8 @@ use std::{
 pub(crate) fn validate_catalog(c: &CatalogFile) -> Result<()> {
     let mut owners = HashMap::new();
     for (id, set) in &c.sets {
-        if id != &set.info.id || set.members.len() < 2 {
-            return Err(invalid(format!("素材組 {id} 的編號不符或成員少於兩個")));
+        if id != &set.info.id || set.members.is_empty() {
+            return Err(invalid(format!("素材組 {id} 的編號不符或沒有成員")));
         }
         for path in &set.members {
             if normalize(path)?.as_ref() != path || !FileKind::of(path).media() {
@@ -55,6 +55,7 @@ fn check_input(
     roles: &BTreeMap<String, SetRole>,
     protected: &HashSet<&str>,
     protect_proposed: bool,
+    minimum: usize,
 ) -> Result<()> {
     let mut errors = Vec::new();
     if input.title.trim().is_empty() {
@@ -76,7 +77,9 @@ fn check_input(
             errors.push(format!("「{path}」已在{kind}裡"));
         }
     }
-    if unique.len() < 2 {
+    if unique.is_empty() {
+        errors.push("素材組至少需要一個檔案".into());
+    } else if unique.len() < minimum {
         errors.push("素材組至少需要兩個不同的檔案".into());
     }
     for id in roles.values().filter(|id| !repo.settings.config.sets.known_role(id)) {
@@ -117,10 +120,7 @@ fn move_out(c: &mut CatalogFile, paths: &HashSet<&str>, except: Option<&str>, no
         return;
     }
     c.sets.retain(|id, s| {
-        if Some(id.as_str()) != except {
-            remove_members(s, paths, now);
-        }
-        s.members.len() >= 2
+        Some(id.as_str()) == except || !remove_members(s, paths, now) || s.members.len() >= 2
     });
 }
 fn track_member(
@@ -157,7 +157,7 @@ pub(super) fn track_member_hash(
 }
 pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Result<Edit<String>> {
     let roles = BTreeMap::new();
-    check_input(repo, input, &roles, &HashSet::new(), false)?;
+    check_input(repo, input, &roles, &HashSet::new(), false, 1)?;
     insert_confirmed(repo, c, input.title.clone(), input.category.clone(), input.paths.clone())
 }
 
@@ -333,7 +333,7 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
             return Err(invalid(format!("封面或角色「{p}」必須是這組的成員")));
         }
     }
-    let dissolves = members.len() < 2;
+    let dissolves = members.len() < 2 && set.members.iter().any(|path| remove.contains(path.as_str()));
     let now = timestamp(SystemTime::now());
     if !add.is_empty() {
         move_out(c, &add.iter().copied().collect(), Some(id), &now);
@@ -428,7 +428,7 @@ fn propose_inner(
         let row = Proposal::deserialize(raw)
             .map_err(anyhow::Error::from)
             .and_then(|p| {
-                check_input(repo, &p.input, &p.roles, &protected, protect_proposed)?;
+                check_input(repo, &p.input, &p.roles, &protected, protect_proposed, 2)?;
                 if p.reason.trim().is_empty() || !(0.0..=1.0).contains(&p.confidence) {
                     return Err(invalid("每筆提案都要填寫理由，信心值須介於 0 到 1。"));
                 }
