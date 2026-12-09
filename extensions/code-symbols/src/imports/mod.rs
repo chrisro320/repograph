@@ -13,7 +13,7 @@ use tree_sitter::{Node, Parser};
 #[derive(Serialize)]
 pub struct Edge { target: String, kind: &'static str, line: usize, #[serde(skip_serializing_if="Vec::is_empty")] alternatives: Vec<String> }
 #[derive(Default)]
-pub struct Imports { project: Project, includes: include::Includes, aliases: javascript::Aliases }
+pub struct Imports { project: Project, includes: include::Includes, aliases: javascript::Aliases, rust: rust::Targets }
 fn node_text<'a>(n: Node<'_>, s: &'a str) -> &'a str { &s[n.byte_range()] }
 fn field<'a>(n: Node<'_>, f: &str, s: &'a str) -> Option<&'a str> { Some(node_text(n.child_by_field_name(f)?,s)) }
 fn literal<'a>(n: Node<'_>, s: &'a str) -> Option<&'a str> {
@@ -54,6 +54,7 @@ impl Imports {
         let keywords: &[&str] = match lang { Ts|Tsx|Js => &["import","export","require"], Rust => &["mod","use"], Python|Go|Java|Kotlin => &["import"], C|Cpp => &["include"], Gd => &["res://"], _ => &[] };
         if !keywords.iter().any(|k| s.contains(k)) { return Some(Vec::new()); }
         let tree = parser.parse(s,None)?; let mut cursor = tree.walk(); let dir = parent(path); let p = &mut self.project;
+        let rust_root = (lang == Rust).then(|| self.rust.owner(p,root,path)).flatten();
         let mut edges: Vec<Edge> = Vec::new(); let mut package = ""; let mut bytes = 0;
         loop {
             let n = cursor.node(); let line = n.start_position().row + 1;
@@ -72,8 +73,8 @@ impl Imports {
                     });
                     if let Some(spec) = source.and_then(|n| literal(n,s)) {add("import",javascript::resolve(&mut self.aliases,p,root,dir,spec));}
                 },
-                (Rust,"mod_item") => add("mod",rust::declaration(p,root,path,n,s)),
-                (Rust,"use_declaration") => { for f in rust::uses(p,root,path,n,s) { add("use",vec![f]); } },
+                (Rust,"mod_item") => add("mod",rust::declaration(path,rust_root.as_deref() == Some(path),n,s)),
+                (Rust,"use_declaration") => { for f in rust::uses(&mut self.rust,p,root,path,rust_root.as_deref(),n,s) { add("use",vec![f]); } },
                 (Python,"import_statement"|"import_from_statement") => { for files in python::resolve(p,root,dir,n,s) { add("import",files); } },
                 (Go,"import_spec") => { if let Some(f) = field(n,"path",s).and_then(|s| go(p,root,dir,unquote(s))) { add("import",vec![f]); } },
                 (C|Cpp,"preproc_include") => {

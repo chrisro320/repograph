@@ -4,7 +4,8 @@ use std::{collections::HashSet, fs::File};
 
 const EXT: &[&str] = &["ts", "tsx", "d.ts", "js", "jsx", "mjs", "cjs"];
 fn probes(p: String, out: &mut Vec<String>) {
-    if let Some((stem, ext)) = p.rsplit_once('.') && !ext.contains('/') {
+    if let Some((stem, ext)) = p.rsplit_once('.') && (EXT.contains(&ext) || matches!(ext,
+        "mts"|"cts"|"json"|"css"|"scss"|"sass"|"less"|"svg"|"png"|"jpg"|"jpeg"|"webp"|"gif"|"ico"|"wasm"|"html"|"vue"|"svelte"|"woff"|"woff2")) {
         out.push(p.clone());
         if matches!(ext,"js"|"jsx"|"mjs"|"cjs") { for e in EXT { out.push(format!("{stem}.{e}")); } }
     } else {
