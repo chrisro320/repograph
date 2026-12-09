@@ -229,3 +229,5 @@ pub fn content<'a>(repo: &'a Repo, contributions: &'a Contributions, query: &str
     hits.sort_unstable_by_key(|h| (h.path, h.excerpt, h.line));
     (hits, complete.is_err())
 }
+
+pub mod terms;

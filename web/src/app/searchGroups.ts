@@ -24,16 +24,17 @@ export function rerankCandidates(groups: readonly SearchGroup[]) {
   return candidates;
 }
 
-export function searchGroups(result: SearchResults | null) {
+export function searchGroups(result: SearchResults | null, allowed?: ReadonlySet<string>) {
   if (!result) return [];
+  const selectedFiles = <T extends { path: string }>(hits: T[]) => allowed ? hits.filter(hit => allowed.has(hit.path)) : hits;
   return [
-    { label: '檔案', action: '開啟', icon: FolderTree, hits: result.files.map(({ path, hidden }) => ({
+    { label: '檔案', action: '開啟', icon: FolderTree, hits: selectedFiles(result.files).map(({ path, hidden }) => ({
       name: path.split('/').at(-1)!, detail: hidden ? `平常隱藏 · ${path}` : path, to: href('tree', { path }), file: { path, line: null },
     })) },
-    { label: '宣告', action: '前往宣告', icon: Braces, hits: result.symbols.map(({ name, path, kind, scope, origin, line }) => ({
+    { label: '宣告', action: '前往宣告', icon: Braces, hits: selectedFiles(result.symbols).map(({ name, path, kind, scope, origin, line }) => ({
       name, detail: [kind, scope, origin.plugin_id, line ? `${path}:${line}` : path].filter(Boolean).join(' · '), to: href('tree', { path, line }), file: { path, line },
     })) },
-    { label: '內容', action: '前往該行', icon: FileSearch, hits: result.text.map(({ path, line, column, snippet, ranges, excerpt }) => ({
+    { label: '內容', action: '前往該行', icon: FileSearch, hits: selectedFiles(result.text).map(({ path, line, column, snippet, ranges, excerpt }) => ({
       name: `${path}:${line}:${column}${excerpt ? ` · ${excerpt} 擷取文字` : ''}`, detail: snippet, ranges, to: href('tree', { path, line, excerpt }), file: { path, line },
     })) },
   ];

@@ -16,10 +16,17 @@ async fn read_only_project_search_returns_tree_destinations_and_rejects_invalid_
     let get = |url| send(addr, "GET", url, "", "");
     let all = get("/api/search?q=index").await;
     assert_eq!(all.status, 200);
-    assert_eq!(all.json(), json!({"files":[{"path":"index.note","hidden":false}],"symbols":[],"partial":false,
+    assert_eq!(all.json(), json!({"match":"literal","files":[{"path":"index.note","hidden":false}],"symbols":[],"partial":false,
         "text":[{"path":"index.note","line":2,"column":3,"snippet":"🪨INDEX","ranges":[[2,7]],"excerpt":null}]}));
     assert_eq!(get("/api/search?q=index&kind=files").await.json()["text"], json!([]));
     assert_eq!(get("/api/search?q=index&kind=unknown").await.status, 400);
+    assert_eq!(get("/api/search?q=index&match=unknown").await.status, 400);
+    let no_literal = get("/api/search?q=index+missing&kind=text").await;
+    assert_eq!(no_literal.json()["text"], json!([]));
+    let terms = get("/api/search?q=index+missing&kind=text&match=terms").await;
+    assert_eq!(terms.status, 200);
+    assert_eq!(terms.json(), json!({"match":"terms","files":[],"symbols":[],"partial":false,
+        "text":[{"path":"index.note","line":2,"column":3,"snippet":"🪨INDEX","ranges":[[2,7]],"excerpt":null}]}));
     assert_eq!(get("/api/search?q=index&limit=invalid").await.status, 400);
     assert_eq!(get("/api/search/excerpt?path=index.note&plugin=absent").await.status, 404);
     server.abort();

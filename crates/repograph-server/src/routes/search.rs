@@ -1,7 +1,7 @@
 use super::{query::Params, run};
 use crate::{error::{Fault, bad, classify, missing, ok}, plugins::Action, state::App};
 use axum::{body::Bytes, extract::{Query, State}, http::StatusCode, response::{IntoResponse, Response}};
-use repograph_core::search::{self, FileHit, SymbolHit, TextHit};
+use repograph_core::search::{self, FileHit, SymbolHit, TextHit, terms::Kind};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, time::{Duration, Instant}};
 
@@ -11,6 +11,8 @@ struct Results<'a> {
     symbols: Vec<SymbolHit<'a>>,
     text: Vec<TextHit<'a>>,
     partial: bool,
+    #[serde(rename = "match")]
+    mode: &'static str,
 }
 
 pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Response {
@@ -19,14 +21,29 @@ pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Resp
         if query.chars().count() > 128 { return Err(bad("搜尋字串最多 128 字元。")); }
         let limit = q.number("limit", 10)?.min(search::MAX_HITS);
         let noise = q.flag("include_noise", false)?;
-        let kind = q.get("kind");
-        if !matches!(kind, None | Some("files" | "symbols" | "text")) { return Err(bad("未知的搜尋類型。")); }
-        let mut result = Results::default();
+        let kind = match q.get("kind") {
+            None => Kind::All,
+            Some("files") => Kind::Files,
+            Some("symbols") => Kind::Symbols,
+            Some("text") => Kind::Text,
+            _ => return Err(bad("未知的搜尋類型。")),
+        };
+        let mode = match q.get("match") {
+            None | Some("literal") => "literal",
+            Some("terms") => "terms",
+            _ => return Err(bad("未知的搜尋比對方式。")),
+        };
+        let deadline = || Instant::now() + Duration::from_millis(200);
+        if mode == "terms" {
+            let hits = search::terms::search(i, query, kind, noise, limit, deadline());
+            return Ok(ok(&Results { files: hits.files, symbols: hits.symbols, text: hits.text, partial: hits.partial, mode }));
+        }
+        let mut result = Results { mode, ..Default::default() };
         if !query.is_empty() && limit > 0 {
-            if kind.is_none_or(|k| k == "files") { result.files = i.paths.search(&i.repo, query, limit); }
-            if kind.is_none_or(|k| k == "symbols") { result.symbols = i.symbols.search(query, limit); }
-            if kind.is_none_or(|k| k == "text") {
-                (result.text, result.partial) = search::content(&i.repo, &i.contributions, query, noise, limit, Instant::now() + Duration::from_millis(200));
+            if matches!(kind, Kind::All | Kind::Files) { result.files = i.paths.search(&i.repo, query, limit); }
+            if matches!(kind, Kind::All | Kind::Symbols) { result.symbols = i.symbols.search(query, limit); }
+            if matches!(kind, Kind::All | Kind::Text) {
+                (result.text, result.partial) = search::content(&i.repo, &i.contributions, query, noise, limit, deadline());
             }
         }
         Ok(ok(&result))

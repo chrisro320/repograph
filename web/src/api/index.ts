@@ -7,4 +7,5 @@ export { judgeTools, mockControls, projects } from '@implementation';
 export const { fileUrl, thumbUrl, previewFrameUrl, blobUrl, fileBlob } = api;
 export { RequestError } from './client';
 export { StreamStalled } from './events';
+export { partialSearchQuery } from './searchTerms';
 export type { AssetQuery, AssetSuggestionPreview, LogQuery, SetQuery } from './client';

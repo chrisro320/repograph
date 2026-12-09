@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, FileImage, FileSearch, FileText, FolderTree, Layers3, Search as SearchIcon, Sparkles, Tags, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { errorMessage, useMeta, useRead } from '../api/hooks';
-import { api } from '../api';
+import { api, partialSearchQuery } from '../api';
 import { href } from '../routes';
 import { Button, Dialog } from '../design/ui';
 import { switchIn } from '../design/motion';
@@ -112,8 +112,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const images = assets.resource.state === 'ready' ? assets.resource.data.items : null;
   const matches = textSearch && contents.resource.state === 'ready' ? contents.resource.data.matches : null;
   const sources = [...(settledOnly ? [documents] : [taxonomy, documents, assets, project]), ...(textSearch ? [contents] : [])];
-  const pending = searching && (!enabled || sources.some(read => read.resource.state === 'loading'));
-  const failed = enabled ? sources.filter(read => read.resource.state === 'error') : [];
+  const literalPending = searching && (!enabled || sources.some(read => read.resource.state === 'loading'));
   const categories = useMemo(() => (['assets', 'docs'] as const).flatMap(scope =>
     Array.from(indexCategories(tax?.[scope] ?? []).values(), crumbs => {
       const node = crumbs[crumbs.length - 1];
@@ -122,7 +121,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       const trail = crumbs.map(crumb => crumb.label).join(' › ');
       return { name: node.label, detail: `${scope === 'assets' ? '素材' : '文件'} · ${trail}`, trail, to };
     })), [tax]);
-  const groups = useMemo<Group[]>(() => {
+  const literalGroups = useMemo<Group[]>(() => {
     if (!query) return noGroups;
     const needle = query.toLocaleLowerCase();
     const matchingCategories = categories.filter(category => category.trail.toLocaleLowerCase().includes(needle)).slice(0, 5);
@@ -154,6 +153,18 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       ] },
     ].filter(group => group.hits.length > 0 && (!settledOnly || group.label === '文件' || group.label === '文件內文'));
   }, [categories, docs, images, matches, results, query, settledOnly]);
+  const hasLiteralHits = literalGroups.length > 0;
+  const fallbackQuery = useMemo(() => enabled && !literalPending ? partialSearchQuery(query, hasLiteralHits) : null, [enabled, literalPending, query, hasLiteralHits]);
+  const terms = useRead('search', fallbackQuery ? [fallbackQuery] : null);
+  const fallback = fallbackQuery && terms.resource.state === 'ready' && terms.resource.data.match === 'terms' ? terms.resource.data : null;
+  const groups = useMemo<Group[]>(() => {
+    if (!fallback) return literalGroups;
+    const allowed = settledOnly ? new Set(docs?.filter(doc => doc.maturity === 'settled').map(doc => doc.path)) : undefined;
+    return searchGroups(fallback, allowed).filter(group => group.hits.length > 0);
+  }, [fallback, literalGroups, docs, settledOnly]);
+  const pending = literalPending || (fallbackQuery !== null && terms.resource.state === 'loading');
+  const failed = enabled ? sources.filter(read => read.resource.state === 'error') : [];
+  if (fallbackQuery && terms.resource.state === 'error') failed.push(terms);
   useLayoutEffect(() => {
     if (!enabled || pending) return;
     setPrevious(groups);
@@ -174,11 +185,12 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const count = shown.reduce((total, group) => total + group.hits.length, Number(offer));
   const selected = !pending && count ? Math.min(active, count - 1) : -1;
   const resultId = (index: number) => `${resultsId}-${index}`;
-  const partial = failed.length ? '部分內容暫時無法搜尋。' : results?.partial ? '僅顯示部分內容，請縮小搜尋範圍。' : '';
+  const partial = failed.length ? '部分內容暫時無法搜尋。' : (fallback ?? results)?.partial ? '僅顯示部分內容，請縮小搜尋範圍。' : '';
   const summary = command ? count ? `${count} 個指令` : `找不到「${typed.slice(1).trim()}」相關的指令。`
     : home ? visits.length ? `按 Enter 回到「${visits[0].title}」。` : '不用離開現在的頁面，就能找到要看的東西。'
     : pending ? '正在搜尋…'
     : ranked && !count ? '沒有與問題相關的結果。'
+    : fallback && !ranked && count ? `沒有完全相符的結果，以下包含部分字詞。${partial}`
     : count ? `找到 ${count - Number(offer)} 個入口。${ranked ? '' : partial}` : partial || (
       settledOnly ? '找不到相符的定案文件。取消「只看定案」可查其他內容。' : `找不到「${typed}」。試試較短的名稱。`);
   function resetRanking() {
