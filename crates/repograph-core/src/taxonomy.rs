@@ -50,6 +50,15 @@ impl Index {
             unit: self.units.owner(f),
         }
     }
+    pub fn judge_population<'a>(&'a self, c: &'a CatalogFile) -> impl Iterator<Item = (&'a FileEntry, Scope, Classification<'a>)> {
+        let owners = crate::sets::ownership(c);
+        self.repo.files.iter().filter_map(move |f| {
+            let scope = self.indexed_scope(f, Scope::of(f.kind))?;
+            if f.private_key { return None; }
+            let set = owners.get(f.path.as_ref()).copied().filter(|_| scope == Scope::Assets);
+            Some((f, scope, self.classification(c, f, scope, set)))
+        })
+    }
     pub fn taxonomy<'a>(&'a self, c: &'a CatalogFile) -> Taxonomy<'a> {
         self.taxonomy_for(c, |f| Scope::of(f.kind))
     }
@@ -77,6 +86,10 @@ impl Index {
             let set = if scope == Scope::Assets { owners.get(f.path.as_ref()).copied() } else { None };
             let entry = self.classification(c, f, scope, set);
             coverage.total += 1;
+            if entry.category.is_none() && !f.private_key {
+                coverage.unjudged += usize::from(entry.suggestion.is_none());
+                coverage.disputed += usize::from(entry.suggestion.is_some_and(|s| s.disputed(c.opinion(scope, &f.path, s, ||self.repo.hash(f)))));
+            }
             match entry.category_source {
                 Some("human") => coverage.human += 1,
                 Some("agent") => coverage.agent += 1,

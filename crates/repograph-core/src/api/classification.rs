@@ -61,7 +61,7 @@ pub enum FieldValue {
 }
 pub type Fields = BTreeMap<String, FieldValue>;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
     pub label: String,
@@ -78,13 +78,15 @@ pub struct Suggestion {
     pub reason: String,
     pub confidence: f64,
     pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub at: String,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SecondOpinion {
     pub sha256: crate::scan::ContentHash,
     pub suggestion_at: String,
-    pub category: String,
+    pub category: Option<String>,
     pub provider: String,
     pub model: String,
     pub confidence: f64,
@@ -122,6 +124,8 @@ pub struct Coverage {
     pub none: usize,
     pub suggested: usize,
     pub suggested_sets: usize,
+    pub unjudged: usize,
+    pub disputed: usize,
     pub needs_vision: usize,
 }
 #[derive(Debug, Default, Serialize)]

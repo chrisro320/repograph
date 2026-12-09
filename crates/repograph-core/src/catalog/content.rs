@@ -7,7 +7,21 @@ use crate::{
 use anyhow::Result;
 use std::{borrow::Cow, collections::HashMap};
 
+impl crate::api::SecondOpinion {
+    pub fn matches(&self, first: Option<&Suggestion>, hash: Option<ContentHash>) -> bool {
+        hash == Some(self.sha256) && first.or(self.accepted_first.as_ref()).is_some_and(|s| s.sha256 == hash && s.at == self.suggestion_at)
+    }
+}
+impl CatalogFile {
+    pub fn opinion(&self, scope: Scope, path: &str, s: &Suggestion, hash: impl FnOnce() -> Option<ContentHash>) -> Option<&crate::api::SecondOpinion> {
+        let o = match scope { Scope::Assets => self.assets.get(path)?.second_opinion.as_ref()?, Scope::Docs => self.docs.get(path)?.second_opinion.as_ref()? };
+        o.matches(Some(s), hash()).then_some(o)
+    }
+}
 impl Suggestion {
+    pub fn disputed(&self, opinion: Option<&crate::api::SecondOpinion>) -> bool {
+        opinion.map_or_else(|| self.by.starts_with("batch:"), |o| self.category.is_none() || self.category != o.category || self.confidence < 0.8 || o.confidence < 0.8)
+    }
     pub(crate) fn current(&self, hash: Option<ContentHash>) -> bool {
         self.sha256
             .zip(hash)

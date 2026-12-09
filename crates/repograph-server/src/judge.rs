@@ -51,15 +51,22 @@ impl Judge {
             monitor: Mutex::default(),
         })
     }
-    pub(crate) fn for_command(&self, registry: &Registry, command: &str) -> Result<Option<(String, String)>> {
-        let mut selected = None;
+    fn select<const N: usize>(&self, registry: &Registry, commands: [&str; N]) -> Result<[Option<(String, String)>; N]> {
+        let mut selected = std::array::from_fn(|_| None);
         registry.visit_packages(|m, _, enabled| {
-            if enabled && m.permissions.iter().any(|p|p.kind == repograph_core::plugins::PermissionKind::Read) && self.selected.as_ref().is_none_or(|id| id == &m.id)
-                && selected.as_ref().is_none_or(|(id, _)| &m.id < id)
-                && m.extensions.iter().any(|e| e.point == repograph_core::plugins::Point::Judge && e.commands.iter().any(|c| c == command)) {
-                selected = Some((m.id.clone(), m.name.clone()));
+            if !enabled || self.selected.as_ref().is_some_and(|id| id != &m.id)
+                || !m.permissions.iter().any(|p| p.kind == repograph_core::plugins::PermissionKind::Read) { return; }
+            let Some(entry) = m.extensions.iter().find(|e| e.point == repograph_core::plugins::Point::Judge) else {return};
+            for (slot, command) in selected.iter_mut().zip(commands) {
+                if slot.as_ref().is_none_or(|(id, _)| &m.id < id) && entry.commands.iter().any(|c|c == command) {
+                    *slot = Some((m.id.clone(), m.name.clone()));
+                }
             }
         })?;
+        Ok(selected)
+    }
+    pub(crate) fn for_command(&self, registry: &Registry, command: &str) -> Result<Option<(String, String)>> {
+        let [selected] = self.select(registry, [command])?;
         Ok(selected)
     }
     pub(crate) fn begin_rerank(&self) -> tokio_util::sync::CancellationToken {
@@ -68,11 +75,8 @@ impl Judge {
         token.clone()
     }
     pub(crate) fn features(&self, registry: &Registry) -> serde_json::Value {
-        let pick = |cmd| self.for_command(registry, cmd).unwrap_or_default();
-        let classify = pick("classify");
-        let draft = pick("draft_taxonomy");
-        let rerank = pick("rerank");
-        let selected = classify.as_ref().or(draft.as_ref()).or(rerank.as_ref());
+        let [classify, draft, rerank, estimate] = self.select(registry, ["classify", "draft_taxonomy", "rerank", "estimate"]).unwrap_or_default();
+        let selected = classify.as_ref().or(draft.as_ref()).or(rerank.as_ref()).or(estimate.as_ref());
         serde_json::json!({"plugin":selected.map(|s| &s.0),"label":selected.map(|s| &s.1),"classify":classify.is_some(),"draft_taxonomy":draft.is_some(),"rerank":rerank.is_some()})
     }
     fn candidates(&self, registry: &Registry) -> Result<Vec<String>> {

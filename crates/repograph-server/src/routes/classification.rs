@@ -59,6 +59,7 @@ pub(crate) async fn doc(
             c.patch_doc(&i.repo, &path, &patch)
                 .map(|e| e.map(Clone::clone))
         })?;
+        if item.second_opinion.as_ref().is_some_and(|o| !o.matches(item.suggestion.as_ref(), i.repo.live_hash(&path).ok())) { item.second_opinion = None; }
         i.repo.mask_void_suggestion(&path, &mut item.suggestion);
         Ok(ok(&WriteResult { revision, item }))
     })

@@ -58,6 +58,8 @@ pub struct DocMeta {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drift_ack: Option<String>,
     pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_opinion: Option<SecondOpinion>,
     pub suggestion: Option<Suggestion>,
     pub updated_at: String,
 }

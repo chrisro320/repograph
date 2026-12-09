@@ -2,7 +2,6 @@ pub mod rehome;
 use crate::{
     api::*,
     catalog::Edit,
-    config::TaxonomyConfig,
     error::{conflict, invalid, missing},
     index::Index,
     paths::{below, name, parent},
@@ -244,7 +243,7 @@ fn label(s: &str) -> Result<&str> {
         Ok(s)
     }
 }
-fn new_id(tax: &TaxonomyConfig, scope: Scope, parent: Option<&str>, label: &str) -> String {
+fn new_id(parent: Option<&str>, label: &str, exists: impl Fn(&str) -> bool) -> String {
     let mut slug = String::new();
     let mut separator = false;
     for b in label.bytes() {
@@ -262,15 +261,54 @@ fn new_id(tax: &TaxonomyConfig, scope: Scope, parent: Option<&str>, label: &str)
         slug = format!("cat-{}", hex::encode(&uuid::Uuid::new_v4().as_bytes()[..4]));
     }
     let base = joined(parent, &slug);
-    if base != "_none" && !tax.known(scope, &base) {
+    if base != "_none" && !exists(&base) {
         return base;
     }
     (2..)
         .map(|n| format!("{base}-{n}"))
-        .find(|id| !tax.known(scope, id))
+        .find(|id| !exists(id))
         .expect("unique slug")
 }
 
+#[derive(Clone, Deserialize, serde::Serialize)]
+pub struct DraftEntry {
+    pub key: String, pub parent: Option<String>, pub label: String, pub note: String, pub existing: Option<String>,
+}
+pub type AdoptedNodes = (String, Edit<(usize, Option<Index>)>);
+pub fn adopt_nodes(index: &Index, text: &str, scope: Scope, entries: &[DraftEntry], snapshot: &[Node]) -> Result<AdoptedNodes> {
+    let settings = &index.repo.settings;
+    let (cfg, reusable) = settings.organization_edit(&index.repo.root,text)?;
+    if !reusable || cfg.taxonomy.nodes(scope) != snapshot { return Err(conflict("類別樹已變更，請重新產生草稿。")); }
+    let mut doc: DocumentMut = text.parse()?;
+    if !doc.contains_key("taxonomy") { let mut t = Table::new(); t.set_implicit(true); doc.insert("taxonomy",Item::Table(t)); }
+    let table = doc["taxonomy"].as_table_like_mut().context("taxonomy table")?;
+    let mut ids: std::collections::HashMap<&str,String> = Default::default();
+    let mut used: HashSet<String> = snapshot.iter().map(|n| n.id.clone()).collect();
+    let mut created = 0;
+    rows(table,scope.as_str(),|nodes| {
+        for n in entries {
+            let parent = n.parent.as_deref().map(|key| ids.get(key).map(String::as_str).ok_or_else(|| invalid("請將父類別放在子類別之前。"))).transpose()?;
+            if n.key.trim().is_empty() || ids.contains_key(n.key.as_str()) { return Err(invalid("類別代號不可空白或重複。")); }
+            let id = if let Some(id) = &n.existing {
+                let old = snapshot.iter().find(|v|v.id == *id).ok_or_else(||invalid("找不到原有類別。"))?;
+                if old.label != n.label || old.note != n.note || id.rsplit_once('/').map(|p|p.0) != parent { return Err(invalid("不能移動或修改原有類別。")); }
+                id.clone()
+            } else {
+                let label = label(&n.label)?;
+                let id = new_id(parent,label,|id|used.contains(id));
+                let mut row = Item::Table(Table::new()); set(&mut row,"id",&id); set(&mut row,"label",label);
+                if !n.note.is_empty() {set(&mut row,"note",&n.note);}
+                place(nodes,parent,vec![row]); used.insert(id.clone()); created += 1; id
+            };
+            ids.insert(&n.key,id);
+        }
+        Ok(())
+    })?;
+    if created == 0 { return Ok((text.into(),Edit {item:(0,None),changed:false})); }
+    let next = doc.to_string();
+    let updated = index.edited_config(&next)?.ok_or_else(||conflict("專案設定已變更，請重新掃描。"))?;
+    Ok((next,Edit {item:(created,Some(updated)),changed:false}))
+}
 pub struct TreeEdit {
     pub id: Option<String>,
     pub index: Option<Index>,
@@ -319,7 +357,7 @@ pub fn edit(
                 let p = input.parent.as_deref();
                 pick_parent(p)?;
                 let label = label(&input.label)?;
-                let id = new_id(tax, scope, p, label);
+                let id = new_id(p, label, |id| tax.known(scope, id));
                 let mut row = Item::Table(Table::new());
                 set(&mut row, "id", &id);
                 set(&mut row, "label", label);

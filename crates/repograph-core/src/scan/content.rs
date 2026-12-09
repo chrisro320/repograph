@@ -120,7 +120,7 @@ impl Repo {
     pub fn hash(&self, f: &FileEntry) -> Option<ContentHash> {
         self.indexed_hash(f, &AtomicBool::new(false)).ok().flatten()
     }
-    pub(crate) fn live_hash(&self, path: &str) -> Result<ContentHash> {
+    pub fn live_hash(&self, path: &str) -> Result<ContentHash> {
         ContentHash::live(
             &self.root,
             &self.settings.config.scan,

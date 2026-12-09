@@ -81,6 +81,9 @@ fn decisions_manifest_retains_its_legacy_shape() {
 #[test]
 fn unknown_tags_and_invalid_permission_targets_are_refused() {
     for (manifest, expected) in [
+        (PLUGIN.replace("point = \"check\"", "point = \"judge\", commands = ['unknown']"), "判讀命令"),
+        (PLUGIN.replace("point = \"check\"", "point = \"judge\", commands = ['classify','classify']"), "判讀命令"),
+        (PLUGIN.replace("point = \"check\"", "point = \"check\", commands = ['estimate']"), "判讀命令"),
         (PLUGIN.replace("\"check\"", "\"unexpected_point\""), "擴充點 \"unexpected_point\""),
         (PLUGIN.replace("permissions = []", &EXEC.replace("\"exec\"", "\"unexpected_permission\"")), "權限種類 \"unexpected_permission\""),
         (PLUGIN.replace("permissions = []", &EXEC.replace("report-reader-p0-test", "/bin/reader")), "不可加上路徑或參數"),

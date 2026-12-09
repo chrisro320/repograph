@@ -13,6 +13,7 @@ pub struct Edit<T> {
 }
 
 impl<T> Edit<T> {
+    pub fn new(item: T, changed: bool) -> Self { Self {item, changed} }
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Edit<U> {
         Edit {
             item: f(self.item),

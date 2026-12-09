@@ -82,10 +82,11 @@ impl CatalogFile {
         for (path, m) in &mut self.assets {
             if (m.status == EffectiveStatus::Status(AssetStatus::Approved)
                 && m.status_sha256.is_some())
-                || m.suggestion.as_ref().is_some_and(|s| s.sha256.is_some())
+                || m.second_opinion.is_some() || m.suggestion.as_ref().is_some_and(|s| s.sha256.is_some())
             {
                 let hash = crate::scan::ContentHash::live(root, rules, path, None).ok();
                 m.status = m.effective_status(|| hash);
+                if m.second_opinion.as_ref().is_some_and(|o| !o.matches(m.suggestion.as_ref(), hash)) { m.second_opinion = None; }
                 if m.suggestion.as_ref().is_some_and(|s| !s.current(hash)) {
                     m.suggestion = None;
                 }
@@ -93,10 +94,10 @@ impl CatalogFile {
         }
         if status.is_none() {
             for (path, m) in &mut self.docs {
-                if m.suggestion.as_ref().is_some_and(|s| {
-                    s.sha256.is_some()
-                        && !s.current(crate::scan::ContentHash::live(root, rules, path, None).ok())
-                }) {
+                if m.second_opinion.is_none() && m.suggestion.as_ref().is_none_or(|s| s.sha256.is_none()) { continue; }
+                let hash = crate::scan::ContentHash::live(root, rules, path, None).ok();
+                if m.second_opinion.as_ref().is_some_and(|o| !o.matches(m.suggestion.as_ref(), hash)) { m.second_opinion = None; }
+                if m.suggestion.as_ref().is_some_and(|s| !s.current(hash)) {
                     m.suggestion = None;
                 }
             }

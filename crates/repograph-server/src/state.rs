@@ -88,6 +88,7 @@ pub(crate) struct Inner {
     pub(crate) sessions: Arc<crate::plugins::runtime::Sessions>,
     pub(crate) topics: crate::topics::Topics,
     pub(crate) judge: crate::judge::Judge,
+    pub(crate) judging: crate::routes::judging::Jobs,
     pub(crate) drift: Arc<crate::routes::drift::Job>,
     pub(crate) taxonomy_gate: Arc<tokio::sync::RwLock<()>>,
     scan: watch::Sender<Phase>,
@@ -170,6 +171,7 @@ impl App {
             sessions: crate::plugins::runtime::Sessions::new(&root)?,
             topics: crate::topics::Topics::new(&root)?,
             judge: crate::judge::Judge::new(judge)?,
+            judging: crate::routes::judging::Jobs::new(&root)?,
             drift: Arc::default(),
             taxonomy_gate: Default::default(),
             root,
@@ -209,6 +211,7 @@ impl App {
         if self.0.closed.swap(true, Relaxed) {
             return;
         }
+        self.0.judging.stop();
         self.0.drift.stop();
         if let Some(current) = self.0.scan.borrow().index.clone() {
             current.impacts.cancel();
@@ -675,7 +678,7 @@ impl App {
           "set_roles":customization.set_roles,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "planning":customization.planning,
-          "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),
+          "judging":self.0.judge.features(&self.0.plugins.registry), "taxonomy_editable":writable && self.config_writable(idx.map_or(self.0.config_path.as_deref(), |i| i.repo.settings.path.as_deref())), "judge":self.0.judge.available(&self.0.plugins.registry),
           "config_creatable":writable && idx.is_some_and(|i| i.repo.settings.path.is_none()),"config_home":self.config_home(),
           "catalog_writable":writable,"cache_dir":self.0.cache_dir,"scan":phase.status,"watch":phase.watch,"hygiene":hygiene,"checks":checks,"extracts":extracts,"panels":panels,"previewers":previewers,"file_actions":file_actions,"importers":importers,"assistants":assistants,"git_available":idx.map_or_else(||self.0.root.join(".git").exists(),|i|i.repo.git_available)}),
         )

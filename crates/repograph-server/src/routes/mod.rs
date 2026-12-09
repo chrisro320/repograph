@@ -8,6 +8,7 @@ pub(crate) mod drift;
 pub(crate) mod files;
 pub(crate) mod git;
 pub(crate) mod hygiene;
+pub(crate) mod judging;
 pub(crate) mod manage;
 pub(crate) mod modules;
 pub(crate) mod meta;

@@ -132,10 +132,12 @@ impl CatalogFile {
             })
         {
             m.suggestion = None;
+            m.second_opinion = None;
             changed = true;
         }
         if changed {
             m.sha256 = Some(repo.live_hash(&file.path)?);
+            if m.second_opinion.as_ref().is_some_and(|o| !o.matches(m.suggestion.as_ref(), m.sha256)) { m.second_opinion = None; }
             m.updated_at = timestamp(SystemTime::now());
         }
         Ok(Edit { item: m, changed })

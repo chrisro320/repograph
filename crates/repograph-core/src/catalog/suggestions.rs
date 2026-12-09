@@ -120,6 +120,7 @@ fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str
         reason: p.reason.into(),
         confidence: p.confidence,
         by: by.into(),
+        model: None,
         at: now.into(),
         needs_vision: p.needs_vision,
     });
@@ -132,6 +133,7 @@ fn record(repo: &Repo, c: &mut CatalogFile, p: Proposal<'_>, by: &str, now: &str
         }
         Scope::Docs => {
             let m = c.docs.entry(path.into_owned()).or_default();
+            m.second_opinion = None;
             m.sha256 = hash;
             (&mut m.suggestion, &mut m.updated_at)
         }
@@ -204,9 +206,9 @@ pub fn judge_batch(store: &super::CatalogStore, expected: &str, repo: &Repo, row
                     && !o.model.trim().is_empty() && !o.provider.trim().is_empty()
                     && o.reason.as_ref().is_none_or(|s| !s.trim().is_empty() && !s.contains(['\n', '\r']) && s.len() <= 4096)
                     && o.judged_at.as_ref().is_none_or(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok()), "invalid second opinion");
-                repo.settings.config.taxonomy.check_category(Scope::Assets, Some(&o.category))?;
+                repo.settings.config.taxonomy.check_category(Scope::Assets, o.category.as_deref())?;
                 let mut second = o.clone();
-                if first.category.as_ref() == Some(&o.category) && o.confidence >= threshold {
+                if o.category.is_some() && first.category == o.category && o.confidence >= threshold {
                     m.category.clone_from(&first.category);
                     m.category_source = Some(CatalogSource::Agent);
                     if !first.tags.is_empty() { m.tags.clone_from(&first.tags); }
@@ -324,6 +326,7 @@ pub fn review(
                     let (category, source, stamp, s) = match scope {
                         Scope::Assets => {
                             let m = c.assets.get_mut(path.as_ref()).unwrap();
+                            m.second_opinion = None;
                             m.sha256 = hash;
                             let s = m.suggestion.take().unwrap();
                             if accept && !s.tags.is_empty() {
@@ -338,6 +341,7 @@ pub fn review(
                         }
                         Scope::Docs => {
                             let m = c.docs.get_mut(path.as_ref()).unwrap();
+                            m.second_opinion = None;
                             m.sha256 = hash;
                             let s = m.suggestion.take().unwrap();
                             if accept && s.maturity.is_some() {

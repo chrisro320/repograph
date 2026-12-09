@@ -45,11 +45,11 @@ pub(crate) fn image_kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     KINDS.into_iter().find(|(e, _)| *e == ext)
 }
 
-fn private_dir(path: &Path) -> Result<()> {
+pub(crate) fn private_dir(path: &Path) -> Result<()> {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(path).map_err(|_| storage().into())
 }
 
-fn private_file(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn private_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
     let mut file = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(|_| storage())?;
     file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|_| storage())?;
@@ -58,16 +58,20 @@ fn private_file(path: &Path, bytes: &[u8]) -> Result<()> {
 
 fn now() -> i64 { chrono::Utc::now().timestamp() }
 
-impl Topics {
-    pub(crate) fn new(root: &Path) -> Result<Self> {
+pub(crate) fn project_dir(root: &Path, feature: &str) -> Result<PathBuf> {
         let root = root.canonicalize()?;
         let home = std::env::home_dir().filter(|p| p.is_absolute()).context("找不到本機的個人資料夾。")?;
         let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share"));
         let hash = Sha256::digest(root.as_os_str().as_encoded_bytes());
         let name = root.file_name().and_then(|s| s.to_str()).unwrap_or("repo");
-        let dir = data.join("repograph/assistant").join(format!("{name}-{}", hex::encode(&hash[..4])));
+        let dir = data.join("repograph").join(feature).join(format!("{name}-{}", hex::encode(&hash[..4])));
         ensure_outside(&root, &dir)?;
-        Ok(Self { dir, lock: Mutex::default() })
+        Ok(dir)
+}
+
+impl Topics {
+    pub(crate) fn new(root: &Path) -> Result<Self> {
+        Ok(Self { dir: project_dir(root, "assistant")?, lock: Mutex::default() })
     }
 
     fn path(&self, id: &str) -> Result<PathBuf> {
@@ -223,7 +227,7 @@ mod tests {
         for bad in ["..", "not-a-uuid", &first.id.to_uppercase(), &Uuid::new_v4().hyphenated().to_string()] { assert!(store.get(bad).is_err()); }
         store.delete(&second.id).unwrap();
         assert!(store.get(&second.id).is_err());
-        assert_eq!(store.list().unwrap().iter().map(|t| t.id.clone()).collect::<Vec<_>>(), [first.id.clone()]);
+        assert_eq!(store.list().unwrap().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), [first.id.as_str()]);
         assert!(store.work(&first.id).unwrap().join("tmp").is_dir());
     }
 }

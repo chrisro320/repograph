@@ -25,6 +25,7 @@ pub struct CatalogStore {
     pub path: PathBuf,
     root: Option<PathBuf>,
     history: Option<Arc<UndoHistory>>,
+    undo_tag: Option<String>,
 }
 struct Loaded {
     revision: String,
@@ -58,13 +59,22 @@ impl CatalogStore {
                 path: std::path::absolute(p)?,
                 root: None,
                 history: None,
+                undo_tag: None,
             },
             None => Self {
                 path: checked(root, rules, ".repograph/catalog.json")?,
                 root: Some(root.to_owned()),
                 history: None,
+                undo_tag: None,
             },
         })
+    }
+    pub fn tag_undo(mut self, tag: String) -> Self {
+        self.undo_tag = Some(tag);
+        self
+    }
+    pub fn latest_undo_is(&self, tag: &str) -> bool {
+        self.history.as_ref().is_some_and(|h| h.latest_is(tag))
     }
     pub fn with_history(mut self, history: Arc<UndoHistory>) -> Self {
         self.history = Some(history);
@@ -342,7 +352,7 @@ impl CatalogStore {
             } else {
                 history.commit_pair(before.as_deref().zip(next.as_deref()), install)?;
                 let after = next.map(Arc::from).or_else(|| before.clone());
-                history.record(original, before, after, &after_revision);
+                history.record(original, before, after, &after_revision, self.undo_tag.clone());
             }
         } else {
             install()?;
@@ -420,6 +430,7 @@ mod tests {
         let store = CatalogStore {
             root: None,
             history: None,
+            undo_tag: None,
             path: temp.path().join("nested/catalog.json"),
         };
         assert_eq!(store.read().unwrap().0, "empty");
@@ -473,6 +484,7 @@ mod tests {
         let store = CatalogStore {
             root: None,
             history: None,
+            undo_tag: None,
             path: temp.path().join("catalog.json"),
         };
         std::thread::scope(|scope| {

@@ -113,7 +113,7 @@ fn scoped_coverage_subtree_and_tag_filters_exclude_noise_and_count_only_effectiv
     let t = i.taxonomy(&c);
     assert_eq!(
         serde_json::to_value(&t.counts.assets).unwrap(),
-        json!({"total":6,"human":1,"agent":1,"set":0,"rule":3,"none":1,"suggested":1,"suggested_sets":1,"needs_vision":1})
+        json!({"total":6,"human":1,"agent":1,"set":0,"rule":3,"none":1,"suggested":1,"suggested_sets":1,"needs_vision":1,"disputed":0,"unjudged":0})
     );
     assert_eq!(
         (

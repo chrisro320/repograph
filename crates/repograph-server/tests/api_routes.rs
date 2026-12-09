@@ -61,7 +61,7 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
         if let Some(pos) = line.find("/api/") {
             let after = &line[pos..];
             let end = after
-                .find(|c: char| matches!(c, '?' | '\'' | '"' | '`' | ' ' | ')'))
+                .find(['?', '\'', '"', '`', ' ', ')'])
                 .unwrap_or(after.len());
             let candidate = &after[..end];
             if !candidate.contains("${") {
@@ -92,6 +92,11 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
             }
         } else if line.contains("tool(id)") && !line.contains("const tool") {
             routes.insert("/api/tools/{param}".into());
+        }
+        for base in ["judge/batches", "taxonomy/drafts"] {
+            if let Some((_, tail)) = line.split_once(&format!("`{base}/${{")) && let Some((_, suffix)) = tail.split_once('}') {
+                routes.insert(format!("/api/{base}/{{param}}{}",suffix.split('`').next().unwrap_or("")));
+            }
         }
         if line.contains("plans/${") {
             if line.contains("/apply") {

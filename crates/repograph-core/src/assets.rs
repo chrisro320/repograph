@@ -115,12 +115,7 @@ impl<'a> Row<'a> {
     fn second_opinion(&self, i: &Index) -> Option<&'a SecondOpinion> {
         let meta = self.meta?;
         let second = meta.second_opinion.as_ref()?;
-        let first = match &meta.suggestion {
-            Some(_) => self.classification.suggestion?,
-            None => second.accepted_first.as_ref()?,
-        };
-        (first.at == second.suggestion_at && first.sha256 == Some(second.sha256)
-            && i.repo.hash(self.file) == Some(second.sha256)).then_some(second)
+        second.matches(meta.suggestion.as_ref(), i.repo.hash(self.file)).then_some(second)
     }
     fn item(&self, i: &Index, set: Option<SetRef<'a>>) -> AssetItem<'a> {
         let f = self.file;
@@ -137,7 +132,7 @@ impl<'a> Row<'a> {
             status: self.status,
             content_changed: self.meta.is_some_and(|m| m.status.as_str() != self.status),
             disagreement: self.classification.suggestion.is_some_and(|s|
-                self.second_opinion(i).is_some_and(|o| s.category.as_ref() != Some(&o.category))),
+                self.second_opinion(i).is_some_and(|o| s.category != o.category)),
             classification: self.classification,
             fields: self.meta.map_or_else(
                 || {

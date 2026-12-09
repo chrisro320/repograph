@@ -587,6 +587,7 @@ export interface Suggestion {
   reason: string;
   confidence: number; // 0..1 inclusive
   by: string; // submitter label
+  model?: string;
   at: string;
   sha256: string | null; // original work-order content, verified on submission; served as null if the suggestion is no longer current
 }
@@ -594,7 +595,7 @@ export interface Suggestion {
 export interface SecondOpinion {
   sha256: string;
   suggestion_at: string;
-  category: string;
+  category: string | null;
   reason: string | null;
   provider: string;
   model: string;
@@ -788,6 +789,7 @@ export type PluginPoint = "judge" | "extractor" | "previewer" | "panel" | "check
 export interface PluginExtension {
   point: PluginPoint;
   version: 1;
+  commands?: string[];
 }
 
 export interface PluginPermission {

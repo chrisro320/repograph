@@ -21,7 +21,7 @@ pub struct Doc {
     pub headings: Vec<Heading>,
 }
 impl Doc {
-    pub(crate) fn text_prefix(&self, limit: usize) -> Option<&str> {
+    pub fn text_prefix(&self, limit: usize) -> Option<&str> {
         if self.invalid_utf8.is_some_and(|(pos, _)| pos < limit) {
             return None;
         }
@@ -259,7 +259,7 @@ impl Docs {
     pub fn title(&self, path: &str) -> Option<&str> {
         self.files.get(path).map(|d| d.title.as_str())
     }
-    pub(crate) fn get(&self, path: &str) -> Option<&Doc> {
+    pub fn get(&self, path: &str) -> Option<&Doc> {
         self.files.get(path).map(AsRef::as_ref)
     }
     pub fn search<'a>(&'a self, query: &str, extracted: &'a BTreeMap<Arc<str>, ExtractedText>, limit: usize) -> Vec<ContentMatch<'a>> {

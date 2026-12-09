@@ -78,8 +78,7 @@ type Records = HashMap<Box<str>, Cached>;
 
 fn preview(dir: &Path, f: &FileEntry) -> Option<PathBuf> {
     WIDTHS.iter().find_map(|&w| {
-        let stem = cache::stem(dir, &f.path, f.size, f.mtime, w);
-        cache::hit(&stem, encode::OUTPUTS)
+        cache::cached_preview(dir,f,w)
     })
 }
 fn compute(repo: &Repo, f: &FileEntry, preview: Option<&Path>) -> Result<Option<Fingerprint>> {

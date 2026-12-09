@@ -12,6 +12,7 @@ use std::{
 };
 
 struct Step {
+    tag: Option<String>,
     catalog: Option<Vec<u8>>,
     config: Option<Arc<str>>,
     after_config: Option<Arc<str>>,
@@ -153,8 +154,10 @@ impl UndoHistory {
         config: Option<Arc<str>>,
         after_config: Option<Arc<str>>,
         after_revision: &str,
+        tag: Option<String>,
     ) {
         self.push(Step {
+            tag,
             catalog,
             config,
             after_config,
@@ -176,7 +179,12 @@ impl UndoHistory {
             config,
             after_revision: after_revision.into(),
             unit: Some(Box::new(unit)),
+            tag: None,
         });
+    }
+
+    pub(super) fn latest_is(&self, tag: &str) -> bool {
+        self.steps.lock().expect("undo journal").back().is_some_and(|s| s.tag.as_deref() == Some(tag))
     }
 
     fn push(&self, step: Step) {

@@ -73,7 +73,7 @@ impl Settings {
         let (config, packs, defaults) = layers::load(&files, &path, &text, &choices).with_context(context)?;
         let guide = if let Some(p) = config.taxonomy.guide.as_ref().filter(|_| read_guide) {
             match files.file(&files.config_dir().join(p)) {
-                Ok(file) => file.and_then(|f| std::io::read_to_string(f).ok()),
+                Ok(file) => file.filter(|f| crate::scan::private_file(f).is_ok_and(|private| !private)).and_then(|f| std::io::read_to_string(f).ok()),
                 Err(e)
                     if e.downcast_ref::<std::io::Error>()
                         .is_some_and(|e| e.kind() == ErrorKind::PermissionDenied) =>

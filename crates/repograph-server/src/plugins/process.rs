@@ -11,10 +11,10 @@ use tokio_util::sync::CancellationToken;
 const LIMIT: u64 = 1024 * 1024;
 pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, "internal", "無法啟動外掛。請安裝可用的 bubblewrap 並允許使用者命名空間；執行檔請改用系統套件安裝的版本，或在外掛設定將 exec 指到單檔版本。".into()) }
 
-pub(crate) enum Action<'a> { Describe, Models, Get, Set, Test(&'a Path), Rehome(&'a Path) }
+pub(crate) enum Action<'a> { Describe, Models, Get, Set, Test(&'a Path), Rehome(&'a Path), Estimate, Classify { image: &'a Path }, DraftTaxonomy { images: &'a Path } }
 impl Action<'_> {
     pub fn label(&self) -> &'static str {
-        match self { Self::Describe => "讀取外掛資料", Self::Models => "取得模型清單", Self::Get => "讀取模型順序", Self::Set => "儲存模型順序", Self::Test(_) => "測試連線", Self::Rehome(_) => "重新歸位" }
+        match self { Self::Describe => "讀取外掛資料", Self::Models => "取得模型清單", Self::Get => "讀取模型順序", Self::Set => "儲存模型順序", Self::Test(_) => "測試連線", Self::Rehome(_) => "重新歸位", Self::Estimate => "估算費用", Self::Classify { .. } => "判讀類別", Self::DraftTaxonomy { .. } => "產生分類草稿" }
     }
 }
 fn executable(name: &str, root: &Path) -> Option<PathBuf> {
@@ -72,11 +72,14 @@ fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker
     };
     if Path::new("/usr/lib/git-core").is_dir() { cmd.args(["--tmpfs", "/usr/lib/git-core"]); }
     cmd.args(["--proc", "/proc", "--dev", "/dev", "--chdir", "/"]);
-    let input = match action { Action::Test(path) => Some((*path, "/input.png")), Action::Rehome(path) => Some((*path, "/input")), _ => None };
+    let input = match action { Action::Test(path) => Some((*path, "/input.png")), Action::Rehome(path) | Action::Classify { image: path } | Action::DraftTaxonomy { images: path } => Some((*path, "/input")), _ => None };
     if p.package.is_some() && let Some((from, to)) = input { bind(&mut cmd, "--ro-bind", from, to); }
     entry(&mut cmd, broker)?;
     cmd.arg(program);
     match action {
+        Action::Estimate => cmd.arg("estimate"),
+        Action::Classify { image } => cmd.args(["classify", "--image"]).arg(if p.package.is_some() { PathBuf::from("/input/thumbnail") } else { image.join("thumbnail") }),
+        Action::DraftTaxonomy { images } => cmd.args(["draft_taxonomy", "--images"]).arg(if p.package.is_some() { Path::new("/input") } else { images }),
         Action::Describe => cmd.arg("describe"),
         Action::Models => cmd.arg("models"),
         Action::Get => cmd.args(["config", "get"]),
