@@ -12,7 +12,8 @@
 .judge-progress-slot { display: flex; align-items: center; min-block-size: 10px; }
 .judge-reminder-line strong, .judge-batch-copy small, .judge-review-tools { font-variant-numeric: tabular-nums; }
 .judge-number { display: inline-block; font-family: var(--font-code); text-align: end; white-space: nowrap; }
-.judge-batch-copy progress { accent-color: var(--accent); inline-size: min(100%, 25rem); block-size: 10px; }
+.judge-batch-copy progress { accent-color: var(--accent); inline-size: min(100%, 25rem); block-size: 10px; transition: opacity var(--motion-snappy); }
+.judge-batch-copy progress[data-idle] { opacity: 0; }
 .judge-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .judge-feedback { min-block-size: 1.5em; overflow-wrap: anywhere; }
 .judge-feedback p, .judge-reminders p { margin: 0; }

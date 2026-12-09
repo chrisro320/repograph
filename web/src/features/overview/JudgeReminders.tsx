@@ -73,7 +73,7 @@ export function JudgeReminders({ meta, taxonomy, batch, batchError, canUndo, und
       <ReminderRow show={canClassify && !!batch}>{batch && <div className="judge-reminder-line judge-batch-row"><div className="judge-batch-copy">
         <strong role="status">{active || batch.state === 'error' ? labels[batch.state] : undone === batch.id ? '已復原這批判讀' :
           `已放入 ${number.format(batch.placed)} 個檔案${batch.state === 'cancelled' ? '（判讀已取消）' : ''}`}</strong>
-        <div className="judge-progress-slot">{active && <progress aria-label="判讀進度" value={batch.done} max={batch.total || 1} />}</div>
+        <div className="judge-progress-slot"><progress aria-label={active ? '判讀進度' : undefined} aria-hidden={!active || undefined} data-idle={!active || undefined} value={batch.done} max={batch.total || 1} /></div>
         <small>{figure(batch.done)}／{total} · 一致 {figure(batch.agreed)} · 需要你決定 {figure(batch.disputed)} · 失敗 {figure(batch.failed)}
           {batch.skipped > 0 && <> · 略過 {figure(batch.skipped)}</>}</small>
         <small>已花 <span className="judge-number" style={{ minInlineSize: `${Math.max(money.length, cap == null ? 0 : judgeMoney(cap).length)}ch` }}>{money}</span>／{cap == null ? '未允許付費' : `上限 ${judgeMoney(cap)}`}</small>
