@@ -141,6 +141,8 @@ button.access-tag:not(:disabled):hover { color: var(--ink); background: color-mi
 .project-search-input input::placeholder { color: var(--muted); }
 .project-search-content { display: grid; grid-template-rows: auto minmax(0, 1fr); block-size: clamp(10rem, 52dvh, 30rem); min-inline-size: 0; }
 .project-search-summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: 35px; padding-inline: var(--space-1); color: var(--muted); font-size: var(--sm); overflow-wrap: anywhere; }
+.project-search-rerank-status { display: flex; align-items: center; min-inline-size: 0; block-size: 36px; padding-inline: var(--space-1); color: var(--muted); font-size: var(--xs); }
+.project-search-rerank-status > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-settled { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; cursor: pointer; }
 .project-search-results { overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding-inline: var(--space-1); }
 .project-search-results[inert] { color: var(--muted); }

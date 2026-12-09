@@ -326,6 +326,7 @@ export function createApiState(transport: Client) {
         .flatMap(([, page]) => page?.generation === generation && page.items.length ? [page] : []),
     api: {
       planned,
+      rerankSearch: transport.rerankSearch,
       plugins: transport.plugins, plugin: transport.plugin,
       installPlugin: pluginWrite(transport.installPlugin), removePlugin: pluginWrite(transport.removePlugin),
       enablePlugin: pluginWrite(transport.enablePlugin), rollbackPlugin: pluginWrite(transport.rollbackPlugin),

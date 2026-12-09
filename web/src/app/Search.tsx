@@ -1,23 +1,25 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, FileImage, FileSearch, FileText, FolderTree, Layers3, Search as SearchIcon, Tags, Zap } from 'lucide-react';
+import { ArrowRight, FileImage, FileSearch, FileText, FolderTree, Layers3, Search as SearchIcon, Sparkles, Tags, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useRead } from '../api/hooks';
+import { errorMessage, useMeta, useRead } from '../api/hooks';
+import { api } from '../api';
 import { href } from '../routes';
-import { Dialog } from '../design/ui';
+import { Button, Dialog } from '../design/ui';
 import { switchIn } from '../design/motion';
 import { indexCategories } from '../shared/taxonomy';
 import { searchesContent } from '../features/docs/groups';
 import { findShelfDocs } from '../shared/docSearch';
 import { maturityLabels } from '../shared/documentMaturity';
 import { SlidingSelection } from '../shared/SlidingSelection';
+import { PendingStatus, useDelayedPending } from '../shared/PendingStatus';
 import { currentSections, sectionLevel } from '../shared/commandRegistry';
 import type { RegisteredSection } from '../shared/commandRegistry';
 import { readVisits, returnableVisits } from '../shared/recentVisits';
 import type { Visit, VisitKind } from '../shared/recentVisits';
-import { searchGroups } from './searchGroups';
+import { isSearchQuestion, rerankCandidates, searchGroups } from './searchGroups';
+import type { SearchGroup as Group, SearchHit as Hit } from './searchGroups';
 
-type Hit = { name: string; detail: string; ranges?: [number, number][]; icon?: LucideIcon } & ({ to: string } | { run: () => void });
-type Group = { label: string; action: string; icon: LucideIcon; hits: Hit[] };
+type Ranking = { state: 'pending' } | { state: 'error'; message: string } | { state: 'ready'; group: Group };
 const noGroups: Group[] = [];
 const resultsId = 'project-search-results';
 const keysId = 'project-search-keys';
@@ -35,10 +37,15 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const [opened, setOpened] = useState(false);
   const [sections, setSections] = useState<readonly RegisteredSection[]>([]);
   const [visits, setVisits] = useState<readonly Visit[]>([]);
+  const [ranking, setRanking] = useState<Ranking | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const { meta } = useMeta();
+  const canJudge = meta?.judging?.rerank === true;
   if (open !== opened) {
     setOpened(open);
     if (open) {
       setText(''); setQuery(''); setPrevious(noGroups); setActive(0); setSettledOnly(false);
+      setRanking(null);
       setSections(currentSections());
       setVisits(repoRoot ? returnableVisits(readVisits(repoRoot), window.location.hash).slice(0, shownVisits) : []);
     }
@@ -51,6 +58,11 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const mode = command ? 'command' : typed ? 'search' : 'home';
   const home = mode === 'home';
   useEffect(() => { if (open) input.current?.focus({ preventScroll: true }); }, [open]);
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, [open, repoRoot, canJudge]);
+  useEffect(() => { if (!canJudge) setRanking(null); }, [canJudge]);
   useEffect(() => {
     if (!open || !typed || command) return;
     const timer = window.setTimeout(() => setQuery(typed), 180);
@@ -115,15 +127,17 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     const needle = query.toLocaleLowerCase();
     const matchingCategories = categories.filter(category => category.trail.toLocaleLowerCase().includes(needle)).slice(0, 5);
     const matchingDocs = docs ? findShelfDocs(docs, query, settledOnly) : [];
-    const hits = matchingDocs.slice(0, 5).map(doc => ({ name: doc.title,
-      detail: `${maturityLabels[doc.maturity ?? 'none']} · ${doc.replaced_by ? '已有新版 · ' : ''}${doc.path}`, to: href('docs', { path: doc.path }) }));
+    const hits: Hit[] = matchingDocs.slice(0, 5).map(doc => ({ name: doc.title,
+      detail: `${maturityLabels[doc.maturity ?? 'none']} · ${doc.replaced_by ? '已有新版 · ' : ''}${doc.path}`, to: href('docs', { path: doc.path }),
+      file: { path: doc.path, line: null } }));
     if (matchingDocs.length > hits.length) hits.push({ name: `查看全部 ${matchingDocs.length} 份文件`, detail: `搜尋「${query}」`,
       to: href('docs', { q: query, maturity: settledOnly ? 'settled' : undefined }) });
     const shownDocs = new Set(matchingDocs.map(doc => doc.path));
     const docIndex = new Map(docs?.map(doc => [doc.path, doc]));
     const textHits = (matches ?? []).filter(match => !shownDocs.has(match.path) && (!settledOnly || docIndex.get(match.path)?.maturity === 'settled'))
       .slice(0, 5).map(match => ({ name: match.title, detail: match.snippet,
-        to: docIndex.has(match.path) ? href('docs', { path: match.path }) : href('tree', { path: match.path }) }));
+        to: docIndex.has(match.path) ? href('docs', { path: match.path }) : href('tree', { path: match.path }),
+        file: { path: match.path, line: null } }));
     const path = query.replace(/^\.\//, '').replace(/\/$/, '');
     const directPath = path.includes('/') || /\.[^.\s]+$/.test(path);
     return [
@@ -132,7 +146,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       { label: '文件內文', action: '開啟', icon: FileSearch, hits: textHits },
       { label: '分類', action: '打開分類', icon: Tags, hits: matchingCategories },
       { label: '素材', action: '開啟審閱', icon: FileImage, hits: images?.map(asset => ({
-        name: asset.name, detail: asset.path, to: href('assets', { path: asset.path, preview: 1 }),
+        name: asset.name, detail: asset.path, to: href('assets', { path: asset.path, preview: 1 }), file: { path: asset.path, line: null },
       })) ?? [] },
       { label: '其他入口', action: '前往', icon: FolderTree, hits: [
         ...(images?.length ? [{ name: '在畫廊查看全部素材', detail: `搜尋「${query}」`, to: href('assets', { q: query }) }] : []),
@@ -149,21 +163,63 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     }
   }, [enabled, groups, pending, query]);
 
-  const shown = command ? commandGroups : home ? homeGroups : pending ? previous : groups;
-  const count = shown.reduce((total, group) => total + group.hits.length, 0);
+  const question = canJudge && searching && isSearchQuestion(typed);
+  const candidates = useMemo(() => question && !pending ? rerankCandidates(groups) : null, [question, pending, groups]);
+  const ranked = question && ranking?.state === 'ready' ? ranking.group : null;
+  const sorting = question && ranking?.state === 'pending';
+  const delayedSorting = useDelayedPending(sorting);
+  const offer = !ranked && question && ((candidates?.length ?? 0) >= 2 || sorting);
+  useLayoutEffect(() => { if (offer) setActive(0); }, [offer]);
+  const shown = command ? commandGroups : home ? homeGroups : ranked ? [ranked] : pending ? previous : groups;
+  const count = shown.reduce((total, group) => total + group.hits.length, Number(offer));
   const selected = !pending && count ? Math.min(active, count - 1) : -1;
   const resultId = (index: number) => `${resultsId}-${index}`;
   const partial = failed.length ? '部分內容暫時無法搜尋。' : results?.partial ? '僅顯示部分內容，請縮小搜尋範圍。' : '';
   const summary = command ? count ? `${count} 個指令` : `找不到「${typed.slice(1).trim()}」相關的指令。`
     : home ? visits.length ? `按 Enter 回到「${visits[0].title}」。` : '不用離開現在的頁面，就能找到要看的東西。'
     : pending ? '正在搜尋…'
-    : count ? `找到 ${count} 個入口。${partial}` : partial || (
+    : ranked && !count ? '沒有與問題相關的結果。'
+    : count ? `找到 ${count - Number(offer)} 個入口。${ranked ? '' : partial}` : partial || (
       settledOnly ? '找不到相符的定案文件。取消「只看定案」可查其他內容。' : `找不到「${typed}」。試試較短的名稱。`);
+  function resetRanking() {
+    request.current?.abort();
+    request.current = null;
+    setRanking(null);
+  }
+  function restoreOrder() {
+    resetRanking();
+    setActive(0);
+    if (list.current) list.current.scrollTop = 0;
+    input.current?.focus({ preventScroll: true });
+  }
+  async function rank() {
+    if (!offer || !candidates || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setRanking({ state: 'pending' });
+    try {
+      const { order, model } = await api.rerankSearch({ q: query, candidates: candidates.map(row => row.input) }, controller.signal);
+      if (controller.signal.aborted) return;
+      const byKey = new Map(candidates.map(row => [row.input.key, row]));
+      const hits = order.flatMap(({ key, reason }) => {
+        const row = byKey.get(key);
+        if (!row) return [];
+        return [{ ...row.hit, icon: row.hit.icon ?? row.group.icon, action: row.group.action, reason: reason.replace(/\s+/g, ' ').trim() }];
+      });
+      setRanking({ state: 'ready', group: { label: `由 ${model} 依問題排序`, icon: FileSearch, action: '開啟', hits } });
+      setActive(0);
+      if (list.current) list.current.scrollTop = 0;
+    } catch (error) {
+      if (!controller.signal.aborted) setRanking({ state: 'error', message: errorMessage(error) });
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  }
   function move(index: number) {
     setActive(index);
     document.getElementById(resultId(index))?.scrollIntoView({ block: 'nearest' });
   }
-  let row = 0;
+  let row = Number(offer);
   return <Dialog title="搜尋專案" open={open} onClose={onClose}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
@@ -182,26 +238,38 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
         aria-controls={resultsId} aria-expanded={open && count > 0 && !pending} aria-describedby={keysId}
         aria-activedescendant={selected >= 0 ? resultId(selected) : undefined}
         placeholder="搜尋檔案、宣告、內容… 或輸入 > 執行指令" value={text}
-        onChange={event => { setText(event.target.value); setActive(0); }} />
+        onChange={event => { resetRanking(); setText(event.target.value); setActive(0); }} />
     </div>
     <div className="project-search-content">
-      <div className="project-search-summary" role="status">
-        {summary}
-        {!command && <label className="search-settled"><input type="checkbox" checked={settledOnly} onChange={event => {
-          setSettledOnly(event.target.checked); setActive(0); if (list.current) list.current.scrollTop = 0;
-        }} />只看定案</label>}
-        {!!failed.length && <button type="button" className="button quiet" onClick={() => failed.forEach(read => read.retry())}>重新搜尋</button>}
+      <div>
+        <div className="project-search-summary" role="status">
+          {summary}
+          {!command && <label className="search-settled"><input type="checkbox" checked={settledOnly} onChange={event => {
+            resetRanking(); setSettledOnly(event.target.checked); setActive(0); if (list.current) list.current.scrollTop = 0;
+          }} />只看定案</label>}
+          {!!failed.length && <button type="button" className="button quiet" onClick={() => failed.forEach(read => read.retry())}>重新搜尋</button>}
+        </div>
+        {question && (offer || ranked || ranking?.state === 'error') && <div className="project-search-rerank-status">
+          {ranked ? <Button className="quiet" onClick={restoreOrder}>恢復原本順序</Button>
+            : ranking?.state === 'error' ? <span role="status" title={ranking.message}>{ranking.message}</span>
+            : <PendingStatus label="正在依問題排序…" show={delayedSorting} />}
+        </div>}
       </div>
       <SlidingSelection className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label={command ? '指令' : '搜尋結果'} inert={pending} aria-busy={pending} options=".select-row">
+        {offer && <div className="project-search-hit select-row" id={resultId(0)} role="option" aria-selected={selected === 0}
+          aria-disabled={sorting} tabIndex={-1} onClick={() => void rank()}>
+          <Sparkles size={20} aria-hidden="true" /><span><strong>依問題排序結果</strong></span>
+          <span className="project-search-action"><kbd>Enter</kbd></span>
+        </div>}
         {shown.map(({ label, action, icon: GroupIcon, hits }) => <section key={label} role="group" aria-label={label}>
           <h3 aria-hidden="true">{label}</h3>
           {hits.map(hit => {
             const index = row++;
             const Icon = hit.icon ?? GroupIcon;
-            const detail = hit.ranges?.length ? <>{hit.ranges.map(([start, end], i, ranges) =>
-              <span key={start}>{hit.detail.slice(i ? ranges[i - 1][1] : 0, start)}<mark>{hit.detail.slice(start, end)}</mark></span>)}{hit.detail.slice(hit.ranges.at(-1)![1])}</> : hit.detail;
-            const body = <><Icon size={20} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.detail}>{detail}</small></span>
-              <span className="project-search-action">{action}<ArrowRight size={16} aria-hidden="true" /></span></>;
+            const detail = hit.reason ?? (hit.ranges?.length ? <>{hit.ranges.map(([start, end], i, ranges) =>
+              <span key={start}>{hit.detail.slice(i ? ranges[i - 1][1] : 0, start)}<mark>{hit.detail.slice(start, end)}</mark></span>)}{hit.detail.slice(hit.ranges.at(-1)![1])}</> : hit.detail);
+            const body = <><Icon size={20} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.reason ?? hit.detail}>{detail}</small></span>
+              <span className="project-search-action">{hit.action ?? action}<ArrowRight size={16} aria-hidden="true" /></span></>;
             return 'to' in hit
               ? <a className="project-search-hit select-row" key={`${hit.to}:${index}`} id={resultId(index)} href={hit.to} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>

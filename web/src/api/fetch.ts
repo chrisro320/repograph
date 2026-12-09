@@ -136,6 +136,7 @@ export const api: Client = {
   docPage: (query, signal) => read('docs/page', query, signal),
   docContent: (q, signal) => read('docs/content', { q }, signal),
   search: (query, signal) => read('search', query, signal),
+  rerankSearch: (input, signal) => request('search/rerank', undefined, { ...write('POST', input), signal }),
   searchExcerpt: (path, plugin, signal) => read('search/excerpt', { path, plugin }, signal),
   docSuggestionPaths: (id, maturity) => read('docs/suggestions', { id, maturity }),
   doc: (path, signal) => read('doc', { path }, signal),

@@ -127,6 +127,54 @@ impl Symbols {
     }
 }
 
+pub fn rerank_text(index: &crate::index::Index, path: &str, line: Option<usize>) -> Option<String> {
+    let file = index.repo.file(path)?;
+    if file.private_key || file.git_ignored || !index.repo.unchanged(file) { return None; }
+    let body = match text::read(&index.repo, file) {
+        Ok(body) => Some(body),
+        Err(e) if matches!(e.downcast_ref::<crate::error::DomainError>(), Some(crate::error::DomainError::Binary)) => {
+            index.repo.open(path).ok()?;
+            None
+        }
+        Err(_) => return None,
+    };
+    if !index.repo.unchanged(file) { return None; }
+    let name = file.path.rsplit('/').next()?;
+    let mut text = name.to_owned();
+    let extracted = index.contributions.values().filter_map(|c| c.files.get(path));
+    let doc = index.docs.get(path);
+    let heading = line.and_then(|line| doc?.headings.iter().rev().find(|h| h.line <= line));
+    let declaration = line.and_then(|line| extracted.clone().flat_map(|f| &f.symbols)
+        .filter_map(|s| Some((s.line?.get(), &s.name)))
+        .filter(|(at, _)| *at <= line).max_by_key(|(at, _)| *at));
+    let context = match (heading, declaration) {
+        (Some(h), Some((at, name))) if at > h.line => Some(name.as_str()),
+        (Some(h), _) => Some(h.text.as_str()),
+        (_, Some((_, name))) => Some(name.as_str()),
+        _ => doc.map(|d| d.title.as_str()),
+    };
+    if let Some(context) = context.filter(|context| *context != name) {
+        text.push('\n');
+        text.extend(context.chars().take(400));
+    }
+    let at = line.unwrap_or(1).saturating_sub(1);
+    let snippet = body.as_deref().and_then(|body| window(body, at))
+        .or_else(|| extracted.filter_map(|f| f.text_excerpt.as_deref()).find_map(|body| window(body, at)));
+    if let Some(snippet) = snippet {
+        text.push('\n');
+        text.push_str(snippet);
+    }
+    Some(text)
+}
+
+fn window(body: &str, line: usize) -> Option<&str> {
+    let anchor = body.split_inclusive('\n').take(line).map(str::len).sum::<usize>();
+    if anchor == body.len() { return None; }
+    let start = body[..anchor].char_indices().rev().nth(199).map_or(0, |(i, _)| i);
+    let end = body[start..].char_indices().nth(400).map_or(body.len(), |(i, _)| start + i);
+    Some(body[start..end].trim())
+}
+
 #[derive(Serialize)]
 pub struct TextHit<'a> {
     pub path: &'a str,

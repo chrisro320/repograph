@@ -213,6 +213,7 @@ fn project_routes(app: App) -> Router {
         .route("/api/drift/rewrite", post(routes::drift::rewrite))
         .route("/api/search", get(routes::search::get))
         .route("/api/search/excerpt", get(routes::search::excerpt))
+        .route("/api/search/rerank", post(routes::search::rerank))
         .route("/api/doc", get(routes::docs::detail))
         .route("/api/hygiene", get(routes::hygiene::get))
         .route("/api/hygiene/checks", get(routes::hygiene::checks))

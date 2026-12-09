@@ -8,7 +8,7 @@ import type {
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
-  SearchQuery, SearchResults,
+  SearchQuery, SearchResults, SearchRerank, SearchRerankInput,
   FileDiff, FileExtracts, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
   SetCandidateDismissalInput, SetCandidateReview,
@@ -105,6 +105,7 @@ type ReadTransport = {
 };
 
 export interface Client extends ReadTransport {
+  rerankSearch(input: SearchRerankInput, signal?: AbortSignal): Promise<SearchRerank>;
   meta(signal?: AbortSignal): Promise<Meta>;
   rescan(): Promise<Meta>;
   createProjectConfig(input: ProjectConfigInput): Promise<ProjectConfigCreated>;

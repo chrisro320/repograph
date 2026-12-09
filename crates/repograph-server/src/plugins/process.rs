@@ -11,10 +11,12 @@ use tokio_util::sync::CancellationToken;
 const LIMIT: u64 = 1024 * 1024;
 pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, "internal", "無法啟動外掛。請安裝可用的 bubblewrap 並允許使用者命名空間；執行檔請改用系統套件安裝的版本，或在外掛設定將 exec 指到單檔版本。".into()) }
 
-pub(crate) enum Action<'a> { Describe, Models, Get, Set, Test(&'a Path), Rehome(&'a Path), Estimate, Classify { image: &'a Path }, DraftTaxonomy { images: &'a Path } }
+pub(crate) enum Action<'a> { Describe, Models, Get, Set, Test(&'a Path), Rehome(&'a Path), Estimate, Classify { image: &'a Path }, DraftTaxonomy { images: &'a Path }, Rerank }
 impl Action<'_> {
+    pub const RERANK_TIMEOUT: Duration = Duration::from_secs(20);
+
     pub fn label(&self) -> &'static str {
-        match self { Self::Describe => "讀取外掛資料", Self::Models => "取得模型清單", Self::Get => "讀取模型順序", Self::Set => "儲存模型順序", Self::Test(_) => "測試連線", Self::Rehome(_) => "重新歸位", Self::Estimate => "估算費用", Self::Classify { .. } => "判讀類別", Self::DraftTaxonomy { .. } => "產生分類草稿" }
+        match self { Self::Describe => "讀取外掛資料", Self::Models => "取得模型清單", Self::Get => "讀取模型順序", Self::Set => "儲存模型順序", Self::Test(_) => "測試連線", Self::Rehome(_) => "重新歸位", Self::Estimate => "估算費用", Self::Classify { .. } => "判讀類別", Self::DraftTaxonomy { .. } => "產生分類草稿", Self::Rerank => "依問題排序" }
     }
 }
 fn executable(name: &str, root: &Path) -> Option<PathBuf> {
@@ -86,6 +88,7 @@ fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker
         Action::Set => cmd.args(["config", "set"]),
         Action::Test(file) => cmd.args(["test", "--image"]).arg(if p.package.is_some() { Path::new("/input.png") } else { file }),
         Action::Rehome(dir) => cmd.args(["rehome", "--image"]).arg(if p.package.is_some() { PathBuf::from("/input/thumbnail") } else { dir.join("thumbnail") }),
+        Action::Rerank => cmd.arg("rerank"),
     };
     Ok(cmd)
 }
@@ -102,7 +105,7 @@ pub struct Process { reaper: Reaper, stdin: Option<ChildStdin>, stdout: BufReade
 impl Process {
     pub fn start(program: &Program, action: &Action<'_>, root: &Path, cancel: CancellationToken) -> Result<Self> {
         if cancel.is_cancelled() { return Err(stopped()); }
-        let limit = Duration::from_millis(program.timeout_ms);
+        let limit = if matches!(action, Action::Rerank) { Action::RERANK_TIMEOUT } else { Duration::from_millis(program.timeout_ms) };
         let broker = if !program.domains.is_empty() && !matches!(action, Action::Describe | Action::Get) { Some(Broker::open(program.domains.clone(), limit).map_err(|_| launch_error())?) } else { None };
         Self::spawn(sandbox(program, action, root, broker.as_ref())?, limit, cancel, broker, false)
     }

@@ -3,6 +3,7 @@ import { docs, headings } from '../../../mock/snapshot/documents';
 import { docNodes, settings } from '../../../mock/snapshot/taxonomy';
 import { unitSeeds, unitTypes } from '../../../mock/snapshot/units';
 import type { Client } from '../client';
+import { RequestError } from '../client';
 import { assetItem } from './assetFacts';
 import { authorize, docEntries, entries, revision } from './catalog';
 import { assets, missing, nodes, pathRefs, sourceOf, textFile } from './files';
@@ -81,8 +82,12 @@ function summarize({ members, manifest: _manifest, ...identity }: Seed): UnitSum
   return { ...identity, docs, media, files, bytes, mtime };
 }
 
-export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docContent' | 'search' | 'searchExcerpt' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit' | 'moveUnit'> = {
+export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | 'docPage' | 'docContent' | 'search' | 'rerankSearch' | 'searchExcerpt' | 'docSuggestionPaths' | 'doc' | 'units' | 'unit' | 'moveUnit'> = {
   search,
+  rerankSearch: async (_input, signal) => {
+    signal?.throwIfAborted();
+    throw new RequestError(501, 'bad_request', '請先啟用能依問題排序的判讀外掛。');
+  },
   searchExcerpt: async (path, _plugin, signal) => { await waitForScan(signal); return missing(path); },
   taxonomy: async signal => {
     await waitForScan(signal);

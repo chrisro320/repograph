@@ -1,18 +1,40 @@
 import { Braces, FileSearch, FolderTree } from 'lucide-react';
-import type { SearchResults } from '@contract';
+import type { LucideIcon } from 'lucide-react';
+import type { SearchResults, SearchRerankInput } from '@contract';
 import { href } from '../routes';
+
+type Candidate = SearchRerankInput['candidates'][number];
+export type SearchHit = { name: string; detail: string; ranges?: [number, number][]; icon?: LucideIcon; reason?: string; action?: string }
+  & ({ to: string; file?: Omit<Candidate, 'key'> } | { run: () => void });
+export type SearchGroup = { label: string; action: string; icon: LucideIcon; hits: SearchHit[] };
+
+export function isSearchQuestion(text: string) {
+  return /[?？]$|什麼|哪|如何|怎麼|為何|是否|嗎|呢|^(?:how|what|where|which|why|who|when)\b/i.test(text.trim());
+}
+
+export function rerankCandidates(groups: readonly SearchGroup[]) {
+  const candidates: { input: Candidate; hit: SearchHit; group: SearchGroup }[] = [];
+  for (const group of groups) {
+    for (const hit of group.hits) {
+      if (!('to' in hit) || !hit.file) continue;
+      candidates.push({ input: { key: String(candidates.length), ...hit.file }, hit, group });
+      if (candidates.length === 30) return candidates;
+    }
+  }
+  return candidates;
+}
 
 export function searchGroups(result: SearchResults | null) {
   if (!result) return [];
   return [
     { label: '檔案', action: '開啟', icon: FolderTree, hits: result.files.map(({ path, hidden }) => ({
-      name: path.split('/').at(-1)!, detail: hidden ? `平常隱藏 · ${path}` : path, to: href('tree', { path }),
+      name: path.split('/').at(-1)!, detail: hidden ? `平常隱藏 · ${path}` : path, to: href('tree', { path }), file: { path, line: null },
     })) },
     { label: '宣告', action: '前往宣告', icon: Braces, hits: result.symbols.map(({ name, path, kind, scope, origin, line }) => ({
-      name, detail: [kind, scope, origin.plugin_id, line ? `${path}:${line}` : path].filter(Boolean).join(' · '), to: href('tree', { path, line }),
+      name, detail: [kind, scope, origin.plugin_id, line ? `${path}:${line}` : path].filter(Boolean).join(' · '), to: href('tree', { path, line }), file: { path, line },
     })) },
     { label: '內容', action: '前往該行', icon: FileSearch, hits: result.text.map(({ path, line, column, snippet, ranges, excerpt }) => ({
-      name: `${path}:${line}:${column}${excerpt ? ` · ${excerpt} 擷取文字` : ''}`, detail: snippet, ranges, to: href('tree', { path, line, excerpt }),
+      name: `${path}:${line}:${column}${excerpt ? ` · ${excerpt} 擷取文字` : ''}`, detail: snippet, ranges, to: href('tree', { path, line, excerpt }), file: { path, line },
     })) },
   ];
 }

@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
-import { searchGroups } from '../src/app/searchGroups';
+import { isSearchQuestion, rerankCandidates, searchGroups } from '../src/app/searchGroups';
+import type { SearchGroup } from '../src/app/searchGroups';
 import { parseHash } from '../src/routes/index';
 
 const path = '路徑/a & b#.txt';
@@ -18,5 +19,32 @@ test('file, declaration and text choices reveal the right path and source line',
   assert.ok(choices.every(choice => choice.view === 'tree'));
   assert.deepEqual(choices.map(choice => Object.fromEntries(choice.params)), [
     { path }, { path, line: '8' }, { path, line: '4' }, { path, line: '2', excerpt: 'second-reader' },
+  ]);
+});
+
+test('only question-like searches qualify for model sorting', () => {
+  for (const question of ['專案可以搬家？ ', '同步?', '檔案在哪裡', '為什麼檔案不見了', '如何復原', '是否已有新版', '這份資料呢', ' How do I move a file ', 'which folder']) {
+    assert.equal(isSearchQuestion(question), true, question);
+  }
+  for (const query of ['', '角色設定', 'whoever.rs', 'somewhere.txt', 'application?draft']) {
+    assert.equal(isSearchQuestion(query), false, query);
+  }
+});
+
+test('rerank takes at most 30 file-backed rows in display order with distinct keys for the same file', () => {
+  const [files, symbols, text] = searchGroups({ partial: false, files: [{ path, hidden: false }], symbols: [
+    { path, name: '方位', scope: null, kind: null, line: 8, origin: { plugin_id: 'reader', revision: '1' } },
+  ], text: Array.from({ length: 35 }, (_, i) => ({ path, line: i + 10, column: 1, snippet: '方位', ranges: [], excerpt: null })) });
+  const extra: SearchGroup = { ...files, hits: [
+    { name: '指令', detail: '', run() {} },
+    { name: '查看全部', detail: '', to: '#docs' },
+    { name: '手冊', detail: '', to: '#docs?path=guide.md', file: { path: 'guide.md', line: null } },
+  ] };
+  const candidates = rerankCandidates([files, extra, symbols, text]).map(row => row.input);
+  assert.deepEqual(candidates, [
+    { key: '0', path, line: null },
+    { key: '1', path: 'guide.md', line: null },
+    { key: '2', path, line: 8 },
+    ...Array.from({ length: 27 }, (_, i) => ({ key: String(i + 3), path, line: i + 10 })),
   ]);
 });
