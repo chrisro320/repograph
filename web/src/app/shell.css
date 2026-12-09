@@ -153,6 +153,15 @@ div.project-search-hit { cursor: pointer; }
 .project-search-hit > svg, .project-search-action { color: var(--accent); }
 .project-search-hit strong, .project-search-hit small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-search-hit small { color: var(--muted); font-size: var(--xs); }
+.project-search-detail { display: grid; grid-template-areas: "line"; }
+.project-search-detail small { grid-area: line; min-inline-size: 0; }
+.project-search-detail[data-reason] small { animation: search-detail-reveal var(--motion-smooth) both; }
+.project-search-detail[data-reason="enter"] small:first-child,
+.project-search-detail[data-reason="exit"] .project-search-reason { animation-direction: reverse; pointer-events: none; }
+@keyframes search-detail-reveal {
+  from { clip-path: inset(0 0 100%); opacity: 0; }
+  to { clip-path: inset(0); opacity: 1; }
+}
 .project-search-action { display: flex; align-items: center; gap: var(--space-1); white-space: nowrap; font-size: var(--xs); }
 .project-search-keys { display: flex; gap: var(--space-3); padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); color: var(--muted); font-size: var(--xs); }
 .dialog:has(.shortcut-map) { inline-size: min(48rem, calc(100% - 28px)); }

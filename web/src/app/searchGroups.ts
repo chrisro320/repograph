@@ -4,7 +4,7 @@ import type { SearchResults, SearchRerankInput } from '@contract';
 import { href } from '../routes';
 
 type Candidate = SearchRerankInput['candidates'][number];
-export type SearchHit = { name: string; detail: string; ranges?: [number, number][]; icon?: LucideIcon; reason?: string; action?: string }
+export type SearchHit = { name: string; detail: string; ranges?: [number, number][]; icon?: LucideIcon; reason?: string; action?: string; flip?: string }
   & ({ to: string; file?: Omit<Candidate, 'key'> } | { run: () => void });
 export type SearchGroup = { label: string; action: string; icon: LucideIcon; hits: SearchHit[] };
 
@@ -13,11 +13,11 @@ export function isSearchQuestion(text: string) {
 }
 
 export function rerankCandidates(groups: readonly SearchGroup[]) {
-  const candidates: { input: Candidate; hit: SearchHit; group: SearchGroup }[] = [];
+  const candidates: { input: Candidate; hit: Extract<SearchHit, { to: string }>; group: SearchGroup; index: number }[] = [];
   for (const group of groups) {
-    for (const hit of group.hits) {
+    for (const [index, hit] of group.hits.entries()) {
       if (!('to' in hit) || !hit.file) continue;
-      candidates.push({ input: { key: String(candidates.length), ...hit.file }, hit, group });
+      candidates.push({ input: { key: String(candidates.length), ...hit.file }, hit, group, index });
       if (candidates.length === 30) return candidates;
     }
   }

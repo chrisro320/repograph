@@ -11,6 +11,7 @@ import { searchesContent } from '../features/docs/groups';
 import { findShelfDocs } from '../shared/docSearch';
 import { maturityLabels } from '../shared/documentMaturity';
 import { SlidingSelection } from '../shared/SlidingSelection';
+import { captureReflow } from '../shared/listMotion';
 import { PendingStatus, useDelayedPending } from '../shared/PendingStatus';
 import { currentSections, sectionLevel } from '../shared/commandRegistry';
 import type { RegisteredSection } from '../shared/commandRegistry';
@@ -19,7 +20,8 @@ import type { Visit, VisitKind } from '../shared/recentVisits';
 import { isSearchQuestion, rerankCandidates, searchGroups } from './searchGroups';
 import type { SearchGroup as Group, SearchHit as Hit } from './searchGroups';
 
-type Ranking = { state: 'pending' } | { state: 'error'; message: string } | { state: 'ready'; group: Group };
+type Ranking = { state: 'pending' } | { state: 'error'; message: string }
+  | { state: 'ready'; group: Group } | { state: 'restored'; group: Group; reasonDelay: number };
 const noGroups: Group[] = [];
 const resultsId = 'project-search-results';
 const keysId = 'project-search-keys';
@@ -27,6 +29,11 @@ const visitIcons: Record<VisitKind, LucideIcon> = { doc: FileText, asset: FileIm
 const visitKinds: Record<VisitKind, string> = { doc: '文件', asset: '素材', set: '素材組' };
 const shownVisits = 8;
 const shownActions = 4;
+const animatedRows = '[data-flip]';
+
+function rowIdentity(label: string, index: number, to: string, name: string) {
+  return JSON.stringify([label, index, to, name]);
+}
 
 export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: () => void; repoRoot: string | null }) {
   const [text, setText] = useState('');
@@ -52,6 +59,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   }
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const reflow = useRef<(() => void) | null>(null);
   const lastQuery = useRef('');
   const typed = text.trim();
   const command = /^[>＞]/.test(typed);
@@ -177,6 +185,17 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const question = canJudge && searching && isSearchQuestion(typed);
   const candidates = useMemo(() => question && !pending ? rerankCandidates(groups) : null, [question, pending, groups]);
   const ranked = question && ranking?.state === 'ready' ? ranking.group : null;
+  const departing = useMemo(() => ranking?.state === 'restored'
+    ? new Map(ranking.group.hits.map(hit => [hit.flip, hit.reason]))
+    : null, [ranking]);
+  const detailStyle = ranking?.state === 'restored' && ranking.reasonDelay < 0 ? { animationDelay: `${ranking.reasonDelay}ms` } : undefined;
+  useLayoutEffect(() => {
+    const play = reflow.current;
+    reflow.current = null;
+    if (!play || !list.current) return;
+    list.current.scrollTop = 0;
+    play();
+  }, [ranking]);
   const sorting = question && ranking?.state === 'pending';
   const delayedSorting = useDelayedPending(sorting);
   const offer = !ranked && question && ((candidates?.length ?? 0) >= 2 || sorting);
@@ -196,12 +215,18 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   function resetRanking() {
     request.current?.abort();
     request.current = null;
+    reflow.current = null;
     setRanking(null);
   }
   function restoreOrder() {
-    resetRanking();
+    if (ranking?.state !== 'ready') return;
+    const root = list.current;
+    if (root) reflow.current = captureReflow(root, animatedRows);
+    const reveal = root?.querySelector('.project-search-reason')?.getAnimations()[0];
+    const elapsed = reveal?.currentTime, duration = reveal?.effect?.getComputedTiming().endTime;
+    const reasonDelay = typeof elapsed === 'number' && typeof duration === 'number' ? Math.min(0, elapsed - duration) : 0;
+    setRanking({ state: 'restored', group: ranking.group, reasonDelay });
     setActive(0);
-    if (list.current) list.current.scrollTop = 0;
     input.current?.focus({ preventScroll: true });
   }
   async function rank() {
@@ -216,11 +241,12 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       const hits = order.flatMap(({ key, reason }) => {
         const row = byKey.get(key);
         if (!row) return [];
-        return [{ ...row.hit, icon: row.hit.icon ?? row.group.icon, action: row.group.action, reason: reason.replace(/\s+/g, ' ').trim() }];
+        const flip = rowIdentity(row.group.label, row.index, row.hit.to, row.hit.name);
+        return [{ ...row.hit, flip, icon: row.hit.icon ?? row.group.icon, action: row.group.action, reason: reason.replace(/\s+/g, ' ').trim() }];
       });
+      if (list.current) reflow.current = captureReflow(list.current, animatedRows);
       setRanking({ state: 'ready', group: { label: `由 ${model} 依問題排序`, icon: FileSearch, action: '開啟', hits } });
       setActive(0);
-      if (list.current) list.current.scrollTop = 0;
     } catch (error) {
       if (!controller.signal.aborted) setRanking({ state: 'error', message: errorMessage(error) });
     } finally {
@@ -275,15 +301,23 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
         </div>}
         {shown.map(({ label, action, icon: GroupIcon, hits }) => <section key={label} role="group" aria-label={label}>
           <h3 aria-hidden="true">{label}</h3>
-          {hits.map(hit => {
+          {hits.map((hit, groupIndex) => {
             const index = row++;
             const Icon = hit.icon ?? GroupIcon;
-            const detail = hit.reason ?? (hit.ranges?.length ? <>{hit.ranges.map(([start, end], i, ranges) =>
-              <span key={start}>{hit.detail.slice(i ? ranges[i - 1][1] : 0, start)}<mark>{hit.detail.slice(start, end)}</mark></span>)}{hit.detail.slice(hit.ranges.at(-1)![1])}</> : hit.detail);
-            const body = <><Icon size={20} aria-hidden="true" /><span><strong>{hit.name}</strong><small title={hit.reason ?? hit.detail}>{detail}</small></span>
+            const flip = question && 'to' in hit ? hit.flip ?? rowIdentity(label, groupIndex, hit.to, hit.name) : undefined;
+            const detail = hit.ranges?.length ? <>{hit.ranges.map(([start, end], i, ranges) =>
+              <span key={start}>{hit.detail.slice(i ? ranges[i - 1][1] : 0, start)}<mark>{hit.detail.slice(start, end)}</mark></span>)}{hit.detail.slice(hit.ranges.at(-1)![1])}</> : hit.detail;
+            const reason = hit.reason || departing?.get(flip);
+            const phase = reason ? hit.reason ? 'enter' : 'exit' : undefined;
+            const body = <><Icon size={20} aria-hidden="true" /><span><strong>{hit.name}</strong>
+              <span className="project-search-detail" data-reason={phase}>
+                <small aria-hidden={phase === 'enter' || undefined} style={phase === 'exit' ? detailStyle : undefined} title={hit.detail}>{detail}</small>
+                {reason && <small className="project-search-reason" aria-hidden={phase === 'exit' || undefined}
+                  style={phase === 'exit' ? detailStyle : undefined} title={reason}>{reason}</small>}
+              </span></span>
               <span className="project-search-action">{hit.action ?? action}<ArrowRight size={16} aria-hidden="true" /></span></>;
             return 'to' in hit
-              ? <a className="project-search-hit select-row" key={`${hit.to}:${index}`} id={resultId(index)} href={hit.to} role="option"
+              ? <a className="project-search-hit select-row" key={flip ?? `${hit.to}:${index}`} data-flip={flip} id={resultId(index)} href={hit.to} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>
               : <div className="project-search-hit select-row" key={hit.name} id={resultId(index)} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={() => { onClose(); hit.run(); }}>{body}</div>;
