@@ -130,7 +130,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     try {
       if (notice?.batch) await api.undoChange(notice.batch);
       else await api.undo();
-      onNotice('已復原上一步。');
+      setNotice(null);
     }
     catch (error) { setNotice({ message: errorMessage(error), tone: 'error', undoable: false }); }
     finally { undoPending.current = false; setUndoing(false); }

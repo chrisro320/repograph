@@ -1,6 +1,6 @@
 import { Sparkles } from 'lucide-react';
-import type { ImpactHop } from '@contract';
-import { useRead } from '../../api/hooks';
+import type { Impact, ImpactHop } from '@contract';
+import type { Resource } from '../../api/hooks';
 import { Button, Empty, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { openAssistant } from '../../shared/assistantStore';
@@ -24,9 +24,10 @@ function Hop({ title, hop }: { title: string; hop: ImpactHop }) {
   </section>;
 }
 
-export function ImpactView({ path, includeNoise, askable }: { path: string; includeNoise?: boolean; askable: boolean }) {
-  const { resource, retry } = useRead('impact', [path, includeNoise]);
-  if (resource.state === 'loading') return <Skeleton variant="rows" count={4} label="讀取影響範圍…" />;
+export function ImpactView({ path, resource, retry, showPending, askable }: {
+  path: string; resource: Resource<Impact>; retry: () => void; showPending: boolean; askable: boolean;
+}) {
+  if (resource.state === 'loading') return showPending ? <Skeleton variant="rows" count={4} label="讀取影響範圍…" /> : null;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   const { direct, second, files, type } = resource.data;
   if (type === 'missing' && !direct.files && !second.files) return <Empty title="找不到這個路徑" />;

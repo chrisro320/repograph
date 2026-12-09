@@ -9,6 +9,7 @@
 .manage-undo-text svg { color: var(--pending); flex: none; }
 .manage-undo-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 .manage-undo-btn, .manage-undo-rehome, .manage-undo-link { min-block-size: 30px; padding: 4px 10px; font-size: var(--xs); font-weight: 600; }
+.manage-undo-btn:disabled { cursor: default; }
 .manage-undo-btn kbd { font-size: 11px; padding: 1px 5px; border-radius: var(--radius-xs); background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
 .manage-undo-rehome { color: var(--pending); }
 .manage-undo-rehome:hover { background: var(--wash); color: var(--pending); }

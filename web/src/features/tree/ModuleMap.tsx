@@ -3,19 +3,21 @@ import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { ArrowRight, ChevronRight, FolderTree, Network, Sparkles } from 'lucide-react';
 import type { BoundaryRule, Meta, ModuleEdge, ModuleGraph, ModuleNode } from '@contract';
 import { api } from '../../api';
-import { errorMessage, useRead } from '../../api/hooks';
+import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { openAssistant } from '../../shared/assistantStore';
 import { useBackgroundRead } from '../../shared/backgroundRead';
 import { number } from '../../shared/format';
+import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
-import { edgeGeometry, mapGeometry, moduleHref, moduleLabel, nodeHeight, nodeWidth, visibleEdgeBadges } from './moduleState';
+import { edgeGeometry, mapGeometry, moduleColumns, moduleHref, moduleLabel, nodeHeight, nodeWidth, visibleEdgeBadges } from './moduleState';
+import type { ModuleGeometry } from './moduleState';
 import { isUnder, parentPath } from './treeState';
 import './modules.css';
 
@@ -53,11 +55,23 @@ function mapLabels(nodes: ModuleNode[]) {
 function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: Selection | null; select: (value: Selection) => void }) {
   const id = useId();
   const canvas = useRef<HTMLDivElement>(null);
+  const [columns, setColumns] = useState(1);
   useLayoutEffect(() => {
-    const scroll = canvas.current;
-    if (scroll) scroll.scrollLeft = (scroll.scrollWidth - scroll.clientWidth) / 2;
-  }, [graph.scope]);
-  const { width, height, points } = useMemo(() => mapGeometry(graph.nodes), [graph.nodes]);
+    const scroll = canvas.current!;
+    const fit = () => setColumns(moduleColumns(scroll.clientWidth));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => { if (canvas.current) canvas.current.scrollTop = 0; }, [graph.scope]);
+  const retained = useRef<{ scope: ModuleGraph['scope']; columns: number; geometry: ModuleGeometry }>(null);
+  const geometry = useMemo(() => {
+    const last = retained.current;
+    return mapGeometry(graph.nodes, columns, last?.scope === graph.scope && last.columns === columns ? last.geometry : undefined);
+  }, [columns, graph.nodes, graph.scope]);
+  useLayoutEffect(() => { retained.current = { scope: graph.scope, columns, geometry }; }, [columns, geometry, graph.scope]);
+  const { width, height, points } = geometry;
   const names = useMemo(() => mapLabels(graph.nodes), [graph.nodes]);
   const context = useMemo(() => new Set(graph.nodes.filter(node => node.context).map(node => node.id)), [graph.nodes]);
   const routes = useMemo(() => graph.edges.flatMap(edge => {
@@ -73,7 +87,7 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
       Number(b === activeEdge) - Number(a === activeEdge) || score(b.edge) - score(a.edge) || b.edge.refs - a.edge.refs,
     ));
   }, [activeEdge, routes]);
-  const dimensions = { '--module-width': width + 'px', '--module-min-width': Math.floor(width * .82) + 'px' } as CSSProperties;
+  const dimensions = { '--module-width': width + 'px', '--module-min-width': Math.floor(width * .70) + 'px' } as CSSProperties;
   return <div className="module-canvas" ref={canvas} tabIndex={0} aria-label="模組圖，可捲動查看其他模組">
     <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} style={dimensions} role="group" aria-label="模組與引用方向" data-dense={routes.length > 24 || undefined}>
       <defs>{['normal', 'cycle', 'violation', 'context'].map(tone => <marker key={tone} id={id + tone} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
@@ -114,9 +128,12 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
   </div>;
 }
 
-function Coverage({ coverage, readOnly, retry }: { coverage: ModuleGraph['coverage']; readOnly: boolean; retry: () => void }) {
+function Coverage({ coverage, readOnly, updating, analyzing, retry }: {
+  coverage?: ModuleGraph['coverage']; readOnly: boolean; updating: boolean; analyzing: boolean; retry: () => void;
+}) {
   const [state, setState] = useState({ busy: false, error: '' });
-  if (!coverage.code_files) return null;
+  const pending = state.busy || analyzing || updating;
+  const showPending = useDelayedPending(pending);
   async function enable(suggest: NonNullable<ModuleGraph['coverage']['suggest']>) {
     setState({ busy: true, error: '' });
     try {
@@ -131,14 +148,15 @@ function Coverage({ coverage, readOnly, retry }: { coverage: ModuleGraph['covera
       setState({ busy: false, error: errorMessage(failure) });
     }
   }
-  const { suggest } = coverage;
-  const missing = coverage.code_files - coverage.covered;
-  return <div className="module-coverage" data-complete={!coverage.pending && missing === 0 || undefined}>
-    <div role="status">{coverage.pending ? '正在分析程式引用…' : missing > 0 ? <>有 {number.format(missing)} 個程式檔尚未分析引用，圖上可能少了一些連線。</>
-      : <>已分析 {number.format(coverage.covered)} 個程式檔的引用。</>}
-      {!coverage.pending && suggest && !readOnly && <small>「{suggest.name}」可再分析 {number.format(suggest.files)} 個程式檔。</small>}</div>
-    {!coverage.pending && suggest && !readOnly && <Button disabled={state.busy} onClick={() => void enable(suggest)}>{state.busy ? '設定中…' : suggest.installed ? '啟用外掛' : '安裝並啟用外掛'}</Button>}
-    {state.error && <p role="alert">{state.error}</p>}
+  const suggest = coverage?.suggest;
+  const missing = coverage ? coverage.code_files - coverage.covered : 0;
+  return <div className="module-coverage" data-complete={!!coverage && !pending && missing === 0 || undefined}>
+    {showPending ? <PendingStatus show label={analyzing || state.busy ? '正在分析程式引用…' : '正在更新模組圖…'} />
+      : <p role={state.error ? 'alert' : undefined}>{state.error || (suggest
+        ? <>還有 {number.format(missing)} 個程式檔未分析引用。啟用「{suggest.name}」可補上圖中的連線。</>
+        : missing > 0 ? <>有 {number.format(missing)} 個程式檔的語言目前無法分析引用，圖上可能缺少它們的連線。</>
+        : coverage && coverage.code_files > 0 ? <>已分析 {number.format(coverage.covered)} 個程式檔的引用。</> : coverage && '這個範圍沒有程式檔。')}</p>}
+    {suggest && !readOnly && <Button disabled={pending} onClick={() => void enable(suggest)}>{suggest.installed ? '啟用外掛' : '安裝並啟用外掛'}</Button>}
   </div>;
 }
 
@@ -191,7 +209,7 @@ function NodePanel({ graph, node, scope, docs, writable, busy, edit, askable, cl
   }
   return <>
     <PanelHeading kicker={node.context ? '範圍外的模組' : '模組'} onClose={close}>{moduleLabel(node)}</PanelHeading>
-    <p className="module-panel-note" role="status">{number.format(node.files)} 個檔案{node.cycle !== null ? ' · 有循環引用' : ''}{busy ? ' · 正在處理變更…' : ''}</p>
+    <p className="module-panel-note">{number.format(node.files)} 個檔案{node.cycle !== null ? ' · 有循環引用' : ''}</p>
     <div className="phase-actions">
       {node.drill && !node.context && scope !== node.id && <a className="button primary" href={moduleHref(node.id, docs)}>展開模組<ChevronRight size={16} aria-hidden="true" /></a>}
       {node.paths.length === 1 && <><a className="button quiet" href={href('tree', { path: pathOf(node.paths[0]) })}>在檔案樹中顯示</a>
@@ -227,15 +245,19 @@ function NodePanel({ graph, node, scope, docs, writable, busy, edit, askable, cl
 const belowAny = (path: string, roots: readonly string[]) => roots.some(root => isUnder(path, pathOf(root)));
 const samePaths = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(path => b.includes(path));
 
-function EdgeExamples({ path, from, docs }: { path: string; from: ModuleNode; docs: boolean }) {
+function EdgeExamples({ path, from, docs, violations }: { path: string; from: ModuleNode; docs: boolean; violations: ModuleGraph['violations']['items'] }) {
   const { resource, retry } = useRead('impact', [pathOf(path)]);
-  if (resource.state === 'loading') return <Skeleton variant="inline" label="讀取引用範例…" />;
-  if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
-  const examples = resource.data.direct.groups.flatMap(group => group.items.filter(item => (docs || item.kind !== 'doc') && belowAny(item.path, from.paths)))
-    .flatMap(item => item.lines.map(line => ({ path: item.path, ...line }))).slice(0, 5);
-  if (!examples.length) return <p>未找到可顯示的行號。</p>;
-  return <ul className="phase-file-list">{examples.map((row, index) => <li key={index}>
-    <a className="phase-file" href={href('tree', { path: row.path, line: row.line })}>{row.path}:{row.line}</a><small>{row.target}</small>
+  const held = useHeld<Pick<ModuleGraph['violations']['items'][number], 'from' | 'line' | 'target'>[]>(violations.length ? { state: 'ready', data: violations } : resource.state === 'ready' ? {
+    state: 'ready',
+    data: resource.data.direct.groups.flatMap(group => group.items.filter(item => (docs || item.kind !== 'doc') && belowAny(item.path, from.paths)))
+      .flatMap(item => item.lines.map(line => ({ from: item.path, line: line.line, target: line.target }))).slice(0, 5),
+  } : resource);
+  const cold = useDelayedPending(held.state === 'loading');
+  if (held.state === 'loading') return cold ? <Skeleton variant="inline" label="讀取引用位置…" /> : null;
+  if (held.state === 'error') return <Failure error={held.error} retry={retry} />;
+  if (!held.data.length) return <p>找不到可顯示的引用位置。</p>;
+  return <ul className="phase-file-list">{held.data.map((row, index) => <li key={index}>
+    <a className="phase-file" href={href('tree', { path: row.from, line: row.line })}>{row.from}:{row.line}</a><small>{row.target}</small>
   </li>)}</ul>;
 }
 
@@ -252,31 +274,35 @@ function EdgePanel({ graph, edge, from, to, writable, askable, busy, edit, close
   };
   return <>
     <PanelHeading kicker="引用方向" onClose={close}>{moduleLabel(from)} <ArrowRight size={16} aria-hidden="true" /> {moduleLabel(to)}</PanelHeading>
-    <p className="module-panel-note" role="status">{number.format(edge.refs)} 處引用 · 來自 {number.format(edge.files)} 個檔案{edge.cycle ? ' · 循環引用' : ''}{busy ? ' · 正在處理變更…' : ''}</p>
+    <p className="module-panel-note">{number.format(edge.refs)} 處引用 · 來自 {number.format(edge.files)} 個檔案{edge.cycle ? ' · 循環引用' : ''}</p>
     <section className="module-panel-section"><h3>模組邊界</h3>
       <p>{rule ? rule.label + (rule.enabled ? '（已啟用）' : '（已停用）') : '此方向未設邊界規則。'}{edge.violations > 0 && <strong> · {number.format(edge.violations)} 處違規</strong>}</p>
       {writable && <div className="phase-actions"><Button disabled={busy} onClick={() => save(rule)}>{rule ? rule.enabled ? '停用規則' : '啟用規則' : '禁止這個方向'}</Button>
         {rule?.source === 'project' && <Button className="quiet" disabled={busy} onClick={() => void edit('移除邊界規則', () => api.deleteBoundaryRule(rule.id))}>移除規則</Button>}</div>}
       {askable && rule && edge.violations > 0 && <Button className="quiet" onClick={() => openAssistant([], { kind: 'rule', id: rule.id }, rule.label)}><Sparkles size={16} aria-hidden="true" />交給助理</Button>}
     </section>
-    <section className="module-panel-section"><h3>{findings.length ? '違規位置' : '引用範例'}</h3>
-      {findings.length > 0 ? <ul className="phase-file-list">{findings.slice(0, 12).map((row, index) => <li key={index}>
-        <a className="phase-file" href={href('tree', { path: row.from, line: row.line })}>{row.from}:{row.line}</a><small>{row.target}</small>
-      </li>)}</ul> : to.paths.map(path => <EdgeExamples key={path} path={path} from={from} docs={graph.docs} />)}
+    <section className="module-panel-section"><h3>引用位置</h3>
+      {to.paths.map((path, index) => <EdgeExamples key={path} path={path} from={from} docs={graph.docs}
+        violations={findings.slice(0, 12).filter(row => to.paths.findIndex(root => isUnder(row.target, pathOf(root))) === index)} />)}
       {findings.length > 0 && <a href={href('hygiene', { section: 'boundaries' })}>查看所有模組邊界問題</a>}
     </section>
   </>;
 }
 
 export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean; meta: Meta }) {
-  const { resource, retry } = useRead('modules', [{ scope, docs: docs || undefined }]);
+  const { resource, retry, fetching } = useRead('modules', [{ scope, docs: docs || undefined }]);
   const top = useRead('modules', scope ? [{ docs: docs || undefined }] : null);
-  const graph = resource.state === 'ready' ? resource.data : null;
-  useBackgroundRead(!!graph?.coverage.pending, retry);
+  const live = resource.state === 'ready' ? resource.data : null;
+  const held = useHeld(live?.coverage.pending ? { state: 'loading' } : resource);
+  const graph = held.state === 'ready' ? held.data : live;
+  const awaitingScope = graph !== null && graph.scope !== (scope ?? null);
+  const cold = useDelayedPending(resource.state === 'loading' && !graph);
+  useBackgroundRead(!!live?.coverage.pending, retry);
   const [selection, setSelection] = useState<{ scope?: string; item: Selection } | null>(null);
-  const current = selection?.scope === scope ? selection?.item ?? null : null;
+  const current = selection?.scope === (graph?.scope ?? undefined) ? selection?.item ?? null : null;
   const [notice, setNotice] = useState<ManageNotice | null>(null);
   const [busy, setBusy] = useState(false);
+  const showBusy = useDelayedPending(busy);
   const writable = !meta.read_only && canOrganize(meta);
   const askable = meta.assistants.length > 0;
   const close = () => setSelection(null);
@@ -289,7 +315,7 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
   const stage = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLDivElement>(null);
   const detailKey = selectedNode?.id ?? (selectedEdge && edgeId(selectedEdge)) ?? null;
-  useSwitchMotion(stage, graph ? graph.scope ?? '' : null, scope ? 1 : 0, false);
+  useSwitchMotion(stage, graph && moduleHref(graph.scope ?? undefined, graph.docs), graph?.scope ? 1 : 0, false);
   useSwitchMotion(detail, detailKey, undefined, false);
   useLayoutEffect(() => {
     const panel = detail.current?.closest('.panel');
@@ -312,16 +338,18 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
     setBusy(true);
     try {
       await api.undo();
-      setNotice({ message: '已復原上一步。', undoable: false });
+      setNotice(null);
     } catch (failure) {
       setNotice({ message: errorMessage(failure), tone: 'error', undoable: false });
     } finally { setBusy(false); }
   }
   let body: ReactNode;
-  if (resource.state === 'loading') body = <Skeleton variant="panel" label="讀取模組圖…" />;
-  else if (resource.state === 'error') body = <Failure error={resource.error} retry={retry} />;
-  else if (!graph?.nodes.length) body = <Empty title="這個範圍還沒有模組" />;
-  else body = <Diagram graph={graph} selection={selectedNode || selectedEdge ? current : null} select={select} />;
+  if (resource.state === 'error') body = <Failure error={resource.error} retry={retry} />;
+  else if (!graph) body = cold ? <Skeleton variant="panel" label="讀取模組圖…" /> : null;
+  else if (!graph.nodes.length) body = <Empty title="這個範圍還沒有模組" />;
+  else body = <Diagram graph={graph} selection={selectedNode || selectedEdge ? current : null} select={item => {
+    if (!awaitingScope) select(item);
+  }} />;
   return <div className="tree-workspace module-workspace">
     <section className="work-main tree-page module-page">
       <PageHeading name="專案結構" title="專案結構" tools={<TreeViewSwitch modules scope={scope} docs={docs} />} />
@@ -332,14 +360,15 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
       </div>
       <ul className="module-legend" aria-label="圖例">
         <li><i data-tone="normal" />引用方向</li><li><i data-tone="cycle" />循環引用</li><li><i data-tone="violation" />違反邊界</li>
-        {scope && <li><i data-tone="context" />範圍外模組</li>}
-        {graph && graph.edges.length > 24 && <li>選取模組可凸顯相關引用</li>}
+        <li><i data-tone="context" />範圍外模組</li>
       </ul>
-      {graph && <Coverage coverage={graph.coverage} readOnly={meta.read_only} retry={retry} />}
+      <p className="module-hint">點選方塊可看模組內容；點選箭頭可查看或設定這個方向的邊界規則。</p>
+      <Coverage coverage={graph?.coverage} readOnly={meta.read_only} updating={fetching && (awaitingScope || !graph)} analyzing={!!live?.coverage.pending} retry={retry} />
       <div className="module-stage" ref={stage}>{body}</div>
     </section>
     <Panel label="模組明細" className="tree-panel module-panel">
       <div ref={detail}>
+        <PendingStatus show={showBusy} label="正在儲存模組設定…" />
         {selectedNode && graph ? <NodePanel key={selectedNode.id} graph={graph} node={selectedNode} scope={scope} docs={docs} writable={writable}
           busy={busy} edit={edit} askable={askable} close={close} select={select} />
           : graph && selectedEdge && edgeFrom && edgeTo ? <EdgePanel key={edgeId(selectedEdge)} graph={graph} edge={selectedEdge} from={edgeFrom} to={edgeTo}

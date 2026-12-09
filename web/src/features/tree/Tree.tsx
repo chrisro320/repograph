@@ -25,6 +25,7 @@ import { UndoBar } from '../../shared/UndoBar';
 import { BasketAction, undoBasketChange } from '../../shared/BasketAction';
 import type { BasketChange } from '../../shared/BasketAction';
 import type { ManageNotice } from '../../shared/manageNotice';
+import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
 import { bytes, fullDate, kinds, number } from '../../shared/format';
 import { UNZONED, inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -356,13 +357,14 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const plugin = usePluginPreview(previewed ? previewPath : null, 1);
   const changeable = !!meta && (meta.file_actions.length > 0 || meta.importers.length > 0) && requestedNode?.type === 'file';
   const change = useRead('lastChange', changeable ? [requestedPath] : null);
+  const impact = useRead('impact', selectedTab === 'impact' ? [requestedPath, includeNoise] : null);
   const loaded = tree.state !== 'ready' ? tree : selectedTab === 'summary' ? structure.resource
-    : selectedTab === 'impact' ? tree
+    : selectedTab === 'impact' ? impact.resource
     : selectedTab !== 'preview' ? refs.resource : !previewPath ? tree : previewed ? plugin.resource : isText ? displayedText : asset.resource;
   const active = changeable && change.resource.state === 'loading' && loaded.state === 'ready' ? change.resource : loaded;
   const request = { path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode,
     tab: selectedTab, tree, refs: refs.resource, text: text.resource, syntax, code: code !== null, media: asset.resource, change: changeable ? change.resource : null,
-    structured, structure: structure.resource, summaryError };
+    structured, structure: structure.resource, impact: impact.resource, summaryError };
   const held = useHeld(active.state === 'ready' ? { state: 'ready', data: request } : active);
   const shown = held.state === 'ready' ? held.data : request;
   const { path, node, line, heading, tab } = shown;
@@ -373,13 +375,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const displayed = useRef<{ path: string; tab: FileTab } | null>(null);
   const chip = usePresenceMotion<HTMLSpanElement>();
   const ready = held.state === 'ready';
-  const coldCode = held.state === 'loading' && selectedTab === 'preview' && !!syntaxLanguage('', requestedPath);
-  const [hintFor, setHintFor] = useState('');
-  useEffect(() => {
-    if (!coldCode) return;
-    const timer = window.setTimeout(() => setHintFor(requestedPath), 160);
-    return () => window.clearTimeout(timer);
-  }, [coldCode, requestedPath]);
+  const showPending = useDelayedPending(active.state === 'loading' || selectedTab === 'impact' && impact.fetching);
   useLayoutEffect(() => {
     if (!ready) return;
     const previous = displayed.current;
@@ -400,7 +396,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   const media = node?.kind === 'image' || node?.kind === 'video' || node?.kind === 'audio' || node?.kind === 'model';
   const lastChange = shown.change?.state === 'ready' ? shown.change.data : null;
   const actions = meta && !meta.read_only && node?.type === 'file' ? meta.file_actions.filter(action => action.extensions.some(ext => ext.toLowerCase() === extension(path))) : [];
-  if (coldCode && hintFor !== requestedPath) return <EmptyFilePanel />;
+  if (held.state === 'loading' && !showPending && selectedTab !== 'impact') return <EmptyFilePanel />;
   return <div ref={panelContent}>
     <PanelHeading onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
     <code className="panel-path">{path}</code>
@@ -418,15 +414,16 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
         {actions.map(action => <Button key={`${action.plugin}:${action.id}`} className="quiet" onClick={() => onAction(action)}><Wand2 size={16} aria-hidden="true" />{action.label}</Button>)}
       </div>}
     </>}
-    <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="檔案檢視方式">
-      {node?.type !== 'dir' && <>{shown.structured && <button type="button" role="tab" className={tab === 'summary' ? 'active' : ''} aria-selected={tab === 'summary'} tabIndex={tab === 'summary' ? 0 : -1}
+    <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="檔案檢視方式" options="button[role='tab']" scrollSelection>
+      {node?.type !== 'dir' && <>{shown.structured && <button type="button" role="tab" aria-selected={selectedTab === 'summary'} tabIndex={selectedTab === 'summary' ? 0 : -1}
         disabled={!!shown.summaryError} onClick={() => chooseTab('summary')}>摘要</button>}
-      <button type="button" role="tab" className={tab === 'preview' ? 'active' : ''} aria-selected={tab === 'preview'} tabIndex={tab === 'preview' ? 0 : -1} onClick={() => chooseTab('preview')}>{shown.structured ? '原文' : '預覽'}</button>
-      <button type="button" role="tab" ref={inboundTab} className={tab === 'inbound' ? 'active' : ''} aria-selected={tab === 'inbound'} tabIndex={tab === 'inbound' ? 0 : -1} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
-      <button type="button" role="tab" className={tab === 'outbound' ? 'active' : ''} aria-selected={tab === 'outbound'} tabIndex={tab === 'outbound' ? 0 : -1} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
+      <button type="button" role="tab" aria-selected={selectedTab === 'preview'} tabIndex={selectedTab === 'preview' ? 0 : -1} onClick={() => chooseTab('preview')}>{shown.structured ? '原文' : '預覽'}</button>
+      <button type="button" role="tab" ref={inboundTab} aria-selected={selectedTab === 'inbound'} tabIndex={selectedTab === 'inbound' ? 0 : -1} onClick={() => chooseTab('inbound')}>誰用到它{inbound && <span>{number.format(inbound.length)}</span>}</button>
+      <button type="button" role="tab" aria-selected={selectedTab === 'outbound'} tabIndex={selectedTab === 'outbound' ? 0 : -1} onClick={() => chooseTab('outbound')}>它連去哪{available && <span>{number.format(available.outbound.length)}</span>}</button>
       </>}
-      <button type="button" role="tab" aria-selected={tab === 'impact'} tabIndex={tab === 'impact' ? 0 : -1} onClick={() => chooseTab('impact')}>影響範圍</button>
+      <button type="button" role="tab" aria-selected={selectedTab === 'impact'} tabIndex={selectedTab === 'impact' ? 0 : -1} onClick={() => chooseTab('impact')}>影響範圍</button>
     </SlidingSelection>
+    <PendingStatus show={showPending && held.state === 'ready'} label={selectedTab === 'impact' ? '正在讀取影響範圍…' : '正在讀取檔案…'} />
     <div ref={tabContent} key={tab} role="tabpanel" className={tab === 'inbound' || tab === 'outbound' ? 'panel-section refs-panel' : 'panel-section'}>
       {tab === 'summary'
         ? <>{shown.structure.state === 'ready' && shown.structure.data.root
@@ -440,7 +437,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
             <PluginPanels path={path} mount="file_detail" /></>
           : <Empty title="找不到這個檔案">可用「誰用到它」查找還連到這裡的位置。<br />
             <Button onClick={() => { chooseTab('inbound'); inboundTab.current?.focus(); }}>查看誰用到它</Button></Empty>
-        : tab === 'impact' ? <ImpactView key={path} path={path} includeNoise={includeNoise} askable={!!meta?.assistants.length} />
+        : tab === 'impact' ? <ImpactView path={path} resource={shown.impact} retry={impact.retry} showPending={showPending} askable={!!meta?.assistants.length} />
         : shown.refs.state === 'error' ? <Failure error={shown.refs.error} retry={refs.retry} />
         : !available ? <Skeleton variant="rows" count={4} label="讀取引用清單…" />
         : tab === 'inbound' ? <RefSection key={`${path}:${tab}`} refs={inbound ?? []} direction="inbound" sourceHref={sourceHref} />

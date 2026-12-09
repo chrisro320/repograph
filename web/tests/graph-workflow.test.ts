@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ContextFocus, DriftCommit } from '@contract';
-import { edgeGeometry, mapGeometry, moduleHref, nodeHeight, nodeWidth, readModuleLocation, visibleEdgeBadges } from '../src/features/tree/moduleState';
+import { edgeGeometry, mapGeometry, moduleColumns, moduleHref, nodeHeight, nodeWidth, readModuleLocation, visibleEdgeBadges } from '../src/features/tree/moduleState';
 import { appendFocus, focusKey, focusLabel } from '../src/shared/assistantFocus';
 import { driftCopy } from '../src/shared/driftFindings';
 import { parseHash } from '../src/routes';
@@ -28,6 +28,23 @@ test('the map uses published order and layer regardless of arrival order', () =>
   assert.ok(forward.y > a.y + nodeHeight && reverse.y < a.y);
   const down = edgeGeometry(a, c, width);
   assert.ok(down.y > a.y + nodeHeight && down.y < c.y);
+});
+
+test('wide layers wrap in published order without moving existing nodes on later refresh', () => {
+  const wide = Array.from({ length: 14 }, (_, order) => ({ id: `module-${order}`, layer: 0, order }));
+  const viewport = 790;
+  const columns = moduleColumns(viewport);
+  const baseline = mapGeometry(wide, columns);
+  assert.ok(baseline.width * .74 <= viewport);
+  const first = baseline.points.get(wide[0].id)!;
+  const nextRow = baseline.points.get(wide[columns].id)!;
+  assert.ok(nextRow.y >= first.y + nodeHeight + 20);
+  const refreshed = mapGeometry([...wide.slice(1).map(node => ({ ...node, layer: 1, order: node.order - 1 })),
+    { id: 'new', layer: 0, order: 0 }], columns, baseline);
+  for (const node of wide.slice(1)) assert.deepEqual(refreshed.points.get(node.id), baseline.points.get(node.id));
+  const added = refreshed.points.get('new')!;
+  assert.ok([...refreshed.points.values()].every(point => point === added
+    || Math.abs(point.x - added.x) >= nodeWidth || Math.abs(point.y - added.y) >= nodeHeight));
 });
 
 test('module scopes and document links survive a hash navigation round trip', () => {

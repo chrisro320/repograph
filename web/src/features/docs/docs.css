@@ -178,9 +178,14 @@
 .doc-drift { gap: var(--space-3); border-inline-start-color: var(--pending); background: var(--wash); }
 .doc-drift header { display: flex; align-items: center; gap: var(--space-2); color: var(--pending); }
 .doc-drift h2 { margin: 0; font: 650 var(--body)/1.5 var(--font-ui); color: var(--ink); }
-.doc-drift p, .doc-drift-status { margin: 0; color: var(--muted); font-size: var(--sm); }
-.doc-drift-status { padding-block: var(--space-2); }
+.doc-drift p { margin: 0; color: var(--muted); font-size: var(--sm); }
+.doc-drift-frame { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--motion-smooth), opacity var(--motion-snappy); }
+.doc-drift-frame[data-open] { grid-template-rows: 1fr; opacity: 1; }
+.doc-drift-frame > div { min-block-size: 0; overflow: clip; }
+.doc-drift-frame .doc-drift { margin-block-start: 0; }
+.doc-drift-error button { color: var(--accent); }
 .doc-drift .button { justify-self: start; }
+.doc-drift button:disabled { cursor: default; }
 .doc-drift-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .doc-drift-list li { min-inline-size: 0; overflow-wrap: anywhere; border-block-start: 1px solid var(--line); padding-block-start: var(--space-2); font-size: var(--sm); }
 .doc-drift-list li > code { color: var(--ink); }

@@ -3,10 +3,16 @@ import { loadRead, thumbUrl } from '../../api';
 import { prepareImage } from '../../shared/imagePreparation';
 import { prepareMarkdownImages } from '../../shared/MarkdownPreview';
 import { UNZONED } from '../../shared/zones';
+import { readModuleLocation } from './moduleState';
 import { firstOpenFolders, folderTrail, isTreeText, parentPath, readOpenFolders, readTreeLocation, visibleTreeNode } from './treeState';
 
 export async function prepareTree(params: URLSearchParams, repoRoot: string, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return;
+  const graph = readModuleLocation(params);
+  if (graph.modules) {
+    await loadRead('modules', [{ scope: graph.scope, docs: graph.docs || undefined }]).catch(() => undefined);
+    return;
+  }
   const [overviewResult, rootResult] = await Promise.allSettled([loadRead('overview', []), loadRead('tree', ['', true])]);
   if (signal.aborted || rootResult.status !== 'fulfilled') return;
   const root = rootResult.value;
@@ -46,10 +52,11 @@ export async function prepareTree(params: URLSearchParams, repoRoot: string, sig
     }
   }
 
-  const selected = node?.type !== 'dir' ? path : '';
+  const selected = path;
+  const impact = selected && (node?.type === 'dir' || params.get('tab') === 'impact');
   await Promise.allSettled([
     zoneMeta?.files !== 0 && open.has('') ? prepareBranches(root.children, zone === UNZONED) : undefined,
-    selected ? loadRead('refs', [selected]) : undefined,
-    selected && node?.type === 'file' ? preparePreview(node) : undefined,
+    selected && !impact ? loadRead('refs', [selected]) : undefined,
+    impact ? loadRead('impact', [selected, includeNoise]) : selected && node?.type === 'file' ? preparePreview(node) : undefined,
   ]);
 }

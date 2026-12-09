@@ -34,7 +34,7 @@ export function useRead<M extends ReadMethod>(name: M, args: ReadArgs<M> | null)
   const observer = useMemo(() => args === null ? null : state.read(name, args), [key]);
   const result = useResult(observer);
   const retry = useCallback(() => { void observer?.refetch({ cancelRefetch: false }); }, [observer]);
-  return { resource: resource<ReadData<M>>(result), retry };
+  return { resource: resource<ReadData<M>>(result), retry, fetching: result?.isFetching ?? false };
 }
 
 export function useReview(path: string | null) {
