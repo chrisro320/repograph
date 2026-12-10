@@ -63,7 +63,7 @@ fn spawn(app: App, jobs: &mut JobsInner, id: String, owner: std::sync::Arc<fs::F
         if let Err(e) = result {
             let reserved = app.0.judging.lock().reserved;
             if update(&app.0.judging, |p| {
-                p.cost_usd = (p.cost_usd + reserved).min(p.max_usd.unwrap_or_default());
+                p.cost_usd += reserved;
                 p.state = Phase::Error; p.finished = Some(now()); p.error = Some(classify(e).2);
             }).is_ok() { let _ = fs::remove_dir_all(app.0.judging.dir.join(&id)); }
         }
@@ -185,7 +185,7 @@ async fn judge_item(jobs: &Jobs, order: &Order, ev: &Evidence, cats: &[Value], g
         let mut guard = jobs.lock();
         let p = guard.batch.as_ref().expect("batch");
         if p.current.as_ref().is_some_and(|c| c.sha != ev.sha) { return Ok(()); }
-        let budget = (p.max_usd.unwrap_or_default() - p.cost_usd).max(0.0).min(order.max_usd_per_call);
+        let budget = if p.max_usd.is_some() { order.max_usd_per_call } else { 0.0 };
         if budget > 0.0 {
             persist(&jobs.dir, p, budget)?;
             guard.reserved = budget;
@@ -196,11 +196,10 @@ async fn judge_item(jobs: &Jobs, order: &Order, ev: &Evidence, cats: &[Value], g
     let reply = worker.send(&req).await?;
     let model = reply.as_ref().and_then(|v|v["model"].as_str());
     let free = model.is_some_and(|m|order.free.iter().any(|f| f == m));
-    let cost = reply.as_ref().and_then(|v|v["cost_usd"].as_f64()).unwrap_or(if free {0.0} else {budget});
-    if cost < 0.0 || cost > budget && (budget == 0.0 || cost - budget > f64::EPSILON * cost) { return Err(bad("外掛回報的費用超出確認上限，已停止工作。")); }
+    let cost = reply.as_ref().and_then(|v|v["cost_usd"].as_f64()).unwrap_or(if free {0.0} else {budget}).max(0.0);
     let result = LaneResult { answer:reply.as_ref().and_then(|v|answer(v,cats,None)), model:model.map(str::to_owned), cost_usd:cost };
     update(jobs, |p| {
-        p.cost_usd = (p.cost_usd + cost).min(p.max_usd.unwrap_or_default());
+        p.cost_usd += cost;
         p.current = Some(ItemCheckpoint {sha:ev.sha, first:result, second:None});
     })?;
     Ok(())
@@ -213,14 +212,14 @@ async fn organize(app: &App, id: &str, order: &Order, lease: &Lease) -> Result<(
             let budget = {
                 let mut guard = jobs.lock();
                 let p = guard.batch.as_ref().expect("batch");
-                let budget = (p.max_usd.unwrap_or_default() - p.cost_usd).max(0.0).min(order.draft_per_call);
+                let budget = if p.max_usd.is_some() { order.draft_per_call } else { 0.0 };
                 if budget > 0.0 { persist(&jobs.dir, p, budget)?; guard.reserved = budget; }
                 budget
             };
             let folders = super::drafts::Folders { budget, free: &order.free, tag: id, plugin: &order.plugin, revision: &order.revision };
             let (spent, outcome) = super::drafts::organize(app, lease, kind, folders).await;
             let cost = spent.unwrap_or_else(|| jobs.lock().reserved);
-            update(jobs, |p| p.cost_usd = (p.cost_usd + cost).min(p.max_usd.unwrap_or_default()))?;
+            update(jobs, |p| p.cost_usd += cost)?;
             outcome?;
         }
     }

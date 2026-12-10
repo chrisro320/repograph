@@ -3,14 +3,14 @@ import {
   Activity, ArrowRight, BookOpen, Bot, CheckCircle2, FileText,
   Folders, FolderTree, GitBranch, Images, Inbox, Layers, List, MessageSquare, Plus, Puzzle, Sparkles,
 } from 'lucide-react';
-import type { AssistantTopic, ClassifyScope, JudgeBatch, JudgePlanInput, Meta, Overview as OverviewData, Taxonomy, UnitType } from '@contract';
+import type { AssistantTopic, ClassifyScope, JudgeBatch, Meta, Overview as OverviewData, Taxonomy, UnitType } from '@contract';
 import { api } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { ArrowLink, Button } from '../../design/ui';
 import { href } from '../../routes';
 import { newTopic, openAssistant, selectTopic, useAssistant } from '../../shared/assistantStore';
 import { number, shortDate } from '../../shared/format';
-import { judgeKinds, judgeMoney, JudgePlanDialog } from '../../shared/JudgePlanDialog';
+import { judgeKinds, useJudgeStart } from '../../shared/judgeStart';
 import { usePageUndo } from '../../shared/pageUndo';
 import { PluginPanels } from '../../shared/PluginPanels';
 import { buildCoreJumps, overviewPanels } from './modules';
@@ -105,7 +105,7 @@ export function JudgingModule({
   meta, taxonomy, batch, batchError, canUndo, undone, retry, undoBatch,
 }: JudgingModuleProps) {
   const canClassify = !meta.read_only && meta.judging.classify;
-  const [work, setWork] = useState<JudgePlanInput | null>(null);
+  const { start, starting, error: startError } = useJudgeStart(retry);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [undoneStage, setUndoneStage] = useState<{ id: string; stage: 'placed' | 'folders' } | null>(null);
@@ -144,8 +144,6 @@ export function JudgingModule({
     .map(kind => `${judgeKinds[kind]} ${number.format(kind === 'assets' ? assetUnjudged : docUnjudged)}`)
     .join(' · ');
 
-  const dialog = work && <JudgePlanDialog input={work} close={() => setWork(null)} done={() => setWork(null)} />;
-
   const batchHeading = !batch ? ''
     : active || batch.state === 'error' ? batchLabels[batch.state]
       : batchUndone
@@ -169,8 +167,8 @@ export function JudgingModule({
       : <progress className="ov-judge-progress" aria-label="判讀進度" value={batch.done} max={batch.total || 1} />)}
     <small className="ov-judge-meta">
       {batch.state === 'organizing'
-        ? `共 ${number.format(batch.total)} 個檔案${batch.max_usd != null ? ` · 上限 ${judgeMoney(batch.max_usd)}` : ''}`
-        : `${number.format(batch.done)}／${number.format(batch.total)} · 已放入 ${number.format(batch.agreed)} · 待決定 ${number.format(batch.disputed)} · 已花 ${judgeMoney(batch.cost_usd)}${batch.max_usd != null ? `／上限 ${judgeMoney(batch.max_usd)}` : ''}`}
+        ? `共 ${number.format(batch.total)} 個檔案`
+        : `${number.format(batch.done)}／${number.format(batch.total)} · 已放入 ${number.format(batch.agreed)} · 待決定 ${number.format(batch.disputed)}`}
     </small>
     {batch.error && <p className="judge-warning">{batch.error}</p>}
   </div>;
@@ -189,16 +187,15 @@ export function JudgingModule({
       </div> : <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />無未分類檔案</p>}
     </div>
     {showControls && <div className="ov-judge-controls">
-      {!active && batchKinds.length > 0 && <Button className="ov-judge-cta"
-        onClick={() => { setMessage(''); setWork({ work: 'classify', kinds: batchKinds }); }}>
+      {!active && batchKinds.length > 0 && <Button className="ov-judge-cta" disabled={starting} aria-busy={starting}
+        onClick={() => { setMessage(''); void start({ work: 'classify', kinds: batchKinds }); }}>
         <Sparkles size={14} aria-hidden="true" />送去判讀 · {number.format(batchKinds.reduce((sum, kind) => sum + (taxonomy?.counts[kind].unjudged ?? 0), 0))}
       </Button>}
       {disputed > 0 && <a className="button quiet" href={href('inbox', { queue: 'disputes' })}>待決定 {number.format(disputed)}<ArrowRight size={14} aria-hidden="true" /></a>}
     </div>}
     {batchStatus}
     {batchError && <div className="ov-inline-error"><p className="judge-warning">{batchError}</p><Button className="quiet" onClick={retry}>重試</Button></div>}
-    {message && <p className="judge-warning" role="status">{message}</p>}
-    {dialog}
+    {(message || startError) && <p className="judge-warning" role="status">{message || startError}</p>}
   </section>;
 }
 

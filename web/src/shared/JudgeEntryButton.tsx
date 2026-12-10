@@ -1,11 +1,10 @@
-import { useState } from 'react';
 import { LoaderCircle, Sparkles } from 'lucide-react';
-import type { ClassifyScope, JudgeBatch, JudgePlanInput, Meta, Taxonomy } from '@contract';
+import type { ClassifyScope, JudgeBatch, Meta, Taxonomy } from '@contract';
 import { useRead } from '../api/hooks';
 import { href } from '../routes';
 import { useBackgroundRead } from './backgroundRead';
 import { number } from './format';
-import { judgeKinds, JudgePlanDialog } from './JudgePlanDialog';
+import { judgeKinds, useJudgeStart } from './judgeStart';
 import './judge.css';
 
 const activeBatch = (batch: JudgeBatch | null) =>
@@ -13,8 +12,8 @@ const activeBatch = (batch: JudgeBatch | null) =>
 
 export function JudgeEntryButton({ meta, scope, taxonomy }: { meta: Meta; scope: ClassifyScope; taxonomy: Taxonomy | null }) {
   const canClassify = !meta.read_only && meta.judging.classify;
-  const [work, setWork] = useState<JudgePlanInput | null>(null);
   const batchRead = useRead('judgeBatch', canClassify ? [] : null);
+  const { start, starting, error } = useJudgeStart(batchRead.retry);
   const batch = batchRead.resource.state === 'ready' ? batchRead.resource.data : null;
   const active = activeBatch(batch);
   useBackgroundRead(canClassify && active && batch?.state !== 'paused', batchRead.retry);
@@ -38,17 +37,17 @@ export function JudgeEntryButton({ meta, scope, taxonomy }: { meta: Meta; scope:
   if (!canRun && !disputed) return null;
 
   return <>
-    {canRun && <button type="button" className="button judge-entry-btn"
+    {canRun && <button type="button" className="button judge-entry-btn" disabled={starting} aria-busy={starting}
       title={`把 ${number.format(unjudged)} 個未分類${judgeKinds[scope]}送去判讀`}
-      onClick={() => setWork({ work: 'classify', kinds: [scope] })}>
+      onClick={() => void start({ work: 'classify', kinds: [scope] })}>
       <Sparkles size={14} aria-hidden="true" />
       <span>送去判讀</span>
       <b className="judge-entry-count">{number.format(unjudged)}</b>
     </button>}
+    {error && <span className="judge-warning" role="status">{error}</span>}
     {disputed > 0 && <a className="button judge-entry-btn" href={href('inbox', { queue: 'disputes' })}>
       <span>待決定</span>
       <b className="judge-entry-count">{number.format(disputed)}</b>
     </a>}
-    {work && <JudgePlanDialog input={work} close={() => setWork(null)} done={() => { setWork(null); batchRead.retry(); }} />}
   </>;
 }

@@ -97,11 +97,10 @@ async fn create(app: &App, lease: &Lease, kind: Scope, folders: &Folders<'_>, sp
     *spent = None;
     let value = lease.call::<Value>(Action::DraftTaxonomy{images:dir.path()},&serde_json::to_vec(&req)?,Value::is_object).await?;
     let is_free = value["model"].as_str().is_some_and(|m| free.iter().any(|f| f == m));
-    let cost = value["cost_usd"].as_f64().unwrap_or(if is_free {0.0} else {budget});
-    if cost < 0.0 || cost > budget && (budget == 0.0 || cost - budget > f64::EPSILON * cost) { return Err(bad("外掛回報的費用超出確認上限，已停止工作。")); }
+    let cost = value["cost_usd"].as_f64().unwrap_or(if is_free {0.0} else {budget}).max(0.0);
     *spent = Some(cost);
     if value["decision"] == "unavailable" {
-        return Err(bad(match value["code"].as_str() {Some("no_model")=>"沒有能建立資料夾的模型，請檢查判讀設定。",Some("budget")=>"已達確認的花費上限，未建立資料夾。",_=>"模型供應商暫時無法建立資料夾。"}));
+        return Err(bad(if value["code"] == "no_model" {"沒有能建立資料夾的模型，請檢查判讀設定。"} else {"模型供應商暫時無法建立資料夾。"}));
     }
     let entries = serde_json::from_value::<Reply>(value).map(|r| tidy(r.nodes)).map_err(|_| crate::plugins::malformed())?;
     if entries.is_empty() { return Err(bad("模型沒有提出任何資料夾。")); }

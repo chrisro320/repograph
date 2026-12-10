@@ -148,7 +148,7 @@ fn judge_lifecycle() {
         let a=Api::open(&root,false).await;
         let p=a.get("/api/judge/batch").await;assert_eq!(p["state"],"paused");assert_eq!(p["cost_usd"],0.125);assert_eq!(p["max_usd"],0.25);
         a.post(&format!("/api/judge/batches/{id}/resume"),json!({}),200).await;
-        let b=a.wait("/api/judge/batch","done").await;assert_eq!(b["cost_usd"],0.25);assert_eq!(b["agreed"],1);assert_eq!(b["failed"],1);
+        let b=a.wait("/api/judge/batch","done").await;assert_eq!(b["cost_usd"],0.375);assert_eq!(b["agreed"],2);assert_eq!(b["failed"],0);
     });
     let root=project(home,"measure",&(0..500).map(|n|format!("file{n}.md")).collect::<Vec<_>>());
     runtime().block_on(async {let a=Api::open(&root,false).await;a.get("/api/taxonomy").await;let t=Instant::now();let p=a.plan(&["docs"]).await;assert_eq!(p["items"]["docs"],500);println!("plan-500: {:?}",t.elapsed());});

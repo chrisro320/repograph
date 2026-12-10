@@ -6,19 +6,17 @@ import { Window, type HTMLButtonElement, type HTMLDivElement, type HTMLInputElem
 import { act, createElement } from 'react';
 import type { createRoot as CreateRootFn, Root } from 'react-dom/client';
 import { timeoutManager } from '@tanstack/query-core';
-import type { JudgeBatch, JudgeDisputes, JudgePlan, Meta, Taxonomy } from '@contract';
+import type { JudgeBatch, JudgeBatchInput, JudgeDisputes, JudgePlan, JudgePlanInput, Meta, Taxonomy } from '@contract';
 import type * as ApiModule from '../src/api';
 import type { DisputeReview as DisputeReviewComponent } from '../src/features/assets/DisputeReview';
 import type { JudgingModule as JudgingModuleComponent } from '../src/features/overview/OverviewBlocks';
 import type { JudgeEntryButton as JudgeEntryButtonComponent } from '../src/shared/JudgeEntryButton';
-import type { JudgePlanDialog as JudgePlanDialogComponent } from '../src/shared/JudgePlanDialog';
 
 const win = new Window({ url: 'http://127.0.0.1/' });
 const doc = win.document;
 
 let createRootFn: typeof CreateRootFn;
 let JudgingModule: typeof JudgingModuleComponent;
-let JudgePlanDialog: typeof JudgePlanDialogComponent;
 let JudgeEntryButton: typeof JudgeEntryButtonComponent;
 let DisputeReview: typeof DisputeReviewComponent;
 let apiMod: typeof ApiModule;
@@ -90,6 +88,19 @@ function makeBatch(patch: Partial<JudgeBatch> = {}): JudgeBatch {
     started: '2026-12-09T00:00:00Z',
     finished: '2026-12-09T00:01:00Z',
     error: null,
+    ...patch,
+  };
+}
+
+function makePlan(patch: Partial<JudgePlan> = {}): JudgePlan {
+  return {
+    work: 'classify',
+    kinds: ['assets', 'docs'],
+    bootstrap: [],
+    items: { assets: 3, docs: 1 },
+    free_models: [],
+    paid: { label: 'Pro', max_usd: 0.2 },
+    token: 'plan-1',
     ...patch,
   };
 }
@@ -170,7 +181,6 @@ before(async () => {
   createRootFn = (await import('react-dom/client')).createRoot;
   apiMod = await import('../src/api');
   JudgingModule = (await import('../src/features/overview/OverviewBlocks')).JudgingModule;
-  JudgePlanDialog = (await import('../src/shared/JudgePlanDialog')).JudgePlanDialog;
   JudgeEntryButton = (await import('../src/shared/JudgeEntryButton')).JudgeEntryButton;
   DisputeReview = (await import('../src/features/assets/DisputeReview')).DisputeReview;
 });
@@ -198,9 +208,11 @@ test('JudgingModule uses native indeterminate progress for organizing/applying/c
     assert.ok(bar);
     assert.equal(bar.hasAttribute('value'), false);
     assert.equal(mount.querySelector('.ov-judge-cta'), null);
+    assert.doesNotMatch(mount.textContent ?? '', /上限|已花|US\$|最多/);
     if (state === 'organizing') {
       assert.match(mount.textContent ?? '', /共 10 個檔案/);
       assert.doesNotMatch(mount.textContent ?? '', /已放入 0/);
+      assert.equal(mount.querySelector('.ov-judge-meta')?.textContent?.trim(), '共 10 個檔案');
     }
   }
 
@@ -218,6 +230,8 @@ test('JudgingModule uses native indeterminate progress for organizing/applying/c
   assert.ok(runningBar);
   assert.equal(runningBar.getAttribute('value'), '4');
   assert.equal(mount.querySelector('.ov-judge-cta'), null);
+  assert.equal(mount.querySelector('.ov-judge-meta')?.textContent?.trim(), '4／10 · 已放入 6 · 待決定 4');
+  assert.doesNotMatch(mount.textContent ?? '', /上限|已花|US\$|最多/);
 
   const undoCalls: string[] = [];
   const doneBatch = makeBatch({ state: 'done', placed: 6, disputed: 4, undoable: true });
@@ -248,37 +262,141 @@ test('JudgingModule uses native indeterminate progress for organizing/applying/c
   assert.equal([...mount.querySelectorAll('button')].some(b => b.textContent?.includes('復原') || b.textContent?.includes('刪除自動建立')), false);
 });
 
-test('JudgePlanDialog renders single model inline, priority/fallback labels for multiple models, and count=0 notice', async t => {
-  const plans: JudgePlan[] = [
-    { work: 'classify', kinds: ['assets'], bootstrap: [], items: { assets: 5, docs: 0 }, free_models: [], paid: { label: 'Pro 付費版', max_usd: 0.05 }, token: 't1' },
-    { work: 'classify', kinds: ['assets'], bootstrap: [], items: { assets: 5, docs: 0 }, free_models: ['Flash 免費版'], paid: { label: 'Pro 付費版', max_usd: 0.05 }, token: 't2' },
-    { work: 'classify', kinds: ['assets'], bootstrap: [], items: { assets: 0, docs: 0 }, free_models: ['Flash 免費版'], paid: null, token: 't3' },
-  ];
-  let idx = 0;
-  t.mock.method(globalThis, 'fetch', async () => Response.json(plans[idx++]));
+test('JudgingModule starts a paid plan in one click, disables duplicate starts, and refreshes', async t => {
+  const plans: JudgePlanInput[] = [];
+  const starts: JudgeBatchInput[] = [];
+  const { promise: pending, resolve: finishPlan } = Promise.withResolvers<JudgePlan>();
+  let refreshes = 0;
+  t.mock.method(apiMod.api, 'planJudge', async input => { plans.push(input); return pending; });
+  t.mock.method(apiMod.api, 'startJudgeBatch', async input => { starts.push(input); return makeBatch({ state: 'running', finished: null }); });
 
-  await render(createElement(JudgePlanDialog, { input: { work: 'classify', kinds: ['assets'] }, done: () => {}, close: () => {} }));
-  assert.ok(doc.body.querySelector('.judge-model-single'));
-  assert.equal(doc.body.querySelector('.judge-model-list'), null);
-  assert.match(doc.body.textContent ?? '', /模型Pro 付費版/);
+  await render(createElement(JudgingModule, {
+    meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
+    canUndo: false, undone: null, retry: () => { refreshes++; }, undoBatch: async () => {},
+  }));
+  const button = mount.querySelector('.ov-judge-cta') as unknown as HTMLButtonElement;
+  assert.equal(button.textContent, '送去判讀 · 4');
+  await act(async () => { button.click(); await setImmediate(); });
+  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute('aria-busy'), 'true');
+  assert.equal(doc.body.querySelector('dialog'), null);
+  await act(async () => { button.click(); });
+  assert.deepEqual(plans, [{ work: 'classify', kinds: ['assets', 'docs'] }]);
+  assert.deepEqual(starts, []);
+  await act(async () => { finishPlan(makePlan()); await pending; });
+  await flush();
+  assert.deepEqual(starts, [{ token: 'plan-1', allow_paid: true }]);
+  assert.equal(refreshes, 1);
+  assert.equal(button.disabled, false);
+  assert.doesNotMatch(mount.textContent ?? '', /上限|已花|US\$|最多/);
+});
 
-  await act(async () => root?.unmount());
-  root = undefined;
-  mount.remove();
+test('JudgingModule replans once after a start conflict and uses the new plan', async t => {
+  const trace: unknown[] = [];
+  let attempts = 0;
+  let refreshes = 0;
+  t.mock.method(apiMod.api, 'planJudge', async input => {
+    trace.push(['plan', input]);
+    return attempts === 0 ? makePlan() : makePlan({ token: 'plan-2', free_models: ['Flash'], paid: null });
+  });
+  t.mock.method(apiMod.api, 'startJudgeBatch', async input => {
+    trace.push(['start', input]);
+    if (attempts++ === 0) throw new apiMod.RequestError(409, 'conflict', 'stale');
+    return makeBatch({ state: 'running', finished: null });
+  });
+  await render(createElement(JudgingModule, {
+    meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
+    canUndo: false, undone: null, retry: () => { refreshes++; }, undoBatch: async () => {},
+  }));
+  await act(async () => { (mount.querySelector('.ov-judge-cta') as unknown as HTMLButtonElement).click(); });
+  await flush();
+  assert.deepEqual(trace, [
+    ['plan', { work: 'classify', kinds: ['assets', 'docs'] }],
+    ['start', { token: 'plan-1', allow_paid: true }],
+    ['plan', { work: 'classify', kinds: ['assets', 'docs'] }],
+    ['start', { token: 'plan-2', allow_paid: false }],
+  ]);
+  assert.equal(refreshes, 1);
+  assert.equal(mount.querySelector('.judge-warning'), null);
+  assert.equal(doc.body.querySelector('dialog'), null);
+});
 
-  await render(createElement(JudgePlanDialog, { input: { work: 'classify', kinds: ['assets'] }, done: () => {}, close: () => {} }));
-  assert.ok(doc.body.querySelector('.judge-model-list'));
-  assert.match(doc.body.textContent ?? '', /優先Flash 免費版/);
-  assert.match(doc.body.textContent ?? '', /備用Pro 付費版/);
+test('JudgingModule reports a second conflict without retrying again', async t => {
+  let plans = 0;
+  let starts = 0;
+  let refreshes = 0;
+  t.mock.method(apiMod.api, 'planJudge', async () => { plans++; return makePlan(); });
+  t.mock.method(apiMod.api, 'startJudgeBatch', async () => {
+    starts++;
+    throw new apiMod.RequestError(409, 'conflict', 'stale');
+  });
+  await render(createElement(JudgingModule, {
+    meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
+    canUndo: false, undone: null, retry: () => { refreshes++; }, undoBatch: async () => {},
+  }));
+  const button = mount.querySelector('.ov-judge-cta') as unknown as HTMLButtonElement;
+  await act(async () => { button.click(); });
+  await flush();
+  assert.equal(plans, 2);
+  assert.equal(starts, 2);
+  assert.equal(refreshes, 0);
+  assert.equal(button.disabled, false);
+  assert.match(mount.querySelector('.judge-warning')?.textContent ?? '', /資料已在別處變更/);
+});
 
-  await act(async () => root?.unmount());
-  root = undefined;
-  mount.remove();
+test('JudgingModule shows the model settings link when no model is available', async t => {
+  let starts = 0;
+  t.mock.method(apiMod.api, 'planJudge', async () => makePlan({ free_models: [], paid: null }));
+  t.mock.method(apiMod.api, 'startJudgeBatch', async () => { starts++; return makeBatch(); });
+  await render(createElement(JudgingModule, {
+    meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
+    canUndo: false, undone: null, retry: () => {}, undoBatch: async () => {},
+  }));
+  await act(async () => { (mount.querySelector('.ov-judge-cta') as unknown as HTMLButtonElement).click(); });
+  await flush();
+  const warning = mount.querySelector('.judge-warning');
+  assert.match(warning?.textContent ?? '', /沒有可用的模型。/);
+  assert.equal(warning?.querySelector('a')?.getAttribute('href'), '#/settings?section=models');
+  assert.match(warning?.querySelector('a')?.textContent ?? '', /調整模型/);
+  assert.equal(starts, 0);
+  assert.equal(doc.body.querySelector('dialog'), null);
+});
 
-  await render(createElement(JudgePlanDialog, { input: { work: 'classify', kinds: ['assets'] }, done: () => {}, close: () => {} }));
-  assert.match(doc.body.textContent ?? '', /目前沒有待分類檔案/);
-  const startBtn = [...doc.body.querySelectorAll('button')].find(b => b.textContent === '開始判讀') as unknown as HTMLButtonElement | undefined;
-  assert.equal(startBtn?.disabled, true);
+test('JudgingModule skips empty plans and refreshes without showing a model error', async t => {
+  let starts = 0;
+  let refreshes = 0;
+  t.mock.method(apiMod.api, 'planJudge', async () => makePlan({ items: { assets: 0, docs: 0 }, free_models: [], paid: null }));
+  t.mock.method(apiMod.api, 'startJudgeBatch', async () => { starts++; return makeBatch(); });
+  await render(createElement(JudgingModule, {
+    meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
+    canUndo: false, undone: null, retry: () => { refreshes++; }, undoBatch: async () => {},
+  }));
+  await act(async () => { (mount.querySelector('.ov-judge-cta') as unknown as HTMLButtonElement).click(); });
+  await flush();
+  assert.equal(starts, 0);
+  assert.equal(refreshes, 1);
+  assert.equal(mount.querySelector('.judge-warning'), null);
+});
+
+test('JudgingModule displays planning failures without retrying them', async t => {
+  let plans = 0;
+  let starts = 0;
+  t.mock.method(apiMod.api, 'planJudge', async () => {
+    plans++;
+    throw new apiMod.RequestError(409, 'conflict', 'stale');
+  });
+  t.mock.method(apiMod.api, 'startJudgeBatch', async () => { starts++; return makeBatch(); });
+  await render(createElement(JudgingModule, {
+    meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
+    canUndo: false, undone: null, retry: () => {}, undoBatch: async () => {},
+  }));
+  const button = mount.querySelector('.ov-judge-cta') as unknown as HTMLButtonElement;
+  await act(async () => { button.click(); });
+  await flush();
+  assert.equal(plans, 1);
+  assert.equal(starts, 0);
+  assert.equal(button.disabled, false);
+  assert.match(mount.querySelector('.judge-warning')?.textContent ?? '', /資料已在別處變更/);
 });
 
 test('JudgeEntryButton renders both 送去判讀 and 待決定 side by side when both counts are positive', async t => {
@@ -286,6 +404,70 @@ test('JudgeEntryButton renders both 送去判讀 and 待決定 side by side when
   await render(createElement(JudgeEntryButton, { meta: baseMeta, scope: 'assets', taxonomy: baseTaxonomy }));
   assert.match(mount.textContent ?? '', /送去判讀3/);
   assert.match(mount.textContent ?? '', /待決定2/);
+});
+
+test('JudgeEntryButton shows the vision-model error and clears it on another attempt', async t => {
+  let plans = 0;
+  let starts = 0;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(null));
+  t.mock.method(apiMod.api, 'planJudge', async input => {
+    assert.deepEqual(input, { work: 'classify', kinds: ['assets'] });
+    plans++;
+    if (plans === 1) return makePlan({ kinds: ['assets'], free_models: [], paid: null });
+    throw new apiMod.RequestError(500, 'internal', 'failed');
+  });
+  t.mock.method(apiMod.api, 'startJudgeBatch', async () => { starts++; return makeBatch(); });
+  await render(createElement(JudgeEntryButton, { meta: baseMeta, scope: 'assets', taxonomy: baseTaxonomy }));
+  const button = mount.querySelector('button.judge-entry-btn') as unknown as HTMLButtonElement;
+  await act(async () => { button.click(); });
+  await flush();
+  let warning = mount.querySelector('.judge-warning');
+  assert.match(warning?.textContent ?? '', /沒有能讀圖片的模型。/);
+  assert.equal(warning?.querySelector('a')?.getAttribute('href'), '#/settings?section=models');
+  assert.match(warning?.querySelector('a')?.textContent ?? '', /調整模型/);
+  await act(async () => { button.click(); });
+  await flush();
+  warning = mount.querySelector('.judge-warning');
+  assert.match(warning?.textContent ?? '', /本機服務暫時無法處理/);
+  assert.doesNotMatch(warning?.textContent ?? '', /沒有能讀圖片的模型/);
+  assert.equal(starts, 0);
+  assert.equal(doc.body.querySelector('dialog'), null);
+});
+
+test('JudgeEntryButton starts a free-only plan on one click and reloads the active batch', async t => {
+  const trace: unknown[] = [];
+  let current: JudgeBatch | null = null;
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/judge/batch') {
+      reads++;
+      return Response.json(current);
+    }
+    if (url === '/api/judge/plan') {
+      trace.push(['plan', JSON.parse(String(init?.body))]);
+      return Response.json(makePlan({ kinds: ['docs'], items: { assets: 0, docs: 1 }, free_models: ['Flash'], paid: null }));
+    }
+    if (url === '/api/judge/batches') {
+      trace.push(['start', JSON.parse(String(init?.body))]);
+      current = makeBatch({ state: 'paused', kinds: ['docs'], finished: null });
+      return Response.json(current);
+    }
+    return Response.json(baseMeta);
+  });
+  await render(createElement(JudgeEntryButton, { meta: baseMeta, scope: 'docs', taxonomy: baseTaxonomy }));
+  const readsBefore = reads;
+  const button = mount.querySelector('button.judge-entry-btn') as unknown as HTMLButtonElement;
+  await act(async () => { button.click(); });
+  await flush();
+  assert.deepEqual(trace, [
+    ['plan', { work: 'classify', kinds: ['docs'] }],
+    ['start', { token: 'plan-1', allow_paid: false }],
+  ]);
+  assert.ok(reads > readsBefore);
+  assert.match(mount.querySelector('.judge-entry-btn.is-active')?.textContent ?? '', /判讀已暫停/);
+  assert.equal(mount.querySelector('.judge-entry-btn.is-active')?.getAttribute('href'), '#/overview');
+  assert.doesNotMatch(mount.textContent ?? '', /上限|已花|US\$|最多/);
+  assert.equal(doc.body.querySelector('dialog'), null);
 });
 
 test('DisputeReview omits redundant empty fields, switches unified batch button, validates empty create, reuses matching top-level category, drops legacy second opinion, and renders AccessNote in read-only', async t => {

@@ -7,16 +7,6 @@
 .judge-feedback { min-block-size: 1.5em; overflow-wrap: anywhere; }
 .judge-feedback p { margin: 0; }
 .judge-warning { color: var(--pending); }
-.judge-confirm { display: grid; gap: var(--space-2); }
-.judge-confirm p { margin: 0; }
-.judge-confirm .judge-feedback { min-block-size: 24px; }
-.judge-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); }
-.judge-confirm-estimate { display: grid; align-content: start; gap: var(--space-3); min-block-size: 7rem; max-block-size: min(18.5rem, 37dvh); overflow: auto; scrollbar-gutter: stable; }
-.judge-model-single { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
-.judge-model-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); }
-.judge-model-list li { display: flex; align-items: baseline; gap: var(--space-2); }
-.judge-model-role { min-inline-size: 2.6em; color: var(--muted); font-size: var(--xs); font-weight: 600; }
-.judge-confirm .judge-actions { justify-content: flex-end; }
 .judge-inline-note { color: var(--muted); font-size: var(--sm); }
 .judge-dispute-checkbox input { accent-color: var(--accent); }
 .judge-thumb, .judge-thumb .set-thumb, .judge-doc-icon { display: grid; place-items: center; overflow: hidden; background: var(--wash); color: var(--muted); border-radius: var(--radius); }
