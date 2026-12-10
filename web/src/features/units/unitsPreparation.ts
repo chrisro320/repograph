@@ -1,4 +1,4 @@
-import { loadRead, thumbUrl } from '../../api';
+import { loadRead, RequestError, thumbUrl } from '../../api';
 import { prepareImage } from '../../shared/imagePreparation';
 import { modelThumbnailKey, prepareModelThumbnail } from '../../shared/modelThumbnailCache';
 
@@ -7,6 +7,7 @@ export async function prepareUnits(params: URLSearchParams, repoRoot: string, si
   const typeId = params.get('type');
   const id = params.get('id');
   const [list, detail] = await Promise.allSettled([loadRead('units', []), typeId && id ? loadRead('unit', [typeId, id]) : undefined]);
+  if (detail.status === 'rejected' && detail.reason instanceof RequestError && detail.reason.status === 404) throw detail.reason;
   if (signal.aborted || list.status !== 'fulfilled' || detail.status !== 'fulfilled' || !detail.value ||
     !list.value.types.some(type => type.id === typeId)) return;
 

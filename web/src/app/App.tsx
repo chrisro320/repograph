@@ -19,7 +19,7 @@ import { ProjectSwitcher } from './ProjectSwitcher';
 import { useFollowProject } from '../shared/projectHost';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
-import { navigationKey, rememberedHref, rememberNavigation } from './navigationHistory';
+import { navigationKey, rememberedHref, rememberNavigation, scopeNavigation } from './navigationHistory';
 import { changeNavPlacement, readNavPreferences, saveNavPreferences, undoNavPlacement } from './navPreferences';
 import type { NavPlacement, NavPreferences, NavSettings } from './navPreferences';
 import { useRoute } from './useRoute';
@@ -52,6 +52,7 @@ export function App() {
   const destination = useRoute();
   const { meta, error, refresh } = useMeta();
   useFollowProject(meta);
+  scopeNavigation(meta?.repo_root ?? '');
   const { active, slots, load, waiting, error: screenError, retry, shown, firstShown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
   const hash = active ? slots[active]!.hash : destination.hash;
   const { view, params } = useMemo(() => parseHash(hash), [hash]);
@@ -162,12 +163,14 @@ export function App() {
         run: () => { window.location.hash = rememberedHref(href(entry.view, { type: entry.type })); } })),
     ],
   }, sectionLevel.site);
+  const projectRoot = meta?.repo_root ?? '';
   useEffect(() => {
+    if (!projectRoot) return;
     const remember = (event: HashChangeEvent) => rememberNavigation(new URL(event.newURL).hash);
     rememberNavigation(window.location.hash);
     window.addEventListener('hashchange', remember, true);
     return () => window.removeEventListener('hashchange', remember, true);
-  }, []);
+  }, [projectRoot]);
   useEffect(() => { document.title = `${section.label} · ${repo} — Repograph`; }, [repo, section.label]);
 
   const ThemeIcon = theme === 'paper' ? Sun : Moon;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rememberedHref, rememberNavigation } from '../src/app/navigationHistory';
+import { forgetNavigation, rememberedHref, rememberNavigation, scopeNavigation } from '../src/app/navigationHistory';
 import { href } from '../src/routes';
 
 test('top navigation restores the last full gallery hash after visiting docs', () => {
@@ -53,4 +53,23 @@ test('unavailable session storage leaves the navigation usable', () => {
   };
   rememberNavigation('#/assets?kind=model', storage);
   assert.equal(rememberedHref(href('assets'), storage), href('assets'));
+});
+
+test('each project keeps its own deep links, so switching projects lands on the section itself', () => {
+  const saved = new Map<string, string>();
+  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: saved.set.bind(saved), removeItem: (key: string) => { saved.delete(key); } };
+  const tasks = href('units', { type: 'task' });
+  const commit = `${href('git')}?rev=6bfe47c`;
+  scopeNavigation('/projects/one');
+  rememberNavigation(`${tasks}&id=12-05-loop`, storage);
+  rememberNavigation(commit, storage);
+  scopeNavigation('/projects/two');
+  assert.equal(rememberedHref(tasks, storage), tasks);
+  assert.equal(rememberedHref(href('git'), storage), href('git'));
+  scopeNavigation('/projects/one');
+  assert.equal(rememberedHref(tasks, storage), `${tasks}&id=12-05-loop`);
+  assert.equal(rememberedHref(href('git'), storage), commit);
+  forgetNavigation(href('git'), storage);
+  assert.equal(rememberedHref(href('git'), storage), href('git'));
+  scopeNavigation('');
 });

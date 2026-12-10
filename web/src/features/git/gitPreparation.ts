@@ -1,4 +1,4 @@
-import { blobUrl, currentMeta, fileUrl, loadRead } from '../../api';
+import { blobUrl, currentMeta, fileUrl, loadRead, RequestError } from '../../api';
 import { prepareImage } from '../../shared/imagePreparation';
 import { revisionFiles, selectedRevisionPath, sideUrl } from './changes';
 import { HISTORY_LIMIT, readGitLocation, WORKTREE } from './gitRoutes';
@@ -13,6 +13,7 @@ export async function prepareGit(params: URLSearchParams, _repoRoot: string, sig
     return;
   }
   const [revision] = await Promise.allSettled([rev === WORKTREE ? loadRead('gitStatus', []) : loadRead('gitCommit', [rev])]);
+  if (revision.status === 'rejected' && revision.reason instanceof RequestError && revision.reason.status === 404) throw revision.reason;
   if (signal.aborted || revision.status !== 'fulfilled') return;
   const selected = selectedRevisionPath(path, revisionFiles(revision.value, imagesOnly), imagesOnly);
   if (!selected) return;

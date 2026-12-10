@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import type { ComponentType } from 'react';
+import { RequestError } from '../api';
 import { galleryFilterParams } from '../features/assets/galleryQuery';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
-import { rememberedHref } from './navigationHistory';
+import { forgetNavigation, navigationKey, rememberedHref } from './navigationHistory';
 import { preparableScreens } from './registry';
 import type { PreparableView, ScreenProps } from './registry';
 
@@ -48,10 +49,15 @@ export function useScreenPresentation(hash: string, scanVersion: number, repoRoo
       await prepare(params, repoRoot, signal);
       if (!signal.aborted) present(screen);
     }).catch(error => {
-      if (!signal.aborted) {
-        setWaiting(undefined);
-        setFailure({ hash, error });
+      if (signal.aborted) return;
+      const root = navigationKey(hash) ?? href(view);
+      if (error instanceof RequestError && error.status === 404 && root !== hash) {
+        forgetNavigation(root);
+        window.location.replace(root);
+        return;
       }
+      setWaiting(undefined);
+      setFailure({ hash, error });
     }).finally(() => window.clearTimeout(deadline));
     return () => { controller.abort(); window.clearTimeout(deadline); };
   }, [hash, scanVersion, repoRoot, attempt]);
