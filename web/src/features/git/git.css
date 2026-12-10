@@ -156,7 +156,7 @@
   .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-revision-main { display: block; position: relative; grid-area: comparison; min-inline-size: 0; }
   .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-revision-main > .git-file-steps { margin-block-end: var(--space-3); }
   .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) [data-summary-anchor] { min-block-size: var(--git-summary-floor, 0px); }
-  .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-text > [data-summary-anchor] { display: flex; flex-direction: column; }
+  .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-text > [data-summary-anchor] { display: flex; flex-direction: column; min-block-size: max(54dvh, var(--git-summary-floor, 0px)); }
   .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-text > [data-summary-anchor] > .patch-scroll { flex: 1 1 auto; max-block-size: max(54dvh, var(--git-summary-floor, 0px)); }
 }
 @media (max-width: 1119.98px) {
