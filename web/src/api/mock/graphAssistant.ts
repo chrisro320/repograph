@@ -11,6 +11,14 @@ const topics = new Map<string, Topic>();
 const sessions = new Map<string, { topic: Topic; active?: AbortController }>();
 const now = () => Math.floor(Date.now() / 1000);
 const knownTopic = (id: string) => topics.get(id) ?? missing(id);
+const demoAnswer = [
+  '從畫面看，建議先分三步處理，避免一次改太多：',
+  '1. **先確認失效連結的來源**：把清單依來源檔排序，數量最多的幾個檔案通常是同一個原因造成的，例如資料夾改名後沒有更新引用路徑。',
+  '2. **抽查幾筆「找不到」的路徑**：打開來源檔對照第 X 行，看是檔案真的被移動或刪除、引用路徑寫錯，還是掃描範圍造成的誤報。確認原因後，再決定要修路徑、恢復檔案，或調整掃描設定；先不要批次刪除。',
+  '3. **另外處理未提交的變更**：下方的「108 檔未提交」表示 Git 工作樹有變更或未追蹤檔案，和失效連結是兩件事；點進去確認內容，別直接全部提交。',
+  '如果你把數量最多的來源檔與幾筆「找不到」的路徑貼給我，我可以幫你判斷是實際斷鏈還是同一類誤報，以及下一步怎麼修。',
+  '補充：處理完一批後重新掃描一次，清單會依新的結果更新；已修好的項目會自動消失，不需要手動標記。',
+].join('\n\n');
 
 async function evidence(focus: ContextFocus): Promise<{ text: string; links: AssistantLink[] }> {
   switch (focus.kind) {
@@ -68,12 +76,19 @@ export const graphAssistantMethods: Pick<Client, 'openAssistant' | 'assistantTur
       }));
       await delay(280, stop);
       const available = gathered.filter(item => item !== null);
-      const links = [...new Map([...available.flatMap(item => item.links), ...input.paths.filter(path => nodes.has(path)).map(path => ({ path, line: undefined }))]
+      const sample = available.length ? [] : [...nodes.keys()].slice(0, 9).map((path, n) => ({ path, line: n % 3 ? 10 * n + 1 : undefined }));
+      const links = [...new Map([...available.flatMap(item => item.links), ...sample, ...input.paths.filter(path => nodes.has(path)).map(path => ({ path, line: undefined }))]
         .map(link => [JSON.stringify([link.path, link.line]), link])).values()].slice(0, 12);
-      const text = available.length ? '這是示範專案目前的檢查結果：\n\n' + available.map(item => '- ' + item.text).join('\n')
-        : '這是示範助理。從模組圖、影響範圍或文件提醒按「交給助理」，我會列出目前的檢查結果。';
-      emit({ event: 'text_delta', data: { text } });
-      emit({ event: 'evidence_links', data: { links } });
+      const text = available.length ? '這是示範專案目前的檢查結果：\n\n' + available.map(item => '- ' + item.text).join('\n') : demoAnswer;
+      emit({ event: 'status', data: { text: '正在搜尋專案文字。' } });
+      for (let at = 0; at < links.length; at += 4) {
+        await delay(240, stop);
+        emit({ event: 'evidence_links', data: { links: links.slice(at, at + 4) } });
+      }
+      for (let at = 0; at < text.length; at += 7) {
+        await delay(45, stop);
+        emit({ event: 'text_delta', data: { text: text.slice(at, at + 7) } });
+      }
       topic.records.push({ role: 'assistant', text, links, proposals: [], error: null, cancelled: false, incomplete: false, at: now() });
       emit({ event: 'turn_done', data: { cancelled: false, incomplete: false } });
     } catch (failure) {

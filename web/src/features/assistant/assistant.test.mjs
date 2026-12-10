@@ -4,7 +4,7 @@ import { after, afterEach, before, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { placeAssistant } from './assistantPlacement.ts';
+import { cornerSpot, moveAssistant, placeAssistant } from './assistantPlacement.ts';
 
 const window = new Window({ url: 'http://localhost/#assets' });
 const document = window.document;
@@ -41,24 +41,15 @@ after(async () => {
   await window.close();
 });
 
-test('floating assistant flips around its bubble and clamps within the viewport', () => {
+test('floating assistant grows out of its bubble corner, clamps within the viewport and hands its corner back', () => {
   const viewport = { width: 1200, height: 900 }, panel = { width: 420, height: 620 };
-  const left = placeAssistant({ right: 28, bottom: 104 }, viewport, panel);
-  assert.equal(left.side, 'left');
-  assert.equal(left.left + panel.width + 12, viewport.width - 28 - 48);
-  assert.ok(left.top >= 12 && left.top + panel.height <= viewport.height - 12);
-  const right = placeAssistant({ right: 1120, bottom: 104 }, viewport, panel);
-  assert.equal(right.side, 'right');
-  assert.equal(right.left, viewport.width - 1120 + 12);
-  const above = placeAssistant({ right: 28, bottom: 20 }, { width: 400, height: 900 }, { width: 376, height: 480 });
-  assert.equal(above.side, 'above');
-  assert.equal(above.left, 12);
-  const below = placeAssistant({ right: 28, bottom: 832 }, { width: 400, height: 900 }, { width: 376, height: 480 });
-  assert.equal(below.side, 'below');
-  assert.equal(below.top, 80);
-  assert.ok(above.top >= 12 && above.top + 480 <= 900 - 20 - 48 - 12);
-  const clamped = placeAssistant({ right: 130, bottom: 100 }, { width: 360, height: 400 }, { width: 336, height: 376 });
+  const placed = placeAssistant({ right: 28, bottom: 104 }, viewport, panel);
+  assert.deepEqual([placed.left + panel.width, placed.top + panel.height], [1200 - 28, 900 - 104]);
+  assert.deepEqual([placed.originX, placed.originY], [420 - 24, 620 - 24]);
+  assert.deepEqual(cornerSpot(placed, viewport, panel), { right: 28, bottom: 104 });
+  const clamped = placeAssistant({ right: 1120, bottom: 800 }, viewport, panel);
   assert.deepEqual([clamped.left, clamped.top], [12, 12]);
+  assert.deepEqual(cornerSpot(clamped, viewport, panel), { right: 1200 - 12 - 420, bottom: 900 - 12 - 620 });
 });
 
 test('gallery chips track multi-selection, remain removable, reattach and reach the turn payload', async t => {
@@ -139,7 +130,13 @@ test('dragging the bubble updates the anchor without toggling the chat', async (
   });
   assert.deepEqual(positions.at(-1), { right: 88, bottom: 154 });
   assert.equal(bubble.getAttribute('aria-expanded'), 'false');
+  assert.equal(bubble.hasAttribute('data-hidden'), false);
   await act(async () => bubble.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 0 })));
   assert.equal(bubble.getAttribute('aria-expanded'), 'true');
+  assert.equal(bubble.hasAttribute('data-hidden'), true);
+  await act(async () => moveAssistant({ right: 300, bottom: 200 }));
+  assert.deepEqual(positions.at(-1), { right: 300, bottom: 200 });
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('repograph.assistant.bubble')), { right: 300, bottom: 200 });
   await act(async () => store.closeAssistant());
+  assert.equal(bubble.hasAttribute('data-hidden'), false);
 });

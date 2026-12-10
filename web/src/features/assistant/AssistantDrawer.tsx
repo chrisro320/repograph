@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
+import type { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent, PointerEvent } from 'react';
 import { Check, ChevronDown, FileText, ImagePlus, ListPlus, LoaderCircle, MessageSquarePlus, Paperclip, Pencil, Send, Sparkles, Square, Trash2, X } from 'lucide-react';
 import type { AssistantLink, AssistantTopic, Meta } from '@contract';
 import { api } from '../../api';
@@ -19,7 +20,7 @@ import {
   addImages, attachGallerySelection, choose, closeAssistant, configure, deleteTopic, detach, detachFocus, dismissNotice, newTopic, removeImage, renameTopic, selectTopic, send, stop, syncGallerySelection, useAssistant,
 } from '../../shared/assistantStore';
 import { assistantGallerySelection, subscribeAssistantGallerySelection } from '../../shared/assistantGalleryContext';
-import { placeAssistant } from './assistantPlacement';
+import { cornerSpot, moveAssistant, placeAssistant } from './assistantPlacement';
 import type { AssistantPlacement, AssistantSpot } from './assistantPlacement';
 import './assistant.css';
 
@@ -29,6 +30,7 @@ const AssistantMarkdown = lazy(loadMarkdown);
 const revealOpacity = 0.22;
 const focusOpacity = 0.05;
 const flightClearance = 0.90;
+const travel = 4;
 
 function leavingVisible(dialog: Element, threshold: number) {
   if (!dialog.getAnimations().some(motion => motion.playState === 'running')) return false;
@@ -76,7 +78,7 @@ function baseName(path: string) {
   return path.slice(path.lastIndexOf('/') + 1) || path;
 }
 function closeAndFocus() {
-  closeAssistant();
+  flushSync(closeAssistant);
   document.getElementById('assistant-trigger')?.focus({ preventScroll: true });
 }
 
@@ -85,8 +87,21 @@ function linkLabel(link: AssistantLink) {
   return link.line ? `${baseName(link.path)}:${link.line}` : baseName(link.path);
 }
 
+const evidenceShown = 4;
+
+function Evidence({ links }: { links: AssistantLink[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? links : links.slice(0, evidenceShown);
+  return <ul className="assistant-chips" aria-label="依據">{shown.map(link =>
+    <li key={`${link.path}:${link.line ?? ''}`}><a className="assistant-chip" href={href('tree', { path: link.path, line: link.line })} title={link.line ? `${link.path} 第 ${link.line} 行` : link.path}>
+      <FileText size={14} aria-hidden="true" /><span>{linkLabel(link)}</span></a></li>)}
+    {links.length > shown.length && <li><button type="button" className="assistant-chip assistant-chip-more" onClick={() => setAll(true)}>
+      <span>還有 {links.length - shown.length} 個</span></button></li>}
+  </ul>;
+}
+
 function Turn({ message, meta }: { message: Message; meta: Meta }) {
-  if (message.role === 'user') return <div className="assistant-turn" data-role="user">
+  if (message.role === 'user') return <div className="assistant-turn" data-role="user" data-turn={message.id}>
     <p className="assistant-text">{message.text}</p>
     {message.images.length > 0 && <ul className="assistant-shots" data-sent="" aria-label="附上的圖片">{message.images.map((url, n) =>
       <li key={url}><a href={url} target="_blank" rel="noreferrer"><img src={url} alt={`附上的圖片 ${n + 1}`} /></a></li>)}</ul>}
@@ -94,12 +109,10 @@ function Turn({ message, meta }: { message: Message; meta: Meta }) {
       <li key={path} className="assistant-chip" title={path}><FileText size={14} aria-hidden="true" /><span>{baseName(path)}</span></li>)}</ul>}
   </div>;
   const empty = !message.text && !message.links.length && !message.proposals.length && !message.error;
-  return <div className="assistant-turn" data-role="assistant">
+  return <div className="assistant-turn" data-role="assistant" data-turn={message.id}>
     {message.text && <Suspense fallback={<p className="assistant-text">{message.text}</p>}>
       <AssistantMarkdown text={message.streaming ? streamingMarkdown(message.text) : message.text} /></Suspense>}
-    {message.links.length > 0 && <ul className="assistant-chips" aria-label="依據">{message.links.map(link =>
-      <li key={`${link.path}:${link.line ?? ''}`}><a className="assistant-chip" href={href('tree', { path: link.path, line: link.line })} title={link.line ? `${link.path} 第 ${link.line} 行` : link.path}>
-        <FileText size={14} aria-hidden="true" /><span>{linkLabel(link)}</span></a></li>)}</ul>}
+    {message.links.length > 0 && !message.streaming && <Evidence links={message.links} />}
     {message.proposals.map(plan => <StagedProposalCard key={plan.plan_id ?? plan.label} plan={plan} variant="inline" readOnly={meta.read_only} meta={meta} />)}
     {message.error && <p className="assistant-error" role="alert">{message.error}</p>}
     {message.incomplete && !message.error && <p className="assistant-note">回答已達模型長度上限。</p>}
@@ -218,6 +231,9 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
   const [draft, setDraft] = useState('');
   const [shown, setShown] = useState(false);
   const [placement, setPlacement] = useState<AssistantPlacement | null>(null);
+  const [live, setLive] = useState<AssistantSpot | null>(null);
+  const [hauling, setHauling] = useState(false);
+  const haul = useRef<{ id: number; x: number; y: number; from: AssistantSpot; moved: boolean } | null>(null);
   const previousSelection = useRef<ReadonlySet<string> | null>(null);
   const drawer = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -230,10 +246,11 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
   }, [assistant.open, selection]);
   useLayoutEffect(() => {
     const element = drawer.current;
-    if (!element || !spot) return;
+    const at = live ?? spot;
+    if (!element || !at) return;
     const position = () => {
-      const next = placeAssistant(spot, { width: window.innerWidth, height: window.innerHeight }, { width: element.offsetWidth, height: element.offsetHeight });
-      setPlacement(current => current && current.left === next.left && current.top === next.top && current.side === next.side
+      const next = placeAssistant(at, { width: window.innerWidth, height: window.innerHeight }, { width: element.offsetWidth, height: element.offsetHeight });
+      setPlacement(current => current && current.left === next.left && current.top === next.top
         && current.originX === next.originX && current.originY === next.originY ? current : next);
     };
     position();
@@ -241,7 +258,39 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
     observer.observe(element);
     window.addEventListener('resize', position);
     return () => { observer.disconnect(); window.removeEventListener('resize', position); };
-  }, [spot, assistant.assistants.length]);
+  }, [spot, live, assistant.assistants.length]);
+  useLayoutEffect(() => { if (!haul.current) setLive(null); }, [spot]);
+  const viewportSize = () => ({ width: window.innerWidth, height: window.innerHeight });
+  const panelSize = () => ({ width: drawer.current?.offsetWidth ?? 0, height: drawer.current?.offsetHeight ?? 0 });
+  function headDown(event: PointerEvent<HTMLElement>) {
+    if (!event.isPrimary || event.button !== 0 || !placement || (event.target as Element).closest('.icon-button')) return;
+    haul.current = { id: event.pointerId, x: event.clientX, y: event.clientY, from: cornerSpot(placement, viewportSize(), panelSize()), moved: false };
+  }
+  function headMove(event: PointerEvent<HTMLElement>) {
+    const current = haul.current;
+    if (!current || current.id !== event.pointerId) return;
+    const dx = event.clientX - current.x, dy = event.clientY - current.y;
+    if (!current.moved) {
+      if (Math.hypot(dx, dy) < travel) return;
+      current.moved = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setHauling(true);
+    }
+    setLive({ right: current.from.right - dx, bottom: current.from.bottom - dy });
+  }
+  function headUp(event: PointerEvent<HTMLElement>) {
+    const current = haul.current;
+    if (!current || current.id !== event.pointerId) return;
+    haul.current = null;
+    if (!current.moved || !placement) return;
+    setHauling(false);
+    const corner = cornerSpot(placement, viewportSize(), panelSize());
+    setLive(corner);
+    moveAssistant(corner);
+    const swallow = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+  }
   useEffect(() => configure(meta.assistants), [meta.assistants]);
   useEffect(() => { if (meta.assistants.length) void loadMarkdown(); }, [meta.assistants.length]);
   useEffect(() => {
@@ -276,18 +325,42 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
       element?.removeAttribute('data-waiting-modal');
     };
   }, [shown, assistant.opened]);
-  useLayoutEffect(() => {
-    const element = log.current;
-    if (element && pinned.current) element.scrollTop = element.scrollHeight;
-  }, [assistant.messages, assistant.status]);
   const [topicsOpen, setTopicsOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [room, setRoom] = useState(0);
+  const landing = useRef(false);
+  const landed = useRef(false);
+  const spacer = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const topicButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     pinned.current = true;
-    if (!topicsOpen && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [topicsOpen, assistant.topic]);
+    landed.current = false;
+    if (!topicsOpen && log.current && anchor === null) log.current.scrollTop = log.current.scrollHeight;
+  }, [topicsOpen, assistant.topic, anchor]);
+  useLayoutEffect(() => {
+    if (landing.current) {
+      landing.current = false;
+      const question = [...assistant.messages].reverse().find(item => item.role === 'user');
+      if (question && question.id !== anchor) { setAnchor(question.id); return; }
+    }
+    if (anchor !== null && !assistant.messages.some(item => item.id === anchor)) { setAnchor(null); setRoom(0); return; }
+    const element = log.current;
+    if (!element) return;
+    const question = anchor === null ? null : element.querySelector<HTMLElement>(`[data-turn="${anchor}"]`);
+    if (!question || !spacer.current) {
+      if (pinned.current) element.scrollTop = element.scrollHeight;
+      return;
+    }
+    const base = element.getBoundingClientRect().top - element.scrollTop;
+    const top = question.getBoundingClientRect().top - base;
+    const next = Math.max(0, Math.ceil(element.clientHeight - (spacer.current.getBoundingClientRect().top - base - top)));
+    if (next !== room) { setRoom(next); return; }
+    if (landed.current) return;
+    landed.current = true;
+    element.scrollTop = top - (parseFloat(getComputedStyle(element).paddingTop) || 0);
+  }, [assistant.messages, assistant.status, assistant.busy, anchor, room, topicsOpen]);
   if (!assistant.assistants.length) return null;
   const current = assistant.assistants.find(item => item.plugin === assistant.plugin) ?? assistant.assistants[0]!;
   const attached = [...new Set([...assistant.attached, ...assistant.galleryAttached])];
@@ -296,7 +369,7 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
   const contextPaths = new Set(context);
   function submit() {
     if (assistant.busy || !draft.trim()) return;
-    pinned.current = true;
+    landing.current = true;
     void send(draft, pageChip ? [pageChip] : []);
     setDraft('');
   }
@@ -336,9 +409,10 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
   return <aside id="assistant-drawer" className="assistant-drawer" ref={drawer} data-open={shown || undefined} data-opening={assistant.open && !shown ? '' : undefined} data-overlay inert={!shown}
     role="dialog" aria-label={current.label} onKeyDown={keys} style={placement ? { left: placement.left, top: placement.top,
       '--assistant-origin-x': `${placement.originX}px`, '--assistant-origin-y': `${placement.originY}px` } as CSSProperties : undefined}>
-    <ResizeHandle edge={placement?.side === 'right' ? 'end' : 'start'} scope="root" property="--assistant-width" storageKey="repograph.assistant-width"
+    <ResizeHandle edge="start" scope="root" property="--assistant-width" storageKey="repograph.assistant-width"
       min={320} max={720} reserve={24} label="調整助理視窗寬度" />
-    <header className="assistant-head">
+    <header className="assistant-head" data-hauling={hauling || undefined}
+      onPointerDown={headDown} onPointerMove={headMove} onPointerUp={headUp} onPointerCancel={headUp}>
       <Sparkles size={20} aria-hidden="true" />
       <button type="button" className="assistant-topic" ref={topicButton} aria-expanded={topicsOpen} aria-controls="assistant-topics" title="切換主題"
         onClick={() => setTopicsOpen(!topicsOpen)}><span>{topic?.title || '新主題'}</span><ChevronDown size={16} aria-hidden="true" /></button>
@@ -355,8 +429,9 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
       {assistant.messages.length ? assistant.messages.map(message => <Turn key={message.id} message={message} meta={meta} />)
         : assistant.loading ? <p className="assistant-note">正在載入對話…</p>
         : <div className="assistant-empty"><strong>問問這個專案</strong><AccessNote meta={meta} /></div>}
-      {assistant.busy && <p className="assistant-status" role="status"><LoaderCircle size={14} className="spinning" aria-hidden="true" />
+      {assistant.busy && (assistant.stopping || assistant.status || !assistant.messages.at(-1)?.text) && <p className="assistant-status" role="status"><LoaderCircle size={14} className="spinning" aria-hidden="true" />
         <span>{assistant.stopping ? '正在停止…' : assistant.status || '正在思考…'}</span>{assistant.since > 0 && <Elapsed since={assistant.since} />}</p>}
+      {anchor !== null && <div ref={spacer} className="assistant-room" style={{ blockSize: room }} aria-hidden="true" />}
     </div>}
     <form className="assistant-compose" data-dropping={dropping || undefined} onSubmit={event => { event.preventDefault(); submit(); }}
       onDragOver={dragOver} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }} onDrop={drop}>

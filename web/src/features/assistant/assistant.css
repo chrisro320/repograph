@@ -12,14 +12,17 @@
   position: fixed; z-index: var(--z-floating); inline-size: 48px; block-size: 48px; display: grid; place-items: center; margin: 0; padding: 0;
   border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--accent); box-shadow: var(--elevation-3);
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
-  transition: opacity var(--motion-smooth), border-color var(--motion-snappy);
+  transition: opacity var(--motion-smooth), border-color var(--motion-snappy), visibility 0s;
 }
 .assistant-bubble:hover { border-color: var(--control-border); }
 .assistant-bubble[data-dragging] { cursor: grabbing; }
-.assistant-bubble[data-idle]:not([data-busy], [data-dragging], [aria-expanded='true']) { opacity: .45; }
+.assistant-bubble[data-idle]:not([data-busy], [data-dragging], [data-hidden]) { opacity: .45; }
+.assistant-bubble[data-hidden] { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--motion-smooth), visibility 0s linear var(--spring-smooth-time); }
 .assistant-drawer[data-waiting-modal] :focus-visible { outline-color: transparent; }
-.assistant-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); color: var(--accent); }
-.assistant-topic { flex: 1; display: inline-flex; align-items: center; gap: var(--space-1); min-inline-size: 0; margin: 0; padding: 2px var(--space-2); border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--ink); font: 650 var(--lead)/1.3 var(--font-display); text-align: start; }
+.assistant-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); border-block-end: 1px solid var(--line); color: var(--accent); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.assistant-head[data-hauling], .assistant-head[data-hauling] * { cursor: grabbing; }
+.assistant-topic { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--space-1); min-inline-size: 0; margin: 0; padding: 2px var(--space-2); border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--ink); font: 650 var(--lead)/1.3 var(--font-display); text-align: start; }
+.assistant-topic + .icon-button { margin-inline-start: auto; }
 .assistant-topic > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-topic > svg { flex: none; color: var(--muted); }
 .assistant-topic:hover, .assistant-topic[aria-expanded='true'] { border-color: var(--line); background: var(--wash); }
@@ -75,7 +78,9 @@ p.assistant-note:only-child, .assistant-log > .assistant-note { text-align: cent
 .assistant-chip { display: inline-flex; align-items: center; gap: 4px; min-inline-size: 0; max-inline-size: 100%; padding: 1px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font: var(--xs)/1.6 var(--font-code); }
 .assistant-chip > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-chip > svg { flex: none; color: var(--muted); }
-a.assistant-chip:hover { border-color: var(--control-border); background: var(--wash); }
+a.assistant-chip:hover, button.assistant-chip:hover { border-color: var(--control-border); background: var(--wash); }
+.assistant-chip-more { margin: 0; color: var(--muted); font-family: var(--font-ui); cursor: pointer; }
+.assistant-room { flex: none; margin-block-start: calc(-1 * var(--space-4)); }
 .assistant-chip > button { display: inline-flex; flex: none; margin-inline-end: -4px; padding: 2px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); }
 .assistant-chip > button:hover { background: var(--wash); color: var(--ink); }
 .assistant-compose { display: grid; gap: var(--space-2); min-block-size: 0; max-block-size: min(45dvh, 360px); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) var(--space-4) var(--space-4); border-block-start: 1px solid var(--line); }

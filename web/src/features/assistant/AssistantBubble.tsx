@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 import { LoaderCircle, Sparkles } from 'lucide-react';
 import { toggleAssistant, useAssistant } from '../../shared/assistantStore';
+import { onAssistantMove } from './assistantPlacement';
 import type { AssistantSpot } from './assistantPlacement';
 import './assistant.css';
 
@@ -48,6 +49,11 @@ export function AssistantBubble({ onPositionChange }: { onPositionChange: (spot:
     window.addEventListener('resize', resized);
     return () => window.removeEventListener('resize', resized);
   }, []);
+  useEffect(() => onAssistantMove(next => {
+    const at = clamp(next);
+    setSpot(at);
+    try { localStorage.setItem(storageKey, JSON.stringify(at)); } catch {}
+  }), []);
   const shown = live ?? clamp(spot);
   useLayoutEffect(() => { onPositionChange(shown); }, [shown.right, shown.bottom, onPositionChange]);
   function nudge() {
@@ -84,8 +90,8 @@ export function AssistantBubble({ onPositionChange }: { onPositionChange: (spot:
     toggleAssistant();
   }
   return <button type="button" id="assistant-trigger" className="assistant-bubble" aria-expanded={assistant.open} aria-controls="assistant-drawer"
-    aria-label={assistant.busy ? '助理（正在回答）' : '助理'} title="助理，可拖動位置"
-    data-idle={idle || undefined} data-dragging={live ? '' : undefined} data-busy={assistant.busy || undefined}
+    aria-label={assistant.busy ? '助理（正在回答）' : '助理'} title="助理，可拖動位置" inert={assistant.open}
+    data-idle={idle || undefined} data-dragging={live ? '' : undefined} data-busy={assistant.busy || undefined} data-hidden={assistant.open || undefined}
     style={{ right: shown.right, bottom: shown.bottom }}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
     onPointerEnter={() => { hovered.current = true; setIdle(false); }}

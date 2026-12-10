@@ -254,6 +254,7 @@ function receive(current: Turn, event: AssistantEvent) {
     set({ status: event.data.text });
     return;
   }
+  if (event.event === 'text_delta' && state.status) set({ status: '' });
   if (event.event === 'turn_done') current.ended = true;
   if (event.event === 'error') {
     current.ended = true;
