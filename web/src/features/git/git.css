@@ -138,10 +138,11 @@
     grid-template-areas: 'comparison summary'; column-gap: var(--space-5);
   }
   .git-view .git-commit-summary[data-expanded='true'] {
-    grid-area: summary; position: sticky; inset-block-start: calc(var(--header-height) + var(--space-3));
+    grid-area: summary; position: sticky; inset-block-start: calc(var(--header-height) + var(--space-3)); margin-block-start: var(--git-summary-offset, 0px);
     max-block-size: calc(100dvh - var(--header-height) - var(--space-5)); overflow-y: auto; scrollbar-width: thin;
   }
-  .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-revision-main { display: block; grid-area: comparison; min-inline-size: 0; }
+  .git-view .git-revision-stage:not([data-summary-aligned]) > .git-commit-summary[data-expanded='true'] { visibility: hidden; }
+  .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-revision-main { display: block; position: relative; grid-area: comparison; min-inline-size: 0; }
   .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-revision-main > .git-file-steps { margin-block-end: var(--space-3); }
 }
 @media (max-width: 780px) {

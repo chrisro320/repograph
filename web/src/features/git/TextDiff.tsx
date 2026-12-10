@@ -24,7 +24,7 @@ export function TextDiff({ diff, route }: { diff: FileDiff; route: GitLocation }
       <span aria-hidden="true"> → </span><span>變更後</span> <code title={diff.after?.rev}>{diff.after ? version(diff.after.rev) : '無檔案'}</code></div>
       <Delta added={index.additions} deleted={index.deletions} /></div>
     {diff.truncated && <p className="git-truncated" role="note">差異超過 1 MiB，僅顯示開頭。此處行數只計入已載入的部分。</p>}
-    <div ref={content}>{rows.length ? <PatchTable key={page} rows={rows} label="差異內容，可捲動" /> : <Empty title="沒有文字差異">兩個版本之間沒有可顯示的文字補丁。</Empty>}</div>
+    <div ref={content} data-summary-anchor="">{rows.length ? <PatchTable key={page} rows={rows} label="差異內容，可捲動" /> : <Empty title="沒有文字差異">兩個版本之間沒有可顯示的文字補丁。</Empty>}</div>
     {pages > 1 && <nav className="git-chunks" aria-label="差異分段"><span>第 {number.format((page - 1) * PATCH_PAGE_SIZE + 1)}–{number.format((page - 1) * PATCH_PAGE_SIZE + rows.length)} 列，共 {number.format(index.total)} 列</span>
       <div className="git-pages">{page > 1 && <a href={link(page - 1)}><ChevronLeft size={16} aria-hidden="true" />上一段</a>}
         <form onSubmit={e => {

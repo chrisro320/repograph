@@ -15,7 +15,7 @@ export function BinaryDiff({ diff }: { diff: FileDiff }) {
   const image = diff.kind === 'image', pair = images.length === 2;
 
   if (!diff.before && !diff.after) return <Empty title="沒有可檢視的版本" />;
-  return <section className="git-binary" aria-label={image ? '圖片版本對照' : '檔案版本對照'}>
+  return <section className="git-binary" aria-label={image ? '圖片版本對照' : '檔案版本對照'} data-summary-anchor="">
     {image ? <>
       <div className="git-compare-tools"><h2>{pair ? '變更前後' : diff.before ? '刪除前的圖片' : '新增的圖片'}</h2>
         {pair && <ComparisonTrigger items={images} differences label="開啟大圖比較" />}</div>

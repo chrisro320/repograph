@@ -42,6 +42,33 @@ function useDiffImagesPending(resource: Resource<FileDiff>) {
   return pending;
 }
 
+function offsetWithin(node: HTMLElement, ancestor: HTMLElement) {
+  let top = 0;
+  for (let at: HTMLElement | null = node; at && at !== ancestor; at = at.offsetParent as HTMLElement | null) top += at.offsetTop;
+  return top;
+}
+
+function useSummaryAlignment(stage: RefObject<HTMLDivElement | null>, pending: boolean) {
+  const waiting = useRef(pending);
+  waiting.current = pending;
+  const align = useCallback(() => {
+    const element = stage.current, main = element?.querySelector<HTMLElement>('.git-revision-main');
+    if (!element || !main) return;
+    const anchor = main.querySelector<HTMLElement>('[data-summary-anchor]');
+    if (!anchor && waiting.current) return;
+    element.style.setProperty('--git-summary-offset', `${anchor ? Math.max(0, offsetWithin(anchor, main)) : 0}px`);
+    element.dataset.summaryAligned = '';
+  }, [stage]);
+  useLayoutEffect(align);
+  useEffect(() => {
+    const main = stage.current?.querySelector('.git-revision-main');
+    if (!main) return;
+    const observer = new ResizeObserver(align);
+    observer.observe(main);
+    return () => observer.disconnect();
+  }, [stage, align]);
+}
+
 function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip: number; motionRef: RefObject<HTMLElement | null> }) {
   const [expanded, setExpanded] = useState(true);
   const details = useId();
@@ -122,6 +149,8 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   const commit = data && 'sha' in data ? data : null;
   const diff = comparison.state === 'ready' ? comparison.data : null;
   const content = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  useSummaryAlignment(stage, resource.state === 'loading' || (!!selected && comparison.state === 'loading'));
   const notes = useRef<HTMLElement>(null);
   const shownRevision = data ? route.rev : undefined;
   const shownComparison = diff ? `${route.rev}:${diff.path}` : data && !selected ? `${route.rev}:` : undefined;
@@ -134,7 +163,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
     {!!files?.length && <Button className="git-mobile-index" onClick={() => {
       const nav = document.getElementById('git-files'); nav?.scrollIntoView({ block: 'start' }); nav?.focus({ preventScroll: true });
     }}><List size={16} aria-hidden="true" />變更清單</Button>}</nav>
-    <div className="git-revision-stage">
+    <div className="git-revision-stage" ref={stage}>
     {commit && <CommitSummary key={commit.sha} commit={commit} skip={route.skip} motionRef={notes} />}
     <div className="git-revision-main">
     {file && files && <nav className="git-file-steps" aria-label="依序比對檔案">
