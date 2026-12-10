@@ -274,6 +274,20 @@ impl App {
         }
         Ok(path)
     }
+    pub(crate) async fn ensure_config(&self) -> Result<Arc<Generation>> {
+        let i = self.index().await?;
+        if i.repo.settings.path.is_some() || !self.catalog_writable() {
+            return Ok(i);
+        }
+        let (app, in_repo) = (self.clone(), self.config_home().is_none());
+        let created = tokio::task::spawn_blocking(move || app.create_config(&i, in_repo)).await?;
+        self.refresh_after_move().await;
+        let next = self.index().await?;
+        match created {
+            Err(e) if next.repo.settings.path.is_none() => Err(e),
+            _ => Ok(next),
+        }
+    }
     fn cleanup_settings_for_scan(&self) -> Result<Settings> {
         Settings::load(&self.0.root, self.external().as_deref())?
             .with_catalog(&self.0.root, self.0.catalog_override.as_deref())

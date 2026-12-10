@@ -75,7 +75,7 @@ pub(super) async fn organize(app: &App, lease: &Lease, kind: Scope, folders: Fol
 }
 async fn create(app: &App, lease: &Lease, kind: Scope, folders: &Folders<'_>, spent: &mut Option<f64>) -> Result<()> {
     let Folders { budget, free, tag, plugin, revision } = *folders;
-    let i = app.index().await?;
+    let i = app.ensure_config().await?;
     if !i.repo.settings.config.taxonomy.nodes(kind).is_empty() { return Ok(()); }
     let (dir, req) = { let (app,i) = (app.clone(),i.clone()); tokio::task::spawn_blocking(move || -> Result<_> {
         fs::create_dir_all(&app.0.cache_dir)?;

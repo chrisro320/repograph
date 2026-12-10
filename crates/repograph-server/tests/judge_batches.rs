@@ -7,9 +7,10 @@ use std::{fs,net::SocketAddr,os::unix::fs::PermissionsExt,path::{Path,PathBuf},p
 struct Api { addr:SocketAddr, handle:tokio::task::JoinHandle<std::io::Result<()>> }
 impl Drop for Api { fn drop(&mut self) { self.handle.abort(); } }
 impl Api {
-    async fn open(root:&Path, read_only:bool) -> Self {
+    async fn open(root:&Path, read_only:bool) -> Self {Self::serve(root,None,read_only).await}
+    async fn serve(root:&Path, catalog:Option<&Path>, read_only:bool) -> Self {
         let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); let addr=listener.local_addr().unwrap();
-        let router=repograph_server::router(root.to_owned(),None,None,addr.port(),read_only,None).unwrap();
+        let router=repograph_server::router(root.to_owned(),None,catalog,addr.port(),read_only,None).unwrap();
         Self {addr,handle:tokio::spawn(repograph_server::listen(listener,router))}
     }
     async fn call(&self, method:&str, url:&str, data:Value, status:u16) -> Value {
@@ -101,6 +102,19 @@ fn judge_lifecycle() {
         assert_eq!(a.get("/api/taxonomy").await["counts"]["docs"]["unjudged"],0);
         a.post("/api/undo",json!({}),200).await;assert_eq!(a.get("/api/taxonomy").await["counts"]["docs"]["unjudged"],2);assert_eq!(a.get("/api/judge/batch").await["undoable"],true);
         a.post("/api/undo",json!({}),200).await;a.post("/api/undo",json!({}),200).await;assert_eq!(before,fs::read(root.join("repograph.toml")).unwrap());
+    });
+    let root=project(home,"noconfig",&["a.md".into(),"b.md".into()]);
+    fs::remove_file(root.join("repograph.toml")).unwrap();
+    let catalog=home.join("noconfig-data/catalog.json");fs::create_dir_all(catalog.parent().unwrap()).unwrap();
+    runtime().block_on(async {
+        let a=Api::serve(&root,Some(&catalog),false).await;
+        a.get("/api/taxonomy").await;assert_eq!(a.get("/api/meta").await["config_creatable"],true);
+        let plan=a.plan(&["docs"]).await;assert_eq!(plan["bootstrap"],json!(["docs"]));
+        a.post("/api/judge/batches",json!({"token":plan["token"],"allow_paid":false}),202).await;
+        let b=a.wait("/api/judge/batch","done").await;assert_eq!((b["agreed"].as_u64(),b["failed"].as_u64()),(Some(2),Some(0)),"{b}");
+        let config=fs::read_to_string(catalog.with_file_name("repograph.toml")).unwrap();assert_eq!(config.matches("one/draft").count(),1,"{config}");
+        assert!(!root.join("repograph.toml").exists());
+        assert_eq!(a.get("/api/taxonomy").await["counts"]["docs"]["unjudged"],0);
     });
     let root=project(home,"uncategorized",&["loose.md".into()]);
     fs::write(root.join("repograph.toml"),"[[taxonomy.assets]]\nid='one'\nlabel='One'\n").unwrap();

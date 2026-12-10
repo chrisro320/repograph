@@ -111,7 +111,7 @@ impl Settings {
     }
 
     pub(crate) fn organization_edit(&self, root: &Path, text: &str) -> Result<(Config, bool)> {
-        let path = self.path.as_deref().context("no project config file")?;
+        let path = self.path.as_deref().context("這個專案還沒有設定檔。")?;
         let external = self.source == ConfigSource::External;
         let files = files::Files::new(root, external.then_some(path))?;
         let (mut cfg, packs, defaults) = layers::load(&files, path, text, &self.pack_choices)?;

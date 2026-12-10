@@ -8,8 +8,11 @@ import { href } from '../routes';
 import { number } from './format';
 import { PendingStatus, useDelayedPending } from './PendingStatus';
 
-const usd = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
-export const judgeMoney = (amount: number) => `US$${usd.format(amount)}`;
+export const judgeMoney = (amount: number) => {
+  const digits = amount > 0 && amount < 0.01 ? 1 - Math.floor(Math.log10(amount)) : 2;
+  const scale = 10 ** digits;
+  return `US$${(Math.ceil(amount * scale - 1e-9) / scale).toFixed(digits)}`;
+};
 export const judgeKinds = { assets: '素材', docs: '文件' } as const;
 
 export function JudgePlanDialog({ input, done, close }: { input: JudgePlanInput; done: () => void; close: () => void }) {

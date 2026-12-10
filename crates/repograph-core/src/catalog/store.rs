@@ -250,7 +250,7 @@ impl CatalogStore {
         apply: impl FnOnce(&str, &mut CatalogFile) -> Result<(String, Edit<T>)>,
     ) -> Result<(String, T)> {
         self.transact(self.parent(true)?, expected, |c, text| {
-            let (next, edit) = apply(text.context("no project config file")?, c)?;
+            let (next, edit) = apply(text.context("這個專案還沒有設定檔。")?, c)?;
             Ok((edit, Some(next)))
         })
         .map(|(rev, _, item)| (rev, item))
