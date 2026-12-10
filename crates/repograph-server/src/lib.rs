@@ -221,6 +221,7 @@ fn project_routes(app: App) -> Router {
         .route("/api/git/status", get(routes::git::status))
         .route("/api/git/log", get(routes::git::log))
         .route("/api/git/commit", get(routes::git::commit))
+        .route("/api/git/note", get(routes::commit_notes::note).post(routes::commit_notes::explain))
         .route("/api/git/diff", get(routes::git::diff))
         .route("/api/git/blob", get(routes::git::blob))
         .fallback(embed::frontend)

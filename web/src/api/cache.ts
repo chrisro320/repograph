@@ -158,6 +158,7 @@ export function createApiState(transport: Client) {
     gitStatus: (_, signal) => transport.gitStatus(signal),
     gitLog: ([query], signal) => transport.gitLog(query, signal),
     gitCommit: ([sha], signal) => transport.gitCommit(sha, signal),
+    gitNote: ([sha], signal) => transport.gitNote(sha, signal),
     gitDiff: ([path, rev], signal) => transport.gitDiff(path, rev, signal),
     plugins: (_, signal) => transport.plugins(signal),
     packSuggestions: async (_, signal) => {
@@ -471,6 +472,10 @@ export function createApiState(transport: Client) {
       },
       planAction: transport.planAction, planImport: transport.planImport, discardPlan: transport.discardPlan,
       openAssistant: transport.openAssistant, assistantTurn: transport.assistantTurn,
+      explainCommit: async (...args: Parameters<Client['explainCommit']>) => {
+        try { await transport.explainCommit(...args); }
+        finally { await cache.invalidateQueries({ queryKey: ['gitNote', args[0]], exact: true }); }
+      },
       cancelAssistant: transport.cancelAssistant, closeAssistant: transport.closeAssistant,
       assistantTopics: transport.assistantTopics, createAssistantTopic: transport.createAssistantTopic,
       renameAssistantTopic: transport.renameAssistantTopic, deleteAssistantTopic: transport.deleteAssistantTopic,

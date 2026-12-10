@@ -1,4 +1,4 @@
-import type { AssetItem, ChangeEntry, CommitBrief, CoverPreview, FileDiff, GitSummary, Hygiene, Overview, SizeEntry, StatusCounts } from '@contract';
+import type { AssetItem, ChangeEntry, CommitBrief, CommitNote, CoverPreview, FileDiff, GitSummary, Hygiene, Overview, SizeEntry, StatusCounts } from '@contract';
 import { texts } from '../../mock/snapshot/documents';
 import { commits as history, diffs, worktreeDiff } from '../../mock/snapshot/git';
 import { base } from '../../mock/snapshot/project';
@@ -8,13 +8,13 @@ import { cleanupMethods } from './mock/cleanup';
 import { scan } from './mock/hygieneData';
 import { catalogMethods, entries, planItem, plans } from './mock/catalog';
 import { assets, capturedUrl, fileEdits, fileExtracts, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, rasterCover, textFile, treeChildren } from './mock/files';
-import { hygieneState, meta, progress, registerScanCatalog, requireWritable, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
+import { delay, hygieneState, meta, progress, registerScanCatalog, requireWritable, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
 import { revision } from './mock/revision';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
 import { graphMethods } from './mock/graph';
 import { graphAssistantMethods } from './mock/graphAssistant';
-import { driftHistory, graphDemo } from './mock/graphFixtures';
+import { driftHistory, graphDemo, mockAssistant } from './mock/graphFixtures';
 import { advanceJudge, judgeMethods } from './mock/judging';
 import { modelReads, modelWrites } from './mock/models';
 import { pluginMethods } from './mock/plugins';
@@ -37,6 +37,9 @@ function assetItems(): AssetItem[] {
   return result;
 }
 const head = history[0];
+const commitNotes = new Map<string, CommitNote>();
+const commitOf = (sha: string) => history.find(commit => commit.sha.startsWith(sha))
+  ?? (graphDemo ? Object.values(driftHistory).find(commit => commit.sha.startsWith(sha)) : undefined) ?? missing(sha);
 function workingChanges(): ChangeEntry[] {
   const changes: ChangeEntry[] = [];
   for (const [path, source] of fileEdits) {
@@ -296,7 +299,31 @@ export const api: Client = {
   },
   gitCommit: async (sha, signal) => {
     await waitForScan(signal);
-    return history.find(commit => commit.sha.startsWith(sha)) ?? (graphDemo ? Object.values(driftHistory).find(commit => commit.sha.startsWith(sha)) : undefined) ?? missing(sha);
+    return commitOf(sha);
+  },
+  gitNote: async (sha, signal) => {
+    await waitForScan(signal);
+    return commitNotes.get(commitOf(sha).sha) ?? null;
+  },
+  explainCommit: async (sha, { plugin }, emit, signal) => {
+    const commit = commitOf(sha);
+    if (plugin !== mockAssistant.plugin) missing(plugin);
+    const verbs = { added: '新增', deleted: '移除', renamed: '搬移', copied: '複製', modified: '更新', typechange: '改變類型' };
+    const text = commit.files.slice(0, 4).map(file => `- ${verbs[file.status]} \`${file.path}\`，讓「${commit.subject}」這項調整落地。`).join('\n');
+    emit({ event: 'status', data: { text: '正在等待模型回應。' } });
+    try {
+      await delay(400, signal);
+      for (let at = 0; at < text.length; at += 6) {
+        await delay(40, signal);
+        emit({ event: 'text_delta', data: { text: text.slice(at, at + 6) } });
+      }
+    } catch (failure) {
+      if (!signal?.aborted) throw failure;
+      emit({ event: 'turn_done', data: { cancelled: true, incomplete: false } });
+      return;
+    }
+    commitNotes.set(commit.sha, { sha: commit.sha, text, assistant: mockAssistant.label, at: Math.floor(Date.now() / 1000) });
+    emit({ event: 'turn_done', data: { cancelled: false, incomplete: false } });
   },
   gitDiff: async (path, rev = 'WORKTREE', signal) => {
     await waitForScan(signal);

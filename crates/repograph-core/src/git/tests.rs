@@ -67,3 +67,30 @@ fn git_root_rename_binary_ranges_and_worktree_changes() {
     assert!(added.before.is_none() && added.diff.contains("+fresh"));
     assert!(blob(p, "--all", "sprite.png").is_err());
 }
+#[test]
+fn commit_patch_keeps_listed_paths_and_clips_long_files() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    git(p, &["init", "-q"]);
+    fs::write(p.join("a.md"), "one\n").unwrap();
+    fs::write(p.join("secret.txt"), "hidden\n").unwrap();
+    git(p, &["add", "--", "a.md", "secret.txt"]);
+    git(p, &["commit", "-qm", "first"]);
+    let first = patch(p, "HEAD", &["a.md".into()], 4096, 65536).unwrap();
+    assert!(first.text.contains("+one") && !first.text.contains("hidden") && !first.truncated);
+    fs::write(p.join("a.md"), "line\n".repeat(400)).unwrap();
+    fs::write(p.join("b.md"), "b\n").unwrap();
+    git(p, &["add", "--", "a.md", "b.md"]);
+    git(p, &["commit", "-qm", "second"]);
+    let paths = ["a.md".to_owned(), "b.md".to_owned()];
+    let clipped = patch(p, "HEAD", &paths, 300, 65536).unwrap();
+    assert!(clipped.truncated && clipped.text.contains("[diff truncated]") && clipped.text.contains("+b"));
+    assert!(clipped.text.split("diff --git ").all(|part| part.len() < 340));
+    let capped = patch(p, "HEAD", &paths, 300, 320).unwrap();
+    assert!(capped.truncated && capped.text.ends_with("[1 more files omitted]\n"));
+    assert!(patch(p, "HEAD", &[], 300, 320).unwrap().text.is_empty());
+    fs::write(p.join("b.md"), "-----BEGIN PRIVATE KEY-----\nabc\n").unwrap();
+    git(p, &["commit", "-qam", "third"]);
+    let withheld = patch(p, "HEAD", &["b.md".into()], 4096, 65536).unwrap();
+    assert!(withheld.text.contains("[private key content withheld]") && !withheld.text.contains("abc"));
+}

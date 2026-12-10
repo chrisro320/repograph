@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, List, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, List, PanelRightClose, PanelRightOpen, RefreshCw, Sparkles, Square } from 'lucide-react';
 import type { CommitDetail, FileDiff } from '@contract';
 import { blobUrl, fileUrl } from '../../api';
 import { useHeld, useRead } from '../../api/hooks';
+import { useAssistant } from '../../shared/assistantStore';
 import type { Resource } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel } from '../../design/ui';
@@ -20,6 +21,7 @@ import { FileList } from './FileList';
 import { Delta, Pending } from './GitState';
 import { gitHref, WORKTREE } from './gitRoutes';
 import type { GitLocation } from './gitRoutes';
+import { explain, stopExplaining, useNoteRun } from './commitNotes';
 import { TextDiff } from './TextDiff';
 
 const raw = { fileUrl, blobUrl };
@@ -51,22 +53,74 @@ function offsetWithin(node: HTMLElement, ancestor: HTMLElement) {
 function useSummaryAlignment(stage: RefObject<HTMLDivElement | null>, pending: boolean) {
   const waiting = useRef(pending);
   waiting.current = pending;
+  const observer = useRef<ResizeObserver | null>(null);
   const align = useCallback(() => {
     const element = stage.current, main = element?.querySelector<HTMLElement>('.git-revision-main');
     if (!element || !main) return;
     const anchor = main.querySelector<HTMLElement>('[data-summary-anchor]');
     if (!anchor && waiting.current) return;
     element.style.setProperty('--git-summary-offset', `${anchor ? Math.max(0, offsetWithin(anchor, main)) : 0}px`);
+    const card = element.querySelector<HTMLElement>('.git-commit-summary[data-expanded="true"]');
+    const body = card?.querySelector<HTMLElement>('.git-summary-body');
+    if (card) observer.current?.observe(card);
+    if (anchor && card && body) {
+      const floor = Math.ceil(card.scrollHeight + card.offsetHeight - card.clientHeight - body.offsetHeight + (parseFloat(getComputedStyle(body).minBlockSize) || 0));
+      element.style.setProperty('--git-summary-floor', `${floor}px`);
+      element.style.setProperty('--git-summary-block', `${Math.max(anchor.offsetHeight, floor)}px`);
+    } else {
+      element.style.removeProperty('--git-summary-floor');
+      element.style.removeProperty('--git-summary-block');
+    }
     element.dataset.summaryAligned = '';
   }, [stage]);
   useLayoutEffect(align);
   useEffect(() => {
     const main = stage.current?.querySelector('.git-revision-main');
     if (!main) return;
-    const observer = new ResizeObserver(align);
-    observer.observe(main);
-    return () => observer.disconnect();
+    const watcher = new ResizeObserver(align);
+    observer.current = watcher;
+    watcher.observe(main);
+    align();
+    return () => { watcher.disconnect(); observer.current = null; };
   }, [stage, align]);
+}
+
+function inline(line: string) {
+  return line.split(/(`[^`\n]+`)/).map((part, i) => i % 2 ? <code key={i}>{part.slice(1, -1)}</code> : part);
+}
+
+function CommitText({ text }: { text: string }) {
+  return <div className="git-commit-body">{text.split(/\r?\n(?:[ \t]*\r?\n)+/).map((paragraph, i) =>
+    <p key={i}>{paragraph.split(/\r?\n/).map((line, j) => {
+      const list = /^([ \t]*(?:[-*+•]|\d+[.)]))[ \t]+(.+)$/.exec(line);
+      return list ? <span className="git-commit-list-line" key={j}><span>{list[1]}</span>{' '}<span>{inline(list[2])}</span></span>
+        : <span key={j}>{inline(line)}</span>;
+    })}</p>)}</div>;
+}
+
+function NoteBody({ sha }: { sha: string }) {
+  const { assistants, plugin } = useAssistant();
+  const assistant = assistants.find(item => item.plugin === plugin) ?? assistants[0];
+  const { resource } = useRead('gitNote', assistant ? [sha] : null);
+  const run = useNoteRun(sha);
+  const saved = resource.state === 'ready' ? resource.data : null;
+  if (!assistant || (!run && resource.state === 'loading')) return <section className="git-summary-body" aria-label="版本說明" />;
+  const start = () => { void explain(sha, assistant); };
+  if (!run && !saved) return <section className="git-summary-body" aria-label="版本說明">
+    <Button className="git-ai-start" onClick={start}><Sparkles size={16} aria-hidden="true" />用 AI 補上摘要</Button>
+  </section>;
+  const running = !!run?.running;
+  const failed = !running && run?.error ? run.error : '';
+  const text = run && (running || !saved) && !failed ? run.text : saved?.text ?? '';
+  return <section className="git-summary-body" aria-label="AI 摘要" aria-busy={running}>
+    <header className="git-ai-head"><span><Sparkles size={14} aria-hidden="true" />AI 摘要</span>
+      {running ? <Button className="quiet" onClick={() => stopExplaining(sha)}><Square size={14} aria-hidden="true" />停止</Button>
+        : !failed && <button type="button" className="icon-button" aria-label="重新產生 AI 摘要" title="重新產生" onClick={start}><RefreshCw size={14} aria-hidden="true" /></button>}
+    </header>
+    {failed && <div className="git-ai-error" role="alert"><p>{failed}</p><Button onClick={start}>再試一次</Button></div>}
+    {running && !run?.text && <p className="git-ai-status" role="status">{run?.status || '正在閱讀這個版本的變更…'}</p>}
+    {text && <CommitText text={text} />}
+  </section>;
 }
 
 function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip: number; motionRef: RefObject<HTMLElement | null> }) {
@@ -88,12 +142,7 @@ function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip
       </div>
       <div className="git-totals"><span>{number.format(commit.files_changed)} 個變更檔案
         {commit.files.length < commit.files_changed && `（列出 ${number.format(commit.files.length)} 個）`}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
-      {body && <div className="git-commit-body">{body.split(/\r?\n(?:[ \t]*\r?\n)+/).map((paragraph, i) =>
-        <p key={i}>{paragraph.split(/\r?\n/).map((line, j) => {
-          const list = /^([ \t]*(?:[-*+•]|\d+[.)]))[ \t]+(.+)$/.exec(line);
-          return list ? <span className="git-commit-list-line" key={j}><span>{list[1]}</span>{' '}<span>{list[2]}</span></span>
-            : <span key={j}>{line}</span>;
-        })}</p>)}</div>}
+      {body ? <section className="git-summary-body" aria-label="版本說明"><CommitText text={body} /></section> : <NoteBody sha={commit.sha} />}
       <footer>
         <div><span>比較基準</span>{commit.parents.length ? commit.parents.map(parent =>
           <a key={parent} href={gitHref({ rev: parent, skip })} title={parent}><code>{version(parent)}</code></a>) : '無（首次提交）'}</div>

@@ -94,14 +94,21 @@
 .git-view .git-commit-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); color: var(--muted); font-size: var(--xs); overflow-wrap: anywhere; }
 .git-view .git-commit-id { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); background: var(--wash); color: var(--accent); font: var(--git-small-type); }
 .git-view .git-totals { margin-block-start: var(--space-2); color: var(--muted); font-variant-numeric: tabular-nums; }
-.git-view .git-commit-body {
-  max-inline-size: 46ch; padding-block-start: var(--space-3); margin-block-start: var(--space-3); border-block-start: var(--git-rule);
-  color: var(--ink); font-size: var(--sm); line-height: 1.7; overflow-wrap: anywhere;
+.git-view .git-summary-body {
+  display: flex; flex-direction: column; gap: var(--space-2); padding-block-start: var(--space-3); margin-block-start: var(--space-3); border-block-start: var(--git-rule);
 }
+.git-view .git-commit-body { max-inline-size: 46ch; color: var(--ink); font-size: var(--sm); line-height: 1.7; overflow-wrap: anywhere; }
+.git-view .git-summary-body > .git-ai-start { align-self: flex-start; color: var(--accent); }
+.git-view .git-ai-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: var(--space-6); color: var(--muted); font-size: var(--xs); }
+.git-view .git-ai-head > span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.git-view .git-ai-head .button { min-block-size: var(--space-6); padding-block: 0; font-size: var(--xs); }
+.git-view .git-ai-status { color: var(--muted); font-size: var(--sm); }
+.git-view .git-ai-error { display: grid; justify-items: start; gap: var(--space-2); color: var(--accent); font-size: var(--sm); }
 .git-view .git-commit-body p { margin: 0; white-space: pre-wrap; }
 .git-view .git-commit-body p + p { margin-block-start: var(--space-3); }
 .git-view .git-commit-body p > span { display: block; }
 .git-view .git-commit-body p > .git-commit-list-line { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2); padding-inline-start: var(--space-2); }
+.git-view .git-commit-body code { padding: 0 .3em; border-radius: var(--radius-sm); background: var(--wash); font: var(--git-small-type); }
 .git-view .git-commit-summary footer {
   display: grid; gap: var(--space-1); padding-block-start: var(--space-3); margin-block-start: var(--space-3);
   border-block-start: var(--git-rule); color: var(--muted); font-size: var(--xs);
@@ -139,11 +146,22 @@
   }
   .git-view .git-commit-summary[data-expanded='true'] {
     grid-area: summary; position: sticky; inset-block-start: calc(var(--header-height) + var(--space-3)); margin-block-start: var(--git-summary-offset, 0px);
+    display: flex; flex-direction: column; block-size: var(--git-summary-block, auto);
     max-block-size: calc(100dvh - var(--header-height) - var(--space-5)); overflow-y: auto; scrollbar-width: thin;
   }
+  .git-view .git-commit-summary[data-expanded='true'] > .git-commit-details { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+  .git-view .git-commit-summary[data-expanded='true'] .git-summary-body { flex: 1 1 0; min-block-size: 7.5rem; }
+  .git-view .git-commit-summary[data-expanded='true'] .git-commit-body { flex: 1 1 0; min-block-size: 0; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
   .git-view .git-revision-stage:not([data-summary-aligned]) > .git-commit-summary[data-expanded='true'] { visibility: hidden; }
   .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-revision-main { display: block; position: relative; grid-area: comparison; min-inline-size: 0; }
   .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-revision-main > .git-file-steps { margin-block-end: var(--space-3); }
+  .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) [data-summary-anchor] { min-block-size: var(--git-summary-floor, 0px); }
+  .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-text > [data-summary-anchor] { display: flex; flex-direction: column; }
+  .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) .git-text > [data-summary-anchor] > .patch-scroll { flex: 1 1 auto; max-block-size: max(54dvh, var(--git-summary-floor, 0px)); }
+}
+@media (max-width: 1119.98px) {
+  .git-view .git-summary-body:has(> .git-ai-head) { block-size: 14rem; }
+  .git-view .git-summary-body:has(> .git-ai-head) > .git-commit-body { flex: 1 1 0; min-block-size: 0; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
 }
 @media (max-width: 780px) {
   .git-view .git-mobile-index { display: inline-flex; margin-inline-start: auto; }

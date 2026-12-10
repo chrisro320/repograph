@@ -2010,6 +2010,14 @@ export interface CommitDetail extends LogEntry {
   files: CommitFile[];
 }
 
+export interface CommitNote {
+  sha: string;
+  text: string;
+  assistant: string;
+  at: number;
+}
+export interface CommitNoteInput { plugin: string; revision: string }
+
 export interface CommitFile {
   path: string;
   old_path: string | null;

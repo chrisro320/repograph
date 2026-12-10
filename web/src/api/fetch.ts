@@ -83,6 +83,11 @@ export const api: Client = {
     if (!response.ok || !response.body) throw await failure(response);
     await readEvents(response.body, onEvent);
   },
+  explainCommit: async (sha, input, onEvent, signal) => {
+    const response = await fetch(url('git/note', { sha }), { ...write('POST', input), signal });
+    if (!response.ok || !response.body) throw await failure(response);
+    await readEvents(response.body, onEvent);
+  },
   cancelAssistant: session => request(`assistant-sessions/${encodeURIComponent(session)}/cancel`, undefined, write('POST')),
   closeAssistant: session => request(`assistant-sessions/${encodeURIComponent(session)}`, undefined, write('DELETE')),
   assistantTopics: signal => read('assistant-topics', undefined, signal),
@@ -156,6 +161,7 @@ export const api: Client = {
   gitStatus: signal => read('git/status', undefined, signal),
   gitLog: (query, signal) => read('git/log', query, signal),
   gitCommit: (sha, signal) => read('git/commit', { sha }, signal),
+  gitNote: (sha, signal) => read('git/note', { sha }, signal),
   gitDiff: (path, rev = 'WORKTREE', signal) => read('git/diff', { path, rev }, signal),
   plugins: signal => read<PluginList>('plugins', undefined, signal),
   plugin: (id, signal) => read(plugin(id), undefined, signal),

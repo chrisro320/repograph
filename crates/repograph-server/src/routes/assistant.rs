@@ -168,7 +168,7 @@ pub(crate) async fn turn(State(app): State<App>, Path(id): Path<String>, b: Byte
 }
 
 #[derive(Default)]
-struct Reply { text: String, links: Vec<Link>, proposals: Vec<Value>, error: Option<String>, cancelled: bool, incomplete: bool }
+pub(super) struct Reply { pub(super) text: String, links: Vec<Link>, proposals: Vec<Value>, error: Option<String>, cancelled: bool, incomplete: bool }
 
 impl Reply {
     fn rewind(&mut self, length: u64) {
@@ -184,7 +184,7 @@ impl Reply {
     }
 }
 
-async fn emit(out: &mut DuplexStream, name: &str, data: &impl Serialize) -> std::io::Result<()> {
+pub(super) async fn emit(out: &mut DuplexStream, name: &str, data: &impl Serialize) -> std::io::Result<()> {
     let line = format!("event: {name}\ndata: {}\n\n", serde_json::to_string(data).expect("event payload"));
     out.write_all(line.as_bytes()).await
 }
@@ -234,19 +234,7 @@ async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, tu
         let (shown, generation) = (app.clone(), generation.clone());
         images.extend(tokio::task::spawn_blocking(move || previews(&shown, &generation, &paths)).await.unwrap_or_default());
     }
-    let (tx, mut rx) = mpsc::channel(64);
-    let send = session.send(&text, context, images, tx);
-    tokio::pin!(send);
-    let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
-    heartbeat.tick().await;
-    let outcome = loop {
-        tokio::select! {
-            outcome = &mut send => break outcome,
-            Some(event) = rx.recv() => if forward(&mut out, &generation, &mut reply, event).await.is_err() { session.cancel(); },
-            _ = heartbeat.tick() => if out.write_all(b": keep-alive\n\n").await.is_err() { session.cancel(); },
-        }
-    };
-    while let Ok(event) = rx.try_recv() { let _ = forward(&mut out, &generation, &mut reply, event).await; }
+    let outcome = relay(&mut out, &session, &generation, &mut reply, &text, context, images).await;
     let end = match outcome {
         Ok(Outcome::Done { proposal, incomplete }) => {
             if let Some(proposal) = proposal {
@@ -289,4 +277,21 @@ async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, tu
     if let Err(e) = store(&app, move |topics| topics.append(&topic, &record, None)).await {
         eprintln!("repograph: assistant transcript not saved: {e:#}");
     }
+}
+
+pub(super) async fn relay(out: &mut DuplexStream, session: &Session, generation: &Generation, reply: &mut Reply, text: &str, context: Value, images: Vec<TurnImage>) -> Result<Outcome> {
+    let (tx, mut rx) = mpsc::channel(64);
+    let send = session.send(text, context, images, tx);
+    tokio::pin!(send);
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
+    heartbeat.tick().await;
+    let outcome = loop {
+        tokio::select! {
+            outcome = &mut send => break outcome,
+            Some(event) = rx.recv() => if forward(out, generation, reply, event).await.is_err() { session.cancel(); },
+            _ = heartbeat.tick() => if out.write_all(b": keep-alive\n\n").await.is_err() { session.cancel(); },
+        }
+    };
+    while let Ok(event) = rx.try_recv() { let _ = forward(out, generation, reply, event).await; }
+    outcome
 }

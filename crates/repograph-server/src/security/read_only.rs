@@ -10,7 +10,7 @@ pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fa
             .strip_prefix("/api/tools/")
             .and_then(|tail| tail.strip_suffix("/test"))
             .is_some_and(|id| !id.is_empty() && !id.contains('/'));
-        let assistant = path.starts_with("/api/assistant-sessions/") || path == "/api/assistant-topics" || path.starts_with("/api/assistant-topics/") || path.strip_prefix("/api/assistants/").and_then(|tail| tail.strip_suffix("/sessions")).is_some_and(|id| !id.is_empty() && !id.contains('/'));
+        let assistant = path.starts_with("/api/assistant-sessions/") || path == "/api/assistant-topics" || path.starts_with("/api/assistant-topics/") || path == "/api/git/note" || path.strip_prefix("/api/assistants/").and_then(|tail| tail.strip_suffix("/sessions")).is_some_and(|id| !id.is_empty() && !id.contains('/'));
         let suggestion = req.method() == Method::PUT && path.strip_prefix("/api/packs/")
             .and_then(|s| s.strip_suffix("/suggestion")).is_some_and(|id| !id.is_empty() && !id.contains('/'));
         let discard_plan = req.method() == Method::DELETE && path.strip_prefix("/api/plans/")

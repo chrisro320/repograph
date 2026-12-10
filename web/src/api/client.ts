@@ -7,7 +7,7 @@ import type {
   PackChoiceInput, PackState, PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   PackSuggestions, PackSuggestionInput, PackInstallInput, PackInstalled, PackRemoved, PackLibraryResult,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
-  CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
+  CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, CommitNote, CommitNoteInput, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   SearchQuery, SearchResults, SearchRerank, SearchRerankInput,
   FileDiff, FileExtracts, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
@@ -87,6 +87,7 @@ interface ReadEndpoints {
   gitStatus(): Promise<GitStatus>;
   gitLog(query?: LogQuery): Promise<GitLog>;
   gitCommit(sha: string): Promise<CommitDetail>;
+  gitNote(sha: string): Promise<CommitNote | null>;
   gitDiff(path: string, rev?: string): Promise<FileDiff>;
   plugins(): Promise<PluginList>;
   packSuggestions(): Promise<PackSuggestions>;
@@ -170,6 +171,7 @@ export interface Client extends ReadTransport {
   undoChange(batchId: string): Promise<{ batch_id: string }>;
   openAssistant(plugin: string, input: AssistantSessionInput): Promise<AssistantSession>;
   assistantTurn(session: string, input: AssistantTurnInput, onEvent: (event: AssistantEvent) => void, signal?: AbortSignal): Promise<void>;
+  explainCommit(sha: string, input: CommitNoteInput, onEvent: (event: AssistantEvent) => void, signal?: AbortSignal): Promise<void>;
   cancelAssistant(session: string): Promise<{ session_id: string }>;
   closeAssistant(session: string): Promise<{ session_id: string; closed: boolean }>;
   assistantTopics(signal?: AbortSignal): Promise<AssistantTopic[]>;

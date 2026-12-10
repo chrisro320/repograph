@@ -3,6 +3,7 @@ pub(crate) mod assets;
 pub(crate) mod catalog;
 pub(crate) mod changes;
 pub(crate) mod classification;
+pub(crate) mod commit_notes;
 pub(crate) mod docs;
 pub(crate) mod drift;
 pub(crate) mod files;

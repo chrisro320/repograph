@@ -58,6 +58,11 @@ pub struct CommitDetail {
     pub files: Vec<CommitFile>,
 }
 #[derive(Debug, Serialize)]
+pub struct CommitPatch {
+    pub text: String,
+    pub truncated: bool,
+}
+#[derive(Debug, Serialize)]
 pub struct DiffSide {
     pub rev: String,
     pub path: String,
