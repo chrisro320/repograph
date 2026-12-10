@@ -301,15 +301,26 @@ test('streamed items reread the changing image, keep lanes blind and reject a se
   } finally { child.stdin.end(); await once(child, 'close'); }
 });
 
-test('draft validates hierarchy, preserves every existing node and uses only supplied sample keys', async t => {
+test('draft repairs model trees, keeps every existing node and uses only supplied sample keys', async t => {
   let proposed = tree; const { run, dir, calls } = await setup(t, () => ({ result: proposed }), ['vision:free']);
   assert.deepEqual(await run('draft_taxonomy', draftInput, [], true), { ...tree, model: 'vision:free', cost_usd: 0 });
   const nodes = tree.nodes, leaf = { ...nodes[1], key: 'child', parent: 'guide' };
-  for (const invalid of [nodes.slice(1), [...nodes, nodes[1]], [...nodes, { ...leaf, parent: 'child' }], [leaf, ...nodes],
+  for (const repaired of [nodes.slice(1), [...nodes, nodes[1]], [...nodes, { ...leaf, parent: 'child' }], [leaf, ...nodes],
     [...nodes, { ...leaf, parent: 'missing' }], [{ ...nodes[0], label: '別名' }, ...nodes.slice(1)],
     [...nodes.slice(1), { ...nodes[0], parent: 'guide' }], [...nodes, { ...leaf, examples: ['invented'] }],
-    [...nodes, leaf, { ...leaf, key: 'deep', parent: 'child' }]]) {
-    proposed = { ...tree, nodes: invalid }; assert.equal((await run('draft_taxonomy', draftInput)).code, 'provider');
+    [...nodes, leaf, { ...leaf, key: 'deep', parent: 'child' }], [...nodes, { ...leaf, note: '' }, { key: 'a', parent: 'b', label: 'A' }, { key: 'b', parent: 'a', label: 'B' }]]) {
+    proposed = { nodes: repaired };
+    const result = await run('draft_taxonomy', draftInput), depths = new Map();
+    assert.ok(Array.isArray(result.nodes), JSON.stringify(result));
+    for (const n of result.nodes) {
+      assert.ok(!depths.has(n.key) && (n.parent === null || depths.has(n.parent)), JSON.stringify(result));
+      depths.set(n.key, n.parent === null ? 1 : depths.get(n.parent) + 1);
+      assert.ok(depths.get(n.key) <= 2 && n.examples.every(s => s === 's') && typeof n.note === 'string', JSON.stringify(result));
+    }
+    assert.deepEqual(result.nodes.find(n => n.key === 'notes'), { ...nodes[0], examples: result.nodes.find(n => n.key === 'notes').examples });
+  }
+  for (const unusable of [[], [{ key: ' ', label: 'x' }], 'nodes']) {
+    proposed = { ...tree, nodes: unusable }; assert.equal((await run('draft_taxonomy', draftInput)).code, 'provider');
   }
   proposed = tree; writeFileSync(join(dir, 's.jpg'), Buffer.from([255, 216, 255, 0]));
   const asset = { ...draftInput, kind: 'assets', samples: [{ ...sample, image: true }] };

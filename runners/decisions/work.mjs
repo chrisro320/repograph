@@ -35,28 +35,29 @@ function draft({ guide, existing, max_leaf, samples, kind }, dir) {
     content.push(message({ image_key: s.key }), picture(join(dir, `${s.key}.jpg`)));
   }
   const existingById = new Map(existing.map(n => [n.id, n])), knownSamples = new Set(samples.map(s => s.key));
-  const rootLimit = Math.max(12, existing.filter(n => n.parent === null).length);
   return { content, prompt: `${rules}根據這一批樣本草擬實用的分類樹。規劃 3 至 12 個頂層類別，最多兩層；只有 guide 明確要求才加深，並在 depth_request 引用要求加深的原句。若現有樹已超限，保留現有結構。max_leaf 是每個末端類別建議收錄的檔案數上限，請適度細分。列出全部現有節點，key 與 existing 都填原 id，名稱與父節點不變。新節點 existing 為 null。父節點必須先列，key 不可重複。examples 只用樣本的 key。名稱及一句話收錄說明預設用繁體中文；guide 或現有名稱使用其他語言時配合它。回覆 {"nodes":[{"key":"…","parent":null 或父 key,"label":"…","note":"…","existing":null 或原 id,"examples":["樣本 key"]}],"reason":"草擬依據","depth_request":null 或指引原句}。`,
     parse({ nodes, reason, depth_request }) {
-      if (!Array.isArray(nodes) || !validText(reason)) return null;
-      const depths = new Map(), parents = new Set(), result = [];
-      const deeper = validText(depth_request) && guide?.includes(depth_request);
-      let roots = 0, echoed = 0;
-      for (const { key, parent, label, note, existing: id, examples } of nodes) {
-        if (!validText(key) || depths.has(key) || !validText(label) || !validText(note) || !Array.isArray(examples) || !examples.every(s => knownSamples.has(s))) return null;
-        if (parent !== null && !depths.has(parent)) return null;
-        const old = existingById.get(key), depth = parent === null ? 1 : depths.get(parent) + 1;
-        if (old) {
-          if (id !== key || label !== old.label || parent !== old.parent) return null;
-          echoed++;
-        } else if (id !== null || depth > 2 && !deeper) return null;
-        if (parent === null) roots++; else parents.add(parent);
-        depths.set(key, depth);
-        result.push({ key, parent, label, note, existing: id, examples: [...new Set(examples)] });
+      if (!Array.isArray(nodes)) return null;
+      const limit = validText(depth_request) && guide?.includes(depth_request) ? Infinity : 2;
+      const tree = new Map();
+      for (const node of nodes) {
+        const key = validText(node?.key) ? node.key.trim() : '', label = validText(node?.label) ? node.label.trim() : '';
+        if (!key || !label || tree.has(key)) continue;
+        const old = existingById.get(key);
+        tree.set(key, { key, parent: old ? old.parent : typeof node.parent === 'string' ? node.parent.trim() : null,
+          label: old ? old.label : label, note: validText(node.note) ? node.note.trim() : old?.note ?? '', existing: old ? key : null,
+          examples: Array.isArray(node.examples) ? [...new Set(node.examples.filter(s => knownSamples.has(s)))] : [] });
       }
-      if (echoed !== existing.length || roots < 3 || roots > rootLimit) return null;
-      if (max_leaf != null && result.some(n => !parents.has(n.key) && n.examples.length > max_leaf)) return null;
-      return { nodes: result, reason: reason.trim() };
+      if (!tree.size) return null;
+      for (const old of existing) if (!tree.has(old.id)) tree.set(old.id, { key: old.id, parent: old.parent, label: old.label, note: old.note ?? '', existing: old.id, examples: [] });
+      for (const n of tree.values()) if (n.parent !== null && (!tree.has(n.parent) || n.parent === n.key)) n.parent = null;
+      const depth = n => { let d = 1; for (let p = n.parent; p !== null && d <= tree.size; p = tree.get(p).parent) d++; return d; };
+      for (const n of tree.values()) {
+        for (let hops = 0; n.parent !== null && n.existing === null && depth(n) > limit && hops < tree.size; hops++) n.parent = tree.get(n.parent).parent;
+        if (n.existing === null && depth(n) > limit) n.parent = null;
+      }
+      const result = [...tree.values()].map(n => [depth(n), n]).sort((a, b) => a[0] - b[0]).map(([, n]) => n);
+      return { nodes: result, reason: validText(reason) ? reason.trim() : '依樣本整理' };
     } };
 }
 
