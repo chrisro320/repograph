@@ -1,10 +1,14 @@
 :root, .theme-scope {
   color-scheme: light;
   --paper: #f3ede2;
-  --side: #ebe3d5;
-  --surface: #fffdf8;
+  --side-solid: #ebe3d5;
+  --surface-solid: #fffdf8;
+  --raised-solid: #fff;
+  --wash-solid: #efe8da;
+  --side: var(--side-solid);
+  --surface: var(--surface-solid);
   --panel: var(--surface);
-  --raised: #fff;
+  --raised: var(--raised-solid);
   --ink: #201b15;
   --muted: #645a4e;
   --subtle: #6b6054;
@@ -21,7 +25,7 @@
   --vital-fine: #218348;
   --vital-caution: #c68410;
   --vital-danger: #c9302c;
-  --wash: #efe8da;
+  --wash: var(--wash-solid);
   --syntax-keyword: #821188;
   --syntax-string: #076324;
   --syntax-number: #914000;
@@ -112,9 +116,9 @@
 :is(:root, .theme-scope)[data-theme='stone'] {
   color-scheme: dark;
   --paper: #15171b;
-  --side: #1b1e24;
-  --surface: #1f232b;
-  --raised: #262b35;
+  --side-solid: #1b1e24;
+  --surface-solid: #1f232b;
+  --raised-solid: #262b35;
   --ink: #f1eae0;
   --muted: #b9b1a6;
   --subtle: #aca397;
@@ -132,7 +136,7 @@
   --vital-fine: #46d97c;
   --vital-caution: #f2c249;
   --vital-danger: #f25555;
-  --wash: #2a2f38;
+  --wash-solid: #2a2f38;
   --syntax-keyword: #ef9ef5;
   --syntax-string: #99e69d;
   --syntax-number: #ffc288;

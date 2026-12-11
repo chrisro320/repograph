@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JudgeModels, JudgeToolConfig, JudgeToolDescription, Meta, ToolAssistantSettings } from '@contract';
-import { Boxes, Info, ScanLine, SlidersHorizontal } from 'lucide-react';
+import { Boxes, Info, Palette, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { judgeTools } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Empty, PageHeading, Skeleton, Tag } from '../../design/ui';
 import { useSwitchMotion } from '../../design/motion';
+import { chooseSkin, chooseTheme, skinNames, themeNames, useAppearance } from '../../design/theme';
+import type { Skin, Theme } from '../../design/theme';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { href } from '../../routes';
@@ -17,7 +19,7 @@ import { chooseJudge, isJudge, settingsView } from './pluginPresentation';
 import './settings.css';
 import './plugins.css';
 
-const tabs = ['plugins', 'models', 'about'] as const;
+const tabs = ['plugins', 'models', 'appearance', 'about'] as const;
 
 function OrderLoaded({ id, description, readOnly, initial, catalog, catalogError, reload, refreshCatalog }: {
   id: string; description: JudgeToolDescription; readOnly: boolean; initial: JudgeToolConfig; catalog: JudgeModels | null;
@@ -105,6 +107,21 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
         {meta.assistants.map(assistant => <AssistantModelSettings key={`${assistant.plugin}:${assistant.revision}`} id={assistant.plugin} label={assistant.label} readOnly={readOnly} />)}</>;
 }
 
+function Appearance() {
+  const { theme, skin } = useAppearance();
+  return <section className="settings-card settings-appearance" aria-labelledby="settings-appearance-title">
+    <h2 id="settings-appearance-title">外觀</h2>
+    <div><span id="settings-theme-label">主題</span>
+      <SlidingSelection className="atlas-switch" role="group" aria-labelledby="settings-theme-label">
+        {(Object.keys(themeNames) as Theme[]).map(key => <button key={key} type="button" aria-pressed={theme === key} onClick={() => chooseTheme(key)}>{themeNames[key]}</button>)}
+      </SlidingSelection></div>
+    <div><span id="settings-skin-label">材質</span>
+      <SlidingSelection className="atlas-switch" role="group" aria-labelledby="settings-skin-label">
+        {(Object.keys(skinNames) as Skin[]).map(key => <button key={key} type="button" aria-pressed={skin === key} onClick={() => chooseSkin(key)}>{skinNames[key]}</button>)}
+      </SlidingSelection></div>
+  </section>;
+}
+
 function About({ meta }: { meta: Meta }) {
   const desktopVersion = window.repographDesktop?.version;
   return <section className="settings-card settings-about" aria-labelledby="settings-about-title">
@@ -128,8 +145,9 @@ export function SettingsScreen({ meta, params }: SettingsProps) {
     <SlidingSelection look="underline" className="settings-tabs" role="tablist" aria-label="設定分類">
       <a role="tab" href={href('settings')} aria-selected={view === 'plugins'} tabIndex={view === 'plugins' ? 0 : -1}><Boxes size={16} />外掛</a>
       {(meta.judge || meta.assistants.length > 0) && <a role="tab" href={href('settings', { section: 'models' })} aria-selected={view === 'models'} tabIndex={view === 'models' ? 0 : -1}><SlidersHorizontal size={16} />模型</a>}
+      <a role="tab" href={href('settings', { section: 'appearance' })} aria-selected={view === 'appearance'} tabIndex={view === 'appearance' ? 0 : -1}><Palette size={16} />外觀</a>
       <a role="tab" href={href('settings', { section: 'about' })} aria-selected={view === 'about'} tabIndex={view === 'about' ? 0 : -1}><Info size={16} />關於</a>
     </SlidingSelection>
-    <div ref={content} role="tabpanel">{view === 'about' ? <About meta={meta} /> : <PluginSettings meta={meta} params={params} view={view} />}</div>
+    <div ref={content} role="tabpanel">{view === 'about' ? <About meta={meta} /> : view === 'appearance' ? <Appearance /> : <PluginSettings meta={meta} params={params} view={view} />}</div>
   </div></section>;
 }

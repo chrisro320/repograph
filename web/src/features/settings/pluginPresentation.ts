@@ -8,7 +8,8 @@ export const isJudge = (p: PluginDetail) => p.extensions.some(e => e.point === '
 const pending = (point: PluginPoint) => point === 'workbench';
 export const featureNames = (p: PluginDetail) => p.extensions.map(e => features[e.point] + (pending(e.point) ? '（尚未開放）' : '')).join('、');
 export function settingsView(params: URLSearchParams) {
-  if (params.get('section') === 'about') return 'about';
+  const section = params.get('section');
+  if (section === 'about' || section === 'appearance') return section;
   return params.get('section') === 'models' || params.has('tool') ? 'models' : 'plugins';
 }
 export function chooseJudge(installed: PluginDetail[], requested: string | null) {

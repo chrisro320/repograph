@@ -1,0 +1,74 @@
+:root[data-skin='glass'] {
+  --glass-blur: blur(20px) saturate(1.5);
+  --glass-float: color-mix(in srgb, var(--raised-solid) 76%, transparent);
+  --glass-control: color-mix(in srgb, var(--raised-solid) 40%, transparent);
+  --glass-control-hover: color-mix(in srgb, var(--raised-solid) 66%, transparent);
+  --glass-edge: #ffffffb3;
+  --glass-ring: color-mix(in srgb, var(--accent) 48%, transparent);
+  --glass-ambient:
+    radial-gradient(1100px 760px at 6% -8%, #f1cbb5 0, transparent 62%),
+    radial-gradient(980px 720px at 104% 4%, #cddcea 0, transparent 58%),
+    radial-gradient(1200px 900px at 58% 112%, #d6e3cc 0, transparent 60%);
+  --surface: color-mix(in srgb, var(--surface-solid) 56%, transparent);
+  --raised: color-mix(in srgb, var(--raised-solid) 66%, transparent);
+  --side: color-mix(in srgb, var(--side-solid) 42%, transparent);
+  --wash: color-mix(in srgb, var(--ink) 7%, transparent);
+  --line: color-mix(in srgb, var(--ink) 12%, transparent);
+  --line-strong: color-mix(in srgb, var(--ink) 22%, transparent);
+  --control-border: color-mix(in srgb, var(--ink) 26%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent) 13%, transparent);
+  --ok-wash: color-mix(in srgb, var(--ok) 15%, transparent);
+  --selection-fill: color-mix(in srgb, var(--raised-solid) 72%, transparent);
+  --selection-marker-size: 0px;
+  --elevation-1: 0 1px 2px #3223100d, 0 6px 18px #3223100f;
+  --elevation-2: 0 8px 24px #3223101f;
+  --elevation-3: 0 18px 48px #32231029;
+  --backdrop: #2218112e;
+}
+:root[data-skin='glass'][data-theme='stone'] {
+  --glass-edge: #ffffff17;
+  --glass-ambient:
+    radial-gradient(1100px 760px at 4% -10%, #4a2b26 0, transparent 60%),
+    radial-gradient(1000px 760px at 104% 0%, #1c3245 0, transparent 58%),
+    radial-gradient(1200px 900px at 56% 114%, #1d3226 0, transparent 60%);
+  --selection-fill: color-mix(in srgb, #fff 9%, transparent);
+  --glass-control: color-mix(in srgb, #fff 5%, transparent);
+  --glass-control-hover: color-mix(in srgb, #fff 11%, transparent);
+  --elevation-1: 0 1px 2px #0000002e, 0 8px 22px #00000033;
+  --elevation-2: 0 10px 28px #00000052;
+  --elevation-3: 0 20px 56px #00000066;
+  --backdrop: #07080b8c;
+}
+:root[data-skin='glass'] body::before { content: ''; position: fixed; inset: 0; z-index: var(--z-behind); pointer-events: none; background: var(--glass-ambient), var(--paper); }
+
+:root[data-skin='glass'] :is(.app-header, .panel:not(.asset-aside > .panel), .atlas-directory, .cleanup-room .cleanup-toolbox, .git-view .git-commit-summary,
+  .gallery-feature .plan-actions, .set-candidate-receipt, .bd2-path-jump, .set-drawer-embedded .set-drawer-footer, .patch-table th, .markdown-table-wide thead th) {
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+:root[data-skin='glass'] :is(.dialog:not(:has(.review-workbench)), .context-menu, .header-popover, .gallery-feature .gallery-filters, .doc-filter-menu, .unit-move-menu,
+  .saved-view-picker-sheet, .settings-menu, .taxonomy-picker-popup, .category-preview-popover, .anchor-tooltip, .manage-undo-bar, .workspace-notice,
+  .assistant-drawer, .assistant-bubble, .inbox-detail .asset-aside) {
+  background: var(--glass-float);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 var(--glass-edge), var(--float-shadow);
+}
+:root[data-skin='glass'] .dialog:has(.review-workbench) > .dialog-inner { background: var(--surface-solid); }
+:root[data-skin='glass'] :is(.code-viewport-surface, .code-viewport-gutter) { background: var(--wash-solid); }
+
+:root[data-skin='glass'] .hover-preview { background: color-mix(in srgb, var(--surface-solid) 15%, transparent); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: inset 0 1px 0 var(--glass-edge), var(--float-shadow); }
+:root[data-skin='glass'] .hover-preview-media { background: transparent; }
+:root[data-skin='glass'] .hover-preview :is(header, .hover-preview-fallback, .set-hover-status) { text-shadow: 0 0 2px var(--surface-solid), 0 0 8px var(--surface-solid); }
+
+:root[data-skin='glass'] .button:not(.quiet, .primary) { background: var(--glass-control); box-shadow: inset 0 1px 0 var(--glass-edge); }
+:root[data-skin='glass'] .button:not(.quiet, .primary):hover:not(:disabled) { background: var(--glass-control-hover); }
+:root[data-skin='glass'] .atlas-switch { background: var(--wash); box-shadow: inset 0 1px 0 var(--glass-edge); }
+:root[data-skin='glass'] .sliding-selection:not([data-look]) > .sliding-capsule,
+:root[data-skin='glass'] .select-row:is([aria-current]:not([aria-current='false']), [aria-selected='true'], [data-row-selected], :has(> [aria-current]:not([aria-current='false']))),
+:root[data-skin='glass'] .select-row-host[aria-current]:not([aria-current='false']) > .select-row {
+  box-shadow: inset 0 0 0 1px var(--glass-ring), inset 0 1px 0 var(--glass-edge), var(--elevation-1);
+}
+:root[data-skin='glass'] .sliding-selection > .select-row:is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-selected='true'], [data-row-selected]),
+:root[data-skin='glass'] .sliding-selection[data-nested] .select-row:is([aria-current]:not([aria-current='false']), [aria-selected='true'], [data-row-selected], :has(> [aria-current]:not([aria-current='false']))),
+:root[data-skin='glass'] .sliding-selection[data-nested] .select-row-host[aria-current]:not([aria-current='false']) > .select-row { box-shadow: none; }

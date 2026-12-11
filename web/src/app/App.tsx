@@ -26,7 +26,7 @@ import { useRoute } from './useRoute';
 import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
 import type { NavEntry, ScreenProps } from './registry';
-import { themeNames, useTheme } from '../design/theme';
+import { chooseSkin, skinNames, themeNames, useTheme } from '../design/theme';
 import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
 import type { AssistantSpot } from '../features/assistant/assistantPlacement';
@@ -57,7 +57,7 @@ export function App() {
   const hash = active ? slots[active]!.hash : destination.hash;
   const { view, params } = useMemo(() => parseHash(hash), [hash]);
   const { rescan, rescanning, error: rescanError } = useRescan();
-  const { theme, toggle } = useTheme();
+  const { theme, skin, toggle } = useTheme();
   const assistant = useAssistant();
   const [assistantSpot, setAssistantSpot] = useState<AssistantSpot | null>(null);
   const hasAssistant = !!meta?.assistants.length;
@@ -151,6 +151,7 @@ export function App() {
     ],
     commands: [
       { label: `切換為${otherTheme}主題`, run: toggle },
+      { label: `改用${skinNames[skin === 'glass' ? 'solid' : 'glass']}材質`, run: () => chooseSkin(skin === 'glass' ? 'solid' : 'glass') },
       ...hasDirectory ? [{ label: directoryOpen ? '收合目錄樹' : '展開目錄樹', run: toggleDirectory }] : [],
       ...meta && !rescanning ? [{ label: '重新掃描專案', run: () => void rescan() }] : [],
       ...hasAssistant ? [{ label: assistant.open ? '關閉助理' : '開啟助理', run: toggleAssistant }] : [],

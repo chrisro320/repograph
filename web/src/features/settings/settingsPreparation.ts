@@ -8,7 +8,7 @@ export function orderable(tool: JudgeToolDescription) {
 
 export async function prepareSettings(params: URLSearchParams, _repoRoot: string, signal: AbortSignal) {
   const view = settingsView(params);
-  if (view === 'about') return;
+  if (view === 'about' || view === 'appearance') return;
   const list = await loadRead('plugins', []).catch(() => null);
   if (!list || signal.aborted || view === 'plugins') return;
   const plugin = chooseJudge(list.installed, params.get('tool'));

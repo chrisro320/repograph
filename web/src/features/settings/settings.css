@@ -13,6 +13,8 @@
 .settings-card h2, .settings-connection h2 { font: 600 var(--section)/1.4 var(--font-display); }
 .settings-card-head p, .settings-connection p, .settings-help, .settings-catalog-note { color: var(--muted); font-size: var(--sm); }
 .settings-about { max-inline-size: 32rem; }
+.settings-appearance { display: grid; gap: var(--space-3); max-inline-size: 32rem; }
+.settings-appearance > div { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2); border-block-start: 1px solid var(--line); }
 .settings-about dl { margin: var(--space-3) 0 0; }
 .settings-about dl > div { display: grid; grid-template-columns: minmax(7rem, 1fr) 2fr; gap: var(--space-2); padding-block: var(--space-2); border-block-end: 1px solid var(--line); }
 .settings-about dt, .settings-about p { color: var(--muted); }
