@@ -47,8 +47,8 @@
   --float-shadow: var(--elevation-3);
   --backdrop: #22181155;
   --font-display: 'Instrument Serif', 'Instrument Serif Fallback', 'Noto Serif TC', 'Noto Serif CJK TC', 'Noto Serif CJK SC', Georgia, serif;
-  --font-ui: 'Inter Variable', 'Noto Sans TC', 'Noto Sans CJK TC', 'Noto Sans CJK SC', system-ui, sans-serif;
-  --font-code: 'JetBrains Mono Variable', 'Noto Sans TC', 'Noto Sans CJK TC', ui-monospace, monospace;
+  --font-ui: 'Inter Variable', 'Inter Fallback', 'Noto Sans TC', 'Noto Sans CJK TC', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --font-code: 'JetBrains Mono Variable', 'JetBrains Mono Fallback', 'Noto Sans TC', 'Noto Sans CJK TC', ui-monospace, monospace;
   --xs: .75rem;
   --sm: .8125rem;
   --body: .875rem;
