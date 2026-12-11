@@ -13,8 +13,6 @@ toml = "0.8"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-rustix = { version = "1", features = ["fs"] }
-nix = { version = "0.31", features = ["signal"] }
 tree-sitter = "0.26.9"
 tree-sitter-tags = "0.26.9"
 tree-sitter-rust = "0.24.2"
@@ -34,6 +32,13 @@ tree-sitter-swift = "0.7.4"
 tree-sitter-css = "0.25.0"
 tree-sitter-html = "0.23.2"
 tree-sitter-xml = "0.7.0"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+nix = { version = "0.31", features = ["signal"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
 
 [profile.release]
 strip = true

@@ -1,15 +1,60 @@
 use super::{Result, malformed, stopped, timed_out, tool_failure};
+#[cfg(target_os = "linux")]
 use super::network::Broker;
 use crate::error::Fault;
 use axum::http::StatusCode;
 use repograph_core::plugins::Program;
 use serde::{Serialize, de::DeserializeOwned};
-use std::{ffi::OsStr, os::unix::fs::DirBuilderExt, path::{Path, PathBuf}, process::Stdio, time::Duration};
-use tokio::{io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader}, process::{Child, ChildStdin, ChildStdout, Command}, time::timeout};
+use std::{path::{Path, PathBuf}, time::Duration};
+use tokio::{io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader}, time::timeout};
+#[cfg(target_os = "linux")]
+use std::{ffi::OsStr, os::unix::fs::DirBuilderExt};
+#[cfg(unix)]
+use std::process::Stdio;
+#[cfg(unix)]
+use tokio::process::{Child, Command};
+#[cfg(unix)]
+pub(super) use tokio::process::{ChildStdin, ChildStdout};
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::Child;
+#[cfg(windows)]
+pub(super) use tokio::net::windows::named_pipe::NamedPipeServer as ChildStdin;
+#[cfg(windows)]
+pub(super) type ChildStdout = ChildStdin;
+#[cfg(any(not(target_os = "linux"), test))]
+mod direct;
+#[cfg(not(target_os = "linux"))]
+pub(super) use direct::{is_first_party, require_bundle, sandbox_unavailable};
 use tokio_util::sync::CancellationToken;
 
 const LIMIT: u64 = 1024 * 1024;
-pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, "internal", "無法啟動外掛。請安裝可用的 bubblewrap 並允許使用者命名空間；執行檔請改用系統套件安裝的版本，或在外掛設定將 exec 指到單檔版本。".into()) }
+const LAUNCH_FAILED: &str = "plugin_launch_failed";
+#[cfg(target_os = "linux")]
+pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, LAUNCH_FAILED, "無法啟動外掛。請安裝可用的 bubblewrap 並允許使用者命名空間；執行檔請改用系統套件安裝的版本，或在外掛設定將 exec 指到單檔版本。".into()) }
+#[cfg(not(target_os = "linux"))]
+pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, LAUNCH_FAILED, "Could not start the bundled extension. Check the installation and the Node runtime.".into()) }
+
+struct NodeRuntime { path: PathBuf, electron: bool }
+impl NodeRuntime {
+    fn from_env() -> Result<Option<Self>> {
+        std::env::var_os("REPOGRAPH_NODE").map(|path| {
+            let path = PathBuf::from(path);
+            if !path.is_absolute() { return Err(launch_error()); }
+            Ok(Self { path, electron: std::env::var_os("REPOGRAPH_NODE_ELECTRON").is_some_and(|v| v == "1") })
+        }).transpose()
+    }
+}
+
+pub(super) fn locale() -> Option<&'static str> {
+    match std::env::var("REPOGRAPH_LANG").as_deref() {
+        Ok("en") => Some("en"),
+        Ok("zh-CN") => Some("zh-CN"),
+        Ok("zh-TW") => Some("zh-TW"),
+        _ => None,
+    }
+}
 
 pub(crate) enum Action<'a> { Describe, Models, Get, Set, Test(&'a Path), Rehome(&'a Path), Estimate, Classify { image: &'a Path }, DraftTaxonomy { images: &'a Path }, Rerank }
 impl Action<'_> {
@@ -19,22 +64,27 @@ impl Action<'_> {
         match self { Self::Describe => "讀取外掛資料", Self::Models => "取得模型清單", Self::Get => "讀取模型順序", Self::Set => "儲存模型順序", Self::Test(_) => "測試連線", Self::Rehome(_) => "重新歸位", Self::Estimate => "估算費用", Self::Classify { .. } => "判讀類別", Self::DraftTaxonomy { .. } => "產生分類草稿", Self::Rerank => "依問題排序" }
     }
 }
+#[cfg(target_os = "linux")]
 fn executable(name: &str, root: &Path) -> Option<PathBuf> {
     let system = Path::new("/usr/bin").join(name);
     if name != "node" { return system.canonicalize().ok().filter(|p| !p.starts_with(root)); }
     std::env::split_paths(&std::env::var_os("PATH")?).filter(|dir| dir.is_absolute()).map(|dir| dir.join(name)).filter_map(|p| p.canonicalize().ok()).find(|p| p.is_file() && !p.starts_with(root))
 }
+#[cfg(target_os = "linux")]
 pub(super) fn bind(cmd: &mut Command, mode: &str, from: impl AsRef<OsStr>, to: impl AsRef<OsStr>) { cmd.arg(mode).arg(from).arg(to); }
+#[cfg(target_os = "linux")]
 pub(super) fn isolated() -> Command {
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.args(["--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL"]);
     cmd
 }
+#[cfg(target_os = "linux")]
 pub(super) fn package_base(cmd: &mut Command) {
     cmd.args(["--clearenv", "--setenv", "HOME", "/home/plugin", "--setenv", "PATH", "/usr/bin", "--setenv", "LANG", "C.UTF-8", "--dir", "/home/plugin", "--dir", "/usr/bin", "--symlink", "usr/bin", "/bin"]);
     for dir in ["/usr/lib", "/usr/lib64", "/usr/share", "/etc/ssl", "/etc/hosts", "/etc/resolv.conf", "/etc/nsswitch.conf", "/etc/ld.so.cache", "/etc/localtime"] { bind(cmd, "--ro-bind-try", dir, dir); }
     cmd.args(["--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64"]);
 }
+#[cfg(target_os = "linux")]
 pub(super) fn entry(cmd: &mut Command, broker: Option<&Broker>) -> Result<()> {
     if let Some(broker) = broker {
         bind(cmd, "--ro-bind", broker.socket(), "/run/repograph-connect");
@@ -43,7 +93,8 @@ pub(super) fn entry(cmd: &mut Command, broker: Option<&Broker>) -> Result<()> {
     } else { cmd.arg("--"); }
     Ok(())
 }
-fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker>) -> Result<Command> {
+#[cfg(target_os = "linux")]
+fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker>, lang: Option<&str>) -> Result<Command> {
     let mut cmd = isolated();
     if p.package.is_none() { cmd.arg("--share-net"); }
     let writable = matches!(action, Action::Set);
@@ -76,29 +127,79 @@ fn sandbox(p: &Program, action: &Action<'_>, root: &Path, broker: Option<&Broker
     cmd.args(["--proc", "/proc", "--dev", "/dev", "--chdir", "/"]);
     let input = match action { Action::Test(path) => Some((*path, "/input.png")), Action::Rehome(path) | Action::Classify { image: path } | Action::DraftTaxonomy { images: path } => Some((*path, "/input")), _ => None };
     if p.package.is_some() && let Some((from, to)) = input { bind(&mut cmd, "--ro-bind", from, to); }
-    entry(&mut cmd, broker)?;
-    cmd.arg(program);
-    match action {
-        Action::Estimate => cmd.arg("estimate"),
-        Action::Classify { image } => cmd.args(["classify", "--image"]).arg(if p.package.is_some() { PathBuf::from("/input/thumbnail") } else { image.join("thumbnail") }),
-        Action::DraftTaxonomy { images } => cmd.args(["draft_taxonomy", "--images"]).arg(if p.package.is_some() { Path::new("/input") } else { images }),
-        Action::Describe => cmd.arg("describe"),
-        Action::Models => cmd.arg("models"),
-        Action::Get => cmd.args(["config", "get"]),
-        Action::Set => cmd.args(["config", "set"]),
-        Action::Test(file) => cmd.args(["test", "--image"]).arg(if p.package.is_some() { Path::new("/input.png") } else { file }),
-        Action::Rehome(dir) => cmd.args(["rehome", "--image"]).arg(if p.package.is_some() { PathBuf::from("/input/thumbnail") } else { dir.join("thumbnail") }),
-        Action::Rerank => cmd.arg("rerank"),
-    };
+    runner(&mut cmd, p, program, root, broker, lang)?;
+    cmd.args(action_args(action, p.package.is_some()));
     Ok(cmd)
 }
 
-pub(crate) struct Reaper { pub(crate) child: Child, _broker: Option<Broker>, group: bool }
+#[cfg(target_os = "linux")]
+pub(super) fn runner(cmd: &mut Command, p: &Program, program: PathBuf, root: &Path, broker: Option<&Broker>, lang: Option<&str>) -> Result<()> {
+    let node = if p.package.is_some() && matches!(p.id.as_str(), "decisions" | "pi-assistant") && p.path.extension().is_some_and(|ext| ext == "mjs") {
+        NodeRuntime::from_env()?.map(|node| mount_node(cmd, node, root)).transpose()?
+    } else { None };
+    if p.package.is_some() && let Some(lang) = lang { cmd.args(["--setenv", "REPOGRAPH_LANG", lang]); }
+    entry(cmd, broker)?;
+    if let Some(executable) = node { cmd.arg(executable); }
+    cmd.arg(program);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn mount_node(cmd: &mut Command, node: NodeRuntime, root: &Path) -> Result<PathBuf> {
+    use repograph_core::thumbs::cache::ensure_outside;
+    let path = node.path.canonicalize().map_err(|_| launch_error())?;
+    ensure_outside(root, &path).map_err(|_| launch_error())?;
+    let runtime = Path::new("/run/repograph-node");
+    let target = runtime.join(path.file_name().ok_or_else(launch_error)?);
+    bind(cmd, "--ro-bind", &path, &target);
+    if node.electron {
+        let parent = path.parent().ok_or_else(launch_error)?;
+        for name in ["libffmpeg.so", "icudtl.dat", "v8_context_snapshot.bin", "snapshot_blob.bin"] {
+            let source = parent.join(name);
+            ensure_outside(root, &source).map_err(|_| launch_error())?;
+            bind(cmd, "--ro-bind-try", source, runtime.join(name));
+        }
+        cmd.args(["--setenv", "ELECTRON_RUN_AS_NODE", "1"]);
+    }
+    Ok(target)
+}
+
+fn action_args(action: &Action<'_>, mapped: bool) -> Vec<std::ffi::OsString> {
+    use std::ffi::OsString;
+    let args = |values: &[&str]| values.iter().map(OsString::from).collect::<Vec<_>>();
+    let file = |flags: &[&str], path: PathBuf| { let mut result = args(flags); result.push(path.into_os_string()); result };
+    match action {
+        Action::Estimate => args(&["estimate"]),
+        Action::Classify { image } => file(&["classify", "--image"], if mapped { "/input/thumbnail".into() } else { image.join("thumbnail") }),
+        Action::DraftTaxonomy { images } => file(&["draft_taxonomy", "--images"], if mapped { "/input".into() } else { images.to_path_buf() }),
+        Action::Describe => args(&["describe"]),
+        Action::Models => args(&["models"]),
+        Action::Get => args(&["config", "get"]),
+        Action::Set => args(&["config", "set"]),
+        Action::Test(path) => file(&["test", "--image"], if mapped { "/input.png".into() } else { path.to_path_buf() }),
+        Action::Rehome(dir) => file(&["rehome", "--image"], if mapped { "/input/thumbnail".into() } else { dir.join("thumbnail") }),
+        Action::Rerank => args(&["rerank"]),
+    }
+}
+
+pub(crate) struct Reaper {
+    #[cfg(windows)]
+    _job: windows::Job,
+    child: Child,
+    #[cfg(target_os = "linux")]
+    _broker: Option<Broker>,
+    #[cfg(all(unix, not(target_os = "linux")))]
+    group: Option<rustix::process::Pid>,
+    enforce_line_limit: bool,
+}
+#[cfg(unix)]
 impl Drop for Reaper {
     fn drop(&mut self) {
-        if self.group && let Some(pid) = self.child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) {
-            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-        }
+        #[cfg(target_os = "linux")]
+        let group = self.child.id().filter(|_| self.enforce_line_limit).and_then(|id| rustix::process::Pid::from_raw(id as i32));
+        #[cfg(not(target_os = "linux"))]
+        let group = self.group;
+        if let Some(pid) = group { let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL); }
     }
 }
 pub struct Process { reaper: Reaper, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken }
@@ -106,13 +207,52 @@ impl Process {
     pub fn start(program: &Program, action: &Action<'_>, root: &Path, cancel: CancellationToken) -> Result<Self> {
         if cancel.is_cancelled() { return Err(stopped()); }
         let limit = if matches!(action, Action::Rerank) { Action::RERANK_TIMEOUT } else { Duration::from_millis(program.timeout_ms) };
-        let broker = if matches!(action, Action::Describe | Action::Get) { None } else { Broker::for_program(program, limit).map_err(|_| launch_error())? };
-        Self::spawn(sandbox(program, action, root, broker.as_ref())?, limit, cancel, broker, false)
+        #[cfg(target_os = "linux")]
+        {
+            let broker = if matches!(action, Action::Describe | Action::Get) { None } else { Broker::for_program(program, limit).map_err(|_| launch_error())? };
+            Self::spawn(sandbox(program, action, root, broker.as_ref(), locale())?, limit, cancel, broker, false)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Self::direct(program, action_args(action, false), root, None, limit, cancel, false)
+        }
     }
+    #[cfg(target_os = "linux")]
     pub(super) fn spawn(mut command: Command, limit: Duration, cancel: CancellationToken, broker: Option<Broker>, group: bool) -> Result<Self> {
         if group { command.process_group(0); }
         let mut child = command.current_dir("/").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_| launch_error())?;
-        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdout")), reaper: Reaper { child, _broker: broker, group }, limit, cancel })
+        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdout")), reaper: Reaper { child, _broker: broker, enforce_line_limit: group }, limit, cancel })
+    }
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn direct(program: &Program, args: Vec<std::ffi::OsString>, root: &Path, temp: Option<&Path>, limit: Duration, cancel: CancellationToken, enforce_line_limit: bool) -> Result<Self> {
+        if cancel.is_cancelled() { return Err(stopped()); }
+        let entry = direct::require_bundle(program)?;
+        for dir in [entry, &program.settings, temp.unwrap_or(&program.settings)] {
+            repograph_core::thumbs::cache::ensure_outside(root, dir).map_err(|_| launch_error())?;
+        }
+        let spec = direct::command(program, args, temp, root)?;
+        direct::create_settings(&program.settings)?;
+        #[cfg(windows)]
+        let (child, stdin, stdout, _job) = windows::spawn(&spec).map_err(|_| launch_error())?;
+        #[cfg(all(unix, not(target_os = "linux")))]
+        let (child, stdin, stdout) = {
+            let mut command = Command::new(&spec.executable);
+            let mut child = command.args(&spec.args).env_clear().envs(spec.env.iter().map(|(key, value)| (*key, value))).current_dir(&spec.cwd)
+                .process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+                .kill_on_drop(true).spawn().map_err(|_| launch_error())?;
+            let stdin = child.stdin.take().expect("plugin stdin");
+            let stdout = child.stdout.take().expect("plugin stdout");
+            (child, stdin, stdout)
+        };
+        #[cfg(all(unix, not(target_os = "linux")))]
+        let group = child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32));
+        let reaper = Reaper { child, enforce_line_limit,
+            #[cfg(windows)]
+            _job,
+            #[cfg(all(unix, not(target_os = "linux")))]
+            group,
+        };
+        Ok(Self { stdin: Some(stdin), stdout: BufReader::new(stdout), reaper, limit, cancel })
     }
     pub(crate) fn into_parts(self) -> (ChildStdin, BufReader<ChildStdout>, Reaper) {
         (self.stdin.expect("plugin stdin"), self.stdout, self.reaper)
@@ -136,7 +276,7 @@ impl Process {
     pub(super) async fn line<T: DeserializeOwned>(&mut self, item: &impl Serialize, limit: u64, handshake: bool, accept: impl Fn(&T) -> bool) -> Result<T> {
         let mut bytes = serde_json::to_vec(item).map_err(|_| malformed())?;
         bytes.push(b'\n');
-        if self.reaper.group && bytes.len() as u64 > limit { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", "請縮小每批送給外掛的資料量。".into())); }
+        if self.reaper.enforce_line_limit && bytes.len() as u64 > limit { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", "請縮小每批送給外掛的資料量。".into())); }
         let run = async {
             self.stdin.as_mut().expect("plugin stdin").write_all(&bytes).await.map_err(|_| if handshake { launch_error() } else { malformed() })?;
             loop {
@@ -161,3 +301,6 @@ impl Process {
         tokio::select! { biased; _ = self.cancel.cancelled() => Err(stopped()), r = timeout(self.limit, run) => r.map_err(|_| timed_out())? }
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests;

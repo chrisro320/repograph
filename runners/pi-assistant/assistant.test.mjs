@@ -195,13 +195,13 @@ async function fakePi() {
       } else if (scenario === 'paths') {
         await call('read_file', { path: 'ok/../README.md' }, /traversal/);
         await call('read_file', { path: process.env.OUTSIDE_FILE }, /outside/);
-        await call('read_file', { path: 'escape/secret.txt' }, /ENOTDIR|ELOOP/);
-        await call('read_file', { path: 'link.txt' }, /ELOOP/);
+        await call('read_file', { path: 'escape/secret.txt' }, /ENOTDIR|ELOOP|real project directory/);
+        await call('read_file', { path: 'link.txt' }, /ELOOP|regular project file/);
         await call('list_directory', { path: '.git' }, /outside/);
         await call('search_text', { path: '.repograph', query: 'needle' }, /outside/);
-        await call('propose_write', { path: 'escape/new.txt', content: 'escaped' }, /ENOTDIR|ELOOP/);
-        await call('propose_write', { path: 'stage-link/new.txt', content: 'escaped' }, /ENOTDIR|ELOOP/);
-        await call('propose_delete', { path: 'link.txt' }, /ELOOP/);
+        await call('propose_write', { path: 'escape/new.txt', content: 'escaped' }, /ENOTDIR|ELOOP|real project directory/);
+        await call('propose_write', { path: 'stage-link/new.txt', content: 'escaped' }, /ENOTDIR|ELOOP|real project directory/);
+        await call('propose_delete', { path: 'link.txt' }, /ELOOP|regular project file/);
         await call('propose_delete', { path: 'private.txt' }, /Private-key/);
         await call('read_file', { path: 'key.pem' }, /Private-key/);
         await call('propose_write', { path: 'new.pem', content: readFileSync(join(root, 'key.pem'), 'utf8') }, /Private-key/);
@@ -310,7 +310,7 @@ async function fakePi() {
 
 async function fixture(t, { missing = false, silence = 600, textOnly = false, conversation, extensions = '', openError = false,
   provider = 'test-provider', modelProvider = provider, remote = '', source = null, sourceModel = 'selected/model',
-  thinking, fallbackModel = 'test-model', fallbackThinking = 'low' } = {}) {
+  thinking, fallbackModel = 'test-model', fallbackThinking = 'low', direct = false } = {}) {
   const temp = await mkdtemp(join(tmpdir(), 'repograph-pi-assistant-test-'));
   const root = join(temp, 'project');
   const session = join(temp, 'session');
@@ -331,7 +331,9 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
     writeFile(join(temp, 'pi-settings.json'), JSON.stringify({ sources: source ? [source] : [], removed_sources: [],
       model: source ? { source: source.id, id: sourceModel } : null, thinking: thinking ?? null }), { mode: 0o600 }),
   ]);
+  if (direct && !missing) await symlink(fake, join(temp, 'pi'));
   const runnerEnv = { ...process.env, PI_CODING_AGENT_DIR: join(temp, 'agent'), PI_ASSISTANT_PI: missing ? join(temp, 'missing') : fake,
+    ...(direct ? { PATH: temp, REPOGRAPH_PI_DIRECT: '1' } : {}),
     PI_ASSISTANT_SILENCE_SEC: String(silence), TEXT_ONLY: textOnly ? 'yes' : 'no',
     FIXTURE_CONVERSATION: conversation ?? '', PI_ASSISTANT_EXTENSIONS: extensions, PI_ASSISTANT_REMOTE_COMPACTION: remote,
     FIXTURE_MODEL_PROVIDER: modelProvider, FIXTURE_SPAWNS: join(temp, 'spawns.log'), FIXTURE_LAUNCHES: join(temp, 'launches.log'),
@@ -647,6 +649,23 @@ test('reports a missing Pi binary as tool_missing', options, async t => {
   const io = await fixture(t, { missing: true });
   assert.equal(io.opened.id, 2);
   assert.equal(io.opened.error.code, 'tool_missing');
+  await io.close();
+});
+
+test('direct Pi reports setup when missing and can use the runner Node without system Node', options, async t => {
+  const missing = await fixture(t, { direct: true, missing: true });
+  assert.equal(missing.opened.error.code, 'tool_missing');
+  assert.match(missing.opened.error.message, /Install Pi/);
+  await missing.close();
+  const io = await fixture(t, { direct: true });
+  const blocked = await io.turn('paths');
+  assert.deepEqual((await io.collect(blocked.id)).final.result.operations, []);
+  assert.deepEqual(await readdir(io.outside), ['secret.txt']);
+  const proposal = await io.turn('edit');
+  const result = (await io.collect(proposal.id)).final;
+  assert.equal(result.ok, true);
+  assert.equal(result.result.operations.length, 3);
+  assert.equal(await readFile(join(proposal.stage, 'created/note.txt'), 'utf8'), 'new note\n');
   await io.close();
 });
 

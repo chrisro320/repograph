@@ -136,6 +136,8 @@ impl Repo {
         Self::scan_with_previous(root, settings, None)
     }
     pub(crate) fn scan_with_previous(root: PathBuf, mut settings: Settings, previous: Option<&Repo>) -> Result<Self> {
+        #[cfg(not(target_os = "linux"))]
+        let root = self::root(&root)?;
         let previous = previous.filter(|old| old.root == root && old.settings.config.kinds == settings.config.kinds);
         let inventory = Mutex::new(Inventory::default());
         let git = git_states(&root)?;

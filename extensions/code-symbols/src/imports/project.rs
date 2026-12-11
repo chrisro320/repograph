@@ -1,7 +1,7 @@
 use crate::extract::{open, source, valid_path};
 use globset::GlobBuilder;
 use regex::Regex;
-use rustix::fs::{Dir, FileType};
+use crate::platform::entries;
 use serde_json::Value;
 use std::{collections::HashMap, fs::File, rc::Rc, sync::LazyLock};
 
@@ -54,13 +54,13 @@ impl Project {
     }
     pub fn dirs(&mut self, root: &File, base: &str) -> Rc<Vec<String>> {
         if let Some(v) = self.dirs.get(base) { return v.clone(); }
-        let d = if base.is_empty() { Dir::read_from(root).ok() } else { open(root,base).and_then(|f| Dir::read_from(f).ok()) };
+        let rows = if base.is_empty() { entries(root) } else { open(root,base).map_or_else(Vec::new, |f| entries(&f)) };
         let mut v = Vec::new();
-        for entry in d.into_iter().flatten().take(8192).flatten() {
-            if !matches!(entry.file_type(), FileType::Directory | FileType::Unknown) { continue; }
-            let Ok(n) = entry.file_name().to_str() else { continue };
+        for entry in rows {
+            if entry.directory == Some(false) { continue; }
+            let n = entry.name.as_str();
             if matches!(n,".git" | "node_modules" | "target" | ".venv") || !valid_path(n) { continue; }
-            if let Some(path) = join(base,n) && (entry.file_type() == FileType::Directory || self.dir(root,&path)) { v.push(path); }
+            if let Some(path) = join(base,n) && (entry.directory == Some(true) || self.dir(root,&path)) { v.push(path); }
         }
         v.sort_unstable(); let v = Rc::new(v); self.dirs.insert(base.into(),v.clone()); v
     }

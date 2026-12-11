@@ -17,7 +17,7 @@ pub(crate) fn invalid_order() -> Fault {
 pub(crate) fn malformed() -> Fault {
     fault(
         StatusCode::BAD_GATEWAY,
-        "internal",
+        "plugin_protocol",
         "工具回應格式不符，請檢查工具版本。",
     )
 }
@@ -31,7 +31,7 @@ pub(crate) fn storage() -> Fault {
 pub(super) fn timed_out() -> Fault {
     fault(
         StatusCode::GATEWAY_TIMEOUT,
-        "internal",
+        "plugin_timeout",
         "外掛未在時限內回應，請檢查連線後重試。",
     )
 }
@@ -63,7 +63,7 @@ pub(super) fn tool_failure(bytes: &[u8]) -> Fault {
                 "模型順序已在其他地方變更，請重新讀取。",
             );
         }
-        _ => "工具執行失敗，請確認已安裝支援此協定的版本。",
+        _ => return fault(StatusCode::BAD_GATEWAY, "plugin_protocol", "工具執行失敗，請確認已安裝支援此協定的版本。"),
     };
     fault(StatusCode::BAD_GATEWAY, "internal", message)
 }

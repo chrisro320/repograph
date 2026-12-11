@@ -1,11 +1,12 @@
 mod extract;
 mod imports;
 mod languages;
+mod platform;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use serde_json::value::RawValue;
-use std::{env, fs::File, io::{self, BufRead, BufReader, Read, Write}, path::Path, process::{Child, ChildStdout, Command, Stdio}};
+use std::{env, io::{self, BufRead, BufReader, Read, Write}, path::Path, process::{Child, ChildStdout, Command, Stdio}};
 
 const WIRE: usize = 4 << 20;
 
@@ -98,6 +99,22 @@ fn send(out: &mut impl Write, value: &impl Serialize) -> io::Result<()> {
     out.flush()
 }
 
+#[cfg(windows)]
+fn watchdog() -> std::sync::mpsc::Sender<()> {
+    use std::{sync::mpsc, time::Duration};
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        while rx.recv().is_ok() {
+            match rx.recv_timeout(Duration::from_secs(2)) {
+                Ok(()) => (),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => std::process::exit(1),
+            }
+        }
+    });
+    tx
+}
+
 fn main() -> io::Result<()> {
     let root = env::args_os().nth(1).ok_or(io::ErrorKind::InvalidInput)?;
     let root = Path::new(&root);
@@ -105,12 +122,20 @@ fn main() -> io::Result<()> {
     let mut out = io::stdout().lock();
     if env::args_os().nth(2).as_deref() == Some("--worker".as_ref()) {
         let mut engine = extract::Engine::default();
-        let dir = File::open(root)?;
+        let dir = platform::open_root(root)?;
+        #[cfg(windows)]
+        let watchdog = watchdog();
         for line in input.lines() {
             let path: String = serde_json::from_str(&line?)?;
+            #[cfg(unix)]
             nix::unistd::alarm::set(2);
+            #[cfg(windows)]
+            watchdog.send(()).map_err(io::Error::other)?;
             let item = engine.file(&dir, &path);
+            #[cfg(unix)]
             nix::unistd::alarm::cancel();
+            #[cfg(windows)]
+            watchdog.send(()).map_err(io::Error::other)?;
             send(&mut out, &item)?;
         }
     } else {

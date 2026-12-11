@@ -1,4 +1,5 @@
-use std::{fs::File, io, os::unix::fs::FileExt};
+use crate::platform::read_at;
+use std::{fs::File, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -24,7 +25,7 @@ impl Format {
     pub fn probe(input: &File) -> io::Result<Option<Self>> {
         let mut buf = [0; 512];
         let n = loop {
-            match input.read_at(&mut buf, 0) {
+            match read_at(input, &mut buf, 0) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 r => break r?,
             }

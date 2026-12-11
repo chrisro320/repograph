@@ -12,6 +12,7 @@ mod routes;
 mod security;
 mod workspace;
 pub use projects::Places;
+#[cfg(target_os = "linux")]
 pub use plugins::network::run_bridge;
 pub use plugins::runtime;
 pub use previews::{PreviewPage, render_page};

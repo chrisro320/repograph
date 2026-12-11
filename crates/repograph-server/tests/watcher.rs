@@ -35,6 +35,7 @@ async fn watcher_publishes_complete_snapshots_and_coalesces_edits_during_the_wal
     fs::write(root.join("repograph.toml"), "[scan]\nexclude = ['vendor']\n").unwrap();
     fs::write(root.join("docs/guide.md"), "# Before").unwrap();
     fs::write(root.join("docs/removed.md"), "# Removed").unwrap();
+    fs::write(root.join("docs/ThEmE.md"), "# Theme").unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let router = repograph_server::router(root.into(), None, None, addr.port(), true, None).unwrap();
@@ -55,6 +56,8 @@ async fn watcher_publishes_complete_snapshots_and_coalesces_edits_during_the_wal
     parked_rx.await.unwrap();
     fs::write(root.join("docs/guide.md"), "# After!").unwrap();
     fs::rename(root.join("docs/removed.md"), root.join("docs/added.md")).unwrap();
+    fs::rename(root.join("docs/ThEmE.md"), root.join("docs/theme.rename")).unwrap();
+    fs::rename(root.join("docs/theme.rename"), root.join("docs/theme.md")).unwrap();
     wait_scan(addr, 1, "running").await;
     let doc = timeout(Duration::from_secs(1), get(addr, "/api/doc?path=docs%2Fguide.md")).await.unwrap();
     assert_eq!(doc["title"], "Before");
@@ -72,5 +75,7 @@ async fn watcher_publishes_complete_snapshots_and_coalesces_edits_during_the_wal
     let docs = list["docs"].as_array().unwrap();
     assert!(docs.iter().any(|d| d["path"] == "docs/added.md"));
     assert!(!docs.iter().any(|d| d["path"] == "docs/removed.md"));
+    assert!(docs.iter().any(|d| d["path"] == "docs/theme.md"));
+    assert!(!docs.iter().any(|d| d["path"] == "docs/ThEmE.md"));
     server.abort();
 }

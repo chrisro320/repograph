@@ -338,6 +338,7 @@ fn missing_sidecar_in_trash_skips_entire_restore_group() {
         SkipReason::MissingInTrash
     );
 }
+#[cfg(unix)]
 #[test]
 fn refuse_asset_and_ancestor_symlink_moves_and_trash_aliases() {
     let f = Fixture::new();
@@ -431,20 +432,19 @@ fn active_catalog_cannot_be_cleaned_even_with_a_media_suffix() {
 
 #[test]
 fn multiple_hardlinked_basket_paths_survive_apply_and_restore() {
-    use std::os::unix::fs::MetadataExt;
     let f = Fixture::new();
     let paths = ["lab/one.png", "lab/two.png", "lab/three.png"];
     f.asset(paths[0], "same inode");
     for p in &paths[1..] {
         fs::hard_link(f.root().join(paths[0]), f.root().join(p)).unwrap();
     }
-    let inode = fs::metadata(f.root().join(paths[0])).unwrap().ino();
+    let inode = repograph_core::platform::file_tag(&fs::File::open(f.root().join(paths[0])).unwrap()).unwrap();
     f.basket(&paths);
     let b = f.apply(confirm(f.plan())).unwrap().batch.unwrap();
     assert_eq!(b.items.len(), 3);
     assert_eq!(f.restore(&b.id, None).unwrap().restored.len(), 3);
     for p in paths {
-        assert_eq!(fs::metadata(f.root().join(p)).unwrap().ino(), inode);
+        assert_eq!(repograph_core::platform::file_tag(&fs::File::open(f.root().join(p)).unwrap()).unwrap(), inode);
     }
 }
 

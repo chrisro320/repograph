@@ -276,7 +276,7 @@ impl Settings {
             ] {
                 let canonical = path.canonicalize().ok();
                 for p in std::iter::once(path.as_path()).chain(canonical.as_deref()) {
-                    if let Ok(rel) = p.strip_prefix(root)
+                    if let Some(rel) = crate::paths::relative_path(p, root)
                         && !self.metadata_files.iter().any(|stored| stored == rel)
                     {
                         self.metadata_files.push(rel.to_owned());
@@ -287,7 +287,7 @@ impl Settings {
         Ok(self)
     }
     pub fn is_metadata(&self, path: &str) -> bool {
-        below(path, ".repograph") || self.metadata_files.iter().any(|p| p == Path::new(path))
+        below(&crate::paths::collision_key(path), ".repograph") || self.metadata_files.iter().any(|p| crate::paths::same_path(p, Path::new(path)))
     }
     pub fn noise(&self, path: &str, dir: bool, zone: Option<usize>) -> bool {
         zone.is_some_and(|i| self.config.zones[i].hidden()) || self.noisy_path(path, dir)
@@ -307,7 +307,7 @@ impl Settings {
 
 pub fn companion_config(root: &Path, catalog: Option<&Path>) -> Option<PathBuf> {
     let catalog = std::path::absolute(catalog?).ok()?;
-    if catalog.starts_with(root) || root.canonicalize().is_ok_and(|r| catalog.starts_with(r)) {
+    if crate::paths::relative_path(&catalog, root).is_some() || root.canonicalize().is_ok_and(|r| crate::paths::relative_path(&catalog, &r).is_some()) {
         return None;
     }
     Some(catalog.parent()?.join("repograph.toml"))

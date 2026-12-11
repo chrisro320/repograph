@@ -8,6 +8,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
+dirs.workspace = true
 globset.workspace = true
 hex.workspace = true
 ignore.workspace = true
@@ -19,7 +20,6 @@ pulldown-cmark.workspace = true
 quick-xml.workspace = true
 rayon.workspace = true
 regex.workspace = true
-rustix.workspace = true
 serde.workspace = true
 serde_ignored.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
@@ -29,3 +29,13 @@ tempfile.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 uuid = { workspace = true, features = ["serde"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+bitflags = "2"
+windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_WindowsProgramming"] }

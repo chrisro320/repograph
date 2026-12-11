@@ -1,13 +1,13 @@
 use super::{Grant, Hello, WorkerError, breaker::{self, Event}, capabilities, exit_code, grant_error, invalid, sandbox, worker_fault};
-use crate::{error::Fault, plugins::{malformed, process::Reaper, storage, timed_out}};
+use crate::{error::Fault, plugins::{malformed, process::{ChildStdin, ChildStdout, Reaper}, storage, timed_out}};
 use anyhow::Result;
 use axum::http::StatusCode;
 use repograph_core::{cleanup::TxOperation, plugins::{Point, Program, Registry}, thumbs::cache::ensure_outside};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs, os::unix::fs::DirBuilderExt, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}}, time::{Duration, Instant}};
+use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}}, time::{Duration, Instant}};
 use tempfile::TempDir;
-use tokio::{io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader}, process::{ChildStdin, ChildStdout}, sync::{Mutex as AsyncMutex, mpsc}, time::timeout};
+use tokio::{io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader}, sync::{Mutex as AsyncMutex, mpsc}, time::timeout};
 use tokio_util::sync::CancellationToken;
 
 const LIVE: usize = 2;
@@ -24,6 +24,14 @@ fn crashed() -> Fault { Fault(StatusCode::BAD_GATEWAY, "crashed", "助理程式�
 fn closed() -> Fault { Fault(StatusCode::GONE, "closed", "這段對話已結束，請再問一次。".into()) }
 fn revoked() -> Fault { Fault(StatusCode::CONFLICT, "stopped", "助理外掛已停用或換版，對話已停止。".into()) }
 fn unresponsive() -> Fault { Fault(StatusCode::GATEWAY_TIMEOUT, "crashed", "助理沒有回應停止要求，已結束這次執行；再問一次會重新啟動，這個主題的對話記憶仍在。".into()) }
+
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(false);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -126,6 +134,19 @@ impl Session {
         if let Some(turn) = self.turn.lock().expect("assistant turn").as_ref() { turn.cancel(); }
     }
     async fn request(&self, method: &str, params: Value) -> Result<(u64, mpsc::UnboundedReceiver<Incoming>)> {
+        #[cfg(target_os = "linux")]
+        return self.write_request(method, params).await;
+        #[cfg(not(target_os = "linux"))]
+        tokio::select! {
+            biased;
+            _ = self.dead.cancelled() => Err(self.fault().into()),
+            r = timeout(self.limit, self.write_request(method, params)) => match r {
+                Ok(result) => result,
+                Err(_) => { self.die(timed_out()); Err(timed_out().into()) }
+            },
+        }
+    }
+    async fn write_request(&self, method: &str, params: Value) -> Result<(u64, mpsc::UnboundedReceiver<Incoming>)> {
         if self.dead.is_cancelled() { return Err(self.fault().into()); }
         let mut writer = self.writer.lock().await;
         let id = self.next.fetch_add(1, SeqCst) + 1;
@@ -162,16 +183,26 @@ impl Session {
         *self.turn.lock().expect("assistant turn") = Some(cancel.clone());
         let turn = TurnDir(self.stage.join(format!("turn-{}", self.turns.fetch_add(1, SeqCst) + 1)));
         let (stage, shown) = (turn.0.join("stage"), turn.0.join("images"));
-        for dir in [&turn.0, &stage, &shown] { fs::DirBuilder::new().mode(0o700).create(dir).map_err(|_| storage())?; }
+        for dir in [&turn.0, &stage, &shown] { private_dir(dir).map_err(|_| storage())?; }
         let mut attached = Vec::with_capacity(images.len());
         for (n, image) in images.into_iter().enumerate() {
             let file = shown.join(format!("{}.{}", n + 1, image.ext));
             tokio::fs::write(&file, &image.bytes).await.map_err(|_| storage())?;
             attached.push(json!({"file": file, "mime": image.mime, "label": image.label}));
         }
+        #[cfg(windows)]
+        let stage = stage.canonicalize().map_err(|_| storage())?;
         let mut params = json!({"text": text, "context": context, "stage_dir": stage});
         if !attached.is_empty() { params["images"] = Value::Array(attached); }
+        #[cfg(target_os = "linux")]
         let (id, mut rx) = self.request("send_message", params).await?;
+        #[cfg(not(target_os = "linux"))]
+        let (id, mut rx) = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => { self.die(unresponsive()); return Ok(Outcome::Cancelled); }
+            _ = events.closed() => { self.die(closed()); return Ok(Outcome::Cancelled); }
+            r = self.request("send_message", params) => r?,
+        };
         loop {
             let next = tokio::select! {
                 biased;
@@ -200,7 +231,7 @@ impl Session {
                 Ok(Some(Incoming::Reply(Err(e)))) => {
                     let fault = worker_fault(e);
                     if fault.0.is_server_error() { self.failed(); }
-                    if fault.1 == "internal" { self.die(malformed()); }
+                    if fault.1 == "plugin_protocol" { self.die(malformed()); }
                     return Err(fault.into());
                 }
             }
@@ -342,6 +373,8 @@ impl Sessions {
             let info = registry.assistants()?.into_iter().find(|a| a.plugin == id).ok_or_else(|| invalid("這個助理尚未在本專案啟用，請到設定開啟。"))?;
             if info.revision != revision { return Err(Fault(StatusCode::CONFLICT, "conflict", "助理已更新，請重新整理頁面後再開始對話。".into()).into()); }
             let resolved = registry.resolve_point(&id, Point::Assistant, &capabilities()).map_err(grant_error)?;
+            #[cfg(not(target_os = "linux"))]
+            crate::plugins::process::require_bundle(&resolved.program)?;
             let state = registry.runtime_dir(&id);
             ensure_outside(&root, &state).map_err(|_| storage())?;
             Ok((info, resolved, state))
@@ -365,7 +398,7 @@ impl Sessions {
         breaker::update(&state, Event::Admit)?;
         let dir = tempfile::Builder::new().prefix("session-").tempdir_in(&state).map_err(|_| storage())?;
         let stage = dir.path().join("stage");
-        fs::DirBuilder::new().mode(0o700).create(&stage).map_err(|_| storage())?;
+        private_dir(&stage).map_err(|_| storage())?;
         let (process, project) = sandbox::session(&self.root, &resolved, &stage, &work, CancellationToken::new()).inspect_err(|_| { let _ = breaker::update(&state, Event::Failure); })?;
         let (stdin, stdout, reaper) = process.into_parts();
         let session = Arc::new(Session {

@@ -17,6 +17,7 @@ async fn request(addr: SocketAddr, method: &str, path: &str, host: &str) -> (u16
 #[test]
 fn actual_loopback_server_enforces_access_and_exposes_directory_evidence() {
     let dir = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
     let outside = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::write(root.join("repograph.toml"), "[project]\nname = 'Art book'\n").unwrap();

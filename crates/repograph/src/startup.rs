@@ -52,22 +52,43 @@ pub fn serve(
             println!("{url}");
             std::io::stdout().flush()?;
             if !args.no_open
-                && let Err(e) = Command::new("xdg-open")
-                    .arg(&url)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
+                && let Err(e) = open_url(&url)
             {
                 eprintln!("repograph: open browser: {e}");
             }
-            let mut term =
-                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+            let termination = termination()?;
             tokio::select! {
                 r = repograph_server::listen(listener, app) => r?,
                 r = tokio::signal::ctrl_c() => r?,
-                _ = term.recv() => (),
+                _ = termination => (),
             }
             Ok(())
         })
+}
+
+fn open_url(url: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    let mut cmd = Command::new("xdg-open");
+    #[cfg(target_os = "macos")]
+    let mut cmd = Command::new("/usr/bin/open");
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut cmd = Command::new("rundll32.exe");
+        cmd.arg("url.dll,FileProtocolHandler");
+        cmd
+    };
+    cmd.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn termination() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate())?;
+    Ok(async move { term.recv().await; })
+}
+
+#[cfg(windows)]
+fn termination() -> std::io::Result<impl Future<Output = ()>> {
+    Ok(std::future::pending::<()>())
 }

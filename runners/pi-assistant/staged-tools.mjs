@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  closeSync, constants, fstatSync, mkdirSync, openSync, opendirSync, readFileSync,
-  read, readSync, renameSync, unlinkSync, writeFileSync,
+  closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, opendirSync, readFileSync,
+  read, readSync, realpathSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 const FILE_LIMIT = 1024 * 1024;
@@ -24,13 +24,18 @@ const KEY_HEADER = /^\uFEFF?[ \t]*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK
 const forbidden = new Set(['.git', '.repograph']);
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const readChunk = promisify(read);
+const windows = process.platform === 'win32';
+const fdPaths = process.platform === 'linux' && process.env.REPOGRAPH_PI_DIRECT !== '1';
 
 export function projectPath(root, input, allowRoot = false) {
   if (typeof input !== 'string' || /[\\\x00-\x1f\x7f]/.test(input) || input.split('/').includes('..')) {
     throw new Error('Use a project path without parent traversal or control characters.');
   }
-  const path = relative(root, resolve(root, input));
-  if (path === '..' || path.startsWith('../') || isAbsolute(path) || path.split('/').some(part => forbidden.has(part))) {
+  if (windows && input.split('/').some(part => /[<>:"|?*]|[ .]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part) && part !== '.')) {
+    throw new Error('Use a regular Windows project path.');
+  }
+  const path = relative(root, resolve(root, input)).split(sep).join('/');
+  if (path === '..' || path.startsWith('../') || isAbsolute(path) || path.split('/').some(part => forbidden.has(windows ? part.toLowerCase() : part))) {
     throw new Error('This path is outside the accessible project.');
   }
   if (!path && !allowRoot) throw new Error('Specify a project file.');
@@ -40,6 +45,23 @@ export function projectPath(root, input, allowRoot = false) {
 const at = (fd, name = '') => `/proc/self/fd/${fd}${name ? `/${name}` : ''}`;
 
 function inDirectory(root, parts, visit, create = false) {
+  if (!fdPaths) {
+    const base = realpathSync(root);
+    let current = root;
+    const checked = [];
+    for (const part of parts) {
+      current = join(current, part);
+      checked.push(part);
+      if (create) {
+        try { mkdirSync(current, { mode: 0o700 }); }
+        catch (err) { if (err.code !== 'EEXIST') throw err; }
+      }
+      if (!lstatSync(current).isDirectory() || relative(join(base, ...checked), realpathSync(current))) {
+        throw new Error('Expected a real project directory.');
+      }
+    }
+    return visit(name => name ? join(current, name) : current);
+  }
   let fd = openSync(root, DIRECTORY);
   try {
     for (const part of parts) {
@@ -52,7 +74,7 @@ function inDirectory(root, parts, visit, create = false) {
       closeSync(fd);
       fd = next;
     }
-    return visit(fd);
+    return visit(name => at(fd, name));
   } finally {
     closeSync(fd);
   }
@@ -62,11 +84,20 @@ function openFile(root, path) {
   const parts = path.split('/');
   const name = parts.pop();
   try {
-    return inDirectory(root, parts, parent => {
-      const fd = openSync(at(parent, name), NO_FOLLOW);
+    return inDirectory(root, parts, entry => {
+      const path = entry(name);
+      const before = fdPaths ? null : lstatSync(path, { bigint: true });
+      if (before && !before.isFile()) throw new Error('Not a regular project file.');
+      const fd = openSync(path, NO_FOLLOW);
       try {
         const stat = fstatSync(fd);
         if (!stat.isFile()) throw new Error('Not a regular project file.');
+        if (before) {
+          const after = fstatSync(fd, { bigint: true });
+          if (before.dev !== after.dev || before.ino !== after.ino || relative(join(realpathSync(root), ...parts, name), realpathSync(path))) {
+            throw new Error('Project file was replaced or is not inside the project.');
+          }
+        }
         return { fd, size: stat.size };
       } catch (err) {
         closeSync(fd);
@@ -159,14 +190,14 @@ async function fingerprint(fd, signal) {
 function withStageParent(stageDir, path, create, visit) {
   const parts = path.split('/');
   const name = parts.pop();
-  return inDirectory(stageDir, parts, fd => visit(at(fd, name), fd), create);
+  return inDirectory(stageDir, parts, entry => visit(entry(name), entry), create);
 }
 
 function stageWrite(stageDir, path, content) {
   if (Buffer.byteLength(content) > FILE_LIMIT) throw new Error(`Content exceeds ${FILE_LIMIT} bytes.`);
   assertPublic(content);
-  withStageParent(stageDir, path, true, (dest, dir) => {
-    const tmp = at(dir, `.repograph-stage-${randomUUID()}`);
+  withStageParent(stageDir, path, true, (dest, entry) => {
+    const tmp = entry(`.repograph-stage-${randomUUID()}`);
     const fd = openSync(tmp, 'wx', 0o600);
     try {
       try { writeFileSync(fd, content); }
@@ -185,13 +216,13 @@ function toolResult(text, details = {}) {
 }
 
 function visible(entry) {
-  return !forbidden.has(entry.name) && !/[\\\x00-\x1f\x7f\uFFFD]/.test(entry.name)
+  return !forbidden.has(windows ? entry.name.toLowerCase() : entry.name) && !/[\\\x00-\x1f\x7f\uFFFD]/.test(entry.name)
     && (entry.isDirectory() || entry.isFile());
 }
 
 function list(root, path) {
-  return inDirectory(root, path ? path.split('/') : [], fd => {
-    const dir = opendirSync(at(fd));
+  return inDirectory(root, path ? path.split('/') : [], entryPath => {
+    const dir = opendirSync(entryPath());
     try {
       const entries = [];
       let scanned = 0;
@@ -219,8 +250,8 @@ function search(root, path, query, turn, signal) {
   const pending = [path];
   while (pending.length && !limited) {
     const current = pending.pop();
-    inDirectory(root, current ? current.split('/') : [], fd => {
-      const dir = opendirSync(at(fd));
+    inDirectory(root, current ? current.split('/') : [], entryPath => {
+      const dir = opendirSync(entryPath());
       try {
         let entry;
         while ((entry = dir.readSync())) {

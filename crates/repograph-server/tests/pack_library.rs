@@ -30,6 +30,8 @@ fn people_import_copy_and_remove_their_own_packs() {
             .args(["--exact", CASE, "--nocapture"])
             .env("REPOGRAPH_PACK_CASE", CASE)
             .env("HOME", temp.path())
+            .env("APPDATA", temp.path().join("data"))
+            .env("LOCALAPPDATA", temp.path().join("cache"))
             .env("XDG_DATA_HOME", temp.path().join("data"))
             .env("XDG_CACHE_HOME", temp.path().join("cache"))
             .status()
@@ -38,7 +40,8 @@ fn people_import_copy_and_remove_their_own_packs() {
         return;
     }
     let home = PathBuf::from(std::env::var_os("HOME").unwrap());
-    let library = home.join("data/repograph/packs");
+    let library = repograph_core::platform::data_dir().unwrap().join("packs");
+    assert!(library.starts_with(&home));
     let root = home.join("repo");
     fs::create_dir_all(root.join(".repograph/packs")).unwrap();
     UserPacks::open().unwrap().install(&text("team-notes", "團隊筆記", ""), false).unwrap();

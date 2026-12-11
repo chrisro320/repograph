@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 mod common;
 use common::send;
 use repograph_core::plugins::Registry;

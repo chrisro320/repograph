@@ -1,6 +1,7 @@
 use super::manifest::valid_program_name;
 use crate::error::{invalid, missing};
 use anyhow::Result;
+#[cfg(target_os = "linux")]
 use rustix::fs::{Access, AtFlags, CWD, accessat};
 use std::{env, ffi::OsStr, path::{Path, PathBuf}};
 
@@ -8,7 +9,12 @@ pub(super) fn executable_outside(root: &Path, path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() || path.starts_with(root) { return None; }
     let resolved = path.canonicalize().ok()?;
     if resolved.starts_with(root) || !resolved.metadata().ok()?.is_file() { return None; }
+    #[cfg(target_os = "linux")]
     accessat(CWD, &resolved, Access::EXEC_OK, AtFlags::EACCESS).ok()?;
+    #[cfg(target_os = "macos")]
+    if crate::platform_fs::permissions_mode(&resolved.metadata().ok()?) & 0o111 == 0 { return None; }
+    #[cfg(windows)]
+    if !resolved.extension().and_then(OsStr::to_str).is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) { return None; }
     Some(resolved)
 }
 
@@ -28,6 +34,8 @@ pub(super) fn locate(root: &Path, target: &str, override_path: Option<&Path>, pa
         let Ok(dir) = entry.canonicalize() else { continue };
         if dir.starts_with(root) { continue; }
         if let Some(executable) = executable_outside(root, &dir.join(target)) { return Ok(Some(executable)); }
+        #[cfg(windows)]
+        if let Some(executable) = executable_outside(root, &dir.join(format!("{target}.exe"))) { return Ok(Some(executable)); }
     }
     Ok(None)
 }

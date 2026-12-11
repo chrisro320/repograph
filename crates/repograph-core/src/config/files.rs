@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use rustix::fs::{CWD, Dir, Mode, OFlags, ResolveFlags, openat2};
+use crate::platform_fs::{Dir, OFlags, open_beneath, open_root};
 use std::{
     fs::{self, File},
     io::ErrorKind,
@@ -13,17 +13,8 @@ struct Root {
 impl Root {
     fn open(path: &Path) -> Result<Self> {
         let path = path.canonicalize()?;
-        let fd = openat2(
-            CWD,
-            &path,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-            Mode::empty(),
-            ResolveFlags::NO_SYMLINKS,
-        )?;
-        Ok(Self {
-            path,
-            dir: fd.into(),
-        })
+        let dir = open_root(&path)?;
+        Ok(Self { path, dir })
     }
 }
 
@@ -76,19 +67,7 @@ impl Files {
         if existing != path {
             return Ok(None);
         }
-        let fd = openat2(
-            &root.dir,
-            if rel.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                rel
-            },
-            flags | OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
-            Mode::empty(),
-            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
-        )
-        .map_err(std::io::Error::from)?;
-        Ok(Some(File::from(fd)))
+        Ok(Some(open_beneath(&root.dir, rel, flags)?))
     }
     pub fn file(&self, path: &Path) -> Result<Option<File>> {
         let Some(file) = self.open(path, OFlags::empty())? else {

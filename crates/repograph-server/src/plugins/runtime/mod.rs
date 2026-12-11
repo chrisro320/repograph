@@ -115,6 +115,9 @@ impl Prepared {
         let root = root.canonicalize()?;
         let registry = Registry::for_project(&root)?;
         let resolved = registry.resolve_point(id, point, host).map_err(grant_error)?;
+        #[cfg(not(target_os = "linux"))]
+        super::process::require_bundle(&resolved.program)?;
+        #[cfg(target_os = "linux")]
         resolved.program.package.as_ref().ok_or_else(|| invalid("本機登記的判讀工具請使用既有的判讀命令。"))?;
         let state = registry.runtime_dir(id);
         ensure_outside(&root, &state).map_err(|_| storage())?;

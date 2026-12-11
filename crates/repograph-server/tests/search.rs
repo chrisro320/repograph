@@ -2,6 +2,7 @@ mod common;
 use common::send;
 use serde_json::json;
 use std::fs;
+#[cfg(target_os = "linux")]
 use std::{net::SocketAddr, os::unix::fs::PermissionsExt, path::{Path, PathBuf}, process::Command, time::Duration};
 
 #[tokio::test]
@@ -32,6 +33,7 @@ async fn read_only_project_search_returns_tree_destinations_and_rejects_invalid_
     server.abort();
 }
 
+#[cfg(target_os = "linux")]
 fn install_judge(registry: &repograph_core::plugins::Registry, home: &Path, id: &str, command: &str, reads: bool) {
     let dir = home.join(id);
     fs::create_dir(&dir).unwrap();
@@ -67,10 +69,12 @@ print(json.dumps({'model':'free/judge','order':[{'key':'unknown','reason':'not a
     registry.enable(id, true, &revision).unwrap();
 }
 
+#[cfg(target_os = "linux")]
 async fn rerank(addr: SocketAddr, body: serde_json::Value) -> common::Reply {
     send(addr, "POST", "/api/search/rerank", "", &body.to_string()).await
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn rerank_reads_only_eligible_indexed_context_and_cancels_superseded_requests() {
     let Ok(home) = std::env::var("REPOGRAPH_RERANK_TEST_HOME") else {

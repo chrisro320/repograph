@@ -51,7 +51,7 @@ fn partial_apply_journals_only_stranded_files_and_restores_them_without_overwrit
                 assert_eq!(disk.items.len(), batch.items.len());
                 for p in ["image.png", "image.png.uid", "next.png"] {
                     let src = original.end(p, false)?;
-                    let identity = Identity::of(&src.open()?.metadata()?);
+                    let identity = Identity::file(&src.open()?)?;
                     if p == "next.png" {
                         fs::write(root.join(stranded), b"replacement")?;
                         fs::remove_file(root.join(p))?;
@@ -121,7 +121,7 @@ fn unfinished_journal_exposes_only_held_paths_without_mutating_on_list() {
         bytes: 7,
     };
     store::save(&dir, &batch).unwrap();
-    fs::write(files.proc_path().join("a.png"), b"abc").unwrap();
+    fs::write(files.proc_path().unwrap().join("a.png"), b"abc").unwrap();
     fs::write(root.join("a.png.uid"), b"side").unwrap();
     assert_eq!(cleanup::list(root).unwrap().bytes, 3);
     assert!(recovery::pending(&dir).unwrap());

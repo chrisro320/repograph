@@ -20,7 +20,7 @@ pub(super) fn mismatches(repo: &Repo, cancelled: &AtomicBool) -> Result<Vec<Form
                 let Some(detected) = Format::probe(&input)? else {
                     return Ok(None);
                 };
-                if detected == expected || Identity::of(&input.metadata()?) != f.identity {
+                if detected == expected || Identity::file(&input)? != f.identity {
                     return Ok(None);
                 }
                 Ok(Some(FormatMismatch {

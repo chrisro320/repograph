@@ -191,8 +191,7 @@ fn score_image_pixels(repo: &Repo, file: &FileEntry) -> Option<CoverScore> {
     const SW: u32 = 48;
     const SH: u32 = 27;
     let fd = crate::access::open(&repo.root, &repo.settings.config.scan, &file.path).ok()?;
-    let meta = fd.metadata().ok()?;
-    if Identity::of(&meta) != file.identity {
+    if Identity::file(&fd).ok()? != file.identity {
         return None;
     }
     let format = crate::media::Format::probe(&fd).ok().flatten();

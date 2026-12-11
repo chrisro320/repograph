@@ -3,7 +3,7 @@ mod legacy;
 mod manifest;
 mod package;
 mod sections;
-pub use package::bundled_packages;
+pub use package::{bundled_packages, bundled_packages_for};
 pub use manifest::{CapabilitySet, Extension, Lifecycle, Manifest, NegotiatedCapabilities, Permission, PermissionKind, Point, MODEL_SOURCES, negotiate_capabilities, valid_id};
 pub use sections::{AssistantSection, CheckCategory, CheckSection, ExtractorOutput, ExtractorSection, FileAction, FileActionSection, ImporterSection, ImporterSourceKind, JudgeModality, JudgeSection, MountPoint, PanelSection, PreviewerSection, RenderMode, WorkbenchSection};
 use crate::{error::{conflict, invalid, missing}, thumbs::cache::ensure_outside};
@@ -11,11 +11,17 @@ use anyhow::{Context, Result};
 use legacy::Legacy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::{BTreeMap, BTreeSet}, env, ffi::OsStr, fs::{self, File}, io::{ErrorKind, Write}, os::unix::fs::MetadataExt, path::{Path, PathBuf}, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet}, env, ffi::OsStr, fs::{self, File}, io::{ErrorKind, Write}, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use uuid::Uuid;
 
 #[derive(Deserialize, Serialize)]
-struct Version { key: Uuid, manifest: Arc<Manifest> }
+struct Version {
+    key: Uuid,
+    manifest: Arc<Manifest>,
+    #[cfg(not(target_os = "linux"))]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    bundled: bool,
+}
 #[derive(Deserialize, Serialize)]
 struct Installed { current: Version, previous: Option<Version>, enabled_in: BTreeSet<PathBuf> }
 #[derive(Default, Deserialize, Serialize)]
@@ -84,6 +90,7 @@ pub struct Program {
     pub path: PathBuf,
     pub timeout_ms: u64,
     pub package: Option<PathBuf>,
+    pub bundled_path: Option<PathBuf>,
     pub settings: PathBuf,
     pub domains: Arc<[String]>,
     pub endpoints: Arc<[String]>,
@@ -104,8 +111,8 @@ struct Cached<T>(Mutex<Option<([u64; 4], Arc<T>)>>);
 impl<T> Default for Cached<T> { fn default() -> Self { Self(Mutex::new(None)) } }
 impl<T> Cached<T> {
     fn load(&self, path: &Path, read: impl FnOnce(&Path) -> Result<T>) -> Result<Arc<T>> {
-        let stamp = match fs::metadata(path) {
-            Ok(m) => [m.dev(), m.ino(), m.ctime() as u64, m.ctime_nsec() as u64],
+        let stamp = match crate::identity::Identity::path(path) {
+            Ok(m) => m.stamp(),
             Err(e) if e.kind() == ErrorKind::NotFound => [0; 4],
             Err(e) => return Err(e.into()),
         };
@@ -218,9 +225,12 @@ pub struct Registry {
 }
 impl Registry {
     pub fn for_project(root: &Path) -> Result<Self> {
-        let home = std::env::home_dir().filter(|p| p.is_absolute()).context("找不到本機的個人資料夾。")?;
-        let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share")).join("repograph/plugins");
-        Ok(Self { root: root.canonicalize()?, file: data.join("registry.json"), data, legacy_file: home.join(".config/repograph/tools.toml"), cached: Default::default(), registered: Default::default() })
+        let data = crate::platform::data_dir().context("找不到本機的個人資料夾。")?.join("plugins");
+        #[cfg(target_os = "linux")]
+        let config = std::env::home_dir().filter(|p| p.is_absolute()).context("找不到本機的個人資料夾。")?.join(".config/repograph");
+        #[cfg(not(target_os = "linux"))]
+        let config = crate::platform::config_dir().context("找不到本機的個人資料夾。")?;
+        Ok(Self { root: root.canonicalize()?, file: data.join("registry.json"), data, legacy_file: config.join("tools.toml"), cached: Default::default(), registered: Default::default() })
     }
     fn packages(&self) -> Result<Arc<Inventory>> {
         self.cached.load(&self.file, |file| {
@@ -244,8 +254,7 @@ impl Registry {
         ensure_outside(&self.root, &self.file).context("外掛清單必須放在專案外。")?;
         ensure_outside(&self.root, &self.data.join("packages")).context("外掛資料夾必須放在專案外。")?;
         fs::create_dir_all(&self.data)?;
-        let lock = File::open(&self.data)?;
-        lock.lock()?;
+        let _lock = crate::platform_fs::lock_dir(&crate::platform_fs::open_dir(&self.data)?, false)?;
         let mut state = inventory(&self.file)?;
         let result = change(&mut state)?;
         let mut tmp = tempfile::NamedTempFile::new_in(&self.data)?;
@@ -258,8 +267,7 @@ impl Registry {
     pub fn with_grant<T>(&self, id: &str, revision: &str, use_grant: impl FnOnce() -> Result<T>) -> Result<T> {
         ensure_outside(&self.root, &self.data)?;
         fs::create_dir_all(&self.data)?;
-        let lock = File::open(&self.data)?;
-        lock.lock_shared()?;
+        let _lock = crate::platform_fs::lock_dir(&crate::platform_fs::open_dir(&self.data)?, true)?;
         let state = self.packages()?;
         if let Some(p) = state.installed.get(id) {
             p.require_enabled(&self.root)?;
@@ -286,7 +294,9 @@ impl Registry {
             if self.local()?.tools.contains_key(&id) { return Err(conflict("同名外掛已由本機登記；請勿覆蓋原有登記。")); }
             let key = Uuid::new_v4();
             fs::rename(stage.path(), self.directory(key))?;
-            let current = Version { key, manifest: Arc::new(manifest) };
+            #[cfg(not(target_os = "linux"))]
+            let bundled = bundled_packages_for(&self.root).into_iter().any(|(path, found)| path == source && same_manifest(&found, &manifest));
+            let current = Version { key, manifest: Arc::new(manifest), #[cfg(not(target_os = "linux"))] bundled };
             let mut obsolete = None;
             match state.installed.entry(id.clone()) {
                 std::collections::btree_map::Entry::Vacant(entry) => { entry.insert(Installed { current, previous: None, enabled_in: BTreeSet::new() }); }
@@ -502,9 +512,14 @@ impl Registry {
     }
 
     pub fn resolve_tool(&self, id: &str) -> Result<(Program, Point)> {
-        let installed = self.packages()?.installed.contains_key(id);
+        let state = self.packages()?;
+        let installed = state.installed.contains_key(id);
         let local_assistant = !installed && self.local()?.tools.get(id).is_some_and(|entry| entry.has(Point::Assistant) && !entry.has(Point::Judge));
-        let point = if local_assistant { Point::Assistant } else { Point::Judge };
+        #[cfg(target_os = "linux")]
+        let bundled_assistant = false;
+        #[cfg(not(target_os = "linux"))]
+        let bundled_assistant = state.installed.get(id).is_some_and(|p| p.current.manifest.has_point(Point::Assistant) && !p.current.manifest.has_point(Point::Judge));
+        let point = if local_assistant || bundled_assistant { Point::Assistant } else { Point::Judge };
         self.resolve_point(id, point, &CapabilitySet::new()).map(|resolved| (resolved.program, point))
     }
 
@@ -531,9 +546,15 @@ impl Registry {
                     None => missing_exec.push(target.clone()),
                 }
             }
+            #[cfg(target_os = "linux")]
+            let bundled_path = None;
+            #[cfg(not(target_os = "linux"))]
+            let bundled_path = if p.current.bundled {
+                bundled_packages_for(&self.root).into_iter().find_map(|(path, current)| same_manifest(&current, m).then(|| path.join(file)))
+            } else { None };
             let program = Program {
                 id: id.to_owned(), revision: p.current.key.to_string(), path: dir.join(file), timeout_ms: m.timeout_ms,
-                package: Some(dir), settings: self.data.join("settings").join(id),
+                package: Some(dir), bundled_path, settings: self.data.join("settings").join(id),
                 domains: m.declared_domains().map(str::to_owned).collect(),
                 endpoints: if m.accepts_sources() { s.sources.get(id).into_iter().flat_map(|o| o.values()).filter_map(|o| authority(o)).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect() } else { Arc::default() },
                 reads_items: m.permissions.iter().any(|p| p.kind == PermissionKind::Read), writable_dirs: Arc::default(),
@@ -549,10 +570,15 @@ impl Registry {
         point.ensure_runnable()?;
         let writable_dirs = self.state_dirs(p)?.into();
         let program = Program { id: id.to_owned(), revision: registered_key(p), path: p.path.clone(), timeout_ms: p.timeout_ms,
-            package: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), endpoints: Arc::default(), reads_items: true, writable_dirs };
+            package: None, bundled_path: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), endpoints: Arc::default(), reads_items: true, writable_dirs };
         Ok(PointProgram { program, point, manifest: None, capabilities: NegotiatedCapabilities::default(), exec_paths, missing_exec: Vec::new() })
     }
 }
 
-#[cfg(test)]
+#[cfg(not(target_os = "linux"))]
+fn same_manifest(a: &Manifest, b: &Manifest) -> bool {
+    serde_json::to_vec(a).is_ok_and(|bytes| serde_json::to_vec(b).is_ok_and(|other| bytes == other))
+}
+
+#[cfg(all(test, unix))]
 mod tests;

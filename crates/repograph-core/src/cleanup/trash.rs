@@ -14,9 +14,9 @@ pub fn list(root: &Path) -> Result<TrashList> {
         Err(e) if disk::missing(&e) => return Ok(TrashList::default()),
         r => r?,
     };
-    dir.0.lock_shared()?;
+    let _lock = crate::platform_fs::lock_dir(&dir.0, true)?;
     let mut out = TrashList::default();
-    for child in fs::read_dir(dir.proc_path())? {
+    for child in fs::read_dir(dir.proc_path()?)? {
         let child = match child {
             Ok(c) => c,
             Err(e) => {
@@ -125,7 +125,7 @@ pub fn restore(
                         break;
                     };
                     let read = files.end(name, false).and_then(|e| {
-                        let id = Identity::of(&e.open()?.metadata()?);
+                        let id = Identity::file(&e.open()?)?;
                         Ok((e, id))
                     });
                     match read {

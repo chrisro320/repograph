@@ -93,7 +93,15 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             r => r?,
         };
-        let physical = if ty.is_symlink() {
+        #[cfg(windows)]
+        let reparse = {
+            use std::os::windows::fs::MetadataExt;
+            entry.metadata().is_ok_and(|m| m.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT != 0)
+        };
+        #[cfg(unix)]
+        let reparse = false;
+        let follows_link = ty.is_symlink() || reparse;
+        let physical = if follows_link {
             walk.pruned(&path);
             match checked(root, &settings.config.scan, &path) {
                 Ok(p) => p,
@@ -116,15 +124,16 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
         let physical_rel = physical
             .strip_prefix(root)
             .expect("checked repository path");
+        let Some(physical_key) = crate::paths::repo_key(physical_rel) else { continue };
         if physical_rel != Path::new(&path)
             && settings
                 .config
                 .scan
-                .excluded(&physical_rel.to_string_lossy())
+                .excluded(&physical_key)
         {
             continue;
         }
-        let meta = if ty.is_symlink() {
+        let meta = if follows_link {
             fs::metadata(&physical)
         } else {
             entry.metadata()
@@ -137,7 +146,7 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
         let git_ignored = ctx.tagged || if physical_rel != Path::new(&path) {
             let logical_match = logical.as_ref().unwrap_or(&ctx).matches(&root.join(&path), is_dir);
             (logical_match && !walk.tracked(&path, is_dir))
-                || (ignores.ignored(&physical, is_dir) && !walk.tracked(&physical_rel.to_string_lossy(), is_dir))
+                || (ignores.ignored(&physical, is_dir) && !walk.tracked(&physical_key, is_dir))
         } else {
             ctx.matches(&physical, is_dir) && !walk.tracked(&path, is_dir)
         };
@@ -154,7 +163,10 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
             }
         } else if meta.is_file() {
             let declared = settings.config.kind_override(&path);
+            #[cfg(unix)]
             let identity = crate::identity::Identity::of(&meta);
+            #[cfg(windows)]
+            let Ok(identity) = header::scan(&physical).and_then(|file| crate::identity::Identity::file(&file)) else { continue };
             let cached = walk.previous.and_then(|old| old.file(&path)).filter(|f| f.identity == identity && f.header_ready);
             let mut kind = declared.unwrap_or_else(|| FileKind::of(&path));
             let mut private_key = false;
@@ -170,7 +182,7 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
                 if let Ok(fd) = header::scan(&physical)
                     && let Ok(bytes) = header::read(&fd, &mut header_buffer, meta.len())
                 {
-                    header_ready = fd.metadata().is_ok_and(|m| crate::identity::Identity::of(&m) == identity);
+                    header_ready = crate::identity::Identity::file(&fd).is_ok_and(|m| m == identity);
                     verify_pem = meta.len() > header::LIMIT as u64 && header::pem_container(bytes);
                     private_key = private_key_header(bytes) || (verify_pem && meta.len() > CONTENT_LIMIT);
                     if !private_key && unknown

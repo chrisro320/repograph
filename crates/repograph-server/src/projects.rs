@@ -1,10 +1,10 @@
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
+use repograph_core::{paths::same_path, platform::{config_dir, data_dir, private_file_options, replace_file}};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
     io::{ErrorKind, Write},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -20,16 +20,9 @@ pub struct Places {
 
 impl Places {
     pub fn locate() -> Option<Self> {
-        let home = std::env::home_dir().filter(|p| p.is_absolute())?;
-        let base = |var: &str, fallback: &str| {
-            std::env::var_os(var)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .unwrap_or_else(|| home.join(fallback))
-        };
         Some(Self {
-            state: base("XDG_CONFIG_HOME", ".config").join("repograph/desktop-state.json"),
-            data: base("XDG_DATA_HOME", ".local/share").join("repograph"),
+            state: config_dir()?.join("desktop-state.json"),
+            data: data_dir()?,
         })
     }
 }
@@ -51,6 +44,14 @@ fn catalog_existed(entry: &Value) -> bool {
     entry.get("catalog_existed").and_then(Value::as_bool).unwrap_or(false)
 }
 
+fn same_optional_path(a: Option<&Path>, b: Option<&Path>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_path(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 impl Target {
     pub(crate) fn from_entry(entry: &Value) -> Option<Self> {
         Some(Self {
@@ -64,7 +65,8 @@ impl Target {
 
     pub(crate) fn same_place(&self, entry: &Value) -> bool {
         Self::from_entry(entry).is_some_and(|t| {
-            t.root == self.root && t.config == self.config && t.catalog == self.catalog
+            same_path(&t.root, &self.root) && same_optional_path(t.config.as_deref(), self.config.as_deref())
+                && same_optional_path(t.catalog.as_deref(), self.catalog.as_deref())
         })
     }
 
@@ -99,7 +101,7 @@ impl Target {
 
     pub(crate) fn issue_for(&self, entry: Option<&Value>) -> Option<String> {
         let existed = entry.is_some_and(|e| {
-            catalog_existed(e) && Self::from_entry(e).is_some_and(|t| t.catalog == self.catalog)
+            catalog_existed(e) && Self::from_entry(e).is_some_and(|t| same_optional_path(t.catalog.as_deref(), self.catalog.as_deref()))
         });
         self.issue(existed)
     }
@@ -111,7 +113,7 @@ pub(crate) fn stamp(previous: Option<Value>, target: &Target, name: &str) -> Val
         _ => Map::from_iter([("id".to_owned(), json!(uuid::Uuid::new_v4().to_string()))]),
     };
     let same_catalog = Target::from_entry(&Value::Object(entry.clone()))
-        .is_some_and(|t| t.catalog == target.catalog);
+        .is_some_and(|t| same_optional_path(t.catalog.as_deref(), target.catalog.as_deref()));
     let existed = same_catalog && entry.get("catalog_existed").and_then(Value::as_bool) == Some(true);
     let mut set = |key: &str, value: Option<Value>| match value {
         Some(v) => {
@@ -167,8 +169,8 @@ pub(crate) fn default_catalog(data: &Path, root: &Path, recent: &[Value]) -> Pat
     let taken = |name: &str| {
         let file = data.join(name).join("catalog.json");
         recent.iter().any(|e| {
-            text(e, "catalog").is_some_and(|c| Path::new(c) == file)
-                && text(e, "root").is_none_or(|r| Path::new(r) != root)
+            text(e, "catalog").is_some_and(|c| same_path(Path::new(c), &file))
+                && text(e, "root").is_none_or(|r| !same_path(Path::new(r), root))
         })
     };
     let name = if base.is_empty() || taken(&base) {
@@ -252,10 +254,11 @@ impl Recents {
         let bytes = serde_json::to_vec_pretty(state)?;
         let result = (|| -> std::io::Result<()> {
             fs::create_dir_all(dir)?;
-            let mut file = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+            let mut file = private_file_options(OpenOptions::new().write(true).create(true).truncate(true)).open(&tmp)?;
             file.write_all(&bytes)?;
             file.sync_all()?;
-            fs::rename(&tmp, &self.file)
+            drop(file);
+            replace_file(&tmp, &self.file)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&tmp);

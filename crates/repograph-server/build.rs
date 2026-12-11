@@ -1,8 +1,11 @@
+#[path = "../repograph-core/src/platform/git.rs"]
+mod git_program;
+
 use chrono::Utc;
 use std::{path::Path, process::Command};
 
 fn git(args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
+    let output = Command::new(git_program::git_program()?)
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .arg("--no-optional-locks")
         .args(args)

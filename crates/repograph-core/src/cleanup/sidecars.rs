@@ -57,8 +57,8 @@ pub(super) fn on_disk(repo: &Repo, path: &str) -> Result<Vec<(String, Identity, 
             Err(e) => return Err(e.into()),
         }
         disk::ordinary(&repo.root, &repo.settings, &name)?;
-        let m = repo.open(&name)?.metadata()?;
-        out.push((name, Identity::of(&m), m.len()));
+        let file = repo.open(&name)?;
+        out.push((name, Identity::file(&file)?, file.metadata()?.len()));
     }
     Ok(out)
 }

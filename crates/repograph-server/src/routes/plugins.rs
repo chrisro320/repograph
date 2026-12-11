@@ -136,7 +136,10 @@ pub async fn get(State(app): State<App>, Path(id): Path<String>) -> Response {
 pub async fn install(State(app): State<App>, b: Bytes) -> Response {
     #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Input { path: PathBuf }
     run(app, move |app,i| {
-        let id = app.0.plugins.registry.install(&body::<Input>(&b)?.path)?;
+        let Input { path } = body(&b)?;
+        #[cfg(not(target_os = "linux"))]
+        crate::plugins::require_bundled_install(&app.0.plugins.bundled, &path)?;
+        let id = app.0.plugins.registry.install(&path)?;
         app.0.plugins.changed(&id);
         i.extracts.poll(app, &i.repo)?;
         Ok(json_response(StatusCode::CREATED, &read(app,i,&id)?))

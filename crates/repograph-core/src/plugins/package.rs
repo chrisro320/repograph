@@ -1,8 +1,8 @@
 use super::Manifest;
 use crate::error::invalid;
 use anyhow::Result;
-use rustix::fs::{Dir, Mode, OFlags, openat};
-use std::{ffi::OsStr, fs::{self, File}, io::{self, Read}, os::unix::{ffi::OsStrExt, fs::PermissionsExt}, path::{Path, PathBuf}};
+use crate::platform_fs::{Dir, Mode, OFlags, apply_mode, name_path, open_dir, openat, permissions_mode};
+use std::{ffi::OsStr, fs::{self, File}, io::{self, Read}, path::{Path, PathBuf}};
 
 fn child(dir: &File, name: &OsStr) -> Result<File> {
     openat(dir, name, OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY, Mode::empty()).map(File::from)
@@ -28,8 +28,20 @@ pub fn bundled_packages(project: &Path, directory: &Path) -> Vec<(PathBuf, Manif
     items
 }
 
+pub fn bundled_packages_for(project: &Path) -> Vec<(PathBuf, Manifest)> {
+    let base = std::env::var_os("REPOGRAPH_BUNDLED_EXTENSIONS").map(PathBuf::from).or_else(|| {
+        let exe = std::env::current_exe().ok()?;
+        Some(exe.parent()?.join("extensions"))
+    });
+    let root = project.canonicalize().unwrap_or_else(|_| project.to_owned());
+    let bundles = base.map_or_else(Vec::new, |dir| bundled_packages(&root, &dir));
+    #[cfg(not(target_os = "linux"))]
+    let bundles = bundles.into_iter().filter(|(_, m)| matches!(m.id.as_str(), "decisions" | "pi-assistant" | "code-symbols")).collect();
+    bundles
+}
+
 fn package(source: &Path, dest: Option<&Path>) -> Result<Manifest> {
-    let dir = File::open(source).map_err(|_| invalid("找不到外掛資料夾，請重新選擇。"))?;
+    let dir = open_dir(source).map_err(|_| invalid("找不到外掛資料夾，請重新選擇。"))?;
     let mut text = String::new();
     let header = child(&dir, OsStr::new("plugin.toml")).map_err(|_| invalid("這個資料夾沒有可讀的 plugin.toml，請選擇外掛資料夾。"))?;
     if !header.metadata()?.is_file() { return Err(invalid("plugin.toml 必須是普通檔案。")); }
@@ -43,7 +55,7 @@ fn package(source: &Path, dest: Option<&Path>) -> Result<Manifest> {
             if matches!(bytes, b"." | b"..") || depth == 0 && bytes == b"plugin.toml" { continue; }
             *count += 1;
             if *count > 4096 || depth >= 64 { return Err(invalid("外掛包含太多檔案或資料夾。")); }
-            let name = OsStr::from_bytes(bytes);
+            let name = name_path(entry.file_name());
             let file = child(dir, name)?;
             let meta = file.metadata()?;
             let path = dest.map(|d| d.join(name));
@@ -55,7 +67,7 @@ fn package(source: &Path, dest: Option<&Path>) -> Result<Manifest> {
                 let size = if let Some(path) = path {
                     let mut output = File::create_new(path)?;
                     let size = io::copy(&mut file.take(*remaining + 1), &mut output)?;
-                    output.set_permissions(fs::Permissions::from_mode(0o600 | (meta.permissions().mode() & 0o100)))?;
+                    apply_mode(&output, 0o600 | (permissions_mode(&meta) & 0o100))?;
                     size
                 } else { meta.len() };
                 *remaining = remaining.checked_sub(size).ok_or_else(|| invalid("外掛超過 128 MiB。"))?;
@@ -66,6 +78,6 @@ fn package(source: &Path, dest: Option<&Path>) -> Result<Manifest> {
     let mut remaining = 128 * 1024 * 1024 - text.len() as u64;
     if let Some(dest) = dest { fs::write(dest.join("plugin.toml"), text)?; }
     visit(&dir, dest, 0, &mut 1, &mut remaining)?;
-    if let Some(p) = &m.program && !fs::symlink_metadata(dest.unwrap_or(source).join(p)).is_ok_and(|f| f.is_file() && f.permissions().mode() & 0o100 != 0) { return Err(invalid("找不到可執行的外掛程式，請確認檔案存在且已允許執行。")); }
+    if let Some(p) = &m.program && !fs::symlink_metadata(dest.unwrap_or(source).join(p)).is_ok_and(|f| f.is_file() && (cfg!(windows) || permissions_mode(&f) & 0o100 != 0)) { return Err(invalid("找不到可執行的外掛程式，請確認檔案存在且已允許執行。")); }
     Ok(m)
 }

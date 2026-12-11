@@ -17,13 +17,9 @@ pub fn ensure_outside(root: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 pub fn location(root: &Path) -> Result<PathBuf> {
-    let home = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
-        .context("HOME or XDG_CACHE_HOME required")?;
+    let home = crate::platform::cache_dir().context("user cache directory required")?;
     let hash = Sha256::digest(root.as_os_str().as_encoded_bytes());
-    let dir = home.join("repograph").join(format!(
+    let dir = home.join(format!(
         "{}-{}",
         root.file_name().and_then(|s| s.to_str()).unwrap_or("repo"),
         hex::encode(&hash[..4])

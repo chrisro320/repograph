@@ -89,6 +89,8 @@ impl<'a> TxEngine<'a> {
         journal.check_scratch(&root, &id)?;
         let preparing = format!(".preparing-{id}");
         let batch = tx.create_new(&preparing)?;
+        #[cfg(windows)]
+        let batch_id = crate::identity::Identity::file(&batch.0)?.inode;
         let mut publish = || -> Result<()> {
             prepare::backup(&root, &batch, &journal, &mut buf)?;
             journal.verify(&root, true, &mut buf)?;
@@ -102,7 +104,13 @@ impl<'a> TxEngine<'a> {
             wal::finish(&tx)?;
             return Err(e);
         }
-        tx.0.sync_all()?;
+        tx.sync()?;
+        #[cfg(windows)]
+        let batch = {
+            let moved = tx.child(&id, false)?;
+            anyhow::ensure!(crate::identity::Identity::file(&moved.0)?.inode == batch_id, "transaction directory changed after publication");
+            moved
+        };
         #[cfg(test)] tests::checkpoint("pending");
         let apply = || -> Result<()> {
             for (n, (r, staged_path)) in journal.operations.iter().zip(staged).enumerate() {

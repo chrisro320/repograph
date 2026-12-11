@@ -1,6 +1,6 @@
 use crate::error::{DomainError, invalid, missing};
 use anyhow::{Context, Result, bail};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path, process::Command};
+use std::{io::ErrorKind, path::Path, process::Command};
 pub(super) fn git_cmd(root: &Path, args: &[&str]) -> Result<Command> {
     let Some((&subcommand, _)) = args.split_first() else {
         return Err(invalid("missing Git subcommand"));
@@ -13,10 +13,10 @@ pub(super) fn git_cmd(root: &Path, args: &[&str]) -> Result<Command> {
             "Git subcommand {subcommand:?} is not read-only allowlisted"
         )));
     }
-    let mut cmd = Command::new("git");
-    cmd.arg("-C")
-        .arg(root)
-        .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
+    let mut cmd = crate::platform::git_command(root).map_err(|e| {
+        if e.kind() == ErrorKind::NotFound { anyhow::Error::from(DomainError::NoGit) } else { e.into() }
+    })?;
+    cmd.args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
         .args(args)
         .env("LC_ALL", "C")
         .env("GIT_NO_REPLACE_OBJECTS", "1")
@@ -39,15 +39,22 @@ pub(crate) fn command(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(r.stdout)
 }
 pub fn available(root: &Path) -> Result<bool> {
-    let r = git_cmd(root, &["rev-parse", "--show-toplevel"])?
-        .output()
-        .context("launch git")?;
+    let r = match git_cmd(root, &["rev-parse", "--show-toplevel"]).and_then(|mut cmd| cmd.output().map_err(Into::into)) {
+        Ok(output) => output,
+        Err(e) if e.downcast_ref::<DomainError>().is_some_and(|e| matches!(e, DomainError::NoGit)) => return Ok(false),
+        Err(e) if cfg!(not(target_os = "linux")) && e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == ErrorKind::NotFound) => return Ok(false),
+        Err(e) => return Err(e).context("launch git"),
+    };
     if r.status.success() {
         let path = r
             .stdout
             .strip_suffix(b"\n")
             .context("missing Git worktree path")?;
-        return Ok(Path::new(OsStr::from_bytes(path)).canonicalize()? == root.canonicalize()?);
+        #[cfg(unix)]
+        let path = { use std::os::unix::ffi::OsStrExt; std::ffi::OsStr::from_bytes(path) };
+        #[cfg(windows)]
+        let path = std::str::from_utf8(path.strip_suffix(b"\r").unwrap_or(path))?;
+        return Ok(Path::new(path).canonicalize()? == root.canonicalize()?);
     }
     let msg = String::from_utf8_lossy(&r.stderr);
     if msg.contains("not a git repository") || msg.contains("must be run in a work tree") {

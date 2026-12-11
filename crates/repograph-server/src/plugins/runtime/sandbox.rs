@@ -1,10 +1,12 @@
-use super::{Prepared, denied};
-use crate::plugins::{Process, Result, network::Broker, process::{bind, entry, isolated, launch_error, package_base}};
+use super::Prepared;
+use crate::plugins::{Process, Result, process::launch_error};
 use repograph_core::{plugins::{PermissionKind, PointProgram}, thumbs::cache::ensure_outside};
 use std::{path::{Path, PathBuf}, time::Duration};
-use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
+#[cfg(target_os = "linux")]
+use {super::denied, crate::plugins::{network::Broker, process::{bind, isolated, package_base, runner}}, tokio::process::Command};
 
+#[cfg(target_os = "linux")]
 fn packaged(cmd: &mut Command, point: &PointProgram, root: &Path, read_project: bool) -> Result<PathBuf> {
     let p = &point.program;
     let package = p.package.as_deref().ok_or_else(|| denied("本機登記的工具請使用既有的判讀命令。"))?;
@@ -25,10 +27,12 @@ fn packaged(cmd: &mut Command, point: &PointProgram, root: &Path, read_project: 
     Ok(program)
 }
 
+#[cfg(target_os = "linux")]
 fn broker(point: &PointProgram, limit: Duration) -> Result<Option<Broker>> {
     Broker::for_program(&point.program, limit).map_err(|_| launch_error())
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn start(run: &Prepared, stage: &Path, cancel: CancellationToken) -> Result<Process> {
     ensure_outside(&run.root, stage).map_err(|_| launch_error())?;
     let mut cmd = isolated();
@@ -38,11 +42,12 @@ pub(super) fn start(run: &Prepared, stage: &Path, cancel: CancellationToken) -> 
     cmd.args(["--chdir", "/repo"]);
     let limit = Duration::from_millis(run.resolved.program.timeout_ms);
     let broker = broker(&run.resolved, limit)?;
-    entry(&mut cmd, broker.as_ref())?;
-    cmd.arg(program).arg("/repo");
+    runner(&mut cmd, &run.resolved.program, program, &run.root, broker.as_ref(), crate::plugins::process::locale())?;
+    cmd.arg("/repo");
     Process::spawn(cmd, limit, cancel, broker, true)
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Path, cancel: CancellationToken) -> Result<(Process, PathBuf)> {
     for dir in [stage, work] { ensure_outside(root, dir).map_err(|_| launch_error())?; }
     let p = &point.program;
@@ -67,7 +72,26 @@ pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Pa
     cmd.arg("--chdir").arg(&project);
     let limit = Duration::from_millis(p.timeout_ms);
     let broker = if p.package.is_some() { broker(point, limit)? } else { None };
-    entry(&mut cmd, broker.as_ref())?;
-    cmd.arg(program).arg(&project);
+    runner(&mut cmd, p, program, root, broker.as_ref(), crate::plugins::process::locale())?;
+    cmd.arg(&project);
     Ok((Process::spawn(cmd, limit, cancel, broker, true)?, project))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn start(run: &Prepared, stage: &Path, cancel: CancellationToken) -> Result<Process> {
+    let p = &run.resolved.program;
+    crate::plugins::process::require_bundle(p)?;
+    if !run.permits(PermissionKind::Read, "project_readonly") { return Err(super::denied("外掛未宣告讀取專案的權限，請選擇已授權的外掛。")); }
+    Process::direct(p, vec![run.root.as_os_str().to_owned()], &run.root, Some(stage),
+        Duration::from_millis(p.timeout_ms), cancel, true)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Path, cancel: CancellationToken) -> Result<(Process, PathBuf)> {
+    let p = &point.program;
+    crate::plugins::process::require_bundle(p)?;
+    for dir in [stage, work] { ensure_outside(root, dir).map_err(|_| launch_error())?; }
+    let process = Process::direct(p, vec![root.as_os_str().to_owned()], root, Some(&work.join("tmp")),
+        Duration::from_millis(p.timeout_ms), cancel, true)?;
+    Ok((process, root.to_owned()))
 }

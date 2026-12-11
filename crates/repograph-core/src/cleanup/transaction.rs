@@ -1,7 +1,8 @@
 use super::disk::Entry;
 use crate::{error::DomainError, identity::Identity};
 use anyhow::{Context, Result, ensure};
-use std::{collections::HashMap, os::unix::fs::MetadataExt};
+use crate::platform_fs::single_link;
+use std::collections::HashMap;
 pub(super) struct Moves {
     done: Vec<(Entry, Entry)>,
     hardlinks: HashMap<(u64, u64), (Identity, Identity)>,
@@ -35,27 +36,29 @@ impl Moves {
     pub(super) fn move_one(&mut self, src: Entry, dst: Entry, id: Identity) -> Result<()> {
         let file = src.open()?;
         let m = file.metadata()?;
-        let inode = (m.dev(), m.ino());
-        let current = Identity::of(&m);
+        let current = Identity::file(&file)?;
+        let inode = current.inode;
+        let shared = !single_link(&file)?;
         if current != id && self.hardlinks.get(&inode) != Some(&(id, current)) {
             return Err(DomainError::SourceChanged(src.name.clone()).into());
         }
         src.rename_to(&dst)?;
         self.done.push((src, dst));
         let (_, dst) = self.done.last().unwrap();
-        let moved = dst.open()?.metadata()?;
+        let moved_file = dst.open()?;
+        let moved = moved_file.metadata()?;
+        let moved_id = Identity::file(&moved_file)?;
         ensure!(
-            m.dev() == moved.dev()
-                && m.ino() == moved.ino()
+            inode == moved_id.inode
                 && m.len() == moved.len()
                 && m.modified()? == moved.modified()?,
             "file changed during rename"
         );
-        if m.nlink() > 1 {
+        if shared {
             self.hardlinks
                 .entry(inode)
-                .and_modify(|v| v.1 = Identity::of(&moved))
-                .or_insert_with(|| (id, Identity::of(&moved)));
+                .and_modify(|v| v.1 = moved_id)
+                .or_insert_with(|| (id, moved_id));
         }
         Ok(())
     }
@@ -76,7 +79,7 @@ mod tests {
         let result = Moves::transaction(|tx| {
             for p in ["asset.png", "asset.png.import", "other.png"] {
                 let src = root.end(p, false)?;
-                let id = Identity::of(&src.open()?.metadata()?);
+                let id = Identity::file(&src.open()?)?;
                 tx.move_one(src, dst.end(p, false)?, id)?;
             }
             Ok(())

@@ -1,7 +1,7 @@
 use std::fs;
 use super::*;
 use sha2::{Digest, Sha256};
-use std::{cell::Cell, collections::BTreeMap, os::unix::fs::symlink, panic::{AssertUnwindSafe, catch_unwind}};
+use std::{cell::Cell, collections::BTreeMap, panic::{AssertUnwindSafe, catch_unwind}};
 use tempfile::TempDir;
 
 thread_local! { static FAULT: Cell<Option<(&'static str, usize)>> = const { Cell::new(None) }; }
@@ -25,10 +25,10 @@ fn snapshot(root: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
     fn walk(dir: &Path, base: &Path, out: &mut BTreeMap<String, Option<Vec<u8>>>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
-            let key = path.strip_prefix(base).unwrap().to_str().unwrap();
+            let key = crate::paths::repo_key(path.strip_prefix(base).unwrap()).unwrap();
             if key == ".repograph" { continue; }
-            if path.is_dir() { out.insert(key.into(), None); walk(&path, base, out); }
-            else { out.insert(key.into(), Some(fs::read(&path).unwrap())); }
+            if path.is_dir() { out.insert(key, None); walk(&path, base, out); }
+            else { out.insert(key, Some(fs::read(&path).unwrap())); }
         }
     }
     let mut out = BTreeMap::new();
@@ -153,8 +153,10 @@ fn read_only_and_contended_engines_leave_data_untouched() {
     assert_eq!(snapshot(f.root.path()), before);
 }
 
+#[cfg(unix)]
 #[test]
 fn paths_and_links_cannot_escape_either_root() {
+    use std::os::unix::fs::symlink;
     let mut f = Fixture::new();
     for dir in [&f.root, &f.stage] {
         symlink(f.stage.path().join("data"), dir.path().join("leaf")).unwrap();
@@ -196,6 +198,31 @@ fn explicitly_staged_sidecar_and_primary_share_one_undo_guard() {
     fs::remove_file(scratch).unwrap();
     f.engine().undo(&id).unwrap();
     assert_eq!(snapshot(f.root.path()), before);
+}
+
+#[test]
+fn long_repo_keys_commit_and_undo_without_truncation() {
+    let mut f = Fixture::new();
+    let name = "x".repeat(90);
+    let path = format!("{name}/{name}/{name}/new.bin");
+    f.ops.retain(|op| op.op == TxKind::Create);
+    f.ops[0].target_path = path.clone();
+    let id = f.commit().unwrap();
+    assert_eq!(fs::read(f.root.path().join(&path)).unwrap(), [0, 220, 255]);
+    f.engine().undo(&id).unwrap();
+    assert!(!f.root.path().join(path).exists());
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn case_aliases_cannot_publish_two_operations_to_one_destination() {
+    let mut f = Fixture::new();
+    f.ops.retain(|op| op.op == TxKind::Create);
+    let mut alias = f.ops[0].clone();
+    alias.target_path.make_ascii_uppercase();
+    f.ops.push(alias);
+    assert!(f.engine().preview(f.stage.path(), &f.ops, &f.settings).is_err());
+    assert!(!f.root.path().join(".repograph").exists());
 }
 
 #[test]

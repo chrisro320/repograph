@@ -1,24 +1,13 @@
 use super::{CatalogStore, absent, digest_revision};
 use anyhow::Result;
 use sha2::{Digest, Sha256};
-use std::{fs::Metadata, io, os::unix::fs::MetadataExt};
+use crate::identity::Identity;
+use std::io;
 
-#[derive(PartialEq)]
-struct Stamp {
-    device: u64,
-    inode: u64,
-    len: u64,
-    ctime: (i64, i64),
-}
-impl From<&Metadata> for Stamp {
-    fn from(m: &Metadata) -> Self {
-        Self { device: m.dev(), inode: m.ino(), len: m.len(), ctime: (m.ctime(), m.ctime_nsec()) }
-    }
-}
 
 #[derive(Default)]
 pub struct CatalogClock {
-    stamp: Option<Stamp>,
+    stamp: Option<Identity>,
     revision: Option<String>,
     version: u64,
 }
@@ -32,7 +21,7 @@ impl CatalogClock {
             Err(e) if absent(&e) => None,
             Err(e) => return Err(e),
         };
-        let stamp = opened.as_ref().map(|(_, meta)| Stamp::from(meta));
+        let stamp = opened.as_ref().map(|(file, _)| Identity::file(file)).transpose()?;
         if self.stamp != stamp {
             let revision = if let Some((mut file, _)) = opened {
                 let mut digest = Sha256::new();

@@ -6,7 +6,6 @@ use std::{
     collections::BTreeSet,
     fs,
     io::{ErrorKind, Write},
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 
@@ -32,9 +31,7 @@ impl Header {
 }
 
 pub fn user_pack_dir() -> Option<PathBuf> {
-    let home = std::env::home_dir().filter(|p| p.is_absolute())?;
-    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share"));
-    Some(data.join("repograph/packs"))
+    crate::platform::data_dir().map(|dir| dir.join("packs"))
 }
 
 pub fn bundled_pack_dir() -> Option<PathBuf> {
@@ -79,8 +76,8 @@ pub(super) fn open(files: &Files, id: &str) -> Result<Located> {
     locate(files, id)?.ok_or_else(|| anyhow!("use: unknown pack {id:?}"))
 }
 
-fn toml_stem(name: &[u8]) -> Option<String> {
-    let path = Path::new(std::ffi::OsStr::from_bytes(name));
+fn toml_stem(name: &std::ffi::OsStr) -> Option<String> {
+    let path = Path::new(name);
     path.extension().is_some_and(|e| e == "toml").then(|| path.file_stem()?.to_str().map(str::to_owned)).flatten()
 }
 
@@ -104,7 +101,7 @@ pub fn pack_catalog(repo: &Repo) -> Result<Vec<PackCandidate>> {
             continue;
         };
         for e in entries {
-            names.extend(toml_stem(e.with_context(key)?.file_name().to_bytes()));
+            names.extend(toml_stem(crate::platform_fs::name_path(e.with_context(key)?.file_name())));
         }
     }
     for (dir, _) in machine_dirs() {
@@ -114,7 +111,7 @@ pub fn pack_catalog(repo: &Repo) -> Result<Vec<PackCandidate>> {
             Err(e) => return Err(e).with_context(|| format!("pack.detect: {}", dir.display())),
         };
         for e in entries {
-            names.extend(toml_stem(e?.file_name().as_bytes()));
+            names.extend(toml_stem(&e?.file_name()));
         }
     }
     let mut result = Vec::with_capacity(names.len());

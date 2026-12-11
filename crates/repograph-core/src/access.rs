@@ -1,38 +1,42 @@
-use crate::{config::ScanRules, error::DomainError, paths::normalize};
+use crate::{config::ScanRules, error::DomainError, paths::{normalize, repo_key}, platform_fs::{OFlags, open_beneath, open_dir}};
 use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
 };
 pub fn open(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<fs::File> {
-    use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
-    let canonical = checked(root, rules, input)?;
+    #[cfg(not(target_os = "linux"))]
+    let root = root.canonicalize()?;
+    #[cfg(not(target_os = "linux"))]
+    let root = root.as_path();
+    let canonical = checked_from_root(root, rules, input)?;
     let rel = canonical.strip_prefix(root)?;
     if rel.as_os_str().is_empty() {
         return Err(crate::error::missing("這個位置不是一般檔案。"));
     }
-    let dir = fs::File::open(root)?;
-    let fd = openat2(
-        &dir,
-        rel,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
-        Mode::empty(),
-        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
-    )
-    .map_err(|e| match e {
-        rustix::io::Errno::LOOP | rustix::io::Errno::XDEV => {
-            anyhow::Error::from(DomainError::BadPath(input.into()))
-        }
-        rustix::io::Errno::NOENT | rustix::io::Errno::NOTDIR => crate::error::missing(input),
-        e => std::io::Error::from(e).into(),
+    let dir = open_dir(root)?;
+    let file = open_beneath(&dir, rel, OFlags::empty()).map_err(|e| match e.kind() {
+        ErrorKind::NotFound | ErrorKind::NotADirectory => crate::error::missing(input),
+        #[cfg(unix)]
+        _ if matches!(rustix::io::Errno::from_io_error(&e), Some(rustix::io::Errno::LOOP | rustix::io::Errno::XDEV)) => DomainError::BadPath(input.into()).into(),
+        #[cfg(windows)]
+        _ if e.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_CANT_ACCESS_FILE as i32) => DomainError::BadPath(input.into()).into(),
+        _ => e.into(),
     })?;
-    let file = fs::File::from(fd);
     if !file.metadata()?.is_file() {
         return Err(crate::error::missing("這個位置不是一般檔案。"));
     }
     Ok(file)
 }
 pub fn checked(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<PathBuf> {
+    #[cfg(not(target_os = "linux"))]
+    let root = root.canonicalize()?;
+    #[cfg(not(target_os = "linux"))]
+    let root = root.as_path();
+    checked_from_root(root, rules, input)
+}
+
+fn checked_from_root(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<PathBuf> {
     let rel = normalize(input)?;
     if rules.excluded(&rel) {
         return Err(DomainError::Excluded(input.into()).into());
@@ -63,28 +67,23 @@ pub fn checked(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<Pa
         .strip_prefix(existing)
         .expect("ancestor of joined path");
     if suffix.as_os_str().is_empty() {
-        if rules.excluded(&tail.to_string_lossy()) {
+        if rules.excluded(&repo_key(tail).ok_or_else(|| DomainError::BadPath(input.into()))?) {
             return Err(DomainError::Excluded(input.into()).into());
         }
         Ok(canonical)
     } else {
         let result = canonical.join(suffix);
-        if rules.excluded(
-            &result
-                .strip_prefix(root)
-                .expect("canonical ancestor inside root")
-                .to_string_lossy(),
-        ) {
+        let rel = result.strip_prefix(root).expect("canonical ancestor inside root");
+        if rules.excluded(&repo_key(rel).ok_or_else(|| DomainError::BadPath(input.into()))?) {
             return Err(DomainError::Excluded(input.into()).into());
         }
         Ok(result)
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     #[test]
     fn missing_children_and_symlinks_cannot_escape() {
         let repo = tempfile::tempdir().unwrap();

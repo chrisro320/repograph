@@ -19,7 +19,7 @@ pub(super) fn fingerprint(f: &File, buf: &mut [u8]) -> Result<([u8; 32], Identit
 }
 pub(super) fn fingerprint_to(mut f: &File, buf: &mut [u8], mut out: impl Write) -> Result<([u8; 32], Identity, u64)> {
     let m = f.metadata()?;
-    let id = Identity::of(&m);
+    let id = Identity::file(f)?;
     let mut hash = Sha256::new();
     loop {
         let n = f.read(buf)?;
@@ -29,7 +29,7 @@ pub(super) fn fingerprint_to(mut f: &File, buf: &mut [u8], mut out: impl Write) 
         hash.update(&buf[..n]);
         out.write_all(&buf[..n])?;
     }
-    if Identity::of(&f.metadata()?) != id {
+    if Identity::file(f)? != id {
         return Err(DomainError::SourceChanged("確認內容指紋時檔案".into()).into());
     }
     Ok((hash.finalize().into(), id, m.len()))

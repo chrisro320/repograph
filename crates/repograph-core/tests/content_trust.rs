@@ -13,7 +13,7 @@ use repograph_core::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{fs, os::unix::fs::MetadataExt, path::Path};
+use std::{fs, path::Path};
 
 fn scan(root: &Path) -> Index {
     Index::build(root.into(), Settings::load(root, None).unwrap()).unwrap()
@@ -290,7 +290,7 @@ fn one_backfill_then_a_unique_directory_move_rekeys_records_and_set_together() {
             Ok(id)
         })
         .unwrap();
-    let inode = || fs::metadata(&store.path).unwrap().ino();
+    let inode = || repograph_core::platform::file_tag(&fs::File::open(&store.path).unwrap()).unwrap();
     let before = inode();
     assert_eq!(store.reconcile(&first, None).unwrap(), 0);
     let filled = inode();

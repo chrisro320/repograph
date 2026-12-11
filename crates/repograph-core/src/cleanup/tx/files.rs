@@ -1,8 +1,8 @@
 use super::super::{disk::{self, Dir}, plan::{fingerprint, fingerprint_to}};
 use crate::error::{conflict, invalid};
 use anyhow::{Context, Result};
-use rustix::fs::{Mode, OFlags, openat};
-use std::{fs::{File, Permissions, TryLockError}, io, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Component, Path}, thread, time::{Duration, Instant}};
+use crate::platform_fs::{Mode, OFlags, apply_mode, open_root, openat, real_directory_path, single_link};
+use std::{fs::{File, TryLockError}, io, path::{Component, Path}, thread, time::{Duration, Instant}};
 
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 
@@ -14,24 +14,16 @@ pub(super) fn safe_path(path: &str) -> Result<()> {
 }
 
 pub(super) fn directory(path: &Path) -> Result<Dir> {
-    let mut dir = Dir::at(if path.is_absolute() { Path::new("/") } else { Path::new(".") })?;
-    for part in path.components() {
-        match part {
-            Component::RootDir | Component::CurDir => (),
-            Component::Normal(name) => {
-                let name = name.to_str().ok_or_else(|| invalid("請選擇有效的目錄路徑。"))?;
-                dir = dir.child(name, false).context("無法開啟目錄，請確認路徑沒有符號連結。")?;
-            }
-            _ => return Err(invalid("目錄路徑不得回到上層。")),
-        }
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(invalid("目錄路徑不得回到上層。"));
     }
-    Ok(dir)
+    Ok(Dir(open_root(path).context("無法開啟目錄，請確認路徑沒有符號連結。")?))
 }
 
 pub(super) fn stage_directory(root: &Dir, path: &Path) -> Result<Dir> {
     let stage = directory(path)?;
-    let root_path = std::fs::read_link(root.proc_path())?;
-    let stage_path = std::fs::read_link(stage.proc_path())?;
+    let root_path = real_directory_path(&root.0)?;
+    let stage_path = real_directory_path(&stage.0)?;
     if root_path.starts_with(&stage_path) || stage_path.starts_with(&root_path) {
         return Err(invalid("請使用與專案目錄分開的外掛暫存目錄。"));
     }
@@ -43,7 +35,7 @@ pub(in crate::cleanup) fn lock(root: &Dir) -> Result<(File, Dir)> {
     let fd = openat(&meta.0, "tx.lock", OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::from_raw_mode(0o600)).map_err(io::Error::from).context("無法開啟交易鎖，請確認權限與路徑。")?;
     let file = File::from(fd);
     let stat = file.metadata()?;
-    if !stat.is_file() || stat.nlink() != 1 {
+    if !stat.is_file() || !single_link(&file)? {
         return Err(invalid("交易鎖不是獨立的一般檔案，請檢查專案的交易目錄。"));
     }
     let deadline = Instant::now() + LOCK_WAIT;
@@ -74,13 +66,22 @@ pub(super) fn target_file(root: &Dir, path: &str, settings: &crate::config::Sett
     if settings.is_metadata(path) || settings.config.scan.excluded(path) {
         return Err(invalid(format!("「{path}」是專案的保留或排除路徑，不能交易。")));
     }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let dir = real_directory_path(&root.0)?;
+        let resolved = crate::access::checked(&dir, &settings.config.scan, path)?;
+        let key = resolved.strip_prefix(&dir).ok().and_then(crate::paths::repo_key);
+        if key.as_deref() != Some(path) || key.as_deref().is_some_and(|key| settings.is_metadata(key)) {
+            return Err(invalid(format!("「{path}」不是磁碟上的實際路徑，請重新選取檔案。")));
+        }
+    }
     open(root, path)
 }
 
 pub(super) fn staged_file(stage: &Dir, name: &str) -> Result<File> {
     safe_path(name)?;
     let f = open(stage, name)?.ok_or_else(|| invalid(format!("找不到暫存檔案「{name}」，請重新產生操作。")))?;
-    if f.metadata()?.nlink() != 1 { return Err(invalid("暫存檔案不得連結到其他檔案，請重新產生。")); }
+    if !single_link(&f)? { return Err(invalid("暫存檔案不得連結到其他檔案，請重新產生。")); }
     Ok(f)
 }
 
@@ -108,10 +109,10 @@ pub(super) fn install(root: &Dir, r: &super::wal::Record, temp: &str, src: &File
         if Some(image(src, out, buf)?) != *to { return Err(changed(path)); }
         #[cfg(test)] super::tests::checkpoint("copying");
         if current(root, path, buf)? != *from { return Err(changed(path)); }
-        out.set_permissions(Permissions::from_mode(r.mode & 0o777))?;
+        apply_mode(out, r.mode & 0o777)?;
         Ok(())
     })?;
-    entry.dir.0.sync_all()?;
+    entry.dir.sync()?;
     Ok(())
 }
 
@@ -120,6 +121,6 @@ pub(super) fn remove(root: &Dir, path: &str, temp: &str) -> Result<()> {
     entry.rename_to(&entry.dir.end(temp, false)?)?;
     #[cfg(test)] super::tests::checkpoint("detached");
     entry.dir.unlink(temp)?;
-    entry.dir.0.sync_all()?;
+    entry.dir.sync()?;
     Ok(())
 }

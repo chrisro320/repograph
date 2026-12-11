@@ -2,7 +2,7 @@ mod common;
 
 use common::send;
 use serde_json::{Value, json};
-use std::{fs, net::SocketAddr, os::unix::fs::symlink, path::PathBuf};
+use std::{fs, net::SocketAddr, path::PathBuf};
 
 const CONFIG: &str = r#"
 [[units]]
@@ -178,8 +178,10 @@ async fn unit_move_undo_conflicts_touch_neither_location_nor_manifest() {
     assert!(!f.path(START).exists());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn unit_move_and_undo_do_not_follow_symlinks() {
+    use std::os::unix::fs::symlink;
     let f = Fixture::new(false).await;
     let external = tempfile::tempdir().unwrap();
     symlink(external.path(), f.path("queue")).unwrap();

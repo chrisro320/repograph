@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 #[path = "../../repograph-server/tests/common/mod.rs"]
 mod common;
 use common::send;
@@ -467,7 +469,7 @@ async fn model_sources_reach_only_added_endpoints_and_keep_keys_write_only() {
     assert_eq!(reader.request("POST", "/api/tools/sources/sources", &json!({"kind": "ollama", "base": base}).to_string(), 403).await["error"]["code"], "read_only");
 }
 
-const ASSISTANT_TOOL: &str = r#"#!/usr/bin/node
+const ASSISTANT_TOOL: &str = r#"#!/usr/bin/env node
 const fs = require('node:fs');
 const [action, verb] = process.argv.slice(2);
 const file = `${process.env.HOME}/.config/repograph/dialog.json`;

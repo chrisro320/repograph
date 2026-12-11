@@ -24,6 +24,8 @@ fn people_switch_packs_per_project_and_every_load_follows() {
             .args(["--exact", CASE, "--nocapture"])
             .env("REPOGRAPH_PACK_CASE", CASE)
             .env("HOME", temp.path())
+            .env("APPDATA", temp.path().join("data"))
+            .env("LOCALAPPDATA", temp.path().join("cache"))
             .env("XDG_DATA_HOME", temp.path().join("data"))
             .env("XDG_CACHE_HOME", temp.path().join("cache"))
             .status()
@@ -32,6 +34,8 @@ fn people_switch_packs_per_project_and_every_load_follows() {
         return;
     }
     let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    let data = repograph_core::platform::data_dir().unwrap();
+    assert!(data.starts_with(&home));
     let root = home.join("repo");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("repograph.toml"), "use=['godot']\n").unwrap();
@@ -57,7 +61,7 @@ fn people_switch_packs_per_project_and_every_load_follows() {
         assert!(names(&meta["packs"]).is_empty());
         assert!(!has_res(&meta));
         assert!(Settings::load(&root, None).unwrap().packs.is_empty());
-        assert!(home.join("data/repograph/pack-choices.json").is_file());
+        assert!(data.join("pack-choices.json").is_file());
 
         let on = send(addr, "PUT", "/api/packs/unity", "", r#"{"choice":true}"#).await.json();
         assert_eq!([&pack(&on, "unity")["enabled"], &pack(&on, "unity")["choice"]], [true, true]);

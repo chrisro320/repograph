@@ -3,11 +3,16 @@ use crate::{error::{Fault, classify}, plugins::{malformed, storage}};
 use anyhow::Result;
 use axum::http::StatusCode;
 use repograph_core::{cleanup::{TxEngine, TxKind, TxOperation}, config::Settings, plugins::{CapabilitySet, Point, Program, Registry}, scan::Repo};
+#[cfg(unix)]
 use rustix::fs::{Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::{BTreeMap, BTreeSet}, fs, io::{self, Read}, os::{fd::AsRawFd, unix::fs::{MetadataExt, OpenOptionsExt}}, path::{Path, PathBuf}};
+use std::{collections::{BTreeMap, BTreeSet}, fs, io::{self, Read}, path::{Path, PathBuf}};
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
+use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
 use tempfile::TempDir;
 
 const STAGED_LIMIT: u64 = 256 * 1024 * 1024;
@@ -28,10 +33,37 @@ pub fn valid_path(path: &str) -> bool {
     !path.contains('\\') && !path.chars().any(char::is_control) && path.split('/').all(|p| !matches!(p, "" | "." | "..")) && repograph_core::paths::normalize(path).is_ok()
 }
 fn incomplete() -> Fault { Fault(StatusCode::BAD_GATEWAY, "invalid_operation", "外掛回應不完整或包含未選取的變更；取代與刪除須附原檔指紋，請更新外掛後重試。".into()) }
+fn relative_name(path: &Path, stage: &Path) -> Option<String> {
+    let rel = path.strip_prefix(stage).ok()?.to_str()?;
+    #[cfg(windows)]
+    let normalized = rel.replace('\\', "/");
+    #[cfg(windows)]
+    let rel = normalized.as_str();
+    valid_path(rel).then(|| rel.to_owned())
+}
+
+#[cfg(windows)]
+fn checked_windows_file(path: &Path, expected: &Path) -> Option<fs::File> {
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle, GetFinalPathNameByHandleW};
+    let file = fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
+    if !file.metadata().ok()?.is_file() { return None; }
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0
+        || info.nNumberOfLinks != 1 || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return None; }
+    let mut name = vec![0u16; 32_768];
+    let len = unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), name.as_mut_ptr(), name.len() as u32, 0) } as usize;
+    (len != 0 && len < name.len() && Path::new(&std::ffi::OsString::from_wide(&name[..len])) == expected).then_some(file)
+}
+
 fn staged_name(name: &str, stage: &Path) -> Option<String> {
     let path = Path::new(name);
-    let rel = path.strip_prefix(stage).ok().and_then(Path::to_str).filter(|s| valid_path(s))?;
-    (path.canonicalize().ok().as_deref() == Some(path) && fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.nlink() == 1)).then(|| rel.to_owned())
+    let rel = relative_name(path, stage)?;
+    #[cfg(unix)]
+    let valid = path.canonicalize().ok().as_deref() == Some(path) && fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.nlink() == 1);
+    #[cfg(windows)]
+    let valid = checked_windows_file(path, &stage.canonicalize().ok()?.join(&rel)).is_some();
+    valid.then_some(rel)
 }
 fn convert(plan: &mut Plan, stage: &Path, targets: &BTreeMap<&str, Option<String>>) -> Result<()> {
     if plan.summary.trim().is_empty() { return Err(incomplete().into()); }
@@ -72,16 +104,35 @@ fn commit(root: &Path, registry: &Registry, program: &Program, staged: &Staged, 
 }
 fn copy_staged(name: &str, turn: &Path, stage: &Path) -> Option<String> {
     let path = Path::new(name);
-    let rel = path.strip_prefix(turn).ok().and_then(Path::to_str).filter(|s| valid_path(s))?;
+    let rel = relative_name(path, turn)?;
+    let expected = turn.join(&rel);
+    #[cfg(unix)]
     let mut file = fs::File::from(rustix::fs::open(path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()).ok()?);
+    #[cfg(windows)]
+    let mut file = checked_windows_file(path, &expected)?;
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.nlink() != 1 || meta.len() > STAGED_LIMIT { return None; }
-    if fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()? != turn.join(rel) { return None; }
-    let dest = stage.join(rel);
+    if !meta.is_file() || meta.len() > STAGED_LIMIT { return None; }
+    #[cfg(unix)]
+    if meta.nlink() != 1 { return None; }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        if fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()? != expected { return None; }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        if Path::new(std::ffi::OsStr::from_bytes(rustix::fs::getpath(&file).ok()?.to_bytes())) != expected { return None; }
+    }
+    let dest = stage.join(&rel);
     fs::create_dir_all(dest.parent()?).ok()?;
-    let mut out = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&dest).ok()?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut out = options.open(&dest).ok()?;
     io::copy(&mut (&mut file).take(STAGED_LIMIT), &mut out).ok()?;
-    Some(rel.to_owned())
+    Some(rel)
 }
 
 pub struct Grant { root: PathBuf, registry: Registry, program: Program }
@@ -193,6 +244,6 @@ pub fn undo(root: &Path, batch: &str, read_only: bool) -> Result<()> {
     TxEngine::new(root, read_only).undo(batch)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "action_tests.rs"]
 mod tests;

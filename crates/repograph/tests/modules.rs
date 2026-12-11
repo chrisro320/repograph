@@ -42,6 +42,7 @@ to=['b']
     assert!(run().status.success());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn coverage_tracks_installed_disabled_and_enabled_reference_extractors() {
     use repograph_core::plugins::Registry;

@@ -1,14 +1,13 @@
 use crate::{error::Fault, plugins::storage};
 use anyhow::{Context, Result};
 use axum::http::StatusCode;
-use repograph_core::thumbs::cache::ensure_outside;
+use repograph_core::{platform::{self, data_dir, private_file_options, replace_file, sync_directory}, thumbs::cache::ensure_outside};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
     io::{BufRead, BufReader, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -49,30 +48,30 @@ pub(crate) fn private_dir(path: &Path) -> Result<()> {
     if path.is_dir() { return Ok(()); }
     let parent = path.parent().ok_or_else(storage)?;
     private_dir(parent)?;
-    match fs::DirBuilder::new().mode(0o700).create(path) {
+    match platform::private_dir(path) {
         Ok(()) => (),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => (),
         Err(_) => return Err(storage().into()),
     }
-    fs::File::open(parent).and_then(|dir| dir.sync_all()).map_err(|_| storage().into())
+    sync_directory(parent).map_err(|_| storage().into())
 }
 
 pub(crate) fn private_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
-    let mut file = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(|_| storage())?;
+    let mut file = private_file_options(OpenOptions::new().write(true).create(true).truncate(true)).open(&tmp).map_err(|_| storage())?;
     file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|_| storage())?;
-    fs::rename(&tmp, path).and_then(|()| fs::File::open(path.parent().expect("private file directory"))?.sync_all()).map_err(|_| storage().into())
+    drop(file);
+    replace_file(&tmp, path).and_then(|()| sync_directory(path.parent().expect("private file directory"))).map_err(|_| storage().into())
 }
 
 fn now() -> i64 { chrono::Utc::now().timestamp() }
 
 pub(crate) fn project_dir(root: &Path, feature: &str) -> Result<PathBuf> {
         let root = root.canonicalize()?;
-        let home = std::env::home_dir().filter(|p| p.is_absolute()).context("找不到本機的個人資料夾。")?;
-        let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share"));
+        let data = data_dir().context("找不到本機的個人資料夾。")?;
         let hash = Sha256::digest(root.as_os_str().as_encoded_bytes());
         let name = root.file_name().and_then(|s| s.to_str()).unwrap_or("repo");
-        let dir = data.join("repograph").join(feature).join(format!("{name}-{}", hex::encode(&hash[..4])));
+        let dir = data.join(feature).join(format!("{name}-{}", hex::encode(&hash[..4])));
         ensure_outside(&root, &dir)?;
         Ok(dir)
 }
@@ -177,7 +176,7 @@ impl Topics {
         let dir = self.path(id)?;
         let mut line = serde_json::to_vec(record)?;
         line.push(b'\n');
-        let mut file = OpenOptions::new().append(true).create(true).mode(0o600).open(dir.join("transcript.jsonl")).map_err(|_| storage())?;
+        let mut file = private_file_options(OpenOptions::new().append(true).create(true)).open(dir.join("transcript.jsonl")).map_err(|_| storage())?;
         file.write_all(&line).and_then(|()| file.sync_data()).map_err(|_| storage())?;
         let mut topic = self.read(&dir)?;
         topic.updated = now();

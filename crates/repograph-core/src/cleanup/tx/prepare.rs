@@ -1,7 +1,8 @@
 use super::{TxKind, TxOperation, files::*, wal::{Journal, Record, State}};
 use crate::{cleanup::{disk::Dir, sidecars}, config::Settings, error::invalid, paths};
 use anyhow::{Context, Result};
-use std::{collections::{BTreeSet, HashMap, HashSet}, os::unix::fs::MetadataExt};
+use crate::platform_fs::permissions_mode;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(super) struct Plan<'a> {
     pub journal: Journal,
@@ -12,19 +13,19 @@ pub(super) fn plan<'a>(root: &Dir, stage: &Dir, operations: &'a [TxOperation], s
     if operations.is_empty() { return Err(invalid("請至少選擇一項檔案操作。")); }
     let mut records = Vec::new();
     let mut staged = Vec::new();
-    let primary: HashMap<_, _> = operations.iter().map(|op| (op.target_path.as_str(), op.op)).collect();
+    let primary: HashMap<_, _> = operations.iter().map(|op| (paths::collision_key(&op.target_path), op.op)).collect();
     let mut seen = HashMap::new();
     let mut created_dirs = BTreeSet::new();
     let mut add = |path: &str, op: &'a TxOperation, side: bool| -> Result<()> {
         let file = target_file(root, path, settings)?;
         if side && file.is_none() { return Ok(()); }
-        if let Some(previous) = seen.insert(path.to_owned(), op.op == TxKind::DeleteToTrash) {
+        if let Some(previous) = seen.insert(paths::collision_key(path).into_owned(), op.op == TxKind::DeleteToTrash) {
             if side && previous == (op.op == TxKind::DeleteToTrash) { return Ok(()); }
             return Err(invalid(format!("「{path}」有重複或衝突的操作，請重新確認。")));
         }
         let from_sha = file.as_ref().map(|f| digest(f, buf)).transpose()?;
         if !side && from_sha != op.expected_from_sha { return Err(changed(path)); }
-        let mode = file.as_ref().map(|f| f.metadata()).transpose()?.map_or(0o600, |m| m.mode() & 0o777);
+        let mode = file.as_ref().map(|f| f.metadata()).transpose()?.map_or(0o600, |m| permissions_mode(&m) & 0o777);
         let to_sha = if op.op == TxKind::DeleteToTrash {
             None
         } else if side {
@@ -55,7 +56,7 @@ pub(super) fn plan<'a>(root: &Dir, stage: &Dir, operations: &'a [TxOperation], s
         let mut declared: HashSet<&str> = op.sidecars.iter().map(String::as_str).collect();
         for side in sidecars::names(&settings.config.cleanup.sidecars, &op.target_path) {
             declared.remove(side.as_str());
-            if let Some(kind) = primary.get(side.as_str()) {
+            if let Some(kind) = primary.get(&paths::collision_key(&side)) {
                 if (*kind == TxKind::DeleteToTrash) != (op.op == TxKind::DeleteToTrash) {
                     return Err(invalid(format!("「{side}」與主檔的刪除操作衝突，請重新確認。")));
                 }
@@ -80,6 +81,6 @@ pub(super) fn backup(root: &Dir, batch: &Dir, journal: &Journal, buf: &mut [u8])
         }).context("無法備份原檔，已停止交易。")?;
         #[cfg(test)] super::tests::checkpoint("backup");
     }
-    backup.0.sync_all()?;
+    backup.sync()?;
     Ok(())
 }

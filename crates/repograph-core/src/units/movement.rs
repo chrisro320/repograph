@@ -9,10 +9,7 @@ use crate::{
     scan::ContentHash,
 };
 use anyhow::{Context, Result, ensure};
-use rustix::{
-    fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, RenameFlags, ResolveFlags, fstat, mkdirat, openat, openat2, renameat_with, statat},
-    io::Errno,
-};
+use crate::platform_fs::{AtFlags, Dir, Errno, FileType, Mode, OFlags, RenameFlags, fstat, mkdirat, name_path, open_root, openat, permissions_mode, renameat_with, statat};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -21,7 +18,6 @@ use std::{
     fs::File,
     io::Read,
     ops::Bound::{Excluded, Included},
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -59,13 +55,10 @@ fn flags() -> OFlags { OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | O
 fn changed() -> anyhow::Error { conflict("單元的位置或內容已變更，未覆寫") }
 fn path_error(e: Errno, p: &str) -> anyhow::Error {
     match e {
-        Errno::LOOP | Errno::XDEV | Errno::NOTDIR => DomainError::BadPath(p.into()).into(),
+        Errno::LOOP | Errno::NOTDIR => DomainError::BadPath(p.into()).into(),
         Errno::NOENT => changed(),
         _ => std::io::Error::from(e).into(),
     }
-}
-fn root_dir(path: &Path) -> Result<File> {
-    Ok(openat2(CWD, path, flags(), Mode::empty(), ResolveFlags::NO_SYMLINKS)?.into())
 }
 fn directory(root: &File, path: &str, create: bool) -> Result<File> {
     let mut dir = root.try_clone()?;
@@ -121,11 +114,11 @@ fn fingerprint(dir: &File, manifest: &str, mode: u32, preserved: Option<&mut Fil
         names.sort_unstable();
         digest.update(names.len().to_le_bytes());
         for n in names {
-            let s = statat(dir, &*n, AtFlags::SYMLINK_NOFOLLOW)?;
+            let s = statat(dir, name_path(&n), AtFlags::SYMLINK_NOFOLLOW)?;
             digest.update(n.to_bytes_with_nul());
             let kind = FileType::from_raw_mode(s.st_mode);
             if kind == FileType::Directory {
-                walk(&openat(dir, &*n, flags(), Mode::empty())?.into(), None, nested, digest)?;
+                walk(&openat(dir, name_path(&n), flags(), Mode::empty())?.into(), None, nested, digest)?;
             } else if kind == FileType::RegularFile && nested.iter().any(|name| name.as_bytes() == n.to_bytes()) {
                 digest.update(s.st_mode.to_le_bytes());
                 digest.update(s.st_size.to_le_bytes());
@@ -157,6 +150,7 @@ fn rename(src: &File, dst: &File, name: &str) -> Result<()> {
         _ => path_error(e, name),
     })
 }
+#[cfg(unix)]
 fn same_dir(parent: &File, name: &str, dir: &File) -> Result<()> {
     let a = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
     let b = fstat(dir)?;
@@ -189,20 +183,20 @@ impl UnitMove {
         }
         ensure!(ty.roots.iter().any(|g| g.is_match(&dst)) && group_index(ty, &dst,
             rule.set_status.as_deref().or(u.identity.status.as_deref())) == target, invalid("設定的進入規則無法將單元歸入目的群組"));
-        let root = root_dir(&repo.root)?;
+        let root = open_root(&repo.root)?;
         let dir = directory(&root, src, false)?;
         let mut f = manifest_file(&dir, &ty.manifest)?;
         let indexed = repo.file(&u.manifest).expect("indexed unit manifest");
-        ensure!(Identity::of(&f.metadata()?) == indexed.identity, changed());
+        ensure!(Identity::file(&f)? == indexed.identity, changed());
         let rewrite = if rule.set_status.is_some() || rule.set_checkbox.is_some() {
             let mut before = Vec::with_capacity(indexed.size as usize);
             f.read_to_end(&mut before)?;
-            ensure!(Identity::of(&f.metadata()?) == indexed.identity, changed());
+            ensure!(Identity::file(&f)? == indexed.identity, changed());
             manifest_edit::rewrite(&before, ty.status.as_deref(), rule)?.map(|after| (before, after))
         } else {
             None
         };
-        let stat = fstat(&dir)?;
+        let inode = Identity::file(&dir)?.inode;
         let mut nested_manifests = Vec::new();
         for child in &index.units.0 {
             let id = &child.identity.unit.id;
@@ -220,7 +214,7 @@ impl UnitMove {
             manifest: ty.manifest.clone(),
             manifest_identity: indexed.identity,
             rewrite,
-            inode: (stat.st_dev, stat.st_ino),
+            inode,
             nested_manifests,
         };
         Ok((dst, Some(edit)))
@@ -239,16 +233,15 @@ impl UnitMove {
         });
         let name = name(from);
         let open = || -> Result<_> {
-            let root = root_dir(&self.root)?;
+            let root = open_root(&self.root)?;
             let src = directory(&root, parent(from), false)?;
             let unit = directory(&src, name, false)?;
-            let stat = fstat(&unit)?;
-            ensure!((stat.st_dev, stat.st_ino) == self.inode, changed());
+            ensure!(Identity::file(&unit)?.inode == self.inode, changed());
             let mut manifest = manifest_file(&unit, &self.manifest)?;
             let meta = manifest.metadata()?;
-            ensure!(undo || Identity::of(&meta) == self.manifest_identity, changed());
+            ensure!(undo || Identity::file(&manifest)? == self.manifest_identity, changed());
             let preserved = rewrite.is_none().then_some(&mut manifest);
-            let members = fingerprint(&unit, &self.manifest, meta.mode(), preserved, &self.nested_manifests)?;
+            let members = fingerprint(&unit, &self.manifest, permissions_mode(&meta), preserved, &self.nested_manifests)?;
             ensure!(expected.is_none_or(|sig| sig == &members), changed());
             let permissions = if let Some((before, _)) = rewrite {
                 expect_manifest(&unit, &self.manifest, before)?
@@ -259,10 +252,25 @@ impl UnitMove {
             Ok((src, unit, permissions, dst, members))
         };
         let (src, unit, permissions, dst, members) = open().map_err(|e| if undo { changed() } else { e })?;
-        if let Some(dst) = &dst { rename(&src, dst, name)?; }
+        #[cfg(windows)]
+        let mut unit = unit;
+        if let Some(dst) = &dst {
+            if cfg!(not(target_os = "linux")) && Identity::file(&src)?.inode == Identity::file(dst)?.inode {
+                return Err(conflict(format!("目的地已有同名項目：{name}")));
+            }
+            rename(&src, dst, name)?;
+        }
         let mut installing_manifest = false;
         let commit = || -> Result<()> {
-            same_dir(dst.as_ref().unwrap_or(&src), name, &unit)?;
+            let location = dst.as_ref().unwrap_or(&src);
+            #[cfg(unix)]
+            same_dir(location, name, &unit)?;
+            #[cfg(windows)]
+            if dst.is_some() {
+                let moved = directory(location, name, false)?;
+                ensure!(Identity::file(&moved)?.inode == self.inode, changed());
+                unit = moved;
+            }
             if let Some((_, after)) = rewrite {
                 installing_manifest = true;
                 CatalogStore::install(&unit, OsStr::new(&self.manifest), after, true, Some(permissions.clone()))?;
@@ -294,8 +302,14 @@ impl UnitMove {
             fn rekey<T>(m: &mut BTreeMap<String, T>, prefix: &String, upper: &String, to: &str) -> Result<bool> {
                 let rows: Vec<_> = m.extract_if((Included(prefix), Excluded(upper)), |_, _| true).collect();
                 let changed = !rows.is_empty();
+                let mut aliases: std::collections::BTreeSet<String> = if cfg!(target_os = "linux") { Default::default() } else {
+                    m.keys().map(|key| crate::paths::collision_key(key).into_owned()).collect()
+                };
                 for (key, value) in rows {
                     let new = format!("{to}/{}", &key[prefix.len()..]);
+                    if cfg!(not(target_os = "linux")) && !aliases.insert(crate::paths::collision_key(&new).into_owned()) {
+                        return Err(conflict(format!("目的地已有清冊紀錄：{new}")));
+                    }
                     match m.entry(new) {
                         Entry::Vacant(e) => { e.insert(value); }
                         Entry::Occupied(e) => return Err(conflict(format!("目的地已有清冊紀錄：{}", e.key()))),

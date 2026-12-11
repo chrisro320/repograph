@@ -1,7 +1,7 @@
 use super::{CatalogStore, revision};
 use crate::error::conflict;
 use anyhow::{Context, Result, ensure};
-use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat, openat2};
+use crate::platform_fs::{AtFlags, Errno, Mode, OFlags, catalog_lock, open_root, openat, sync_dir, unlinkat};
 use std::{
     collections::VecDeque,
     ffi::OsString,
@@ -31,12 +31,21 @@ pub struct UndoHistory {
 }
 
 fn locate(root: &Path, config: Option<&Path>) -> Result<Target> {
+    #[cfg(not(target_os = "linux"))]
+    let canonical = root.canonicalize()?;
+    #[cfg(not(target_os = "linux"))]
+    let root = canonical.as_path();
     let logical = config.map_or_else(|| root.join("repograph.toml"), Path::to_path_buf);
     let path = match logical.canonicalize() {
         Ok(path) => {
+            let parent = logical.parent().context("config directory")?;
+            #[cfg(not(target_os = "linux"))]
+            let canonical_parent = parent.canonicalize()?;
+            #[cfg(not(target_os = "linux"))]
+            let parent = canonical_parent.as_path();
             ensure!(
                 path.starts_with(root)
-                    || path.starts_with(logical.parent().context("config directory")?),
+                    || path.starts_with(parent),
                 "config is outside allowed roots"
             );
             path
@@ -44,15 +53,9 @@ fn locate(root: &Path, config: Option<&Path>) -> Result<Target> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => logical,
         Err(e) => return Err(e.into()),
     };
-    let dir = openat2(
-        CWD,
-        path.parent().context("config directory")?,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
-        Mode::empty(),
-        ResolveFlags::NO_SYMLINKS,
-    )?;
+    let dir = open_root(path.parent().context("config directory")?)?;
     Ok(Target {
-        dir: dir.into(),
+        dir,
         name: path.file_name().context("config filename")?.into(),
     })
 }
@@ -98,7 +101,7 @@ impl UndoHistory {
                 );
                 Ok(Some(file))
             }
-            Err(rustix::io::Errno::NOENT) => Ok(None),
+            Err(Errno::NOENT) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
@@ -120,13 +123,15 @@ impl UndoHistory {
         if std::io::read_to_string(&file)? != expected {
             return Err(conflict("設定檔已變更，未覆寫"));
         }
+        let permissions = file.metadata()?.permissions();
+        drop(file);
         let target = self.target.lock().expect("config target");
         CatalogStore::install(
             &target.dir,
             &target.name,
             text.as_bytes(),
             true,
-            Some(file.metadata()?.permissions()),
+            Some(permissions),
         )
     }
 
@@ -214,7 +219,7 @@ impl CatalogStore {
             }
             Err(e) => return Err(e),
         };
-        dir.lock()?;
+        let _lock = catalog_lock(&dir)?;
         let mut steps = history.steps.lock().expect("undo journal");
         let step = steps.back().ok_or_else(|| conflict("沒有可復原的操作"))?;
         let current = self.bytes_at(&dir)?;
@@ -243,8 +248,8 @@ impl CatalogStore {
             if let Some(bytes) = &step.catalog {
                 Self::install(&dir, name, bytes, true, None)
             } else {
-                rustix::fs::unlinkat(&dir, name, rustix::fs::AtFlags::empty())?;
-                Ok(dir.sync_all()?)
+                unlinkat(&dir, name, AtFlags::empty())?;
+                Ok(sync_dir(&dir)?)
             }
         };
         let moved_unit = step.unit.is_some();

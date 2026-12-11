@@ -79,6 +79,7 @@ dependencies = [
  "tree-sitter-tags",
  "tree-sitter-typescript",
  "tree-sitter-xml",
+ "windows-sys",
 ]
 
 [[package]]

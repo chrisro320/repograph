@@ -1,6 +1,5 @@
 use super::{declaration, field, inline, library, module_dir};
 use crate::{extract::{open, source}, imports::project::{join, parent, Project}};
-use rustix::fs::Dir;
 use std::{collections::{HashMap, HashSet}, fs::File, rc::Rc};
 use tree_sitter::Parser;
 
@@ -26,9 +25,9 @@ fn entries(p: &mut Project, root: &File, manifest: &str) -> Vec<String> {
         let base = join(dir,folder).unwrap();
         if config["package"][auto].as_bool() != Some(false) {
             if kind == "bin" && let Some(main) = join(dir,"src/main.rs").filter(|f| p.file(root,f)) { roots.push(main); }
-            if let Some(files) = open(root,&base).and_then(|fd| Dir::read_from(fd).ok()) {
-                for entry in files.take(8192).flatten() {
-                    let Ok(name) = entry.file_name().to_str() else {continue};
+            if let Some(dir) = open(root,&base) {
+                for entry in crate::platform::entries(&dir) {
+                    let name = entry.name.as_str();
                     if name.starts_with('.') {continue;}
                     let Some(mut f) = join(&base,name) else {continue};
                     if !name.ends_with(".rs") { f.push_str("/main.rs"); }

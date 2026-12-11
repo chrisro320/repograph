@@ -1,7 +1,9 @@
 mod common;
 use common::send;
 use serde_json::{Value, json};
-use std::{fs, io::Write, net::SocketAddr, os::unix::fs::OpenOptionsExt, path::Path, process::Command, time::Duration};
+use std::{fs, net::SocketAddr, path::Path, time::Duration};
+#[cfg(target_os = "linux")]
+use std::{io::Write, os::unix::fs::OpenOptionsExt, process::Command};
 
 async fn serve(root: &Path, read_only: bool) -> (SocketAddr, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -23,12 +25,14 @@ async fn complete(addr: SocketAddr) -> Value {
         }
     }).await.unwrap()
 }
+#[cfg(target_os = "linux")]
 async fn dismiss(addr: SocketAddr, dismissed: bool) {
     let input = json!({"dismissed": dismissed});
     let r = send(addr, "PUT", "/api/packs/web-public/suggestion", "", &input.to_string()).await;
     assert_eq!(r.status, 200);
     assert_eq!(r.json(), input);
 }
+#[cfg(target_os = "linux")]
 #[test]
 fn suggestions_compare_real_results_and_remember_dismissals() {
     let case = "suggestions_compare_real_results_and_remember_dismissals";

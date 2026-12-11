@@ -26,8 +26,8 @@ fn validate_source(
     input: &fs::File,
     version: crate::identity::Identity,
 ) -> Result<()> {
-    if crate::identity::Identity::of(&input.metadata()?) != version
-        || crate::identity::Identity::of(&repo.open(p)?.metadata()?) != version
+    if crate::identity::Identity::file(input)? != version
+        || crate::identity::Identity::file(&repo.open(p)?)? != version
     {
         return Err(crate::error::DomainError::SourceChanged(p.into()).into());
     }
@@ -60,7 +60,7 @@ impl Thumbnails {
             .find(|&n| n >= w)
             .unwrap_or(1024);
         let m = input.metadata()?;
-        let version = crate::identity::Identity::of(&m);
+        let version = crate::identity::Identity::file(&input)?;
         let stem = cache::stem(cache, p, m.len(), m.modified()?, w);
         if let Some(path) = cache::hit(&stem, encode::OUTPUTS) {
             return Ok(Thumbnail::Cached(path));

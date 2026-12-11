@@ -8,9 +8,14 @@ fn changed_thumbnail_source_is_rejected_before_cache_publication() {
     fs::write(root.join("tile.png"), b"old").unwrap();
     let repo = Repo::scan(root.into(), Settings::inferred(root).unwrap()).unwrap();
     let original = repo.open("tile.png").unwrap();
-    let id = Identity::of(&original.metadata().unwrap());
-    fs::write(root.join("new"), b"new").unwrap();
-    fs::rename(root.join("new"), root.join("tile.png")).unwrap();
+    let id = Identity::file(&original).unwrap();
+    #[cfg(unix)]
+    {
+        fs::write(root.join("new"), b"new").unwrap();
+        fs::rename(root.join("new"), root.join("tile.png")).unwrap();
+    }
+    #[cfg(windows)]
+    fs::write(root.join("tile.png"), b"changed content").unwrap();
     assert!(matches!(
         validate_source(&repo, "tile.png", &original, id)
             .unwrap_err()

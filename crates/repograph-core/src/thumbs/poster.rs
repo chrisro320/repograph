@@ -1,10 +1,10 @@
 use crate::error::{DomainError, missing};
 use anyhow::Result;
 use image::{DynamicImage, ImageFormat, ImageReader};
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use crate::platform::{nonblocking_pipe, pipe_read};
 use std::{
     fs::File,
-    io::{Cursor, ErrorKind, Read},
+    io::{Cursor, ErrorKind},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -21,7 +21,7 @@ fn capture(mut command: Command, timeout: Duration, max: usize) -> Result<Vec<u8
         .map_err(|e| missing(format!("無法產生影片封面：{e}")))?;
     let run = (|| {
         let mut pipe = child.stdout.take().expect("configured piped stdout");
-        fcntl_setfl(&pipe, fcntl_getfl(&pipe)? | OFlags::NONBLOCK)?;
+        nonblocking_pipe(&pipe)?;
         let mut buf = [0; 16 * 1024];
         let mut bytes = Vec::new();
         let mut eof = false;
@@ -31,7 +31,7 @@ fn capture(mut command: Command, timeout: Duration, max: usize) -> Result<Vec<u8
                 return Err(DomainError::Undecodable("video poster timed out".into()).into());
             }
             if !eof {
-                match pipe.read(&mut buf) {
+                match pipe_read(&mut pipe, &mut buf) {
                     Ok(0) => eof = true,
                     Ok(n) if n <= max - bytes.len() => {
                         bytes.extend_from_slice(&buf[..n]);
@@ -72,7 +72,10 @@ pub(super) fn frame(input: &File, webm: bool, w: u32) -> Result<DynamicImage> {
         "-v",
         "error",
         "-protocol_whitelist",
+        #[cfg(not(windows))]
         "file,pipe",
+        #[cfg(windows)]
+        "file,pipe,fd",
         "-threads",
         "1",
         "-filter_threads",
@@ -80,7 +83,12 @@ pub(super) fn frame(input: &File, webm: bool, w: u32) -> Result<DynamicImage> {
         "-f",
         format,
         "-i",
+        #[cfg(target_os = "linux")]
         "/proc/self/fd/0",
+        #[cfg(target_os = "macos")]
+        "/dev/fd/0",
+        #[cfg(windows)]
+        "fd:",
         "-an",
         "-sn",
         "-dn",
@@ -102,7 +110,7 @@ pub(super) fn frame(input: &File, webm: bool, w: u32) -> Result<DynamicImage> {
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     #[test]

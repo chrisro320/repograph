@@ -1,4 +1,5 @@
 use super::{files::*, TxKind};
+use crate::platform_fs::{AtFlags, Errno, unlinkat};
 use crate::{cleanup::disk::Dir, error::invalid, paths};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,7 @@ fn sha_ok(hash: &str) -> bool {
 impl Journal {
     pub fn save(&self, batch: &Dir) -> Result<()> {
         batch.atomic("journal.json", &serde_json::to_vec(self)?)?;
-        batch.0.sync_all()?;
+        batch.sync()?;
         Ok(())
     }
 
@@ -51,7 +52,7 @@ impl Journal {
         let mut parents = BTreeSet::new();
         for item in &journal.operations {
             safe_path(&item.target_path)?;
-            if !seen.insert(item.target_path.as_str()) || item.from_sha.iter().chain(&item.to_sha).any(|s| !sha_ok(s)) {
+            if !seen.insert(paths::collision_key(&item.target_path)) || item.from_sha.iter().chain(&item.to_sha).any(|s| !sha_ok(s)) {
                 return Err(invalid("交易紀錄有重複路徑或無效指紋，已停止復原。"));
             }
             if item.from_sha.is_none() { parents.extend(paths::parents(&item.target_path)); }
@@ -114,9 +115,9 @@ impl Journal {
         }
         for p in self.created_dirs.iter().rev() {
             let Some(e) = optional(root.end(p, false))? else { continue };
-            match rustix::fs::unlinkat(&e.dir.0, &e.name, rustix::fs::AtFlags::REMOVEDIR) {
-                Ok(()) => e.dir.0.sync_all()?,
-                Err(rustix::io::Errno::NOENT | rustix::io::Errno::NOTEMPTY) => (),
+            match unlinkat(&e.dir.0, &e.name, AtFlags::REMOVEDIR) {
+                Ok(()) => e.dir.sync()?,
+                Err(Errno::NOENT | Errno::NOTEMPTY) => (),
                 Err(e) => return Err(std::io::Error::from(e).into()),
             }
         }
@@ -131,18 +132,18 @@ pub(super) const ACTIVE: &str = ".active";
 
 pub(super) fn begin(tx: &Dir) -> Result<()> {
     tx.atomic(ACTIVE, b"")?;
-    tx.0.sync_all()?;
+    tx.sync()?;
     Ok(())
 }
 
 pub(super) fn finish(tx: &Dir) -> Result<()> {
-    if optional(tx.unlink(ACTIVE))?.is_some() { tx.0.sync_all()?; }
+    if optional(tx.unlink(ACTIVE))?.is_some() { tx.sync()?; }
     Ok(())
 }
 
 pub(super) fn batches(tx: &Dir) -> Result<Vec<(String, Journal)>> {
     let mut found = Vec::new();
-    for entry in fs::read_dir(tx.proc_path())? {
+    for entry in fs::read_dir(tx.proc_path()?)? {
         let name = entry?.file_name();
         let Some(name) = name.to_str().filter(|n| valid_id(n)) else { continue };
         found.push((name.to_owned(), Journal::load(&tx.child(name, false)?)?));
@@ -152,7 +153,7 @@ pub(super) fn batches(tx: &Dir) -> Result<Vec<(String, Journal)>> {
 
 pub(super) fn recover_all(root: &Dir, tx: &Dir, read_only: bool) -> Result<()> {
     let mut buf = Vec::new();
-    for entry in fs::read_dir(tx.proc_path())? {
+    for entry in fs::read_dir(tx.proc_path()?)? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };

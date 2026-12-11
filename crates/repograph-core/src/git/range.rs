@@ -1,7 +1,7 @@
 use super::{runner::git_cmd, status};
 use crate::{config::ScanRules, drift::DriftCommit};
 use anyhow::{Context, Result, ensure};
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use crate::platform::{nonblocking_pipe, pipe_read};
 use std::{collections::{HashMap, HashSet}, io::{ErrorKind, Read}, path::Path, process::Stdio, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
 
 const FORMAT: &str = "--format=%x00%H%x00%h%x00%aI%x00%s";
@@ -23,14 +23,14 @@ impl History<'_> {
         let mut child = git_cmd(self.root, args)?.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
         let result = (|| {
             let mut pipe = child.stdout.take().expect("piped Git output");
-            fcntl_setfl(&pipe, fcntl_getfl(&pipe)? | OFlags::NONBLOCK)?;
+            nonblocking_pipe(&pipe)?;
             let mut output = Vec::new();
             let mut chunk = [0; 16384];
             loop {
                 let left = deadline.saturating_duration_since(Instant::now());
                 ensure!(!left.is_zero() && !self.cancel.load(Ordering::Relaxed), "Git history interrupted");
                 let n = chunk.len().min(cap - output.len() + 1);
-                match pipe.read(&mut chunk[..n]) {
+                match pipe_read(&mut pipe, &mut chunk[..n]) {
                     Ok(0) => if let Some(status) = child.try_wait()? {
                         ensure!(status.success(), "Git history unavailable");
                         return Ok(output);

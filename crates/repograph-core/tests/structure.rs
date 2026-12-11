@@ -41,9 +41,13 @@ fn resolves_indexed_paths_without_leaving_the_repository() {
     for file in ["config/same.txt", "same.txt", "root.txt", "docs/index.txt", "private/hidden.txt"] {
         write(path, file, "content");
     }
-    let outside = tempfile::tempdir().unwrap();
-    write(outside.path(), "offline.txt", "external");
-    std::os::unix::fs::symlink(outside.path(), path.join("config/outside")).unwrap();
+    #[cfg(unix)]
+    let _outside = {
+        let outside = tempfile::tempdir().unwrap();
+        write(outside.path(), "offline.txt", "external");
+        std::os::unix::fs::symlink(outside.path(), path.join("config/outside")).unwrap();
+        outside
+    };
     let node = root(&scan(path), "config/settings.JSON");
     for (key, target) in [("relative", "config/same.txt"), ("fallback", "root.txt"), ("parent", "docs"), ("directory", "config")] {
         assert_eq!(field(&node, key)["paths"], json!([target]), "{key}");

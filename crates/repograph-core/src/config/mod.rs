@@ -54,14 +54,15 @@ impl Default for ScanRules {
 }
 impl ScanRules {
     pub fn excluded(&self, path: &str) -> bool {
-        below(path, ".repograph/trash")
+        let path = crate::paths::collision_key(path);
+        below(&path, ".repograph/trash")
             || path
                 .split('/')
-                .any(|p| p == ".git" || self.exclude.iter().any(|e| e == p))
+                .any(|p| p == ".git" || self.exclude.iter().any(|e| crate::paths::collision_key(e) == p))
             || self
                 .exclude
                 .iter()
-                .any(|e| e.contains('/') && below(path, e))
+                .any(|e| e.contains('/') && below(&path, &crate::paths::collision_key(e)))
     }
 }
 

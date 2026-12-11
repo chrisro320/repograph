@@ -47,7 +47,7 @@ fn read(
     cancel: &AtomicBool,
 ) -> Result<Option<ContentHash>> {
     let mut disk = access::open(root, rules, path)?;
-    let id = Identity::of(&disk.metadata()?);
+    let id = Identity::file(&disk)?;
     let same = file.filter(|f| f.identity == id);
     if snapshot && same.is_none() {
         return Ok(None);
@@ -74,9 +74,8 @@ fn read(
         }
         digest.update(&buf[..n]);
     }
-    if Identity::of(&disk.metadata()?) != id
-        || !std::fs::metadata(access::checked(root, rules, path)?)
-            .is_ok_and(|m| Identity::of(&m) == id)
+    if Identity::file(&disk)? != id
+        || !Identity::path(&access::checked(root, rules, path)?).is_ok_and(|m| m == id)
     {
         return Ok(None);
     }
@@ -114,8 +113,8 @@ impl Repo {
         }
     }
     pub fn unchanged(&self, file: &FileEntry) -> bool {
-        self.disk(&file.path).ok().and_then(|p| std::fs::metadata(p).ok())
-            .is_some_and(|m| Identity::of(&m) == file.identity)
+        self.disk(&file.path).ok().and_then(|p| Identity::path(&p).ok())
+            .is_some_and(|m| m == file.identity)
     }
     pub fn hash(&self, f: &FileEntry) -> Option<ContentHash> {
         self.indexed_hash(f, &AtomicBool::new(false)).ok().flatten()

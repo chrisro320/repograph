@@ -5,13 +5,12 @@ use crate::{
     error::{invalid, missing},
 };
 use anyhow::{Context, Result, ensure};
-use rustix::fs::{Mode, OFlags, openat};
+use crate::platform_fs::{Mode, OFlags, catalog_lock, fstat, openat, single_link};
 use serde::Serialize;
 use std::{
     collections::HashSet,
     fs::{self, File},
     io::{Read, Write},
-    os::unix::fs::MetadataExt,
     path::Path,
     time::SystemTime,
 };
@@ -59,7 +58,7 @@ pub(super) fn read_batch(dir: &Dir, id: &str) -> Result<TrashBatch> {
     for item in &batch.items {
         disk::original(&item.path)?;
         ensure!(
-            paths.insert(item.path.as_str())
+            paths.insert(crate::paths::collision_key(&item.path))
                 && item.sha256.len() == 64
                 && item.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
             "invalid trash item"
@@ -67,7 +66,7 @@ pub(super) fn read_batch(dir: &Dir, id: &str) -> Result<TrashBatch> {
         for p in &item.sidecars {
             disk::original(p)?;
             ensure!(
-                p.contains(super::sidecars::stem(&item.path)) && paths.insert(p.as_str()),
+                p.contains(super::sidecars::stem(&item.path)) && paths.insert(crate::paths::collision_key(p)),
                 "invalid trash sidecar"
             );
         }
@@ -104,7 +103,7 @@ pub(super) fn save(dir: &Dir, batch: &TrashBatch) -> Result<()> {
     let mut bytes = serde_json::to_vec_pretty(batch)?;
     bytes.push(b'\n');
     dir.atomic("manifest.json", &bytes)?;
-    dir.0.sync_all()?;
+    dir.sync()?;
     Ok(())
 }
 pub(super) fn gitignore(dir: &Dir) -> Result<()> {
@@ -154,7 +153,7 @@ impl Audit {
         .map_err(std::io::Error::from)?;
         let f = File::from(fd);
         let m = f.metadata()?;
-        ensure!(m.is_file() && m.nlink() == 1, "unsafe cleanup log");
+        ensure!(m.is_file() && single_link(&f)?, "unsafe cleanup log");
         Ok(Self(f))
     }
     pub(super) fn append(
@@ -218,13 +217,13 @@ pub(super) fn write<T>(
     store.with_locked_catalog(|c, parent| {
         let (_lock, _) = super::tx::lock(&Dir::at(root)?)?;
         let trash = trash_dir(root, true)?;
-        let a = trash.0.metadata()?;
-        let b = parent.metadata()?;
+        let a = fstat(&trash.0)?;
+        let b = fstat(parent)?;
         ensure!(
-            (a.dev(), a.ino()) != (b.dev(), b.ino()),
+            (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino),
             "catalog inside trash"
         );
-        trash.0.lock()?;
+        let _trash_lock = catalog_lock(&trash.0)?;
         gitignore(&trash)?;
         let mut audit = Audit::new(parent)?;
         f(&trash, c, &mut audit)

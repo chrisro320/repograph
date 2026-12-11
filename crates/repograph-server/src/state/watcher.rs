@@ -3,7 +3,7 @@ use notify::{
     Config, ErrorKind, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
     event::{AccessKind, AccessMode, ModifyKind},
 };
-use repograph_core::{config::ScanRules, paths::below, scan::IgnoreRules};
+use repograph_core::{config::ScanRules, paths::{below, relative_path, repo_key, same_path}, scan::IgnoreRules};
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -74,7 +74,7 @@ impl Events {
             Ok(event) => event,
         };
         if matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)))
-            && event.paths.contains(&self.root)
+            && event.paths.iter().any(|path| same_path(path, &self.root))
         {
             return self.lost("專案資料夾已移動或刪除。");
         }
@@ -92,17 +92,18 @@ impl Events {
         let config = phase.index.as_ref().and_then(|i| i.repo.settings.path.as_deref());
         let mut config_event = false;
         let relevant = event.paths.iter().any(|path| {
-            if config == Some(path.as_path()) {
+            if config.is_some_and(|config| same_path(config, path)) {
                 config_event = true;
                 return false;
             }
-            if path == catalog || ((path.parent() == catalog.parent() || path.parent() == config.and_then(|p| p.parent()))
+            if same_path(path, catalog) || (path.parent().is_some_and(|parent| catalog.parent().into_iter().chain(config.and_then(|p| p.parent())).any(|p| same_path(p, parent)))
                 && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(".repograph-") && n.ends_with(".tmp"))) {
                 return false;
             }
-            let Some(rel) = path.strip_prefix(&self.root).ok().and_then(|p| p.to_str()) else { return false };
-            if rel == ".git/info/exclude" { return rules.gitignore; }
-            if below(rel, ".repograph") || rules.excluded(rel) { return false; }
+            let Some(rel) = relative_path(path, &self.root).and_then(repo_key) else { return false };
+            let rel = rel.as_str();
+            if same_path(std::path::Path::new(rel), std::path::Path::new(".git/info/exclude")) { return rules.gitignore; }
+            if below(rel, ".repograph") || rules.excluded(rel) || (cfg!(windows) && repograph_core::paths::name(rel).eq_ignore_ascii_case(".catalog.lock")) { return false; }
             if let Some(index) = &phase.index {
                 let repo = &index.repo;
                 !repo.settings.is_metadata(rel) && (!rules.gitignore

@@ -1,5 +1,5 @@
 use crate::error::DomainError;
-use std::borrow::Cow;
+use std::{borrow::Cow, path::{Component, Path}};
 
 pub fn below(path: &str, prefix: &str) -> bool {
     prefix.is_empty()
@@ -20,12 +20,70 @@ pub fn parents(path: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+pub fn repo_key(path: &Path) -> Option<String> {
+    let mut key = String::new();
+    for part in path.components() {
+        let Component::Normal(name) = part else { return None };
+        let name = name.to_str()?;
+        if name.contains('\\') { return None; }
+        if !key.is_empty() { key.push('/'); }
+        key.push_str(name);
+    }
+    Some(key)
+}
+
+pub fn relative_path<'a>(path: &'a Path, base: &Path) -> Option<&'a Path> {
+    #[cfg(not(windows))]
+    { path.strip_prefix(base).ok() }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        fn eq(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
+            if a == b { return true; }
+            a.to_str().zip(b.to_str()).is_some_and(|(a, b)| a.to_uppercase() == b.to_uppercase())
+        }
+        let mut parts = path.components();
+        for wanted in base.components() {
+            let matched = match (parts.next()?, wanted) {
+                (Component::Prefix(a), Component::Prefix(b)) => match (a.kind(), b.kind()) {
+                    (Prefix::Disk(a) | Prefix::VerbatimDisk(a), Prefix::Disk(b) | Prefix::VerbatimDisk(b)) => a.eq_ignore_ascii_case(&b),
+                    (Prefix::UNC(a, x) | Prefix::VerbatimUNC(a, x), Prefix::UNC(b, y) | Prefix::VerbatimUNC(b, y)) => eq(a, b) && eq(x, y),
+                    _ => a == b,
+                },
+                (Component::Normal(a), Component::Normal(b)) => eq(a, b),
+                (a, b) => a == b,
+            };
+            if !matched { return None; }
+        }
+        Some(parts.as_path())
+    }
+}
+
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    relative_path(a, b).is_some_and(|tail| tail.as_os_str().is_empty())
+}
+
+pub(crate) fn collision_key(path: &str) -> Cow<'_, str> {
+    if cfg!(any(windows, target_os = "macos")) { Cow::Owned(path.to_lowercase()) }
+    else { Cow::Borrowed(path) }
+}
+
+pub(crate) fn windows_component_valid(name: &str) -> bool {
+    if name.contains([':', '<', '>', '"', '|', '?', '*']) || name.ends_with(['.', ' ']) || name.chars().any(char::is_control) { return false; }
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        && !["COM", "LPT"].iter().any(|prefix| stem.strip_prefix(prefix).is_some_and(|s| matches!(s, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")))
+}
+
 pub fn normalize(path: &str) -> Result<Cow<'_, str>, DomainError> {
     let bytes = path.as_bytes();
     if path.starts_with('/')
         || path.contains(['\\', '\0'])
         || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == b":/")
     {
+        return Err(DomainError::BadPath(path.into()));
+    }
+    if cfg!(windows) && path.split('/').filter(|s| !matches!(*s, "" | "." | "..")).any(|name| !windows_component_valid(name)) {
         return Err(DomainError::BadPath(path.into()));
     }
     if path.is_empty() || !path.split('/').any(|p| matches!(p, "" | "." | "..")) {
@@ -59,5 +117,25 @@ mod tests {
             assert!(normalize(p).is_err(), "{p:?}");
         }
         assert!(!below("docs/artful", "docs/art"));
+    }
+    #[test]
+    fn disk_keys_and_windows_components() {
+        assert_eq!(repo_key(&Path::new("one").join("two")).as_deref(), Some("one/two"));
+        assert_eq!(repo_key(Path::new("one/../two")), None);
+        for bad in ["C:", "side:stream", "report. ", "NUL.txt", "lPt².log", "CON .xml"] {
+            assert!(!windows_component_valid(bad), "{bad}");
+        }
+        assert!(windows_component_valid("COM10.txt"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn notify_paths_compare_across_unc_and_drive_prefix_forms() {
+        let p = Path::new(r"\\?\UNC\SERVER\Share\Project\Docs\README.md");
+        let base = Path::new(r"\\server\share\project");
+        assert_eq!(relative_path(p, base).and_then(repo_key).as_deref(), Some("Docs/README.md"));
+        assert!(same_path(Path::new(r"\\?\C:\Project"), Path::new(r"c:\project")));
+        assert!(!same_path(Path::new(r"C:\Project"), Path::new(r"D:\Project")));
+        assert!(relative_path(p, Path::new(r"\\server\share\projection")).is_none());
     }
 }

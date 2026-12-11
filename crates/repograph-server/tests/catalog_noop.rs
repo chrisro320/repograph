@@ -2,7 +2,7 @@ mod common;
 
 use common::send;
 use serde_json::{Value, json};
-use std::{fs, future::Future, net::SocketAddr, os::unix::fs::MetadataExt, path::PathBuf};
+use std::{fs, future::Future, net::SocketAddr, path::PathBuf};
 
 const OLD: &str = "2001-02-03T04:05:06.000Z";
 const PLANNED: &str = "/api/catalog/planned/pl-12345678";
@@ -77,14 +77,8 @@ impl Fixture {
         assert_eq!(r.status, status, "{body}");
         body
     }
-    fn snapshot(&self) -> (u64, i64, i64, Vec<u8>) {
-        let m = fs::metadata(&self.catalog).unwrap();
-        (
-            m.ino(),
-            m.mtime(),
-            m.mtime_nsec(),
-            fs::read(&self.catalog).unwrap(),
-        )
+    fn snapshot(&self) -> (String, Vec<u8>) {
+        (repograph_core::platform::file_tag(&fs::File::open(&self.catalog).unwrap()).unwrap(), fs::read(&self.catalog).unwrap())
     }
     fn disk(&self) -> Value {
         serde_json::from_slice(&fs::read(&self.catalog).unwrap()).unwrap()

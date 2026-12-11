@@ -5,7 +5,7 @@ use crate::{access::checked, api::CatalogFile, config::ScanRules, error::DomainE
 use anyhow::{Context, Result, ensure};
 pub use clock::CatalogClock;
 pub use history::UndoHistory;
-use rustix::fs::{AtFlags, Mode, OFlags, linkat, mkdirat, openat, renameat, unlinkat};
+use crate::platform_fs::{AtFlags, Errno, Mode, OFlags, catalog_lock, mkdirat, open_dir, openat, renameat, sync_dir, unlinkat};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::{
@@ -39,7 +39,7 @@ fn revision(bytes: &[u8]) -> String {
 fn digest_revision(digest: sha2::digest::Output<Sha256>) -> String {
     hex::encode(&digest[..8])
 }
-fn io(e: rustix::io::Errno) -> std::io::Error {
+fn io(e: Errno) -> std::io::Error {
     e.into()
 }
 fn absent(e: &anyhow::Error) -> bool {
@@ -54,6 +54,10 @@ fn check_revision(expected: Option<&str>, current: &str) -> Result<()> {
 }
 impl CatalogStore {
     pub fn new(root: &Path, rules: &ScanRules, override_path: Option<&Path>) -> Result<Self> {
+        #[cfg(not(target_os = "linux"))]
+        let canonical;
+        #[cfg(not(target_os = "linux"))]
+        let root = if override_path.is_none() { canonical = root.canonicalize()?; canonical.as_path() } else { root };
         Ok(match override_path {
             Some(p) => Self {
                 path: std::path::absolute(p)?,
@@ -89,15 +93,15 @@ impl CatalogStore {
             if create {
                 fs::create_dir_all(parent)?;
             }
-            return Ok(File::open(parent)?);
+            return Ok(open_dir(parent)?);
         };
-        let mut dir = File::open(root)?;
+        let mut dir = open_dir(root)?;
         let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::DIRECTORY;
         for name in parent.strip_prefix(root)?.iter() {
             let next = match openat(&dir, name, flags, Mode::empty()) {
-                Err(rustix::io::Errno::NOENT) if create => {
+                Err(Errno::NOENT) if create => {
                     match mkdirat(&dir, name, Mode::from_raw_mode(0o755)) {
-                        Ok(()) | Err(rustix::io::Errno::EXIST) => (),
+                        Ok(()) | Err(Errno::EXIST) => (),
                         Err(e) => return Err(io(e).into()),
                     };
                     openat(&dir, name, flags, Mode::empty())
@@ -116,7 +120,7 @@ impl CatalogStore {
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
             Mode::empty(),
         ) {
-            Err(rustix::io::Errno::NOENT) => {
+            Err(Errno::NOENT) => {
                 return Ok(None);
             }
             r => r.map_err(io).context("open catalog")?,
@@ -197,7 +201,7 @@ impl CatalogStore {
         work: impl FnOnce(&CatalogFile, &File) -> Result<T>,
     ) -> Result<T> {
         let dir = self.parent(true)?;
-        dir.lock()?;
+        let _lock = catalog_lock(&dir)?;
         work(&self.read_at(&dir)?.catalog, &dir)
     }
     pub fn update<T>(
@@ -290,7 +294,7 @@ impl CatalogStore {
         expected: Option<&str>,
         apply: impl FnOnce(&mut CatalogFile, Option<&str>) -> Result<(Edit<T>, Option<String>, Option<crate::units::UnitMove>)>,
     ) -> Result<(String, CatalogFile, T)> {
-        dir.lock().context("lock catalog directory")?;
+        let _lock = catalog_lock(&dir).context("lock catalog directory")?;
         let Loaded {
             revision: current,
             mut catalog,
@@ -382,12 +386,20 @@ impl CatalogStore {
             }
             tmp.write_all(bytes)?;
             tmp.sync_all()?;
+            drop(tmp);
             if replace {
                 renameat(dir, &name, dir, filename).map_err(io)?;
             } else {
-                match linkat(dir, &name, dir, filename, AtFlags::empty()) {
-                    Ok(()) => (),
-                    Err(rustix::io::Errno::EXIST) => {
+                #[cfg(unix)]
+                let backup = crate::platform_fs::linkat(dir, &name, dir, filename, AtFlags::empty());
+                #[cfg(windows)]
+                let backup = crate::platform_fs::renameat_with(dir, &name, dir, filename, crate::platform_fs::RenameFlags::NOREPLACE);
+                match backup {
+                    Ok(()) => {
+                        #[cfg(unix)]
+                        unlinkat(dir, &name, AtFlags::empty()).map_err(io)?;
+                    },
+                    Err(Errno::EXIST) => {
                         let existing = File::from(
                             openat(
                                 dir,
@@ -404,12 +416,12 @@ impl CatalogStore {
                             existing.metadata()?.is_file(),
                             "catalog backup must be a regular file"
                         );
+                        unlinkat(dir, &name, AtFlags::empty()).map_err(io)?;
                     }
                     Err(e) => return Err(io(e).into()),
                 }
-                unlinkat(dir, &name, AtFlags::empty()).map_err(io)?;
             }
-            dir.sync_all()?;
+            sync_dir(dir)?;
             Ok(())
         };
         if let Err(e) = install() {
@@ -479,6 +491,23 @@ mod tests {
         assert_eq!(fs::read_to_string(&store.path).unwrap(), bytes);
     }
     #[test]
+    fn replacement_keeps_the_previous_content_in_a_hard_link() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("catalog.json");
+        let store = CatalogStore::new(d.path(), &ScanRules::default(), Some(&path)).unwrap();
+        store.update(None, |_| Ok(())).unwrap();
+        let old = d.path().join("previous.json");
+        fs::hard_link(&path, &old).unwrap();
+        let before = fs::read(&old).unwrap();
+        store.update(None, |catalog| {
+            catalog.assets.insert("new.png".into(), AssetMeta::default());
+            Ok(())
+        }).unwrap();
+        assert_eq!(fs::read(old).unwrap(), before);
+        assert_ne!(fs::read(path).unwrap(), before);
+    }
+
+    #[test]
     fn concurrent_writers_reread_under_the_same_lock() {
         let temp = tempfile::tempdir().unwrap();
         let store = CatalogStore {
@@ -513,14 +542,15 @@ mod pin_tests {
         fs::create_dir(&p).unwrap();
         let store =
             CatalogStore::new(d.path(), &ScanRules::default(), Some(&p.join("file.json"))).unwrap();
-        store
-            .update(None, |_| {
-                fs::rename(&p, d.path().join("original"))?;
-                fs::create_dir(&p)?;
-                Ok(())
-            })
-            .unwrap();
-        assert!(d.path().join("original/file.json").is_file());
+        let result = store.update(None, |_| {
+            fs::rename(&p, d.path().join("original"))?;
+            fs::create_dir(&p)?;
+            Ok(())
+        });
+        let installed = d.path().join("original/file.json").is_file();
+        #[cfg(unix)]
+        result.as_ref().unwrap();
+        assert_eq!(result.is_ok(), installed);
         assert!(!p.join("file.json").exists());
     }
 }

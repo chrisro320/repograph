@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 pub(crate) mod network;
 mod process;
 mod protocol;
@@ -6,7 +7,7 @@ pub(crate) use process::{Action, Process};
 pub(crate) use protocol::*;
 use crate::error::{Fault, classify};
 use axum::http::StatusCode;
-use repograph_core::plugins::{Manifest, Point, Program, Registry, bundled_packages};
+use repograph_core::plugins::{Manifest, Point, Program, Registry, bundled_packages_for};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use tokio_util::sync::CancellationToken;
@@ -26,7 +27,7 @@ pub(crate) struct Lease {
 pub(super) fn stopped() -> Fault { Fault(StatusCode::CONFLICT, "conflict", "外掛已停用或換版，工作已停止。".into()) }
 impl Host {
     pub fn new(root: &Path) -> anyhow::Result<Self> {
-        let bundled = std::env::var_os("REPOGRAPH_BUNDLED_EXTENSIONS").map_or_else(Vec::new, |dir| bundled_packages(root, Path::new(&dir)));
+        let bundled = bundled_packages_for(root);
         Ok(Self { registry: Registry::for_project(root)?, root: root.to_owned(), bundled, activity: Default::default() })
     }
     pub fn changed(&self, id: &str) {
@@ -77,7 +78,7 @@ impl Lease {
         if self.cancel.is_cancelled() { return; }
         let (message, fix) = match result {
             Ok(_) => (format!("{action}完成。"), None),
-            Err(e) => (e.2.clone(), Some(if e.0 == StatusCode::GATEWAY_TIMEOUT { "retry" } else if e.2.contains("版本") || e.2.contains("啟動") { "reinstall" } else { "settings" })),
+            Err(e) => (e.2.clone(), recovery(e.1)),
         };
         activity.entry(self.program.id.clone()).or_default().last = Some((self.program.revision.clone(), LastResult { ok: result.is_ok(), at: chrono::Utc::now().to_rfc3339(), message, fix }));
     }
@@ -90,5 +91,25 @@ impl Lease {
         }.await;
         self.record(action.label(), &result);
         result
+    }
+}
+
+fn recovery(code: &str) -> Option<&'static str> {
+    match code {
+        "plugin_timeout" => Some("retry"),
+        "plugin_launch_failed" | "plugin_protocol" => Some("reinstall"),
+        "sandbox_unavailable" => None,
+        _ => Some("settings"),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn require_bundled_install(bundles: &[(PathBuf, Manifest)], source: &Path) -> Result<()> {
+    let path = source.is_absolute().then(|| source.canonicalize().ok()).flatten();
+    if bundles.iter().any(|(dir, manifest)| path.as_ref() == Some(dir)
+        && manifest.program.as_deref().is_some_and(|entry| process::is_first_party(&manifest.id, Path::new(entry)))) {
+        Ok(())
+    } else {
+        Err(process::sandbox_unavailable())
     }
 }

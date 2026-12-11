@@ -1,12 +1,22 @@
-use std::{fs::File, io, os::unix::fs::FileExt, sync::LazyLock};
+use crate::platform::read_at;
+use std::{fs::File, io, sync::LazyLock};
 
 pub(crate) const LIMIT: usize = 8192;
 pub(crate) const CONTENT_LIMIT: u64 = 2 * 1024 * 1024;
 
 pub(super) fn scan(path: &std::path::Path) -> io::Result<File> {
-    use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
-    Ok(openat2(CWD, path, OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
-        Mode::empty(), ResolveFlags::NO_SYMLINKS)?.into())
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+        Ok(openat2(CWD, path, OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty(), ResolveFlags::NO_SYMLINKS)?.into())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use crate::platform_fs::{OFlags, open_beneath, open_root};
+        let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        open_beneath(&open_root(parent)?, name.as_ref(), OFlags::empty())
+    }
 }
 
 pub(super) fn read<'a>(file: &File, mut buf: &'a mut [u8], size: u64) -> io::Result<&'a [u8]> {
@@ -14,7 +24,7 @@ pub(super) fn read<'a>(file: &File, mut buf: &'a mut [u8], size: u64) -> io::Res
     buf = &mut buf[..size];
     let mut used = 0;
     while used < buf.len() {
-        match file.read_at(&mut buf[used..], used as u64) {
+        match read_at(file, &mut buf[used..], used as u64) {
             Ok(0) => break,
             Ok(n) => used += n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -27,7 +37,7 @@ pub(super) fn read<'a>(file: &File, mut buf: &'a mut [u8], size: u64) -> io::Res
 pub fn private_file(fd: &File) -> io::Result<bool> {
     let mut offset = 0;
     private_stream(|buf| {
-        let n = fd.read_at(buf, offset)?;
+        let n = read_at(fd, buf, offset)?;
         offset += n as u64;
         Ok(n)
     }, || fd.metadata().map(|m| m.len()))

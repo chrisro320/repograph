@@ -11,7 +11,6 @@ use repograph_core::{scan::Repo, structure, text};
 use std::{
     fs::File,
     io::{Seek, SeekFrom},
-    os::unix::fs::MetadataExt,
 };
 use tokio::io::AsyncReadExt;
 use tokio_util::io::ReaderStream;
@@ -79,17 +78,11 @@ pub(super) fn raw(
         },
         |f| f.mime(),
     );
-    let etag = format!(
-        "\"{}\"",
-        tag.unwrap_or_else(|| format!(
-            "{:x}-{:x}-{:x}-{:x}-{:x}",
-            m.dev(),
-            m.ino(),
-            size,
-            m.mtime(),
-            m.mtime_nsec()
-        ))
-    );
+    let tag = match tag {
+        Some(tag) => tag,
+        None => repograph_core::platform::file_tag(&f)?,
+    };
+    let etag = format!("\"{tag}\"");
     let mut r = Response::builder()
         .header(header::ETAG, &etag)
         .header(header::ACCEPT_RANGES, "bytes")

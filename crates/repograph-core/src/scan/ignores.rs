@@ -113,7 +113,7 @@ impl IgnoreRules {
             f.read_exact(&mut signature).is_ok() && signature == *SIGNATURE
         });
         if ctx.tagged {
-            ctx.origin = Some(Origin { source: dir.strip_prefix(&self.root).unwrap().join(TAG).to_string_lossy().into_owned().into(), line: 1 });
+            ctx.origin = Some(Origin { source: crate::paths::repo_key(&dir.strip_prefix(&self.root).unwrap().join(TAG)).unwrap_or_default().into(), line: 1 });
         } else {
             let mut builder = GitignoreBuilder::new(dir);
             let mut origins = HashMap::new();
@@ -154,10 +154,10 @@ impl IgnoreRules {
     }
 
     pub fn watches(&self, path: &Path) -> bool {
-        if path.strip_prefix(&self.root) == Ok(Path::new(".git/info/exclude")) { return true; }
+        if crate::paths::relative_path(path, &self.root).is_some_and(|path| crate::paths::same_path(path, Path::new(".git/info/exclude"))) { return true; }
         let Some(parent) = path.parent() else { return false };
         let is_dir = std::fs::symlink_metadata(path).map_or(true, |m| m.is_dir());
-        if path.strip_prefix(&self.root).ok().and_then(Path::to_str).is_some_and(|p| self.included(p, is_dir)) {
+        if crate::paths::relative_path(path, &self.root).and_then(crate::paths::repo_key).is_some_and(|p| self.included(&p, is_dir)) {
             return true;
         }
         match path.file_name().and_then(|n| n.to_str()) {
@@ -181,7 +181,7 @@ fn add_file(builder: &mut GitignoreBuilder, origins: &mut HashMap<String, Origin
     let mut input = BufReader::new(f);
     let mut bytes = Vec::new();
     let mut line = 1;
-    let source = Arc::from(path.strip_prefix(root).unwrap().to_string_lossy().as_ref());
+    let source = Arc::from(crate::paths::repo_key(path.strip_prefix(root).unwrap()).unwrap_or_default());
     while input.read_until(b'\n', &mut bytes).is_ok_and(|n| n != 0) {
         if let Ok(s) = std::str::from_utf8(&bytes) {
             let s = if line == 1 { s.trim_start_matches('\u{feff}') } else { s };

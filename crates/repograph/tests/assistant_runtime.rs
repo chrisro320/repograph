@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use repograph_core::{config::Settings, plugins::{CapabilitySet, Point, Registry}, scan::{self, Repo}};
 use repograph_server::runtime::{self, Outcome, Session, Sessions, TurnEvent, TurnImage};
 use serde_json::json;

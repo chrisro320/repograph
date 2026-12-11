@@ -1,5 +1,5 @@
 use crate::{imports::{Imports, Edge}, languages::Grammar};
-use rustix::fs::{Mode, OFlags, openat};
+use crate::platform::open_child;
 use serde::Serialize;
 use serde_json::value::{RawValue, to_raw_value};
 use std::{collections::HashMap, fs::File, io::Read, path::Path};
@@ -9,7 +9,9 @@ const SIZE: u64 = 2 << 20;
 const ITEM_LIMIT: usize = 246 << 10;
 
 pub fn valid_path(path: &str) -> bool {
-    !path.contains('\\') && !path.chars().any(char::is_control) && path.split('/').all(|s| !matches!(s, "" | "." | ".."))
+    !path.contains('\\') && !path.chars().any(char::is_control)
+        && path.split('/').all(|s| !matches!(s, "" | "." | "..")
+            && (!cfg!(windows) || !s.contains(':') && !s.ends_with(['.', ' '])))
 }
 
 pub(crate) fn open(root: &File, path: &str) -> Option<File> {
@@ -18,9 +20,7 @@ pub(crate) fn open(root: &File, path: &str) -> Option<File> {
     let mut parts = path.split('/').peekable();
     while let Some(part) = parts.next() {
         let directory = parts.peek().is_some();
-        let mut flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY;
-        if directory { flags |= OFlags::DIRECTORY; }
-        let file = File::from(openat(parent.as_ref().unwrap_or(root), part, flags, Mode::empty()).ok()?);
+        let file = open_child(parent.as_ref().unwrap_or(root), part, directory)?;
         if directory { parent = Some(file); continue; }
         return Some(file);
     }

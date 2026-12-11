@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use repograph_core::plugins::{Point, Registry};
 use repograph_server::runtime::{self, Prepared};
 use serde_json::Value;

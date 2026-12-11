@@ -2,7 +2,7 @@ use crate::thumbs::cache::ensure_outside;
 use anyhow::{Context, Result};
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
+    fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
 };
@@ -25,14 +25,7 @@ impl PackChoiceStore {
     }
 
     fn named(root: &Path, filename: &str) -> Result<Option<Self>> {
-        let Some(home) = std::env::home_dir().filter(|p| p.is_absolute()) else {
-            return Ok(None);
-        };
-        let dir = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"))
-            .join("repograph");
+        let Some(dir) = crate::platform::data_dir() else { return Ok(None) };
         Ok(Some(Self {
             root: root.canonicalize()?,
             file: dir.join(filename),
@@ -57,8 +50,7 @@ impl PackChoiceStore {
     pub fn set(&self, name: &str, choice: Option<bool>) -> Result<()> {
         ensure_outside(&self.root, &self.file).context("規則包開關紀錄必須放在專案外。")?;
         fs::create_dir_all(&self.dir)?;
-        let lock = File::open(&self.dir)?;
-        lock.lock()?;
+        let _lock = crate::platform_fs::catalog_lock(&crate::platform_fs::open_dir(&self.dir)?)?;
         let mut all = self.all()?;
         let project = all.entry(self.root.clone()).or_default();
         match choice {

@@ -1,0 +1,33 @@
+id = "pi-assistant"
+name = "Pi Project Assistant"
+description = "Ask questions about the project and review proposed file changes before applying them. Requires a separate Pi installation."
+author = "Repograph contributors"
+version = "1.0.0"
+api_version = 1
+extensions = [{ point = "assistant", version = 1 }]
+program = "assistant.mjs"
+timeout_ms = 120000
+optional_capabilities = ["worktree_file", "stage_write"]
+
+[[permissions]]
+kind = "read"
+target = "project_readonly"
+purpose = "Read project files to answer questions and prepare changes."
+
+[[permissions]]
+kind = "stage_write"
+target = "staged_patches"
+purpose = "Prepare patches for review without writing to the project."
+
+[[permissions]]
+kind = "network"
+target = "model_sources"
+purpose = "Send selected project context and requests to the configured model."
+
+[[permissions]]
+kind = "exec"
+target = "pi"
+purpose = "Run the separately installed Pi coding agent."
+
+[assistant]
+label = "Pi Assistant"
