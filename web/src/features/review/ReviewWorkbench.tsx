@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Copy, Download, Film, Grid2X2, Image as ImageIcon, Scan, Sparkles, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Film, Grid2X2, Image as ImageIcon, Scan, Sparkles, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetDetail } from '@contract';
 import { fileUrl } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
@@ -492,7 +492,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
                   }} />
               </>}
               <div ref={inspectorRail} />
-              {asset && <details className="bench-location"><summary>檔案位置</summary><code>{asset.path}</code></details>}
+              {asset && <details className="review-more bench-location"><summary>檔案位置<ChevronDown size={16} aria-hidden="true" /></summary><code>{asset.path}</code></details>}
             </div>
             {groupId && !roundComplete && <div id={`${tabId}-members`} role="tabpanel" aria-labelledby={`${tabId}-set`} hidden={!groupActions}>
               {groupActions && <SetPanel id={groupId} embedded activePath={asset?.path} writable={writable} categories={categories}

@@ -112,9 +112,7 @@
 .bench-info .object-command kbd { margin-inline-start: auto; }
 .bench-info h3 { margin-block: 0 var(--space-2); font: 550 var(--body)/1.45 var(--font-ui); }
 .bench-member-role { margin-block: 6px; color: var(--muted); font-size: var(--sm); }
-.bench-location { margin-top: var(--space-4); color: var(--muted); font-size: var(--sm); }
-.bench-location summary { cursor: pointer; }
-.bench-location code { display: block; margin-block-start: var(--space-2); overflow-wrap: anywhere; font-size: var(--xs); color: var(--muted); }
+.bench-location code { display: block; margin-block-end: var(--space-2); overflow-wrap: anywhere; font-size: var(--xs); color: var(--muted); }
 .bench-decision { flex: none; display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--line); background: var(--surface); }
 .bench-choices:has(> :not([hidden], :empty)) { min-block-size: 2.25rem; }
 .bench-choices[data-complete] > :not(.bench-complete) { display: none; }
