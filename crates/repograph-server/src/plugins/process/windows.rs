@@ -177,6 +177,7 @@ mod tests {
                     .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
                 println!("leaf:{}", leaf.id());
                 leaf.wait().unwrap();
+                std::thread::sleep(Duration::from_secs(30));
             }
             Ok("leaf") => std::thread::sleep(Duration::from_secs(30)),
             _ => (),
@@ -200,8 +201,10 @@ mod tests {
             }
         }).await.unwrap();
         let leaf = owned(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, leaf) }).unwrap();
+        assert_eq!(unsafe { WaitForSingleObject(child.0.as_raw_handle(), 0) }, WAIT_TIMEOUT);
+        assert_eq!(unsafe { WaitForSingleObject(leaf.as_raw_handle(), 0) }, WAIT_TIMEOUT);
         drop(job);
-        assert!(!tokio::time::timeout(Duration::from_secs(5), child.wait()).await.unwrap().unwrap().success());
+        tokio::time::timeout(Duration::from_secs(5), child.wait()).await.unwrap().unwrap();
         let leaf = tokio::task::spawn_blocking(move || unsafe { WaitForSingleObject(leaf.as_raw_handle(), 5_000) });
         assert_eq!(leaf.await.unwrap(), WAIT_OBJECT_0);
     }
