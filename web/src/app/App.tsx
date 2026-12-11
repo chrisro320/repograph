@@ -14,6 +14,7 @@ import { sectionLevel, shortcutsFor, useCommandSection } from '../shared/command
 import type { ShortcutGroup } from '../shared/commandRegistry';
 import { ScanContent } from './Scan';
 import { ProjectSwitcher } from './ProjectSwitcher';
+import { WindowBar } from './WindowBar';
 import { useFollowProject } from '../shared/projectHost';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
@@ -177,6 +178,7 @@ export function App() {
       theme={theme} onTheme={toggle} onSearch={() => setSearch(true)} searchShortcut={searchShortcut}
       switcher={<ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />}
       notifications={<NotificationTrigger count={notifications.packs.length} tip={rail ? '通知' : undefined} />} />
+    <WindowBar />
     <NotificationDrawer state={notifications} />
     <main id="main-content" className="workspace" tabIndex={-1}>
       <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={requestedLabel}>

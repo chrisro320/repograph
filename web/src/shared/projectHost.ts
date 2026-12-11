@@ -11,6 +11,7 @@ interface DesktopProjects {
   addFolder(): Promise<void>;
   setReadOnly(readOnly: boolean): Promise<void>;
   openLauncher(): Promise<void>;
+  openInBrowser(): Promise<void>;
 }
 
 declare global { interface Window { repographProjects?: DesktopProjects } }
@@ -26,6 +27,7 @@ export interface ProjectHost {
   openFolder?: (root: string, signal?: AbortSignal) => Promise<void>;
   pickFolder?: () => Promise<void>;
   openLauncher?: () => Promise<void>;
+  openInBrowser?: () => Promise<void>;
 }
 
 function arrive(opened: ProjectOpened) {
@@ -55,6 +57,7 @@ function desktopHost(bridge: DesktopProjects): ProjectHost {
     restore: id => bridge.restore(id),
     pickFolder: () => bridge.addFolder(),
     openLauncher: () => bridge.openLauncher(),
+    openInBrowser: () => bridge.openInBrowser(),
   };
 }
 

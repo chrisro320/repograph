@@ -1,8 +1,17 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+function exposeWindow(state) {
+  contextBridge.exposeInMainWorld('repographWindow', {
+    state,
+    control: action => ipcRenderer.send('window:control', action),
+    onState: listener => { ipcRenderer.on('window:state', (_event, next) => listener(next)); },
+  });
+}
+
 if (process.isMainFrame) {
   const bootstrap = ipcRenderer.sendSync('desktop:bootstrap');
   if (bootstrap?.launcher) {
+    exposeWindow(bootstrap.window);
     contextBridge.exposeInMainWorld('repographLauncher', {
       theme: bootstrap.theme,
       getState: () => ipcRenderer.invoke('launcher:state'),
@@ -15,6 +24,7 @@ if (process.isMainFrame) {
       setTheme: theme => ipcRenderer.invoke('launcher:theme', theme),
     });
   } else if (bootstrap?.prefs) {
+    exposeWindow(bootstrap.window);
     contextBridge.exposeInMainWorld('repographPreferences', {
       set: (key, value) => ipcRenderer.send('project:pref', key, value),
     });
@@ -36,6 +46,7 @@ if (process.isMainFrame) {
       addFolder: () => ipcRenderer.invoke('project:add-folder'),
       setReadOnly: value => ipcRenderer.invoke('project:read-only', value === true),
       openLauncher: () => ipcRenderer.invoke('project:launcher'),
+      openInBrowser: () => ipcRenderer.invoke('project:open-browser'),
     });
     contextBridge.executeInMainWorld({ args: [bootstrap.prefs], func: (prefs) => {
       const managed = key => typeof key === 'string' && key.startsWith('repograph.') &&

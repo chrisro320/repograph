@@ -56,21 +56,22 @@ function run() {
     const theme = store.state.prefs['repograph.theme'];
     const dark = theme === 'stone' || (theme !== 'paper' && nativeTheme.shouldUseDarkColors);
     win = new BaseWindow({
-      width: 1400, height: 900, minWidth: 960, minHeight: 640,
+      width: 1400, height: 900, minWidth: 960, minHeight: 640, frame: false,
       show: false, backgroundColor: dark ? '#15171a' : '#f3eee4',
       title: 'Repograph — 開啟專案', icon: path.join(__dirname, 'icons/icon.png'),
     });
+    Menu.setApplicationMenu(null);
     win.on('resize', () => {
       for (const view of [picker, active?.page.view, openingPage?.view]) if (view) fit(view);
     });
+    for (const change of ['maximize', 'unmaximize']) win.on(change, broadcastWindowState);
     win.on('closed', () => {
       opening?.abort();
       disposeView(picker);
       active?.page.close();
     });
     installIPC();
-    store.watch(rebuildMenu);
-    rebuildMenu();
+    store.watch();
     win.show();
     await openCommand(invocation, true);
     if (!active && !picker) await showLauncher();
@@ -151,6 +152,29 @@ function run() {
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
     view.webContents.close();
   }
+  function windowState() {
+    return { maximized: win.isMaximized() };
+  }
+  function broadcastWindowState() {
+    const state = windowState();
+    for (const view of [picker, active?.page.view, openingPage?.view]) {
+      if (view && !view.webContents.isDestroyed()) view.webContents.send('window:state', state);
+    }
+  }
+  function bindShortcuts(wc) {
+    const shortcuts = {
+      'Shift+KeyO': () => enqueue(showLauncher).catch(report),
+      KeyR: () => wc.reload(),
+      KeyQ: () => app.quit(),
+    };
+    wc.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
+      const action = shortcuts[`${input.shift ? 'Shift+' : ''}${input.code}`];
+      if (!action) return;
+      event.preventDefault();
+      action();
+    });
+  }
 
   function fromLauncher(event) {
     return from(event, picker) && event.senderFrame.url === launcher;
@@ -158,11 +182,20 @@ function run() {
   function installIPC() {
     ipcMain.on('desktop:bootstrap', event => {
       const page = from(event, openingPage?.view) ? openingPage : from(event, active?.page.view) ? active : null;
-      event.returnValue = fromLauncher(event) ? { launcher: true, theme: store.state.prefs['repograph.theme'] } :
+      event.returnValue = fromLauncher(event) ? { launcher: true, theme: store.state.prefs['repograph.theme'], window: windowState() } :
         page && isProject(page.server, event.senderFrame.url) ? {
           prefs: { ...store.state.prefs, ...store.getProjectPrefs(page.profile.root) }, views: store.getViews(page.profile.root),
-          version: app.getVersion(),
+          version: app.getVersion(), window: windowState(),
         } : null;
+    });
+    ipcMain.on('window:control', (event, action) => {
+      if (!fromLauncher(event) && !(from(event, active?.page.view) && isProject(active.server, event.senderFrame.url))) return;
+      if (action === 'close') win.close();
+      else if (action === 'minimize') win.minimize();
+      else if (action === 'maximize') {
+        if (win.isMaximized()) win.unmaximize();
+        else win.maximize();
+      }
     });
     ipcMain.on('project:pref', (event, key, value) => {
       if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) return;
@@ -194,7 +227,6 @@ function run() {
       const removed = store.remove(id);
       if (!removed) throw new Error('找不到這筆專案紀錄，可能已從清單移除。');
       removedProjects.set(id, removed);
-      rebuildMenu();
       return listing();
     });
     bridge('restore', id => {
@@ -202,7 +234,6 @@ function run() {
       if (!removed) throw new Error('這筆專案紀錄已無法復原。');
       store.restore(removed.entry, removed.index);
       removedProjects.delete(id);
-      rebuildMenu();
       return listing();
     });
     bridge('add-folder', async () => {
@@ -216,6 +247,7 @@ function run() {
       await openTarget(normalizeTarget({ ...profile, read_only: value === true }), profile, profile.last_hash);
     }));
     bridge('launcher', () => enqueue(showLauncher));
+    bridge('open-browser', () => { if (active?.server.alive) external(activeURL()); });
     function handle(channel, fn) {
       ipcMain.handle(`launcher:${channel}`, (event, ...args) => {
         if (!fromLauncher(event)) throw new Error('此操作僅允許從 Repograph 啟動器呼叫。');
@@ -239,7 +271,7 @@ function run() {
       return openTarget(normalizeTarget({ root, config, catalog, read_only: read_only === true, judge_plugin: relocated?.judge_plugin }), relocated);
     }));
     handle('recent', id => enqueue(() => openProfile(recent(id))));
-    handle('remove', id => { store.remove(id); rebuildMenu(); });
+    handle('remove', id => { store.remove(id); });
     handle('clear-offline', () => { offline = null; });
     handle('return', () => { if (active) { opening?.abort(); dismissLauncher(); } });
     handle('theme', value => { if (value === 'paper' || value === 'stone') store.setPref('repograph.theme', value); });
@@ -267,6 +299,7 @@ function run() {
     if (!picker) {
       picker = createView(url => url === launcher);
       win.contentView.addChildView(picker);
+      bindShortcuts(picker.webContents);
       picker.webContents.on('before-input-event', (event, key) => {
         if (active && key.type === 'keyDown' && key.key === 'Escape') {
           event.preventDefault();
@@ -301,6 +334,7 @@ function run() {
   async function loadProjectPage(server, profile, signal) {
     const view = createView(url => isProject(server, url));
     const wc = view.webContents;
+    bindShortcuts(wc);
     const close = () => disposeView(view);
     openingPage = { server, view, profile };
     signal.addEventListener('abort', close, { once: true });
@@ -342,11 +376,9 @@ function run() {
             if (active !== next) return;
             active = null;
             next.page.close();
-            rebuildMenu();
             await showLauncher();
           })).catch(report);
         } });
-      rebuildMenu();
     } catch (err) {
       if (!attempt.signal.aborted) showOpenError(err);
     } finally {
@@ -393,25 +425,5 @@ function run() {
     if (!startup && !command.judge_plugin && (!command.read_only || active?.profile.read_only)) return;
     const profile = active?.profile ?? store.last();
     if (profile) await openProfile({ ...profile, read_only: command.read_only || profile.read_only, judge_plugin: command.judge_plugin ?? profile.judge_plugin });
-  }
-
-  function mode(profile) { return profile.read_only ? '唯讀' : '可寫入'; }
-  function rebuildMenu() {
-    const p = active?.profile;
-    const recents = store.state.recent.map(profile => {
-      const extras = [profile.config && '外部設定', profile.catalog && '外部清冊'].filter(Boolean).join('、');
-      return { label: `${profile.name}（${mode(profile)}${extras ? ` · ${extras}` : ''}）`, click: () => enqueue(() => openProfile(profile)).catch(showOpenError) };
-    });
-    Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: '專案', submenu: [
-      { label: p ? `目前：${p.root}（${mode(p)}）` : '尚未開啟專案', enabled: false },
-      { type: 'separator' },
-      { label: '開啟 / 切換專案…', accelerator: 'CmdOrCtrl+Shift+O', click: () => enqueue(showLauncher).catch(report) },
-      { label: '最近開啟', submenu: recents.length ? recents : [{ label: '（尚無記錄）', enabled: false }] },
-      { type: 'separator' },
-      { label: '重新載入畫面', accelerator: 'CmdOrCtrl+R', click: () => (picker ?? active?.page.view)?.webContents.reload() },
-      { label: '在系統瀏覽器中開啟', enabled: !!p, click: () => { if (active?.server.alive) external(activeURL()); } },
-      { type: 'separator' },
-      { label: '結束 Repograph', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() },
-    ] }]));
   }
 }

@@ -334,4 +334,15 @@ els.themeToggleBtn.addEventListener('click', async () => {
   await desktop.setTheme(next);
 });
 
+const desktopWindow = window.repographWindow;
+function paintWindow(state) {
+  document.documentElement.toggleAttribute('data-maximized', state.maximized);
+  document.querySelector('[data-window="maximize"]').setAttribute('aria-label', state.maximized ? '還原' : '最大化');
+}
+paintWindow(desktopWindow.state);
+desktopWindow.onState(paintWindow);
+for (const button of document.querySelectorAll('[data-window]')) {
+  button.addEventListener('click', () => desktopWindow.control(button.dataset.window));
+}
+
 refreshState().catch((err) => showError(String(err)));

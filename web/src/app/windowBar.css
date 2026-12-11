@@ -1,0 +1,25 @@
+:root[data-window-bar] { --header-height: 40px; }
+:root[data-window-bar] body { padding-block-start: var(--header-height); }
+:root[data-window-bar] .app-sidebar { padding-block-start: 4px; }
+:root[data-window-bar] .sidebar-top { app-region: drag; }
+:root[data-window-bar] .sidebar-top > * { app-region: no-drag; }
+:root[data-window-bar] :is(dialog[open], :popover-open, .assistant-drawer, .assistant-bubble) { app-region: no-drag; }
+:root[data-window-bar] dialog::backdrop { inset-block-start: var(--header-height); }
+:root[data-window-bar] { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 24%, transparent) transparent; }
+:root[data-window-bar] body { scrollbar-color: auto; }
+
+.window-bar {
+  position: fixed; z-index: var(--z-chrome); inset: 0 0 auto var(--sidebar); block-size: var(--header-height);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding-inline: calc(var(--gutter) - 8px) 6px;
+  background: var(--paper); app-region: drag;
+}
+:root:is([data-translucent], [data-skin='satin']) .window-bar { background: var(--ambient), var(--paper); background-attachment: fixed; }
+:root[data-translucent] .window-bar::before {
+  content: ''; position: absolute; inset: 0; z-index: var(--z-behind); pointer-events: none;
+  background: var(--grain); background-attachment: fixed; opacity: var(--grain-strength); mix-blend-mode: soft-light;
+}
+.window-history, .window-controls { display: flex; align-items: center; gap: 2px; app-region: no-drag; }
+.window-bar .icon-button { inline-size: 32px; block-size: 28px; padding: 0; color: var(--subtle); }
+.window-bar .icon-button:disabled { background: transparent; color: var(--subtle); opacity: .4; cursor: default; }
+.window-bar .window-close:hover { background: var(--vital-danger); color: #fff; }

@@ -19,6 +19,7 @@
 .project-info > strong { margin-block-start: var(--space-1); font: 650 var(--lead)/1.4 var(--font-display); }
 .project-info > small, .project-location { color: var(--muted); font-size: var(--xs); }
 .project-location { margin-block-start: var(--space-1); overflow-wrap: anywhere; }
+.project-browser { min-block-size: 28px; margin: var(--space-1) 0 0 calc(-1 * var(--space-2)); padding: 2px var(--space-2); color: var(--muted); font-size: var(--xs); }
 .project-facts { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
 .watch-details { padding-block: var(--space-2); margin-block-end: var(--space-2); border-block-start: 1px solid var(--line); font-size: var(--sm); }
 .watch-details > strong { color: var(--pending); font-weight: 600; }

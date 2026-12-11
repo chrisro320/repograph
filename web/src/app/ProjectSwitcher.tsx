@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowUp, CircleAlert, Folder, FolderPlus, LoaderCircle, Lock, LockOpen, X } from 'lucide-react';
+import { ArrowUp, CircleAlert, ExternalLink, Folder, FolderPlus, LoaderCircle, Lock, LockOpen, X } from 'lucide-react';
 import type { FolderListing, Meta, ProjectEntry, ProjectList } from '@contract';
 import { mockControls } from '../api';
 import { errorMessage } from '../api/hooks';
@@ -98,6 +98,8 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
     <div className="header-popover project-info" id="project-info" popover="auto" ref={popover}>
       <span className="menu-label">目前開啟的專案</span>
       <strong>{repo}</strong>{meta && <p className="project-location">{meta.repo_root}</p>}
+      {meta && host?.openInBrowser && <button type="button" className="button quiet project-browser" onClick={() => void host.openInBrowser!()}>
+        <ExternalLink size={14} aria-hidden="true" />在系統瀏覽器中開啟</button>}
       <div className="project-facts"><ScanIndicator meta={meta} />
         {meta && (toggleLock ? <button type="button" className="access-tag" onClick={toggleLock} disabled={!!busy || locking} aria-pressed={readOnly}
           title={readOnly ? '解除唯讀，允許整理與寫入' : '改成唯讀，暫停所有寫入'}>

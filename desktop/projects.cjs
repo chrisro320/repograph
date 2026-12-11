@@ -152,7 +152,7 @@ class ProjectStore {
     else this.state.last_project_id = state.last_project_id;
   }
 
-  watch(onChange) {
+  watch() {
     const dir = path.dirname(this.file);
     const name = path.basename(this.file);
     let timer;
@@ -161,7 +161,7 @@ class ProjectStore {
       const watcher = fs.watch(dir, (_event, changed) => {
         if (changed !== name) return;
         clearTimeout(timer);
-        timer = setTimeout(() => { this.refresh(); onChange(); }, 120);
+        timer = setTimeout(() => this.refresh(), 120);
       });
       watcher.on('error', err => console.error('repograph-desktop: 無法監看桌面設定：', err.message));
       return () => { clearTimeout(timer); watcher.close(); };
