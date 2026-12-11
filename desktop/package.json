@@ -6,6 +6,7 @@
   "private": true,
   "description": "Repograph 本機專案總覽與整理工具",
   "author": "Repograph contributors",
+  "license": "MIT OR Apache-2.0",
   "homepage": "file:///opt/Repograph/resources/README.md",
   "main": "main.cjs",
   "scripts": {
