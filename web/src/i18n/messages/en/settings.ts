@@ -1,0 +1,6 @@
+import type { Messages } from '../../types';
+
+export const settings: Messages['settings'] = {
+  language: 'Language',
+  languageSystem: 'Use system language',
+};

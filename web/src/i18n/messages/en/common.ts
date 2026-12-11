@@ -1,0 +1,27 @@
+import type { Messages } from '../../types';
+
+export const common: Messages['common'] = {
+  cancel: 'Cancel',
+  close: 'Close',
+  retry: 'Retry',
+  undo: 'Undo',
+  save: 'Save',
+  delete: 'Delete',
+  remove: 'Remove',
+  rename: 'Rename',
+  open: 'Open',
+  back: 'Back',
+  add: 'Add',
+  search: 'Search',
+  all: 'All',
+  apply: 'Apply',
+  ignore: 'Ignore',
+  select: 'Select',
+  previous: 'Previous',
+  next: 'Next',
+  moreActions: 'More actions',
+  loading: 'Loading…',
+  notProvided: 'Not provided',
+  done: 'Done',
+  confirm: 'OK',
+};

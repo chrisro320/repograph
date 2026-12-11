@@ -9,7 +9,7 @@
     "build": "vite build",
     "lint": "eslint src && node --test tests/layers.test.mjs",
     "typecheck": "npm run lint && tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import ./tests/locale.mjs --import tsx --test tests/*.test.ts",
     "qa:visual": "node scripts/design-qa.mjs"
   },
   "dependencies": {

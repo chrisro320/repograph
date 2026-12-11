@@ -1,0 +1,27 @@
+import type { Messages } from '../../types';
+
+export const common: Messages['common'] = {
+  cancel: '取消',
+  close: '关闭',
+  retry: '重试',
+  undo: '撤销',
+  save: '保存',
+  delete: '删除',
+  remove: '移除',
+  rename: '重命名',
+  open: '打开',
+  back: '返回',
+  add: '添加',
+  search: '搜索',
+  all: '全部',
+  apply: '应用',
+  ignore: '忽略',
+  select: '选择',
+  previous: '上一页',
+  next: '下一页',
+  moreActions: '更多操作',
+  loading: '正在读取…',
+  notProvided: '未提供',
+  done: '完成',
+  confirm: '确定',
+};

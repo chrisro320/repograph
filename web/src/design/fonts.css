@@ -15,6 +15,20 @@
   font-display: block;
 }
 @font-face {
+  font-family: 'Instrument Serif SC';
+  src: url('./fonts/InstrumentSerif-Regular.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Instrument Serif SC';
+  src: local('Noto Serif SC Bold'), local('NotoSerifSC-Bold'), local('Noto Serif CJK SC Bold'), local('NotoSerifCJKsc-Bold');
+  font-style: normal;
+  font-weight: 600 900;
+  font-display: block;
+}
+@font-face {
   font-family: 'Instrument Serif Fallback';
   src: local('Georgia'), local('DejaVu Serif'), local('Noto Serif');
   size-adjust: 70%;

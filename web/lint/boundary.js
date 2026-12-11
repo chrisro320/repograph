@@ -2,12 +2,13 @@ import path from 'node:path';
 import { globSync } from 'tinyglobby';
 
 const imports = {
-  app: ['app', 'routes', 'api', 'design', 'shared', 'features'],
+  app: ['app', 'routes', 'api', 'design', 'shared', 'features', 'i18n'],
   routes: ['routes'],
-  api: ['api'],
-  design: ['design'],
-  shared: ['shared', 'api', 'design', 'routes'],
-  features: ['shared', 'api', 'design', 'routes'],
+  api: ['api', 'i18n'],
+  design: ['design', 'i18n'],
+  i18n: ['i18n'],
+  shared: ['shared', 'api', 'design', 'routes', 'i18n'],
+  features: ['shared', 'api', 'design', 'routes', 'i18n'],
 };
 const publicApi = /^(?:index|hooks)(?:\.[cm]?[jt]sx?)?$/;
 const within = (directory, file) => file === directory || file.startsWith(directory + path.sep);
@@ -73,6 +74,7 @@ export function boundaryRule(root, resolve) {
       if (next === 'api' && layer !== 'api' && target && (!publicApi.test(target) || rest.length)) {
         return `Use the public api/index or api/hooks, not ${relative}.`;
       }
+      if (next === 'i18n' && layer !== 'i18n' && target && (!publicApi.test(target) || rest.length)) return `Use the public i18n/index, not ${relative}.`;
       if (Object.hasOwn(imports, layer) && imports[layer].includes(next) || layer === 'features' && next === 'features' && feature === target) return null;
       return `Forbidden ${layer === 'features' ? `features/${feature}` : layer} → ${relative}.`;
     }

@@ -19,6 +19,7 @@ function parseArgs(argv) {
     update: false,
     maxDiff: 0.01,
     chrome: process.env.CHROME_BIN || '/usr/bin/google-chrome',
+    locale: 'zh-TW',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -27,6 +28,7 @@ function parseArgs(argv) {
     else if (arg === '--update-baseline') options.update = true;
     else if (arg === '--max-diff') options.maxDiff = Number(argv[++i]);
     else if (arg === '--chrome') options.chrome = argv[++i];
+    else if (arg === '--locale') options.locale = argv[++i];
   }
   return options;
 }
@@ -194,7 +196,7 @@ async function main() {
 
       for (const route of ROUTES) {
         browser.errors.length = 0;
-        await browser.evalJs(`localStorage.setItem('repograph.theme', ${JSON.stringify(cfg.theme)}); location.hash = ${JSON.stringify(`#/${route}`)};`);
+        await browser.evalJs(`localStorage.setItem('repograph.theme', ${JSON.stringify(cfg.theme)}); localStorage.setItem('repograph.locale', ${JSON.stringify(options.locale)}); location.hash = ${JSON.stringify(`#/${route}`)};`);
         await browser.reload();
         for (let i = 0; i < 40; i++) {
           const settled = await browser.evalJs(`document.fonts.status === 'loaded' && !document.querySelector('.skeleton') && !!document.querySelector('main')`);
@@ -223,7 +225,7 @@ async function main() {
         })()`);
 
         const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
-        const shotFile = join(options.baseline, `${cfg.name}--${route}.png`);
+        const shotFile = join(options.baseline, `${options.locale === 'zh-TW' ? '' : `${options.locale}--`}${cfg.name}--${route}.png`);
         let visual = { status: 'updated', diffRatio: 0 };
 
         if (options.update || !existsSync(shotFile)) {

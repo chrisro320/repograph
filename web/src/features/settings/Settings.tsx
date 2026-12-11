@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JudgeModels, JudgeToolConfig, JudgeToolDescription, Meta, ToolAssistantSettings } from '@contract';
-import { Boxes, Info, Palette, ScanLine, SlidersHorizontal } from 'lucide-react';
+import { Boxes, Info, Monitor, Palette, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { judgeTools } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Empty, PageHeading, Skeleton, Tag } from '../../design/ui';
@@ -10,6 +10,8 @@ import type { Skin, Theme } from '../../design/theme';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { href } from '../../routes';
+import { chooseLocale, localeChoice, localeNames, locales, localeSamples, t } from '../../i18n';
+import type { LocaleChoice } from '../../i18n';
 import { ModelEditor } from './ModelEditor';
 import { ModelSources } from './ModelSources';
 import { orderable } from './settingsPreparation';
@@ -129,6 +131,19 @@ function Appearance() {
             <i />
           </span>
           <span>{skinNames[key]}</span>
+        </label>)}
+      </div>
+    </fieldset>
+    <fieldset role="radiogroup" aria-labelledby="appearance-language-label">
+      <legend id="appearance-language-label">{t.settings.language}</legend>
+      <div className="appearance-options">
+        {(['system', ...locales] as LocaleChoice[]).map(key => <label key={key} className="appearance-option">
+          <input className="visually-hidden" type="radio" name="appearance-language" value={key} checked={localeChoice === key}
+            onChange={() => chooseLocale(key)} />
+          <span className="appearance-sample appearance-language" lang={key === 'system' ? undefined : key} aria-hidden="true">
+            {key === 'system' ? <Monitor size={24} /> : localeSamples[key]}
+          </span>
+          <span lang={key === 'system' ? undefined : key}>{key === 'system' ? t.settings.languageSystem : localeNames[key]}</span>
         </label>)}
       </div>
     </fieldset>

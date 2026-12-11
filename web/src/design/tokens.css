@@ -1,3 +1,13 @@
+:root {
+  --display-face: 'Instrument Serif';
+  --cjk-sans: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei';
+  --cjk-serif: 'Noto Serif TC', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU';
+}
+:root:lang(zh-CN) {
+  --display-face: 'Instrument Serif SC';
+  --cjk-sans: 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei';
+  --cjk-serif: 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'SimSun';
+}
 :root, .theme-scope {
   color-scheme: light;
   --paper: #f3ede2;
@@ -46,9 +56,9 @@
   --card-shadow: var(--elevation-1);
   --float-shadow: var(--elevation-3);
   --backdrop: #22181155;
-  --font-display: 'Instrument Serif', 'Instrument Serif Fallback', 'Noto Serif TC', 'Noto Serif CJK TC', 'Noto Serif CJK SC', Georgia, serif;
-  --font-ui: 'Inter Variable', 'Inter Fallback', 'Noto Sans TC', 'Noto Sans CJK TC', 'Noto Sans CJK SC', system-ui, sans-serif;
-  --font-code: 'JetBrains Mono Variable', 'JetBrains Mono Fallback', 'Noto Sans TC', 'Noto Sans CJK TC', ui-monospace, monospace;
+  --font-display: var(--display-face), 'Instrument Serif Fallback', var(--cjk-serif), Georgia, serif;
+  --font-ui: 'Inter Variable', 'Inter Fallback', var(--cjk-sans), system-ui, sans-serif;
+  --font-code: 'JetBrains Mono Variable', 'JetBrains Mono Fallback', var(--cjk-sans), ui-monospace, monospace;
   --xs: .75rem;
   --sm: .8125rem;
   --body: .875rem;
