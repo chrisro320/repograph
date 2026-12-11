@@ -149,7 +149,7 @@ pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
         if !bootstrap.is_empty() && !has_folders { return Err(bad(repograph_core::tr!("server.message_197"))); }
         let (counts, chars, folders) = { let app = app.clone(); let req = req.clone(); let bootstrap = bootstrap.clone(); tokio::task::spawn_blocking(move || -> Result<_> {
             let mut items = Vec::new();
-            let counts = collect(&i, &app.catalog(&i)?.read()?.1, &req, |kind, path| items.push((kind, path.to_owned())));
+            let counts = collect(&i, &app.read_catalog(&i)?.1, &req, |kind, path| items.push((kind, path.to_owned())));
             let folders: Vec<_> = bootstrap.iter().map(|&kind| (kind, drafts::chars(&app, &i, kind))).collect();
             Ok((counts, item_chars(&i, &req, &bootstrap, &items)?, folders))
         }).await?? };
@@ -178,7 +178,7 @@ fn consume(app: &App, i: &Generation, start: &Start) -> Result<(Plan, Vec<Item>)
     let plan = app.0.judging.lock().plans.get(&start.token).cloned().ok_or_else(stale)?;
     if plan.expires <= Instant::now() || start.allow_paid && plan.estimate.paid.is_none() || bare(i, &plan.request.kinds) != plan.bootstrap { return Err(stale()); }
     let mut items = Vec::new();
-    let counts = collect(i, &app.catalog(i)?.read()?.1, &plan.request, |kind,path| items.push(Item {kind,path:path.into()}));
+    let counts = collect(i, &app.read_catalog(i)?.1, &plan.request, |kind,path| items.push(Item {kind,path:path.into()}));
     if plan.counts != counts { return Err(stale()); }
     let program = app.0.plugins.registry.resolve(&plan.plugin)?;
     if program.revision != plan.revision || !program.reads_items { return Err(stale()); }

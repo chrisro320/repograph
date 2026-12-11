@@ -12,7 +12,7 @@ struct Choices { items: Vec<Choice> }
 fn first(s: &Suggestion) -> Answer { Answer { category:s.category.clone(),confidence:s.confidence,model:s.model.clone().unwrap_or_else(||s.by.clone()),reason:s.reason.clone() } }
 pub(crate) async fn disputes(State(app): State<App>, Query(q): Query<Filter>) -> Response {
     super::super::run(app, move |app,i| {
-        let c = app.catalog(i)?.read()?.1;
+        let c = app.read_catalog(i)?.1;
         let mut found: Vec<_> = i.judge_population(&c).filter_map(|(f,kind,cl)| {
             if q.kind.is_some_and(|k|k != kind) || cl.category.is_some() { return None; }
             let s = cl.suggestion?; let o = c.opinion(kind,&f.path,s,||i.repo.hash(f));

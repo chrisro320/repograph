@@ -147,6 +147,9 @@ impl CatalogStore {
                 v2: false,
             });
         };
+        self.decode(bytes)
+    }
+    fn decode(&self, bytes: Vec<u8>) -> Result<Loaded> {
         #[derive(serde::Deserialize)]
         struct Version {
             version: u64,

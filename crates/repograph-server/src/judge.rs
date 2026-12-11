@@ -102,7 +102,7 @@ impl Judge {
         if job.state == State::Running {
             return Err(conflict(repograph_core::tr!("server.message_021")));
         }
-        let (_, catalog) = app.catalog(i)?.read()?;
+        let (_, catalog) = app.read_catalog(i)?;
         let order = rehome::order(i, &catalog, input)?;
         *job = Job {
             state: State::Running,

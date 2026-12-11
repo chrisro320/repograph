@@ -4,7 +4,7 @@ use crate::error::{Fault, ok};
 use anyhow::Result;
 use axum::{http::StatusCode, response::Response};
 use repograph_core::{
-    api::{ConfigSource, FileKind, Hygiene, JobState},
+    api::{CatalogFile, ConfigSource, FileKind, Hygiene, JobState},
     catalog::{CatalogClock, CatalogStore, UndoHistory},
     config::{PackChoiceStore, Settings},
     error::invalid,
@@ -226,6 +226,10 @@ impl App {
         self.0.sessions.close_all().await;
     }
 
+    pub(crate) fn read_catalog(&self, i: &Index) -> Result<(String, Arc<CatalogFile>)> {
+        let store = self.external_writer(i)?;
+        self.0.catalog_clock.lock().expect("catalog clock").read(&store)
+    }
     pub(crate) fn catalog(&self, i: &Index) -> Result<CatalogStore> {
         Ok(self
             .external_writer(i)?

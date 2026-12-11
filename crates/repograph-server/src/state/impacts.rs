@@ -52,7 +52,7 @@ impl Impacts {
             if !p.detected || i.repo.settings.packs.iter().any(|a| a.name == p.info.name) || self.work.lock().unwrap().cache.contains_key(&p.revision) { continue; }
             if dismissals(&i.repo)?.contains_key(&p.info.name) { continue; }
             let cutoff = deadline.min(Instant::now() + Duration::from_secs(2));
-            let catalog = match &catalog { Some(c) => c, None => catalog.insert(app.external_writer(i)?.read()?.1) };
+            let catalog = match &catalog { Some(c) => c, None => catalog.insert(app.read_catalog(i)?.1) };
             let impact = match i.pack_impact(&p.info.name, catalog, cutoff) {
                 Ok(impact) => impact.map(Arc::new),
                 Err(e) => { eprintln!("{}", repograph_core::tr!("server.message_136", arg0 = p.info.name, e = format!("{e:#}"))); None }

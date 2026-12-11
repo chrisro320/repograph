@@ -13,13 +13,13 @@ struct DocList<'a> {
 pub(crate) async fn list(State(app): State<App>) -> Response {
     run(app, |app, i| {
         Ok(ok(&DocList {
-            docs: i.doc_summaries(&app.catalog(i)?.read()?.1),
+            docs: i.doc_summaries(&app.read_catalog(i)?.1),
         }))
     })
     .await
 }
 pub(crate) async fn shelves(State(app): State<App>) -> Response {
-    run(app, |app, i| Ok(ok(&i.doc_shelves(&app.catalog(i)?.read()?.1)))).await
+    run(app, |app, i| Ok(ok(&i.doc_shelves(&app.read_catalog(i)?.1)))).await
 }
 pub(crate) async fn content(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
@@ -59,7 +59,7 @@ pub(crate) async fn page(State(app): State<App>, Query(q): Query<Params>) -> Res
         if page == 0 {
             return Err(bad(repograph_core::tr!("server.page_positive")));
         }
-        let (revision, catalog) = app.catalog(i)?.read()?;
+        let (revision, catalog) = app.read_catalog(i)?;
         Ok(ok(&i.doc_page(&catalog, &revision, scope, maturity(&q)?, page)))
     }).await
 }
@@ -71,7 +71,7 @@ pub(crate) async fn suggestions(State(app): State<App>, Query(q): Query<Params>)
         revision: String,
     }
     run(app, move |app, i| {
-        let (revision, catalog) = app.catalog(i)?.read()?;
+        let (revision, catalog) = app.read_catalog(i)?;
         let paths = i.doc_suggestion_paths(&catalog, q.required("id")?, maturity(&q)?);
         Ok(ok(&Batch { paths, revision }))
     }).await
@@ -80,7 +80,7 @@ pub(crate) async fn suggestions(State(app): State<App>, Query(q): Query<Params>)
 pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
         let p = q.path(&i.repo)?;
-        let (revision, catalog) = app.catalog(i)?.read()?;
+        let (revision, catalog) = app.read_catalog(i)?;
         Ok(ok(&i.doc_detail(&catalog, &revision, &p)?))
     })
     .await

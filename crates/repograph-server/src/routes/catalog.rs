@@ -30,7 +30,7 @@ struct Revision {
 }
 pub(crate) async fn list(State(app): State<App>) -> Response {
     run(app, |app, i| {
-        let (revision, c) = app.catalog(i)?.read()?;
+        let (revision, c) = app.read_catalog(i)?;
         let items = c
             .planned
             .iter()

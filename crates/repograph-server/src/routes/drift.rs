@@ -88,7 +88,7 @@ async fn worker(owner: Weak<Job>, wake: Arc<Notify>) {
 pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app,move |app,i| {
         let report = app.0.drift.latest();
-        Ok(ok(&report.visible(&app.catalog(i)?.read()?.1,q.get("path"))))
+        Ok(ok(&report.visible(&app.read_catalog(i)?.1,q.get("path"))))
     }).await
 }
 fn writable(app: &App) -> anyhow::Result<()> {

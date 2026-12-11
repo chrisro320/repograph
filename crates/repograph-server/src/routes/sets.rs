@@ -25,14 +25,14 @@ pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Res
             .map(str::parse)
             .transpose()
             .map_err(bad)?;
-        let (revision, c) = app.catalog(i)?.read()?;
+        let (revision, c) = app.read_catalog(i)?;
         Ok(ok(&sets::list(&i.repo, &c, &revision, state, q.get("q"))))
     })
     .await
 }
 pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
-        let (revision, c) = app.catalog(i)?.read()?;
+        let (revision, c) = app.read_catalog(i)?;
         Ok(ok(&sets::detail(
             i,
             &i.hygiene.view(),
@@ -45,7 +45,7 @@ pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> R
 }
 pub(crate) async fn similar(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
-        let (revision, c) = app.catalog(i)?.read()?;
+        let (revision, c) = app.read_catalog(i)?;
         Ok(ok(&sets::similar(
             i,
             &i.hygiene.view(),
@@ -60,7 +60,7 @@ pub(crate) async fn similar(State(app): State<App>, Query(q): Query<Params>) -> 
 }
 pub(crate) async fn folder(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
-        let (revision, c) = app.catalog(i)?.read()?;
+        let (revision, c) = app.read_catalog(i)?;
         let path = q.path(&i.repo)?;
         Ok(ok(&sets::folder_preview(
             i,
@@ -74,7 +74,7 @@ pub(crate) async fn folder(State(app): State<App>, Query(q): Query<Params>) -> R
 }
 pub(crate) async fn candidates(State(app): State<App>) -> Response {
     run(app, |app, i| {
-        let (revision, catalog) = app.catalog(i)?.read()?;
+        let (revision, catalog) = app.read_catalog(i)?;
         let prints = i.fingerprints.view();
         let ready = prints.is_ready();
         let mut items = Vec::new();

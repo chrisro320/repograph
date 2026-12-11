@@ -7,7 +7,7 @@ pub(crate) async fn plan(State(app): State<App>) -> Response {
         Ok(ok(&cleanup::plan(
             &i.repo,
             &i.refs,
-            &app.catalog(i)?.read()?.1,
+            &app.read_catalog(i)?.1,
         )?))
     })
     .await

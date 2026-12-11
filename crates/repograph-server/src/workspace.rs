@@ -183,7 +183,7 @@ impl Workspace {
         let generation = app.ready().await.map_err(opening_failed)?;
         let reader = app.clone();
         let indexed = generation.clone();
-        blocking(move || reader.catalog(&indexed)?.read().map(drop))
+        blocking(move || reader.read_catalog(&indexed).map(drop))
             .await
             .map_err(opening_failed)?;
         let configured = generation.repo.settings.config.project.name.trim();

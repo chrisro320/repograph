@@ -18,7 +18,7 @@ use serde::Deserialize;
 
 pub(crate) async fn taxonomy(State(app): State<App>) -> Response {
     run(app, |app, i| {
-        Ok(ok(&i.taxonomy(&app.catalog(i)?.read()?.1)))
+        Ok(ok(&i.taxonomy(&app.read_catalog(i)?.1)))
     })
     .await
 }
@@ -29,7 +29,7 @@ pub(crate) async fn unit(State(app): State<App>, Query(q): Query<Params>) -> Res
     run(app, move |app, i| {
         let id = safe(&i.repo, q.required("id")?)?;
         Ok(ok(&i.unit_detail(
-            &app.catalog(i)?.read()?.1,
+            &app.read_catalog(i)?.1,
             &i.hygiene.view(),
             q.required("type")?,
             &id,
