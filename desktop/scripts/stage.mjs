@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { workspaceVersion } from '../../scripts/version.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const target = join(root, 'target');
@@ -46,6 +47,11 @@ if (args.includes('--extension-only')) {
         (process.platform === 'win32' && process.arch === 'x64') ||
         (process.platform === 'darwin' && process.arch === 'arm64'))) {
     throw new Error(`Unsupported host: ${process.platform}-${process.arch}`);
+  }
+  const version = workspaceVersion();
+  for (const manifest of ['desktop/package.json', 'web/package.json']) {
+    const declared = JSON.parse(readFileSync(join(root, manifest), 'utf8')).version;
+    if (declared !== version) throw new Error(`${manifest} version ${declared} does not match workspace version ${version}`);
   }
   run('npm', ['ci'], join(root, 'web'));
   run('npm', ['run', 'build'], join(root, 'web'));
