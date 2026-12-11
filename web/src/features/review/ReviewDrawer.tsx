@@ -43,7 +43,6 @@ interface ReviewKeys {
   close: (action?: () => void) => void; beforeWrite: (proceed?: () => void) => Promise<boolean>;
 }
 interface EditorGate { dirty: boolean; pending: boolean; saveFailed: boolean }
-interface ReviewStep { from: string; to: string; direction: -1 | 1 }
 interface DossierNavigation extends EventTarget { traverseTo: (key: string) => unknown }
 interface DossierNavigateEvent extends Event { destination: { url: string; key: string }; navigationType: string; hashChange: boolean }
 const stampIcons = { approved: Check, rejected: RotateCcw, archived: Archive, in_review: ListChecks, draft: FilePenLine };
@@ -79,7 +78,6 @@ export function ReviewDrawer(props: FileReviewProps) {
   const [gate, setGate] = useState<EditorGate>({ dirty: false, pending: false, saveFailed: false });
   const keys = useRef<ReviewKeys | null>(null);
   const body = useRef<HTMLDivElement>(null);
-  const motionStep = useRef<ReviewStep | null>(null);
   const previousAsset = useRef<{ path: string; position: number | null } | null>(null);
   const lastNavigation = useRef(props.navigation);
   const openWithOrigin = (open: boolean) => {
@@ -101,15 +99,11 @@ export function ReviewDrawer(props: FileReviewProps) {
     if (previous?.path === displayedPath && previous.position === position) return;
     previousAsset.current = { path: displayedPath, position };
     if (!previous || previous.path === displayedPath) return;
-    const step = motionStep.current;
-    motionStep.current = null;
-    const direction = previous.position !== null && position !== null && previous.position !== position
-      ? Math.sign(position - previous.position) : step?.from === previous.path && step.to === displayedPath ? step.direction : 0;
-    if (body.current) switchIn(body.current, direction);
+    if (body.current) switchIn(body.current);
   }, [displayedPath, position]);
   const transitioning = !!path && expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
   const content = <ReviewDrawerContent key={shownPath} {...props} onExpand={openWithOrigin} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
-    rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning} motionStep={motionStep}
+    rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
   return <>{expanded && <ReviewWorkbench path={shownPath} asset={path ? frame?.snapshot.asset : undefined} revision={frame?.snapshot.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
       quickLook={quickLook} setPanel={props.setPanel} setId={props.setId} showSet={props.showSet} memberUrl={props.memberUrl}
@@ -132,11 +126,10 @@ export function ReviewDrawer(props: FileReviewProps) {
 }
 
 function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onExpand, navigation, onClose, onOpenSet, onDetach, onSaved, moveShortcutBlocked, onManageAction, undoing,
-  observed, fallback, rail, actionRail, opinionRail, keys, setGate, transitioning, transitionError, retryTransition, motionStep }: FileReviewProps & {
+  observed, fallback, rail, actionRail, opinionRail, keys, setGate, transitioning, transitionError, retryTransition }: FileReviewProps & {
     observed: Snapshot | null; fallback: ReactNode; rail: HTMLDivElement | null; actionRail: HTMLDivElement | null;
     opinionRail: HTMLDivElement | null;
     keys: RefObject<ReviewKeys | null>; setGate: (gate: EditorGate) => void;
-    motionStep: RefObject<ReviewStep | null>;
     transitioning: boolean; transitionError: string; retryTransition: () => void;
   }) {
   const { meta } = useMeta();
@@ -166,7 +159,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const canAccept = !!asset?.suggestion && !locked && taxonomyReady;
   const [tab, setTab] = useState<(typeof tabs)[number]>('review');
   const tabContent = useRef<HTMLDivElement>(null);
-  useSwitchMotion(tabContent, tab, tabs.indexOf(tab));
+  useSwitchMotion(tabContent, tab);
   const [blockedAction, setBlockedAction] = useState<(() => void) | true | null>(null);
   const savingBefore = useRef(false);
   const advancing = useRef(false);
@@ -242,12 +235,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
       commit?.();
       advancing.current = true;
       try {
-        if (go) {
-          go();
-          const next = parseHash(window.location.hash).params;
-          const to = next.get('quick') || next.get('path') || next.get('preview');
-          if (to && to !== path) motionStep.current = { from: path, to, direction };
-        }
+        go?.();
       } finally { advancing.current = false; }
     } catch (error) {
       setStepError(errorMessage(error));

@@ -401,7 +401,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     if (shown.code) return;
     if (previous && previous.path !== path && panelContent.current) switchIn(panelContent.current);
     else if (previous && previous.tab !== tab && tabContent.current) {
-      switchIn(tabContent.current, Math.sign(fileTabs.indexOf(tab) - fileTabs.indexOf(previous.tab)), false);
+      switchIn(tabContent.current);
     }
   }, [ready, path, tab, shown.code]);
   useLayoutEffect(() => {
@@ -478,7 +478,7 @@ function FilePreview({ node, line, excerpt, heading, resource, retry, media, raw
   const codeSkeleton = isText && resource.state === 'loading' && (referenceMode || syntaxLanguage('', node.path) !== 'markdown');
   const hadSkeleton = useRef(false);
   useLayoutEffect(() => {
-    if (hadSkeleton.current && text && !syntax.pending && root.current) switchIn(root.current, 0, false);
+    if (hadSkeleton.current && text && !syntax.pending && root.current) switchIn(root.current);
     hadSkeleton.current = codeSkeleton;
   }, [codeSkeleton, text, syntax.pending]);
   const extracts = extracted.state === 'ready' ? extracted.data : null;

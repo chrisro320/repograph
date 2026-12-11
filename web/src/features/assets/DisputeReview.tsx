@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
 import type { JudgeAnswer, JudgeDispute, JudgeResolveInput, Meta, TaxNode, Taxonomy } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useCatalogRevision, useHeld, useRead } from '../../api/hooks';
@@ -181,7 +181,7 @@ export function DisputeReview({ meta, taxonomy, page, title, toolbar }: { meta: 
       <div className="judge-feedback" aria-live="polite">{error && <p className="judge-warning">{error}</p>}</div></div>
     <div ref={scroll} className="judge-disputes-scroll" aria-busy={work !== null}>
       {held.state === 'error' ? <Failure error={held.error} retry={read.retry} /> : !data ? <Skeleton variant="rows" thumb count={5} label="讀取需要你決定的檔案…" />
-        : !items.length ? <Empty title={data.total ? '這一頁已處理完畢' : '目前沒有需要你決定的檔案'} />
+        : !items.length ? <Empty page icon={Inbox} title={data.total ? '這一頁已處理完畢' : '目前沒有需要你決定的檔案'} />
         : <ul className="judge-disputes" aria-label="需要你決定的檔案">{items.map(item => {
           const key = itemKey(item);
           const index = categories[item.kind];

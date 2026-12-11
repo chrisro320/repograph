@@ -109,11 +109,8 @@ export function App() {
     const previous = previousView.current;
     previousView.current = active;
     if (!previous || !active || previous === active || !activeSlot.current) return;
-    const from = entries.findIndex(entry => entry.view === previous);
-    const to = entries.findIndex(entry => entry.view === active);
-    const direction = from < 0 || to < 0 ? 0 : Math.sign(to - from);
-    switchIn(activeSlot.current, direction, active !== 'assets');
-  }, [active, entries]);
+    switchIn(activeSlot.current);
+  }, [active]);
   const section = entries.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')))?.section ?? sections[view];
   const requestedEntry = entries.find(entry => entry.view === destination.view &&
     (entry.view !== 'units' || entry.type === destination.params.get('type')));

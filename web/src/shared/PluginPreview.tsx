@@ -38,7 +38,7 @@ export function PagedPreview({ path }: { path: string }) {
   const held = useHeld(current.resource);
   const frame = useRef<HTMLDivElement>(null);
   const shownPage = held.state === 'ready' ? held.data.page : null;
-  useSwitchMotion(frame, shownPage, shownPage ?? undefined);
+  useSwitchMotion(frame, shownPage);
   if (held.state === 'loading') return <Skeleton variant="media" label="讀取預覽…" />;
   if (held.state === 'error') return <Failure error={held.error} retry={current.retry} />;
   const data = held.data;

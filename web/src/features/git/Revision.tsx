@@ -205,7 +205,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   const shownComparison = diff ? `${route.rev}:${diff.path}` : data && !selected ? `${route.rev}:` : undefined;
   useLayoutEffect(() => { page.current?.scrollIntoView({ block: 'start' }); }, [shownRevision]);
   useSwitchMotion(notes, shownRevision);
-  useSwitchMotion(content, shownComparison, position >= 0 ? position : undefined);
+  useSwitchMotion(content, shownComparison);
   const basket = useBasketNotices();
   return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label="版本導覽"><a href={gitHref({ skip: route.skip })}>
     <ArrowLeft size={16} aria-hidden="true" />所有版本</a><span>/</span><span>{working ? '尚未提交' : '已提交的版本'}</span>

@@ -39,8 +39,7 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
     shown.current = { path: displayedPath, position: shownPosition };
     if (previous?.path === displayedPath) return;
     body.current.scrollTop = 0;
-    if (previous) switchIn(body.current, shownPosition !== null && previous.position !== null
-      ? Math.sign(shownPosition - previous.position) : stepMotion.current);
+    if (previous) switchIn(body.current);
     stepMotion.current = 0;
   }, [displayedPath, shownPosition]);
   const progress = round?.round;

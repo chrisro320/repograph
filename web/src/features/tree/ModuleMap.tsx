@@ -349,8 +349,8 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
   const stage = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLDivElement>(null);
   const detailKey = selectedNode?.id ?? (selectedEdge && edgeId(selectedEdge)) ?? null;
-  useSwitchMotion(stage, graph && moduleHref(graph.scope ?? undefined, graph.docs), graph?.scope ? 1 : 0, false);
-  useSwitchMotion(detail, detailKey, undefined, false);
+  useSwitchMotion(stage, graph && moduleHref(graph.scope ?? undefined, graph.docs));
+  useSwitchMotion(detail, detailKey);
   useLayoutEffect(() => {
     const panel = detail.current?.closest('.panel');
     if (panel) panel.scrollTop = 0;

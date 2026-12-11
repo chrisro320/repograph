@@ -29,7 +29,7 @@ export default function Git({ params, meta }: { params: URLSearchParams; meta: M
   useLayoutEffect(() => {
     if (previous.current === comparing) return;
     previous.current = comparing;
-    for (const element of content.current?.querySelectorAll<HTMLElement>(':scope > .work-main, :scope > .git-panel > .panel-content') ?? []) switchIn(element, comparing ? 1 : -1);
+    for (const element of content.current?.querySelectorAll<HTMLElement>(':scope > .work-main, :scope > .git-panel > .panel-content') ?? []) switchIn(element);
   }, [comparing]);
   if (!meta.git_available) return <section className="work-main git-view" id="git-start">
     <PageHeading name="版本索引" title="Git 變更" /><Unavailable /></section>;

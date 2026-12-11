@@ -19,8 +19,6 @@ import { chooseJudge, isJudge, settingsView } from './pluginPresentation';
 import './settings.css';
 import './plugins.css';
 
-const tabs = ['plugins', 'models', 'appearance', 'about'] as const;
-
 function OrderLoaded({ id, description, readOnly, initial, catalog, catalogError, reload, refreshCatalog }: {
   id: string; description: JudgeToolDescription; readOnly: boolean; initial: JudgeToolConfig; catalog: JudgeModels | null;
   catalogError: boolean; reload: () => void; refreshCatalog: () => void;
@@ -102,8 +100,8 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
         <label className="settings-choose">判讀外掛 <select value={judge.id} onChange={event => { window.location.hash = href('settings', { section: 'models', tool: event.target.value }); }}>
           {judges.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</header>
         <ToolSettings key={`${judge.id}:${judge.revision}`} id={judge.id} readOnly={readOnly} /></section>
-        : !meta.assistants.length && <div className="settings-empty"><ScanLine size={24} aria-hidden="true" /><Empty title="尚未啟用判讀或助理外掛">
-          <a href={href('settings')} className="button">查看本專案外掛</a></Empty></div>}
+        : !meta.assistants.length && <Empty page icon={ScanLine} title="尚未啟用判讀或助理外掛"
+          action={<a href={href('settings')} className="button">查看本專案外掛</a>} />}
         {meta.assistants.map(assistant => <AssistantModelSettings key={`${assistant.plugin}:${assistant.revision}`} id={assistant.plugin} label={assistant.label} readOnly={readOnly} />)}</>;
 }
 
@@ -154,7 +152,7 @@ function About({ meta }: { meta: Meta }) {
 export function SettingsScreen({ meta, params }: SettingsProps) {
   const view = settingsView(params);
   const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, view, tabs.indexOf(view));
+  useSwitchMotion(content, view);
   return <section className="work-main settings-feature"><div className="settings-page">
     <PageHeading name={{ plugins: '專案外掛', models: '判讀與助理模型', appearance: '主題與材質', about: '版本資訊' }[view]} title="設定" />
     <SlidingSelection look="underline" className="settings-tabs" role="tablist" aria-label="設定分類">

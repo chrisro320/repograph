@@ -58,7 +58,7 @@ function OrphanEvidence({ item, route, position, zones, report }: { item: Orphan
   const held = useHeld(resource.state === 'ready' ? { state: 'ready', data: requested } : resource);
   const shown = held.state === 'ready' ? held.data : requested;
   const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, held.state === 'ready' ? shown.item.path : undefined, shown.position);
+  useSwitchMotion(content, held.state === 'ready' ? shown.item.path : undefined);
   return <div ref={held.state === 'ready' ? content : undefined}>
     <OrphanFacts item={shown.item} zones={zones} report={report}>
       <DetailHeading>可追查的引用來源</DetailHeading><OrphanReferences key={shown.item.path} resource={shown.resource} route={shown.route} retry={retry} />
@@ -84,7 +84,7 @@ function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: R
 function OrphanReferences({ resource, route, retry }: { resource: Resource<RefsResponse>; route: RadarRoute; retry: () => void }) {
   const list = useRef<HTMLOListElement>(null);
   const refs = resource.state === 'ready' ? paginate(resource.data.inbound, route.detailPage, DETAIL_SIZE) : null;
-  useSwitchMotion(list, refs?.page, refs?.page);
+  useSwitchMotion(list, refs?.page);
   if (resource.state === 'loading') return <Skeleton variant="rows" count={4} label="讀取入站引用…" />;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   if (!refs?.total) return <Empty title="沒有列出的入站位置" />;

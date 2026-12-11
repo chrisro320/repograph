@@ -129,8 +129,6 @@
 }
 .git-view .git-file-nav li strong { min-inline-size: 0; font: 500 var(--sm)/1.55 var(--font-code); }
 .git-view .git-file-dir, .git-view .git-old-path { color: var(--muted); font-size: var(--xs); overflow-wrap: anywhere; }
-.git-view .git-unavailable { margin-block: var(--space-5); color: var(--muted); }
-.git-view .git-unavailable > .button { margin-inline-end: var(--space-3); }
 @media (min-width: 1120px) {
   .workspace:has(.git-revision-panel) { --drawer: min(var(--drawer-user, clamp(280px, 18vw, 316px)), max(280px, calc(100% - 560px))); }
   .git-view .git-revision-stage:has(.git-commit-summary[data-expanded='true']) {

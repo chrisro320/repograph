@@ -101,6 +101,12 @@ code, kbd, pre { font-family: var(--font-code); }
 .message { margin-block: var(--space-3); padding: var(--space-4); background: var(--wash); color: var(--muted); border-radius: var(--radius); overflow-wrap: anywhere; }
 .message b { color: var(--ink); font-weight: 600; }
 .message.empty > div { margin-block-start: var(--space-1); }
+.message.empty > svg { display: block; margin-block-end: var(--space-2); color: var(--subtle); }
+.message.empty > .empty-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-block-start: var(--space-3); }
+.message.empty-page { display: grid; justify-items: center; align-content: start; margin: 0; padding: clamp(48px, 14vh, 128px) var(--space-4); background: none; text-align: center; }
+.message.empty-page > svg { margin-block-end: var(--space-3); }
+.message.empty-page > div:not(.empty-action) { max-inline-size: 36rem; }
+.message.empty-page > .empty-action { justify-content: center; }
 .message.failure > div { display: flex; gap: var(--space-2); align-items: center; }
 .message.failure svg { color: var(--accent); }
 .message.failure > .button, .message.failure > details { margin-block-start: var(--space-2); }

@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, Ellipsis, FileImage, FileText, FolderTree, GripVertical } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, Ellipsis, FileImage, FileText, FolderTree, Folders, GripVertical } from 'lucide-react';
 import type { DocSummary, UnitDetail, UnitType } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
@@ -82,7 +82,7 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
     const group = dock.find(item => item.id === key.replace(/^dock:/, ''));
     if (drag && move && !busy && group) move.drop({ id: drag.payload.id, group, revision: move.revision });
   });
-  if (!groups.length) return <Empty title="尚無單元"><ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink></Empty>;
+  if (!groups.length) return <Empty page icon={Folders} title="尚無單元" action={<ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink>} />;
 
   return <div ref={board} className="unit-directory" data-pointer-zone="">
     <nav className="unit-jumps" aria-label="單元分組">

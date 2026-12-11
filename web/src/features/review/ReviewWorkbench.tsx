@@ -122,10 +122,9 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     previousImage.current = { key: shownImage, path: displayedPath };
     if (!previous.key || !imageArea.current) return;
     cancelSharedMediaFlight();
-    const from = members.findIndex(item => item.path === previous.path);
-    switchIn(imageArea.current, from < 0 || ix < 0 ? 0 : Math.sign(ix - from));
-  }, [shownImage, displayedPath, ix, members]);
-  useSwitchMotion(scopeContent, groupActions, Number(groupActions));
+    switchIn(imageArea.current);
+  }, [shownImage, displayedPath]);
+  useSwitchMotion(scopeContent, groupActions);
   const showContact = !!set && contact === set.id;
   const contactExit = usePresenceMotion<HTMLDivElement>();
   const locked = pending || busy || undoing || transitioning;

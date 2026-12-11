@@ -103,9 +103,8 @@ export function CleanupRoom({ tab, children }: { tab: 'basket' | 'trash'; childr
   const previous = useRef(order);
   useLayoutEffect(() => {
     if (previous.current === order) return;
-    const direction = Math.sign(order - previous.current);
     previous.current = order;
-    for (const element of root.current?.querySelectorAll<HTMLElement>(':scope > .cleanup-page > .cleanup-content, :scope > .cleanup-panel > .panel-content') ?? []) switchIn(element, direction);
+    for (const element of root.current?.querySelectorAll<HTMLElement>(':scope > .cleanup-page > .cleanup-content, :scope > .cleanup-panel > .panel-content') ?? []) switchIn(element);
   }, [order]);
   return <div ref={root} className="cleanup-room" data-cleanup={tab}>{children}</div>;
 }

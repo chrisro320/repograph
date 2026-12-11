@@ -26,7 +26,7 @@ import { DocDirectory } from './DocDirectory';
 import { prepareDocs } from './docsPreparation';
 import { DocPagination, ShelfBrowse } from './ShelfBrowse';
 import { ShelfHome } from './ShelfHome';
-import { adjacentDocPages, directorySections, docPageQuery, docPageSize, isDocHome, readDocLocation, rememberReading, shelfCount, shelfSection, useDocSearch } from './groups';
+import { adjacentDocPages, directorySections, docPageQuery, isDocHome, readDocLocation, rememberReading, shelfCount, shelfSection, useDocSearch } from './groups';
 import type { DocLocation } from './groups';
 import './docs.css';
 
@@ -67,7 +67,7 @@ function ReaderSwitch({ docs, total, location, path, onClick }: { docs: DocSumma
   const linkParams = { page: location.page, all: location.all, q: location.q };
   const list = useRef<HTMLDivElement>(null);
   const page = !location.q && docs ? location.page ?? 1 : undefined;
-  useSwitchMotion(list, page, page);
+  useSwitchMotion(list, page);
   return <details className="doc-switch" onClick={onClick} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><ChevronRight size={16} aria-hidden="true" /><strong>{location.q ? '同一批搜尋結果' : '切換文件'}</strong><small>{number.format(total)} 份</small></summary>
     {open && <><div ref={docs ? list : undefined}>
@@ -178,8 +178,6 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     }
   }, [path, heading]);
   const shownPath = doc?.path;
-  const shownPosition = shownPath === path ? position : readingList?.findIndex(item => item.path === shownPath) ?? -1;
-  const order = shownPosition < 0 ? undefined : shownPosition + (q ? 0 : (pageNumber - 1) * docPageSize);
   const shownContent = shownPath ? `doc:${shownPath}` : !path && index && sections ? home ? `home:${q ?? ''}` : 'browse' : undefined;
   const listHref = href('docs', location);
   useLayoutEffect(() => {
@@ -188,8 +186,8 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   useLayoutEffect(() => {
     if (shownPath && shownPath === path) rememberReading(meta.repo_root, listHref, shownPath);
   }, [meta.repo_root, listHref, shownPath, path]);
-  useSwitchMotion(content, shownContent, order);
-  useSwitchMotion(outline, shownPath, order);
+  useSwitchMotion(content, shownContent);
+  useSwitchMotion(outline, shownPath);
   function followCurrent(event: MouseEvent<HTMLElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !(event.target instanceof Element)) return;
     if (path && shownPath === path && event.target.closest('a')?.getAttribute('href') === href('docs', { ...location, path, heading })) {

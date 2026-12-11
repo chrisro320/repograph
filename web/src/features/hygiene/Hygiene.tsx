@@ -62,8 +62,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
     const before = previous.current;
     previous.current = shownSection;
     if (!before) return;
-    const direction = Math.sign(sectionKeys.indexOf(shownSection) - sectionKeys.indexOf(before));
-    for (const element of root.current?.querySelectorAll<HTMLElement>(':scope > .radar-page > .radar-section-body, :scope > .radar-panel > .panel-content') ?? []) switchIn(element, direction);
+    for (const element of root.current?.querySelectorAll<HTMLElement>(':scope > .radar-page > .radar-section-body, :scope > .radar-panel > .panel-content') ?? []) switchIn(element);
   }, [shownSection]);
   const counts = useMemo(() => report && ({
     broken: report.broken.reduce((sum, ref) => sum + Number(!ref.source_noise), 0),

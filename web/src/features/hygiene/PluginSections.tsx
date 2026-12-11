@@ -38,7 +38,7 @@ export function PluginChecks({ checks, error, ...props }: SectionProps & { check
 function FindingEvidence({ source, route }: { source: FindingSource; route: RadarRoute }) {
   const findings = paginate(source.findings, route.detailPage, DETAIL_SIZE);
   const list = useRef<HTMLOListElement>(null);
-  useSwitchMotion(list, `${findings.page}`, findings.page);
+  useSwitchMotion(list, `${findings.page}`);
   return <><PathHeading label="外掛健檢" path={source.path} />
     <Facts entries={[['最嚴重', severityLabel[source.worst]], ['來源外掛', source.plugins.join('、')]]} />
     <DetailHeading count={`${number.format(findings.total)} 筆`}>前往出問題的位置</DetailHeading>

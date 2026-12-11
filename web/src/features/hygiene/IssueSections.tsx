@@ -29,7 +29,7 @@ export function Broken(props: SectionProps) {
 function BrokenEvidence({ source, route, zones }: { source: BrokenSource; route: RadarRoute; zones: ReadonlyMap<string, string> }) {
   const refs = paginate(source.refs, route.detailPage, DETAIL_SIZE);
   const list = useRef<HTMLOListElement>(null);
-  useSwitchMotion(list, `${route.noise}:${refs.page}`, refs.page);
+  useSwitchMotion(list, `${route.noise}:${refs.page}`);
   return <><PathHeading label="斷鏈來源" path={source.path} />
     <Facts entries={[['來源分區', zoneName(zones, source.refs[0].source_zone)], ['來源範圍', source.refs[0].source_noise ? '過程檔、第三方或預設隱藏' : '一般來源']]} />
     <DetailHeading count={`${number.format(refs.total)} 處`}>前往出錯的連結</DetailHeading>

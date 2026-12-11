@@ -1,4 +1,4 @@
-import { GitBranch } from 'lucide-react';
+import { GitCommitHorizontal } from 'lucide-react';
 import { RequestError } from '../../api';
 import type { Resource } from '../../api/hooks';
 import { ArrowLink, Button, Empty, Skeleton } from '../../design/ui';
@@ -11,9 +11,9 @@ export function unavailable(error: unknown) {
 }
 
 export function Unavailable({ retry }: { retry?: () => void }) {
-  return <div className="git-unavailable"><GitBranch size={24} aria-hidden="true" /><Empty title="無法使用 Git">
-    目前目錄不是 Git 儲存庫，或本機沒有可用的 Git。仍可在專案結構中瀏覽檔案。</Empty>
-    {retry && <Button onClick={retry}>重試</Button>} <ArrowLink to={href('tree')}>開啟專案結構</ArrowLink></div>;
+  return <Empty page icon={GitCommitHorizontal} title="無法使用 Git"
+    action={<>{retry && <Button onClick={retry}>重試</Button>}<ArrowLink to={href('tree')}>開啟專案結構</ArrowLink></>}>
+    目前目錄不是 Git 儲存庫，或本機沒有可用的 Git。仍可在專案結構中瀏覽檔案。</Empty>;
 }
 
 export function Pending({ resource, retry, label, missing }: {

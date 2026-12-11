@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Archive, File, LockKeyhole, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Archive, ArchiveRestore, File, LockKeyhole, ShieldCheck, TriangleAlert } from 'lucide-react';
 import type { CleanupCandidate, CleanupRisk, ReviewField } from '@contract';
 import { api } from '../../api';
 import { useMeta, useRead } from '../../api/hooks';
@@ -128,9 +128,9 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]}
         enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :
-      hasAssets ? <Empty title="清理籃是空的">
-        <ArrowLink to={href('hygiene', { section: 'duplicates' })}>查看重複檔案</ArrowLink><ArrowLink to={href('hygiene', { section: 'orphans' })}>查看孤立素材</ArrowLink><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></Empty>
-      : <Empty title="清理籃是空的">目前沒有圖片、影音與 3D 素材。</Empty>}</> :
+      hasAssets ? <Empty page icon={ArchiveRestore} title="清理籃是空的" action={<><ArrowLink to={href('hygiene', { section: 'duplicates' })}>查看重複檔案</ArrowLink>
+        <ArrowLink to={href('hygiene', { section: 'orphans' })}>查看孤立素材</ArrowLink><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></>} />
+      : <Empty page icon={ArchiveRestore} title="清理籃是空的">目前沒有圖片、影音與 3D 素材。</Empty>}</> :
       basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取清理籃…" />}
   </RoomFrame>;
 }

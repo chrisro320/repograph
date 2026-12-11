@@ -85,7 +85,7 @@ export function History({ skip, returnPoint }: { skip: number; returnPoint: RefO
     }
     page.current?.scrollIntoView({ block: 'start' });
   }, [shownSkip, returnPoint]);
-  useSwitchMotion(timeline, shownSkip, shownSkip === undefined ? undefined : shownSkip / HISTORY_LIMIT);
+  useSwitchMotion(timeline, shownSkip);
   if (summary.resource.state === 'error' && unavailable(summary.resource.error)) return <section className="work-main git-view" id="git-start">
     <PageHeading name="專案版本" title="Git 變更" /><Unavailable retry={summary.retry} /></section>;
   const status = repo ? [repo.branch, repo.changed || repo.untracked

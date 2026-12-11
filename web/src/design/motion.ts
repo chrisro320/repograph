@@ -23,36 +23,32 @@ export function slideMotion() {
   return { easing: style.getPropertyValue('--slide-easing').trim(), duration: cssTime(style.getPropertyValue('--slide-time')) };
 }
 
-export function switchIn(element: HTMLElement, direction = 0, scaled = true) {
-  const origin = direction > 0 ? 'right center' : direction < 0 ? 'left center' : 'center top';
-  switchBoxes(element, origin, scaled, spring('smooth'));
+export function switchIn(element: HTMLElement) {
+  switchBoxes(element, spring('smooth'));
 }
 
-function switchBoxes(element: HTMLElement, transformOrigin: string, scaled: boolean, timing: Timing) {
+function switchBoxes(element: HTMLElement, timing: Timing) {
   const style = getComputedStyle(element);
   if (style.display === 'none') return;
   if (style.display === 'contents') {
     for (const child of element.children) {
-      if (child instanceof HTMLElement) switchBoxes(child, transformOrigin, scaled, timing);
+      if (child instanceof HTMLElement) switchBoxes(child, timing);
     }
     return;
   }
   const running = element.getAnimations().filter(animation => animation.id === 'switch');
-  const start = running.length ? { opacity: style.opacity, scale: style.scale }
-    : { opacity: '.35', scale: String(scaled ? 1 - Math.min(.03, 24 / Math.max(element.offsetWidth, 1)) : 1) };
+  const start = running.length ? style.opacity : '.35';
   for (const animation of running) animation.cancel();
-  element.animate([{ ...start, transformOrigin }, { opacity: 1, scale: 1, transformOrigin }], { ...timing, id: 'switch' });
+  element.animate([{ opacity: start }, { opacity: 1 }], { ...timing, id: 'switch' });
 }
 
-export function useSwitchMotion(ref: RefObject<HTMLElement | null>, key: unknown, order?: number, scaled = true) {
-  const shown = useRef({ key, order });
+export function useSwitchMotion(ref: RefObject<HTMLElement | null>, key: unknown) {
+  const shown = useRef(key);
   useLayoutEffect(() => {
-    const previous = shown.current;
-    if (Object.is(previous.key, key)) return;
-    shown.current = { key, order };
-    const element = ref.current;
-    if (element) switchIn(element, order === undefined || previous.order === undefined ? 0 : Math.sign(order - previous.order), scaled);
-  }, [ref, key, order, scaled]);
+    if (Object.is(shown.current, key)) return;
+    shown.current = key;
+    if (ref.current) switchIn(ref.current);
+  }, [ref, key]);
 }
 
 export interface Box {

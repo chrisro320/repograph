@@ -23,7 +23,7 @@ export function FileList({ groups, route, selected }: { groups: FileGroup[]; rou
   const page = Math.min(route.filePage || Math.floor(selectedIndex / FILE_LIMIT) + 1, pages);
   const offset = (page - 1) * FILE_LIMIT;
   const list = useRef<HTMLDivElement>(null);
-  useSwitchMotion(list, `${route.rev}:${route.imagesOnly}:${page}`, total ? page : undefined);
+  useSwitchMotion(list, `${route.rev}:${route.imagesOnly}:${page}`);
   let position = 0;
   return <div ref={list}>{total ? <SlidingSelection as="nav" className="git-file-nav" aria-label="變更檔案清單" id="git-files" tabIndex={-1} options=".select-row">
     {groups.map(group => {

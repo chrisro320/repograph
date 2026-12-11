@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { Box, Check, Layers3, ListChecks } from 'lucide-react';
+import { Box, Check, Images, Layers3, ListChecks, SearchX } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
 import { assetPageSize, useAssetWindow, useMeta } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
@@ -9,7 +9,7 @@ import { api, loadAssetPage, loadRead } from '../../api';
 import type { AssetQuery } from '../../api';
 import { spring, switchIn } from '../../design/motion';
 import type { Timing } from '../../design/motion';
-import { Empty, Skeleton } from '../../design/ui';
+import { ArrowLink, Empty, Skeleton } from '../../design/ui';
 import { Failure } from '../../shared/ui';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href, parseHash } from '../../routes';
@@ -306,17 +306,15 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     shownWall.current = wallView;
     if (!previous || previous === wallView) return;
     let changes = Number(previous.filters !== wallView.filters);
-    let direction = 0;
     for (let i = 0; i < wallView.order.length; i++) {
       if (i === 2 || i === 3 || (i === 1 && (previous.order[0] || wallView.order[0]))) continue;
       const delta = wallView.order[i] - previous.order[i];
       if (!delta) continue;
       changes++;
-      direction = Math.sign(delta);
     }
     if (changes) {
       const content = scroller.current.querySelector<HTMLElement>(':scope > .gallery-scroll-content');
-      if (content) switchIn(content, changes === 1 ? direction : 0, false);
+      if (content) switchIn(content);
     }
   }, [page, wallView]);
   const lastFilter = useRef(filterKey);
@@ -686,13 +684,13 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
     <GalleryScroller scroller={scroller}>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label="讀取資產…" />)}
-      {page && !plates && planned && <Empty title={`沒有符合條件的${planLabel}`} />}
+      {page && !plates && planned && <Empty page icon={SearchX} title={`沒有符合條件的${planLabel}`} />}
       {page && !plates && !planned && (medialess
-        ? <Empty title="這個專案沒有圖片或媒體檔案">{medialess.ignored > 0 && `${medialess.ignored} 個資料夾因忽略規則未掃描。`}
-          <a className="gallery-empty-link" href={href('tree')}>瀏覽專案結構</a></Empty>
+        ? <Empty page icon={Images} title="這個專案沒有圖片或媒體檔案" action={<ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink>}>
+          {medialess.ignored > 0 && `${medialess.ignored} 個資料夾因忽略規則未掃描。`}</Empty>
         : tagClearHref
-        ? <Empty title="沒有同時符合所選標籤與其他篩選的素材"><a className="gallery-empty-link" href={tagClearHref}>清除標籤篩選</a></Empty>
-        : <Empty title="沒有符合條件的資產" />)}
+        ? <Empty page icon={SearchX} title="沒有同時符合所選標籤與其他篩選的素材" action={<ArrowLink to={tagClearHref}>清除標籤篩選</ArrowLink>} />
+        : <Empty page icon={SearchX} title="沒有符合條件的資產" />)}
       <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" aria-label="素材卡片" data-layout={arrange}
         tabIndex={plates ? shownCursor === null ? 0 : -1 : undefined} onKeyDown={wallKeys}
         onPointerDownCapture={warmDetail} style={{ height: wallShape.height, ...gridBackdrop } as CSSProperties}>

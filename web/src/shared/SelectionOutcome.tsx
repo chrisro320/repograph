@@ -17,7 +17,7 @@ export function SelectionOutcome({ outcome }: { outcome: NonNullable<ManageNotic
   const pages = Math.ceil(rejected.length / pageSize);
   const current = Math.min(page, pages - 1);
   const list = useRef<HTMLUListElement>(null);
-  useSwitchMotion(list, current, current);
+  useSwitchMotion(list, current);
   const breaks = rejected.reduce((sum, item) => sum + item.evidence.hard_total, 0);
   async function confirm() {
     if (!admit || admission.state === 'working' || admission.state === 'done') return;

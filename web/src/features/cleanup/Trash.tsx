@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowUpLeft, Check, RotateCcw, Trash2 } from 'lucide-react';
+import { ArchiveRestore, ArrowUpLeft, Check, RotateCcw, Trash2 } from 'lucide-react';
 import type { TrashBatch } from '@contract';
 import { api } from '../../api';
 import { useRead } from '../../api/hooks';
@@ -51,7 +51,7 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
   const index = batchId ? batches.findIndex(entry => entry.id === batchId) : 0;
   const batch = batches[index];
   const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, batch?.id ?? (list ? batches.length ? `missing:${batchId}` : 'empty' : undefined), batch ? index : undefined);
+  useSwitchMotion(content, batch?.id ?? (list ? batches.length ? `missing:${batchId}` : 'empty' : undefined));
   const version = resource.state === 'ready' ? readVersion(resource.data, generation) : null;
   const [confirmation, confirm] = useState<{ version: string; sheet: PurgeSheet } | null>(null);
   const enabled = !lock && session.canStart(version);
@@ -83,8 +83,8 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
     <div ref={list ? content : undefined}>{!list ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取回收區…" /> :
       batch ? <BatchFiles key={batch.id} batch={batch} enabled={enabled} restore={restore} requestPurge={() => {
         if (enabled && version) confirm({ version, sheet: freezePurge(batch) });
-      }} /> : batches.length ? <Empty title="找不到這個回收批次"><ArrowLink to={href('cleanup', { tab: 'trash' })}>查看最新批次</ArrowLink></Empty> :
-      <Empty title="回收區是空的"><ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink></Empty>}</div>
+      }} /> : batches.length ? <Empty page icon={ArchiveRestore} title="找不到這個回收批次" action={<ArrowLink to={href('cleanup', { tab: 'trash' })}>查看最新批次</ArrowLink>} /> :
+      <Empty page icon={ArchiveRestore} title="回收區是空的" action={<ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink>} />}</div>
     {confirmation && <PurgeConfirm sheet={confirmation.sheet} blocked={blocked} close={() => confirm(null)} submit={purge} refresh={() => { confirm(null); retry(); }} />}
   </RoomFrame>;
 }

@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, Folder, LayoutGrid, List, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Folder, LayoutGrid, List, SearchX, SlidersHorizontal } from 'lucide-react';
 import type { DocPage, DocScope, DocShelves, Meta, Taxonomy } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { Button, Empty, PageHeading, Skeleton } from '../../design/ui';
+import { ArrowLink, Button, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
 import { number } from '../../shared/format';
@@ -77,7 +77,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
   const results = useRef<HTMLDivElement>(null);
   const showingResults = scope ? !!data : !visibleChildren.length;
   useSwitchMotion(children, sectionKey);
-  useSwitchMotion(results, showingResults ? `${sectionKey}:${current}:${compact}` : undefined, current);
+  useSwitchMotion(results, showingResults ? `${sectionKey}:${current}:${compact}` : undefined);
   const filterId = useId();
   const savedViews = useSavedViewControls({
     repoRoot: meta.repo_root, target: 'docs', params, activeId: view,
@@ -128,11 +128,12 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
       <div ref={showingResults ? results : undefined}>{scope ?
         held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Skeleton variant={compact ? 'rows' : 'cards'} count={6} label="讀取這一頁文件…" />
         : data.total ? <DocShelf docs={data.docs} {...shownLocation} list={compact} />
-        : scope.scope === 'suggested' ? <Empty title="這批建議已處理完畢"><a href={href('docs', { shelf: 'uncategorized', maturity })}>查看其他待分類文件</a></Empty>
+        : scope.scope === 'suggested' ? <Empty page icon={BookOpen} title="這批建議已處理完畢" action={<ArrowLink to={href('docs', { shelf: 'uncategorized', maturity })}>查看其他待分類文件</ArrowLink>} />
         : selected?.children.length && visibleChildren.length ? <p className="doc-empty-note">本層無直接文件。</p>
-        : <Empty title={maturity ? '沒有符合此成熟度的文件' : '目前沒有文件'}>{maturity && <a href={href('docs', { shelf, all: shelf ? undefined : 1 })}>清除成熟度篩選</a>}</Empty>
-        : !visibleChildren.length && <Empty title={selected ? '目前沒有符合條件的文件' : '這個分類已不存在或沒有文件'}>
-          {maturity && selected ? <a href={href('docs', { shelf })}>清除成熟度篩選</a> : <a href={href('docs')}>返回文件書架</a>}</Empty>}</div>
+        : <Empty page icon={maturity ? SearchX : BookOpen} title={maturity ? '沒有符合此成熟度的文件' : '目前沒有文件'}
+          action={maturity && <ArrowLink to={href('docs', { shelf, all: shelf ? undefined : 1 })}>清除成熟度篩選</ArrowLink>} />
+        : !visibleChildren.length && <Empty page icon={SearchX} title={selected ? '目前沒有符合條件的文件' : '這個分類已不存在或沒有文件'}
+          action={maturity && selected ? <ArrowLink to={href('docs', { shelf })}>清除成熟度篩選</ArrowLink> : <ArrowLink to={href('docs')}>返回文件書架</ArrowLink>} />}</div>
       {!!data?.total && <DocPagination total={data.total} location={shownLocation} />}
     </section>
   </>;

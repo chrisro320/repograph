@@ -333,7 +333,7 @@ function ActiveSpace({ data, space, meta, params, mode }: { data: OverviewData; 
   const [hovered, setHovered] = useState<number | null>(null), [focused, setFocused] = useState<number | null>(null);
   const { lens } = space;
   const hasZones = space.active.length > 0;
-  useSwitchMotion(lensView, lens, spaceLenses.indexOf(lens));
+  useSwitchMotion(lensView, lens);
   useLayoutEffect(() => {
     const node = chart.current;
     if (!node) return;

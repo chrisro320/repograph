@@ -40,7 +40,7 @@ export function DuplicateEvidence({ group, route, zones, access, position }: Evi
   const shown = held.state === 'ready' ? held.data : requested;
   const transitioning = shown.group.hash !== group.hash;
   const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, held.state === 'ready' ? shown.group.hash : undefined, shown.position);
+  useSwitchMotion(content, held.state === 'ready' ? shown.group.hash : undefined);
   return <div ref={held.state === 'ready' ? content : undefined}><DuplicateContent key={shown.group.hash} group={shown.group} route={shown.route} zones={zones}
     access={access} data={shown.data} fresh={!transitioning && fresh} transitioning={transitioning} redraw={redraw} /></div>;
 }
@@ -75,7 +75,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
   const selected = duplicateSelection(group, copies, picked);
   const page = paginate(group.paths, route.detailPage, DETAIL_SIZE);
   const list = useRef<HTMLOListElement>(null);
-  useSwitchMotion(list, page.page, page.page);
+  useSwitchMotion(list, page.page);
   const canAdd = writable && !!revision && fresh && !action;
   const selectedBytes = group.size * selected.paths.length;
 

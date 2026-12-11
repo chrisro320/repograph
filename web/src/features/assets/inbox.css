@@ -44,9 +44,6 @@
   .inbox-page .judge-dispute > .judge-actions { opacity: 0; pointer-events: none; transition: opacity var(--motion-snappy); }
   .inbox-page .judge-dispute:is(:hover, :focus-within, :has(.judge-create)) > .judge-actions { opacity: 1; pointer-events: auto; }
 }
-.inbox-clear { display: grid; place-items: center; gap: 6px; padding: var(--space-6) 0; color: var(--muted); }
-.inbox-clear .message { text-align: center; }
-.inbox-clear-link { display: flex; inline-size: fit-content; margin: var(--space-2) auto 0; }
 .inbox-pages { justify-content: flex-end; min-block-size: 42px; padding-block: var(--space-1); }
 .inbox-receipt { flex: none; min-block-size: 54px; margin-block-start: var(--space-1); }
 .inbox-receipt .manage-undo-stack { position: static; align-items: stretch; gap: var(--space-1); }
@@ -79,6 +76,7 @@
 @media (min-width: 1180px) {
   .inbox-page { display: flex; flex-direction: column; width: 100%; height: calc(100dvh - var(--header-height)); min-height: 0; padding-block-end: 0; }
   .inbox-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(440px, 36rem) minmax(0, 1fr); gap: var(--space-4); margin-block-start: var(--space-3); }
+  .inbox-body[data-empty] { grid-template-columns: minmax(0, 1fr); }
   .inbox-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; padding-block-end: var(--space-5); }
   .inbox-list .inbox-rows-frame { margin-block-start: 0; }
   .inbox-body .inbox-detail { min-height: 0; overflow: clip; }

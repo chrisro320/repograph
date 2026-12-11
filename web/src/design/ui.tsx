@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowRight, PanelLeft, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { usePresenceMotion } from './motion';
 import { focusInOverlay, useOutsideDismiss } from './outsideDismiss';
 export { Skeleton } from './skeleton';
@@ -54,8 +55,14 @@ export function PanelHeading({ children, kicker, onClose }: { children: ReactNod
   </div>;
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="message empty"><b>{title}</b>{children && <div>{children}</div>}</div>;
+export function Empty({ title, children, icon: Icon, action, page = false }: {
+  title: string; children?: ReactNode; icon?: LucideIcon; action?: ReactNode; page?: boolean;
+}) {
+  return <div className={page ? 'message empty empty-page' : 'message empty'}>
+    {Icon && <Icon size={24} strokeWidth={1.5} aria-hidden="true" />}
+    <b>{title}</b>{children && <div>{children}</div>}
+    {action && <div className="empty-action">{action}</div>}
+  </div>;
 }
 
 export function VolumeBar({ size, max }: { size: number; max: number }) {

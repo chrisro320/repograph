@@ -17,7 +17,7 @@ export function TextDiff({ diff, route }: { diff: FileDiff; route: GitLocation }
   const page = Math.min(route.part, pages);
   const rows = useMemo(() => patchPage(diff.diff, index, page), [diff.diff, index, page]);
   const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, page, page);
+  useSwitchMotion(content, page);
   const link = (part: number) => gitHref({ ...route, path: diff.path, part });
   return <section className="git-text" aria-label="統一格式文字差異">
     <div className="git-patch-heading"><div><span>變更前</span> <code title={diff.before?.rev}>{diff.before ? version(diff.before.rev) : '無檔案'}</code>

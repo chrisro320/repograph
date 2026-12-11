@@ -74,8 +74,8 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
     return members.length ? [{ ...group, members }] : [];
   }) : roles, [roles, captions, needle]);
   const filteredRole = roles.some(group => group.role === roleTab) ? roleTab : null;
-  useSwitchMotion(list, section, Number(section === 'manage'));
-  useSwitchMotion(roleGrid, filteredRole, filteredRole === null ? 0 : roles.findIndex(group => group.role === filteredRole) + 1);
+  useSwitchMotion(list, section);
+  useSwitchMotion(roleGrid, filteredRole);
   const visibleRoles = filteredRole === null ? matchingRoles : matchingRoles.filter(group => group.role === filteredRole);
   const visibleMembers = visibleRoles.flatMap(group => group.members);
   const cover = set?.items.find(item => item.path === set.cover_path) ?? set?.items[0];

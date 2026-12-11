@@ -52,8 +52,8 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
   const listContent = useRef<HTMLDivElement>(null);
   const panelTop = useRef<HTMLDivElement>(null);
   const position = list.selection === undefined ? undefined : list.start + list.items.indexOf(list.selection);
-  useSwitchMotion(listContent, `${route.orphan}:${route.noise}:${list.page}`, list.page);
-  useSwitchMotion(panelTop, detailMotion ? selected !== null ? `item:${selected}` : route.selected ? `missing:${route.selected}` : null : undefined, position);
+  useSwitchMotion(listContent, `${route.orphan}:${route.noise}:${list.page}`);
+  useSwitchMotion(panelTop, detailMotion ? selected !== null ? `item:${selected}` : route.selected ? `missing:${route.selected}` : null : undefined);
   useEffect(() => {
     if (route.selected && window.matchMedia('(max-width: 780px)').matches) panelTop.current?.focus();
   }, [route.selected]);

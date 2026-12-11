@@ -513,9 +513,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     const previous = shownDetail.current;
     shownDetail.current = { kind: detailKind, set: detailSet, scope: detailScope, order: detailOrder };
     if (!previous || (previous.kind === detailKind && previous.set === detailSet) || (detailKind === 'file' && shownExpanded) || !detailContent.current) return;
-    const direction = previous.scope === detailScope && previous.order !== null && detailOrder !== null
-      ? Math.sign(detailOrder - previous.order) : 0;
-    switchIn(detailContent.current.querySelector<HTMLElement>(':scope > .panel:not(.is-covered) > .panel-content') ?? detailContent.current, direction);
+    switchIn(detailContent.current.querySelector<HTMLElement>(':scope > .panel:not(.is-covered) > .panel-content') ?? detailContent.current);
   }, [detailKind, detailSet, detailOrder, detailScope, shownExpanded]);
   const adjacentFiles = rows.slice(Math.max(0, shownCurrent - 2), Math.max(0, shownCurrent + 3))
     .flatMap(row => row.kind !== 'set' && row.media && (!activeRound ||
@@ -606,9 +604,9 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     const previous = shownList.current;
     shownList.current = { queue: queueOrder, category, page };
     if (!previous) return;
-    if (previous.queue !== queueOrder) switchIn(scrollList.current, Math.sign(queueOrder - previous.queue));
+    if (previous.queue !== queueOrder) switchIn(scrollList.current);
     else if (previous.category !== category) switchIn(scrollList.current);
-    else if (previous.page !== page) switchIn(scrollList.current, Math.sign(page - previous.page));
+    else if (previous.page !== page) switchIn(scrollList.current);
   }, [listReady, queueOrder, category, page]);
   useEffect(() => {
     if (expanded) return;
@@ -628,8 +626,8 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   return <section className="work-main inbox-page">
     <PageHeading name={queueStatus(ready ? count : null)} title={inboxTitle}
       tools={<>
-        {queue === 'assets' && !!snapshot?.counts.assets.none && <a className="button quiet" href={href('assets', { category: UNCATEGORIZED })}>整理未分類素材</a>}
-        {queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
+        {ready && count > 0 && queue === 'assets' && !!snapshot?.counts.assets.none && <a className="button quiet" href={href('assets', { category: UNCATEGORIZED })}>整理未分類素材</a>}
+        {ready && count > 0 && queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
           <a className="button quiet" href={href('docs', { shelf: 'uncategorized' })}>整理未分類文件</a>}
         {category && count > 1 && <>
           <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
@@ -652,14 +650,14 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
           <select value={kindChoice} onChange={event => setKindChoice(event.currentTarget.value === 'set' ? 'set' : 'suggestion')}>
             <option value="set">確認素材組</option><option value="suggestion">核對分類建議</option>
           </select></label>}
-        <div className="inbox-list-controls" role="group" aria-label="切換待辦">
+        {!(ready && count === 0) && <div className="inbox-list-controls" role="group" aria-label="切換待辦">
           <Button className="quiet" title="上一筆（↑）" aria-label="上一筆" disabled={!previous || busy || undoing || changingRoute} onClick={() => stepQueue(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
           <Button className="quiet" title="下一筆（↓）" aria-label="下一筆" disabled={!next || busy || undoing || changingRoute} onClick={() => stepQueue(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
-        </div>
+        </div>}
       </div>
     </div>
     <AccessNote meta={meta} className="inbox-feedback" />
-    <div className="inbox-body">
+    <div className="inbox-body" data-empty={ready && !shown.length && !drawer || undefined}>
       <div className="inbox-list-column">
       <div className="inbox-list" ref={scrollList}>
       {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Skeleton variant="rows" thumb count={6} label="讀取待辦…" /> : shown.length ? <div className="inbox-rows-frame">
@@ -684,7 +682,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
                 : <Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} aria-hidden="true" />{decisions[row.kind][0]}</Button>}</div>
           </li>;
         })}</ul></div>
-        : <div className="inbox-clear"><InboxIcon size={32} strokeWidth={1.5} /><InboxClear queue={queue} category={category} snapshot={snapshot} /></div>}
+        : <InboxClear queue={queue} category={category} snapshot={snapshot} />}
       </div>
       {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={16} />上一頁</a>}
         <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={16} /></a>}</nav>}
@@ -700,16 +698,15 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
 }
 
 function InboxClear({ queue, category, snapshot }: { queue: Queue; category: string; snapshot: Taxonomy | null }) {
-  if (category || queue === 'review' || !snapshot) return <Empty title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`} />;
+  if (category || queue === 'review' || !snapshot) return <Empty page icon={InboxIcon} title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`} />;
   const docs = queue === 'docs';
   const noun = docs ? '文件' : '素材';
   const unsorted = snapshot.counts[docs ? 'docs' : 'assets'].none;
   const sortHref = docs ? href('docs', { shelf: 'uncategorized' }) : href('assets', { category: UNCATEGORIZED });
-  if (!(docs ? snapshot.docs : snapshot.assets).length) return <Empty title={`尚未建立${noun}分類`}>
-    <a className="arrow-link inbox-clear-link" href={docs ? sortHref : href('assets')}>{docs ? '整理未分類文件' : '前往素材館藏'}<ArrowRight size={14} aria-hidden="true" /></a>
-  </Empty>;
-  return <Empty title={`沒有${queues[queue]}`}>
-    {unsorted ? `未分類：${number.format(unsorted)} ${docs ? '份文件' : '件素材'}。` : '待辦已清空。'}
-    {!!unsorted && <a className="arrow-link inbox-clear-link" href={sortHref}>整理未分類{noun}<ArrowRight size={14} aria-hidden="true" /></a>}
+  if (!(docs ? snapshot.docs : snapshot.assets).length) return <Empty page icon={InboxIcon} title={`尚未建立${noun}分類`}
+    action={<a className="arrow-link" href={docs ? sortHref : href('assets')}>{docs ? '整理未分類文件' : '前往素材館藏'}<ArrowRight size={14} aria-hidden="true" /></a>} />;
+  return <Empty page icon={InboxIcon} title={`沒有${queues[queue]}`}
+    action={!!unsorted && <a className="arrow-link" href={sortHref}>整理未分類{noun}<ArrowRight size={14} aria-hidden="true" /></a>}>
+    {unsorted ? `還有 ${number.format(unsorted)} ${docs ? '份文件' : '件素材'}尚未分類。` : '待辦已清空。'}
   </Empty>;
 }
