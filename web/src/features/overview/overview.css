@@ -284,11 +284,6 @@
 .ov-judge-batch-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--xs); }
 .ov-judge-batch-actions { display: flex; gap: var(--space-1); }
 .ov-judge-progress { inline-size: 100%; block-size: 6px; accent-color: var(--ok); }
-@media (prefers-reduced-motion: reduce) {
-  .ov-judge-progress:indeterminate { appearance: none; background: var(--wash); border-radius: var(--radius-pill); }
-  .ov-judge-progress:indeterminate::-webkit-progress-bar { background: var(--wash); border-radius: var(--radius-pill); }
-  .ov-judge-progress:indeterminate::-moz-progress-bar { background: var(--wash); border-radius: var(--radius-pill); }
-}
 .ov-judge-meta { color: var(--muted); font: 400 var(--micro)/1.4 var(--font-code); }
 .ov-inline-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--xs); }
 
@@ -475,8 +470,4 @@
 }
 @media (max-width: 420px) {
   .ov-pulse-body { grid-template-columns: minmax(0, 1fr); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ov-ecg-sweep { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
-  .ov-edit-cell { animation: none; }
 }
