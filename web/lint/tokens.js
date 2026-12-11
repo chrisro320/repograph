@@ -38,7 +38,7 @@ function allowsShadow(value) {
   for (const part of splitTopLevel(value, /,/)) {
     const layer = part.trim();
     if (/^inset(?:\s|$)/i.test(layer) || /^0\s+0\s+0\s/.test(layer)) continue;
-    if (/var\(--(?:elevation-|card-shadow|float-shadow)/.test(layer)) continue;
+    if (/var\(--(?:elevation-|card-shadow|float-shadow|bevel\))/.test(layer)) continue;
     return false;
   }
   return true;

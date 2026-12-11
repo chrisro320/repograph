@@ -40,6 +40,7 @@ test('CSS permits design tokens, standard keywords and shadow rings', () => {
     'box-shadow: inset 3px 0 var(--accent), var(--elevation-3)',
     'box-shadow: 0 0 0 var(--frame-ring) var(--selection-marker)',
     'box-shadow: inset 3px 0 rgb(1, 2, 3), var(--elevation-3)',
+    'box-shadow: inset 0 0 0 1px var(--accent), var(--bevel), var(--elevation-1)',
   ]) assert.deepEqual(lintCss(declaration), [], declaration);
 });
 
@@ -56,6 +57,7 @@ test('CSS rejects hard-coded z-index values, radii and outer shadows', () => {
     'box-shadow: 0 12px 30px var(--shadow)',
     'box-shadow: inset 3px 0 var(--accent), 0 12px 34px var(--shadow)',
     'box-shadow: 0 6px 18px color-mix(in srgb, black 25%, transparent), var(--elevation-3)',
+    'box-shadow: var(--bevels), var(--elevation-1)',
   ]) assert.deepEqual(lintCss(declaration).map(message => message.ruleId), ['repograph/css-tokens'], declaration);
 });
 

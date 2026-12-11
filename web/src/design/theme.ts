@@ -2,12 +2,14 @@ import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 
 export type Theme = 'paper' | 'stone';
-export type Skin = 'solid' | 'glass';
+export type Skin = 'solid' | 'satin' | 'glass' | 'smoked' | 'crystal';
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const themeKey = 'repograph.theme';
 const skinKey = 'repograph.skin';
 export const themeNames: Record<Theme, string> = { paper: '暖紙', stone: '深石' };
-export const skinNames: Record<Skin, string> = { solid: '實色', glass: '毛玻璃' };
+export const skinNames: Record<Skin, string> = { solid: '實色', satin: '緞面', glass: '毛玻璃', smoked: '煙燻玻璃', crystal: '水晶' };
+const skins = Object.keys(skinNames) as Skin[];
+const translucent: ReadonlySet<Skin> = new Set(['glass', 'smoked', 'crystal']);
 
 function stored<T extends string>(key: string, values: readonly T[]): T | null {
   try {
@@ -16,7 +18,7 @@ function stored<T extends string>(key: string, values: readonly T[]): T | null {
   } catch { return null; }
 }
 
-let appearance = { choice: stored<Theme>(themeKey, ['paper', 'stone']), dark: media.matches, skin: stored<Skin>(skinKey, ['solid', 'glass']) ?? 'solid' };
+let appearance = { choice: stored<Theme>(themeKey, ['paper', 'stone']), dark: media.matches, skin: stored<Skin>(skinKey, skins) ?? 'solid' };
 const listeners = new Set<() => void>();
 function update(next: Partial<typeof appearance>) {
   appearance = { ...appearance, ...next };
@@ -56,6 +58,7 @@ export function useTheme() {
     root.setAttribute('data-theme-switching', '');
     root.dataset.theme = theme;
     root.dataset.skin = skin;
+    root.toggleAttribute('data-translucent', translucent.has(skin));
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => root.removeAttribute('data-theme-switching')); });
     return () => {
       cancelAnimationFrame(frame);

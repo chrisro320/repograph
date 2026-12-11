@@ -27,6 +27,7 @@ import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
 import type { NavEntry, ScreenProps } from './registry';
 import { chooseSkin, skinNames, themeNames, useTheme } from '../design/theme';
+import type { Skin } from '../design/theme';
 import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
 import type { AssistantSpot } from '../features/assistant/assistantPlacement';
@@ -151,7 +152,7 @@ export function App() {
     ],
     commands: [
       { label: `切換為${otherTheme}主題`, run: toggle },
-      { label: `改用${skinNames[skin === 'glass' ? 'solid' : 'glass']}材質`, run: () => chooseSkin(skin === 'glass' ? 'solid' : 'glass') },
+      ...(Object.keys(skinNames) as Skin[]).filter(other => other !== skin).map(other => ({ label: `改用${skinNames[other]}材質`, run: () => chooseSkin(other) })),
       ...hasDirectory ? [{ label: directoryOpen ? '收合目錄樹' : '展開目錄樹', run: toggleDirectory }] : [],
       ...meta && !rescanning ? [{ label: '重新掃描專案', run: () => void rescan() }] : [],
       ...hasAssistant ? [{ label: assistant.open ? '關閉助理' : '開啟助理', run: toggleAssistant }] : [],
