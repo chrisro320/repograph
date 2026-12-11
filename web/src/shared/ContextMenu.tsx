@@ -40,6 +40,7 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
   useLayoutEffect(() => {
     const el = menuRef.current;
     if (!el) return;
+    if (!el.matches(':popover-open')) el.showPopover();
     const width = el.offsetWidth || 210;
     const height = el.offsetHeight || Math.max(44, items.length * 36 + 8);
     const pos = clampMenuPosition(x, y, width, height, document.documentElement.clientWidth, document.documentElement.clientHeight);
@@ -112,6 +113,7 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
     <div
       ref={exit}
       className="context-menu"
+      popover="manual"
       role="menu"
       aria-label={label}
       data-context-menu={testId ?? 'true'}
