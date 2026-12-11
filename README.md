@@ -6,6 +6,8 @@ Repograph is a local console for understanding and tidying a repository. It scan
 
 Your files stay untouched unless you act, and what you do can be undone.
 
+![Repograph project overview](docs/images/overview-en.webp)
+
 ## Who it is for
 
 Projects that have grown past what a file tree can explain: a game with thousands of art assets and design notes, a design system, a monorepo with years of documents, a research repo full of experiments. Repograph works with any folder, with or without Git, and needs no changes to the repository itself.
