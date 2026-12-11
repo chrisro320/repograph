@@ -27,36 +27,93 @@ Repograph 是在本地运行的项目总览与整理工具。它扫描整个项�
 
 ## 如何对待你的项目
 
-- **只读优先**：扫描不会修改任何文件。整理结果保存在目录清单中，可以放在项目内的 `.repograph/catalog.json`（纯 JSON，可在 Git 中审阅），也可以放在用户数据目录。
+- **只读优先**：扫描不会修改任何文件。整理结果保存在图录中，可以放在项目内的 `.repograph/catalog.json`（纯 JSON，可在 Git 中审阅），也可以放在用户数据目录。
 - **处处可撤销**：分类、移动、清理、应用助手的修改都可以撤销；只有清空 Repograph 的回收站无法撤销。
 - **在本地运行**：界面只在 `127.0.0.1` 上提供。AI 功能可自由选用，使用你自己配置的模型来源。
-- **可以扩展**：规则包让 Repograph 认识某一类项目（文件类型、引用规则、单元、类别）；插件可加入判断、预览、面板与检查，在 Linux 上于 `bubblewrap` 沙箱内运行。
+- **可以扩展**：规则包让 Repograph 认识某一类项目（文件类型、引用规则、单元、类别）；插件可加入 AI 分类、预览、面板与检查。
+
+## 下载
+
+到 [GitHub Releases](https://github.com/chrisro320/repograph/releases/latest) 下载最新版本。
+
+| 系统 | 文件 |
+|---|---|
+| Windows 10 或 11（64 位） | `Repograph-<版本>-windows-x64-setup.exe` |
+| macOS（Apple 芯片，M1 或更新） | `Repograph-<版本>-macos-arm64.dmg` |
+| Debian、Ubuntu 及其衍生版（x64） | `repograph_<版本>_amd64.deb` |
+| 其他 Linux 发行版（x64） | `Repograph-<版本>-linux-x86_64.AppImage` |
+| 仅命令行 | `repograph-<版本>-linux-x64.tar.gz`、`-windows-x64.zip` 或 `-macos-arm64.tar.gz` |
+
+### 首次打开
+
+当前版本尚未进行代码签名，Windows 与 macOS 首次打开时会弹出警告。
+
+**Windows**：运行安装程序。SmartScreen 显示“Windows 已保护你的电脑”时，点击“更多信息”，再点击“仍要运行”。
+
+**macOS**：打开 `.dmg`，把 Repograph 拖进“应用程序”。首次打开时 macOS 会提示无法验证此 App，先点击“完成”。然后打开“系统设置 → 隐私与安全性”，滚动到“安全性”，在 Repograph 旁点击“仍要打开”并确认。如果 macOS 提示 App 已损坏，在“终端”中运行下面这行后再打开：
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Repograph.app
+```
+
+**Linux（.deb）**：用 `sudo apt install ./repograph_<版本>_amd64.deb` 安装，然后从应用菜单打开 Repograph。
+
+**Linux（AppImage）**：先运行 `chmod +x Repograph-*.AppImage` 使文件可执行，再直接打开。如果无法启动，请安装 FUSE 2（`libfuse2`）。插件需要 `bubblewrap`；`.deb` 会自动安装。
+
+**命令行**：解压后运行 `repograph serve /项目/路径`（Windows：`repograph.exe serve C:\项目\路径`），界面会在浏览器中打开。如果 macOS 拦截了下载的可执行文件，在解压后的文件夹中运行 `xattr -d com.apple.quarantine repograph`。
+
+## 各平台差异
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| 桌面版与命令行 | 支持 | 支持 | 支持 |
+| 内置的 AI 分类、项目助手与代码符号 | 支持，在 `bubblewrap` 沙箱内运行 | 支持，不经沙箱 | 支持，不经沙箱 |
+| 从文件夹安装的插件 | 支持，在 `bubblewrap` 沙箱内运行 | 不支持 | 不支持 |
+
+在 Windows 与 macOS 上，内置插件以你的用户权限直接运行，并直接连接你配置的模型来源。其他作者的插件必须在 Linux 沙箱内运行，因此在其他系统上一律不运行。
+
+桌面版自带 AI 分类与项目助手所需的 Node.js；使用命令行版时，请自行安装 Node.js 22 及以上。项目助手还需要 [Pi coding agent](https://www.npmjs.com/package/@mariozechner/pi-coding-agent)（`pi` 命令）；未安装时，助手会提示缺少 Pi。
+
+## 界面语言
+
+首次打开时，系统语言如果是英文、简体中文或繁体中文就直接使用，其他语言则使用英文。可在“设置 → 外观 → 语言”中切换；AI 分类的说明与助手的回复也会使用同一种语言。命令行依次采用 `--lang`、`REPOGRAPH_LANG`、系统语言。
+
+## 设置与数据位置
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| 设置 | `~/.config/repograph` | `~/Library/Application Support/repograph` | `%APPDATA%\repograph` |
+| 项目内没有 `.repograph/` 时的图录 | `~/.local/share/repograph` | `~/Library/Application Support/repograph` | `%APPDATA%\repograph` |
+| 缩略图与缓存 | `~/.cache/repograph` | `~/Library/Caches/repograph` | `%LOCALAPPDATA%\repograph` |
+
+Linux 会遵循 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`。
 
 ## 当前进度
 
-Repograph 仍处于早期、持续开发中。
-
-| | 现在 | 下一版（0.2） |
-|---|---|---|
-| 平台 | Linux 桌面版（`.deb`）、命令行 | Windows 安装程序、macOS（Apple 芯片）、Linux `.deb` 与 AppImage，以及三个系统的命令行版 |
-| 界面语言 | 繁体中文 | 英文、简体中文、繁体中文 |
-| 下载 | 从源码构建 | 在 [GitHub Releases](https://github.com/chrisro320/repograph/releases) 提供构建好的文件 |
+Repograph 仍处于早期、持续开发中。每个版本的变更列在 [Releases](https://github.com/chrisro320/repograph/releases)。
 
 ## 从源码构建
 
-需要：Rust（stable）、Node.js 22.12 及以上与 npm、Git。
+需要：Rust（stable）、Node.js 22.12 及以上与 npm、Git。Windows 请在 PowerShell 7 或 Git Bash 中运行。
 
 ```sh
 git clone https://github.com/chrisro320/repograph.git
 cd repograph
-(cd web && npm ci && npm run build)
+cd web && npm ci && npm run build && cd ..
 cargo build --release --locked -p repograph
 ./target/release/repograph serve /path/to/your/project
 ```
 
-`serve` 会在浏览器中打开 `http://127.0.0.1:7878`。加上 `--read-only` 只浏览不做任何变更，`--port` 可改用其他端口。
+Windows 改为运行 `target\release\repograph.exe`。`serve` 会在浏览器中打开 `http://127.0.0.1:7878`。加上 `--read-only` 只浏览不做任何变更，`--port` 可改用其他端口。
 
-Linux 桌面版：在仓库根目录运行 `./desktop/build-deb.sh`，安装包会输出到 `desktop/dist/`。详见 [desktop/README.md](desktop/README.md)。
+构建当前系统的桌面版（Windows 安装程序、macOS `.dmg`，或 Linux `.deb` 与 AppImage），输出到 `desktop/dist/`：
+
+```sh
+node desktop/scripts/stage.mjs
+cd desktop && npm ci && npx electron-builder --publish never
+```
+
+桌面版的选项见 [desktop/README.md](desktop/README.md)。
 
 ## 命令行
 

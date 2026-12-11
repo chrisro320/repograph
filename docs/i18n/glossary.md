@@ -10,7 +10,7 @@ Source language is Traditional Chinese (zh-TW). English (en) and Simplified Chin
 | Voice | Direct and short; say what happened and what to do next; no "please", no apologies, no filler | 直接简短；说明发生了什么、下一步怎么做；不写客套话 |
 | Numbers | Full plural forms (`1 file`, `3 files`); digits for all counts | 数字一律用阿拉伯数字，量词照中文习惯 |
 | Quotes | “…” for UI names inside sentences | “…”（不用「」） |
-| Punctuation | ASCII punctuation | 全角标点 |
+| Punctuation | ASCII punctuation, except “…” quotes and the single-character ellipsis … | 全角标点；省略号用 … |
 | Never translate | File paths, code identifiers, command names, Git hashes, user-created names (categories, sets, topics), model output already stored | 同左 |
 
 The zh-TW word 文件 means *document*; in zh-CN 文件 means *file*. Translate zh-TW 檔案 → zh-CN 文件, zh-TW 文件 → zh-CN 文档.

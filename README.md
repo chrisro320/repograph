@@ -30,33 +30,90 @@ The sidebar adapts to the project: an asset-heavy repository opens on the galler
 - **Read-first.** Scanning never modifies files. Organizing data is kept in a catalog — either `.repograph/catalog.json` inside the project (plain JSON, reviewable in Git) or in your user data folder.
 - **Undo everywhere.** Categorizing, moving, cleanup and assistant edits can all be undone; only emptying Repograph's trash is permanent.
 - **Local.** Repograph runs on your machine and serves its interface on `127.0.0.1`. AI features are optional and use the model provider you configure.
-- **Extensible.** Rule packs teach Repograph about a kind of project (file kinds, reference rules, units, categories). Extensions add judges, previewers, panels and checks; on Linux they run inside a `bubblewrap` sandbox.
+- **Extensible.** Rule packs teach Repograph about a kind of project (file kinds, reference rules, units, categories). Extensions add judges, previewers, panels and checks.
+
+## Download
+
+Get the latest build from [GitHub Releases](https://github.com/chrisro320/repograph/releases/latest).
+
+| System | File |
+|---|---|
+| Windows 10 or 11, 64-bit | `Repograph-<version>-windows-x64-setup.exe` |
+| macOS on Apple Silicon (M1 or later) | `Repograph-<version>-macos-arm64.dmg` |
+| Debian, Ubuntu and derivatives, x64 | `repograph_<version>_amd64.deb` |
+| Other Linux distributions, x64 | `Repograph-<version>-linux-x86_64.AppImage` |
+| Command line only | `repograph-<version>-linux-x64.tar.gz`, `-windows-x64.zip` or `-macos-arm64.tar.gz` |
+
+### First launch
+
+Builds are not code-signed yet, so Windows and macOS warn the first time you open them.
+
+**Windows.** Run the installer. When SmartScreen shows “Windows protected your PC”, click **More info**, then **Run anyway**.
+
+**macOS.** Open the `.dmg` and drag Repograph to Applications. The first time you open it, macOS says it cannot verify the app; click **Done**. Open **System Settings → Privacy & Security**, scroll to Security, click **Open Anyway** next to Repograph and confirm. If macOS instead says the app is damaged, run this in Terminal and open it again:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Repograph.app
+```
+
+**Linux (.deb).** Install with `sudo apt install ./repograph_<version>_amd64.deb`, then start Repograph from the app menu.
+
+**Linux (AppImage).** Make the file executable with `chmod +x Repograph-*.AppImage` and run it. If it does not start, install FUSE 2 (`libfuse2`). Extensions need `bubblewrap`; the `.deb` installs it for you.
+
+**Command line.** Unpack the archive and run `repograph serve /path/to/project` (Windows: `repograph.exe serve C:\path\to\project`). The interface opens in your browser. If macOS blocks the downloaded binary, run `xattr -d com.apple.quarantine repograph` in the unpacked folder.
+
+## Platforms
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Desktop app and command line | Yes | Yes | Yes |
+| Bundled AI classifier, assistant and code symbols | Yes, in a `bubblewrap` sandbox | Yes, without a sandbox | Yes, without a sandbox |
+| Extensions installed from a folder | Yes, in a `bubblewrap` sandbox | No | No |
+
+On Windows and macOS the bundled extensions run as ordinary programs with your user's permissions and connect directly to the model providers you configure. Extensions from other authors need the Linux sandbox, so Repograph refuses to run them on other systems.
+
+The desktop app brings its own Node.js for the AI classifier and assistant. With the command-line build, install Node.js 22 or later. The assistant also needs the [Pi coding agent](https://www.npmjs.com/package/@mariozechner/pi-coding-agent) (`pi` command); without it, the assistant says Pi is missing.
+
+## Language
+
+Repograph starts in your system language when it is English, Simplified Chinese or Traditional Chinese, and in English otherwise. Change it under **Settings → Appearance → Language**; AI classification notes and assistant replies follow the same language. The command line follows `--lang`, then `REPOGRAPH_LANG`, then the system language.
+
+## Settings and data
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Settings | `~/.config/repograph` | `~/Library/Application Support/repograph` | `%APPDATA%\repograph` |
+| Catalogs for projects without `.repograph/` | `~/.local/share/repograph` | `~/Library/Application Support/repograph` | `%APPDATA%\repograph` |
+| Thumbnails and caches | `~/.cache/repograph` | `~/Library/Caches/repograph` | `%LOCALAPPDATA%\repograph` |
+
+On Linux the `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` variables are honored.
 
 ## Status
 
-Repograph is in early, active development.
-
-| | Now | Next release (0.2) |
-|---|---|---|
-| Platforms | Linux desktop app (`.deb`), command line | Windows installer, macOS (Apple Silicon), Linux `.deb` and AppImage, command-line builds for all three |
-| Interface language | Traditional Chinese | English, Simplified Chinese, Traditional Chinese |
-| Downloads | Build from source | Prebuilt files on [GitHub Releases](https://github.com/chrisro320/repograph/releases) |
+Repograph is in early, active development. Changes are listed with each [release](https://github.com/chrisro320/repograph/releases).
 
 ## Build from source
 
-Requirements: Rust (stable), Node.js 22.12 or later with npm, and Git.
+Requirements: Rust (stable), Node.js 22.12 or later with npm, and Git. On Windows, run the commands in PowerShell 7 or Git Bash.
 
 ```sh
 git clone https://github.com/chrisro320/repograph.git
 cd repograph
-(cd web && npm ci && npm run build)
+cd web && npm ci && npm run build && cd ..
 cargo build --release --locked -p repograph
 ./target/release/repograph serve /path/to/your/project
 ```
 
-`serve` opens the interface in your browser at `http://127.0.0.1:7878`. Add `--read-only` to browse without making any changes, or `--port` to pick another port.
+On Windows, start `target\release\repograph.exe` instead. `serve` opens the interface in your browser at `http://127.0.0.1:7878`. Add `--read-only` to browse without making any changes, or `--port` to pick another port.
 
-Linux desktop app: run `./desktop/build-deb.sh` from the repository root; the package is written to `desktop/dist/`. See [desktop/README.md](desktop/README.md).
+Desktop app for the system you are on (Windows installer, macOS `.dmg`, or Linux `.deb` and AppImage), written to `desktop/dist/`:
+
+```sh
+node desktop/scripts/stage.mjs
+cd desktop && npm ci && npx electron-builder --publish never
+```
+
+See [desktop/README.md](desktop/README.md) for desktop options.
 
 ## Command line
 
