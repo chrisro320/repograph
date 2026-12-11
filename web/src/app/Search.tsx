@@ -7,6 +7,7 @@ import { api, partialSearchQuery, thumbUrl } from '../api';
 import { href } from '../routes';
 import { Button, Dialog } from '../design/ui';
 import { switchIn } from '../design/motion';
+import { t } from '../i18n';
 import { HoverPreview, useHoverPreview } from '../shared/HoverPreview';
 import type { HoverMedia } from '../shared/HoverPreview';
 import { ModelThumbnail } from '../shared/ModelThumbnail';
@@ -30,7 +31,7 @@ const noGroups: Group[] = [];
 const resultsId = 'project-search-results';
 const keysId = 'project-search-keys';
 const visitIcons: Record<VisitKind, LucideIcon> = { doc: FileText, asset: FileImage, set: Layers3 };
-const visitKinds: Record<VisitKind, string> = { doc: '文件', asset: '素材', set: '素材組' };
+const visitKinds: Record<VisitKind, string> = { doc: t.app.search.doc, asset: t.app.search.asset, set: t.app.search.set };
 const shownVisits = 8;
 const shownActions = 4;
 const animatedRows = '[data-flip]';
@@ -122,13 +123,13 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       .slice(0, shownActions).map(item => ({ name: item.label, detail: item.detail ?? '', run: item.run }));
     const covers = new Map(setItems?.map(set => [set.id, set.cover]));
     return [
-      { label: '最近造訪', action: '返回', icon: FileText, hits: visits.map(visit => {
+      { label: t.app.search.recent, action: t.common.back, icon: FileText, hits: visits.map(visit => {
         const legacyPath = visit.kind === 'asset' ? visit.id : visit.kind === 'set' ? covers.get(visit.id) : undefined;
         const path = visit.thumb || (legacyPath && (imagePath.test(legacyPath) || modelPath.test(legacyPath)) ? legacyPath : undefined);
         return { name: visit.title, icon: visitIcons[visit.kind], detail: visit.kind === 'set' ? visitKinds.set : `${visitKinds[visit.kind]} · ${visit.id}`,
           to: visit.hash, thumb: path ? { path, mtime: visit.thumb ? visit.mtime : undefined } : undefined };
       }) },
-      { label: '本頁動作', action: '執行', icon: Zap, hits: actions },
+      { label: t.app.search.actions, action: t.app.search.execute, icon: Zap, hits: actions },
     ].filter(group => group.hits.length > 0);
   }, [home, sections, visits, setItems]);
   const needle = command ? typed.slice(1).trim().toLocaleLowerCase() : '';
@@ -138,7 +139,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       const { title, commands } = entry.section;
       const hits = (commands ?? []).filter(item => !needle || `${title} ${item.label} ${item.detail ?? ''}`.toLocaleLowerCase().includes(needle))
         .map(item => ({ name: item.label, detail: item.detail ?? title, run: item.run }));
-      return hits.length ? [{ label: title, action: '執行', icon: Zap, hits }] : [];
+      return hits.length ? [{ label: title, action: t.app.search.execute, icon: Zap, hits }] : [];
     });
   }, [command, sections, needle]);
 
@@ -164,7 +165,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       const to = scope === 'assets' ? href('assets', { category: node.id })
         : href('docs', { shelf: crumbs.map(crumb => encodeURIComponent(`category:${crumb.id}`)).join('/') });
       const trail = crumbs.map(crumb => crumb.label).join(' › ');
-      return { name: node.label, detail: `${scope === 'assets' ? '素材' : '文件'} · ${trail}`, trail, to };
+      return { name: node.label, detail: `${scope === 'assets' ? t.app.search.asset : t.app.search.doc} · ${trail}`, trail, to };
     })), [tax]);
   const literalGroups = useMemo<Group[]>(() => {
     if (!query) return noGroups;
@@ -172,9 +173,9 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     const matchingCategories = categories.filter(category => category.trail.toLocaleLowerCase().includes(needle)).slice(0, 5);
     const matchingDocs = docs ? findShelfDocs(docs, query, settledOnly) : [];
     const hits: Hit[] = matchingDocs.slice(0, 5).map(doc => ({ name: doc.title,
-      detail: `${maturityLabels[doc.maturity ?? 'none']} · ${doc.replaced_by ? '已有新版 · ' : ''}${doc.path}`, to: href('docs', { path: doc.path }),
+      detail: `${maturityLabels[doc.maturity ?? 'none']} · ${doc.replaced_by ? `${t.app.search.newer} · ` : ''}${doc.path}`, to: href('docs', { path: doc.path }),
       file: { path: doc.path, line: null } }));
-    if (matchingDocs.length > hits.length) hits.push({ name: `查看全部 ${matchingDocs.length} 份文件`, detail: `搜尋「${query}」`,
+    if (matchingDocs.length > hits.length) hits.push({ name: t.app.search.allDocs(matchingDocs.length), detail: t.app.search.query(query),
       to: href('docs', { q: query, maturity: settledOnly ? 'settled' : undefined }) });
     const shownDocs = new Set(matchingDocs.map(doc => doc.path));
     const docIndex = new Map(docs?.map(doc => [doc.path, doc]));
@@ -185,19 +186,21 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     const path = query.replace(/^\.\//, '').replace(/\/$/, '');
     const directPath = path.includes('/') || /\.[^.\s]+$/.test(path);
     return [
-      ...searchGroups(results),
-      { label: '文件', action: '開啟', icon: FileText, hits },
-      { label: '文件內文', action: '開啟', icon: FileSearch, hits: textHits },
-      { label: '分類', action: '打開分類', icon: Tags, hits: matchingCategories },
-      { label: '素材', action: '開啟審閱', icon: FileImage, hits: images?.map(asset => ({
-        name: asset.name, detail: asset.path, to: href('assets', { quick: asset.path }), file: { path: asset.path, line: null },
-        thumb: asset.kind === 'image' || asset.kind === 'model' ? { path: asset.path, mtime: asset.mtime } : undefined,
-      })) ?? [] },
-      { label: '其他入口', action: '前往', icon: FolderTree, hits: [
-        ...(images?.length ? [{ name: '在畫廊查看全部素材', detail: `搜尋「${query}」`, to: href('assets', { q: query }) }] : []),
-        ...(directPath ? [{ name: '在專案結構中開啟檔案位置', detail: path, to: href('tree', { path }) }] : []),
-      ] },
-    ].filter(group => group.hits.length > 0 && (!settledOnly || group.label === '文件' || group.label === '文件內文'));
+      ...settledOnly ? [] : searchGroups(results),
+      { label: t.app.search.docs, action: t.common.open, icon: FileText, hits },
+      { label: t.app.search.docContent, action: t.common.open, icon: FileSearch, hits: textHits },
+      ...settledOnly ? [] : [
+        { label: t.app.search.categories, action: t.app.search.openCategory, icon: Tags, hits: matchingCategories },
+        { label: t.app.search.assets, action: t.app.search.openReview, icon: FileImage, hits: images?.map(asset => ({
+          name: asset.name, detail: asset.path, to: href('assets', { quick: asset.path }), file: { path: asset.path, line: null },
+          thumb: asset.kind === 'image' || asset.kind === 'model' ? { path: asset.path, mtime: asset.mtime } : undefined,
+        })) ?? [] },
+        { label: t.app.search.otherEntries, action: t.app.search.go, icon: FolderTree, hits: [
+          ...(images?.length ? [{ name: t.app.search.gallery, detail: t.app.search.query(query), to: href('assets', { q: query }) }] : []),
+          ...(directPath ? [{ name: t.app.search.location, detail: path, to: href('tree', { path }) }] : []),
+        ] },
+      ],
+    ].filter(group => group.hits.length > 0);
   }, [categories, docs, images, matches, results, query, settledOnly]);
   const hasLiteralHits = literalGroups.length > 0;
   const fallbackQuery = useMemo(() => enabled && !literalPending ? partialSearchQuery(query, hasLiteralHits) : null, [enabled, literalPending, query, hasLiteralHits]);
@@ -242,14 +245,14 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const count = shown.reduce((total, group) => total + group.hits.length, Number(offer));
   const selected = !pending && count ? Math.min(active, count - 1) : -1;
   const resultId = (index: number) => `${resultsId}-${index}`;
-  const partial = failed.length ? '部分內容暫時無法搜尋。' : (fallback ?? results)?.partial ? '僅顯示部分內容。' : '';
-  const summary = command ? count ? `${count} 個指令` : `找不到「${typed.slice(1).trim()}」相關的指令。`
+  const partial = failed.length ? t.app.search.partialError : (fallback ?? results)?.partial ? t.app.search.partial : '';
+  const summary = command ? count ? t.app.search.commands(count) : t.app.search.noCommand(typed.slice(1).trim())
     : home ? ''
-    : pending ? '正在搜尋…'
-    : ranked && !count ? '沒有與問題相關的結果。'
-    : fallback && !ranked && count ? `沒有完全相符的結果，以下包含部分字詞。${partial}`
-    : count ? `找到 ${count - Number(offer)} 個入口。${ranked ? '' : partial}` : partial || (
-      settledOnly ? '找不到相符的定案文件。' : `找不到「${typed}」。`);
+    : pending ? t.app.search.searching
+    : ranked && !count ? t.app.search.noQuestionResults
+    : fallback && !ranked && count ? t.app.search.partialMatch(partial)
+    : count ? t.app.search.found(count - Number(offer), ranked ? '' : partial) : partial || (
+      settledOnly ? t.app.search.noFinalDocs : t.app.search.notFound(typed));
   function resetRanking() {
     request.current?.abort();
     request.current = null;
@@ -283,7 +286,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
         return [{ ...row.hit, flip, icon: row.hit.icon ?? row.group.icon, action: row.group.action, reason: reason.replace(/\s+/g, ' ').trim() }];
       });
       if (list.current) reflow.current = captureReflow(list.current, animatedRows);
-      setRanking({ state: 'ready', group: { label: `由 ${model} 依問題排序`, icon: FileSearch, action: '開啟', hits } });
+      setRanking({ state: 'ready', group: { label: t.app.search.ranked(model), icon: FileSearch, action: t.common.open, hits } });
       setActive(0);
     } catch (error) {
       if (!controller.signal.aborted) setRanking({ state: 'error', message: errorMessage(error) });
@@ -296,7 +299,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
     document.getElementById(resultId(index))?.scrollIntoView({ block: 'nearest' });
   }
   let row = Number(offer);
-  return <Dialog title="搜尋專案" open={open} onClose={onClose}
+  return <Dialog title={t.app.search.title} open={open} onClose={onClose}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
@@ -310,10 +313,10 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
       }
     }}>
     <div className="project-search-input"><SearchIcon size={20} aria-hidden="true" />
-      <input ref={input} type="search" role="combobox" autoComplete="off" aria-label="搜尋檔案、宣告、內容或分類，或輸入 > 執行指令"
+      <input ref={input} type="search" role="combobox" autoComplete="off" aria-label={t.app.search.inputLabel}
         aria-controls={resultsId} aria-expanded={open && count > 0 && !pending} aria-describedby={keysId}
         aria-activedescendant={selected >= 0 ? resultId(selected) : undefined}
-        placeholder="搜尋檔案、宣告、內容… 或輸入 > 執行指令" value={text}
+        placeholder={t.app.search.placeholder} value={text}
         onChange={event => { resetRanking(); setText(event.target.value); setActive(0); }} />
     </div>
     <div className="project-search-content">
@@ -322,19 +325,19 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
           {summary}
           {!command && <label className="search-settled"><input type="checkbox" checked={settledOnly} onChange={event => {
             resetRanking(); setSettledOnly(event.target.checked); setActive(0); if (list.current) list.current.scrollTop = 0;
-          }} />只看定案</label>}
-          {!!failed.length && <button type="button" className="button quiet" onClick={() => failed.forEach(read => read.retry())}>重新搜尋</button>}
+          }} />{t.app.search.finalizedOnly}</label>}
+          {!!failed.length && <button type="button" className="button quiet" onClick={() => failed.forEach(read => read.retry())}>{t.app.search.retry}</button>}
         </div>
         {question && (offer || ranked || ranking?.state === 'error') && <div className="project-search-rerank-status">
-          {ranked ? <Button className="quiet" onClick={restoreOrder}>恢復原本順序</Button>
+          {ranked ? <Button className="quiet" onClick={restoreOrder}>{t.app.search.restore}</Button>
             : ranking?.state === 'error' ? <span role="status" title={ranking.message}>{ranking.message}</span>
-            : <PendingStatus label="正在依問題排序…" show={delayedSorting} />}
+            : <PendingStatus label={t.app.search.sorting} show={delayedSorting} />}
         </div>}
       </div>
-      <SlidingSelection className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label={command ? '指令' : '搜尋結果'} inert={pending} aria-busy={pending} options=".select-row">
+      <SlidingSelection className="project-search-results" ref={list} id={resultsId} role="listbox" aria-label={command ? t.app.search.command : t.app.search.results} inert={pending} aria-busy={pending} options=".select-row">
         {offer && <div className="project-search-hit select-row" id={resultId(0)} role="option" aria-selected={selected === 0}
           aria-disabled={sorting} tabIndex={-1} onClick={() => void rank()}>
-          <SearchLeading icon={Sparkles} /><span><strong>依問題排序結果</strong></span>
+          <SearchLeading icon={Sparkles} /><span><strong>{t.app.search.rankResults}</strong></span>
           <span className="project-search-action"><kbd>Enter</kbd></span>
         </div>}
         {shown.map(({ label, action, icon: GroupIcon, hits }) => <section key={label} role="group" aria-label={label}>
@@ -369,7 +372,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
         </section>)}
       </SlidingSelection>
     </div>
-    <div className="project-search-keys" id={keysId}><span><kbd>↑</kbd> <kbd>↓</kbd> 選取</span><span><kbd>Enter</kbd> {command ? '執行' : '開啟'}</span>
-      <span><kbd>&gt;</kbd> 指令</span><span><kbd>Esc</kbd> 關閉</span></div>
+    <div className="project-search-keys" id={keysId}><span><kbd>↑</kbd> <kbd>↓</kbd> {t.common.select}</span><span><kbd>Enter</kbd> {command ? t.app.search.execute : t.common.open}</span>
+      <span><kbd>&gt;</kbd> {t.app.search.command}</span><span><kbd>Esc</kbd> {t.common.close}</span></div>
   </Dialog>;
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { Children, cloneElement, createContext, isValidElement, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, MouseEvent, ReactNode } from 'react';
 import Markdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
@@ -53,7 +54,7 @@ const MarkdownLinks = createContext<(Omit<MarkdownProps, 'text'> & { version: nu
 const frontmatter = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 const markdownText = (text: string) => text.replace(frontmatter, block => block.replace(/[^\r\n]/g, ''));
 const markdownPlugins = (annotations?: MarkdownAnnotations) => annotations ? [remarkGfm, annotations.plugin] : [remarkGfm];
-const footnotes = { footnoteLabel: '註腳', footnoteBackLabel: '返回註記' };
+const footnotes = { footnoteLabel: t.shared.markdownPreview.footnotes, footnoteBackLabel: t.shared.markdownPreview.backToFootnote };
 
 function imageSrc(src: unknown, path: string, version: number, ref?: Ref) {
   const resolved = typeof src === 'string' && resolveRelative(src, path, ref);
@@ -133,15 +134,15 @@ function TableRegion({ node, ...props }: ComponentProps<'table'> & ExtraProps) {
       <Button className="markdown-table-expand" aria-haspopup="dialog" onClick={event => {
         event.currentTarget.focus({ preventScroll: true });
         setWide(true);
-      }}><Expand size={14} aria-hidden="true" />寬讀</Button>
+      }}><Expand size={14} aria-hidden="true" />{t.shared.markdownPreview.wideView}</Button>
     </div>}
     <div ref={scroller} className="markdown-table-scroll" tabIndex={overflowing ? 0 : undefined} role={overflowing ? 'region' : undefined}
-      aria-label={overflowing ? '表格，可左右捲動' : undefined}><table {...props} /></div>
-    {wide && <Dialog title="表格寬讀" open onClose={close} onKeyDown={event => {
+      aria-label={overflowing ? t.shared.markdownPreview.scrollableTable : undefined}><table {...props} /></div>
+    {wide && <Dialog title={t.shared.markdownPreview.wideTable} open onClose={close} onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close(); }
     }}>
-      <div className="markdown-table-wide" tabIndex={0} role="region" aria-label="完整表格，可橫向及直向捲動"
+      <div className="markdown-table-wide" tabIndex={0} role="region" aria-label={t.shared.markdownPreview.fullScrollableTable}
         onClick={event => {
           if (followsLink(event) && event.target instanceof HTMLElement && event.target.closest('a[href]:not([target])')) close();
         }}><table {...props} id={undefined}>{copyWithoutIds(props.children)}</table></div>

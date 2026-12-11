@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useSyncExternalStore } from 'react';
 import type { AssistantPlugin } from '@contract';
 import { api } from '../../api';
@@ -49,7 +50,7 @@ export async function explain(sha: string, assistant: AssistantPlugin) {
         if (event.data.cancelled) runs.delete(sha);
       }
     }, controller.signal);
-    if (!ended) put(sha, { error: '連線中斷了，摘要沒有完成。可以再試一次。' });
+    if (!ended) put(sha, { error: t.git.noteDisconnected });
   } catch (failure) {
     if (controller.signal.aborted) runs.delete(sha);
     else put(sha, { error: errorMessage(failure) });

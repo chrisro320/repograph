@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useLayoutEffect, useRef } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
@@ -16,9 +17,9 @@ export function AtlasDirectory({ id, open, action, children }: { id: string; ope
     shown.current = open;
     if (open && !element.getAnimations().length) element.animate([{ translate: '-100% 0' }, { translate: '0 0' }], spring('smooth'));
   }, [open]);
-  return <aside id={id} ref={ref} className="atlas-directory" hidden={!open} aria-label="圖鑑目錄">
-    {open && <ResizeHandle property="--atlas-width" storageKey="repograph.gallery.rail-width" min={180} max={480} reserve={560} label="調整圖鑑目錄寬度" />}
-    <header className="atlas-directory-heading"><h2>圖鑑目錄</h2>{action}</header>
+  return <aside id={id} ref={ref} className="atlas-directory" hidden={!open} aria-label={t.shared.atlasDirectory.categories}>
+    {open && <ResizeHandle property="--atlas-width" storageKey="repograph.gallery.rail-width" min={180} max={480} reserve={560} label={t.shared.atlasDirectory.resizeCategories} />}
+    <header className="atlas-directory-heading"><h2>{t.shared.atlasDirectory.categories}</h2>{action}</header>
     {children}
   </aside>;
 }
@@ -31,7 +32,7 @@ export function AtlasDirectorySearch(props: DirectorySearchProps) {
 
 export function AtlasDirectoryDisclosure({ label, expanded, onToggle }: { label: string; expanded: boolean; onToggle: () => void }) {
   return <button type="button" className="atlas-directory-disclosure" aria-expanded={expanded}
-    aria-label={`${expanded ? '收合' : '展開'} ${label}`} onClick={onToggle}>
+    aria-label={t.shared.atlasDirectory.disclosureLabel(expanded, label)} onClick={onToggle}>
     <ChevronRight size={14} aria-hidden="true" className="disclosure" data-open={expanded || undefined} />
   </button>;
 }

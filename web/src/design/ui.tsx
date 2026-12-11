@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef,
 import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowRight, PanelLeft, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { t } from '../i18n';
 import { usePresenceMotion } from './motion';
 import { focusInOverlay, useOutsideDismiss } from './outsideDismiss';
 export { Skeleton } from './skeleton';
@@ -30,7 +31,7 @@ export function PageHeading({ name, title, tools }: { name: string; title: React
   const directory = useContext(DirectoryToggle);
   return <header className="page-heading">
     {directory && <button type="button" className="icon-button directory-toggle" aria-expanded={directory.open} aria-controls={directory.controls}
-      aria-label={directory.open ? '收合目錄樹' : '展開目錄樹'} title={directory.open ? '收合目錄樹' : '展開目錄樹'} onClick={directory.toggle}>
+      aria-label={directory.open ? t.design.collapseDirectory : t.design.expandDirectory} title={directory.open ? t.design.collapseDirectory : t.design.expandDirectory} onClick={directory.toggle}>
       <PanelLeft size={16} aria-hidden="true" />
     </button>}
     <div className="page-heading-title">
@@ -42,7 +43,7 @@ export function PageHeading({ name, title, tools }: { name: string; title: React
 export function Panel({ children, className = '', label }: { children: ReactNode; className?: string; label: string }) {
   return <aside className={`panel ${className}`} aria-label={label}>
     <ResizeHandle edge="start" scope="root" property="--drawer-user" storageKey="repograph.drawer-width"
-      min={280} max={720} reserve={560} label="調整右側面板寬度" />
+      min={280} max={720} reserve={560} label={t.design.resizePanel} />
     <div className="panel-content">{children}</div>
   </aside>;
 }
@@ -51,7 +52,7 @@ export function PanelHeading({ children, kicker, onClose }: { children: ReactNod
   const heading = useRef<HTMLDivElement>(null);
   useOutsideDismiss(heading, onClose);
   return <div ref={heading} className="panel-heading"><div>{kicker && <div className="kicker">{kicker}</div>}<h2>{children}</h2></div>
-    {onClose && <button type="button" className="icon-button" aria-label="關閉面板" onClick={onClose}><X size={20} /></button>}
+    {onClose && <button type="button" className="icon-button" aria-label={t.design.closePanel} onClick={onClose}><X size={20} /></button>}
   </div>;
 }
 
@@ -66,7 +67,7 @@ export function Empty({ title, children, icon: Icon, action, page = false }: {
 }
 
 export function VolumeBar({ size, max }: { size: number; max: number }) {
-  return <span className="volume-bar" aria-hidden="true" title="相對最大項目的體積（平方根刻度）">
+  return <span className="volume-bar" aria-hidden="true" title={t.design.volume}>
     <span style={{ '--volume': `${max > 0 ? Math.sqrt(size / max) * 100 : 0}%` } as CSSProperties} />
   </span>;
 }
@@ -148,7 +149,7 @@ export function ResizeHandle({ label, property, storageKey, min, max, reserve, e
     commit(keys[event.key]);
   };
   return <div ref={ref} className={`resize-handle ${className}`} data-edge={edge} role="separator" aria-orientation="vertical" aria-label={label}
-    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0} title={`${label}：拖曳調整，雙擊還原`}
+    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0} title={t.design.resizeHint(label)}
     onPointerDown={drag} onKeyDown={key} />;
 }
 
@@ -186,6 +187,6 @@ export function Dialog({ title, open, onClose, onKeyDown, children }: { title: s
       backdropPressed.current = false;
       if (dismiss) onClose();
     }}><div className="dialog-inner"><div className="dialog-title"><h2 id={id}>{title}</h2>
-    <button type="button" className="icon-button" aria-label="關閉" onClick={onClose}><X size={20} /></button>
+    <button type="button" className="icon-button" aria-label={t.common.close} onClick={onClose}><X size={20} /></button>
   </div>{children}</div></dialog>;
 }

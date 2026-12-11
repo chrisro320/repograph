@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 import { LoaderCircle, Sparkles } from 'lucide-react';
+import { t } from '../../i18n';
 import { toggleAssistant, useAssistant } from '../../shared/assistantStore';
 import { onAssistantMove } from './assistantPlacement';
 import type { AssistantSpot } from './assistantPlacement';
@@ -90,7 +91,7 @@ export function AssistantBubble({ onPositionChange }: { onPositionChange: (spot:
     toggleAssistant();
   }
   return <button type="button" id="assistant-trigger" className="assistant-bubble" aria-expanded={assistant.open} aria-controls="assistant-drawer"
-    aria-label={assistant.busy ? '助理（正在回答）' : '助理'} title="助理，可拖動位置" inert={assistant.open}
+    aria-label={assistant.busy ? t.assistant.answering : t.assistant.title} title={t.assistant.draggable} inert={assistant.open}
     data-idle={idle || undefined} data-dragging={live ? '' : undefined} data-busy={assistant.busy || undefined} data-hidden={assistant.open || undefined}
     style={{ right: shown.right, bottom: shown.bottom }}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { JudgePlanInput } from '@contract';
@@ -6,7 +7,7 @@ import { errorMessage } from '../api/hooks';
 import { ArrowLink } from '../design/ui';
 import { href } from '../routes';
 
-export const judgeKinds = { assets: '素材', docs: '文件' } as const;
+export const judgeKinds = { assets: t.shared.judgeStart.asset, docs: t.shared.judgeStart.document } as const;
 
 export function useJudgeStart(onStarted: () => void) {
   const [starting, setStarting] = useState(false);
@@ -26,7 +27,7 @@ export function useJudgeStart(onStarted: () => void) {
           return;
         }
         if (!plan.free_models.length && plan.paid === null) {
-          setError(<>{input.kinds.length === 1 && input.kinds[0] === 'assets' ? '沒有能讀圖片的模型。' : '沒有可用的模型。'}{' '}<ArrowLink to={href('settings', { section: 'models' })}>調整模型</ArrowLink></>);
+          setError(<>{input.kinds.length === 1 && input.kinds[0] === 'assets' ? t.shared.judgeStart.noImageModel : t.shared.judgeStart.noAvailableModel}{' '}<ArrowLink to={href('settings', { section: 'models' })}>{t.shared.judgeStart.adjustModel}</ArrowLink></>);
           return;
         }
         try {

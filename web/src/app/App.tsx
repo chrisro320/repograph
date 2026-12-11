@@ -7,6 +7,7 @@ import { ShortcutMap } from './ShortcutMap';
 import { Button, DirectoryToggle, PageHeading, Skeleton } from '../design/ui';
 import { switchIn, usePresenceMotion } from '../design/motion';
 import { AnchorTooltip } from '../design/tooltip';
+import { t } from '../i18n';
 import { Failure } from '../shared/ui';
 import { useInboxCounts } from '../shared/inboxCounts';
 import { isTypingTarget, shortcutLabel } from '../shared/shortcuts';
@@ -77,7 +78,7 @@ export function App() {
     setDirectoryOpen(next);
     try { localStorage.setItem(directoryKey, String(next)); } catch {}
   }
-  const repo = meta?.project_name ?? '本機專案';
+  const repo = meta?.project_name ?? t.app.localProject;
   const directory = useRead('units', meta?.scan.version ? [] : null);
   const { counts, taxonomy, review } = useInboxCounts(!!meta?.scan.version);
   const headerSettled = (counts !== null || taxonomy.resource.state === 'error' || review.resource.state === 'error')
@@ -118,9 +119,9 @@ export function App() {
     (entry.view !== 'units' || entry.type === destination.params.get('type')));
   const requestedLabel = requestedEntry?.section.label ?? sections[destination.view].label;
   const requestedHash = navigationKey(destination.hash) ? destination.hash : null;
-  const projectStatus = !meta ? error ? '無法連線' : '正在開啟專案' : meta.watch.state === 'paused' ? '自動更新暫停'
-    : meta.watch.state === 'recovering' ? '正在恢復自動更新'
-    : meta.scan.state === 'error' ? '掃描未完成' : meta.scan.state === 'ready' ? '自動更新已開啟' : '正在核對檔案';
+  const projectStatus = !meta ? error ? t.app.disconnected : t.app.openingProject : meta.watch.state === 'paused' ? t.app.watchPaused
+    : meta.watch.state === 'recovering' ? t.app.watchRecovering
+    : meta.scan.state === 'error' ? t.app.scanIncomplete : meta.scan.state === 'ready' ? t.app.watching : t.app.checkingFiles;
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -149,26 +150,26 @@ export function App() {
   }, []);
   const otherTheme = themeNames[theme === 'paper' ? 'stone' : 'paper'];
   useCommandSection({
-    title: '全站',
+    title: t.app.global,
     shortcuts: [
-      { keys: [searchShortcut], label: '搜尋，或輸入 > 執行指令' },
-      { keys: ['?'], label: '這一頁的快捷鍵' },
-      { keys: ['Esc'], label: '關閉對話框或面板' },
-      { keys: ['←', '→'], label: '聚焦分隔線時調整欄寬，Enter 還原' },
-      { keys: [shortcutLabel('A')], label: '全選目前的文件、程式碼或差異內容' },
+      { keys: [searchShortcut], label: t.app.searchCommand },
+      { keys: ['?'], label: t.app.shortcuts },
+      { keys: ['Esc'], label: t.app.closeDialogPanel },
+      { keys: ['←', '→'], label: t.app.resizeShortcut },
+      { keys: [shortcutLabel('A')], label: t.app.selectContent },
     ],
     commands: [
-      { label: `切換為${otherTheme}主題`, run: toggle },
-      ...(Object.keys(skinNames) as Skin[]).filter(other => other !== skin).map(other => ({ label: `改用${skinNames[other]}材質`, run: () => chooseSkin(other) })),
-      ...hasDirectory ? [{ label: directoryOpen ? '收合目錄樹' : '展開目錄樹', run: toggleDirectory }] : [],
-      ...meta && !rescanning ? [{ label: '重新掃描專案', run: () => void rescan() }] : [],
-      ...hasAssistant ? [{ label: assistant.open ? '關閉助理' : '開啟助理', run: toggleAssistant }] : [],
-      { label: '查看這一頁的快捷鍵', run: () => {
+      { label: t.app.switchTheme(otherTheme), run: toggle },
+      ...(Object.keys(skinNames) as Skin[]).filter(other => other !== skin).map(other => ({ label: t.app.switchSkin(skinNames[other]), run: () => chooseSkin(other) })),
+      ...hasDirectory ? [{ label: directoryOpen ? t.design.collapseDirectory : t.design.expandDirectory, run: toggleDirectory }] : [],
+      ...meta && !rescanning ? [{ label: t.app.rescanProject, run: () => void rescan() }] : [],
+      ...hasAssistant ? [{ label: assistant.open ? t.assistant.close : t.app.openAssistant, run: toggleAssistant }] : [],
+      { label: t.app.viewShortcuts, run: () => {
         const dialogs = Array.from(document.querySelectorAll('dialog[open]'));
         setShortcutMap({ open: true, groups: shortcutsFor(dialogs.at(search ? -2 : -1) ?? null) });
       } },
-      ...narrow ? [] : [{ label: rail ? '展開側欄' : '收合側欄', run: toggleRail }],
-      ...groups.flatMap(group => group.entries.map(entry => ({ label: /^[A-Za-z]/.test(entry.section.label) ? `前往 ${entry.section.label}` : `前往${entry.section.label}`,
+      ...narrow ? [] : [{ label: rail ? t.app.expandSidebar : t.app.collapseSidebar, run: toggleRail }],
+      ...groups.flatMap(group => group.entries.map(entry => ({ label: t.app.goTo(entry.section.label),
         detail: group.label,
         run: () => { window.location.hash = rememberedHref(href(entry.view, { type: entry.type })); } }))),
     ],
@@ -181,15 +182,15 @@ export function App() {
     window.addEventListener('hashchange', remember, true);
     return () => window.removeEventListener('hashchange', remember, true);
   }, [projectRoot]);
-  useEffect(() => { document.title = `${section.label} · ${repo} — Repograph`; }, [repo, section.label]);
+  useEffect(() => { document.title = t.app.windowTitle(section.label, repo); }, [repo, section.label]);
 
   return <>
-    <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>跳到主要內容</a>
+    <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>{t.app.skipContent}</a>
     <Sidebar groups={groups} activeKey={requestedEntry?.key} requestedHash={requestedHash} view={destination.view} inboxCount={counts?.total ?? 0}
       repo={repo} projectStatus={projectStatus} meta={meta} settled={navigationSettled} rail={rail} narrow={narrow} onRail={toggleRail}
       theme={theme} onTheme={toggle} onSearch={() => setSearch(true)} searchShortcut={searchShortcut}
       switcher={<ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />}
-      notifications={<NotificationTrigger count={notifications.packs.length} tip={rail ? '通知' : undefined} />} />
+      notifications={<NotificationTrigger count={notifications.packs.length} tip={rail ? t.app.notifications.title : undefined} />} />
     <WindowBar />
     <NotificationDrawer state={notifications} />
     <main id="main-content" className="workspace" tabIndex={-1}>
@@ -203,30 +204,30 @@ export function App() {
           <PageHeading name={repo} title={requestedLabel} />
           {screenError ? <Failure error={screenError.error} retry={retry} />
             : destination.view === 'assets' || destination.view === 'docs'
-              ? <Skeleton variant="gallery" sidebar={directoryOpen} label={`正在開啟${requestedLabel}…`} />
+              ? <Skeleton variant="gallery" sidebar={directoryOpen} label={t.app.opening(requestedLabel)} />
             : destination.view === 'tree'
-              ? <Skeleton variant="tree" count={10} label={`正在開啟${requestedLabel}…`} />
+              ? <Skeleton variant="tree" count={10} label={t.app.opening(requestedLabel)} />
             : destination.view === 'inbox' || destination.view === 'cleanup'
-              ? <Skeleton variant="rows" thumb count={6} label={`正在開啟${requestedLabel}…`} />
+              ? <Skeleton variant="rows" thumb count={6} label={t.app.opening(requestedLabel)} />
             : destination.view === 'git' || destination.view === 'settings'
-              ? <Skeleton variant="rows" count={6} label={`正在開啟${requestedLabel}…`} />
+              ? <Skeleton variant="rows" count={6} label={t.app.opening(requestedLabel)} />
             : destination.view === 'units'
-              ? <Skeleton variant="cards" count={6} label={`正在開啟${requestedLabel}…`} />
-              : <Skeleton variant="panel" label={`正在開啟${requestedLabel}…`} />}
+              ? <Skeleton variant="cards" count={6} label={t.app.opening(requestedLabel)} />
+              : <Skeleton variant="panel" label={t.app.opening(requestedLabel)} />}
         </section>}
       </ScanContent>
     </main>
     {active && screenError ? <div className="workspace-notice is-error" role="alert" ref={notice}>
-      <CircleAlert size={20} aria-hidden="true" /><span><strong>暫時無法開啟{requestedLabel}</strong><small>{errorMessage(screenError.error)}</small></span>
-      <Button onClick={retry}>重試</Button>
+      <CircleAlert size={20} aria-hidden="true" /><span><strong>{t.app.cannotOpen(requestedLabel)}</strong><small>{errorMessage(screenError.error)}</small></span>
+      <Button onClick={retry}>{t.common.retry}</Button>
     </div> : active && rescanError ? <div className="workspace-notice is-error" role="alert" ref={notice}>
-      <CircleAlert size={20} aria-hidden="true" /><span><strong>未能重新掃描</strong><small>{errorMessage(rescanError)}</small></span>
-      <Button onClick={() => void rescan()}>再掃描一次</Button>
+      <CircleAlert size={20} aria-hidden="true" /><span><strong>{t.app.rescanFailed}</strong><small>{errorMessage(rescanError)}</small></span>
+      <Button onClick={() => void rescan()}>{t.app.rescanAgain}</Button>
     </div> : active && error ? <div className="workspace-notice is-error" role="alert" ref={notice}>
-      <CircleAlert size={20} aria-hidden="true" /><span><strong>專案暫時無法更新</strong></span>
-      <Button onClick={refresh}>重新連線</Button>
+      <CircleAlert size={20} aria-hidden="true" /><span><strong>{t.app.projectUpdateFailed}</strong></span>
+      <Button onClick={refresh}>{t.app.reconnect}</Button>
     </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
-      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>
+      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>{t.app.preparing(requestedLabel)}</span>
     </div> : null}
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
@@ -242,7 +243,7 @@ function KeptScreen({ view, active, slotRef, screen: Screen, shown, ...props }: 
   const params = useMemo(() => parseHash(props.hash).params, [props.hash]);
   return <Activity mode={active ? 'visible' : 'hidden'}>
     <div className="screen-slot" ref={slotRef}>
-      <Suspense fallback={<section className="work-main"><Skeleton variant="panel" label="讀取頁面…" /></section>}>
+      <Suspense fallback={<section className="work-main"><Skeleton variant="panel" label={t.app.loadingPage} /></section>}>
         <Screen {...props} params={params} />
         <ScreenShown view={view} shown={shown} />
       </Suspense>

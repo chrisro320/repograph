@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { TaxNode } from '@contract';
 import { categoryPath, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
@@ -132,7 +133,7 @@ export function rehomeSourceOptions(
         label: categoryPath(categories, parentNode.id),
         count: Math.max(0, parentNode.count - (findNode(nodes, targetId)?.count ?? 0)),
         suggested: parentNode.suggested,
-        hint: '上層類別',
+        hint: t.assets.taxonomy.parentCategory,
       });
       added.add(parentNode.id);
       for (const sibling of parentNode.children) {
@@ -142,7 +143,7 @@ export function rehomeSourceOptions(
           label: `${parentNode.label} › ${sibling.label}`,
           count: sibling.count,
           suggested: sibling.suggested,
-          hint: '同層類別',
+          hint: t.assets.taxonomy.siblingCategory,
         });
         added.add(sibling.id);
       }
@@ -156,7 +157,7 @@ export function rehomeSourceOptions(
     added.add(root.id);
   }
 
-  options.push({ id: UNCATEGORIZED, label: '未分類', count: uncategorizedCount, suggested: 0 });
+  options.push({ id: UNCATEGORIZED, label: t.assets.shared.unsorted, count: uncategorizedCount, suggested: 0 });
   return options;
 }
 

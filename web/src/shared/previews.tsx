@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -23,7 +24,7 @@ export function CodePreview({ text, line, highlighted, late, pending }: { text: 
 
 export function CodePreviewSkeleton({ bytes }: { bytes: number }) {
   const lines = Math.max(1, Math.min(30, Math.ceil(bytes / 36)));
-  return <div className="code-preview-skeleton" role="status" aria-label="讀取檔案內容…">
+  return <div className="code-preview-skeleton" role="status" aria-label={t.shared.previews.loadingFileContent}>
     <pre aria-hidden="true" inert className="code-preview code-viewport"><span className="code-viewport-track"
       style={{ '--code-total-lines': lines } as CSSProperties} /></pre>
     <span className="skeleton-block" aria-hidden="true" />
@@ -40,9 +41,9 @@ export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path
   if (kind === 'audio') return <audio className="audio-preview" key={path} controls preload="metadata" src={fileUrl(path, mtime)} aria-label={path} />;
   if (kind === 'model' && /\.(glb|gltf)$/i.test(path)) {
     const url = fileUrl(path, mtime);
-    return <Suspense fallback={modelPoster ?? <Skeleton variant="media" label="載入模型檢視器…" />}><ModelPreview key={url} src={url} poster={modelPoster} /></Suspense>;
+    return <Suspense fallback={modelPoster ?? <Skeleton variant="media" label={t.shared.previews.loadingModelViewer} />}><ModelPreview key={url} src={url} poster={modelPoster} /></Suspense>;
   }
-  return <Empty title="沒有適用的預覽" />;
+  return <Empty title={t.shared.previews.noPreviewAvailable} />;
 }
 
 function ratioOf(image: HTMLImageElement | null | undefined) {
@@ -71,7 +72,7 @@ function usePreparedImage(src: string) {
 
 function PreviewImage({ path, src, fallbacks = [] }: { path: string; src: string; fallbacks?: readonly string[] }) {
   const [image, fail] = usePreparedImage(src);
-  if (image === null) return <div className="media-missing"><FileImage size={24} aria-hidden="true" />無法載入圖片</div>;
+  if (image === null) return <div className="media-missing"><FileImage size={24} aria-hidden="true" />{t.shared.previews.imageLoadFailed}</div>;
   const displaySrc = image ? src : fallbacks.find(candidate => preparedImage(candidate));
   if (!displaySrc) {
     return <img className="media-preview" src={src} alt={path.split('/').at(-1) ?? path} onError={fail} />;
@@ -89,7 +90,7 @@ function PreparedContactImage({ src, kind, fallbacks = [] }: { src: string; kind
   return <>
     <img {...fitted} src={pending ? undefined : displaySrc} hidden={pending}
       alt="" decoding="sync" onError={() => { if (displaySrc === src) fail(); }} />
-    {pending && <span className="contact-missing" aria-busy="true">讀取縮圖…</span>}
+    {pending && <span className="contact-missing" aria-busy="true">{t.shared.previews.loadingThumbnail}</span>}
   </>;
 }
 
@@ -105,7 +106,7 @@ function LazyContactImage({ src, kind, fail }: { src: string; kind: 'image' | 'v
 
 function MissingContactImage({ kind }: { kind: 'image' | 'video' }) {
   const Icon = kind === 'video' ? FileVideo : FileImage;
-  return <span className="contact-missing" role="img" aria-label="無法載入縮圖"><Icon size={24} aria-hidden="true" /></span>;
+  return <span className="contact-missing" role="img" aria-label={t.shared.previews.thumbnailLoadFailed}><Icon size={24} aria-hidden="true" /></span>;
 }
 
 export function ContactImage({ path, kind, mtime, w = 320, eager = false }: { path: string; kind: 'image' | 'video'; mtime: string; w?: number; eager?: boolean }) {

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useState } from 'react';
 import type { MermaidConfig } from 'mermaid';
 
@@ -75,7 +76,7 @@ async function drawDiagrams(source: string, signal: AbortSignal) {
       if (image.localName !== 'svg' || !Number.isFinite(width) || width <= 0) throw new Error('Invalid SVG');
       const title = image.querySelector('title')?.textContent?.trim();
       const desc = image.querySelector('desc')?.textContent?.trim();
-      const alt = [title || 'Mermaid 圖表', desc].filter(Boolean).join('。');
+      const alt = t.shared.mermaidPreview.diagramAlt(title || t.shared.mermaidPreview.mermaidDiagram, desc);
       const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
       diagrams.push({ url, width, alt });
     }
@@ -111,13 +112,13 @@ export function MermaidPreview({ source }: { source: string }) {
 
   const diagrams = result?.source === source ? result.diagrams : undefined;
   if (diagrams) return <figure className="markdown-mermaid markdown-mermaid-scroll" tabIndex={0} role="img"
-    aria-label={`${diagrams[0].alt}，可捲動`}>
+    aria-label={t.shared.mermaidPreview.scrollableDiagram(diagrams[0].alt)}>
     {diagrams.map(({ url, width }, index) => <img key={url} data-diagram-theme={diagramThemes[index]}
       src={url} width={width} alt="" aria-hidden="true" style={{ maxInlineSize: `max(100%, ${Math.round(width * .8)}px)` }} />)}
   </figure>;
   if (oversized || diagrams === null) return <div className="markdown-mermaid">
-    <p className="markdown-mermaid-status" role="status">{oversized ? 'Mermaid 圖表太大，改顯示原始碼。' : '無法繪製 Mermaid 圖表，改顯示原始碼。'}</p>
-    <pre tabIndex={0} aria-label="Mermaid 原始碼"><code className="language-mermaid">{source}</code></pre>
+    <p className="markdown-mermaid-status" role="status">{oversized ? t.shared.mermaidPreview.mermaidTooLarge : t.shared.mermaidPreview.mermaidRenderFailed}</p>
+    <pre tabIndex={0} aria-label={t.shared.mermaidPreview.mermaidSource}><code className="language-mermaid">{source}</code></pre>
   </div>;
-  return <p className="markdown-mermaid markdown-mermaid-status" role="status">正在繪製 Mermaid 圖表…</p>;
+  return <p className="markdown-mermaid markdown-mermaid-status" role="status">{t.shared.mermaidPreview.renderingMermaid}</p>;
 }

@@ -1,10 +1,11 @@
+import { t } from '../i18n';
 import { LoaderCircle, Sparkles } from 'lucide-react';
 import type { ClassifyScope, JudgeBatch, Meta, Taxonomy } from '@contract';
 import { useRead } from '../api/hooks';
 import { href } from '../routes';
 import { useBackgroundRead } from './backgroundRead';
 import { number } from './format';
-import { judgeKinds, useJudgeStart } from './judgeStart';
+import { useJudgeStart } from './judgeStart';
 import './judge.css';
 
 const activeBatch = (batch: JudgeBatch | null) =>
@@ -25,9 +26,9 @@ export function JudgeEntryButton({ meta, scope, taxonomy }: { meta: Meta; scope:
   const disputed = taxonomy?.counts[scope].disputed ?? 0;
 
   if (active && batch) {
-    const label = batch.state === 'paused' ? '判讀已暫停'
-      : batch.state === 'organizing' ? '正在建立資料夾' : `判讀中 ${number.format(batch.done)}／${number.format(batch.total)}`;
-    return <a className="button judge-entry-btn is-active" href={href('overview')} title="前往專案總覽查看判讀進度">
+    const label = batch.state === 'paused' ? t.shared.judgeEntryButton.classificationPaused
+      : batch.state === 'organizing' ? t.shared.judgeEntryButton.creatingFolder : t.shared.judgeEntryButton.classificationProgress(batch.done, batch.total);
+    return <a className="button judge-entry-btn is-active" href={href('overview')} title={t.shared.judgeEntryButton.viewClassificationProgress}>
       {batch.state === 'paused' ? <Sparkles size={14} aria-hidden="true" /> : <LoaderCircle size={14} className="spinning" aria-hidden="true" />}
       <span>{label}</span>
     </a>;
@@ -38,15 +39,15 @@ export function JudgeEntryButton({ meta, scope, taxonomy }: { meta: Meta; scope:
 
   return <>
     {canRun && <button type="button" className="button judge-entry-btn" disabled={starting} aria-busy={starting}
-      title={`把 ${number.format(unjudged)} 個未分類${judgeKinds[scope]}送去判讀`}
+      title={t.shared.judgeEntryButton.classifyUnsorted(unjudged, scope)}
       onClick={() => void start({ work: 'classify', kinds: [scope] })}>
       <Sparkles size={14} aria-hidden="true" />
-      <span>送去判讀</span>
+      <span>{t.shared.judgeEntryButton.classifyWithAI}</span>
       <b className="judge-entry-count">{number.format(unjudged)}</b>
     </button>}
     {error && <span className="judge-warning" role="status">{error}</span>}
     {disputed > 0 && <a className="button judge-entry-btn" href={href('inbox', { queue: 'disputes' })}>
-      <span>待決定</span>
+      <span>{t.shared.judgeEntryButton.needsDecision}</span>
       <b className="judge-entry-count">{number.format(disputed)}</b>
     </a>}
   </>;

@@ -1,3 +1,4 @@
+import { percent, t } from '../i18n';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { ArrowLeftRight, Contrast, LoaderCircle, Scan, SplitSquareHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
@@ -7,7 +8,6 @@ import { Button, Dialog } from '../design/ui';
 import { prepareImage, preparedImage } from './imagePreparation';
 import { fitComparison, fittedView, positionComparison, sameImageSize, zoomComparison } from './comparisonView';
 import type { ImageSize } from './comparisonView';
-import { number } from './format';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 import { useHoverIntent } from './hoverIntent';
 
@@ -35,7 +35,7 @@ const dimensions = (image: HTMLImageElement): ImageSize => ({ width: image.natur
 
 interface Props { items: readonly ComparisonImage[]; initial?: readonly ComparisonImage[]; differences?: boolean }
 
-export function ComparisonTrigger({ items, initial, differences, disabled, className, label = '並排比較' }: Props & {
+export function ComparisonTrigger({ items, initial, differences, disabled, className, label = t.shared.imageComparison.compareSideBySide }: Props & {
   disabled?: boolean; className?: string; label?: string;
 }) {
   const [request, setRequest] = useState<{ pair: readonly ComparisonImage[]; preparing: boolean } | null>(null);
@@ -68,10 +68,10 @@ export function ComparisonTrigger({ items, initial, differences, disabled, class
     {preparing ? <LoaderCircle size={16} className="spinning" aria-hidden="true" /> : <SplitSquareHorizontal size={16} aria-hidden="true" />}
     <span className="image-compare-trigger-label">
       <span aria-hidden={preparing}>{label}</span>
-      <span aria-hidden={!preparing}>準備中…</span>
+      <span aria-hidden={!preparing}>{t.shared.imageComparison.preparing}</span>
     </span>
   </Button>
-    {request && !preparing && <Dialog title="並排比較" open onClose={close} onKeyDown={event => {
+    {request && !preparing && <Dialog title={t.shared.imageComparison.compareSideBySide} open onClose={close} onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close(); }
     }}>
@@ -177,49 +177,49 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
     start.x = event.clientX; start.y = event.clientY;
   }
   function art({ item, image }: Picture, layer?: string) {
-    if (!image || !pane) return image === null && !layer ? <p role="status" className="image-compare-unavailable">這張圖片無法預覽</p> : null;
+    if (!image || !pane) return image === null && !layer ? <p role="status" className="image-compare-unavailable">{t.shared.imageComparison.imageUnavailable}</p> : null;
     return <img className={layer} src={image.src} alt={layer === 'compare-difference' ? '' : item.name} draggable={false}
       style={{ width: image.naturalWidth * scale, height: image.naturalHeight * scale }} />;
   }
 
   useCommandSection({
-    title: '圖片比對',
+    title: t.shared.imageComparison.imageComparison,
     shortcuts: [
-      { keys: ['←', '↑', '→', '↓'], label: '平移圖片' },
-      { keys: ['+', '−'], label: '放大或縮小' },
-      { keys: ['0'], label: '適合畫面' },
-      ...paired ? [{ keys: ['S'], label: '交換左右' }] : [],
+      { keys: ['←', '↑', '→', '↓'], label: t.shared.imageComparison.panImage },
+      { keys: ['+', '−'], label: t.shared.imageComparison.zoomInOrOut },
+      { keys: ['0'], label: t.shared.imageComparison.fitWindow },
+      ...paired ? [{ keys: ['S'], label: t.shared.imageComparison.swapSides }] : [],
     ],
   }, sectionLevel.overlay, stage);
-  return <div className="image-comparison" onKeyDown={keys} data-paired={paired || undefined} aria-label="圖片比對">
+  return <div className="image-comparison" onKeyDown={keys} data-paired={paired || undefined} aria-label={t.shared.imageComparison.imageComparison}>
     <div className="image-compare-tools">
-      <div className="image-compare-zoom" role="group" aria-label="同步縮放">
-        <Button className="quiet" title="縮小（−）" aria-label="縮小" disabled={!sizes.length || pending} onClick={() => magnify(0.8)}><ZoomOut size={16} /></Button>
-        <output aria-label="兩側縮放比例">{pane && sizes.length ? `${number.format(Math.round(scale * 100))}%` : '—'}</output>
-        <Button className="quiet" title="放大（＋）" aria-label="放大" disabled={!sizes.length || pending} onClick={() => magnify(1.25)}><ZoomIn size={16} /></Button>
-        <Button className="quiet" title="適合畫面（0）" onClick={() => setView(fittedView)}><Scan size={16} />適合畫面</Button>
+      <div className="image-compare-zoom" role="group" aria-label={t.shared.imageComparison.synchronizedZoom}>
+        <Button className="quiet" title={t.shared.imageComparison.zoomOutShortcut} aria-label={t.shared.imageComparison.zoomOut} disabled={!sizes.length || pending} onClick={() => magnify(0.8)}><ZoomOut size={16} /></Button>
+        <output aria-label={t.shared.imageComparison.bothZoomLevels}>{pane && sizes.length ? percent.format(Math.round(scale * 100) / 100) : '—'}</output>
+        <Button className="quiet" title={t.shared.imageComparison.zoomInShortcut} aria-label={t.shared.imageComparison.zoomIn} disabled={!sizes.length || pending} onClick={() => magnify(1.25)}><ZoomIn size={16} /></Button>
+        <Button className="quiet" title={t.shared.imageComparison.fitWindowShortcut} onClick={() => setView(fittedView)}><Scan size={16} />{t.shared.imageComparison.fitWindow}</Button>
       </div>
       <div className="image-compare-actions">
-        {paired && <Button className="quiet" title="交換左右（S）" disabled={loading || pending} onClick={swap}><ArrowLeftRight size={16} />交換左右</Button>}
-        {differences && alignedSize && <Button className="quiet" aria-pressed={diff} onClick={() => setHighlight(!highlight)}><Contrast size={16} />{diff ? '返回並排' : '已對齊，標出差異'}</Button>}
+        {paired && <Button className="quiet" title={t.shared.imageComparison.swapSidesShortcut} disabled={loading || pending} onClick={swap}><ArrowLeftRight size={16} />{t.shared.imageComparison.swapSides}</Button>}
+        {differences && alignedSize && <Button className="quiet" aria-pressed={diff} onClick={() => setHighlight(!highlight)}><Contrast size={16} />{diff ? t.shared.imageComparison.backToSideBySide : t.shared.imageComparison.markDifferences}</Button>}
       </div>
     </div>
     <div className="image-compare-headings">{pictures.map(({ item, image }, index) => {
-      const side = index === 0 ? '左圖' : '右圖';
-      return <div className="image-compare-heading" key={index}><div className="image-compare-caption"><b>{diff && index === 1 ? '差異' : item.label ?? (paired ? side : '圖片')}</b>
-        {image && <small>{image.getAttribute('src') === item.fallback ? '縮圖 · ' : ''}{image.naturalWidth} × {image.naturalHeight}</small>}</div>
-        {items.length > 2 ? <select aria-label={`選擇${side}`} value={item.id} aria-busy={loading || undefined} onChange={event => void choose(index, event.currentTarget.value)}>
+      const side = index === 0 ? t.shared.imageComparison.leftImage : t.shared.imageComparison.rightImage;
+      return <div className="image-compare-heading" key={index}><div className="image-compare-caption"><b>{diff && index === 1 ? t.shared.imageComparison.difference : item.label ?? (paired ? side : t.shared.general.image)}</b>
+        {image && <small>{image.getAttribute('src') === item.fallback ? t.shared.imageComparison.thumbnailPrefix : ''}{image.naturalWidth} × {image.naturalHeight}</small>}</div>
+        {items.length > 2 ? <select aria-label={t.shared.imageComparison.chooseSide(side)} value={item.id} aria-busy={loading || undefined} onChange={event => void choose(index, event.currentTarget.value)}>
           {items.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select> : <strong title={item.name}>{item.name}</strong>}</div>;
     })}</div>
     <div className="image-compare-stage" ref={stage} data-pan={canPan || undefined} data-difference={diff || undefined}
       style={{ '--compare-x': `${position.x * scale}px`, '--compare-y': `${position.y * scale}px` } as CSSProperties}>
       {pictures.map((picture, index) => <div className="image-compare-pane" key={index} ref={index === 0 ? firstPane : undefined} tabIndex={0}
-        aria-label={`${paired ? index === 0 ? '左圖' : '右圖' : '圖片'}：${picture.item.name}`} onPointerDown={grab} onPointerMove={drag}
+        aria-label={t.shared.imageComparison.imageSideLabel(paired ? index === 0 ? t.shared.imageComparison.leftImage : t.shared.imageComparison.rightImage : t.shared.general.image, picture.item.name)} onPointerDown={grab} onPointerMove={drag}
         onLostPointerCapture={() => { pointer.current = null; }}>
         {diff && index === 1 ? <>{art(pictures[0], 'compare-reference')}{art(picture, 'compare-difference')}</> : art(picture)}
       </div>)}
     </div>
-    <footer className="image-compare-hint"><span>{paired ? '兩邊一起縮放與平移' : '縮放與平移'} · 滾輪或 <kbd>＋</kbd>／<kbd>−</kbd> 縮放 · 拖曳或 <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 平移</span>
-      {differences && !pending && sizes.length === 2 && <span>{diff ? '黑色代表相同，亮處代表有變化。' : alignedSize ? '確認位置對齊後，可標出差異。' : '尺寸不同，保留並排。'}</span>}</footer>
+    <footer className="image-compare-hint"><span>{t.shared.imageComparison.compareHint(paired, <kbd key="plus">＋</kbd>, <kbd key="minus">−</kbd>, <kbd key="up">↑</kbd>, <kbd key="down">↓</kbd>, <kbd key="left">←</kbd>, <kbd key="right">→</kbd>)}</span>
+      {differences && !pending && sizes.length === 2 && <span>{diff ? t.shared.imageComparison.diffLegend : alignedSize ? t.shared.imageComparison.alignBeforeDiff : t.shared.imageComparison.differentDimensions}</span>}</footer>
   </div>;
 }

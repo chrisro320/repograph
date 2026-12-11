@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { CoverPreview, TaxNode } from '@contract';
 
 export type PreviewMode = 'auto' | 'direct';
@@ -57,7 +58,7 @@ export function buildCategoryPreview(node: TaxNode, mode: PreviewMode = 'auto'):
   if (directCount > 0 || directPreviews.length > 0) {
     entries.push({
       id: node.id,
-      label: '本層',
+      label: t.shared.categoryPreview.thisLevel,
       count: directCount,
       cover: directPreviews[0] ?? null,
       direct: true,

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { t } from '../i18n';
 
 export type SkeletonVariant = 'cards' | 'rows' | 'tree' | 'article' | 'detail' | 'panel' | 'media' | 'inline' | 'tile' | 'gallery';
 
@@ -33,7 +34,7 @@ function Bar({ className = '', width }: { className?: string; width?: string }) 
   return <span className={`skeleton-block ${className}`} style={width ? { inlineSize: width } : undefined} aria-hidden="true" />;
 }
 
-export function Skeleton({ variant = 'rows', label = '讀取中…', count, thumb = false, sidebar = true, className = '' }: {
+export function Skeleton({ variant = 'rows', label = t.common.loading, count, thumb = false, sidebar = true, className = '' }: {
   variant?: SkeletonVariant;
   label?: string;
   count?: number;

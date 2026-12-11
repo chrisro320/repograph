@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -6,11 +7,10 @@ import { ArrowUpToLine, FolderInput, GripVertical, LoaderCircle, MoreHorizontal,
 import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
 import { AtlasDirectory, AtlasDirectoryCount, AtlasDirectoryDisclosure, AtlasDirectorySearch } from '../../shared/AtlasDirectory';
 import { CategoryCounts, TreePicker } from '../../shared/TreePicker';
-import { number } from '../../shared/format';
 import { categoryRows, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { ContextMenu } from '../../shared/ContextMenu';
-import { isContextMenuKey, shouldUseNativeContextMenu } from '../../shared/contextMenu';
+import { isContextMenuKey, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
 import { pointerDropLabel, usePointerDrop } from '../../shared/pointerDrag';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
@@ -99,7 +99,7 @@ function InlineCategoryForm({
     try {
       await onSubmit(trimmed, note.trim());
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '無法儲存類別。');
+      setError(reason instanceof Error ? reason.message : t.assets.taxonomy.couldNotSaveTheCategory);
       setSaving(false);
     }
   }
@@ -119,25 +119,25 @@ function InlineCategoryForm({
         value={label}
         disabled={saving}
         placeholder={placeholder}
-        aria-label="類別名稱"
+        aria-label={t.assets.shared.categoryName}
         aria-invalid={nameError || undefined}
         aria-describedby={nameError ? nameErrorId : undefined}
         onChange={event => { setLabel(event.target.value); setNameError(false); }}
       />
-      {nameError && <p id={nameErrorId} className="category-inline-error" role="alert">請輸入名稱</p>}
+      {nameError && <p id={nameErrorId} className="category-inline-error" role="alert">{t.assets.shared.enterAName}</p>}
       <input
         type="text"
         value={note}
         disabled={saving}
-        placeholder="說明（選填）"
-        aria-label="類別說明"
+        placeholder={t.assets.taxonomy.descriptionOptional}
+        aria-label={t.assets.taxonomy.categoryDescription}
         onChange={event => setNote(event.target.value)}
       />
       {error && <p className="category-inline-error" role="alert">{error}</p>}
       <div className="category-inline-foot">
         <div className="category-inline-btns">
-          <button type="button" className="button quiet" disabled={saving} onClick={onCancel}>取消</button>
-          <button type="submit" className="button primary" disabled={saving}>{saving ? '儲存中…' : submitLabel}</button>
+          <button type="button" className="button quiet" disabled={saving} onClick={onCancel}>{t.common.cancel}</button>
+          <button type="submit" className="button primary" disabled={saving}>{saving ? t.assets.taxonomy.saving : submitLabel}</button>
         </div>
       </div>
     </form>
@@ -275,17 +275,17 @@ export function GalleryCategoryRail({
           onClick={() => { setContextMenu(null); setEditor({ kind: 'create', parent: null, depth: 0 }); }}
         >
           <Plus size={14} aria-hidden="true" />
-          新增類別
+          {t.assets.shared.newCategory}
         </button>
       )}>
-    <nav ref={railRef} className="atlas-directory-content category-rail" aria-label="資產類別" data-pointer-zone="">
-    <AtlasDirectorySearch label="資產類別" nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
-      value={value} filter={{ none: counts.none }} clearLabel="全部素材" onCreate={createInPicker} onChange={id => { window.location.hash = categoryUrl(params, id); }} />
+    <nav ref={railRef} className="atlas-directory-content category-rail" aria-label={t.assets.taxonomy.assetCategories} data-pointer-zone="">
+    <AtlasDirectorySearch label={t.assets.taxonomy.assetCategories} nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
+      value={value} filter={{ none: counts.none }} clearLabel={t.assets.taxonomy.allAssets} onCreate={createInPicker} onChange={id => { window.location.hash = categoryUrl(params, id); }} />
     {editable && editor?.kind === 'create' && editor.parent === null && (
       <InlineCategoryForm
-        heading="新增頂層大類"
-        submitLabel="建立"
-        placeholder="類別名稱"
+        heading={t.assets.taxonomy.newTopLevelCategory}
+        submitLabel={t.assets.taxonomy.create}
+        placeholder={t.assets.shared.categoryName}
         onCancel={() => setEditor(null)}
         onSubmit={async (label, note) => {
           await onCreateCategory(null, label, note);
@@ -295,19 +295,19 @@ export function GalleryCategoryRail({
     )}
     <div className="category-rail-guide" aria-live="polite">
       {canDropRoot ? <div className="category-root-drop" data-pointer-drop="">
-        <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{resolveCategoryDropParent(drag.id, null) === undefined ? '維持原位' : pointerDropLabel({ action: 'top' })}</span></div> :
-        drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> : null}
+        <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{resolveCategoryDropParent(drag.id, null) === undefined ? t.assets.taxonomy.keepInPlace : pointerDropLabel({ action: 'top' })}</span></div> :
+        drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />{t.assets.taxonomy.dragToTheDestinationCategory}</span> : null}
     </div>
     <SlidingSelection className="atlas-directory-scroll" data-pointer-scroll="" options=".select-row" reflow=":scope > *">
-      {option(null, '全部素材', counts.total)}
+      {option(null, t.assets.taxonomy.allAssets, counts.total)}
       {rows.map(row => {
         const node = row.node!;
         const isDraggingSelf = drag?.kind === 'category' && drag.id === row.id;
         const categoryDrag = editable && drag?.kind === 'category' ? drag : null;
         const invalidDescendant = !!categoryDrag && row.id.startsWith(`${categoryDrag.id}/`);
         const dropLabel = assetCount !== undefined ? pointerDropLabel({ action: 'rehome', target: row.label, count: assetCount })
-          : invalidDescendant ? '不能移入自己的子類別'
-          : categoryDrag ? resolveCategoryDropParent(categoryDrag.id, row.id) === undefined ? '維持原位' : pointerDropLabel({ action: 'nest', target: row.label }) : undefined;
+          : invalidDescendant ? t.assets.taxonomy.cannotMoveIntoItsOwnSubcategory
+          : categoryDrag ? resolveCategoryDropParent(categoryDrag.id, row.id) === undefined ? t.assets.taxonomy.keepInPlace : pointerDropLabel({ action: 'nest', target: row.label }) : undefined;
         const activeJob = judgeJob?.state === 'running' && judgeJob.target === row.id ? judgeJob : null;
         const isMenuOpen = contextMenu?.node.id === row.id;
         const editingHere = editor?.kind === 'rename' && editor.node.id === row.id;
@@ -344,7 +344,7 @@ export function GalleryCategoryRail({
             } : undefined}
           >
             {editable && (
-              <span className="category-rail-grip" aria-hidden="true" title="拖曳調整階層">
+              <span className="category-rail-grip" aria-hidden="true" title={t.assets.taxonomy.dragToAdjustHierarchy}>
                 <GripVertical size={14} />
               </span>
             )}
@@ -361,19 +361,19 @@ export function GalleryCategoryRail({
               <span className="category-rail-label">
                 <span className="atlas-directory-label">{row.label}</span>
                 {activeJob && (
-                  <span className="category-rail-job" title="模型正在背景重新歸位">
+                  <span className="category-rail-job" title={t.assets.taxonomy.theModelIsRehomingAssetsInTheBackground}>
                     <LoaderCircle size={14} className="spinning" aria-hidden="true" />
-                    {activeJob.total > 0 ? `${activeJob.done}/${activeJob.total}` : '歸位中'}
+                    {activeJob.total > 0 ? `${activeJob.done}/${activeJob.total}` : t.assets.taxonomy.rehoming}
                   </span>
                 )}
               </span>
-              <AtlasDirectoryCount count={node.count} title={node.oversized && taxonomy.max_leaf !== null ? `這一類超過 ${number.format(taxonomy.max_leaf)} 件，建議再細分` : undefined} />
+              <AtlasDirectoryCount count={node.count} title={node.oversized && taxonomy.max_leaf !== null ? t.assets.taxonomy.oversized(taxonomy.max_leaf) : undefined} />
             </a>
             {editable && (
               <button
                 type="button"
                 className="atlas-directory-action"
-                aria-label={`${row.label} 類別操作`}
+                aria-label={t.assets.taxonomy.actions(row.label)}
                 aria-haspopup="menu"
                 aria-expanded={isMenuOpen}
                 data-category-more={row.id}
@@ -390,11 +390,11 @@ export function GalleryCategoryRail({
           </div>
           {editable && editingHere && (
             <InlineCategoryForm
-              heading={`改名與說明：${node.label}`}
+              heading={t.assets.taxonomy.edit(node.label)}
               initialLabel={node.label}
               initialNote={node.note}
-              submitLabel="儲存"
-              placeholder="類別名稱"
+              submitLabel={t.common.save}
+              placeholder={t.assets.shared.categoryName}
               depth={row.depth}
               onCancel={() => setEditor(null)}
               onSubmit={async (label, note) => {
@@ -405,9 +405,9 @@ export function GalleryCategoryRail({
           )}
           {editable && creatingChildHere && (
             <InlineCategoryForm
-              heading={`新增至「${row.label}」`}
-              submitLabel="建立"
-              placeholder="子類名稱"
+              heading={t.assets.taxonomy.addUnder(row.label)}
+              submitLabel={t.assets.taxonomy.create}
+              placeholder={t.assets.taxonomy.subcategoryName}
               depth={row.depth + 1}
               onCancel={() => setEditor(null)}
               onSubmit={async (label, note) => {
@@ -420,21 +420,21 @@ export function GalleryCategoryRail({
         </Fragment>;
       })}
       {!rows.length && (editable ? !(editor?.kind === 'create' && editor.parent === null) && <div className="category-rail-empty">
-        <span>尚未建立分類。</span>
+        <span>{t.assets.taxonomy.noCategoriesHaveBeenCreated}</span>
         <button type="button" className="button quiet category-rail-add" data-category-add="first"
           onClick={() => { setContextMenu(null); setEditor({ kind: 'create', parent: null, depth: 0 }); }}>
-          <Plus size={14} aria-hidden="true" />新增第一個分類</button>
-      </div> : <p className="category-rail-empty">{writable ? '尚未建立分類（設定檔無法寫入）。' : '尚未建立分類。'}</p>)}
+          <Plus size={14} aria-hidden="true" />{t.assets.taxonomy.createTheFirstCategory}</button>
+      </div> : <p className="category-rail-empty">{writable ? t.assets.taxonomy.noCategoriesHaveBeenCreatedConfigurationIsNotWritable : t.assets.taxonomy.noCategoriesHaveBeenCreated}</p>)}
       <div className="category-rail-footer">
-        {option(UNCATEGORIZED, '未分類', counts.none, assetCount === undefined ? undefined
-          : pointerDropLabel({ action: 'rehome', target: '未分類', count: assetCount }))}
+        {option(UNCATEGORIZED, t.assets.shared.unsorted, counts.none, assetCount === undefined ? undefined
+          : pointerDropLabel({ action: 'rehome', target: t.assets.shared.unsorted, count: assetCount }))}
       </div>
     </SlidingSelection>
     {visuals && <CategoryPreviewPopover controller={preview} containerRef={railRef} preferSide="right"
       onSelect={entry => { window.location.hash = categoryUrl(params, entry.id); }} />}
-    {editable && moveCategory && <TreePicker label={`將「${moveCategory.node.label}」移到另一類`}
+    {editable && moveCategory && <TreePicker label={t.assets.taxonomy.move(moveCategory.node.label)}
       nodes={withoutBranch(taxonomy.assets, moveCategory.node.id)} maxLeaf={taxonomy.max_leaf} value={null}
-      anchor={moveCategory.trigger} clearable={moveCategory.node.id.includes('/')} clearLabel="移到最上層" onDismiss={dismissMoveCategory} onCreate={createInPicker}
+      anchor={moveCategory.trigger} clearable={moveCategory.node.id.includes('/')} clearLabel={t.assets.taxonomy.moveToTopLevel} onDismiss={dismissMoveCategory} onCreate={createInPicker}
       onChange={parent => {
         const next = resolveCategoryDropParent(moveCategory.node.id, parent);
         if (next === undefined) return;
@@ -443,7 +443,7 @@ export function GalleryCategoryRail({
       }} />}
     {open && editable && contextMenu && createPortal(
       <ContextMenu
-        label={`${contextMenu.node.label} 類別操作`}
+        label={t.assets.taxonomy.actions(contextMenu.node.label)}
         x={contextMenu.x}
         y={contextMenu.y}
         testId={`category-${contextMenu.node.id}`}
@@ -451,7 +451,7 @@ export function GalleryCategoryRail({
         items={[
           {
             id: 'add-child',
-            label: '新增子類別',
+            label: t.assets.taxonomy.newSubcategory,
             icon: <Plus size={14} aria-hidden="true" />,
             onSelect: () => {
               const { node: target, depth } = contextMenu;
@@ -462,7 +462,7 @@ export function GalleryCategoryRail({
           },
           {
             id: 'rename',
-            label: '改名與說明',
+            label: t.assets.taxonomy.nameAndDescription,
             icon: <Pencil size={14} aria-hidden="true" />,
             onSelect: () => {
               const { node: target, depth } = contextMenu;
@@ -472,19 +472,19 @@ export function GalleryCategoryRail({
           },
           {
             id: 'move-category',
-            label: '移到另一類…',
+            label: t.assets.taxonomy.moveToAnotherCategory,
             icon: <FolderInput size={14} aria-hidden="true" />,
             onSelect: () => { if (contextMenu.trigger) setMoveCategory({ node: contextMenu.node, trigger: contextMenu.trigger }); },
           },
           ...(canJudge ? [{
             id: 'rehome',
-            label: '請模型重新歸位',
+            label: t.assets.taxonomy.askTheModelToRehomeAssets,
             icon: <Sparkles size={14} aria-hidden="true" />,
             onSelect: () => onOpenRehome(contextMenu.node),
           }] : []),
           {
             id: 'delete',
-            label: '刪除類別（素材移回上層）',
+            label: t.assets.taxonomy.deleteCategoryMoveAssetsToParent,
             separated: true,
             icon: <Trash2 size={14} aria-hidden="true" />,
             onSelect: () => void onDeleteCategory(contextMenu.node),

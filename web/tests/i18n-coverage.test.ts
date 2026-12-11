@@ -8,33 +8,21 @@ import type { Messages } from '../src/i18n';
 const web = join(import.meta.dirname, '..');
 const han = /\p{Script=Han}/u;
 
-const pending = [
-  'index.html',
-  'src/app/',
-  'src/design/',
-  'src/api/',
-  'src/shared/',
-  'src/features/assets/',
-  'src/features/assistant/',
-  'src/features/cleanup/',
-  'src/features/docs/',
-  'src/features/git/',
-  'src/features/hygiene/',
-  'src/features/overview/',
-  'src/features/review/',
-  'src/features/settings/',
-  'src/features/tree/',
-  'src/features/units/',
-];
-
 const exempt = [
   'src/i18n/messages/zh-TW/',
   'src/i18n/messages/zh-CN/',
   'src/i18n/locale.ts',
   'src/api/mock/',
+  'src/api/mock.ts',
 ];
 
-const languageAware: readonly { file: string; snippet: string }[] = [];
+const languageAware: readonly { file: string; snippet: string }[] = [
+  { file: 'src/app/searchGroups.ts', snippet: 'return /[?？]$|什麼|什么|哪|如何' },
+  { file: 'src/design/tooltip.tsx', snippet: 'const keyHint = /' },
+  { file: 'src/features/assets/DisputeReview.tsx', snippet: "=== '沒有合適的類別'" },
+  { file: 'src/features/assets/Planned.tsx', snippet: "reason.message.startsWith('預計存放位置" },
+  { file: 'src/features/assets/Planned.tsx', snippet: "reason.message.includes('標題')" },
+];
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {
@@ -52,7 +40,7 @@ test('UI source outside locale catalogs has no hard-coded Chinese text', () => {
     .filter(file => /\.(tsx?|css|html)$/.test(file) && !/\.test\.[cm]?[jt]sx?$/.test(file));
   const leaks = files.flatMap(file => {
     const path = relative(web, file).replaceAll('\\', '/');
-    if ([...pending, ...exempt].some(prefix => path === prefix || path.startsWith(prefix))) return [];
+    if (exempt.some(prefix => path === prefix || path.startsWith(prefix))) return [];
     return hanLines(file)
       .filter(({ text }) => !languageAware.some(entry => entry.file === path && text.includes(entry.snippet)))
       .map(({ line, text }) => `${path}:${line}: ${text}`);

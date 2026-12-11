@@ -1,5 +1,6 @@
+import { t } from '../i18n';
 import type { Meta } from '@contract';
-import { api, RequestError } from '../api';
+import { api, RequestError, UserFacingError } from '../api';
 import { refreshMeta } from '../api/hooks';
 
 let creating: Promise<boolean> | null = null;
@@ -22,5 +23,5 @@ export function ensureProjectConfig(meta: Meta | null | undefined): Promise<bool
 
 export async function requireProjectConfig(meta: Meta | null | undefined, reason: string) {
   if (await ensureProjectConfig(meta)) return;
-  throw new Error(`${meta?.read_only ? '唯讀模式' : '圖錄無法寫入'}，無法${reason}。`);
+  throw new UserFacingError(t.shared.projectConfig.cannotDoAction(meta?.read_only ? t.shared.general.readOnly : t.shared.general.catalogNotWritable, reason));
 }

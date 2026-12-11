@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -5,7 +6,7 @@ import { Box, Check, Images, Layers3, ListChecks, SearchX } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
 import { assetPageSize, useAssetWindow, useMeta } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
-import { api, loadAssetPage, loadRead } from '../../api';
+import { api, loadAssetPage, loadRead, UserFacingError } from '../../api';
 import type { AssetQuery } from '../../api';
 import { spring, switchIn } from '../../design/motion';
 import type { Timing } from '../../design/motion';
@@ -17,7 +18,7 @@ import type { CategoryIndex } from '../../shared/taxonomy';
 import { UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
-import { cardContext, resolveAssetContextTarget } from '../../shared/contextMenu';
+import { cardContext, resolveAssetContextTarget } from '../../shared/contextMenuSupport';
 import { registerAssistantGallerySelection } from '../../shared/assistantGalleryContext';
 import { useHoverIntent } from '../../shared/hoverIntent';
 import { ObjectActions } from '../../shared/ObjectActions';
@@ -490,7 +491,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
         source.items, async offset => {
           const chunk = await loadAssetPage(source.query, { offset });
           if (cancelMarquee.current !== cancel || chunk.generation !== shown.generation || chunk.total !== source.assetCount || chunk.offset !== offset ||
-            chunk.revision !== shown.revision) throw new Error('素材清單已變更，請重新框選。');
+            chunk.revision !== shown.revision) throw new UserFacingError(t.assets.shared.theAssetListChangedSelectTheAreaAgain);
           return chunk.items;
         }, signal));
       if (cancelMarquee.current === cancel) { cancelMarquee.current = null; marquee.show(null); }
@@ -642,23 +643,23 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   }
   const selectionLocked = !!state.working || (!state.draft && (!revision || !page?.total));
   useCommandSection({
-    title: '畫廊',
+    title: t.assets.wall.gallery,
     shortcuts: plates ? [
-      { keys: ['←', '↑', '→', '↓'], label: '在卡片間移動' },
-      { keys: ['Home', 'End'], label: '跳到第一張或最後一張' },
-      { keys: ['Page Up', 'Page Down'], label: '往上或往下約一頁' },
+      { keys: ['←', '↑', '→', '↓'], label: t.assets.wall.moveBetweenCards },
+      { keys: ['Home', 'End'], label: t.assets.wall.jumpToTheFirstOrLastCard },
+      { keys: ['Page Up', 'Page Down'], label: t.assets.wall.moveUpOrDownAboutOnePage },
       ...state.draft ? [
-        { keys: ['Space', 'X'], label: '勾選或取消這件素材' },
-        { keys: ['Shift+Space', 'Shift+X'], label: '連續勾選到這一件' },
+        { keys: ['Space', 'X'], label: t.assets.wall.selectOrDeselectThisAsset },
+        { keys: ['Shift+Space', 'Shift+X'], label: t.assets.wall.selectTheRangeUpToThisAsset },
       ] : [
-        { keys: ['Enter'], label: planned ? '開啟需求單' : '開啟審閱臺' },
-        ...planned ? [] : [{ keys: ['Space'], label: '開啟審閱臺' }],
-        ...!query.sets && !planned && revision ? [{ keys: ['X'], label: '勾選這件素材，開始選取' }] : [],
-        ...writable ? [{ keys: ['M'], label: '移到類別' }] : [],
+        { keys: ['Enter'], label: planned ? t.assets.wall.openRequest : t.assets.wall.openReview },
+        ...planned ? [] : [{ keys: ['Space'], label: t.assets.wall.openReview }],
+        ...!query.sets && !planned && revision ? [{ keys: ['X'], label: t.assets.wall.selectThisAssetToStartSelecting }] : [],
+        ...writable ? [{ keys: ['M'], label: t.assets.wall.moveToCategory }] : [],
       ],
-      { keys: ['Shift+F10'], label: '開啟操作選單' },
+      { keys: ['Shift+F10'], label: t.assets.wall.openActionsMenu },
     ] : [],
-    commands: planned || selectionLocked ? [] : [{ label: state.draft ? '完成選取' : query.sets ? '選取單檔' : '選取素材',
+    commands: planned || selectionLocked ? [] : [{ label: state.draft ? t.assets.wall.finishSelecting : query.sets ? t.assets.wall.selectIndividualFiles : t.assets.wall.selectAssets,
       run: toggleSelection, frequent: true }],
   }, sectionLevel.page);
 
@@ -671,7 +672,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     const draft = target.kind === 'selection' ? context?.draft ?? state.draft : null;
     return <ObjectActions key={context?.serial} target={target} location={context?.location} revision={revision} writable={writable}
       onMenuDone={context ? () => setContextMenu(null) : undefined}
-      blocked={readonlyReason ?? (state.working || revalidating ? '請等選取結果更新。' : undefined)} shortcuts={!selected && !!draft?.paths.size}
+      blocked={readonlyReason ?? (state.working || revalidating ? t.assets.wall.waitForTheSelectionToUpdate : undefined)} shortcuts={!selected && !!draft?.paths.size}
       initialCategory={query.category?.length === 1 && categories.has(query.category[0]) ? query.category[0] : null}
       guardWrite={draft ? (token, operation) => selection.perform(token, draft, operation) : undefined}
       onReview={target.kind === 'asset' ? () => { window.location.hash = assetUrl(target.item.path, true); } : undefined}
@@ -681,23 +682,23 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   return <div className="wall-host" onPointerDown={startMarquee} onClickCapture={event => {
     if (consumed.current && event.detail) { consumed.current = false; event.preventDefault(); event.stopPropagation(); }
   }}>
-    <div className="wall-caption" role="group" aria-label="畫廊工具列">{tools}
+    <div className="wall-caption" role="group" aria-label={t.assets.wall.galleryToolbar}>{tools}
       {!planned && !selecting && <button ref={selectionEntry} type="button" className="button quiet selection-toggle" data-selection="enter"
-        title={query.sets ? '攤開素材組並選取單檔' : undefined} disabled={selectionLocked} onClick={toggleSelection}>
-        <ListChecks size={16} aria-hidden="true" />選取</button>}
+        title={query.sets ? t.assets.wall.expandAssetSetsAndSelectIndividualFiles : undefined} disabled={selectionLocked} onClick={toggleSelection}>
+        <ListChecks size={16} aria-hidden="true" />{t.common.select}</button>}
     </div>
     {popovers}
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
     <GalleryScroller scroller={scroller}>
-      {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label="讀取資產…" />)}
-      {page && !plates && planned && <Empty page icon={SearchX} title={`沒有符合條件的${planLabel}`} />}
+      {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label={t.assets.wall.loadingAssets} />)}
+      {page && !plates && planned && <Empty page icon={SearchX} title={t.assets.gallery.noMatchingPlan(planLabel)} />}
       {page && !plates && !planned && (medialess
-        ? <Empty page icon={Images} title="這個專案沒有圖片或媒體檔案" action={<ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink>}>
-          {medialess.ignored > 0 && `${medialess.ignored} 個資料夾因忽略規則未掃描。`}</Empty>
+        ? <Empty page icon={Images} title={t.assets.wall.thisProjectHasNoImagesOrMediaFiles} action={<ArrowLink to={href('tree')}>{t.assets.wall.browseProjectStructure}</ArrowLink>}>
+          {medialess.ignored > 0 && t.assets.gallery.ignoredFolders(medialess.ignored)}</Empty>
         : tagClearHref
-        ? <Empty page icon={SearchX} title="沒有同時符合所選標籤與其他篩選的素材" action={<ArrowLink to={tagClearHref}>清除標籤篩選</ArrowLink>} />
-        : <Empty page icon={SearchX} title="沒有符合條件的資產" />)}
-      <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" aria-label="素材卡片" data-layout={arrange}
+        ? <Empty page icon={SearchX} title={t.assets.wall.noAssetsMatchBothTheSelectedTagsAndTheOtherFilters} action={<ArrowLink to={tagClearHref}>{t.assets.wall.clearTagFilter}</ArrowLink>} />
+        : <Empty page icon={SearchX} title={t.assets.wall.noAssetsMatchTheFilters} />)}
+      <SlidingSelection look="ring" measure="transform" ref={wall} options=".plate-cell" className="plate-wall" role="list" aria-label={t.assets.wall.assetCards} data-layout={arrange}
         tabIndex={plates ? shownCursor === null ? 0 : -1 : undefined} onKeyDown={wallKeys}
         onPointerDownCapture={warmDetail} style={{ height: wallShape.height, ...gridBackdrop } as CSSProperties}>
         {rendered.map(i => {
@@ -726,9 +727,9 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
               reportedErrors.add(offset);
               plate = <div className="atlas-card plate plate-retry">{error
                 ? <Failure error={error} retry={() => assetWindow.retry(i)} />
-                : <Skeleton variant="tile" label="讀取資產…" />}</div>;
+                : <Skeleton variant="tile" label={t.assets.wall.loadingAssets} />}</div>;
             } else {
-              plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><Skeleton variant="tile" label="讀取資產…" /></div>;
+              plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><Skeleton variant="tile" label={t.assets.wall.loadingAssets} /></div>;
             }
           }
           return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} data-index={i} data-lane={cell.lane} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cell.width, height: cell.height,
@@ -740,6 +741,6 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     {!planned && <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} actions={batch && renderActions(batch)}
       collect={() => void selection.collect(query)} clear={() => selection.clear()}
       exit={<button ref={selectionExit} type="button" className="button quiet selection-toggle" data-selection="cancel"
-        disabled={selectionLocked} onClick={toggleSelection}>完成選取</button>} />}
+        disabled={selectionLocked} onClick={toggleSelection}>{t.assets.wall.finishSelecting}</button>} />}
   </div>;
 }

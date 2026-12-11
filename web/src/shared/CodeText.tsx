@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { spring } from '../design/motion';
@@ -43,7 +44,7 @@ function requestSyntax(content: string, language: SyntaxLanguage, receive: (valu
 }
 
 export function syntaxLimitNotice(content: string, language: SyntaxLanguage | null) {
-  return language !== null && content.length > highlightLimit ? `程式碼超過 ${highlightLimit.toLocaleString('zh-TW')} 字元，以純文字顯示。` : null;
+  return language !== null && content.length > highlightLimit ? t.shared.codeText.codeTooLong(highlightLimit) : null;
 }
 
 export interface SyntaxPreview {
@@ -109,7 +110,7 @@ export function CodeText({ content, highlighted = null, className, late = false 
 export function MarkdownCode({ className, content, language }: { className?: string; content: string; language: SyntaxLanguage }) {
   const { highlighted, pending, late } = useSyntax(content, language);
   const notice = syntaxLimitNotice(content, language);
-  if (pending) return <code className={`code-fence-skeleton ${className ?? ''}`} aria-busy="true" aria-label="準備程式碼…">
+  if (pending) return <code className={`code-fence-skeleton ${className ?? ''}`} aria-busy="true" aria-label={t.shared.general.preparingCode}>
     <span aria-hidden="true">{content}</span><span className="skeleton-block" aria-hidden="true" />
   </code>;
   return <>{notice && <span className="code-size-note" role="note">{notice}</span>}

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { Folder, ImageOff } from 'lucide-react';
@@ -245,13 +246,13 @@ export function CategoryPreviewPopover({
     if (popup?.matches(':popover-open')) popup.hidePopover();
   }, []);
 
-  const heading = active?.heading ?? (plan?.kind === 'leaf' && plan.directOnly ? `${plan.node.label} · 本層` : plan?.node.label ?? '');
+  const heading = active?.heading ?? (plan?.kind === 'leaf' && plan.directOnly ? t.shared.categoryPreviewPopover.levelHeading(plan.node.label) : plan?.node.label ?? '');
   const totalLabel = !plan ? ''
     : plan.kind === 'group'
-      ? `${number.format(plan.node.children.length)} 個子類 · ${number.format(plan.node.count)}`
+      ? t.shared.categoryPreviewPopover.childCategoryCount(plan.node.children.length, plan.node.count)
       : plan.directOnly
-        ? `本層 ${number.format(plan.directCount)} 件`
-        : `${number.format(plan.node.count)} 件`;
+        ? t.shared.categoryPreviewPopover.itemsAtLevel(plan.directCount)
+        : t.shared.general.itemCount(plan.node.count);
 
   const scrollable = plan?.kind === 'group' && plan.entries.length > 4;
 
@@ -260,7 +261,7 @@ export function CategoryPreviewPopover({
       ref={popoverRef}
       popover="manual"
       role="region"
-      aria-label={heading ? `${heading} 預覽` : '類別預覽'}
+      aria-label={heading ? t.shared.categoryPreviewPopover.namedPreview(heading) : t.shared.categoryPreviewPopover.categoryPreview}
       className="category-preview-popover"
       data-category-preview=""
       onPointerEnter={keepOpen}
@@ -324,7 +325,7 @@ export function CategoryPreviewPopover({
               </div>
               {scrollable && (
                 <footer className="category-preview-foot">
-                  移入此視窗可滾輪瀏覽全部 {number.format(plan.entries.length)} 項
+                  {t.shared.categoryPreviewPopover.scrollPreview(plan.entries.length)}
                 </footer>
               )}
             </>
@@ -347,7 +348,7 @@ export function CategoryPreviewPopover({
           ) : (
             <div className="category-preview-empty">
               <ImageOff size={16} aria-hidden="true" />
-              <span>{plan.directOnly ? '本層目前沒有直屬圖片' : '目前沒有可預覽的圖片'}</span>
+              <span>{plan.directOnly ? t.shared.categoryPreviewPopover.noDirectImages : t.shared.categoryPreviewPopover.noPreviewImages}</span>
             </div>
           )}
         </>

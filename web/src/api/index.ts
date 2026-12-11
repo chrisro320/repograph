@@ -5,7 +5,7 @@ export const { loadRead, loadReview, loadAssetPage, cachedRead, cachedReview } =
 export const currentMeta = () => state.scan.getSnapshot().meta;
 export { judgeTools, mockControls, projects } from '@implementation';
 export const { fileUrl, thumbUrl, previewFrameUrl, blobUrl, fileBlob } = api;
-export { RequestError } from './client';
+export { RequestError, UserFacingError } from './client';
 export { StreamStalled } from './events';
 export { partialSearchQuery } from './searchTerms';
 export type { AssetQuery, AssetSuggestionPreview, LogQuery, SetQuery } from './client';

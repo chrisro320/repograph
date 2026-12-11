@@ -1,3 +1,4 @@
+import { number, t } from '../../i18n';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,7 +10,7 @@ import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui'
 import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { openAssistant } from '../../shared/assistantStore';
 import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
-import { bytes, kinds, number } from '../../shared/format';
+import { bytes, kinds } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import { MediaPreview } from '../../shared/previews';
 import { prepareImage } from '../../shared/imagePreparation';
@@ -27,14 +28,14 @@ import { ObjectActions } from '../../shared/ObjectActions';
 import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, snapshotStageImage, takeSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { ContextMenu } from '../../shared/ContextMenu';
 import type { ContextMenuItem } from '../../shared/ContextMenu';
-import { canCopyImage, copyImage, copyRelativePaths, downloadFile, shouldUseNativeContextMenu } from '../../shared/contextMenu';
+import { canCopyImage, copyImage, copyRelativePaths, downloadFile, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
 import { clampStage, closeUpZoom, fittedStage, panStage, zoomStage } from './stageZoom';
 import type { StageGeometry, StageView } from './stageZoom';
 import { DownloadOriginal } from './ReviewMedia';
 import type { SharedMediaOrigin, SharedReviewSource } from '../../shared/sharedMediaTransition';
 import './workbench.css';
 
-const grounds = { dark: '深色', light: '淺色', check: '棋盤格' } as const;
+const grounds = { dark: t.review.dark, light: t.review.light, check: t.review.checkerboard } as const;
 type Ground = keyof typeof grounds;
 interface Props extends Pick<FileReviewProps, 'navigation' | 'onManageAction' | 'onUndo' | 'notice' | 'undoing' | 'writable' | 'onOpenSet' | 'onDetach' | 'quickLook' | 'showSet' | 'setId' | 'setPanel' | 'memberUrl'> {
   path: string;
@@ -382,44 +383,44 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     return () => window.removeEventListener('keydown', keys);
   });
   const reviewing = inbox?.kind === 'review' && (asset?.content_changed || asset?.status === 'in_review');
-  const decision = groupActions || roundComplete ? null : reviewing ? ['通過', '退修'] : inbox?.kind !== 'review' && asset?.suggestion ? ['接受分類建議', '忽略分類建議'] : null;
+  const decision = groupActions || roundComplete ? null : reviewing ? [t.review.approve, t.review.sendBack] : inbox?.kind !== 'review' && asset?.suggestion ? [t.review.acceptClassificationSuggestion, t.review.ignoreClassificationSuggestion] : null;
   useCommandSection({
-    title: '審閱臺',
+    title: t.review.reviewWorkbench,
     shortcuts: [
-      ...showContact ? [] : [{ keys: ['←', '→'], label: walking ? '組內上一張或下一張' : '上一張或下一張' }],
-      ...inbox && !roundComplete ? [{ keys: ['↑', '↓'], label: '上一筆或下一筆待辦' }] : [],
+      ...showContact ? [] : [{ keys: ['←', '→'], label: walking ? t.review.previousOrNextInSet : t.review.previousOrNext }],
+      ...inbox && !roundComplete ? [{ keys: ['↑', '↓'], label: t.review.previousOrNextItem }] : [],
       ...decision ? [{ keys: ['Enter'], label: decision[0] }, { keys: ['X'], label: decision[1] }] : [],
-      ...writable ? [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] : [],
-      ...zoomable ? [{ keys: ['+', '−'], label: '放大或縮小' }, { keys: ['0'], label: '適合畫面' }] : [],
-      { keys: ['Space', 'Esc'], label: showContact ? '返回單張' : zoomed ? '適合畫面' : round ? '返回收件匣' : quickLook ? '返回畫廊' : '返回檔案頁' },
+      ...writable ? [{ keys: [shortcutLabel('Z')], label: t.review.undoLastAction }] : [],
+      ...zoomable ? [{ keys: ['+', '−'], label: t.review.zoomInOrOut }, { keys: ['0'], label: t.review.fitToWindow }] : [],
+      { keys: ['Space', 'Esc'], label: showContact ? t.review.returnToSingleView : zoomed ? t.review.fitToWindow : round ? t.review.returnToInbox : quickLook ? t.review.returnToGallery : t.review.returnToFilePage },
     ],
   }, sectionLevel.overlay, root);
-  const heading = set?.title ?? membership?.title ?? (inbox?.kind === 'review' ? '決定是否通過' : inbox?.kind === 'suggestion' ? '核對分類建議' : '素材檔案');
+  const heading = set?.title ?? membership?.title ?? (inbox?.kind === 'review' ? t.review.decideWhetherToApprove : inbox?.kind === 'suggestion' ? t.review.reviewClassificationSuggestion : t.review.assetFile);
   const receipt = error || notice?.message;
   const menuItems: ContextMenuItem[] = !asset || !menu ? [] : [
     ...zoomable ? [
-      { id: 'zoom-in', label: '放大', icon: <ZoomIn size={16} aria-hidden="true" />, shortcut: '+', onSelect: () => zoomAround(1.25, true, menu.x, menu.y) },
-      { id: 'zoom-out', label: '縮小', icon: <ZoomOut size={16} aria-hidden="true" />, shortcut: '-', disabled: !zoomed, onSelect: () => zoomAround(.8, true, menu.x, menu.y) },
-      { id: 'zoom-fit', label: '適合畫面', icon: <Scan size={16} aria-hidden="true" />, shortcut: '0', disabled: !zoomed, onSelect: fitStage },
+      { id: 'zoom-in', label: t.review.zoomIn, icon: <ZoomIn size={16} aria-hidden="true" />, shortcut: '+', onSelect: () => zoomAround(1.25, true, menu.x, menu.y) },
+      { id: 'zoom-out', label: t.review.zoomOut, icon: <ZoomOut size={16} aria-hidden="true" />, shortcut: '-', disabled: !zoomed, onSelect: () => zoomAround(.8, true, menu.x, menu.y) },
+      { id: 'zoom-fit', label: t.review.fitToWindow, icon: <Scan size={16} aria-hidden="true" />, shortcut: '0', disabled: !zoomed, onSelect: fitStage },
     ] : [],
-    ...asset.kind === 'image' && original && canCopyImage() ? [{ id: 'copy-image', label: '複製圖片', icon: <ImageIcon size={16} aria-hidden="true" />, onSelect: () => {
-      void copyImage(original).then(ok => onManageAction({ message: ok ? '已複製圖片' : '無法複製圖片', undoable: false, tone: ok ? 'default' : 'error' }));
+    ...asset.kind === 'image' && original && canCopyImage() ? [{ id: 'copy-image', label: t.review.copyImage, icon: <ImageIcon size={16} aria-hidden="true" />, onSelect: () => {
+      void copyImage(original).then(ok => onManageAction({ message: ok ? t.review.imageCopied : t.review.couldNotCopyImage, undoable: false, tone: ok ? 'default' : 'error' }));
     } }] : [],
-    { id: 'copy-path', label: '複製相對路徑', icon: <Copy size={16} aria-hidden="true" />, onSelect: () => {
-      void copyRelativePaths([asset.path]).then(ok => onManageAction({ message: ok ? '已複製相對路徑' : '無法複製路徑', undoable: false, tone: ok ? 'default' : 'error' }));
+    { id: 'copy-path', label: t.review.copyRelativePath, icon: <Copy size={16} aria-hidden="true" />, onSelect: () => {
+      void copyRelativePaths([asset.path]).then(ok => onManageAction({ message: ok ? t.review.relativePathCopied : t.review.couldNotCopyPath, undoable: false, tone: ok ? 'default' : 'error' }));
     } },
-    { id: 'download', label: '下載原檔', icon: <Download size={16} aria-hidden="true" />, onSelect: () => downloadFile(fileUrl(asset.path, asset.mtime), asset.name) },
+    { id: 'download', label: t.review.downloadOriginal, icon: <Download size={16} aria-hidden="true" />, onSelect: () => downloadFile(fileUrl(asset.path, asset.mtime), asset.name) },
   ].map((item, index, items) => ({ ...item, separated: index > 0 && !item.id.startsWith('zoom') && items[index - 1].id.startsWith('zoom') }));
-  return <Dialog title="審閱臺" open onClose={requestClose}>
+  return <Dialog title={t.review.reviewWorkbench} open onClose={requestClose}>
     <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1} onContextMenu={openMenu}>
       <div className="bench-main">
-        <header className="bench-tools"><div className="bench-file"><strong title={asset?.path}>{asset?.name ?? '素材預覽'}</strong>
+        <header className="bench-tools"><div className="bench-file"><strong title={asset?.path}>{asset?.name ?? t.review.assetPreview}</strong>
           <small>{asset && <>{kinds[asset.kind]} · {asset.ext.toUpperCase()} · {bytes(asset.size)}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</>}</small></div>
-          <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label="預覽底色">
+          <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label={t.review.previewBackground}>
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
               <i data-swatch={key} />{grounds[key]}</button>)}</SlidingSelection>
-            {askable && asset && <Button className="bench-ask" disabled={locked} title="帶著這個檔案去問助理"
-              onClick={() => onClose(() => openAssistant([asset.path]))}><Sparkles size={16} />問助理</Button>}
+            {askable && asset && <Button className="bench-ask" disabled={locked} title={t.review.askTheAssistantAboutThisFile}
+              onClick={() => onClose(() => openAssistant([asset.path]))}><Sparkles size={16} />{t.review.askTheAssistant}</Button>}
           </div></header>
         <div className="bench-canvas" data-ground={ground}>
           <div className="bench-image-area" ref={imageArea} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}
@@ -427,57 +428,57 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             style={zoomed ? { '--zoom': view.zoom, '--zoom-x': view.zoom * view.x, '--zoom-y': view.zoom * view.y } as CSSProperties : undefined}
             onPointerDown={pressStart} onPointerMove={pressMove} onPointerUp={pressEnd} onPointerCancel={pressCancel} onLostPointerCapture={pressCancel}
             onDragStart={event => { if (zoomed) event.preventDefault(); }}>
-            {!asset ? !path && (group.resource.state === 'error' || set && !set.items.length) ? <Empty title="組內沒有可預覽的素材" /> : fallback
-              : failed === src || (asset.kind === 'image' && original === null) ? <Empty title="無法載入原檔預覽">可下載原檔檢視。<br /><DownloadOriginal asset={asset} /></Empty>
-              : asset.kind === 'model' && asset.ext !== 'glb' ? <Empty title="此模型格式不支援預覽">可下載原檔，在製作工具中檢視。<br /><DownloadOriginal asset={asset} /></Empty>
+            {!asset ? !path && (group.resource.state === 'error' || set && !set.items.length) ? <Empty title={t.review.noAssetsInThisSetCan} /> : fallback
+              : failed === src || (asset.kind === 'image' && original === null) ? <Empty title={t.review.cannotLoadOriginalPreview}>{t.review.downloadTheOriginalToViewIt2}<br /><DownloadOriginal asset={asset} /></Empty>
+              : asset.kind === 'model' && asset.ext !== 'glb' ? <Empty title={t.review.thisModelFormatCannotBePreviewed}>{t.review.downloadTheOriginalToViewIt}<br /><DownloadOriginal asset={asset} /></Empty>
                 : asset.kind === 'image' && original ? <OriginalImage image={original} name={asset.name} />
                   : <MediaPreview path={asset.path} kind={asset.kind} mtime={asset.mtime} w={1024}
                     modelPoster={asset.kind === 'model' && original ? <OriginalImage image={original} name={asset.name} /> : undefined} />}
           </div>
-          {!showContact && <nav className="bench-arrows" aria-label={walking ? '依組內成員順序切換' : inbox ? '依待辦順序切換' : '依畫廊順序切換'}>
-            <button type="button" aria-label="上一張" title="上一張（←）" aria-keyshortcuts="ArrowLeft" disabled={locked || !navigation.previous} onClick={() => step(-1)}><ChevronLeft /></button>
-            <button type="button" aria-label="下一張" title="下一張（→）" aria-keyshortcuts="ArrowRight" disabled={locked || !navigation.next} onClick={() => step(1)}><ChevronRight /></button>
+          {!showContact && <nav className="bench-arrows" aria-label={walking ? t.review.navigateInSetOrder : inbox ? t.review.navigateInTaskOrder : t.review.navigateInGalleryOrder}>
+            <button type="button" aria-label={t.review.previousImage} title={t.review.previousImage2} aria-keyshortcuts="ArrowLeft" disabled={locked || !navigation.previous} onClick={() => step(-1)}><ChevronLeft /></button>
+            <button type="button" aria-label={t.review.nextImage} title={t.review.nextImage2} aria-keyshortcuts="ArrowRight" disabled={locked || !navigation.next} onClick={() => step(1)}><ChevronRight /></button>
           </nav>}
-          {showContact && <SlidingSelection look="ring" className="bench-contact" ref={contactExit} aria-label="全部組內素材" options="section > div > button">{roles.map(({ role, members: items }) => <section key={role}>
+          {showContact && <SlidingSelection look="ring" className="bench-contact" ref={contactExit} aria-label={t.review.allAssetsInSet} options="section > div > button">{roles.map(({ role, members: items }) => <section key={role}>
             <h3>{labels.get(role) ?? role} <small>{number.format(items.length)}</small></h3>
             <div>{items.map(item => <button type="button" key={item.path} ref={item.path === asset?.path ? contactMember : undefined}
               aria-current={item.path === asset?.path ? 'true' : undefined} title={item.name} disabled={locked} onClick={() => choose(item.path, set?.id)}>
               <SetThumb item={item} kind={item.kind} /><span>{item.name}</span></button>)}</div>
           </section>)}</SlidingSelection>}
         </div>
-        <footer className="bench-film"><div className="bench-film-label"><Film size={16} /><strong>{walking ? '組內素材' : inbox ? '相鄰待辦' : '相鄰素材'}</strong>
-          <small>{walking && ix >= 0 ? `${ix + 1} / ${set ? members.length : walking.size} · ← → 切換` : '← → 切換'}</small>
+        <footer className="bench-film"><div className="bench-film-label"><Film size={16} /><strong>{walking ? t.review.assetsInSet : inbox ? t.review.nearbyTasks : t.review.nearbyAssets}</strong>
+          <small>{walking && ix >= 0 ? t.review.navigationPosition(ix + 1, set ? members.length : walking.size) : t.review.navigate}</small>
           {membership && <button type="button" ref={gridButton} className="button quiet bench-index-button" aria-expanded={showContact} disabled={!set || locked}
-            onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? '返回單張' : `總覽 ${number.format(membership.size)} 件`}</button>}
+            onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? t.review.returnToSingleView : t.review.overviewSize(membership.size)}</button>}
           {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
-          <SlidingSelection className="bench-frames" options="button" reflow=":scope > button" aria-label={walking ? '組內素材縮圖' : inbox ? '相鄰待辦縮圖' : '相鄰素材縮圖'} scrollSelection>{members.map(item => <button type="button" key={item.path}
+          <SlidingSelection className="bench-frames" options="button" reflow=":scope > button" aria-label={walking ? t.review.setAssetThumbnails : inbox ? t.review.nearbyTaskThumbnails : t.review.nearbyAssetThumbnails} scrollSelection>{members.map(item => <button type="button" key={item.path}
             aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
-            aria-label={`檢視 ${item.name}`} title={item.name} onClick={() => choose(item.path, walking && set ? set.id : undefined)}>
+            aria-label={t.review.viewAsset(item.name)} title={item.name} onClick={() => choose(item.path, walking && set ? set.id : undefined)}>
             <SetThumb item={item} kind={item.kind} /><span className="bench-caption">{captions.get(item.path)}</span>
             <span className="member-fullname" aria-hidden="true">{item.name}</span></button>)}</SlidingSelection></footer>
       </div>
-      <aside className="bench-rail asset-review" aria-label="審閱資訊">
-        <ResizeHandle edge="start" property="--bench-rail" storageKey="repograph.bench-rail-width" min={260} max={590} reserve={460} label="調整審閱資訊欄寬度" />
-        <header className="bench-title"><span className="kicker">{inbox?.label ?? '審閱臺'}</span><h2 title={heading}>{heading}</h2></header>
+      <aside className="bench-rail asset-review" aria-label={t.review.reviewInformation}>
+        <ResizeHandle edge="start" property="--bench-rail" storageKey="repograph.bench-rail-width" min={260} max={590} reserve={460} label={t.review.resizeReviewInformationPanel} />
+        <header className="bench-title"><span className="kicker">{inbox?.label ?? t.review.reviewWorkbench}</span><h2 title={heading}>{heading}</h2></header>
         {inbox && <div className="bench-queue">
-          <p>{inbox.position !== null && <strong>第 {number.format(inbox.position)}{round ? `／${number.format(round.total)}` : ' 筆'}</strong>}<span>剩 {number.format(inbox.remaining)} 筆待處理</span></p>
-          <div><button type="button" className="button quiet" title="上一筆待辦（↑）" aria-label="上一筆待辦" aria-keyshortcuts="ArrowUp" disabled={locked || !inbox.previous} onClick={() => step(-1, true)}><ChevronLeft size={16} /></button>
-            <button type="button" className="button quiet" title="下一筆待辦（↓）" aria-label="下一筆待辦" aria-keyshortcuts="ArrowDown" disabled={locked || !inbox.next} onClick={() => step(1, true)}><ChevronRight size={16} /></button></div>
+          <p>{inbox.position !== null && <strong>{t.review.queuePosition(inbox.position, round ? round.total : null)}</strong>}<span>{t.review.remainingTasks(inbox.remaining)}</span></p>
+          <div><button type="button" className="button quiet" title={t.review.previousTask} aria-label={t.review.previousTask2} aria-keyshortcuts="ArrowUp" disabled={locked || !inbox.previous} onClick={() => step(-1, true)}><ChevronLeft size={16} /></button>
+            <button type="button" className="button quiet" title={t.review.nextTask} aria-label={t.review.nextTask2} aria-keyshortcuts="ArrowDown" disabled={locked || !inbox.next} onClick={() => step(1, true)}><ChevronRight size={16} /></button></div>
         </div>}
-        {groupId && !roundComplete && <SlidingSelection look="underline" className="bench-inspector-tabs" role="tablist" aria-label="審閱內容">
+        {groupId && !roundComplete && <SlidingSelection look="underline" className="bench-inspector-tabs" role="tablist" aria-label={t.review.reviewContent}>
           <button type="button" id={`${tabId}-file`} role="tab" aria-selected={!groupActions} aria-controls={`${tabId}-details`}
-            tabIndex={groupActions ? -1 : 0} onClick={() => setScope({ id: groupId, group: false })}>審閱資料</button>
+            tabIndex={groupActions ? -1 : 0} onClick={() => setScope({ id: groupId, group: false })}>{t.review.reviewDetails}</button>
           <button type="button" id={`${tabId}-set`} role="tab" aria-selected={groupActions} aria-controls={`${tabId}-members`}
-            tabIndex={groupActions ? 0 : -1} onClick={() => setScope({ id: groupId, group: true })}>素材組</button>
+            tabIndex={groupActions ? 0 : -1} onClick={() => setScope({ id: groupId, group: true })}>{t.review.assetSet}</button>
         </SlidingSelection>}
         <div className="bench-info" ref={info}>
           <div ref={scopeContent}>
             <div id={`${tabId}-details`} role={groupId && !roundComplete ? 'tabpanel' : undefined} aria-labelledby={groupId && !roundComplete ? `${tabId}-file` : undefined} hidden={groupActions}>
-              {membership && <p className="bench-member-role"><StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} /> · {labels.get(membership.role) ?? membership.role}</p>}
+              {membership && <p className="bench-member-role"><StatusDot label={proposed ? t.review.pendingApproval : t.review.approved} tone={proposed ? 'warm' : 'good'} /> · {labels.get(membership.role) ?? membership.role}</p>}
               {asset && !roundComplete && <>
                 <div className="bench-opinion-rail" ref={opinionsRail} />
                 <ObjectActions key={asset.path} target={{ kind: 'asset', item: asset }} revision={revision} writable={writable}
-                  blocked={locked ? '請等目前的操作完成。' : undefined} beforeWrite={beforeWrite}
+                  blocked={locked ? t.review.waitForTheCurrentOperationTo : undefined} beforeWrite={beforeWrite}
                   shortcuts={!showContact && !groupActions} onNotice={onManageAction} onBusy={setBusy}
                   onOpenSet={id => beforeWrite(() => { if (id === groupId) setScope({ id, group: true }); else onOpenSet(id); })}
                   beforeChange={async (kind, dissolves) => {
@@ -491,11 +492,11 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
                   }} />
               </>}
               <div ref={inspectorRail} />
-              {asset && <details className="review-more bench-location"><summary>檔案位置<ChevronDown size={16} aria-hidden="true" /></summary><code>{asset.path}</code></details>}
+              {asset && <details className="review-more bench-location"><summary>{t.review.location}<ChevronDown size={16} aria-hidden="true" /></summary><code>{asset.path}</code></details>}
             </div>
             {groupId && !roundComplete && <div id={`${tabId}-members`} role="tabpanel" aria-labelledby={`${tabId}-set`} hidden={!groupActions}>
               {groupActions && <SetPanel id={groupId} embedded activePath={asset?.path} writable={writable} categories={categories}
-                blockedReason={locked && !!path ? '請等目前的操作完成。' : undefined} beforeWrite={beforeWrite}
+                blockedReason={locked && !!path ? t.review.waitForTheCurrentOperationTo : undefined} beforeWrite={beforeWrite}
                 memberUrl={member => memberUrl?.(member, groupId) ?? href('assets', { quick: member, set: groupId })}
                 openPreview={member => choose(member, groupId)} onBusy={setBusy} onClose={onDetach ?? (() => onClose())}
                 moveShortcutBlocked={showContact} onManageAction={onManageAction} findNext={() => navigation.findNextSet(groupId)}
@@ -506,22 +507,22 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
         <footer className="bench-decision">
           <div className="bench-choices" data-complete={inbox?.remaining === 0 || undefined}>
             {!inbox && membership && !proposed && <Button className="bench-confirm" disabled={!set || locked || end === membership.id} onClick={nextSet}>
-              {end === membership.id ? '已到最後一套' : '下一套'}<ArrowRight size={16} /></Button>}
+              {end === membership.id ? t.review.lastSetReached : t.review.nextSet}<ArrowRight size={16} /></Button>}
             <div ref={decisionRail} hidden={groupActions} />
-            {inbox?.remaining === 0 && <div className="bench-complete"><p role="status"><Check size={16} />{round ? '這一輪審完了' : '這個清單已處理完'}</p>
+            {inbox?.remaining === 0 && <div className="bench-complete"><p role="status"><Check size={16} />{round ? t.review.thisReviewRoundIsComplete : t.review.thisListIsComplete}</p>
               {round && (round.nextLabel ? <Button className="primary" disabled={round.starting || locked} onClick={() => beforeWrite(round.startNext)}>{round.nextLabel}<ArrowRight size={16} /></Button>
-                : <Button onClick={() => onClose()}>返回收件匣</Button>)}</div>}
+                : <Button onClick={() => onClose()}>{t.review.returnToInbox}</Button>)}</div>}
           </div>
           <div className="bench-receipt" data-error={!!error || notice?.tone === 'error' || undefined}>
-            <span role={error || notice?.tone === 'error' ? 'alert' : 'status'} title={receipt}>{receipt || (end === groupId ? '已到最後一套' : dirty ? '尚有未儲存的審閱資料' : '')}</span>
-            <Button className="quiet" disabled={locked || !writable || !notice?.undoable} title={`復原（${shortcutLabel('Z')}）`} onClick={() => beforeWrite(onUndo)}><Undo2 size={14} />復原</Button>
-            {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? '前往審閱'}<ArrowRight size={14} /></a>}
+            <span role={error || notice?.tone === 'error' ? 'alert' : 'status'} title={receipt}>{receipt || (end === groupId ? t.review.lastSetReached : dirty ? t.review.reviewDetailsHaveUnsavedChanges : '')}</span>
+            <Button className="quiet" disabled={locked || !writable || !notice?.undoable} title={t.review.undoShortcut(shortcutLabel('Z'))} onClick={() => beforeWrite(onUndo)}><Undo2 size={14} />{t.common.undo}</Button>
+            {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? t.review.goToReview}<ArrowRight size={14} /></a>}
             {notice?.basket && <SelectionOutcome outcome={notice.basket} />}
           </div>
-          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {zoomed ? '適合畫面' : round ? '返回收件匣' : quickLook ? '返回畫廊' : '返回檔案頁'}</span><span><kbd>?</kbd> 所有快捷鍵</span></p>
+          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> {t.review.switchTask}</span>}<span><kbd>Esc</kbd> {zoomed ? t.review.fitToWindow : round ? t.review.returnToInbox : quickLook ? t.review.returnToGallery : t.review.returnToFilePage}</span><span><kbd>?</kbd> {t.review.allShortcuts}</span></p>
         </footer>
       </aside>
-      {menu && createPortal(<ContextMenu label="圖片" x={menu.x} y={menu.y} testId="stage" items={menuItems}
+      {menu && createPortal(<ContextMenu label={t.review.image} x={menu.x} y={menu.y} testId="stage" items={menuItems}
         onClose={restore => { setMenu(null); if (restore) root.current?.focus({ preventScroll: true }); }} />, root.current?.closest('dialog') ?? document.body)}
     </div>
   </Dialog>;

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react';
@@ -13,11 +14,11 @@ import { CategoryPreviewPopover, useCategoryPreview } from './CategoryPreviewPop
 import { findCategoryNode, taxonomyHasVisuals } from './categoryPreview';
 import type { GroupPreviewEntry } from './categoryPreview';
 
-const all: CategoryRow = { id: ALL_CATEGORIES, label: '所有類別', depth: 0, parent: null };
+const all: CategoryRow = { id: ALL_CATEGORIES, label: t.shared.treePicker.allCategories, depth: 0, parent: null };
 const NEW_CATEGORY = '@new';
 interface Creating { parent: string | null; label: string; name: string }
-const filterLevel = (label: string) => `全部「${label}」`;
-const destinationLevel = (label: string) => `放在「${label}」這一層`;
+const filterLevel = t.shared.treePicker.allInCategory;
+const destinationLevel = t.shared.treePicker.placeAtLevel;
 interface Props {
   label: string;
   nodes: TaxNode[];
@@ -50,8 +51,8 @@ export function CategoryCounts({ node, count, maxLeaf, parenthesized }: {
   if (total === undefined) return null;
   return <span className="category-counts">
     <span className={node?.oversized ? 'category-overflow' : undefined}
-      title={node?.oversized && maxLeaf !== null ? `這一類超過 ${number.format(maxLeaf)} 件，建議再細分` : undefined}>
-      {parenthesized ? `（${number.format(total)}）` : number.format(total)}</span>
+      title={node?.oversized && maxLeaf !== null ? t.shared.treePicker.oversizedCategory(maxLeaf) : undefined}>
+      {parenthesized ? t.shared.treePicker.parenthesizedNumber(total) : number.format(total)}</span>
   </span>;
 }
 
@@ -82,14 +83,14 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   const needle = trimmed.toLocaleLowerCase();
   const branch = open ? categoryRows(nodes, needle, expanded, searchExpansion, filter ? filterLevel : destinationLevel) : [];
   const shortcuts: CategoryRow[] = [
-    ...(filter?.none !== undefined ? [{ id: UNCATEGORIZED, label: '未分類', count: filter.none, depth: 0, parent: null }] : []),
-    ...(onCreate ? [{ id: NEW_CATEGORY, label: '新增類別…', depth: 0, parent: null }] : []),
+    ...(filter?.none !== undefined ? [{ id: UNCATEGORIZED, label: t.shared.general.uncategorized, count: filter.none, depth: 0, parent: null }] : []),
+    ...(onCreate ? [{ id: NEW_CATEGORY, label: t.shared.treePicker.newCategoryEllipsis, depth: 0, parent: null }] : []),
   ];
   const name = creating ? creating.name.trim() : trimmed;
   const createRow: CategoryRow | null = onCreate && (creating || trimmed)
     ? { id: CREATE_CATEGORY, label: creating?.parent
-      ? name ? `在「${creating.label}」下新增「${name}」` : `在「${creating.label}」下新增子類別`
-      : name ? `新增「${name}」` : '新增類別', depth: 0, parent: null }
+      ? name ? t.shared.treePicker.newChildNamed(creating.label, name) : t.shared.treePicker.newChild(creating.label)
+      : name ? t.shared.treePicker.newNamedCategory(name) : t.shared.treePicker.newCategory, depth: 0, parent: null }
     : null;
   const { head, tail, rows } = pickerOptions(branch, needle, clearable ? (clearLabel ? { ...all, label: clearLabel } : all) : null,
     creating && createRow ? [...shortcuts.filter(row => row.id !== NEW_CATEGORY), createRow] : shortcuts, createRow);
@@ -306,11 +307,11 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   useCommandSection(open ? {
     title: label,
     shortcuts: [
-      { keys: ['↑', '↓'], label: '上一個或下一個類別' },
-      { keys: ['←', '→'], label: '收合或展開' },
-      { keys: ['Enter'], label: '選擇這個類別' },
-      ...onCreate ? [{ keys: ['Alt+Enter'], label: '在目前類別下新增子類別' }] : [],
-      { keys: ['Esc'], label: '關閉' },
+      { keys: ['↑', '↓'], label: t.shared.treePicker.previousNextCategory },
+      { keys: ['←', '→'], label: t.shared.treePicker.collapseExpand },
+      { keys: ['Enter'], label: t.shared.treePicker.chooseThisCategory },
+      ...onCreate ? [{ keys: ['Alt+Enter'], label: t.shared.treePicker.addChildToCurrent }] : [],
+      { keys: ['Esc'], label: t.common.close },
     ],
   } : null, sectionLevel.overlay, root);
   const renderRow = (row: CategoryRow) => {
@@ -334,14 +335,14 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       <span className="taxonomy-picker-label">{addRow ? rowLabel : <Highlight text={rowLabel} needle={needle} />}
         {row.node && needle && !rowLabel.toLocaleLowerCase().includes(needle) && row.id.includes(needle) && <small><Highlight text={row.id} needle={needle} /></small>}</span>
       <CategoryCounts node={row.node} count={row.count} maxLeaf={maxLeaf} parenthesized={!row.node} />
-      {showAdd && <button type="button" tabIndex={-1} className="taxonomy-picker-add" aria-label={`在「${row.label}」下新增子類別`}
-        disabled={disabled || !!creating || saving || !!reveal} title={`在「${row.label}」下新增子類別（Alt + Enter）`}
+      {showAdd && <button type="button" tabIndex={-1} className="taxonomy-picker-add" aria-label={t.shared.treePicker.newChild(row.label)}
+        disabled={disabled || !!creating || saving || !!reveal} title={t.shared.treePicker.newChildShortcut(row.label)}
         onClick={event => { event.stopPropagation(); startCreate(row); }}><Plus size={14} aria-hidden="true" /></button>}
     </div>;
   };
-  const search = <input ref={input} role="combobox" aria-label={creating ? '新類別名稱' : `搜尋${label}`} aria-expanded={open} aria-controls={open ? `${id}-tree` : undefined}
+  const search = <input ref={input} role="combobox" aria-label={creating ? t.shared.treePicker.newCategoryName : t.shared.treePicker.searchNamed(label)} aria-expanded={open} aria-controls={open ? `${id}-tree` : undefined}
     aria-haspopup="tree" disabled={disabled && !open} readOnly={disabled || saving || !!reveal} aria-activedescendant={open && !creating && !focusInTree && activeId !== undefined ? rowId(activeId) : undefined}
-    placeholder={creating ? '輸入新類別名稱' : inlineSearch ? '搜尋類別…' : onCreate ? '搜尋類別，或輸入新名稱…' : '搜尋名稱或類別 ID'}
+    placeholder={creating ? t.shared.treePicker.enterNewCategoryName : inlineSearch ? t.shared.treePicker.searchCategories : onCreate ? t.shared.treePicker.searchOrNewCategory : t.shared.treePicker.searchNameOrId}
     value={open ? creating?.name ?? term : ''} onKeyDown={useKey} onFocus={() => setFocusInTree(false)}
     onClick={inlineSearch && !open ? () => show() : undefined} onChange={event => {
       if (!open) { show(event.target.value); return; }
@@ -349,7 +350,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       setTerm(event.target.value); setSearchExpansion(new Map()); setActive('@search'); setError('');
     }} />;
   const clearSearch = inlineSearch && open && !creating && term !== '';
-  const clearButtonLabel = clearSearch ? '清除搜尋' : `清除${label}`;
+  const clearButtonLabel = clearSearch ? t.shared.treePicker.clearSearch : t.shared.treePicker.clearNamed(label);
   return <div className="taxonomy-picker" ref={root} onBlur={event => {
     if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) close(false);
   }}>
@@ -357,7 +358,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       {inlineSearch ? <label className="taxonomy-picker-inline">{creating ? <Plus size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}{search}</label>
         : <button type="button" ref={trigger} aria-disabled={disabled || undefined} disabled={disabled}
           className={triggerClassName ? `taxonomy-picker-trigger ${triggerClassName}` : 'taxonomy-picker-trigger'}
-          aria-label={`${label}：${selection}`} title={shortcut ? `${selection}（快捷鍵 ${shortcut}）` : selection}
+          aria-label={t.shared.general.labelValue(label, selection)} title={shortcut ? t.shared.treePicker.shortcutTitle(selection, shortcut) : selection}
           aria-haspopup="tree" aria-expanded={open} aria-controls={`${id}-tree`} aria-keyshortcuts={shortcut}
           onClick={() => { if (!disabled) open ? close(true) : show(); }}
           onKeyDown={event => {
@@ -375,12 +376,12 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     </div>}
     {open && <div className="taxonomy-picker-popup" ref={popoverExit} popover="manual">
       {!inlineSearch && <label className="taxonomy-picker-search">{creating ? <Plus size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
-        {creating && <span className="taxonomy-picker-scope">{creating.parent ? `新增到「${creating.label}」` : '新增類別'}</span>}{search}</label>}
+        {creating && <span className="taxonomy-picker-scope">{creating.parent ? t.shared.treePicker.addToCategory(creating.label) : t.shared.treePicker.newCategory}</span>}{search}</label>}
       {error && <p role="alert" className="taxonomy-picker-error">{error}</p>}
       <div role="tree" id={`${id}-tree`} aria-label={label} aria-disabled={disabled || undefined} className="taxonomy-picker-tree" onKeyDown={useKey}>
         {head && <div className="taxonomy-picker-fixed">{renderRow(head)}</div>}
         <SlidingSelection className="taxonomy-picker-branch" ref={branchRef} options=".taxonomy-picker-row" reflow=".taxonomy-picker-row">{branch.length ? branch.map(renderRow)
-          : <p role="status">{needle ? '沒有符合搜尋的類別。' : '此專案尚未設定類別。'}</p>}</SlidingSelection>
+          : <p role="status">{needle ? t.shared.treePicker.noMatchingCategories : t.shared.treePicker.noProjectCategories}</p>}</SlidingSelection>
         {!!tail.length && <div className="taxonomy-picker-fixed taxonomy-picker-bottom">{tail.map(renderRow)}</div>}
       </div>
     </div>}

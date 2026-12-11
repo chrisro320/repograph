@@ -8,7 +8,7 @@ import { useAssistant } from '../../shared/assistantStore';
 import type { Resource } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel } from '../../design/ui';
-import { fullDate, number } from '../../shared/format';
+import { fullDate, number, t } from '../../i18n';
 import { imageState, prepareImage, watchImage } from '../../shared/imagePreparation';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { basketable, BasketAction, useBasketNotices } from '../../shared/BasketAction';
@@ -104,21 +104,21 @@ function NoteBody({ sha }: { sha: string }) {
   const { resource } = useRead('gitNote', assistant ? [sha] : null);
   const run = useNoteRun(sha);
   const saved = resource.state === 'ready' ? resource.data : null;
-  if (!assistant || (!run && resource.state === 'loading')) return <section className="git-summary-body" aria-label="版本說明" />;
+  if (!assistant || (!run && resource.state === 'loading')) return <section className="git-summary-body" aria-label={t.git.versionDescription} />;
   const start = () => { void explain(sha, assistant); };
-  if (!run && !saved) return <section className="git-summary-body" aria-label="版本說明">
-    <Button className="git-ai-start" onClick={start}><Sparkles size={16} aria-hidden="true" />用 AI 補上摘要</Button>
+  if (!run && !saved) return <section className="git-summary-body" aria-label={t.git.versionDescription}>
+    <Button className="git-ai-start" onClick={start}><Sparkles size={16} aria-hidden="true" />{t.git.addAiSummary}</Button>
   </section>;
   const running = !!run?.running;
   const failed = !running && run?.error ? run.error : '';
   const text = run && (running || !saved) && !failed ? run.text : saved?.text ?? '';
-  return <section className="git-summary-body" aria-label="AI 摘要" aria-busy={running}>
-    <header className="git-ai-head"><span><Sparkles size={14} aria-hidden="true" />AI 摘要</span>
-      {running ? <Button className="quiet" onClick={() => stopExplaining(sha)}><Square size={14} aria-hidden="true" />停止</Button>
-        : !failed && <button type="button" className="icon-button" aria-label="重新產生 AI 摘要" title="重新產生" onClick={start}><RefreshCw size={14} aria-hidden="true" /></button>}
+  return <section className="git-summary-body" aria-label={t.git.aiSummary} aria-busy={running}>
+    <header className="git-ai-head"><span><Sparkles size={14} aria-hidden="true" />{t.git.aiSummary}</span>
+      {running ? <Button className="quiet" onClick={() => stopExplaining(sha)}><Square size={14} aria-hidden="true" />{t.git.stop}</Button>
+        : !failed && <button type="button" className="icon-button" aria-label={t.git.regenerateAiSummary} title={t.git.regenerate} onClick={start}><RefreshCw size={14} aria-hidden="true" /></button>}
     </header>
-    {failed && <div className="git-ai-error" role="alert"><p>{failed}</p><Button onClick={start}>再試一次</Button></div>}
-    {running && !run?.text && <p className="git-ai-status" role="status">{run?.status || '正在閱讀這個版本的變更…'}</p>}
+    {failed && <div className="git-ai-error" role="alert"><p>{failed}</p><Button onClick={start}>{t.git.tryAgain}</Button></div>}
+    {running && !run?.text && <p className="git-ai-status" role="status">{run?.status || t.git.readingChanges}</p>}
     {text && <CommitText text={text} />}
   </section>;
 }
@@ -126,26 +126,25 @@ function NoteBody({ sha }: { sha: string }) {
 function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip: number; motionRef: RefObject<HTMLElement | null> }) {
   const [expanded, setExpanded] = useState(true);
   const details = useId();
-  const toggle = expanded ? '收合版本摘要' : '展開版本摘要';
+  const toggle = expanded ? t.git.collapseSummary : t.git.expandSummary;
   const body = commit.body.trimEnd();
-  return <aside ref={motionRef} className="git-commit-summary" aria-label="版本摘要" data-expanded={expanded}>
-    <header><span className="kicker">版本摘要</span>
+  return <aside ref={motionRef} className="git-commit-summary" aria-label={t.git.versionSummary} data-expanded={expanded}>
+    <header><span className="kicker">{t.git.versionSummary}</span>
       <button type="button" className="icon-button" aria-controls={details} aria-expanded={expanded} aria-label={toggle} title={toggle} onClick={() => setExpanded(!expanded)}>
         {expanded ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
       </button>
     </header>
     <div id={details} hidden={!expanded} className="git-commit-details">
-      <h2>{commit.subject || '（沒有版本標題）'}</h2>
+      <h2>{commit.subject || t.git.noVersionSubject}</h2>
       <div className="git-commit-meta">
         <code className="git-commit-id" title={commit.sha}>{commit.short}</code>
         <span>{commit.author} · <time dateTime={commit.date}>{fullDate.format(new Date(commit.date))}</time></span>
       </div>
-      <div className="git-totals"><span>{number.format(commit.files_changed)} 個變更檔案
-        {commit.files.length < commit.files_changed && `（列出 ${number.format(commit.files.length)} 個）`}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
-      {body ? <section className="git-summary-body" aria-label="版本說明"><CommitText text={body} /></section> : <NoteBody sha={commit.sha} />}
+      <div className="git-totals"><span>{t.git.commitFiles(commit.files_changed, commit.files.length)}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
+      {body ? <section className="git-summary-body" aria-label={t.git.versionDescription}><CommitText text={body} /></section> : <NoteBody sha={commit.sha} />}
       <footer>
-        <div><span>比較基準</span>{commit.parents.length ? commit.parents.map(parent =>
-          <a key={parent} href={gitHref({ rev: parent, skip })} title={parent}><code>{version(parent)}</code></a>) : '無（首次提交）'}</div>
+        <div><span>{t.git.comparisonBase}</span>{commit.parents.length ? commit.parents.map(parent =>
+          <a key={parent} href={gitHref({ rev: parent, skip })} title={parent}><code>{version(parent)}</code></a>) : t.git.firstCommit}</div>
         <code className="git-full-sha">{commit.sha}</code>
       </footer>
     </div>
@@ -155,13 +154,13 @@ function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip
 function Comparison({ route, path, file, resource, retry, onBasketNotice }: { route: GitLocation; path: string; file?: ChangedFile;
   resource: Resource<FileDiff>; retry: () => void; onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void }) {
   const diff = resource.state === 'ready' ? resource.data : null;
-  return <><PageHeading name={!diff ? '檔案比較' : diff.binary ? diff.kind === 'image' ? '圖片比對' : '檔案版本' : '文字差異'} title={filename(path)} />
+  return <><PageHeading name={!diff ? t.git.fileCompare : diff.binary ? diff.kind === 'image' ? t.git.imageCompare : t.git.fileVersion : t.git.textDiff} title={filename(path)} />
     <div className="git-comparison-file"><code data-git="path">{path}</code>{file && <span className={`git-status status-${file.status}`}>{changeLabel[file.status]}</span>}
       {route.rev === WORKTREE && file?.status === 'untracked' && basketable(file.kind) && <BasketAction path={path} onNotice={onBasketNotice} />}</div>
-    {file?.old_path && <p className="git-old-path">原路徑 <code>{file.old_path}</code></p>}
-    {!file && <p className="git-notes">這個路徑不在目前的變更清單中。</p>}
+    {file?.old_path && <p className="git-old-path">{t.git.oldPath}{' '}<code>{file.old_path}</code></p>}
+    {!file && <p className="git-notes">{t.git.pathNotChanged}</p>}
     {resource.state === 'ready' ? resource.data.binary ? <BinaryDiff diff={resource.data} /> : <TextDiff diff={resource.data} route={route} />
-      : <Pending resource={resource} retry={retry} label="讀取檔案差異…" missing="找不到這個版本的檔案差異。" />}
+      : <Pending resource={resource} retry={retry} label={t.git.loadingFileDiff} missing={t.git.missingFileDiff} />}
   </>;
 }
 
@@ -185,7 +184,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   const allFiles = revisionFiles(data);
   const groups = useMemo(() => {
     if (!files || !data) return [];
-    return 'changes' in data ? worktreeGroups(data.changes, route.imagesOnly) : [{ label: '變更檔案', files }];
+    return 'changes' in data ? worktreeGroups(data.changes, route.imagesOnly) : [{ label: t.git.changedFiles, files }];
   }, [data, files, route.imagesOnly]);
   const page = useRef<HTMLElement>(null);
   const position = files?.findIndex(f => f.path === selected) ?? -1;
@@ -207,38 +206,38 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   useSwitchMotion(notes, shownRevision);
   useSwitchMotion(content, shownComparison);
   const basket = useBasketNotices();
-  return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label="版本導覽"><a href={gitHref({ skip: route.skip })}>
-    <ArrowLeft size={16} aria-hidden="true" />所有版本</a><span>/</span><span>{working ? '尚未提交' : '已提交的版本'}</span>
+  return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label={t.git.versionNavigation}><a href={gitHref({ skip: route.skip })}>
+    <ArrowLeft size={16} aria-hidden="true" />{t.git.allVersions}</a><span>/</span><span>{working ? t.git.uncommitted : t.git.committedVersions}</span>
     {!!files?.length && <Button className="quiet git-mobile-index" onClick={() => {
       const nav = document.getElementById('git-files'); nav?.scrollIntoView({ block: 'start' }); nav?.focus({ preventScroll: true });
-    }}><List size={16} aria-hidden="true" />變更清單</Button>}</nav>
+    }}><List size={16} aria-hidden="true" />{t.git.changeList}</Button>}</nav>
     <div className="git-revision-stage" ref={stage}>
     {commit && <CommitSummary key={commit.sha} commit={commit} skip={route.skip} motionRef={notes} />}
     <div className="git-revision-main">
-    {file && files && <nav className="git-file-steps" aria-label="依序比對檔案">
-      {files[position - 1] ? <a href={toFile(files[position - 1].path)}><ChevronLeft size={16} aria-hidden="true" />上一個檔案</a> : <span aria-disabled="true"><ChevronLeft size={16} aria-hidden="true" />上一個檔案</span>}
-      <span>第 {number.format(position + 1)} / {number.format(files.length)} 檔</span>
-      {files[position + 1] ? <a href={toFile(files[position + 1].path)}>下一個檔案<ChevronRight size={16} aria-hidden="true" /></a> : <span aria-disabled="true">下一個檔案<ChevronRight size={16} aria-hidden="true" /></span>}
+    {file && files && <nav className="git-file-steps" aria-label={t.git.compareFilesInOrder}>
+      {files[position - 1] ? <a href={toFile(files[position - 1].path)}><ChevronLeft size={16} aria-hidden="true" />{t.git.previousFile}</a> : <span aria-disabled="true"><ChevronLeft size={16} aria-hidden="true" />{t.git.previousFile}</span>}
+      <span>{t.git.filePosition(position + 1, files.length)}</span>
+      {files[position + 1] ? <a href={toFile(files[position + 1].path)}>{t.git.nextFile}<ChevronRight size={16} aria-hidden="true" /></a> : <span aria-disabled="true">{t.git.nextFile}<ChevronRight size={16} aria-hidden="true" /></span>}
     </nav>}
-    <div className="git-revision-comparison" ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} />
-      <Pending resource={resource} retry={retry} label="讀取檔案變更…"
-        missing="找不到這個版本。" /></>
+    <div className="git-revision-comparison" ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name={t.git.versionComparison} title={working ? t.git.uncommittedChanges : t.git.committedVersions} />
+      <Pending resource={resource} retry={retry} label={t.git.loadingFileChanges}
+        missing={t.git.versionMissing} /></>
       : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} resource={comparison} retry={retryDiff} onBasketNotice={basket.report} />
-      : <><PageHeading name="版本比對" title={working ? '尚未提交的變更' : '已提交的版本'} /><Empty title={route.imagesOnly ? '這個版本沒有圖片變更' : working ? '沒有尚未提交的變更' : '沒有可列出的檔案'}>
-        {route.imagesOnly && <a className="arrow-link" href={gitHref({ ...route, imagesOnly: false })}>查看所有檔案</a>}</Empty></>}</div>
+      : <><PageHeading name={t.git.versionComparison} title={working ? t.git.uncommittedChanges : t.git.committedVersions} /><Empty title={route.imagesOnly ? t.git.noImageChanges : working ? t.git.noUncommittedChanges : t.git.noFilesToList}>
+        {route.imagesOnly && <a className="arrow-link" href={gitHref({ ...route, imagesOnly: false })}>{t.git.viewAllFiles}</a>}</Empty></>}</div>
     </div>
     </div>
-    </section><Panel label="變更檔案" className={`git-view git-panel git-revision-panel${working ? ' git-working-index' : ''}`}>
-      <header className="git-revision-index"><h2>變更檔案</h2>
-        {worktreeTotals && allFiles && <div className="git-totals"><span>{number.format(allFiles.length)} 個檔案</span>
-          <span>新增 {number.format(worktreeTotals.added)} · 刪除 {number.format(worktreeTotals.deleted)}</span>
+    </section><Panel label={t.git.changedFiles} className={`git-view git-panel git-revision-panel${working ? ' git-working-index' : ''}`}>
+      <header className="git-revision-index"><h2>{t.git.changedFiles}</h2>
+        {worktreeTotals && allFiles && <div className="git-totals"><span>{t.git.fileCount(allFiles.length)}</span>
+          <span>{t.git.fileChanges(worktreeTotals.added, worktreeTotals.deleted)}</span>
         </div>}
       </header>
-      {allFiles && allFiles.length > 0 && <SlidingSelection as="nav" className="git-file-filters" aria-label="篩選變更檔案">
-        <a className="select-row" href={gitHref({ ...route, path: selected, imagesOnly: false, filePage: 0 })} aria-current={!route.imagesOnly || undefined}>全部檔案 <b>{number.format(allFiles.length)}</b></a>
-        <a className="select-row" href={gitHref({ ...route, path: file?.kind === 'image' ? selected : null, imagesOnly: true, part: 1, filePage: 0 })} aria-current={route.imagesOnly || undefined}>只看圖片 <b data-empty={imageCount === 0 ? '' : undefined}>{number.format(imageCount)}</b></a>
+      {allFiles && allFiles.length > 0 && <SlidingSelection as="nav" className="git-file-filters" aria-label={t.git.filterChangedFiles}>
+        <a className="select-row" href={gitHref({ ...route, path: selected, imagesOnly: false, filePage: 0 })} aria-current={!route.imagesOnly || undefined}>{t.git.allFiles}{' '}<b>{number.format(allFiles.length)}</b></a>
+        <a className="select-row" href={gitHref({ ...route, path: file?.kind === 'image' ? selected : null, imagesOnly: true, part: 1, filePage: 0 })} aria-current={route.imagesOnly || undefined}>{t.git.imagesOnly}{' '}<b data-empty={imageCount === 0 ? '' : undefined}>{number.format(imageCount)}</b></a>
       </SlidingSelection>}
-      {data ? <FileList groups={groups} route={route} selected={selected} /> : <p className="git-list-note">{resource.state === 'loading' ? '正在讀取檔案清單…' :
-        '無法取得這個版本的檔案清單。'}</p>}
+      {data ? <FileList groups={groups} route={route} selected={selected} /> : <p className="git-list-note">{resource.state === 'loading' ? t.git.loadingFileList :
+        t.git.fileListUnavailable}</p>}
     </Panel>{basket.bar}</>;
 }

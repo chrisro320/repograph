@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { ArrowRight, ChevronRight, FolderTree, Network, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { BoundaryRule, Meta, ModuleEdge, ModuleGraph, ModuleNode } from '@contract';
-import { api } from '../../api';
+import { api, UserFacingError } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
@@ -10,7 +10,7 @@ import { href } from '../../routes';
 import { AccessNote } from '../../shared/AccessNote';
 import { openAssistant } from '../../shared/assistantStore';
 import { useBackgroundRead } from '../../shared/backgroundRead';
-import { number } from '../../shared/format';
+import { number, t } from '../../i18n';
 import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
@@ -23,17 +23,17 @@ import { isUnder, parentPath } from './treeState';
 import './modules.css';
 
 export function TreeViewSwitch({ modules, scope, docs = false }: { modules: boolean; scope?: string; docs?: boolean }) {
-  return <SlidingSelection look="chip" className="tree-view-switch" role="tablist" aria-label="專案結構檢視方式" continuity="tree-view">
-    <a className="select-row" role="tab" aria-selected={!modules} tabIndex={modules ? -1 : 0} href={href('tree')}><FolderTree size={16} aria-hidden="true" />檔案樹</a>
-    <a className="select-row" role="tab" aria-selected={modules} tabIndex={modules ? 0 : -1} href={moduleHref(scope, docs)}><Network size={16} aria-hidden="true" />模組圖</a>
+  return <SlidingSelection look="chip" className="tree-view-switch" role="tablist" aria-label={t.tree.viewMode} continuity="tree-view">
+    <a className="select-row" role="tab" aria-selected={!modules} tabIndex={modules ? -1 : 0} href={href('tree')}><FolderTree size={16} aria-hidden="true" />{t.tree.fileTree}</a>
+    <a className="select-row" role="tab" aria-selected={modules} tabIndex={modules ? 0 : -1} href={moduleHref(scope, docs)}><Network size={16} aria-hidden="true" />{t.tree.moduleMap}</a>
   </SlidingSelection>;
 }
 
 export function TreeDisplay({ children }: { children: ReactNode }) {
   const id = useId();
   return <>
-    <Button className="quiet tree-display-trigger" popoverTarget={id}><SlidersHorizontal size={16} aria-hidden="true" />顯示</Button>
-    <div className="tree-display-menu" id={id} popover="auto" aria-label="顯示選項">{children}</div>
+    <Button className="quiet tree-display-trigger" popoverTarget={id}><SlidersHorizontal size={16} aria-hidden="true" />{t.tree.display}</Button>
+    <div className="tree-display-menu" id={id} popover="auto" aria-label={t.tree.displayOptions}>{children}</div>
   </>;
 }
 
@@ -97,8 +97,8 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
     ));
   }, [activeEdge, routes]);
   const dimensions = { '--module-width': width + 'px', '--module-min-width': Math.floor(width * .70) + 'px' } as CSSProperties;
-  return <div className="module-canvas" ref={canvas} tabIndex={0} aria-label="模組圖">
-    <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} style={dimensions} role="group" aria-label="模組與引用方向" data-dense={routes.length > 24 || undefined}>
+  return <div className="module-canvas" ref={canvas} tabIndex={0} aria-label={t.tree.moduleMap}>
+    <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} style={dimensions} role="group" aria-label={t.tree.moduleDirections} data-dense={routes.length > 24 || undefined}>
       <defs>{['normal', 'cycle', 'violation', 'context'].map(tone => <marker key={tone} id={id + tone} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
         <path className="module-arrow" data-tone={tone} d="M 0 0 L 10 5 L 0 10 z" />
       </marker>)}</defs>
@@ -107,7 +107,7 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
         const chosen = route === activeEdge;
         const related = !selection || ('node' in selection ? edge.from === selection.node || edge.to === selection.node : chosen);
         const tone = edge.violations ? 'violation' : edge.cycle ? 'cycle' : context.has(edge.from) || context.has(edge.to) ? 'context' : 'normal';
-        const label = names.get(edge.from) + ' → ' + names.get(edge.to) + '，' + number.format(edge.refs) + ' 處引用' + (edge.cycle ? '，循環引用' : '') + (edge.violations ? '，違反模組邊界' : '');
+        const label = t.tree.edgeDescription(names.get(edge.from), names.get(edge.to), edge.refs, edge.cycle, !!edge.violations);
         return <g key={edgeId(edge)} className="module-edge" data-tone={tone} data-secondary={!related || undefined} data-compact={!badges.has(route) || undefined}
           role="button" tabIndex={0} aria-label={label} aria-pressed={chosen} onClick={() => select(edge)} onKeyDown={event => activate(event, () => select(edge))}>
           <title>{label}</title>
@@ -123,13 +123,13 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
         const label = names.get(node.id)!;
         const chosen = selection !== null && 'node' in selection && selection.node === node.id;
         const action = () => select({ node: node.id });
-        return <g key={node.id} className="module-node" role="button" tabIndex={0} aria-label={label + '，' + number.format(node.files) + ' 個檔案' + (node.context ? '，相關模組' : '')}
+        return <g key={node.id} className="module-node" role="button" tabIndex={0} aria-label={t.tree.nodeDescription(label, node.files, !!node.context)}
           aria-pressed={chosen} data-context={node.context || undefined} data-cycle={node.cycle !== null || undefined}
           transform={'translate(' + point.x + ' ' + point.y + ')'} onClick={action} onKeyDown={event => activate(event, action)}>
-          <title>{node.paths.length === 1 ? node.paths[0] : label}{node.context ? '（相關模組）' : ''}</title>
+          <title>{t.tree.nodeTitle(node.paths.length === 1 ? node.paths[0] : label, !!node.context)}</title>
           <rect width={nodeWidth} height={nodeHeight} rx="8" />
           <foreignObject x="12" y="5" width={nodeWidth - 24} height={nodeHeight - 10} pointerEvents="none">
-            <div className="module-node-label"><strong>{label}</strong><small>{number.format(node.files)} 個檔案{node.drill && !node.context ? ' · 可展開' : ''}</small></div>
+            <div className="module-node-label"><strong>{label}</strong><small>{t.tree.nodeFileDetails(node.files, !!node.drill && !node.context)}</small></div>
           </foreignObject>
         </g>;
       })}
@@ -147,7 +147,7 @@ function Coverage({ coverage, meta, updating, analyzing, retry }: {
     setState({ busy: true, error: '' });
     try {
       const bundled = suggest.installed ? undefined : (await api.plugins()).bundled.find(plugin => plugin.id === suggest.plugin_id);
-      if (!suggest.installed && !bundled) throw new Error('找不到可安裝的外掛。');
+      if (!suggest.installed && !bundled) throw new UserFacingError(t.tree.pluginMissing);
       const plugin = bundled ? await api.installPlugin({ path: bundled.path }) : await api.plugin(suggest.plugin_id);
       await api.enablePlugin(plugin.id, { enabled: true, revision: plugin.revision });
       retry();
@@ -160,12 +160,12 @@ function Coverage({ coverage, meta, updating, analyzing, retry }: {
   const suggest = coverage?.suggest;
   const missing = coverage ? coverage.code_files - coverage.covered : 0;
   return <div className="module-coverage" data-complete={!!coverage && !pending && missing === 0 || undefined}>
-    {showPending ? <PendingStatus show label={analyzing || state.busy ? '正在分析程式引用…' : '正在更新模組圖…'} />
+    {showPending ? <PendingStatus show label={analyzing || state.busy ? t.tree.analyzingReferences : t.tree.updatingMap} />
       : <p role={state.error ? 'alert' : undefined}>{state.error || (suggest
-        ? <>還有 {number.format(missing)} 個程式檔未分析引用。</>
-        : missing > 0 ? <>有 {number.format(missing)} 個程式檔的語言目前無法分析引用。</>
-        : coverage && coverage.code_files > 0 ? <>已分析 {number.format(coverage.covered)} 個程式檔的引用。</> : coverage && '這個範圍沒有程式檔。')}</p>}
-    {suggest && <Button disabled={pending} onClick={() => void enable(suggest)}>{suggest.installed ? '啟用外掛' : '安裝並啟用外掛'}</Button>}
+        ? t.tree.remainingAnalysis(missing)
+        : missing > 0 ? t.tree.unsupportedAnalysis(missing)
+        : coverage && coverage.code_files > 0 ? t.tree.analyzedFiles(coverage.covered) : coverage && t.tree.noCodeInScope)}</p>}
+    {suggest && <Button disabled={pending} onClick={() => void enable(suggest)}>{suggest.installed ? t.tree.enablePlugin : t.tree.installEnablePlugin}</Button>}
     {suggest && meta.read_only && <AccessNote meta={meta} className="module-panel-note" />}
   </div>;
 }
@@ -175,7 +175,7 @@ function FolderFiles({ path, heading, directOnly }: { path: string; heading: str
   const { resource, retry } = useRead('tree', open ? [path, false] : null);
   return <details className="module-folder" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{heading}</summary>
-    {open && (resource.state === 'loading' ? <Skeleton variant="inline" label="讀取檔案…" /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> :
+    {open && (resource.state === 'loading' ? <Skeleton variant="inline" label={t.tree.loadingFiles} /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> :
       <ul className="phase-file-list">{resource.data.children.filter(file => file.role !== 'ephemeral' && (!directOnly || file.type === 'file')).map(file => <li key={file.path}>
         {file.type === 'dir' ? <FolderFiles path={file.path} heading={file.name} /> : <a className="phase-file" href={href('tree', { path: file.path })}>{file.name}</a>}
       </li>)}</ul>)}
@@ -188,7 +188,7 @@ function ModuleFiles({ path, kind }: { path: string; kind: ModuleNode['kind'] })
   const entry = resource.state === 'ready' && resource.data.children.find(child => child.path === key);
   if (entry && entry.type === 'file') return <a className="phase-file" href={href('tree', { path: key })}>{path}</a>;
   if (key && !entry) return <a className="phase-file" href={href('tree', { path: key })}>{path}</a>;
-  return <FolderFiles path={key} heading={path === '.' ? '根目錄' : path} directOnly={kind === 'loose'} />;
+  return <FolderFiles path={key} heading={path === '.' ? t.tree.root : path} directOnly={kind === 'loose'} />;
 }
 
 function NodePanel({ graph, node, scope, docs, busy, edit, askable, close, select }: {
@@ -212,7 +212,7 @@ function NodePanel({ graph, node, scope, docs, busy, edit, askable, close, selec
   const outgoing = graph.edges.filter(edge => edge.from === node.id);
   const save = () => {
     if (!label.trim()) {
-      setNameError('請輸入名稱');
+      setNameError(t.tree.nameRequired);
       nameField.current?.focus();
       return;
     }
@@ -221,55 +221,55 @@ function NodePanel({ graph, node, scope, docs, busy, edit, askable, close, selec
       return;
     }
     if (mode === 'merge' && !partner) {
-      setPartnerError('請選擇模組');
+      setPartnerError(t.tree.moduleRequired);
       partnerField.current?.focus();
       return;
     }
     const group = id ?? (mode === 'merge' && partner ? groupId(partner) : undefined);
     const paths = mode === 'merge' && partner ? [...new Set([...node.paths, ...partner.paths])] : node.paths;
-    void edit(mode === 'merge' ? '合併模組' : '重新命名模組', () => api.saveModuleGroup({ id: group, label: label.trim(), paths }), close);
+    void edit(mode === 'merge' ? t.tree.mergeModule : t.tree.renameModule, () => api.saveModuleGroup({ id: group, label: label.trim(), paths }), close);
   };
   function connections(edges: ModuleEdge[], into: boolean) {
-    return <section className="module-panel-section"><h3>{into ? '引用這個模組' : '這個模組引用'}</h3>
-      {!edges.length ? <p>圖上沒有這個方向的引用。</p> : <ul className="phase-file-list">{edges.map(edge => <li key={edgeId(edge)}>
-        <button className="module-connection" type="button" onClick={() => select(edge)}><span>{names.get(into ? edge.from : edge.to)}</span><small>{number.format(edge.refs)} 處引用</small><ChevronRight size={14} aria-hidden="true" /></button>
+    return <section className="module-panel-section"><h3>{into ? t.tree.referencesToModule : t.tree.moduleReferences}</h3>
+      {!edges.length ? <p>{t.tree.noReferencesDirection}</p> : <ul className="phase-file-list">{edges.map(edge => <li key={edgeId(edge)}>
+        <button className="module-connection" type="button" onClick={() => select(edge)}><span>{names.get(into ? edge.from : edge.to)}</span><small>{t.tree.references(edge.refs)}</small><ChevronRight size={14} aria-hidden="true" /></button>
       </li>)}</ul>}</section>;
   }
   return <>
-    <PanelHeading kicker={node.context ? '範圍外的模組' : '模組'} onClose={close}>{moduleLabel(node)}</PanelHeading>
-    <p className="module-panel-note">{number.format(node.files)} 個檔案{node.cycle !== null ? ' · 有循環引用' : ''}</p>
+    <PanelHeading kicker={node.context ? t.tree.outsideScopeModule : t.tree.module} onClose={close}>{moduleLabel(node)}</PanelHeading>
+    <p className="module-panel-note">{t.tree.nodeCycleDetails(node.files, node.cycle !== null)}</p>
     <div className="phase-actions">
-      {node.drill && !node.context && scope !== node.id && <a className="button primary" href={moduleHref(node.id, docs)}>展開模組<ChevronRight size={16} aria-hidden="true" /></a>}
-      {node.paths.length === 1 && <><a className="button quiet" href={href('tree', { path: pathOf(node.paths[0]) })}>在檔案樹中顯示</a>
-        {pathOf(node.paths[0]) && <a className="button quiet" href={href('tree', { path: node.paths[0], tab: 'impact' })}>影響範圍</a>}</>}
-      {askable && <Button className="quiet" onClick={() => openAssistant([], { kind: 'module', id: node.id }, moduleLabel(node))}><Sparkles size={16} aria-hidden="true" />交給助理</Button>}
+      {node.drill && !node.context && scope !== node.id && <a className="button primary" href={moduleHref(node.id, docs)}>{t.tree.expandModule}<ChevronRight size={16} aria-hidden="true" /></a>}
+      {node.paths.length === 1 && <><a className="button quiet" href={href('tree', { path: pathOf(node.paths[0]) })}>{t.tree.showInTree}</a>
+        {pathOf(node.paths[0]) && <a className="button quiet" href={href('tree', { path: node.paths[0], tab: 'impact' })}>{t.tree.impact}</a>}</>}
+      {askable && <Button className="quiet" onClick={() => openAssistant([], { kind: 'module', id: node.id }, moduleLabel(node))}><Sparkles size={16} aria-hidden="true" />{t.tree.askAssistant}</Button>}
     </div>
     {editable && <section className="module-panel-section">
-      <h3>整理模組</h3>
-      {!mode ? <div className="phase-actions"><Button disabled={busy} onClick={() => { setNameError(''); setLabel(moduleLabel(node)); setMode('rename'); }}>重新命名</Button>
-        {choices.length > 0 && <Button disabled={busy} onClick={() => { setNameError(''); setPartnerError(''); setPartner(''); setLabel(moduleLabel(node)); setMode('merge'); }}>與另一個模組合併</Button>}
-        {id && <Button className="quiet" disabled={busy} onClick={() => void edit('取消分組', () => api.deleteModuleGroup(id), close)}>取消分組</Button>}</div>
+      <h3>{t.tree.organizeModules}</h3>
+      {!mode ? <div className="phase-actions"><Button disabled={busy} onClick={() => { setNameError(''); setLabel(moduleLabel(node)); setMode('rename'); }}>{t.common.rename}</Button>
+        {choices.length > 0 && <Button disabled={busy} onClick={() => { setNameError(''); setPartnerError(''); setPartner(''); setLabel(moduleLabel(node)); setMode('merge'); }}>{t.tree.mergeAnother}</Button>}
+        {id && <Button className="quiet" disabled={busy} onClick={() => void edit(t.tree.ungroup, () => api.deleteModuleGroup(id), close)}>{t.tree.ungroup}</Button>}</div>
         : <form className="module-form" onSubmit={event => { event.preventDefault(); if (!busy) save(); }}>
-          {mode === 'merge' && <label>要合併的模組<select ref={partnerField} value={partnerId} disabled={busy}
+          {mode === 'merge' && <label>{t.tree.moduleToMerge}<select ref={partnerField} value={partnerId} disabled={busy}
             aria-invalid={!!partnerError || undefined} aria-describedby={partnerError ? `${fieldId}-partner-error` : undefined} onChange={event => {
             const next = choices.find(item => item.id === event.target.value);
             if (!id && next && groupId(next) && label === moduleLabel(node)) setLabel(moduleLabel(next));
             setPartner(event.target.value);
             if (next) setPartnerError('');
-          }}><option value="">選擇模組</option>{choices.map(item => <option key={item.id} value={item.id}>{names.get(item.id)}</option>)}</select>
+          }}><option value="">{t.tree.selectModule}</option>{choices.map(item => <option key={item.id} value={item.id}>{names.get(item.id)}</option>)}</select>
             {partnerError && <small className="module-field-error" id={`${fieldId}-partner-error`} role="alert">{partnerError}</small>}</label>}
-          <label>{mode === 'merge' ? '合併後名稱' : '模組名稱'}<input ref={nameField} value={label} disabled={busy}
+          <label>{mode === 'merge' ? t.tree.mergedName : t.tree.moduleName}<input ref={nameField} value={label} disabled={busy}
             aria-invalid={!!nameError || undefined} aria-describedby={nameError ? `${fieldId}-name-error` : undefined}
             onChange={event => { setLabel(event.target.value); if (event.target.value.trim()) setNameError(''); }} />
             {nameError && <small className="module-field-error" id={`${fieldId}-name-error`} role="alert">{nameError}</small>}</label>
-          <div className="phase-actions"><Button className="primary" type="submit" disabled={busy}>{mode === 'merge' ? '合併模組' : '儲存名稱'}</Button>
-            <Button className="quiet" disabled={busy} onClick={() => setMode(null)}>取消</Button></div>
+          <div className="phase-actions"><Button className="primary" type="submit" disabled={busy}>{mode === 'merge' ? t.tree.mergeModule : t.tree.saveName}</Button>
+            <Button className="quiet" disabled={busy} onClick={() => setMode(null)}>{t.common.cancel}</Button></div>
         </form>}
     </section>}
-    <section className="module-panel-section"><h3>路徑與檔案</h3>
+    <section className="module-panel-section"><h3>{t.tree.pathsFiles}</h3>
       {node.paths.map(path => <div className="module-path" key={path}><ModuleFiles path={path} kind={node.kind} />
-        {node.paths.length > 1 && <div className="phase-actions"><a href={href('tree', { path: pathOf(path) })}>在檔案樹中顯示</a>
-          {pathOf(path) && <a href={href('tree', { path, tab: 'impact' })}>影響範圍</a>}</div>}
+        {node.paths.length > 1 && <div className="phase-actions"><a href={href('tree', { path: pathOf(path) })}>{t.tree.showInTree}</a>
+          {pathOf(path) && <a href={href('tree', { path, tab: 'impact' })}>{t.tree.impact}</a>}</div>}
       </div>)}
     </section>
     {connections(incoming, true)}{connections(outgoing, false)}
@@ -287,9 +287,9 @@ function EdgeExamples({ path, from, docs, violations }: { path: string; from: Mo
       .flatMap(item => item.lines.map(line => ({ from: item.path, line: line.line, target: line.target }))).slice(0, 5),
   } : resource);
   const cold = useDelayedPending(held.state === 'loading');
-  if (held.state === 'loading') return cold ? <Skeleton variant="inline" label="讀取引用位置…" /> : null;
+  if (held.state === 'loading') return cold ? <Skeleton variant="inline" label={t.tree.loadingReferences} /> : null;
   if (held.state === 'error') return <Failure error={held.error} retry={retry} />;
-  if (!held.data.length) return <p>找不到可顯示的引用位置。</p>;
+  if (!held.data.length) return <p>{t.tree.noReferenceLocations}</p>;
   return <ul className="phase-file-list">{held.data.map((row, index) => <li key={index}>
     <a className="phase-file" href={href('tree', { path: row.from, line: row.line })}>{row.from}:{row.line}</a><small>{row.target}</small>
   </li>)}</ul>;
@@ -302,23 +302,23 @@ function EdgePanel({ graph, edge, from, to, askable, busy, edit, close }: {
   const rule = graph.rules.find(rule => rule.id === edge.rule) ?? graph.rules.find(rule => samePaths(from.paths, rule.from) && samePaths(to.paths, rule.to));
   const findings = graph.violations.items.filter(row => (row.from_module === from.id && row.to_module === to.id) || belowAny(row.from, from.paths) && belowAny(row.target, to.paths));
   const save = (previous?: BoundaryRule) => {
-    void edit(previous ? previous.enabled ? '停用邊界規則' : '啟用邊界規則' : '新增邊界規則', () => api.saveBoundaryRule({
+    void edit(previous ? previous.enabled ? t.tree.disableBoundary : t.tree.enableBoundary : t.tree.addBoundary, () => api.saveBoundaryRule({
       id: previous?.id, label: previous?.label ?? label, from: previous?.from ?? from.paths, to: previous?.to ?? to.paths, enabled: !previous?.enabled,
     }));
   };
   return <>
-    <PanelHeading kicker="引用方向" onClose={close}>{moduleLabel(from)} <ArrowRight size={16} aria-hidden="true" /> {moduleLabel(to)}</PanelHeading>
-    <p className="module-panel-note">{number.format(edge.refs)} 處引用 · 來自 {number.format(edge.files)} 個檔案{edge.cycle ? ' · 循環引用' : ''}</p>
-    <section className="module-panel-section"><h3>模組邊界</h3>
-      <p>{rule ? rule.label + (rule.enabled ? '（已啟用）' : '（已停用）') : '此方向未設邊界規則。'}{edge.violations > 0 && <strong> · {number.format(edge.violations)} 處違規</strong>}</p>
-      <div className="phase-actions"><Button disabled={busy} onClick={() => save(rule)}>{rule ? rule.enabled ? '停用規則' : '啟用規則' : '禁止這個方向'}</Button>
-        {rule?.source === 'project' && <Button className="quiet" disabled={busy} onClick={() => void edit('移除邊界規則', () => api.deleteBoundaryRule(rule.id))}>移除規則</Button>}</div>
-      {askable && rule && edge.violations > 0 && <Button className="quiet" onClick={() => openAssistant([], { kind: 'rule', id: rule.id }, rule.label)}><Sparkles size={16} aria-hidden="true" />交給助理</Button>}
+    <PanelHeading kicker={t.tree.referenceDirection} onClose={close}>{moduleLabel(from)} <ArrowRight size={16} aria-hidden="true" /> {moduleLabel(to)}</PanelHeading>
+    <p className="module-panel-note">{t.tree.edgeDetails(edge.refs, edge.files, edge.cycle)}</p>
+    <section className="module-panel-section"><h3>{t.tree.moduleBoundary}</h3>
+      <p>{rule ? t.tree.ruleStatus(rule.label, rule.enabled) : t.tree.noBoundaryRule}{edge.violations > 0 && <strong>{t.tree.violations(edge.violations)}</strong>}</p>
+      <div className="phase-actions"><Button disabled={busy} onClick={() => save(rule)}>{rule ? rule.enabled ? t.tree.disableRule : t.tree.enableRule : t.tree.blockDirection}</Button>
+        {rule?.source === 'project' && <Button className="quiet" disabled={busy} onClick={() => void edit(t.tree.removeBoundary, () => api.deleteBoundaryRule(rule.id))}>{t.tree.removeRule}</Button>}</div>
+      {askable && rule && edge.violations > 0 && <Button className="quiet" onClick={() => openAssistant([], { kind: 'rule', id: rule.id }, rule.label)}><Sparkles size={16} aria-hidden="true" />{t.tree.askAssistant}</Button>}
     </section>
-    <section className="module-panel-section"><h3>引用位置</h3>
+    <section className="module-panel-section"><h3>{t.tree.referenceLocations}</h3>
       {to.paths.map((path, index) => <EdgeExamples key={path} path={path} from={from} docs={graph.docs}
         violations={findings.slice(0, 12).filter(row => to.paths.findIndex(root => isUnder(row.target, pathOf(root))) === index)} />)}
-      {findings.length > 0 && <a href={href('hygiene', { section: 'boundaries' })}>查看所有模組邊界問題</a>}
+      {findings.length > 0 && <a href={href('hygiene', { section: 'boundaries' })}>{t.tree.viewBoundaryIssues}</a>}
     </section>
   </>;
 }
@@ -361,7 +361,7 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
     try {
       await requireProjectConfig(meta, reason);
       await run();
-      setNotice({ message: '已' + reason + '。', undoable: true });
+      setNotice({ message: t.tree.completed(reason), undoable: true });
       done?.();
     } catch (failure) {
       setNotice({ message: errorMessage(failure), tone: 'error', undoable: false });
@@ -379,37 +379,37 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
   }
   let body: ReactNode;
   if (resource.state === 'error') body = <Failure error={resource.error} retry={retry} />;
-  else if (!graph) body = cold ? <Skeleton variant="panel" label="讀取模組圖…" /> : null;
-  else if (!graph.nodes.length) body = <Empty title="這個範圍還沒有模組" />;
+  else if (!graph) body = cold ? <Skeleton variant="panel" label={t.tree.loadingModuleMap} /> : null;
+  else if (!graph.nodes.length) body = <Empty title={t.tree.noModules} />;
   else body = <Diagram graph={graph} selection={selectedNode || selectedEdge ? current : null} select={item => {
     if (!awaitingScope) select(item);
   }} />;
   return <div className="tree-workspace module-workspace">
     <section className="work-main tree-page module-page">
-      <PageHeading name={graph ? `${number.format(graph.nodes.length)} 個模組 · ${number.format(graph.edges.length)} 條連線` : '模組圖'} title="專案結構" />
+      <PageHeading name={graph ? t.tree.graphTotals(graph.nodes.length, graph.edges.length) : t.tree.moduleMap} title={t.tree.title} />
       <div className="module-toolbar">
-        <nav className="breadcrumbs" aria-label="模組範圍"><a href={moduleHref(undefined, docs)} aria-current={scope ? undefined : 'page'}>全部模組</a>
+        <nav className="breadcrumbs" aria-label={t.tree.moduleScope}><a href={moduleHref(undefined, docs)} aria-current={scope ? undefined : 'page'}>{t.tree.allModules}</a>
           {scope && <span><ChevronRight size={14} aria-hidden="true" /><strong aria-current="page" title={scope}>{scopeNode ? moduleLabel(scopeNode) : scope.split('/').at(-1)?.replace(/^group:/, '')}</strong></span>}</nav>
         <TreeViewSwitch modules scope={scope} docs={docs} />
-        <TreeDisplay><label className="toggle"><input type="checkbox" checked={docs} onChange={event => { window.location.hash = moduleHref(scope, event.target.checked); }} />顯示文件連結</label></TreeDisplay>
+        <TreeDisplay><label className="toggle"><input type="checkbox" checked={docs} onChange={event => { window.location.hash = moduleHref(scope, event.target.checked); }} />{t.tree.showDocLinks}</label></TreeDisplay>
       </div>
-      <ul className="module-legend" aria-label="圖例">
-        <li><i data-tone="normal" />引用方向</li><li><i data-tone="cycle" />循環引用</li><li><i data-tone="violation" />違反邊界</li>
-        <li><i data-tone="context" />範圍外模組</li>
+      <ul className="module-legend" aria-label={t.tree.legend}>
+        <li><i data-tone="normal" />{t.tree.referenceDirection}</li><li><i data-tone="cycle" />{t.tree.cycle}</li><li><i data-tone="violation" />{t.tree.boundaryViolation}</li>
+        <li><i data-tone="context" />{t.tree.outsideModules}</li>
       </ul>
       <Coverage coverage={graph?.coverage} meta={meta} updating={fetching && (awaitingScope || !graph)} analyzing={!!live?.coverage.pending} retry={retry} />
       <div className="module-stage" ref={stage}>{body}</div>
     </section>
-    <Panel label="模組明細" className="tree-panel module-panel">
+    <Panel label={t.tree.moduleDetails} className="tree-panel module-panel">
       <div ref={detail}>
-        <PendingStatus show={showBusy} label="正在儲存模組設定…" />
+        <PendingStatus show={showBusy} label={t.tree.savingSettings} />
         {selectedNode && graph ? <NodePanel key={selectedNode.id} graph={graph} node={selectedNode} scope={scope} docs={docs}
           busy={busy} edit={edit} askable={askable} close={close} select={select} />
           : graph && selectedEdge && edgeFrom && edgeTo ? <EdgePanel key={edgeId(selectedEdge)} graph={graph} edge={selectedEdge} from={edgeFrom} to={edgeTo}
             busy={busy} edit={edit} askable={askable} close={close} />
-          : <><PanelHeading>模組明細</PanelHeading><p className="module-panel-note">選取模組或連線查看詳情。</p></>}
+          : <><PanelHeading>{t.tree.moduleDetails}</PanelHeading><p className="module-panel-note">{t.tree.selectForDetails}</p></>}
         <AccessNote meta={meta} className="module-panel-note" />
-        {!canOrganize(meta) && !meta.read_only && <p className="module-panel-note">專案設定無法寫入</p>}
+        {!canOrganize(meta) && !meta.read_only && <p className="module-panel-note">{t.tree.configUnwritable}</p>}
         {notice?.tone === 'error' && <p className="module-panel-note" role="alert">{notice.message}</p>}
       </div>
     </Panel>

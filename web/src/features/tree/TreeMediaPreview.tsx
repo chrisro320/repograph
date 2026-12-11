@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { AssetDetail } from '@contract';
 import { thumbUrl } from '../../api';
@@ -21,7 +22,7 @@ export function useTreeMediaPreview(path: string | null): TreeMediaRead {
 }
 
 export function TreeMediaPreview({ resource, retry }: TreeMediaRead) {
-  if (resource.state === 'loading') return <Skeleton variant="media" label="讀取預覽…" />;
+  if (resource.state === 'loading') return <Skeleton variant="media" label={t.tree.loadingPreview} />;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   return <MediaPreview kind={resource.data.kind} path={resource.data.path} mtime={resource.data.mtime} />;
 }

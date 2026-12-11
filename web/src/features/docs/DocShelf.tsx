@@ -1,8 +1,8 @@
+import { t, fullDate, shortDate } from '../../i18n';
 import { useMemo } from 'react';
 import type { FoundDoc } from './groups';
 import { href } from '../../routes';
 import { StatusDot } from '../../design/ui';
-import { fullDate, shortDate } from '../../shared/format';
 import { maturityLabels } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 import { distinctTails } from '../../shared/nameTails';
@@ -21,7 +21,7 @@ export function DocShelf({ docs, maturity, shelf, view, list, page, all, q }: { 
     for (const group of groups.values()) {
       if (group.length < 2) continue;
       const tails = distinctTails(group.map(path => path.split('/').slice(0, -1)), '/');
-      group.forEach((path, i) => labels.set(path, tails[i] || '專案根目錄'));
+      group.forEach((path, i) => labels.set(path, tails[i] || t.docs.projectRoot));
     }
     return labels;
   }, [docs]);
@@ -30,10 +30,10 @@ export function DocShelf({ docs, maturity, shelf, view, list, page, all, q }: { 
     const date = new Date(doc.mtime);
     return <li key={doc.path}><a className={list ? 'doc-list-row' : 'atlas-card atlas-card-body'} data-doc-path={doc.path} title={doc.path} href={href('docs', { path: doc.path, maturity, shelf, view, page, all, q })}>
       <StatusDot label={maturityLabels[state]} tone={tones[state]} />
-      <div className="doc-card-name"><h3>{doc.title}</h3>{doc.replaced_by && <small>已有新版：{doc.replaced_by.title}</small>}{parents.has(doc.path) && <small>{parents.get(doc.path)}</small>}
+      <div className="doc-card-name"><h3>{doc.title}</h3>{doc.replaced_by && <small>{t.docs.newVersion(doc.replaced_by.title)}</small>}{parents.has(doc.path) && <small>{parents.get(doc.path)}</small>}
         {doc.snippet && <small className="doc-snippet">{doc.snippet}</small>}</div>
       {!list && doc.excerpt && <p className="doc-excerpt">{doc.excerpt}</p>}
-      <time dateTime={doc.mtime} title={fullDate.format(date)}>更新 {shortDate.format(date)}</time>
+      <time dateTime={doc.mtime} title={fullDate.format(date)}>{t.docs.updated(shortDate.format(date))}</time>
     </a></li>;
   })}</ul>;
 }

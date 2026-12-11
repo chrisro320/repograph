@@ -1,7 +1,7 @@
+import { t } from '../i18n';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { number } from './format';
 import { spring, usePresenceMotion } from '../design/motion';
 import './pointerDrag.css';
 
@@ -27,13 +27,13 @@ type DropMessage =
 
 export function pointerDropLabel(message: DropMessage): string {
   switch (message.action) {
-    case 'nest': return `成為「${message.target}」的子類別`;
-    case 'move': return `移到「${message.target}」`;
-    case 'group': return `和「${message.target}」組成一組`;
-    case 'merge': return `${message.item === undefined ? '' : `將「${message.item}」`}併入「${message.target}」`;
-    case 'rehome': return `移入「${message.target}」（${number.format(message.count)} 件）`;
-    case 'position': return `放到第 ${number.format(message.target)} 位`;
-    case 'top': return '移到頂層';
+    case 'nest': return t.shared.pointerDrag.dropNest(message.target);
+    case 'move': return t.shared.pointerDrag.dropMove(message.target);
+    case 'group': return t.shared.pointerDrag.dropGroup(message.target);
+    case 'merge': return t.shared.pointerDrag.dropMerge(message.target, message.item);
+    case 'rehome': return t.shared.pointerDrag.dropRehome(message.target, message.count);
+    case 'position': return t.shared.pointerDrag.dropPosition(message.target);
+    case 'top': return t.shared.pointerDrag.moveTopLevel;
   }
 }
 
@@ -241,7 +241,7 @@ export function PointerDragOverlay({ drag, ghost, className = '' }: {
     <div className="pointer-drag-ghost" ref={ghost} data-pointer-compact={drag.compact || undefined} data-pointer-stack={stacked || undefined}
       style={drag.compact ? undefined : { inlineSize: drag.rect.width, blockSize: drag.rect.height, scale: cardScale }}>
       <div className="pointer-drag-card">{drag.preview}</div>
-      {stacked && <span className="pointer-drag-count">{drag.count} 件</span>}
+      {stacked && <span className="pointer-drag-count">{t.shared.pointerDrag.dragCount(drag.count!)}</span>}
     </div>
   </div>, document.body);
 }

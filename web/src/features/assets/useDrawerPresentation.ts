@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { AssetItem } from '@contract';
 import { cachedRead, cachedReview, fileUrl, loadRead, loadReview, thumbUrl } from '../../api';
@@ -33,7 +34,7 @@ export function drawerExpanded(target: DrawerTarget | null): boolean {
 }
 
 export function drawerLabel(target: DrawerTarget | null): string {
-  return !target ? '' : target.path ? '素材' : target.setId ? '素材組' : '需求單';
+  return !target ? '' : target.path ? t.assets.shared.asset : target.setId ? t.assets.shared.assetSet : t.assets.shared.request;
 }
 
 export function hasDecodedPreview(asset: Pick<AssetItem, 'path' | 'kind' | 'mtime'>, width = 640): boolean {

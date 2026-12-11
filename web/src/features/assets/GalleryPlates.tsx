@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useId } from 'react';
 import type { KeyboardEventHandler, MouseEventHandler, PointerEventHandler } from 'react';
 import { AudioLines, Box, Check, FilePlus2, Lock, MoreHorizontal } from 'lucide-react';
@@ -27,12 +28,12 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
   const id = useId();
   const hover = useHoverPreview(hoverEnabled && !choice && !drag?.dragging);
   const tab = tabbable === false ? -1 : undefined;
-  const reason = asset.protect.length ? `受保護：${protectionText(asset.protect, reviewFields)}` : null;
+  const reason = asset.protect.length ? t.assets.plates.protected(protectionText(asset.protect, reviewFields)) : null;
   const description = reason ? id : undefined;
   const status = asset.content_changed ? changedContentLabel : statusOptions[asset.status];
   const body = <>
     <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`} data-shared-media={asset.path} data-shared-role="card"
-      title={drag && !choice ? '拖到類別或其他素材卡' : undefined}>
+      title={drag && !choice ? t.assets.shared.dragToACategoryOrAnotherAssetCard : undefined}>
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} eager />
         : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} eager
           fallback={<span className="media-token"><Box size={32} strokeWidth={1.5} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />
@@ -45,7 +46,7 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
     <span className="plate-caption"><span className="plate-name" title={asset.path}>{asset.name}</span><StatusDot quiet label={status} tone={tones[asset.status]} /></span>
   </>;
   return <StackPlate card={{ path: asset.path, title: asset.name, category: asset.category, memberOf: asset.set }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
-    {choice ? <button type="button" className="plate-link" tabIndex={tab} data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}，${status}`}
+    {choice ? <button type="button" className="plate-link" tabIndex={tab} data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={t.assets.plates.selectWithStatus(asset.path, status)}
       aria-describedby={description} disabled={choice.disabled} data-pointer-source={!!drag && !choice.disabled || undefined}
       onPointerDown={choice.disabled ? undefined : drag?.start} onContextMenu={onContextMenu}
       onClick={event => choice.toggle(event.shiftKey)} onKeyDown={event => {
@@ -62,23 +63,23 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
           navigation.rememberOrigin(event);
         }} aria-current={navigation.current ? 'true' : undefined}
         data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
-        onPointerEnter={hover.trigger} onPointerLeave={hover.leave} aria-label={`審閱 ${asset.name}，${status}`} aria-describedby={description}>{body}</a>}
+        onPointerEnter={hover.trigger} onPointerLeave={hover.leave} aria-label={t.assets.plates.reviewWithStatus(asset.name, status)} aria-describedby={description}>{body}</a>}
     {!choice && <div className="plate-actions"><PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
     {hover.preview && <HoverPreview {...hover.preview} media={asset} />}
   </StackPlate>;
 }
 
 export function PlateCommands({ name, menu, tabIndex }: { name: string; menu: (trigger: HTMLElement) => void; tabIndex?: number }) {
-  return <button type="button" title="更多操作" aria-label={`更多操作：${name}`} aria-haspopup="menu" tabIndex={tabIndex}
+  return <button type="button" title={t.common.moreActions} aria-label={t.assets.plates.moreActions(name)} aria-haspopup="menu" tabIndex={tabIndex}
     onClick={event => menu(event.currentTarget)}><MoreHorizontal size={16} aria-hidden="true" /></button>;
 }
 
 export function PlannedPlate({ plan, label, navigation, selecting, tabbable }: { plan: PlannedItem; label: string; navigation: Navigation; selecting: boolean; tabbable?: boolean }) {
-  const status = plan.fulfilled ? '檔案已就緒' : plan.status === 'planned' ? label : statusOptions[plan.status];
+  const status = plan.fulfilled ? t.assets.shared.fileReady : plan.status === 'planned' ? label : statusOptions[plan.status];
   const body = <><span className="plate-image planned-image"><FilePlus2 size={32} strokeWidth={1.5} />{label}</span>
     <span className="plate-caption"><span className="plate-name" title={plan.title}>{plan.title}</span><StatusDot quiet label={status} tone={plan.fulfilled ? 'good' : 'warm'} /></span></>;
   return <article role="listitem" className="atlas-card plate planned-plate">
-    {selecting ? <button type="button" className="plate-link" disabled aria-label={`${label}「${plan.title}」不列入選取`}>{body}</button>
+    {selecting ? <button type="button" className="plate-link" disabled aria-label={t.assets.plates.planExcluded(label, plan.title)}>{body}</button>
       : <a className="plate-link" tabIndex={tabbable === false ? -1 : undefined} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}>{body}</a>}
   </article>;
 }

@@ -1,3 +1,5 @@
+import { t } from '../../i18n';
+import { UserFacingError } from '../../api';
 import type { WallCell } from './galleryLayout';
 
 export interface MarqueeBounds { left: number; right: number; top: number; bottom: number }
@@ -29,7 +31,7 @@ export async function marqueeItems<T>(area: MarqueeBounds, cells: readonly WallC
       signal.throwIfAborted();
     }
     const item = page[i - offset];
-    if (item === undefined) throw new Error('素材清單已變更，請重新框選。');
+    if (item === undefined) throw new UserFacingError(t.assets.shared.theAssetListChangedSelectTheAreaAgain);
     hits.push(item);
   }
   return hits;

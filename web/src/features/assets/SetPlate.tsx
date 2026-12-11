@@ -1,11 +1,11 @@
+import { t } from '../../i18n';
 import type { KeyboardEventHandler, MouseEvent, MouseEventHandler } from 'react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ShoppingBasket } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
 import { useRead } from '../../api/hooks';
 import { StatusDot } from '../../design/ui';
-import { number } from '../../shared/format';
-import { cardContext } from '../../shared/contextMenu';
+import { cardContext } from '../../shared/contextMenuSupport';
 import { HoverPreview, useHoverPreview } from '../../shared/HoverPreview';
 import { Failure } from '../../shared/ui';
 import { basketCount } from '../../shared/objectBasket';
@@ -21,12 +21,12 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
   onFollow: MouseEventHandler<HTMLAnchorElement>; open: (location: ActionLocation) => void;
 }) {
   const inBasket = item.cleanup === 'to_clean';
-  const name = inBasket ? `${item.name}，已在清理籃` : item.name;
+  const name = inBasket ? t.assets.sets.inBasket(item.name) : item.name;
   const context = cardContext((x, y, trigger) => open({ x, y, trigger }), !disabled && !selecting ? trigger => open({ x: 0, y: 0, trigger, move: true }) : undefined);
   return <li className="set-member" data-flip={item.path} data-picked={picked || undefined}>
     <a href={selecting ? undefined : href} role={selecting ? 'button' : undefined} tabIndex={selecting ? 0 : undefined}
       aria-pressed={selecting ? picked : undefined} aria-disabled={selecting && disabled || undefined} title={item.name}
-      aria-label={`${selecting ? '選取' : '審閱'} ${name}`}
+      aria-label={t.assets.sets.selectOrReview(selecting, name)}
       onClick={selecting ? event => { if (!disabled) toggle(event.shiftKey); } : onFollow}
       onContextMenu={context.onContextMenu} onKeyDown={event => {
         context.onContextKeyDown(event);
@@ -43,12 +43,12 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
       }}>
       <span className="set-member-preview" data-shared-media={item.path} data-shared-role="drawer">
         <SetThumb item={item} kind={item.kind} />
-        {inBasket && <span className="set-member-basket">已在清理籃</span>}
+        {inBasket && <span className="set-member-basket">{t.assets.sets.alreadyInTheCleanupBasket}</span>}
       </span>
       <span className="set-member-name">{caption}</span><span className="member-fullname" aria-hidden="true">{item.name}</span>
     </a>
     <button type="button" className="plate-check set-member-check" role="checkbox" aria-checked={picked}
-      aria-label={`選取 ${name}`} disabled={disabled} onClick={event => toggle(event.shiftKey)} onKeyDown={event => {
+      aria-label={t.assets.sets.selectNamed(name)} disabled={disabled} onClick={event => toggle(event.shiftKey)} onKeyDown={event => {
         if (!event.shiftKey || (event.key !== ' ' && event.key !== 'Enter')) return;
         event.preventDefault();
         if (!event.repeat) toggle(true);
@@ -84,8 +84,8 @@ function ResolvedSetPlate(props: PlateProps) {
 function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, drag, tabbable, hoverEnabled = true, menu, onContextMenu, onContextKeyDown, previews, count, basket }:
   PlateProps & { previews: (AssetItem | undefined)[]; count: number | null; basket: number | null }) {
   const proposed = set.state === 'proposed';
-  const statusLabel = proposed ? '待核准素材組' : '已核准素材組';
-  const countText = `${number.format(count ?? set.size)} 件${count !== null && count < set.size ? '可閱' : ''}`;
+  const statusLabel = proposed ? t.assets.sets.assetSetPendingApproval : t.assets.sets.approvedAssetSet;
+  const countText = t.assets.sets.availableCount(count ?? set.size, count !== null && count < set.size);
   const tab = tabbable === false ? -1 : undefined;
   const hover = useHoverPreview<HTMLAnchorElement>(hoverEnabled && !drag?.dragging);
   return <StackPlate card={{ set: set.id, size: set.size, title: set.title }} className={`atlas-card plate set-plate${drag?.dragging ? ' is-dragging' : ''}`}>
@@ -94,17 +94,17 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
       markSharedMediaOrigin(event.currentTarget, cover.path, 'card', event.currentTarget.hash);
       rememberOrigin(event);
     }}
-      aria-label={`${set.title}，${statusLabel}，${countText}${basket ? `，清理籃 ${number.format(basket)} 件` : ''}`}
+      aria-label={t.assets.sets.accessibleSummary(set.title, statusLabel, countText, basket ?? 0)}
       data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
       onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card"
-        title={drag ? '拖到類別或其他素材卡' : undefined}>
+        title={drag ? t.assets.shared.dragToACategoryOrAnotherAssetCard : undefined}>
         <SetThumb item={cover} kind={cover.kind} width={320} eager />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}
-        {!!basket && <span className="set-plate-basket"><ShoppingBasket size={14} aria-hidden="true" />清理籃 {number.format(basket)} 件</span>}
+        {!!basket && <span className="set-plate-basket"><ShoppingBasket size={14} aria-hidden="true" />{t.assets.sets.basketCount(basket)}</span>}
       </span>
       <span className="plate-caption"><span className="plate-name" title={set.title}>{set.title}</span>
-        <small className="set-plate-count">{proposed ? statusLabel : '素材組'} · {countText}</small>
+        <small className="set-plate-count">{proposed ? statusLabel : t.assets.shared.assetSet} · {countText}</small>
         <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
     <div className="plate-actions"><PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>
@@ -139,7 +139,7 @@ function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hol
   return <div className="set-hover-content">
     <header>
       <a href={origin.hash} tabIndex={-1} onClick={event => follow(event, cover.path, origin)}><strong>{set.title}</strong></a>
-      <span>{number.format(set.matching_size ?? set.size)} 件</span>
+      <span>{t.assets.sets.count(set.matching_size ?? set.size)}</span>
       <div className="set-hover-actions"><PlateCommands name={set.title} tabIndex={-1} menu={() => {
         origin.parentElement?.querySelector<HTMLButtonElement>('.plate-actions > button')?.click();
       }} /></div>
@@ -160,7 +160,7 @@ function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hol
           </a>
         </li>)}
       </ul>
-      {resource.state === 'loading' && <p className="set-hover-status" role="status">讀取成員…</p>}
+      {resource.state === 'loading' && <p className="set-hover-status" role="status">{t.assets.sets.loadingMembers}</p>}
       {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
     </div>
     {open && aimed && <HoverPreview media={aimed.item} anchor={aimed.anchor} instant />}

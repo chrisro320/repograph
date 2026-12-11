@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, FolderTree, List } from 'lucide-react';
@@ -7,7 +8,6 @@ import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { href, parseHash } from '../../routes';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
-import { number } from '../../shared/format';
 import { accessIssue as getAccessIssue } from '../../shared/AccessNote';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { DocumentRows } from '../../shared/DocumentRows';
@@ -44,20 +44,20 @@ function Reader({ doc, location, categories, accessIssue, readOnly, askable, und
   return <article className="doc-reader" aria-label={doc.title} data-title-in-header={heading?.text === doc.title || undefined}>
     <div className="doc-masthead">
       <PageHeading title={doc.title} name={doc.path} tools={
-        <a className="button quiet doc-file" href={href('tree', { path: doc.path })} title={doc.path}><FolderTree size={16} aria-hidden="true" />查看位置<ArrowUpRight size={14} aria-hidden="true" /></a>
+        <a className="button quiet doc-file" href={href('tree', { path: doc.path })} title={doc.path}><FolderTree size={16} aria-hidden="true" />{t.docs.viewLocation}<ArrowUpRight size={14} aria-hidden="true" /></a>
       } />
       {doc.unit && <a className="doc-unit-link" href={href('units', { type: doc.unit.type, id: doc.unit.id })}>{doc.unit.title}<ArrowUpRight size={14} aria-hidden="true" /></a>}
       <DocControls doc={doc} categories={categories} accessIssue={accessIssue} onSaved={onSaved} />
     </div>
-    {doc.replaced_by && <aside className="doc-relation" aria-label="目前採用的文件">
-      <strong>這份文件已有新版</strong>
+    {doc.replaced_by && <aside className="doc-relation" aria-label={t.docs.currentDoc}>
+      <strong>{t.docs.newerVersion}</strong>
       <a href={href('docs', { path: doc.replaced_by.path })}>{doc.replaced_by.title}<ArrowUpRight size={16} /></a>
     </aside>}
-    {!!doc.replaces?.length && <aside className="doc-relation" aria-label="被取代的文件"><strong>這份文件取代了</strong>
+    {!!doc.replaces?.length && <aside className="doc-relation" aria-label={t.docs.replacedDocs}><strong>{t.docs.replaces}</strong>
       {doc.replaces.map(old => <a key={old.path} href={href('docs', { path: old.path })}>{old.title}<ArrowUpRight size={16} /></a>)}</aside>}
     <DocDriftBanner path={doc.path} writable={!readOnly} canDismiss={!accessIssue} askable={askable} undoing={undoing} onNotice={onNotice} />
     {/\S/.test(doc.markdown) ? <MarkdownPreview path={doc.path} text={doc.markdown} linkHref={documentHref} annotations={annotations} />
-      : <Empty title="這份文件沒有內文" />}
+      : <Empty title={t.docs.emptyBody} />}
   </article>;
 }
 
@@ -69,10 +69,10 @@ function ReaderSwitch({ docs, total, location, path, onClick }: { docs: DocSumma
   const page = !location.q && docs ? location.page ?? 1 : undefined;
   useSwitchMotion(list, page);
   return <details className="doc-switch" onClick={onClick} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><ChevronRight size={16} aria-hidden="true" /><strong>{location.q ? '同一批搜尋結果' : '切換文件'}</strong><small>{number.format(total)} 份</small></summary>
+    <summary><ChevronRight size={16} aria-hidden="true" /><strong>{location.q ? t.docs.sameResults : t.docs.switchDoc}</strong><small>{t.docs.count(total)}</small></summary>
     {open && <><div ref={docs ? list : undefined}>
-      {docs?.length ? <nav aria-label="切換文件"><DocumentRows compact docs={docs} {...location}
-        linkParams={linkParams} currentPath={path} /></nav> : <p className="doc-note">這份清單裡沒有其他文件。</p>}
+      {docs?.length ? <nav aria-label={t.docs.switchDoc}><DocumentRows compact docs={docs} {...location}
+        linkParams={linkParams} currentPath={path} /></nav> : <p className="doc-note">{t.docs.noOtherDocs}</p>}
     </div>{!!docs?.length && !location.q && <DocPagination total={total} location={location} path={path} />}</>}
   </details>;
 }
@@ -158,8 +158,8 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     }
   }
   const failed = [shelves, directory].find(query => query.resource.state === 'error');
-  const directoryStatus = failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : <Skeleton variant="tree" label="讀取文件索引…" />;
-  const indexStatus = failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : <Skeleton variant="cards" count={6} label="讀取文件索引…" />;
+  const directoryStatus = failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : <Skeleton variant="tree" label={t.docs.loadingIndex} />;
+  const indexStatus = failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : <Skeleton variant="cards" count={6} label={t.docs.loadingIndex} />;
   const broken = useMemo(() => doc?.links.filter(ref => ref.from === doc.path && ref.broken) ?? [], [doc]);
   const main = useRef<HTMLElement>(null);
   const panelStart = useRef<HTMLDivElement>(null);
@@ -202,32 +202,32 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
       : directoryStatus}</AtlasDirectory>
     <div className="atlas-workspace docs-workspace" data-reading={!!path || undefined}>
     <section className="work-main docs-page" ref={main} onClick={followCurrent}>
-      {path && <nav className="doc-reading-bar" aria-label="閱讀導覽"><a href={listHref}><ArrowLeft size={16} aria-hidden="true" />{q ? '返回搜尋結果' : selected?.label ?? (home ? '文件書架' : '全部文件')}</a>
+      {path && <nav className="doc-reading-bar" aria-label={t.docs.readingNav}><a href={listHref}><ArrowLeft size={16} aria-hidden="true" />{q ? t.docs.backResults : selected?.label ?? (home ? t.docs.shelf : t.docs.allDocs)}</a>
           <div className="doc-reading-actions">
-            {previous && <a href={readingHref(previous)} title={previous.doc.title}><ChevronLeft size={16} aria-hidden="true" />上一篇</a>}
-            {next && <a href={readingHref(next)} title={next.doc.title}>下一篇<ChevronRight size={16} aria-hidden="true" /></a>}
+            {previous && <a href={readingHref(previous)} title={previous.doc.title}><ChevronLeft size={16} aria-hidden="true" />{t.docs.previousDoc}</a>}
+            {next && <a href={readingHref(next)} title={next.doc.title}>{t.docs.nextDoc}<ChevronRight size={16} aria-hidden="true" /></a>}
             <Button className="quiet doc-mobile-nav" onClick={() => {
               panelStart.current?.scrollIntoView({ block: 'start' }); panelStart.current?.focus({ preventScroll: true });
-            }}><List size={16} aria-hidden="true" />章節導覽</Button>
+            }}><List size={16} aria-hidden="true" />{t.docs.chapterNav}</Button>
         </div></nav>}
       <div ref={shownContent ? content : undefined}>{path ?
         shown ? <Reader key={shown.doc.path} doc={shown.doc} categories={categories} location={shown.location} accessIssue={accessIssue}
           readOnly={meta.read_only} askable={meta.assistants.length > 0} undoing={undoing} onNotice={setNotice}
-          onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
-          {held.state === 'error' ? <Failure error={held.error} retry={detail.retry} /> : <Skeleton variant="article" label="讀取文件內文…" />}</>
-        : !index || !sections ? <><PageHeading title="文件書架" name={failed ? '無法讀取文件索引' : '讀取文件索引中'} />{indexStatus}</> : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} meta={meta} taxonomy={taxonomy} />
+          onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name={t.docs.docsPage} title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
+          {held.state === 'error' ? <Failure error={held.error} retry={detail.retry} /> : <Skeleton variant="article" label={t.docs.loadingBody} />}</>
+        : !index || !sections ? <><PageHeading title={t.docs.shelf} name={failed ? t.docs.indexFailed : t.docs.indexLoading} />{indexStatus}</> : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} meta={meta} taxonomy={taxonomy} />
         : <ShelfBrowse sections={sections} index={index} location={location} params={params} meta={meta} taxonomy={taxonomy} accessIssue={accessIssue} onNotice={onNotice} />}</div>
     </section>
-    {path && <Panel label="文件與章節導覽" className="docs-panel"><div ref={panelStart} className="doc-panel-start" tabIndex={-1}>
-      <PanelHeading kicker="閱讀工具">閱讀導覽</PanelHeading></div>
+    {path && <Panel label={t.docs.docChapterNav} className="docs-panel"><div ref={panelStart} className="doc-panel-start" tabIndex={-1}>
+      <PanelHeading kicker={t.docs.readingTools}>{t.docs.readingNav}</PanelHeading></div>
         <ReaderSwitch docs={readingList} total={readingTotal} location={location} path={path} onClick={followCurrent} />
         <div ref={shown ? outline : undefined}>
-          {broken.length > 0 && <details className="doc-issues"><summary><CircleAlert size={16} aria-hidden="true" /><strong>{number.format(broken.length)} 處斷鏈</strong></summary>
+          {broken.length > 0 && <details className="doc-issues"><summary><CircleAlert size={16} aria-hidden="true" /><strong>{t.docs.brokenCount(broken.length)}</strong></summary>
             <ul>{broken.map(ref => <li key={`${ref.line}:${ref.col}:${ref.kind}`}><a href={href('tree', { path: ref.from, line: ref.line })}>
-              <span>第 {ref.line} 行</span><code>{ref.raw}</code></a></li>)}</ul></details>}
-          <div className="doc-outline-heading"><h3>本頁目錄</h3>{doc && <small>{number.format(doc.headings.length)} 個標題</small>}</div>
-          {held.state === 'error' ? <p className="doc-note">無法讀取目錄。</p> : !shown ? <Skeleton variant="inline" count={5} label="讀取章節…" />
-            : !shown.doc.headings.length ? <p className="doc-note">這份文件沒有章節標題。</p> : <SlidingSelection as="nav" aria-label="本頁目錄" onClick={followCurrent} options=".select-row">
+              <span>{t.docs.line(ref.line)}</span><code>{ref.raw}</code></a></li>)}</ul></details>}
+          <div className="doc-outline-heading"><h3>{t.docs.outline}</h3>{doc && <small>{t.docs.headingCount(doc.headings.length)}</small>}</div>
+          {held.state === 'error' ? <p className="doc-note">{t.docs.outlineFailed}</p> : !shown ? <Skeleton variant="inline" count={5} label={t.docs.loadingChapters} />
+            : !shown.doc.headings.length ? <p className="doc-note">{t.docs.noHeadings}</p> : <SlidingSelection as="nav" aria-label={t.docs.outline} onClick={followCurrent} options=".select-row">
               <ol className="doc-outline">{shown.doc.headings.map(h => <li key={h.line} style={{ '--doc-depth': h.level - 1 } as CSSProperties}>
                 <a className="select-row" href={href('docs', { ...shown.location, path: shown.doc.path, heading: h.slug })} aria-current={shown.heading === h.slug ? 'location' : undefined}>{h.text}</a></li>)}</ol></SlidingSelection>}
         </div>

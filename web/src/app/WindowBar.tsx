@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { ArrowLeft, ArrowRight, Maximize2, Minimize2, Minus, X } from 'lucide-react';
+import { t } from '../i18n';
 import './windowBar.css';
 
 type WindowAction = 'minimize' | 'maximize' | 'close';
@@ -38,17 +39,17 @@ function Bar({ control }: { control: DesktopWindow['control'] }) {
   const Resize = maximized ? Minimize2 : Maximize2;
   return <div className="window-bar">
     <div className="window-history">
-      <button type="button" className="icon-button" onClick={() => window.history.back()} disabled={!(steps & 1)} aria-label="上一頁" title="上一頁">
+      <button type="button" className="icon-button" onClick={() => window.history.back()} disabled={!(steps & 1)} aria-label={t.common.previous} title={t.common.previous}>
         <ArrowLeft size={16} aria-hidden="true" /></button>
-      <button type="button" className="icon-button" onClick={() => window.history.forward()} disabled={!(steps & 2)} aria-label="下一頁" title="下一頁">
+      <button type="button" className="icon-button" onClick={() => window.history.forward()} disabled={!(steps & 2)} aria-label={t.common.next} title={t.common.next}>
         <ArrowRight size={16} aria-hidden="true" /></button>
     </div>
     <div className="window-controls">
-      <button type="button" className="icon-button" onClick={() => control('minimize')} aria-label="最小化" title="最小化">
+      <button type="button" className="icon-button" onClick={() => control('minimize')} aria-label={t.app.window.minimize} title={t.app.window.minimize}>
         <Minus size={16} aria-hidden="true" /></button>
-      <button type="button" className="icon-button" onClick={() => control('maximize')} aria-label={maximized ? '還原' : '最大化'} title={maximized ? '還原' : '最大化'}>
+      <button type="button" className="icon-button" onClick={() => control('maximize')} aria-label={maximized ? t.app.window.restore : t.app.window.maximize} title={maximized ? t.app.window.restore : t.app.window.maximize}>
         <Resize size={16} aria-hidden="true" /></button>
-      <button type="button" className="icon-button window-close" onClick={() => control('close')} aria-label="關閉" title="關閉">
+      <button type="button" className="icon-button window-close" onClick={() => control('close')} aria-label={t.common.close} title={t.common.close}>
         <X size={16} aria-hidden="true" /></button>
     </div>
   </div>;

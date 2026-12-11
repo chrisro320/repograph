@@ -1,13 +1,13 @@
+import { t, number } from '../../i18n';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Folder, LayoutGrid, List, SearchX, SlidersHorizontal } from 'lucide-react';
 import type { DocPage, DocScope, DocShelves, Meta, Taxonomy } from '@contract';
-import { api } from '../../api';
+import { api, UserFacingError } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { ArrowLink, Button, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
-import { number } from '../../shared/format';
 import { JudgeEntryButton } from '../../shared/JudgeEntryButton';
 import { useSavedViewControls } from '../../shared/SaveViewDialog';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -19,10 +19,10 @@ import type { DocLocation, DocSection } from './groups';
 export function DocPagination({ total, location, path }: { total: number; location: DocLocation; path?: string }) {
   const current = location.page ?? 1, last = Math.ceil(total / docPageSize);
   if (last <= 1) return null;
-  return <nav className="doc-pagination" aria-label="文件分頁">
-    {current > 1 && <a className="button quiet" href={href('docs', { ...location, path, page: current > 2 ? current - 1 : null })}><ChevronLeft size={16} />上一頁</a>}
-    <span>第 {number.format(current)}／{number.format(last)} 頁</span>
-    {current < last && <a className="button quiet" href={href('docs', { ...location, path, page: current + 1 })}>下一頁<ChevronRight size={16} /></a>}
+  return <nav className="doc-pagination" aria-label={t.docs.pagination}>
+    {current > 1 && <a className="button quiet" href={href('docs', { ...location, path, page: current > 2 ? current - 1 : null })}><ChevronLeft size={16} />{t.common.previous}</a>}
+    <span>{t.docs.page(current, last)}</span>
+    {current < last && <a className="button quiet" href={href('docs', { ...location, path, page: current + 1 })}>{t.common.next}<ChevronRight size={16} /></a>}
   </nav>;
 }
 
@@ -34,14 +34,14 @@ function AcceptGroup({ id, data, location, disabled, onNotice }: { id: string; d
     inFlight.current = true; setBusy(true);
     try {
       const batch = await api.docSuggestionPaths(id, location.maturity ?? undefined);
-      if (batch.revision !== data.revision || batch.paths.length !== data.total) throw new Error('這批建議已變更，請重新核對。');
+      if (batch.revision !== data.revision || batch.paths.length !== data.total) throw new UserFacingError(t.docs.batchChanged);
       const { item } = await api.acceptSuggestions(batch.paths, batch.revision);
-      onNotice(`已接受 ${number.format(item.accepted.length)} 份文件建議${item.skipped.length ? `，略過 ${number.format(item.skipped.length)} 份` : ''}。`, item.accepted.length > 0);
+      onNotice(t.docs.batchAccepted(item.accepted.length, item.skipped.length), item.accepted.length > 0);
     } catch (error) { onNotice(errorMessage(error), false); }
     finally { inFlight.current = false; setBusy(false); }
   }
   return <Button className="primary" disabled={!!disabled || busy} title={disabled ?? undefined} onClick={() => void accept()}>
-    {busy ? '正在接受…' : `整批接受 ${number.format(data.total)} 份建議`}</Button>;
+    {busy ? t.docs.accepting : t.docs.acceptBatch(data.total)}</Button>;
 }
 
 export function ShelfBrowse({ sections, index, location, params, meta, taxonomy, accessIssue, onNotice }: { sections: DocSection[];
@@ -72,7 +72,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
   const visibleChildren = selected?.children.filter(child => !maturity || shelfCount(child.counts, maturity) > 0) ?? [];
   const suggestion = scope?.scope === 'category' ? index.suggestions[scope.id] : null;
   const suggestedTotal = suggestion ? shelfCount(suggestion, maturity) : 0;
-  const directLabel = scope?.scope === 'uncategorized' ? '未分類文件' : selected?.children.length ? '本層文件' : '文件';
+  const directLabel = scope?.scope === 'uncategorized' ? t.docs.uncategorizedDocs : selected?.children.length ? t.docs.thisLevelDocs : t.docs.documents;
   const children = useRef<HTMLDivElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const showingResults = scope ? !!data : !visibleChildren.length;
@@ -84,56 +84,54 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
     labels: { shelf: key => shelfSection(sections, key)?.label }, onNotice,
   });
   return <>
-    <nav className="doc-breadcrumb" aria-label="書架位置"><a href={href('docs')}>文件書架</a>
-      {ancestors.map(key => <Fragment key={key}><ChevronRight size={14} /><a href={href('docs', { shelf: key, maturity })}>{shelfSection(sections, key)?.label ?? '上一層'}</a></Fragment>)}
-      <ChevronRight size={14} /><span aria-current="page">{selected?.label ?? (shelf ? '原分類' : '全部文件')}</span></nav>
-    <PageHeading title={selected?.label ?? (shelf ? '找不到這個分類' : '全部文件')} name={counts ? `${number.format(shelfCount(counts, maturity))} 份文件` : ''}
+    <nav className="doc-breadcrumb" aria-label={t.docs.shelfLocation}><a href={href('docs')}>{t.docs.shelf}</a>
+      {ancestors.map(key => <Fragment key={key}><ChevronRight size={14} /><a href={href('docs', { shelf: key, maturity })}>{shelfSection(sections, key)?.label ?? t.docs.parentLevel}</a></Fragment>)}
+      <ChevronRight size={14} /><span aria-current="page">{selected?.label ?? (shelf ? t.docs.originalCategory : t.docs.allDocs)}</span></nav>
+    <PageHeading title={selected?.label ?? (shelf ? t.docs.categoryNotFound : t.docs.allDocs)} name={counts ? t.docs.documentCount(shelfCount(counts, maturity)) : ''}
       tools={<JudgeEntryButton meta={meta} scope="docs" taxonomy={taxonomy} />} />
     {counts && <div className="doc-filter-bar">
-      <SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">
+      <SlidingSelection look="chip" className="filter-options" role="group" aria-label={t.docs.filterMaturity}>
         <button type="button" aria-pressed={!maturity}
-          onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1 }); }}>全部</button>
+          onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1 }); }}>{t.common.all}</button>
         {maturityKeys.map(key => <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
           onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1, maturity: maturity === key ? null : key }); }}>
           {maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}
       </SlidingSelection>
       {savedViews.picker}
       <button type="button" className="button quiet doc-filter-trigger" popoverTarget={filterId}>
-        <SlidersHorizontal size={16} aria-hidden="true" />顯示</button>
-      <div className="doc-filter-menu" id={filterId} popover="auto" aria-label="顯示選項">
-        <div className="doc-display-row"><span id={`${filterId}-layout`}>版面</span>
+        <SlidersHorizontal size={16} aria-hidden="true" />{t.docs.display}</button>
+      <div className="doc-filter-menu" id={filterId} popover="auto" aria-label={t.docs.displayOptions}>
+        <div className="doc-display-row"><span id={`${filterId}-layout`}>{t.docs.layout}</span>
           <SlidingSelection className="atlas-switch" role="group" aria-labelledby={`${filterId}-layout`}>
-            <button type="button" onClick={() => chooseLayout(true)} aria-pressed={compact}><List size={16} aria-hidden="true" />清單</button>
-            <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={16} aria-hidden="true" />卡片</button>
+            <button type="button" onClick={() => chooseLayout(true)} aria-pressed={compact}><List size={16} aria-hidden="true" />{t.docs.list}</button>
+            <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={16} aria-hidden="true" />{t.docs.cards}</button>
           </SlidingSelection>
         </div>
         {savedViews.saveAction}
       </div>
-      {selected?.unit && <a className="doc-unit-link" href={href('units', selected.unit)}>查看單元檔案<ArrowUpRight size={14} /></a>}
+      {selected?.unit && <a className="doc-unit-link" href={href('units', selected.unit)}>{t.docs.viewUnitFiles}<ArrowUpRight size={14} /></a>}
       {scope?.scope === 'suggested' && data && data.total > 0 && <AcceptGroup id={scope.id} data={data} location={shownLocation}
-        disabled={current !== requestedPage ? '請等下一頁讀取完成。' : accessIssue} onNotice={onNotice} />}
+        disabled={current !== requestedPage ? t.docs.waitNextPage : accessIssue} onNotice={onNotice} />}
     </div>}
     {savedViews.dialog}
     <div ref={visibleChildren.length || suggestedTotal ? children : undefined}>
-    {visibleChildren.length > 0 && <section className="doc-subsection"><h2 className="doc-section-label">{scope?.scope === 'uncategorized' ? '分類建議' : '子分類'}</h2>
+    {visibleChildren.length > 0 && <section className="doc-subsection"><h2 className="doc-section-label">{scope?.scope === 'uncategorized' ? t.docs.categorySuggestions : t.docs.subcategories}</h2>
       <ul className="doc-subcategories">{visibleChildren.map(child => <li key={child.id}><a href={href('docs', { shelf: shelfKey(shelf, child.id), maturity })}>
-        <Folder size={16} strokeWidth={1.5} aria-hidden="true" /><span>{child.label}</span><small>{number.format(shelfCount(child.counts, maturity))} 份</small><ChevronRight size={14} /></a></li>)}</ul></section>}
+        <Folder size={16} strokeWidth={1.5} aria-hidden="true" /><span>{child.label}</span><small>{t.docs.count(shelfCount(child.counts, maturity))}</small><ChevronRight size={14} /></a></li>)}</ul></section>}
     {scope?.scope === 'category' && suggestedTotal > 0 && <a className="doc-group-link" href={href('docs', { shelf: shelfKey('uncategorized', `suggested:${scope.id}`), maturity })}>
-      查看建議歸入此類的 {number.format(suggestedTotal)} 份文件<ArrowUpRight size={14} /></a>}
+      {t.docs.viewSuggested(suggestedTotal)}<ArrowUpRight size={14} /></a>}
     </div>
     <section aria-label={scope ? directLabel : undefined}>
-      {scope && <div className="doc-list-heading"><h2 className="doc-section-label">{directLabel}{data && <small>{data.total > docPageSize
-        ? `第 ${number.format((current - 1) * docPageSize + 1)}–${number.format(Math.min(current * docPageSize, data.total))} 份／共 ${number.format(data.total)} 份`
-        : `${number.format(data.total)} 份`}{!maturity && !!counts?.settled && ' · 定案優先'}</small>}</h2></div>}
+      {scope && <div className="doc-list-heading"><h2 className="doc-section-label">{directLabel}{data && <small>{t.docs.browseCount((current - 1) * docPageSize + 1, Math.min(current * docPageSize, data.total), data.total, data.total > docPageSize, !maturity && !!counts?.settled)}</small>}</h2></div>}
       <div ref={showingResults ? results : undefined}>{scope ?
-        held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Skeleton variant={compact ? 'rows' : 'cards'} count={6} label="讀取這一頁文件…" />
+        held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Skeleton variant={compact ? 'rows' : 'cards'} count={6} label={t.docs.loadingPage} />
         : data.total ? <DocShelf docs={data.docs} {...shownLocation} list={compact} />
-        : scope.scope === 'suggested' ? <Empty page icon={BookOpen} title="這批建議已處理完畢" action={<ArrowLink to={href('docs', { shelf: 'uncategorized', maturity })}>查看其他待分類文件</ArrowLink>} />
-        : selected?.children.length && visibleChildren.length ? <p className="doc-empty-note">本層無直接文件。</p>
-        : <Empty page icon={maturity ? SearchX : BookOpen} title={maturity ? '沒有符合此成熟度的文件' : '目前沒有文件'}
-          action={maturity && <ArrowLink to={href('docs', { shelf, all: shelf ? undefined : 1 })}>清除成熟度篩選</ArrowLink>} />
-        : !visibleChildren.length && <Empty page icon={SearchX} title={selected ? '目前沒有符合條件的文件' : '這個分類已不存在或沒有文件'}
-          action={maturity && selected ? <ArrowLink to={href('docs', { shelf })}>清除成熟度篩選</ArrowLink> : <ArrowLink to={href('docs')}>返回文件書架</ArrowLink>} />}</div>
+        : scope.scope === 'suggested' ? <Empty page icon={BookOpen} title={t.docs.batchComplete} action={<ArrowLink to={href('docs', { shelf: 'uncategorized', maturity })}>{t.docs.viewOtherUnsorted}</ArrowLink>} />
+        : selected?.children.length && visibleChildren.length ? <p className="doc-empty-note">{t.docs.noDirectDocs}</p>
+        : <Empty page icon={maturity ? SearchX : BookOpen} title={maturity ? t.docs.noMaturityMatches : t.docs.noDocs}
+          action={maturity && <ArrowLink to={href('docs', { shelf, all: shelf ? undefined : 1 })}>{t.docs.clearMaturity}</ArrowLink>} />
+        : !visibleChildren.length && <Empty page icon={SearchX} title={selected ? t.docs.noMatchingDocs : t.docs.emptyCategory}
+          action={maturity && selected ? <ArrowLink to={href('docs', { shelf })}>{t.docs.clearMaturity}</ArrowLink> : <ArrowLink to={href('docs')}>{t.docs.backShelf}</ArrowLink>} />}</div>
       {!!data?.total && <DocPagination total={data.total} location={shownLocation} />}
     </section>
   </>;

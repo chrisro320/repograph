@@ -1,7 +1,7 @@
+import { t } from '../i18n';
 import { useId, useRef, useState } from 'react';
 import { errorMessage, useRead } from '../api/hooks';
 import { Button, Dialog, Empty, Skeleton } from '../design/ui';
-import { number } from './format';
 import { Failure } from './ui';
 
 export function AddToSet({ count, blocked, pending, moving, exclude, initialName, operationError, onClose, onAdd, onCreate }: {
@@ -35,7 +35,7 @@ export function AddToSet({ count, blocked, pending, moving, exclude, initialName
       return;
     }
     if (blocked || !count || (!creating && !target)) {
-      setError(blocked || (!count ? '請先選取素材。' : '請選取或建立素材組'));
+      setError(blocked || (!count ? t.shared.general.selectAssetsFirst : t.shared.addToSet.selectOrCreateSet));
       return;
     }
     busy.current = true;
@@ -49,33 +49,33 @@ export function AddToSet({ count, blocked, pending, moving, exclude, initialName
     finally { busy.current = false; setWorking(false); }
   }
 
-  return <Dialog title={moving ? '移至另一組' : '加入素材組…'} open onClose={close}>
+  return <Dialog title={moving ? t.shared.general.moveToAnotherSet : t.shared.general.addToSetEllipsis} open onClose={close}>
     <form className="set-picker" onSubmit={event => { event.preventDefault(); void add(); }}>
-      <p>將 {number.format(count)} 件素材{moving ? '移至' : '加入'}：</p>
-      <label className="gallery-field">搜尋組名<input type="search" placeholder="輸入組名" value={search} disabled={locked}
+      <p>{t.shared.addToSet.setTransferPrompt(count, moving)}</p>
+      <label className="gallery-field">{t.shared.addToSet.searchSetName}<input type="search" placeholder={t.shared.addToSet.enterSetName} value={search} disabled={locked}
         onChange={event => { setSearch(event.target.value); setSelected(null); setError(''); }} /></label>
-      {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !items ? <Skeleton variant="rows" count={4} label="搜尋素材組…" /> : !items.length
-        ? <Empty title={q ? '找不到符合的素材組' : '目前沒有素材組'} />
-        : <fieldset className="set-picker-options" disabled={locked}><legend className="visually-hidden">目標素材組</legend>
+      {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !items ? <Skeleton variant="rows" count={4} label={t.shared.addToSet.searchingSets} /> : !items.length
+        ? <Empty title={q ? t.shared.addToSet.noMatchingSets : t.shared.addToSet.noSets} />
+        : <fieldset className="set-picker-options" disabled={locked}><legend className="visually-hidden">{t.shared.addToSet.targetSet}</legend>
           {items.map(set => <label key={set.id}>
             <input type="radio" name={group} value={set.id} checked={target ? target.id === set.id : false}
               onChange={() => { setCreating(false); setSelected(set.id); setNameError(false); setError(''); }} />
-            <span>{set.title}<small>{number.format(set.size)} 件{set.state === 'proposed' ? ' · 建議成組' : ''}</small></span>
+            <span>{set.title}<small>{t.shared.general.itemCount(set.size)}{set.state === 'proposed' ? t.shared.addToSet.suggestedGrouping : ''}</small></span>
           </label>)}
         </fieldset>}
       <div className="set-picker-options"><label>
         <input type="radio" name={group} checked={creating} disabled={locked}
-          onChange={() => { setCreating(true); setError(''); }} /><span>建立新素材組</span>
+          onChange={() => { setCreating(true); setError(''); }} /><span>{t.shared.addToSet.createNewSet}</span>
       </label></div>
-      {creating && <label className="gallery-field">組名<input ref={titleInput} value={title} disabled={locked}
+      {creating && <label className="gallery-field">{t.shared.general.setName}<input ref={titleInput} value={title} disabled={locked}
         aria-describedby={nameError ? titleHint : undefined} aria-invalid={nameError || undefined}
         onChange={event => { setTitle(event.target.value); setNameError(false); }} /></label>}
-      {creating && nameError && <p id={titleHint} className="review-warning" role="alert">請輸入名稱</p>}
+      {creating && nameError && <p id={titleHint} className="review-warning" role="alert">{t.shared.general.enterName}</p>}
       {(error || operationError) && <p className="review-warning" role="alert">{error || operationError}</p>}
-      <div className="plan-actions"><Button disabled={locked} onClick={close}>取消</Button>
+      <div className="plan-actions"><Button disabled={locked} onClick={close}>{t.common.cancel}</Button>
         <Button type="submit" className="primary" disabled={locked}>
-          {locked ? (creating ? '建立中…' : moving ? '移動中…' : '加入中…') : creating ? '建立素材組'
-            : target ? `${moving ? '移至' : '加入'}「${target.title}」` : moving ? '移至另一組' : '加入素材組'}</Button></div>
+          {locked ? (creating ? t.shared.general.creating : moving ? t.shared.addToSet.moving : t.shared.general.adding) : creating ? t.shared.general.createSet
+            : target ? t.shared.addToSet.setTransferTarget(target.title, moving) : moving ? t.shared.general.moveToAnotherSet : t.shared.addToSet.addToSet}</Button></div>
     </form>
   </Dialog>;
 }

@@ -1,6 +1,6 @@
+import { t } from '../../i18n';
 import type { Meta, Overview as OverviewData, PanelPlugin, Taxonomy, UnitType } from '@contract';
 import { href } from '../../routes';
-import { number } from '../../shared/format';
 
 export type OverviewModuleSource = 'core' | 'plugin' | 'pack';
 export type PluginSurfaceRole = 'headless' | 'widget' | 'workbench';
@@ -118,17 +118,17 @@ export function resolveOverviewModules(input: {
   const extensions = classifyExtensions(meta, unitTypes);
 
   const entries: OverviewModuleEntry[] = [
-    { id: 'core.jumps', source: 'core', role: 'core', label: '核心入口', active: true },
-    { id: 'core.space', source: 'core', role: 'core', label: '內容版圖', active: data.zones.length > 0 },
-    { id: 'core.catalog', source: 'core', role: 'core', label: '分類圖錄', active: true },
-    { id: 'core.keyDocs', source: 'core', role: 'core', label: '核心文件', active: true },
-    { id: 'core.inbox', source: 'core', role: 'core', label: '待你確認', active: true },
-    { id: 'core.pulse', source: 'core', role: 'core', label: '健康與變更', active: true },
-    { id: 'plugin.judging', source: 'plugin', role: 'workbench', label: meta.judging.label ?? '檔案判讀', active: hasJudging },
-    { id: 'pack.units', source: 'pack', role: 'workbench', label: unitTypes[0]?.label ?? '專案單元', active: hasUnits },
-    { id: 'plugin.assistant', source: 'plugin', role: 'workbench', label: meta.assistants[0]?.label ?? '專案助理', active: hasAssistant },
-    { id: 'plugin.panels', source: 'plugin', role: 'widget', label: '外掛元件', active: hasOverviewPanels },
-    { id: 'plugin.extensions', source: 'plugin', role: 'headless', label: '已啟用擴充', active: extensions.length > 0 },
+    { id: 'core.jumps', source: 'core', role: 'core', label: t.overview.coreEntries, active: true },
+    { id: 'core.space', source: 'core', role: 'core', label: t.overview.contentMap, active: data.zones.length > 0 },
+    { id: 'core.catalog', source: 'core', role: 'core', label: t.overview.categoryCatalog, active: true },
+    { id: 'core.keyDocs', source: 'core', role: 'core', label: t.overview.keyDocs, active: true },
+    { id: 'core.inbox', source: 'core', role: 'core', label: t.overview.needsDecision, active: true },
+    { id: 'core.pulse', source: 'core', role: 'core', label: t.overview.healthChanges, active: true },
+    { id: 'plugin.judging', source: 'plugin', role: 'workbench', label: meta.judging.label ?? t.overview.fileClassification, active: hasJudging },
+    { id: 'pack.units', source: 'pack', role: 'workbench', label: unitTypes[0]?.label ?? t.overview.projectUnits, active: hasUnits },
+    { id: 'plugin.assistant', source: 'plugin', role: 'workbench', label: meta.assistants[0]?.label ?? t.overview.assistant, active: hasAssistant },
+    { id: 'plugin.panels', source: 'plugin', role: 'widget', label: t.overview.pluginComponents, active: hasOverviewPanels },
+    { id: 'plugin.extensions', source: 'plugin', role: 'headless', label: t.overview.enabledPlugins, active: extensions.length > 0 },
   ];
 
   const active = entries.filter(item => item.active);
@@ -206,42 +206,42 @@ export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): C
   const code = data.totals.kinds.code + data.totals.kinds.data;
   const issues = data.health.broken_refs + data.health.format_mismatches + (data.health.duplicate_groups ?? 0);
   const findings = [
-    data.health.broken_refs ? `${number.format(data.health.broken_refs)} 處斷鏈` : '',
-    data.health.format_mismatches ? `${number.format(data.health.format_mismatches)} 處格式異常` : '',
-    data.health.duplicate_groups ? `${number.format(data.health.duplicate_groups)} 組重複` : '',
+    data.health.broken_refs ? t.overview.brokenCount(data.health.broken_refs) : '',
+    data.health.format_mismatches ? t.overview.formatCountPlaces(data.health.format_mismatches) : '',
+    data.health.duplicate_groups ? t.overview.duplicateCount(data.health.duplicate_groups) : '',
   ].filter(Boolean);
   const assetPending = taxonomy?.counts.assets.suggested ?? 0;
   const docUnjudged = taxonomy?.counts.docs.none ?? 0;
 
   const assetsJump: CoreJumpItem = {
     id: 'assets',
-    label: '資產畫廊',
-    metric: `${number.format(media)} 件`,
+    label: t.overview.gallery,
+    metric: t.overview.assetCount(media),
     empty: media === 0,
-    detail: assetPending > 0 ? `${number.format(assetPending)} 待確認` : `${number.format(taxonomy?.assets.length ?? 0)} 個分類`,
+    detail: assetPending > 0 ? t.overview.pendingCount(assetPending) : t.overview.categoryCount(taxonomy?.assets.length ?? 0),
     to: href('assets'),
   };
   const docsJump: CoreJumpItem = {
     id: 'docs',
-    label: '文件書架',
-    metric: `${number.format(docs)} 份`,
+    label: t.overview.shelf,
+    metric: t.overview.docCount(docs),
     empty: docs === 0,
-    detail: docUnjudged > 0 ? `${number.format(docUnjudged)} 份未分類` : `${number.format(data.project.key_docs.length)} 份核心文件`,
+    detail: docUnjudged > 0 ? t.overview.uncategorizedDocs(docUnjudged) : t.overview.keyDocCount(data.project.key_docs.length),
     to: href('docs'),
   };
   const treeJump: CoreJumpItem = {
     id: 'tree',
-    label: '專案結構',
-    metric: `${number.format(data.zones.length)} 分區`,
+    label: t.overview.structure,
+    metric: t.overview.zoneCount(data.zones.length),
     empty: data.zones.length === 0,
-    detail: code > 0 ? `${number.format(code)} 程式與資料檔` : `${number.format(data.totals.files)} 檔案`,
+    detail: code > 0 ? t.overview.codeDataCount(code) : t.overview.fileCountFull(data.totals.files),
     to: href('tree'),
   };
   const hygieneJump: CoreJumpItem = {
     id: 'hygiene',
-    label: '健檢與清理',
-    metric: issues > 0 ? `${number.format(issues)} 項異常` : '狀態良好',
-    detail: findings.join(' · ') || '無異常回報',
+    label: t.overview.healthCleanup,
+    metric: issues > 0 ? t.overview.issueCount(issues) : t.overview.statusGood,
+    detail: findings.join(' · ') || t.overview.noIssuesReported,
     to: href('hygiene'),
   };
 

@@ -7,9 +7,9 @@ import { api } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { useOutsideDismiss } from '../../design/outsideDismiss';
 import { Button, ResizeHandle } from '../../design/ui';
+import { fullDate, t } from '../../i18n';
 import { href, parseHash } from '../../routes';
 import { AccessNote } from '../../shared/AccessNote';
-import { fullDate } from '../../shared/format';
 import { focusKey, focusLabel } from '../../shared/assistantFocus';
 import { routeVisit } from '../../shared/recentVisits';
 import { StagedProposalCard } from '../../shared/StagedProposalCard';
@@ -92,20 +92,20 @@ const evidenceShown = 4;
 function Evidence({ links }: { links: AssistantLink[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? links : links.slice(0, evidenceShown);
-  return <ul className="assistant-chips" aria-label="依據">{shown.map(link =>
-    <li key={`${link.path}:${link.line ?? ''}`}><a className="assistant-chip" href={href('tree', { path: link.path, line: link.line })} title={link.line ? `${link.path} 第 ${link.line} 行` : link.path}>
+  return <ul className="assistant-chips" aria-label={t.assistant.evidence}>{shown.map(link =>
+    <li key={`${link.path}:${link.line ?? ''}`}><a className="assistant-chip" href={href('tree', { path: link.path, line: link.line })} title={link.line ? t.assistant.line(link.path, link.line) : link.path}>
       <FileText size={14} aria-hidden="true" /><span>{linkLabel(link)}</span></a></li>)}
     {links.length > shown.length && <li><button type="button" className="assistant-chip assistant-chip-more" onClick={() => setAll(true)}>
-      <span>還有 {links.length - shown.length} 個</span></button></li>}
+      <span>{t.assistant.more(links.length - shown.length)}</span></button></li>}
   </ul>;
 }
 
 function Turn({ message, meta }: { message: Message; meta: Meta }) {
   if (message.role === 'user') return <div className="assistant-turn" data-role="user" data-turn={message.id}>
     <p className="assistant-text">{message.text}</p>
-    {message.images.length > 0 && <ul className="assistant-shots" data-sent="" aria-label="附上的圖片">{message.images.map((url, n) =>
-      <li key={url}><a href={url} target="_blank" rel="noreferrer"><img src={url} alt={`附上的圖片 ${n + 1}`} /></a></li>)}</ul>}
-    {message.paths.length > 0 && <ul className="assistant-chips" aria-label="附上的檔案">{message.paths.map(path =>
+    {message.images.length > 0 && <ul className="assistant-shots" data-sent="" aria-label={t.assistant.attachedImages}>{message.images.map((url, n) =>
+      <li key={url}><a href={url} target="_blank" rel="noreferrer"><img src={url} alt={t.assistant.image(n + 1)} /></a></li>)}</ul>}
+    {message.paths.length > 0 && <ul className="assistant-chips" aria-label={t.assistant.attachedFiles}>{message.paths.map(path =>
       <li key={path} className="assistant-chip" title={path}><FileText size={14} aria-hidden="true" /><span>{baseName(path)}</span></li>)}</ul>}
   </div>;
   const empty = !message.text && !message.links.length && !message.proposals.length && !message.error;
@@ -115,9 +115,9 @@ function Turn({ message, meta }: { message: Message; meta: Meta }) {
     {message.links.length > 0 && !message.streaming && <Evidence links={message.links} />}
     {message.proposals.map(plan => <StagedProposalCard key={plan.plan_id ?? plan.label} plan={plan} variant="inline" readOnly={meta.read_only} meta={meta} />)}
     {message.error && <p className="assistant-error" role="alert">{message.error}</p>}
-    {message.incomplete && !message.error && <p className="assistant-note">回答已達模型長度上限。</p>}
-    {message.cancelled && !message.error && <p className="assistant-note">已停止回答。</p>}
-    {empty && !message.streaming && !message.cancelled && <p className="assistant-note">助理沒有回覆內容。</p>}
+    {message.incomplete && !message.error && <p className="assistant-note">{t.assistant.lengthLimit}</p>}
+    {message.cancelled && !message.error && <p className="assistant-note">{t.assistant.stopped}</p>}
+    {empty && !message.streaming && !message.cancelled && <p className="assistant-note">{t.assistant.noReply}</p>}
   </div>;
 }
 
@@ -128,11 +128,11 @@ function Elapsed({ since }: { since: number }) {
     return () => window.clearInterval(timer);
   }, []);
   const seconds = Math.floor((now - since) / 1000);
-  return seconds >= 5 ? <span className="assistant-elapsed">{seconds} 秒</span> : null;
+  return seconds >= 5 ? <span className="assistant-elapsed">{t.assistant.seconds(seconds)}</span> : null;
 }
 
 function topicTitle(topic: AssistantTopic | undefined) {
-  return topic?.title || '未命名主題';
+  return topic?.title || t.assistant.unnamedTopic;
 }
 
 function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
@@ -173,7 +173,7 @@ function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
           const code = character.codePointAt(0) ?? 0;
           return code >= 32 && (code < 127 || code > 159);
         });
-        next = characters.slice(0, 40).join('') + (characters.length > 40 ? '…' : '') || '未命名主題';
+        next = characters.slice(0, 40).join('') + (characters.length > 40 ? '…' : '') || t.assistant.unnamedTopic;
       }
       if (next === topic.title || await renameTopic(topic.id, next)) stopEditing(topic.id);
       else setRenameFailed(true);
@@ -187,8 +187,8 @@ function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
     if (await deleteTopic(id)) setRefocus('');
     setConfirming(null);
   }
-  return <div id="assistant-topics" className="assistant-topics" ref={panel} tabIndex={-1} aria-label="主題">
-    {assistant.assistants.length > 1 && <select className="assistant-pick" aria-label="選擇助理" value={assistant.plugin} disabled={busy} onChange={event => choose(event.target.value)}>
+  return <div id="assistant-topics" className="assistant-topics" ref={panel} tabIndex={-1} aria-label={t.assistant.topics}>
+    {assistant.assistants.length > 1 && <select className="assistant-pick" aria-label={t.assistant.chooseAssistant} value={assistant.plugin} disabled={busy} onChange={event => choose(event.target.value)}>
       {assistant.assistants.map(item => <option key={item.plugin} value={item.plugin}>{item.label}</option>)}
     </select>}
     {own.length ? <ul>{own.map(topic => <li key={topic.id} data-topic={topic.id} data-current={topic.id === assistant.topic || undefined}>
@@ -197,28 +197,28 @@ function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
           onClick={() => { onPick(); void selectTopic(topic.id); }}>
           <strong>{topicTitle(topic)}</strong><small>{fullDate.format(topic.updated * 1000)}</small>
         </button>
-        <button type="button" className="icon-button" aria-label={`重新命名「${topicTitle(topic)}」`} title="重新命名"
+        <button type="button" className="icon-button" aria-label={t.assistant.renameTopic(topicTitle(topic))} title={t.common.rename}
           onClick={() => { setConfirming(null); setTitle(topic.title); setRenameError(''); setRenameFailed(false); setEditing(topic.id); }}><Pencil size={16} /></button>
-        <button type="button" className="icon-button" aria-label={`刪除「${topicTitle(topic)}」`} title="刪除" disabled={busy && topic.id === assistant.topic}
+        <button type="button" className="icon-button" aria-label={t.assistant.deleteTopic(topicTitle(topic))} title={t.common.delete} disabled={busy && topic.id === assistant.topic}
           onClick={() => { setEditing(null); setConfirming(topic.id); }}><Trash2 size={16} /></button>
       </div>
       {editing === topic.id && <form className="assistant-topic-edit" onSubmit={event => void rename(event, topic)}>
         <div className="assistant-topic-field">
-          <input value={title} maxLength={60} aria-label="主題名稱" aria-describedby={renameError || renameFailed ? 'assistant-topic-title-error' : undefined}
+          <input value={title} maxLength={60} aria-label={t.assistant.topicName} aria-describedby={renameError || renameFailed ? 'assistant-topic-title-error' : undefined}
             autoFocus onChange={event => { setTitle(event.target.value); setRenameError(''); setRenameFailed(false); }}
             onKeyDown={event => { if (event.key === 'Escape' && !renameBusy) { event.preventDefault(); event.stopPropagation(); stopEditing(topic.id); } }} />
-          <button type="submit" className="icon-button" aria-label="儲存名稱" disabled={renameBusy}><Check size={16} /></button>
-          <button type="button" className="icon-button" aria-label="取消重新命名" disabled={renameBusy} onClick={() => stopEditing(topic.id)}><X size={16} /></button>
+          <button type="submit" className="icon-button" aria-label={t.assistant.saveName} disabled={renameBusy}><Check size={16} /></button>
+          <button type="button" className="icon-button" aria-label={t.assistant.cancelRename} disabled={renameBusy} onClick={() => stopEditing(topic.id)}><X size={16} /></button>
         </div>
         {(renameError || renameFailed) && <p id="assistant-topic-title-error" className="assistant-error" role="alert">{renameError || assistant.notice}</p>}
         <small>{fullDate.format(topic.updated * 1000)}</small>
       </form>}
-      {confirming === topic.id && <div className="assistant-topic-confirm" role="alertdialog" aria-label={`刪除「${topicTitle(topic)}」`}>
-        <span>刪除「{topicTitle(topic)}」？這個主題的對話紀錄和附上的圖片會一起刪除。</span>
-        <Button className="primary" onClick={() => void remove(topic.id)}>刪除</Button>
-        <Button onClick={() => { setConfirming(null); setRefocus(topic.id); }}>取消</Button>
+      {confirming === topic.id && <div className="assistant-topic-confirm" role="alertdialog" aria-label={t.assistant.deleteTopic(topicTitle(topic))}>
+        <span>{t.assistant.deleteConfirm(topicTitle(topic))}</span>
+        <Button className="primary" onClick={() => void remove(topic.id)}>{t.common.delete}</Button>
+        <Button onClick={() => { setConfirming(null); setRefocus(topic.id); }}>{t.common.cancel}</Button>
       </div>}
-    </li>)}</ul> : <p className="assistant-note">尚無對話主題。</p>}
+    </li>)}</ul> : <p className="assistant-note">{t.assistant.noTopics}</p>}
   </div>;
 }
 
@@ -410,61 +410,61 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
     role="dialog" aria-label={current.label} onKeyDown={keys} style={placement ? { left: placement.left, top: placement.top,
       '--assistant-origin-x': `${placement.originX}px`, '--assistant-origin-y': `${placement.originY}px` } as CSSProperties : undefined}>
     <ResizeHandle edge="start" scope="root" property="--assistant-width" storageKey="repograph.assistant-width"
-      min={320} max={720} reserve={24} label="調整助理視窗寬度" />
+      min={320} max={720} reserve={24} label={t.assistant.resize} />
     <header className="assistant-head" data-hauling={hauling || undefined}
       onPointerDown={headDown} onPointerMove={headMove} onPointerUp={headUp} onPointerCancel={headUp}>
       <Sparkles size={20} aria-hidden="true" />
-      <button type="button" className="assistant-topic" ref={topicButton} aria-expanded={topicsOpen} aria-controls="assistant-topics" title="切換主題"
-        onClick={() => setTopicsOpen(!topicsOpen)}><span>{topic?.title || '新主題'}</span><ChevronDown size={16} aria-hidden="true" /></button>
-      <button type="button" className="icon-button" aria-label="開新主題" title="開新主題" disabled={assistant.busy}
+      <button type="button" className="assistant-topic" ref={topicButton} aria-expanded={topicsOpen} aria-controls="assistant-topics" title={t.assistant.switchTopic}
+        onClick={() => setTopicsOpen(!topicsOpen)}><span>{topic?.title || t.assistant.newTopic}</span><ChevronDown size={16} aria-hidden="true" /></button>
+      <button type="button" className="icon-button" aria-label={t.assistant.createTopic} title={t.assistant.createTopic} disabled={assistant.busy}
         onClick={() => {
           setTopicsOpen(false);
           if (assistant.topic || assistant.messages.length || draft.trim()) newTopic();
           input.current?.focus({ preventScroll: true });
         }}><MessageSquarePlus size={20} /></button>
-      <button type="button" className="icon-button" aria-label="關閉助理" title="關閉助理（Esc）" onClick={closeAndFocus}><X size={20} /></button>
+      <button type="button" className="icon-button" aria-label={t.assistant.close} title={t.assistant.closeHint} onClick={closeAndFocus}><X size={20} /></button>
     </header>
     {topicsOpen ? <Topics busy={assistant.busy} onPick={() => { setTopicsOpen(false); input.current?.focus({ preventScroll: true }); }} /> : <div className="assistant-log" ref={log} role="log" aria-busy={assistant.busy || assistant.loading} tabIndex={-1}
       onScroll={event => { const element = event.currentTarget; pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 32; }}>
       {assistant.messages.length ? assistant.messages.map(message => <Turn key={message.id} message={message} meta={meta} />)
-        : assistant.loading ? <p className="assistant-note">正在載入對話…</p>
-        : <div className="assistant-empty"><strong>問問這個專案</strong><AccessNote meta={meta} /></div>}
+        : assistant.loading ? <p className="assistant-note">{t.assistant.loading}</p>
+        : <div className="assistant-empty"><strong>{t.assistant.askProject}</strong><AccessNote meta={meta} /></div>}
       {assistant.busy && (assistant.stopping || assistant.status || !assistant.messages.at(-1)?.text) && <p className="assistant-status" role="status"><LoaderCircle size={14} className="spinning" aria-hidden="true" />
-        <span>{assistant.stopping ? '正在停止…' : assistant.status || '正在思考…'}</span>{assistant.since > 0 && <Elapsed since={assistant.since} />}</p>}
+        <span>{assistant.stopping ? t.assistant.stopping : assistant.status || t.assistant.thinking}</span>{assistant.since > 0 && <Elapsed since={assistant.since} />}</p>}
       {anchor !== null && <div ref={spacer} className="assistant-room" style={{ blockSize: room }} aria-hidden="true" />}
     </div>}
     <form className="assistant-compose" data-dropping={dropping || undefined} onSubmit={event => { event.preventDefault(); submit(); }}
       onDragOver={dragOver} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }} onDrop={drop}>
       {assistant.notice && <p className="assistant-notice" role="alert"><span>{assistant.notice}</span>
-        <button type="button" aria-label="關閉提示" onClick={dismissNotice}><X size={14} /></button></p>}
-      {assistant.images.length > 0 && <ul className="assistant-shots" aria-label="這次會附上的圖片">{assistant.images.map((image, n) => <li key={image.id}>
-        <img src={image.url} alt={`附上的圖片 ${n + 1}`} />
-        <button type="button" aria-label={`不要附上圖片 ${n + 1}`} onClick={() => removeImage(image.id)}><X size={14} /></button>
+        <button type="button" aria-label={t.assistant.closeNotice} onClick={dismissNotice}><X size={14} /></button></p>}
+      {assistant.images.length > 0 && <ul className="assistant-shots" aria-label={t.assistant.pendingImages}>{assistant.images.map((image, n) => <li key={image.id}>
+        <img src={image.url} alt={t.assistant.image(n + 1)} />
+        <button type="button" aria-label={t.assistant.removeImage(n + 1)} onClick={() => removeImage(image.id)}><X size={14} /></button>
       </li>)}</ul>}
-      {context.length > 0 && <ul className="assistant-chips" aria-label="這次會附上的檔案">{context.map(path => <li key={path} className="assistant-chip" title={path}>
-        <Paperclip size={14} aria-hidden="true" /><span>{path === pageChip ? `目前頁面：${baseName(path)}` : baseName(path)}</span>
-        <button type="button" aria-label={`不要附上 ${path}`} onClick={() => { if (path === page) setSkipped(path); detach(path); }}><X size={14} /></button>
+      {context.length > 0 && <ul className="assistant-chips" aria-label={t.assistant.pendingFiles}>{context.map(path => <li key={path} className="assistant-chip" title={path}>
+        <Paperclip size={14} aria-hidden="true" /><span>{path === pageChip ? t.assistant.currentPage(baseName(path)) : baseName(path)}</span>
+        <button type="button" aria-label={t.assistant.detach(path)} onClick={() => { if (path === page) setSkipped(path); detach(path); }}><X size={14} /></button>
       </li>)}</ul>}
-      {assistant.focus.length > 0 && <ul className="assistant-chips" aria-label="這次會附上的檢查結果">{assistant.focus.map(entry => {
+      {assistant.focus.length > 0 && <ul className="assistant-chips" aria-label={t.assistant.pendingChecks}>{assistant.focus.map(entry => {
         const key = focusKey(entry), label = focusLabel(entry, assistant.focusNames[key]);
         return <li key={key} className="assistant-chip" title={label}>
           <Paperclip size={14} aria-hidden="true" /><span>{label}</span>
-          <button type="button" aria-label={`不要附上 ${label}`} onClick={() => detachFocus(key)}><X size={14} /></button>
+          <button type="button" aria-label={t.assistant.detach(label)} onClick={() => detachFocus(key)}><X size={14} /></button>
         </li>;
       })}</ul>}
-      <textarea ref={input} value={draft} rows={3} maxLength={limit} placeholder="輸入問題" aria-label={`問${current.label}`}
+      <textarea ref={input} value={draft} rows={3} maxLength={limit} placeholder={t.assistant.input} aria-label={t.assistant.ask(current.label)}
         onChange={event => setDraft(event.target.value)} onKeyDown={composeKeys} onPaste={paste} />
       <div className="assistant-compose-row">
         <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden
           onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files); }} />
-        <button type="button" className="icon-button" aria-label="附上圖片" title="附上圖片" disabled={assistant.busy}
+        <button type="button" className="icon-button" aria-label={t.assistant.attachImage} title={t.assistant.attachImage} disabled={assistant.busy}
           onClick={() => picker.current?.click()}><ImagePlus size={20} /></button>
         {selection.size > 0 && ([...selection].every(path => contextPaths.has(path))
-          ? <span className="assistant-selection-status" role="status">已附加（{selection.size}）</span>
+          ? <span className="assistant-selection-status" role="status">{t.assistant.attachedSelection(selection.size)}</span>
           : <button type="button" className="assistant-add-selection"
-            onClick={() => attachGallerySelection(selection)}><ListPlus size={16} aria-hidden="true" />加入已選素材（{selection.size}）</button>)}
-        {assistant.busy ? <Button style={{ marginInlineStart: 'auto' }} disabled={assistant.stopping} onClick={stop}><Square size={14} />停止</Button>
-          : <Button type="submit" className="primary" style={{ marginInlineStart: 'auto' }} disabled={!draft.trim() || assistant.loading}><Send size={14} />送出</Button>}
+            onClick={() => attachGallerySelection(selection)}><ListPlus size={16} aria-hidden="true" />{t.assistant.addSelection(selection.size)}</button>)}
+        {assistant.busy ? <Button style={{ marginInlineStart: 'auto' }} disabled={assistant.stopping} onClick={stop}><Square size={14} />{t.assistant.stop}</Button>
+          : <Button type="submit" className="primary" style={{ marginInlineStart: 'auto' }} disabled={!draft.trim() || assistant.loading}><Send size={14} />{t.assistant.send}</Button>}
       </div>
     </form>
   </aside>;

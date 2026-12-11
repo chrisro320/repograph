@@ -1,8 +1,9 @@
 import { href } from '../../routes';
+import { t } from '../../i18n';
 
 export const sections = {
-  hotspots: '大型資料夾', duplicates: '重複檔案', orphans: '未找到引用', broken: '失效連結', formats: '格式不符', naming: '命名問題', plugins: '外掛健檢',
-  boundaries: '模組邊界', drift: '文件過期',
+  hotspots: t.hygiene.text.largeFolders, duplicates: t.hygiene.text.duplicateFiles, orphans: t.hygiene.text.referencesMissing, broken: t.hygiene.text.brokenLinks, formats: t.hygiene.text.formatMismatch, naming: t.hygiene.text.namingIssues, plugins: t.hygiene.text.pluginHealth,
+  boundaries: t.hygiene.text.moduleBoundaries, drift: t.hygiene.text.documentDrift,
 } as const;
 export type Section = keyof typeof sections;
 export type OrphanFilter = 'silent' | 'indirect';

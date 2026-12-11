@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { t } from '../../i18n';
 import { RefreshCw } from 'lucide-react';
 import type { Meta, PluginCheck } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
@@ -75,9 +76,9 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   }), [report, checkList]);
   const Screen = route.section in screens ? screens[route.section as keyof typeof screens] : null;
   const header = <>
-    <PageHeading name={progress.state === 'ready' ? '掃描完成' : progress.state === 'error' ? '掃描未完成' : '背景掃描中'} title="健檢雷達" tools={progress.state === 'ready' ?
-      <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={16} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}</Button> : undefined} />
-    <SlidingSelection className="radar-sections" role="tablist" aria-label="健檢分類" continuity="hygiene-sections">{sectionKeys.filter(key => key !== 'plugins' || pluginTab).map(key => {
+    <PageHeading name={progress.state === 'ready' ? t.hygiene.text.scanComplete : progress.state === 'error' ? t.hygiene.text.scanIncomplete : t.hygiene.text.backgroundScan} title={t.hygiene.text.healthRadar} tools={progress.state === 'ready' ?
+      <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={16} aria-hidden="true" />{rescanning ? t.hygiene.text.rescanning : t.hygiene.text.rescan}</Button> : undefined} />
+    <SlidingSelection className="radar-sections" role="tablist" aria-label={t.hygiene.text.healthCategories} continuity="hygiene-sections">{sectionKeys.filter(key => key !== 'plugins' || pluginTab).map(key => {
       const count = key === 'boundaries'
         ? moduleReport && (moduleReport.violations.total || !moduleReport.coverage.pending) ? moduleReport.violations.total : null
         : key === 'drift' ? driftReport && (driftReport.docs.length || !driftPending) && driftReport.state !== 'error' ? driftReport.docs.length : null
@@ -88,19 +89,19 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
     })}
     </SlidingSelection>
     {progress.state !== 'ready' && <div className="radar-job" data-radar-job={progress.state}><HygieneJob progress={progress} />
-      {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}
+      {progress.state === 'running' && progress.total > 0 && <progress aria-label={t.hygiene.text.backgroundProgress} value={progress.done} max={progress.total} />}</div>}
   </>;
   return <div ref={root} className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
-    {route.section === 'boundaries' ? <EvidenceSection header={header} title="模組邊界" note="違反規則的引用。">
+    {route.section === 'boundaries' ? <EvidenceSection header={header} title={t.hygiene.text.moduleBoundaries} note={t.hygiene.text.boundaryNote}>
       <Boundaries {...graph} askable={meta.assistants.length > 0} />
-    </EvidenceSection> : route.section === 'drift' ? <EvidenceSection header={header} title="文件過期" note="檢查失效路徑、已移除的名稱與文件更新後的程式變動。">
+    </EvidenceSection> : route.section === 'drift' ? <EvidenceSection header={header} title={t.hygiene.text.documentDrift} note={t.hygiene.text.driftNote}>
       <DriftSection {...drift} />
     </EvidenceSection> : resource.state === 'ready' ? Screen ? <Screen report={resource.data} route={route} header={header} zones={zones} duplicateAccess={duplicateAccess} />
       : <PluginChecks checks={checkList} error={checkError} report={resource.data} route={route} header={header} zones={zones} /> : <>
-      <section className="work-main radar-page" aria-label="健檢雷達">{header}
-        {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取健檢報告…" />}
+      <section className="work-main radar-page" aria-label={t.hygiene.text.healthRadar}>{header}
+        {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label={t.hygiene.text.loadingHealth} />}
       </section>
-      <Panel label="線索明細" className="radar-panel"><PanelHeading kicker="檢視筆記 / 06">線索明細</PanelHeading></Panel>
+      <Panel label={t.hygiene.text.clueDetails} className="radar-panel"><PanelHeading kicker={t.hygiene.text.reviewNotes}>{t.hygiene.text.clueDetails}</PanelHeading></Panel>
     </>}
   </div>;
 }

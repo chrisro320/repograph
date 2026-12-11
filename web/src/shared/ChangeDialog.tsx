@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import type { AppliedChange, ChangePlan, FileActionPlugin, ImporterPlugin } from '@contract';
 import { api } from '../api';
@@ -60,33 +61,33 @@ export function ChangeDialog({ target, readOnly, onClose, onApplied }: {
     try { const picked = await pathPicker?.('folder'); if (picked) changeSource(picked); }
     catch (failure) { setError(errorMessage(failure)); }
   }
-  const title = target.kind === 'action' ? target.action.label : `匯入到「${target.dest}」`;
+  const title = target.kind === 'action' ? target.action.label : t.shared.changeDialog.importDestination(target.dest);
   const ready = plan?.state === 'ready' ? plan.data : null;
   return <Dialog open title={title} onClose={() => { if (!applying) onClose(); }}>
     <form className="change-dialog" onSubmit={event => {
       event.preventDefault();
       if (!ready && (!importing || source.trim())) load(planFor(target, source.trim()));
     }}>
-      {importing && <p className="change-lead">相同內容會略過；同名但內容不同的檔案將被取代。</p>}
+      {importing && <p className="change-lead">{t.shared.changeDialog.importNotice}</p>}
       {target.kind === 'import' && (pathPicker ? <div className="change-source">
-        <span>外部資料夾</span>
-        <div className="change-source-pick"><Button disabled={applying} onClick={() => void pickSource()}>選擇資料夾…</Button><code>{source || '尚未選擇資料夾'}</code></div>
+        <span>{t.shared.changeDialog.externalFolder}</span>
+        <div className="change-source-pick"><Button disabled={applying} onClick={() => void pickSource()}>{t.shared.changeDialog.chooseFolder}</Button><code>{source || t.shared.changeDialog.noFolderSelected}</code></div>
       </div> : <label className="change-source">
-        <span>外部資料夾的完整路徑</span>
-        <input value={source} disabled={applying} placeholder="例如 /home/you/reports" autoComplete="off" spellCheck={false} required onChange={event => changeSource(event.target.value)} />
+        <span>{t.shared.changeDialog.externalFolderPath}</span>
+        <input value={source} disabled={applying} placeholder={t.shared.changeDialog.pathExample} autoComplete="off" spellCheck={false} required onChange={event => changeSource(event.target.value)} />
       </label>)}
       {ready ? <StagedProposalCard plan={ready} variant="dialog" readOnly={readOnly} importing={importing}
         onDismiss={onClose} onApplying={setApplying}
         onApplied={change => { session.plan = null; onApplied(change); onClose(); }}
         onFailed={message => { session.plan = null; setError(message); setPlan(null); }} /> : <>
         <div className="change-body">
-          {plan?.state === 'loading' ? <Skeleton variant="rows" count={4} label="正在產生預覽…" />
+          {plan?.state === 'loading' ? <Skeleton variant="rows" count={4} label={t.shared.changeDialog.generatingPreview} />
             : plan?.state === 'error' && <Failure error={plan.error} retry={() => load(planFor(target, source.trim()))} />}
         </div>
         {error && <p className="change-error" role="alert">{error}</p>}
         <div className="change-actions">
-          <Button className="quiet" onClick={onClose}>取消</Button>
-          <Button type="submit" className="primary" disabled={importing && !source.trim() || plan?.state === 'loading'}>{importing ? '產生預覽' : '重新產生'}</Button>
+          <Button className="quiet" onClick={onClose}>{t.common.cancel}</Button>
+          <Button type="submit" className="primary" disabled={importing && !source.trim() || plan?.state === 'loading'}>{importing ? t.shared.changeDialog.generatePreview : t.shared.changeDialog.regenerate}</Button>
         </div>
       </>}
     </form>

@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SetCandidateGroup, SetCandidateReview as Review } from '@contract';
@@ -33,7 +34,7 @@ export function SetCandidateReview({ onClose, onNotice, onSkipped, receipt }: {
     try {
       if (accept) {
         const { item } = await api.createSet({ title: group.title, paths: group.members.map(({ path }) => path) }, review.revision, true);
-        onNotice({ message: `已建立素材組「${item.title}」`, undoable: true });
+        onNotice({ message: t.assets.sets.created(item.title), undoable: true });
       } else {
         await api.setCandidateDismissal({ key: group.key, dismissed: true }, review.revision);
         onSkipped(group.key, group.title);
@@ -50,10 +51,10 @@ export function SetCandidateReview({ onClose, onNotice, onSkipped, receipt }: {
   }
 
   const items = handled && handled.review === review ? review.items.filter(group => group.key !== handled.key) : review?.items;
-  return <Dialog title="素材組候選" open onClose={() => { if (!pending.current) onClose(); }}>
+  return <Dialog title={t.assets.sets.assetSetCandidates} open onClose={() => { if (!pending.current) onClose(); }}>
     <div className="set-candidate-review" ref={region} tabIndex={-1}>
       {resource.state === 'error' ? <Failure error={resource.error} retry={retry} />
-        : !review?.ready ? <p className="muted" role="status">正在比對素材…</p> : <>
+        : !review?.ready ? <p className="muted" role="status">{t.assets.sets.comparingAssets}</p> : <>
           {error && <Failure error={error.error} />}
           {items?.length ? <div className="set-candidate-groups" aria-busy={busy !== null}>{items.map(group => <section key={group.key} className="set-role">
             <h3>{group.title}</h3>
@@ -63,10 +64,10 @@ export function SetCandidateReview({ onClose, onNotice, onSkipped, receipt }: {
               <span className="set-member-name">{member.path}</span>
             </li>)}</ul>
             <div className="set-candidate-actions">
-              <button type="button" className="button primary" disabled={busy !== null} onClick={() => void decide(group, true)}>建立素材組</button>
-              <button type="button" className="button" disabled={busy !== null} onClick={() => void decide(group, false)}>略過</button>
+              <button type="button" className="button primary" disabled={busy !== null} onClick={() => void decide(group, true)}>{t.assets.sets.createAssetSet}</button>
+              <button type="button" className="button" disabled={busy !== null} onClick={() => void decide(group, false)}>{t.assets.sets.skip}</button>
             </div>
-          </section>)}</div> : <div className="panel-section" role="status"><Empty title="沒有找到新的候選" /></div>}
+          </section>)}</div> : <div className="panel-section" role="status"><Empty title={t.assets.sets.noNewCandidatesFound} /></div>}
         </>}
     </div>
     {receipt}

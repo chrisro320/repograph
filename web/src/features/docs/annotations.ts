@@ -1,10 +1,11 @@
+import { t } from '../../i18n';
 import type { Definition, Nodes, Parent, PhrasingContent, Root } from 'mdast';
 import type { DocDetail, Ref } from '@contract';
 import type { MarkdownAnnotations } from '../../shared/MarkdownPreview';
 
 function brokenMark(ref: Ref): PhrasingContent {
-  return { type: 'strong', data: { hName: 'small', hProperties: { className: ['doc-broken-mark'], title: `第 ${ref.line} 行：${ref.raw}` } },
-    children: [{ type: 'text', value: '斷鏈' }] };
+  return { type: 'strong', data: { hName: 'small', hProperties: { className: ['doc-broken-mark'], title: t.docs.lineRef(ref.line, ref.raw) } },
+    children: [{ type: 'text', value: t.docs.brokenLink }] };
 }
 
 export function docAnnotations({ markdown: text, path, headings, links }: DocDetail): MarkdownAnnotations {

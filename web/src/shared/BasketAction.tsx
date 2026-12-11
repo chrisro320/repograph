@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useCallback, useRef, useState } from 'react';
 import { ListMinus, ShoppingBasket } from 'lucide-react';
 import type { FileKind } from '@contract';
@@ -14,9 +15,9 @@ type Report = (notice: ManageNotice, change?: BasketChange) => void;
 export const basketable = (kind: FileKind | null | undefined) => kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model';
 
 export async function undoBasketChange(change: BasketChange): Promise<ManageNotice> {
-  if ((await api.planned()).revision !== change.revision) return { message: '清冊已變更，未復原這次操作。', undoable: false, tone: 'error' };
+  if ((await api.planned()).revision !== change.revision) return { message: t.shared.basketAction.basketChanged, undoable: false, tone: 'error' };
   await api.undo();
-  return { message: change.removed ? '已復原，檔案回到清理籃。' : '已復原，檔案已從清理籃移出。', undoable: false };
+  return { message: change.removed ? t.shared.basketAction.undoBasketRemoval : t.shared.basketAction.undoBasketAddition, undoable: false };
 }
 
 export function useBasketNotices() {
@@ -68,6 +69,6 @@ export function BasketAction({ path, onNotice, className = 'quiet' }: { path: st
     }
   }
   return <Button className={className} disabled={!item || busy} onClick={() => void change()}>
-    {remove ? <ListMinus size={16} aria-hidden="true" /> : <ShoppingBasket size={16} aria-hidden="true" />}{remove ? '移出清理籃' : '加入清理籃'}
+    {remove ? <ListMinus size={16} aria-hidden="true" /> : <ShoppingBasket size={16} aria-hidden="true" />}{remove ? t.shared.basketAction.removeFromBasket : t.shared.basketAction.addToBasket}
   </Button>;
 }

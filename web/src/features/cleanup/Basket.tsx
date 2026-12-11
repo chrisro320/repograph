@@ -4,6 +4,7 @@ import type { CleanupCandidate, CleanupRisk, ReviewField } from '@contract';
 import { api } from '../../api';
 import { useMeta, useRead } from '../../api/hooks';
 import { ArrowLink, Button, Empty, Panel, PanelHeading, Skeleton } from '../../design/ui';
+import { t } from '../../i18n';
 import { href } from '../../routes';
 import { bytes, kinds, number, roles } from '../../shared/format';
 import { useReflow } from '../../shared/listMotion';
@@ -28,13 +29,13 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
   useReflow(cards, ':scope > li');
   return <section className="cleanup-group" data-cleanup-risk={risk} aria-label={risks[risk]}>
     <div className="cleanup-group-heading"><Icon size={20} strokeWidth={1.5} aria-hidden="true" /><h2>{risks[risk]}</h2>
-      <span>{number.format(items.length)} 件 · {bytes(size)}</span></div>
-    {risk === 'protected' && <p className="cleanup-group-note">需先確認風險證據</p>}
+      <span>{t.cleanup.basketView.itemSize(items.length, bytes(size))}</span></div>
+    {risk === 'protected' && <p className="cleanup-group-note">{t.cleanup.basketView.confirmRisk}</p>}
     <Pages items={items} label={risks[risk]}>{page =>
       <ul ref={cards} className="atlas-cards cleanup-cards">{page.map(item => <li className="atlas-card atlas-card-body cleanup-card" key={item.path} data-flip={item.path} data-cleanup-path={item.path}>
         <div className="cleanup-card-head"><label className="cleanup-pick"><input type="checkbox" data-cleanup-pick={item.path} checked={picked.has(item.path)}
-            disabled={!enabled} onChange={event => toggle(item, event.target.checked)} aria-label={`${risk === 'protected' ? '確認風險並選擇移入' : '選擇移入'} ${item.path}`} />
-            {risk === 'protected' ? '確認風險後移入' : '移入回收區'}</label>
+            disabled={!enabled} onChange={event => toggle(item, event.target.checked)} aria-label={risk === 'protected' ? t.cleanup.basketView.pickProtected(item.path) : t.cleanup.basketView.pick(item.path)} />
+            {risk === 'protected' ? t.cleanup.basketView.moveProtected : t.cleanup.basketView.moveIn}</label>
           <span className="cleanup-size" title={`${number.format(item.size)} B`}>{bytes(item.size)}</span></div>
         <a className="cleanup-card-link" href={['image', 'video', 'audio', 'model'].includes(item.kind) ? href('assets', { path: item.path, preview: 1 }) : href('tree', { path: item.path })}>
           <span className="cleanup-thumb">{item.kind === 'image' || item.kind === 'video' ?
@@ -43,14 +44,14 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
         {(item.reasons.length > 0 || evidenceShown(item.evidence, item.reasons)) && <div className="cleanup-evidence" data-cleanup-evidence={item.path}>
           {item.reasons.length > 0 && <p className="cleanup-protection">{protectionText(item.reasons, reviewFields)}</p>}
           <RefEvidence evidence={item.evidence} reasons={item.reasons} /></div>}
-        <details className="cleanup-card-details"><summary>核對細節</summary><div className="cleanup-card-facts">
+        <details className="cleanup-card-details"><summary>{t.cleanup.basketView.details}</summary><div className="cleanup-card-facts">
           <code className="cleanup-path">{item.path}</code>
-          <p className="cleanup-meta">{kinds[item.kind]} · {item.role ? roles[item.role] : item.zone || '未分區'} · {item.git ? gitStates[item.git] : '無 Git 紀錄'}</p>
+          <p className="cleanup-meta">{kinds[item.kind]} · {item.role ? roles[item.role] : item.zone || t.cleanup.basketView.unzoned} · {item.git ? gitStates[item.git] : t.cleanup.basketView.noGit}</p>
           {item.notes.map((note, i) => <p className="cleanup-note" key={i}>{note}</p>)}
-          <Paths title="相同內容" paths={item.duplicates} /><Paths title="附屬檔" paths={item.sidecars} />
+          <Paths title={t.cleanup.basketView.duplicates} paths={item.duplicates} /><Paths title={t.cleanup.sidecars} paths={item.sidecars} />
         </div></details>
-        <CleanupRowAction disabled={!enabled} label={`「${item.path.split('/').at(-1)}」的操作`}>
-          <Button className="quiet" data-cleanup="remove" aria-label={`從清理籃移出 ${item.path}`} onClick={() => remove(item.path)}>取消清理標記</Button>
+        <CleanupRowAction disabled={!enabled} label={t.cleanup.rowActions(item.path.split('/').at(-1) ?? '')}>
+          <Button className="quiet" data-cleanup="remove" aria-label={t.cleanup.basketView.removePath(item.path)} onClick={() => remove(item.path)}>{t.cleanup.removeMark}</Button>
         </CleanupRowAction></li>)}
       </ul>}</Pages>
   </section>;
@@ -107,30 +108,30 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
       void session.run('relabel', version, async () => ({ kind: 'relabel', result: (await api.patchAssets({ paths, patch: { cleanup: 'to_clean' } }, revision)).item }));
     }
   }
-  const panel = <Panel label="清理籃摘要" className="cleanup-panel"><PanelHeading kicker="清理籃">選取摘要</PanelHeading>
+  const panel = <Panel label={t.cleanup.basketView.summary} className="cleanup-panel"><PanelHeading kicker={t.cleanup.basket}>{t.cleanup.basketView.selectionSummary}</PanelHeading>
     {grouped && <><div className="cleanup-total">
-      <span>本次會移入</span><strong data-empty={selection.items.length === 0 ? '' : undefined}>{number.format(selection.items.length)} 件</strong>
-      <small>{bytes(selection.bytes)}{selection.sidecars > 0 && ` · 另含 ${number.format(selection.sidecars)} 個附屬檔`}</small>
-    </div><dl className="cleanup-counts">{riskOrder.map(risk => <div key={risk}><dt>{risks[risk]}</dt><dd data-empty={grouped.groups[risk].length === 0 ? '' : undefined}>{number.format(grouped.groups[risk].length)} 件</dd></div>)}</dl></>}
+      <span>{t.cleanup.basketView.moving}</span><strong data-empty={selection.items.length === 0 ? '' : undefined}>{t.cleanup.items(selection.items.length)}</strong>
+      <small>{bytes(selection.bytes)}{selection.sidecars > 0 && t.cleanup.basketView.extraSidecars(selection.sidecars)}</small>
+    </div><dl className="cleanup-counts">{riskOrder.map(risk => <div key={risk}><dt>{risks[risk]}</dt><dd data-empty={grouped.groups[risk].length === 0 ? '' : undefined}>{t.cleanup.items(grouped.groups[risk].length)}</dd></div>)}</dl></>}
     {catalog.resource.state === 'error' && !lock && <Failure error={catalog.resource.error} retry={retry} />}
     <div className="cleanup-instructions">
-      <ArrowLink to={href('cleanup', { tab: 'trash' })}>到回收區找回檔案</ArrowLink>
+      <ArrowLink to={href('cleanup', { tab: 'trash' })}>{t.cleanup.basketView.findInTrash}</ArrowLink>
     </div>
   </Panel>;
   const action = plan && plan.items.length > 0 && <div className="cleanup-action-bar">
-    <div><strong>本次選取 {number.format(selection.items.length)} 件 · {bytes(selection.bytes)}</strong>
-      {selection.acknowledged > 0 && <p>{number.format(selection.acknowledged)} 件受保護 · {selection.breaks > 0 ? `影響 ${number.format(selection.breaks)} 處正式引用` : '無正式引用'}</p>}</div>
+    <div><strong>{t.cleanup.basketView.selected(selection.items.length, bytes(selection.bytes))}</strong>
+      {selection.acknowledged > 0 && <p>{t.cleanup.basketView.protectedCount(selection.acknowledged, selection.breaks > 0 ? t.cleanup.basketView.affectedRefs(selection.breaks) : t.cleanup.basketView.noRefs)}</p>}</div>
     <Button className="primary" data-cleanup="apply" disabled={!enabled || !selection.items.length} onClick={apply}>
-      <Archive size={16} aria-hidden="true" />移到回收區
+      <Archive size={16} aria-hidden="true" />{t.cleanup.moveToTrash}
     </Button>
   </div>;
-  return <RoomFrame tab="basket" status={plan ? `清理籃 · ${number.format(plan.items.length)} 件` : '清理籃'} lock={lock} state={state} retry={retry} panel={panel} onUndo={enabled ? undo : undefined} action={action}>
+  return <RoomFrame tab="basket" status={plan ? t.cleanup.basketView.status(plan.items.length) : t.cleanup.basket} lock={lock} state={state} retry={retry} panel={panel} onUndo={enabled ? undo : undefined} action={action}>
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]}
         enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :
-      hasAssets ? <Empty page icon={ArchiveRestore} title="清理籃是空的" action={<><ArrowLink to={href('hygiene', { section: 'duplicates' })}>查看重複檔案</ArrowLink>
-        <ArrowLink to={href('hygiene', { section: 'orphans' })}>查看孤立素材</ArrowLink><ArrowLink to={href('assets')}>前往資產畫廊</ArrowLink></>} />
-      : <Empty page icon={ArchiveRestore} title="清理籃是空的">目前沒有圖片、影音與 3D 素材。</Empty>}</> :
-      basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取清理籃…" />}
+      hasAssets ? <Empty page icon={ArchiveRestore} title={t.cleanup.basketView.empty} action={<><ArrowLink to={href('hygiene', { section: 'duplicates' })}>{t.cleanup.basketView.viewDuplicates}</ArrowLink>
+        <ArrowLink to={href('hygiene', { section: 'orphans' })}>{t.cleanup.basketView.viewOrphans}</ArrowLink><ArrowLink to={href('assets')}>{t.cleanup.basketView.gallery}</ArrowLink></>} />
+      : <Empty page icon={ArchiveRestore} title={t.cleanup.basketView.empty}>{t.cleanup.basketView.noAssets}</Empty>}</> :
+      basket.resource.state === 'error' ? <Failure error={basket.resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label={t.cleanup.basketView.loading} />}
   </RoomFrame>;
 }

@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { CoverPreview, Overview, ZoneRole, ZoneSummary } from '@contract';
 import { href } from '../../routes';
 import { zoneLabel } from '../../shared/zones';
@@ -110,7 +111,7 @@ export function planOverviewSpace(zones: readonly ZoneSummary[], lens: SpaceLens
     }
     const share = tailWeight / total * 100;
     if (share >= 4.5) {
-      tiles.push({ files, bytes, recent, weight: tailWeight, id: null, label: `其餘 ${remainder.length} 區`, role: null,
+      tiles.push({ files, bytes, recent, weight: tailWeight, id: null, label: t.overview.remainingZonesRaw(remainder.length), role: null,
         kind: 'muted', cover: null, share, to: href('overview', { zones: 'rest', lens: lensParam(lens) }) });
     } else {
       hiddenRemainder = { count: remainder.length, files, bytes, recent, share };
@@ -122,9 +123,9 @@ export function planOverviewSpace(zones: readonly ZoneSummary[], lens: SpaceLens
 export function compositionSegments({ files, kinds: k }: Overview['totals']) {
   if (!files) return [];
   return [
-    { kind: 'media', label: '圖檔媒體', count: k.image + k.model + k.audio + k.video },
-    { kind: 'doc', label: '文件', count: k.doc },
-    { kind: 'code', label: '程式', count: k.code },
-    { kind: 'data', label: '資料與其他', count: k.data + k.other },
+    { kind: 'media', label: t.overview.mediaFiles, count: k.image + k.model + k.audio + k.video },
+    { kind: 'doc', label: t.overview.doc, count: k.doc },
+    { kind: 'code', label: t.overview.code, count: k.code },
+    { kind: 'data', label: t.overview.dataOther, count: k.data + k.other },
   ].filter(segment => segment.count > 0).map(segment => ({ ...segment, share: segment.count / files * 100 }));
 }

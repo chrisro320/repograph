@@ -1,15 +1,16 @@
+import { fullDate, number, t } from '../../i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { TaxNode } from '@contract';
 import { Archive, Check, ChevronDown, FilePenLine, ListChecks, RotateCcw } from 'lucide-react';
-import { api, thumbUrl } from '../../api';
+import { api, thumbUrl, UserFacingError } from '../../api';
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Panel, PanelHeading, Skeleton, Tag } from '../../design/ui';
 import { switchIn, useSwitchMotion } from '../../design/motion';
 import { focusInOverlay } from '../../design/outsideDismiss';
 import { href, parseHash } from '../../routes';
-import { changedContentLabel, fullDate, statuses } from '../../shared/format';
+import { changedContentLabel, statuses } from '../../shared/format';
 import { prepareImage } from '../../shared/imagePreparation';
 import { RefSection } from '../../shared/RefSection';
 import { PluginPanels } from '../../shared/PluginPanels';
@@ -55,7 +56,7 @@ function ReviewMore({ automatic, reveal, children }: { automatic: boolean; revea
   return <details className="review-more" open={open} onToggle={event => {
     if (event.currentTarget.open !== open) setChoice(event.currentTarget.open);
   }}>
-    <summary>更多審閱資料 <ChevronDown size={16} aria-hidden="true" /></summary>
+    <summary>{t.review.moreReviewDetails} <ChevronDown size={16} aria-hidden="true" /></summary>
     {children}
   </details>;
 }
@@ -68,7 +69,7 @@ export function ReviewDrawer(props: FileReviewProps) {
   const observed = expanded && path ? frame?.snapshot ?? snapshot : snapshot;
   const displayedPath = observed?.asset.path;
   const shownPath = displayedPath ?? path;
-  const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label="讀取素材…" />;
+  const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label={t.review.loadingAsset} />;
   useEffect(() => {
     if (expanded && observed?.asset.kind === 'image') void prepareImage(thumbUrl(observed.asset.path, 640, observed.asset.mtime));
   }, [expanded, observed?.asset.kind, observed?.asset.path, observed?.asset.mtime]);
@@ -122,7 +123,7 @@ export function ReviewDrawer(props: FileReviewProps) {
       dismiss={() => keys.current?.dismiss()} actionRail={setActionRail} opinionRail={setOpinionRail} onOpenSet={props.onOpenSet} onDetach={props.onDetach}
       navigation={navigation} onManageAction={props.onManageAction} writable={props.writable}
       notice={props.notice} undoing={props.undoing} onUndo={props.onUndo} />}
-    {props.setPage || quickLook ? content : <Panel className="asset-review" label="素材審閱"><div ref={body}>{content}</div></Panel>}</>;
+    {props.setPage || quickLook ? content : <Panel className="asset-review" label={t.review.assetReview}><div ref={body}>{content}</div></Panel>}</>;
 }
 
 function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onExpand, navigation, onClose, onOpenSet, onDetach, onSaved, moveShortcutBlocked, onManageAction, undoing,
@@ -248,10 +249,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     if (!canAccept || !asset) return;
     const parent = category.slice(0, category.lastIndexOf('/'));
     const label = removedCategoryName(category);
-    const notice = { message: `已建立「${label}」並放入「${asset.name}」`, undoable: true };
+    const notice = { message: t.review.createdAndAdded(label, asset.name), undoable: true };
     void beforeWrite(() => {
       void suggestion.write(async () => {
-        await requireProjectConfig(meta, '新增分類');
+        await requireProjectConfig(meta, t.review.addCategory);
         const { revision } = await api.planned();
         await api.createAssetCategory({ label, parent: indexCategories(categories).has(parent) ? parent : null, paths: [path] }, revision);
       }).then(ok => {
@@ -272,8 +273,8 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     }
     const token = copy.revision, name = asset.name;
     const message = typeof action === 'object'
-      ? `已將「${name}」歸到「${categoryPath(indexCategories(categories), action.category)}」`
-      : `已${action === 'accept' ? '接受' : '忽略'}「${name}」的建議`;
+      ? t.review.movedToCategory(name, categoryPath(indexCategories(categories), action.category))
+      : t.review.suggestionDecided(name, action === 'accept');
     void beforeWrite(() => {
       if (inbox?.kind === 'suggestion' && writable) {
         const notice = { message, undoable: true };
@@ -284,7 +285,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
       } else if (writable && !setQueue && (expanded || navigation.suggestionQueue)) {
         void previewStep(1, false, () => {
           void writeSuggestion(path, action, token).then(() => onManageAction({ message, undoable: true }),
-            reason => onManageAction({ message: `「${name}」未完成：${errorMessage(reason)}`, undoable: false, tone: 'error' }));
+            reason => onManageAction({ message: t.review.actionFailed(name, errorMessage(reason)), undoable: false, tone: 'error' }));
         });
       } else {
         void suggestion.write(() => writeSuggestion(path, action, token)).then(ok => { if (ok) onManageAction({ message, undoable: true }); });
@@ -296,7 +297,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     void beforeWrite(() => {
       if (writable && reviewQueue && inbox && action !== 'in_review' && copy && asset) {
         const token = copy.revision, name = asset.name;
-        const notice = { message: `已${actions[action]}：${name}`, undoable: true };
+        const notice = { message: t.review.actionCompleted(actions[action], name), undoable: true };
         inbox.settle({ id: path, kind: 'review', title: name }, async () => {
           await api.patchAsset(path, { status: action }, token);
           return notice;
@@ -362,11 +363,11 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const changed = asset?.content_changed === true;
   const status = changed ? 'in_review' : copy?.status ?? asset?.status;
   useCommandSection(setPage || expanded ? null : {
-    title: '檔案頁',
+    title: t.review.filePage,
     shortcuts: [
-      ...reviewQueue ? status === 'in_review' ? [{ keys: ['Enter'], label: '通過' }, { keys: ['X'], label: '退修' }] : []
-        : navigation.suggestionQueue && asset?.suggestion ? [...disagreement ? [] : [{ keys: ['Enter'], label: '接受分類建議' }], { keys: ['X'], label: '忽略分類建議' }] : [],
-      { keys: ['Esc'], label: '關閉檔案頁' },
+      ...reviewQueue ? status === 'in_review' ? [{ keys: ['Enter'], label: t.review.approve }, { keys: ['X'], label: t.review.sendBack }] : []
+        : navigation.suggestionQueue && asset?.suggestion ? [...disagreement ? [] : [{ keys: ['Enter'], label: t.review.acceptClassificationSuggestion }], { keys: ['X'], label: t.review.ignoreClassificationSuggestion }] : [],
+      { keys: ['Esc'], label: t.review.closeFilePage },
     ],
   }, sectionLevel.panel, heading);
   const stamped = editor.stamp && editor.stamp.action === status ? editor.stamp : null;
@@ -378,11 +379,11 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     discard={blockedAction ? discardAndContinue : undefined} continues={typeof blockedAction === 'function'}
     retry={blockedAction ? saveFields : undefined} />;
   async function createCategory(label: string, parent: string | null) {
-    if (!(await beforeWrite())) throw new Error('審閱資料未儲存。');
-    await requireProjectConfig(meta, '新增分類');
+    if (!(await beforeWrite())) throw new UserFacingError(t.review.reviewDetailsWereNotSaved);
+    await requireProjectConfig(meta, t.review.addCategory);
     const { revision } = await api.planned();
     const { item } = await api.createAssetCategory({ label, parent }, revision);
-    onManageAction({ message: `已建立類別「${label}」`, undoable: true, affectsItem: false,
+    onManageAction({ message: t.review.categoryCreated(label), undoable: true, affectsItem: false,
       rehomeTarget: { id: item.id, label, sources: [parent ?? UNCATEGORIZED] } });
     return item.id;
   }
@@ -396,19 +397,19 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     createCategory={createCategory} />;
   const showDecisions = reviewQueue && status === 'in_review';
   const reviewDecisions = (inWorkbench: boolean) => showDecisions && <div className="suggestion-actions review-queue-actions">
-    <Button className="primary" disabled={inWorkbench ? locked : drawerLocked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={16} />通過 <kbd>Enter</kbd></Button>
-    <Button className="quiet" disabled={inWorkbench ? locked : drawerLocked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">退修 <kbd>X</kbd></Button>
+    <Button className="primary" disabled={inWorkbench ? locked : drawerLocked} onClick={() => stamp('approved')} aria-keyshortcuts="Enter"><Check size={16} />{t.review.approve} <kbd>Enter</kbd></Button>
+    <Button className="quiet" disabled={inWorkbench ? locked : drawerLocked} onClick={() => stamp('rejected')} aria-keyshortcuts="X">{t.review.sendBack} <kbd>X</kbd></Button>
   </div>;
   const reviewDetails = (inWorkbench: boolean) => copy && <ReviewMore automatic={hasReviewDetails(copy.status, copy.base)}
     reveal={!!blockedAction || !!editor.conflict || editor.notice?.kind === 'failed' || editor.notice?.kind === 'readonly'}>
     <div className="review-sheet" data-review="sheet">
-      {agreement && <p className="review-agreement">兩個模型都選了「{categoryPath(indexCategories(categories), agreement.category)}」
-        {agreement.judged_at ? <> · <time dateTime={agreement.judged_at}>{fullDate.format(new Date(agreement.judged_at))}</time></> : null}。</p>}
-      <section className="review-states" aria-label="審閱狀態">
-        <div className="review-section-head"><h3>審閱狀態</h3>
+      {agreement && <p className="review-agreement">{t.review.modelAgreement(categoryPath(indexCategories(categories), agreement.category),
+        agreement.judged_at ? <time key="time" dateTime={agreement.judged_at}>{fullDate.format(new Date(agreement.judged_at))}</time> : null)}</p>}
+      <section className="review-states" aria-label={t.review.reviewStatus}>
+        <div className="review-section-head"><h3>{t.review.reviewStatus}</h3>
           <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{changed ? changedContentLabel : statuses[copy.status]}</Tag>
         </div>
-        <SlidingSelection look="chip" className="review-status-actions" role="group" aria-label="變更審閱狀態">
+        <SlidingSelection look="chip" className="review-status-actions" role="group" aria-label={t.review.changeReviewStatus}>
           {stampActions.filter(action => !showDecisions || (action !== 'approved' && action !== 'rejected')).map(action => {
             const Icon = stampIcons[action];
             return <Button data-review={action} data-tone={action} key={action} className={`review-action action-${action}`} disabled={inWorkbench ? locked : drawerLocked}
@@ -417,7 +418,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
         </SlidingSelection>
       </section>
       {copy.base.cleanup !== 'to_clean' && <label className="review-check"><input type="checkbox" checked={copy.draft.cleanup === 'to_archive'} disabled={editor.locked || (inWorkbench ? locked : drawerLocked)}
-        onChange={event => editor.edit({ ...copy.draft, cleanup: event.target.checked ? 'to_archive' : null }, copy.tagInput)} />標記為待封存</label>}
+        onChange={event => editor.edit({ ...copy.draft, cleanup: event.target.checked ? 'to_archive' : null }, copy.tagInput)} />{t.review.markForArchiving}</label>}
       <ReviewFields fields={copy.draft} tagInput={copy.tagInput} reviewFields={reviewFields}
         disabled={editor.locked || (inWorkbench ? locked : drawerLocked)} dirty={editor.dirty} edit={editor.edit} save={saveFields} />
       {feedback}
@@ -432,26 +433,26 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     <AccessNote meta={meta} className="review-access" data-review="read-only" />
     {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
     {reviewDetails(true)}
-    {asset && <details className="review-more"><summary>使用位置 <span>{asset.refs.length}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+    {asset && <details className="review-more"><summary>{t.review.usedIn} <span>{number.format(asset.refs.length)}</span><ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="panel-section" data-review="refs"><RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} /></div>
     </details>}
     {asset && expanded && <PluginPanels path={path} mount="review_drawer" />}
     {actionRail && showDecisions && createPortal(reviewDecisions(true), actionRail)}
-    {(transitionError || stepError) && <p className="review-step-error" role="alert">無法載入相鄰素材：{transitionError || stepError}
-      <Button onClick={() => { if (transitionError) retryTransition(); else { setStepError(''); navigation.retry(); } }}>重新載入</Button></p>}
+    {(transitionError || stepError) && <p className="review-step-error" role="alert">{t.review.nearbyLoadFailed(transitionError || stepError)}
+      <Button onClick={() => { if (transitionError) retryTransition(); else { setStepError(''); navigation.retry(); } }}>{t.review.reload}</Button></p>}
   </>, rail);
   if (setPage || quickLook) return <>{comparison}{inspector}</>;
   return <div onKeyDown={handleKeys}>
-    <div ref={heading} tabIndex={-1}><PanelHeading kicker="館藏檔案 / 素材" onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
+    <div ref={heading} tabIndex={-1}><PanelHeading kicker={t.review.collectionFilesAssets} onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
     <code className="panel-path">{path}</code>
     {reviewDecisions(false)}
-    {stepError && <p className="review-step-error" role="alert">無法載入相鄰素材：{stepError}</p>}
+    {stepError && <p className="review-step-error" role="alert">{t.review.nearbyLoadFailed(stepError)}</p>}
     <AccessNote meta={meta} className="review-access" data-review="read-only" />
     {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
     {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
       open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}
     {asset && <ObjectActions target={{ kind: 'asset', item: asset }} revision={copy?.revision ?? null} writable={writable}
-      blocked={drawerLocked ? '請等目前的操作完成。' : undefined} shortcuts={!moveShortcutBlocked && !expanded} beforeWrite={beforeWrite}
+      blocked={drawerLocked ? t.review.waitForTheCurrentOperationTo : undefined} shortcuts={!moveShortcutBlocked && !expanded} beforeWrite={beforeWrite}
       onNotice={onManageAction} onBusy={setActing} onOpenSet={id => requestLeave(() => onOpenSet(id))} onReview={() => onExpand(true)}
       beforeChange={async (kind, dissolves) => kind === 'remove' ? afterMemberRemoval(navigation, dissolves, onDetach, onClose)
         : kind === 'move' && inbox?.kind === 'suggestion' ? inbox.afterDecision() : null}
@@ -463,9 +464,9 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     {asset && <AssetTags item={asset} />}
     {classification(false)}{comparison}{inspector}
     {copy && <>
-      <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label="素材檢視方式">
+      <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label={t.review.assetView}>
         {tabs.map(id => <button type="button" role="tab" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-selected={tab === id}
-          tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{id === 'review' ? '審閱資料' : <>使用位置<span>{asset?.refs.length ?? '—'}</span></>}</button>)}
+          tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{id === 'review' ? t.review.reviewDetails : <>{t.review.usedIn}<span>{asset ? number.format(asset.refs.length) : '—'}</span></>}</button>)}
       </SlidingSelection>
       <div ref={tabContent} role="tabpanel">
         {tab === 'review' ? reviewDetails(false) : asset && <div className="panel-section" data-review="refs">

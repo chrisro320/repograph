@@ -4,6 +4,7 @@ import { useHeld, useRead } from '../../api/hooks';
 import { maturityKeys } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 import { findShelfDocs } from '../../shared/docSearch';
+import { t } from '../../i18n';
 
 export const readMaturity = (value: string | null) => maturityKeys.find(key => key === value) ?? null;
 
@@ -138,7 +139,7 @@ export function shelfSection(roots: DocSection[], key: string): DocSection | und
     if (!found && parent?.id === 'uncategorized' && i === parts.length - 1 && id.startsWith('suggested:')) {
       const categoryId = id.slice('suggested:'.length);
       const category = findCategory(roots, categoryId);
-      if (category) return section(id, `建議歸入 ${category.label}`, undefined, { scope: 'suggested', id: categoryId });
+      if (category) return section(id, t.docs.suggestedFor(category.label), undefined, { scope: 'suggested', id: categoryId });
     }
     if (!found) return undefined;
     children = found.children;
@@ -176,12 +177,12 @@ export function directorySections(summary: DocShelves, types: readonly UnitType[
     const parent = categories.get(id.slice(0, slash))!, child = categories.get(id)!;
     for (const key of maturityKeys) parent.counts[key] += child.counts[key];
   }
-  const unclassified = section('uncategorized', '未分類', summary.uncategorized, { scope: 'uncategorized' });
+  const unclassified = section('uncategorized', t.docs.uncategorized, summary.uncategorized, { scope: 'uncategorized' });
   for (const [id, counts] of Object.entries(summary.suggestions)) {
-    unclassified.children.push(section(`suggested:${id}`, `建議歸入 ${categories.get(id)?.label ?? id}`, counts, { scope: 'suggested', id }));
+    unclassified.children.push(section(`suggested:${id}`, t.docs.suggestedFor(categories.get(id)?.label ?? id), counts, { scope: 'suggested', id }));
   }
   roots.push(unclassified);
-  const removed = section('removed', '已移除的類別');
+  const removed = section('removed', t.docs.removedCategories);
   for (const [id, counts] of Object.entries(summary.removed)) append(removed, section(id, id, counts, { scope: 'removed', id }));
   if (removed.children.length) roots.push(removed);
   for (const type of types) {

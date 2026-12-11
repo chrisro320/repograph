@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { AssistantEvent, AssistantLink, AssistantRecord, ChangePlan } from '@contract';
 
 export interface Message {
@@ -14,7 +15,7 @@ export interface Message {
   streaming: boolean;
 }
 
-export const unfinished = '這次回答沒有完成。可以再問一次。';
+export const unfinished = t.shared.assistantMessages.answerIncomplete;
 
 let nextId = 1;
 

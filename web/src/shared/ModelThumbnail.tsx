@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMeta } from '../api/hooks';
@@ -59,6 +60,6 @@ export function ModelThumbnail({ path, mtime, size, fallback, eager }: { path: s
   const waiting = url === undefined && !!key && (eager || state?.key === key);
   return <span className="model-thumbnail" ref={host} aria-busy={waiting || undefined}>
     {url && key ? <img src={url} alt="" decoding={eager || prepared ? 'sync' : 'async'} onError={() => setState({ key, url: null })} /> : fallback}
-    {waiting && <span className="model-thumbnail-wait">產生縮圖…</span>}
+    {waiting && <span className="model-thumbnail-wait">{t.shared.modelThumbnail.generatingThumbnail}</span>}
   </span>;
 }

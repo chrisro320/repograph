@@ -1,6 +1,7 @@
+import { t } from '../i18n';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { clampMenuPosition } from './contextMenu';
+import { clampMenuPosition } from './contextMenuSupport';
 import { usePresenceMotion } from '../design/motion';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 
@@ -28,12 +29,12 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
   const menuRef = useRef<HTMLDivElement>(null);
   const exit = usePresenceMotion(menuRef);
   useCommandSection({
-    title: `${label}選單`,
+    title: t.shared.contextMenu.namedMenu(label),
     shortcuts: [
-      { keys: ['↑', '↓'], label: '上一個或下一個項目' },
-      { keys: ['Home', 'End'], label: '第一個或最後一個項目' },
+      { keys: ['↑', '↓'], label: t.shared.contextMenu.previousNextItem },
+      { keys: ['Home', 'End'], label: t.shared.contextMenu.firstLastItem },
       ...items.flatMap(item => item.shortcut && !item.disabled ? [{ keys: [item.shortcut], label: item.label }] : []),
-      { keys: ['Esc'], label: '關閉選單' },
+      { keys: ['Esc'], label: t.shared.contextMenu.closeMenu },
     ],
   }, sectionLevel.overlay, menuRef);
 

@@ -14,7 +14,10 @@ function url(endpoint: string, query = {}) {
 
 async function failure(response: Response) {
   const body = (await response.json().catch(() => null)) as ApiError | null;
-  return new RequestError(response.status, body?.error?.code ?? 'internal', body?.error?.message ?? `${response.status} ${response.statusText}`);
+  const error = body?.error;
+  const structured = typeof error?.code === 'string' && typeof error.message === 'string';
+  return new RequestError(response.status, structured ? error.code : 'internal',
+    structured ? error.message : `${response.status} ${response.statusText}`, { serverMessage: structured });
 }
 
 async function request<T>(endpoint: string, query?: object, init?: RequestInit): Promise<T> {

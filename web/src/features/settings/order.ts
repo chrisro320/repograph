@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { JudgeModel, JudgeToolConfig, JudgeToolUpdate } from '@contract';
 
 export function moveModel(order: string[], id: string, to: number) {
@@ -14,7 +15,7 @@ export function sameOrder(left: string[], right: string[]) {
 export function availableModels(models: JudgeModel[], order: string[], term: string) {
   const needle = term.trim().toLocaleLowerCase();
   const used = new Set(order);
-  return models.filter(m => !used.has(m.id) && `${m.label} ${m.id} ${m.api} ${m.is_free ? '免費' : '付費'}`.toLocaleLowerCase().includes(needle));
+  return models.filter(m => !used.has(m.id) && `${m.label} ${m.id} ${m.api} ${m.is_free ? t.settings.freeModel() : t.settings.paidModel()}`.toLocaleLowerCase().includes(needle));
 }
 export function changeOrder(saved: JudgeToolConfig, order: string[]): JudgeToolUpdate {
   return { model_order: order, expected_order: saved.model_order };

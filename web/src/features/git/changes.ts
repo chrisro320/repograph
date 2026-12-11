@@ -1,12 +1,13 @@
+import { t } from '../../i18n';
 import type { ChangeEntry, CommitDetail, CommitFile, DiffSide, GitStatus } from '@contract';
 import { WORKTREE } from './gitRoutes';
 
 export type ChangedFile = CommitFile | ChangeEntry;
-export const changeLabel = { added: '新增', modified: '修改', deleted: '刪除', renamed: '重新命名', copied: '複製',
-  untracked: '新檔案', conflicted: '需要處理的衝突', typechange: '類型變更' } satisfies Record<ChangedFile['status'], string>;
+export const changeLabel = { added: t.git.statusAdded, modified: t.git.statusModified, deleted: t.git.statusDeleted, renamed: t.git.statusRenamed, copied: t.git.statusCopied,
+  untracked: t.git.statusUntracked, conflicted: t.git.statusConflicted, typechange: t.git.statusTypeChange } satisfies Record<ChangedFile['status'], string>;
 
 export function filename(path: string) { return path.slice(path.lastIndexOf('/') + 1); }
-export function version(rev: string) { return rev === WORKTREE ? '目前檔案' : rev === 'HEAD' ? '最新版本' : /^[\da-f]{8,}$/i.test(rev) ? rev.slice(0, 7) : rev; }
+export function version(rev: string) { return rev === WORKTREE ? t.git.currentFile : rev === 'HEAD' ? t.git.latestVersion : /^[\da-f]{8,}$/i.test(rev) ? rev.slice(0, 7) : rev; }
 
 export function revisionFiles(data: CommitDetail | GitStatus | null, imagesOnly = false) {
   const files = data && ('changes' in data ? data.changes : data.files);
@@ -30,5 +31,5 @@ export function worktreeGroups(changes: ChangeEntry[], imagesOnly = false): File
     if (imagesOnly && change.kind !== 'image') continue;
     (change.status === 'untracked' ? untracked : change.staged ? staged : unstaged).push(change);
   }
-  return [{ label: '已選入下次提交', files: staged }, { label: '其他已修改檔案', files: unstaged }, { label: '尚未加入版本記錄的新檔', files: untracked }];
+  return [{ label: t.git.staged, files: staged }, { label: t.git.unstaged, files: unstaged }, { label: t.git.untracked, files: untracked }];
 }

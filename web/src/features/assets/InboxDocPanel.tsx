@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -7,7 +8,6 @@ import { Button, Empty, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { maturityLabels } from '../../shared/documentMaturity';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
-import { number } from '../../shared/format';
 import type { ReviewQueue } from '../../shared/reviewNavigation';
 import { shortcutLabel, usesFieldKey } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
@@ -80,42 +80,42 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
     }
   }
   useCommandSection({
-    title: '文件建議',
+    title: t.assets.inbox.documentSuggestions,
     shortcuts: [
-      ...round ? [{ keys: ['↑', '↓'], label: '上一份或下一份文件' }] : [],
-      ...doc?.suggestion && !complete ? [{ keys: ['Enter'], label: '接受建議' }, { keys: ['X'], label: '忽略建議' }] : [],
-      ...round && onUndo ? [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] : [],
-      { keys: ['Esc'], label: '關閉文件建議' },
+      ...round ? [{ keys: ['↑', '↓'], label: t.assets.inbox.previousOrNextDocument }] : [],
+      ...doc?.suggestion && !complete ? [{ keys: ['Enter'], label: t.assets.inbox.acceptSuggestion }, { keys: ['X'], label: t.assets.inbox.ignoreSuggestion }] : [],
+      ...round && onUndo ? [{ keys: [shortcutLabel('Z')], label: t.assets.inbox.undoLastAction }] : [],
+      { keys: ['Esc'], label: t.assets.inbox.closeDocumentSuggestions },
     ],
   }, sectionLevel.panel, head);
   const documentHref = useCallback((target: string, heading: string, directory: boolean) =>
     !directory && /\.(md|markdown)$/i.test(target) ? href('docs', { path: target, heading }) : href('tree', { path: target, heading }), []);
-  return <Panel className="inbox-doc" label="文件建議">
+  return <Panel className="inbox-doc" label={t.assets.inbox.documentSuggestions}>
     <div className="inbox-doc-layout" onKeyDown={keys}>
       <div className="inbox-doc-head" ref={head} tabIndex={-1}>
-        <PanelHeading kicker="待處理收件匣 / 文件建議" onClose={onClose}>{doc ? docTitle(doc) : path.split('/').at(-1)}</PanelHeading>
+        <PanelHeading kicker={t.assets.inbox.inboxDocumentSuggestions} onClose={onClose}>{doc ? docTitle(doc) : path.split('/').at(-1)}</PanelHeading>
         <code className="panel-path">{shownPath}</code>
       </div>
-      {round && progress && <div className="inbox-doc-progress"><span>第 {number.format(shownPosition ?? 1)}／{number.format(progress.total)} · 剩 {number.format(round.remaining)} 筆</span>
-        <Button className="quiet" aria-label="上一份文件" disabled={disabled || !round.previous} onClick={() => step(-1)}><ChevronLeft size={16} /></Button>
-        <Button className="quiet" aria-label="下一份文件" disabled={disabled || !round.next} onClick={() => step(1)}><ChevronRight size={16} /></Button>
+      {round && progress && <div className="inbox-doc-progress"><span>{t.assets.inbox.progress(shownPosition ?? 1, progress.total, round.remaining)}</span>
+        <Button className="quiet" aria-label={t.assets.inbox.previousDocument} disabled={disabled || !round.previous} onClick={() => step(-1)}><ChevronLeft size={16} /></Button>
+        <Button className="quiet" aria-label={t.assets.inbox.nextDocument} disabled={disabled || !round.next} onClick={() => step(1)}><ChevronRight size={16} /></Button>
       </div>}
-    {held.state === 'error' ? <Failure error={held.error} retry={retry} /> : !doc ? <Skeleton variant="article" label="讀取文件…" /> : <>
-      {doc.suggestion ? <section className="inbox-doc-suggestion" aria-label="待確認建議">
-        <dl className="review-comparison"><div><dt>目前</dt><dd>{categoryPath(categories, doc.category)} · {doc.maturity ? maturityLabels[doc.maturity] : '未標記成熟度'}</dd></div>
-          <div><dt>建議</dt><dd>{proposal(doc.suggestion, categories)}</dd></div></dl>
+    {held.state === 'error' ? <Failure error={held.error} retry={retry} /> : !doc ? <Skeleton variant="article" label={t.assets.inbox.loadingDocument} /> : <>
+      {doc.suggestion ? <section className="inbox-doc-suggestion" aria-label={t.assets.shared.suggestionsToReview}>
+        <dl className="review-comparison"><div><dt>{t.assets.inbox.current}</dt><dd>{categoryPath(categories, doc.category)} · {doc.maturity ? maturityLabels[doc.maturity] : t.assets.inbox.maturityNotMarked}</dd></div>
+          <div><dt>{t.assets.inbox.suggestion}</dt><dd>{proposal(doc.suggestion, categories)}</dd></div></dl>
         {doc.suggestion.reason && <p>{doc.suggestion.reason}</p>}
-      </section> : <p className="inbox-doc-settled">這份文件已沒有待確認建議。</p>}
-      <div className="inbox-doc-body" ref={body} tabIndex={0} aria-label="文件內文">{/\S/.test(doc.markdown) ? <MarkdownPreview key={doc.path} path={doc.path} text={doc.markdown} linkHref={documentHref} />
-        : <Empty title="這份文件沒有內文" />}</div>
+      </section> : <p className="inbox-doc-settled">{t.assets.inbox.thisDocumentHasNoSuggestionsToReview}</p>}
+      <div className="inbox-doc-body" ref={body} tabIndex={0} aria-label={t.assets.inbox.documentContent}>{/\S/.test(doc.markdown) ? <MarkdownPreview key={doc.path} path={doc.path} text={doc.markdown} linkHref={documentHref} />
+        : <Empty title={t.assets.inbox.thisDocumentHasNoContent} />}</div>
       <footer className="inbox-doc-actions">
-        {complete && progress ? <><strong role="status"><Check size={16} />這一輪審完了</strong>
+        {complete && progress ? <><strong role="status"><Check size={16} />{t.assets.inbox.thisRoundIsComplete}</strong>
           {progress.nextLabel ? <Button className="primary" disabled={progress.starting || disabled} onClick={progress.startNext}>{progress.nextLabel}<ArrowRight size={16} /></Button>
-            : <Button onClick={onClose}>返回收件匣</Button>}</> : doc.suggestion && <>
-          <Button className="primary" disabled={disabled || transitioning} aria-keyshortcuts="Enter" onClick={() => onDecide('accept')}><Check size={14} />接受建議 <kbd>Enter</kbd></Button>
-          <Button className="quiet" disabled={disabled || transitioning} aria-keyshortcuts="X" onClick={() => onDecide('dismiss')}>忽略 <kbd>X</kbd></Button>
+            : <Button onClick={onClose}>{t.assets.inbox.backToInbox}</Button>}</> : doc.suggestion && <>
+          <Button className="primary" disabled={disabled || transitioning} aria-keyshortcuts="Enter" onClick={() => onDecide('accept')}><Check size={14} />{t.assets.inbox.acceptSuggestion} <kbd>Enter</kbd></Button>
+          <Button className="quiet" disabled={disabled || transitioning} aria-keyshortcuts="X" onClick={() => onDecide('dismiss')}>{t.common.ignore} <kbd>X</kbd></Button>
         </>}
-        <a href={href('docs', { path: shownPath })}>在文件閱覽開啟<ArrowUpRight size={14} aria-hidden="true" /></a>
+        <a href={href('docs', { path: shownPath })}>{t.assets.inbox.openInDocuments}<ArrowUpRight size={14} aria-hidden="true" /></a>
       </footer>
       <div className="inbox-receipt">{receipt}</div>
     </>}

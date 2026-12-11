@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useState } from 'react';
 import type { Meta } from '@contract';
 import { mockControls } from '../api';
@@ -8,7 +9,7 @@ type Access = Pick<Meta, 'read_only' | 'catalog_writable'>;
 
 export function accessIssue(meta: Access | null | undefined) {
   if (!meta) return null;
-  return meta.read_only ? '唯讀模式' : meta.catalog_writable ? null : '圖錄無法寫入';
+  return meta.read_only ? t.shared.general.readOnly : meta.catalog_writable ? null : t.shared.general.catalogNotWritable;
 }
 
 function unlocker(meta: Meta) {
@@ -32,6 +33,6 @@ export function AccessNote({ meta, className = '', ...data }: { meta: Meta | nul
     try { await unlock(); } catch (failure) { setError(failure); } finally { setBusy(false); }
   }
   return <p className={`access-note ${className}`} role="note" {...data}>{issue}
-    {unlock && <button type="button" className="inline-link" disabled={busy} onClick={() => void run()}>{busy ? '解除中…' : '解除唯讀'}</button>}
+    {unlock && <button type="button" className="inline-link" disabled={busy} onClick={() => void run()}>{busy ? t.shared.accessNote.unlocking : t.shared.accessNote.unlockReadOnly}</button>}
     {error != null && <span role="alert"> {errorMessage(error)}</span>}</p>;
 }

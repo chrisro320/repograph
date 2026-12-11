@@ -1,19 +1,19 @@
 import { useId } from 'react';
+import { t } from '../../i18n';
 import type { ReactNode } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { ArrowLink, Button, PanelHeading } from '../../design/ui';
 import { href } from '../../routes';
-import { number } from '../../shared/format';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
-export const exactBytes = (value: number) => `${number.format(value)} 位元組`;
+export const exactBytes = (value: number) => t.hygiene.dynamic.bytes(value);
 
 export function PathLabel({ path, noise }: { path: string; noise?: boolean }) {
   const i = path.lastIndexOf('/');
   return <span className="radar-path-label" title={path}>
-    <code>{path.slice(i + 1) || '專案根目錄'}</code>
-    <span className="radar-parent">{noise && <span className="radar-noise-tag">雜訊</span>}{i >= 0 ? <code>{path.slice(0, i + 1)}</code> : '專案根目錄'}</span>
+    <code>{path.slice(i + 1) || t.hygiene.text.projectRoot}</code>
+    <span className="radar-parent">{noise && <span className="radar-noise-tag">{t.hygiene.text.noise}</span>}{i >= 0 ? <code>{path.slice(0, i + 1)}</code> : t.hygiene.text.projectRoot}</span>
   </span>;
 }
 
@@ -23,8 +23,8 @@ function breakable(text: string) {
 
 export function PathHeading({ path, label }: { path: string; label: string }) {
   const i = path.lastIndexOf('/'), name = path.slice(i + 1);
-  return <><PanelHeading kicker={label}><code>{name ? breakable(name) : '專案根目錄'}</code></PanelHeading>
-    {i >= 0 ? <code className="radar-full-path">{breakable(path)}</code> : <span className="radar-full-path">專案根目錄</span>}</>;
+  return <><PanelHeading kicker={label}><code>{name ? breakable(name) : t.hygiene.text.projectRoot}</code></PanelHeading>
+    {i >= 0 ? <code className="radar-full-path">{breakable(path)}</code> : <span className="radar-full-path">{t.hygiene.text.projectRoot}</span>}</>;
 }
 
 export function Facts({ entries }: { entries: [string, ReactNode][] }) {
@@ -32,18 +32,18 @@ export function Facts({ entries }: { entries: [string, ReactNode][] }) {
 }
 
 export function PathLinks({ path, noise = false, asset = false }: { path: string; noise?: boolean; asset?: boolean }) {
-  return <div className="radar-links"><ArrowLink to={href('tree', { path, noise: noise ? 1 : null })}>開啟專案中的位置</ArrowLink>
-    {asset && <ArrowLink to={href('assets', { path, preview: 1 })}>開啟素材審閱</ArrowLink>}</div>;
+  return <div className="radar-links"><ArrowLink to={href('tree', { path, noise: noise ? 1 : null })}>{t.hygiene.text.openProjectLocation}</ArrowLink>
+    {asset && <ArrowLink to={href('assets', { path, preview: 1 })}>{t.hygiene.text.openAssetReview}</ArrowLink>}</div>;
 }
 
-export function NoiseToggle({ route, count, unit }: { route: RadarRoute; count: number; unit: string }) {
+export function NoiseToggle({ route, count, unit }: { route: RadarRoute; count: number; unit: (n: number) => string }) {
   const id = useId();
   return <>
-    <Button className="quiet radar-display-trigger" popoverTarget={id}><SlidersHorizontal size={16} aria-hidden="true" />顯示</Button>
-    <div className="radar-display-menu" id={id} popover="auto" aria-label="顯示選項">
+    <Button className="quiet radar-display-trigger" popoverTarget={id}><SlidersHorizontal size={16} aria-hidden="true" />{t.hygiene.text.show}</Button>
+    <div className="radar-display-menu" id={id} popover="auto" aria-label={t.hygiene.text.displayOptions}>
       <label className="radar-noise-control"><input type="checkbox" data-radar-noise checked={route.noise}
         onChange={event => { window.location.hash = radarHref(route, { noise: event.target.checked }); }} />
-        <span>含過程檔與第三方</span><small>{number.format(count)} {unit}</small>
+        <span>{t.hygiene.text.includeWorking}</span><small>{unit(count)}</small>
       </label>
     </div>
   </>;

@@ -1,3 +1,4 @@
+import { t, number } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import { Check, Expand, Layers3, ShoppingBasket } from 'lucide-react';
@@ -9,7 +10,6 @@ import { focusInOverlay } from '../../design/outsideDismiss';
 import { Button, Panel, PanelHeading, Skeleton, StatusDot } from '../../design/ui';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
-import { number } from '../../shared/format';
 import { useReflow } from '../../shared/listMotion';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
@@ -28,7 +28,6 @@ import type { ActionLocation, ObjectChange } from '../../shared/ObjectActions';
 import { SetMemberCard } from './SetPlate';
 import { prepareFileDetail } from './galleryPreparation';
 
-const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 
 export function SetDrawer(props: SetReviewPanelProps) {
   const { id, embedded } = props;
@@ -37,9 +36,9 @@ export function SetDrawer(props: SetReviewPanelProps) {
   const layout = useRef<HTMLDivElement>(null);
   useSwitchMotion(layout, set?.id);
   const content = <SetDrawerContent key={set?.id ?? id} {...props} set={set} layout={set ? layout : undefined}
-    fallback={resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label="讀取素材組…" />} />;
-  return embedded ? <section className="gallery-feature set-drawer set-drawer-embedded" aria-label="素材組管理">{content}</section>
-    : <Panel label="素材組審閱" className="asset-review set-drawer">{content}</Panel>;
+    fallback={resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label={t.assets.sets.loadingAssetSet} />} />;
+  return embedded ? <section className="gallery-feature set-drawer set-drawer-embedded" aria-label={t.assets.sets.assetSetManagement}>{content}</section>
+    : <Panel label={t.assets.sets.assetSetReview} className="asset-review set-drawer">{content}</Panel>;
 }
 
 function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, categories, activePath, memberUrl, onClose, openPreview, findNext, noNext,
@@ -62,9 +61,9 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
   const [term, setTerm] = useState('');
   const [section, setSection] = useState<'members' | 'manage'>('members');
   const proposed = set?.state === 'proposed';
-  const blocked = working ? '請等目前的操作完成。' : blockedReason;
+  const blocked = working ? t.assets.sets.waitForTheCurrentOperationToFinish : blockedReason;
   const locked = !writable || !!blocked;
-  const writeReason = !writable ? accessIssue(meta) ?? '圖錄無法寫入' : blocked;
+  const writeReason = !writable ? accessIssue(meta) ?? t.assets.sets.theCatalogIsNotWritable : blocked;
   const roles = useMemo(() => set ? membersByRole(set.items, labels) : [], [set?.items, labels]);
   const captions = useMemo(() => set ? memberCaptions(set.items, labels) : new Map<string, string>(), [set?.items, labels]);
   const needle = term.trim().toLocaleLowerCase();
@@ -83,12 +82,12 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
   const selecting = selection.paths.size > 0;
   useVisit(set && !embedded ? { kind: 'set', id: set.id, title: set.title, thumb: cover?.kind === 'image' ? cover.path : undefined, mtime: cover?.mtime } : null);
   useCommandSection(!set ? null : {
-    title: '素材組',
+    title: t.assets.shared.assetSet,
     shortcuts: [
-      ...embedded ? [] : [{ keys: ['Space'], label: '審閱聚焦的成員或封面' }],
-      { keys: ['Shift+Space'], label: '連續勾選成員' },
-      ...writable && !selecting ? [{ keys: ['M'], label: '把聚焦的成員移到類別' }] : [],
-      ...selecting ? [{ keys: ['Esc'], label: '清除勾選' }] : embedded ? [] : [{ keys: ['Esc'], label: '關閉素材組' }],
+      ...embedded ? [] : [{ keys: ['Space'], label: t.assets.sets.reviewTheFocusedMemberOrCover }],
+      { keys: ['Shift+Space'], label: t.assets.sets.selectARangeOfMembers },
+      ...writable && !selecting ? [{ keys: ['M'], label: t.assets.sets.moveTheFocusedMemberToACategory }] : [],
+      ...selecting ? [{ keys: ['Esc'], label: t.assets.sets.clearSelection }] : embedded ? [] : [{ keys: ['Esc'], label: t.assets.sets.closeAssetSet }],
     ],
   }, sectionLevel.panel, heading);
   const menuItem = memberMenu?.revision === set?.revision ? set?.items.find(item => item.path === memberMenu?.path) : null;
@@ -154,7 +153,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
         const next = changes.remove && set.members.length - changes.remove.length < 2 ? await afterChange('remove', true) : null;
         if (route !== window.location.hash) return;
         const result = await api.patchSet(set.id, changes, revisionOverride ?? set.revision);
-        onManageAction({ message: result.item ? message ?? `已更新素材組「${set.title}」` : `已解散素材組「${set.title}」`, undoable: result.revision !== set.revision });
+        onManageAction({ message: result.item ? message ?? t.assets.sets.updated(set.title) : t.assets.sets.dissolved(set.title), undoable: result.revision !== set.revision });
         if (!result.item && route === window.location.hash) next?.();
       } finally { busy.current = false; changeBusy(false); }
     })().catch(reason => setError(errorMessage(reason)));
@@ -176,19 +175,19 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
 
   return <div ref={layout} className="set-drawer-layout" tabIndex={-1} onKeyDown={handleKeys} aria-busy={working || undefined}>
       <div className="set-drawer-top">
-      <div tabIndex={-1} ref={heading}>{embedded ? <h3>{set?.title ?? '素材組'}</h3>
-        : <PanelHeading kicker="素材組" onClose={working ? undefined : onClose}>{set?.title ?? '素材組'}</PanelHeading>}</div>
+      <div tabIndex={-1} ref={heading}>{embedded ? <h3>{set?.title ?? t.assets.shared.assetSet}</h3>
+        : <PanelHeading kicker={t.assets.shared.assetSet} onClose={working ? undefined : onClose}>{set?.title ?? t.assets.shared.assetSet}</PanelHeading>}</div>
       {!set ? fallback : <>
         <div className="set-drawer-overview">
-          {cover && <button className="set-cover" type="button" disabled={!!blocked} data-shared-media={cover.path} data-shared-role="drawer" aria-label={`檢視封面：${cover.name}`}
+          {cover && <button className="set-cover" type="button" disabled={!!blocked} data-shared-media={cover.path} data-shared-role="drawer" aria-label={t.assets.sets.viewCover(cover.name)}
             onPointerDown={event => { if (event.button === 0 && meta) void prepareFileDetail(cover.path, meta.repo_root, undefined, true, cover); }}
             onClick={event => { if (!embedded) markSharedMediaOrigin(event.currentTarget, cover.path, 'drawer'); openPreview(cover.path); }}>
-            <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />封面</span></button>}
+            <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />{t.assets.sets.cover}</span></button>}
           <div>
             <p className="set-drawer-meta"><Layers3 size={16} aria-hidden="true" />{set.missing.length
-              ? `${number.format(set.items.length)} 件 · ${number.format(set.missing.length)} 件缺檔` : `${number.format(set.members.length)} 件素材`}
-              <StatusDot label={proposed ? '待核准' : '已核准'} tone={proposed ? 'warm' : 'good'} />
-              {basketCount(set.items) > 0 && <span className="object-basket-count"><ShoppingBasket size={14} aria-hidden="true" />清理籃 {number.format(basketCount(set.items))} 件</span>}</p>
+              ? t.assets.sets.missingCounts(set.items.length, set.missing.length) : t.assets.sets.memberCount(set.members.length)}
+              <StatusDot label={proposed ? t.assets.sets.pendingApproval : t.assets.sets.approved} tone={proposed ? 'warm' : 'good'} />
+              {basketCount(set.items) > 0 && <span className="object-basket-count"><ShoppingBasket size={14} aria-hidden="true" />{t.assets.sets.basketCount(basketCount(set.items))}</span>}</p>
             <SetIdentity set={set} categories={categories} />
           </div>
         </div>
@@ -196,15 +195,15 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           onBusy={changeBusy} blocked={blocked} shortcuts={!moveShortcutBlocked && !selecting} beforeWrite={beforeWrite} beforeChange={afterChange} detach={detach} /></div>
         <AccessNote meta={meta} className="review-access" />
         {error && <p className="review-warning" role="alert">{error}</p>}
-        <SlidingSelection look="underline" className="set-drawer-tabs" role="tablist" aria-label="素材組內容">
-          <button type="button" role="tab" aria-selected={section === 'members'} tabIndex={section === 'members' ? 0 : -1} onClick={() => setSection('members')}>組內素材</button>
-          <button type="button" role="tab" aria-selected={section === 'manage'} tabIndex={section === 'manage' ? 0 : -1} onClick={() => { clearSelection(); setSection('manage'); }}>管理素材組</button>
+        <SlidingSelection look="underline" className="set-drawer-tabs" role="tablist" aria-label={t.assets.sets.assetSetContents}>
+          <button type="button" role="tab" aria-selected={section === 'members'} tabIndex={section === 'members' ? 0 : -1} onClick={() => setSection('members')}>{t.assets.sets.setMembers}</button>
+          <button type="button" role="tab" aria-selected={section === 'manage'} tabIndex={section === 'manage' ? 0 : -1} onClick={() => { clearSelection(); setSection('manage'); }}>{t.assets.sets.manageAssetSet}</button>
         </SlidingSelection>
         {section === 'members' && <div className="set-member-tools">
-          <label className="gallery-field"><span className="visually-hidden">搜尋組內素材</span>
-            <input type="search" placeholder="搜尋組內素材" value={term} onChange={event => setTerm(event.target.value)} /></label>
-          {roles.length > 1 && <SlidingSelection look="chip" className="set-role-tabs" role="tablist" aria-label="按角色檢視成員">
-            <button type="button" role="tab" aria-selected={filteredRole === null} tabIndex={filteredRole === null ? 0 : -1} onClick={() => setRoleTab(null)}>全部 {set.items.length}</button>
+          <label className="gallery-field"><span className="visually-hidden">{t.assets.sets.searchSetMembers}</span>
+            <input type="search" placeholder={t.assets.sets.searchSetMembers} value={term} onChange={event => setTerm(event.target.value)} /></label>
+          {roles.length > 1 && <SlidingSelection look="chip" className="set-role-tabs" role="tablist" aria-label={t.assets.sets.viewMembersByRole}>
+            <button type="button" role="tab" aria-selected={filteredRole === null} tabIndex={filteredRole === null ? 0 : -1} onClick={() => setRoleTab(null)}>{t.assets.sets.allCount(set.items.length)}</button>
             {roles.map(group => <button key={group.role} type="button" role="tab" aria-selected={filteredRole === group.role} tabIndex={filteredRole === group.role ? 0 : -1}
               onClick={() => setRoleTab(group.role)}>{labels.get(group.role) ?? group.role} {group.members.length}</button>)}
           </SlidingSelection>}
@@ -214,7 +213,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
       {set && <>
         <div className="set-members-scroll" ref={list}>
         {section === 'members' ? <>
-        <div className="set-roles" ref={roleGrid} aria-label="組內素材" data-selecting={selecting || undefined}
+        <div className="set-roles" ref={roleGrid} aria-label={t.assets.sets.setMembers} data-selecting={selecting || undefined}
           onPointerDownCapture={(event: PointerEvent<HTMLDivElement>) => {
             if (event.button !== 0 || selecting || !meta || !set) return;
             const row = (event.target as Element).closest<HTMLElement>('.set-member');
@@ -224,14 +223,14 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
             if (member) void prepareFileDetail(member.path, meta.repo_root, undefined, false, member);
           }}>
           {visibleMembers.length ? <div className="set-role-head">
-            <h3>{number.format(visibleMembers.length)} 件可選</h3><Button className="quiet set-quick-select" disabled={working}
-              onClick={() => selectMembers(visibleMembers)}>全選目前結果</Button>
-          </div> : <p className="muted">找不到符合的組內素材。</p>}
+            <h3>{t.assets.sets.selectableCount(visibleMembers.length)}</h3><Button className="quiet set-quick-select" disabled={working}
+              onClick={() => selectMembers(visibleMembers)}>{t.assets.sets.selectAllCurrentResults}</Button>
+          </div> : <p className="muted">{t.assets.sets.noMatchingSetMembersFound}</p>}
           {visibleRoles.map(({ role, members }) => <section key={role} className="set-role">
             <div className="set-role-head">
               <h3>{labels.get(role) ?? role} <small>{number.format(members.length)}</small></h3>
               <Button className="quiet set-quick-select" disabled={working}
-                aria-label={`選這類：${labels.get(role) ?? role}`} onClick={() => selectMembers(members)}>選這類</Button>
+                aria-label={t.assets.sets.selectRole(labels.get(role) ?? role)} onClick={() => selectMembers(members)}>{t.assets.sets.selectThisGroup}</Button>
             </div>
             <MemberList>{members.map(item => <SetMemberCard key={item.path} item={item} caption={captions.get(item.path)!} href={memberUrl(item.path)} selecting={selecting}
               picked={selection.paths.has(item.path)} disabled={!!blocked} toggle={range => toggleMember(item.path, range)} preview={() => openPreview(item.path)}
@@ -244,28 +243,28 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           </section>)}
         </div>
         <SimilarMembers id={set.id} locked={locked} writeReason={!working ? writeReason : undefined}
-          onAdd={(paths, similarRevision) => patch({ add: paths }, `已加入 ${number.format(paths.length)} 件素材`, similarRevision)} />
-        </> : <section className="set-edit" aria-label="管理素材組">
+          onAdd={(paths, similarRevision) => patch({ add: paths }, t.assets.sets.addedCount(paths.length), similarRevision)} />
+        </> : <section className="set-edit" aria-label={t.assets.sets.manageAssetSet}>
           {(set.reason || set.confidence !== null) && <div className="set-reason">
-            <h3>提案依據</h3>{set.reason && <p>{set.reason}</p>}
-            <small>{set.by}{set.confidence !== null ? ` · 信心 ${percent.format(set.confidence)}` : ''}</small>
+            <h3>{t.assets.sets.proposalRationale}</h3>{set.reason && <p>{set.reason}</p>}
+            <small>{t.assets.sets.proposalMeta(set.by, set.confidence)}</small>
           </div>}
-          <h3>管理成員</h3>
+          <h3>{t.assets.sets.manageMembers}</h3>
           <MemberList className="set-edit-list">{set.items.map(item => <li key={item.path} data-flip={item.path}>
             <span title={item.path}>{item.name}</span>
             <div className="suggestion-actions">
-              <select aria-label={`${item.name} 的角色`} value={set.roles[item.path] ?? ''} disabled={locked}
+              <select aria-label={t.assets.sets.roleOf(item.name)} value={set.roles[item.path] ?? ''} disabled={locked}
                 onChange={event => patch({ roles: { [item.path]: event.target.value || null } })}>
-                <option value="">自動判斷{set.roles[item.path] ? '' : ` · ${labels.get(item.role) ?? item.role}`}</option>
-                {set.roles[item.path] && !labels.has(set.roles[item.path]) && <option disabled value={set.roles[item.path]}>未啟用：{set.roles[item.path]}</option>}
+                <option value="">{t.assets.sets.automaticRole(!set.roles[item.path], labels.get(item.role) ?? item.role)}</option>
+                {set.roles[item.path] && !labels.has(set.roles[item.path]) && <option disabled value={set.roles[item.path]}>{t.assets.sets.disabledRole(set.roles[item.path])}</option>}
                 {Array.from(labels, ([role, label]) => <option key={role} value={role}>{label}</option>)}
               </select>
               {!working && writeReason && <small>{writeReason}</small>}
-              {item.path === set.cover_path && <span className="set-cover-label"><Check size={14} aria-hidden="true" />組封面</span>}
+              {item.path === set.cover_path && <span className="set-cover-label"><Check size={14} aria-hidden="true" />{t.assets.sets.setCover}</span>}
             </div>
           </li>)}</MemberList>
           {set.missing.length > 0 && <ul className="set-missing-list">{set.missing.map(path => <li key={path}>
-            <code>{path}</code> · 檔案不存在 <Button className="quiet" disabled={locked} onClick={() => patch({ remove: [path] })}>移出</Button>
+            <code>{path}</code>{t.assets.sets.fileMissing}<Button className="quiet" disabled={locked} onClick={() => patch({ remove: [path] })}>{t.assets.sets.remove}</Button>
             {!working && writeReason && <small>{writeReason}</small>}
           </li>)}</ul>}
         </section>}
@@ -278,15 +277,15 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           beforeChange={(kind, dissolves) => afterMemberChange(kind, dissolves, selection.paths.has(menuItem.path) ? selection.paths : new Set([menuItem.path]))}
           onChanged={clearSelection} onReview={() => openPreview(menuItem.path)} />}
         {section === 'members' && <div className="set-drawer-footer" ref={footer}>
-          <section className="selection-bar" aria-label="批次選取組內素材">
+          <section className="selection-bar" aria-label={t.assets.sets.selectSetMembersInBulk}>
             <div className="selection-actions">
-              <strong role="status">{selecting ? `已選 ${number.format(selection.paths.size)} 件` : '尚未選取素材'}</strong>
+              <strong role="status">{selecting ? t.assets.selection.selectedCount(selection.paths.size) : t.assets.sets.noAssetsSelected}</strong>
               {selecting && <>
                 <ObjectActions target={{ kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }}
                   revision={set.revision} writable={writable} onBusy={changeBusy} blocked={blocked}
                   shortcuts={!moveShortcutBlocked} onNotice={onManageAction} beforeWrite={beforeWrite}
                   beforeChange={(kind, dissolves) => afterMemberChange(kind, dissolves, selection.paths)} onChanged={clearSelection} />
-                <Button className="quiet" aria-keyshortcuts="Escape" disabled={working} onClick={clearSelection}>清除</Button>
+                <Button className="quiet" aria-keyshortcuts="Escape" disabled={working} onClick={clearSelection}>{t.assets.shared.clear}</Button>
               </>}
             </div>
           </section>
@@ -316,26 +315,26 @@ function SimilarMembers({ id, locked, writeReason, onAdd }: { id: string; locked
   const similar = held.current;
   const items = similar ? similar.items : [];
   if (!items.length && !pending) return null;
-  return <section className="set-similar" aria-label={items.length ? '可能也屬於這一組' : undefined}>
+  return <section className="set-similar" aria-label={items.length ? t.assets.sets.mayAlsoBelongInThisSet : undefined}>
     {items.length > 0 && similar && <>
-      <div className="set-role-head"><h3>可能也屬於這一組</h3>
-        <Button disabled={locked} onClick={() => onAdd(items.map(item => item.path), similar.revision)}>全部加入</Button>
+      <div className="set-role-head"><h3>{t.assets.sets.mayAlsoBelongInThisSet}</h3>
+        <Button disabled={locked} onClick={() => onAdd(items.map(item => item.path), similar.revision)}>{t.assets.sets.addAll}</Button>
         {writeReason && <small>{writeReason}</small>}
       </div>
       <ul>{items.map(item => <li key={item.path}>
         <SetThumb item={item} kind={item.kind} />
         <span className="set-similar-name" title={item.path}>{item.name}
           {item.source === 'same_folder'
-            ? <small className="set-similar-folder" title={`與組內成員位於同一主題資料夾：${item.match}`}>同資料夾</small>
-            : <small title={item.match}>像：{item.match.split('/').at(-1)}</small>}
+            ? <small className="set-similar-folder" title={t.assets.sets.sameSubjectFolder(item.match)}>{t.assets.sets.sameFolder}</small>
+            : <small title={item.match}>{t.assets.sets.similarTo(item.match.split('/').at(-1) ?? '')}</small>}
         </span>
         <div>
-          <Button disabled={locked} aria-label={`加入 ${item.name}`} onClick={() => onAdd([item.path], similar.revision)}>加入</Button>
+          <Button disabled={locked} aria-label={t.assets.sets.addNamed(item.name)} onClick={() => onAdd([item.path], similar.revision)}>{t.assets.sets.add}</Button>
           {writeReason && <small>{writeReason}</small>}
         </div>
       </li>)}</ul>
     </>}
-    {pending && <p className="muted" role="status">正在比對圖片…</p>}
+    {pending && <p className="muted" role="status">{t.assets.sets.comparingImages}</p>}
   </section>;
 }
 

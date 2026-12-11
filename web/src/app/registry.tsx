@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { Activity, ArchiveRestore, BookOpen, Folders, FolderTree, GitCommitHorizontal, Images, Inbox, Library, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { FileComposition, Meta, UnitType } from '@contract';
+import { t } from '../i18n';
 import type { View } from '../routes';
 
 export interface ScreenProps { params: URLSearchParams; hash: string; requestedHash: string; meta: Meta; directoryOpen: boolean }
@@ -73,16 +74,16 @@ export const preparableScreens = {
 
 export type PreparableView = keyof typeof preparableScreens;
 export const sections = {
-  overview: { label: '專案總覽', icon: Library },
-  tree: { label: '專案結構', icon: FolderTree },
-  assets: { label: '資產畫廊', icon: Images },
-  docs: { label: '文件閱覽', icon: BookOpen },
-  git: { label: 'Git 變更', icon: GitCommitHorizontal },
-  hygiene: { label: '健檢雷達', icon: Activity },
-  cleanup: { label: '清理與回收', icon: ArchiveRestore },
-  units: { label: '專案單元', icon: Folders },
-  inbox: { label: '待處理收件匣', icon: Inbox },
-  settings: { label: '設定', icon: Settings },
+  overview: { label: t.app.sections.overview, icon: Library },
+  tree: { label: t.app.sections.tree, icon: FolderTree },
+  assets: { label: t.app.sections.assets, icon: Images },
+  docs: { label: t.app.sections.docs, icon: BookOpen },
+  git: { label: t.app.sections.git, icon: GitCommitHorizontal },
+  hygiene: { label: t.app.sections.hygiene, icon: Activity },
+  cleanup: { label: t.app.sections.cleanup, icon: ArchiveRestore },
+  units: { label: t.app.sections.units, icon: Folders },
+  inbox: { label: t.app.sections.inbox, icon: Inbox },
+  settings: { label: t.app.sections.settings, icon: Settings },
 } satisfies Record<View, Section>;
 
 export interface NavEntry { key: string; view: View; type?: string; section: Section }
@@ -99,9 +100,9 @@ export function navigation(types: readonly UnitType[], composition: FileComposit
     section: { ...sections.units, label: type.label },
   }));
   const groups: NavGroup[] = [
-    { label: '瀏覽', entries: browse.map(view => entry(view)) },
-    { label: '整理', entries: [entry('inbox'), ...units, entry('cleanup')] },
-    { label: '檢查', entries: [entry('hygiene'), ...git ? [entry('git')] : []] },
+    { label: t.app.groups.browse, entries: browse.map(view => entry(view)) },
+    { label: t.app.groups.organize, entries: [entry('inbox'), ...units, entry('cleanup')] },
+    { label: t.app.groups.inspect, entries: [entry('hygiene'), ...git ? [entry('git')] : []] },
   ];
   return { groups, entries: groups.flatMap(group => group.entries) };
 }

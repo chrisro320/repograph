@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { usePresenceMotion } from '../design/motion';
@@ -49,7 +50,7 @@ export function UndoBar({
   const stack = useRef<HTMLDivElement>(null);
   useReflow(stack, ':scope > .manage-undo-bar', false);
   const owner = usePageUndo(notice, canUndo && !(notice?.basket && !notice.undoable), () => { if (!undoing) onUndo(); }, notice?.undoable ? notice.message : null);
-  useCommandSection(owner.active ? { title: '編輯', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] } : null, sectionLevel.page);
+  useCommandSection(owner.active ? { title: t.shared.undoBar.edit, shortcuts: [{ keys: [shortcutLabel('Z')], label: t.shared.undoBar.undoLastStep }] } : null, sectionLevel.page);
 
   return (
     <div ref={stack} className="manage-undo-stack" style={notice && !owner.visible ? { display: 'none' } : undefined}>
@@ -64,7 +65,7 @@ export function UndoBar({
             onClick={() => onRehome(notice.rehomeTarget!)}
           >
             <Sparkles size={14} aria-hidden="true" />
-            請模型重新歸位
+            {t.shared.undoBar.askModelReset}
           </button>
         )}
         undo={(notice.undoable && owner.active || owner.alternate) && (
@@ -72,12 +73,12 @@ export function UndoBar({
             type="button"
             className="button manage-undo-btn"
             disabled={owner.active && undoing}
-            aria-label={owner.alternate ? `復原：${owner.alternate}` : undefined}
+            aria-label={owner.alternate ? t.shared.undoBar.undoNamed(owner.alternate) : undefined}
             onClick={owner.undo}
             data-manage-undo="true"
           >
             <Undo2 size={14} aria-hidden="true" />
-            {owner.active && undoing ? '復原中…' : <>復原 <kbd>{shortcutLabel('Z')}</kbd></>}
+            {owner.active && undoing ? t.shared.undoBar.undoInProgress : t.shared.undoBar.undoShortcut(<kbd key="shortcut">{shortcutLabel('Z')}</kbd>)}
           </button>
         )} />}
     </div>
@@ -120,18 +121,18 @@ function NoticeBar({ notice, held = false, onDismiss, rehome, undo, alternate }:
     >
       <span className="manage-undo-text">
         {error && <CircleAlert size={16} aria-hidden="true" />}
-        <span>{notice.message}{alternate && <><br /><small>可復原：{alternate}</small></>}</span>
+        <span>{notice.message}{alternate && <><br /><small>{t.shared.undoBar.canUndoNamed(alternate)}</small></>}</span>
       </span>
       <div className="manage-undo-actions">
         {rehome}
         {notice.queueHref && (
           <a className="button primary manage-undo-link" href={notice.queueHref} onClick={onDismiss}>
-            {notice.queueLabel ?? '前往審閱'}
+            {notice.queueLabel ?? t.shared.undoBar.goToReview}
             <ArrowRight size={14} aria-hidden="true" />
           </a>
         )}
         {undo}
-        <button type="button" className="icon-button manage-undo-close" aria-label="關閉提示" onClick={onDismiss}>
+        <button type="button" className="icon-button manage-undo-close" aria-label={t.shared.undoBar.dismissNotice} onClick={onDismiss}>
           <X size={16} aria-hidden="true" />
         </button>
       </div>

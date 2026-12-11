@@ -5,6 +5,7 @@ import type { FolderListing, Meta, ProjectEntry, ProjectList } from '@contract';
 import { mockControls } from '../api';
 import { errorMessage } from '../api/hooks';
 import { Dialog } from '../design/ui';
+import { t } from '../i18n';
 import { ScanIndicator, WatchDetails } from './Scan';
 import { projectHost } from '../shared/projectHost';
 import type { ProjectHost } from '../shared/projectHost';
@@ -13,7 +14,7 @@ interface Busy { key: string; abort: AbortController }
 
 function Failed({ error }: { error: unknown }) {
   return <p className="project-failure" role="alert"><CircleAlert size={16} aria-hidden="true" />
-    <span><strong>操作失敗</strong><small>{errorMessage(error)}</small></span></p>;
+    <span><strong>{t.app.switcher.failed}</strong><small>{errorMessage(error)}</small></span></p>;
 }
 
 export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, refresh }: {
@@ -92,38 +93,38 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
     void host.setReadOnly(!readOnly).catch(reason => setFailure({ key: 'lock', reason })).finally(() => setLocking(false));
   } : mock ? () => { mock.toggleReadOnly(); refresh(); } : null;
   const ModeIcon = locking ? LoaderCircle : meta?.catalog_writable ? LockOpen : Lock;
-  const access = readOnly ? '唯讀' : meta?.catalog_writable ? '可寫入' : '無法寫入';
+  const access = readOnly ? t.app.switcher.readOnly : meta?.catalog_writable ? t.app.switcher.writable : t.app.switcher.notWritable;
   const others = list ? list.recent.filter(entry => entry.id !== list.current_id) : [];
   return <>
     <div className="header-popover project-info" id="project-info" popover="auto" ref={popover}>
-      <span className="menu-label">目前開啟的專案</span>
+      <span className="menu-label">{t.app.switcher.current}</span>
       <strong>{repo}</strong>{meta && <p className="project-location">{meta.repo_root}</p>}
       {meta && host?.openInBrowser && <button type="button" className="button quiet project-browser" onClick={() => void host.openInBrowser!()}>
-        <ExternalLink size={14} aria-hidden="true" />在系統瀏覽器中開啟</button>}
+        <ExternalLink size={14} aria-hidden="true" />{t.app.switcher.browser}</button>}
       <div className="project-facts"><ScanIndicator meta={meta} />
         {meta && (toggleLock ? <button type="button" className="access-tag" onClick={toggleLock} disabled={!!busy || locking} aria-pressed={readOnly}
-          title={readOnly ? '解除唯讀，允許整理與寫入' : '改成唯讀，暫停所有寫入'}>
+          title={readOnly ? t.app.switcher.unlock : t.app.switcher.lock}>
           <ModeIcon size={14} className={locking ? 'spinning' : undefined} aria-hidden="true" />{access}</button>
           : <span className="access-tag"><ModeIcon size={14} aria-hidden="true" />{access}</span>)}</div>
       {meta && <WatchDetails meta={meta} rescan={rescan} rescanning={rescanning} error={rescanError} />}
-      {host && <section className="project-switch" aria-label="切換專案">
-        <span className="menu-label">切換專案</span>
+      {host && <section className="project-switch" aria-label={t.app.switcher.switch}>
+        <span className="menu-label">{t.app.switcher.switch}</span>
         {list ? others.length ? <ul className="project-list">{others.map(entry => <ProjectRow key={entry.id} entry={entry} busy={busy}
           failure={failure?.key === entry.id ? failure.reason : null}
           open={() => void run(entry.id, signal => host.open(entry.id, signal))} remove={() => void remove(entry)}
           cancel={host.desktop ? null : () => busy?.abort.abort()} />)}</ul>
-          : <p className="project-note">尚無其他專案。</p>
-          : listError != null ? <p className="project-note" role="alert">讀不到本機專案清單：{errorMessage(listError)}</p>
-          : <p className="project-note">正在讀取本機專案清單…</p>}
-        {removed && <p className="project-note" role="status">已從清單移除「{removed.name}」。
-          <button type="button" className="inline-link" onClick={() => void restore(removed)}>復原</button></p>}
+          : <p className="project-note">{t.app.switcher.noOthers}</p>
+          : listError != null ? <p className="project-note" role="alert">{t.app.switcher.listError(errorMessage(listError))}</p>
+          : <p className="project-note">{t.app.switcher.loading}</p>}
+        {removed && <p className="project-note" role="status">{t.app.switcher.removed(removed.name)}
+          <button type="button" className="inline-link" onClick={() => void restore(removed)}>{t.common.undo}</button></p>}
         {failure && !others.some(entry => entry.id === failure.key) && <Failed error={failure.reason} />}
         <div className="project-actions">
           {host.openFolder && <button type="button" className="button" disabled={!!busy} onClick={() => setAdding(true)}>
-            <FolderPlus size={16} aria-hidden="true" />加入本機專案資料夾…</button>}
+            <FolderPlus size={16} aria-hidden="true" />{t.app.switcher.addFolder}</button>}
           {host.pickFolder && <button type="button" className="button" disabled={!!busy} onClick={() => void run('folder', () => host.pickFolder!())}>
-            {busy?.key === 'folder' ? <LoaderCircle size={16} className="spinning" aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}加入本機專案資料夾…</button>}
-          {host.openLauncher && <button type="button" className="button quiet" onClick={() => void host.openLauncher!()}>完整啟動器<kbd>Ctrl+Shift+O</kbd></button>}
+            {busy?.key === 'folder' ? <LoaderCircle size={16} className="spinning" aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}{t.app.switcher.addFolder}</button>}
+          {host.openLauncher && <button type="button" className="button quiet" onClick={() => void host.openLauncher!()}>{t.app.switcher.launcher}<kbd>Ctrl+Shift+O</kbd></button>}
         </div>
       </section>}
       {meta && <small className="project-version">Repograph {meta.version}</small>}
@@ -139,14 +140,14 @@ function ProjectRow({ entry, busy, failure, open, remove, cancel }: {
   return <li data-opening={opening || undefined}>
     <button type="button" className="project-row" disabled={!!busy} onClick={open} title={entry.root}>
       <span className="project-row-name"><span>{entry.name}</span>
-        {opening ? <LoaderCircle size={14} className="spinning" aria-hidden="true" /> : entry.read_only && <Lock size={14} aria-label="唯讀" />}</span>
-      <small data-issue={entry.issue ? '' : undefined}>{entry.issue ?? (opening ? '正在開啟…' : entry.root)}</small>
-      {opening && entry.issue && <small>正在開啟…</small>}
+        {opening ? <LoaderCircle size={14} className="spinning" aria-hidden="true" /> : entry.read_only && <Lock size={14} aria-label={t.app.switcher.readOnly} />}</span>
+      <small data-issue={entry.issue ? '' : undefined}>{entry.issue ?? (opening ? t.app.switcher.opening : entry.root)}</small>
+      {opening && entry.issue && <small>{t.app.switcher.opening}</small>}
       {failure != null && <small data-issue="" role="alert">{errorMessage(failure)}</small>}
     </button>
-    <div className="project-row-action">{opening && cancel && <button type="button" className="button quiet" onClick={cancel}>取消</button>}
+    <div className="project-row-action">{opening && cancel && <button type="button" className="button quiet" onClick={cancel}>{t.common.cancel}</button>}
       <button type="button" className="icon-button" disabled={!!busy} onClick={remove}
-        aria-label={`從清單移除「${entry.name}」`} title="從清單移除"><X size={14} aria-hidden="true" /></button></div>
+        aria-label={t.app.switcher.removeNamed(entry.name)} title={t.app.switcher.remove}><X size={14} aria-hidden="true" /></button></div>
   </li>;
 }
 
@@ -193,27 +194,27 @@ function AddProject({ host, onClose }: { host: ProjectHost; onClose: () => void 
     opening?.abort();
     onClose();
   }
-  return <Dialog title="加入本機專案資料夾" open onClose={close}>
+  return <Dialog title={t.app.switcher.addTitle} open onClose={close}>
     <form className="add-project" onSubmit={event => void submit(event)} noValidate>
-      <label className="add-project-path">資料夾路徑
-        <span><input value={path} onChange={event => setPath(event.target.value)} placeholder="/home/你的帳號/專案"
+      <label className="add-project-path">{t.app.switcher.folderPath}
+        <span><input value={path} onChange={event => setPath(event.target.value)} placeholder={t.app.switcher.pathPlaceholder}
           spellCheck={false} autoComplete="off" disabled={!!opening} />
-          <button type="button" className="button" onClick={() => browse(path.trim() || null)} disabled={!!opening}>前往</button></span>
+          <button type="button" className="button" onClick={() => browse(path.trim() || null)} disabled={!!opening}>{t.app.switcher.go}</button></span>
       </label>
-      <div className="folder-browser" role="group" aria-label="選擇資料夾">
+      <div className="folder-browser" role="group" aria-label={t.app.switcher.chooseFolder}>
         <button type="button" className="folder-row" disabled={!listing?.parent || !!opening} onClick={() => browse(listing?.parent ?? null)}>
-          <ArrowUp size={16} aria-hidden="true" />上一層</button>
+          <ArrowUp size={16} aria-hidden="true" />{t.app.switcher.parent}</button>
         {listing?.dirs.map(dir => <button type="button" key={dir.path} className="folder-row" disabled={!!opening} onClick={() => browse(dir.path)}>
           <Folder size={16} aria-hidden="true" />{dir.name}</button>)}
-        {listing && !listing.dirs.length && <p className="project-note">這個資料夾裡沒有子資料夾。</p>}
-        {listing?.truncated && <p className="project-note">只列出前 500 個資料夾。</p>}
+        {listing && !listing.dirs.length && <p className="project-note">{t.app.switcher.noFolders}</p>}
+        {listing?.truncated && <p className="project-note">{t.app.switcher.truncated}</p>}
         {browseError != null && <p className="project-note" role="alert">{errorMessage(browseError)}</p>}
       </div>
       {error != null && <Failed error={error} />}
       <div className="add-project-actions">
-        <button type="button" className="button" onClick={close}>{opening ? '停止開啟' : '取消'}</button>
+        <button type="button" className="button" onClick={close}>{opening ? t.app.switcher.stopOpening : t.common.cancel}</button>
         <button type="submit" className="button primary" disabled={!path.trim() || !!opening}>
-          {opening ? <><LoaderCircle size={16} className="spinning" aria-hidden="true" />正在開啟…</> : '開啟這個資料夾'}</button>
+          {opening ? <><LoaderCircle size={16} className="spinning" aria-hidden="true" />{t.app.switcher.opening}</> : t.app.switcher.openFolder}</button>
       </div>
     </form>
   </Dialog>;

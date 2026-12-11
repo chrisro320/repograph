@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useEffect, useRef } from 'react';
 import { CircleAlert, RefreshCw } from 'lucide-react';
 import type { ReviewField } from '@contract';
@@ -12,16 +13,16 @@ function FieldValue({ field, fields, reviewFields }: { field: Field; fields: Fie
   if (field === 'provenance') {
     const value = fields.provenance;
     return value ? <dl className="review-compare-record">{provenanceKeys.map(key => <div key={key}>
-      <dt>{provenanceLabels[key]}</dt><dd>{value[key] || '未填寫'}</dd>
-    </div>)}</dl> : <>沒有溯源紀錄</>;
+      <dt>{provenanceLabels[key]}</dt><dd>{value[key] || t.review.notFilledIn}</dd>
+    </div>)}</dl> : <>{t.review.noProvenanceRecord}</>;
   }
-  if (field === 'tags') return fields.tags.length ? <ul>{fields.tags.map((tag, i) => <li key={i}>{tag}</li>)}</ul> : <>沒有標籤</>;
-  if (field === 'cleanup') return <>{fields.cleanup ? cleanupLabels[fields.cleanup] : '不標記'}</>;
+  if (field === 'tags') return fields.tags.length ? <ul>{fields.tags.map((tag, i) => <li key={i}>{tag}</li>)}</ul> : <>{t.review.noTags}</>;
+  if (field === 'cleanup') return <>{fields.cleanup ? cleanupLabels[fields.cleanup] : t.review.noMarker}</>;
   if (field === 'fields') return <dl className="review-compare-record">{reviewFields.map(({ id, label }) => {
     const value = fields.fields[id];
-    return <div key={id}><dt>{label}</dt><dd>{typeof value === 'boolean' ? (value ? '是' : '否') : value || '未填寫'}</dd></div>;
+    return <div key={id}><dt>{label}</dt><dd>{typeof value === 'boolean' ? (value ? t.review.yes : t.review.no) : value || t.review.notFilledIn}</dd></div>;
   })}</dl>;
-  return <>{fields[field] || '未填寫'}</>;
+  return <>{fields[field] || t.review.notFilledIn}</>;
 }
 
 export function ReviewFeedback({ editor, reviewFields, discard, continues, retry }: {
@@ -31,54 +32,54 @@ export function ReviewFeedback({ editor, reviewFields, discard, continues, retry
   const box = useRef<HTMLDivElement>(null);
   const kind = conflict?.kind ?? notice?.kind;
   useEffect(() => { if (kind === 'conflict' || kind === 'failed' || kind === 'readonly') box.current?.focus(); }, [kind]);
-  const discardAction = discard && <Button className="quiet" onClick={discard}>{continues ? '放棄修改並繼續' : '放棄修改'}</Button>;
-  if (notice?.kind === 'saving') return <p className="review-feedback" role="status">正在{actionName(notice.action)}…</p>;
+  const discardAction = discard && <Button className="quiet" onClick={discard}>{continues ? t.review.discardChangesAndContinue : t.review.discardChanges}</Button>;
+  if (notice?.kind === 'saving') return <p className="review-feedback" role="status">{t.review.savingAction(actionName(notice.action))}</p>;
   if (notice?.kind === 'readonly') return <div className="review-feedback review-warning" role="alert" ref={box} tabIndex={-1}>
-    <p>{notice.error} 草稿已保留。</p>
-    {retry && <Button data-review="retry" onClick={retry}>重試儲存資料</Button>}
+    <p>{notice.error} {t.review.draftRetained}</p>
+    {retry && <Button data-review="retry" onClick={retry}>{t.review.retrySavingDetails}</Button>}
     {discardAction}
   </div>;
   if (conflict && copy) {
     const latest = conflict.latest;
     return <div className="review-feedback review-warning" data-review="conflict" ref={box} tabIndex={-1}>
-      <h3><CircleAlert size={16} aria-hidden="true" />{latest ? '核對最新圖錄' : '圖錄版本衝突'}</h3>
+      <h3><CircleAlert size={16} aria-hidden="true" />{latest ? t.review.reviewLatestCatalog : t.review.catalogVersionConflict}</h3>
       {!latest ? <>
-        <p role="alert">{conflict.reason || '圖錄已在別處更新，請重新讀取後再儲存。'}</p>
-        {conflict.error && <p role="alert">讀取失敗：{conflict.error}</p>}
+        <p role="alert">{conflict.reason || t.review.theCatalogWasUpdatedElsewhereReload}</p>
+        {conflict.error && <p role="alert">{t.review.loadFailed(conflict.error)}</p>}
         <Button data-review="conflict-refresh" disabled={conflict.refreshing} onClick={() => void editor.refreshConflict()}>
-          <RefreshCw size={14} aria-hidden="true" />{conflict.refreshing ? '讀取中…' : '讀取最新版本'}
+          <RefreshCw size={14} aria-hidden="true" />{conflict.refreshing ? t.common.loading : t.review.loadLatestVersion}
         </Button>
       </> : <>
-        <p>目前狀態：<strong>{statuses[latest.status]}</strong><br />圖錄版本：<code>{latest.revision}</code></p>
-        {conflict.action && conflict.action !== 'fields' && <p>先前選擇「{actionName(conflict.action)}」，尚未套用。</p>}
-        {latest.conflicts.length ? <><p>以下欄位有不同修改。</p>
+        <p>{t.review.currentStatusValue(<strong key="status">{statuses[latest.status]}</strong>)}<br />{t.review.catalogRevisionValue(<code key="revision">{latest.revision}</code>)}</p>
+        {conflict.action && conflict.action !== 'fields' && <p>{t.review.previousActionNotApplied(actionName(conflict.action))}</p>}
+        {latest.conflicts.length ? <><p>{t.review.theFollowingFieldsHaveConflictingChanges}</p>
           {latest.conflicts.map(key => <section className="review-compare" key={key} data-review={`compare-${key}`}>
             <h4>{fieldLabels[key]}</h4>
-            <div><b>最新圖錄</b><div className="review-value"><FieldValue fields={latest.fields} field={key} reviewFields={reviewFields} /></div>
-              <Button onClick={() => editor.resolve(key, true)}>採用圖錄</Button></div>
-            <div><b>我的草稿</b><div className="review-value"><FieldValue fields={copy.draft} field={key} reviewFields={reviewFields} /></div>
-              <Button onClick={() => editor.resolve(key, false)}>保留草稿</Button></div>
+            <div><b>{t.review.latestCatalog}</b><div className="review-value"><FieldValue fields={latest.fields} field={key} reviewFields={reviewFields} /></div>
+              <Button onClick={() => editor.resolve(key, true)}>{t.review.useCatalog}</Button></div>
+            <div><b>{t.review.myDraft}</b><div className="review-value"><FieldValue fields={copy.draft} field={key} reviewFields={reviewFields} /></div>
+              <Button onClick={() => editor.resolve(key, false)}>{t.review.keepDraft}</Button></div>
           </section>)}
-        </> : <p>已保留未衝突的修改。</p>}
-        {latest.conflicts.length > 0 && <p>請先選擇如何處理各欄位的衝突。</p>}
-        <Button data-review="conflict-confirm" disabled={latest.conflicts.length > 0} onClick={editor.confirm}>確認比較結果</Button>
+        </> : <p>{t.review.nonConflictingChangesWereRetained}</p>}
+        {latest.conflicts.length > 0 && <p>{t.review.chooseHowToResolveEachField}</p>}
+        <Button data-review="conflict-confirm" disabled={latest.conflicts.length > 0} onClick={editor.confirm}>{t.review.confirmComparison}</Button>
       </>}
       {!conflict.refreshing && discardAction}
     </div>;
   }
   if (notice?.kind === 'failed') return <div className="review-feedback review-warning" data-review="write-error" role="alert" ref={box} tabIndex={-1}>
-    <h3>未能{actionName(notice.action)}</h3><p>{notice.error} 草稿已保留。</p>
-    <Button data-review="retry" onClick={retry ?? (() => void editor.save(notice.action))}>重試{actionName(notice.action)}</Button>
+    <h3>{t.review.failedAction(actionName(notice.action))}</h3><p>{notice.error} {t.review.draftRetained}</p>
+    <Button data-review="retry" onClick={retry ?? (() => void editor.save(notice.action))}>{t.review.retryAction(actionName(notice.action))}</Button>
     {discardAction}
   </div>;
   if (notice?.kind === 'reviewed') return <div className="review-feedback" role="status">
-    <p>已確認最新圖錄。{notice.action && `「${actionName(notice.action)}」尚未套用。`}</p>
-    {retry && <Button onClick={retry}>{continues ? '儲存並繼續' : '儲存資料'}</Button>}
+    <p>{t.review.latestCatalogConfirmed}{notice.action && t.review.actionNotApplied(actionName(notice.action))}</p>
+    {retry && <Button onClick={retry}>{continues ? t.review.saveAndContinue : t.review.saveDetails}</Button>}
     {discardAction}
   </div>;
   if (notice?.kind === 'saved') return <p className="review-feedback review-success" role="status" data-review="saved">
-    {notice.action && isStamp(notice.action) ? `已標記為「${actions[notice.action]}」。` : '審閱資料已儲存。'}
-    {editor.dirty && '其他修改尚未儲存。'}
+    {notice.action && isStamp(notice.action) ? t.review.markedAs(actions[notice.action]) : t.review.reviewDetailsSaved}
+    {editor.dirty && t.review.otherChangesAreNotSaved}
   </p>;
   return null;
 }

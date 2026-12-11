@@ -1,7 +1,7 @@
 import { useEffect, useId } from 'react';
 import './tooltip.css';
 
-const keyHint = /\s*[（(](?:快捷鍵\s*)?((?:(?:Ctrl|Control|Alt|Shift|Meta)\s*\+\s*|⌘)*(?:[A-Z0-9↑↓←→＋−/?]|Enter|Space|Esc(?:ape)?|Tab|Delete|Backspace|Home|End|F\d{1,2}))[）)]$/i;
+const keyHint = /\s*[（(](?:(?:快捷鍵|快捷键|shortcut)\s*)?((?:(?:Ctrl|Control|Alt|Shift|Meta)\s*\+\s*|⌘)*(?:[A-Z0-9↑↓←→＋−/?]|Enter|Space|Esc(?:ape)?|Tab|Delete|Backspace|Home|End|F\d{1,2}))[）)]$/i;
 
 function describe(tip: HTMLElement, anchor: HTMLElement, title: string) {
   const hint = keyHint.exec(title);

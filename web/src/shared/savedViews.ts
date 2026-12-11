@@ -1,5 +1,7 @@
+import { t } from '../i18n';
 import { useSyncExternalStore } from 'react';
 import type { DocSummary, Hygiene, PlannedItem, TaxNode, UnitType, ZoneSummary } from '@contract';
+import { UserFacingError } from '../api';
 import type { AssetQuery } from '../api';
 import { href } from '../routes';
 import { maturityLabels } from './documentMaturity';
@@ -30,11 +32,11 @@ const keys = {
   docs: ['maturity', 'shelf'],
 } as const;
 const lists = { kind: true, zone: true, status: true, category: true, tag: true, ref: true, cleanup: true };
-const statuses = { planned: planningLabel, unreviewed: '未審閱', in_review: '待審', draft: '草稿', approved: '已通過', rejected: '退修', archived: '已封存' } as const;
-const kinds = { image: '圖片', model: '3D 模型', video: '影片', audio: '音訊' } as const;
-const refs = { referenced: '已使用', orphan: '孤立素材', duplicate: '重複素材' } as const;
-const cleanups = { any: '任何整理標記', to_clean: '待清理', to_archive: '待封存' } as const;
-const sorts = { '-mtime': '最近修改', mtime: '最早修改', path: '路徑 A–Z', '-path': '路徑 Z–A', '-size': '體積大到小', size: '體積小到大', '-inbound': '引用多到少', inbound: '引用少到多' } as const;
+const statuses = { planned: planningLabel, unreviewed: t.shared.general.statuses.unreviewed, in_review: t.shared.general.statuses.in_review, draft: t.shared.general.statuses.draft, approved: t.shared.general.statuses.approved, rejected: t.shared.general.statuses.rejected, archived: t.shared.general.statuses.archived } as const;
+const kinds = { image: t.shared.general.image, model: t.shared.savedViews.threeDModel, video: t.shared.general.video, audio: t.shared.general.audio } as const;
+const refs = { referenced: t.shared.savedViews.used, orphan: t.shared.savedViews.orphanAsset, duplicate: t.shared.savedViews.duplicateAsset } as const;
+const cleanups = { any: t.shared.savedViews.anyCleanupMarker, to_clean: t.shared.savedViews.toClean, to_archive: t.shared.savedViews.toArchive } as const;
+const sorts = { '-mtime': t.shared.savedViews.recentlyModified, mtime: t.shared.savedViews.earliestModified, path: t.shared.savedViews.pathAscending, '-path': t.shared.savedViews.pathDescending, '-size': t.shared.savedViews.sizeDescending, size: t.shared.savedViews.sizeAscending, '-inbound': t.shared.savedViews.refsDescending, inbound: t.shared.savedViews.refsAscending } as const;
 const visibleStatuses = (Object.keys(statuses) as Array<keyof typeof statuses>).filter(status => status !== 'archived');
 const visibleFileStatuses = visibleStatuses.filter(status => status !== 'planned');
 const split = (value?: string) => (value ?? '').split(',').map(part => part.trim()).filter(Boolean);
@@ -80,30 +82,30 @@ export function findMatchingSavedView(views: readonly SavedView[], target: Saved
 function conditions(target: SavedViewTarget, input: Params, labels: SavedViewLabels) {
   const p = normalizeSavedParams(target, input);
   const maturity = p.maturity && known(p.maturity, maturityLabels) ? maturityLabels[p.maturity] : '';
-  if (target === 'docs') return [p.shelf && (labels.shelf?.(p.shelf) ?? '指定書架'), maturity].filter(Boolean);
-  const named = (value: string, lookup: (id: string) => string) => split(value).map(lookup).join('、');
+  if (target === 'docs') return [p.shelf && (labels.shelf?.(p.shelf) ?? t.shared.savedViews.specifiedShelf), maturity].filter(Boolean);
+  const named = (value: string, lookup: (id: string) => string) => t.shared.savedViews.joinFilterTerms(split(value).map(lookup));
   const from = <K extends string>(value: string, lookup: Record<K, string>) => named(value, id => known(id, lookup) ? lookup[id] : id);
-  const category = labels.category ?? (id => id === '_none' ? '未分類' : id);
+  const category = labels.category ?? (id => id === '_none' ? t.shared.general.uncategorized : id);
   const status = labels.planned === null ? withoutPlanningStatus(p.status) : p.status;
   return [p.category && named(p.category, category), from(status, { ...statuses, planned: labels.planned ?? planningLabel }),
-    p.suggestion ? `建議歸入 ${category(p.suggestion)}` : p.suggested && '待確認建議',
+    p.suggestion ? t.shared.savedViews.suggestedCategory(category(p.suggestion)) : p.suggested && t.shared.savedViews.suggestionsToReview,
     from(p.kind, kinds), p.zone && named(p.zone, labels.zone ?? (id => id)),
     p.tag && named(p.tag, id => `#${labels.tag?.(id) ?? id}`), from(p.ref, refs),
-    p.orphan && from(p.orphan, orphanLabels), from(p.cleanup, cleanups), p.q && `搜尋「${p.q}」`,
-    p.archived && '含封存', p.sets && '展開單檔', p.sort && from(p.sort, sorts)].filter(Boolean);
+    p.orphan && from(p.orphan, orphanLabels), from(p.cleanup, cleanups), p.q && t.shared.savedViews.searchQuery(p.q),
+    p.archived && t.shared.savedViews.includeArchived, p.sets && t.shared.savedViews.expandIndividualFiles, p.sort && from(p.sort, sorts)].filter(Boolean);
 }
 
 export function suggestSavedViewName(target: SavedViewTarget, params: Params, labels: SavedViewLabels = {}) {
   const parts = conditions(target, params, labels);
   const name = target === 'docs' && parts.length === 1 && !normalizeSavedParams(target, params).shelf
-    ? `${parts[0]}文件` : parts.slice(0, 2).join(' · ');
-  const fallback = target === 'docs' ? '文件清單' : '素材清單';
+    ? t.shared.savedViews.filteredDocuments(parts[0]) : parts.slice(0, 2).join(' · ');
+  const fallback = target === 'docs' ? t.shared.savedViews.documentList : t.shared.savedViews.assetList;
   const trimmed = (name || fallback).replace(/\p{Cc}/gu, ' ').trim();
   return trimmed.length > 80 ? `${trimmed.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : trimmed;
 }
 
 export function summarizeSavedView(view: Pick<SavedView, 'target' | 'params'>, labels: SavedViewLabels = {}) {
-  return conditions(view.target, view.params, labels).join(' · ') || '未套用篩選';
+  return conditions(view.target, view.params, labels).join(' · ') || t.shared.savedViews.noFiltersApplied;
 }
 
 export function assetQueryFromSavedParams(params: Params, planning = true): AssetQuery {
@@ -175,7 +177,7 @@ function docShelf(key: string, categories: readonly TaxNode[], types: readonly U
   const [root, child, leaf, ...rest] = key.split('/');
   const isPart = (part: string | undefined, id: string) => encodeURIComponent(id) === part;
   if (root === 'uncategorized' && child === undefined) {
-    return { label: '未分類', weight: doc => Number(!doc.unit && doc.category === null) };
+    return { label: t.shared.general.uncategorized, weight: doc => Number(!doc.unit && doc.category === null) };
   }
   if (root === 'uncategorized' && child && leaf === undefined) {
     let group: string;
@@ -183,12 +185,12 @@ function docShelf(key: string, categories: readonly TaxNode[], types: readonly U
     if (group.startsWith('suggested:') && group.length > 'suggested:'.length) {
       const id = group.slice('suggested:'.length);
       const label = indexCategories(categories).get(id)?.at(-1)?.label ?? id;
-      return { label: `建議歸入 ${label}`, weight: doc => Number(!doc.unit && doc.category === null && doc.suggestion?.category === id) };
+      return { label: t.shared.savedViews.suggestedCategory(label), weight: doc => Number(!doc.unit && doc.category === null && doc.suggestion?.category === id) };
     }
   }
   if (root === 'removed' && leaf === undefined && child !== '') {
     const knownCategories = indexCategories(categories);
-    let label = '已移除的類別';
+    let label = t.shared.savedViews.removedCategory;
     if (child) { try { label = decodeURIComponent(child); } catch { return undefined; } }
     return { label, weight: doc => Number(!doc.unit && doc.category !== null && !knownCategories.has(doc.category) && (!child || isPart(child, doc.category))) };
   }
@@ -291,9 +293,9 @@ function parseStorage(value: string | null) {
 }
 
 export function savedViewNameError(name: string) {
-  if (!name.trim()) return '請輸入篩選條件名稱。';
-  if (name.trim().length > 80) return '名稱最多 80 個字元。';
-  if (/\p{Cc}/u.test(name)) return '名稱不能包含換行或控制字元。';
+  if (!name.trim()) return t.shared.savedViews.enterFilterName;
+  if (name.trim().length > 80) return t.shared.savedViews.filterNameTooLong;
+  if (/\p{Cc}/u.test(name)) return t.shared.savedViews.filterNameInvalid;
   return '';
 }
 
@@ -351,18 +353,18 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
   }
   function nameFor(input: string) {
     const error = savedViewNameError(input);
-    if (error) throw new Error(error);
+    if (error) throw new UserFacingError(error);
     return input.trim();
   }
   function applyBrowser(current: readonly SavedView[], op: SavedViewMutation) {
     let next: SavedView[];
     let removed: { view: SavedView; index: number } | null | undefined;
     if (op.kind === 'save') {
-      if (current.some(item => item.id === op.view.id)) throw new Error('篩選條件識別碼重複。');
+      if (current.some(item => item.id === op.view.id)) throw new UserFacingError(t.shared.savedViews.duplicateFilterId);
       next = [...current, op.view];
     } else if (op.kind === 'rename') {
       const item = current.find(entry => entry.id === op.id);
-      if (!item) throw new Error('找不到這組篩選條件。');
+      if (!item) throw new UserFacingError(t.shared.savedViews.filterNotFound);
       if (item.name === op.name) return { next: [...current], changed: false, removed };
       next = current.map(entry => entry === item ? { ...entry, name: op.name } : entry);
     } else if (op.kind === 'delete') {
@@ -375,13 +377,13 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
       next = [...current];
       next.splice(Math.min(op.index, next.length), 0, op.view);
     }
-    if (next.length > maxViews) throw new Error('最多可儲存 30 組篩選條件。');
+    if (next.length > maxViews) throw new UserFacingError(t.shared.savedViews.tooManyFilters);
     const json = JSON.stringify(next);
-    if (size(json) > maxSize) throw new Error('篩選條件儲存空間已滿。');
+    if (size(json) > maxSize) throw new UserFacingError(t.shared.savedViews.filterStorageFull);
     try {
       if (next.length) host?.localStorage.setItem(storage, json);
       else host?.localStorage.removeItem(storage);
-    } catch { throw new Error('無法儲存篩選條件，請稍後再試。'); }
+    } catch { throw new UserFacingError(t.shared.general.saveFilterFailed); }
     return { next, changed: true, removed };
   }
   function mutate(op: SavedViewMutation): Promise<{ removed?: { view: SavedView; index: number } | null }> {
@@ -390,9 +392,9 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
       if (bridge) {
         let result: SavedViewMutationResult;
         try { result = await bridge.mutate(op); } catch {
-          throw new Error('無法儲存篩選條件，請稍後再試。');
+          throw new UserFacingError(t.shared.general.saveFilterFailed);
         }
-        if (!result?.ok) throw new Error(result?.error || '無法儲存篩選條件，請稍後再試。');
+        if (!result?.ok) throw result?.error ? new Error(result.error) : new UserFacingError(t.shared.general.saveFilterFailed);
         publish(validatedViews(result.views));
         return { removed: result.removed };
       }
@@ -413,8 +415,8 @@ export function createSavedViewsStore(repoRoot: string, host?: SavedViewsHost): 
     snapshot: () => views, subscribe,
     async saveView(target: SavedViewTarget, input: Params, name: string) {
       const params = normalizeSavedParams(target, input);
-      if (!Object.keys(params).length) throw new Error('請先套用篩選條件。');
-      if (Object.values(params).some(value => !bounded(value, 1024))) throw new Error('篩選條件太長或包含控制字元，無法儲存。');
+      if (!Object.keys(params).length) throw new UserFacingError(t.shared.savedViews.applyFilterFirst);
+      if (Object.values(params).some(value => !bounded(value, 1024))) throw new UserFacingError(t.shared.savedViews.filterInvalid);
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
       const view = { id, name: nameFor(name), target, params, created_at: new Date().toISOString() };
       await mutate({ kind: 'save', view });

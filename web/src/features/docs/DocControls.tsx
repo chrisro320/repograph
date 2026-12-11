@@ -1,7 +1,8 @@
+import { t } from '../../i18n';
 import { useMemo, useState } from 'react';
 import { ArrowRightLeft, CircleAlert, Pin, PinOff } from 'lucide-react';
 import type { DocDetail, DocSummary, Taxonomy } from '@contract';
-import { api, loadRead, RequestError } from '../../api';
+import { api, loadRead, RequestError, UserFacingError } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { Button, Skeleton } from '../../design/ui';
@@ -45,7 +46,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     try { await action(doc.revision); onSaved(confirmation); }
     catch (error) {
       if (error instanceof RequestError && error.status === 409) {
-        setNotice('文件資料已變更，請查看更新後的類別與建議再試一次。');
+        setNotice(t.docs.docChanged);
       } else {
         setAwaiting(null);
         setNotice(errorMessage(error));
@@ -63,65 +64,65 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     setChoices(null);
     if (path === doc.replaced_by?.path) return;
     if (accessIssue) { setNotice(accessIssue); return; }
-    void write(revision => api.patchDoc(doc.path, { replaced_by: path }, revision), path ? '已連到新版文件。' : '已取消取代關係。');
+    void write(revision => api.patchDoc(doc.path, { replaced_by: path }, revision), path ? t.docs.linkedVersion : t.docs.removedReplacement);
   }
   function togglePinned() {
     if (!keyDocs) return;
     const paths = pinned ? keyDocs.filter(path => path !== doc.path) : [...keyDocs, doc.path];
     void write(async revision => {
-      await requireProjectConfig(meta, '列為核心文件');
+      await requireProjectConfig(meta, t.docs.pinCore);
       await api.setKeyDocs({ paths }, revision);
-    }, pinned ? '已從核心文件移除。' : '已列為核心文件。');
+    }, pinned ? t.docs.unpinned : t.docs.pinned);
   }
   function resolveSuggestion(accept: boolean) {
     void write(async revision => {
       const { item } = accept ? await api.acceptSuggestions([doc.path], revision) : await api.dismissSuggestions([doc.path], revision);
       const skip = item.skipped[0];
-      if (skip) throw new Error({ no_suggestion: '這筆建議已不存在。', unknown_category: '建議的類別已移除，請忽略建議或手動選擇類別。', not_found: '這份文件已不在索引中。' }[skip.reason]);
-    }, accept ? '已接受建議。' : '已忽略建議。');
+      if (skip) throw new UserFacingError({ no_suggestion: t.docs.noSuggestion, unknown_category: t.docs.unknownCategory, not_found: t.docs.docNotIndexed }[skip.reason]);
+    }, accept ? t.docs.accepted : t.docs.ignored);
   }
   return <div className="doc-classification" aria-busy={saving || refreshing}>
-    <div className="doc-field"><span className="doc-field-label">類別</span><div>
-      {taxonomy ? <TreePicker label="文件類別" nodes={taxonomy.docs} value={doc.category} maxLeaf={taxonomy.max_leaf} disabled={disabled}
-        placeholder="選擇類別" clearLabel="未分類"
+    <div className="doc-field"><span className="doc-field-label">{t.docs.category}</span><div>
+      {taxonomy ? <TreePicker label={t.docs.docCategory} nodes={taxonomy.docs} value={doc.category} maxLeaf={taxonomy.max_leaf} disabled={disabled}
+        placeholder={t.docs.selectCategory} clearLabel={t.docs.uncategorized}
         onCreate={async (label, parent) => {
-          await requireProjectConfig(meta, '新增文件類別');
+          await requireProjectConfig(meta, t.docs.createCategory);
           const { item } = await api.createDocCategory({ label, parent }, doc.revision);
           categories.retry();
           return item.id;
         }}
         onChange={category => {
-          if (category !== doc.category) void write(revision => api.patchDoc(doc.path, { category }, revision), '已更新文件類別。');
+          if (category !== doc.category) void write(revision => api.patchDoc(doc.path, { category }, revision), t.docs.categoryUpdated);
         }} />
-        : categories.resource.state === 'error' ? <Failure error={categories.resource.error} retry={categories.retry} /> : <Skeleton variant="inline" count={1} label="讀取文件類別…" />}
-      {doc.category_unknown && <p className="doc-warning"><CircleAlert size={14} aria-hidden="true" />原類別已移除，請選擇新的類別。</p>}
+        : categories.resource.state === 'error' ? <Failure error={categories.resource.error} retry={categories.retry} /> : <Skeleton variant="inline" count={1} label={t.docs.loadingCategory} />}
+      {doc.category_unknown && <p className="doc-warning"><CircleAlert size={14} aria-hidden="true" />{t.docs.categoryRemoved}</p>}
     </div></div>
-    <label className="doc-field"><span className="doc-field-label">成熟度</span><select value={doc.maturity ?? 'none'} disabled={disabled} onChange={event => {
+    <label className="doc-field"><span className="doc-field-label">{t.docs.maturity}</span><select value={doc.maturity ?? 'none'} disabled={disabled} onChange={event => {
       const key = maturityKeys.find(item => item === event.target.value);
-      if (key) void write(revision => api.patchDoc(doc.path, { maturity: key === 'none' ? null : key }, revision), '已更新文件成熟度。');
+      if (key) void write(revision => api.patchDoc(doc.path, { maturity: key === 'none' ? null : key }, revision), t.docs.maturityUpdated);
     }}>{maturityKeys.map(key => <option key={key} value={key}>{maturityLabels[key]}</option>)}</select></label>
-    {doc.pending_replaced_by ? <aside className="doc-suggestion" aria-label="新版位置待確認">
-      <strong>新版位置待確認</strong>
-      <p>在原來的位置找不到新版：<code>{doc.pending_replaced_by}</code></p>
+    {doc.pending_replaced_by ? <aside className="doc-suggestion" aria-label={t.docs.versionUnconfirmed}>
+      <strong>{t.docs.versionUnconfirmed}</strong>
+      <p>{t.docs.versionMissing(<code>{doc.pending_replaced_by}</code>)}</p>
       <div className="doc-suggestion-footer"><div>
-        <Button disabled={saving || refreshing} onClick={() => void chooseReplacement()}>選擇新版位置</Button>
-        <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => setReplacement(null)}>不再指向新版</Button>
+        <Button disabled={saving || refreshing} onClick={() => void chooseReplacement()}>{t.docs.chooseVersion}</Button>
+        <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => setReplacement(null)}>{t.docs.unlinkVersion}</Button>
       </div></div>
-    </aside> : <Button disabled={saving || refreshing} onClick={() => void chooseReplacement()}><ArrowRightLeft size={16} aria-hidden="true" />改以這份為準</Button>}
+    </aside> : <Button disabled={saving || refreshing} onClick={() => void chooseReplacement()}><ArrowRightLeft size={16} aria-hidden="true" />{t.docs.makeCurrent}</Button>}
     {keyDocs && <Button disabled={disabled} title={accessIssue ?? undefined} aria-pressed={pinned} onClick={togglePinned}>
-      {pinned ? <><PinOff size={16} aria-hidden="true" />不再列為核心文件</> : <><Pin size={16} aria-hidden="true" />列為核心文件</>}</Button>}
-    {choices && <DocPicker title="改以這份為準" caption={`選擇取代「${doc.title}」的文件。`} searchLabel="搜尋新版文件"
+      {pinned ? <><PinOff size={16} aria-hidden="true" />{t.docs.unpinCore}</> : <><Pin size={16} aria-hidden="true" />{t.docs.pinCore}</>}</Button>}
+    {choices && <DocPicker title={t.docs.makeCurrent} caption={t.docs.chooseReplacement(doc.title)} searchLabel={t.docs.searchNewVersion}
       docs={choices.filter(item => item.path !== doc.path && (item.path === doc.replaced_by?.path || !item.replaced_by && !item.pending_replaced_by))
-        .map(item => item.path === doc.replaced_by?.path ? { ...item, title: `${item.title}（目前採用）` } : item)}
+        .map(item => item.path === doc.replaced_by?.path ? { ...item, title: t.docs.currentTitle(item.title) } : item)}
       close={() => setChoices(null)} select={setReplacement}
-      footer={doc.replaced_by && <button className="button quiet" type="button" onClick={() => setReplacement(null)}>取消取代關係</button>} />}
-    {suggestion && <section className="doc-suggestion" aria-label="待確認建議"><div className="doc-suggestion-title"><b>待確認建議</b>
-      {suggestion.needs_vision && <span>需看圖</span>}</div>
-      {suggestion.category && <p>建議類別：<strong>{proposed ?? suggestion.category}</strong>{taxonomy && !proposed && <span className="doc-warning">（類別已移除）</span>}</p>}
-      {suggestion.maturity && <p>建議成熟度：<strong>{maturityLabels[suggestion.maturity]}</strong></p>}
+      footer={doc.replaced_by && <button className="button quiet" type="button" onClick={() => setReplacement(null)}>{t.docs.cancelReplacement}</button>} />}
+    {suggestion && <section className="doc-suggestion" aria-label={t.docs.suggestions}><div className="doc-suggestion-title"><b>{t.docs.suggestions}</b>
+      {suggestion.needs_vision && <span>{t.docs.needsVision}</span>}</div>
+      {suggestion.category && <p>{t.docs.suggestedCategory(<strong>{proposed ?? suggestion.category}</strong>)}{taxonomy && !proposed && <span className="doc-warning">{t.docs.removedCategorySuffix}</span>}</p>}
+      {suggestion.maturity && <p>{t.docs.suggestedMaturity(<strong>{maturityLabels[suggestion.maturity]}</strong>)}</p>}
       {suggestion.reason && <p>{suggestion.reason}</p>}
-      <div className="doc-suggestion-footer"><small>來自 {suggestion.by} · <span title={`信心：${suggestion.confidence}`}>信心：{suggestion.confidence >= .8 ? '高' : suggestion.confidence >= .5 ? '中' : '低'}</span></small>
-        <div><Button className="primary" disabled={disabled} onClick={() => resolveSuggestion(true)}>接受</Button><Button disabled={disabled} onClick={() => resolveSuggestion(false)}>忽略</Button></div></div>
+      <div className="doc-suggestion-footer"><small>{t.docs.byConfidence(suggestion.by, <span title={t.docs.confidence(suggestion.confidence)}>{t.docs.confidence(suggestion.confidence >= .8 ? t.docs.high : suggestion.confidence >= .5 ? t.docs.medium : t.docs.low)}</span>)}</small>
+        <div><Button className="primary" disabled={disabled} onClick={() => resolveSuggestion(true)}>{t.docs.accept}</Button><Button disabled={disabled} onClick={() => resolveSuggestion(false)}>{t.common.ignore}</Button></div></div>
     </section>}
     <AccessNote meta={meta} className="doc-source" />
     {notice && <p className="doc-warning" role="alert">{notice}</p>}

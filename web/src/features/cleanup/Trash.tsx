@@ -5,13 +5,14 @@ import { api } from '../../api';
 import { useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { ArrowLink, Button, Empty, Panel, PanelHeading, Skeleton } from '../../design/ui';
+import { t } from '../../i18n';
 import { href } from '../../routes';
-import { bytes, fullDate, number } from '../../shared/format';
+import { bytes, fullDate } from '../../shared/format';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { PurgeConfirm } from './Confirm';
 import { Pages, Paths, Size } from './Details';
-import { freezePurge, gitStates, newestFirst, purgeInput, restoreInput } from './model';
+import { displayCleanupReason, freezePurge, gitStates, newestFirst, purgeInput, restoreInput } from './model';
 import type { PurgeSheet } from './model';
 import { CleanupRowAction, RoomFrame, useCleanupRead } from './RoomFrame';
 import type { RoomControls } from './RoomFrame';
@@ -21,24 +22,24 @@ function BatchFiles({ batch, enabled, restore, requestPurge }: { batch: TrashBat
   const restored = useMemo(() => new Set(batch.restored), [batch]);
   const remaining = batch.items.length - restored.size;
   return <article className="cleanup-batch" data-cleanup-batch={batch.id}>
-    <div className="kicker">移入時間 · <time dateTime={batch.created_at}>{fullDate.format(new Date(batch.created_at))}</time></div>
-    <h2>{batch.reason || '清理籃整理'}</h2>
+    <div className="kicker">{t.cleanup.trashView.movedAt}<time dateTime={batch.created_at}>{fullDate.format(new Date(batch.created_at))}</time></div>
+    <h2>{displayCleanupReason(batch.reason)}</h2>
     <div className="cleanup-batch-actions"><Button className="primary" data-cleanup="restore-batch" disabled={!enabled || !remaining} onClick={() => restore()}>
-      <RotateCcw size={16} aria-hidden="true" />{remaining ? `還原這批 ${number.format(remaining)} 件` : '這批已全部還原'}</Button>
-      <Button className="quiet cleanup-danger" data-cleanup="open-purge" disabled={!enabled} onClick={requestPurge}><Trash2 size={16} aria-hidden="true" />永久清除…</Button></div>
-    <div className="cleanup-files-heading"><h3>找回單一檔案</h3><span>{number.format(remaining)} 件仍在回收區 · {number.format(batch.items.length - remaining)} 件已還原</span></div>
-    {batch.items.length === 0 ? <Empty title="批次沒有檔案" /> : <Pages items={batch.items} label="批次檔案">{page =>
+      <RotateCcw size={16} aria-hidden="true" />{remaining ? t.cleanup.trashView.restoreBatch(remaining) : t.cleanup.trashView.allRestored}</Button>
+      <Button className="quiet cleanup-danger" data-cleanup="open-purge" disabled={!enabled} onClick={requestPurge}><Trash2 size={16} aria-hidden="true" />{t.cleanup.trashView.purge}</Button></div>
+    <div className="cleanup-files-heading"><h3>{t.cleanup.trashView.restoreSingle}</h3><span>{t.cleanup.trashView.batchCounts(remaining, batch.items.length - remaining)}</span></div>
+    {batch.items.length === 0 ? <Empty title={t.cleanup.trashView.emptyBatch} /> : <Pages items={batch.items} label={t.cleanup.trashView.batchFiles}>{page =>
       <ul className="cleanup-trash-files">{page.map(item => <li key={item.path} data-cleanup-path={item.path}>
         <div className="cleanup-trash-file"><div className="cleanup-trash-file-name"><strong>{item.path.slice(item.path.lastIndexOf('/') + 1)}</strong>
           <code className="cleanup-path">{item.path}</code></div>
           <Size value={item.size} />
-          {restored.has(item.path) ? <span className="cleanup-restored"><Check size={14} aria-hidden="true" />已還原</span>
-            : <CleanupRowAction disabled={!enabled} label={`「${item.path.split('/').at(-1)}」的操作`}>
-              <Button className="quiet" data-cleanup="restore-file" aria-label={`還原 ${item.path}`} onClick={() => restore(item.path)}>
-                <ArrowUpLeft size={14} aria-hidden="true" />還原</Button>
+          {restored.has(item.path) ? <span className="cleanup-restored"><Check size={14} aria-hidden="true" />{t.cleanup.trashView.restored}</span>
+            : <CleanupRowAction disabled={!enabled} label={t.cleanup.rowActions(item.path.split('/').at(-1) ?? '')}>
+              <Button className="quiet" data-cleanup="restore-file" aria-label={t.cleanup.trashView.restorePath(item.path)} onClick={() => restore(item.path)}>
+                <ArrowUpLeft size={14} aria-hidden="true" />{t.cleanup.trashView.restore}</Button>
             </CleanupRowAction>}</div>
-        {(item.git || item.sidecars.length > 0) && <details className="cleanup-trash-file-details"><summary>檔案細節</summary>
-          {item.git && <p className="cleanup-meta">{gitStates[item.git]}</p>}<Paths title="附屬檔" paths={item.sidecars} />
+        {(item.git || item.sidecars.length > 0) && <details className="cleanup-trash-file-details"><summary>{t.cleanup.trashView.fileDetails}</summary>
+          {item.git && <p className="cleanup-meta">{gitStates[item.git]}</p>}<Paths title={t.cleanup.sidecars} paths={item.sidecars} />
         </details>}
       </li>)}</ul>}</Pages>}
   </article>;
@@ -56,7 +57,7 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
   const [confirmation, confirm] = useState<{ version: string; sheet: PurgeSheet } | null>(null);
   const enabled = !lock && session.canStart(version);
   const blocked = lock ?? (!enabled || confirmation?.version !== version || batch?.id !== confirmation?.sheet.id ?
-    '回收清單已更新，請重新核對。' : null);
+    t.cleanup.trashView.stale : null);
   function restore(path?: string) {
     if (!enabled || !version || !batch) return;
     const input = restoreInput(batch, path);
@@ -69,22 +70,22 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
     confirm(null);
     void session.run('purge', confirmation.version, async () => ({ kind: 'purge', batch: (await api.purgeTrash(input)).purged }));
   }
-  const panel = <Panel label="回收紀錄" className="cleanup-panel"><PanelHeading kicker="回收區">依時間找檔案</PanelHeading>
-    {list && <><div className="cleanup-total"><span>目前占用</span><strong>{bytes(list.bytes)}</strong>
-      <small>{number.format(batches.length)} 批 · 最新在前</small></div>
-      {batches.length > 0 && <SlidingSelection as="nav" aria-label="選擇回收批次" options=".select-row"><Pages items={batches} label="回收批次">{page => <ol className="cleanup-batch-index">
+  const panel = <Panel label={t.cleanup.trashView.history} className="cleanup-panel"><PanelHeading kicker={t.cleanup.trash}>{t.cleanup.trashView.findByTime}</PanelHeading>
+    {list && <><div className="cleanup-total"><span>{t.cleanup.trashView.occupied}</span><strong>{bytes(list.bytes)}</strong>
+      <small>{t.cleanup.trashView.batchesNewest(batches.length)}</small></div>
+      {batches.length > 0 && <SlidingSelection as="nav" aria-label={t.cleanup.trashView.selectBatch} options=".select-row"><Pages items={batches} label={t.cleanup.trashView.batches}>{page => <ol className="cleanup-batch-index">
         {page.map(entry => <li key={entry.id}><a className="select-row" data-cleanup-select={entry.id} aria-current={entry.id === batch?.id ? 'page' : undefined}
           href={href('cleanup', { tab: 'trash', batch: entry.id })}><time dateTime={entry.created_at}>{fullDate.format(new Date(entry.created_at))}</time>
-          <b>{entry.reason || '清理籃整理'}</b><span>{number.format(entry.items.length - entry.restored.length)} 件仍在回收區 · {bytes(entry.bytes)}</span></a></li>)}
+          <b>{displayCleanupReason(entry.reason)}</b><span>{t.cleanup.trashView.remainingSize(entry.items.length - entry.restored.length, bytes(entry.bytes))}</span></a></li>)}
       </ol>}</Pages></SlidingSelection>}
       </>}
     </Panel>;
-  return <RoomFrame tab="trash" status={list ? `回收區 · ${number.format(batches.length)} 批` : '回收區'} lock={lock} state={state} retry={retry} panel={panel}>
-    <div ref={list ? content : undefined}>{!list ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取回收區…" /> :
+  return <RoomFrame tab="trash" status={list ? t.cleanup.trashView.status(batches.length) : t.cleanup.trash} lock={lock} state={state} retry={retry} panel={panel}>
+    <div ref={list ? content : undefined}>{!list ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label={t.cleanup.trashView.loading} /> :
       batch ? <BatchFiles key={batch.id} batch={batch} enabled={enabled} restore={restore} requestPurge={() => {
         if (enabled && version) confirm({ version, sheet: freezePurge(batch) });
-      }} /> : batches.length ? <Empty page icon={ArchiveRestore} title="找不到這個回收批次" action={<ArrowLink to={href('cleanup', { tab: 'trash' })}>查看最新批次</ArrowLink>} /> :
-      <Empty page icon={ArchiveRestore} title="回收區是空的" action={<ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink>} />}</div>
+      }} /> : batches.length ? <Empty page icon={ArchiveRestore} title={t.cleanup.trashView.missing} action={<ArrowLink to={href('cleanup', { tab: 'trash' })}>{t.cleanup.trashView.latest}</ArrowLink>} /> :
+      <Empty page icon={ArchiveRestore} title={t.cleanup.trashView.empty} action={<ArrowLink to={href('cleanup')}>{t.cleanup.viewBasket}</ArrowLink>} />}</div>
     {confirmation && <PurgeConfirm sheet={confirmation.sheet} blocked={blocked} close={() => confirm(null)} submit={purge} refresh={() => { confirm(null); retry(); }} />}
   </RoomFrame>;
 }

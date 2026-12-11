@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react';
+import { t } from '../../i18n';
 import type { ReactNode } from 'react';
 import type { Orphan, RefsResponse } from '@contract';
 import { useHeld, useRead } from '../../api/hooks';
@@ -23,28 +24,28 @@ import type { RadarRoute } from './route';
 
 type Report = (notice: ManageNotice, change?: BasketChange) => void;
 
-const scopeReasons = { extension: '副檔名未設定', too_large: '超過 2 MiB' } as const;
-const scopeCount = ({ ext, files }: { ext: string; files: number }) => `${ext || '無副檔名'} ${number.format(files)}`;
+const scopeReasons = { extension: t.hygiene.text.extensionUnset, too_large: t.hygiene.text.tooLarge } as const;
+const scopeCount = ({ ext, files }: { ext: string; files: number }) => `${ext || t.hygiene.text.noExtension} ${number.format(files)}`;
 
 export function Orphans(props: SectionProps) {
   const { report, route, zones } = props;
   const groups = useMemo(() => partitionOrphans(report.orphans, route.noise), [report.orphans, route.noise]);
   const { analysed, skipped } = report.ref_scope;
   const basket = useBasketNotices();
-  return <><RadarSection {...props} items={groups[route.orphan]} identify={item => item.path} title="孤立素材"
+  return <><RadarSection {...props} items={groups[route.orphan]} identify={item => item.path} title={t.hygiene.text.orphanAssets}
     visuals={current => <OrphanVisuals {...groups} zones={zones} route={current} />}
-    count={`${number.format(groups.silent.length + groups.indirect.length)} 件素材`} columns={['素材路徑', '引用線索', '檔案大小']} empty={`目前範圍沒有「${orphanLabels[route.orphan]}」的素材`}
+    count={t.hygiene.dynamic.assets(groups.silent.length + groups.indirect.length)} columns={[t.hygiene.text.assetPath, t.hygiene.text.referenceClues, t.hygiene.text.fileSize]} empty={t.hygiene.dynamic.noOrphansOfType(orphanLabels[route.orphan])}
     note={<>
-      已分析：{analysed.map(scopeCount).join('、') || '無'}<br />
-      未分析：{skipped.map(row => `${scopeCount(row)}（${scopeReasons[row.reason]}）`).join('、') || '無'}
+      {t.hygiene.dynamic.analyzed(t.hygiene.dynamic.list(analysed.map(scopeCount)) || t.hygiene.text.none)}<br />
+      {t.hygiene.dynamic.skipped(t.hygiene.dynamic.list(skipped.map(row => t.hygiene.dynamic.scopeReason(scopeCount(row), scopeReasons[row.reason]))) || t.hygiene.text.none)}
     </>}
     filters={<div className="radar-orphan-filters">
-      <SlidingSelection as="nav" className="radar-partition" aria-label="依孤立素材的引用情況篩選">
+      <SlidingSelection as="nav" className="radar-partition" aria-label={t.hygiene.text.filterOrphans}>
         {(['silent', 'indirect'] as const).map(key => <a className="select-row" key={key} data-radar-orphan={key} href={radarHref(route, { orphan: key })} aria-current={key === route.orphan ? 'true' : undefined}>
-          {orphanLabels[key]} <b data-empty={groups[key].length === 0 ? '' : undefined}>{number.format(groups[key].length)} 件</b></a>)}
-      </SlidingSelection><NoiseToggle route={route} count={groups.noise} unit="件" /></div>}
+          {orphanLabels[key]} <b data-empty={groups[key].length === 0 ? '' : undefined}>{t.hygiene.dynamic.items(groups[key].length)}</b></a>)}
+      </SlidingSelection><NoiseToggle route={route} count={groups.noise} unit={t.hygiene.dynamic.items} /></div>}
     row={item => <><PathLabel path={item.path} noise={item.noise} />
-      <span className="radar-meta radar-mentions">資料夾 {number.format(item.via_dir)} 筆<small>過程檔 {number.format(item.ephemeral_refs)} 筆</small></span>
+      <span className="radar-meta radar-mentions">{t.hygiene.dynamic.folderMentions(item.via_dir)}<small>{t.hygiene.dynamic.workingMentions(item.ephemeral_refs)}</small></span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}
     detailMotion={route.orphan === 'silent'} detail={(item, current, position) => current.orphan === 'silent'
       ? <OrphanFacts item={item} zones={zones} report={basket.report} />
@@ -61,19 +62,19 @@ function OrphanEvidence({ item, route, position, zones, report }: { item: Orphan
   useSwitchMotion(content, held.state === 'ready' ? shown.item.path : undefined);
   return <div ref={held.state === 'ready' ? content : undefined}>
     <OrphanFacts item={shown.item} zones={zones} report={report}>
-      <DetailHeading>可追查的引用來源</DetailHeading><OrphanReferences key={shown.item.path} resource={shown.resource} route={shown.route} retry={retry} />
+      <DetailHeading>{t.hygiene.text.traceableRefs}</DetailHeading><OrphanReferences key={shown.item.path} resource={shown.resource} route={shown.route} retry={retry} />
     </OrphanFacts>
   </div>;
 }
 
 function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: ReadonlyMap<string, string>; report: Report; children?: ReactNode }) {
   const indirect = item.via_dir > 0 || item.ephemeral_refs > 0;
-  return <><PathHeading label="孤立素材" path={item.path} />
+  return <><PathHeading label={t.hygiene.text.orphanAssets} path={item.path} />
     <Facts entries={[
-      ['使用情況', orphanLabels[indirect ? 'indirect' : 'silent']], ['資料夾指向', `${number.format(item.via_dir)} 筆`], ['過程檔直接引用', `${number.format(item.ephemeral_refs)} 筆`],
-      ['素材類型', kinds[item.kind]], ['檔案大小', <><strong>{bytes(item.size)}</strong><small>{exactBytes(item.size)}</small></>],
-      ['所屬分區', zoneName(zones, item.zone)], ['角色', item.role ? <RoleLabel role={item.role} /> : '未指定'],
-      ['檔案範圍', item.noise ? '過程檔、第三方或預設隱藏' : '一般素材'],
+      [t.hygiene.text.usage, orphanLabels[indirect ? 'indirect' : 'silent']], [t.hygiene.text.folderReferences, t.hygiene.dynamic.findings(item.via_dir)], [t.hygiene.text.workingReferences, t.hygiene.dynamic.findings(item.ephemeral_refs)],
+      [t.hygiene.text.assetType, kinds[item.kind]], [t.hygiene.text.fileSize, <><strong>{bytes(item.size)}</strong><small>{exactBytes(item.size)}</small></>],
+      [t.hygiene.text.zone, zoneName(zones, item.zone)], [t.hygiene.text.role, item.role ? <RoleLabel role={item.role} /> : t.hygiene.text.unspecified],
+      [t.hygiene.text.fileScope, item.noise ? t.hygiene.text.noiseScope : t.hygiene.text.normalAsset],
     ]} />
     <PathLinks path={item.path} noise={item.noise} asset />
     <div className="radar-basket-action"><BasketAction path={item.path} onNotice={report} /></div>
@@ -85,11 +86,11 @@ function OrphanReferences({ resource, route, retry }: { resource: Resource<RefsR
   const list = useRef<HTMLOListElement>(null);
   const refs = resource.state === 'ready' ? paginate(resource.data.inbound, route.detailPage, DETAIL_SIZE) : null;
   useSwitchMotion(list, refs?.page);
-  if (resource.state === 'loading') return <Skeleton variant="rows" count={4} label="讀取入站引用…" />;
+  if (resource.state === 'loading') return <Skeleton variant="rows" count={4} label={t.hygiene.text.loadingInbound} />;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
-  if (!refs?.total) return <Empty title="沒有列出的入站位置" />;
+  if (!refs?.total) return <Empty title={t.hygiene.text.noInbound} />;
   return <><ol ref={list} className="radar-reference-list" start={refs.start + 1} data-radar-inbound>{refs.items.map((ref, i) => <li key={refs.start + i}>
     <a className="radar-file-link" href={href('tree', { path: ref.from, line: ref.line })}><code>{ref.from}:{ref.line}</code></a>
     <span className="radar-target"><span>{refMatches[ref.match]}</span><code>{ref.raw}</code></span></li>)}</ol>
-    <Pager {...refs} label="素材引用分頁" link={detailPage => radarHref(route, { detailPage })} /></>;
+    <Pager {...refs} label={t.hygiene.text.assetRefPaging} link={detailPage => radarHref(route, { detailPage })} /></>;
 }

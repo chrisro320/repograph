@@ -1,23 +1,24 @@
+import { t } from '../../i18n';
 import type { AssetDetail, AssetMeta, AssetMetaPatch, EffectiveStatus, Provenance } from '@contract';
 
 export interface Snapshot { asset: AssetDetail; revision: string }
 
-export const actions = { approved: '通過', rejected: '退修', archived: '封存', in_review: '待審', draft: '草稿' } as const;
+export const actions = { approved: t.review.approve, rejected: t.review.sendBack, archived: t.review.archive, in_review: t.review.awaitingReview, draft: t.review.draft } as const;
 export type StampAction = keyof typeof actions;
 export type SaveAction = StampAction | 'fields';
 export const isStamp = (action: SaveAction): action is StampAction => Object.hasOwn(actions, action);
-export const fieldLabels = { review_note: '審閱備註', tags: '標籤', cleanup: '整理標記', provenance: 'AI 溯源', fields: '專案審閱欄位' } as const;
+export const fieldLabels = { review_note: t.review.reviewNotes, tags: t.review.tags, cleanup: t.review.cleanupMarker, provenance: t.review.aiProvenance, fields: t.review.projectReviewFields } as const;
 export type Field = keyof typeof fieldLabels;
 export type Fields = Pick<AssetMeta, Field>;
 const keys = Object.keys(fieldLabels) as Field[];
 
 export const provenanceLabels = {
-  tool: '生成工具', model: '模型與版本', prompt: '完整提示詞', seed: '種子值', ref_ids: '參考圖編號',
-  human_edit_note: '人工校修說明',
+  tool: t.review.generationTool, model: t.review.modelAndVersion, prompt: t.review.fullPrompt, seed: t.review.seed, ref_ids: t.review.referenceImageIds,
+  human_edit_note: t.review.humanEditingNotes,
 } satisfies Record<keyof Provenance, string>;
 export const provenanceKeys = Object.keys(provenanceLabels) as (keyof Provenance)[];
 export const emptyProvenance: Provenance = { tool: '', model: '', prompt: '', seed: '', ref_ids: '', human_edit_note: '' };
-export const cleanupLabels = { to_clean: '待清理', to_archive: '待封存' } as const;
+export const cleanupLabels = { to_clean: t.review.toClean, to_archive: t.review.toArchive } as const;
 
 export function fieldsOf(meta: AssetMeta | null): Fields {
   return { review_note: meta?.review_note ?? '', tags: meta?.tags ?? [],

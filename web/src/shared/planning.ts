@@ -1,4 +1,5 @@
-export const planningLabel = '規劃項目';
+import { t } from '../i18n';
+export const planningLabel = t.shared.general.statuses.planned;
 
 export function planningAvailable(enabled: boolean | undefined, itemCount = 0) {
   return enabled === true || itemCount > 0;

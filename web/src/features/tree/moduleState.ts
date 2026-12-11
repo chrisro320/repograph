@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { ModuleNode } from '@contract';
 import { href } from '../../routes';
 
@@ -10,8 +11,8 @@ export function moduleHref(scope: string | undefined, docs: boolean) {
 }
 
 export function moduleLabel(node: ModuleNode) {
-  const folder = node.label === '.' ? '根目錄' : node.label;
-  return node.kind === 'loose' ? folder + '的檔案' : node.kind === 'rest' ? folder + '的其他資料夾' : node.label;
+  const folder = node.label === '.' ? t.tree.root : node.label;
+  return node.kind === 'loose' ? t.tree.looseFiles(folder) : node.kind === 'rest' ? t.tree.otherFolders(folder) : node.label;
 }
 export const nodeWidth = 136;
 export const nodeHeight = 52;

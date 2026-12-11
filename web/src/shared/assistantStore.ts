@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useSyncExternalStore } from 'react';
 import type { AssistantEvent, AssistantPlugin, AssistantTopic, AssistantTurnInput, ContextFocus } from '@contract';
 import { api, RequestError, StreamStalled } from '../api';
@@ -171,7 +172,7 @@ export function openAssistant(paths: string[] = [], entry?: ContextFocus, name?:
   set({
     open: true, opened: state.opened + 1, attached: [...new Set([...state.attached, ...paths])], focus,
     focusNames: retained && name ? { ...state.focusNames, [key]: name } : state.focusNames,
-    ...(entry && !retained ? { notice: '每次最多附上 4 項檢查結果。移除一項後再加入。' } : {}),
+    ...(entry && !retained ? { notice: t.shared.assistantStore.maxFindings } : {}),
   });
   if (!listed) void loadTopics();
 }
@@ -214,12 +215,12 @@ export function dismissNotice() {
 export async function addImages(files: Blob[]) {
   const usable = files.filter(isImage);
   if (!usable.length) {
-    if (files.length) set({ notice: '只能附上 PNG、JPEG、WebP 或 GIF 圖片。' });
+    if (files.length) set({ notice: t.shared.general.imageTypesOnly });
     return;
   }
   for (const file of usable) {
     if (state.images.length >= imageLimit) {
-      set({ notice: `每次最多附上 ${imageLimit} 張圖片。` });
+      set({ notice: t.shared.assistantStore.imageAttachmentLimit(imageLimit) });
       return;
     }
     try {
@@ -320,7 +321,7 @@ export async function send(text: string, extra: string[] = []) {
     if (names.length) void showUploaded(question.id, topic, names, shots);
     if (turn !== current) return true;
     await ask(current, assistant, topic, { text: body, paths, images: names, ...(focus.length ? { focus } : {}) }, true);
-    if (turn === current && !current.ended) update(reply.id, () => ({ error: '連線中斷了，這段回答可能不完整。' }));
+    if (turn === current && !current.ended) update(reply.id, () => ({ error: t.shared.assistantStore.connectionInterrupted }));
   } catch (failure) {
     if (turn === current) {
       if (failure instanceof StreamStalled && current.session) void api.cancelAssistant(current.session).catch(() => undefined);

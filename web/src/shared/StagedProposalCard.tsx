@@ -1,10 +1,11 @@
+import { t } from '../i18n';
 import { useMemo, useState } from 'react';
 import type { AppliedChange, ChangePlan, Meta, PlannedFile } from '@contract';
 import { api } from '../api';
 import { errorMessage, useMeta } from '../api/hooks';
 import { Button, Empty } from '../design/ui';
 import { AccessNote } from './AccessNote';
-import { bytes, number } from './format';
+import { bytes } from './format';
 import { indexPatch, patchPage } from './patch';
 import { PatchTable } from './PatchTable';
 import './patch.css';
@@ -23,17 +24,17 @@ function FilePatch({ diff, path }: { diff: string; path: string }) {
     const index = indexPatch(diff);
     return index.checkpoints.flatMap((_, page) => patchPage(diff, index, page + 1));
   }, [diff]);
-  return <PatchTable rows={rows} label={`${path} 的修改內容`} />;
+  return <PatchTable rows={rows} label={t.shared.stagedProposalCard.fileChanges(path)} />;
 }
 
 function ProposalFiles({ plan, importing }: { plan: ChangePlan; importing: boolean }) {
-  if (!plan.files.length) return <Empty title="沒有需要修改的地方">{plan.summary}</Empty>;
-  const label = (op: PlannedFile['op']) => op === 'create' ? '新增' : op === 'delete_to_trash' ? '移到回收區' : importing ? '取代' : '修改';
+  if (!plan.files.length) return <Empty title={t.shared.stagedProposalCard.noChangesNeeded}>{plan.summary}</Empty>;
+  const label = (op: PlannedFile['op']) => op === 'create' ? t.common.add : op === 'delete_to_trash' ? t.shared.stagedProposalCard.moveToTrash : importing ? t.shared.stagedProposalCard.replace : t.shared.stagedProposalCard.modify;
   return <ul className="change-files">{plan.files.map(file => <li key={file.path}>
     <div className="change-file"><span className="change-op" data-op={file.op}>{label(file.op)}</span><code>{file.path}</code><small>{sizes(file)}</small></div>
-    {file.derived_from && <small className="change-origin">來自 {file.derived_from}</small>}
+    {file.derived_from && <small className="change-origin">{t.shared.stagedProposalCard.derivedFrom(file.derived_from)}</small>}
     {file.diff && <FilePatch diff={file.diff} path={file.path} />}
-    {file.truncated && <p className="change-note">修改太多，只列出開頭的部分。</p>}
+    {file.truncated && <p className="change-note">{t.shared.stagedProposalCard.changesTruncated}</p>}
   </li>)}</ul>;
 }
 
@@ -48,7 +49,7 @@ export function StagedProposalCard({ plan, variant, readOnly, meta, importing = 
   const [applied, setApplied] = useState<AppliedChange | null>(null);
   const [error, setError] = useState('');
   const id = plan.plan_id;
-  const count = number.format(plan.files.length);
+  const count = plan.files.length;
   async function apply() {
     if (!id || locked || phase !== 'ready') return;
     setPhase('applying');
@@ -95,33 +96,33 @@ export function StagedProposalCard({ plan, variant, readOnly, meta, importing = 
   const pending = phase === 'ready' || phase === 'applying' || phase === 'discarding';
   const inFlight = phase === 'applying' || phase === 'discarding';
   const applyButton = id && pending && <Button className="primary" disabled={locked || inFlight} onClick={() => void apply()}>
-    {phase === 'applying' ? '正在套用…' : `套用（${count} 個檔案）`}</Button>;
+    {phase === 'applying' ? t.shared.stagedProposalCard.applying : t.shared.stagedProposalCard.applyFiles(count)}</Button>;
   const failure = error && <p className="change-error" role="alert">{error}</p>;
   if (variant === 'dialog') return <>
     <div className="change-body">{plan.files.length > 0 && <p className="change-summary">{plan.summary}</p>}<ProposalFiles plan={plan} importing={importing} /></div>
     {failure}
     <div className="change-actions">
       {pending && <AccessNote meta={access} className="change-note" />}
-      <Button className="quiet" disabled={inFlight} onClick={() => void dismiss()}>{phase === 'discarding' ? '正在捨棄…' : id ? '取消' : '關閉'}</Button>
+      <Button className="quiet" disabled={inFlight} onClick={() => void dismiss()}>{phase === 'discarding' ? t.shared.stagedProposalCard.discarding : id ? t.common.cancel : t.common.close}</Button>
       {applyButton}
     </div>
   </>;
   return <section className="proposal-card" aria-label={plan.label} data-phase={phase}>
-    <header className="proposal-head"><strong>{plan.label}</strong><small>{count} 個檔案</small></header>
+    <header className="proposal-head"><strong>{plan.label}</strong><small>{t.shared.stagedProposalCard.fileCount(count)}</small></header>
     {plan.files.length > 0 && <p className="change-summary">{plan.summary}</p>}
     <div className="proposal-files"><ProposalFiles plan={plan} importing={importing} /></div>
     {failure}
     <div className="change-actions">
       {(pending || phase === 'applied' || phase === 'undoing') && <AccessNote meta={access} className="change-note" />}
-      {pending && !id && plan.files.length > 0 && <p className="change-note">提案已失效。</p>}
-      {pending && id && <Button className="quiet" disabled={inFlight} onClick={() => void dismiss()}>{phase === 'discarding' ? '正在捨棄…' : '捨棄'}</Button>}
+      {pending && !id && plan.files.length > 0 && <p className="change-note">{t.shared.stagedProposalCard.proposalExpired}</p>}
+      {pending && id && <Button className="quiet" disabled={inFlight} onClick={() => void dismiss()}>{phase === 'discarding' ? t.shared.stagedProposalCard.discarding : t.shared.stagedProposalCard.discard}</Button>}
       {applyButton}
       {(phase === 'applied' || phase === 'undoing') && applied && <>
-        <span className="proposal-state" role="status">已套用 {number.format(applied.files)} 個檔案。</span>
-        <Button disabled={locked || phase === 'undoing'} onClick={() => void undo()}>{phase === 'undoing' ? '正在復原…' : '復原整批'}</Button>
+        <span className="proposal-state" role="status">{t.shared.stagedProposalCard.appliedFiles(applied.files)}</span>
+        <Button disabled={locked || phase === 'undoing'} onClick={() => void undo()}>{phase === 'undoing' ? t.shared.stagedProposalCard.undoing : t.shared.stagedProposalCard.undoBatch}</Button>
       </>}
-      {phase === 'undone' && <span className="proposal-state" role="status">已整批復原。</span>}
-      {phase === 'closed' && !error && <span className="proposal-state" role="status">已捨棄這份提案。</span>}
+      {phase === 'undone' && <span className="proposal-state" role="status">{t.shared.stagedProposalCard.batchUndone}</span>}
+      {phase === 'closed' && !error && <span className="proposal-state" role="status">{t.shared.stagedProposalCard.proposalDiscarded}</span>}
     </div>
   </section>;
 }

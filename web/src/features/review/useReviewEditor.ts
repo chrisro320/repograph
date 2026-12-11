@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AssetMeta, EffectiveStatus } from '@contract';
 import { api, RequestError } from '../../api';
@@ -150,4 +151,4 @@ export function useReviewEditor(path: string, observed: Snapshot | null,
 
   return { copy, dirty, stamp, notice, conflict, pending, locked, edit, discard, save, refreshConflict, resolve, confirm };
 }
-export const actionName = (action: SaveAction) => action === 'fields' ? '儲存資料' : actions[action];
+export const actionName = (action: SaveAction) => action === 'fields' ? t.review.saveDetails : actions[action];

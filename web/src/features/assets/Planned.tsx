@@ -1,3 +1,4 @@
+import { t, shortDate } from '../../i18n';
 import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { flushSync } from 'react-dom';
@@ -7,7 +8,6 @@ import { api, RequestError } from '../../api';
 import { errorMessage, useMeta } from '../../api/hooks';
 import { ArrowLink, Dialog } from '../../design/ui';
 import { useSwitchMotion } from '../../design/motion';
-import { shortDate } from '../../shared/format';
 import { AccessNote } from '../../shared/AccessNote';
 import { CategoryDraft } from '../../shared/CategoryDraft';
 import { categoryPath } from '../../shared/taxonomy';
@@ -16,7 +16,7 @@ import { plannedKind, statusOptions } from './galleryQuery';
 import { href } from '../../routes';
 import { plannedPath } from './plannedValidation';
 
-const priorities = { high: '高', normal: '一般', low: '低' } as const;
+const priorities = { high: t.assets.planning.high, normal: t.assets.planning.normal, low: t.assets.planning.low } as const;
 type RequiredField = 'title' | 'target_path';
 type FieldErrors = Partial<Record<RequiredField, string>>;
 
@@ -88,17 +88,17 @@ export function CreatePlan({ revision, writable, planning, categories, maxLeaf, 
           setReloaded(true);
         } catch (refreshError) { setError(refreshError); }
       } else if (reason instanceof RequestError && (reason.code === 'bad_path' || reason.message.startsWith('excluded repository path:') || reason.message.startsWith('預計存放位置'))) {
-        setFieldErrors({ target_path: reason.message.startsWith('excluded repository path:') ? '這個位置已排除，請改選其他位置。' : errorMessage(reason) });
+        setFieldErrors({ target_path: reason.message.startsWith('excluded repository path:') ? t.assets.planning.thisLocationIsExcludedChooseAnotherLocation : errorMessage(reason) });
       } else if (reason instanceof RequestError && reason.message.includes('標題')) {
         setFieldErrors({ title: errorMessage(reason) });
       } else setError(reason);
     } finally { setWorking(false); }
   };
-  return <Dialog title={`新增${planning.label}`} open onClose={() => { if (!working) onClose(); }}>
+  return <Dialog title={t.assets.planning.create(planning.label)} open onClose={() => { if (!working) onClose(); }}>
     <form className="plan-form" onSubmit={event => void submit(event)} noValidate>
       <fieldset disabled={working}>
         <div>
-          <label htmlFor={`${id}-title`}>標題
+          <label htmlFor={`${id}-title`}>{t.assets.planning.title}
             <input id={`${id}-title`} name="title" ref={titleField} maxLength={300}
               aria-invalid={!!fieldErrors.title || undefined} aria-describedby={fieldErrors.title ? `${id}-title-error` : undefined}
               onChange={() => { autoTitle.current = null; if (fieldErrors.title) setFieldErrors(current => ({ ...current, title: undefined })); }} />
@@ -106,27 +106,27 @@ export function CreatePlan({ revision, writable, planning, categories, maxLeaf, 
           <small className="plan-feedback plan-field-error" id={`${id}-title-error`} aria-live="polite">{fieldErrors.title}</small>
         </div>
         <div>
-          <label htmlFor={`${id}-target_path`}>預計存放位置 <span>必填</span>
-            <input id={`${id}-target_path`} name="target_path" required ref={pathField} className="code-input" placeholder="資料夾/檔案名稱"
+          <label htmlFor={`${id}-target_path`}>{t.assets.planning.plannedLocation} <span>{t.assets.planning.required}</span>
+            <input id={`${id}-target_path`} name="target_path" required ref={pathField} className="code-input" placeholder={t.assets.planning.folderFileName}
               aria-invalid={!!fieldErrors.target_path || undefined} aria-describedby={fieldErrors.target_path ? `${id}-target_path-error` : undefined}
               onBlur={event => validatePath(event.currentTarget, true)}
               onChange={event => { if (fieldErrors.target_path) validatePath(event.currentTarget, false); }} />
           </label>
           <small className="plan-feedback plan-field-error" id={`${id}-target_path-error`} aria-live="polite">{fieldErrors.target_path}</small>
         </div>
-        <div className="plan-pair"><CategoryDraft label="類別" nodes={categories} maxLeaf={maxLeaf}
+        <div className="plan-pair"><CategoryDraft label={t.assets.shared.category} nodes={categories} maxLeaf={maxLeaf}
           value={category} onChange={chooseCategory} disabled={working} onCreate={writable ? onCreateCategory : undefined} />
-          <label>優先序<select name="priority" defaultValue="normal">{Object.entries(priorities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
+          <label>{t.assets.planning.priority}<select name="priority" defaultValue="normal">{Object.entries(priorities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
         <label>{planning.used_in_hint_label}<input name="used_in_hint" placeholder={planning.used_in_hint_placeholder} /></label>
         <label>{planning.prompt_brief_label}<textarea name="prompt_brief" rows={2} placeholder={planning.prompt_brief_placeholder} /></label>
-        <label>備註<textarea name="note" rows={2} /></label>
+        <label>{t.assets.planning.notes}<textarea name="note" rows={2} /></label>
       </fieldset>
       <AccessNote meta={meta} className="plan-feedback" />
       {error != null && <p className="plan-feedback" role="alert"><AlertCircle size={16} />{errorMessage(error)}</p>}
-      {reloaded && !error && <p className="plan-feedback" role="status">圖錄已更新，可再次新增。</p>}
+      {reloaded && !error && <p className="plan-feedback" role="status">{t.assets.planning.theCatalogWasUpdatedYouCanAddAgain}</p>}
       <div className="plan-actions">
-        <button type="button" className="button" onClick={onClose} disabled={working}>取消</button>
-        <button type="submit" className="button primary" disabled={working}>{working ? '寫入中…' : error ? '重試新增' : '新增'}</button>
+        <button type="button" className="button" onClick={onClose} disabled={working}>{t.common.cancel}</button>
+        <button type="submit" className="button primary" disabled={working}>{working ? t.assets.planning.writing : error ? t.assets.planning.retryAdding : t.common.add}</button>
       </div>
     </form>
   </Dialog>;
@@ -138,16 +138,16 @@ export function PlanPanel({ plan, planning, categories, assetUrl, onClose }: { p
   const status = plan.status === 'planned' ? planning.label : statusOptions[plan.status];
   return <Dialog title={plan.title} open onClose={onClose}>
     <div className="planned-panel" ref={body}>
-      <div className="plan-file"><FilePlus2 size={32} strokeWidth={1.5} /><span>{plan.fulfilled ? '檔案已就緒' : status}</span></div>
+      <div className="plan-file"><FilePlus2 size={32} strokeWidth={1.5} /><span>{plan.fulfilled ? t.assets.shared.fileReady : status}</span></div>
       <dl className="plan-summary">
-        <dt>預計存放位置</dt><dd><code>{plan.target_path}</code></dd><dt>狀態</dt><dd>{status}</dd>
-        <dt>類別</dt><dd>{categoryPath(categories, plan.category)}</dd><dt>優先序</dt><dd>{priorities[plan.priority]}</dd>
-        <dt>{planning.used_in_hint_label}</dt><dd>{plan.used_in_hint || '未填寫'}</dd><dt>建立日期</dt><dd>{shortDate.format(new Date(plan.created_at))}</dd>
+        <dt>{t.assets.planning.plannedLocation}</dt><dd><code>{plan.target_path}</code></dd><dt>{t.assets.planning.status}</dt><dd>{status}</dd>
+        <dt>{t.assets.shared.category}</dt><dd>{categoryPath(categories, plan.category)}</dd><dt>{t.assets.planning.priority}</dt><dd>{priorities[plan.priority]}</dd>
+        <dt>{planning.used_in_hint_label}</dt><dd>{plan.used_in_hint || t.assets.planning.notProvided}</dd><dt>{t.assets.planning.createdOn}</dt><dd>{shortDate.format(new Date(plan.created_at))}</dd>
       </dl>
-      {plan.fulfilled && <p className="fulfilled-link"><Check size={16} /><ArrowLink to={plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })}>開啟檔案</ArrowLink></p>}
+      {plan.fulfilled && <p className="fulfilled-link"><Check size={16} /><ArrowLink to={plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })}>{t.assets.planning.openFile}</ArrowLink></p>}
       {plan.prompt_brief && <section className="panel-section"><h3>{planning.prompt_brief_label}</h3><p className="preserve-lines">{plan.prompt_brief}</p></section>}
-      {plan.note && <section className="panel-section"><h3>備註</h3><p className="preserve-lines">{plan.note}</p></section>}
-      <a className="arrow-link" href={href('tree', { path: plan.target_path.split('/').slice(0, -1).join('/') })}>查看目標資料夾 <ArrowRight size={16} /></a>
+      {plan.note && <section className="panel-section"><h3>{t.assets.planning.notes}</h3><p className="preserve-lines">{plan.note}</p></section>}
+      <a className="arrow-link" href={href('tree', { path: plan.target_path.split('/').slice(0, -1).join('/') })}>{t.assets.planning.viewDestinationFolder} <ArrowRight size={16} /></a>
     </div>
   </Dialog>;
 }

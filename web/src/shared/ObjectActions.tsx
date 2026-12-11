@@ -1,14 +1,14 @@
+import { t } from '../i18n';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Expand, FolderInput, FolderOpen, FolderPlus, Image, Layers3, ListMinus, MoreHorizontal, Pencil, ShoppingBasket, Ungroup } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AssetItem, SetDetail, SetRef } from '@contract';
-import { api, fileUrl } from '../api';
+import { api, fileUrl, UserFacingError } from '../api';
 import { errorMessage, useMeta, useRead } from '../api/hooks';
 import { Button, Dialog } from '../design/ui';
 import { ContextMenu } from './ContextMenu';
-import { copyRelativePaths, downloadFile } from './contextMenu';
-import { number } from './format';
+import { copyRelativePaths, downloadFile } from './contextMenuSupport';
 import { categoryCreatedNotice } from './manageNotice';
 import type { ManageNotice } from './manageNotice';
 import { basketChoices, basketNotice, changeBasket } from './objectBasket';
@@ -57,7 +57,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   const items = group ? set?.items : target.kind === 'selection' ? target.items : [target.item];
   const count = group ? set?.items.length ?? 0 : target.kind === 'selection' ? target.items.length : 1;
   const paths = () => target.kind === 'selection' ? target.items.map(item => item.path) : asset ? [asset.path] : [];
-  const title = group ? `素材組「${membership!.title}」` : asset ? `「${asset.name}」` : `${number.format(count)} 件素材`;
+  const title = group ? t.shared.objectActions.setTitle(membership!.title) : asset ? t.shared.objectActions.quotedName(asset.name) : t.shared.objectActions.assetCount(count);
   const root = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<ActionLocation | null>(!location?.move ? location ?? null : null);
   const [picker, setPicker] = useState<HTMLElement | null>(location?.move ? location.trigger : null);
@@ -78,10 +78,10 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     previous.current = token;
   }, [token]);
   const dismissPicker = useCallback(() => setPicker(null), []);
-  const readOnly = !writable ? accessIssue(meta) ?? '圖錄無法寫入' : blocked || (!token || working ? '請等目前的操作完成。' : undefined);
-  const needItems = readOnly || (!count ? group ? '這組沒有可用的檔案。' : '請先選取素材。' : undefined);
+  const readOnly = !writable ? accessIssue(meta) ?? t.shared.general.catalogNotWritable : blocked || (!token || working ? t.shared.objectActions.waitForOperation : undefined);
+  const needItems = readOnly || (!count ? group ? t.shared.objectActions.noFilesInSet : t.shared.general.selectAssetsFirst : undefined);
   const { removeFirst, both } = basketChoices(items ?? []);
-  const protectedHint = asset && asset.cleanup !== 'to_clean' && asset.protect.length ? `${protectionText(asset.protect, fields)}。${protectionGuidance(asset.protect, fields)}` : undefined;
+  const protectedHint = asset && asset.cleanup !== 'to_clean' && asset.protect.length ? t.shared.general.protectionHint(protectionText(asset.protect, fields), protectionGuidance(asset.protect, fields)) : undefined;
   const hasParent = !!(asset?.set || target.kind === 'selection' && target.parent);
   const solePath = count === 1 ? items?.[0]?.path : undefined;
   const initialName = asset?.name ?? solePath?.slice(solePath.lastIndexOf('/') + 1) ?? '';
@@ -92,16 +92,16 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     (firstSet && target.items.every(item => item.set?.id === firstSet) ? firstSet : undefined) : undefined);
   const transferKind = hasParent ? 'remove' : 'edit';
   const transferDissolves = hasParent && !!set && set.members.length - count < 2;
-  const itemReason = readOnly || (!count ? '請先選取素材。' : undefined);
+  const itemReason = readOnly || (!count ? t.shared.general.selectAssetsFirst : undefined);
   const openForm = (next: typeof form) => { setOperationError(''); setForm(next); };
   const createCategory = canOrganize(meta) ? async (label: string, parent: string | null) => {
     const route = window.location.hash;
     if (beforeWrite && !(await beforeWrite())) {
       setPicker(null); setForm(null);
-      throw new DOMException('審閱資料未儲存。', 'AbortError');
+      throw Object.assign(new DOMException(t.shared.objectActions.reviewNotSaved, 'AbortError'), { cause: new UserFacingError(t.shared.objectActions.reviewNotSaved) });
     }
-    if (window.location.hash !== route) throw new DOMException('操作已取消。', 'AbortError');
-    await requireProjectConfig(meta, '新增分類');
+    if (window.location.hash !== route) throw Object.assign(new DOMException(t.shared.objectActions.operationCancelled, 'AbortError'), { cause: new UserFacingError(t.shared.objectActions.operationCancelled) });
+    await requireProjectConfig(meta, t.shared.objectActions.addClassification);
     const { item } = await api.createAssetCategory({ label, parent }, token!);
     onNotice(categoryCreatedNotice(item.id, label, parent));
     return item.id;
@@ -144,18 +144,18 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   function create(name: string, category: string | null, selected?: string[], previewRevision?: string) {
     return run(async () => {
       const result = await api.createSet({ title: name, paths: selected ?? paths(), category }, previewRevision ?? token!);
-      return { ...result, message: `已建立素材組「${result.item.title}」（${number.format(result.item.members.length)} 件）`, open: result.item.id };
+      return { ...result, message: t.shared.objectActions.createdSet(result.item.title, result.item.members.length), open: result.item.id };
     }, selected ? 'edit' : transferKind, !selected && transferDissolves);
   }
   const actions: Action[] = [];
   const add = (id: string, label: string, icon: LucideIcon, select: Action['select'], reason?: string, primary = false, key?: string) => actions.push({ id, label, icon, select, reason, primary, key });
-  if (group && onOpenSet) add('open-set', '開啟素材組', FolderOpen, () => onOpenSet(membership!.id));
-  if (group && membership?.state === 'proposed') add('approve', '核准素材組', Check, () => void run(async () => ({
-    ...await api.confirmSet(membership.id, {}, token!), message: `已核准${title}`,
+  if (group && onOpenSet) add('open-set', t.shared.objectActions.openSet, FolderOpen, () => onOpenSet(membership!.id));
+  if (group && membership?.state === 'proposed') add('approve', t.shared.objectActions.approveSet, Check, () => void run(async () => ({
+    ...await api.confirmSet(membership.id, {}, token!), message: t.shared.objectActions.approvedTitle(title),
   }), 'approve'), readOnly, true, 'Enter');
-  add('move', '移到類別', FolderInput, setPicker, readOnly || (!group && !count ? '請先選取素材。' : !tree ? '尚未取得類別。' : undefined), true, 'M');
+  add('move', t.shared.objectActions.moveToCategory, FolderInput, setPicker, readOnly || (!group && !count ? t.shared.general.selectAssetsFirst : !tree ? t.shared.objectActions.noCategoriesYet : undefined), true, 'M');
   function basket(remove: boolean, primary: boolean) {
-    add(remove ? 'basket-remove' : 'basket-add', `${group ? '整組' : ''}${remove ? '移出' : '加入'}清理籃`, remove ? ListMinus : ShoppingBasket, () => void run(async () => {
+    add(remove ? 'basket-remove' : 'basket-add', t.shared.objectActions.basketAction(group, remove), remove ? ListMinus : ShoppingBasket, () => void run(async () => {
       const result = await changeBasket(api, items!, remove, token!);
       const notice = basketNotice(result.item, remove, result.revision !== token, fields,
         paths => api.patchAssets({ paths, patch: { cleanup: 'to_clean', allow_protected: true } }, result.revision));
@@ -165,25 +165,25 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   basket(removeFirst, true);
   if (both) basket(true, false);
   if (hasParent) {
-    add('remove', '移出組', Ungroup, () => void run(async () => {
+    add('remove', t.shared.objectActions.removeFromSet, Ungroup, () => void run(async () => {
       const result = await api.patchSet(set!.id, { remove: paths() }, token!);
-      return { ...result, message: `已將${title}移出「${set!.title}」${result.item ? '' : '，素材組已解散'}` };
-    }, 'remove', !!set && set.members.length - count < 2), needItems || (!set ? '尚未取得組內素材。' : undefined), true);
-    if (asset) add('cover', '設為組封面', Image, () => void run(async () => ({ ...await api.patchSet(set!.id, { cover: asset.path }, token!),
-      message: `已將${title}設為「${set!.title}」的封面` })), readOnly || (!set ? '尚未取得組內素材。' : set.cover_path === asset.path ? '目前就是組封面。' : undefined), !onReview);
+      return { ...result, message: t.shared.objectActions.removedFromSet(title, set!.title, !result.item) };
+    }, 'remove', !!set && set.members.length - count < 2), needItems || (!set ? t.shared.objectActions.setAssetsUnavailable : undefined), true);
+    if (asset) add('cover', t.shared.objectActions.setCover, Image, () => void run(async () => ({ ...await api.patchSet(set!.id, { cover: asset.path }, token!),
+      message: t.shared.objectActions.setAsCover(title, set!.title) })), readOnly || (!set ? t.shared.objectActions.setAssetsUnavailable : set.cover_path === asset.path ? t.shared.objectActions.alreadySetCover : undefined), !onReview);
   }
   if (!group) {
-    add('join-set', moving ? '移至另一組' : '加入素材組…', FolderPlus, () => openForm('join'), itemReason, target.kind === 'selection');
-    add('group', '組成一組', Layers3, () => openForm('group'), itemReason, target.kind === 'selection');
-    if (asset?.path.includes('/')) add('folder', '從同資料夾建立素材組…', Layers3, () => openForm('folder'), readOnly);
+    add('join-set', moving ? t.shared.general.moveToAnotherSet : t.shared.general.addToSetEllipsis, FolderPlus, () => openForm('join'), itemReason, target.kind === 'selection');
+    add('group', t.shared.general.groupTogether, Layers3, () => openForm('group'), itemReason, target.kind === 'selection');
+    if (asset?.path.includes('/')) add('folder', t.shared.objectActions.createSetFromFolderEllipsis, Layers3, () => openForm('folder'), readOnly);
   }
   if (group) {
-    add('rename', '改名', Pencil, () => { setName(membership!.title); setNameError(false); openForm('rename'); }, readOnly);
-    add('dissolve', '解散素材組', Ungroup, () => void run(async () => ({ ...await api.deleteSet(membership!.id, token!), message: `已解散${title}` }), 'dissolve', true), readOnly, false, membership?.state === 'proposed' ? 'X' : undefined);
+    add('rename', t.shared.objectActions.renameAction, Pencil, () => { setName(membership!.title); setNameError(false); openForm('rename'); }, readOnly);
+    add('dissolve', t.shared.objectActions.dissolveSet, Ungroup, () => void run(async () => ({ ...await api.deleteSet(membership!.id, token!), message: t.shared.objectActions.dissolvedTitle(title) }), 'dissolve', true), readOnly, false, membership?.state === 'proposed' ? 'X' : undefined);
   } else {
-    if (asset && onReview) add('review', '審閱台', Expand, onReview, undefined, true, 'Space');
-    if (asset) add('download', '下載原檔', Download, () => downloadFile(fileUrl(asset.path, asset.mtime), asset.name));
-    add('copy', '複製相對路徑', Copy, () => { void copyRelativePaths(paths()).then(ok => onNotice({ message: ok ? '已複製相對路徑' : '無法複製路徑', undoable: false, tone: ok ? 'default' : 'error' })); }, !count ? '請先選取素材。' : undefined);
+    if (asset && onReview) add('review', t.shared.objectActions.reviewDesk, Expand, onReview, undefined, true, 'Space');
+    if (asset) add('download', t.shared.objectActions.downloadOriginal, Download, () => downloadFile(fileUrl(asset.path, asset.mtime), asset.name));
+    add('copy', t.shared.objectActions.copyRelativePath, Copy, () => { void copyRelativePaths(paths()).then(ok => onNotice({ message: ok ? t.shared.objectActions.copiedRelativePath : t.shared.objectActions.copyPathFailed, undoable: false, tone: ok ? 'default' : 'error' })); }, !count ? t.shared.general.selectAssetsFirst : undefined);
   }
   const latest = useRef(actions);
   useLayoutEffect(() => { latest.current = actions; });
@@ -203,7 +203,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, [shortcuts, location, menu, picker, form]);
-  const label = group ? '整組操作' : target.kind === 'selection' ? '選取素材操作' : '素材操作';
+  const label = group ? t.shared.objectActions.setActions : target.kind === 'selection' ? t.shared.objectActions.selectedAssetActions : t.shared.objectActions.assetActions;
   useCommandSection(shortcuts && !location && !menu && !picker && !form ? {
     title: label,
     shortcuts: actions.flatMap(action => action.key && !action.reason ? [{ keys: [action.key], label: action.label }] : []),
@@ -220,19 +220,19 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     {!location && <div className="object-command-row">{actions.filter(a => a.primary).map(button)}
       {!!more.length && <button type="button" className="button quiet object-more" aria-haspopup="menu" aria-expanded={!!menu} onClick={event => {
         const trigger = event.currentTarget, rect = trigger.getBoundingClientRect(); setMenu({ trigger, x: rect.left, y: rect.bottom + 3 });
-      }}><MoreHorizontal size={16} aria-hidden="true" />更多操作</button>}</div>}
+      }}><MoreHorizontal size={16} aria-hidden="true" />{t.common.moreActions}</button>}</div>}
     {!location && protectedHint && <p className="object-protection">{protectedHint}</p>}
     {menu && createPortal(<ContextMenu label={label} x={menu.x} y={menu.y} testId={group ? 'set' : 'asset'} items={more.map(action => ({
       id: action.id, label: action.reason && !working ? `${action.label} · ${action.reason}` : action.label,
       icon: <action.icon size={15} aria-hidden="true" />, shortcut: action.key, disabled: !!action.reason, title: action.reason,
       onSelect: () => { menu.trigger.focus({ preventScroll: true }); action.select(menu.trigger); },
     }))} onClose={restore => { setMenu(null); if (restore) menu.trigger.focus({ preventScroll: true }); }} />, menu.trigger.closest('dialog') ?? document.body)}
-    {picker && tree && <TreePicker label="移到類別" nodes={tree.assets} maxLeaf={tree.max_leaf} value={null} anchor={picker} onDismiss={dismissPicker}
-      clearLabel={group ? '清除組類別' : hasParent || target.kind === 'selection' ? '沿用組類別或規則' : '沿用分類規則'} onChange={category => void run(async () => ({
+    {picker && tree && <TreePicker label={t.shared.objectActions.moveToCategory} nodes={tree.assets} maxLeaf={tree.max_leaf} value={null} anchor={picker} onDismiss={dismissPicker}
+      clearLabel={group ? t.shared.objectActions.clearSetCategory : hasParent || target.kind === 'selection' ? t.shared.objectActions.inheritSetCategory : t.shared.objectActions.inheritClassification} onChange={category => void run(async () => ({
         ...await api.moveAssets({ paths: paths(), sets: group ? [membership!.id] : [], category }, token!),
-        message: `${category ? `已將${title}移至「${categoryPath(indexCategories(tree.assets), category)}」` : `已清除${title}指定的類別`}${group && membership?.state === 'proposed' ? '並核准' : ''}`,
+        message: t.shared.objectActions.categoryChanged(title, category ? categoryPath(indexCategories(tree.assets), category) : null, group && membership?.state === 'proposed'),
       }), 'move')} onCreate={createCategory} />}
-    {form === 'rename' && <Dialog title="素材組改名" open onClose={() => { if (!working) setForm(null); }}><form className="set-rename" onSubmit={event => {
+    {form === 'rename' && <Dialog title={t.shared.objectActions.renameSet} open onClose={() => { if (!working) setForm(null); }}><form className="set-rename" onSubmit={event => {
       event.preventDefault();
       const next = name.trim();
       if (!next) {
@@ -240,18 +240,18 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
         nameInput.current?.focus();
       } else if (next === membership?.title.trim()) setForm(null);
       else if (readOnly) setOperationError(readOnly);
-      else void run(async () => ({ ...await api.patchSet(membership!.id, { title: next }, token!), message: `已將${title}改名為「${next}」` }));
-    }}><label className="gallery-field">組名<input autoFocus ref={nameInput} value={name} disabled={working}
+      else void run(async () => ({ ...await api.patchSet(membership!.id, { title: next }, token!), message: t.shared.objectActions.renamedTitle(title, next) }));
+    }}><label className="gallery-field">{t.shared.general.setName}<input autoFocus ref={nameInput} value={name} disabled={working}
       aria-describedby={nameError || operationError ? nameHint : undefined} aria-invalid={nameError || undefined}
       onChange={event => { setName(event.target.value); setNameError(false); setOperationError(''); }} /></label>
-      {(nameError || operationError) && <p id={nameHint} className="review-warning" role="alert">{nameError ? '請輸入名稱' : operationError}</p>}
-      <Button type="submit" disabled={working}>儲存組名</Button></form></Dialog>}
+      {(nameError || operationError) && <p id={nameHint} className="review-warning" role="alert">{nameError ? t.shared.general.enterName : operationError}</p>}
+      <Button type="submit" disabled={working}>{t.shared.objectActions.saveSetName}</Button></form></Dialog>}
     {form === 'join' && <AddToSet count={count} blocked={readOnly} pending={working} moving={moving} exclude={excluded} initialName={initialName}
       operationError={operationError} onClose={() => setForm(null)} onCreate={next => create(next, setCategory)}
       onAdd={id => run(async () => {
         const result = await api.patchSet(id, { add: paths() }, token!);
-        return { ...result, message: result.revision === token ? `素材已在「${result.item!.title}」內`
-          : `已${moving ? '移至' : '加入'}素材組「${result.item!.title}」`, open: target.kind === 'selection' || location ? id : undefined };
+        return { ...result, message: result.revision === token ? t.shared.objectActions.alreadyInSet(result.item!.title)
+          : t.shared.objectActions.addedOrMovedToSet(result.item!.title, moving), open: target.kind === 'selection' || location ? id : undefined };
       }, transferKind, transferDissolves)} />}
     {(form === 'group' || form === 'folder' && asset) && <CreateSet count={count} nodes={tree?.assets ?? []} maxLeaf={tree?.max_leaf ?? null}
       initialName={initialName} initialCategory={setCategory} blocked={readOnly} pending={working} operationError={operationError} onCreateCategory={createCategory}

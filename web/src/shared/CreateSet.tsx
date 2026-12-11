@@ -1,8 +1,8 @@
+import { t } from '../i18n';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { TaxNode } from '@contract';
 import { errorMessage, useRead } from '../api/hooks';
 import { Button, Dialog, Skeleton } from '../design/ui';
-import { number } from './format';
 import { CategoryDraft } from './CategoryDraft';
 import { Failure } from './ui';
 import { initialFolderSetSelection } from './assetSets';
@@ -80,7 +80,7 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialName, initialC
     });
   }
 
-  return <Dialog title={folder ? '從同資料夾建立素材組' : '組成一組'} open onClose={close}>
+  return <Dialog title={folder ? t.shared.createSet.createSetFromFolder : t.shared.general.groupTogether} open onClose={close}>
     <form className="plan-form" onSubmit={event => {
       event.preventDefault();
       if (locked || busy.current) return;
@@ -90,7 +90,7 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialName, initialC
         return;
       }
       if (blocked || !effectiveCount) {
-        setError(blocked || '請選取素材');
+        setError(blocked || t.shared.createSet.selectAssets);
         return;
       }
       busy.current = true;
@@ -103,20 +103,20 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialName, initialC
     }}>
       {folder ? (
         folderRead.resource.state === 'error' ? <Failure error={folderRead.resource.error} retry={folderRead.retry} />
-          : !preview ? <Skeleton variant="rows" thumb count={4} label="讀取資料夾素材…" />
+          : !preview ? <Skeleton variant="rows" thumb count={4} label={t.shared.createSet.loadingFolderAssets} />
           : <>
             <p className="folder-set-intro">
-              {preview.items.length === 0 ? `資料夾「${preview.folder || '根目錄'}」沒有未成組的素材。`
-                : `資料夾「${preview.folder || '根目錄'}」`}
+              {preview.items.length === 0 ? t.shared.createSet.folderEmptySet(preview.folder || t.shared.createSet.rootFolder)
+                : t.shared.createSet.folderNamed(preview.folder || t.shared.createSet.rootFolder)}
             </p>
             {preview.items.length > 0 && <fieldset className="folder-set-members" disabled={locked}>
               <div className="folder-set-head">
-                <legend>成員（已選 {number.format(effectiveCount)} / {number.format(preview.items.length)} 件）</legend>
+                <legend>{t.shared.createSet.selectedMembers(effectiveCount, preview.items.length)}</legend>
                 <span className="folder-set-quick">
                   <button type="button" className="button quiet" disabled={locked}
-                    onClick={() => setPicked(new Set(preview.items.map(item => item.path)))}>全選</button>
+                    onClick={() => setPicked(new Set(preview.items.map(item => item.path)))}>{t.shared.createSet.selectAll}</button>
                   <button type="button" className="button quiet" disabled={locked}
-                    onClick={() => setPicked(new Set())}>清除</button>
+                    onClick={() => setPicked(new Set())}>{t.shared.createSet.clear}</button>
                 </span>
               </div>
               <div className="folder-set-list">
@@ -132,16 +132,16 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialName, initialC
             </fieldset>}
           </>
       ) : (
-        <p>將 {number.format(count)} 件素材組成一組。</p>
+        <p>{t.shared.createSet.groupAssets(count)}</p>
       )}
-      <label className="gallery-field">組名<input ref={titleInput} value={title} disabled={locked}
+      <label className="gallery-field">{t.shared.general.setName}<input ref={titleInput} value={title} disabled={locked}
         aria-describedby={nameError ? titleHint : undefined} aria-invalid={nameError || undefined}
         onChange={event => { titleEdited.current = true; setTitle(event.target.value); setNameError(false); }} /></label>
-      {nameError && <p id={titleHint} className="review-warning" role="alert">請輸入名稱</p>}
-      <CategoryDraft label="素材組類別" nodes={nodes} maxLeaf={maxLeaf} value={category} onChange={chooseCategory} disabled={locked} onCreate={onCreateCategory} />
+      {nameError && <p id={titleHint} className="review-warning" role="alert">{t.shared.general.enterName}</p>}
+      <CategoryDraft label={t.shared.general.setCategory} nodes={nodes} maxLeaf={maxLeaf} value={category} onChange={chooseCategory} disabled={locked} onCreate={onCreateCategory} />
       {(error || operationError) && <p className="review-warning" role="alert">{error || operationError}</p>}
-      <div className="plan-actions"><Button disabled={working || pending} onClick={close}>取消</Button>
-        <Button type="submit" className="primary" disabled={locked}>{working || pending ? '建立中…' : '建立素材組'}</Button></div>
+      <div className="plan-actions"><Button disabled={working || pending} onClick={close}>{t.common.cancel}</Button>
+        <Button type="submit" className="primary" disabled={locked}>{working || pending ? t.shared.general.creating : t.shared.general.createSet}</Button></div>
     </form>
   </Dialog>;
 }

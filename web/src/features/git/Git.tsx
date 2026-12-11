@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useLayoutEffect, useRef } from 'react';
 import type { Meta } from '@contract';
 import { switchIn } from '../../design/motion';
@@ -32,7 +33,7 @@ export default function Git({ params, meta }: { params: URLSearchParams; meta: M
     for (const element of content.current?.querySelectorAll<HTMLElement>(':scope > .work-main, :scope > .git-panel > .panel-content') ?? []) switchIn(element);
   }, [comparing]);
   if (!meta.git_available) return <section className="work-main git-view" id="git-start">
-    <PageHeading name="版本索引" title="Git 變更" /><Unavailable /></section>;
+    <PageHeading name={t.git.versionIndex} title={t.git.title} /><Unavailable /></section>;
   return <div ref={content} className="git-screen" onClickCapture={route.rev ? undefined : event => {
     returnPoint.current = historyReturn(event.target) ?? returnPoint.current;
   }}>{route.rev ? <Revision route={route} /> : <History skip={route.skip} returnPoint={returnPoint} />}</div>;

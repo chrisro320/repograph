@@ -5,7 +5,7 @@ import {
   isContextMenuKey,
   resolveAssetContextTarget,
   shouldUseNativeContextMenu,
-} from '../src/shared/contextMenu';
+} from '../src/shared/contextMenuSupport';
 import { GallerySelection } from '../src/features/assets/gallerySelection';
 
 test('shouldUseNativeContextMenu yields to inputs and active text selections', () => {

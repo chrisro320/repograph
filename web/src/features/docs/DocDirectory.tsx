@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { TaxNode } from '@contract';
@@ -39,14 +40,14 @@ function Branch({ group, parent, depth, maturity, shelf }: Scope & { group: DocS
 export function DocDirectory({ sections, total, maturity, shelf, home }: Scope & { sections: DocSection[]; total: number; home: boolean }) {
   const nodes = useMemo(() => searchNodes(sections, '', maturity), [sections, maturity]);
   const allDocs = href('docs', { all: 1, maturity });
-  return <nav className="atlas-directory-content" aria-label="文件分類">
-    <AtlasDirectorySearch label="文件類別" nodes={nodes} maxLeaf={null} value={shelf || null} filter={{}} clearLabel="全部文件"
+  return <nav className="atlas-directory-content" aria-label={t.docs.categoryNav}>
+    <AtlasDirectorySearch label={t.docs.docCategory} nodes={nodes} maxLeaf={null} value={shelf || null} filter={{}} clearLabel={t.docs.allDocs}
       onChange={id => { window.location.hash = id ? href('docs', { maturity, shelf: id }) : allDocs; }} />
     <SlidingSelection className="atlas-directory-scroll" options=".select-row" reflow=".select-row">
       <a className="atlas-directory-shortcut select-row" href={allDocs} aria-current={!home && !shelf ? 'location' : undefined}>
-        <span className="atlas-directory-label">全部文件</span><AtlasDirectoryCount count={total} />
+        <span className="atlas-directory-label">{t.docs.allDocs}</span><AtlasDirectoryCount count={total} />
       </a>
-      <a className="atlas-directory-shortcut select-row" href={href('docs')} aria-current={home ? 'location' : undefined}><span className="atlas-directory-label">文件書架</span></a>
+      <a className="atlas-directory-shortcut select-row" href={href('docs')} aria-current={home ? 'location' : undefined}><span className="atlas-directory-label">{t.docs.shelf}</span></a>
       <ul className="atlas-directory-list">{sections.map(group => <Branch key={group.id} group={group} parent="" depth={0} maturity={maturity} shelf={shelf} />)}</ul>
     </SlidingSelection>
   </nav>;

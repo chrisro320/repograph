@@ -188,9 +188,18 @@ export interface Client extends ReadTransport {
   blobUrl(rev: string, path: string): string;
 }
 
-export class RequestError extends Error {
-  constructor(readonly status: number, readonly code: ApiError['error']['code'], message: string) {
+export class UserFacingError extends Error {
+  constructor(message: string) {
     super(message);
+    this.name = 'UserFacingError';
+  }
+}
+
+export class RequestError extends Error {
+  readonly serverMessage: boolean;
+  constructor(readonly status: number, readonly code: ApiError['error']['code'], message: string, options?: { serverMessage?: boolean; cause?: UserFacingError }) {
+    super(message, { cause: options?.cause });
+    this.serverMessage = options?.serverMessage === true;
     this.name = 'RequestError';
   }
 }

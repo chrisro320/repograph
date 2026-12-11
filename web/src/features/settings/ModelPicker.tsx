@@ -1,3 +1,4 @@
+import { collator, t } from '../../i18n';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Search } from 'lucide-react';
@@ -14,7 +15,7 @@ export function ModelPicker({ models, order, disabled, onAdd }: {
   const list = useRef<HTMLDivElement>(null), menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false), [term, setTerm] = useState(''), [index, setIndex] = useState(0);
   const [placement, setPlacement] = useState({ left: 0, top: 0, width: 384 });
-  const options = useMemo(() => availableModels(models, order, term).sort((a, b) => a.api.localeCompare(b.api) || a.label.localeCompare(b.label)), [models, order, term]);
+  const options = useMemo(() => availableModels(models, order, term).sort((a, b) => collator.compare(a.api, b.api) || collator.compare(a.label, b.label)), [models, order, term]);
   const active = Math.min(index, options.length - 1);
   const close = (restore: boolean) => { setOpen(false); if (restore) trigger.current?.focus({ preventScroll: true }); };
   function add(model: JudgeModel) { close(true); onAdd(model.id); }
@@ -46,18 +47,18 @@ export function ModelPicker({ models, order, disabled, onAdd }: {
         const top = window.innerHeight - rect.bottom < 320 && rect.top > 320 ? rect.top - 320 : Math.min(rect.bottom + 4, window.innerHeight - 120);
         setPlacement({ left: Math.max(16, Math.min(rect.right - width, window.innerWidth - width - 16)), top, width });
         setTerm(''); setIndex(0); setOpen(!open);
-      }}><Plus size={16} aria-hidden="true" />新增模型</Button>
+      }}><Plus size={16} aria-hidden="true" />{t.settings.addModel}</Button>
     {open && !disabled && createPortal(<div ref={menu} className="settings-menu" style={{ left: placement.left, top: placement.top, width: placement.width }}>
       <label className="settings-search"><Search size={16} aria-hidden="true" /><input ref={input} type="search" role="combobox" autoComplete="off"
-        aria-label="搜尋可新增的模型" aria-expanded="true" aria-controls={id} aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
-        placeholder="模型名稱、供應商或識別碼" value={term} onChange={e => { setTerm(e.target.value); setIndex(0); }}
+        aria-label={t.settings.searchModelsToAdd} aria-expanded="true" aria-controls={id} aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
+        placeholder={t.settings.modelNameProviderOrId} value={term} onChange={e => { setTerm(e.target.value); setIndex(0); }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIndex(Math.max(0, Math.min(options.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)))); }
           if (e.key === 'Enter' && options[active]) { e.preventDefault(); add(options[active]); }
         }} /></label>
-      <SlidingSelection ref={list} role="listbox" id={id} aria-label="可新增的模型" className="settings-options" options=".select-row">
+      <SlidingSelection ref={list} role="listbox" id={id} aria-label={t.settings.modelsAvailableToAdd} className="settings-options" options=".select-row">
         {[...new Set(options.map(model => model.api))].map(source => <div key={source} role="group" aria-label={source}>
           <div className="settings-option-group">{source}</div>{options.filter(model => model.api === source).map(m => {
             const i = options.indexOf(m);
@@ -67,7 +68,7 @@ export function ModelPicker({ models, order, disabled, onAdd }: {
             </div>;
           })}
         </div>)}
-      </SlidingSelection>{!options.length && <p className="settings-no-options" role="status">{term.trim() ? '沒有符合搜尋的模型。' : '清單裡的模型都已加入。'}</p>}
+      </SlidingSelection>{!options.length && <p className="settings-no-options" role="status">{term.trim() ? t.settings.noModelsMatchTheSearch : t.settings.allModelsInTheListHave}</p>}
     </div>, document.body)}
   </div>;
 }

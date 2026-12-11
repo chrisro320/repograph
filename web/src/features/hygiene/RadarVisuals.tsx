@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { collator, percent, t } from '../../i18n';
 import type { DriftReport, DuplicateGroup, FormatMismatch, ModuleGraph, Orphan, SizeEntry } from '@contract';
 import { bytes, number } from '../../shared/format';
 import { UNZONED, zoneName } from '../../shared/zones';
@@ -11,12 +12,11 @@ interface Metric { label: string; value: string; detail?: string; text?: boolean
 interface Counted { id: string; label: string; value: number }
 
 const tones = ['leading', 'doc', 'code', 'data', 'muted'] as const;
-const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 const fraction = (value: number, total: number) => total ? value / total : 0;
-const share = (value: number, total: number) => value > 0 && fraction(value, total) < .001 ? '<0.1%' : percent.format(fraction(value, total));
+const share = (value: number, total: number) => value > 0 && fraction(value, total) < .001 ? `<${percent.format(.001)}` : percent.format(fraction(value, total));
 const metric = (label: string, value: number): Metric => ({ label, value: number.format(value) });
 
-function RadarVisuals({ title, summary = '診斷摘要', children, metrics, extra }: {
+function RadarVisuals({ title, summary = t.hygiene.text.diagnosticSummary, children, metrics, extra }: {
   title: string; summary?: string; children: ReactNode; metrics: readonly Metric[]; extra?: ReactNode;
 }) {
   return <section className="radar-visuals" aria-label={title}>
@@ -34,7 +34,7 @@ function Balanced({ label }: { label: string }) {
 }
 
 function rank(items: Iterable<Counted>) {
-  return Array.from(items).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  return Array.from(items).sort((a, b) => b.value - a.value || collator.compare(a.label, b.label));
 }
 
 function countRows<T>(items: readonly T[], identify: (row: T) => readonly [id: string, label: string], weight: (row: T) => number = () => 1) {
@@ -84,12 +84,12 @@ function itemSegment(id: string, label: string, value: number, index: number, ro
 }
 
 function remainder(items: readonly Segment[]) {
-  return { id: ':rest', label: '其餘', value: items.reduce((sum, item) => sum + item.value, 0), tone: 'rest' } as const;
+  return { id: ':rest', label: t.hygiene.text.rest, value: items.reduce((sum, item) => sum + item.value, 0), tone: 'rest' } as const;
 }
 
 function HotspotRing({ items, total }: { items: readonly Segment[]; total: number }) {
   let offset = 0;
-  return <svg className="radar-visual-ring" viewBox="0 0 144 144" role="group" aria-label={`獨立熱區體積 · ${bytes(total)} · ${number.format(items.length)} 個`}>
+  return <svg className="radar-visual-ring" viewBox="0 0 144 144" role="group" aria-label={t.hygiene.dynamic.ringLabel(bytes(total), items.length)}>
     <circle className="radar-ring-guide" cx="72" cy="72" r="69" />
     <circle className="radar-ring-guide" cx="72" cy="72" r="53" />
     <circle className="radar-ring-track" cx="72" cy="72" r="61" />
@@ -105,7 +105,7 @@ function HotspotRing({ items, total }: { items: readonly Segment[]; total: numbe
       </a>;
     })}</g>
     <text className="radar-ring-total" x="72" y="71" textAnchor="middle">{bytes(total)}</text>
-    <text className="radar-ring-count" x="72" y="88" textAnchor="middle">{number.format(items.length)} 個獨立熱區</text>
+    <text className="radar-ring-count" x="72" y="88" textAnchor="middle">{t.hygiene.dynamic.independentHotspots(items.length)}</text>
   </svg>;
 }
 
@@ -123,16 +123,16 @@ export function HotspotVisuals({ items, route }: { items: readonly SizeEntry[]; 
   const segments = roots.map((dir, i) => itemSegment(dir.path, dir.path, dir.bytes, i, route));
   const topFive = segments.slice(0, 5);
   const topBytes = topFive.reduce((sum, dir) => sum + dir.value, 0);
-  return <RadarVisuals title="熱區體積分布" summary="頂層熱區集中度" metrics={[
-    { label: '最大目錄', value: roots[0] ? bytes(roots[0].bytes) : '—', detail: roots[0]?.path },
-    metric('獨立頂層熱區', roots.length), metric('總檔案數', files),
+  return <RadarVisuals title={t.hygiene.text.hotspotDistribution} summary={t.hygiene.text.topConcentration} metrics={[
+    { label: t.hygiene.text.largestDirectory, value: roots[0] ? bytes(roots[0].bytes) : '—', detail: roots[0]?.path },
+    metric(t.hygiene.text.independentTop, roots.length), metric(t.hygiene.text.totalFiles, files),
   ]} extra={segments.length ? <div className="radar-visual-concentration">
-    <div><span>{`前 ${number.format(topFive.length)} 大熱區`}</span><strong>{share(topBytes, total)}</strong><span>其餘 {share(total - topBytes, total)}</span></div>
-    <SegmentedBar items={[...topFive, remainder(segments.slice(5))]} total={total} label="頂層熱區體積占比" format={bytes} />
+    <div><span>{t.hygiene.dynamic.topHotspots(topFive.length)}</span><strong>{share(topBytes, total)}</strong><span>{t.hygiene.dynamic.restShare(share(total - topBytes, total))}</span></div>
+    <SegmentedBar items={[...topFive, remainder(segments.slice(5))]} total={total} label={t.hygiene.text.topShare} format={bytes} />
   </div> : undefined}>
     {segments.length ? <div className="radar-visual-ring-layout"><HotspotRing items={segments} total={total} />
       <Legend items={segments.slice(0, 4)} total={total} format={bytes} />
-    </div> : <Balanced label="無大型資料夾" />}
+    </div> : <Balanced label={t.hygiene.text.noLargeFolders} />}
   </RadarVisuals>;
 }
 
@@ -140,14 +140,14 @@ export function DuplicateVisuals({ items, wasted, route }: { items: readonly Dup
   const ranked = [...items].sort((a, b) => b.wasted - a.wasted);
   const groups = ranked.map((group, i) => itemSegment(group.hash, group.paths[0] ?? group.hash, group.wasted, i, route));
   const topFive = groups.slice(0, 5);
-  return <RadarVisuals title="重複占用分布" summary="重複檔案摘要" metrics={[
-    { label: '重複占用總計', value: bytes(wasted) }, metric('重複群組數', items.length),
-    metric('涉及副本總數', items.reduce((sum, group) => sum + group.paths.length, 0)), { label: '最大單組浪費', value: bytes(ranked[0]?.wasted ?? 0) },
+  return <RadarVisuals title={t.hygiene.text.duplicateDistribution} summary={t.hygiene.text.duplicateSummary} metrics={[
+    { label: t.hygiene.text.totalWasted, value: bytes(wasted) }, metric(t.hygiene.text.duplicateGroups, items.length),
+    metric(t.hygiene.text.totalCopies, items.reduce((sum, group) => sum + group.paths.length, 0)), { label: t.hygiene.text.largestWaste, value: bytes(ranked[0]?.wasted ?? 0) },
   ]}>
     {groups.length ? <>
-      <SegmentedBar items={[...topFive, remainder(groups.slice(5))]} total={wasted} label="各群組重複占用比例" format={bytes} />
+      <SegmentedBar items={[...topFive, remainder(groups.slice(5))]} total={wasted} label={t.hygiene.text.groupShare} format={bytes} />
       <Legend items={topFive} total={wasted} format={bytes} />
-    </> : <Balanced label="無重複群組" />}
+    </> : <Balanced label={t.hygiene.text.noDuplicateGroups} />}
   </RadarVisuals>;
 }
 
@@ -157,7 +157,7 @@ export function IssueVisuals({ title, groups, total, totalLabel, affected, affec
 }) {
   return <RadarVisuals title={title} metrics={[
     metric(totalLabel, total), metric(affectedLabel, affected), { label: topLabel, value: groups[0]?.label ?? '—', text: true },
-    ...(noise ? [metric(includeNoise ? '過程檔等' : '已隱藏', noise)] : []),
+    ...(noise ? [metric(includeNoise ? t.hygiene.text.workingFilesEtc : t.hygiene.text.hidden, noise)] : []),
   ]}><Rows items={groups} total={total} empty={empty} /></RadarVisuals>;
 }
 
@@ -166,8 +166,8 @@ export function FormatVisuals({ items, noise, includeNoise }: { items: readonly 
     const label = `.${row.ext} → .${row.detected}`;
     return [label, label];
   });
-  return <IssueVisuals title="格式組合分布" groups={groups} total={items.length} totalLabel="格式不符" affected={new Set(items.map(item => item.path)).size}
-    affectedLabel="受影響檔案" topLabel="最多格式組合" empty="無格式不符" noise={noise} includeNoise={includeNoise} />;
+  return <IssueVisuals title={t.hygiene.text.formatDistribution} groups={groups} total={items.length} totalLabel={t.hygiene.text.formatMismatch} affected={new Set(items.map(item => item.path)).size}
+    affectedLabel={t.hygiene.text.affectedFiles} topLabel={t.hygiene.text.topFormat} empty={t.hygiene.text.noFormatMismatch} noise={noise} includeNoise={includeNoise} />;
 }
 
 export function OrphanVisuals({ silent, indirect, noise, zones, route }: {
@@ -176,42 +176,42 @@ export function OrphanVisuals({ silent, indirect, noise, zones, route }: {
   const groups = zoneCounts([...silent, ...indirect], row => row.zone, zones);
   const total = silent.length + indirect.length;
   const partitions = [
-    { id: 'silent', label: '無任何引用', value: silent.length, tone: 'doc' },
-    { id: 'indirect', label: '僅資料夾／過程檔', value: indirect.length, tone: 'code' },
+    { id: 'silent', label: t.hygiene.text.noReferences, value: silent.length, tone: 'doc' },
+    { id: 'indirect', label: t.hygiene.text.folderOrWorking, value: indirect.length, tone: 'code' },
   ] as const;
-  return <RadarVisuals title="引用與分區分布" metrics={[
-    metric('孤立素材', total), metric('受影響分區', groups.length), { label: '最多分區', value: groups[0]?.label ?? '—', text: true },
-    ...(noise ? [metric(route.noise ? '過程檔等' : '已隱藏', noise)] : []),
+  return <RadarVisuals title={t.hygiene.text.referencesDistribution} metrics={[
+    metric(t.hygiene.text.orphanAssets, total), metric(t.hygiene.text.affectedZones, groups.length), { label: t.hygiene.text.topZone, value: groups[0]?.label ?? '—', text: true },
+    ...(noise ? [metric(route.noise ? t.hygiene.text.workingFilesEtc : t.hygiene.text.hidden, noise)] : []),
   ]}>
-    <nav className="radar-visual-partitions" aria-label="依引用情況篩選">{partitions.map(({ id, label, value, tone }) =>
+    <nav className="radar-visual-partitions" aria-label={t.hygiene.text.filterReferences}>{partitions.map(({ id, label, value, tone }) =>
       <a key={id} href={radarHref(route, { orphan: id })} aria-current={route.orphan === id || undefined} data-tone={tone}>
         {label}<strong>{number.format(value)}</strong>
       </a>)}</nav>
-    {total > 0 && <SegmentedBar items={partitions} total={total} label="引用情況占比" />}
-    <Rows items={groups} total={total} empty="無孤立素材" />
+    {total > 0 && <SegmentedBar items={partitions} total={total} label={t.hygiene.text.referencesShare} />}
+    <Rows items={groups} total={total} empty={t.hygiene.text.noOrphanAssets} />
   </RadarVisuals>;
 }
 
 export function BoundaryVisuals({ rules, violations }: Pick<ModuleGraph, 'rules' | 'violations'>) {
   const labels = new Map(rules.map(rule => [rule.id, rule.label]));
   const groups = countRows(violations.items, row => [row.rule, labels.get(row.rule) ?? row.rule]);
-  return <RadarVisuals title={violations.items.length < violations.total ? '違規規則 · 已列出' : '違規規則分布'} summary="模組邊界摘要" metrics={[
-    metric('違規總數', violations.total), metric('啟用規則', rules.filter(rule => rule.enabled).length),
-  ]}><Rows items={groups} total={violations.total} empty={violations.total ? '無違規明細' : '無邊界違規'} /></RadarVisuals>;
+  return <RadarVisuals title={violations.items.length < violations.total ? t.hygiene.text.listedViolations : t.hygiene.text.violationDistribution} summary={t.hygiene.text.boundarySummary} metrics={[
+    metric(t.hygiene.text.totalViolations, violations.total), metric(t.hygiene.text.enabledRules, rules.filter(rule => rule.enabled).length),
+  ]}><Rows items={groups} total={violations.total} empty={violations.total ? t.hygiene.text.noViolationDetails : t.hygiene.text.noBoundaryViolations} /></RadarVisuals>;
 }
 
 export function DriftVisuals({ docs, dismissed }: Pick<DriftReport, 'docs' | 'dismissed'>) {
   const definite = docs.reduce((sum, doc) => sum + Number(doc.findings.some(finding => finding.kind !== 'changed_after')), 0);
   const items: Segment[] = [
-    { id: 'definite', label: '確定過期', value: definite, tone: 'danger' },
-    { id: 'possible', label: '可能過期', value: docs.length - definite, tone: 'pending' },
-    { id: 'reviewed', label: '已確認', value: dismissed, tone: 'ok' },
+    { id: 'definite', label: t.hygiene.text.definitelyOutdated, value: definite, tone: 'danger' },
+    { id: 'possible', label: t.hygiene.text.possiblyOutdated, value: docs.length - definite, tone: 'pending' },
+    { id: 'reviewed', label: t.hygiene.text.reviewed, value: dismissed, tone: 'ok' },
   ];
   const total = docs.length + dismissed;
-  return <RadarVisuals title="文件狀態分布" summary="文件過期摘要" metrics={[
-    metric('待確認文件', docs.length), ...items.map(({ label, value }) => metric(label, value)),
+  return <RadarVisuals title={t.hygiene.text.documentDistribution} summary={t.hygiene.text.driftSummary} metrics={[
+    metric(t.hygiene.text.documentsToReview, docs.length), ...items.map(({ label, value }) => metric(label, value)),
   ]}>
-    {total ? <><SegmentedBar items={items} total={total} label="文件狀態占比" /><Legend items={items} total={total} format={number.format} /></>
-      : <Balanced label="無文件提醒" />}
+    {total ? <><SegmentedBar items={items} total={total} label={t.hygiene.text.documentShare} /><Legend items={items} total={total} format={number.format} /></>
+      : <Balanced label={t.hygiene.text.noDocumentAlerts} />}
   </RadarVisuals>;
 }

@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { t } from '../../i18n';
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Hygiene } from '@contract';
 import { useSwitchMotion } from '../../design/motion';
 import { Empty, Panel, PanelHeading } from '../../design/ui';
-import { number } from '../../shared/format';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { selectPage } from './model';
 import { radarHref } from './route';
@@ -16,17 +16,17 @@ interface PagerProps { page: number; pages: number; label: string; link: (page: 
 export function Pager({ page, pages, label, link }: PagerProps) {
   if (pages <= 1) return null;
   return <nav className="radar-paging" aria-label={label}>
-    {page > 1 ? <a aria-label={`${label}：上一頁`} href={link(page - 1)}><ChevronLeft size={16} /></a> : <span aria-hidden="true"><ChevronLeft size={16} /></span>}
+    {page > 1 ? <a aria-label={t.hygiene.dynamic.previousPage(label)} href={link(page - 1)}><ChevronLeft size={16} /></a> : <span aria-hidden="true"><ChevronLeft size={16} /></span>}
     <form onSubmit={event => {
       event.preventDefault();
       const input = event.currentTarget.elements.namedItem('page') as HTMLInputElement;
       if (input.validity.valid) window.location.hash = link(input.valueAsNumber);
     }}>
       <input key={`${page}:${pages}`} type="number" name="page" min={1} max={pages} step={1} required defaultValue={page}
-        aria-label={`${label}：輸入頁碼並按 Enter`} title="輸入頁碼並按 Enter" />
-      <span>/ {number.format(pages)} 頁</span>
+        aria-label={t.hygiene.dynamic.enterPage(label)} title={t.hygiene.text.enterPage} />
+      <span>{t.hygiene.dynamic.pages(pages)}</span>
     </form>
-    {page < pages ? <a aria-label={`${label}：下一頁`} href={link(page + 1)}><ChevronRight size={16} /></a> : <span aria-hidden="true"><ChevronRight size={16} /></span>}
+    {page < pages ? <a aria-label={t.hygiene.dynamic.nextPage(label)} href={link(page + 1)}><ChevronRight size={16} /></a> : <span aria-hidden="true"><ChevronRight size={16} /></span>}
   </nav>;
 }
 
@@ -58,18 +58,18 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
     if (route.selected && window.matchMedia('(max-width: 780px)').matches) panelTop.current?.focus();
   }, [route.selected]);
   return <>
-    <section className="work-main radar-page" aria-label="健檢雷達">
+    <section className="work-main radar-page" aria-label={t.hygiene.text.healthRadar}>
       {header}
       <div className="radar-section-body">
-      <div className="radar-section-head"><div><h2>{title}</h2><span className="radar-count">{report.state !== 'ready' && '目前 '}{count}</span></div>
-        <div className="radar-toolbar">{filters}<Pager {...list} label="線索清單分頁" link={page => radarHref(current, { page })} /></div></div>
+      <div className="radar-section-head"><div><h2>{title}</h2><span className="radar-count">{report.state !== 'ready' ? t.hygiene.dynamic.current(count) : count}</span></div>
+        <div className="radar-toolbar">{filters}<Pager {...list} label={t.hygiene.text.cluePages} link={page => radarHref(current, { page })} /></div></div>
       {note && <p className="radar-note">{note}</p>}
       {report.state === 'ready' && visuals?.({ ...current, selected })}
       <div ref={listContent}>
-      {!list.items.length ? <Empty title={report.state === 'ready' ? empty : '這一節尚無檢查結果'}>
-        {report.state === 'error' ? '健檢已中止。' : report.state !== 'ready' ? '健檢進行中…' : undefined}
+      {!list.items.length ? <Empty title={report.state === 'ready' ? empty : t.hygiene.text.noSectionResults}>
+        {report.state === 'error' ? t.hygiene.text.healthStopped : report.state !== 'ready' ? t.hygiene.text.healthRunning : undefined}
       </Empty> : <SlidingSelection className="radar-table" data-radar-list={route.section} options=".select-row">
-        <div className="radar-grid radar-columns" aria-hidden="true"><span>序</span>{columns.map(col => <span key={col}>{col}</span>)}<span /></div>
+        <div className="radar-grid radar-columns" aria-hidden="true"><span>{t.hygiene.text.order}</span>{columns.map(col => <span key={col}>{col}</span>)}<span /></div>
         <ol start={list.start + 1} aria-label={title}>
           {list.items.map((item, i) => {
             const key = identify(item);
@@ -83,12 +83,12 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
       </div>
       </div>
     </section>
-    <Panel label="檢查明細" className="radar-panel">
+    <Panel label={t.hygiene.text.checkDetails} className="radar-panel">
       <div id="radar-inspector" data-radar-inspect={selected ?? ''} ref={panelTop} tabIndex={-1}>
         {list.selection !== undefined ? detail(list.selection, { ...current, selected }, position) : <>
-          <PanelHeading kicker="專案健檢">檢查明細</PanelHeading>
-          {route.selected && <Empty title="目前清單沒有這筆線索"><code>{route.selected}</code><br />
-            <a className="arrow-link" href={radarHref(current, { selected: null })}>返回目前清單</a></Empty>}
+          <PanelHeading kicker={t.hygiene.text.projectHealth}>{t.hygiene.text.checkDetails}</PanelHeading>
+          {route.selected && <Empty title={t.hygiene.text.missingClue}><code>{route.selected}</code><br />
+            <a className="arrow-link" href={radarHref(current, { selected: null })}>{t.hygiene.text.backToList}</a></Empty>}
         </>}
       </div>
     </Panel>

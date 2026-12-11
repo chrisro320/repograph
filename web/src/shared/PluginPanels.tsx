@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useLayoutEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { BookOpen, FileText, Gauge, ListTree, Puzzle, Sheet } from 'lucide-react';
@@ -23,7 +24,7 @@ export function panelApplies(panels: readonly PanelPlugin[], path: string, mount
   return panels.some(panel => panel.mounts.includes(mount) && (!panel.extensions.length || panel.extensions.some(value => value.toLowerCase() === ext)));
 }
 
-export const shown = (value: PanelValue) => value === null ? '—' : value === true ? '是' : value === false ? '否' : String(value);
+export const shown = (value: PanelValue) => value === null ? '—' : value === true ? t.shared.pluginPanels.yes : value === false ? t.shared.pluginPanels.no : String(value);
 
 function Block({ block }: { block: PanelBlock }) {
   const heading = block.label && <h4>{block.label}</h4>;
@@ -46,7 +47,7 @@ function Card({ card, retry }: { card: PanelCard; retry: () => void }) {
   return <article className="plugin-panel" data-plugin={card.id}>
     <h3><Icon size={16} aria-hidden="true" />{card.title}</h3>
     {card.state === 'error'
-      ? <p className="plugin-panel-error" role="note">{card.error}<Button className="quiet" onClick={retry}>重試</Button></p>
+      ? <p className="plugin-panel-error" role="note">{card.error}<Button className="quiet" onClick={retry}>{t.common.retry}</Button></p>
       : card.blocks.map((block, i) => <Block key={i} block={block} />)}
   </article>;
 }
@@ -63,8 +64,8 @@ export function PluginPanels({ path, mount }: { path: string; mount: PanelMount 
     waited.current = false;
   }, [resource.state]);
   if (!applies) return null;
-  return <section ref={section} className="plugin-panels panel-section" aria-label="外掛摘要" aria-busy={resource.state === 'loading'}>
-    {resource.state === 'loading' ? <Skeleton variant="rows" count={3} label="讀取外掛摘要…" />
+  return <section ref={section} className="plugin-panels panel-section" aria-label={t.shared.pluginPanels.extensionSummary} aria-busy={resource.state === 'loading'}>
+    {resource.state === 'loading' ? <Skeleton variant="rows" count={3} label={t.shared.pluginPanels.loadingExtensionSummary} />
       : resource.state === 'error' ? <Failure error={resource.error} retry={retry} />
       : resource.data.panels.map(card => <Card key={card.id} card={card} retry={retry} />)}
   </section>;

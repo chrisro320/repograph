@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { TaxNode } from '@contract';
 
 export const ALL_CATEGORIES = '';
@@ -20,7 +21,7 @@ export function indexCategories(nodes: readonly TaxNode[]): CategoryIndex {
 }
 
 export function categoryPath(index: CategoryIndex, id: string | null) {
-  return id === null || id === UNCATEGORIZED ? '未分類' : index.get(id)?.map(crumb => crumb.label).join(' › ') ?? id;
+  return id === null || id === UNCATEGORIZED ? t.shared.general.uncategorized : index.get(id)?.map(crumb => crumb.label).join(' › ') ?? id;
 }
 
 export function categoryMatches(category: string | null, filter: string) {

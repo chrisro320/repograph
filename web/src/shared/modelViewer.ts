@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+import { UserFacingError } from '../api';
 import { ModelViewerElement } from '@google/model-viewer';
 import dracoJS from 'three/addons/libs/draco/gltf/draco_decoder.js?url';
 import dracoWrapper from 'three/addons/libs/draco/gltf/draco_wasm_wrapper.js?url';
@@ -19,7 +21,7 @@ function localResource(raw: string) {
   const url = new URL(raw, document.baseURI);
   if (url.protocol === 'data:' || (url.protocol === 'blob:' && url.origin === window.location.origin)) return url.href;
   for (const src of sources.values()) if (src === url.href) return src;
-  throw new Error('不載入模型的外部資源。');
+  throw new UserFacingError(t.shared.modelViewer.noExternalModelResources);
 }
 
 export function localModelUrl(src: string) {

@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { AssetItem } from '@contract';
 import { RequestError } from '../../api';
 import type { api, AssetQuery } from '../../api';
@@ -36,7 +37,7 @@ type Notice = { kind: 'stale' | 'error' | 'marquee'; text: string };
 type SelectedItem = Pick<AssetItem, 'path' | 'cleanup' | 'protect' | 'category'>;
 export interface SelectionState { draft: Draft | null; working: Operation | null; notice: Notice | null }
 const idle: SelectionState = { draft: null, working: null, notice: null };
-const stale: Notice = { kind: 'stale', text: '素材索引或圖錄已更新，已清除選取。請重新檢視後再選取。' };
+const stale: Notice = { kind: 'stale', text: t.assets.selection.theAssetIndexOrCatalogChangedSoTheSelectionWasClearedReviewAndSelectAgain };
 
 export class GallerySelection {
   private state = idle;
@@ -139,7 +140,7 @@ export class GallerySelection {
       this.set({ ...idle, draft: { ...draft, ...picked } });
     } catch (error) {
       if (this.state === pending && this.currentDraft()) this.set({ draft, working: null,
-        notice: { kind: 'marquee', text: `未能完成框選，原本的選取未變更。${errorMessage(error)}` } });
+        notice: { kind: 'marquee', text: t.assets.selection.marqueeError(errorMessage(error)) } });
     } finally {
       if (this.collection === controller) this.collection = null;
     }

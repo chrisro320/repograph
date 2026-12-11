@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, GripVertical, KeyRound, PlugZap, X } from 'lucide-react';
 import type { JudgeModel } from '@contract';
@@ -42,26 +43,26 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
   async function testConnection() {
     if (!canTestNow) return;
     setTesting(true); setConnection(null);
-    try { await judgeTools.test(tool); setConnection({ text: '連線成功。' }); }
+    try { await judgeTools.test(tool); setConnection({ text: t.settings.connectionSuccessful }); }
     catch (failure) { setConnection({ text: errorMessage(failure), error: true }); }
     finally { setTesting(false); }
   }
-  useCommandSection(sortable && !readOnly ? { title: '判讀順序', shortcuts: [{ keys: ['↑', '↓'], label: '把聚焦的模型往上或往下移' }] } : null, sectionLevel.page);
+  useCommandSection(sortable && !readOnly ? { title: t.settings.classificationOrder, shortcuts: [{ keys: ['↑', '↓'], label: t.settings.moveTheFocusedModelUpOr }] } : null, sectionLevel.page);
   return <div className="settings-workbench">
-    <section className="settings-card" aria-label="判讀順序">
-      <header className="settings-card-head"><div><h2>判讀順序</h2><p>失敗時依序嘗試備用模型。</p></div>
+    <section className="settings-card" aria-label={t.settings.classificationOrder}>
+      <header className="settings-card-head"><div><h2>{t.settings.classificationOrder}</h2><p>{t.settings.tryFallbackModelsInOrderWhen}</p></div>
         {!hasSources && <ModelPicker models={models} order={draft} disabled={locked || !catalogReady} onAdd={id => edit(order => order.includes(id) ? order : [...order, id])} />}
       </header>
       <AccessNote meta={meta && readOnly && !meta.read_only ? { ...meta, read_only: true } : meta} className="settings-help" />
-      <ol ref={list} className="settings-order" aria-label="主要與備援模型" data-pointer-zone>{draft.map((id, i) => {
-        const m = modelMap.get(id), label = m?.label ?? id, rank = i === 0 ? '優先使用' : `備用 ${i}`;
+      <ol ref={list} className="settings-order" aria-label={t.settings.primaryAndFallbackModels} data-pointer-zone>{draft.map((id, i) => {
+        const m = modelMap.get(id), label = m?.label ?? id, rank = i === 0 ? t.settings.primary : t.settings.fallbackRank(i);
         const source = dragFrom === i, destination = sortable && dragFrom !== -1 && !source;
         const modelName = <span className="settings-model-name">
           <b>{label}</b>{m && <small>{m.api}</small>}
         </span>;
         return <li key={id} className="select-row" data-flip={id} data-pointer-source={sortable || undefined} data-row-selected={i === 0 || undefined}
           data-pointer-drop={destination ? id : undefined} data-dragging={source || undefined}
-          tabIndex={sortable ? 0 : -1} aria-label={`${rank}：${label}`}
+          tabIndex={sortable ? 0 : -1} aria-label={t.settings.rankedModel(rank, label)}
           onKeyDown={e => {
             if (!sortable || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
             e.preventDefault();
@@ -82,15 +83,15 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
           <span className="settings-position">{rank}</span>{modelName}
           <div className="settings-row-actions">
             <Button className="quiet settings-row-action" disabled={!sortable || i === 0}
-              title="往上移" aria-label={`向上移動 ${label}`} onClick={event => moveRow(event.currentTarget.closest('li'), id, i - 1)}>
+              title={t.settings.moveUp} aria-label={t.settings.moveModelUp(label)} onClick={event => moveRow(event.currentTarget.closest('li'), id, i - 1)}>
               <ArrowUp size={16} aria-hidden="true" />
             </Button>
             <Button className="quiet settings-row-action" disabled={!sortable || i === draft.length - 1}
-              title="往下移" aria-label={`向下移動 ${label}`} onClick={event => moveRow(event.currentTarget.closest('li'), id, i + 1)}>
+              title={t.settings.moveDown} aria-label={t.settings.moveModelDown(label)} onClick={event => moveRow(event.currentTarget.closest('li'), id, i + 1)}>
               <ArrowDown size={16} aria-hidden="true" />
             </Button>
             <Button className="quiet settings-row-action" disabled={locked}
-              aria-label={`移除 ${label}`} title={`移除 ${label}`}
+              aria-label={t.settings.removeNamed(label)} title={t.settings.removeNamed(label)}
               onClick={e => {
                 const row = e.currentTarget.closest('li');
                 const neighbor = row?.nextElementSibling ?? row?.previousElementSibling;
@@ -103,23 +104,23 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
           </span>}
         </li>;
       })}</ol>
-      {!draft.length && <p className="settings-help">目前未指定模型，判讀將暫停</p>}
+      {!draft.length && <p className="settings-help">{t.settings.noModelSelectedAiClassificationIs}</p>}
       {catalogNote && <div className="settings-catalog-note" role="status"><span>{catalogNote}</span>
-        {retryCatalog && <Button onClick={retryCatalog}>重讀模型清單</Button>}</div>}
-      {!catalogReady && !catalogNote && <p className="settings-help">正在讀取模型清單…</p>}
+        {retryCatalog && <Button onClick={retryCatalog}>{t.settings.reloadModelList}</Button>}</div>}
+      {!catalogReady && !catalogNote && <p className="settings-help">{t.settings.loadingModelList}</p>}
       {!readOnly && notice?.tone === 'error' && <footer className="settings-save"><span role="alert" className="pending-ink">{notice.message}</span>
-        {notice.conflict && <Button onClick={reload}>重新讀取順序</Button>}</footer>}
+        {notice.conflict && <Button onClick={reload}>{t.settings.reloadOrder}</Button>}</footer>}
     </section>
     <aside className="settings-guide">
-      <section className="settings-connection" aria-label="測試模型連線">
-        <header><span className="settings-connection-icon"><KeyRound size={20} aria-hidden="true" /></span><h2>模型連線</h2></header>
-        <div className="settings-key"><b>目前使用：{saved.model_order.length ? primary?.label ?? saved.model_order[0] : '尚未選擇模型'}</b>
+      <section className="settings-connection" aria-label={t.settings.testModelConnection}>
+        <header><span className="settings-connection-icon"><KeyRound size={20} aria-hidden="true" /></span><h2>{t.settings.modelConnection}</h2></header>
+        <div className="settings-key"><b>{t.settings.currentlyUsing(saved.model_order.length ? primary?.label ?? saved.model_order[0] : t.settings.noModelSelected)}</b>
           {saved.model_order.length > 0 && <Tag className={saved.key_status === 'configured' ? 'tag-good' : 'tag-warm'}>
-            {saved.key_status === 'configured' ? '已設定連線金鑰' : '缺少連線金鑰'}</Tag>}
+            {saved.key_status === 'configured' ? t.settings.connectionKeyConfigured : t.settings.connectionKeyMissing}</Tag>}
         </div>
-        {saved.model_order.length > 0 && saved.key_status === 'missing' && <p>請先在判讀工具設定連線金鑰。</p>}
+        {saved.model_order.length > 0 && saved.key_status === 'missing' && <p>{t.settings.setAConnectionKeyInThe}</p>}
         {canTest && <>
-          <Button disabled={!canTestNow} onClick={() => void testConnection()}><PlugZap size={16} aria-hidden="true" />{testing ? '正在測試…' : '測試目前模型'}</Button>
+          <Button disabled={!canTestNow} onClick={() => void testConnection()}><PlugZap size={16} aria-hidden="true" />{testing ? t.settings.testing : t.settings.testCurrentModel}</Button>
           <p role={connection?.error ? 'alert' : 'status'} className={`settings-test-message${connection?.error ? ' settings-test-error' : connection ? ' settings-test-ok' : ''}`}>
             {connection && !connection.error && <Check size={16} aria-hidden="true" />}
             {connection?.text}

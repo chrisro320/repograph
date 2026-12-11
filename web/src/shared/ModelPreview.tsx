@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createModelViewer, localModelUrl, setModelSource } from './modelViewer';
@@ -20,7 +21,7 @@ export default function ModelPreview({ src, poster }: { src: string; poster?: Re
     viewer.addEventListener('load', loaded);
     viewer.addEventListener('error', failed);
     viewer.className = 'model-canvas';
-    viewer.alt = '可互動的 3D 模型';
+    viewer.alt = t.shared.modelPreview.interactiveModel;
     viewer.setAttribute('camera-controls', '');
     viewer.setAttribute('interaction-prompt', 'none');
     setModelSource(viewer, url);
@@ -34,8 +35,8 @@ export default function ModelPreview({ src, poster }: { src: string; poster?: Re
   }, [src]);
   return <div className="model-preview">
     <div className="model-canvas" ref={host} />
-    {state === 'loading' && (poster ? <div className="model-poster">{poster}</div> : <p className="model-message" role="status">載入 3D 模型…</p>)}
-    {state === 'error' && <p className="model-message" role="alert">無法顯示模型。請確認 WebGL 可用，且模型不依賴外部檔案。</p>}
-    {state === 'ready' && <p className="model-legend">拖曳旋轉 · 捲動縮放</p>}
+    {state === 'loading' && (poster ? <div className="model-poster">{poster}</div> : <p className="model-message" role="status">{t.shared.modelPreview.loadingModel}</p>)}
+    {state === 'error' && <p className="model-message" role="alert">{t.shared.modelPreview.modelFailed}</p>}
+    {state === 'ready' && <p className="model-legend">{t.shared.modelPreview.modelControls}</p>}
   </div>;
 }

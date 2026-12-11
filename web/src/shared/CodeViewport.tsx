@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, KeyboardEvent, UIEvent } from 'react';
 import { flushSync } from 'react-dom';
@@ -101,7 +102,7 @@ export function CodeViewport({ content, highlighted, line, late, pending }: {
   const paint = pages.slice(first, end);
   const target = line !== null && line > 0 && line <= lines ? line : null;
   return <div className="code-preview-frame" style={{ '--code-gutter-width': `${String(lines).length + 3.5}ch` } as CSSProperties}>
-    <pre className="code-preview code-viewport" tabIndex={0} aria-label={pending ? '準備程式碼…' : '原文，可上下及左右捲動'} aria-busy={pending || undefined}
+    <pre className="code-preview code-viewport" tabIndex={0} aria-label={pending ? t.shared.general.preparingCode : t.shared.codeViewport.scrollableSource} aria-busy={pending || undefined}
     onKeyDown={onKeyDown} onScroll={onScroll} onCopy={onCopy} ref={pane}>
     <span className="code-viewport-track" data-width-sample={widthSample} style={{
       '--code-total-lines': lines, '--code-view-width': `${view.width}px`,

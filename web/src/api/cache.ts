@@ -1,7 +1,8 @@
 import { hashKey, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
 import type { QueryFunctionContext, QueryKey } from '@tanstack/query-core';
 import type { AssetDetail, AssetItem, AssetPage, JudgeBatch, Meta } from '@contract';
-import { RequestError } from './client';
+import { t } from '../i18n';
+import { RequestError, UserFacingError } from './client';
 import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
 
@@ -46,7 +47,7 @@ export function createApiState(transport: Client) {
     for (const notify of revisionListeners) notify();
   }
 
-  const expiredUndo = () => new RequestError(409, 'conflict', '這個復原已過期，其他變更已在之後寫入。');
+  const expiredUndo = () => new RequestError(409, 'conflict', t.errors.expiredUndo, { cause: new UserFacingError(t.errors.expiredUndo) });
 
   function observe(next: string) {
     if (lineage.has(next)) return;
@@ -256,7 +257,7 @@ export function createApiState(transport: Client) {
     function checkScan() {
       signal.throwIfAborted();
       const { meta, rescanning } = scan.getSnapshot();
-      if (rescanning || (meta && meta.scan.state !== 'ready')) throw new Error('專案正在重新建立索引，請稍後重新選取。');
+      if (rescanning || (meta && meta.scan.state !== 'ready')) throw new UserFacingError(t.errors.rebuilding);
     }
     async function sampleRevision() {
       const list = await transport.planned(signal);
@@ -266,7 +267,7 @@ export function createApiState(transport: Client) {
       setRevision(list.revision);
       if (changed) {
         invalidate('catalog');
-        throw new Error('圖錄已變更，請重新選取。');
+        throw new UserFacingError(t.errors.catalogChanged);
       }
       return list.revision;
     }
@@ -283,7 +284,7 @@ export function createApiState(transport: Client) {
       for (const item of page.items) { paths.add(item.path); items.push(select(item)); }
       if (page.offset !== offset || (total !== undefined && total !== page.total) || paths.size > page.total ||
         paths.size !== offset + page.items.length || (!page.items.length && offset < page.total)) {
-        throw new Error('篩選結果已變更，請重新選取。');
+        throw new UserFacingError(t.errors.filterChanged);
       }
       total = page.total;
     } while (paths.size < total);
@@ -504,7 +505,7 @@ export function createApiState(transport: Client) {
       fileUrl: (path: string, version?: string | number) => transport.fileUrl(path, version ?? scan.getSnapshot().meta?.scan.version),
       blobUrl: transport.blobUrl, fileBlob: transport.fileBlob, previewFrameUrl: transport.previewFrameUrl,
       thumbUrl: (path: string, width: number, mtime: string) => {
-        if (!mtime) throw new TypeError('縮圖缺少檔案版本。');
+        if (!mtime) throw new TypeError(t.errors.missingThumbnailVersion, { cause: new UserFacingError(t.errors.missingThumbnailVersion) });
         return transport.thumbUrl(path, width, mtime);
       },
     },

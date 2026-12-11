@@ -1,13 +1,14 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import { t } from '../i18n';
 
 export type Theme = 'paper' | 'stone';
 export type Skin = 'solid' | 'satin' | 'glass' | 'smoked' | 'crystal';
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const themeKey = 'repograph.theme';
 const skinKey = 'repograph.skin';
-export const themeNames: Record<Theme, string> = { paper: '暖紙', stone: '深石' };
-export const skinNames: Record<Skin, string> = { solid: '實色', satin: '緞面', glass: '毛玻璃', smoked: '煙燻玻璃', crystal: '水晶' };
+export const themeNames: Record<Theme, string> = t.design.themes;
+export const skinNames: Record<Skin, string> = t.design.skins;
 const skins = Object.keys(skinNames) as Skin[];
 const translucent: ReadonlySet<Skin> = new Set(['glass', 'smoked', 'crystal']);
 

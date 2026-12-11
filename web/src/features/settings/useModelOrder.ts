@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { JudgeToolConfig } from '@contract';
 import { judgeTools, RequestError } from '../../api';
@@ -52,12 +53,12 @@ export function useModelOrder(tool: string, initial: JudgeToolConfig, readOnly: 
         savedRef.current = result; setSaved(result);
         const undo = next.undo ? null : before.model_order;
         rememberUndo(tool, undo, result.model_order); setPrevious(undo);
-        if (!queue.current.length) setNotice({ message: next.undo ? '已復原模型順序。' : '已儲存模型順序。', undoable: !next.undo });
+        if (!queue.current.length) setNotice({ message: next.undo ? t.settings.modelOrderUndone : t.settings.modelOrderSaved, undoable: !next.undo });
         if (next.manualModel) savedCallback.current?.();
       } catch (failure) {
         queue.current = []; orderRef.current = before.model_order; setOrder(before.model_order);
         const conflict = failure instanceof RequestError && failure.code === 'conflict';
-        setNotice({ message: conflict ? '模型順序已在別處變更。' : errorMessage(failure), tone: 'error', undoable: false, conflict });
+        setNotice({ message: conflict ? t.settings.modelOrderChangedElsewhere : errorMessage(failure), tone: 'error', undoable: false, conflict });
         break;
       }
     }

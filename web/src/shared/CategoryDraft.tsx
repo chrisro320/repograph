@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { TaxNode } from '@contract';
 import { TreePicker } from './TreePicker';
 
@@ -9,7 +10,7 @@ export function CategoryDraft({ label, nodes, maxLeaf, disabled, value, onChange
 }) {
   return <div className="plan-category"><span>{label}</span>
     <TreePicker label={label} nodes={nodes} maxLeaf={maxLeaf} value={value}
-      placeholder="選擇類別（選填）" clearLabel="不指定類別" disabled={disabled}
+      placeholder={t.shared.categoryDraft.chooseCategoryOptional} clearLabel={t.shared.categoryDraft.noCategorySpecified} disabled={disabled}
       onChange={onChange} onCreate={onCreate} />
   </div>;
 }

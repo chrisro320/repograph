@@ -1,6 +1,7 @@
+import { t } from '../../i18n';
 import { useState, useSyncExternalStore } from 'react';
 
-export const densityLabels = [['small', '小'], ['medium', '中'], ['large', '大']] as const;
+export const densityLabels = [['small', t.assets.gallery.small], ['medium', t.assets.gallery.medium], ['large', t.assets.gallery.large]] as const;
 export type Density = typeof densityLabels[number][0];
 export type Arrangement = 'grid' | 'masonry';
 export const minCardWidth = { small: 168, medium: 240, large: 338 };

@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { Overview, TreeNode } from '@contract';
 import { UNZONED, zoneLabel } from '../../shared/zones';
 
@@ -86,9 +87,9 @@ export function nodeAnnotation(node: TreeNode, parentZone: string | null, { labe
   const descendants = node.type === 'dir' ? nested.get(node.path) : undefined;
   if (!descendants?.size) return null;
   const names = [...descendants].map(id => labels.get(id) ?? id);
-  const title = names.join('、');
+  const title = t.tree.zoneNames(names);
   if (names.length === 1 && folderLabelKey(node.name) === folderLabelKey(title)) return null;
-  return { text: names.length === 1 ? title : `跨 ${names.length} 個分區`, title, kind: 'summary' };
+  return { text: names.length === 1 ? title : t.tree.crossZones(names.length), title, kind: 'summary' };
 }
 
 const projectKey = 'repograph.project.tree.open';

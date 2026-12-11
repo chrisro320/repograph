@@ -175,7 +175,7 @@ async function main() {
               window.__rgQaCls.total += entry.value;
               window.__rgQaCls.entries.push({
                 value: Number(entry.value.toFixed(5)),
-                sources: (entry.sources || []).map(source => String(source.node?.className || source.node?.tagName || 'unknown').slice(0, 40)).slice(0, 3),
+                sources: (entry.sources || []).map(source => [String(source.node?.className || source.node?.tagName || 'unknown').slice(0, 40), String(source.node?.textContent || '').trim().slice(0, 40), [source.previousRect, source.currentRect].map(r => r && [r.x, r.y, r.width, r.height].map(Math.round).join(','))].flat().join(' | ')).slice(0, 3),
               });
             }
           }
@@ -198,8 +198,8 @@ async function main() {
         browser.errors.length = 0;
         await browser.evalJs(`localStorage.setItem('repograph.theme', ${JSON.stringify(cfg.theme)}); localStorage.setItem('repograph.locale', ${JSON.stringify(options.locale)}); location.hash = ${JSON.stringify(`#/${route}`)};`);
         await browser.reload();
-        for (let i = 0; i < 40; i++) {
-          const settled = await browser.evalJs(`document.fonts.status === 'loaded' && !document.querySelector('.skeleton') && !!document.querySelector('main')`);
+        for (let i = 0; i < 200; i++) {
+          const settled = await browser.evalJs(`document.fonts.status === 'loaded' && !document.querySelector('.skeleton, .scan-progress') && !!document.querySelector('main')`);
           if (settled) break;
           await wait(75);
         }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import { Archive, Files, LockKeyhole } from 'lucide-react';
 import type { DuplicateGroup, ReviewField } from '@contract';
 import { api } from '../../api';
@@ -7,7 +8,7 @@ import { useSwitchMotion } from '../../design/motion';
 import { ArrowLink, Button, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
-import { bytes, number, roles } from '../../shared/format';
+import { bytes, roles } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { ContactImage } from '../../shared/previews';
@@ -66,7 +67,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
       if (asset?.kind !== 'image') continue;
       const image = assetComparisonImage(asset);
       image.name = asset.path;
-      if (asset.path === keep) { image.label = '建議保留'; images.unshift(image); }
+      if (asset.path === keep) { image.label = t.hygiene.text.suggestKeep; images.unshift(image); }
       else images.push(image);
     }
     return images;
@@ -82,7 +83,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
   async function add() {
     if (!canAdd || !revision || busy.current) return;
     if (!selected.paths.length) {
-      setActionError('請選取副本。');
+      setActionError(t.hygiene.text.selectCopies);
       list.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)')?.focus();
       return;
     }
@@ -93,13 +94,13 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
     try {
       const { revision: saved, item } = await api.patchAssets({ paths: selected.paths, patch: { cleanup: 'to_clean' } }, revision);
       const { updated, rejected } = item;
-      const names = rejected.map(({ path, reasons }) => `「${path}」：${protectionText(reasons, reviewFields)}`);
+      const names = rejected.map(({ path, reasons }) => t.hygiene.dynamic.rejection(path, protectionText(reasons, reviewFields)));
       setRejections(new Map(rejected.map(({ path, reasons }) => [path, protectionText(reasons, reviewFields)])));
       const added = updated.length > 0;
       revisionToUndo.current = added ? saved : undefined;
-      setNotice({ message: `${added ? `已加入清理籃：${number.format(updated.length)} 份。` : ''}${names.length ? `未加入 ${names.join('；')}` : ''}`,
+      setNotice({ message: t.hygiene.dynamic.duplicateUpdate(updated.length, t.hygiene.dynamic.reasonList(names)),
         undoable: added, tone: names.length ? 'error' : undefined, durationMs: names.length ? 12000 : undefined,
-        queueHref: added ? href('cleanup') : undefined, queueLabel: '查看清理籃' });
+        queueHref: added ? href('cleanup') : undefined, queueLabel: t.hygiene.text.viewBasket });
       await prepareDuplicates(group, { scanVersion, revision: saved });
       setPicked(new Set());
       redraw();
@@ -114,11 +115,11 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
     setAction('undo');
     try {
       if ((await api.planned()).revision !== revisionToUndo.current) {
-        setNotice({ message: '清冊已變更，未復原這次操作。', undoable: false, tone: 'error' });
+        setNotice({ message: t.hygiene.text.catalogChanged, undoable: false, tone: 'error' });
         return;
       }
       const { revision: restored } = await api.undo();
-      setNotice({ message: '已復原，檔案已從清理籃移出。', undoable: false });
+      setNotice({ message: t.hygiene.text.undoRemoved, undoable: false });
       await prepareDuplicates(group, { scanVersion, revision: restored });
       redraw();
     } catch (error) {
@@ -127,52 +128,52 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
   }
 
   return <div className="radar-duplicates">
-    <PanelHeading kicker="重複檔案">同一份內容，{number.format(group.paths.length)} 個位置</PanelHeading>
+    <PanelHeading kicker={t.hygiene.text.duplicateFiles}>{t.hygiene.dynamic.sameContent(group.paths.length)}</PanelHeading>
     <div className="radar-duplicate-summary">
-      <div className="radar-duplicate-thumb" role="img" aria-label={cover ? `代表縮圖：${cover.name}` : data ? '沒有可顯示的縮圖' : '代表縮圖準備中'}>
+      <div className="radar-duplicate-thumb" role="img" aria-label={cover ? t.hygiene.dynamic.thumbnail(cover.name) : data ? t.hygiene.text.noThumbnail : t.hygiene.text.thumbnailPreparing}>
         {cover?.kind === 'image' || cover?.kind === 'video'
           ? <ContactImage path={cover.path} kind={cover.kind} mtime={cover.mtime} w={duplicateThumb} eager /> : <Files size={24} aria-hidden="true" />}
       </div>
       <div className="radar-duplicate-measures">
-        <div>每份大小 <strong title={exactBytes(group.size)}>{bytes(group.size)}</strong></div>
-        <div>重複占用 <strong title={exactBytes(group.wasted)}>{bytes(group.wasted)}</strong></div>
+        <div>{t.hygiene.dynamic.eachSize} <strong title={exactBytes(group.size)}>{bytes(group.size)}</strong></div>
+        <div>{t.hygiene.text.wastedSpace} <strong title={exactBytes(group.wasted)}>{bytes(group.wasted)}</strong></div>
         {comparison.length >= 2 && <ComparisonTrigger items={comparison} className="quiet" />}
       </div>
     </div>
-    <DetailHeading count={`${number.format(page.total)} 份`}>各份檔案</DetailHeading>
-    {!data && <Skeleton variant="rows" count={3} label="讀取重複檔案明細…" />}
+    <DetailHeading count={t.hygiene.dynamic.copies(page.total)}>{t.hygiene.text.copiesHeading}</DetailHeading>
+    {!data && <Skeleton variant="rows" count={3} label={t.hygiene.text.loadingDuplicates} />}
     <ol ref={list} className="radar-duplicate-copies" start={page.start + 1} data-radar-copies>
       {page.items.map(path => {
         const copy = copies?.get(path);
         const checked = picked.has(path) && selected.eligible.has(path);
         const eligible = selected.eligible.has(path);
         return <li key={path} className="select-row" data-row-selected={checked || undefined}>
-          {eligible ? <input type="checkbox" aria-label={`加入清理籃：${path}`} data-row-primary checked={checked}
+          {eligible ? <input type="checkbox" aria-label={t.hygiene.dynamic.addPath(path)} data-row-primary checked={checked}
             disabled={!fresh || !!action} onChange={event => {
               setActionError('');
               const on = event.currentTarget.checked;
               setPicked(previous => { const next = new Set(previous); if (on) next.add(path); else next.delete(path); return next; });
             }} /> : copy?.asset?.protect.length || (!copy?.asset && (copy?.file?.role === 'canonical' || copy?.file?.role === 'production' || copy?.file?.role === 'code'))
-            ? <LockKeyhole className="radar-duplicate-lock" aria-label="不能加入清理籃" size={16} /> : <span aria-hidden="true" />}
+            ? <LockKeyhole className="radar-duplicate-lock" aria-label={t.hygiene.text.cannotAddBasket} size={16} /> : <span aria-hidden="true" />}
           <CopyDetails path={path} copy={copy} keep={path === keep} zones={zones} reviewFields={reviewFields} rejection={rejections.get(path)} />
         </li>;
       })}
     </ol>
-    <Pager {...page} label="重複路徑分頁" link={detailPage => radarHref(route, { detailPage })} />
+    <Pager {...page} label={t.hygiene.text.duplicatePaging} link={detailPage => radarHref(route, { detailPage })} />
     <div className="radar-duplicate-actions">
       <div className="radar-duplicate-action-line">
-        <div aria-live="polite" aria-atomic="true"><span>已選 {number.format(selected.paths.length)} 份</span>
+        <div aria-live="polite" aria-atomic="true"><span>{t.hygiene.dynamic.selectedCopies(selected.paths.length)}</span>
           <strong title={exactBytes(selectedBytes)}>{bytes(selectedBytes)}</strong></div>
-        {selected.paths.length === group.paths.length && selected.paths.length > 0 && <p>將移入全部副本</p>}
-        <Button className="primary" disabled={!canAdd} onClick={() => void add()}><Archive size={16} aria-hidden="true" />加入清理籃</Button>
+        {selected.paths.length === group.paths.length && selected.paths.length > 0 && <p>{t.hygiene.text.allCopies}</p>}
+        <Button className="primary" disabled={!canAdd} onClick={() => void add()}><Archive size={16} aria-hidden="true" />{t.hygiene.text.addBasket}</Button>
       </div>
       {actionError && <p role="alert">{actionError}</p>}
-      {!action && (!fresh || !revision) && <p>清冊尚未載入。</p>}
+      {!action && (!fresh || !revision) && <p>{t.hygiene.text.catalogNotLoaded}</p>}
       <AccessNote meta={meta} />
-      {!writable && !accessIssue(meta) && <p>無法讀取清冊狀態。</p>}
-      <ArrowLink to={href('cleanup')}>查看清理籃</ArrowLink>
+      {!writable && !accessIssue(meta) && <p>{t.hygiene.text.catalogUnavailable}</p>}
+      <ArrowLink to={href('cleanup')}>{t.hygiene.text.viewBasket}</ArrowLink>
     </div>
-    <details className="radar-technical"><summary>查看比對依據</summary><div className="radar-hash"><b>SHA-256</b><code>{group.hash}</code></div></details>
+    <details className="radar-technical"><summary>{t.hygiene.text.comparisonBasis}</summary><div className="radar-hash"><b>SHA-256</b><code>{group.hash}</code></div></details>
     <UndoBar notice={notice} canUndo={!transitioning && !!notice?.undoable && writable} canJudge={false} undoing={action === 'undo'}
       onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
   </div>;
@@ -192,24 +193,24 @@ function CopyDetails({ path, copy, keep, zones, reviewFields, rejection }: {
   const protectedZone = role === 'canonical' || role === 'production' || role === 'code';
   const protections = asset?.protect ?? [];
   const used = protections.includes('used');
-  const reasons = [
-    used ? '正式內容直接引用這個檔案或附屬檔' : '',
+  const reasons = t.hygiene.dynamic.reasonList([
+    used ? t.hygiene.text.formalReferences : '',
     protectionText(used ? protections.filter(reason => reason !== 'used') : protections, reviewFields),
-    !asset && protectedZone ? `位於${roles[role]}` : '',
-  ].filter(Boolean).join('；');
+    !asset && protectedZone ? t.hygiene.dynamic.locatedIn(roles[role]) : '',
+  ].filter(Boolean));
   return <div className="radar-duplicate-location">
     <div className="radar-duplicate-location-head">
       <strong>{zone ? zoneName(zones, zone) : role ? roles[role] : path.split('/').at(-1)}</strong>
-      {keep && <span className="radar-duplicate-keep">建議保留</span>}
-      {asset?.cleanup === 'to_clean' && <span className="radar-duplicate-in-basket">已在清理籃</span>}
+      {keep && <span className="radar-duplicate-keep">{t.hygiene.text.suggestKeep}</span>}
+      {asset?.cleanup === 'to_clean' && <span className="radar-duplicate-in-basket">{t.hygiene.text.inBasket}</span>}
     </div>
-    <a className="radar-file-link" href={href('tree', { path, noise: file?.noise ? 1 : null })} title={`開啟 ${path} 的位置和引用`}><code>{path}</code></a>
+    <a className="radar-file-link" href={href('tree', { path, noise: file?.noise ? 1 : null })} title={t.hygiene.dynamic.openLocation(path)}><code>{path}</code></a>
     {rejection && <p className="radar-duplicate-reason" role="alert">{rejection}</p>}
     {reasons && <p className="radar-duplicate-reason">{reasons}</p>}
     {exact + folders > 0 && <p className="radar-duplicate-ref">{[
-      exact ? `直接提及 ${number.format(exact)} 筆` : '', folders ? `資料夾提及 ${number.format(folders)} 筆` : '',
+      exact ? t.hygiene.dynamic.directMentions(exact) : '', folders ? t.hygiene.dynamic.directoryMentions(folders) : '',
     ].filter(Boolean).join(' · ')}</p>}
-    {copy && !asset && (file ? !reasons : true) && <p className="radar-duplicate-ref">{file ? '無法確認為可清理的素材。' : '無法核對位置。'}</p>}
-    {asset && !reasons && !exact && !folders && <p className="radar-duplicate-ref">已分析來源未找到引用。</p>}
+    {copy && !asset && (file ? !reasons : true) && <p className="radar-duplicate-ref">{file ? t.hygiene.text.cannotConfirmAsset : t.hygiene.text.cannotVerifyLocation}</p>}
+    {asset && !reasons && !exact && !folders && <p className="radar-duplicate-ref">{t.hygiene.text.noAnalyzedRefs}</p>}
   </div>;
 }

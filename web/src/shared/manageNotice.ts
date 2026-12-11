@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { BulkAssetResult, ReviewField } from '@contract';
 
 export interface ManageNotice {
@@ -14,7 +15,7 @@ export interface ManageNotice {
 
 export function categoryCreatedNotice(id: string, label: string, parent: string | null): ManageNotice {
   return {
-    message: `已建立類別「${label}」`,
+    message: t.shared.manageNotice.createdCategory(label),
     undoable: true,
     affectsItem: false,
     rehomeTarget: parent === null ? undefined : { id, label, sources: [parent] },

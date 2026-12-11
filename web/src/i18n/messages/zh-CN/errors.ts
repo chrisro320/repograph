@@ -1,3 +1,27 @@
 import type { Messages } from '../../types';
 
-export const errors: Messages['errors'] = {};
+export const errors: Messages['errors'] = {
+  timeout: '等待响应超时，请重试。',
+  unknown: '未能完成操作，请重试。',
+  readOnly: '当前为只读模式，无法更改数据。',
+  scanning: '正在扫描项目，请稍后重试。',
+  gitUnavailable: '此项目没有可用的版本记录。',
+  badPath: '此位置不在项目范围内，请选择项目内的文件。',
+  forbidden: '没有权限完成此操作，请检查项目权限。',
+  notFoundNamed: (name: string) => `找不到“${name}”，可能已移动或删除，请检查位置。`,
+  notFound: '找不到此项，请检查位置是否已更改。',
+  conflict: '数据已在其他位置更改，请重新加载后重试。',
+  unsupported: '无法在此预览此文件，可下载原文件查看。',
+  invalid: '提交的内容不符合要求，请刷新后重试。',
+  server: '本地服务暂时无法处理，请稍后重试。',
+  aborted: '操作已中断，请重试。',
+  syntax: '收到的数据无法读取，请检查本地服务后重试。',
+  network: '无法连接，请检查网络和本地服务后重试。',
+  expiredUndo: '此次撤销已过期，之后已有其他更改写入。',
+  rebuilding: '正在重建项目索引，请稍后重新选择。',
+  catalogChanged: '图录已更改，请重新选择。',
+  filterChanged: '筛选结果已更改，请重新选择。',
+  missingThumbnailVersion: '缩略图缺少文件版本。',
+  streamStalled: '与 Repograph 的连接中断，本次回答未完成。可以再次提问。',
+  sandboxUnavailable: '第三方扩展需要 Linux 沙箱；在 macOS 和 Windows 上只能运行 Repograph 内置扩展。',
+};

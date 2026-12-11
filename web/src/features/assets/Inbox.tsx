@@ -1,14 +1,15 @@
+import { t, number } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType } from 'react';
 import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon, LoaderCircle } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode, Taxonomy } from '@contract';
-import { api, loadRead } from '../../api';
+import { api, loadRead, UserFacingError } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { switchIn, usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
-import { number, statuses } from '../../shared/format';
+import { statuses } from '../../shared/format';
 import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { FileReviewProps, QueueItem, ReviewNavigation, ReviewQueue } from '../../shared/reviewNavigation';
@@ -65,9 +66,9 @@ function roundAddress(entry: RoundEntry, queue: Queue, category: string): Change
   return { queue, category, path: entry.path, set: entry.kind === 'set' ? entry.id : null, preview: queue === 'docs' ? null : '1', round: entry.kind };
 }
 
-const queueLabel = (queue: Queue, kind: RoundKind) => queue === 'docs' ? '核對文件建議' : roundNames[kind];
-const inboxTitle = '待處理收件匣';
-const queueStatus = (count: number | null) => count === null ? inboxTitle : `${number.format(count)} 筆待處理`;
+const queueLabel = (queue: Queue, kind: RoundKind) => queue === 'docs' ? t.assets.inbox.reviewDocumentSuggestions : roundNames[kind];
+const inboxTitle = t.assets.inbox.inbox;
+const queueStatus = (count: number | null) => count === null ? inboxTitle : t.assets.inbox.pendingCount(count);
 
 function QueueCount({ count }: { count: number | undefined }) {
   return <span data-zero-count={count === 0 || undefined}>{count === undefined ? '—' : number.format(count)}</span>;
@@ -78,7 +79,7 @@ interface InboxProps { params: URLSearchParams; meta: Meta; review: ComponentTyp
 function DisputeTab({ selected, taxonomy }: { selected: boolean; taxonomy: Taxonomy | null }) {
   const count = taxonomy ? taxonomy.counts.assets.disputed + taxonomy.counts.docs.disputed : undefined;
   return <a className="select-row" role="tab" href={href('inbox', { queue: 'disputes' })} aria-selected={selected} tabIndex={selected ? 0 : -1}>
-    需要你決定<QueueCount count={count} />
+    {t.assets.inbox.needsYourDecision}<QueueCount count={count} />
   </a>;
 }
 
@@ -88,7 +89,7 @@ function DisputeInbox({ meta, params }: Pick<InboxProps, 'meta' | 'params'>) {
   const page = Math.max(0, Number.parseInt(params.get('page') ?? '0', 10) || 0);
   return <section className="work-main inbox-page">
     <DisputeReview key={page} meta={meta} taxonomy={tree} page={page} title={inboxTitle}
-      toolbar={<div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label="待辦種類">
+      toolbar={<div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label={t.assets.inbox.taskType}>
         {queueTabs.map(([key, label]) => <a className="select-row" role="tab" key={key} href={href('inbox', { queue: key })} aria-selected={false} tabIndex={-1}>
           {label}<QueueCount count={counts?.[key]} /></a>)}
         <DisputeTab selected taxonomy={tree} />
@@ -233,7 +234,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
         for (const path of paths) entries.push({ id: path, path, kind: 'review' });
       } else {
         const all = await api.collectAssetSuggestions({ ...suggestions, suggestion: targetCategory || undefined }, signal);
-        if (all.revision !== token) throw new Error('收件匣已更新，請再試一次。');
+        if (all.revision !== token) throw new UserFacingError(t.assets.inbox.theInboxChangedTryAgain);
         for (const item of all.items) {
           if (item.set?.state === 'proposed') entries.push({ id: item.set.id, path: item.path, kind: 'set' });
           else if (!item.set && item.suggestion) entries.push({ id: item.path, path: item.path, kind: 'suggestion' });
@@ -241,7 +242,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
       }
       const kind = preferred ?? entries[0]?.kind;
       const selected = entries.filter(item => item.kind === kind);
-      if (!kind || !selected.length) return { message: '這一輪已沒有待辦。', undoable: false };
+      if (!kind || !selected.length) return { message: t.assets.inbox.thereAreNoTasksLeftInThisRound, undoable: false };
       await prepareRoundEntry(selected[0], target, meta.repo_root, signal);
       if (window.location.hash !== route) return null;
       setSession({ current: { scope: `${target}|${targetCategory}`, kind, entries: selected, completed: new Set() }, previous: activeRound ?? undefined });
@@ -377,7 +378,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     }, reason => {
       changeSettling(map => map.delete(key));
       if (round) reviseRound(round, item.id, false);
-      report({ message: `「${item.title}」未完成，已放回清單：${errorMessage(reason)}`, undoable: false, tone: 'error' });
+      report({ message: t.assets.inbox.returnedToList(item.title, errorMessage(reason)), undoable: false, tone: 'error' });
     });
     writes.current.add(pending);
     void pending.finally(() => writes.current.delete(pending));
@@ -385,7 +386,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   function process(row: QueueItem, action: Decision) {
     const token = revision;
     if (!token) return;
-    const notice = { message: `已${decisions[row.kind][action === 'accept' ? 0 : 1]}：${row.title}`, undoable: true };
+    const notice = { message: t.assets.inbox.actionCompleted(row.kind, action, row.title), undoable: true };
     settle(row, async () => {
       await decide(api, row, action, token);
       return notice;
@@ -394,27 +395,26 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   function batch(action: Decision) {
     if (!category || !count || queue === 'review') return;
     void run(async token => {
-      const verb = action === 'accept' ? '接受' : '忽略';
       const exact = category === UNCATEGORIZED ? null : category;
       if (queue === 'docs') {
         const paths = pendingDocs.filter(doc => action === 'dismiss' || doc.suggestion?.category === exact).map(doc => doc.path);
-        if (!paths.length) return { message: '沒有可整批接受的同類別建議。', undoable: false };
+        if (!paths.length) return { message: t.assets.inbox.thereAreNoSameCategorySuggestionsToAcceptInBulk, undoable: false };
         const result = await (action === 'accept' ? api.acceptSuggestions : api.dismissSuggestions)(paths, token);
         const n = 'accepted' in result.item ? result.item.accepted.length : result.item.dismissed.length;
-        return { message: `已${verb} ${n} 份文件建議${result.item.skipped.length ? `，跳過 ${result.item.skipped.length} 份` : ''}。`, undoable: n > 0 };
+        return { message: t.assets.inbox.documentBatch(action, n, result.item.skipped.length), undoable: n > 0 };
       }
       const all = await api.collectAssetSuggestions(suggestions, new AbortController().signal);
-      if (all.revision !== token) throw new Error('收件匣已更新，請重新核對範圍。');
+      if (all.revision !== token) throw new UserFacingError(t.assets.inbox.theInboxChangedCheckTheScopeAgain);
       const batch = splitSuggestionBatch(all.items, true, action === 'accept' ? exact : undefined);
       if (action === 'accept' && batch.proposals.length) {
         const sets = await Promise.all(batch.proposals.map(({ id }) => api.set(id)));
         batch.proposals = batch.proposals.filter((_, index) => sets[index].category === exact && !sets[index].items.some(item => item.disagreement));
       }
-      if (!batch.files.size && !batch.proposals.length) return { message: '沒有可整批接受的同類別建議。', undoable: false };
+      if (!batch.files.size && !batch.proposals.length) return { message: t.assets.inbox.thereAreNoSameCategorySuggestionsToAcceptInBulk, undoable: false };
       const result = await applySuggestionBatch(api, batch, action, token);
       const n = result.receipt.groups + result.receipt.files;
       const skipped = result.receipt.skipped.length;
-      return { message: `已${verb} ${n} 筆建議${skipped ? `，跳過 ${skipped} 筆` : ''}。${result.error ? `未全部完成：${errorMessage(result.error)}` : ''}`, undoable: n > 0 };
+      return { message: t.assets.inbox.suggestionBatch(action, n, skipped, result.error ? errorMessage(result.error) : ''), undoable: n > 0 };
     });
   }
   async function undo() {
@@ -440,14 +440,14 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
           navigate(roundAddress(row, queue, category), true);
         }
       }
-      report({ message: '已復原上一步', undoable: false, durationMs: 4000 });
+      report({ message: t.assets.shared.lastActionUndone, undoable: false, durationMs: 4000 });
     } catch (reason) {
       report({ message: errorMessage(reason), undoable: false, tone: 'error', durationMs: 5000 });
     } finally { undoingRef.current = false; setUndoing(false); }
   }
   function saved(path: string, result: AssetMeta, _revision: string, stamped: boolean) {
-    const title = path.split('/').at(-1);
-    report({ message: stamped ? `已更新「${title}」：${statuses[result.status]}` : `已儲存「${title}」的審閱資料`, undoable: true });
+    const title = path.split('/').at(-1)!;
+    report({ message: stamped ? t.assets.inbox.reviewUpdated(title, statuses[result.status]) : t.assets.inbox.reviewSaved(title), undoable: true });
   }
 
   function stepQueue(direction: -1 | 1) {
@@ -464,8 +464,8 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     find: direction => neighbour(direction, true), afterDecision, settle,
     round: activeRound ? {
       total: activeRound.entries.length,
-      nextLabel: otherKind ? `接著${queueLabel(queue, otherKind)}` :
-        laterQueue ? laterQueue === queue ? `審閱其他${queues[queue]}` : `接著審閱${queues[laterQueue]}` : null,
+      nextLabel: otherKind ? t.assets.inbox.nextAction(queueLabel(queue, otherKind)) :
+        laterQueue ? laterQueue === queue ? t.assets.inbox.reviewOther(queues[queue]) : t.assets.inbox.reviewNext(queues[laterQueue]) : null,
       starting: busy,
       startNext: () => { if (otherKind) void startRound(queue, category, otherKind); else if (laterQueue) void startRound(laterQueue, ''); },
     } : undefined,
@@ -544,9 +544,9 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
       else { const row = rows[current]; if (row) void process(row, action); } }} onClose={close} receipt={undoBar}
     round={activeRound ? inbox : undefined} onUndo={notice?.undoable ? () => void undo() : undefined} /> : null;
   const hasDrawer = queue === 'docs' ? !!docPanel : !!(drawerError || shownDrawerPath || shownDrawerSet);
-  const drawer = !hasDrawer ? null : queue === 'docs' ? activeRound && docPanel ? <Dialog title="文件審閱" open onClose={close}><div className="inbox-doc-round">{docPanel}</div></Dialog> : docPanel
-    : drawerError ? <Panel label={`無法讀取${drawerLabel(drawerError.target)}`} className="asset-review">
-      <PanelHeading kicker={drawerLabel(drawerError.target)} onClose={close}>無法讀取{drawerLabel(drawerError.target)}</PanelHeading>
+  const drawer = !hasDrawer ? null : queue === 'docs' ? activeRound && docPanel ? <Dialog title={t.assets.inbox.documentReview} open onClose={close}><div className="inbox-doc-round">{docPanel}</div></Dialog> : docPanel
+    : drawerError ? <Panel label={t.assets.inbox.cannotLoad(drawerLabel(drawerError.target))} className="asset-review">
+      <PanelHeading kicker={drawerLabel(drawerError.target)} onClose={close}>{t.assets.inbox.cannotLoad(drawerLabel(drawerError.target))}</PanelHeading>
       <Failure error={drawerError.error} retry={drawerPresentation.retry} />
     </Panel>
     : <>
@@ -621,38 +621,38 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
-  useCommandSection(expanded ? null : { title: '收件匣', shortcuts: [{ keys: ['↑', '↓'], label: '上一筆或下一筆待辦' }] }, sectionLevel.page);
+  useCommandSection(expanded ? null : { title: t.assets.inbox.inbox2, shortcuts: [{ keys: ['↑', '↓'], label: t.assets.inbox.previousOrNextTask }] }, sectionLevel.page);
 
   return <section className="work-main inbox-page">
     <PageHeading name={queueStatus(ready ? count : null)} title={inboxTitle}
       tools={<>
-        {ready && count > 0 && queue === 'assets' && !!snapshot?.counts.assets.none && <a className="button quiet" href={href('assets', { category: UNCATEGORIZED })}>整理未分類素材</a>}
+        {ready && count > 0 && queue === 'assets' && !!snapshot?.counts.assets.none && <a className="button quiet" href={href('assets', { category: UNCATEGORIZED })}>{t.assets.inbox.organizeUnsortedAssets}</a>}
         {ready && count > 0 && queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
-          <a className="button quiet" href={href('docs', { shelf: 'uncategorized' })}>整理未分類文件</a>}
+          <a className="button quiet" href={href('docs', { shelf: 'uncategorized' })}>{t.assets.inbox.organizeUnsortedDocuments}</a>}
         {category && count > 1 && <>
-          <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
-          <Button className="quiet" disabled={disabled} onClick={() => batch('accept')} title="接受同類別、無模型分歧的建議">整批接受</Button>
+          <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? t.assets.inbox.dismissSetProposalsAndIgnoreIndividualFileSuggestionsInThisCategory : undefined}>{t.assets.inbox.ignoreAll}</Button>
+          <Button className="quiet" disabled={disabled} onClick={() => batch('accept')} title={t.assets.inbox.acceptSuggestionsInTheSameCategoryWithoutModelDisagreement}>{t.assets.inbox.acceptAll}</Button>
         </>}
         {ready && count > 0 && <Button className="primary" disabled={!revision || busy || undoing || changingRoute} onClick={() => void startRound(queue, category,
           queue === 'assets' ? groupCount >= count ? 'set' : groupCount > 0 ? kindChoice : 'suggestion' : undefined)}>
-          開始審閱這批<ArrowRight size={16} aria-hidden="true" /></Button>}
+          {t.assets.inbox.startReviewingThisBatch}<ArrowRight size={16} aria-hidden="true" /></Button>}
       </>} />
-    <div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label="待辦種類">{queueTabs.map(([key, label]) =>
+    <div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label={t.assets.inbox.taskType}>{queueTabs.map(([key, label]) =>
       <a className="select-row" role="tab" key={key} href={url(key)} aria-selected={key === queue} tabIndex={key === queue ? 0 : -1}>{label}<QueueCount count={counts?.[key]} /></a>)}
       {!meta.read_only && meta.judging.classify && <DisputeTab selected={false} taxonomy={snapshot} />}
     </SlidingSelection>
       <div className="inbox-scope-tools">
-      {queue !== 'review' && (scopes.length > 0 || category || !!counts?.[queue]) && <label className="inbox-scope">建議類別<select value={category} onChange={event => { window.location.hash = url(queue, event.target.value); }}>
-        <option value="">全部類別</option>{scopes.map(node => <option key={node.id} value={node.id}>{categoryPath(categories, node.id)}（{node.suggested}）</option>)}
+      {queue !== 'review' && (scopes.length > 0 || category || !!counts?.[queue]) && <label className="inbox-scope">{t.assets.shared.suggestedCategory}<select value={category} onChange={event => { window.location.hash = url(queue, event.target.value); }}>
+        <option value="">{t.assets.inbox.allCategories}</option>{scopes.map(node => <option key={node.id} value={node.id}>{t.assets.inbox.categoryCount(categoryPath(categories, node.id), node.suggested)}</option>)}
         {category && category !== UNCATEGORIZED && !scopes.some(node => node.id === category) && <option value={category}>{categoryPath(categories, category)}</option>}
-        <option value={UNCATEGORIZED}>未提出類別變更</option></select></label>}
-        {ready && count > 0 && queue === 'assets' && groupCount > 0 && groupCount < count && <label className="inbox-scope">這一輪
+        <option value={UNCATEGORIZED}>{t.assets.inbox.noCategoryChangeProposed}</option></select></label>}
+        {ready && count > 0 && queue === 'assets' && groupCount > 0 && groupCount < count && <label className="inbox-scope">{t.assets.inbox.thisRound}
           <select value={kindChoice} onChange={event => setKindChoice(event.currentTarget.value === 'set' ? 'set' : 'suggestion')}>
-            <option value="set">確認素材組</option><option value="suggestion">核對分類建議</option>
+            <option value="set">{t.assets.inbox.reviewAssetSets}</option><option value="suggestion">{t.assets.inbox.reviewCategorySuggestions}</option>
           </select></label>}
-        {!(ready && count === 0) && <div className="inbox-list-controls" role="group" aria-label="切換待辦">
-          <Button className="quiet" title="上一筆（↑）" aria-label="上一筆" disabled={!previous || busy || undoing || changingRoute} onClick={() => stepQueue(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
-          <Button className="quiet" title="下一筆（↓）" aria-label="下一筆" disabled={!next || busy || undoing || changingRoute} onClick={() => stepQueue(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
+        {!(ready && count === 0) && <div className="inbox-list-controls" role="group" aria-label={t.assets.inbox.switchTasks}>
+          <Button className="quiet" title={t.assets.inbox.previousItem2} aria-label={t.assets.inbox.previousItem} disabled={!previous || busy || undoing || changingRoute} onClick={() => stepQueue(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
+          <Button className="quiet" title={t.assets.inbox.nextItem2} aria-label={t.assets.inbox.nextItem} disabled={!next || busy || undoing || changingRoute} onClick={() => stepQueue(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
         </div>}
       </div>
     </div>
@@ -660,53 +660,52 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     <div className="inbox-body" data-empty={ready && !shown.length && !drawer || undefined}>
       <div className="inbox-list-column">
       <div className="inbox-list" ref={scrollList}>
-      {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Skeleton variant="rows" thumb count={6} label="讀取待辦…" /> : shown.length ? <div className="inbox-rows-frame">
+      {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Skeleton variant="rows" thumb count={6} label={t.assets.inbox.loadingTasks} /> : shown.length ? <div className="inbox-rows-frame">
         <span className="inbox-selection select-row" aria-hidden="true" data-row-selected data-glide={highlight?.glide ? '' : undefined}
           style={highlight ? { transform: `translateY(${highlight.top}px)`, blockSize: highlight.height } : { opacity: 0 }} />
-        <ul ref={listRef} className="inbox-rows" aria-label={`${queues[queue]}，以 ↑ ↓ 切換`}>{shown.map(({ item: row, key, leaving }) => {
+        <ul ref={listRef} className="inbox-rows" aria-label={t.assets.inbox.keyboardList(queues[queue])}>{shown.map(({ item: row, key, leaving }) => {
           const disagreement = row.media?.disagreement;
           const chooseOpinion = disagreement && row.kind === 'suggestion';
           return <li key={key} className="select-row" data-row-surface="external" data-key={key} data-leaving={leaving ? '' : undefined} inert={leaving} aria-hidden={leaving || undefined}
             aria-current={!leaving && row.id === openId ? 'true' : undefined}>
-            <a className="inbox-item" data-row-primary href={itemUrl(opened(row))} aria-label={`檢視 ${row.title}${disagreement ? '，兩個模型意見不同' : ''}`}>
+            <a className="inbox-item" data-row-primary href={itemUrl(opened(row))} aria-label={t.assets.inbox.viewItem(row.title, !!disagreement)}>
               <span className="inbox-thumb" data-shared-media={row.media?.path} data-shared-role={row.media ? 'card' : undefined}>{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.5} />}</span>
               <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>
-                {disagreement ? <small className="inbox-disagreement">兩個模型意見不同</small> : row.reason && <small title={row.reason}>{row.reason}</small>}</span>
+                {disagreement ? <small className="inbox-disagreement">{t.assets.inbox.theTwoModelsDisagree}</small> : row.reason && <small title={row.reason}>{row.reason}</small>}</span>
             </a>
             <div className="inbox-actions"><Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
               {chooseOpinion ? <a className="button quiet" href={itemUrl(opened(row, true))} onClick={event => {
                 if (isPlainNavigationClick(event)) {
                   markSharedMediaOrigin(event.currentTarget.closest('li')?.querySelector('[data-shared-media]') ?? null, row.media?.path, 'card', event.currentTarget.hash);
                 }
-              }}>比對意見</a>
+              }}>{t.assets.inbox.compareOpinions}</a>
                 : <Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} aria-hidden="true" />{decisions[row.kind][0]}</Button>}</div>
           </li>;
         })}</ul></div>
         : <InboxClear queue={queue} category={category} snapshot={snapshot} />}
       </div>
-      {last > 0 && <nav className="inbox-pages" aria-label="待辦分頁">{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={16} />上一頁</a>}
-        <span>第 {number.format(page + 1)}／{number.format(last + 1)} 頁</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>下一頁<ChevronRight size={16} /></a>}</nav>}
+      {last > 0 && <nav className="inbox-pages" aria-label={t.assets.inbox.taskPages}>{page > 0 && <a className="button quiet" href={url(queue, category, page - 1)}><ChevronLeft size={16} />{t.common.previous}</a>}
+        <span>{t.assets.inbox.page(page + 1, last + 1)}</span>{page < last && <a className="button quiet" href={url(queue, category, page + 1)}>{t.common.next}<ChevronRight size={16} /></a>}</nav>}
       {split && (queue !== 'docs' || !openPath) && <div className="inbox-receipt">{undoBar}</div>}
       </div>
       {drawer && <div className="gallery-feature inbox-detail" ref={detailExit}><div className="asset-aside" ref={detailContent}>{drawer}</div></div>}
     </div>
     {drawerWaiting && <div className="workspace-notice" role="status" ref={waitingNotice}>
-      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{drawerLabel(requestedDrawer)}…</span>
+      <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>{t.assets.inbox.preparing(drawerLabel(requestedDrawer))}</span>
     </div>}
     {!split && (queue !== 'docs' || !openPath) && undoBar}
   </section>;
 }
 
 function InboxClear({ queue, category, snapshot }: { queue: Queue; category: string; snapshot: Taxonomy | null }) {
-  if (category || queue === 'review' || !snapshot) return <Empty page icon={InboxIcon} title={category ? '這個類別沒有待辦' : `沒有${queues[queue]}`} />;
+  if (category || queue === 'review' || !snapshot) return <Empty page icon={InboxIcon} title={category ? t.assets.inbox.thisCategoryHasNoTasks : t.assets.inbox.noQueue(queues[queue])} />;
   const docs = queue === 'docs';
-  const noun = docs ? '文件' : '素材';
   const unsorted = snapshot.counts[docs ? 'docs' : 'assets'].none;
   const sortHref = docs ? href('docs', { shelf: 'uncategorized' }) : href('assets', { category: UNCATEGORIZED });
-  if (!(docs ? snapshot.docs : snapshot.assets).length) return <Empty page icon={InboxIcon} title={`尚未建立${noun}分類`}
-    action={<a className="arrow-link" href={docs ? sortHref : href('assets')}>{docs ? '整理未分類文件' : '前往素材館藏'}<ArrowRight size={14} aria-hidden="true" /></a>} />;
-  return <Empty page icon={InboxIcon} title={`沒有${queues[queue]}`}
-    action={!!unsorted && <a className="arrow-link" href={sortHref}>整理未分類{noun}<ArrowRight size={14} aria-hidden="true" /></a>}>
-    {unsorted ? `還有 ${number.format(unsorted)} ${docs ? '份文件' : '件素材'}尚未分類。` : '待辦已清空。'}
+  if (!(docs ? snapshot.docs : snapshot.assets).length) return <Empty page icon={InboxIcon} title={t.assets.inbox.noClassificationByKind(docs)}
+    action={<a className="arrow-link" href={docs ? sortHref : href('assets')}>{docs ? t.assets.inbox.organizeUnsortedDocuments : t.assets.inbox.goToTheAssetCollection}<ArrowRight size={14} aria-hidden="true" /></a>} />;
+  return <Empty page icon={InboxIcon} title={t.assets.inbox.noQueue(queues[queue])}
+    action={!!unsorted && <a className="arrow-link" href={sortHref}>{t.assets.inbox.organizeUnsorted(docs)}<ArrowRight size={14} aria-hidden="true" /></a>}>
+    {unsorted ? t.assets.inbox.unsortedCount(unsorted, docs) : t.assets.inbox.allTasksAreComplete}
   </Empty>;
 }

@@ -1,4 +1,6 @@
+import { t } from '../../i18n';
 import type { AssetItem, DocSummary, SetSummary, Suggestion } from '@contract';
+import { UserFacingError } from '../../api';
 import type { api, AssetQuery, SetQuery } from '../../api';
 import { maturityLabels } from '../../shared/documentMaturity';
 import { changedContentLabel } from '../../shared/format';
@@ -11,7 +13,7 @@ export type Decision = 'accept' | 'dismiss';
 export interface InboxRow {
   kind: 'set' | 'suggestion' | 'review'; id: string; title: string; context: string; reason: string; media?: AssetItem;
 }
-export const queues = { assets: '素材建議', docs: '文件建議', review: '待審素材' };
+export const queues = { assets: t.assets.inbox.assetSuggestions, docs: t.assets.inbox.documentSuggestions, review: t.assets.inbox.assetsToReview };
 export const inboxPageSize = 12;
 export const inboxSplitQuery = '(min-width: 1180px)';
 export const proposedSetsArgs: [SetQuery] = [{ state: 'proposed' }];
@@ -42,12 +44,12 @@ export function inboxItemAddress(params: URLSearchParams) {
   return { set, path, preview, expanded: !!preview && (!!path || !!set), inSet: !!set && (!!path || !!preview) };
 }
 
-export const decisions = { set: ['整套核准', '解散提案'], suggestion: ['接受建議', '忽略'], review: ['通過', '退修'] };
-const skipped = { no_suggestion: '已沒有這筆建議', unknown_category: '建議的類別已不存在', not_found: '找不到檔案' };
+export const decisions = { set: [t.assets.inbox.approveSet, t.assets.inbox.dismissProposal], suggestion: [t.assets.inbox.acceptSuggestion, t.common.ignore], review: [t.assets.inbox.approve, t.assets.shared.sendBack] };
+const skipped = { no_suggestion: t.assets.inbox.thisSuggestionIsNoLongerAvailable, unknown_category: t.assets.inbox.theSuggestedCategoryNoLongerExists, not_found: t.assets.inbox.fileNotFound };
 
 export function proposal(s: Suggestion, categories: CategoryIndex) {
   const details = [s.category && categoryPath(categories, s.category), s.maturity && maturityLabels[s.maturity], ...s.tags].filter(Boolean);
-  return details.length ? details.join(' · ') : s.needs_vision ? '需要看圖判讀' : '未提出類別變更';
+  return details.length ? details.join(' · ') : s.needs_vision ? t.assets.inbox.imageReviewNeeded : t.assets.inbox.noCategoryChangeProposed;
 }
 
 export function inboxAssetSuggestion(item: AssetItem, sets: ReadonlyMap<string, SetSummary> | undefined) {
@@ -56,12 +58,12 @@ export function inboxAssetSuggestion(item: AssetItem, sets: ReadonlyMap<string, 
 
 export function assetRow(item: AssetItem, queue: Queue, categories: CategoryIndex, sets: ReadonlyMap<string, SetSummary>): InboxRow | null {
   if (queue === 'review') return { kind: 'review', id: item.path, title: item.name,
-    context: item.content_changed ? changedContentLabel : '等待審閱', reason: item.path, media: item };
+    context: item.content_changed ? changedContentLabel : t.assets.inbox.awaitingReview, reason: item.path, media: item };
   const suggestion = inboxAssetSuggestion(item, sets);
   if (!suggestion) return null;
   if ('id' in suggestion) {
     return { kind: 'set', id: suggestion.id, title: suggestion.title, media: item,
-      context: `${suggestion.size} 件一組${suggestion.category ? ` · ${categoryPath(categories, suggestion.category)}` : ''}`, reason: suggestion.reason };
+      context: t.assets.inbox.setContext(suggestion.size, suggestion.category ? categoryPath(categories, suggestion.category) : null), reason: suggestion.reason };
   }
   return { kind: 'suggestion', id: item.path, title: item.name,
     context: proposal(suggestion, categories), reason: suggestion.reason, media: item };
@@ -81,6 +83,6 @@ export async function decide(client: Pick<typeof api, 'confirmSet' | 'deleteSet'
   if (row.kind === 'review') return client.patchAsset(row.id, { status: action === 'accept' ? 'approved' : 'rejected' }, revision);
   const result = await (action === 'accept' ? client.acceptSuggestions : client.dismissSuggestions)([row.id], revision);
   const first = result.item.skipped[0];
-  if (first) throw new Error(skipped[first.reason]);
+  if (first) throw new UserFacingError(skipped[first.reason]);
   return result;
 }

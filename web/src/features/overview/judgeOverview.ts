@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { JudgeBatch, Meta, Taxonomy } from '@contract';
 import { api, RequestError } from '../../api';
@@ -9,7 +10,7 @@ interface Coverage { taxonomy: Taxonomy; reviews: number }
 interface BatchSnapshot { key: string; coverage: Coverage }
 
 const active = (batch: JudgeBatch | null) => !!batch && ['organizing', 'running', 'applying', 'cancelling', 'paused'].includes(batch.state);
-const expired = '這個復原已過期，其他變更已在之後寫入。';
+const expired = t.overview.undoExpired;
 
 export function useJudgeOverview(meta: Meta) {
   const reads = useInboxCounts();

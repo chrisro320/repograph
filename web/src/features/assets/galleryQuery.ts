@@ -1,16 +1,17 @@
+import { t } from '../../i18n';
 import type { Cleanup, EffectiveStatus, MediaKind, PlannedItem, ZoneSummary } from '@contract';
 import type { AssetQuery } from '../../api';
 import { assetPageSize } from '../../api/hooks';
 import { categoryMatches } from '../../shared/taxonomy';
 import { planningLabel, withoutPlanningStatus } from '../../shared/planning';
 
-const fileStatuses = { unreviewed: '未審閱', in_review: '待審', draft: '草稿', approved: '已通過', rejected: '退修', archived: '已封存' } as const;
+const fileStatuses = { unreviewed: t.assets.gallery.notReviewed, in_review: t.assets.gallery.pendingReview, draft: t.assets.gallery.draft, approved: t.assets.gallery.approved2, rejected: t.assets.shared.sendBack, archived: t.assets.gallery.archived } as const;
 export const statusOptions: Record<EffectiveStatus, string> = { planned: planningLabel, ...fileStatuses };
 export const galleryStatusOptions = (label: string | null): Record<string, string> => label === null ? fileStatuses : { planned: label, ...fileStatuses };
-export const kindOptions: Record<MediaKind, string> = { image: '圖片', model: '3D 模型', video: '影片', audio: '音訊' };
-export const refOptions = { referenced: '已使用', orphan: '孤立素材', duplicate: '重複素材' } as const;
-export const cleanupOptions: Record<Cleanup | 'any', string> = { any: '任何整理標記', to_clean: '待清理', to_archive: '待封存' };
-export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-mtime': '最近修改', mtime: '最早修改', path: '路徑 A–Z', '-path': '路徑 Z–A', '-size': '體積大到小', size: '體積小到大', '-inbound': '引用多到少', inbound: '引用少到多' };
+export const kindOptions: Record<MediaKind, string> = { image: t.assets.gallery.images, model: t.assets.gallery.label3dModel, video: t.assets.gallery.video, audio: t.assets.gallery.audio };
+export const refOptions = { referenced: t.assets.gallery.used, orphan: t.assets.gallery.orphanedAssets, duplicate: t.assets.gallery.duplicateAssets } as const;
+export const cleanupOptions: Record<Cleanup | 'any', string> = { any: t.assets.gallery.anyCleanupTag2, to_clean: t.assets.gallery.toCleanUp, to_archive: t.assets.gallery.toArchive };
+export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-mtime': t.assets.gallery.recentlyModified, mtime: t.assets.gallery.oldestModified, path: t.assets.gallery.pathAZ, '-path': t.assets.gallery.pathZA, '-size': t.assets.gallery.largestFirst, size: t.assets.gallery.smallestFirst, '-inbound': t.assets.gallery.mostReferencedFirst, inbound: t.assets.gallery.leastReferencedFirst };
 export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan'] as const;
 export const galleryQueryKeys = [...filterKeys, 'sets', 'archived'] as const;
 const visibleStatuses = (Object.keys(statusOptions) as EffectiveStatus[]).filter(status => status !== 'archived');

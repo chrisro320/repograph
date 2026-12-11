@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+import { UserFacingError } from '../api';
 const kinds = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const side = 2048;
 const budget = 4 << 20;
@@ -15,8 +17,8 @@ export function decodeImage(url: string): Promise<void> {
 }
 
 export async function prepareImage(file: Blob): Promise<Blob> {
-  if (!isImage(file)) throw new Error('只能附上 PNG、JPEG、WebP 或 GIF 圖片。');
-  const bitmap = await createImageBitmap(file).catch(() => { throw new Error('無法讀取這張圖片。'); });
+  if (!isImage(file)) throw new UserFacingError(t.shared.general.imageTypesOnly);
+  const bitmap = await createImageBitmap(file).catch(() => { throw new UserFacingError(t.shared.assistantImages.imageReadFailed); });
   try {
     const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
     if (scale === 1 && file.size <= budget) return file;

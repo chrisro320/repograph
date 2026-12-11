@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { FileDiff } from '@contract';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty } from '../../design/ui';
-import { number } from '../../shared/format';
+import { number, t } from '../../i18n';
 import { indexPatch, patchPage, PATCH_PAGE_SIZE } from '../../shared/patch';
 import { PatchTable } from '../../shared/PatchTable';
 import { version } from './changes';
@@ -19,20 +19,20 @@ export function TextDiff({ diff, route }: { diff: FileDiff; route: GitLocation }
   const content = useRef<HTMLDivElement>(null);
   useSwitchMotion(content, page);
   const link = (part: number) => gitHref({ ...route, path: diff.path, part });
-  return <section className="git-text" aria-label="統一格式文字差異">
-    <div className="git-patch-heading"><div><span>變更前</span> <code title={diff.before?.rev}>{diff.before ? version(diff.before.rev) : '無檔案'}</code>
-      <span aria-hidden="true"> → </span><span>變更後</span> <code title={diff.after?.rev}>{diff.after ? version(diff.after.rev) : '無檔案'}</code></div>
+  return <section className="git-text" aria-label={t.git.unifiedDiff}>
+    <div className="git-patch-heading"><div><span>{t.git.before}</span> <code title={diff.before?.rev}>{diff.before ? version(diff.before.rev) : t.git.noFile}</code>
+      <span aria-hidden="true"> → </span><span>{t.git.after}</span> <code title={diff.after?.rev}>{diff.after ? version(diff.after.rev) : t.git.noFile}</code></div>
       <Delta added={index.additions} deleted={index.deletions} /></div>
-    {diff.truncated && <p className="git-truncated" role="note">差異超過 1 MiB，僅顯示開頭。此處行數只計入已載入的部分。</p>}
-    <div ref={content} data-summary-anchor="">{rows.length ? <PatchTable key={page} rows={rows} label="差異內容，可捲動" /> : <Empty title="沒有文字差異">兩個版本之間沒有可顯示的文字補丁。</Empty>}</div>
-    {pages > 1 && <nav className="git-chunks" aria-label="差異分段"><span>第 {number.format((page - 1) * PATCH_PAGE_SIZE + 1)}–{number.format((page - 1) * PATCH_PAGE_SIZE + rows.length)} 列，共 {number.format(index.total)} 列</span>
-      <div className="git-pages">{page > 1 && <a href={link(page - 1)}><ChevronLeft size={16} aria-hidden="true" />上一段</a>}
+    {diff.truncated && <p className="git-truncated" role="note">{t.git.truncatedDiff}</p>}
+    <div ref={content} data-summary-anchor="">{rows.length ? <PatchTable key={page} rows={rows} label={t.git.diffContent} /> : <Empty title={t.git.noTextDiff}>{t.git.noTextPatch}</Empty>}</div>
+    {pages > 1 && <nav className="git-chunks" aria-label={t.git.diffSections}><span>{t.git.diffRows((page - 1) * PATCH_PAGE_SIZE + 1, (page - 1) * PATCH_PAGE_SIZE + rows.length, index.total)}</span>
+      <div className="git-pages">{page > 1 && <a href={link(page - 1)}><ChevronLeft size={16} aria-hidden="true" />{t.git.previousSection}</a>}
         <form onSubmit={e => {
           e.preventDefault();
           const next = Number(new FormData(e.currentTarget).get('part'));
           if (Number.isInteger(next) && next >= 1 && next <= pages) window.location.hash = link(next);
-        }}><label>分段 <input type="number" key={page} name="part" min={1} max={pages} required defaultValue={page} aria-label="跳至第幾段差異" /> / {number.format(pages)}</label>
-          <Button type="submit" className="quiet">前往</Button></form>
-        {page < pages && <a href={link(page + 1)}>下一段<ChevronRight size={16} aria-hidden="true" /></a>}</div></nav>}
+        }}><label>{t.git.section}{' '}<input type="number" key={page} name="part" min={1} max={pages} required defaultValue={page} aria-label={t.git.jumpToSection} /> / {number.format(pages)}</label>
+          <Button type="submit" className="quiet">{t.git.go}</Button></form>
+        {page < pages && <a href={link(page + 1)}>{t.git.nextSection}<ChevronRight size={16} aria-hidden="true" /></a>}</div></nav>}
   </section>;
 }

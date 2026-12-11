@@ -1,3 +1,4 @@
+import { t, number, percent } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
@@ -10,7 +11,7 @@ import { errorMessage, useRead, useRescan } from '../../api/hooks';
 import { ArrowLink, Button, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { href } from '../../routes';
-import { bytes, number, roles } from '../../shared/format';
+import { bytes, roles } from '../../shared/format';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { reviewQuery } from '../../shared/inboxCounts';
 import { prepareImage } from '../../shared/imagePreparation';
@@ -40,8 +41,6 @@ import {
   JudgingModule, OverviewPanelModule, PulseModule, UnitsModule,
 } from './OverviewBlocks';
 import './overview.css';
-
-const percent = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
 
 interface ModuleCardEntry {
   id: OverviewCardId;
@@ -123,9 +122,9 @@ function EditableModuleArea({
         >
           {editing && <div className="ov-card-edit-pill">
             <GripVertical size={14} className="ov-card-edit-icon" aria-hidden="true" />
-            <button type="button" className="icon-button" disabled={index === 0} aria-label={`把「${card.label}」往前移`}
+            <button type="button" className="icon-button" disabled={index === 0} aria-label={t.overview.moveEarlier(card.label)}
               onClick={() => onStep(card.id, -1)}><ChevronLeft size={14} aria-hidden="true" /></button>
-            <button type="button" className="icon-button" disabled={index === cards.length - 1} aria-label={`把「${card.label}」往後移`}
+            <button type="button" className="icon-button" disabled={index === cards.length - 1} aria-label={t.overview.moveLater(card.label)}
               onClick={() => onStep(card.id, 1)}><ChevronRight size={14} aria-hidden="true" /></button>
           </div>}
           {editing && <div className="ov-drop-pill" data-pointer-feedback="">{pointerDropLabel({ action: 'position', target: index + 1 })}</div>}
@@ -167,8 +166,8 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     || taxonomy.resource.state === 'error' || review.resource.state === 'error');
 
   if (!data || !modulesSettled) return <section className="work-main overview overview-bd2"><PageHeading title={meta.project_name}
-    name={resource.state === 'error' ? '無法讀取總覽' : '讀取總覽中'} />
-    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
+    name={resource.state === 'error' ? t.overview.loadFailed : t.overview.loading} />
+    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label={t.overview.loadingProject} />}</section>;
 
   const { project, totals, zones, health } = data;
   const tax = classification.taxonomy;
@@ -192,7 +191,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     setOrderState({ root: meta.repo_root, ids: resetCardOrder(meta.repo_root) });
   };
 
-  const summaryLine = `${number.format(totals.files)} 檔案 · ${bytes(totals.bytes)} · ${tax && !eligible ? '無可歸類檔案' : tax && !tax.assets.length && !tax.docs.length ? '尚未建立分類' : `已歸類 ${classified === null ? '—' : `${classified}%`}`}`;
+  const summaryLine = t.overview.summaryLine(totals.files, bytes(totals.bytes), tax && !eligible ? t.overview.noClassifiable : tax && !tax.assets.length && !tax.docs.length ? t.overview.noCategories : t.overview.classified(classified === null ? '—' : percent.format(classified / 100)));
 
   const judgingProps = {
     meta,
@@ -208,56 +207,56 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   const catalogNode = taxonomy.resource.state === 'error'
     ? <Failure error={taxonomy.resource.error} retry={taxonomy.retry} />
     : tax ? <CategoryCatalog taxonomy={tax} active={space.active} params={params} />
-      : <Skeleton variant="cards" count={4} label="正在讀取分類圖錄…" />;
+      : <Skeleton variant="cards" count={4} label={t.overview.loadingCatalog} />;
 
   const cardsById = new Map<OverviewCardId, ModuleCardEntry>();
   if (resolved.activeIds.has('plugin.judging')) {
     cardsById.set('judging', {
       id: 'judging',
-      label: meta.judging.label ?? '檔案判讀',
+      label: meta.judging.label ?? t.overview.fileClassification,
       node: <JudgingModule {...judgingProps} />,
     });
   }
   cardsById.set('inbox', {
     id: 'inbox',
-    label: '待你確認',
+    label: t.overview.needsDecision,
     node: <InboxModule counts={counts} taxonomy={tax} failed={countsFailed} />,
   });
   if (resolved.activeIds.has('pack.units')) {
     cardsById.set('units', {
       id: 'units',
-      label: unitTypes[0]?.label ?? '專案單元',
+      label: unitTypes[0]?.label ?? t.overview.projectUnits,
       node: <UnitsModule unitTypes={unitTypes} />,
     });
   }
   cardsById.set('pulse', {
     id: 'pulse',
-    label: '健康與變更',
+    label: t.overview.healthChanges,
     node: <PulseModule health={health} git={data.git} />,
   });
   if (resolved.activeIds.has('plugin.assistant')) {
     cardsById.set('assistant', {
       id: 'assistant',
-      label: meta.assistants[0]?.label ?? '專案助理',
+      label: meta.assistants[0]?.label ?? t.overview.assistant,
       node: <AssistantModule meta={meta} />,
     });
   }
   if (resolved.activeIds.has('plugin.panels')) {
     cardsById.set('panels', {
       id: 'panels',
-      label: '外掛元件',
+      label: t.overview.pluginComponents,
       node: <OverviewPanelModule meta={meta} />,
     });
   }
   cardsById.set('keyDocs', {
     id: 'keyDocs',
-    label: '核心文件',
+    label: t.overview.keyDocs,
     node: <section className="ov-mod ov-mod-docs" aria-labelledby="ov-bento-docs-title">
       <header className="ov-mod-head">
-        <h2 id="ov-bento-docs-title"><FileText size={16} aria-hidden="true" />核心文件</h2>
+        <h2 id="ov-bento-docs-title"><FileText size={16} aria-hidden="true" />{t.overview.keyDocs}</h2>
         <div className="ov-mod-head-end">
-          <span className="ov-source-tag" data-source="core">核心</span>
-          <ArrowLink to={href('docs')}>全部文件</ArrowLink>
+          <span className="ov-source-tag" data-source="core">{t.overview.core}</span>
+          <ArrowLink to={href('docs')}>{t.overview.allDocs}</ArrowLink>
         </div>
       </header>
       <KeyDocuments docs={project.key_docs} meta={meta} />
@@ -274,22 +273,22 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   return <section className="work-main overview overview-bd2">
     <PageHeading title={project.name} name={summaryLine} tools={<>
       <Button className="quiet" onClick={rescan} disabled={rescanning}>
-        <RefreshCw size={16} className={rescanning ? 'spinning' : ''} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}
+        <RefreshCw size={16} className={rescanning ? 'spinning' : ''} aria-hidden="true" />{rescanning ? t.overview.rescanning : t.overview.rescan}
       </Button>
       {editing && customOrdered && <Button className="quiet" onClick={handleResetOrder}>
-        <RotateCcw size={14} aria-hidden="true" />重設順序
+        <RotateCcw size={14} aria-hidden="true" />{t.overview.resetOrder}
       </Button>}
       <Button className="quiet ov-edit-toggle" aria-pressed={editing} onClick={() => setEditing(value => !value)}>
         {editing ? <Check size={14} aria-hidden="true" /> : <Pencil size={14} aria-hidden="true" />}
-        {editing ? '完成編輯' : '編輯版面'}
+        {editing ? t.overview.doneEditing : t.overview.editLayout}
       </Button>
     </>} />
     <div className="ov-toolbar">
       <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
-      {segments.length > 0 && <div className="bd2-spec-mini" aria-label="檔案組成">
+      {segments.length > 0 && <div className="bd2-spec-mini" aria-label={t.overview.fileComposition}>
         <div className="spec-bar" aria-hidden="true">{segments.map(s => <span key={s.kind} data-segment={s.kind} style={{ flexGrow: s.count }} />)}</div>
-        <div className="spec-legend">{segments.map(s => <span key={s.kind} title={`${s.label} · ${number.format(s.count)} 檔`}>
-          <i data-segment={s.kind} aria-hidden="true" />{s.label} <b>{percent.format(s.share)}%</b></span>)}</div>
+        <div className="spec-legend">{segments.map(s => <span key={s.kind} title={`${s.label} · ${t.overview.fileCount(s.count)}`}>
+          <i data-segment={s.kind} aria-hidden="true" />{s.label} <b>{percent.format(s.share / 100)}</b></span>)}</div>
       </div>}
     </div>
 
@@ -312,18 +311,18 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
 }
 
 const lensLabels: Record<SpaceLens, { label: string; title: string; share: string }> = {
-  size: { label: '容量', title: '依佔用空間排列分區', share: '佔容量' },
-  structure: { label: '檔案數', title: '依檔案數量排列分區', share: '佔檔案數' },
-  heat: { label: '近期變動', title: '依最近 30 天有變動的檔案數排列分區', share: '佔近期變動' },
+  size: { label: t.overview.size, title: t.overview.sortSize, share: t.overview.shareSize },
+  structure: { label: t.overview.fileCountLabel, title: t.overview.sortCount, share: t.overview.shareFiles },
+  heat: { label: t.overview.recentChanges, title: t.overview.sortRecent, share: t.overview.shareRecent },
 };
 
 function tileMetric(tile: SpaceTile, lens: SpaceLens) {
-  return lens === 'heat' ? `近期變動 ${number.format(tile.recent)} 檔 · 共 ${number.format(tile.files)} 檔`
-    : `${number.format(tile.files)} 檔 · ${bytes(tile.bytes)}`;
+  return lens === 'heat' ? t.overview.recentAndTotal(tile.recent, tile.files)
+    : t.overview.fileAndSize(tile.files, bytes(tile.bytes));
 }
 
 function tileDetails(tile: SpaceTile, lens: SpaceLens) {
-  return `${tile.label} · ${tile.role ? roles[tile.role] : '合併分區'} · ${tileMetric(tile, lens)} · ${lensLabels[lens].share} ${percent.format(tile.share)}%`;
+  return `${tile.label} · ${tile.role ? roles[tile.role] : t.overview.combinedZones} · ${tileMetric(tile, lens)} · ${lensLabels[lens].share} ${percent.format(tile.share / 100)}`;
 }
 
 function ActiveSpace({ data, space, meta, params, mode }: { data: OverviewData; space: OverviewSpace; meta: Meta; params: URLSearchParams; mode: string | null }) {
@@ -352,21 +351,21 @@ function ActiveSpace({ data, space, meta, params, mode }: { data: OverviewData; 
   const overviewAt = (zones?: string) => withOverviewParams(params, { zones: zones ?? null, lens: lensParam(lens) ?? null });
   const choose = (next: SpaceLens) => { window.location.hash = withOverviewParams(params, { zones: mode ?? null, lens: lensParam(next) ?? null }); };
   const summary = lens === 'heat'
-    ? `${number.format(space.ranked)} 個分區近 30 天有變動 · ${number.format(space.activeRecent)} 檔`
-    : `${number.format(space.active.length)} 個分區 · ${number.format(space.activeFiles)} 檔 · ${bytes(space.activeBytes)}`;
+    ? t.overview.activeHeatSummary(space.ranked, space.activeRecent)
+    : t.overview.activeSummary(space.active.length, space.activeFiles, bytes(space.activeBytes));
   const rest = space.hiddenRemainder;
   const restSlot = useMemo(() => spaceLenses.some(key => planOverviewSpace(data.zones, key).hiddenRemainder), [data.zones]);
   return <section className="treemap-wrap" aria-labelledby="overview-map">
     <div className="bd2-section-head tm-head">
-      <h2 id="overview-map">{space.allHidden ? '專案版圖' : '內容版圖'}</h2>
-      {hasZones && <SlidingSelection className="atlas-switch tm-lens" role="group" aria-label="版圖依據">
+      <h2 id="overview-map">{space.allHidden ? t.overview.projectMap : t.overview.contentMap}</h2>
+      {hasZones && <SlidingSelection className="atlas-switch tm-lens" role="group" aria-label={t.overview.mapBasis}>
         {spaceLenses.map(key => <button key={key} type="button" aria-pressed={lens === key} title={lensLabels[key].title}
           onClick={() => choose(key)}>{lensLabels[key].label}</button>)}
       </SlidingSelection>}
       <span className="tm-readout" aria-live="polite">{highlighted ? tileDetails(highlighted, lens) : summary}</span>
       <button className="bd2-quiet" type="button" aria-expanded={listOpen} aria-controls="overview-zone-list"
         onClick={() => { window.location.hash = overviewAt(listOpen ? undefined : 'all'); }}>
-        <List size={16} aria-hidden="true" />全部分區（{number.format(data.zones.length)}）<ChevronDown size={14} aria-hidden="true" />
+        <List size={16} aria-hidden="true" />{t.overview.allZoneCount(data.zones.length)}<ChevronDown size={14} aria-hidden="true" />
       </button>
     </div>
     {hasZones ? <div ref={lensView}>
@@ -379,20 +378,20 @@ function ActiveSpace({ data, space, meta, params, mode }: { data: OverviewData; 
           onPointerEnter={() => setHovered(i)} onPointerLeave={() => setHovered(null)} onFocus={() => setFocused(i)} onBlur={() => setFocused(null)}>
           <div className={`tm-face ${tile.kind === 'image' ? 'has-img' : tile.kind === 'muted' ? 'muted-tile' : tile.kind}${tile.share >= 15 ? ' big' : ''}`}>
             {tile.cover && <ContactImage path={tile.cover.path} kind="image" mtime={tile.cover.mtime} w={640} eager />}
-            <div className="tm-copy"><span className="tm-badge">{tile.role ? roles[tile.role] : '合併分區'}</span>
+            <div className="tm-copy"><span className="tm-badge">{tile.role ? roles[tile.role] : t.overview.combinedZones}</span>
               <strong className="tm-title">{tile.label}</strong><span className="tm-sub">{tileMetric(tile, lens)}</span>
             </div>
-            <span className={`tm-share${tile.share < 15 ? ' mobile-only' : ''}`}>{percent.format(tile.share)}%</span>
+            <span className={`tm-share${tile.share < 15 ? ' mobile-only' : ''}`}>{percent.format(tile.share / 100)}</span>
             <span className="tm-mobile-bar" aria-hidden="true"><i /></span>
           </div>
         </a>;
-      }) : <Empty title="最近 30 天沒有變動的檔案" />}</div>
+      }) : <Empty title={t.overview.noRecentFiles} />}</div>
       {rest ? <a className="tm-remainder-bar" href={overviewAt('rest')}>
-        <span>另有 <strong>{number.format(rest.count)} 個{lens === 'heat' ? '變動較少的' : '小型'}分區</strong> · {lens === 'heat'
-          ? `近期變動 ${number.format(rest.recent)} 檔` : `${number.format(rest.files)} 檔 · ${bytes(rest.bytes)}`}（{lensLabels[lens].share} {percent.format(rest.share)}%）</span>
-        <span className="tm-remainder-cta">查看全部<ArrowRight size={14} aria-hidden="true" /></span>
+        <span>{t.overview.otherZoneSummary(<strong>{t.overview.otherZones(rest.count, lens === 'heat')}</strong>, lens === 'heat'
+          ? t.overview.recentFileCount(rest.recent) : t.overview.fileAndSize(rest.files, bytes(rest.bytes)), lensLabels[lens].share, percent.format(rest.share / 100))}</span>
+        <span className="tm-remainder-cta">{t.overview.viewAll}<ArrowRight size={14} aria-hidden="true" /></span>
       </a> : restSlot && <div className="tm-remainder-bar tm-remainder-slot" aria-hidden="true"><span>&nbsp;</span></div>}
-    </div> : <Empty title="沒有可列出的分區" />}
+    </div> : <Empty title={t.overview.noZones} />}
     <HiddenStrip zones={space.hidden} hotspots={data.ephemeral_hotspots} totalBytes={data.totals.bytes} allZones={overviewAt('all')} />
     <SkippedFolders dirs={data.ignored_dirs} meta={meta} />
     {listOpen && <ZoneList key={mode} zones={mode === 'rest' ? space.remainder : data.zones} remainder={mode === 'rest'} allZones={overviewAt('all')} />}
@@ -416,21 +415,21 @@ function HiddenStrip({ zones, hotspots, totalBytes, allZones }: { zones: ZoneSum
   const partial = shownFiles < files || shownBytes < size;
   return <>
     <div className="eph-strip">
-      <span className="eph-pill">隱藏檔案 {bytes(size)} · 佔全倉 {percent.format(totalBytes ? size / totalBytes * 100 : 0)}%</span>
-      <span className="eph-summary">{number.format(files)} 檔，暫存、快取與預設略過的分區{largest && <> · 最大：
-        <a href={largest.to}><bdi>{largest.label}</bdi>（{bytes(largest.bytes)}）</a></>}</span>
+      <span className="eph-pill">{t.overview.hiddenFiles(bytes(size), percent.format(totalBytes ? size / totalBytes : 0))}</span>
+      <span className="eph-summary">{t.overview.hiddenSummary(files, largest && t.overview.largest(
+        <a href={largest.to}>{t.overview.labelSize(<bdi>{largest.label}</bdi>, bytes(largest.bytes))}</a>))}</span>
       <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-space-detail" onClick={() => setOpen(!open)}>
-        {open ? '收合明細 ▴' : '展開明細 ▾'}</button>
+        {open ? t.overview.collapseDetails : t.overview.expandDetails}</button>
     </div>
     {open && <div className="eph-drawer" id="overview-space-detail" ref={drawerExit}>
       <div className="eph-drawer-head">
         <span>{partial
-          ? `顯示最大的 ${number.format(folders.length)} 處（共 ${number.format(shownFiles)} / ${number.format(files)} 檔 · ${bytes(shownBytes)} / ${bytes(size)}）`
-          : `共 ${number.format(folders.length)} 處（${number.format(files)} 檔 · ${bytes(size)}）`}</span>
-        <a href={allZones}>查看全部分區</a>
+          ? t.overview.largestLocations(folders.length, shownFiles, files, bytes(shownBytes), bytes(size))
+          : t.overview.allLocations(folders.length, files, bytes(size))}</span>
+        <a href={allZones}>{t.overview.viewAllZones}</a>
       </div>
       {folders.map((f, i) => <a key={`${i}:${f.path}`} href={f.to}>
-        <span title={f.label}>{f.label}</span><small>{number.format(f.files)} 檔 · {bytes(f.bytes)}</small>
+        <span title={f.label}>{f.label}</span><small>{t.overview.fileAndSize(f.files, bytes(f.bytes))}</small>
         <i aria-hidden="true"><i style={{ width: `${largest.bytes ? f.bytes / largest.bytes * 100 : 0}%` }} /></i>
       </a>)}
     </div>}
@@ -438,9 +437,9 @@ function HiddenStrip({ zones, hotspots, totalBytes, allZones }: { zones: ZoneSum
 }
 
 function ignoreSource({ source, line }: OverviewData['ignored_dirs'][number]) {
-  if (source.startsWith('builtin:')) return '內建預設規則';
-  if (source === 'CACHEDIR.TAG' || source.endsWith('/CACHEDIR.TAG')) return `快取標記 ${source}`;
-  return `${source} 第 ${number.format(line)} 行`;
+  if (source.startsWith('builtin:')) return t.overview.builtinRules;
+  if (source === 'CACHEDIR.TAG' || source.endsWith('/CACHEDIR.TAG')) return t.overview.cacheMarker(source);
+  return t.overview.sourceLine(source, line);
 }
 
 function SkippedFolders({ dirs, meta }: { dirs: OverviewData['ignored_dirs']; meta: Meta }) {
@@ -454,9 +453,9 @@ function SkippedFolders({ dirs, meta }: { dirs: OverviewData['ignored_dirs']; me
     if (busy || undoing) return;
     setBusy(path);
     try {
-      await requireProjectConfig(meta, `把「${path}/」納入掃描`);
+      await requireProjectConfig(meta, t.overview.includePath(path));
       const { revision } = await api.includeInScan({ path });
-      setNotice({ message: `已把「${path}/」納入掃描，索引已更新。`, undoable: true, change: { path, revision } });
+      setNotice({ message: t.overview.includedPath(path), undoable: true, change: { path, revision } });
     } catch (failure) {
       setNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
     } finally {
@@ -469,10 +468,10 @@ function SkippedFolders({ dirs, meta }: { dirs: OverviewData['ignored_dirs']; me
     setUndoing(true);
     try {
       if ((await api.planned()).revision !== change.revision) {
-        setNotice({ message: '清冊已變更，未復原這次操作。', undoable: false, tone: 'error' });
+        setNotice({ message: t.overview.catalogChanged, undoable: false, tone: 'error' });
       } else {
         await api.undo();
-        setNotice({ message: `已復原，「${change.path}/」回到略過狀態。`, undoable: false });
+        setNotice({ message: t.overview.undoIncluded(change.path), undoable: false });
       }
     } catch (failure) {
       setNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
@@ -485,15 +484,15 @@ function SkippedFolders({ dirs, meta }: { dirs: OverviewData['ignored_dirs']; me
   if (!dirs.length) return bar;
   return <>
     <div className="eph-strip">
-      <span className="eph-pill">未掃描 {number.format(dirs.length)} 個資料夾</span>
-      <span className="eph-summary">依忽略規則略過</span>
+      <span className="eph-pill">{t.overview.unscannedFolders(dirs.length)}</span>
+      <span className="eph-summary">{t.overview.skippedByRules}</span>
       <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-skipped-folders" onClick={() => setOpen(!open)}>
-        {open ? '收合清單 ▴' : '展開清單 ▾'}</button>
+        {open ? t.overview.collapseList : t.overview.expandList}</button>
     </div>
     {open && <div className="eph-drawer skipped-drawer" id="overview-skipped-folders" ref={drawerExit}>
       {dirs.map(dir => <div key={dir.path} className="skipped-row">
         <span><code title={dir.path}>{dir.path}/</code><small>{ignoreSource(dir)}</small></span>
-        {editable && <Button className="quiet" disabled={!!busy || undoing} onClick={() => void include(dir.path)}>{busy === dir.path ? '納入中…' : '納入掃描'}</Button>}
+        {editable && <Button className="quiet" disabled={!!busy || undoing} onClick={() => void include(dir.path)}>{busy === dir.path ? t.overview.including : t.overview.includeScan}</Button>}
       </div>)}
     </div>}
     {bar}
@@ -505,18 +504,18 @@ function ZoneList({ zones, remainder, allZones }: { zones: ZoneSummary[]; remain
   const needle = text.trim().toLocaleLowerCase();
   const rows = zones.filter(z => `${zoneLabel(z)} ${z.id} ${roles[z.role]} ${z.description} ${z.paths.join(' ')}`.toLocaleLowerCase().includes(needle));
   return <div className="bd2-zone-list" id="overview-zone-list">
-    <div className="bd2-zone-tools"><h3>{remainder ? `其餘 ${number.format(zones.length)} 區` : '全部分區'}</h3>
-      {remainder && <a href={allZones}>顯示全部分區</a>}
+    <div className="bd2-zone-tools"><h3>{remainder ? t.overview.remainingZones(zones.length) : t.overview.allZones}</h3>
+      {remainder && <a href={allZones}>{t.overview.showAllZones}</a>}
       <label className="bd2-search-box"><Search size={16} aria-hidden="true" />
-        <input type="search" value={text} aria-label="篩選分區" placeholder="篩選名稱、性質或路徑" onChange={e => setText(e.target.value)} /></label>
+        <input type="search" value={text} aria-label={t.overview.filterZones} placeholder={t.overview.filterZonePlaceholder} onChange={e => setText(e.target.value)} /></label>
     </div>
-    {rows.length ? <table><caption className="visually-hidden">分區列表</caption>
-      <thead><tr><th scope="col">分區</th><th scope="col">性質</th><th scope="col">檔案</th><th scope="col">體積</th></tr></thead>
+    {rows.length ? <table><caption className="visually-hidden">{t.overview.zoneList}</caption>
+      <thead><tr><th scope="col">{t.overview.zone}</th><th scope="col">{t.overview.zoneRole}</th><th scope="col">{t.overview.files}</th><th scope="col">{t.overview.volume}</th></tr></thead>
       <tbody>{rows.map(z => <tr key={z.id}>
         <th scope="row"><a href={zoneHref(z)}>{zoneLabel(z)}</a></th>
         <td>{roles[z.role]}</td><td>{number.format(z.files)}</td><td>{bytes(z.bytes)}</td>
       </tr>)}</tbody>
-    </table> : <p className="muted">沒有相符的分區。</p>}
+    </table> : <p className="muted">{t.overview.noMatchingZones}</p>}
   </div>;
 }
 
@@ -533,7 +532,7 @@ function overviewCatalog(taxonomy: Taxonomy, assetPopulated: Taxonomy['assets'],
     return taxonomy.docs.map(n => ({ ...n, count: counts.get(n.id) ?? 0 })).filter(n => n.count > 0);
   })() : [];
   const scope = assetPopulated.length ? 'assets' : docNodes.length ? 'docs' : null;
-  const title = scope === 'assets' ? '視覺分類圖錄' : scope === 'docs' ? '文件分類圖錄' : '專案分區索引';
+  const title = scope === 'assets' ? t.overview.visualCatalog : scope === 'docs' ? t.overview.docCatalog : t.overview.zoneIndex;
   const items = scope === 'assets'
     ? [...assetPopulated].sort((a, b) => (b.count + b.suggested) - (a.count + a.suggested)).slice(0, 9)
       .map(n => ({ ...n, to: categoryHref('assets', [n]) }))
@@ -553,9 +552,9 @@ function CategoryCatalog({ taxonomy, active, params }: { taxonomy: Taxonomy; act
   return <>
     <div className="bd2-section-head">
       <h2>{title}</h2>
-      {scope === 'assets' ? <ArrowLink to={href('assets')}>資產畫廊</ArrowLink>
-        : scope === 'docs' ? <ArrowLink to={href('docs')}>文件書架</ArrowLink>
-          : <ArrowLink to={withOverviewParams(params, { zones: 'all' })}>全部分區</ArrowLink>}
+      {scope === 'assets' ? <ArrowLink to={href('assets')}>{t.overview.gallery}</ArrowLink>
+        : scope === 'docs' ? <ArrowLink to={href('docs')}>{t.overview.shelf}</ArrowLink>
+          : <ArrowLink to={withOverviewParams(params, { zones: 'all' })}>{t.overview.allZones}</ArrowLink>}
     </div>
     {items.length ? <div className="cat-tiles">{items.map(n => {
       const taxNode = visuals ? findCategoryNode(taxonomy.assets, n.id) : null;
@@ -569,10 +568,10 @@ function CategoryCatalog({ taxonomy, active, params }: { taxonomy: Taxonomy; act
         onClick={() => preview.dismiss()}
       >
         {n.cover && <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} eager />}
-        <span><strong>{n.label}</strong><span className="cat-count">{number.format(n.count)}<span className="visually-hidden"> 檔</span>
-          {n.suggested > 0 && <b className="pending-ink" aria-label={`${number.format(n.suggested)} 件待確認`}>+{number.format(n.suggested)}</b>}</span></span>
+        <span><strong>{n.label}</strong><span className="cat-count"><span aria-hidden="true">{number.format(n.count)}</span><span className="visually-hidden">{t.overview.fileCount(n.count)}</span>
+          {n.suggested > 0 && <b className="pending-ink" aria-label={t.overview.pendingItems(n.suggested)}>+{number.format(n.suggested)}</b>}</span></span>
       </a>;
-    })}</div> : <p className="muted">目前沒有可瀏覽的分類或分區。</p>}
+    })}</div> : <p className="muted">{t.overview.noCategoriesOrZones}</p>}
     {visuals && <CategoryPreviewPopover controller={preview} onSelect={entry => { window.location.hash = href('assets', { category: entry.id }); }} />}
   </>;
 }
@@ -603,18 +602,18 @@ function KeyDocuments({ docs, meta }: { docs: KeyDoc[]; meta: Meta }) {
     finally { setBusy(false); }
   }
   const add = editable && <button type="button" className="bd2-quiet doc-chip-add" disabled={busy} onClick={() => void pick()}>
-    <Plus size={14} aria-hidden="true" />{docs.length ? '加入核心文件' : '挑選核心文件'}</button>;
+    <Plus size={14} aria-hidden="true" />{docs.length ? t.overview.addKeyDoc : t.overview.pickKeyDoc}</button>;
   return <>
-    {docs.length ? <div className="doc-chips" aria-label="核心文件">{docs.map(d => d.exists ?
+    {docs.length ? <div className="doc-chips" aria-label={t.overview.keyDocs}>{docs.map(d => d.exists ?
       <a className="doc-chip" key={d.path} title={`${d.title} · ${d.path}`} href={href('docs', { path: d.path })}>
         <FileText size={14} aria-hidden="true" /><span>{d.title}</span></a> :
-      <span key={d.path} className="doc-chip missing" title={d.path}><span>{d.title} · 找不到檔案</span>
-        {editable && <button type="button" className="icon-button doc-chip-remove" disabled={busy} aria-label={`從核心文件移除「${d.title}」`} title="從核心文件移除"
-          onClick={() => void save(paths.filter(path => path !== d.path), '移除核心文件')}><X size={14} aria-hidden="true" /></button>}</span>)}
+      <span key={d.path} className="doc-chip missing" title={d.path}><span>{t.overview.missingDoc(d.title)}</span>
+        {editable && <button type="button" className="icon-button doc-chip-remove" disabled={busy} aria-label={t.overview.removeNamedKeyDoc(d.title)} title={t.overview.removeKeyDoc}
+          onClick={() => void save(paths.filter(path => path !== d.path), t.overview.removeKeyDocAction)}><X size={14} aria-hidden="true" /></button>}</span>)}
       {add}</div>
-      : <div className="bd2-no-docs"><p>還沒有核心文件。</p>{add}</div>}
+      : <div className="bd2-no-docs"><p>{t.overview.noKeyDocs}</p>{add}</div>}
     {error && <p className="doc-chip-error" role="alert">{error}</p>}
-    {choices && <DocPicker title="挑選核心文件" caption="選擇要釘選在總覽的文件。" searchLabel="搜尋文件"
-      docs={choices} close={() => setChoices(null)} select={path => { setChoices(null); void save([...paths, path], '加入核心文件'); }} />}
+    {choices && <DocPicker title={t.overview.pickKeyDoc} caption={t.overview.pickCaption} searchLabel={t.overview.searchDocs}
+      docs={choices} close={() => setChoices(null)} select={path => { setChoices(null); void save([...paths, path], t.overview.addKeyDoc); }} />}
   </>;
 }

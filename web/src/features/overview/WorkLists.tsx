@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Ellipsis, FileText, Images, Pencil, Trash2 } from 'lucide-react';
 import type { DocSummary, Meta, TaxNode, Taxonomy, UnitType, ZoneSummary } from '@contract';
@@ -6,7 +7,6 @@ import { useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { href } from '../../routes';
-import { number } from '../../shared/format';
 import { planningAvailable } from '../../shared/planning';
 import { SaveViewDialog } from '../../shared/SaveViewDialog';
 import { assetQueryFromSavedParams, countMatchingDocs, countMatchingOrphans, countMatchingPlans, includesSavedPlans, savedDocShelfLabel, savedViewHref, savedViewsSnapshot, summarizeSavedView, useSavedViews } from '../../shared/savedViews';
@@ -76,18 +76,18 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount, hideWhenEmpty =
       setError('');
       setUndo(removed);
       scheduleDismiss();
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '無法刪除篩選條件。'); }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : t.overview.deleteFilterFailed); }
   }
   const media = planning || zones.some(zone => zone.kinds.image + zone.kinds.model + zone.kinds.audio + zone.kinds.video > 0);
   const texts = zones.some(zone => zone.kinds.doc > 0);
   if (!views.length && !undo && !error && (hideWhenEmpty || (!media && !texts))) return null;
-  const places = [media && <a key="assets" href={href('assets')}>資產畫廊</a>, texts && <a key="docs" href={href('docs')}>文件閱覽</a>].filter(Boolean);
+  const places = [media && <a key="assets" href={href('assets')}>{t.overview.gallery}</a>, texts && <a key="docs" href={href('docs')}>{t.overview.documentsPage}</a>].filter(Boolean);
   return <section className={`overview-work-lists ${className}`.trim()} aria-labelledby="overview-work-lists">
-    <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>我的工作清單</h2>
-    {!views.length && !undo && places.length > 0 && <p className="work-list-empty">在 {places.length > 1 ? <>{places[0]} 或 {places[1]}</> : places[0]} 儲存篩選條件。</p>}
+    <h2 id="overview-work-lists" ref={heading} tabIndex={-1}>{t.overview.workLists}</h2>
+    {!views.length && !undo && places.length > 0 && <p className="work-list-empty">{t.overview.saveFilters(places.length > 1 ? t.overview.eitherPlace(places[0], places[1]) : places[0])}</p>}
     {views.length > 0 && <ul className="work-list-chips">{views.map(view => {
       const asset = view.target === 'assets';
-      const summary = `${asset ? '資產畫廊' : '文件閱覽'} · ${summarizeSavedView(view, labels)}`;
+      const summary = `${asset ? t.overview.gallery : t.overview.documentsPage} · ${summarizeSavedView(view, labels)}`;
       const Icon = asset ? Images : FileText;
       const actionId = `${actionGroup}-${view.id}`;
       return <li className="work-list-chip" key={view.id}>
@@ -97,28 +97,28 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount, hideWhenEmpty =
             docs={documents.state === 'ready' ? documents.data.docs : null} nodes={data?.docs ?? null} types={types}
             failed={documents.state === 'error' || (!!view.params.shelf && (units.state === 'error' || taxonomy.state === 'error'))} />}
         </a>
-        <button type="button" className="icon-button work-list-more" aria-label={`「${view.name}」的操作`} popoverTarget={actionId}>
+        <button type="button" className="icon-button work-list-more" aria-label={t.overview.namedActions(view.name)} popoverTarget={actionId}>
           <Ellipsis size={16} aria-hidden="true" />
         </button>
-        <div className="work-list-actions" id={actionId} popover="auto" aria-label={`${view.name}的操作`}>
+        <div className="work-list-actions" id={actionId} popover="auto" aria-label={t.overview.namedActionsPlain(view.name)}>
           <Button className="quiet" onClick={event => {
             event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); setEdit(view);
-          }}><Pencil size={14} aria-hidden="true" />重新命名</Button>
+          }}><Pencil size={14} aria-hidden="true" />{t.common.rename}</Button>
           <Button className="quiet" onClick={event => {
             event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); void remove(view);
-          }}><Trash2 size={14} aria-hidden="true" />刪除</Button>
+          }}><Trash2 size={14} aria-hidden="true" />{t.common.delete}</Button>
         </div>
       </li>;
     })}</ul>}
-    {undo && <div className="work-list-undo" ref={undoBox} onBlur={() => scheduleDismiss()}><span role="status">已刪除篩選條件「{undo.view.name}」</span>
+    {undo && <div className="work-list-undo" ref={undoBox} onBlur={() => scheduleDismiss()}><span role="status">{t.overview.deletedFilter(undo.view.name)}</span>
       <Button className="quiet" onClick={() => {
         void restoreView(undo).then(() => {
           setError('');
           window.clearTimeout(timeout.current);
           setUndo(null);
           heading.current?.focus({ preventScroll: true });
-        }, failure => { setError(failure instanceof Error ? failure.message : '無法復原篩選條件。'); });
-      }}>復原</Button>
+        }, failure => { setError(failure instanceof Error ? failure.message : t.overview.restoreFilterFailed); });
+      }}>{t.common.undo}</Button>
     </div>}
     {error && <p className="saved-view-error" role="alert">{error}</p>}
     {edit && <SaveViewDialog name={edit.name} summary={summarizeSavedView(edit, labels)} rename onClose={() => setEdit(null)}
@@ -126,16 +126,16 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount, hideWhenEmpty =
   </section>;
 }
 
-function WorkListCount({ count, unit, failed = false }: { count: number | null; unit: '件' | '份'; failed?: boolean }) {
-  const status = count === null ? failed ? '無法取得數量' : '正在讀取數量' : undefined;
-  return <span className="work-list-count" data-empty={count === 0 || count === null ? '' : undefined} aria-label={status} title={status}>{count === null ? '—' : `${number.format(count)} ${unit}`}</span>;
+function WorkListCount({ count, unit, failed = false }: { count: number | null; unit: 'assets' | 'docs'; failed?: boolean }) {
+  const status = count === null ? failed ? t.overview.countFailed : t.overview.countLoading : undefined;
+  return <span className="work-list-count" data-empty={count === 0 || count === null ? '' : undefined} aria-label={status} title={status}>{count === null ? '—' : unit === 'assets' ? t.overview.assetCount(count) : t.overview.docCount(count)}</span>;
 }
 
 function SavedDocCount({ view, docs, nodes, types, failed }: {
   view: SavedView; docs: DocSummary[] | null; nodes: TaxNode[] | null; types: UnitType[] | null; failed: boolean;
 }) {
   const count = docs && (!view.params.shelf || (nodes && types)) ? countMatchingDocs(docs, view.params, nodes ?? [], types ?? []) : null;
-  return <WorkListCount count={count} unit="份" failed={failed} />;
+  return <WorkListCount count={count} unit="docs" failed={failed} />;
 }
 
 function SavedAssetCount({ view, meta, zones, planning, plannedCount }: {
@@ -173,6 +173,6 @@ function SavedAssetCount({ view, meta, zones, planning, plannedCount }: {
   const files = plannedOnly ? 0 : group ? (typeof subclass === 'number' ? subclass : null)
     : assets.state === 'ready' ? assets.data.total : null;
   const plans = !wantsPlans ? 0 : planned.state === 'ready' ? countMatchingPlans(planned.data.items, query, zones) : null;
-  return <WorkListCount count={files === null || plans === null ? null : files + plans} unit="件"
+  return <WorkListCount count={files === null || plans === null ? null : files + plans} unit="assets"
     failed={assets.state === 'error' || planned.state === 'error' || hygiene.state === 'error' || subclass === 'error'} />;
 }

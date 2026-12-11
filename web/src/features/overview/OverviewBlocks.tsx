@@ -1,3 +1,4 @@
+import { t, number, shortDate, locale, conjunction } from '../../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity, ArrowRight, BookOpen, Bot, CheckCircle2, FileText,
@@ -9,7 +10,6 @@ import { errorMessage } from '../../api/hooks';
 import { ArrowLink, Button } from '../../design/ui';
 import { href } from '../../routes';
 import { newTopic, openAssistant, selectTopic, useAssistant } from '../../shared/assistantStore';
-import { number, shortDate } from '../../shared/format';
 import { judgeKinds, useJudgeStart } from '../../shared/judgeStart';
 import { usePageUndo } from '../../shared/pageUndo';
 import { PluginPanels } from '../../shared/PluginPanels';
@@ -22,8 +22,8 @@ export type HealthVitalState = 'fine' | 'caution' | 'danger' | 'scanning';
 
 const scopes: ClassifyScope[] = ['assets', 'docs'];
 const batchLabels: Record<JudgeBatch['state'], string> = {
-  organizing: '正在建立資料夾', running: '正在判讀', paused: '判讀已暫停', applying: '正在放入分類', cancelling: '正在停止判讀',
-  done: '判讀完成', cancelled: '判讀已取消', error: '判讀未完成',
+  organizing: t.overview.creatingFolders, running: t.overview.classifying, paused: t.overview.classificationPaused, applying: t.overview.placingCategories, cancelling: t.overview.stoppingClassification,
+  done: t.overview.classificationDone, cancelled: t.overview.classificationCancelled, error: t.overview.classificationIncomplete,
 };
 
 const jumpIcons: Record<CoreJumpItem['id'], typeof Images> = {
@@ -39,31 +39,31 @@ const ecgPaths: Record<HealthVitalState, string> = {
 
 export function evaluateHealthVital(health: OverviewData['health']): { state: HealthVitalState; label: string; summary: string } {
   if (health.hygiene_state === 'running' || health.hygiene_state === 'pending') {
-    return { state: 'scanning', label: '掃描中', summary: '分析中' };
+    return { state: 'scanning', label: t.overview.scanning, summary: t.overview.analyzing };
   }
   if (health.hygiene_state === 'error') {
-    return { state: 'danger', label: '警戒', summary: '健檢未完成' };
+    return { state: 'danger', label: t.overview.critical, summary: t.overview.healthIncomplete };
   }
   const broken = health.broken_refs;
   const formats = health.format_mismatches;
   const dupes = health.duplicate_groups ?? 0;
   if (broken >= 20 || (broken > 0 && formats > 0)) {
-    return { state: 'danger', label: '警戒', summary: broken > 0 ? `${number.format(broken)} 處斷鏈` : `${number.format(formats)} 格式異常` };
+    return { state: 'danger', label: t.overview.critical, summary: broken > 0 ? t.overview.brokenCount(broken) : t.overview.formatCount(formats) };
   }
   if (broken > 0 || formats > 0 || dupes > 0) {
-    const first = broken > 0 ? `${number.format(broken)} 處斷鏈`
-      : formats > 0 ? `${number.format(formats)} 格式異常`
-        : `${number.format(dupes)} 組重複`;
-    return { state: 'caution', label: '注意', summary: first };
+    const first = broken > 0 ? t.overview.brokenCount(broken)
+      : formats > 0 ? t.overview.formatCount(formats)
+        : t.overview.duplicateCount(dupes);
+    return { state: 'caution', label: t.overview.caution, summary: first };
   }
-  return { state: 'fine', label: '健康', summary: '無異常' };
+  return { state: 'fine', label: t.overview.healthy, summary: t.overview.noIssues };
 }
 
 function HealthEcgMonitor({ health }: { health: OverviewData['health'] }) {
   const vital = evaluateHealthVital(health);
   const path = ecgPaths[vital.state];
-  return <a className="ov-ecg" href={href('hygiene')} data-vital={vital.state} title={`健檢雷達：${vital.label}（${vital.summary}）`}
-    aria-label={`專案健康狀態：${vital.label}，${vital.summary}`}>
+  return <a className="ov-ecg" href={href('hygiene')} data-vital={vital.state} title={t.overview.healthTitle(vital.label, vital.summary)}
+    aria-label={t.overview.healthStatus(vital.label, vital.summary)}>
     <span className="ov-ecg-status"><i aria-hidden="true" /><strong>{vital.label}</strong></span>
     <svg className="ov-ecg-wave" viewBox="0 0 160 36" preserveAspectRatio="none" aria-hidden="true">
       <path className="ov-ecg-base" d={path} pathLength={160} />
@@ -74,7 +74,7 @@ function HealthEcgMonitor({ health }: { health: OverviewData['health'] }) {
 
 export function CoreJumpStrip({ data, taxonomy }: { data: OverviewData; taxonomy: Taxonomy | null }) {
   const jumps = buildCoreJumps(data, taxonomy);
-  return <nav className="ov-jumps" aria-label="核心工作區">
+  return <nav className="ov-jumps" aria-label={t.overview.coreWorkspace}>
     {jumps.map(item => {
       const Icon = jumpIcons[item.id];
       return <a key={item.id} className="ov-jump-card" href={item.to}>
@@ -114,7 +114,7 @@ export function JudgingModule({
   const hasPlacements = !!batch && (batch.placed > 0 || batch.disputed > 0);
   const batchUndone = !!batch && undone === batch.id;
   const undoStage: 'placed' | 'folders' = batchUndone || !hasPlacements ? 'folders' : 'placed';
-  const undoLabel = undoStage === 'placed' ? '復原放入' : '刪除自動建立的資料夾';
+  const undoLabel = undoStage === 'placed' ? t.overview.undoPlacement : t.overview.deleteCreatedFolders;
   const runUndo = (target: JudgeBatch) => {
     setUndoneStage({ id: target.id, stage: undoStage });
     return undoBatch(target);
@@ -147,28 +147,28 @@ export function JudgingModule({
   const batchHeading = !batch ? ''
     : active || batch.state === 'error' ? batchLabels[batch.state]
       : batchUndone
-        ? (canUndo ? '已收回放好的檔案'
-          : !batchError && undoneStage?.id === batch.id && undoneStage.stage === 'folders' ? '已刪除自動建立的資料夾' : '已收回放好的檔案')
+        ? (canUndo ? t.overview.placementsUndone
+          : !batchError && undoneStage?.id === batch.id && undoneStage.stage === 'folders' ? t.overview.createdFoldersDeleted : t.overview.placementsUndone)
         : batch.state === 'cancelled' && !hasPlacements
-          ? (canUndo ? '已建立資料夾（已取消）' : '判讀已取消')
-          : `已放入 ${number.format(batch.placed)} 個檔案${batch.state === 'cancelled' ? '（已取消）' : ''}`;
+          ? (canUndo ? t.overview.foldersCreatedCancelled : t.overview.classificationCancelled)
+          : t.overview.placedFiles(batch.placed, batch.state === 'cancelled');
 
   const batchStatus = batch && <div className="ov-judge-batch">
     <div className="ov-judge-batch-head">
       <strong role="status">{batchHeading}</strong>
       <div className="ov-judge-batch-actions">
-        {active && <Button className="quiet" disabled={busy || !['organizing', 'running', 'paused'].includes(batch.state)} onClick={() => void update('cancel')}>取消</Button>}
-        {batch.state === 'paused' && <Button disabled={busy} onClick={() => void update('resume')}>繼續</Button>}
+        {active && <Button className="quiet" disabled={busy || !['organizing', 'running', 'paused'].includes(batch.state)} onClick={() => void update('cancel')}>{t.common.cancel}</Button>}
+        {batch.state === 'paused' && <Button disabled={busy} onClick={() => void update('resume')}>{t.overview.resume}</Button>}
         {!active && canUndo && <Button className="quiet" disabled={!undo.active} onClick={() => void runUndo(batch)}>{undoLabel}</Button>}
       </div>
     </div>
     {active && (indeterminate
-      ? <progress className="ov-judge-progress" aria-label="判讀進度" />
-      : <progress className="ov-judge-progress" aria-label="判讀進度" value={batch.done} max={batch.total || 1} />)}
+      ? <progress className="ov-judge-progress" aria-label={t.overview.classificationProgress} />
+      : <progress className="ov-judge-progress" aria-label={t.overview.classificationProgress} value={batch.done} max={batch.total || 1} />)}
     <small className="ov-judge-meta">
       {batch.state === 'organizing'
-        ? `共 ${number.format(batch.total)} 個檔案`
-        : `${number.format(batch.done)}／${number.format(batch.total)} · 已放入 ${number.format(batch.agreed)} · 待決定 ${number.format(batch.disputed)}`}
+        ? t.overview.totalFiles(batch.total)
+        : t.overview.batchProgress(batch.done, batch.total, batch.agreed, batch.disputed)}
     </small>
     {batch.error && <p className="judge-warning">{batch.error}</p>}
   </div>;
@@ -177,24 +177,23 @@ export function JudgingModule({
 
   return <section className="ov-mod" aria-labelledby="ov-judge-title">
     <header className="ov-mod-head">
-      <h2 id="ov-judge-title"><Sparkles size={16} aria-hidden="true" />{meta.judging.label ?? '檔案判讀'}</h2>
-      <span className="ov-source-tag" data-source="plugin">工作台</span>
+      <h2 id="ov-judge-title"><Sparkles size={16} aria-hidden="true" />{meta.judging.label ?? t.overview.fileClassification}</h2>
+      <span className="ov-source-tag" data-source="plugin">{t.overview.workbench}</span>
     </header>
     <div className="ov-judge-summary">
       {unjudged > 0 ? <div className="ov-judge-figure">
-        <strong>{number.format(unjudged)}</strong>
-        <span>個未分類檔案{breakdown ? ` · ${breakdown}` : ''}</span>
-      </div> : <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />無未分類檔案</p>}
+        {t.overview.unclassifiedFigure(unjudged, <strong>{number.format(unjudged)}</strong>, text => <span>{text}</span>, breakdown)}
+      </div> : <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />{t.overview.noUnclassified}</p>}
     </div>
     {showControls && <div className="ov-judge-controls">
       {!active && batchKinds.length > 0 && <Button className="ov-judge-cta" disabled={starting} aria-busy={starting}
         onClick={() => { setMessage(''); void start({ work: 'classify', kinds: batchKinds }); }}>
-        <Sparkles size={14} aria-hidden="true" />送去判讀 · {number.format(batchKinds.reduce((sum, kind) => sum + (taxonomy?.counts[kind].unjudged ?? 0), 0))}
+        <Sparkles size={14} aria-hidden="true" />{t.overview.classifyCount(batchKinds.reduce((sum, kind) => sum + (taxonomy?.counts[kind].unjudged ?? 0), 0))}
       </Button>}
-      {disputed > 0 && <a className="button quiet" href={href('inbox', { queue: 'disputes' })}>待決定 {number.format(disputed)}<ArrowRight size={14} aria-hidden="true" /></a>}
+      {disputed > 0 && <a className="button quiet" href={href('inbox', { queue: 'disputes' })}>{t.overview.needsDecisionCount(disputed)}<ArrowRight size={14} aria-hidden="true" /></a>}
     </div>}
     {batchStatus}
-    {batchError && <div className="ov-inline-error"><p className="judge-warning">{batchError}</p><Button className="quiet" onClick={retry}>重試</Button></div>}
+    {batchError && <div className="ov-inline-error"><p className="judge-warning">{batchError}</p><Button className="quiet" onClick={retry}>{t.common.retry}</Button></div>}
     {(message || startError) && <p className="judge-warning" role="status">{message || startError}</p>}
   </section>;
 }
@@ -209,8 +208,8 @@ export function UnitsModule({ unitTypes }: { unitTypes: readonly UnitType[] }) {
     <header className="ov-mod-head">
       <h2 id="ov-units-title"><Folders size={16} aria-hidden="true" />{primary.label}</h2>
       <div className="ov-mod-head-end">
-        <span className="ov-source-tag" data-source="pack">工作台</span>
-        <ArrowLink to={href('units', { type: primary.id })}>全部{primary.label}</ArrowLink>
+        <span className="ov-source-tag" data-source="pack">{t.overview.workbench}</span>
+        <ArrowLink to={href('units', { type: primary.id })}>{t.overview.allNamed(primary.label)}</ArrowLink>
       </div>
     </header>
     {summaryGroups.length > 0 && <div className="ov-unit-pills">
@@ -222,10 +221,10 @@ export function UnitsModule({ unitTypes }: { unitTypes: readonly UnitType[] }) {
       {topUnits.map(unit => <li key={unit.id}>
         <a href={href('units', { type: primary.id, id: unit.id })} title={unit.title}>
           <span className="ov-unit-name">{unit.title}</span>
-          <small>{number.format(unit.files)} 檔</small>
+          <small>{t.overview.fileCount(unit.files)}</small>
         </a>
       </li>)}
-    </ul> : <p className="ov-mod-calm">無進行中的{primary.label}</p>}
+    </ul> : <p className="ov-mod-calm">{t.overview.noActiveNamed(primary.label)}</p>}
   </section>;
 }
 
@@ -276,23 +275,23 @@ export function AssistantModule({ meta }: { meta: Meta }) {
     <header className="ov-mod-head">
       <h2 id="ov-assistant-title"><Bot size={16} aria-hidden="true" />{primary.label}</h2>
       <div className="ov-mod-head-end">
-        <span className="ov-source-tag" data-source="plugin">工作台</span>
+        <span className="ov-source-tag" data-source="plugin">{t.overview.workbench}</span>
         <button type="button" className="bd2-quiet ov-topic-new" onClick={startNewTopic}>
-          <Plus size={14} aria-hidden="true" />新對話
+          <Plus size={14} aria-hidden="true" />{t.overview.newConversation}
         </button>
       </div>
     </header>
-    {recent.length > 0 ? <ul className="ov-topic-list" aria-label="最近對話記錄">
+    {recent.length > 0 ? <ul className="ov-topic-list" aria-label={t.overview.recentConversations}>
       {recent.map(topic => <li key={topic.id}>
         <button type="button" className="ov-topic-row" onClick={() => resumeTopic(topic.id)} title={topic.title}>
           <MessageSquare size={14} aria-hidden="true" />
-          <span className="ov-topic-title">{topic.title || '未命名對話'}</span>
+          <span className="ov-topic-title">{topic.title || t.overview.untitledConversation}</span>
           <time className="ov-topic-time">{formatTopicTime(topic.updated)}</time>
         </button>
       </li>)}
     </ul> : <div className="ov-assistant-empty">
-      <p className="ov-mod-calm">{failed ? '無法讀取對話記錄' : fetched === null ? '讀取最近對話…' : '無最近對話'}</p>
-      <button type="button" className="bd2-quiet ov-topic-start" onClick={startNewTopic} inert={fetched === null} data-pending={fetched === null || undefined}>開始對話<ArrowRight size={14} aria-hidden="true" /></button>
+      <p className="ov-mod-calm">{failed ? t.overview.conversationsFailed : fetched === null ? t.overview.loadingConversations : t.overview.noConversations}</p>
+      <button type="button" className="bd2-quiet ov-topic-start" onClick={startNewTopic} inert={fetched === null} data-pending={fetched === null || undefined}>{t.overview.startConversation}<ArrowRight size={14} aria-hidden="true" /></button>
     </div>}
   </section>;
 }
@@ -302,17 +301,17 @@ export function OverviewPanelModule({ meta }: { meta: Meta }) {
   if (!panels.length) return null;
   return <section className="ov-mod ov-mod-panels" aria-labelledby="ov-panels-title">
     <header className="ov-mod-head">
-      <h2 id="ov-panels-title"><Puzzle size={16} aria-hidden="true" />{panels.length === 1 ? panels[0].title : '外掛元件'}</h2>
-      <span className="ov-source-tag" data-source="plugin">元件</span>
+      <h2 id="ov-panels-title"><Puzzle size={16} aria-hidden="true" />{panels.length === 1 ? panels[0].title : t.overview.pluginComponents}</h2>
+      <span className="ov-source-tag" data-source="plugin">{t.overview.component}</span>
     </header>
     <PluginPanels path="" mount="overview" />
   </section>;
 }
 
 const inboxQueues = [
-  { key: 'assets', scope: 'assets', title: '素材分類建議', unit: '組', icon: Images },
-  { key: 'docs', scope: 'docs', title: '文件分類建議', unit: '份', icon: FileText },
-  { key: 'review', scope: 'assets', title: '待審閱素材', unit: '件', icon: List },
+  { key: 'assets', scope: 'assets', title: t.overview.assetSuggestions, icon: Images },
+  { key: 'docs', scope: 'docs', title: t.overview.docSuggestions, icon: FileText },
+  { key: 'review', scope: 'assets', title: t.overview.assetsToReview, icon: List },
 ] as const;
 
 export function InboxModule({ counts, taxonomy, failed }: {
@@ -321,22 +320,22 @@ export function InboxModule({ counts, taxonomy, failed }: {
   const queues = inboxQueues.filter(queue => !taxonomy || taxonomy.counts[queue.scope].total > 0);
   const unsorted = taxonomy ? taxonomy.counts.assets.none + taxonomy.counts.docs.none : 0;
   const bare = (key: typeof inboxQueues[number]['key']) => key !== 'review' && !!taxonomy && !taxonomy[key].length;
-  const totalBadge = counts ? counts.total > 0 ? `${number.format(counts.total)} 筆` : unsorted > 0 ? `${number.format(unsorted)} 未分類` : '無待辦' : null;
+  const totalBadge = counts ? counts.total > 0 ? t.overview.taskCount(counts.total) : unsorted > 0 ? t.overview.unsortedCount(unsorted) : t.overview.noTasks : null;
   return <section className="ov-mod ov-mod-inbox" aria-labelledby="ov-inbox-title">
     <header className="ov-mod-head">
-      <h2 id="ov-inbox-title"><Inbox size={16} aria-hidden="true" />待你確認{totalBadge && <small className="ov-head-count">{totalBadge}</small>}</h2>
+      <h2 id="ov-inbox-title"><Inbox size={16} aria-hidden="true" />{t.overview.needsDecision}{totalBadge && <small className="ov-head-count">{totalBadge}</small>}</h2>
       <div className="ov-mod-head-end">
-        <span className="ov-source-tag" data-source="core">核心</span>
-        <ArrowLink to={href('inbox')}>收件匣</ArrowLink>
+        <span className="ov-source-tag" data-source="core">{t.overview.core}</span>
+        <ArrowLink to={href('inbox')}>{t.overview.inbox}</ArrowLink>
       </div>
     </header>
-    {!counts && <p className="ov-mod-calm">{failed ? '無法取得待辦數量' : '讀取待辦數量…'}</p>}
+    {!counts && <p className="ov-mod-calm">{failed ? t.overview.countsFailed : t.overview.loadingCounts}</p>}
     <ul className="ov-row-list">
-      {queues.map(({ key, title, unit, icon: Icon }) => <li key={key}>
+      {queues.map(({ key, title, icon: Icon }) => <li key={key}>
         <a href={href('inbox', { queue: key })} data-pending={!!counts?.[key]}>
           <Icon size={14} aria-hidden="true" />
           <strong>{title}</strong>
-          <small>{counts ? counts[key] ? `${number.format(counts[key])} ${unit}` : bare(key) ? '尚未建分類' : '0' : '查看'}</small>
+          <small>{counts ? counts[key] ? t.overview.queueCount(key, counts[key]) : bare(key) ? t.overview.notCategorized : '0' : t.overview.view}</small>
           <ArrowRight size={14} aria-hidden="true" />
         </a>
       </li>)}
@@ -349,16 +348,16 @@ export function PulseModule({ health, git }: {
 }) {
   const vital = evaluateHealthVital(health);
   const maintenance = [
-    { title: '失效連結', value: health.broken_refs ? number.format(health.broken_refs) : '0', unit: health.broken_refs ? '處' : '', tone: health.broken_refs >= 20 ? 'danger' : health.broken_refs > 0 ? 'caution' : undefined, to: href('hygiene', { section: 'broken' }) },
-    { title: '格式異常', value: health.format_mismatches ? number.format(health.format_mismatches) : '0', unit: health.format_mismatches ? '檔' : '', tone: health.format_mismatches > 0 ? 'caution' : undefined, to: href('hygiene', { section: 'formats' }) },
-    { title: '重複檔案', value: health.duplicate_groups === null ? health.hygiene_state === 'error' ? '—' : '…' : number.format(health.duplicate_groups), unit: health.duplicate_groups ? '組' : '', tone: (health.duplicate_groups ?? 0) > 0 ? 'caution' : undefined, to: href('hygiene', { section: 'duplicates' }) },
+    { title: t.overview.brokenLinks, value: health.broken_refs ? number.format(health.broken_refs) : '0', unit: t.overview.brokenUnit(health.broken_refs), tone: health.broken_refs >= 20 ? 'danger' : health.broken_refs > 0 ? 'caution' : undefined, to: href('hygiene', { section: 'broken' }) },
+    { title: t.overview.formatIssues, value: health.format_mismatches ? number.format(health.format_mismatches) : '0', unit: t.overview.formatUnit(health.format_mismatches), tone: health.format_mismatches > 0 ? 'caution' : undefined, to: href('hygiene', { section: 'formats' }) },
+    { title: t.overview.duplicateFiles, value: health.duplicate_groups === null ? health.hygiene_state === 'error' ? '—' : '…' : number.format(health.duplicate_groups), unit: t.overview.duplicateUnit(health.duplicate_groups ?? 0), tone: (health.duplicate_groups ?? 0) > 0 ? 'caution' : undefined, to: href('hygiene', { section: 'duplicates' }) },
   ];
   return <section className="ov-mod ov-mod-pulse" data-vital={vital.state} aria-labelledby="ov-pulse-title">
     <header className="ov-mod-head">
-      <h2 id="ov-pulse-title"><Activity size={16} aria-hidden="true" />健康與變更</h2>
+      <h2 id="ov-pulse-title"><Activity size={16} aria-hidden="true" />{t.overview.healthChanges}</h2>
       <div className="ov-mod-head-end">
-        <span className="ov-source-tag" data-source="core">核心</span>
-        <ArrowLink to={href('cleanup')}>清理與回收</ArrowLink>
+        <span className="ov-source-tag" data-source="core">{t.overview.core}</span>
+        <ArrowLink to={href('cleanup')}>{t.overview.cleanup}</ArrowLink>
       </div>
     </header>
     <div className="ov-pulse-body">
@@ -376,7 +375,7 @@ export function PulseModule({ health, git }: {
       <GitBranch size={14} aria-hidden="true" />
       {git.head && <a className="ov-git-commit" href={href('git', { sha: git.head.sha })} title={git.head.subject}>{git.head.subject || git.head.short}</a>}
       <a className="ov-git-dirty" href={href('git', { worktree: 1 })}>
-        {git.changed || git.untracked ? `${number.format(git.changed + git.untracked)} 檔未提交` : '工作樹乾淨'}
+        {git.changed || git.untracked ? t.overview.uncommittedFiles(git.changed + git.untracked) : t.overview.cleanWorkingTree}
       </a>
     </div>}
   </section>;
@@ -386,9 +385,9 @@ export function ExtensionsStrip({ items }: { items: readonly ExtensionSurfaceInf
   if (!items.length) return null;
   const visible = items.filter(item => item.showsOnOverview);
   const headless = items.filter(item => !item.showsOnOverview);
-  return <div className="ov-ext-strip" aria-label="已啟用外掛與規則包">
+  return <div className="ov-ext-strip" aria-label={t.overview.enabledExtensions}>
     {visible.length > 0 && <>
-      <span className="ov-ext-label"><Puzzle size={14} aria-hidden="true" />總覽掛載</span>
+      <span className="ov-ext-label"><Puzzle size={14} aria-hidden="true" />{t.overview.overviewMounts}</span>
       <ul className="ov-ext-pills">
         {visible.map(item => <li key={item.id} data-kind={item.source}>
           {item.source === 'pack' ? <Layers size={14} aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
@@ -396,9 +395,9 @@ export function ExtensionsStrip({ items }: { items: readonly ExtensionSurfaceInf
         </li>)}
       </ul>
     </>}
-    {headless.length > 0 && <span className="ov-ext-headless" title={headless.map(item => item.label).join('、')}>
-      背景規則 {number.format(headless.length)}
+    {headless.length > 0 && <span className="ov-ext-headless" title={locale === 'zh-TW' ? headless.map(item => item.label).join('、') : conjunction.format(headless.map(item => item.label))}>
+      {t.overview.backgroundRules(headless.length)}
     </span>}
-    <a className="ov-ext-manage" href={href('settings')}>管理外掛<ArrowRight size={14} aria-hidden="true" /></a>
+    <a className="ov-ext-manage" href={href('settings')}>{t.overview.manageExtensions}<ArrowRight size={14} aria-hidden="true" /></a>
   </div>;
 }

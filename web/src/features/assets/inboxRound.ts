@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import type { InboxRow } from './inboxItems';
 
 export type RoundKind = InboxRow['kind'];
@@ -34,4 +35,4 @@ export function roundWindow(round: ReviewRound, id: string, ahead: number, behin
     .flat().filter((entry): entry is RoundEntry => !!entry);
 }
 
-export const roundNames: Record<RoundKind, string> = { set: '確認素材組', suggestion: '核對分類建議', review: '判定素材是否通過' };
+export const roundNames: Record<RoundKind, string> = { set: t.assets.inbox.reviewAssetSets, suggestion: t.assets.inbox.reviewCategorySuggestions, review: t.assets.inbox.decideWhetherToApproveAssets };

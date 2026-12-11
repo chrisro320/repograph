@@ -1,8 +1,10 @@
 import type { AssistantEvent } from '@contract';
+import { t } from '../i18n';
+import { UserFacingError } from './client';
 
-export class StreamStalled extends Error {
+export class StreamStalled extends UserFacingError {
   constructor() {
-    super('與 RepoGraph 的連線中斷了，這次回答沒有完成。可以再問一次。');
+    super(t.errors.streamStalled);
   }
 }
 

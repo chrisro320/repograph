@@ -1,3 +1,27 @@
 import type { Messages } from '../../types';
 
-export const errors: Messages['errors'] = {};
+export const errors: Messages['errors'] = {
+  timeout: 'The response timed out. Try again.',
+  unknown: 'Could not complete the operation. Try again.',
+  readOnly: 'Data cannot be changed in read-only mode.',
+  scanning: 'The project is being scanned. Try again shortly.',
+  gitUnavailable: 'This project has no available version history.',
+  badPath: 'This location is outside the project. Select a file inside the project.',
+  forbidden: 'Permission denied. Check the project permissions.',
+  notFoundNamed: (name: string) => `Could not find “${name}”. It may have moved or been deleted; check its location.`,
+  notFound: 'Could not find this item. Check whether its location has changed.',
+  conflict: 'Data changed elsewhere. Reload and try again.',
+  unsupported: 'This file cannot be previewed here. Download the original to view it.',
+  invalid: 'The submitted content is invalid. Refresh and try again.',
+  server: 'The local service cannot process this request. Try again shortly.',
+  aborted: 'The operation was interrupted. Try again.',
+  syntax: 'The received data could not be read. Check the local service and try again.',
+  network: 'Could not connect. Check the network and local service and try again.',
+  expiredUndo: 'This undo has expired because other changes were made afterward.',
+  rebuilding: 'The project index is being rebuilt. Select again later.',
+  catalogChanged: 'The catalog has changed. Select again.',
+  filterChanged: 'The filtered results have changed. Select again.',
+  missingThumbnailVersion: 'The thumbnail is missing a file version.',
+  streamStalled: 'The connection to Repograph was interrupted and the response was incomplete. Ask again.',
+  sandboxUnavailable: 'Third-party extensions require the Linux sandbox. Only bundled Repograph extensions can run on macOS and Windows.',
+};

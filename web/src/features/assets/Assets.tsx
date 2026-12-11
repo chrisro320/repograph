@@ -1,3 +1,4 @@
+import { t, number } from '../../i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { ChevronDown, Plus, SlidersHorizontal, X } from 'lucide-react';
@@ -11,7 +12,7 @@ import { Dialog, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { focusInOverlay } from '../../design/outsideDismiss';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
-import { number, orphanLabels } from '../../shared/format';
+import { orphanLabels } from '../../shared/format';
 import { planningAvailable } from '../../shared/planning';
 import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
@@ -249,7 +250,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const stackDrag = useMemo(() => drag?.kind === 'assets' ? stackSession(drag, dragRevision) : undefined, [drag, dragRevision]);
   const onSaved = (path: string, result: AssetMeta, revision: string, stamped: boolean) => {
     setStamp(stamped ? { path, revision, status: result.status } : null);
-    showNotice({ message: stamped ? '已更新素材審閱狀態' : '已儲存審閱資料', undoable: true });
+    showNotice({ message: stamped ? t.assets.gallery.assetReviewStatusUpdated : t.assets.gallery.reviewDetailsSaved, undoable: true });
   };
   const announceJudgeDone = useCallback((job: JudgeJob) => {
     api.refreshCatalog();
@@ -257,15 +258,15 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     const targetLabel = categoryPath(categories, job.target);
     if (job.suggested > 0) {
       showNotice({
-        message: `重新歸位完成：${number.format(job.suggested)} 件建議歸入「${targetLabel}」`,
+        message: t.assets.gallery.rehomeComplete(job.suggested, targetLabel),
         undoable: false,
         queueHref: href('inbox', { queue: 'assets', category: job.target }),
-        queueLabel: '前往審閱',
+        queueLabel: t.assets.gallery.goToReview,
         durationMs: 10000,
       });
     } else {
       showNotice({
-        message: `重新歸位完成：在所選範圍中沒有找到建議歸入「${targetLabel}」的素材。`,
+        message: t.assets.gallery.rehomeNone(targetLabel),
         undoable: false,
         durationMs: 6000,
       });
@@ -300,7 +301,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
           announceJudgeDone(next);
         } else if (next.state === 'error') {
           showNotice({
-            message: `重新歸位失敗：${next.error ?? '判讀作業發生錯誤'}`,
+            message: t.assets.gallery.rehomeFailed(next.error ?? t.assets.gallery.aiClassificationFailed),
             undoable: false,
             tone: 'error',
             durationMs: 7000,
@@ -326,7 +327,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     try {
       if (restoreCandidate) {
         await api.setCandidateDismissal({ key: restoreCandidate, dismissed: false });
-        showNotice({ message: '已復原略過的素材組候選', undoable: false });
+        showNotice({ message: t.assets.gallery.skippedAssetSetCandidateRestored, undoable: false });
         return;
       }
       await api.undo();
@@ -341,7 +342,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       } else if (planId && !(await api.planned()).items.some(item => item.id === planId)) {
         navigateFilters({ plan: null }, true, snapshot);
       }
-      showNotice({ message: '已復原上一步', undoable: false, durationMs: 4000 });
+      showNotice({ message: t.assets.shared.lastActionUndone, undoable: false, durationMs: 4000 });
     } catch (error) {
       const message = error instanceof RequestError && error.status === 409 ? error.message : errorMessage(error);
       showNotice({ message, undoable: !!restoreCandidate, restoreCandidate, tone: 'error', durationMs: 5000 });
@@ -352,11 +353,11 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   }, [writable, setId, planId, notice?.restoreCandidate, showNotice]);
 
   async function handleCreateCategory(parent: string | null, label: string, note?: string) {
-    await requireProjectConfig(meta, '新增分類');
+    await requireProjectConfig(meta, t.assets.gallery.newClassification);
     const { item } = await api.createAssetCategory({ parent, label, note: note || undefined }, catalog?.revision);
     const sources = parent ? [parent] : query.category?.length === 1 ? [query.category[0]] : undefined;
     showNotice({
-      message: `已建立類別「${label}」`,
+      message: t.assets.taxonomy.created(label),
       undoable: true,
       affectsItem: false,
       rehomeTarget: { id: item.id, label, sources },
@@ -368,7 +369,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     if (label === node.label && note === node.note) return;
     await api.patchAssetCategory(node.id, { label, note }, catalog?.revision);
     showNotice({
-      message: label !== node.label ? `已將「${node.label}」改名為「${label}」` : `已更新「${label}」的說明`,
+      message: label !== node.label ? t.assets.taxonomy.renamed(node.label, label) : t.assets.taxonomy.descriptionUpdated(label),
       undoable: true,
     });
   }
@@ -381,7 +382,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       if (nextCat !== undefined && nextCat !== query.category?.[0]) navigateFilters({ category: nextCat }, true);
       else if (nextSug !== query.suggestion) navigateFilters({ suggestion: nextSug ?? null }, true);
       showNotice({
-        message: parent ? `已將「${label}」移至「${categoryPath(categories, parent)}」底下` : `已將「${label}」移至頂層大類`,
+        message: parent ? t.assets.taxonomy.movedUnder(label, categoryPath(categories, parent)) : t.assets.taxonomy.movedTop(label),
         undoable: true,
       });
     } catch (error) {
@@ -397,7 +398,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       if (nextCat !== undefined && nextCat !== query.category?.[0]) navigateFilters({ category: nextCat }, true);
       else if (nextSug !== query.suggestion) navigateFilters({ suggestion: nextSug ?? null }, true);
       showNotice({
-        message: `已刪除「${node.label}」，內容已移回${item ? `「${categoryPath(categories, item.id)}」` : '未分類'}`,
+        message: t.assets.taxonomy.deleted(node.label, item ? categoryPath(categories, item.id) : null),
         undoable: true,
       });
     } catch (error) {
@@ -409,11 +410,11 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     try {
       await api.moveAssets({ category: targetCategory, paths: payload.paths, sets: payload.sets }, catalog?.revision);
       if (payload.fromSelection) setClearSelectionSignal(count => count + 1);
-      const targetLabel = targetCategory ? categoryPath(categories, targetCategory) : '未分類';
+      const targetLabel = targetCategory ? categoryPath(categories, targetCategory) : t.assets.shared.unsorted;
       showNotice({
         message: payload.count === 1 && payload.singleLabel
-          ? `已將「${payload.singleLabel}」移至「${targetLabel}」`
-          : `已將 ${number.format(payload.count)} 件移至「${targetLabel}」`,
+          ? t.assets.taxonomy.movedItem(payload.singleLabel, targetLabel)
+          : t.assets.taxonomy.movedCount(payload.count, targetLabel),
         undoable: true,
       });
     } catch (error) {
@@ -455,7 +456,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         announceJudgeDone(job);
       } else {
         showNotice({
-          message: `已開始為「${label}」重新歸位，完成後會出現在待確認建議`,
+          message: t.assets.taxonomy.rehomeStarted(label),
           undoable: false,
           durationMs: 4500,
         });
@@ -467,7 +468,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     }
   }
   const zoneChoices = Object.fromEntries(zones.map(zone => [zone.id, zone.inferred ? `${zoneLabel(zone)}（${inferredZoneLabel}）` : zoneLabel(zone)]));
-  const filterLabels: Record<string, string> = { status: '審閱', kind: '種類', zone: '分區', ref: '使用情況', cleanup: '整理', tag: '標籤', suggested: '待確認建議', suggestion: '建議類別', archived: '含封存' };
+  const filterLabels: Record<string, string> = { status: t.assets.gallery.review, kind: t.assets.gallery.type, zone: t.assets.gallery.zone, ref: t.assets.gallery.usage, cleanup: t.assets.gallery.organize, tag: t.assets.shared.tags, suggested: t.assets.shared.suggestionsToReview, suggestion: t.assets.shared.suggestedCategory, archived: t.assets.gallery.includesArchived };
   const statusOptions = useMemo(() => galleryStatusOptions(planning ? planLabel : null), [planning, planLabel]);
   const filterChoices: Record<string, Record<string, string>> = { status: statusOptions, kind: kindOptions, zone: zoneChoices, ref: refOptions, cleanup: cleanupOptions,
     tag: Object.fromEntries(taxonomy?.tags.map(tag => [tag.id, tag.label]) ?? []) };
@@ -475,15 +476,15 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const resetSearch = { q: null, kind: null, zone: null, status: plannedOnly ? 'planned' : null, tag: null, ref: null, cleanup: null, orphan: null, archived: null, suggested: null, suggestion: null, view: null };
   const filterCount = filterFields.length + Number(showArchived);
   useCommandSection({
-    title: '畫廊檢視',
+    title: t.assets.gallery.galleryView,
     commands: [
-      ...densityLabels.filter(([value]) => value !== density).map(([value, label]) => ({ label: `卡片改為${label}`, run: () => setDensity(value) })),
-      arrange === 'grid' ? { label: '改用瀑布流', run: () => setArrange('masonry'), frequent: true } : { label: '改用標準卡', run: () => setArrange('grid'), frequent: true },
-      ...plannedOnly ? [] : [query.sets ? { label: '攤開成單檔', detail: '素材組裡的檔案一件一件列出', run: () => navigateFilters({ sets: 'files' }), frequent: true }
-        : { label: '疊成素材組', run: () => navigateFilters({ sets: 'collapse' }), frequent: true }],
-      ...plannedOnly ? [{ label: '改看素材', run: () => navigateFilters({ status: null, plan: null, view: null }) }]
-        : planning ? [{ label: `改看${planLabel}`, run: () => navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }) }] : [],
-      ...filterCount > 0 || query.q ? [{ label: '清除篩選', run: () => navigateFilters(resetSearch) }] : [],
+      ...densityLabels.filter(([value]) => value !== density).map(([value, label]) => ({ label: t.assets.gallery.changeDensity(label), run: () => setDensity(value) })),
+      arrange === 'grid' ? { label: t.assets.gallery.useMasonryLayout, run: () => setArrange('masonry'), frequent: true } : { label: t.assets.gallery.useStandardCards, run: () => setArrange('grid'), frequent: true },
+      ...plannedOnly ? [] : [query.sets ? { label: t.assets.gallery.expandIntoIndividualFiles, detail: t.assets.gallery.listEachFileInAssetSetsIndividually, run: () => navigateFilters({ sets: 'files' }), frequent: true }
+        : { label: t.assets.gallery.stackIntoAssetSets, run: () => navigateFilters({ sets: 'collapse' }), frequent: true }],
+      ...plannedOnly ? [{ label: t.assets.gallery.showAssets, run: () => navigateFilters({ status: null, plan: null, view: null }) }]
+        : planning ? [{ label: t.assets.gallery.showPlans(planLabel), run: () => navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }) }] : [],
+      ...filterCount > 0 || query.q ? [{ label: t.assets.gallery.clearFilters, run: () => navigateFilters(resetSearch) }] : [],
     ],
   }, sectionLevel.page);
   const savedViews = useSavedViewControls({
@@ -493,58 +494,58 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   });
   const tools = <>
     <FilterText initial={query.q ?? ''} hash={hash} snapshot={requestedHash} />
-    {planning && <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
-      <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
+    {planning && <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label={t.assets.gallery.browseContent}>
+      <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>{t.assets.shared.assets}</button>
       <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }); }}>{planLabel}</button>
     </SlidingSelection>}
     <button type="button" className="button filter-trigger" popoverTarget="gallery-filters"
-      aria-label={filterCount > 0 ? `篩選，${number.format(filterCount)} 項` : '篩選'}>
-      <SlidersHorizontal size={16} aria-hidden="true" />篩選{filterCount > 0 && <span>{number.format(filterCount)}</span>}</button>
-    <label className="sort-control">排序<select aria-label="資產排序" value={query.sort ?? '-mtime'} onChange={e => navigateFilters({ sort: e.target.value })}>
+      aria-label={filterCount > 0 ? t.assets.gallery.filterCount(filterCount) : t.assets.gallery.filter}>
+      <SlidersHorizontal size={16} aria-hidden="true" />{t.assets.gallery.filter}{filterCount > 0 && <span>{number.format(filterCount)}</span>}</button>
+    <label className="sort-control">{t.assets.gallery.sort}<select aria-label={t.assets.gallery.sortAssets} value={query.sort ?? '-mtime'} onChange={e => navigateFilters({ sort: e.target.value })}>
       {Object.entries(sortOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select><ChevronDown size={14} aria-hidden="true" /></label>
-    <button type="button" className="button display-trigger" popoverTarget="gallery-display">顯示<ChevronDown size={14} aria-hidden="true" /></button>
+    <button type="button" className="button display-trigger" popoverTarget="gallery-display">{t.assets.gallery.display}<ChevronDown size={14} aria-hidden="true" /></button>
   </>;
   const popovers = <>
-    <div className="gallery-filters" popover="auto" id="gallery-filters" aria-label="篩選條件">
-      <FilterSelect name="status" label="審閱狀態" all="不限審閱狀態" value={query.status?.join(',') ?? ''} choices={statusOptions} />
-      <FilterSelect name="kind" label="檔案種類" all="不限檔案種類" value={query.kind?.join(',') ?? ''} choices={kindOptions} />
-      <FilterSelect name="zone" label="專案區域" all="不限專案區域" value={query.zone?.join(',') ?? ''} choices={zoneChoices} />
-      <FilterSelect name="ref" label="使用情況" all="不限使用情況" value={query.ref?.join(',') ?? ''} choices={refOptions} />
-      <FilterSelect name="cleanup" label="整理標記" all="不限整理標記" value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
-      <label className="gallery-show-archived"><input type="checkbox" checked={showArchived} onChange={event => navigateFilters({ archived: event.target.checked ? '1' : null })} />一併顯示已封存</label>
+    <div className="gallery-filters" popover="auto" id="gallery-filters" aria-label={t.assets.gallery.filters}>
+      <FilterSelect name="status" label={t.assets.gallery.reviewStatus} all={t.assets.gallery.anyReviewStatus} value={query.status?.join(',') ?? ''} choices={statusOptions} />
+      <FilterSelect name="kind" label={t.assets.gallery.fileType} all={t.assets.gallery.anyFileType} value={query.kind?.join(',') ?? ''} choices={kindOptions} />
+      <FilterSelect name="zone" label={t.assets.gallery.projectZone} all={t.assets.gallery.anyProjectZone} value={query.zone?.join(',') ?? ''} choices={zoneChoices} />
+      <FilterSelect name="ref" label={t.assets.gallery.usage} all={t.assets.gallery.anyUsage} value={query.ref?.join(',') ?? ''} choices={refOptions} />
+      <FilterSelect name="cleanup" label={t.assets.gallery.cleanupTag} all={t.assets.gallery.anyCleanupTag} value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
+      <label className="gallery-show-archived"><input type="checkbox" checked={showArchived} onChange={event => navigateFilters({ archived: event.target.checked ? '1' : null })} />{t.assets.gallery.includeArchived}</label>
       {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
-      {filterCount > 0 && <div className="gallery-active-filters" aria-label="目前的篩選條件">{[...filterFields, ...(showArchived ? ['archived'] : [])].map(key => {
+      {filterCount > 0 && <div className="gallery-active-filters" aria-label={t.assets.gallery.currentFilters}>{[...filterFields, ...(showArchived ? ['archived'] : [])].map(key => {
         const raw = filterParams.get(key);
-        const value = key === 'suggestion' ? categoryPath(categories, raw) : filterChoices[key] && raw ? raw.split(',').map(part => filterChoices[key][part]).filter(Boolean).join('、') : '';
-        const label = value ? `${filterLabels[key]}：${value}` : filterLabels[key];
-        return <button type="button" key={key} title={`移除${label}`} aria-label={`移除${label}`}
+        const value = key === 'suggestion' ? categoryPath(categories, raw) : filterChoices[key] && raw ? t.assets.gallery.filterValues(raw.split(',').map(part => filterChoices[key][part]).filter(Boolean)) : '';
+        const label = value ? t.assets.gallery.filterDescription(filterLabels[key], value) : filterLabels[key];
+        return <button type="button" key={key} title={t.assets.gallery.removeFilter(label)} aria-label={t.assets.gallery.removeFilter(label)}
           onClick={() => navigateFilters(key === 'ref' ? { ref: null, orphan: null, view: null } : { [key]: null, view: null })}>{label}<X size={14} aria-hidden="true" /></button>;
       })}</div>}
       <div className="gallery-filter-actions">
         {savedViews.saveAction}
-        {(filterCount > 0 || query.q) && <button type="button" className="button quiet clear-filters" onClick={() => navigateFilters(resetSearch)}>清除篩選</button>}
+        {(filterCount > 0 || query.q) && <button type="button" className="button quiet clear-filters" onClick={() => navigateFilters(resetSearch)}>{t.assets.gallery.clearFilters}</button>}
       </div>
     </div>
-    <div className="gallery-display" popover="auto" id="gallery-display" aria-label="顯示設定">
+    <div className="gallery-display" popover="auto" id="gallery-display" aria-label={t.assets.gallery.displaySettings}>
       {!plannedOnly && <div className="gallery-display-row">
-        <span id="gallery-group-label">分組</span>
+        <span id="gallery-group-label">{t.assets.gallery.group}</span>
         <SlidingSelection className="atlas-switch" role="group" aria-labelledby="gallery-group-label">
-          <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}>疊成組</button>
-          <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button>
+          <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}>{t.assets.gallery.stackIntoSets}</button>
+          <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>{t.assets.gallery.individualFiles}</button>
         </SlidingSelection>
       </div>}
       <div className="gallery-display-row">
-        <span id="gallery-density-label">大小</span>
+        <span id="gallery-density-label">{t.assets.gallery.size}</span>
         <SlidingSelection className="atlas-switch" role="group" aria-labelledby="gallery-density-label">{densityLabels.map(([value, label]) =>
-          <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}
+          <button type="button" key={value} aria-label={t.assets.gallery.densityCards(label)} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}
         </SlidingSelection>
       </div>
       <div className="gallery-display-row">
-        <span id="gallery-layout-label">版型</span>
+        <span id="gallery-layout-label">{t.assets.gallery.layout}</span>
         <SlidingSelection className="atlas-switch" role="group" aria-labelledby="gallery-layout-label">
-          <button type="button" aria-pressed={arrange === 'grid'} onClick={() => setArrange('grid')}>標準卡</button>
-          <button type="button" aria-pressed={arrange === 'masonry'} onClick={() => setArrange('masonry')}>瀑布流</button>
+          <button type="button" aria-pressed={arrange === 'grid'} onClick={() => setArrange('grid')}>{t.assets.gallery.standardCards}</button>
+          <button type="button" aria-pressed={arrange === 'masonry'} onClick={() => setArrange('masonry')}>{t.assets.gallery.masonry}</button>
         </SlidingSelection>
       </div>
     </div>
@@ -556,24 +557,24 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       startDrag={startDrag}
       onCreateCategory={handleCreateCategory} onRenameCategory={handleRenameCategory} onReparentCategory={handleReparentCategory}
       onDeleteCategory={handleDeleteCategory} onDropAssets={handleDropAssets} onOpenRehome={openRehomeFor} />
-      : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">目錄無法載入。</p> : <Skeleton variant="tree" label="讀取圖鑑目錄…" />}</AtlasDirectory>}
+      : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">{t.assets.gallery.couldNotLoadTheDirectory}</p> : <Skeleton variant="tree" label={t.assets.gallery.loadingCategories} />}</AtlasDirectory>}
     <div className="atlas-workspace gallery-workspace">
-    <section className="work-main gallery-page" aria-label="資產畫廊">
-      <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆${planLabel}` : page ? `${number.format(page.total)} ${query.sets ? '張素材卡' : '件素材'}${plans.length ? ` · ${number.format(plans.length)} 筆${planLabel}` : ''}` : '素材圖錄'}
-        title={plannedOnly ? category ? `${categoryPath(categories, category)} · ${planLabel}` : planLabel : category ? categoryPath(categories, category) : '資產畫廊'}
+    <section className="work-main gallery-page" aria-label={t.assets.gallery.gallery2}>
+      <PageHeading name={plannedOnly ? t.assets.gallery.planCount(plans.length, planLabel) : page ? t.assets.gallery.assetAndPlanCounts(page.total, !!query.sets, plans.length, planLabel) : t.assets.gallery.assetCatalog}
+        title={plannedOnly ? category ? `${categoryPath(categories, category)} · ${planLabel}` : planLabel : category ? categoryPath(categories, category) : t.assets.gallery.gallery2}
         tools={<>
           {savedViews.picker}
           {canFindCandidates && <button type="button" className="button quiet" aria-haspopup="dialog"
-            onClick={() => setCandidateProject(meta.repo_root)}>找出可能的素材組</button>}
+            onClick={() => setCandidateProject(meta.repo_root)}>{t.assets.gallery.findPossibleAssetSets}</button>}
           <JudgeEntryButton meta={meta} scope="assets" taxonomy={taxonomy} />
           {plannedOnly && <><button type="button" className="button primary"
             disabled={!catalog} aria-describedby={!catalog ? 'gallery-add-plan-status' : undefined}
-            onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增{planLabel}</button>
-            {!catalog && <span className="muted" id="gallery-add-plan-status">{catalogResult.resource.state === 'error' ? '圖錄無法載入' : '正在讀取圖錄'}</span>}</>}
+            onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />{t.assets.planning.create(planLabel)}</button>
+            {!catalog && <span className="muted" id="gallery-add-plan-status">{catalogResult.resource.state === 'error' ? t.assets.gallery.couldNotLoadTheCatalog : t.assets.gallery.loadingCatalog}</span>}</>}
         </>} />
-      {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
-        {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
-          <SlidingSelection look="chip" role="group" aria-label="依引用情況篩選孤立素材">{([['', '全部', orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
+      {showOrphans && <section className="orphan-filter" aria-label={t.assets.gallery.orphanedAssetCategories}><b>{t.assets.gallery.orphanedAssetsAcrossTheRepository}</b>
+        {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>{t.assets.gallery.categoryCountsAppearAfterTheHealthCheck}</small> :
+          <SlidingSelection look="chip" role="group" aria-label={t.assets.gallery.filterOrphanedAssetsByReferences}>{([['', t.common.all, orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
             <button type="button" key={label} aria-pressed={(orphanClass ?? '') === key} onClick={() => navigateFilters({ orphan: key })}>{label} <span>{number.format(count)}</span></button>)}</SlidingSelection>}
       </section>}
       {catalogResult.resource.state === 'error' && !catalog && <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />}
@@ -584,7 +585,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               stamp={stamp} page={page} pages={pages}
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null} medialess={medialess}
-              revision={catalog?.revision ?? null} readonlyReason={access ? `${access}，無法修改圖錄。` : null}
+              revision={catalog?.revision ?? null} readonlyReason={access ? t.assets.gallery.catalogReadonly(access) : null}
               selected={setId || reviewPath || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
               onSelectFiles={() => {
@@ -600,10 +601,10 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     </section>
     {savedViews.dialog}
     {showCandidates && <SetCandidateReview onClose={() => setCandidateProject(null)} onNotice={showNotice}
-      onSkipped={(key, title) => showNotice({ message: `已略過「${title}」`, undoable: true, restoreCandidate: key })}
+      onSkipped={(key, title) => showNotice({ message: t.assets.gallery.skipped(title), undoable: true, restoreCandidate: key })}
       receipt={<><AccessNote meta={meta} className="gallery-readonly" />{notice && <div className="set-candidate-receipt">
         <span role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.message}</span>
-        {notice.undoable && <button type="button" className="button quiet" disabled={undoing} onClick={() => void handleUndo()}>復原</button>}
+        {notice.undoable && <button type="button" className="button quiet" disabled={undoing} onClick={() => void handleUndo()}>{t.common.undo}</button>}
       </div>}</>} />}
     {reviewOpen && <ReviewDrawer quickLook path={reviewPath} setPanel={SetDrawer} setId={setId || undefined} showSet={showSet || !reviewPath} setPage={false} writable={writable} expanded
       onClose={close} onExpand={open => { if (!open) close(); }}
@@ -613,10 +614,10 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       moveShortcutBlocked={false} onManageAction={showNotice} navigation={navigation} onSaved={onSaved}
       notice={notice} undoing={undoing} onUndo={() => void handleUndo()} />}
     {planId && (plan ? <PlanPanel plan={plan} planning={meta.planning} categories={categories} assetUrl={assetUrl} onClose={close} />
-      : <Dialog title={`${planLabel}詳情`} open onClose={close}>
-        {catalogResult.resource.state === 'loading' ? <Skeleton variant="detail" label={`讀取${planLabel}…`} />
+      : <Dialog title={t.assets.planning.details(planLabel)} open onClose={close}>
+        {catalogResult.resource.state === 'loading' ? <Skeleton variant="detail" label={t.assets.planning.loading(planLabel)} />
           : catalogResult.resource.state === 'error' ? <Failure error={catalogResult.resource.error} retry={catalogResult.retry} />
-            : <Empty title="找不到這筆紀錄" />}
+            : <Empty title={t.assets.gallery.recordNotFound} />}
       </Dialog>)}
     {planning && creating !== null && <CreatePlan revision={creating} writable={writable} planning={meta.planning} categories={nodes} maxLeaf={taxonomy?.max_leaf ?? null}
       onCreateCategory={taxonomyEditable ? (label, parent) => handleCreateCategory(parent, label) : undefined}
@@ -624,7 +625,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       onClose={() => setCreating(null)} onSaved={item => {
         setCreating(null);
         navigateFilters({ ...gallerySelectionClear, plan: item.id });
-        showNotice({ message: `已新增${planLabel}「${item.title}」`, undoable: true });
+        showNotice({ message: t.assets.planning.created(planLabel, item.title), undoable: true });
       }} />}
     {rehome && (
       <RehomePopover
