@@ -22,9 +22,16 @@ pub(crate) async fn shelves(State(app): State<App>) -> Response {
     run(app, |app, i| Ok(ok(&i.doc_shelves(&app.catalog(i)?.read()?.1)))).await
 }
 pub(crate) async fn content(State(app): State<App>, Query(q): Query<Params>) -> Response {
-    run(app, move |_, i| {
+    run(app, move |app, i| {
+        let plugins = app.0.plugins.registry.sections(repograph_core::plugins::Point::Extractor, |manifest| Some(&manifest.name))?;
         let texts = i.extracts.texts();
-        Ok(ok(&serde_json::json!({"matches": i.docs.search(q.get("q").unwrap_or(""), &texts, 20)})))
+        let mut matches = i.docs.search(q.get("q").unwrap_or(""), &texts, 20);
+        for item in &mut matches {
+            if let Some(id) = item.source && let Some((_, _, name)) = plugins.iter().find(|(plugin, _, _)| plugin == id) {
+                item.source = Some(name.get());
+            }
+        }
+        Ok(ok(&serde_json::json!({"matches": matches})))
     })
     .await
 }
@@ -46,11 +53,11 @@ pub(crate) async fn page(State(app): State<App>, Query(q): Query<Params>) -> Res
             "unit" => DocScope::Unit(q.required("id")?),
             "removed" => DocScope::Removed(q.required("id")?),
             "suggested" => DocScope::Suggested(q.required("id")?),
-            _ => return Err(bad("invalid document scope")),
+            _ => return Err(bad(repograph_core::tr!("server.invalid_doc_scope"))),
         };
         let page = q.number("page", 1)?;
         if page == 0 {
-            return Err(bad("page must be positive"));
+            return Err(bad(repograph_core::tr!("server.page_positive")));
         }
         let (revision, catalog) = app.catalog(i)?.read()?;
         Ok(ok(&i.doc_page(&catalog, &revision, scope, maturity(&q)?, page)))

@@ -17,7 +17,7 @@ pub(crate) async fn apply(State(app): State<App>, b: Bytes) -> Response {
         let input = body(&b)?;
         i.extracts.poll(app, &i.repo)?;
         if i.extracts.running() || !std::sync::Arc::ptr_eq(&i.contributions, &app.current_index().contributions) {
-            return Err(repograph_core::error::conflict("擷取器仍在更新引用，請完成後重新確認清理計畫。"));
+            return Err(repograph_core::error::conflict(repograph_core::tr!("server.message_072")));
         }
         let (settings, store) = app.cleanup_settings()?;
         Ok(ok(&cleanup::apply(&i.repo.root, settings, &store, input)?))

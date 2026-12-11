@@ -36,10 +36,10 @@ impl PackChoiceStore {
     fn all(&self) -> Result<BTreeMap<PathBuf, PackChoices>> {
         match fs::read(&self.file) {
             Ok(bytes) => serde_json::from_slice(&bytes).with_context(|| {
-                format!("無法讀取規則包開關紀錄 {}，請修正或刪除這個檔案。", self.file.display())
+                crate::tr!("config.choices.invalid", path = self.file.display())
             }),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(BTreeMap::new()),
-            Err(e) => Err(e).with_context(|| format!("無法讀取規則包開關紀錄 {}。", self.file.display())),
+            Err(e) => Err(e).with_context(|| crate::tr!("config.choices.read", path = self.file.display())),
         }
     }
 
@@ -48,7 +48,7 @@ impl PackChoiceStore {
     }
 
     pub fn set(&self, name: &str, choice: Option<bool>) -> Result<()> {
-        ensure_outside(&self.root, &self.file).context("規則包開關紀錄必須放在專案外。")?;
+        ensure_outside(&self.root, &self.file).context(crate::tr!("config.choices.outside"))?;
         fs::create_dir_all(&self.dir)?;
         let _lock = crate::platform_fs::catalog_lock(&crate::platform_fs::open_dir(&self.dir)?)?;
         let mut all = self.all()?;

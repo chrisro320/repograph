@@ -27,3 +27,13 @@ fn plugins_reject_incomplete_or_escaping_plans() {
         assert_eq!(super::super::exit_code(&error), 5);
     }
 }
+
+#[test]
+fn generated_summary_uses_english_plural_forms() {
+    use repograph_core::i18n::{Locale, text_in};
+    let one = [("arg0", "1".to_owned()), ("plural_arg0", "".to_owned())];
+    let many = [("arg0", "3".to_owned()), ("plural_arg0", "s".to_owned())];
+    assert_eq!(text_in(Locale::En, "server.message_141", &one), "Modify 1 file");
+    assert_eq!(text_in(Locale::En, "server.message_141", &many), "Modify 3 files");
+    assert_eq!(text_in(Locale::ZhTw, "server.message_141", &one), "修改 1 個檔案");
+}

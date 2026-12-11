@@ -2,7 +2,7 @@ use super::sections::{
     AssistantSection, CheckSection, ExtractorSection, FileActionSection, ImporterSection, JudgeSection, PanelSection,
     PreviewerSection, ValidateSection, WorkbenchSection,
 };
-use crate::error::invalid;
+use crate::{error::invalid, i18n::LocalizedText};
 use anyhow::Result;
 use serde::{Deserialize, Serialize, de::{DeserializeOwned, value::StrDeserializer}};
 use std::{collections::BTreeSet, path::{Component, Path}};
@@ -44,7 +44,7 @@ impl Point {
 
     pub fn ensure_runnable(self) -> Result<()> {
         if self == Self::Workbench {
-            return Err(invalid("目前的主程式尚未支援工作臺的常駐工作階段（warm_session），請待主程式更新後再試。"));
+            return Err(invalid(crate::tr!("plugins.manifest.no_warm_session")));
         }
         Ok(())
     }
@@ -64,7 +64,11 @@ pub enum PermissionKind { Read, Network, Cost, Exec, Gpu, StageWrite }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Permission { pub kind: PermissionKind, pub target: String, pub purpose: String }
+pub struct Permission { pub kind: PermissionKind, pub target: LocalizedText, pub purpose: LocalizedText }
+
+impl Permission {
+    pub fn technical_target(&self) -> Option<&str> { self.target.plain() }
+}
 
 pub type CapabilitySet = BTreeSet<String>;
 
@@ -80,7 +84,7 @@ pub fn negotiate_capabilities(
     host: &CapabilitySet,
 ) -> Result<NegotiatedCapabilities> {
     if let Some(capability) = required.iter().find(|capability| !host.contains(*capability)) {
-        return Err(invalid(format!("主程式不支援外掛必要的能力 {capability:?}；請更新主程式或改用相容的外掛版本。")));
+        return Err(invalid(crate::tr!("plugins.manifest.missing_capability", capability = format_args!("{capability:?}"))));
     }
     Ok(NegotiatedCapabilities {
         enabled: required.union(optional).filter(|capability| host.contains(*capability)).cloned().collect(),
@@ -88,12 +92,12 @@ pub fn negotiate_capabilities(
     })
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub id: String,
-    pub name: String,
-    pub description: String,
+    pub name: LocalizedText,
+    pub description: LocalizedText,
     pub author: String,
     pub source_url: Option<String>,
     pub version: String,
@@ -131,6 +135,8 @@ pub(super) fn default_timeout() -> u64 { DEFAULT_TIMEOUT }
 
 pub(super) fn text(s: &str) -> bool { !s.trim().is_empty() && !s.chars().any(char::is_control) }
 
+pub(super) fn localized_text(value: &LocalizedText) -> bool { value.values().all(text) }
+
 pub(super) fn valid_program_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     name.len() <= 64 && bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
@@ -142,7 +148,7 @@ fn check_tags<T: DeserializeOwned>(table: &toml::Table, array: &str, key: &str, 
         if let Some(tag) = row.get(key).and_then(toml::Value::as_str)
             && T::deserialize(StrDeserializer::<serde::de::value::Error>::new(tag)).is_err()
         {
-            return Err(invalid(format!("不支援外掛的{label} {tag:?}，請確認拼字或改用相容版本。")));
+            return Err(invalid(crate::tr!("plugins.manifest.unsupported_tag", label = label, tag = format_args!("{tag:?}"))));
         }
     }
     Ok(())
@@ -161,39 +167,40 @@ fn source_url(s: &str) -> bool {
 }
 impl Manifest {
     pub fn parse(bytes: &str) -> Result<Self> {
-        let t: toml::Table = bytes.parse().map_err(|_| invalid("讀不懂 plugin.toml，請向作者索取完整的外掛資料夾。"))?;
-        for (key, label) in [("id", "識別碼"), ("name", "名稱"), ("description", "用途說明"), ("author", "作者"), ("version", "版本"), ("api_version", "適用的主程式版本"), ("extensions", "提供的功能"), ("permissions", "需要的權限")] {
-            if !t.contains_key(key) { return Err(invalid(format!("外掛缺少{label}，請向作者索取完整資料。"))); }
+        let t: toml::Table = bytes.parse().map_err(|_| invalid(crate::tr!("plugins.manifest.invalid_toml")))?;
+        for (key, label) in [("id", crate::tr!("plugins.manifest.field_id")), ("name", crate::tr!("plugins.manifest.field_name")), ("description", crate::tr!("plugins.manifest.field_description")), ("author", crate::tr!("plugins.manifest.field_author")), ("version", crate::tr!("plugins.manifest.field_version")), ("api_version", crate::tr!("plugins.manifest.field_api_version")), ("extensions", crate::tr!("plugins.manifest.field_extensions")), ("permissions", crate::tr!("plugins.manifest.field_permissions"))] {
+            if !t.contains_key(key) { return Err(invalid(crate::tr!("plugins.manifest.missing_field", label = label))); }
         }
-        check_tags::<Point>(&t, "extensions", "point", "擴充點")?;
-        check_tags::<PermissionKind>(&t, "permissions", "kind", "權限種類")?;
-        let m: Self = toml::Value::Table(t).try_into().map_err(|_| invalid("外掛資料填寫方式不符；請確認功能、權限、能力和各功能的設定。"))?;
-        if !valid_id(&m.id) { return Err(invalid("外掛識別碼只能用英文字母、數字、短橫線或底線，最多 64 個字。")); }
-        if ![&m.name, &m.description, &m.author, &m.version].into_iter().all(|s| text(s)) { return Err(invalid("請填寫外掛名稱、用途、作者和版本，不可留白。")); }
-        if m.source_url.as_deref().is_some_and(|s| !source_url(s)) { return Err(invalid("來源請填不含帳密的網頁網址。")); }
-        if m.api_version != API_VERSION || m.extensions.iter().any(|e| e.version != 1) { return Err(invalid("這版外掛與目前的主程式不相容，請改用相容版本。")); }
-        if m.extensions.is_empty() || m.extensions.iter().enumerate().any(|(i,e)| m.extensions[..i].iter().any(|prior| prior.point == e.point)) { return Err(invalid("請列出外掛提供的功能，同一功能不要重複填寫。")); }
-        if m.extensions.iter().any(|e| e.commands.iter().enumerate().any(|(i, c)| e.point != Point::Judge || !matches!(c.as_str(), "rehome" | "estimate" | "classify" | "draft_taxonomy" | "rerank") || e.commands[..i].contains(c))) { return Err(invalid("判讀命令未知或重複，請檢查外掛清單。")); }
+        check_tags::<Point>(&t, "extensions", "point", &crate::tr!("plugins.manifest.point"))?;
+        check_tags::<PermissionKind>(&t, "permissions", "kind", &crate::tr!("plugins.manifest.permission_kind"))?;
+        let m: Self = toml::Value::Table(t).try_into().map_err(|_| invalid(crate::tr!("plugins.manifest.invalid_schema")))?;
+        if !valid_id(&m.id) { return Err(invalid(crate::tr!("plugins.manifest.invalid_id"))); }
+        if !localized_text(&m.name) || !localized_text(&m.description) || ![&m.author, &m.version].into_iter().all(|s| text(s)) { return Err(invalid(crate::tr!("plugins.manifest.missing_text"))); }
+        if m.source_url.as_deref().is_some_and(|s| !source_url(s)) { return Err(invalid(crate::tr!("plugins.manifest.invalid_url"))); }
+        if m.api_version != API_VERSION || m.extensions.iter().any(|e| e.version != 1) { return Err(invalid(crate::tr!("plugins.manifest.incompatible"))); }
+        if m.extensions.is_empty() || m.extensions.iter().enumerate().any(|(i,e)| m.extensions[..i].iter().any(|prior| prior.point == e.point)) { return Err(invalid(crate::tr!("plugins.manifest.duplicate_points"))); }
+        if m.extensions.iter().any(|e| e.commands.iter().enumerate().any(|(i, c)| e.point != Point::Judge || !matches!(c.as_str(), "rehome" | "estimate" | "classify" | "draft_taxonomy" | "rerank") || e.commands[..i].contains(c))) { return Err(invalid(crate::tr!("plugins.manifest.invalid_commands"))); }
         for p in &m.permissions {
-            if !text(&p.target) || !text(&p.purpose) { return Err(invalid("請說明每項權限要用在哪裡，以及為什麼需要它。")); }
+            if !localized_text(&p.target) || !localized_text(&p.purpose) { return Err(invalid(crate::tr!("plugins.manifest.permission_text"))); }
+            let target = p.technical_target();
             match p.kind {
-                PermissionKind::Network if p.target != MODEL_SOURCES && !domain(&p.target) => return Err(invalid("連線對象請逐一填網域名稱，不可填整段網址或萬用字元。")),
-                PermissionKind::Exec if !valid_program_name(&p.target) => return Err(invalid("執行權限請填程式名稱，不可加上路徑或參數，且最多 64 個英數或 ._- 字元，首字須為英數。")),
-                PermissionKind::Gpu if p.target != "dri" => return Err(invalid("顯示卡權限的對象請填 dri，不可指定裝置路徑。")),
-                PermissionKind::StageWrite if p.target != "staged_patches" => return Err(invalid("暫存寫入權限的對象請填 staged_patches，不可指定寫入路徑。")),
+                PermissionKind::Network if !target.is_some_and(|s| s == MODEL_SOURCES || domain(s)) => return Err(invalid(crate::tr!("plugins.manifest.network_target"))),
+                PermissionKind::Exec if !target.is_some_and(valid_program_name) => return Err(invalid(crate::tr!("plugins.manifest.exec_target"))),
+                PermissionKind::Gpu if target != Some("dri") => return Err(invalid(crate::tr!("plugins.manifest.gpu_target"))),
+                PermissionKind::StageWrite if target != Some("staged_patches") => return Err(invalid(crate::tr!("plugins.manifest.stage_target"))),
                 _ => (),
             }
         }
-        if m.has_point(Point::Judge) && m.program.is_none() { return Err(invalid("判讀外掛缺少要執行的程式。")); }
+        if m.has_point(Point::Judge) && m.program.is_none() { return Err(invalid(crate::tr!("plugins.manifest.judge_program"))); }
         if m.has_point(Point::Assistant) && (m.program.is_none()
-            || !m.permissions.iter().any(|p| p.kind == PermissionKind::Read && p.target == "project_readonly")
+            || !m.permissions.iter().any(|p| p.kind == PermissionKind::Read && p.technical_target() == Some("project_readonly"))
             || !m.permissions.iter().any(|p| p.kind == PermissionKind::StageWrite)) {
-            return Err(invalid("助理外掛須提供要執行的程式，並宣告唯讀讀取專案（project_readonly）與暫存寫入（staged_patches）權限。"));
+            return Err(invalid(crate::tr!("plugins.manifest.assistant_permissions")));
         }
-        if m.program.as_deref().is_some_and(|s| !text(s) || s.contains('\\') || !Path::new(s).components().all(|c| matches!(c, Component::Normal(_)))) { return Err(invalid("外掛程式必須是資料夾裡的檔案，不能指向資料夾外。")); }
-        if !(100..=120_000).contains(&m.timeout_ms) { return Err(invalid("每次等候時間必須介於 100 到 120000 毫秒。")); }
+        if m.program.as_deref().is_some_and(|s| !text(s) || s.contains('\\') || !Path::new(s).components().all(|c| matches!(c, Component::Normal(_)))) { return Err(invalid(crate::tr!("plugins.manifest.program_path"))); }
+        if !(100..=120_000).contains(&m.timeout_ms) { return Err(invalid(crate::tr!("plugins.manifest.timeout"))); }
         if !m.required_capabilities.iter().chain(&m.optional_capabilities).all(|capability| text(capability)) {
-            return Err(invalid("請填寫有效的外掛能力名稱，不可留白或含控制字元。"));
+            return Err(invalid(crate::tr!("plugins.manifest.capability_name")));
         }
         m.validate_sections()?;
         Ok(m)
@@ -213,7 +220,7 @@ impl Manifest {
         for (point, section) in sections {
             if let Some(section) = section {
                 if !self.has_point(point) {
-                    return Err(invalid(format!("外掛有 [{}] 設定，卻未在 extensions 宣告這項功能。", point.as_str())));
+                    return Err(invalid(crate::tr!("plugins.manifest.undeclared_section", point = point.as_str())));
                 }
                 section.validate()?;
             }
@@ -224,19 +231,20 @@ impl Manifest {
     pub fn has_point(&self, point: Point) -> bool { self.extensions.iter().any(|e| e.point == point) }
 
     pub fn declared_domains(&self) -> impl Iterator<Item = &str> {
-        self.permissions.iter().filter(|p| p.kind == PermissionKind::Network && p.target != MODEL_SOURCES).map(|p| p.target.as_str())
+        self.permissions.iter().filter(|p| p.kind == PermissionKind::Network)
+            .filter_map(Permission::technical_target).filter(|target| *target != MODEL_SOURCES)
     }
 
     pub fn accepts_sources(&self) -> bool {
-        self.permissions.iter().any(|p| p.kind == PermissionKind::Network && p.target == MODEL_SOURCES)
+        self.permissions.iter().any(|p| p.kind == PermissionKind::Network && p.technical_target() == Some(MODEL_SOURCES))
     }
 
     pub fn check_runnable(&self, point: Point, host: &CapabilitySet) -> Result<NegotiatedCapabilities> {
         if !self.has_point(point) {
             return Err(if point == Point::Judge {
-                invalid("這個外掛沒有提供判讀功能。")
+                invalid(crate::tr!("plugins.manifest.no_judge"))
             } else {
-                invalid(format!("這個外掛沒有提供 {} 功能，請選擇其他外掛。", point.as_str()))
+                invalid(crate::tr!("plugins.manifest.no_point", point = point.as_str()))
             });
         }
         point.ensure_runnable()?;
@@ -245,7 +253,7 @@ impl Manifest {
 
     pub(super) fn needs_consent(&self, old: &Self) -> bool {
         self.author != old.author || self.source_url != old.source_url || self.description != old.description
-            || self.permissions.iter().any(|p| !(old.permissions.contains(p) || p.kind == PermissionKind::Network && p.target == MODEL_SOURCES))
+            || self.permissions.iter().any(|p| !(old.permissions.contains(p) || p.kind == PermissionKind::Network && p.technical_target() == Some(MODEL_SOURCES)))
             || self.extensions.iter().any(|e| !old.extensions.contains(e))
             || !self.required_capabilities.is_subset(&old.required_capabilities)
             || !self.optional_capabilities.is_subset(&old.optional_capabilities)

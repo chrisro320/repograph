@@ -92,7 +92,7 @@ pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Resp
     }).await
 }
 fn writable(app: &App) -> anyhow::Result<()> {
-    if app.0.read_only { Err(Fault(StatusCode::FORBIDDEN,"read_only","目前為唯讀模式，無法變更文件或清冊。".into()).into()) } else { Ok(()) }
+    if app.0.read_only { Err(Fault(StatusCode::FORBIDDEN,"read_only",repograph_core::tr!("server.message_073").into()).into()) } else { Ok(()) }
 }
 #[derive(Deserialize)]
 struct Dismiss { path: String, basis: String, dismissed: bool }
@@ -100,7 +100,7 @@ pub(crate) async fn dismiss(State(app): State<App>, h: HeaderMap, b: Bytes) -> R
     run(app,move |app,i| {
         writable(app)?;
         let Dismiss { path, basis, dismissed } = body(&b)?;
-        if dismissed && !app.0.drift.latest().docs.iter().any(|d| d.path == path && d.basis == basis) { return Err(conflict("文件提醒已更新，請重新整理後再隱藏。")); }
+        if dismissed && !app.0.drift.latest().docs.iter().any(|d| d.path == path && d.basis == basis) { return Err(conflict(repograph_core::tr!("server.message_074"))); }
         let patch = DocMetaPatch { drift_ack: Change::Set(dismissed.then_some(basis)), ..Default::default() };
         let (revision, ()) = app.catalog(i)?.patch(expected(&h)?, |c| c.patch_doc(&i.repo,&path,&patch).map(|e| e.map(|_| ())))?;
         Ok(ok(&WriteResult { revision, item:json!({"path":path}) }))
@@ -118,8 +118,8 @@ pub(crate) async fn rewrite(State(app): State<App>, b: Bytes) -> Response {
         let stage = tempfile::tempdir_in(&app.0.cache_dir)?;
         std::fs::write(stage.path().join("edited"),text)?;
         let op = TxOperation {op:TxKind::Replace,target_path:path,expected_from_sha:Some(sha256),staged_file:Some("edited".into()),sidecars:Vec::new(),derived_from:None};
-        let label = "更新文件中的路徑";
+        let label = "server.drift.rewrite_label";
         let batch_id = TxEngine::new(&i.repo.root,app.0.read_only).commit(stage.path(),&[op],&i.repo.settings,label)?;
-        Ok((ok(&json!({"batch_id":batch_id,"files":1,"label":label})),true))
+        Ok((ok(&json!({"batch_id":batch_id,"files":1,"label":repograph_core::tr!("server.drift.rewrite_label")})),true))
     }).await
 }

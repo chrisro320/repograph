@@ -52,7 +52,7 @@ impl MovedUnit {
 }
 
 fn flags() -> OFlags { OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC }
-fn changed() -> anyhow::Error { conflict("單元的位置或內容已變更，未覆寫") }
+fn changed() -> anyhow::Error { conflict(crate::tr!("units.changed")) }
 fn path_error(e: Errno, p: &str) -> anyhow::Error {
     match e {
         Errno::LOOP | Errno::NOTDIR => DomainError::BadPath(p.into()).into(),
@@ -146,7 +146,7 @@ fn fingerprint(dir: &File, manifest: &str, mode: u32, preserved: Option<&mut Fil
 }
 fn rename(src: &File, dst: &File, name: &str) -> Result<()> {
     renameat_with(src, name, dst, name, RenameFlags::NOREPLACE).map_err(|e| match e {
-        Errno::EXIST | Errno::NOTEMPTY => conflict(format!("目的地已有同名項目：{name}")),
+        Errno::EXIST | Errno::NOTEMPTY => conflict(crate::tr!("units.destination_exists", name = name)),
         _ => path_error(e, name),
     })
 }
@@ -166,10 +166,10 @@ impl UnitMove {
             return Err(DomainError::BadPath(src.into()).into());
         }
         let u = index.units.0.iter().find(|u| u.identity.unit.ty == input.ty && u.identity.unit.id == src)
-            .ok_or_else(|| missing("找不到這個單元"))?;
+            .ok_or_else(|| missing(crate::tr!("units.missing")))?;
         let ty = &repo.settings.config.units[u.ty];
         let (target, rule) = ty.groups.iter().enumerate().find(|(_, g)| g.id == input.group)
-            .and_then(|(n, g)| Some((n, g.on_enter.as_ref()?))).ok_or_else(|| invalid("這一組未設定搬移規則"))?;
+            .and_then(|(n, g)| Some((n, g.on_enter.as_ref()?))).ok_or_else(|| invalid(crate::tr!("units.no_move_rule")))?;
         if target == u.group { return Ok((src.into(), None)); }
         let parent_dir = rule.move_to.as_deref().unwrap_or_else(|| parent(src));
         let dst = if parent_dir.is_empty() { name(src).into() } else { format!("{parent_dir}/{}", name(src)) };
@@ -182,7 +182,7 @@ impl UnitMove {
             }
         }
         ensure!(ty.roots.iter().any(|g| g.is_match(&dst)) && group_index(ty, &dst,
-            rule.set_status.as_deref().or(u.identity.status.as_deref())) == target, invalid("設定的進入規則無法將單元歸入目的群組"));
+            rule.set_status.as_deref().or(u.identity.status.as_deref())) == target, invalid(crate::tr!("units.bad_move_rule")));
         let root = open_root(&repo.root)?;
         let dir = directory(&root, src, false)?;
         let mut f = manifest_file(&dir, &ty.manifest)?;
@@ -256,7 +256,7 @@ impl UnitMove {
         let mut unit = unit;
         if let Some(dst) = &dst {
             if cfg!(not(target_os = "linux")) && Identity::file(&src)?.inode == Identity::file(dst)?.inode {
-                return Err(conflict(format!("目的地已有同名項目：{name}")));
+                return Err(conflict(crate::tr!("units.destination_exists", name = name)));
             }
             rename(&src, dst, name)?;
         }
@@ -287,7 +287,7 @@ impl UnitMove {
                 if let Some(dst) = &dst { rename(dst, &src, name)?; }
                 Ok(())
             };
-            rollback().with_context(|| format!("搬移失敗（{e:#}），無法安全還原"))?;
+            rollback().with_context(|| crate::tr!("units.rollback_failed", error = format!("{e:#}")))?;
             return Err(e);
         }
         Ok(members)
@@ -308,11 +308,11 @@ impl UnitMove {
                 for (key, value) in rows {
                     let new = format!("{to}/{}", &key[prefix.len()..]);
                     if cfg!(not(target_os = "linux")) && !aliases.insert(crate::paths::collision_key(&new).into_owned()) {
-                        return Err(conflict(format!("目的地已有清冊紀錄：{new}")));
+                        return Err(conflict(crate::tr!("units.catalog_entry_exists", path = new)));
                     }
                     match m.entry(new) {
                         Entry::Vacant(e) => { e.insert(value); }
-                        Entry::Occupied(e) => return Err(conflict(format!("目的地已有清冊紀錄：{}", e.key()))),
+                        Entry::Occupied(e) => return Err(conflict(crate::tr!("units.catalog_entry_occupied", path = e.key()))),
                     }
                 }
                 Ok(changed)

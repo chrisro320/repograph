@@ -3,13 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
+import { text } from './i18n.mjs';
 
 const presets = [
   { kind: 'ollama', label: 'Ollama', base: 'http://127.0.0.1:11434/v1', key: 'none' },
   { kind: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: 'required' },
   { kind: 'openai', label: 'OpenAI', base: 'https://api.openai.com/v1', key: 'required' },
   { kind: 'google', label: 'Google AI Studio', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: 'required' },
-  { kind: 'compatible', label: 'OpenAI 相容', base: '', key: 'optional' },
+  { kind: 'compatible', label: 'OpenAI compatible', base: '', key: 'optional' },
 ];
 const kinds = new Map(presets.map(preset => [preset.kind, preset]));
 const levels = new Set(['off', 'low', 'medium', 'high']);
@@ -97,10 +98,11 @@ export function publicConfig(settings, extra = {}) {
     model_order: [], key_status: selected?.key ? 'configured' : 'missing',
     sources: settings.sources.map(row => {
       const preset = kinds.get(row.kind), local = localBase(row.base);
-      return { id: row.id, kind: row.kind, label: row.id === row.kind ? preset.label : `${preset.label} ${row.id.slice(row.kind.length + 1)}`,
+      const label = row.kind === 'compatible' ? text('compatible') : preset.label;
+      return { id: row.id, kind: row.kind, label: row.id === row.kind ? label : `${label} ${row.id.slice(row.kind.length + 1)}`,
         base: row.base, key_status: row.key ? 'configured' : !local && preset.key === 'required' ? 'missing' : 'not_needed', local };
     }),
-    source_presets: presets, model: settings.model, thinking: settings.thinking, ...extra,
+    source_presets: presets.map(preset => preset.kind === 'compatible' ? { ...preset, label: text('compatible') } : preset), model: settings.model, thinking: settings.thinking, ...extra,
   };
 }
 
@@ -198,7 +200,7 @@ export async function models(settings, id) {
     }
     rows = JSON.parse(Buffer.concat(chunks).toString('utf8')).data;
     if (!Array.isArray(rows)) throw new Error();
-  } catch { return { status: 'failed', models: [], error: '無法取得模型清單。' }; }
+  } catch { return { status: 'failed', models: [], error: text('modelListFailed') }; }
   const seen = new Set();
   const list = [];
   const local = localBase(selected.base);
@@ -216,7 +218,7 @@ export async function models(settings, id) {
     const free = local || known && rates.filter(([key]) => key !== 'overrides').every(([, value]) => amount(value) === 0);
     const inputs = row.architecture?.input_modalities;
     const modalities = Array.isArray(inputs) && inputs.includes('image') ? ['text', 'image'] : ['text'];
-    list.push({ id: row.id, label, api: id, is_free: Boolean(free), modalities, note: local || known ? null : '查不到價格',
+    list.push({ id: row.id, label, api: id, is_free: Boolean(free), modalities, note: local || known ? null : text('noPrice'),
       ...(Number.isSafeInteger(context) && context > 0 ? { context_length: context } : {}) });
   }
   return { status: 'complete', models: list };

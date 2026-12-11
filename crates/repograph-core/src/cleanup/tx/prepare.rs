@@ -10,7 +10,7 @@ pub(super) struct Plan<'a> {
 }
 
 pub(super) fn plan<'a>(root: &Dir, stage: &Dir, operations: &'a [TxOperation], settings: &Settings, buf: &mut [u8]) -> Result<Plan<'a>> {
-    if operations.is_empty() { return Err(invalid("請至少選擇一項檔案操作。")); }
+    if operations.is_empty() { return Err(invalid(crate::tr!("cleanup.no_operations"))); }
     let mut records = Vec::new();
     let mut staged = Vec::new();
     let primary: HashMap<_, _> = operations.iter().map(|op| (paths::collision_key(&op.target_path), op.op)).collect();
@@ -21,7 +21,7 @@ pub(super) fn plan<'a>(root: &Dir, stage: &Dir, operations: &'a [TxOperation], s
         if side && file.is_none() { return Ok(()); }
         if let Some(previous) = seen.insert(paths::collision_key(path).into_owned(), op.op == TxKind::DeleteToTrash) {
             if side && previous == (op.op == TxKind::DeleteToTrash) { return Ok(()); }
-            return Err(invalid(format!("「{path}」有重複或衝突的操作，請重新確認。")));
+            return Err(invalid(crate::tr!("cleanup.operation_conflict", path = path)));
         }
         let from_sha = file.as_ref().map(|f| digest(f, buf)).transpose()?;
         if !side && from_sha != op.expected_from_sha { return Err(changed(path)); }
@@ -31,7 +31,7 @@ pub(super) fn plan<'a>(root: &Dir, stage: &Dir, operations: &'a [TxOperation], s
         } else if side {
             from_sha.clone()
         } else {
-            let name = op.staged_file.as_deref().ok_or_else(|| invalid("缺少暫存檔案路徑。"))?;
+            let name = op.staged_file.as_deref().ok_or_else(|| invalid(crate::tr!("cleanup.stage_missing")))?;
             Some(digest(&staged_file(stage, name)?, buf)?)
         };
         if from_sha.is_none() {
@@ -47,7 +47,7 @@ pub(super) fn plan<'a>(root: &Dir, stage: &Dir, operations: &'a [TxOperation], s
     };
     for op in operations {
         if (op.op == TxKind::Create) != op.expected_from_sha.is_none() || (op.op == TxKind::DeleteToTrash) != op.staged_file.is_none() {
-            return Err(invalid("交易欄位不完整：取代與刪除須附原檔指紋，新增與取代須附暫存檔案。"));
+            return Err(invalid(crate::tr!("cleanup.operation_incomplete")));
         }
         if let Some(path) = &op.derived_from {
             target_file(root, path, settings)?;
@@ -58,15 +58,15 @@ pub(super) fn plan<'a>(root: &Dir, stage: &Dir, operations: &'a [TxOperation], s
             declared.remove(side.as_str());
             if let Some(kind) = primary.get(&paths::collision_key(&side)) {
                 if (*kind == TxKind::DeleteToTrash) != (op.op == TxKind::DeleteToTrash) {
-                    return Err(invalid(format!("「{side}」與主檔的刪除操作衝突，請重新確認。")));
+                    return Err(invalid(crate::tr!("cleanup.sidecar_conflict", side = side)));
                 }
                 continue;
             }
             add(&side, op, true)?;
         }
-        if !declared.is_empty() { return Err(invalid("操作含有未在專案設定配對的附屬檔，請重新確認。")); }
+        if !declared.is_empty() { return Err(invalid(crate::tr!("cleanup.unpaired_sidecar"))); }
     }
-    if seen.keys().any(|path| paths::parents(path).any(|p| seen.contains_key(p))) { return Err(invalid("交易不能同時變更一個檔案和它底下的路徑。")); }
+    if seen.keys().any(|path| paths::parents(path).any(|p| seen.contains_key(p))) { return Err(invalid(crate::tr!("cleanup.nested_operations"))); }
     Ok(Plan { journal: Journal { state: State::Pending, undoing: false, operations: records, created_dirs, label: None, created: None }, staged })
 }
 
@@ -78,7 +78,7 @@ pub(super) fn backup(root: &Dir, batch: &Dir, journal: &Journal, buf: &mut [u8])
         backup.atomic_with(&n.to_string(), ".copying", false, |out| {
             if image(&file, out, buf)? != *expected { return Err(changed(&r.target_path)); }
             Ok(())
-        }).context("無法備份原檔，已停止交易。")?;
+        }).context(crate::tr!("cleanup.backup_failed"))?;
         #[cfg(test)] super::tests::checkpoint("backup");
     }
     backup.sync()?;

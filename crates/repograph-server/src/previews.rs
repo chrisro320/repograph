@@ -76,8 +76,8 @@ fn reply(value: Value, stage: &Path, path: &str, page: usize, plugin: &str) -> R
 
 pub async fn render_page(prepared: &Prepared, path: &str, page: usize) -> Result<(PreviewPage, Option<PathBuf>, TempDir)> {
     prepared.require_project_read()?;
-    let section = prepared.manifest().previewer.as_ref().ok_or_else(|| invalid("這個外掛沒有預覽功能。"))?;
-    let mode = MODES.into_iter().find(|m| section.render_modes.contains(m)).ok_or_else(|| invalid("這個外掛沒有主程式支援的預覽方式。"))?;
+    let section = prepared.manifest().previewer.as_ref().ok_or_else(|| invalid(repograph_core::tr!("server.message_001")))?;
+    let mode = MODES.into_iter().find(|m| section.render_modes.contains(m)).ok_or_else(|| invalid(repograph_core::tr!("server.message_002")))?;
     let plugin = prepared.manifest().id.clone();
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
@@ -88,19 +88,21 @@ pub async fn render_page(prepared: &Prepared, path: &str, page: usize) -> Result
 }
 
 pub(crate) async fn render(app: &App, path: String, page: usize) -> Result<(PreviewPage, Option<PathBuf>)> {
+    let locale = repograph_core::i18n::current();
     let generation = app.index().await?;
-    let (plugin, sha, base, cached) = {
+    let (plugin, sha, base, metadata, cached) = {
         let (app, path) = (app.clone(), path.clone());
         tokio::task::spawn_blocking(move || -> Result<_> {
-            let file = generation.repo.file(&path).ok_or_else(|| missing("找不到這個檔案。"))?;
+            let file = generation.repo.file(&path).ok_or_else(|| missing(repograph_core::tr!("server.message_000")))?;
             let ext = extension(&path);
             let plugin = available(&app)?.into_iter().find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
-                .ok_or_else(|| missing("沒有可以預覽這種檔案的外掛。"))?;
-            let sha = generation.repo.hash(file).ok_or_else(|| missing("無法讀取這個檔案。"))?.to_string();
+                .ok_or_else(|| missing(repograph_core::tr!("server.message_003")))?;
+            let sha = generation.repo.hash(file).ok_or_else(|| missing(repograph_core::tr!("server.message_004")))?.to_string();
             let base = app.0.cache_dir.join("derived").join(&plugin.id).join(&plugin.revision).join(format!("preview-{sha}-{page}-{FRAME_WIDTH}"));
-            let cached = fs::read(base.with_extension("json")).ok().and_then(|bytes| serde_json::from_slice::<PreviewPage>(&bytes).ok())
+            let metadata = base.with_extension(format!("{}.json", locale.tag()));
+            let cached = fs::read(&metadata).ok().and_then(|bytes| serde_json::from_slice::<PreviewPage>(&bytes).ok())
                 .filter(|p| p.frame.is_none() || base.with_extension("img").is_file());
-            Ok((plugin, sha, base, cached))
+            Ok((plugin, sha, base, metadata, cached))
         }).await??
     };
     let frame = base.with_extension("img");
@@ -110,7 +112,7 @@ pub(crate) async fn render(app: &App, path: String, page: usize) -> Result<(Prev
     }
     let root = app.0.plugins.root.clone();
     let id = plugin.id.clone();
-    let prepared = tokio::task::spawn_blocking(move || Prepared::resolve(&root, &id, Point::Previewer, &runtime::capabilities())).await??;
+    let prepared = tokio::task::spawn_blocking(move || Prepared::resolve(&root, &id, Point::Previewer, &runtime::capabilities()).map(|p| p.with_locale(locale))).await??;
     let (mut shown, artifact, stage) = render_page(&prepared, &path, page).await?;
     if artifact.is_some() { shown.frame = Some(format!("{}-{sha}-{}", plugin.revision, shown.page)); }
     tokio::task::spawn_blocking(move || -> Result<(PreviewPage, Option<PathBuf>)> {
@@ -123,7 +125,7 @@ pub(crate) async fn render(app: &App, path: String, page: usize) -> Result<(Prev
         }
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
         serde_json::to_writer(&mut tmp, &shown)?;
-        tmp.persist(base.with_extension("json"))?;
+        tmp.persist(&metadata)?;
         drop(stage);
         Ok((shown, artifact.map(|_| frame)))
     }).await?

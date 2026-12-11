@@ -12,7 +12,7 @@ pub use detect::PackEvidence;
 pub use packs::{Installed, PackCandidate, UserPacks, bundled_pack_dir, pack_catalog, suggested_packs, user_pack_dir};
 pub use schema::*;
 mod zones;
-use crate::{api::*, paths::below};
+use crate::{api::*, i18n::LocalizedText, paths::below};
 use indexmap::IndexMap;
 pub use load::{Settings, companion_config, effective_config};
 use regex::Regex;
@@ -84,22 +84,22 @@ impl<'de> Deserialize<'de> for NamingRule {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Zone {
-    pub label: String,
+    pub label: LocalizedText,
     pub paths: Vec<String>,
     pub role: ZoneRole,
     pub agent_policy: AgentPolicy,
-    pub description: String,
+    pub description: LocalizedText,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub naming_rule: Option<NamingRule>,
 }
 impl Default for Zone {
     fn default() -> Self {
         Self {
-            label: String::new(),
+            label: LocalizedText::default(),
             paths: Vec::new(),
             role: ZoneRole::Experiment,
             agent_policy: AgentPolicy::ReadOnDemand,
-            description: String::new(),
+            description: LocalizedText::default(),
             naming_rule: None,
         }
     }

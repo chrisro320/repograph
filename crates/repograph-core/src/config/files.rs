@@ -79,7 +79,7 @@ impl Files {
             path.display()
         );
         if crate::scan::private_file(&file)? {
-            return Err(crate::error::invalid("不能將私鑰作為專案設定、資料包或分類指引，請改選公開檔案。"));
+            return Err(crate::error::invalid(crate::tr!("config.files.private_key")));
         }
         Ok(Some(file))
     }

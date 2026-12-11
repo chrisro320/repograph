@@ -50,7 +50,7 @@ impl ModuleGraph {
                     .filter(|ext| !enabled.contains(*ext))
                     .filter_map(|ext| self.code_extensions.get(ext))
                     .sum();
-                (files > 0).then_some(Suggestion { plugin_id, name, files, installed })
+                (files > 0).then(|| Suggestion { plugin_id, name: name.to_string(), files, installed })
             })
             .min_by(|a, b| {
                 (std::cmp::Reverse(a.files), !a.installed, &a.plugin_id).cmp(&(

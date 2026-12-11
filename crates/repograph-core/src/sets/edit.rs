@@ -18,19 +18,19 @@ pub(crate) fn validate_catalog(c: &CatalogFile) -> Result<()> {
     let mut owners = HashMap::new();
     for (id, set) in &c.sets {
         if id != &set.info.id || set.members.is_empty() {
-            return Err(invalid(format!("素材組 {id} 的編號不符或沒有成員")));
+            return Err(invalid(crate::tr!("sets.bad_identity", id = id)));
         }
         for path in &set.members {
             if normalize(path)?.as_ref() != path || !FileKind::of(path).media() {
-                return Err(invalid(format!("素材組 {id} 含有無效的媒體路徑「{path}」")));
+                return Err(invalid(crate::tr!("sets.invalid_media_path", id = id, path = path)));
             }
             if owners.insert(path, id).is_some() {
-                return Err(invalid(format!("「{path}」同時屬於多個素材組")));
+                return Err(invalid(crate::tr!("sets.multiple_membership", path = path)));
             }
         }
         for path in set.cover.iter().chain(set.roles.keys()) {
             if owners.get(path) != Some(&id) {
-                return Err(invalid(format!("素材組 {id} 的封面或角色「{path}」不是成員")));
+                return Err(invalid(crate::tr!("sets.cover_not_member", id = id, path = path)));
             }
         }
     }
@@ -45,7 +45,7 @@ pub(crate) fn require_media(repo: &Repo, path: &str) -> Result<()> {
         || !repo.file(path).is_some_and(|f| f.kind.media())
         || !repo.disk(path)?.is_file()
     {
-        return Err(invalid(format!("「{path}」不是已索引的媒體檔，可能已移動或刪除，請重新整理後再試")));
+        return Err(invalid(crate::tr!("sets.media_not_indexed", path = path)));
     }
     Ok(())
 }
@@ -59,7 +59,7 @@ fn check_input(
 ) -> Result<()> {
     let mut errors = Vec::new();
     if input.title.trim().is_empty() {
-        errors.push("請填寫素材組名稱".into());
+        errors.push(crate::tr!("sets.name_required").into());
     }
     if let Err(e) = category(&repo.settings.config, input.category.as_deref()) {
         errors.push(e.to_string());
@@ -67,31 +67,31 @@ fn check_input(
     let mut unique = HashSet::with_capacity(input.paths.len());
     for path in &input.paths {
         if !unique.insert(path) {
-            errors.push(format!("「{path}」重複列入"));
+            errors.push(crate::tr!("sets.duplicate_member", path = path));
         }
         if let Err(e) = require_media(repo, path) {
             errors.push(e.to_string());
         }
         if protected.contains(path.as_str()) {
-            let kind = if protect_proposed { "其他素材組" } else { "已確認的素材組" };
-            errors.push(format!("「{path}」已在{kind}裡"));
+            let kind = if protect_proposed { crate::tr!("sets.other_set") } else { crate::tr!("sets.confirmed_set") };
+            errors.push(crate::tr!("sets.member_of_set", path = path, kind = kind));
         }
     }
     if unique.is_empty() {
-        errors.push("素材組至少需要一個檔案".into());
+        errors.push(crate::tr!("sets.one_member_required").into());
     } else if unique.len() < minimum {
-        errors.push("素材組至少需要兩個不同的檔案".into());
+        errors.push(crate::tr!("sets.two_members_required").into());
     }
     for id in roles.values().filter(|id| !repo.settings.config.sets.known_role(id)) {
-        errors.push(format!("未宣告的素材組角色：{id}"));
+        errors.push(crate::tr!("sets.unknown_role", id = id));
     }
     for p in roles.keys().filter(|p| !unique.contains(p)) {
-        errors.push(format!("角色「{p}」不是成員"));
+        errors.push(crate::tr!("sets.role_not_member", path = p));
     }
     if errors.is_empty() {
         Ok(())
     } else {
-        Err(invalid(errors.join("；")))
+        Err(invalid(errors.join(&crate::tr!("sets.clue_separator"))))
     }
 }
 pub(super) fn new_id(c: &CatalogFile) -> String {
@@ -202,7 +202,7 @@ pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Resul
     match (&input.source, &input.target) {
         (StackItem::Path(from), StackItem::Path(to)) => {
             if from == to {
-                return Err(invalid("不能把檔案疊到自己身上，請拖到另一張卡。"));
+                return Err(invalid(crate::tr!("sets.stack_self_file")));
             }
             require_media(repo, from)?;
             require_media(repo, to)?;
@@ -221,7 +221,7 @@ pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Resul
         (StackItem::Path(path), StackItem::Set(id)) | (StackItem::Set(id), StackItem::Path(path)) => {
             let set = c.sets.get(id).ok_or_else(|| missing(id))?;
             if set.members.contains(path) {
-                return Err(invalid("這個檔案已在這個素材組裡，不需要再加入。"));
+                return Err(invalid(crate::tr!("sets.already_member")));
             }
             require_media(repo, path)?;
             let now = timestamp(SystemTime::now());
@@ -234,7 +234,7 @@ pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Resul
         }
         (StackItem::Set(from), StackItem::Set(to)) => {
             if from == to {
-                return Err(invalid("不能把素材組疊到自己身上，請拖到另一張卡。"));
+                return Err(invalid(crate::tr!("sets.stack_self_set")));
             }
             let size = |id: &str| c.sets.get(id).map(|s| s.members.len()).ok_or_else(|| missing(id));
             let (keep, remove) = if size(from)? > size(to)? { (from, to) } else { (to, from) };
@@ -294,13 +294,13 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     if let Change::Set(title) = &patch.title
         && title.trim().is_empty()
     {
-        return Err(invalid("請填寫素材組名稱。"));
+        return Err(invalid(crate::tr!("sets.name_required_period")));
     }
     if let Change::Set(new) = &patch.category {
         category(&repo.settings.config, new.as_deref())?;
     }
     if let Some(id) = patch.roles.values().flatten().find(|id| !repo.settings.config.sets.known_role(id)) {
-        return Err(invalid(format!("未宣告的素材組角色：{id}")));
+        return Err(invalid(crate::tr!("sets.unknown_role", id = id)));
     }
     let remove: HashSet<_> = patch.remove.iter().map(String::as_str).collect();
     let mut members: HashSet<_> = set
@@ -312,7 +312,7 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     let mut add = Vec::new();
     for path in &patch.add {
         if remove.contains(path.as_str()) {
-            return Err(invalid(format!("「{path}」不能同時加入又移除")));
+            return Err(invalid(crate::tr!("sets.add_remove_conflict", path = path)));
         }
         if members.insert(path) {
             require_media(repo, path)?;
@@ -330,7 +330,7 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
         })
     {
         if !members.contains(p) {
-            return Err(invalid(format!("封面或角色「{p}」必須是這組的成員")));
+            return Err(invalid(crate::tr!("sets.cover_role_not_member", path = p)));
         }
     }
     let dissolves = members.len() < 2 && set.members.iter().any(|path| remove.contains(path.as_str()));
@@ -414,7 +414,7 @@ fn propose_inner(
     protect_proposed: bool,
 ) -> Result<Edit<SetProposalResult>> {
     if by.trim().is_empty() {
-        return Err(invalid("請填寫提案來源（by）。"));
+        return Err(invalid(crate::tr!("sets.proposer_required")));
     }
     let protected: HashSet<_> = c
         .sets
@@ -430,23 +430,23 @@ fn propose_inner(
             .and_then(|p| {
                 check_input(repo, &p.input, &p.roles, &protected, protect_proposed, 2)?;
                 if p.reason.trim().is_empty() || !(0.0..=1.0).contains(&p.confidence) {
-                    return Err(invalid("每筆提案都要填寫理由，信心值須介於 0 到 1。"));
+                    return Err(invalid(crate::tr!("sets.invalid_proposal")));
                 }
                 let mut verified = BTreeMap::new();
                 if !p.hashes.is_empty() {
                     for path in &p.input.paths {
                         let Some(expected) = p.hashes.get(path) else {
-                            return Err(invalid(format!("缺少成員「{path}」的內容指紋")));
+                            return Err(invalid(crate::tr!("sets.member_hash_missing", path = path)));
                         };
                         let actual = repo.live_hash(path)?;
                         if actual != *expected {
-                            return Err(invalid(format!("「{path}」在審閱後已變更")));
+                            return Err(invalid(crate::tr!("sets.member_changed", path = path)));
                         }
                         verified.insert(path.clone(), actual);
                     }
                     for path in p.hashes.keys() {
                         if !p.input.paths.contains(path) {
-                            return Err(invalid(format!("內容指紋的路徑「{path}」不是成員")));
+                            return Err(invalid(crate::tr!("sets.hash_not_member", path = path)));
                         }
                     }
                 }

@@ -1,10 +1,10 @@
 use crate::{api::{FileKind, Label}, config::SetRules};
 
 const KINDS: [(FileKind, &str, i16); 4] = [
-    (FileKind::Image, "圖片", 0),
-    (FileKind::Video, "影片", 10),
-    (FileKind::Audio, "音訊", 20),
-    (FileKind::Model, "模型", 30),
+    (FileKind::Image, "sets.role_image", 0),
+    (FileKind::Video, "sets.role_video", 10),
+    (FileKind::Audio, "sets.role_audio", 20),
+    (FileKind::Model, "sets.role_model", 30),
 ];
 
 pub(crate) fn kind_role(id: &str) -> bool {
@@ -12,10 +12,10 @@ pub(crate) fn kind_role(id: &str) -> bool {
 }
 impl SetRules {
     pub fn role_definitions(&self) -> Vec<Label> {
-        let mut rows: Vec<_> = self.roles.iter().map(|r| (r.cover_rank, r.id.as_str(), r.label.as_str()))
-            .chain(KINDS.iter().map(|(k, label, rank)| (*rank, k.as_str(), *label))).collect();
+        let mut rows: Vec<_> = self.roles.iter().map(|r| (r.cover_rank, r.id.as_str(), r.label.clone()))
+            .chain(KINDS.iter().map(|(k, key, rank)| (*rank, k.as_str(), crate::i18n::LocalizedText::from_key(key, &[])))).collect();
         rows.sort_by_key(|r| r.0);
-        rows.into_iter().map(|(_, id, label)| Label { id: id.into(), label: label.into() }).collect()
+        rows.into_iter().map(|(_, id, label)| Label { id: id.into(), label }).collect()
     }
     pub(super) fn known_role(&self, id: &str) -> bool {
         kind_role(id) || self.roles.iter().any(|r| r.id == id)

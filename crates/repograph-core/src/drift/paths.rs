@@ -70,24 +70,24 @@ pub fn rewrite(index: &Index, path: &str, sha: &str, old: &str, new: &str) -> Re
     let indexed = if crate::kinds::markdown(path) {
         index.docs.get(path).is_some_and(|d| d.sha256().to_string() == sha)
     } else { repo.unchanged(f) };
-    if ContentHash::of(&bytes).to_string() != sha || !indexed { return Err(conflict("文件內容已變更，請重新整理後再更新路徑。")); }
+    if ContentHash::of(&bytes).to_string() != sha || !indexed { return Err(conflict(crate::tr!("drift.document_changed"))); }
     let text = String::from_utf8(bytes)?;
-    if old.is_empty() || new.is_empty() || normalize(old)? != old || normalize(new)? != new || (repo.file(new).is_none() && !repo.dirs.contains_key(new)) { return Err(invalid("請選擇專案裡現有的替代路徑。")); }
+    if old.is_empty() || new.is_empty() || normalize(old)? != old || normalize(new)? != new || (repo.file(new).is_none() && !repo.dirs.contains_key(new)) { return Err(invalid(crate::tr!("drift.replacement_path"))); }
     let mut out = String::with_capacity(text.len());
     let mut starts = vec![0];
     starts.extend(text.match_indices('\n').map(|(i,_)| i+1));
     let mut end = 0;
     for r in index.refs.outbound_file(path) {
         let Some(target) = broken(r).filter(|t| below(t,old)) else { continue; };
-        let line = *starts.get(r.line-1).ok_or_else(|| conflict("文件行號已變更。"))?;
+        let line = *starts.get(r.line-1).ok_or_else(|| conflict(crate::tr!("drift.line_changed")))?;
         let mut col = 1;
-        let offset = text[line..].char_indices().find_map(|(i,c)| { let prev=col; col+=c.len_utf16(); (prev==r.col).then_some(line+i) }).ok_or_else(|| conflict("參照位置已變更。"))?;
-        if offset < end || !text[offset..].starts_with(&r.raw) { return Err(conflict("參照內容已變更。")); }
+        let offset = text[line..].char_indices().find_map(|(i,c)| { let prev=col; col+=c.len_utf16(); (prev==r.col).then_some(line+i) }).ok_or_else(|| conflict(crate::tr!("drift.reference_position_changed")))?;
+        if offset < end || !text[offset..].starts_with(&r.raw) { return Err(conflict(crate::tr!("drift.reference_changed"))); }
         out.push_str(&text[end..offset]);
         out.push_str(&rewrite_style(path, &r.raw, &format!("{new}{}", &target[old.len()..])));
         end = offset + r.raw.len();
     }
-    if end == 0 { return Err(conflict("文件中沒有這個失效路徑。")); }
+    if end == 0 { return Err(conflict(crate::tr!("drift.no_broken_path"))); }
     out.push_str(&text[end..]);
     Ok(out)
 }

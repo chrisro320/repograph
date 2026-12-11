@@ -32,9 +32,9 @@ use tokio_util::sync::CancellationToken;
 const LIMIT: u64 = 1024 * 1024;
 const LAUNCH_FAILED: &str = "plugin_launch_failed";
 #[cfg(target_os = "linux")]
-pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, LAUNCH_FAILED, "無法啟動外掛。請安裝可用的 bubblewrap 並允許使用者命名空間；執行檔請改用系統套件安裝的版本，或在外掛設定將 exec 指到單檔版本。".into()) }
+pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, LAUNCH_FAILED, repograph_core::tr!("server.message_094").into()) }
 #[cfg(not(target_os = "linux"))]
-pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, LAUNCH_FAILED, "Could not start the bundled extension. Check the installation and the Node runtime.".into()) }
+pub(super) fn launch_error() -> Fault { Fault(StatusCode::BAD_GATEWAY, LAUNCH_FAILED, repograph_core::tr!("server.windows_launch")) }
 
 struct NodeRuntime { path: PathBuf, electron: bool }
 impl NodeRuntime {
@@ -47,21 +47,12 @@ impl NodeRuntime {
     }
 }
 
-pub(super) fn locale() -> Option<&'static str> {
-    match std::env::var("REPOGRAPH_LANG").as_deref() {
-        Ok("en") => Some("en"),
-        Ok("zh-CN") => Some("zh-CN"),
-        Ok("zh-TW") => Some("zh-TW"),
-        _ => None,
-    }
-}
-
 pub(crate) enum Action<'a> { Describe, Models, Get, Set, Test(&'a Path), Rehome(&'a Path), Estimate, Classify { image: &'a Path }, DraftTaxonomy { images: &'a Path }, Rerank }
 impl Action<'_> {
     pub const RERANK_TIMEOUT: Duration = Duration::from_secs(20);
 
-    pub fn label(&self) -> &'static str {
-        match self { Self::Describe => "讀取外掛資料", Self::Models => "取得模型清單", Self::Get => "讀取模型順序", Self::Set => "儲存模型順序", Self::Test(_) => "測試連線", Self::Rehome(_) => "重新歸位", Self::Estimate => "估算費用", Self::Classify { .. } => "判讀類別", Self::DraftTaxonomy { .. } => "產生分類草稿", Self::Rerank => "依問題排序" }
+    pub fn label_key(&self) -> &'static str {
+        match self { Self::Describe => "server.message_095", Self::Models => "server.message_096", Self::Get => "server.message_097", Self::Set => "server.message_098", Self::Test(_) => "server.message_099", Self::Rehome(_) => "server.message_022", Self::Estimate => "server.message_100", Self::Classify { .. } => "server.message_101", Self::DraftTaxonomy { .. } => "server.message_102", Self::Rerank => "server.message_103" }
     }
 }
 #[cfg(target_os = "linux")]
@@ -202,35 +193,35 @@ impl Drop for Reaper {
         if let Some(pid) = group { let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL); }
     }
 }
-pub struct Process { reaper: Reaper, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken }
+pub struct Process { reaper: Reaper, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken, locale: repograph_core::i18n::Locale }
 impl Process {
-    pub fn start(program: &Program, action: &Action<'_>, root: &Path, cancel: CancellationToken) -> Result<Self> {
+    pub fn start(program: &Program, action: &Action<'_>, root: &Path, cancel: CancellationToken, locale: repograph_core::i18n::Locale) -> Result<Self> {
         if cancel.is_cancelled() { return Err(stopped()); }
         let limit = if matches!(action, Action::Rerank) { Action::RERANK_TIMEOUT } else { Duration::from_millis(program.timeout_ms) };
         #[cfg(target_os = "linux")]
         {
             let broker = if matches!(action, Action::Describe | Action::Get) { None } else { Broker::for_program(program, limit).map_err(|_| launch_error())? };
-            Self::spawn(sandbox(program, action, root, broker.as_ref(), locale())?, limit, cancel, broker, false)
+            Ok(Self::spawn(sandbox(program, action, root, broker.as_ref(), Some(locale.tag()))?, limit, cancel, broker, false)?.with_locale(locale))
         }
         #[cfg(not(target_os = "linux"))]
         {
-            Self::direct(program, action_args(action, false), root, None, limit, cancel, false)
+            Self::direct(program, action_args(action, false), root, None, limit, cancel, false, locale)
         }
     }
     #[cfg(target_os = "linux")]
     pub(super) fn spawn(mut command: Command, limit: Duration, cancel: CancellationToken, broker: Option<Broker>, group: bool) -> Result<Self> {
         if group { command.process_group(0); }
         let mut child = command.current_dir("/").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_| launch_error())?;
-        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdout")), reaper: Reaper { child, _broker: broker, enforce_line_limit: group }, limit, cancel })
+        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdin")), reaper: Reaper { child, _broker: broker, enforce_line_limit: group }, limit, cancel, locale: repograph_core::i18n::current() })
     }
     #[cfg(not(target_os = "linux"))]
-    pub(super) fn direct(program: &Program, args: Vec<std::ffi::OsString>, root: &Path, temp: Option<&Path>, limit: Duration, cancel: CancellationToken, enforce_line_limit: bool) -> Result<Self> {
+    pub(super) fn direct(program: &Program, args: Vec<std::ffi::OsString>, root: &Path, temp: Option<&Path>, limit: Duration, cancel: CancellationToken, enforce_line_limit: bool, locale: repograph_core::i18n::Locale) -> Result<Self> {
         if cancel.is_cancelled() { return Err(stopped()); }
         let entry = direct::require_bundle(program)?;
         for dir in [entry, &program.settings, temp.unwrap_or(&program.settings)] {
             repograph_core::thumbs::cache::ensure_outside(root, dir).map_err(|_| launch_error())?;
         }
-        let spec = direct::command(program, args, temp, root)?;
+        let spec = direct::command(program, args, temp, root, locale)?;
         direct::create_settings(&program.settings)?;
         #[cfg(windows)]
         let (child, stdin, stdout, _job) = windows::spawn(&spec).map_err(|_| launch_error())?;
@@ -252,7 +243,11 @@ impl Process {
             #[cfg(all(unix, not(target_os = "linux")))]
             group,
         };
-        Ok(Self { stdin: Some(stdin), stdout: BufReader::new(stdout), reaper, limit, cancel })
+        Ok(Self { stdin: Some(stdin), stdout: BufReader::new(stdout), reaper, limit, cancel, locale })
+    }
+    pub(super) fn with_locale(mut self, locale: repograph_core::i18n::Locale) -> Self {
+        self.locale = locale;
+        self
     }
     pub(crate) fn into_parts(self) -> (ChildStdin, BufReader<ChildStdout>, Reaper) {
         (self.stdin.expect("plugin stdin"), self.stdout, self.reaper)
@@ -260,8 +255,9 @@ impl Process {
     pub async fn once<T: DeserializeOwned>(mut self, input: &[u8]) -> Result<T> {
         let mut out = Vec::new();
         let mut stdin = self.stdin.take().expect("plugin stdin");
+        let input = request_bytes(serde_json::from_slice(input).map_err(|_| malformed())?, self.locale)?;
         let run = async {
-            tokio::try_join!(async move { stdin.write_all(input).await.map_err(|_| malformed()) }, async {
+            tokio::try_join!(async move { stdin.write_all(&input).await.map_err(|_| malformed()) }, async {
                 let count = (&mut self.stdout).take(LIMIT + 1).read_to_end(&mut out).await.map_err(|_| malformed())?;
                 if count as u64 > LIMIT { return Err(malformed()); } Ok(())
             })?;
@@ -274,9 +270,9 @@ impl Process {
         self.line(item, LIMIT, false, |_| true).await
     }
     pub(super) async fn line<T: DeserializeOwned>(&mut self, item: &impl Serialize, limit: u64, handshake: bool, accept: impl Fn(&T) -> bool) -> Result<T> {
-        let mut bytes = serde_json::to_vec(item).map_err(|_| malformed())?;
+        let mut bytes = request_bytes(serde_json::to_value(item).map_err(|_| malformed())?, self.locale)?;
         bytes.push(b'\n');
-        if self.reaper.enforce_line_limit && bytes.len() as u64 > limit { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", "請縮小每批送給外掛的資料量。".into())); }
+        if self.reaper.enforce_line_limit && bytes.len() as u64 > limit { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", repograph_core::tr!("server.message_104").into())); }
         let run = async {
             self.stdin.as_mut().expect("plugin stdin").write_all(&bytes).await.map_err(|_| if handshake { launch_error() } else { malformed() })?;
             loop {
@@ -299,6 +295,28 @@ impl Process {
             if !trailing.is_empty() { return Err(malformed()); } Ok(())
         };
         tokio::select! { biased; _ = self.cancel.cancelled() => Err(stopped()), r = timeout(self.limit, run) => r.map_err(|_| timed_out())? }
+    }
+}
+
+fn request_bytes(mut value: serde_json::Value, locale: repograph_core::i18n::Locale) -> Result<Vec<u8>> {
+    value.as_object_mut().ok_or_else(malformed)?.insert("locale".into(), locale.tag().into());
+    serde_json::to_vec(&value).map_err(|_| malformed())
+}
+
+#[cfg(test)]
+mod locale_tests {
+    use super::request_bytes;
+    use repograph_core::i18n::Locale;
+    use serde_json::json;
+
+    #[test]
+    fn requests_include_the_captured_locale() {
+        for locale in [Locale::En, Locale::ZhCn, Locale::ZhTw] {
+            let bytes = request_bytes(json!({"id": 4, "method": "run", "params": {}}), locale).unwrap();
+            let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(request["locale"], locale.tag());
+            assert_eq!(request["method"], "run");
+        }
     }
 }
 

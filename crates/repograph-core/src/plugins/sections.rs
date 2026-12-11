@@ -1,8 +1,8 @@
-use crate::error::invalid;
+use crate::{error::invalid, i18n::LocalizedText};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::manifest::text;
+use super::manifest::{localized_text, text};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,7 +53,7 @@ pub enum MountPoint { FileDetail, ReviewDrawer, UnitDetail, Overview }
 #[serde(deny_unknown_fields)]
 pub struct PanelSection {
     pub mount_points: Vec<MountPoint>,
-    pub title: String,
+    pub title: LocalizedText,
     pub icon: String,
     #[serde(default)]
     pub match_extensions: Vec<String>,
@@ -66,7 +66,7 @@ pub enum CheckCategory { Contracts, Assets, Localization, Accessibility, Archite
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckSection {
-    pub suite_label: String,
+    pub suite_label: LocalizedText,
     pub categories: Vec<CheckCategory>,
     #[serde(default)]
     pub sarif_compatible: bool,
@@ -76,7 +76,7 @@ pub struct CheckSection {
 #[serde(deny_unknown_fields)]
 pub struct FileAction {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     pub accepts_extensions: Vec<String>,
     #[serde(default)]
     pub multi_select: bool,
@@ -93,7 +93,7 @@ pub enum ImporterSourceKind { LocalDir, ArchiveFile, StructuredBundle, RemoteApi
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImporterSection {
-    pub label: String,
+    pub label: LocalizedText,
     pub source_kinds: Vec<ImporterSourceKind>,
     #[serde(default)]
     pub records_lineage: bool,
@@ -102,11 +102,11 @@ pub struct ImporterSection {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkbenchSection {
-    pub nav_label: String,
+    pub nav_label: LocalizedText,
     pub nav_icon: String,
-    pub view_noun: String,
-    pub slot_noun: String,
-    pub empty_hint: String,
+    pub view_noun: LocalizedText,
+    pub slot_noun: LocalizedText,
+    pub empty_hint: LocalizedText,
     pub accepts_kinds: Vec<String>,
     pub capabilities: Vec<String>,
     pub idle_timeout_sec: Option<u16>,
@@ -115,7 +115,7 @@ pub struct WorkbenchSection {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssistantSection {
-    pub label: String,
+    pub label: LocalizedText,
     pub idle_timeout_sec: Option<u16>,
 }
 
@@ -134,7 +134,7 @@ pub(super) trait ValidateSection {
 impl ValidateSection for JudgeSection {
     fn validate(&self) -> Result<()> {
         if self.modalities.as_ref().is_some_and(Vec::is_empty) {
-            return Err(invalid("判讀設定至少要列出一種可處理的內容類型。"));
+            return Err(invalid(crate::tr!("plugins.sections.judge_modalities")));
         }
         Ok(())
     }
@@ -143,10 +143,10 @@ impl ValidateSection for JudgeSection {
 impl ValidateSection for ExtractorSection {
     fn validate(&self) -> Result<()> {
         if !nonempty_text_list(&self.extensions) || self.outputs.is_empty() {
-            return Err(invalid("擷取設定至少要列出一種副檔名和一種輸出類型。"));
+            return Err(invalid(crate::tr!("plugins.sections.extractor_types")));
         }
         if self.max_file_mb.is_some_and(|n| !(1..=512).contains(&n)) {
-            return Err(invalid("擷取的檔案大小上限必須介於 1 到 512 MB。"));
+            return Err(invalid(crate::tr!("plugins.sections.extractor_max_size")));
         }
         self.context_matcher()?;
         Ok(())
@@ -157,18 +157,18 @@ impl ExtractorSection {
     pub(crate) fn context_matcher(&self) -> Result<globset::GlobSet> {
         let mut set = globset::GlobSetBuilder::new();
         for pattern in &self.context {
-            if !text(pattern) { return Err(invalid("擷取設定的路徑樣式不可空白。")); }
+            if !text(pattern) { return Err(invalid(crate::tr!("plugins.sections.extractor_empty_glob"))); }
             set.add(globset::GlobBuilder::new(pattern).literal_separator(true).build()
-                .map_err(|e| invalid(format!("擷取設定的路徑樣式無效：{e}")))?);
+                .map_err(|e| invalid(crate::tr!("plugins.sections.extractor_invalid_glob", e = e)))?);
         }
-        set.build().map_err(|e| invalid(format!("擷取設定的路徑樣式無效：{e}")))
+        set.build().map_err(|e| invalid(crate::tr!("plugins.sections.extractor_invalid_glob", e = e)))
     }
 }
 
 impl ValidateSection for PreviewerSection {
     fn validate(&self) -> Result<()> {
         if !nonempty_text_list(&self.extensions) || self.render_modes.is_empty() {
-            return Err(invalid("預覽設定至少要列出一種副檔名和一種呈現方式。"));
+            return Err(invalid(crate::tr!("plugins.sections.preview_types")));
         }
         Ok(())
     }
@@ -176,8 +176,8 @@ impl ValidateSection for PreviewerSection {
 
 impl ValidateSection for PanelSection {
     fn validate(&self) -> Result<()> {
-        if self.mount_points.is_empty() || !text(&self.title) || !icon(&self.icon) || !self.match_extensions.iter().all(|v| text(v)) {
-            return Err(invalid("請填寫面板標題、顯示位置、主程式支援的圖示，以及適用的副檔名。"));
+        if self.mount_points.is_empty() || !localized_text(&self.title) || !icon(&self.icon) || !self.match_extensions.iter().all(|v| text(v)) {
+            return Err(invalid(crate::tr!("plugins.sections.panel_fields")));
         }
         Ok(())
     }
@@ -185,8 +185,8 @@ impl ValidateSection for PanelSection {
 
 impl ValidateSection for CheckSection {
     fn validate(&self) -> Result<()> {
-        if !text(&self.suite_label) || self.categories.is_empty() {
-            return Err(invalid("請填寫健檢名稱，並至少列出一種健檢類別。"));
+        if !localized_text(&self.suite_label) || self.categories.is_empty() {
+            return Err(invalid(crate::tr!("plugins.sections.check_fields")));
         }
         Ok(())
     }
@@ -195,10 +195,10 @@ impl ValidateSection for CheckSection {
 impl ValidateSection for FileActionSection {
     fn validate(&self) -> Result<()> {
         if self.actions.is_empty() || self.actions.iter().enumerate().any(|(i, a)| {
-            !text(&a.id) || !text(&a.label) || !nonempty_text_list(&a.accepts_extensions)
+            !text(&a.id) || !localized_text(&a.label) || !nonempty_text_list(&a.accepts_extensions)
                 || self.actions[..i].iter().any(|prior| prior.id == a.id)
         }) {
-            return Err(invalid("請列出檔案動作，並為每項填寫不同的識別碼、名稱和適用的副檔名。"));
+            return Err(invalid(crate::tr!("plugins.sections.file_action_fields")));
         }
         Ok(())
     }
@@ -206,8 +206,8 @@ impl ValidateSection for FileActionSection {
 
 impl ValidateSection for ImporterSection {
     fn validate(&self) -> Result<()> {
-        if !text(&self.label) || self.source_kinds.is_empty() {
-            return Err(invalid("請填寫匯入功能的名稱，並至少列出一種來源類型。"));
+        if !localized_text(&self.label) || self.source_kinds.is_empty() {
+            return Err(invalid(crate::tr!("plugins.sections.importer_fields")));
         }
         Ok(())
     }
@@ -215,13 +215,13 @@ impl ValidateSection for ImporterSection {
 
 impl ValidateSection for WorkbenchSection {
     fn validate(&self) -> Result<()> {
-        if ![&self.nav_label, &self.view_noun, &self.slot_noun, &self.empty_hint].into_iter().all(|v| text(v))
+        if ![&self.nav_label, &self.view_noun, &self.slot_noun, &self.empty_hint].into_iter().all(localized_text)
             || !icon(&self.nav_icon) || !nonempty_text_list(&self.accepts_kinds) || !nonempty_text_list(&self.capabilities)
         {
-            return Err(invalid("請填寫工作臺的標籤、主程式支援的圖示、檢視與槽位名稱、空白提示，以及接受的檔案類型和能力。"));
+            return Err(invalid(crate::tr!("plugins.sections.workbench_fields")));
         }
         if self.idle_timeout_sec.is_some_and(|n| !(30..=3600).contains(&n)) {
-            return Err(invalid("工作臺的閒置時間上限必須介於 30 到 3600 秒。"));
+            return Err(invalid(crate::tr!("plugins.sections.workbench_idle_timeout")));
         }
         Ok(())
     }
@@ -229,11 +229,11 @@ impl ValidateSection for WorkbenchSection {
 
 impl ValidateSection for AssistantSection {
     fn validate(&self) -> Result<()> {
-        if !text(&self.label) || self.label.chars().count() > 24 {
-            return Err(invalid("請填寫助理名稱，最多 24 個字。"));
+        if !self.label.values().all(|value| text(value) && value.chars().count() <= 24) {
+            return Err(invalid(crate::tr!("plugins.sections.assistant_label")));
         }
         if self.idle_timeout_sec.is_some_and(|n| !(60..=3600).contains(&n)) {
-            return Err(invalid("助理的閒置時間上限必須介於 60 到 3600 秒。"));
+            return Err(invalid(crate::tr!("plugins.sections.assistant_idle_timeout")));
         }
         Ok(())
     }

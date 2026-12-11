@@ -3,6 +3,7 @@ use super::{
     rows::{Row, from_refs},
 };
 use crate::{
+    i18n::LocalizedText,
     paths::{below, name, parent, parents},
     refs::{deps::managed, index::RefIndex},
     scan::Repo,
@@ -40,7 +41,7 @@ pub(super) struct Derivation {
 pub(super) struct Bucket {
     pub kind: ModuleKind,
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     pub paths: Vec<String>,
     pub members: Vec<usize>,
     sibling_parent: Option<Box<str>>,
@@ -62,7 +63,7 @@ impl Bucket {
         ModuleNode {
             id: self.id.clone(),
             kind: self.kind,
-            label: self.label.clone(),
+            label: self.label.to_string(),
             paths: self.paths.clone(),
             files: self.members.len(),
             kinds,
@@ -264,8 +265,8 @@ impl Derivation {
                 if let Some(p) = b.sibling_parent.as_deref() {
                     sets.entry(p).or_default().push(i);
                 }
-            } else if b.kind == ModuleKind::Rest && b.id.strip_prefix("rest:") == Some(&b.label) {
-                sets.entry(&b.label).or_default().push(i);
+            } else if b.kind == ModuleKind::Rest && b.id.strip_prefix("rest:") == Some(b.label.get()) {
+                sets.entry(b.label.get()).or_default().push(i);
             }
         }
         sets.into_iter().filter(|(_, v)| v.len() > 1).map(|(p, v)| (p.into(), v)).collect()

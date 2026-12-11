@@ -1,8 +1,8 @@
 [pack]
 name = "dbt-sql"
 pack_version = 2
-label = "dbt 與 SQL 資料工程"
-description = "解析 dbt Jinja ref() 模型相依與資料表、識別 SQLite 與模型權重檔頭，排除建置與日誌目錄。"
+label = { en = "dbt and SQL data engineering", zh-CN = "dbt 与 SQL 数据工程", zh-TW = "dbt 與 SQL 資料工程" }
+description = { en = "Resolve dbt Jinja ref() model dependencies and tables, identify SQLite and model weight headers, and exclude build and log directories.", zh-CN = "解析 dbt Jinja ref() 模型依赖与数据表，识别 SQLite 与模型权重文件头，排除构建和日志目录。", zh-TW = "解析 dbt Jinja ref() 模型相依與資料表、識別 SQLite 與模型權重檔頭，排除建置與日誌目錄。" }
 detect = ["dbt_project.yml"]
 recommended_plugins = ["dbt-sql-workbench", "notebook-data-workbench", "docs-office-suite"]
 
@@ -24,7 +24,7 @@ extension = "sql"
 
 [[references.patterns]]
 id = "dbt_ref"
-label = "dbt ref() 模型相依"
+label = { en = "dbt ref() model dependency", zh-CN = "dbt ref() 模型依赖", zh-TW = "dbt ref() 模型相依" }
 extensions = ["sql"]
 regex = '''\{\{\s*ref\(\s*['"]([A-Za-z0-9_]+)['"]\s*\)\s*\}\}'''
 

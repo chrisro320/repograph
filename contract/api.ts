@@ -641,11 +641,11 @@ export interface TaxNodeRef {
   id: string;
 }
 
-/** POST /api/assets/move → WriteResult<{ moved: number }>: one step for a whole selection (drag or 移到…).
+/** POST /api/assets/move → WriteResult<{ moved: number }>: one step for a whole selection (drag or Move to…).
  * Files get a `human` category and lose their pending suggestion; sets get the category, and a proposed set is
  * confirmed (which clears its members' suggestions). Unknown path or set id → `400 bad_request`, nothing written. */
 export interface MoveInput {
-  category: string | null; // null = 未分類
+  category: string | null; // null = unsorted
   paths: string[];
   sets: string[];
 }
@@ -659,7 +659,7 @@ export interface UndoResult {
 
 export interface RehomeInput {
   target: string; // asset category to fill
-  sources: string[]; // asset category ids (subtrees); "_none" = 未分類
+  sources: string[]; // asset category ids (subtrees); "_none" = unsorted
   note?: string; // boundary hint for the model; PATCH the node first to keep it
 }
 
@@ -1072,7 +1072,7 @@ export interface AssetItem extends FileClassification {
   cleanup: Cleanup | null;
   inbound: number; // inbound ref count incl. via_dir
   dup_group: string | null; // sha256 hex of the duplicate group once hygiene is ready
-  content_changed: boolean; // stored status is approved but the content differs from status_sha256 → effective status in_review (「內容已變，待複核」)
+  content_changed: boolean; // stored status is approved but the content differs from status_sha256 → effective status in_review ("Content changed, review required")
   disagreement?: boolean;
   has_provenance: boolean;
   protect: ProtectReason[]; // empty = may enter the cleanup basket (API.md §Cleanup)
@@ -1088,12 +1088,12 @@ export interface AssetDetail extends AssetItem {
 }
 
 export interface Provenance {
-  tool: string; // 生成工具
-  model: string; // 模型與版本
-  prompt: string; // 完整 Prompt
+  tool: string; // generation tool
+  model: string; // model and version
+  prompt: string; // full prompt
   seed: string; // string to keep large/opaque seeds exact
-  ref_ids: string; // 參考圖編號
-  human_edit_note: string; // 人工校修說明
+  ref_ids: string; // reference image ids
+  human_edit_note: string; // manual editing notes
 }
 
 /** Catalog entry for an existing file (key = repo-relative path). */
@@ -1298,7 +1298,7 @@ export interface DocSuggestionPaths {
 interface ClassifiedDoc extends FileClassification {
   path: string;
   title: string;
-  maturity: Maturity | null; // null = 未判定
+  maturity: Maturity | null; // null = undetermined
   maturity_source: CatalogSource | null;
   replaced_by?: { path: string; title: string };
   pending_replaced_by?: string;
@@ -1869,7 +1869,7 @@ export interface CleanupCandidate {
   risk: CleanupRisk;
   reasons: ProtectReason[]; // non-empty iff risk = "protected"
   evidence: RefEvidence;
-  notes: string[]; // user-facing zh-TW lines, e.g. 「另有 2 份相同內容」「只被過程檔提到」「不在 git 中，永久清除後無法救回」
+  notes: string[]; // user-facing lines, e.g. "2 other files have the same content", "Only mentioned by working files", "Not in git; cannot be recovered after permanent deletion"
   sidecars: string[]; // existing files matched by the configured sidecar templates
   duplicates: string[]; // other paths with identical content
 }
@@ -2070,5 +2070,5 @@ export type ErrorCode =
   | "project_switched";
 
 export interface ApiError {
-  error: { code: ErrorCode; message: string };
+  error: { code: ErrorCode; message: string; field?: string };
 }

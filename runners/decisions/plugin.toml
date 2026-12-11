@@ -1,6 +1,6 @@
 id = "decisions"
-name = "素材與文件判讀"
-description = "用縮圖或文件摘錄建議類別、草擬分類樹，並依問題重排搜尋結果。"
+name = { en = "Asset and document AI classification", zh-CN = "素材与文档 AI 分类", zh-TW = "素材與文件判讀" }
+description = { en = "Suggest categories from thumbnails or document excerpts, draft category trees, and rerank search results by question.", zh-CN = "根据缩略图或文档摘录建议类别、草拟分类树，并按问题重排搜索结果。", zh-TW = "用縮圖或文件摘錄建議類別、草擬分類樹，並依問題重排搜尋結果。" }
 author = "Repograph contributors"
 version = "1.4"
 api_version = 1
@@ -10,30 +10,30 @@ timeout_ms = 120000
 
 [[permissions]]
 kind = "read"
-target = "素材縮圖、文件摘錄、檔名、相對路徑、分類指引、搜尋問題與候選片段"
-purpose = "依提供的資料草擬類別、判讀歸屬或重排搜尋結果。"
+target = { en = "Asset thumbnails, document excerpts, file names, relative paths, classification guidance, search questions, and candidate excerpts", zh-CN = "素材缩略图、文档摘录、文件名、相对路径、分类指引、搜索问题与候选片段", zh-TW = "素材縮圖、文件摘錄、檔名、相對路徑、分類指引、搜尋問題與候選片段" }
+purpose = { en = "Draft categories, classify items, or rerank search results using the supplied data.", zh-CN = "根据提供的数据草拟类别、分类或重排搜索结果。", zh-TW = "依提供的資料草擬類別、判讀歸屬或重排搜尋結果。" }
 
 [[permissions]]
 kind = "read"
-target = "外掛設定中的模型來源、金鑰與順序"
-purpose = "依設定的順序連線到模型來源。"
+target = { en = "Model sources, keys, and order in extension settings", zh-CN = "插件设置中的模型来源、密钥与顺序", zh-TW = "外掛設定中的模型來源、金鑰與順序" }
+purpose = { en = "Connect to model sources in the configured order.", zh-CN = "按设置顺序连接模型来源。", zh-TW = "依設定的順序連線到模型來源。" }
 
 [[permissions]]
 kind = "network"
 target = "model_sources"
-purpose = "將判讀用的縮圖或文字交給所選模型。"
+purpose = { en = "Send thumbnails or text to the selected classification model.", zh-CN = "将分类用的缩略图或文本发送给所选模型。", zh-TW = "將判讀用的縮圖或文字交給所選模型。" }
 
 [[permissions]]
 kind = "network"
 target = "openrouter.ai"
-purpose = "查詢模型與價格，並連線到 OpenRouter 模型。"
+purpose = { en = "Look up models and pricing, and connect to OpenRouter models.", zh-CN = "查询模型与价格，并连接 OpenRouter 模型。", zh-TW = "查詢模型與價格，並連線到 OpenRouter 模型。" }
 
 [[permissions]]
 kind = "network"
 target = "api.openai.com"
-purpose = "連線到 OpenAI 模型。"
+purpose = { en = "Connect to OpenAI models.", zh-CN = "连接 OpenAI 模型。", zh-TW = "連線到 OpenAI 模型。" }
 
 [[permissions]]
 kind = "cost"
-target = "付費模型的使用費"
-purpose = "整批判讀只在你確認的上限內使用付費模型；測試與重新歸位依所選模型收費。"
+target = { en = "Paid model usage charges", zh-CN = "付费模型使用费", zh-TW = "付費模型的使用費" }
+purpose = { en = "Batch classification uses paid models within your confirmed limit; tests and rehome are charged according to the selected model.", zh-CN = "批量分类仅在你确认的上限内使用付费模型；测试与重新归位按所选模型收费。", zh-TW = "整批判讀只在你確認的上限內使用付費模型；測試與重新歸位依所選模型收費。" }

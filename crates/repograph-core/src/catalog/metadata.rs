@@ -30,14 +30,14 @@ pub(super) fn validate_asset(c: &Config, patch: &AssetMetaPatch) -> Result<()> {
             .fields
             .iter()
             .find(|f| f.id == *id)
-            .ok_or_else(|| invalid(format!("找不到審閱欄位「{id}」，請重新整理後再試。")))?;
+            .ok_or_else(|| invalid(crate::tr!("catalog.field_missing", id = id)))?;
         if !matches!(
             (value, f.ty),
             (None, _)
                 | (Some(FieldValue::Bool(_)), FieldType::Bool)
                 | (Some(FieldValue::Text(_)), FieldType::Text)
         ) {
-            return Err(invalid(format!("審閱欄位「{id}」的值類型不符，應為 {}。", f.ty)));
+            return Err(invalid(crate::tr!("catalog.field_type", id = id, expected = f.ty)));
         }
     }
     Ok(())
@@ -97,7 +97,7 @@ impl CatalogFile {
             let mut visited = std::collections::HashSet::from([path.as_ref()]);
             while let Some(p) = next {
                 if !visited.insert(p) {
-                    return Err(invalid("不能讓文件互相取代，請選另一份文件。"));
+                    return Err(invalid(crate::tr!("catalog.replacement_cycle")));
                 }
                 next = self.docs.get(p).and_then(|m| m.replaced_by.as_deref());
             }

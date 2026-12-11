@@ -26,7 +26,7 @@ pub(super) fn require_config(app: &App, i: &Generation) -> Result<()> {
         return Err(Fault(
             StatusCode::FORBIDDEN,
             "read_only",
-            "需要可寫入的專案設定檔與清冊".into(),
+            repograph_core::tr!("server.message_092").into(),
         )
         .into());
     }

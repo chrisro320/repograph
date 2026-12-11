@@ -87,9 +87,9 @@ export function CreatePlan({ revision, writable, planning, categories, maxLeaf, 
           needsRefresh.current = false;
           setReloaded(true);
         } catch (refreshError) { setError(refreshError); }
-      } else if (reason instanceof RequestError && (reason.code === 'bad_path' || reason.message.startsWith('excluded repository path:') || reason.message.startsWith('預計存放位置'))) {
+      } else if (reason instanceof RequestError && (reason.code === 'bad_path' || reason.message.startsWith('excluded repository path:') || reason.field === 'target_path')) {
         setFieldErrors({ target_path: reason.message.startsWith('excluded repository path:') ? t.assets.planning.thisLocationIsExcludedChooseAnotherLocation : errorMessage(reason) });
-      } else if (reason instanceof RequestError && reason.message.includes('標題')) {
+      } else if (reason instanceof RequestError && reason.field === 'title') {
         setFieldErrors({ title: errorMessage(reason) });
       } else setError(reason);
     } finally { setWorking(false); }

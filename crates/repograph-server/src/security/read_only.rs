@@ -19,7 +19,7 @@ pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fa
             return Err(Fault(
                 StatusCode::FORBIDDEN,
                 "read_only",
-                "目前為唯讀模式，無法儲存變更。".into(),
+                repograph_core::tr!("server.message_123").into(),
             ));
         }
         if let Some(origin) = req.headers().get(header::ORIGIN)
@@ -28,7 +28,7 @@ pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fa
             return Err(Fault(
                 StatusCode::FORBIDDEN,
                 "bad_request",
-                "untrusted Origin".into(),
+                repograph_core::tr!("server.untrusted_origin"),
             ));
         }
         if !req
@@ -46,7 +46,7 @@ pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fa
             return Err(Fault(
                 StatusCode::BAD_REQUEST,
                 "bad_request",
-                "write requests require application/json".into(),
+                repograph_core::tr!("server.json_required"),
             ));
         }
     }

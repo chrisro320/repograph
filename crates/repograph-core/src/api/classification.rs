@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::LocalizedText;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -26,8 +27,8 @@ pub enum PackSource {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PackInfo {
     pub name: String,
-    pub label: String,
-    pub description: String,
+    pub label: LocalizedText,
+    pub description: LocalizedText,
     #[serde(default)]
     pub recommended_plugins: Vec<String>,
     #[serde(skip)]
@@ -40,18 +41,18 @@ pub struct PackInfo {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Label {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ReviewField {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     #[serde(rename = "type")]
     pub ty: FieldType,
     #[serde(default)]
     pub protects: bool,
     #[serde(default)]
-    pub protect_label: String,
+    pub protect_label: LocalizedText,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -64,9 +65,9 @@ pub type Fields = BTreeMap<String, FieldValue>;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     #[serde(default)]
-    pub note: String,
+    pub note: LocalizedText,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Suggestion {
@@ -171,6 +172,6 @@ pub struct UnitIdentity {
     #[serde(flatten)]
     pub unit: UnitRef,
     pub status: Option<String>,
-    pub status_label: Option<String>,
+    pub status_label: Option<crate::i18n::LocalizedText>,
     pub group: String,
 }

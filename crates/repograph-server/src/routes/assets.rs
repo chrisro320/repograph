@@ -20,7 +20,7 @@ pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Res
             collapse: match q.get("sets") {
                 None => false,
                 Some("collapse") => true,
-                _ => return Err(crate::error::bad("invalid sets mode")),
+                _ => return Err(crate::error::bad(repograph_core::tr!("server.invalid_sets_mode"))),
             },
             suggestion: q.get("suggestion"),
             tag: q.get("tag"),
@@ -33,7 +33,7 @@ pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Res
                 None => None,
                 Some("silent") => Some(OrphanClass::Silent),
                 Some("indirect") => Some(OrphanClass::Indirect),
-                _ => return Err(crate::error::bad("invalid orphan class")),
+                _ => return Err(crate::error::bad(repograph_core::tr!("server.invalid_orphan_class"))),
             },
             layout: q.flag("layout", false)?,
             path_at: q.get("path_at"),

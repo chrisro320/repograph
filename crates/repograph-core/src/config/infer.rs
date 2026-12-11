@@ -15,7 +15,7 @@ impl Config {
             self.insert_inferred(
                 "root".into(),
                 Zone {
-                    label: "Root files".into(),
+                    label: LocalizedText::from_key("config.infer.root_files", &[]),
                     paths: root_files,
                     role: ZoneRole::Canonical,
                     agent_policy: AgentPolicy::ReadFirst,

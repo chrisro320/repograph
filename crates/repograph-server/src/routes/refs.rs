@@ -15,7 +15,7 @@ pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Resp
 pub(crate) async fn extracts(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |_, i| {
         let path = q.path(&i.repo)?;
-        let file = i.repo.file(&path).ok_or_else(|| repograph_core::error::missing("找不到檔案。"))?;
+        let file = i.repo.file(&path).ok_or_else(|| repograph_core::error::missing(repograph_core::tr!("server.message_056")))?;
         #[derive(serde::Serialize)]
         struct Entry<'a> {
             origin: &'a repograph_core::refs::extracted::Origin,

@@ -55,23 +55,23 @@ impl TryFrom<Declaration> for Detect {
             Declaration::List(any) => (vec![Clause { any, ..Clause::default() }], true),
             Declaration::Rules(r) => (r.rules, false),
         };
-        ensure!(!clauses.is_empty() && clauses.len() <= 1024, "pack.detect.rules 需有 1–1024 個條件。");
+        ensure!(!clauses.is_empty() && clauses.len() <= 1024, crate::tr!("config.detect.rule_count"));
         let mut budget = 1024;
         let mut compiled = Vec::with_capacity(clauses.len());
         for (i, clause) in clauses.into_iter().enumerate() {
             let all = clause.all.len();
             let positives = all + clause.any.len();
             let n = positives + clause.not.len();
-            ensure!(positives != 0, "pack.detect.rules[{i}] 需要至少一個 all 或 any 標記。");
-            ensure!(n <= budget, "pack.detect 最多接受 1024 個標記。");
+            ensure!(positives != 0, crate::tr!("config.detect.positive_marker", i = i));
+            ensure!(n <= budget, crate::tr!("config.detect.marker_count"));
             budget -= n;
             let markers: Vec<_> = clause.all.into_iter().chain(clause.any).chain(clause.not).collect();
             let mut builder = GlobSetBuilder::new();
             for marker in &markers {
-                ensure!(marker.len() <= 4096, "pack.detect 標記不得超過 4096 位元組。");
+                ensure!(marker.len() <= 4096, crate::tr!("config.detect.marker_length"));
                 let anchored = !legacy && marker.starts_with('/');
                 let pattern = if anchored { &marker[1..] } else { marker.as_str() };
-                ensure!(legacy || !pattern.split('/').any(|p| matches!(p, "" | "." | "..")) && !pattern.contains('\0'), "無效的 pack.detect 標記「{marker}」。");
+                ensure!(legacy || !pattern.split('/').any(|p| matches!(p, "" | "." | "..")) && !pattern.contains('\0'), crate::tr!("config.detect.invalid_marker", marker = marker));
                 let mut glob = String::new();
                 if !anchored && !pattern.is_empty() && !pattern.contains('/') {
                     glob.push_str("**/");
@@ -83,7 +83,7 @@ impl TryFrom<Declaration> for Detect {
                     glob.push_str(&globset::escape(pattern));
                 }
                 builder.add(GlobBuilder::new(&glob).backslash_escape(wildcard).literal_separator(true).build()
-                    .with_context(|| format!("無法讀取 pack.detect 樣式「{marker}」。"))?);
+                    .with_context(|| crate::tr!("config.detect.invalid_pattern", marker = marker))?);
             }
             compiled.push(Rule { id: (!legacy).then_some(i), scope: clause.scope, markers, all, positives, matcher: builder.build()? });
         }

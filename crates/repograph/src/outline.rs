@@ -3,6 +3,11 @@ use repograph_core::{
     paths::name,
 };
 use std::io::{self, Write};
+
+pub(crate) fn plural(count: usize, one: &'static str, other: &'static str) -> &'static str {
+    if repograph_core::i18n::current() != repograph_core::i18n::Locale::En { "" }
+    else if count == 1 { one } else { other }
+}
 pub fn bytes(n: u64) -> String {
     let (u, scale) = if n >= 1_000_000_000 {
         ("GB", 1e9)
@@ -40,10 +45,10 @@ fn render(out: &mut impl Write, dir: &CliDir<'_>, level: usize) -> io::Result<()
     };
     write!(out, "{:indent$}{label}/  ", "")?;
     if dir.hidden {
-        writeln!(out, "… hidden: {} · {} files", bytes(dir.bytes), dir.files)?;
+        writeln!(out, "{}", repograph_core::tr!("cli.output_008", arg0 = bytes(dir.bytes), arg1 = dir.files, plural_arg1 = plural(dir.files, "", "s")))?;
         return Ok(());
     }
-    write!(out, "{} files · {}", dir.files, bytes(dir.bytes))?;
+    write!(out, "{}", repograph_core::tr!("cli.output_009", arg0 = dir.files, arg1 = bytes(dir.bytes), plural_arg0 = plural(dir.files, "", "s")))?;
     if dir.collapsed && !dir.ext_counts.is_empty() {
         write!(out, " · {}", ext_list(&dir.ext_counts))?;
     }
@@ -73,24 +78,13 @@ fn render(out: &mut impl Write, dir: &CliDir<'_>, level: usize) -> io::Result<()
         writeln!(out)?;
     }
     if dir.more_files > 0 {
-        writeln!(
-            out,
-            "{:child_indent$}… +{} more ({})",
-            "",
-            dir.more_files,
-            ext_list(&dir.remainder)
-        )?;
+        write!(out, "{:child_indent$}", "")?;
+        writeln!(out, "{}", repograph_core::tr!("cli.more_files", count = dir.more_files, extensions = ext_list(&dir.remainder)))?;
     }
     Ok(())
 }
 pub fn print(tree: &CliTree<'_>, out: &mut impl Write) -> io::Result<()> {
-    writeln!(
-        out,
-        "{} · {} · {} files",
-        tree.repo,
-        bytes(tree.bytes),
-        tree.files
-    )?;
+    writeln!(out, "{}", repograph_core::tr!("cli.output_013", arg0 = tree.repo, arg1 = bytes(tree.bytes), arg2 = tree.files, plural_arg2 = plural(tree.files, "", "s")))?;
     for z in &tree.zones {
         write!(
             out,
@@ -101,9 +95,9 @@ pub fn print(tree: &CliTree<'_>, out: &mut impl Write) -> io::Result<()> {
             write!(out, " · {}", z.description)?;
         }
         if z.hidden {
-            writeln!(out, " · … hidden: {} · {} files", bytes(z.bytes), z.files)?;
+            writeln!(out, "{}", repograph_core::tr!("cli.output_014", arg0 = bytes(z.bytes), arg1 = z.files, plural_arg1 = plural(z.files, "", "s")))?;
         } else {
-            writeln!(out, " · {} · {} files", bytes(z.bytes), z.files)?;
+            writeln!(out, "{}", repograph_core::tr!("cli.output_015", arg0 = bytes(z.bytes), arg1 = z.files, plural_arg1 = plural(z.files, "", "s")))?;
             for d in &z.root {
                 render(out, d, 1)?;
             }

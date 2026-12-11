@@ -197,9 +197,11 @@ export class UserFacingError extends Error {
 
 export class RequestError extends Error {
   readonly serverMessage: boolean;
-  constructor(readonly status: number, readonly code: ApiError['error']['code'], message: string, options?: { serverMessage?: boolean; cause?: UserFacingError }) {
+  readonly field?: string;
+  constructor(readonly status: number, readonly code: ApiError['error']['code'], message: string, options?: { serverMessage?: boolean; cause?: UserFacingError; field?: string }) {
     super(message, { cause: options?.cause });
     this.serverMessage = options?.serverMessage === true;
+    this.field = options?.field;
     this.name = 'RequestError';
   }
 }

@@ -11,12 +11,14 @@ def emit(value):
 verb = sys.argv[1]
 if verb == "estimate":
     request = json.load(sys.stdin)
+    assert request["locale"] in ("en", "zh-CN", "zh-TW")
     assert request["lanes"] == 1
     assert all(isinstance(request["item_chars"][kind], int) and request["item_chars"][kind] > 100 for kind in ("assets", "docs") if request[kind] > 0)
     emit({"free_models": ["free-a", "free-b"], "paid": {"label": "Paid", "max_usd": 0.125 * ((request["assets"] + request["docs"]) if request["work"] == "classify" else 1), "max_usd_per_call": 0.125}})
 elif verb == "classify":
     for line in sys.stdin:
         q = json.loads(line)
+        assert q["locale"] in ("en", "zh-CN", "zh-TW")
         item = q["item"]
         path = item["path"]
         assert q["lane"] == "first" and not q["avoid_models"]
@@ -45,6 +47,7 @@ elif verb == "classify":
         emit({"decision": "category", "category": "one", "confidence": 0.65 if path.startswith("low") else 0.9, "reason": "符合文件內容", "model": model, "cost_usd": cost})
 elif verb == "draft_taxonomy":
     q = json.load(sys.stdin)
+    assert q["locale"] in ("en", "zh-CN", "zh-TW")
     assert 0 <= q["budget_usd"] <= 0.125
     assert q["samples"] and q["existing"] == [] and len((q["guide"] or "").encode()) <= 8192
     if q["kind"] == "assets":

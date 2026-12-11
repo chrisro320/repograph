@@ -22,7 +22,7 @@ pub(super) fn update(dir: &Path, event: Event) -> Result<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| storage())?.as_millis() as u64;
     if state.until != 0 && now >= state.until { state = State::default(); }
     match event {
-        Event::Admit if state.until > now => return Err(Fault(StatusCode::SERVICE_UNAVAILABLE, "breaker_open", "外掛已連續失敗三次，請在 60 秒後重試，或手動重設。".into())),
+        Event::Admit if state.until > now => return Err(Fault(StatusCode::SERVICE_UNAVAILABLE, "breaker_open", repograph_core::tr!("server.message_156").into())),
         Event::Admit => return Ok(()),
         Event::Failure if state.until == 0 => {
             state.failures += 1;

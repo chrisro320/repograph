@@ -42,10 +42,10 @@ impl FocusView {
 }
 
 fn place(kind: ModuleKind, label: &str) -> String {
-    let dir = if matches!(label, "" | ".") { "根目錄" } else { label };
+    let dir = if matches!(label, "" | ".") { crate::tr!("context.root") } else { label.to_owned() };
     match kind {
-        ModuleKind::Loose => format!("{dir} 的檔案"),
-        ModuleKind::Rest => format!("{dir} 的其他資料夾"),
+        ModuleKind::Loose => crate::tr!("context.loose_files", dir = dir),
+        ModuleKind::Rest => crate::tr!("context.other_folders", dir = dir),
         ModuleKind::Dir | ModuleKind::Group => label.to_owned(),
     }
 }
@@ -57,15 +57,15 @@ fn impact(partition: &Partition, path: &str) -> Option<FocusView> {
             path: i.path.to_string(),
             line: i.lines.first().map(|l| l.line),
             note: match (second, i.via.first()) {
-                (true, Some(via)) => format!("第二層 · 經由 {via}"),
-                (true, None) => format!("第二層 · {}", place(g.kind, &g.label)),
-                (false, _) => format!("直接引用 · {}", place(g.kind, &g.label)),
+                (true, Some(via)) => crate::tr!("context.second_via", via = via),
+                (true, None) => crate::tr!("context.second_place", place = place(g.kind, &g.label)),
+                (false, _) => crate::tr!("context.direct_place", place = place(g.kind, &g.label)),
             },
         })).collect()
     };
     let mut pointers = hop(&impact.direct, false);
     pointers.extend(hop(&impact.second, true));
-    let mut view = FocusView::new("impact", format!("「{}」的影響範圍", impact.path), pointers);
+    let mut view = FocusView::new("impact", crate::tr!("context.impact_title", path = impact.path), pointers);
     view.total = impact.direct.files + impact.second.files;
     Some(view)
 }
@@ -87,32 +87,32 @@ fn module(partition: &Partition, id: &str) -> Option<FocusView> {
     let node = &graph.nodes[at];
     let other = |id: &str| graph.nodes.iter().find(|n| n.id == id);
     let name = |n: &ModuleNode| place(n.kind, &n.label);
-    let mut pointers: Vec<Pointer> = node.paths.iter().map(|p| Pointer { path: p.clone(), line: None, note: "模組範圍".into() }).collect();
+    let mut pointers: Vec<Pointer> = node.paths.iter().map(|p| Pointer { path: p.clone(), line: None, note: crate::tr!("context.module_scope").into() }).collect();
     for e in graph.edges.iter().filter(|e| e.from == node.id || e.to == node.id) {
         let outward = e.from == node.id;
         let Some(peer) = other(if outward { &e.to } else { &e.from }) else { continue };
         let Some(path) = peer.paths.first() else { continue };
-        let note = if outward { format!("依賴「{}」{} 處", name(peer), e.refs) } else { format!("被「{}」依賴 {} 處", name(peer), e.refs) };
+        let note = if outward { crate::tr!("context.outward", name = name(peer), count = e.refs) } else { crate::tr!("context.inward", name = name(peer), count = e.refs) };
         pointers.push(Pointer { path: path.clone(), line: None, note });
     }
     pointers.extend(graph.violations.items.iter().filter(|v| v.from_module == node.id || v.to_module == node.id).map(|v| Pointer {
         path: v.from.to_string(),
         line: Some(v.line),
-        note: format!("違反邊界規則 · 引用 {}", v.target),
+        note: crate::tr!("context.rule_violation", target = v.target),
     }));
-    Some(FocusView::new("module", format!("模組「{}」", name(node)), pointers))
+    Some(FocusView::new("module", crate::tr!("context.module_title", name = name(node)), pointers))
 }
 
 fn rule(partition: &Partition, id: &str) -> Option<FocusView> {
     let graph = partition.modules_for_check(None, false).ok()?;
     let rule = graph.rules.iter().find(|r| r.id == id)?;
-    let name = if rule.label.trim().is_empty() { format!("{} 不可依賴 {}", rule.from.join("、"), rule.to.join("、")) } else { rule.label.clone() };
+    let name = if rule.label.get().trim().is_empty() { crate::tr!("context.rule_default", from = rule.from.join(&crate::tr!("context.separator")), to = rule.to.join(&crate::tr!("context.separator"))) } else { rule.label.get().to_owned() };
     let pointers = graph.violations.items.iter().filter(|v| v.rule == id).map(|v| Pointer {
         path: v.from.to_string(),
         line: Some(v.line),
-        note: format!("違反「{name}」· 引用 {}", v.target),
+        note: crate::tr!("context.named_violation", name = name, target = v.target),
     }).collect();
-    Some(FocusView::new("rule", format!("邊界規則「{name}」的違規"), pointers))
+    Some(FocusView::new("rule", crate::tr!("context.rule_title", name = name), pointers))
 }
 
 fn drift(report: &DriftReport, path: &str) -> Option<FocusView> {
@@ -122,17 +122,17 @@ fn drift(report: &DriftReport, path: &str) -> Option<FocusView> {
         path: doc.path.clone(),
         line: Some(f.line()),
         note: match f {
-            DriftFinding::Renamed { raw, new_path, .. } => format!("「{raw}」已改名為 {new_path}"),
-            DriftFinding::Gone { raw, .. } => format!("「{raw}」已不存在"),
+            DriftFinding::Renamed { raw, new_path, .. } => crate::tr!("context.renamed", raw = raw, new_path = new_path),
+            DriftFinding::Gone { raw, .. } => crate::tr!("context.gone", raw = raw),
             DriftFinding::RemovedName { name, evidence, .. } => match &evidence.commit {
-                Some(c) => format!("`{name}` 已從 {} 移除（{}）", evidence.path, c.short),
-                None => format!("`{name}` 已從 {} 移除（尚未提交）", evidence.path),
+                Some(c) => crate::tr!("context.removed_committed", name = name, path = evidence.path, commit = c.short),
+                None => crate::tr!("context.removed_uncommitted", name = name, path = evidence.path),
             },
-            DriftFinding::ChangedAfter { target, commits, .. } => format!("可能過期：{target} 在文件之後改了 {commits} 次"),
+            DriftFinding::ChangedAfter { target, commits, .. } => crate::tr!("context.possibly_outdated", target = target, commits = commits),
         },
     }).collect();
     let title = if doc.title.trim().is_empty() { &doc.path } else { &doc.title };
-    Some(FocusView::new("drift", format!("「{title}」可能過期的地方"), pointers))
+    Some(FocusView::new("drift", crate::tr!("context.drift_title", title = title), pointers))
 }
 
 pub fn resolve(partition: &Partition, report: Option<&DriftReport>, wanted: &[Focus]) -> Vec<FocusView> {

@@ -1,8 +1,8 @@
 [pack]
 name = "docs-knowledge"
 pack_version = 2
-label = "文件庫與知識營運倉庫"
-description = "解析文件導覽配置與圖表、簡報、PDF 報告連結，排除靜態站台輸出目錄。"
+label = { en = "Documentation and knowledge repository", zh-CN = "文档库与知识运营仓库", zh-TW = "文件庫與知識營運倉庫" }
+description = { en = "Resolve documentation navigation and links to diagrams, presentations, and PDF reports; exclude static site output.", zh-CN = "解析文档导航配置与图表、演示文稿、PDF 报告链接，排除静态站点输出目录。", zh-TW = "解析文件導覽配置與圖表、簡報、PDF 報告連結，排除靜態站台輸出目錄。" }
 detect = ["mkdocs.yml", "docusaurus.config.ts", "docusaurus.config.js"]
 recommended_plugins = ["docs-office-suite", "notebook-data-workbench", "vlm-semantic-judge"]
 
@@ -18,7 +18,7 @@ extensions = ["yml", "yaml", "md", "markdown"]
 
 [[references.patterns]]
 id = "mkdocs_nav_doc"
-label = "文件導覽路徑"
+label = { en = "Document navigation path", zh-CN = "文档导航路径", zh-TW = "文件導覽路徑" }
 extensions = ["yml", "yaml"]
 regex = ''':\s*([A-Za-z0-9_./-]+\.(?:md|mdx|pdf|excalidraw|xlsx|csv|pptx))\b'''
 

@@ -19,7 +19,7 @@ type Files = BTreeMap<Arc<str>, ExtractedFile>;
 
 struct Run { revision: String, name: Arc<str>, running: bool, complete: bool, data: Option<Arc<Contribution>>, cancel: CancellationToken }
 
-struct Job { root: PathBuf, dir: PathBuf, repo: Arc<Repo>, origin: Arc<Origin>, name: Arc<str>, cancel: CancellationToken }
+struct Job { root: PathBuf, dir: PathBuf, repo: Arc<Repo>, origin: Arc<Origin>, name: Arc<str>, cancel: CancellationToken, locale: repograph_core::i18n::Locale }
 
 #[derive(Default)]
 pub(crate) struct Extracts { cancel: CancellationToken, runs: Mutex<BTreeMap<String, Run>>, texts: RwLock<Texts> }
@@ -72,14 +72,14 @@ impl Extracts {
             }
             current
         });
-        for (id, revision, name) in plugins? {
+        for (id, revision, _name) in plugins? {
             if runs.contains_key(&id) { continue; }
-            let name: Arc<str> = name.into();
+            let name: Arc<str> = id.as_str().into();
             let cancel = self.cancel.child_token();
             let dir = app.0.cache_dir.clone();
             let origin = Arc::new(Origin { plugin_id: id.clone(), revision: revision.clone() });
             runs.insert(id, Run { revision, name: name.clone(), running: true, complete: false, data: None, cancel: cancel.clone() });
-            tokio::spawn(self.clone().execute(app.clone(), Job { root: repo.root.clone(), dir, repo: repo.clone(), origin, name, cancel }));
+            tokio::spawn(self.clone().execute(app.clone(), Job { root: repo.root.clone(), dir, repo: repo.clone(), origin, name, cancel, locale: repograph_core::i18n::current() }));
         }
         Ok(())
     }
@@ -100,7 +100,7 @@ impl Extracts {
                                 retire(old_dirs);
                             }
                         }
-                        Err(e) => eprintln!("repograph: 外掛 {id} 擷取失敗：{}", classify(e).2),
+                        Err(e) => eprintln!("{}", repograph_core::tr!("server.message_014", id = id, arg0 = classify(e).2)),
                     }
                 }
                 run.running = false;
@@ -109,13 +109,13 @@ impl Extracts {
         }).await.expect("extract publication");
     }
     async fn extract(&self, job: Job) -> Result<(Files, Vec<PathBuf>, bool)> {
-        let Job { root, dir, repo, origin, name, cancel } = job;
+        let Job { root, dir, repo, origin, name, cancel, locale } = job;
         let id = &origin.plugin_id;
         let scan = {
             let (cancel, origin, repo) = (cancel.clone(), origin.clone(), repo.clone());
             tokio::task::spawn_blocking(move || -> Result<_> {
-                let prepared = Prepared::resolve(&root, &origin.plugin_id, Point::Extractor, &runtime::capabilities())?;
-                ensure!(prepared.revision() == origin.revision, "外掛版本已更新。");
+                let prepared = Prepared::resolve(&root, &origin.plugin_id, Point::Extractor, &runtime::capabilities())?.with_locale(locale);
+                ensure!(prepared.revision() == origin.revision, repograph_core::tr!("server.message_015"));
                 prepared.require_project_read()?;
                 let section = prepared.manifest().extractor.as_ref().ok_or_else(runtime::invalid_reply)?;
                 let dir = extracted::scoped_cache_dir(&dir, &origin.plugin_id, &origin.revision, &repo, section)?;
@@ -124,7 +124,7 @@ impl Extracts {
                 let mut pending = Vec::new();
                 let mut complete = true;
                 for f in extracted::eligible(&repo, section) {
-                    ensure!(!cancel.is_cancelled(), "擷取工作已取消。");
+                    ensure!(!cancel.is_cancelled(), repograph_core::tr!("server.message_016"));
                     let Some(hash) = repo.hash(f) else { complete = false; continue };
                     let sha = hash.to_string();
                     match extracted::load_cache(&dir, &f.path, &sha)? {
@@ -145,7 +145,7 @@ impl Extracts {
                 Err(e) => {
                     let fault = classify(e);
                     if cancel.is_cancelled() || fault.1 == "breaker_open" { return Err(fault.into()); }
-                    eprintln!("repograph: 外掛 {id} 略過一批無法擷取的文件：{}", fault.2);
+                    eprintln!("{}", repograph_core::tr!("server.message_017", id = id, arg0 = fault.2));
                     complete = false;
                     continue;
                 }
@@ -182,7 +182,7 @@ fn retire(old_dirs: Vec<PathBuf>) {
         match fs::remove_dir_all(old.join("files")) {
             Ok(()) => { let _ = fs::remove_dir(old); }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => eprintln!("repograph: 無法刪除舊的擷取快取：{e}"),
+            Err(e) => eprintln!("{}", repograph_core::tr!("server.message_018", e = e)),
         }
     }
 }

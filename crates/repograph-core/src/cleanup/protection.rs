@@ -111,46 +111,37 @@ pub(super) fn assessment(
     let mut notes = Vec::new();
     for r in reasons {
         notes.push(match r {
-            ProtectReason::Used => format!(
-                "正式內容有 {} 處直接引用此檔案或其附屬檔；移走會讓這些引用失效。",
-                evidence.hard_total
-            ),
-            ProtectReason::Approved => "此資產已通過審閱。".into(),
+            ProtectReason::Used => crate::tr!("cleanup.hard_refs", count = evidence.hard_total),
+            ProtectReason::Approved => crate::tr!("cleanup.approved").into(),
             ProtectReason::Field(id) => fields
                 .iter()
                 .find(|f| f.id == *id)
-                .map_or(id.as_str(), |f| f.protect_label.as_str())
+                .map_or(id.as_str(), |f| f.protect_label.get())
                 .into(),
             ProtectReason::ProtectedZone if evidence.hard_total == 0 => {
-                "沒有正式引用，只因位於正式分區（權威文件、正式素材或程式）而受保護。".into()
+                crate::tr!("cleanup.zone_only").into()
             }
-            ProtectReason::ProtectedZone => "此檔案位於正式分區（權威文件、正式素材或程式）。".into(),
+            ProtectReason::ProtectedZone => crate::tr!("cleanup.zone").into(),
         });
     }
     if evidence.soft_total > 0 {
-        notes.push(format!(
-            "有 {} 筆非正式引用（實驗、工具、封存區、過程檔，或文件中的文字提及），不算正式使用。",
-            evidence.soft_total
-        ));
+        notes.push(crate::tr!("cleanup.soft_refs", count = evidence.soft_total));
     }
     if evidence.via_dir > 0 {
-        notes.push(format!(
-            "有 {} 筆資料夾引用；請先確認整個目錄是否仍有用途。",
-            evidence.via_dir
-        ));
+        notes.push(crate::tr!("cleanup.folder_refs", count = evidence.via_dir));
     }
     if outside_basket > 0 {
-        notes.push(format!("清理籃外另有 {outside_basket} 份相同內容。"));
+        notes.push(crate::tr!("cleanup.duplicates_outside", count = outside_basket));
     }
     if in_basket > 0 {
-        notes.push(format!("相同內容的其他 {in_basket} 份也在清理籃中。"));
+        notes.push(crate::tr!("cleanup.duplicates_inside", count = in_basket));
     }
     let tracked = git == Some(GitFileState::Tracked);
     notes.push(
         if tracked {
-            "Git 已追蹤此檔案；可從歷史取回已提交的版本，未提交的修改不在歷史中。"
+            crate::tr!("cleanup.git_tracked")
         } else {
-            "Git 未追蹤此檔案，永久清除後無法從 Git 取回。"
+            crate::tr!("cleanup.git_untracked")
         }
         .into(),
     );

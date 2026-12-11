@@ -30,10 +30,15 @@ pub(super) enum WatchState {
 #[derive(Clone, Default, Serialize)]
 pub(super) struct WatchStatus {
     pub(super) state: WatchState,
+    #[serde(serialize_with = "serialize_error")]
     error: Option<&'static str>,
     since: Option<String>,
     #[serde(skip)]
     epoch: u64,
+}
+
+fn serialize_error<S: serde::Serializer>(value: &Option<&'static str>, serializer: S) -> Result<S::Ok, S::Error> {
+    value.map(|key| repograph_core::i18n::text(key, &[])).serialize(serializer)
 }
 
 impl WatchStatus {
@@ -46,14 +51,14 @@ impl WatchStatus {
 
 fn cause(error: &notify::Error) -> &'static str {
     match &error.kind {
-        ErrorKind::PathNotFound => "找不到要監看的路徑。",
-        ErrorKind::WatchNotFound => "系統已停止監看這個路徑。",
-        ErrorKind::MaxFilesWatch => "已達系統可監看檔案的數量上限。",
-        ErrorKind::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "沒有權限監看專案檔案。",
-        ErrorKind::Io(e) if e.kind() == std::io::ErrorKind::NotFound => "找不到要監看的路徑。",
-        ErrorKind::Io(_) => "無法讀取檔案系統的變更通知。",
-        ErrorKind::InvalidConfig(_) => "系統不支援這項檔案監看設定。",
-        ErrorKind::Generic(_) => "系統回報檔案監看異常。",
+        ErrorKind::PathNotFound => "server.message_124",
+        ErrorKind::WatchNotFound => "server.message_125",
+        ErrorKind::MaxFilesWatch => "server.message_126",
+        ErrorKind::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "server.message_127",
+        ErrorKind::Io(e) if e.kind() == std::io::ErrorKind::NotFound => "server.message_124",
+        ErrorKind::Io(_) => "server.message_128",
+        ErrorKind::InvalidConfig(_) => "server.message_129",
+        ErrorKind::Generic(_) => "server.message_130",
     }
 }
 
@@ -70,13 +75,13 @@ impl Events {
     pub(super) fn receive(&self, result: notify::Result<Event>) {
         let event = match result {
             Err(err) => return self.lost(cause(&err)),
-            Ok(event) if event.need_rescan() => return self.lost("部分檔案變更未收到通知。"),
+            Ok(event) if event.need_rescan() => return self.lost("server.message_131"),
             Ok(event) => event,
         };
         if matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)))
             && event.paths.iter().any(|path| same_path(path, &self.root))
         {
-            return self.lost("專案資料夾已移動或刪除。");
+            return self.lost("server.message_132");
         }
         if !matches!(
             event.kind,
@@ -223,7 +228,7 @@ impl App {
                 let result = tokio::task::spawn_blocking(move || {
                     drop(retired);
                     attach(source).map_err(|e| cause(&e))
-                }).await.unwrap_or(Err("系統無法啟動檔案監看服務。"));
+                }).await.unwrap_or(Err("server.message_133"));
                 let Some(inner) = app.upgrade() else { return };
                 let owner = App(inner);
                 match result {
@@ -246,7 +251,7 @@ impl App {
                         return false;
                     }
                     if p.last_succeeded < generation {
-                        p.watch.degrade(WatchState::Recovering, "已重新連接檔案監看，但專案掃描未成功。");
+                        p.watch.degrade(WatchState::Recovering, "server.message_134");
                     } else {
                         p.watch = WatchStatus { epoch, ..Default::default() };
                         failures = 0;

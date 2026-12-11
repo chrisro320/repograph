@@ -23,7 +23,7 @@ pub fn membership_key<'a>(ordered_paths: impl Iterator<Item = &'a str>) -> Strin
 
 pub fn set_candidate_dismissal(c: &mut CatalogFile, key: &str, dismissed: bool) -> Result<Edit<()>> {
     if key.len() != 64 || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        return Err(invalid("無效的素材組候選編號。"));
+        return Err(invalid(crate::tr!("sets.invalid_candidate")));
     }
     let changed = if dismissed {
         c.dismissed_folder_sets.insert(key.to_owned())
@@ -73,7 +73,7 @@ pub fn propose_folders(index: &Index, c: &mut CatalogFile) -> Result<Edit<()>> {
                 state: SetState::Proposed,
                 category,
                 note: String::new(),
-                reason: group.clues.join("；"),
+                reason: format!("{}{}", super::CLUE_PREFIX, serde_json::to_string(&group.clues)?),
                 confidence: None,
                 by: FOLDER_RULE.into(),
                 created_at: now.clone(),

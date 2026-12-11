@@ -17,12 +17,12 @@ pub(super) fn expected(h: &HeaderMap) -> Result<Option<&str>> {
         .map(|h| {
             h.to_str()
                 .map(|s| s.trim_matches('"'))
-                .map_err(|_| bad("invalid If-Match"))
+                .map_err(|_| bad(repograph_core::tr!("server.invalid_if_match")))
         })
         .transpose()
 }
 pub(super) fn body<T: DeserializeOwned>(b: &Bytes) -> Result<T> {
-    serde_json::from_slice(b).map_err(|e| bad(format!("invalid JSON: {e}")))
+    serde_json::from_slice(b).map_err(|e| bad(repograph_core::tr!("server.invalid_json", error = e)))
 }
 #[derive(Serialize)]
 struct Revision {

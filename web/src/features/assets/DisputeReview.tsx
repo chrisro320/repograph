@@ -1,4 +1,4 @@
-import { t, percent } from '../../i18n';
+import { catalogs, t, percent } from '../../i18n';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BookOpen, ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
@@ -21,6 +21,7 @@ import '../../shared/judge.css';
 
 const noNodes: TaxNode[] = [];
 const itemKey = (item: JudgeDispute) => `${item.kind}:${item.path}`;
+const noCategoryReasons = new Set(Object.values(catalogs).map(catalog => catalog.assets.dispute.noSuitableCategory.replace(/[。.!！]+$/, '')));
 
 function option(answer: JudgeAnswer, categories: CategoryIndex) {
   return answer.category && categories.has(answer.category) ? answer.category : null;
@@ -29,7 +30,7 @@ function option(answer: JudgeAnswer, categories: CategoryIndex) {
 function Opinion({ answer, heading, categories }: { answer: JudgeAnswer; heading: string; categories: CategoryIndex }) {
   const hasCategory = !!answer.category;
   const reason = answer.reason.trim();
-  const redundantReason = !hasCategory && (!reason || reason.replace(/[。.!！]+$/, '') === '沒有合適的類別');
+  const redundantReason = !hasCategory && (!reason || noCategoryReasons.has(reason.replace(/[。.!！]+$/, '')));
   return <section aria-label={heading} className="judge-opinion"><h3>{heading}</h3>
     <dl>
       <div><dt>{t.assets.shared.category}</dt><dd>{answer.category ? categories.has(answer.category) ? categoryPath(categories, answer.category) : t.assets.dispute.removed(answer.label ?? answer.category) : t.assets.dispute.noSuitableCategory}</dd></div>

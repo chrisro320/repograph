@@ -72,28 +72,19 @@ impl Target {
 
     pub(crate) fn issue(&self, catalog_existed: bool) -> Option<String> {
         if !self.root.is_dir() {
-            return Some(format!(
-                "找不到專案資料夾 {}，可能是磁碟尚未掛載或路徑已變更。",
-                self.root.display()
-            ));
+            return Some(repograph_core::tr!("server.message_032", arg0 = self.root.display()));
         }
         if let Some(config) = &self.config
             && !config.is_file()
         {
-            return Some(format!("找不到外部設定檔 {}。", config.display()));
+            return Some(repograph_core::tr!("server.message_033", arg0 = config.display()));
         }
         if let Some(catalog) = &self.catalog {
             if !catalog.parent().is_some_and(Path::is_dir) {
-                return Some(format!(
-                    "清冊所在的資料夾 {} 無法存取，可能是外接或網路磁碟離線。",
-                    catalog.parent().unwrap_or(catalog).display()
-                ));
+                return Some(repograph_core::tr!("server.message_034", arg0 = catalog.parent().unwrap_or(catalog).display()));
             }
             if catalog_existed && !catalog.is_file() {
-                return Some(format!(
-                    "上次使用的清冊 {} 已不存在；為避免開成空白清冊，請先確認磁碟已掛載。",
-                    catalog.display()
-                ));
+                return Some(repograph_core::tr!("server.message_035", arg0 = catalog.display()));
             }
         }
         None
@@ -185,13 +176,13 @@ pub(crate) fn default_catalog(data: &Path, root: &Path, recent: &[Value]) -> Pat
 
 pub(crate) fn folder(path: &Path) -> Result<PathBuf> {
     if !path.is_absolute() {
-        return Err(crate::error::bad("請輸入完整路徑，例如 /home/你的帳號/專案。"));
+        return Err(crate::error::bad(repograph_core::tr!("server.message_036")));
     }
     let dir = path
         .canonicalize()
-        .map_err(|_| crate::error::missing(format!("找不到資料夾 {}。", path.display())))?;
+        .map_err(|_| crate::error::missing(repograph_core::tr!("server.message_037", arg0 = path.display())))?;
     if !dir.is_dir() {
-        return Err(crate::error::bad(format!("{} 不是資料夾。", dir.display())));
+        return Err(crate::error::bad(repograph_core::tr!("server.message_038", arg0 = dir.display())));
     }
     Ok(dir)
 }
@@ -199,7 +190,7 @@ pub(crate) fn folder(path: &Path) -> Result<PathBuf> {
 pub(crate) fn browse(path: &Path) -> Result<Value> {
     let dir = folder(path)?;
     let mut dirs: Vec<(String, PathBuf)> = fs::read_dir(&dir)
-        .with_context(|| format!("無法讀取資料夾 {}。", dir.display()))?
+        .with_context(|| repograph_core::tr!("server.message_039", arg0 = dir.display()))?
         .filter_map(|e| {
             let e = e.ok()?;
             let name = e.file_name().into_string().ok()?;
@@ -232,10 +223,7 @@ impl Recents {
         match fs::read(&self.file) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
                 Ok(Value::Object(map)) => Ok(map),
-                _ => Err(anyhow::anyhow!(
-                    "無法讀取本機專案清單 {}，請修正或刪除這個檔案。",
-                    self.file.display()
-                )),
+                _ => Err(anyhow::anyhow!(repograph_core::tr!("server.message_040", arg0 = self.file.display()))),
             },
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Map::from_iter([
                 ("version".to_owned(), json!(1)),
@@ -243,12 +231,12 @@ impl Recents {
                 ("prefs".to_owned(), json!({})),
                 ("views".to_owned(), json!({})),
             ])),
-            Err(e) => Err(e).with_context(|| format!("無法讀取本機專案清單 {}。", self.file.display())),
+            Err(e) => Err(e).with_context(|| repograph_core::tr!("server.message_041", arg0 = self.file.display())),
         }
     }
 
     fn write(&self, state: &Map<String, Value>) -> Result<()> {
-        let dir = self.file.parent().context("本機專案清單沒有上層資料夾")?;
+        let dir = self.file.parent().context(repograph_core::tr!("server.message_042"))?;
         let name = self.file.file_name().and_then(|n| n.to_str()).unwrap_or("desktop-state.json");
         let tmp = dir.join(format!("{name}.{}.tmp", std::process::id()));
         let bytes = serde_json::to_vec_pretty(state)?;
@@ -263,7 +251,7 @@ impl Recents {
         if result.is_err() {
             let _ = fs::remove_file(&tmp);
         }
-        result.with_context(|| format!("無法儲存本機專案清單 {}。", self.file.display()))
+        result.with_context(|| repograph_core::tr!("server.message_043", arg0 = self.file.display()))
     }
 
     fn update<T>(&self, change: impl FnOnce(&mut Vec<Value>, &mut Map<String, Value>) -> Option<T>) -> Result<Option<T>> {
@@ -298,7 +286,7 @@ impl Recents {
     }
 
     pub(crate) fn record(&self, entry: Value) -> Result<()> {
-        let id = text(&entry, "id").context("專案紀錄缺少識別碼")?.to_owned();
+        let id = text(&entry, "id").context(repograph_core::tr!("server.message_044"))?.to_owned();
         self.update(|recent, state| {
             recent.retain(|e| text(e, "id") != Some(&id));
             recent.insert(0, entry);
@@ -324,7 +312,7 @@ impl Recents {
     }
 
     pub(crate) fn restore(&self, entry: Value, index: usize) -> Result<()> {
-        let id = text(&entry, "id").context("專案紀錄缺少識別碼")?.to_owned();
+        let id = text(&entry, "id").context(repograph_core::tr!("server.message_044"))?.to_owned();
         self.update(|recent, _| {
             if recent.iter().any(|e| text(e, "id") == Some(&id)) {
                 return None;

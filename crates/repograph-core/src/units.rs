@@ -134,8 +134,8 @@ impl Units {
                 let status_label = status.as_ref().map(|s| {
                     matched.and_then(|g| g.status_labels.get(s))
                         .or_else(|| ty.status_labels.get(s))
-                        .unwrap_or(s)
-                        .clone()
+                        .cloned()
+                        .unwrap_or_else(|| s.clone().into())
                 });
                 let identity = UnitIdentity {
                     unit: UnitRef {
@@ -191,7 +191,7 @@ struct UnitType<'a> {
 #[derive(Serialize)]
 struct UnitGroup<'a> {
     id: &'a str,
-    label: &'a str,
+    label: std::borrow::Cow<'a, str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     accepts_moves: bool,
     units: Vec<Summary<'a>>,
@@ -253,7 +253,7 @@ impl Index {
                     .iter()
                     .map(|g| UnitGroup {
                         id: &g.id,
-                        label: &g.label,
+                        label: std::borrow::Cow::Borrowed(g.label.get()),
                         accepts_moves: g.on_enter.is_some(),
                         units: Vec::new(),
                         display_order: u8::from(g.status.is_empty()),
@@ -261,7 +261,7 @@ impl Index {
                     .collect();
                 groups.push(UnitGroup {
                     id: "other",
-                    label: "其他",
+                    label: std::borrow::Cow::Owned(crate::tr!("units.other")),
                     accepts_moves: false,
                     units: Vec::new(),
                     display_order: 2,
@@ -276,7 +276,7 @@ impl Index {
                 groups.sort_by_key(|g| g.display_order);
                 UnitType {
                     id: &c.id,
-                    label: &c.label,
+                    label: c.label.get(),
                     groups,
                 }
             })
@@ -342,5 +342,28 @@ impl Index {
             }
         }
         Ok(d)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{Locale, LocalizedText};
+
+    #[test]
+    fn unit_status_label_serializes_as_text_in_each_locale() {
+        let label = LocalizedText::from_key("units.other", &[]);
+        let identity = |status_label| UnitIdentity {
+            unit: UnitRef { ty: "task".into(), id: "tasks/1".into(), title: "Task".into() },
+            status: Some("other".into()),
+            status_label: Some(status_label),
+            group: "other".into(),
+        };
+        let current = serde_json::to_value(identity(label.clone())).unwrap();
+        assert_eq!(current["status_label"], label.get_in(Locale::ZhTw));
+        let en = serde_json::to_value(identity(label.get_in(Locale::En).into())).unwrap();
+        let tw = serde_json::to_value(identity(label.get_in(Locale::ZhTw).into())).unwrap();
+        assert_eq!(en["status_label"], "Other");
+        assert_eq!(tw["status_label"], "其他");
     }
 }

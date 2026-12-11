@@ -119,9 +119,9 @@ impl UndoHistory {
     fn replace(&self, expected: &str, text: &str) -> Result<()> {
         let file = self
             .open(OFlags::RDWR)?
-            .ok_or_else(|| conflict("設定檔已變更，未覆寫"))?;
+            .ok_or_else(|| conflict(crate::tr!("catalog.config_changed")))?;
         if std::io::read_to_string(&file)? != expected {
-            return Err(conflict("設定檔已變更，未覆寫"));
+            return Err(conflict(crate::tr!("catalog.config_changed")));
         }
         let permissions = file.metadata()?.permissions();
         drop(file);
@@ -206,13 +206,13 @@ impl CatalogStore {
         let history = self
             .history
             .as_ref()
-            .context("undo journal is not enabled")?;
-        let changed = || conflict("清冊或設定檔已由其他操作變更，無法復原");
+            .context(crate::tr!("catalog.undo_not_enabled"))?;
+        let changed = || conflict(crate::tr!("catalog.undo_changed"));
         let dir = match self.parent(false) {
             Ok(dir) => dir,
             Err(e) if super::absent(&e) => {
                 return Err(if history.steps.lock().expect("undo journal").is_empty() {
-                    conflict("沒有可復原的操作")
+                    conflict(crate::tr!("catalog.undo_empty"))
                 } else {
                     changed()
                 });
@@ -221,7 +221,7 @@ impl CatalogStore {
         };
         let _lock = catalog_lock(&dir)?;
         let mut steps = history.steps.lock().expect("undo journal");
-        let step = steps.back().ok_or_else(|| conflict("沒有可復原的操作"))?;
+        let step = steps.back().ok_or_else(|| conflict(crate::tr!("catalog.undo_empty")))?;
         let current = self.bytes_at(&dir)?;
         let current_rev = current.as_deref().map_or_else(|| "empty".into(), revision);
         super::check_revision(expected, &current_rev)?;

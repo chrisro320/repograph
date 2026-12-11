@@ -88,7 +88,7 @@ async fn create(app: &App, lease: &Lease, kind: Scope, folders: &Folders<'_>, sp
             }
             samples.push(sample_json(&i,kind,n,&path));
         }
-        if samples.is_empty() { return Err(bad("找不到可以參考的檔案。")); }
+        if samples.is_empty() { return Err(bad(repograph_core::tr!("server.message_188"))); }
         Ok((dir, request(&i,kind,samples)))
     }).await?? };
     let mut req = req;
@@ -100,10 +100,10 @@ async fn create(app: &App, lease: &Lease, kind: Scope, folders: &Folders<'_>, sp
     let cost = value["cost_usd"].as_f64().unwrap_or(if is_free {0.0} else {budget}).max(0.0);
     *spent = Some(cost);
     if value["decision"] == "unavailable" {
-        return Err(bad(if value["code"] == "no_model" {"沒有能建立資料夾的模型，請檢查判讀設定。"} else {"模型供應商暫時無法建立資料夾。"}));
+        return Err(bad(if value["code"] == "no_model" {repograph_core::tr!("server.message_189")} else {repograph_core::tr!("server.message_190")}));
     }
     let entries = serde_json::from_value::<Reply>(value).map(|r| tidy(r.nodes)).map_err(|_| crate::plugins::malformed())?;
-    if entries.is_empty() { return Err(bad("模型沒有提出任何資料夾。")); }
+    if entries.is_empty() { return Err(bad(repograph_core::tr!("server.message_191"))); }
     let gate = app.0.taxonomy_gate.clone().write_owned().await;
     let (app,tag,plugin,revision) = (app.clone(),tag.to_owned(),plugin.to_owned(),revision.to_owned());
     tokio::task::spawn_blocking(move || -> Result<()> {

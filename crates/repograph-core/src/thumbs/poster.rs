@@ -18,7 +18,7 @@ fn capture(mut command: Command, timeout: Duration, max: usize) -> Result<Vec<u8
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| missing(format!("無法產生影片封面：{e}")))?;
+        .map_err(|e| missing(crate::tr!("thumbs.poster_failed", error = e)))?;
     let run = (|| {
         let mut pipe = child.stdout.take().expect("configured piped stdout");
         nonblocking_pipe(&pipe)?;
@@ -28,7 +28,7 @@ fn capture(mut command: Command, timeout: Duration, max: usize) -> Result<Vec<u8
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(DomainError::Undecodable("video poster timed out".into()).into());
+                return Err(DomainError::Undecodable(crate::tr!("thumbs.poster_timeout").into()).into());
             }
             if !eof {
                 match pipe_read(&mut pipe, &mut buf) {
@@ -39,7 +39,7 @@ fn capture(mut command: Command, timeout: Duration, max: usize) -> Result<Vec<u8
                     }
                     Ok(_) => {
                         return Err(DomainError::Undecodable(
-                            "video poster exceeds output limit".into(),
+                            crate::tr!("thumbs.poster_limit").into(),
                         )
                         .into());
                     }
@@ -52,7 +52,7 @@ fn capture(mut command: Command, timeout: Duration, max: usize) -> Result<Vec<u8
                 if status.success() {
                     return Ok(bytes);
                 }
-                return Err(DomainError::Undecodable("no decodable video frame".into()).into());
+                return Err(DomainError::Undecodable(crate::tr!("thumbs.no_frame").into()).into());
             }
             std::thread::sleep(left.min(Duration::from_millis(5)));
         }

@@ -82,7 +82,7 @@ pub fn move_selection(
         let set = c
             .sets
             .get_mut(id)
-            .ok_or_else(|| invalid(format!("找不到素材組 {id}，請重新整理後再試。")))?;
+            .ok_or_else(|| invalid(crate::tr!("manage.set_missing", id = id)))?;
         let confirmed = set.info.state == SetState::Proposed
             && sets::confirm_members(repo, &mut c.assets, set, &now)?;
         if set.info.category == *dest && !confirmed {
@@ -197,7 +197,7 @@ fn rows<T>(
         for item in items {
             array.push_formatted(
                 item.into_value()
-                    .map_err(|_| invalid("設定檔裡的類別格式不正確，請檢查 repograph.toml。"))?,
+                    .map_err(|_| invalid(crate::tr!("manage.invalid_taxonomy_format")))?,
             );
         }
         Ok(result)
@@ -238,7 +238,7 @@ fn joined(parent: Option<&str>, segment: &str) -> String {
 fn label(s: &str) -> Result<&str> {
     let s = s.trim();
     if s.is_empty() {
-        Err(invalid("請填寫類別名稱。"))
+        Err(invalid(crate::tr!("manage.category_name_required")))
     } else {
         Ok(s)
     }
@@ -278,7 +278,7 @@ pub type AdoptedNodes = (String, Edit<(usize, Option<Index>)>);
 pub fn adopt_nodes(index: &Index, text: &str, scope: Scope, entries: &[DraftEntry], snapshot: &[Node]) -> Result<AdoptedNodes> {
     let settings = &index.repo.settings;
     let (cfg, reusable) = settings.organization_edit(&index.repo.root,text)?;
-    if !reusable || cfg.taxonomy.nodes(scope) != snapshot { return Err(conflict("類別樹已變更，請重新產生草稿。")); }
+    if !reusable || cfg.taxonomy.nodes(scope) != snapshot { return Err(conflict(crate::tr!("manage.category_draft_changed"))); }
     let mut doc: DocumentMut = text.parse()?;
     if !doc.contains_key("taxonomy") { let mut t = Table::new(); t.set_implicit(true); doc.insert("taxonomy",Item::Table(t)); }
     let table = doc["taxonomy"].as_table_like_mut().context("taxonomy table")?;
@@ -287,11 +287,11 @@ pub fn adopt_nodes(index: &Index, text: &str, scope: Scope, entries: &[DraftEntr
     let mut created = 0;
     rows(table,scope.as_str(),|nodes| {
         for n in entries {
-            let parent = n.parent.as_deref().map(|key| ids.get(key).map(String::as_str).ok_or_else(|| invalid("請將父類別放在子類別之前。"))).transpose()?;
-            if n.key.trim().is_empty() || ids.contains_key(n.key.as_str()) { return Err(invalid("類別代號不可空白或重複。")); }
+            let parent = n.parent.as_deref().map(|key| ids.get(key).map(String::as_str).ok_or_else(|| invalid(crate::tr!("manage.parent_first")))).transpose()?;
+            if n.key.trim().is_empty() || ids.contains_key(n.key.as_str()) { return Err(invalid(crate::tr!("manage.category_key_invalid"))); }
             let id = if let Some(id) = &n.existing {
-                let old = snapshot.iter().find(|v|v.id == *id).ok_or_else(||invalid("找不到原有類別。"))?;
-                if old.label != n.label || old.note != n.note || id.rsplit_once('/').map(|p|p.0) != parent { return Err(invalid("不能移動或修改原有類別。")); }
+                let old = snapshot.iter().find(|v|v.id == *id).ok_or_else(||invalid(crate::tr!("manage.original_category_missing")))?;
+                if old.label.get() != n.label || old.note.get() != n.note || id.rsplit_once('/').map(|p|p.0) != parent { return Err(invalid(crate::tr!("manage.original_category_immutable"))); }
                 id.clone()
             } else {
                 let label = label(&n.label)?;
@@ -306,7 +306,7 @@ pub fn adopt_nodes(index: &Index, text: &str, scope: Scope, entries: &[DraftEntr
     })?;
     if created == 0 { return Ok((text.into(),Edit {item:(0,None),changed:false})); }
     let next = doc.to_string();
-    let updated = index.edited_config(&next)?.ok_or_else(||conflict("專案設定已變更，請重新掃描。"))?;
+    let updated = index.edited_config(&next)?.ok_or_else(||conflict(crate::tr!("manage.settings_changed")))?;
     Ok((next,Edit {item:(created,Some(updated)),changed:false}))
 }
 pub struct TreeEdit {
@@ -325,10 +325,10 @@ pub fn edit(
     let tax = &repo.settings.config.taxonomy;
     if scope == Scope::Docs {
         let Operation::Create(input) = &op else {
-            return Err(invalid("文件類別目前只能新增，改名或刪除請直接編輯設定檔。"));
+            return Err(invalid(crate::tr!("manage.doc_category_add_only")));
         };
         if !input.selection.paths.is_empty() || !input.selection.sets.is_empty() {
-            return Err(invalid("新增文件類別時不能同時搬移素材。"));
+            return Err(invalid(crate::tr!("manage.doc_category_no_assets")));
         }
     }
     let mut doc: DocumentMut = text.parse()?;
@@ -344,12 +344,12 @@ pub fn edit(
     let id = rows(table, scope.as_str(), |entries| {
         let working = |id: &str| -> Result<usize> {
             if !tax.known(scope, id) {
-                return Err(missing(format!("找不到類別「{id}」，可能已被移動或刪除，請重新整理後再試。")));
+                return Err(missing(crate::tr!("manage.category_missing", id = id)));
             }
             entries
                 .iter()
                 .position(|row| field(row, "id") == Some(id))
-                .ok_or_else(|| conflict("此類別來自設定套件，不能在專案裡修改"))
+                .ok_or_else(|| conflict(crate::tr!("manage.pack_category_immutable")))
         };
         let pick_parent = |p: Option<&str>| tax.check_category(scope, p);
         match &op {
@@ -383,14 +383,14 @@ pub fn edit(
                 let p = p.as_deref();
                 pick_parent(p)?;
                 if p.is_some_and(|p| below(p, id)) {
-                    return Err(invalid("不能把類別搬進它自己或它的子類別。"));
+                    return Err(invalid(crate::tr!("manage.category_cycle")));
                 }
                 let new = joined(p, name(id));
                 if new == *id {
                     return Ok(Some(new));
                 }
                 if tax.known(scope, &new) || new == "_none" {
-                    return Err(conflict("目的地已有相同的類別代號"));
+                    return Err(conflict(crate::tr!("manage.category_duplicate")));
                 }
                 let m = Migration {
                     from: id,
@@ -452,11 +452,11 @@ pub fn edit(
         let (cfg, reusable) = repo
             .settings
             .organization_edit(&repo.root, &next)
-            .map_err(|e| conflict(format!("無法修改設定檔中的類別：{e:#}")))?;
+            .map_err(|e| conflict(crate::tr!("manage.edit_category_failed", error = format!("{e:#}"))))?;
         if let Some(m) = &migration
             && cfg.taxonomy.nodes(scope).iter().any(|n| below(&n.id, m.from))
         {
-            return Err(conflict("此分支含有來自設定套件的類別，不能整支搬移或刪除"));
+            return Err(conflict(crate::tr!("manage.pack_branch_immutable")));
         }
         rescan = !reusable;
         Some(index.with_organization(cfg, &next))
@@ -493,12 +493,12 @@ pub fn set_key_docs(index: &Index, text: &str, paths: &[String]) -> Result<(Stri
             continue;
         }
         if repo.file(path).is_none() && !configured.iter().any(|kept| kept == path) {
-            return Err(invalid(format!("找不到檔案「{path}」，請重新整理後再選一次。")));
+            return Err(invalid(crate::tr!("manage.file_missing", path = path)));
         }
         list.push(path.to_owned());
     }
     if list.len() > LIMIT {
-        return Err(invalid(format!("核心文件最多 {LIMIT} 份。")));
+        return Err(invalid(crate::tr!("manage.key_doc_limit", limit = LIMIT)));
     }
     let mut doc: DocumentMut = text.parse()?;
     if !doc.contains_key("project") {
@@ -512,7 +512,7 @@ pub fn set_key_docs(index: &Index, text: &str, paths: &[String]) -> Result<(Stri
     if next != text {
         repo.settings
             .edited_taxonomy(&repo.root, &next)
-            .map_err(|e| conflict(format!("無法修改設定檔中的核心文件：{e:#}")))?;
+            .map_err(|e| conflict(crate::tr!("manage.key_doc_edit_failed", error = format!("{e:#}"))))?;
     }
     Ok((next, Edit { item: list, changed: false }))
 }
@@ -521,7 +521,7 @@ pub fn include_in_scan(index: &Index, text: &str, path: &str) -> Result<(String,
     let repo = &index.repo;
     let path = path.trim();
     if !repo.ignored_dirs.iter().any(|d| &*d.path == path) {
-        return Err(invalid(format!("「{path}」目前沒有被略過，請重新整理後再試。")));
+        return Err(invalid(crate::tr!("manage.not_excluded", path = path)));
     }
     let mut doc: DocumentMut = text.parse()?;
     if !doc.contains_key("scan") {
@@ -541,7 +541,7 @@ pub fn include_in_scan(index: &Index, text: &str, path: &str) -> Result<(String,
     if next != text {
         repo.settings
             .edited_taxonomy(&repo.root, &next)
-            .map_err(|e| conflict(format!("無法把「{path}」加入掃描範圍：{e:#}")))?;
+            .map_err(|e| conflict(crate::tr!("manage.scan_include_failed", path = path, error = format!("{e:#}"))))?;
     }
     Ok((next, Edit { item: list, changed: false }))
 }
@@ -579,7 +579,7 @@ fn indexed_paths(repo: &Repo, paths: Vec<String>) -> Result<Vec<String>> {
         .map(|p| {
             let path = crate::paths::normalize(&p)?;
             if p.is_empty() || (repo.file(&path).is_none() && !repo.dirs.contains_key(path.as_ref())) {
-                return Err(invalid(format!("找不到已索引的路徑「{p}」。")));
+                return Err(invalid(crate::tr!("manage.indexed_path_missing", path = p)));
             }
             Ok(if path.is_empty() { ".".into() } else { path.into_owned() })
         })
@@ -587,7 +587,7 @@ fn indexed_paths(repo: &Repo, paths: Vec<String>) -> Result<Vec<String>> {
     paths.sort_unstable();
     paths.dedup();
     if paths.is_empty() {
-        return Err(invalid("請至少選擇一個路徑。"));
+        return Err(invalid(crate::tr!("manage.path_required")));
     }
     Ok(paths)
 }
@@ -633,16 +633,28 @@ fn put_module_row(list: &mut Vec<Item>, id: &str, row: Option<Table>) {
         list.push(Item::Table(row));
     }
 }
-fn named_row(id: &str, label: &str) -> Table {
+fn named_row(id: &str, label: &crate::i18n::LocalizedText) -> Table {
     let mut row = Table::new();
     row["id"] = value(id);
-    row["label"] = value(label);
+    row["label"] = match label.source_value() {
+        toml::Value::String(text) => value(text),
+        toml::Value::Table(entries) => {
+            let mut translations = toml_edit::InlineTable::new();
+            for (locale, text) in entries {
+                if let toml::Value::String(text) = text {
+                    translations.insert(&locale, Value::from(text));
+                }
+            }
+            Item::Value(Value::InlineTable(translations))
+        }
+        _ => unreachable!("localized text contains only strings"),
+    };
     row
 }
 fn path_array(paths: &[String]) -> Item {
     value(paths.iter().map(String::as_str).collect::<toml_edit::Array>())
 }
-fn group_row(id: &str, label: &str, paths: &[String], inherited: bool) -> Option<Table> {
+fn group_row(id: &str, label: &crate::i18n::LocalizedText, paths: &[String], inherited: bool) -> Option<Table> {
     if paths.is_empty() && !inherited {
         return None;
     }
@@ -651,7 +663,9 @@ fn group_row(id: &str, label: &str, paths: &[String], inherited: bool) -> Option
     Some(row)
 }
 fn rule_row(rule: &crate::config::BoundaryRule) -> Table {
-    let mut row = named_row(&rule.id, &rule.label);
+    let stored = crate::i18n::LocalizedText::from(rule.stored_label());
+    let label = if rule.stored_label() == crate::config::DEFAULT_BOUNDARY_LABEL { &stored } else { &rule.label };
+    let mut row = named_row(&rule.id, label);
     row["from"] = path_array(&rule.from);
     row["to"] = path_array(&rule.to);
     row["enabled"] = value(rule.enabled);
@@ -677,9 +691,10 @@ pub fn edit_module(index: &Index, text: &str, op: ModuleEdit) -> Result<(String,
             let id = module_id(input.id, 'g');
             let label = input.label.trim();
             if label.is_empty() {
-                return Err(invalid("請填寫模組名稱。"));
+                return Err(invalid(crate::tr!("manage.module_name_required")));
             }
             let paths = indexed_paths(repo, input.paths)?;
+            let label = crate::i18n::LocalizedText::from(label);
             rows(table, "groups", |list| {
                 for g in cfg.groups.iter().filter(|g| g.id != id) {
                     if let Some(kept) = remaining_paths(repo, &g.paths, &paths) {
@@ -690,7 +705,7 @@ pub fn edit_module(index: &Index, text: &str, op: ModuleEdit) -> Result<(String,
                         );
                     }
                 }
-                put_module_row(list, &id, group_row(&id, label, &paths, false));
+                put_module_row(list, &id, group_row(&id, &label, &paths, false));
                 Ok(())
             })?;
             serde_json::json!({"id":id})
@@ -700,17 +715,21 @@ pub fn edit_module(index: &Index, text: &str, op: ModuleEdit) -> Result<(String,
             let from = indexed_paths(repo, input.from)?;
             let to = indexed_paths(repo, input.to)?;
             let old = cfg.rules.iter().find(|r| r.id == id);
-            let label = input
-                .label
-                .or_else(|| old.map(|r| r.label.clone()))
-                .unwrap_or_else(|| format!("{} 不可引用 {}", from[0], to[0]));
-            let label = label.trim();
-            if label.is_empty() {
-                return Err(invalid("請填寫邊界規則名稱。"));
+            let label = input.label.map(|label| crate::i18n::LocalizedText::from(label.trim().to_owned()))
+                .or_else(|| old.map(|r| {
+                    if r.stored_label() == crate::config::DEFAULT_BOUNDARY_LABEL {
+                        crate::config::DEFAULT_BOUNDARY_LABEL.into()
+                    } else {
+                        r.label.clone()
+                    }
+                }))
+                .unwrap_or_else(|| crate::config::DEFAULT_BOUNDARY_LABEL.into());
+            if label.get().trim().is_empty() {
+                return Err(invalid(crate::tr!("manage.rule_name_required")));
             }
-            let rule = crate::config::BoundaryRule {
+            let mut rule = crate::config::BoundaryRule {
                 id,
-                label: label.into(),
+                label,
                 from,
                 to,
                 enabled: input.enabled.unwrap_or_else(|| old.is_none_or(|r| r.enabled)),
@@ -720,11 +739,12 @@ pub fn edit_module(index: &Index, text: &str, op: ModuleEdit) -> Result<(String,
                 put_module_row(list, &rule.id, Some(rule_row(&rule)));
                 Ok(())
             })?;
+            rule.resolve_label();
             serde_json::to_value(rule)?
         }
         ModuleEdit::DeleteGroup(id) => {
             let group =
-                cfg.groups.iter().find(|g| g.id == id).ok_or_else(|| missing("找不到這個模組群組。"))?;
+                cfg.groups.iter().find(|g| g.id == id).ok_or_else(|| missing(crate::tr!("manage.module_missing")))?;
             rows(table, "groups", |list| {
                 put_module_row(list, &id, group_row(&id, &group.label, &[], cfg.pack_groups.contains(&id)));
                 Ok(())
@@ -733,7 +753,7 @@ pub fn edit_module(index: &Index, text: &str, op: ModuleEdit) -> Result<(String,
         }
         ModuleEdit::DeleteRule(id) => {
             let rule =
-                cfg.rules.iter().find(|r| r.id == id).ok_or_else(|| missing("找不到這條邊界規則。"))?;
+                cfg.rules.iter().find(|r| r.id == id).ok_or_else(|| missing(crate::tr!("manage.rule_missing")))?;
             let disabled = cfg.pack_rules.contains(&id).then(|| {
                 let mut row = rule_row(rule);
                 row["enabled"] = value(false);
@@ -747,6 +767,6 @@ pub fn edit_module(index: &Index, text: &str, op: ModuleEdit) -> Result<(String,
         }
     };
     let next = doc.to_string();
-    let snapshot = index.edited_config(&next).map_err(|e| invalid(format!("無法儲存模組設定：{e:#}")))?;
+    let snapshot = index.edited_config(&next).map_err(|e| invalid(crate::tr!("manage.module_save_failed", error = format!("{e:#}"))))?;
     Ok((next, Edit { item: ModuleUpdate { item, index: snapshot }, changed: false }))
 }

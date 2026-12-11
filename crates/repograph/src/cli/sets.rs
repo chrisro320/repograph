@@ -80,13 +80,7 @@ pub(super) fn run(
                 super::json(out, &batch)?;
             } else {
                 for item in batch.items {
-                    writeln!(
-                        out,
-                        "{} · {} files · {}",
-                        item.key,
-                        item.paths.len(),
-                        item.clues.join("; ")
-                    )?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.output_048", arg0 = item.key, arg1 = item.paths.len(), arg2 = item.clues.join("; "), plural_arg1 = crate::outline::plural(item.paths.len(), "", "s")))?;
                 }
             }
         }
@@ -115,11 +109,7 @@ pub(super) fn run(
                 super::json(out, &list)?;
             } else {
                 for s in list.items {
-                    writeln!(
-                        out,
-                        "{} [{}] {} · {} files",
-                        s.info.id, s.info.state, s.info.title, s.size
-                    )?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.output_049", arg0 = s.info.id, arg1 = s.info.state, arg2 = s.info.title, arg3 = s.size, plural_arg3 = crate::outline::plural(s.size, "", "s")))?;
                 }
             }
         }
@@ -129,11 +119,11 @@ pub(super) fn run(
             };
             let repo = Repo::scan(root, settings)?;
             let (rev, ()) = store.patch(None, |c| sets::confirm(&repo, c, &id, &input))?;
-            writeln!(out, "{id} · confirmed · {rev}")?;
+            writeln!(out, "{}", repograph_core::tr!("cli.output_050", id = id, rev = rev))?;
         }
         Action::Dissolve { id, .. } => {
             let (rev, ()) = store.update(None, |c| sets::dissolve(c, &id))?;
-            writeln!(out, "{id} · dissolved · {rev}")?;
+            writeln!(out, "{}", repograph_core::tr!("cli.output_051", id = id, rev = rev))?;
         }
     }
     Ok(ExitCode::SUCCESS)

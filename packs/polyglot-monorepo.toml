@@ -1,8 +1,8 @@
 [pack]
 name = "polyglot-monorepo"
 pack_version = 2
-label = "多語言 Monorepo 工作區"
-description = "解析 pnpm/Cargo 多套件工作區相依關係，排除快取與編譯產物目錄。"
+label = { en = "Polyglot monorepo workspace", zh-CN = "多语言 Monorepo 工作区", zh-TW = "多語言 Monorepo 工作區" }
+description = { en = "Resolve pnpm and Cargo multi-package workspace dependencies; exclude caches and build artifacts.", zh-CN = "解析 pnpm/Cargo 多软件包工作区依赖关系，排除缓存与编译产物目录。", zh-TW = "解析 pnpm/Cargo 多套件工作區相依關係，排除快取與編譯產物目錄。" }
 detect = { rules = [
   { any = ["pnpm-workspace.yaml", "turbo.json"] },
   { all = ["/Cargo.toml", "*/**/Cargo.toml"] },
@@ -20,13 +20,13 @@ pointer = "/name"
 
 [[references.patterns]]
 id = "workspace_dep"
-label = "工作區套件相依"
+label = { en = "Workspace package dependency", zh-CN = "工作区软件包依赖", zh-TW = "工作區套件相依" }
 extensions = ["json"]
 regex = '''"((?:@[A-Za-z0-9_-]+/)?[A-Za-z0-9._-]+)"\s*:\s*"workspace:'''
 
 [[references.patterns]]
 id = "cargo_workspace_member"
-label = "Cargo 工作區成員"
+label = { en = "Cargo workspace member", zh-CN = "Cargo 工作区成员", zh-TW = "Cargo 工作區成員" }
 extensions = ["toml"]
 regex = '''members\s*=\s*\[\s*"([^"\r\n]+)"'''
 try = ["{path}/Cargo.toml"]

@@ -54,6 +54,15 @@ test('初次安裝沒有模型來源，讀取設定不建立檔案', async t => 
   assert.equal(existsSync(file), false);
 });
 
+test('tool requests select their locale without changing the config payload', async t => {
+  const { call } = fixture(t);
+  assert.equal((await call(['describe'])).name, '素材與文件判讀');
+  assert.equal((await call(['describe'], { locale: 'en' })).name, 'Asset and document classification');
+  assert.equal((await call(['describe'], { locale: 'zh-CN' })).name, '素材与文档分类');
+  const result = await call(['config', 'set'], { locale: 'en', model_order: [] });
+  assert.deepEqual(result.model_order, []);
+});
+
 test('新增、移除與復原來源，金鑰不出現在回應或設定', async t => {
   const { home, file, call } = fixture(t);
   const requests = [];
@@ -242,6 +251,29 @@ test('saved text-only primary uses a text probe; rehome sends its image only to 
   assert.deepEqual(calls, [{ model: 'words', questions: ['probe'], images: 0 }, { model: 'visual', questions: ['category', 'reason'], images: 1 }, { model: 'visual', questions: ['side'], images: 1 }]);
 });
 
+test('rehome localizes model instructions and the returned reason', async t => {
+  const { home, dir, file, call } = fixture(t);
+  const rows = [{ id: 'visual', architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } }];
+  const calls = [];
+  const answer = choice => ({ type: 'choice', choice, confidence: 1, probabilities: { [choice]: 1 } });
+  const provider = chatProvider(rows, ({ messages }) => {
+    calls.push(messages);
+    return { result: { category: answer('target'), reason: answer('subject') } };
+  });
+  provider.listen(0, '127.0.0.1'); await once(provider, 'listening'); t.after(() => new Promise(resolve => provider.close(resolve)));
+  const base = `http://127.0.0.1:${provider.address().port}`;
+  writeFileSync(join(dir, 'key'), 'sk-or-local-mock');
+  writeFileSync(file, JSON.stringify({ providers: [{ api: 'openrouter', model: 'visual', key_file: 'key', base }] }));
+  const image = join(home, 'probe.png'); writeFileSync(image, png);
+  const input = { target: { id: 'art', label: 'Art', note: '' }, note: '', item: { path: 'a.png', sha256: '1'.repeat(64), current: null } };
+  const english = await call(['rehome', '--image', image], { ...input, locale: 'en' });
+  assert.match(english.reason, /main subject.*Art/);
+  assert.match(calls.at(-1)[0].content, /notes, reasons, newly drafted category names, and replies in English/);
+  const simplified = await call(['rehome', '--image', image], { ...input, locale: 'zh-CN' });
+  assert.match(simplified.reason, /缩略图.*Art/);
+  assert.match(calls.at(-1)[0].content, /简体中文及大陆用语/);
+});
+
 test('registered executable: HTTP save, primary probe, reload and undo use the same tool-owned file', { timeout: 10_000 }, async t => {
   const { home, dir, file } = fixture(t);
   const repo = join(home, 'repo'); mkdirSync(repo);
@@ -263,7 +295,7 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
   writeFileSync(join(dir, 'probe.env'), `OPENAI_API_KEY=${key}\n`);
   const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
   const data = join(home, 'data');
-  const child = spawn(bin, ['serve', repo, '--no-open', '--port', '0'], { env: { HOME: home, PATH: process.env.PATH, XDG_CACHE_HOME: join(home, 'cache'), XDG_DATA_HOME: data }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(bin, ['serve', repo, '--no-open', '--port', '0'], { env: { HOME: home, PATH: process.env.PATH, REPOGRAPH_LANG: 'zh-TW', XDG_CACHE_HOME: join(home, 'cache'), XDG_DATA_HOME: data }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stderr.on('data', chunk => { log += chunk; });
   try {
     const [server] = await once(createInterface({ input: child.stdout }), 'line', { signal: t.signal });
@@ -282,7 +314,7 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
     assert.deepEqual(await request(config, 'PUT', { model_order: initial.model_order, expected_order: order }), initial);
     await request(test, 'POST', {}); assert.deepEqual(used, ['b', 'a']);
     const legacyPackage = join(home, 'legacy-package'); mkdirSync(legacyPackage);
-    for (const module of ['judge.mjs', 'tool.mjs', 'model-settings.mjs', 'work.mjs', 'work-models.mjs']) {
+    for (const module of ['judge.mjs', 'tool.mjs', 'model-settings.mjs', 'work.mjs', 'work-models.mjs', 'i18n.mjs', 'cli-messages.mjs']) {
       copyFileSync(fileURLToPath(new URL(module, import.meta.url)), join(legacyPackage, module));
     }
     writeFileSync(join(legacyPackage, 'plugin.toml'), `id = "decisions"

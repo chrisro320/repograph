@@ -49,11 +49,11 @@ async fn inspect(root: PathBuf, settings: Settings, selection: Selection, thresh
         let paths = repo.files.iter().filter(|f| !f.noise && exts.is_none_or(|xs| xs.iter().any(|x| Path::new(f.path.as_ref()).extension().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(x))))).map(|f| f.path.to_string()).collect();
         (paths, repo.settings)
     } else { (selection.paths, settings) };
-    ensure!(!paths.is_empty(), "找不到適用的檔案，請提供專案相對路徑。");
+    ensure!(!paths.is_empty(), repograph_core::tr!("cli.message_212"));
     let mut requests = Vec::new();
     for batch in paths.chunks(128) {
         if point == Point::Check {
-            for path in batch { ensure!(runtime::valid_path(path) && !settings.is_metadata(path), "請選取一般專案檔案。"); repograph_core::access::open(&root, &settings.config.scan, path)?; }
+            for path in batch { ensure!(runtime::valid_path(path) && !settings.is_metadata(path), repograph_core::tr!("cli.message_213")); repograph_core::access::open(&root, &settings.config.scan, path)?; }
             requests.push(json!({"scope_paths":batch}));
         } else {
             let files = batch.iter().map(|path| Ok(json!({"path":path,"sha256":prepared.fingerprint(path, &settings)?}))).collect::<Result<Vec<_>>>()?;
@@ -68,7 +68,7 @@ async fn inspect(root: PathBuf, settings: Settings, selection: Selection, thresh
     Ok((json!({(key):entries,"ignored_optional_capabilities":output.ignored_optional_capabilities,"missing_tools":prepared.missing_exec()}), if failed { 6 } else { 0 }))
 }
 async fn execute(command: Command, config: Option<&Path>, catalog: Option<&Path>) -> Result<(Value, u8)> {
-    let root = scan::root(&command.project().repo).context("找不到專案目錄，請檢查 --repo 路徑。")?;
+    let root = scan::root(&command.project().repo).context(repograph_core::tr!("cli.message_214"))?;
     let settings = Settings::open(&root, config, catalog)?;
     match command {
         Command::Extract(s) => inspect(root, settings, s, None).await,
@@ -79,15 +79,15 @@ async fn execute(command: Command, config: Option<&Path>, catalog: Option<&Path>
             Ok((serde_json::to_value(result)?, 0))
         }
         Command::Preview { plugin_id, path, page, out, .. } => {
-            ensure!(page > 0, "頁碼從 1 開始，請用 --page 指定。");
-            ensure!(runtime::valid_path(&path) && !settings.is_metadata(&path), "請選取一般專案檔案。");
-            repograph_core::access::open(&root, &settings.config.scan, &path).with_context(|| format!("找不到或無法讀取專案檔案「{path}」。"))?;
+            ensure!(page > 0, repograph_core::tr!("cli.message_215"));
+            ensure!(runtime::valid_path(&path) && !settings.is_metadata(&path), repograph_core::tr!("cli.message_213"));
+            repograph_core::access::open(&root, &settings.config.scan, &path).with_context(|| repograph_core::tr!("cli.message_216", path = path))?;
             let prepared = Prepared::resolve(&root, &plugin_id, Point::Previewer, &runtime::capabilities())?;
             let ext = Path::new(&path).extension().and_then(|s| s.to_str()).unwrap_or_default();
-            ensure!(prepared.manifest().previewer.as_ref().is_some_and(|s| s.extensions.iter().any(|x| x.eq_ignore_ascii_case(ext))), "這個外掛不能預覽這種檔案。");
+            ensure!(prepared.manifest().previewer.as_ref().is_some_and(|s| s.extensions.iter().any(|x| x.eq_ignore_ascii_case(ext))), repograph_core::tr!("cli.message_217"));
             let (shown, artifact, _stage) = repograph_server::render_page(&prepared, &path, page).await?;
             let image = match (artifact, out) {
-                (Some(file), Some(out)) => { fs::copy(file, &out).context("無法寫入 --out 指定的圖檔。")?; Some(out) }
+                (Some(file), Some(out)) => { fs::copy(file, &out).context(repograph_core::tr!("cli.message_218"))?; Some(out) }
                 _ => None,
             };
             let mut value = serde_json::to_value(&shown)?;
@@ -95,7 +95,7 @@ async fn execute(command: Command, config: Option<&Path>, catalog: Option<&Path>
             Ok((value, 0))
         }
         Command::Import { plugin_id, source, dest, project, dry_run } => {
-            let source = source.canonicalize().ok().filter(|s| s.is_dir()).context("找不到要匯入的資料夾，請檢查來源路徑。")?;
+            let source = source.canonicalize().ok().filter(|s| s.is_dir()).context(repograph_core::tr!("cli.message_219"))?;
             let p = Prepared::resolve(&root, &plugin_id, Point::Importer, &runtime::capabilities())?.with_source(source)?;
             let result = p.import(&settings, &dest, dry_run, project.read_only, CancellationToken::new()).await?;
             Ok((serde_json::to_value(result)?, 0))

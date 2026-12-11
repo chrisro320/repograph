@@ -16,8 +16,8 @@ async fn resolve(app: &App, plugin: String, point: Point, source: Option<PathBuf
     tokio::task::spawn_blocking(move || {
         let prepared = Prepared::resolve(&root, &plugin, point, &runtime::capabilities())?;
         let Some(source) = source else { return Ok(prepared) };
-        if !source.is_absolute() { return Err(invalid("請輸入外部資料夾的完整路徑。")); }
-        let source = source.canonicalize().ok().filter(|s| s.is_dir()).ok_or_else(|| missing("找不到這個資料夾。"))?;
+        if !source.is_absolute() { return Err(invalid(repograph_core::tr!("server.message_053"))); }
+        let source = source.canonicalize().ok().filter(|s| s.is_dir()).ok_or_else(|| missing(repograph_core::tr!("server.message_054")))?;
         prepared.with_source(source)
     }).await?
 }
@@ -54,7 +54,7 @@ pub(crate) async fn plan_import(State(app): State<App>, b: Bytes) -> Response {
 
 pub(crate) async fn apply(State(app): State<App>, Path(id): Path<String>) -> Response {
     reply(async {
-        let pending = app.0.plans.take(&id).ok_or_else(|| missing("這份預覽已經過期，請重新產生。"))?;
+        let pending = app.0.plans.take(&id).ok_or_else(|| missing(repograph_core::tr!("server.message_055")))?;
         let generation = app.index().await?;
         let read_only = app.0.read_only;
         let (batch_id, label, files) = tokio::task::spawn_blocking(move || -> Result<_> {
@@ -75,11 +75,13 @@ pub(crate) async fn discard(State(app): State<App>, Path(id): Path<String>) -> R
 }
 
 pub(crate) async fn last_change(State(app): State<App>, Query(q): Query<Params>) -> Response {
+    let locale = repograph_core::i18n::current();
     reply(async {
         let path = q.required("path")?.to_owned();
         let root = app.0.plugins.root.clone();
         let read_only = app.0.read_only;
-        let batch = tokio::task::spawn_blocking(move || TxEngine::new(&root, read_only).last_change(&path)).await??;
+        let mut batch = tokio::task::spawn_blocking(move || TxEngine::new(&root, read_only).last_change(&path)).await??;
+        if let Some(batch) = &mut batch { batch.label = runtime::render_label(&app.0.plugins.registry, &batch.label, locale); }
         Ok(ok(&batch))
     }.await)
 }

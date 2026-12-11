@@ -4,6 +4,7 @@ mod embed;
 mod error;
 mod extracts;
 mod judge;
+mod messages;
 mod plugins;
 mod panels;
 mod previews;
@@ -39,6 +40,7 @@ pub fn router(
     read_only: bool,
     judge: Option<&str>,
 ) -> Result<Router> {
+    security::capture_default_locale();
     let (app, settings) = load(&root, config, catalog, port, read_only, judge)?;
     app.start_scan(Some(settings));
     Ok(project_routes(app))
@@ -53,6 +55,7 @@ pub fn workspace(
     judge: Option<&str>,
     places: Places,
 ) -> Result<Router> {
+    security::capture_default_locale();
     let target = projects::Target {
         root,
         config: config.map(std::path::absolute).transpose()?,

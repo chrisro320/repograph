@@ -281,10 +281,10 @@ pub fn build<'a>(
         .enumerate()
         .map(|(n, (id, z))| ZoneSummary {
             id,
-            label: &z.label,
+            label: z.label.get(),
             role: z.role,
             agent_policy: z.agent_policy,
-            description: &z.description,
+            description: z.description.get(),
             paths: &z.paths,
             inferred: n >= repo.configured_zones,
             files: 0,

@@ -30,7 +30,7 @@ pub(super) fn fingerprint_to(mut f: &File, buf: &mut [u8], mut out: impl Write) 
         out.write_all(&buf[..n])?;
     }
     if Identity::file(f)? != id {
-        return Err(DomainError::SourceChanged("確認內容指紋時檔案".into()).into());
+        return Err(DomainError::SourceChanged(crate::tr!("cleanup.fingerprint_file").into()).into());
     }
     Ok((hash.finalize().into(), id, m.len()))
 }

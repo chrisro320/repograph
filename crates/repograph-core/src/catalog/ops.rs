@@ -37,15 +37,25 @@ pub fn fulfilled(root: &Path, rules: &ScanRules, path: &str) -> Result<bool> {
 }
 fn title(t: &str) -> Result<()> {
     if t.trim().is_empty() {
-        Err(crate::error::invalid("請填寫需求標題。"))
+        Err(crate::error::invalid_field("title", crate::tr!("catalog.planned_title")))
     } else {
         Ok(())
     }
 }
 fn target<'a>(root: &Path, rules: &ScanRules, p: &'a str) -> Result<Cow<'a, str>> {
     let p = normalize(p)?;
-    if p.is_empty() || checked(root, rules, &p)?.is_dir() {
-        return Err(crate::error::invalid("預計存放位置要填專案內的檔案路徑，不能是資料夾。"));
+    if p.is_empty() {
+        return Err(crate::error::invalid_field("target_path", crate::tr!("catalog.planned_target")));
+    }
+    let path = checked(root, rules, &p).map_err(|error| {
+        if matches!(error.downcast_ref::<crate::error::DomainError>(), Some(crate::error::DomainError::Excluded(_))) {
+            crate::error::invalid_field("target_path", error.to_string())
+        } else {
+            error
+        }
+    })?;
+    if path.is_dir() {
+        return Err(crate::error::invalid_field("target_path", crate::tr!("catalog.planned_target")));
     }
     Ok(p)
 }
@@ -57,7 +67,7 @@ fn set_asset_status(
 ) -> Result<bool> {
     if status == AssetStatus::Planned {
         return Err(crate::error::invalid(
-            "planned status is reserved for planned items",
+            crate::tr!("catalog.planned_status_reserved"),
         ));
     }
     let changed = other_change
@@ -290,6 +300,25 @@ impl CatalogFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn planned_validation_identifies_the_invalid_field() {
+        let error = title(" ").unwrap_err();
+        assert!(matches!(error.downcast_ref::<crate::error::DomainError>(), Some(crate::error::DomainError::InvalidField { field: "title", .. })));
+        let dir = tempfile::tempdir().unwrap();
+        let error = target(dir.path(), &ScanRules::default(), "").unwrap_err();
+        assert!(matches!(error.downcast_ref::<crate::error::DomainError>(), Some(crate::error::DomainError::InvalidField { field: "target_path", .. })));
+        let error = target(dir.path(), &ScanRules::default(), ".git/config").unwrap_err();
+        assert!(matches!(error.downcast_ref::<crate::error::DomainError>(), Some(crate::error::DomainError::InvalidField { field: "target_path", .. })));
+    }
+
+    #[test]
+    fn planned_validation_text_is_available_in_each_locale() {
+        use crate::i18n::{Locale, text_in};
+        assert_eq!(text_in(Locale::ZhTw, "catalog.planned_title", &[]), "請填寫需求標題。");
+        assert_eq!(text_in(Locale::ZhCn, "catalog.planned_title", &[]), "请填写需求标题。");
+        assert_eq!(text_in(Locale::En, "catalog.planned_title", &[]), "Enter a title.");
+    }
+
     #[test]
     fn unavailable_planned_targets_are_unfulfilled() {
         let d = tempfile::tempdir().unwrap();

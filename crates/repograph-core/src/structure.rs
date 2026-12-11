@@ -64,7 +64,7 @@ enum Format {
 
 fn message(format: &str, detail: impl std::fmt::Display) -> String {
     let detail: String = detail.to_string().chars().take(240).collect();
-    format!("無法解析 {format}：{detail}")
+    crate::tr!("structure.parse_error", format = format, detail = detail)
 }
 
 impl Format {
@@ -121,13 +121,13 @@ pub fn preview<'a>(repo: &Repo, path: &'a str) -> Result<StructureFile<'a>> {
         "json" => Format::Json,
         "toml" => Format::Toml,
         "yaml" | "yml" => Format::Yaml,
-        _ => return Err(invalid("只有 TOML、JSON 與 YAML 檔案提供結構摘要。")),
+        _ => return Err(invalid(crate::tr!("structure.unsupported"))),
     };
     let bytes = repo.read_limited(file, PREVIEW_LIMIT + 1)?;
     let mut response = StructureFile { path, root: None, error: None, truncated: StructureTruncation::default() };
     if bytes.len() as u64 > PREVIEW_LIMIT {
         response.truncated.input = true;
-        response.error = Some("檔案超過 512 KiB，無法顯示完整的結構摘要。".into());
+        response.error = Some(crate::tr!("structure.too_large").into());
         return Ok(response);
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| DomainError::Binary)?;

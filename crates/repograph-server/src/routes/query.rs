@@ -11,14 +11,14 @@ impl Params {
         self.0.get(k).map(String::as_str)
     }
     pub(super) fn required(&self, k: &str) -> Result<&str> {
-        self.get(k).ok_or_else(|| bad(format!("missing {k}")))
+        self.get(k).ok_or_else(|| bad(repograph_core::tr!("server.missing_parameter", name = k)))
     }
     pub(super) fn path<'a>(&'a self, r: &Repo) -> Result<Cow<'a, str>> {
         safe(r, self.required("path")?)
     }
     pub(super) fn number(&self, k: &str, default: usize) -> Result<usize> {
         self.get(k).map_or(Ok(default), |v| {
-            v.parse().map_err(|_| bad(format!("invalid {k}")))
+            v.parse().map_err(|_| bad(repograph_core::tr!("server.invalid_parameter", name = k)))
         })
     }
     pub(super) fn flag(&self, k: &str, default: bool) -> Result<bool> {
@@ -26,7 +26,7 @@ impl Params {
             Some("1" | "true") => Ok(true),
             Some("0" | "false") => Ok(false),
             None => Ok(default),
-            _ => Err(bad(format!("invalid {k}"))),
+            _ => Err(bad(repograph_core::tr!("server.invalid_parameter", name = k))),
         }
     }
 }

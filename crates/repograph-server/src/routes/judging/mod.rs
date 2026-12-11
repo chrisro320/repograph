@@ -40,7 +40,7 @@ struct JobsInner {
 pub(crate) struct Jobs { dir: PathBuf, inner: Mutex<JobsInner> }
 impl JobsInner {
     fn take_token(&mut self, token: &str) -> Result<()> {
-        if self.plans.remove(token).is_none_or(|p|p.expires <= Instant::now()) {return Err(conflict("這份確認資料已使用或過期，請重新估算。"));}
+        if self.plans.remove(token).is_none_or(|p|p.expires <= Instant::now()) {return Err(conflict(repograph_core::tr!("server.message_192")));}
         Ok(())
     }
 }
@@ -54,7 +54,7 @@ impl Jobs {
         if let Some(lock) = jobs.owner.upgrade() { return Ok(lock); }
         private_dir(&self.dir)?;
         let file = fs::File::open(&self.dir)?;
-        file.try_lock().map_err(|_|conflict("此專案已有其他判讀工作。"))?;
+        file.try_lock().map_err(|_|conflict(repograph_core::tr!("server.message_193")))?;
         let file = std::sync::Arc::new(file);
         jobs.owner = std::sync::Arc::downgrade(&file);
         Ok(file)
@@ -65,9 +65,9 @@ impl Jobs {
         if let Some(h) = jobs.task.take() { h.abort(); }
     }
 }
-fn unavailable() -> anyhow::Error { Fault(StatusCode::NOT_IMPLEMENTED, "unavailable", "請先啟用支援此工作的判讀外掛。".into()).into() }
+fn unavailable() -> anyhow::Error { Fault(StatusCode::NOT_IMPLEMENTED, "unavailable", repograph_core::tr!("server.message_194").into()).into() }
 fn writable(app: &App) -> Result<()> {
-    if !app.catalog_writable() { return Err(Fault(StatusCode::FORBIDDEN,"read_only","此專案無法寫入清冊。".into()).into()); } Ok(())
+    if !app.catalog_writable() { return Err(Fault(StatusCode::FORBIDDEN,"read_only",repograph_core::tr!("server.message_195").into()).into()); } Ok(())
 }
 fn response(r: Result<Response>) -> Response { r.unwrap_or_else(|e| classify(e).into_response()) }
 fn id() -> String { uuid::Uuid::new_v4().simple().to_string() }
@@ -131,7 +131,7 @@ pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
     response(async {
         writable(&app)?;
         let req: Request = body(&b)?;
-        if req.kinds.is_empty() || req.kinds.len() > 2 || req.kinds.len() == 2 && req.kinds[0] == req.kinds[1] { return Err(bad("請選擇要判讀的種類。")); }
+        if req.kinds.is_empty() || req.kinds.len() > 2 || req.kinds.len() == 2 && req.kinds[0] == req.kinds[1] { return Err(bad(repograph_core::tr!("server.message_196"))); }
         let (plugin, _) = app.0.judge.for_command(&app.0.plugins.registry, "classify")?.ok_or_else(unavailable)?;
         let lease = app.0.plugins.lease(plugin.clone()).await?;
         let (mut has_estimate, mut has_folders) = (false, false);
@@ -146,7 +146,7 @@ pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
         if !has_estimate || !lease.program.reads_items { return Err(unavailable()); }
         let i = app.index().await?;
         let bootstrap = bare(&i, &req.kinds);
-        if !bootstrap.is_empty() && !has_folders { return Err(bad("這個種類還沒有分類，請先建立分類。")); }
+        if !bootstrap.is_empty() && !has_folders { return Err(bad(repograph_core::tr!("server.message_197"))); }
         let (counts, chars, folders) = { let app = app.clone(); let req = req.clone(); let bootstrap = bootstrap.clone(); tokio::task::spawn_blocking(move || -> Result<_> {
             let mut items = Vec::new();
             let counts = collect(&i, &app.catalog(&i)?.read()?.1, &req, |kind, path| items.push((kind, path.to_owned())));
@@ -157,7 +157,7 @@ pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
         let estimate = lease.call::<Estimate>(Action::Estimate, &serde_json::to_vec(&input)?, valid).await?;
         let mut drafts = Vec::new();
         for (kind, (samples, size)) in folders {
-            if samples == 0 { return Err(bad("找不到可以參考的檔案。")); }
+            if samples == 0 { return Err(bad(repograph_core::tr!("server.message_188"))); }
             let mut sizes = serde_json::Map::new();
             if let Value::String(name) = serde_json::to_value(kind)? { sizes.insert(name, json!(size)); }
             let input = json!({"work":"draft","assets":if kind == Scope::Assets {samples} else {0},"docs":if kind == Scope::Docs {samples} else {0},"lanes":1,"item_chars":sizes});
@@ -174,7 +174,7 @@ pub(crate) async fn plan(State(app): State<App>, b: Bytes) -> Response {
 }
 fn consume(app: &App, i: &Generation, start: &Start) -> Result<(Plan, Vec<Item>)> {
     writable(app)?;
-    let stale = || conflict("確認資料已過期或件數已變更，請重新估算。");
+    let stale = || conflict(repograph_core::tr!("server.message_198"));
     let plan = app.0.judging.lock().plans.get(&start.token).cloned().ok_or_else(stale)?;
     if plan.expires <= Instant::now() || start.allow_paid && plan.estimate.paid.is_none() || bare(i, &plan.request.kinds) != plan.bootstrap { return Err(stale()); }
     let mut items = Vec::new();
@@ -186,7 +186,7 @@ fn consume(app: &App, i: &Generation, start: &Start) -> Result<(Plan, Vec<Item>)
 }
 async fn lease(app: &App, plugin: &str, revision: &str) -> Result<Lease> {
     let lease = app.0.plugins.lease(plugin.into()).await?;
-    if lease.program.revision != revision || !lease.program.reads_items { return Err(conflict("外掛版本或權限已改變，請重新估算。")); }
+    if lease.program.revision != revision || !lease.program.reads_items { return Err(conflict(repograph_core::tr!("server.message_199"))); }
     Ok(lease)
 }
 

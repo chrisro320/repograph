@@ -15,6 +15,8 @@ fn boundary_check_exit_code_and_printed_source_match_the_report() {
     fs::write(root.path().join("b/file.bin"), "").unwrap();
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_repograph"))
+            .env("REPOGRAPH_LANG", "zh-TW")
+            .env_remove("LC_ALL").env_remove("LC_MESSAGES").env_remove("LANG")
             .env("HOME", home.path())
             .env("XDG_DATA_HOME", home.path())
             .env("XDG_CONFIG_HOME", home.path())
@@ -88,6 +90,8 @@ fn coverage_tracks_installed_disabled_and_enabled_reference_extractors() {
     fs::set_permissions(worker, fs::Permissions::from_mode(0o700)).unwrap();
     let coverage = || {
         let out = Command::new(env!("CARGO_BIN_EXE_repograph"))
+            .env("REPOGRAPH_LANG", "zh-TW")
+            .env_remove("LC_ALL").env_remove("LC_MESSAGES").env_remove("LANG")
             .current_dir(&repo)
             .env("REPOGRAPH_BUNDLED_EXTENSIONS", &bundles)
             .args(["modules", "--json"])

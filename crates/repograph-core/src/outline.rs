@@ -148,10 +148,10 @@ pub fn build<'a>(
         .iter()
         .map(|(id, z)| CliZone {
             id: id.as_str(),
-            label: z.label.as_str(),
+            label: z.label.get(),
             role: z.role,
             agent_policy: z.agent_policy,
-            description: &z.description,
+            description: z.description.get(),
             paths: &z.paths,
             bytes: 0,
             files: 0,

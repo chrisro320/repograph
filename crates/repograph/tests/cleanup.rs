@@ -6,6 +6,8 @@ use std::{
 };
 fn run(root: &Path, catalog: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_repograph"))
+        .env("REPOGRAPH_LANG", "zh-TW")
+        .env_remove("LC_ALL").env_remove("LC_MESSAGES").env_remove("LANG")
         .current_dir(root)
         .arg("--catalog")
         .arg(catalog)

@@ -47,18 +47,18 @@ impl Journal {
 
     pub fn load(batch: &Dir) -> Result<Self> {
         let file = batch.end("journal.json", false)?.open()?;
-        let journal: Self = serde_json::from_reader(BufReader::new(file)).context("交易紀錄無法讀取，請檢查備份。")?;
+        let journal: Self = serde_json::from_reader(BufReader::new(file)).context(crate::tr!("cleanup.journal_read"))?;
         let mut seen = BTreeSet::new();
         let mut parents = BTreeSet::new();
         for item in &journal.operations {
             safe_path(&item.target_path)?;
             if !seen.insert(paths::collision_key(&item.target_path)) || item.from_sha.iter().chain(&item.to_sha).any(|s| !sha_ok(s)) {
-                return Err(invalid("交易紀錄有重複路徑或無效指紋，已停止復原。"));
+                return Err(invalid(crate::tr!("cleanup.journal_invalid")));
             }
             if item.from_sha.is_none() { parents.extend(paths::parents(&item.target_path)); }
         }
         if journal.created_dirs.iter().any(|p| p.is_empty() || !parents.contains(p.as_str())) {
-            return Err(invalid("交易紀錄的目錄不屬於此批次，已停止復原。"));
+            return Err(invalid(crate::tr!("cleanup.journal_directory")));
         }
         Ok(journal)
     }
@@ -75,7 +75,7 @@ impl Journal {
         for (n, r) in self.operations.iter().enumerate() {
             if let Some(entry) = optional(root.end(&r.target_path, false))?
                 && entry.dir.end(&temp_name(id, n), false)?.exists()? {
-                return Err(invalid(format!("「{}」所在的資料夾已有同名交易暫存檔，請先移開再試。", r.target_path)));
+                return Err(invalid(crate::tr!("cleanup.scratch_exists", path = r.target_path)));
             }
         }
         Ok(())
@@ -85,7 +85,7 @@ impl Journal {
         let backup = batch.child("backup", false)?;
         for (n, r) in self.operations.iter().enumerate() {
             if r.from_sha.is_some() && r.from_sha != r.to_sha && current(&backup, &n.to_string(), buf)? != r.from_sha {
-                return Err(invalid(format!("「{}」的交易備份遺失或已損壞，已停止復原。", r.target_path)));
+                return Err(invalid(crate::tr!("cleanup.backup_missing", path = r.target_path)));
             }
         }
         Ok(())
@@ -165,7 +165,7 @@ pub(super) fn recover_all(root: &Dir, tx: &Dir, read_only: bool) -> Result<()> {
         let batch = tx.child(name, false)?;
         let mut j = Journal::load(&batch)?;
         if j.state == State::Pending {
-            if read_only { return Err(invalid("有中斷的檔案交易，請以可寫模式開啟專案以完成復原。")); }
+            if read_only { return Err(invalid(crate::tr!("cleanup.recovery_read_only"))); }
             buf.resize(64 * 1024, 0);
             j.reverse(root, &batch, name, &mut buf)?;
         }

@@ -43,62 +43,34 @@ fn scan(path: &Path, config: Option<&Path>, catalog: Option<&Path>) -> Result<Re
 }
 fn print_hygiene(out: &mut impl Write, h: &Hygiene, top: usize) -> Result<()> {
     let hotspots: Vec<_> = h.hotspots.iter().filter(|d| !d.noise).collect();
-    writeln!(out, "Hotspots · {} directories", hotspots.len())?;
+    writeln!(out, "{}", repograph_core::tr!("cli.output_016", arg0 = hotspots.len(), plural_arg0 = outline::plural(hotspots.len(), "y", "ies")))?;
     for d in hotspots.iter().take(top) {
-        writeln!(
-            out,
-            "  {} · {} files · {}/",
-            outline::bytes(d.bytes),
-            d.files,
-            d.path
-        )?;
+        writeln!(out, "{}", repograph_core::tr!("cli.output_017", arg0 = outline::bytes(d.bytes), arg1 = d.files, arg2 = d.path, plural_arg1 = outline::plural(d.files, "", "s")))?;
     }
     let duplicates: Vec<_> = h.duplicates.iter().filter(|g| !g.noise).collect();
-    writeln!(
-        out,
-        "\nDuplicates · {} groups · {} wasted",
-        duplicates.len(),
-        outline::bytes(duplicates.iter().map(|g| g.wasted).sum())
-    )?;
+    writeln!(out, "{}", repograph_core::tr!("cli.output_018", arg0 = duplicates.len(), arg1 = outline::bytes(duplicates.iter().map(|g| g.wasted).sum()), plural_arg0 = outline::plural(duplicates.len(), "", "s")))?;
     for g in duplicates.iter().take(top) {
-        writeln!(
-            out,
-            "  {} · {} copies · {}",
-            &g.hash[..16],
-            g.paths.len(),
-            outline::bytes(g.wasted)
-        )?;
+        writeln!(out, "{}", repograph_core::tr!("cli.output_019", arg0 = &g.hash[..16], arg1 = g.paths.len(), arg2 = outline::bytes(g.wasted), plural_arg1 = outline::plural(g.paths.len(), "y", "ies")))?;
         for p in g.paths.iter().take(top) {
             writeln!(out, "    {p}")?;
         }
         if g.paths.len() > top {
-            writeln!(out, "    … +{} paths", g.paths.len() - top)?;
+            writeln!(out, "{}", repograph_core::tr!("cli.output_020", arg0 = g.paths.len() - top, plural_arg0 = outline::plural(g.paths.len() - top, "", "s")))?;
         }
     }
-    writeln!(
-        out,
-        "\nOrphan media (no exact non-ephemeral reference) · {}",
-        h.orphans.len()
-    )?;
+    writeln!(out, "{}", repograph_core::tr!("cli.output_021", arg0 = h.orphans.len()))?;
     for f in h.orphans.iter().take(top) {
-        writeln!(
-            out,
-            "  {} · {} · {} folder refs · {} ephemeral refs",
-            f.path,
-            outline::bytes(f.size),
-            f.via_dir,
-            f.ephemeral_refs
-        )?;
+        writeln!(out, "{}", repograph_core::tr!("cli.output_022", arg0 = f.path, arg1 = outline::bytes(f.size), arg2 = f.via_dir, arg3 = f.ephemeral_refs, plural_arg2 = outline::plural(f.via_dir, "", "s"), plural_arg3 = outline::plural(f.ephemeral_refs, "", "s")))?;
     }
-    writeln!(out, "\nBroken references · {}", h.broken.len())?;
+    writeln!(out, "{}", repograph_core::tr!("cli.output_023", arg0 = h.broken.len()))?;
     for r in h.broken.iter().take(top) {
         writeln!(out, "  {}:{}  {}", r.from, r.line, r.raw)?;
     }
-    writeln!(out, "\nFormat mismatches · {}", h.format_mismatches.len())?;
+    writeln!(out, "{}", repograph_core::tr!("cli.output_024", arg0 = h.format_mismatches.len()))?;
     for m in h.format_mismatches.iter().take(top) {
-        writeln!(out, "  {} · .{} contains {}", m.path, m.ext, m.detected)?;
+        writeln!(out, "{}", repograph_core::tr!("cli.output_025", arg0 = m.path, arg1 = m.ext, arg2 = m.detected))?;
     }
-    writeln!(out, "\nNaming violations · {}", h.naming.len())?;
+    writeln!(out, "{}", repograph_core::tr!("cli.output_026", arg0 = h.naming.len()))?;
     for n in h.naming.iter().take(top) {
         writeln!(out, "  {} [{}]  {}", n.path, n.zone, n.rule)?;
     }
@@ -106,6 +78,7 @@ fn print_hygiene(out: &mut impl Write, h: &Hygiene, top: usize) -> Result<()> {
 }
 
 pub fn run() -> Result<ExitCode> {
+    repograph_core::i18n::set(repograph_core::i18n::Locale::from_env());
     let Cli {
         config,
         catalog,
@@ -157,30 +130,24 @@ pub fn run() -> Result<ExitCode> {
             if as_json {
                 json(&mut out, &refs)?;
             } else {
-                writeln!(
-                    out,
-                    "{} · {} inbound · {} outbound",
-                    if target.is_empty() { "." } else { &target },
-                    refs.inbound.len(),
-                    refs.outbound.len()
-                )?;
+                writeln!(out, "{}", repograph_core::tr!("cli.output_027", arg0 = if target.is_empty() { "." } else { &target }, arg1 = refs.inbound.len(), arg2 = refs.outbound.len()))?;
                 for (how, label) in [
-                    (RefMatch::Exact, "exact"),
-                    (RefMatch::ViaDir, "via_dir"),
-                    (RefMatch::Inside, "inside"),
+                    (RefMatch::Exact, repograph_core::tr!("cli.exact")),
+                    (RefMatch::ViaDir, repograph_core::tr!("cli.via_dir")),
+                    (RefMatch::Inside, repograph_core::tr!("cli.inside")),
                 ] {
                     let mut hits = refs.inbound.iter().filter(|h| h.how == how).peekable();
                     if hits.peek().is_none() {
                         continue;
                     }
-                    writeln!(out, "\nInbound · {label}")?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.output_028", label = label))?;
                     for h in hits {
                         let r = h.reference;
                         writeln!(out, "  {}:{}  {}", r.from, r.line, r.raw)?;
                     }
                 }
                 if !refs.outbound.is_empty() {
-                    writeln!(out, "\nOutbound")?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.output_029"))?;
                     for r in refs.outbound {
                         writeln!(
                             out,
@@ -188,7 +155,7 @@ pub fn run() -> Result<ExitCode> {
                             r.from,
                             r.line,
                             r.raw,
-                            if r.broken { "  [broken]" } else { "" }
+                            if r.broken { repograph_core::tr!("cli.broken") } else { String::new() }
                         )?;
                     }
                 }
@@ -208,10 +175,10 @@ pub fn run() -> Result<ExitCode> {
                 for item in &packet.items {
                     let inbound = item.inbound.as_ref().map_or(0, |e| e.hard_total + e.soft_total);
                     let outbound = item.outbound.as_ref().map_or(0, |o| o.total);
-                    writeln!(out, "{} · {} · {inbound} inbound · {outbound} outbound", item.path, serde_json::to_value(item.ty)?.as_str().unwrap_or(""))?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.output_030", arg0 = item.path, arg1 = serde_json::to_value(item.ty)?.as_str().unwrap_or(""), inbound = inbound, outbound = outbound))?;
                 }
                 if packet.truncated {
-                    writeln!(out, "… only the first {} paths", repograph_core::context::MAX_PATHS)?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.output_031", arg0 = repograph_core::context::MAX_PATHS, plural_arg0 = outline::plural(repograph_core::context::MAX_PATHS, "", "s")))?;
                 }
             }
         }
@@ -259,7 +226,7 @@ pub fn run() -> Result<ExitCode> {
                     if as_json {
                         json(&mut out, &listing)?;
                     } else {
-                        writeln!(out, "Planned · {}", listing.planned.len())?;
+                        writeln!(out, "{}", repograph_core::tr!("cli.output_032", arg0 = listing.planned.len()))?;
                         for i in listing.planned {
                             let p = i.entry;
                             writeln!(
@@ -269,14 +236,14 @@ pub fn run() -> Result<ExitCode> {
                                 p.status,
                                 p.title,
                                 p.target_path,
-                                if i.fulfilled { " [fulfilled]" } else { "" }
+                                if i.fulfilled { repograph_core::tr!("cli.fulfilled") } else { String::new() }
                             )?;
                         }
-                        writeln!(out, "\nCatalogued assets · {}", listing.assets.len())?;
+                        writeln!(out, "{}", repograph_core::tr!("cli.output_033", arg0 = listing.assets.len()))?;
                         for (p, a) in listing.assets {
                             writeln!(out, "  [{}] {p}", a.status)?;
                         }
-                        writeln!(out, "\nCatalogued docs · {}", listing.docs.len())?;
+                        writeln!(out, "{}", repograph_core::tr!("cli.output_034", arg0 = listing.docs.len()))?;
                         for path in listing.docs.keys() {
                             writeln!(out, "  {path}")?;
                         }
@@ -324,7 +291,7 @@ pub fn run() -> Result<ExitCode> {
             let root = scan::root(&path)?;
             let destination = root.join("repograph.toml");
             if !print && destination.try_exists()? {
-                anyhow::bail!("refusing to overwrite {}", destination.display());
+                anyhow::bail!(repograph_core::tr!("cli.output_037", arg0 = destination.display()));
             }
             let settings = Settings::inferred(&root)?.with_catalog(&root, catalog.as_deref())?;
             let repo = Repo::scan(root, settings)?;
@@ -335,7 +302,7 @@ pub fn run() -> Result<ExitCode> {
                 text.push_str(&format!(
                     "# {}: {}\n",
                     pack.name,
-                    pack.label.lines().collect::<Vec<_>>().join(" ")
+                    pack.label.get().lines().collect::<Vec<_>>().join(" ")
                 ));
             }
             text.push_str(&toml::to_string_pretty(&repo.settings.config)?);
@@ -347,7 +314,7 @@ pub fn run() -> Result<ExitCode> {
                     .create_new(true)
                     .open(&destination)
                     .with_context(|| {
-                        format!("create {} (will not overwrite)", destination.display())
+                        repograph_core::tr!("cli.output_039", arg0 = destination.display())
                     })?;
                 file.write_all(text.as_bytes())?;
                 file.sync_all()?;

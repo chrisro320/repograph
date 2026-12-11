@@ -13,25 +13,44 @@ use tokio_util::io::ReaderStream;
 const FILES: usize = 300;
 const PER_FILE: usize = 6_000;
 const TOTAL: usize = 60_000;
-const REQUEST: &str = "Write the missing description for this commit. context.commit holds its metadata, changed files and patch. \
-Reply in Traditional Chinese (Taiwan) with 2 to 6 lines, each starting with \"- \": what changed and why it matters to people using the project, most important first. \
-Output only those lines, with no heading, preamble, closing remark, code block, file citation or proposal. Read project files only when the patch alone is unclear.";
 
 #[derive(Serialize, Deserialize)]
 struct Note { sha: String, text: String, assistant: String, at: i64 }
+
+const ASSISTANT_CODE: &str = "@repograph-assistant:";
+#[derive(Serialize, Deserialize)]
+struct AssistantName { plugin: String, fallback: String }
+
+fn render_assistant(app: &App, stored: &str) -> String {
+    use repograph_core::i18n::Locale;
+    let code = stored.strip_prefix(ASSISTANT_CODE).and_then(|text| serde_json::from_str::<AssistantName>(text).ok());
+    let mut name = None;
+    let _ = app.0.plugins.registry.visit_packages(|manifest, _, _| {
+        let label = manifest.assistant.as_ref().map_or(&manifest.name, |section| &section.label);
+        if code.as_ref().is_some_and(|code| code.plugin == manifest.id)
+            || code.is_none() && label.get_in(Locale::ZhTw) == stored {
+            name = Some(label.get().to_owned());
+        }
+    });
+    if name.is_none() && let Some(code) = &code {
+        name = app.0.plugins.registry.assistants().ok().and_then(|items| items.into_iter().find(|item| item.plugin == code.plugin).map(|item| item.label));
+    }
+    name.unwrap_or_else(|| code.map_or_else(|| stored.to_owned(), |code| code.fallback))
+}
 
 struct Pending { sha: String, context: Value, dir: PathBuf, work: TempDir }
 
 fn notes(root: &Path) -> Result<PathBuf> { project_dir(root, "commit-notes") }
 
 pub(crate) async fn note(State(app): State<App>, Query(q): Query<Params>) -> Response {
-    run(app, move |_, i| {
+    run(app, move |app, i| {
         let sha = git::commit_id(&i.repo.root, q.required("sha")?)?;
         let note = match std::fs::read(notes(&i.repo.root)?.join(format!("{sha}.json"))) {
             Ok(bytes) => serde_json::from_slice::<Note>(&bytes).ok(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
+        let note = note.map(|mut note| { note.assistant = render_assistant(app, &note.assistant); note });
         Ok(ok(&note))
     })
     .await
@@ -87,12 +106,15 @@ pub(crate) async fn explain(State(app): State<App>, Query(q): Query<Params>, b: 
 async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, pending: Pending, mut out: DuplexStream) {
     let Pending { sha, context, dir, work } = pending;
     let mut reply = Reply::default();
-    let outcome = relay(&mut out, &session, &generation, &mut reply, REQUEST, context, Vec::new()).await;
+    let request = repograph_core::i18n::text_in(session.locale(), "server.commit_note_prompt", &[]);
+    let outcome = relay(&mut out, &session, &generation, &mut reply, &request, context, Vec::new()).await;
     let cancelled = matches!(outcome, Ok(Outcome::Cancelled));
     let failure = match outcome {
-        Ok(Outcome::Done { incomplete, .. }) if incomplete || reply.text.trim().is_empty() => Some("這次摘要沒有寫完，可以再試一次。".to_owned()),
+        Ok(Outcome::Done { incomplete, .. }) if incomplete || reply.text.trim().is_empty() => Some(repograph_core::tr!("server.commit_note_incomplete")),
         Ok(Outcome::Done { .. }) => {
-            let note = Note { sha: sha.clone(), text: reply.text.trim().to_owned(), assistant: session.label.clone(), at: chrono::Utc::now().timestamp() };
+            let assistant = AssistantName { plugin: session.plugin.clone(), fallback: session.label.clone() };
+            let assistant = format!("{ASSISTANT_CODE}{}", serde_json::to_string(&assistant).expect("assistant metadata"));
+            let note = Note { sha: sha.clone(), text: reply.text.trim().to_owned(), assistant, at: chrono::Utc::now().timestamp() };
             let file = dir.join(format!("{sha}.json"));
             let saved = tokio::task::spawn_blocking(move || private_file(&file, &serde_json::to_vec(&note)?)).await.map_err(anyhow::Error::from).and_then(|r| r);
             saved.err().map(|e| classify(e).2)

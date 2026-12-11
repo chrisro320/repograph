@@ -1,8 +1,8 @@
 [pack]
 name = "oss-sdk-compliance"
 pack_version = 2
-label = "開源套件、SDK 與 SBOM 合規"
-description = "識別 CycloneDX/SPDX SBOM、Fluent 多語系檔、WebAssembly 產物與安全政策，配對多語系檔案家族。"
+label = { en = "Open-source package, SDK, and SBOM compliance", zh-CN = "开源软件包、SDK 与 SBOM 合规", zh-TW = "開源套件、SDK 與 SBOM 合規" }
+description = { en = "Identify CycloneDX/SPDX SBOMs, Fluent locale files, WebAssembly artifacts, and security policies; pair localized file families.", zh-CN = "识别 CycloneDX/SPDX SBOM、Fluent 多语言文件、WebAssembly 产物和安全策略，配对多语言文件家族。", zh-TW = "識別 CycloneDX/SPDX SBOM、Fluent 多語系檔、WebAssembly 產物與安全政策，配對多語系檔案家族。" }
 detect = ["SECURITY.md", "*.cdx.json"]
 recommended_plugins = ["sbom-compliance-suite", "workspace-arch-suite", "sarif-hygiene-bridge"]
 
@@ -12,7 +12,7 @@ wasm = "other"
 
 [[families]]
 id = "ftl_locale_set"
-label = "Fluent 多語系家族"
+label = { en = "Fluent locale family", zh-CN = "Fluent 多语言家族", zh-TW = "Fluent 多語系家族" }
 pattern = '''^(.+)_(?:en|zh_TW|ja|de|fr|es)\.ftl$'''
 
 [scan]

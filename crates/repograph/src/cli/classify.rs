@@ -114,14 +114,8 @@ pub(super) fn run(
             min_confidence,
         } => {
             let paths = &args[first_file..];
-            ensure!(
-                all == paths.is_empty(),
-                "specify either --all or file paths"
-            );
-            ensure!(
-                min_confidence.is_none_or(|n| (0.0..=1.0).contains(&n)),
-                "--min-confidence must be in [0,1]"
-            );
+            ensure!(all == paths.is_empty(), repograph_core::tr!("cli.output_052"));
+            ensure!(min_confidence.is_none_or(|n| (0.0..=1.0).contains(&n)), repograph_core::tr!("cli.output_053"));
             let repo = Repo::scan(root, settings)?;
             let (revision, item) = store.patch(None, |c| {
                 suggestions::review(
@@ -151,12 +145,7 @@ pub(super) fn run(
             if json {
                 super::json(out, &batch)?;
             } else {
-                writeln!(
-                    out,
-                    "{scope} · {} items · {} remaining",
-                    batch.items.len(),
-                    batch.remaining
-                )?;
+                writeln!(out, "{}", repograph_core::tr!("cli.output_054", scope = scope, arg0 = batch.items.len(), arg1 = batch.remaining, plural_arg0 = crate::outline::plural(batch.items.len(), "", "s")))?;
                 for item in batch.items {
                     writeln!(out, "{}  {}", item.sha256, item.path)?;
                 }
@@ -173,21 +162,10 @@ pub(super) fn run(
                     (Scope::Assets, status.counts.assets),
                     (Scope::Docs, status.counts.docs),
                 ] {
-                    writeln!(
-                        out,
-                        "{s}: {} files · {} human · {} agent · {} set · {} rule · {} unclassified · {} suggested · {} need vision",
-                        n.total,
-                        n.human,
-                        n.agent,
-                        n.set,
-                        n.rule,
-                        n.none,
-                        n.suggested,
-                        n.needs_vision
-                    )?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.output_055", s = s, arg0 = n.total, arg1 = n.human, arg2 = n.agent, arg3 = n.set, arg4 = n.rule, arg5 = n.none, arg6 = n.suggested, arg7 = n.needs_vision, plural_arg0 = crate::outline::plural(n.total, "", "s"), plural_arg1 = crate::outline::plural(n.human, "", "s"), plural_arg2 = crate::outline::plural(n.agent, "", "s"), plural_arg3 = crate::outline::plural(n.set, "", "s"), plural_arg4 = crate::outline::plural(n.rule, "", "s")))?;
                 }
                 for id in status.oversized {
-                    writeln!(out, "Oversized: {id}")?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.output_056", id = id))?;
                 }
             }
         }

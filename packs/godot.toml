@@ -1,7 +1,7 @@
 [pack]
 name = "godot"
-label = "Godot 引擎"
-description = "解析 res:// 引用，辨認引擎專案、匯入快取與附屬檔案。"
+label = { en = "Godot engine", zh-CN = "Godot 引擎", zh-TW = "Godot 引擎" }
+description = { en = "Resolve res:// references and identify engine projects, import caches, and sidecar files.", zh-CN = "解析 res:// 引用，识别引擎项目、导入缓存与附属文件。", zh-TW = "解析 res:// 引用，辨認引擎專案、匯入快取與附屬檔案。" }
 detect = ["project.godot"]
 
 [references]
@@ -9,7 +9,7 @@ extensions = ["gd", "tscn", "tres"]
 
 [[references.patterns]]
 id = "res"
-label = "res:// 引用"
+label = { en = "res:// reference", zh-CN = "res:// 引用", zh-TW = "res:// 引用" }
 regex = '''"(res://[^"\r\n]*)"|'(res://[^'\r\n]*)'|(res://[^\s"'`<>\[\](){}，。；、｜）]+)'''
 
 [[references.roots]]

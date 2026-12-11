@@ -1,6 +1,44 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use serde::ser::Error as _;
+
+fn presented_info(info: &SetInfo, locale: crate::i18n::Locale) -> Result<serde_json::Value, serde_json::Error> {
+    let mut value = serde_json::to_value(info)?;
+    value["reason"] = crate::sets::reason_in(info, locale).into();
+    Ok(value)
+}
+
+fn presented_set(set: &AssetSet, locale: crate::i18n::Locale) -> Result<serde_json::Value, serde_json::Error> {
+    let mut value = serde_json::to_value(set)?;
+    value["reason"] = crate::sets::reason_in(&set.info, locale).into();
+    Ok(value)
+}
+
+fn serialize_info<S: serde::Serializer>(info: &&SetInfo, serializer: S) -> Result<S::Ok, S::Error> {
+    presented_info(info, crate::i18n::current()).map_err(S::Error::custom)?.serialize(serializer)
+}
+
+fn serialize_set<S: serde::Serializer>(set: &&AssetSet, serializer: S) -> Result<S::Ok, S::Error> {
+    presented_set(set, crate::i18n::current()).map_err(S::Error::custom)?.serialize(serializer)
+}
+
+pub(crate) struct SetsInLocale<'a> {
+    pub sets: &'a BTreeMap<String, AssetSet>,
+    pub locale: crate::i18n::Locale,
+}
+
+impl Serialize for SetsInLocale<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.sets.len()))?;
+        for (id, set) in self.sets {
+            map.serialize_entry(id, &presented_set(set, self.locale).map_err(S::Error::custom)?)?;
+        }
+        map.end()
+    }
+}
+
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SetInfo {
@@ -65,7 +103,7 @@ pub struct SetRef<'a> {
 }
 #[derive(Serialize)]
 pub struct SetSummary<'a> {
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "serialize_info")]
     pub info: &'a SetInfo,
     pub cover: &'a str,
     pub size: usize,
@@ -78,7 +116,7 @@ pub struct SetList<'a> {
 }
 #[derive(Serialize)]
 pub struct SetDetail<'a> {
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "serialize_set")]
     pub set: &'a AssetSet,
     pub revision: &'a str,
     pub cover_path: &'a str,

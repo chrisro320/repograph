@@ -102,7 +102,7 @@ fn reply(result: Result<Value>) -> Response {
 }
 
 fn parse<T: DeserializeOwned>(body: &Bytes) -> Result<T> {
-    serde_json::from_slice(body).map_err(|e| bad(format!("invalid JSON: {e}")))
+    serde_json::from_slice(body).map_err(|e| bad(repograph_core::tr!("server.invalid_json", error = e)))
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -113,11 +113,11 @@ fn opening_failed(e: anyhow::Error) -> anyhow::Error {
     if e.is::<Fault>() {
         return e;
     }
-    Fault(StatusCode::CONFLICT, "open_failed", format!("無法開啟這個專案：{e:#}")).into()
+    Fault(StatusCode::CONFLICT, "open_failed", repograph_core::tr!("server.message_045", e = format!("{e:#}"))).into()
 }
 
 fn not_listed() -> anyhow::Error {
-    missing("找不到這筆專案紀錄，可能已從清單移除。")
+    missing(repograph_core::tr!("server.message_046"))
 }
 
 impl Workspace {
@@ -153,7 +153,7 @@ impl Workspace {
 
     async fn activate(self: &Arc<Self>, target: Target, entry: Option<Value>) -> Result<Value> {
         let Ok(_switching) = self.switching.try_lock() else {
-            return Err(Fault(StatusCode::CONFLICT, "conflict", "正在開啟另一個專案，請等它完成。".into()).into());
+            return Err(Fault(StatusCode::CONFLICT, "conflict", repograph_core::tr!("server.message_047").into()).into());
         };
         if self.active().target == target {
             return Ok(json!({"changed": false, "hash": null}));
@@ -222,7 +222,7 @@ async fn switch(State(ws): Shared, body: Bytes) -> Response {
             let Pick { id } = parse(&body)?;
             let lookup = ws.clone();
             let entry = blocking(move || lookup.recents.find(&id)).await?.ok_or_else(not_listed)?;
-            let target = Target::from_entry(&entry).ok_or_else(|| bad("這筆專案紀錄缺少資料夾路徑。"))?;
+            let target = Target::from_entry(&entry).ok_or_else(|| bad(repograph_core::tr!("server.message_048")))?;
             ws.activate(target, Some(entry)).await
         }
         .await,
@@ -255,7 +255,7 @@ async fn open(State(ws): Shared, body: Bytes) -> Response {
                     .then(|| projects::default_catalog(&lookup.data, &root, &list));
                 if let Some(dir) = catalog.as_deref().and_then(Path::parent) {
                     std::fs::create_dir_all(dir)
-                        .with_context(|| format!("無法建立外置清冊資料夾 {}。", dir.display()))?;
+                        .with_context(|| repograph_core::tr!("server.message_049", arg0 = dir.display()))?;
                 }
                 Ok((Target { root, config: None, catalog, read_only: false, judge: None }, None))
             })
@@ -296,7 +296,7 @@ async fn remove(State(ws): Shared, Segment(id): Segment<String>) -> Response {
                 return Err(Fault(
                     StatusCode::CONFLICT,
                     "conflict",
-                    "目前開啟中的專案不能從清單移除，請先切換到其他專案。".into(),
+                    repograph_core::tr!("server.message_050").into(),
                 )
                 .into());
             }
@@ -324,7 +324,7 @@ async fn restore(State(ws): Shared, Segment(id): Segment<String>) -> Response {
                     .position(|(e, _)| text(e, "id") == Some(id.as_str()))
                     .map(|at| removed.remove(at))
             };
-            let (entry, index) = found.ok_or_else(|| missing("這筆專案紀錄已無法復原。"))?;
+            let (entry, index) = found.ok_or_else(|| missing(repograph_core::tr!("server.message_051")))?;
             ws.recents.restore(entry, index)?;
             ws.listing()
         })
@@ -364,7 +364,7 @@ async fn forward(State(ws): Shared, req: Request) -> Response {
         return Fault(
             StatusCode::CONFLICT,
             "project_switched",
-            "這個分頁開的專案已經切換，請重新整理頁面後再操作。".into(),
+            repograph_core::tr!("server.message_052").into(),
         )
         .into_response();
     }

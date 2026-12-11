@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const red = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
 const blue = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC', 'base64');
 const runner = fileURLToPath(new URL('judge.mjs', import.meta.url));
-const isolated = home => ({ ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, 'data'), XDG_CACHE_HOME: join(home, 'cache') });
+const isolated = home => ({ ...process.env, REPOGRAPH_LANG: 'zh-TW', HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, 'data'), XDG_CACHE_HOME: join(home, 'cache') });
 
 test('blind second judgements keep the original proposal and make agreement reviewable outside the queue', async t => {
   const tmp = mkdtempSync(join(tmpdir(), 'repograph-second-'));
@@ -258,7 +258,7 @@ test('offline review does not restamp a legacy or stale judgment with the latest
   });
   writeFileSync(catalog, JSON.stringify({ version: 3, assets }));
   writeFileSync(results, rows.join('\n'));
-  const run = spawnSync(process.execPath, [runner, 'apply', '--repo', tmp, '--config', join(tmp, 'repograph.toml'), '--catalog', catalog, '--results', results], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [runner, 'apply', '--repo', tmp, '--config', join(tmp, 'repograph.toml'), '--catalog', catalog, '--results', results], { encoding: 'utf8', env: { ...process.env, REPOGRAPH_LANG: 'zh-TW' } });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stderr, /legacy\.png.*缺少工單的 sha256/);
   assert.match(run.stderr, /stale\.png.*內容已變更/);
@@ -267,7 +267,7 @@ test('offline review does not restamp a legacy or stale judgment with the latest
 
 function runNode(args, env) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, args, { env: { ...env, REPOGRAPH_LANG: 'zh-TW' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });

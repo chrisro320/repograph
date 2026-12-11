@@ -31,9 +31,9 @@ pub(crate) async fn describe(State(app): State<App>, Path(id): Path<String>) -> 
 pub(crate) struct ModelsQuery { source: Option<String> }
 
 pub(crate) async fn models(State(app): State<App>, Path(id): Path<String>, query: Result<Query<ModelsQuery>, QueryRejection>) -> Result<Response> {
-    let Query(query) = query.map_err(|_| bad_source("模型來源的查詢格式不正確。"))?;
+    let Query(query) = query.map_err(|_| bad_source(repograph_core::tr!("server.message_200")))?;
     if let Some(source) = query.source {
-        if !source_id(&source) { return Err(bad_source("找不到這個模型來源。")); }
+        if !source_id(&source) { return Err(bad_source(repograph_core::tr!("server.message_201"))); }
         let input = json!({"source": source}).to_string();
         Ok(ok(&app.0.plugins.tool_lease(id).await?.call::<SourceModels>(Action::Models, input.as_bytes(), SourceModels::well_formed).await?))
     } else {
@@ -47,7 +47,7 @@ pub(crate) async fn save(State(app): State<App>, Path(id): Path<String>, body: B
     let _serial = SOURCES.lock().await;
     let tool = app.0.plugins.tool_lease(id).await?;
     if tool.point == Point::Assistant {
-        let invalid = || bad_source("請選擇有效的助理模型與推理強度。");
+        let invalid = || bad_source(repograph_core::tr!("server.message_202"));
         let update: AssistantUpdate = serde_json::from_slice(&body).map_err(|_| invalid())?;
         if !update.well_formed() { return Err(invalid()); }
         return Ok(ok(&tool.call::<Config>(Action::Set, &body, |c| c.well_formed() && update.matches(c)).await?));
@@ -66,7 +66,7 @@ pub(crate) async fn save(State(app): State<App>, Path(id): Path<String>, body: B
     Ok(ok(&tool.call::<Config>(Action::Set, &body, |c| c.well_formed() && c.model_order == update.model_order).await?))
 }
 
-fn bad_source(message: &str) -> Fault { Fault(StatusCode::BAD_REQUEST, "bad_request", message.into()) }
+fn bad_source(message: impl Into<String>) -> Fault { Fault(StatusCode::BAD_REQUEST, "bad_request", message.into()) }
 async fn registry<T: Send + 'static>(app: &App, change: impl FnOnce(&Registry) -> anyhow::Result<T> + Send + 'static) -> Result<T> {
     let app = app.clone();
     tokio::task::spawn_blocking(move || change(&app.0.plugins.registry)).await.map_err(|_| storage())?.map_err(classify)
@@ -83,12 +83,12 @@ pub(crate) async fn add_source(State(app): State<App>, Path(id): Path<String>, b
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Input { kind: String, base: String, #[serde(default)] key: Option<String> }
-    let input: Input = serde_json::from_slice(&body).map_err(|_| bad_source("請選擇模型來源並填寫網址。"))?;
-    if !source_id(&input.kind) || input.kind.len() > 32 { return Err(bad_source("不支援這種模型來源。")); }
+    let input: Input = serde_json::from_slice(&body).map_err(|_| bad_source(repograph_core::tr!("server.message_203")))?;
+    if !source_id(&input.kind) || input.kind.len() > 32 { return Err(bad_source(repograph_core::tr!("server.message_204"))); }
     let key = input.key.filter(|k| !k.trim().is_empty());
     let base = input.base.trim().to_owned();
     if key.as_ref().is_some_and(|k| k.len() > 4096 || k.chars().any(char::is_control) || base.contains(k)) {
-        return Err(bad_source("金鑰格式不正確，請重新貼上。"));
+        return Err(bad_source(repograph_core::tr!("server.message_205")));
     }
     let origin = source_origin(&base).map_err(classify)?;
     let _serial = SOURCES.lock().await;
@@ -117,21 +117,21 @@ pub(crate) async fn update_source(State(app): State<App>, Path((id, source)): Pa
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Input { base: Option<String>, key: Option<String> }
-    if !source_id(&source) { return Err(bad_source("找不到這個模型來源。")); }
-    let input: Input = serde_json::from_slice(&body).map_err(|_| bad_source("請填寫有效的模型來源網址或金鑰。"))?;
+    if !source_id(&source) { return Err(bad_source(repograph_core::tr!("server.message_201"))); }
+    let input: Input = serde_json::from_slice(&body).map_err(|_| bad_source(repograph_core::tr!("server.message_206")))?;
     let base = input.base.map(|base| base.trim().to_owned());
     let proposed = base.as_deref().map(source_origin).transpose().map_err(classify)?;
     let key = input.key.filter(|k| !k.trim().is_empty());
-    if base.is_none() && key.is_none() { return Err(bad_source("請提供新的模型來源網址或金鑰。")); }
+    if base.is_none() && key.is_none() { return Err(bad_source(repograph_core::tr!("server.message_207"))); }
     if key.as_ref().is_some_and(|k| k.len() > 4096 || k.chars().any(char::is_control)) {
-        return Err(bad_source("金鑰格式不正確，請重新貼上。"));
+        return Err(bad_source(repograph_core::tr!("server.message_205")));
     }
     let _serial = SOURCES.lock().await;
     let tool = app.0.plugins.tool_lease(id.clone()).await?;
     let current = tool.call::<Config>(Action::Get, b"{}", Config::well_formed).await?;
-    let row = current.sources.iter().flatten().find(|row| row.id == source).ok_or_else(|| bad_source("找不到這個模型來源。"))?;
+    let row = current.sources.iter().flatten().find(|row| row.id == source).ok_or_else(|| bad_source(repograph_core::tr!("server.message_201")))?;
     if key.as_ref().is_some_and(|key| base.as_deref().unwrap_or(&row.base).contains(key)) {
-        return Err(bad_source("請把金鑰填在金鑰欄位，不要填在網址中。"));
+        return Err(bad_source(repograph_core::tr!("server.message_208")));
     }
     let rebind = proposed.is_some() && tool.point != Point::Assistant;
     let origin = match proposed { Some(origin) => origin, None => source_origin(&row.base).map_err(classify)? };
@@ -158,7 +158,7 @@ pub(crate) async fn update_source(State(app): State<App>, Path((id, source)): Pa
 }
 
 pub(crate) async fn remove_source(State(app): State<App>, Path((id, source)): Path<(String, String)>) -> Result<Response> {
-    if !source_id(&source) { return Err(bad_source("找不到這個模型來源。")); }
+    if !source_id(&source) { return Err(bad_source(repograph_core::tr!("server.message_201"))); }
     let _serial = SOURCES.lock().await;
     let bound_by_host = app.0.plugins.tool_lease(id.clone()).await?.point != Point::Assistant;
     let config = set_source(&app, &id, json!({"remove_source": source}), |c| c.removed.as_deref() == Some(source.as_str()) && !c.sources.iter().flatten().any(|s| s.id == source)).await?;
@@ -166,7 +166,7 @@ pub(crate) async fn remove_source(State(app): State<App>, Path((id, source)): Pa
     Ok(ok(&config))
 }
 pub(crate) async fn restore_source(State(app): State<App>, Path((id, source)): Path<(String, String)>) -> Result<Response> {
-    if !source_id(&source) { return Err(bad_source("找不到這個模型來源。")); }
+    if !source_id(&source) { return Err(bad_source(repograph_core::tr!("server.message_201"))); }
     let _serial = SOURCES.lock().await;
     let bound_by_host = app.0.plugins.tool_lease(id.clone()).await?.point != Point::Assistant;
     let rebound = if bound_by_host {
@@ -187,7 +187,7 @@ pub(crate) async fn test(State(app): State<App>, Path(id): Path<String>, body: B
         return Err(crate::error::Fault(
             axum::http::StatusCode::BAD_REQUEST,
             "bad_request",
-            "測試只會使用內建測試圖，不接受其他參數。".into(),
+            repograph_core::tr!("server.message_209").into(),
         ));
     }
     let tool = app.0.plugins.lease(id).await?;

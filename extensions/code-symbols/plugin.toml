@@ -1,6 +1,6 @@
 id = "code-symbols"
-name = "程式宣告與引用"
-description = "在檔案大綱查看程式宣告，在模組圖與影響範圍查看哪些檔案引用了其他程式碼。"
+name = { en = "Code declarations and references", zh-CN = "代码声明与引用", zh-TW = "程式宣告與引用" }
+description = { en = "View code declarations in file outlines and file references in the module map and impact view.", zh-CN = "在文件大纲查看代码声明，在模块图与影响范围查看哪些文件引用了其他代码。", zh-TW = "在檔案大綱查看程式宣告，在模組圖與影響範圍查看哪些檔案引用了其他程式碼。" }
 author = "Repograph Extensions"
 version = "1.1.0"
 api_version = 1
@@ -15,7 +15,7 @@ version = 1
 [[permissions]]
 kind = "read"
 target = "project_readonly"
-purpose = "唯讀解析程式碼與專案設定"
+purpose = { en = "Read code and project configuration without writing", zh-CN = "只读解析代码与项目配置", zh-TW = "唯讀解析程式碼與專案設定" }
 
 [extractor]
 extensions = ["rs", "ts", "mts", "cts", "tsx", "js", "mjs", "cjs", "jsx", "py", "pyi", "go", "c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "cs", "java", "kt", "kts", "gd", "gdshader", "gdshaderinc", "luau", "swift", "html", "htm", "css", "xml"]

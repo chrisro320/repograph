@@ -13,7 +13,7 @@ pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
             count += items.len();
             anyhow::ensure!(
                 count <= MAX_GLOBS,
-                "{key}: at most {MAX_GLOBS} globs per configuration"
+                crate::tr!("config.schema.glob_count", key = key, max = MAX_GLOBS)
             );
             for item in items {
                 if let Some(s) = field
@@ -22,7 +22,7 @@ pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
                 {
                     anyhow::ensure!(
                         s.len() <= MAX_BYTES,
-                        "{key}: glob exceeds {MAX_BYTES} bytes"
+                        crate::tr!("config.schema.glob_length", key = key, max = MAX_BYTES)
                     );
                 }
             }
@@ -43,7 +43,7 @@ pub(super) fn check_glob_budget(table: &Table) -> anyhow::Result<()> {
         Some("glob"),
     )?;
     list("structure.paths.glob", table.get("structure").and_then(|v| v.get("paths")), Some("glob"))
-        .map_err(|e| anyhow::anyhow!("structure.paths.glob：規則太多或檔案樣式太長。{e}"))?;
+        .map_err(|e| anyhow::anyhow!(crate::tr!("config.schema.structure_glob_budget", e = e)))?;
     if let Some(units) = table.get("units").and_then(Value::as_array) {
         for unit in units {
             list("units.roots", unit.get("roots"), None)?;
@@ -132,7 +132,7 @@ impl TaxonomyConfig {
         if let Some(id) = id
             && !self.known(scope, id)
         {
-            return Err(crate::error::invalid(format!("找不到類別「{id}」，可能已被移動或刪除，請重新整理後再選一次。")));
+            return Err(crate::error::invalid(crate::tr!("config.schema.category_missing", id = id)));
         }
         Ok(())
     }
@@ -140,7 +140,7 @@ impl TaxonomyConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Pattern {
     pub id: Arc<str>,
-    pub label: String,
+    pub label: LocalizedText,
     pub regex: NamingRule,
     pub extensions: Option<Vec<String>>,
     #[serde(rename = "try", default)]
@@ -156,7 +156,7 @@ impl Pattern {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Family {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     pub pattern: NamingRule,
 }
 
@@ -233,20 +233,47 @@ pub struct ModuleConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ModuleGroup {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     pub paths: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct BoundaryRule {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     pub from: Vec<String>,
     pub to: Vec<String>,
     #[serde(default = "enabled_rule")]
     pub enabled: bool,
     #[serde(skip_deserializing)]
     pub source: String,
+}
+
+pub(crate) const DEFAULT_BOUNDARY_LABEL: &str = "repograph:default-boundary-rule";
+
+impl BoundaryRule {
+    fn generated_label(&self) -> Option<LocalizedText> {
+        Some(LocalizedText::from_key("manage.default_boundary", &[
+            ("from", self.from.first()?.clone()),
+            ("to", self.to.first()?.clone()),
+        ]))
+    }
+
+    pub(crate) fn resolve_label(&mut self) {
+        if let Some(label) = self.generated_label()
+            && self.label.plain().is_some_and(|value| value == DEFAULT_BOUNDARY_LABEL || value == label.get_in(crate::i18n::Locale::ZhTw))
+        {
+            self.label = label;
+        }
+    }
+
+    pub(crate) fn stored_label(&self) -> &str {
+        if self.generated_label().is_some_and(|label| self.label == label) {
+            DEFAULT_BOUNDARY_LABEL
+        } else {
+            self.label.get()
+        }
+    }
 }
 
 fn enabled_rule() -> bool { true }
@@ -262,7 +289,7 @@ pub struct StructurePath {
 
 fn structure_glob<'de, D: Deserializer<'de>>(d: D) -> Result<PathGlob, D::Error> {
     PathGlob::deserialize(d).map_err(|e| {
-        serde::de::Error::custom(format!("structure.paths.glob：請使用有效的檔案樣式。{e}"))
+        serde::de::Error::custom(crate::tr!("config.schema.structure_glob_invalid", e = e))
     })
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -294,21 +321,21 @@ pub struct Review {
 #[serde(default)]
 pub struct Planning {
     pub enabled: bool,
-    pub label: String,
-    pub used_in_hint_label: String,
-    pub used_in_hint_placeholder: String,
-    pub prompt_brief_label: String,
-    pub prompt_brief_placeholder: String,
+    pub label: LocalizedText,
+    pub used_in_hint_label: LocalizedText,
+    pub used_in_hint_placeholder: LocalizedText,
+    pub prompt_brief_label: LocalizedText,
+    pub prompt_brief_placeholder: LocalizedText,
 }
 impl Default for Planning {
     fn default() -> Self {
         Self {
             enabled: false,
-            label: "規劃項目".into(),
-            used_in_hint_label: "使用位置".into(),
-            used_in_hint_placeholder: "例如：頁面、章節或模組".into(),
-            prompt_brief_label: "需求簡述".into(),
-            prompt_brief_placeholder: "簡述用途與要求".into(),
+            label: LocalizedText::from_key("config.planning.label", &[]),
+            used_in_hint_label: LocalizedText::from_key("config.planning.used_in_label", &[]),
+            used_in_hint_placeholder: LocalizedText::from_key("config.planning.used_in_placeholder", &[]),
+            prompt_brief_label: LocalizedText::from_key("config.planning.brief_label", &[]),
+            prompt_brief_placeholder: LocalizedText::from_key("config.planning.brief_placeholder", &[]),
         }
     }
 }
@@ -316,7 +343,7 @@ impl Default for Planning {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct UnitConfig {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     pub roots: Vec<PathGlob>,
     pub manifest: String,
     #[serde(default = "h1")]
@@ -325,7 +352,7 @@ pub struct UnitConfig {
     #[serde(default)]
     pub groups: Vec<Group>,
     #[serde(default)]
-    pub status_labels: BTreeMap<String, String>,
+    pub status_labels: BTreeMap<String, LocalizedText>,
 }
 fn h1() -> String {
     "h1".into()
@@ -333,12 +360,12 @@ fn h1() -> String {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Group {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     pub under: Option<String>,
     #[serde(default)]
     pub status: Vec<String>,
     #[serde(default)]
-    pub status_labels: BTreeMap<String, String>,
+    pub status_labels: BTreeMap<String, LocalizedText>,
     pub on_enter: Option<UnitEntryRule>,
 }
 
@@ -384,7 +411,7 @@ pub struct SetRules {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct RoleRule {
     pub id: String,
-    pub label: String,
+    pub label: LocalizedText,
     pub words: Vec<String>,
     pub cover_rank: i16,
 }

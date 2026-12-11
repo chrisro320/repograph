@@ -1,7 +1,7 @@
 [pack]
 name = "web-public"
-label = "網頁公開資源"
-description = "將站內絕對路徑依序對應到最近套件的 public 目錄、套件根目錄與倉庫根目錄。"
+label = { en = "Public web assets", zh-CN = "网页公开资源", zh-TW = "網頁公開資源" }
+description = { en = "Resolve site-absolute paths against the nearest package public directory, package root, and repository root in order.", zh-CN = "将站内绝对路径依次映射到最近软件包的 public 目录、软件包根目录和仓库根目录。", zh-TW = "將站內絕對路徑依序對應到最近套件的 public 目錄、套件根目錄與倉庫根目錄。" }
 detect = ["package.json"]
 
 [[references.roots]]

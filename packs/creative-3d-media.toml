@@ -2,18 +2,18 @@
 name = "creative-3d-media"
 pack_version = 2
 extends = ["visual-assets"]
-label = "3D 與影音製作倉庫"
-description = "解析製片專案檔與分鏡表的場景、算圖與字幕參照，配對 Blender 備份附屬檔並排除代理快取。"
+label = { en = "3D and media production repository", zh-CN = "3D 与影音制作仓库", zh-TW = "3D 與影音製作倉庫" }
+description = { en = "Resolve scene, render and subtitle references in production projects and shot lists, pair Blender backup sidecars, and exclude proxy caches.", zh-CN = "解析制片项目文件和分镜表的场景、渲染图与字幕引用，配对 Blender 备份附属文件并排除代理缓存。", zh-TW = "解析製片專案檔與分鏡表的場景、算圖與字幕參照，配對 Blender 備份附屬檔並排除代理快取。" }
 detect = ["studio.project.json", "*.blend"]
 recommended_plugins = ["media-3d-pipeline", "vlm-semantic-judge"]
 
 [planning]
 enabled = true
-label = "待製作需求"
-used_in_hint_label = "使用位置"
-used_in_hint_placeholder = "例如：分鏡、片段或宣傳素材"
-prompt_brief_label = "製作簡述"
-prompt_brief_placeholder = "簡述交付內容、構圖與參考方向"
+label = { en = "Production requests", zh-CN = "待制作需求", zh-TW = "待製作需求" }
+used_in_hint_label = { en = "Used in", zh-CN = "使用位置", zh-TW = "使用位置" }
+used_in_hint_placeholder = { en = "For example: storyboard, clip, or promotional asset", zh-CN = "例如：分镜、片段或宣传素材", zh-TW = "例如：分鏡、片段或宣傳素材" }
+prompt_brief_label = { en = "Production brief", zh-CN = "制作简述", zh-TW = "製作簡述" }
+prompt_brief_placeholder = { en = "Summarize deliverables, composition, and references", zh-CN = "简述交付内容、构图与参考方向", zh-TW = "簡述交付內容、構圖與參考方向" }
 
 [kinds]
 blend = "model"
@@ -27,13 +27,13 @@ extensions = ["json", "csv"]
 
 [[references.patterns]]
 id = "studio_scene_ref"
-label = "製片場景參照"
+label = { en = "Production scene reference", zh-CN = "制片场景引用", zh-TW = "製片場景參照" }
 extensions = ["json"]
 regex = '''"scene"\s*:\s*"([^"\r\n]+)"'''
 
 [[references.patterns]]
 id = "shot_list_media_ref"
-label = "分鏡表媒體參照"
+label = { en = "Shot list media reference", zh-CN = "分镜表媒体引用", zh-TW = "分鏡表媒體參照" }
 extensions = ["csv"]
 regex = '''([A-Za-z0-9_./-]+\.(?:mp4|mov|srt|wav|flac|blend|exr|psd|png))(?:[,\r\n]|$)'''
 try = ["{path}", "/{path}"]
@@ -50,10 +50,10 @@ ephemeral_dirs = ["cache"]
 
 [[families]]
 id = "pbr_material_set"
-label = "PBR 貼圖通道家族"
+label = { en = "PBR texture channel family", zh-CN = "PBR 贴图通道家族", zh-TW = "PBR 貼圖通道家族" }
 pattern = '''^(.+)_(?:albedo|normal|roughness|metallic|ao|emissive)\.(?:png|jpg|webp|exr|tga|ktx2)$'''
 
 [[families]]
 id = "shot_caption_pair"
-label = "算圖與字幕配對家族"
+label = { en = "Render and subtitle family", zh-CN = "渲染图与字幕配对家族", zh-TW = "算圖與字幕配對家族" }
 pattern = '''^(?:renders|captions)/([^/]+)\.(?:mp4|mov|srt|vtt)$'''

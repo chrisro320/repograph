@@ -123,13 +123,39 @@ pub struct PlannedItem<'a> {
     pub entry: &'a PlannedEntry,
     pub fulfilled: bool,
 }
-#[derive(Serialize)]
 pub struct CatalogListing<'a> {
     pub version: u8,
     pub planned: Vec<PlannedItem<'a>>,
     pub assets: BTreeMap<&'a str, &'a AssetMeta>,
     pub docs: &'a BTreeMap<String, DocMeta>,
     pub sets: &'a BTreeMap<String, AssetSet>,
+}
+
+#[derive(Serialize)]
+struct CatalogListingInLocale<'a, 'b> {
+    version: u8,
+    planned: &'a [PlannedItem<'b>],
+    assets: &'a BTreeMap<&'b str, &'b AssetMeta>,
+    docs: &'b BTreeMap<String, DocMeta>,
+    sets: super::sets::SetsInLocale<'b>,
+}
+
+impl<'a> CatalogListing<'a> {
+    fn in_locale(&self, locale: crate::i18n::Locale) -> CatalogListingInLocale<'_, 'a> {
+        CatalogListingInLocale {
+            version: self.version,
+            planned: &self.planned,
+            assets: &self.assets,
+            docs: self.docs,
+            sets: super::sets::SetsInLocale { sets: self.sets, locale },
+        }
+    }
+}
+
+impl Serialize for CatalogListing<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.in_locale(crate::i18n::current()).serialize(serializer)
+    }
 }
 #[derive(Debug, Default)]
 pub enum Change<T> {
@@ -196,4 +222,54 @@ pub struct WriteResult<T, R = String> {
 pub struct PlannedList<'a> {
     pub revision: String,
     pub items: Vec<PlannedItem<'a>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Locale;
+
+    #[test]
+    fn catalog_listing_renders_clues_without_changing_persisted_codes() {
+        let code = r#"repograph:clues:[{"key":"sets.clue_same_stem","args":[["key","hero"]]}]"#;
+        let mut catalog = CatalogFile::default();
+        catalog.sets.insert("s1".into(), AssetSet {
+            info: SetInfo {
+                id: "s1".into(),
+                title: "Hero".into(),
+                state: SetState::Proposed,
+                category: None,
+                note: String::new(),
+                reason: code.into(),
+                confidence: None,
+                by: "rule:subject-folder".into(),
+                created_at: String::new(),
+                updated_at: String::new(),
+            },
+            members: vec!["hero.png".into()],
+            cover: None,
+            roles: BTreeMap::new(),
+        });
+        let saved = serde_json::to_string(&catalog).unwrap();
+        let mut restored: CatalogFile = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.sets["s1"].info.reason, code);
+        let listing = CatalogListing {
+            version: restored.version,
+            planned: Vec::new(),
+            assets: BTreeMap::new(),
+            docs: &restored.docs,
+            sets: &restored.sets,
+        };
+        let en = serde_json::to_value(listing.in_locale(Locale::En)).unwrap();
+        let tw = serde_json::to_value(listing.in_locale(Locale::ZhTw)).unwrap();
+        assert_eq!(en["sets"]["s1"]["reason"], "Same base filename: hero");
+        assert_eq!(tw["sets"]["s1"]["reason"], "相同主檔名：hero");
+        assert_eq!(restored.sets["s1"].info.reason, code);
+        let info = &mut restored.sets.get_mut("s1").unwrap().info;
+        info.reason = "相同主檔名：hero；主體資料夾：assets/hero".into();
+        assert_eq!(crate::sets::reason_in(info, Locale::En), "Same base filename: hero; Subject folder: assets/hero");
+        assert_eq!(crate::sets::reason_in(info, Locale::ZhTw), info.reason);
+        info.reason = "unknown；legacy".into();
+        assert_eq!(crate::sets::reason_in(info, Locale::En), info.reason);
+    }
 }

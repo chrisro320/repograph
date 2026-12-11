@@ -21,10 +21,11 @@ pub(crate) struct Lease {
     pub program: Arc<Program>,
     pub point: Point,
     pub cancel: CancellationToken,
+    pub(crate) locale: repograph_core::i18n::Locale,
     host: Arc<Host>,
     monitor: tokio::task::JoinHandle<()>,
 }
-pub(super) fn stopped() -> Fault { Fault(StatusCode::CONFLICT, "conflict", "外掛已停用或換版，工作已停止。".into()) }
+pub(super) fn stopped() -> Fault { Fault(StatusCode::CONFLICT, "conflict", repograph_core::tr!("server.message_121").into()) }
 impl Host {
     pub fn new(root: &Path) -> anyhow::Result<Self> {
         let bundled = bundled_packages_for(root);
@@ -34,7 +35,13 @@ impl Host {
         if let Some(state) = self.activity.lock().expect("plugin activity").get_mut(id) { std::mem::take(&mut state.cancel).cancel(); }
     }
     pub fn last(&self, id: &str, revision: &str) -> Option<LastResult> {
-        self.activity.lock().expect("plugin activity").get(id)?.last.as_ref().filter(|(r, _)| r == revision).map(|(_, s)| s.clone())
+        let mut result = self.activity.lock().expect("plugin activity").get(id)?.last.as_ref().filter(|(r, _)| r == revision).map(|(_, s)| s.clone())?;
+        let locale = repograph_core::i18n::current();
+        result.message = if let Some(key) = result.message.strip_prefix("@repograph-action:") {
+            let action = repograph_core::i18n::text_in(locale, key, &[]);
+            repograph_core::i18n::text_in(locale, "server.message_122", &[("action", action)])
+        } else { crate::messages::render_message(&result.message, locale) };
+        Some(result)
     }
     pub async fn lease(self: &Arc<Self>, id: String) -> Result<Lease> {
         self.resolve_lease(id, false).await
@@ -43,6 +50,7 @@ impl Host {
         self.resolve_lease(id, true).await
     }
     async fn resolve_lease(self: &Arc<Self>, id: String, tools: bool) -> Result<Lease> {
+        let locale = repograph_core::i18n::current();
         let host = self.clone();
         tokio::task::spawn_blocking(move || {
             let mut activity = host.activity.lock().expect("plugin activity");
@@ -51,7 +59,7 @@ impl Host {
             let cancel = activity.entry(id).or_default().cancel.child_token();
             drop(activity);
             let monitor = tokio::spawn(watch_grant(host.clone(), program.clone(), cancel.clone()));
-            Ok(Lease { program, point, cancel, host, monitor })
+            Ok(Lease { program, point, cancel, locale, host, monitor })
         }).await.map_err(|_| storage())?
     }
 }
@@ -77,19 +85,19 @@ impl Lease {
         let mut activity = self.host.activity.lock().expect("plugin activity");
         if self.cancel.is_cancelled() { return; }
         let (message, fix) = match result {
-            Ok(_) => (format!("{action}完成。"), None),
-            Err(e) => (e.2.clone(), recovery(e.1)),
+            Ok(_) => (format!("@repograph-action:{action}"), None),
+            Err(e) => (crate::messages::store_message(&e.2), recovery(e.1)),
         };
         activity.entry(self.program.id.clone()).or_default().last = Some((self.program.revision.clone(), LastResult { ok: result.is_ok(), at: chrono::Utc::now().to_rfc3339(), message, fix }));
     }
-    pub fn start(&self, action: &Action<'_>) -> Result<Process> { Process::start(&self.program, action, &self.host.root, self.cancel.clone()) }
+    pub fn start(&self, action: &Action<'_>) -> Result<Process> { Process::start(&self.program, action, &self.host.root, self.cancel.clone(), self.locale) }
     pub async fn call<T: DeserializeOwned>(&self, action: Action<'_>, input: &[u8], valid: impl FnOnce(&T) -> bool) -> Result<T> {
         let result = async {
             let value = self.start(&action)?.once(input).await?;
             if !valid(&value) { return Err(malformed()); }
             Ok(value)
         }.await;
-        self.record(action.label(), &result);
+        self.record(action.label_key(), &result);
         result
     }
 }

@@ -18,7 +18,7 @@ pub(super) struct Cli {
     pub(super) command: Command,
 }
 fn parse_locale(tag: &str) -> Result<repograph_core::i18n::Locale, String> {
-    repograph_core::i18n::Locale::parse(tag).ok_or_else(|| format!("unsupported language {tag:?}; use en, zh-CN or zh-TW"))
+    repograph_core::i18n::Locale::parse(tag).ok_or_else(|| repograph_core::tr!("cli.unsupported_language", tag = format!("{tag:?}")))
 }
 #[derive(clap::Args)]
 pub(crate) struct ServeArgs {
@@ -32,9 +32,9 @@ pub(crate) struct ServeArgs {
     pub read_only: bool,
     #[arg(long)]
     pub no_open: bool,
-    #[arg(long, value_name = "PLUGIN_ID", help = "使用已在本專案啟用的判讀外掛；省略時自動選擇，不接受命令或路徑")]
+    #[arg(long, value_name = "PLUGIN_ID", help = "Use an enabled classifier extension by ID; omit to select automatically")]
     pub judge: Option<String>,
-    #[arg(long, help = "只服務這一個專案，網頁不能切換到其他專案；桌面版自行管理專案時使用")]
+    #[arg(long, help = "Serve one project without project switching")]
     pub single_project: bool,
 }
 #[derive(Subcommand)]

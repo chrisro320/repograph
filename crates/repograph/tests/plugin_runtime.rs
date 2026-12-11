@@ -28,7 +28,7 @@ impl Setup {
         self.registry.enable(&id, true, &revision).unwrap();
     }
     fn cmd(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_repograph")); c.args(args).arg("--repo").arg(&self.repo).arg("--json"); c
+        let mut c = Command::new(env!("CARGO_BIN_EXE_repograph")); c.env("REPOGRAPH_LANG", "zh-TW").env_remove("LC_ALL").env_remove("LC_MESSAGES").env_remove("LANG").args(args).arg("--repo").arg(&self.repo).arg("--json"); c
     }
     fn call(&self, args: &[&str], code: i32) -> Value {
         let out = self.cmd(args).output().unwrap();
@@ -229,7 +229,7 @@ fn offline_extractor_cache_protects_cleanup_without_starting_workers() {
     basket.assets.entry(target.into()).or_default().cleanup = Some(repograph_core::api::Cleanup::ToClean);
     fs::write(&catalog, serde_json::to_vec(&basket).unwrap()).unwrap();
     let run = |args: &[&str]| -> Value {
-        let output = Command::new(env!("CARGO_BIN_EXE_repograph")).args(args).arg("--json")
+        let output = Command::new(env!("CARGO_BIN_EXE_repograph")).env("REPOGRAPH_LANG", "zh-TW").env_remove("LC_ALL").env_remove("LC_MESSAGES").env_remove("LANG").args(args).arg("--json")
             .arg("--catalog").arg(&catalog).current_dir(&s.repo).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         serde_json::from_slice(&output.stdout).unwrap()

@@ -17,7 +17,7 @@ use tokio_util::io::ReaderStream;
 pub(crate) async fn panels(State(app): State<App>, Query(q): Query<Params>) -> Response {
     let result = async {
         let path = q.required("path")?.to_owned();
-        let mount = serde_json::from_value(serde_json::json!(q.required("mount")?)).map_err(|_| bad("unknown mount"))?;
+        let mount = serde_json::from_value(serde_json::json!(q.required("mount")?)).map_err(|_| bad(repograph_core::tr!("server.unknown_mount")))?;
         crate::panels::inspect(app, path, mount).await
     }.await;
     match result {
@@ -27,7 +27,7 @@ pub(crate) async fn panels(State(app): State<App>, Query(q): Query<Params>) -> R
 }
 async fn preview_page(app: &App, q: &Params) -> anyhow::Result<(crate::previews::PreviewPage, Option<std::path::PathBuf>)> {
     let page = q.number("page", 1)?;
-    if page == 0 { return Err(bad("invalid page")); }
+    if page == 0 { return Err(bad(repograph_core::tr!("server.invalid_page"))); }
     crate::previews::render(app, q.required("path")?.to_owned(), page).await
 }
 pub(crate) async fn preview(State(app): State<App>, Query(q): Query<Params>) -> Response {
@@ -39,7 +39,7 @@ pub(crate) async fn preview(State(app): State<App>, Query(q): Query<Params>) -> 
 pub(crate) async fn preview_frame(State(app): State<App>, Query(q): Query<Params>, h: HeaderMap) -> Response {
     let result = async {
         let (page, frame) = preview_page(&app, &q).await?;
-        let frame = frame.ok_or_else(|| crate::error::missing("這一頁沒有預覽圖。"))?;
+        let frame = frame.ok_or_else(|| crate::error::missing(repograph_core::tr!("server.message_093")))?;
         raw(File::open(&frame)?, frame.to_str().unwrap_or_default(), page.frame, &h, true)
     }.await;
     result.unwrap_or_else(|e| classify(e).into_response())

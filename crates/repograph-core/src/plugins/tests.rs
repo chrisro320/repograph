@@ -42,6 +42,35 @@ fn install(registry: &Registry, source: &Path, manifest: &str) -> PluginInfo {
 }
 
 #[test]
+fn installed_manifest_retains_translations_and_reads_legacy_objects() {
+    use crate::i18n::Locale;
+
+    let base = tempfile::tempdir().unwrap();
+    let (registry, source) = fixture(base.path());
+    let target = "report-reader-p0-test";
+    let manifest = PLUGIN
+        .replace(r#"name = "檢查工具""#, r#"name = { en = "Inspector", zh-CN = "检查工具", zh-TW = "檢查工具" }"#)
+        .replace("permissions = []", &EXEC.replace(r#"purpose = "讀取報告""#,
+            r#"purpose = { en = "Read reports", zh-TW = "讀取報告" }"#));
+    assert_eq!(install(&registry, &source, &manifest).name, "檢查工具");
+    let mut state = inventory(&registry.file).unwrap();
+    let current = &state.installed["inspection"].current;
+    assert_eq!(current.manifest.name.get_in(Locale::En), "Inspector");
+    let permission = &current.manifest.permissions[0];
+    assert_eq!(permission.purpose.get_in(Locale::En), "Read reports");
+    assert_eq!(permission.technical_target(), Some(target));
+    assert!(Manifest::parse(&manifest.replace(&format!(r#"target = "{target}""#),
+        &format!(r#"target = {{ en = "{target}" }}"#))).is_err());
+
+    let current = &mut state.installed.get_mut("inspection").unwrap().current;
+    current.manifest = Arc::new(Manifest::parse(PLUGIN).unwrap());
+    current.manifest_source = None;
+    fs::write(&registry.file, serde_json::to_vec(&state).unwrap()).unwrap();
+    let legacy = inventory(&registry.file).unwrap();
+    assert_eq!(legacy.installed["inspection"].current.manifest.name.get_in(Locale::En), "檢查工具");
+}
+
+#[test]
 fn specification_manifests_and_lifecycles_match() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/architecture");
     for (folder, expected) in [("plugins", 16), ("reference-plugins", 2)] {

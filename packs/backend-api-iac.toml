@@ -1,8 +1,8 @@
 [pack]
 name = "backend-api-iac"
 pack_version = 2
-label = "後端微服務與基礎架構即程式"
-description = "解析 OpenAPI $ref、Protobuf import 與 Terraform 模組參照，排除 vendor 與基礎架構快取。"
+label = { en = "Backend microservices and infrastructure as code", zh-CN = "后端微服务与基础设施即代码", zh-TW = "後端微服務與基礎架構即程式" }
+description = { en = "Resolve OpenAPI $ref, Protobuf import and Terraform module references; exclude vendor and infrastructure caches.", zh-CN = "解析 OpenAPI $ref、Protobuf import 与 Terraform 模块引用，排除 vendor 和基础设施缓存。", zh-TW = "解析 OpenAPI $ref、Protobuf import 與 Terraform 模組參照，排除 vendor 與基礎架構快取。" }
 detect = ["go.mod", "api/openapi.yaml", "infra/main.tf", "Dockerfile", "*.Dockerfile", "Dockerfile.*", "compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"]
 recommended_plugins = ["api-contract-workbench", "workspace-arch-suite", "sarif-hygiene-bridge", "code-symbols"]
 
@@ -18,20 +18,20 @@ extensions = ["yaml", "yml", "json", "proto", "tf", "sql"]
 
 [[references.patterns]]
 id = "openapi_ref"
-label = "OpenAPI $ref"
+label = { en = "OpenAPI $ref", zh-CN = "OpenAPI $ref", zh-TW = "OpenAPI $ref" }
 extensions = ["yaml", "yml", "json"]
 regex = '''\$ref:\s*["']([^"'\r\n]+)["']'''
 
 [[references.patterns]]
 id = "proto_import"
-label = "Protobuf import"
+label = { en = "Protobuf import", zh-CN = "Protobuf import", zh-TW = "Protobuf import" }
 extensions = ["proto"]
 regex = '''import\s+"([^"\r\n]+\.proto)"'''
 try = ["{path}", "/{path}"]
 
 [[references.patterns]]
 id = "terraform_module"
-label = "Terraform 模組來源"
+label = { en = "Terraform module source", zh-CN = "Terraform 模块来源", zh-TW = "Terraform 模組來源" }
 extensions = ["tf"]
 regex = '''source\s*=\s*"(\.[^"\r\n]+)"'''
 try = ["{path}/main.tf"]

@@ -14,13 +14,49 @@ use sha2::{Digest, Sha256};
 use std::{collections::{BTreeMap, BTreeSet}, env, ffi::OsStr, fs::{self, File}, io::{ErrorKind, Write}, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use uuid::Uuid;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(try_from = "StoredVersion", into = "StoredVersion")]
 struct Version {
     key: Uuid,
     manifest: Arc<Manifest>,
+    manifest_source: Option<String>,
+    #[cfg(not(target_os = "linux"))]
+    bundled: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+struct StoredVersion {
+    key: Uuid,
+    manifest: StoredManifest,
     #[cfg(not(target_os = "linux"))]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     bundled: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum StoredManifest {
+    Toml(String),
+    Legacy(Arc<Manifest>),
+}
+
+impl TryFrom<StoredVersion> for Version {
+    type Error = toml::de::Error;
+
+    fn try_from(stored: StoredVersion) -> std::result::Result<Self, Self::Error> {
+        let (manifest, manifest_source) = match stored.manifest {
+            StoredManifest::Toml(source) => (Arc::new(toml::from_str(&source)?), Some(source)),
+            StoredManifest::Legacy(manifest) => (manifest, None),
+        };
+        Ok(Self { key: stored.key, manifest, manifest_source, #[cfg(not(target_os = "linux"))] bundled: stored.bundled })
+    }
+}
+
+impl From<Version> for StoredVersion {
+    fn from(version: Version) -> Self {
+        let manifest = version.manifest_source.map_or_else(|| StoredManifest::Legacy(version.manifest), StoredManifest::Toml);
+        Self { key: version.key, manifest, #[cfg(not(target_os = "linux"))] bundled: version.bundled }
+    }
 }
 #[derive(Deserialize, Serialize)]
 struct Installed { current: Version, previous: Option<Version>, enabled_in: BTreeSet<PathBuf> }
@@ -125,9 +161,9 @@ impl<T> Cached<T> {
 }
 fn inventory(path: &Path) -> Result<Inventory> {
     match File::open(path) {
-        Ok(f) => serde_json::from_reader(f).context("無法讀取本機的外掛清單，請檢查資料檔。"),
+        Ok(f) => serde_json::from_reader(f).context(crate::tr!("plugins.mod.inventory_invalid")),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Inventory::default()),
-        Err(e) => Err(e).context("無法讀取本機的外掛清單。"),
+        Err(e) => Err(e).context(crate::tr!("plugins.mod.inventory_read")),
     }
 }
 fn registered_key(p: &legacy::Entry) -> String {
@@ -142,17 +178,17 @@ fn registered_key(p: &legacy::Entry) -> String {
 fn real(path: &Path) -> PathBuf { path.canonicalize().unwrap_or_else(|_| path.to_owned()) }
 fn local_name(id: &str, p: &legacy::Entry) -> (String, String) {
     let judge = p.has(Point::Judge);
-    let name = p.label.clone().unwrap_or_else(|| if judge && !p.has(Point::Assistant) { format!("本機判讀工具（{id}）") } else { format!("本機登記的工具（{id}）") });
+    let name = p.label.clone().unwrap_or_else(|| if judge && !p.has(Point::Assistant) { crate::tr!("plugins.mod.local_judge_name", id = id) } else { crate::tr!("plugins.mod.local_tool_name", id = id) });
     let description = match (judge, p.has(Point::Assistant)) {
-        (true, true) => "提供本機登記的判讀模型與專案助理。",
-        (false, true) => "提供本機登記的專案助理。",
-        _ => "提供本機登記的判讀模型與設定。",
+        (true, true) => crate::tr!("plugins.mod.local_both_description"),
+        (false, true) => crate::tr!("plugins.mod.local_assistant_description"),
+        _ => crate::tr!("plugins.mod.local_judge_description"),
     };
-    (name, description.into())
+    (name, description)
 }
-fn unknown() -> anyhow::Error { missing("這台電腦沒有安裝這個外掛。") }
-fn stale() -> anyhow::Error { conflict("外掛版本已變更，請重新查看用途與權限。") }
-fn disabled() -> anyhow::Error { conflict("這個外掛尚未在本專案啟用，請到設定開啟。") }
+fn unknown() -> anyhow::Error { missing(crate::tr!("plugins.mod.unknown")) }
+fn stale() -> anyhow::Error { conflict(crate::tr!("plugins.mod.stale")) }
+fn disabled() -> anyhow::Error { conflict(crate::tr!("plugins.mod.disabled")) }
 fn authority(origin: &str) -> Option<&str> { origin.split_once("://").map(|(_, a)| a) }
 fn ipv6_host(address: std::net::Ipv6Addr) -> String {
     let parts = address.segments();
@@ -166,7 +202,7 @@ fn ipv6_host(address: std::net::Ipv6Addr) -> String {
     format!("[{}::{}]", hex(&parts[..best.0]), hex(&parts[best.0 + best.1..]))
 }
 pub fn source_origin(base: &str) -> Result<String> {
-    let bad = || invalid("請輸入 http:// 或 https:// 開頭、不含帳號密碼的網址。");
+    let bad = || invalid(crate::tr!("plugins.mod.source_url"));
     if base.len() > 512 || base.chars().any(|c| c.is_control() || c.is_whitespace()) { return Err(bad()); }
     let (scheme, rest) = base.split_once("://").ok_or_else(bad)?;
     let scheme = scheme.to_ascii_lowercase();
@@ -195,22 +231,23 @@ impl Installed {
     }
 
     fn require_exec(&self, target: &str) -> Result<()> {
-        if self.current.manifest.permissions.iter().any(|p| p.kind == PermissionKind::Exec && p.target == target) {
+        if self.current.manifest.permissions.iter().any(|p| p.kind == PermissionKind::Exec && p.technical_target() == Some(target)) {
             Ok(())
         } else {
-            Err(invalid(format!("這個外掛沒有宣告執行 {target:?} 的權限。")))
+            Err(invalid(crate::tr!("plugins.mod.missing_exec_permission", target = format_args!("{target:?}"))))
         }
     }
 
     fn programs(&self, id: &str, state: &Inventory, root: &Path, search_path: Option<&OsStr>) -> Vec<ProgramStatus> {
-        self.current.manifest.permissions.iter().filter(|p| p.kind == PermissionKind::Exec).map(|p| {
-            let custom = state.override_for(id, &p.target);
-            let (path, problem) = match exec::locate(root, &p.target, custom, search_path) {
+        self.current.manifest.permissions.iter().filter(|p| p.kind == PermissionKind::Exec).filter_map(|p| {
+            let target = p.technical_target()?;
+            let custom = state.override_for(id, target);
+            let (path, problem) = match exec::locate(root, target, custom, search_path) {
                 Ok(Some(found)) => (Some(found), None),
-                Ok(None) => (None, Some(format!("找不到 {}，相關功能會略過；請安裝後加入 PATH，或指定程式位置。", p.target))),
+                Ok(None) => (None, Some(crate::tr!("plugins.mod.missing_program", target = target))),
                 Err(e) => (custom.map(Path::to_path_buf), Some(e.to_string())),
             };
-            ProgramStatus { name: p.target.clone(), purpose: p.purpose.clone(), path, custom: custom.is_some(), problem }
+            Some(ProgramStatus { name: target.to_owned(), purpose: p.purpose.get().to_owned(), path, custom: custom.is_some(), problem })
         }).collect()
     }
 }
@@ -225,22 +262,22 @@ pub struct Registry {
 }
 impl Registry {
     pub fn for_project(root: &Path) -> Result<Self> {
-        let data = crate::platform::data_dir().context("找不到本機的個人資料夾。")?.join("plugins");
+        let data = crate::platform::data_dir().context(crate::tr!("plugins.mod.no_home"))?.join("plugins");
         #[cfg(target_os = "linux")]
-        let config = std::env::home_dir().filter(|p| p.is_absolute()).context("找不到本機的個人資料夾。")?.join(".config/repograph");
+        let config = std::env::home_dir().filter(|p| p.is_absolute()).context(crate::tr!("plugins.mod.no_home"))?.join(".config/repograph");
         #[cfg(not(target_os = "linux"))]
-        let config = crate::platform::config_dir().context("找不到本機的個人資料夾。")?;
+        let config = crate::platform::config_dir().context(crate::tr!("plugins.mod.no_home"))?;
         Ok(Self { root: root.canonicalize()?, file: data.join("registry.json"), data, legacy_file: config.join("tools.toml"), cached: Default::default(), registered: Default::default() })
     }
     fn packages(&self) -> Result<Arc<Inventory>> {
         self.cached.load(&self.file, |file| {
-            ensure_outside(&self.root, file).context("外掛清單必須放在專案外。")?;
+            ensure_outside(&self.root, file).context(crate::tr!("plugins.mod.inventory_outside"))?;
             inventory(file)
         })
     }
     fn local(&self) -> Result<Arc<Legacy>> {
         self.registered.load(&self.legacy_file, |file| {
-            ensure_outside(&self.root, file).context("本機登記必須放在專案外。")?;
+            ensure_outside(&self.root, file).context(crate::tr!("plugins.mod.registration_outside"))?;
             Legacy::read(file)
         })
     }
@@ -250,9 +287,9 @@ impl Registry {
     }
     fn directory(&self, key: Uuid) -> PathBuf { self.data.join("packages").join(key.to_string()) }
     fn write<T>(&self, change: impl FnOnce(&mut Inventory) -> Result<T>) -> Result<T> {
-        ensure_outside(&self.root, &self.data).context("外掛資料夾必須放在專案外。")?;
-        ensure_outside(&self.root, &self.file).context("外掛清單必須放在專案外。")?;
-        ensure_outside(&self.root, &self.data.join("packages")).context("外掛資料夾必須放在專案外。")?;
+        ensure_outside(&self.root, &self.data).context(crate::tr!("plugins.mod.package_outside"))?;
+        ensure_outside(&self.root, &self.file).context(crate::tr!("plugins.mod.inventory_outside"))?;
+        ensure_outside(&self.root, &self.data.join("packages")).context(crate::tr!("plugins.mod.package_outside"))?;
         fs::create_dir_all(&self.data)?;
         let _lock = crate::platform_fs::lock_dir(&crate::platform_fs::open_dir(&self.data)?, false)?;
         let mut state = inventory(&self.file)?;
@@ -281,22 +318,22 @@ impl Registry {
         use_grant()
     }
     pub fn install(&self, source: &Path) -> Result<String> {
-        if !source.is_absolute() { return Err(invalid("請輸入外掛資料夾的完整路徑。")); }
-        let source = source.canonicalize().map_err(|_| invalid("找不到外掛資料夾，請重新選擇。"))?;
+        if !source.is_absolute() { return Err(invalid(crate::tr!("plugins.mod.absolute_source"))); }
+        let source = source.canonicalize().map_err(|_| invalid(crate::tr!("plugins.mod.missing_folder")))?;
         let (id, obsolete) = self.write(|state| {
             let packages = self.data.join("packages");
             fs::create_dir_all(&packages)?;
             let installed = packages.canonicalize()?;
-            if installed.starts_with(&source) || source.starts_with(&installed) { return Err(invalid("請選擇獨立的外掛來源資料夾，不要選本機外掛庫。")); }
+            if installed.starts_with(&source) || source.starts_with(&installed) { return Err(invalid(crate::tr!("plugins.mod.separate_source"))); }
             let stage = tempfile::tempdir_in(&packages)?;
-            let manifest = package::copy(&source, stage.path())?;
+            let (manifest, manifest_source) = package::copy(&source, stage.path())?;
             let id = manifest.id.clone();
-            if self.local()?.tools.contains_key(&id) { return Err(conflict("同名外掛已由本機登記；請勿覆蓋原有登記。")); }
+            if self.local()?.tools.contains_key(&id) { return Err(conflict(crate::tr!("plugins.mod.registration_conflict"))); }
             let key = Uuid::new_v4();
             fs::rename(stage.path(), self.directory(key))?;
             #[cfg(not(target_os = "linux"))]
-            let bundled = bundled_packages_for(&self.root).into_iter().any(|(path, found)| path == source && same_manifest(&found, &manifest));
-            let current = Version { key, manifest: Arc::new(manifest), #[cfg(not(target_os = "linux"))] bundled };
+            let bundled = bundled_packages_for(&self.root).into_iter().any(|(path, found)| path == source && found == manifest);
+            let current = Version { key, manifest: Arc::new(manifest), manifest_source: Some(manifest_source), #[cfg(not(target_os = "linux"))] bundled };
             let mut obsolete = None;
             match state.installed.entry(id.clone()) {
                 std::collections::btree_map::Entry::Vacant(entry) => { entry.insert(Installed { current, previous: None, enabled_in: BTreeSet::new() }); }
@@ -319,7 +356,7 @@ impl Registry {
                 s.removed_sources.remove(id);
                 return Ok(p);
             }
-            if self.local()?.tools.contains_key(id) { return Err(conflict("本機登記不由主程式移除。可先在此專案停用，或自行移除 tools.toml 裡的登記。")); }
+            if self.local()?.tools.contains_key(id) { return Err(conflict(crate::tr!("plugins.mod.remove_registration"))); }
             Err(unknown())
         })?;
         for key in Some(p.current.key).into_iter().chain(p.previous.map(|p| p.key)) { fs::remove_dir_all(self.directory(key))?; }
@@ -329,7 +366,7 @@ impl Registry {
         self.write(|s| {
             let p = s.installed.get_mut(id).ok_or_else(unknown)?;
             if p.current.key.to_string() != revision { return Err(stale()); }
-            let prev = p.previous.as_mut().ok_or_else(|| conflict("沒有可還原的上一版。"))?;
+            let prev = p.previous.as_mut().ok_or_else(|| conflict(crate::tr!("plugins.mod.no_rollback")))?;
             if prev.manifest.needs_consent(&p.current.manifest) { p.enabled_in.clear(); }
             std::mem::swap(&mut p.current, prev);
             Ok(())
@@ -351,13 +388,13 @@ impl Registry {
     }
     fn sourced<'a>(s: &'a mut Inventory, id: &str) -> Result<&'a mut BTreeMap<String, String>> {
         let p = s.installed.get(id).ok_or_else(unknown)?;
-        if !p.current.manifest.accepts_sources() { return Err(invalid("這個外掛無法加入模型來源。")); }
+        if !p.current.manifest.accepts_sources() { return Err(invalid(crate::tr!("plugins.mod.no_model_source"))); }
         Ok(s.sources.entry(id.to_owned()).or_default())
     }
     pub fn source_bindings(&self, id: &str) -> Result<BTreeMap<String, String>> {
         let s = self.packages()?;
         let p = s.installed.get(id).ok_or_else(unknown)?;
-        if !p.current.manifest.accepts_sources() { return Err(invalid("這個外掛無法加入模型來源。")); }
+        if !p.current.manifest.accepts_sources() { return Err(invalid(crate::tr!("plugins.mod.no_model_source"))); }
         Ok(s.sources.get(id).cloned().unwrap_or_default())
     }
     pub fn bind_source(&self, id: &str, source: &str, origin: &str) -> Result<()> {
@@ -383,7 +420,7 @@ impl Registry {
     }
     pub fn rebind_source(&self, id: &str, source: &str) -> Result<bool> {
         self.write(|s| {
-            if s.sources.get(id).is_some_and(|bound| bound.contains_key(source)) { return Err(conflict("已有同名的模型來源。")); }
+            if s.sources.get(id).is_some_and(|bound| bound.contains_key(source)) { return Err(conflict(crate::tr!("plugins.mod.source_conflict"))); }
             let Some(origin) = s.removed_sources.get(id).and_then(|removed| removed.get(source)).cloned() else { return Ok(false) };
             Self::sourced(s, id)?.insert(source.to_owned(), origin);
             if let Some(removed) = s.removed_sources.get_mut(id) { removed.remove(source); }
@@ -397,7 +434,7 @@ impl Registry {
         let search_path = env::var_os("PATH");
         for (id, p) in &s.installed {
             let m = &p.current.manifest;
-            list.push(PluginInfo { id: id.clone(), name: m.name.clone(), description: m.description.clone(), author: Some(m.author.clone()), author_verified: false,
+            list.push(PluginInfo { id: id.clone(), name: m.name.get().to_owned(), description: m.description.get().to_owned(), author: Some(m.author.clone()), author_verified: false,
                 version: Some(m.version.clone()), source_url: m.source_url.clone(), source: Source::Package, extensions: m.extensions.clone(), permissions: m.permissions.clone(), revision: p.current.key.to_string(), previous_version: p.previous.as_ref().map(|v| v.manifest.version.clone()), enabled: p.enabled_in.contains(&self.root), recommended: recommendations.contains(id),
                 programs: p.programs(id, &s, &self.root, search_path.as_deref()), writable_dirs: vec![], sources: s.sources.get(id).into_iter().flat_map(|o| o.values()).cloned().collect::<BTreeSet<_>>().into_iter().collect() });
         }
@@ -409,7 +446,7 @@ impl Registry {
                     let extensions = [Point::Judge, Point::Assistant].into_iter().filter(|point| p.has(*point)).map(|point| Extension { point, version: 1, commands: if point == Point::Judge { vec!["rehome".into()] } else { vec![] } }).collect();
                     list.push(PluginInfo { id: id.clone(), name, description, author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions, permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![], writable_dirs: p.writable_state_dirs.clone(), sources: vec![] });
                 }
-                l.warning.map(str::to_owned)
+                l.invalid_entries.then(|| crate::tr!("plugins.legacy.invalid"))
             }
             Err(e) => Some(e.to_string()),
         };
@@ -439,12 +476,12 @@ impl Registry {
         let s = self.packages()?;
         let mut list: Vec<_> = s.installed.iter().filter(|(_, p)| p.enabled_in.contains(&self.root) && p.current.manifest.has_point(Point::Assistant)).map(|(id, p)| {
             let m = &p.current.manifest;
-            AssistantInfo { plugin: id.clone(), revision: p.current.key.to_string(), label: m.assistant.as_ref().map_or_else(|| m.name.clone(), |a| a.label.clone()),
+            AssistantInfo { plugin: id.clone(), revision: p.current.key.to_string(), label: m.assistant.as_ref().map_or(&m.name, |a| &a.label).get().to_owned(),
                 idle_timeout_sec: m.assistant.as_ref().and_then(|a| a.idle_timeout_sec).unwrap_or(IDLE) }
         }).collect();
         if let Ok(local) = self.local() {
             list.extend(local.tools.iter().filter(|(id, p)| p.has(Point::Assistant) && !s.installed.contains_key(*id) && !s.disabled_local.get(*id).is_some_and(|d| d.contains(&self.root)))
-                .map(|(id, p)| AssistantInfo { plugin: id.clone(), revision: registered_key(p), label: p.label.clone().unwrap_or_else(|| format!("助理（{id}）")), idle_timeout_sec: IDLE }));
+                .map(|(id, p)| AssistantInfo { plugin: id.clone(), revision: registered_key(p), label: p.label.clone().unwrap_or_else(|| crate::tr!("plugins.mod.local_assistant_name", id = id)), idle_timeout_sec: IDLE }));
         }
         list.sort_unstable_by(|a, b| a.plugin.cmp(&b.plugin));
         Ok(list)
@@ -461,14 +498,14 @@ impl Registry {
         Ok(self.local()?.tools.get(&program.id).is_some_and(|p| p.path == program.path && registered_key(p) == program.revision))
     }
     fn state_dirs(&self, p: &legacy::Entry) -> Result<Vec<PathBuf>> {
-        let home = real(&std::env::home_dir().filter(|h| h.is_absolute()).context("找不到本機的個人資料夾。")?);
+        let home = real(&std::env::home_dir().filter(|h| h.is_absolute()).context(crate::tr!("plugins.mod.no_home"))?);
         let fenced = [self.root.clone(), real(self.legacy_file.parent().expect("registration directory")), real(&self.data)];
         p.writable_state_dirs.iter().map(|dir| {
             let dir = dir.canonicalize().ok().filter(|d| d.is_dir())
-                .ok_or_else(|| invalid(format!("找不到可寫目錄 {}，請在 tools.toml 改成已存在的資料夾。", dir.display())))?;
+                .ok_or_else(|| invalid(crate::tr!("plugins.mod.missing_writable", path = dir.display())))?;
             let overlaps = fenced.iter().any(|f| dir.starts_with(f) || f.starts_with(&dir));
             if dir == home || !dir.starts_with(&home) || dir.parent().is_none() || overlaps {
-                return Err(invalid(format!("可寫目錄 {} 必須是個人資料夾裡的子資料夾，且不可與專案、Repograph 設定或外掛資料重疊。", dir.display())));
+                return Err(invalid(crate::tr!("plugins.mod.invalid_writable", path = dir.display())));
             }
             Ok(dir)
         }).collect()
@@ -477,7 +514,7 @@ impl Registry {
         self.write(|state| {
             state.installed.get(id).ok_or_else(unknown)?.require_exec(target)?;
             if exec::executable_outside(&self.root, path).is_none() {
-                return Err(invalid(format!("請為 {target} 選擇專案外可執行檔的完整路徑。")));
+                return Err(invalid(crate::tr!("plugins.mod.exec_override_path", target = target)));
             }
             state.exec_overrides.entry(id.to_owned()).or_default().insert(target.to_owned(), path.to_owned());
             Ok(())
@@ -533,24 +570,24 @@ impl Registry {
             let dir = self.directory(p.current.key);
             let file = m.program.as_ref().ok_or_else(|| {
                 if point == Point::Judge {
-                    invalid("外掛缺少判讀程式。")
+                    invalid(crate::tr!("plugins.mod.no_judge_program"))
                 } else {
-                    invalid(format!("外掛缺少 {} 功能要執行的程式，請向作者索取完整資料。", point.as_str()))
+                    invalid(crate::tr!("plugins.mod.no_point_program", point = point.as_str()))
                 }
             })?;
             let mut missing_exec = Vec::new();
             let search_path = env::var_os("PATH");
-            for target in m.permissions.iter().filter(|p| p.kind == PermissionKind::Exec).map(|p| &p.target) {
+            for target in m.permissions.iter().filter(|p| p.kind == PermissionKind::Exec).filter_map(Permission::technical_target) {
                 match exec::locate(&self.root, target, s.override_for(id, target), search_path.as_deref())? {
-                    Some(resolved) => { exec_paths.insert(target.clone(), resolved); }
-                    None => missing_exec.push(target.clone()),
+                    Some(resolved) => { exec_paths.insert(target.to_owned(), resolved); }
+                    None => missing_exec.push(target.to_owned()),
                 }
             }
             #[cfg(target_os = "linux")]
             let bundled_path = None;
             #[cfg(not(target_os = "linux"))]
             let bundled_path = if p.current.bundled {
-                bundled_packages_for(&self.root).into_iter().find_map(|(path, current)| same_manifest(&current, m).then(|| path.join(file)))
+                bundled_packages_for(&self.root).into_iter().find_map(|(path, current)| (current == **m).then(|| path.join(file)))
             } else { None };
             let program = Program {
                 id: id.to_owned(), revision: p.current.key.to_string(), path: dir.join(file), timeout_ms: m.timeout_ms,
@@ -565,7 +602,7 @@ impl Registry {
         let p = l.tools.get(id).ok_or_else(unknown)?;
         if s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)) { return Err(disabled()); }
         if !p.has(point) {
-            return Err(if point == Point::Judge { invalid("這個本機登記的工具沒有提供判讀功能。") } else { invalid(format!("本機登記的工具沒有提供 {} 功能，請選擇其他外掛。", point.as_str())) });
+            return Err(if point == Point::Judge { invalid(crate::tr!("plugins.mod.registered_no_judge")) } else { invalid(crate::tr!("plugins.mod.registered_no_point", point = point.as_str())) });
         }
         point.ensure_runnable()?;
         let writable_dirs = self.state_dirs(p)?.into();
@@ -573,11 +610,6 @@ impl Registry {
             package: None, bundled_path: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), endpoints: Arc::default(), reads_items: true, writable_dirs };
         Ok(PointProgram { program, point, manifest: None, capabilities: NegotiatedCapabilities::default(), exec_paths, missing_exec: Vec::new() })
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn same_manifest(a: &Manifest, b: &Manifest) -> bool {
-    serde_json::to_vec(a).is_ok_and(|bytes| serde_json::to_vec(b).is_ok_and(|other| bytes == other))
 }
 
 #[cfg(all(test, unix))]

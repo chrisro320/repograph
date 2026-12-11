@@ -106,10 +106,10 @@ class DocsSuiteTest(unittest.TestCase):
             data.truncate(128 * 1024 * 1024 + 1)
         (self.docs / "good.csv").write_text('name,value\n"one,two",42\n', encoding="utf-8")
         bad, encrypted, large, good = self.extract("bad.docx", "encrypted.xlsx", "large.pptx", "good.csv")
-        for item, reason in ((bad, "毀損"), (encrypted, "加密"), (large, "超過 128 MiB")):
+        for item, reason in ((bad, "corrupt"), (encrypted, "legacy_office"), (large, "file_too_large")):
             self.assertNotIn("text_excerpt", item)
             self.assertNotIn("refs", item)
-            self.assertIn(reason, item["facets"]["reason"])
+            self.assertEqual(item["facets"]["reason"], reason)
         self.assertEqual(good["text_excerpt"], "name value one,two 42")
         self.assertEqual(good["facets"], {"format": "csv", "row_count": 2, "column_count": 2})
 
@@ -122,12 +122,39 @@ class DocsSuiteTest(unittest.TestCase):
         with patch.object(suite, "TOOL_DIR", self.temp):
             pdf, scene = self.extract("book.pdf", "scene.excalidraw")
             preview = suite.render_preview(self.root, {"path": "docs/book.pdf", "mode": "raster_frame"})
-        self.assertIn("找不到 pdfinfo", pdf["facets"]["reason"])
+        self.assertEqual(pdf["facets"]["reason"], "missing_pdf_tools")
         self.assertNotIn("artifact_file", preview)
         self.assertIn("找不到 pdftoppm", preview["rows"][0][1])
         self.assertEqual(scene["facets"]["element_count"], 1)
         self.assertEqual(scene["text_excerpt"], "路線圖")
         self.assertEqual(scene["refs"], [{"target": "docs/book.pdf", "kind": "hyperlink"}])
+
+    def test_extractor_reason_codes_render_in_request_locale(self):
+        (self.docs / "book.pdf").write_bytes(b"%PDF-1.7\n")
+        cases = (
+            ("en", "Reason not read", "Cannot read PDF: pdfinfo and pdftotext were not found."),
+            ("zh-CN", "未读取原因", "找不到 pdfinfo 与 pdftotext，无法读取 PDF。"),
+            ("zh-TW", "未讀取原因", "找不到 pdfinfo 與 pdftotext，無法讀取 PDF。"),
+        )
+        with patch.object(suite, "TOOL_DIR", self.temp):
+            for locale, label, reason in cases:
+                with self.subTest(locale=locale):
+                    extract = {"id": 1, "locale": locale, "method": "extract_batch",
+                               "params": {"files": [{"path": "docs/book.pdf"}]}}
+                    item = suite.handle_request(self.root, extract)["result"]["items"][0]
+                    self.assertEqual(item["facets"]["reason"], "missing_pdf_tools")
+                    panel = {"id": 2, "locale": locale, "method": "inspect_target",
+                             "params": {"path": "docs/book.pdf"}}
+                    entries = suite.handle_request(self.root, panel)["result"]["blocks"][0]["entries"]
+                    self.assertIn([label, reason], entries)
+                    preview = {"id": 3, "locale": locale, "method": "render_preview",
+                               "params": {"path": "docs/book.pdf", "mode": "table_grid"}}
+                    self.assertIn([label, reason], suite.handle_request(self.root, preview)["result"]["rows"])
+            old_reason = "舊版無法讀取原因"
+            with patch.object(suite, "read_document", return_value=(suite.Document({"reason": old_reason}), [])):
+                panel = {"id": 4, "locale": "en", "method": "inspect_target", "params": {"path": "old.pdf"}}
+                entries = suite.handle_request(self.root, panel)["result"]["blocks"][0]["entries"]
+                self.assertIn(["Reason not read", old_reason], entries)
 
     def test_link_check_resolves_relative_paths_and_locations(self):
         make_docx(self.docs / "report.docx")

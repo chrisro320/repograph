@@ -39,7 +39,7 @@ impl Impacts {
             w.running = true;
         }
         tokio::task::spawn_blocking(move || loop {
-            if let Err(e) = i.impacts.compute(&app, &i) { eprintln!("repograph: 無法估算規則包影響：{e:#}"); }
+            if let Err(e) = i.impacts.compute(&app, &i) { eprintln!("{}", repograph_core::tr!("server.message_135", e = format!("{e:#}"))); }
             let mut w = i.impacts.work.lock().unwrap();
             if !std::mem::take(&mut w.again) || i.impacts.cancelled.load(Relaxed) { w.running = false; break; }
         });
@@ -55,7 +55,7 @@ impl Impacts {
             let catalog = match &catalog { Some(c) => c, None => catalog.insert(app.external_writer(i)?.read()?.1) };
             let impact = match i.pack_impact(&p.info.name, catalog, cutoff) {
                 Ok(impact) => impact.map(Arc::new),
-                Err(e) => { eprintln!("repograph: 無法估算 {}：{e:#}", p.info.name); None }
+                Err(e) => { eprintln!("{}", repograph_core::tr!("server.message_136", arg0 = p.info.name, e = format!("{e:#}"))); None }
             };
             self.work.lock().unwrap().cache.insert(p.revision, impact);
         }

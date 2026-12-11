@@ -52,12 +52,12 @@ fn header(raw: &str) -> Result<Option<Header>> {
         }
         end += line.len();
     }
-    Err(conflict("單元主檔的前置資料沒有結束標記，未變更"))
+    Err(conflict(crate::tr!("units.frontmatter_end")))
 }
 
 pub(super) fn rewrite(bytes: &[u8], status_selector: Option<&str>, rule: &UnitEntryRule) -> Result<Option<Vec<u8>>> {
     let text = std::str::from_utf8(bytes).ok().filter(|s| !s.contains('\0'))
-        .ok_or_else(|| conflict("單元主檔不是可編輯的 UTF-8 文字，未變更"))?;
+        .ok_or_else(|| conflict(crate::tr!("units.manifest_not_utf8")))?;
     let eol = if text.split_once('\n').is_some_and(|(line, _)| line.ends_with('\r')) { "\r\n" } else { "\n" };
     let bom = text.len() - text.trim_start_matches('\u{feff}').len();
     let head = header(text)?;
@@ -65,7 +65,7 @@ pub(super) fn rewrite(bytes: &[u8], status_selector: Option<&str>, rule: &UnitEn
     let mut body_start = head.as_ref().map_or(bom, |h| h.body);
     if let Some(value) = &rule.set_status {
         let key = status_selector.and_then(|s| s.strip_prefix("frontmatter:"))
-            .ok_or_else(|| conflict("未設定可寫入的狀態欄位"))?;
+            .ok_or_else(|| conflict(crate::tr!("units.no_status_field")))?;
         let encoded = if value.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-')) {
             Cow::Borrowed(value.as_str())
         } else {

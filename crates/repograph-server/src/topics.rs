@@ -33,7 +33,7 @@ pub(crate) struct Topics {
     lock: Mutex<()>,
 }
 
-fn gone() -> anyhow::Error { Fault(StatusCode::NOT_FOUND, "not_found", "找不到這個主題，可能已被刪除。".into()).into() }
+fn gone() -> anyhow::Error { Fault(StatusCode::NOT_FOUND, "not_found", repograph_core::tr!("server.message_026").into()).into() }
 
 pub(crate) fn image_kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     let ext = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { "png" }
@@ -68,7 +68,7 @@ fn now() -> i64 { chrono::Utc::now().timestamp() }
 
 pub(crate) fn project_dir(root: &Path, feature: &str) -> Result<PathBuf> {
         let root = root.canonicalize()?;
-        let data = data_dir().context("找不到本機的個人資料夾。")?;
+        let data = data_dir().context(repograph_core::tr!("server.message_027"))?;
         let hash = Sha256::digest(root.as_os_str().as_encoded_bytes());
         let name = root.file_name().and_then(|s| s.to_str()).unwrap_or("repo");
         let dir = data.join(feature).join(format!("{name}-{}", hex::encode(&hash[..4])));
@@ -129,7 +129,7 @@ impl Topics {
     pub(crate) fn rename(&self, id: &str, title: &str) -> Result<Topic> {
         let title = title.trim();
         if title.is_empty() || title.chars().count() > TITLE || title.chars().any(char::is_control) {
-            return Err(crate::error::bad(format!("主題名稱需為 1–{TITLE} 字，且不能換行。")));
+            return Err(crate::error::bad(repograph_core::tr!("server.message_028", TITLE = TITLE)));
         }
         let _guard = self.lock.lock().expect("assistant topics");
         let dir = self.path(id)?;
@@ -152,8 +152,8 @@ impl Topics {
     }
 
     pub(crate) fn save_image(&self, id: &str, bytes: &[u8]) -> Result<String> {
-        let (ext, _) = image_kind(bytes).ok_or_else(|| Fault(StatusCode::UNSUPPORTED_MEDIA_TYPE, "bad_request", "只能附上 PNG、JPEG、WebP 或 GIF 圖片。".into()))?;
-        if bytes.len() > IMAGE_BYTES { return Err(Fault(StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", "圖片太大，請附上 10 MB 以內的圖片。".into()).into()); }
+        let (ext, _) = image_kind(bytes).ok_or_else(|| Fault(StatusCode::UNSUPPORTED_MEDIA_TYPE, "bad_request", repograph_core::tr!("server.message_029").into()))?;
+        if bytes.len() > IMAGE_BYTES { return Err(Fault(StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", repograph_core::tr!("server.message_030").into()).into()); }
         let images = self.path(id)?.join("images");
         private_dir(&images)?;
         let name = format!("{}.{ext}", Uuid::new_v4().simple());
@@ -162,7 +162,7 @@ impl Topics {
     }
 
     pub(crate) fn image(&self, id: &str, name: &str) -> Result<(PathBuf, &'static str)> {
-        let missing = || -> anyhow::Error { Fault(StatusCode::NOT_FOUND, "not_found", "找不到這張圖片。".into()).into() };
+        let missing = || -> anyhow::Error { Fault(StatusCode::NOT_FOUND, "not_found", repograph_core::tr!("server.message_031").into()).into() };
         let (stem, ext) = name.split_once('.').ok_or_else(missing)?;
         let (_, mime) = KINDS.into_iter().find(|(e, _)| *e == ext).ok_or_else(missing)?;
         if Uuid::try_parse(stem).ok().map(|u| u.simple().to_string()).as_deref() != Some(stem) { return Err(missing()); }

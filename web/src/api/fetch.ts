@@ -17,7 +17,7 @@ async function failure(response: Response) {
   const error = body?.error;
   const structured = typeof error?.code === 'string' && typeof error.message === 'string';
   return new RequestError(response.status, structured ? error.code : 'internal',
-    structured ? error.message : `${response.status} ${response.statusText}`, { serverMessage: structured });
+    structured ? error.message : `${response.status} ${response.statusText}`, { serverMessage: structured, field: structured && typeof error.field === 'string' ? error.field : undefined });
 }
 
 async function request<T>(endpoint: string, query?: object, init?: RequestInit): Promise<T> {

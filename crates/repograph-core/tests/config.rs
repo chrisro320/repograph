@@ -1,6 +1,7 @@
 use repograph_core::{
     api::{Scope, ZoneRole},
     config::Settings,
+    i18n::{LOCALES, Locale},
     refs::index::RefIndex,
     scan::Repo,
 };
@@ -29,7 +30,7 @@ fn planning_uses_pack_labels_and_project_overrides() {
     put(root, "repograph.toml", "use=['planning']");
     let settings = Settings::load(root, None).unwrap();
     assert!(settings.config.planning.enabled);
-    assert_eq!(settings.config.planning.label, "需求佇列");
+    assert_eq!(settings.config.planning.label.get(), "需求佇列");
 
     put(
         root,
@@ -38,10 +39,76 @@ fn planning_uses_pack_labels_and_project_overrides() {
     );
     let planning = Settings::load(root, None).unwrap().config.planning;
     assert!(!planning.enabled);
-    assert_eq!(planning.label, "工作清單");
-    assert_eq!(planning.used_in_hint_placeholder, "選填用途");
-    assert_eq!(planning.prompt_brief_label, "交付條件");
+    assert_eq!(planning.label.get(), "工作清單");
+    assert_eq!(planning.used_in_hint_placeholder.get(), "選填用途");
+    assert_eq!(planning.prompt_brief_label.get(), "交付條件");
     assert_eq!(planning.used_in_hint_label, settings.config.planning.used_in_hint_label);
+}
+
+#[test]
+fn localized_pack_loads_and_serializes_as_api_strings() {
+    use repograph_core::{api::CatalogFile, index::Index};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    put(root, "repograph.toml", "use=['art']\n[planning]\nlabel='My work'");
+    put(root, "packs/art.toml", r#"
+[pack]
+name = "art"
+label = { en = "Artwork", zh-CN = "美术", zh-TW = "美術" }
+description = { en = "Artwork rules" }
+
+[planning]
+label = { en = "Work", zh-TW = "作業" }
+prompt_brief_label = { en = "Brief", zh-CN = "简述", zh-TW = "簡述" }
+
+[[taxonomy.assets]]
+id = "wireframe"
+label = { en = "Wireframe", zh-CN = "线框", zh-TW = "線框" }
+note = { zh-CN = "设计图", zh-TW = "設計圖" }
+
+[[review.fields]]
+id = "approved"
+label = { en = "Approved", zh-CN = "通过", zh-TW = "通過" }
+type = "bool"
+"#);
+    let settings = Settings::load(root, None).unwrap();
+    let i = Index::build(root.into(), settings).unwrap();
+    let settings = &i.repo.settings;
+    let catalog = CatalogFile::default();
+    let taxonomy = i.taxonomy(&catalog);
+    for (locale, pack, category, brief, approved) in [
+        (Locale::En, "Artwork", "Wireframe", "Brief", "Approved"),
+        (Locale::ZhCn, "美术", "线框", "简述", "通过"),
+        (Locale::ZhTw, "美術", "線框", "簡述", "通過"),
+    ] {
+        assert_eq!(settings.packs[0].label.get_in(locale), pack);
+        assert_eq!(settings.packs[0].description.get_in(locale), "Artwork rules");
+        assert_eq!(taxonomy.assets[0].node.label.get_in(locale), category);
+        assert_eq!(settings.config.planning.prompt_brief_label.get_in(locale), brief);
+        assert_eq!(settings.config.review.fields[0].protect_label.get_in(locale), approved);
+    }
+    for locale in LOCALES {
+        assert_eq!(settings.config.planning.label.get_in(locale), "My work");
+    }
+    let json = serde_json::to_value(taxonomy).unwrap();
+    assert_eq!(json["assets"][0]["label"], "線框");
+    assert_eq!(json["assets"][0]["note"], "設計圖");
+    assert_eq!(serde_json::to_value(&settings.packs).unwrap()[0]["label"], "美術");
+}
+
+#[test]
+fn generated_boundary_labels_resolve_from_codes_and_legacy_text() {
+    let dir = tempfile::tempdir().unwrap();
+    for label in ["repograph:default-boundary-rule", "src 不可引用 private"] {
+        put(dir.path(), "repograph.toml", &format!(
+            "[[modules.rules]]\nid='access'\nlabel='{label}'\nfrom=['src']\nto=['private']"
+        ));
+        let settings = Settings::load(dir.path(), None).unwrap();
+        let label = &settings.config.modules.rules[0].label;
+        assert_eq!(label.get_in(Locale::En), "src cannot reference private");
+        assert_eq!(label.get_in(Locale::ZhTw), "src 不可引用 private");
+    }
 }
 
 #[test]
@@ -199,9 +266,9 @@ type='text'
         nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
         ["a", "a/c", "b"]
     );
-    assert_eq!((&*nodes[0].label, &*nodes[0].note), ("New A", ""));
+    assert_eq!((nodes[0].label.get(), nodes[0].note.get()), ("New A", ""));
     assert!(!c.review.fields[0].protects);
-    assert_eq!(c.review.fields[0].protect_label, "New");
+    assert_eq!(c.review.fields[0].protect_label.get(), "New");
 }
 #[test]
 fn project_zones_lead_and_overridden_zones_take_their_project_position() {
@@ -243,10 +310,10 @@ fn invalid_categories_rules_identifiers_and_pack_schemas_name_the_offending_key(
     for (text, key) in [
         ("use=['absent']", "absent"),
         ("use=['../escape']", "use"),
-        ("[taxonomy]\nassets=[{id='a/b',label='B'}]", "parent"),
+        ("[taxonomy]\nassets=[{id='a/b',label='B'}]", "上層類別"),
         (
             "[taxonomy]\ndocs=[{id='a',label='A'},{id='a',label='Again'}]",
-            "duplicate",
+            "重複",
         ),
         (
             "[taxonomy]\nassets=[{id='_none',label='Reserved'}]",
@@ -403,7 +470,7 @@ fn glob_length_and_count_limits_fail_with_the_declaring_key() {
     ] {
         put(d.path(), "repograph.toml", &config);
         let err = format!("{:#}", Settings::load(d.path(), None).unwrap_err());
-        assert!(err.contains(key) && err.contains("glob"), "{err}");
+        assert!(err.contains(key) && err.contains("萬用字元樣式"), "{err}");
     }
 }
 
@@ -438,7 +505,7 @@ fn project_child_override_can_precede_its_pack_parent_and_leads_its_siblings() {
     );
     let tree = i.taxonomy(&c);
     assert_eq!(tree.assets[0].node.id, "local");
-    assert_eq!(tree.assets[1].children[0].node.label, "Leading");
+    assert_eq!(tree.assets[1].children[0].node.label.get(), "Leading");
     assert_eq!(tree.assets[1].children[1].node.id, "art/other");
 }
 

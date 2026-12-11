@@ -1,7 +1,8 @@
 import { parseArgs } from 'node:util';
 import { ToolError, models, publicConfig, readSettings, saveConfig, settingsPath } from './model-settings.mjs';
+import { setLocale, text } from './i18n.mjs';
 
-const description = { name: 'Pi 專案助理', version: '1.0', capabilities: ['settings', 'list_models', 'model_sources'] };
+const description = () => ({ name: text('description'), version: '1.0', capabilities: ['settings', 'list_models', 'model_sources'] });
 
 async function inputObject() {
   if (process.stdin.isTTY) return {};
@@ -25,13 +26,14 @@ export async function toolCommand(command, args) {
     let values;
     try { ({ values } = parseArgs({ args, options: { settings: { type: 'string', default: settingsPath() } } })); }
     catch { throw new ToolError('invalid_request'); }
-    const input = await inputObject();
+    const { locale, ...input } = await inputObject();
+    setLocale(locale);
     const keys = Object.keys(input);
     if (command !== 'config' || verb !== 'set') {
       if (keys.length && !(command === 'models' && keys.length === 1 && keys[0] === 'source')) throw new ToolError('invalid_request');
     }
     let result;
-    if (command === 'describe') result = description;
+    if (command === 'describe') result = description();
     else {
       const settings = readSettings(values.settings);
       if (command === 'config' && verb === 'get') result = publicConfig(settings);

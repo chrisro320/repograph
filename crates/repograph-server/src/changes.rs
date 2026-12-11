@@ -19,14 +19,14 @@ pub(crate) struct ImporterPlugin { plugin: String, revision: String, label: Stri
 pub(crate) fn file_actions(app: &App) -> Result<Vec<FileActionPlugin>> {
     Ok(app.0.plugins.registry.sections(Point::FileAction, |m| m.file_action.as_ref())?.into_iter()
         .flat_map(|(plugin, revision, section)| section.actions.into_iter().map(move |a| FileActionPlugin {
-            plugin: plugin.clone(), revision: revision.clone(), id: a.id, label: a.label, extensions: a.accepts_extensions, multi_select: a.multi_select,
+            plugin: plugin.clone(), revision: revision.clone(), id: a.id, label: a.label.get().to_owned(), extensions: a.accepts_extensions, multi_select: a.multi_select,
         }))
         .collect())
 }
 
 pub(crate) fn importers(app: &App) -> Result<Vec<ImporterPlugin>> {
     Ok(app.0.plugins.registry.sections(Point::Importer, |m| m.importer.as_ref())?.into_iter()
-        .map(|(plugin, revision, section)| ImporterPlugin { plugin, revision, label: section.label }).collect())
+        .map(|(plugin, revision, section)| ImporterPlugin { plugin, revision, label: section.label.get().to_owned() }).collect())
 }
 
 pub(crate) struct Pending { id: String, pub(crate) grant: Grant, pub(crate) staged: Staged, created: Instant }

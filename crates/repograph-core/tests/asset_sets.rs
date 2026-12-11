@@ -945,5 +945,5 @@ fn undeclared_overrides_survive_and_structural_keys_work_without_policy() {
     let detail = sets::detail(&i, &h, &c, &revision, &id).unwrap();
     assert_eq!(detail.items.iter().map(|item| item.role).collect::<Vec<_>>(), ["proof", "model", "render", "proof"]);
     assert_eq!(detail.cover_path, paths[0]);
-    assert_eq!(i.repo.settings.config.sets.role_definitions()[0].label, "校樣");
+    assert_eq!(i.repo.settings.config.sets.role_definitions()[0].label.get(), "校樣");
 }

@@ -52,25 +52,25 @@ impl Settings {
     fn load_layers(root: &Path, external: Option<&Path>, choices: PackChoices, read_guide: bool) -> Result<Self> {
         let files = files::Files::new(root, external).context("config roots")?;
         let file_name = match external {
-            Some(p) => p.file_name().context("config: expected a filename")?,
+            Some(p) => p.file_name().with_context(|| crate::tr!("config.load.expected_filename"))?,
             None => OsStr::new("repograph.toml"),
         };
         let path = files.config_dir().join(file_name);
         let context = || format!("config {}", path.display());
         let Some(file) = files.file(&path).with_context(context)? else {
             if external.is_some() {
-                anyhow::bail!("config {} not found", path.display());
+                anyhow::bail!(crate::tr!("config.load.file_not_found", path = path.display()));
             }
             if choices.is_empty() {
                 return Self::inferred(root);
             }
-            let (config, packs, _) = layers::load(&files, &path, "", &choices).with_context(context)?;
-            let mut settings = Self::finish(root, config, ConfigSource::Inferred, None, packs, None)?;
+            let (config, packs, _, key) = layers::load(&files, &path, "", &choices).with_context(context)?;
+            let mut settings = Self::finish(root, config, ConfigSource::Inferred, None, packs, None, key)?;
             settings.pack_choices = choices;
             return Ok(settings);
         };
         let text = std::io::read_to_string(file).with_context(context)?;
-        let (config, packs, defaults) = layers::load(&files, &path, &text, &choices).with_context(context)?;
+        let (config, packs, defaults, key) = layers::load(&files, &path, &text, &choices).with_context(context)?;
         let guide = if let Some(p) = config.taxonomy.guide.as_ref().filter(|_| read_guide) {
             match files.file(&files.config_dir().join(p)) {
                 Ok(file) => file.filter(|f| crate::scan::private_file(f).is_ok_and(|private| !private)).and_then(|f| std::io::read_to_string(f).ok()),
@@ -94,7 +94,7 @@ impl Settings {
         } else {
             ConfigSource::Repo
         };
-        let mut settings = Self::finish(root, config, source, Some(path), packs, guide)
+        let mut settings = Self::finish(root, config, source, Some(path), packs, guide, key)
             .with_context(|| format!("config {}", files.config_dir().join(file_name).display()))?;
         settings.project_text = text.into();
         settings.pack_defaults = defaults;
@@ -111,11 +111,11 @@ impl Settings {
     }
 
     pub(crate) fn organization_edit(&self, root: &Path, text: &str) -> Result<(Config, bool)> {
-        let path = self.path.as_deref().context("這個專案還沒有設定檔。")?;
+        let path = self.path.as_deref().context(crate::tr!("config.load.no_file"))?;
         let external = self.source == ConfigSource::External;
         let files = files::Files::new(root, external.then_some(path))?;
-        let (mut cfg, packs, defaults) = layers::load(&files, path, text, &self.pack_choices)?;
-        let reusable = packs == self.packs && defaults == self.pack_defaults && Self::scan_key(&mut cfg)? == self.scan_key;
+        let (mut cfg, packs, defaults, key) = layers::load(&files, path, text, &self.pack_choices)?;
+        let reusable = packs == self.packs && defaults == self.pack_defaults && key == self.scan_key;
         cfg.validate()?;
         Ok((cfg, reusable))
     }
@@ -134,18 +134,6 @@ impl Settings {
 
     pub(crate) fn same_scan_as(&self, other: &Self) -> bool {
         self.scan_key == other.scan_key
-    }
-
-    fn scan_key(config: &mut Config) -> Result<[u8; 32]> {
-        use sha2::{Digest, Sha256};
-        let taxonomy = std::mem::take(&mut config.taxonomy);
-        let modules = std::mem::take(&mut config.modules);
-        let mut digest = Sha256::new();
-        let encoded = serde_json::to_writer(&mut digest, &(&*config, &taxonomy.guide));
-        config.taxonomy = taxonomy;
-        config.modules = modules;
-        encoded?;
-        Ok(digest.finalize().into())
     }
 
     pub(crate) fn with_organization(&self, taxonomy: TaxonomyConfig, modules: ModuleConfig, text: &str) -> Self {
@@ -192,6 +180,7 @@ impl Settings {
             None,
             Vec::new(),
             None,
+            layers::scan_key(&toml::Table::new())?,
         )
     }
 
@@ -211,8 +200,8 @@ impl Settings {
         path: Option<PathBuf>,
         packs: Vec<PackInfo>,
         guide: Option<String>,
+        scan_key: [u8; 32],
     ) -> Result<Self> {
-        let scan_key = Self::scan_key(&mut config)?;
         if config.project.name.is_empty() {
             config.project.name = root
                 .file_name()
@@ -233,7 +222,7 @@ impl Settings {
         clean(&mut config.project.key_docs, "project.key_docs")?;
         for (id, zone) in &mut config.zones {
             if zone.label.is_empty() {
-                zone.label.clone_from(id);
+                zone.label = id.as_str().into();
             }
             clean(&mut zone.paths, &format!("zones.{id}.paths"))?;
         }
@@ -248,7 +237,7 @@ impl Settings {
         let mut dirs = GlobSetBuilder::new();
         for pattern in &config.scan.noise_dirs {
             dirs.add(globset::GlobBuilder::new(pattern).literal_separator(true).build()
-                .with_context(|| format!("請檢查 scan.noise_dirs 的目錄樣式「{pattern}」。"))?);
+                .with_context(|| crate::tr!("config.load.noise_dir_pattern", pattern = pattern))?);
         }
         Ok(Self {
             config,

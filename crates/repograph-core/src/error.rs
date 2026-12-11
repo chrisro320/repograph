@@ -3,6 +3,7 @@ pub enum DomainError {
     BadPath(String),
     Excluded(String),
     Invalid(String),
+    InvalidField { field: &'static str, message: String },
     Missing(String),
     Conflict(String),
     WriteConflict(String),
@@ -15,24 +16,28 @@ pub enum DomainError {
 impl std::fmt::Display for DomainError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::BadPath(p) => write!(f, "unsafe repository path: {p:?}"),
-            Self::Excluded(p) => write!(f, "excluded repository path: {p:?}"),
+            Self::BadPath(p) => f.write_str(&crate::tr!("error.bad_path", path = format!("{p:?}"))),
+            Self::Excluded(p) => f.write_str(&crate::tr!("error.excluded", path = format!("{p:?}"))),
             Self::Invalid(s) | Self::Missing(s) | Self::WriteConflict(s) => f.write_str(s),
-            Self::Conflict(rev) => write!(f, "catalog revision conflict; current revision: {rev}"),
-            Self::SourceChanged(p) => write!(f, "{p} changed during the read; retry"),
-            Self::Undecodable(reason) => write!(f, "cannot decode media: {reason}"),
-            Self::Binary => f.write_str("binary file has no text preview"),
+            Self::InvalidField { message, .. } => f.write_str(message),
+            Self::Conflict(rev) => f.write_str(&crate::tr!("error.conflict", revision = rev)),
+            Self::SourceChanged(p) => f.write_str(&crate::tr!("error.source_changed", path = p)),
+            Self::Undecodable(reason) => f.write_str(&crate::tr!("error.undecodable", reason = reason)),
+            Self::Binary => f.write_str(&crate::tr!("error.binary")),
             Self::Protected(reasons) => {
                 let reasons = reasons.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
                 f.write_str(&crate::tr!("error.protected", reasons = reasons))
             }
-            Self::NoGit => f.write_str("the served directory is not a Git worktree root"),
+            Self::NoGit => f.write_str(&crate::tr!("error.no_git")),
         }
     }
 }
 impl std::error::Error for DomainError {}
 pub fn invalid(s: impl Into<String>) -> anyhow::Error {
     DomainError::Invalid(s.into()).into()
+}
+pub fn invalid_field(field: &'static str, message: impl Into<String>) -> anyhow::Error {
+    DomainError::InvalidField { field, message: message.into() }.into()
 }
 pub fn missing(s: impl Into<String>) -> anyhow::Error {
     DomainError::Missing(s.into()).into()

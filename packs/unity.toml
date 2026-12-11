@@ -1,8 +1,8 @@
 [pack]
 name = "unity"
 pack_version = 2
-label = "Unity 引擎"
-description = "解析 Unity 場景與預製件的 .meta GUID 參照，排除快取目錄並配對 .meta 附屬檔。"
+label = { en = "Unity engine", zh-CN = "Unity 引擎", zh-TW = "Unity 引擎" }
+description = { en = "Resolve .meta GUID references in Unity scenes and prefabs, exclude caches, and pair .meta sidecars.", zh-CN = "解析 Unity 场景与预制件的 .meta GUID 引用，排除缓存目录并配对 .meta 附属文件。", zh-TW = "解析 Unity 場景與預製件的 .meta GUID 參照，排除快取目錄並配對 .meta 附屬檔。" }
 detect = ["ProjectSettings/ProjectVersion.txt"]
 recommended_plugins = ["unity-bridge", "media-3d-pipeline", "vlm-semantic-judge", "code-symbols"]
 
@@ -24,13 +24,13 @@ key = "guid"
 
 [[references.patterns]]
 id = "unity_guid"
-label = "Unity GUID 參照"
+label = { en = "Unity GUID reference", zh-CN = "Unity GUID 引用", zh-TW = "Unity GUID 參照" }
 extensions = ["unity", "prefab", "mat", "asset"]
 regex = '''guid:\s*([0-9a-fA-F]{32})'''
 
 [[references.patterns]]
 id = "unity_assets_path"
-label = "Assets 路徑參照"
+label = { en = "Assets path reference", zh-CN = "Assets 路径引用", zh-TW = "Assets 路徑參照" }
 extensions = ["cs", "unity", "prefab"]
 regex = '''"(Assets/[^"\r\n]+)"'''
 try = ["/{path}"]

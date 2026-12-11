@@ -1,4 +1,5 @@
 import { authorization, chatEndpoint, containsKey, fetchJson, modelName, modelsEndpoint, needsKey, openaiPrices, publicCatalogUrl, sourceKey } from './model-settings.mjs';
+import { text } from './i18n.mjs';
 
 const outputLimits = { classify: 384, draft: 8192, rerank: 2048 };
 const attemptLimits = { classify: 45_000, draft: 110_000, rerank: 16_000 };
@@ -8,7 +9,6 @@ const units = dollars => Math.ceil(dollars * 1e12);
 const usd = units => units / 1e12;
 const nonnegative = n => Number.isFinite(n) && n >= 0;
 const modality = kind => kind === 'assets' ? 'image' : 'text';
-const errorText = { no_model: '沒有符合資料種類與條件的模型。', budget: '剩餘金額不足以支付下一次判讀。', provider: '模型未能完成判讀或未回傳有效答案。' };
 const identity = id => id.replace(/^(?:openrouter|openai|google|ollama|compatible)(?:-\d+)?:/, '').replace(/^(?:openai|google)\//, '')
   .replace(/:free$/, '').replace(/^(gpt-.+)-\d{4}-\d{2}-\d{2}$/, '$1');
 
@@ -159,7 +159,7 @@ export async function discoverModels(settings, selected, onlySource) {
       if (!spec.modalities.length && !p.raw) return null;
       const label = typeof listed?.name === 'string' && listed.name.trim() && listed.name.length <= 160 && !containsKey(listed.name, key) ? listed.name : p.model;
       const is_free = spec.rate ? isFree(spec.rate) : Boolean(p.local && p.free);
-      const note = !p.local && (!spec.rate || !validLimit(spec.context)) ? '查不到價格' : !listed && p.legacy && !manual ? '本機設定' : null;
+      const note = !p.local && (!spec.rate || !validLimit(spec.context)) ? text('noPrice') : !listed && p.legacy && !manual ? text('localSetting') : null;
       const raw = p.raw ?? source.raw;
       const legacy = raw && (listed || manual) && spec.protocol && spec.modalities.length ? {
         ...raw, model: p.model, protocol: spec.protocol, modalities: spec.modalities, free: is_free,
@@ -300,5 +300,5 @@ export async function ask(models, work, input, request) {
     }
   }
   const code = blocked ? 'budget' : attempted ? 'provider' : 'no_model';
-  return { decision: 'unavailable', code, message: errorText[code], cost_usd: usd(spent) };
+  return { decision: 'unavailable', code, message: text(code === 'no_model' ? 'noModel' : code, input.locale), cost_usd: usd(spent) };
 }

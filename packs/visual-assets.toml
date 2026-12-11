@@ -1,8 +1,8 @@
 [pack]
 name = "visual-assets"
 pack_version = 2
-label = "視覺素材製作"
-description = "依製作檔命名挑選預覽封面、辨識素材組成員角色與同主體的檔案。"
+label = { en = "Visual asset production", zh-CN = "视觉素材制作", zh-TW = "視覺素材製作" }
+description = { en = "Choose preview covers by production file names and identify asset set roles and files with the same subject.", zh-CN = "根据制作文件命名选择预览封面，识别素材组成员角色与同一主题的文件。", zh-TW = "依製作檔命名挑選預覽封面、辨識素材組成員角色與同主體的檔案。" }
 detect = { rules = [{ any = ["*.{blend,psd,kra,aseprite,glb,gltf}", "**/{textures,renders,concepts,spritesheets}/**", "*{albedo,roughness,turntable,wireframe}*.{png,jpg,webp}"] }] }
 
 [covers.primary]
@@ -60,36 +60,36 @@ tool_default_words = [
 
 [[sets.roles]]
 id = "wireframe"
-label = "線框"
+label = { en = "Wireframe", zh-CN = "线框", zh-TW = "線框" }
 words = ["wireframe", "wireframes", "wire"]
 cover_rank = 1
 
 [[sets.roles]]
 id = "reference"
-label = "比對／參考"
+label = { en = "Comparison / reference", zh-CN = "对比／参考", zh-TW = "比對／參考" }
 words = ["compare", "comparison", "comparisons", "ref", "refs", "reference", "references", "feedback"]
 cover_rank = 2
 
 [[sets.roles]]
 id = "concept"
-label = "概念圖"
+label = { en = "Concept art", zh-CN = "概念图", zh-TW = "概念圖" }
 words = ["concept", "concepts", "sketch", "sketches", "ideation"]
 cover_rank = -3
 
 [[sets.roles]]
 id = "screenshot"
-label = "實機截圖"
+label = { en = "In-game screenshot", zh-CN = "实机截图", zh-TW = "實機截圖" }
 words = ["screenshot", "screenshots", "ingame", "gameplay", "game", "capture", "captures"]
 cover_rank = -1
 
 [[sets.roles]]
 id = "texture"
-label = "貼圖"
+label = { en = "Texture", zh-CN = "贴图", zh-TW = "貼圖" }
 words = ["texture", "textures", "albedo", "normal", "roughness", "metallic", "orm", "basecolor", "atlas"]
 cover_rank = 3
 
 [[sets.roles]]
 id = "render"
-label = "渲染"
+label = { en = "Render", zh-CN = "渲染", zh-TW = "渲染" }
 words = ["render", "renders", "rendered", "turntable", "turntables", "preview", "previews", "blockout"]
 cover_rank = -2

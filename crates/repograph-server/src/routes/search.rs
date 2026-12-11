@@ -18,7 +18,7 @@ struct Results<'a> {
 pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |_, i| {
         let query = q.required("q")?.trim();
-        if query.chars().count() > 128 { return Err(bad("搜尋字串最多 128 字元。")); }
+        if query.chars().count() > 128 { return Err(bad(repograph_core::tr!("server.message_057"))); }
         let limit = q.number("limit", 10)?.min(search::MAX_HITS);
         let noise = q.flag("include_noise", false)?;
         let kind = match q.get("kind") {
@@ -26,12 +26,12 @@ pub(crate) async fn get(State(app): State<App>, Query(q): Query<Params>) -> Resp
             Some("files") => Kind::Files,
             Some("symbols") => Kind::Symbols,
             Some("text") => Kind::Text,
-            _ => return Err(bad("未知的搜尋類型。")),
+            _ => return Err(bad(repograph_core::tr!("server.message_058"))),
         };
         let mode = match q.get("match") {
             None | Some("literal") => "literal",
             Some("terms") => "terms",
-            _ => return Err(bad("未知的搜尋比對方式。")),
+            _ => return Err(bad(repograph_core::tr!("server.message_059"))),
         };
         let deadline = || Instant::now() + Duration::from_millis(200);
         if mode == "terms" {
@@ -56,7 +56,7 @@ pub(crate) async fn excerpt(State(app): State<App>, Query(q): Query<Params>) -> 
         let plugin = q.required("plugin")?;
         let text = i.contributions.get(plugin).and_then(|c| c.files.get(path.as_ref())).and_then(|item| item.text_excerpt.as_deref())
             .filter(|_| i.repo.file(&path).is_some_and(|f| !f.private_key && i.repo.unchanged(f)))
-            .ok_or_else(|| missing("找不到這份擷取文字。"))?;
+            .ok_or_else(|| missing(repograph_core::tr!("server.message_060")))?;
         Ok(ok(&serde_json::json!({"path":path, "content":text, "truncated":false, "language":"plaintext", "size":text.len()})))
     }).await
 }
@@ -93,17 +93,17 @@ enum JudgeReply { Ranked(Reranked), Failed(JudgeFailure) }
 
 pub(crate) async fn rerank(State(app): State<App>, body: Bytes) -> Response {
     let result = async {
-        let input: RerankInput = serde_json::from_slice(&body).map_err(|_| bad("搜尋排序的資料格式不符。"))?;
+        let input: RerankInput = serde_json::from_slice(&body).map_err(|_| bad(repograph_core::tr!("server.message_061")))?;
         if input.q.trim().is_empty() || input.q.chars().count() > 128 {
-            return Err(bad("請輸入問題，最多 128 字元。"));
+            return Err(bad(repograph_core::tr!("server.message_062")));
         }
-        if input.candidates.len() > 30 { return Err(bad("每次最多排序 30 筆結果。")); }
+        if input.candidates.len() > 30 { return Err(bad(repograph_core::tr!("server.message_063"))); }
         let cancel = app.0.judge.begin_rerank();
         tokio::select! {
             biased;
-            _ = cancel.cancelled() => Err(Fault(StatusCode::CONFLICT, "conflict", "已改為排序較新的搜尋結果。".into()).into()),
+            _ = cancel.cancelled() => Err(Fault(StatusCode::CONFLICT, "conflict", repograph_core::tr!("server.message_064").into()).into()),
             result = tokio::time::timeout(Action::RERANK_TIMEOUT, judge_rerank(app, input)) =>
-                result.map_err(|_| Fault(StatusCode::GATEWAY_TIMEOUT, "internal", "等待排序逾時，請再試一次。".into()))?,
+                result.map_err(|_| Fault(StatusCode::GATEWAY_TIMEOUT, "internal", repograph_core::tr!("server.message_065").into()))?,
         }
     }.await;
     result.map_or_else(|e| classify(e).into_response(), |ranked| ok(&ranked))
@@ -115,9 +115,9 @@ async fn judge_rerank(app: App, input: RerankInput) -> anyhow::Result<Reranked> 
         let app = app.clone();
         let host = host.clone();
         move || app.0.judge.for_command(&host.registry, "rerank")
-    }).await??.ok_or_else(|| Fault(StatusCode::NOT_IMPLEMENTED, "bad_request", "請先啟用能依問題排序的判讀外掛。".into()))?;
+    }).await??.ok_or_else(|| Fault(StatusCode::NOT_IMPLEMENTED, "bad_request", repograph_core::tr!("server.message_066").into()))?;
     let lease = host.lease(judge).await?;
-    if !lease.program.reads_items { return Err(bad("外掛沒有說明讀取搜尋結果的用途，請安裝列明用途的版本。")); }
+    if !lease.program.reads_items { return Err(bad(repograph_core::tr!("server.message_067"))); }
     app.index().await?;
     let (request, keys) = tokio::task::spawn_blocking(move || {
         let current = app.current_index();
@@ -142,8 +142,8 @@ async fn judge_rerank(app: App, input: RerankInput) -> anyhow::Result<Reranked> 
             Ok(ranked)
         }
         JudgeReply::Failed(JudgeFailure::Unavailable { code }) => Err(match code {
-            Unavailable::NoModel => Fault(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "目前沒有可用的免費模型可以排序。".into()),
-            Unavailable::Budget | Unavailable::Provider => Fault(StatusCode::BAD_GATEWAY, "internal", "免費模型暫時無法完成排序，請再試一次。".into()),
+            Unavailable::NoModel => Fault(StatusCode::SERVICE_UNAVAILABLE, "unavailable", repograph_core::tr!("server.message_068").into()),
+            Unavailable::Budget | Unavailable::Provider => Fault(StatusCode::BAD_GATEWAY, "internal", repograph_core::tr!("server.message_069").into()),
         }.into()),
     }
 }

@@ -12,7 +12,7 @@ pub fn open(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<fs::F
     let canonical = checked_from_root(root, rules, input)?;
     let rel = canonical.strip_prefix(root)?;
     if rel.as_os_str().is_empty() {
-        return Err(crate::error::missing("這個位置不是一般檔案。"));
+        return Err(crate::error::missing(crate::tr!("access.not_file")));
     }
     let dir = open_dir(root)?;
     let file = open_beneath(&dir, rel, OFlags::empty()).map_err(|e| match e.kind() {
@@ -24,7 +24,7 @@ pub fn open(root: &Path, rules: &ScanRules, input: &str) -> anyhow::Result<fs::F
         _ => e.into(),
     })?;
     if !file.metadata()?.is_file() {
-        return Err(crate::error::missing("這個位置不是一般檔案。"));
+        return Err(crate::error::missing(crate::tr!("access.not_file")));
     }
     Ok(file)
 }

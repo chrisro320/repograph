@@ -126,7 +126,7 @@ pub fn packet<'a>(repo: &'a Repo, refs: &'a RefIndex, paths: &[String]) -> Resul
             name,
             description: &config.project.description,
             key_docs: &config.project.key_docs,
-            zones: config.zones.iter().map(|(id, z)| ZoneView { id, label: &z.label, role: z.role, agent_policy: z.agent_policy, paths: &z.paths, description: &z.description }).collect(),
+            zones: config.zones.iter().map(|(id, z)| ZoneView { id, label: z.label.get(), role: z.role, agent_policy: z.agent_policy, paths: &z.paths, description: z.description.get() }).collect(),
             files: repo.files.len(),
         },
         items: wanted.into_iter().map(|path| item(repo, refs, path)).collect(),

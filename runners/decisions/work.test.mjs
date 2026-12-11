@@ -364,3 +364,47 @@ test('a failed paid request without usage reserves its request-size worst case, 
   assert.equal(reply.cost_usd, 0.002406);
   assert.deepEqual(calls.map(c => c.model), ['paid']);
 });
+
+test('job locale controls directives and messages while no-category reasons stay empty', async t => {
+  const { run, calls } = await setup(t, () => ({ result: { category: null, confidence: 0.9, reason: 'No suitable category' } }));
+  const original = await run('classify', item);
+  assert.equal(original.reason, '');
+  const traditional = calls.at(-1).messages[0].content;
+  const english = await run('classify', { ...item, locale: 'en' });
+  assert.equal(english.reason, '');
+  assert.ok(calls.at(-1).messages[0].content.startsWith(traditional));
+  assert.match(calls.at(-1).messages[0].content, /notes, reasons, newly drafted category names, and replies in English/);
+  const simplified = await run('classify', { ...item, locale: 'zh-CN' });
+  assert.equal(simplified.reason, '');
+  assert.ok(calls.at(-1).messages[0].content.startsWith(traditional));
+  assert.match(calls.at(-1).messages[0].content, /简体中文及大陆用语/);
+  const unavailable = await run('classify', { ...item, locale: 'en', avoid_models: ['text:free', 'vision:free'] });
+  assert.equal(unavailable.message, 'No model matches the content type and requirements.');
+});
+
+test('streamed classification requests select locale independently', async t => {
+  const { start, calls } = await setup(t, () => ({ result: good }));
+  const child = start('classify'), exited = once(child, 'close');
+  let diagnostics = '';
+  child.stderr.on('data', chunk => { diagnostics += chunk; });
+  child.stdin.end([item, { ...item, locale: 'en' }, { ...item, locale: 'zh-CN' }].map(input => JSON.stringify(input)).join('\n') + '\n');
+  const replies = [];
+  for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) replies.push(JSON.parse(line));
+  assert.equal((await exited)[0], 0, diagnostics);
+  assert.equal(replies.length, 3);
+  const prompts = calls.map(call => call.messages[0].content);
+  assert.ok(prompts[1].startsWith(prompts[0]));
+  assert.ok(prompts[2].startsWith(prompts[0]));
+  assert.match(prompts[1], /in English/);
+  assert.match(prompts[2], /简体中文及大陆用语/);
+});
+
+test('drafting and ranking request job-language names and reasons', async t => {
+  const { run, calls } = await setup(t, ({ messages }) => ({
+    result: messages[0].content.includes('depth_request') ? tree : { order: [{ key: 'm', reason: 'Relevant' }] },
+  }));
+  await run('draft_taxonomy', { ...draftInput, locale: 'en' });
+  assert.match(calls.at(-1).messages[0].content, /newly drafted category names, and replies in English/);
+  await run('rerank', { ...rank, locale: 'zh-CN' });
+  assert.match(calls.at(-1).messages[0].content, /新拟定的类别名称和回复必须使用简体中文及大陆用语/);
+});

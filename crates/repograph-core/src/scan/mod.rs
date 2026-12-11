@@ -243,7 +243,7 @@ impl Repo {
     pub fn open(&self, path: &str) -> Result<fs::File> {
         let fd = crate::access::open(&self.root, &self.settings.config.scan, path)?;
         if private_file(&fd)? {
-            return Err(crate::error::missing("私鑰檔案僅提供檔案資訊，不提供內容。"));
+            return Err(crate::error::missing(crate::tr!("scan.private_contents")));
         }
         Ok(fd)
     }

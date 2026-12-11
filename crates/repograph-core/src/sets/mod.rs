@@ -22,6 +22,63 @@ pub use folders::{membership_key, propose_folders, set_candidate_dismissal};
 pub use similar::{folder_preview, similar};
 use std::collections::{HashMap, HashSet};
 
+const CLUE_PREFIX: &str = "repograph:clues:";
+const CLUE_KEYS: &[&str] = &[
+    "sets.clue_same_stem",
+    "sets.clue_subject_folder",
+    "sets.clue_untitled_dated",
+    "sets.clue_untitled",
+    "sets.clue_model_image",
+    "sets.clue_common_words",
+    "sets.clue_visual",
+];
+
+fn legacy_args(template: &str, mut text: &str) -> Option<Vec<(String, String)>> {
+    let mut template = template;
+    let mut args = Vec::new();
+    while let Some(open) = template.find('{') {
+        text = text.strip_prefix(&template[..open])?;
+        let after = &template[open + 1..];
+        let close = after.find('}')?;
+        let name = &after[..close];
+        template = &after[close + 1..];
+        let next = template.split('{').next().unwrap_or("");
+        let end = if next.is_empty() {
+            if template.is_empty() { text.len() } else { return None; }
+        } else {
+            text.find(next)?
+        };
+        args.push((name.to_owned(), text[..end].to_owned()));
+        text = &text[end..];
+    }
+    (text == template).then_some(args)
+}
+
+pub(crate) fn reason_in(info: &SetInfo, locale: crate::i18n::Locale) -> String {
+    if info.by != "rule:subject-folder" {
+        return info.reason.clone();
+    }
+    let separator = crate::i18n::text_in(locale, "sets.clue_separator", &[]);
+    if let Some(raw) = info.reason.strip_prefix(CLUE_PREFIX) {
+        if let Ok(clues) = serde_json::from_str::<Vec<candidates::Clue>>(raw)
+            && clues.iter().all(|clue| CLUE_KEYS.contains(&clue.key.as_str()))
+        {
+            return clues.iter().map(|clue| clue.render_in(locale)).collect::<Vec<_>>().join(&separator);
+        }
+        return info.reason.clone();
+    }
+    let mut recognized = false;
+    let parts = info.reason.split('；').map(|part| {
+        CLUE_KEYS.iter().find_map(|key| {
+            let template = crate::i18n::catalog(crate::i18n::Locale::ZhTw).get(*key)?;
+            let args = legacy_args(template, part)?;
+            recognized = true;
+            Some(candidates::Clue { key: (*key).into(), args }.render_in(locale))
+        }).unwrap_or_else(|| part.to_owned())
+    }).collect::<Vec<_>>();
+    if recognized { parts.join(&separator) } else { info.reason.clone() }
+}
+
 pub(crate) fn ownership(c: &CatalogFile) -> HashMap<&str, &AssetSet> {
     c.sets
         .values()

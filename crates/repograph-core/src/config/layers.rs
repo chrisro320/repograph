@@ -33,6 +33,9 @@ fn merge(path: &str, default: Option<&Value>, packs: &[&Value], project: Option<
         .or_else(|| packs.last().copied())
         .or(default)
         .unwrap();
+    if path.starts_with("planning.") {
+        return last.clone();
+    }
     match last {
         Value::Table(_) => {
             let keys: IndexSet<_> = project
@@ -115,12 +118,12 @@ fn layer(table: Table, path: &Path) -> Result<Value> {
         !["tools", "judge", "command"]
             .iter()
             .any(|key| table.contains_key(*key)),
-        "專案與規則包只能推薦外掛，不能登記程式；請由使用者在設定安裝。"
+        crate::tr!("config.layers.no_commands")
     );
     check_glob_budget(&table)?;
     let text = toml::to_string(&table)?;
     let c: Config = serde_ignored::deserialize(toml::de::Deserializer::new(&text), |key| {
-        eprintln!("repograph: {}: unknown key {key} (ignored)", path.display())
+        eprintln!("{}", crate::tr!("config.layers.unknown_key", path = path.display(), key = key))
     })?;
     c.validate_layer()?;
     let mut table = table;
@@ -160,20 +163,20 @@ pub(super) fn check_pack(text: &str, path: &Path, expected: Option<&str>) -> Res
     let parse = || -> Result<_> {
         let mut table = text.parse::<Table>()?;
         ensure!(!table.contains_key("project") && !table.contains_key("use"),
-            "資料包不能設定 project 或 use；請將專案設定移至 repograph.toml。");
-        let value = table.remove("pack").context("請加入 [pack] 資料包說明。")?;
+            crate::tr!("config.layers.pack_project_fields"));
+        let value = table.remove("pack").context(crate::tr!("config.layers.pack_header"))?;
         if let Some(meta) = value.as_table() {
             for key in meta.keys().filter(|k| !matches!(k.as_str(),
                 "name" | "label" | "description" | "detect" | "pack_version" | "extends" | "recommended_plugins"))
             {
-                eprintln!("repograph: {}: unknown key pack.{key} (ignored)", path.display());
+                eprintln!("{}", crate::tr!("config.layers.unknown_key", path = path.display(), key = format_args!("pack.{key}")));
             }
         }
         let header: packs::Header = value.try_into().context("pack")?;
         header.validate()?;
-        ensure!(super::validate::slug(&header.info.name), "pack.name 只能使用小寫英文、數字與連字號。");
+        ensure!(super::validate::slug(&header.info.name), crate::tr!("config.layers.pack_slug"));
         if let Some(name) = expected {
-            ensure!(header.info.name == name, "請將 pack.name 設為「{name}」，與檔名一致。");
+            ensure!(header.info.name == name, crate::tr!("config.layers.pack_filename", name = name));
         }
         Ok((header, layer(table, path)?))
     };
@@ -183,7 +186,7 @@ pub(super) fn check_pack(text: &str, path: &Path, expected: Option<&str>) -> Res
 fn include_pack(files: &Files, name: &str, chain: &mut IndexSet<String>, layers: &mut PackLayers) -> Result<()> {
     if layers.contains_key(name) { return Ok(()); }
     ensure!(chain.len() < 32 && chain.insert(name.to_owned()),
-        "資料包「{name}」的 extends 循環或超過 32 層，請檢查繼承清單。");
+        crate::tr!("config.layers.pack_cycle", name = name));
     let found = packs::open(files, name)?;
     let (mut header, data) = check_pack(&found.text, &found.path, Some(name))?;
     header.info.source = found.source;
@@ -197,7 +200,18 @@ fn include_pack(files: &Files, name: &str, chain: &mut IndexSet<String>, layers:
     Ok(())
 }
 
-pub(super) fn load(files: &Files, path: &Path, text: &str, choices: &PackChoices) -> Result<(Config, Vec<PackInfo>, Vec<String>)> {
+pub(super) fn scan_key(table: &Table) -> Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
+    let scan = table.iter().filter(|(key, _)| !matches!(key.as_str(), "taxonomy" | "modules"))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let guide = table.get("taxonomy").and_then(|taxonomy| taxonomy.get("guide"));
+    serde_json::to_writer(&mut digest, &(scan, guide))?;
+    Ok(digest.finalize().into())
+}
+
+pub(super) fn load(files: &Files, path: &Path, text: &str, choices: &PackChoices) -> Result<(Config, Vec<PackInfo>, Vec<String>, [u8; 32])> {
     let mut project = text.parse::<Table>()?;
     let used: Vec<String> = project
         .remove("use")
@@ -215,7 +229,19 @@ pub(super) fn load(files: &Files, path: &Path, text: &str, choices: &PackChoices
     let mut chain = IndexSet::new();
     for name in names { include_pack(files, name, &mut chain, &mut packs)?; }
     let project = layer(project, path)?;
-    let defaults = Value::try_from(Config::default())?;
+    let default = Config::default();
+    let planning = &default.planning;
+    let mut defaults = Value::try_from(&default)?;
+    let planning_values = defaults["planning"].as_table_mut().expect("planning table");
+    for (key, value) in [
+        ("label", &planning.label),
+        ("used_in_hint_label", &planning.used_in_hint_label),
+        ("used_in_hint_placeholder", &planning.used_in_hint_placeholder),
+        ("prompt_brief_label", &planning.prompt_brief_label),
+        ("prompt_brief_placeholder", &planning.prompt_brief_placeholder),
+    ] {
+        planning_values.insert(key.to_owned(), value.source_value());
+    }
     let merged = merge(
         "",
         Some(&defaults),
@@ -223,7 +249,9 @@ pub(super) fn load(files: &Files, path: &Path, text: &str, choices: &PackChoices
         Some(&project),
         packs.values().any(|p| p.version == 2),
     );
-    check_glob_budget(merged.as_table().expect("merged config table"))?;
+    let table = merged.as_table().expect("merged config table");
+    check_glob_budget(table)?;
+    let scan_key = scan_key(table)?;
     let mut cfg: Config = merged.try_into()?;
     let mut sources = std::collections::HashMap::new();
     for (name, pack) in &packs {
@@ -242,9 +270,10 @@ pub(super) fn load(files: &Files, path: &Path, text: &str, choices: &PackChoices
     }
     for rule in &mut cfg.modules.rules {
         rule.source = sources.get(rule.id.as_str()).map_or_else(|| "project".into(), |n| format!("pack:{n}"));
+        rule.resolve_label();
     }
     for group in &cfg.modules.groups {
-        ensure!(!group.paths.is_empty() || cfg.modules.pack_groups.contains(&group.id), "請選擇至少一個模組路徑。");
+        ensure!(!group.paths.is_empty() || cfg.modules.pack_groups.contains(&group.id), crate::tr!("config.layers.module_paths"));
     }
     cfg.modules.groups.retain(|g| !g.paths.is_empty());
     cfg.validate_links().with_context(|| {
@@ -256,5 +285,5 @@ pub(super) fn load(files: &Files, path: &Path, text: &str, choices: &PackChoices
                 .join(", ")
         )
     })?;
-    Ok((cfg, packs.into_values().map(|p| p.info).collect(), used))
+    Ok((cfg, packs.into_values().map(|p| p.info).collect(), used, scan_key))
 }

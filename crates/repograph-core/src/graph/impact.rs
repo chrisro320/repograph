@@ -140,7 +140,7 @@ fn group(
                     .split_once('/')
                     .map_or(("loose:.", ".", ModuleKind::Loose), |(dir, _)| (dir, dir, ModuleKind::Dir))
             },
-            |b| (b.id.as_str(), b.label.as_str(), b.kind),
+            |b| (b.id.as_str(), b.label.get(), b.kind),
         );
         let group = groups.entry(id.to_owned()).or_insert_with(|| ImpactGroup {
             module: id.into(),
@@ -202,7 +202,7 @@ impl Partition {
             (TargetType::Dir, self.owners.file_count(path), walk.hop(keys, &empty, &mut budget))
         } else {
             if refs.exact(path).next().is_none() {
-                return Err(missing("找不到這個路徑，也沒有檔案引用它。"));
+                return Err(missing(crate::tr!("graph.path_missing")));
             }
             walk.missing = Some(path);
             (TargetType::Missing, 0, walk.hop([exact(path)], &empty, &mut budget))

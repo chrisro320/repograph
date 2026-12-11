@@ -29,7 +29,7 @@ impl Repo {
                 }
             }
             result.extend(groups.into_iter().filter(|(_, paths)| paths.len() > 1)
-                .map(|(key, paths)| LogicalFamily { id: &family.id, label: &family.label, key, paths }));
+                .map(|(key, paths)| LogicalFamily { id: &family.id, label: family.label.get(), key, paths }));
         }
         result
     }

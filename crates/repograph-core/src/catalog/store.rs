@@ -254,7 +254,7 @@ impl CatalogStore {
         apply: impl FnOnce(&str, &mut CatalogFile) -> Result<(String, Edit<T>)>,
     ) -> Result<(String, T)> {
         self.transact(self.parent(true)?, expected, |c, text| {
-            let (next, edit) = apply(text.context("這個專案還沒有設定檔。")?, c)?;
+            let (next, edit) = apply(text.context(crate::tr!("catalog.no_config"))?, c)?;
             Ok((edit, Some(next)))
         })
         .map(|(rev, _, item)| (rev, item))
@@ -265,7 +265,7 @@ impl CatalogStore {
         index: &crate::index::Index,
         input: &crate::units::UnitMoveInput,
     ) -> Result<(String, String, bool)> {
-        self.history.as_ref().context("unit moves require an undo journal")?;
+        self.history.as_ref().context(crate::tr!("catalog.unit_move_no_history"))?;
         self.transact_files(self.parent(true)?, Some(expected), |c, _| {
             let (id, unit) = crate::units::UnitMove::prepare(index, input, &self.path)?;
             let changed = match &unit {

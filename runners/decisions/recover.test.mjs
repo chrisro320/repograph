@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { legacySuggestionReason, reasonCode, reasonText, setLocale } from './i18n.mjs';
 
 test('old completed judgements can be recovered to a new copy without fabricating a reason or date', t => {
   const tmp = mkdtempSync(join(tmpdir(), 'repograph-restore-'));
@@ -34,6 +35,9 @@ test('old completed judgements can be recovered to a new copy without fabricatin
   const dry = recover('--dry-run');
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /可還原 2 筆，略過 4 筆/);
+  const english = recover('--lang', 'en', '--dry-run');
+  assert.equal(english.status, 0, english.stderr);
+  assert.match(english.stdout, /Can restore 2; skipped 4/);
   t.diagnostic(dry.stdout.trim());
   assert.equal(readFileSync(input, 'utf8'), files['catalog.json']);
   assert.equal(recover('--out', out).status, 0);
@@ -45,4 +49,17 @@ test('old completed judgements can be recovered to a new copy without fabricatin
   for (const path of ['changed.png', 'newer.png', 'failed.png', 'revised.png']) assert.deepEqual(assets[path], now.assets[path]);
   assert.notEqual(recover('--out', input).status, 0);
   assert.equal(readFileSync(input, 'utf8'), files['catalog.json']);
+});
+
+test('legacy runner reasons map to stable codes and render in the requested locale', () => {
+  assert.equal(reasonCode('清冊指紋對不上'), 'fingerprint');
+  assert.equal(reasonCode('unrecognized reason'), 'unrecognized reason');
+  const first = { reason: '原理由' }, row = { choice: 'ref', confidence: 0.91 };
+  assert.equal(legacySuggestionReason('兩個模型意見不同，保留原建議；決策模型認為是 ref（信心 0.91）。原理由：原理由', row, first), 'legacy_disagreement');
+  assert.equal(legacySuggestionReason('原建議未給類別；決策模型認為是 ref（信心 0.91）', row, first), 'legacy_no_category');
+  setLocale('en');
+  assert.equal(reasonText('清冊指紋對不上'), 'The catalog fingerprint does not match');
+  setLocale('zh-CN');
+  assert.equal(reasonText('fingerprint'), '图录指纹不匹配');
+  setLocale('zh-TW');
 });

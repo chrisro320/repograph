@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { catalog } from './cli-messages.mjs';
+
+const mock = catalog['zh-TW'].mock;
 
 const OVERVIEW = 'art-lab/buildings-v1/overview.jpg';
 const PREVIEWS = 'art-lab/buildings-v1/previews/';
@@ -50,16 +53,16 @@ function evidence(text, images, questions) {
   assert.ok(category);
   if (questions.has('basis')) {
     assert.equal(images.length, 1);
-    assert.ok(text.startsWith('素材：'));
-    const { path, name } = JSON.parse(text.slice('素材：'.length));
-    assert.equal(text, `素材：${JSON.stringify({ path, name })}`);
+    assert.ok(text.startsWith(mock.asset));
+    const { path, name } = JSON.parse(text.slice(mock.asset.length));
+    assert.equal(text, `${mock.asset}${JSON.stringify({ path, name })}`);
     assert.equal(path.split('/').at(-1), name);
     return { path, category, basis: questions.get('basis') };
   }
   assert.equal(questions.size, 2);
   const subject = questions.get('same_subject');
   assert.deepEqual([...subject.keys()], ['yes', 'no']);
-  const header = /^素材組成員（前 ([1-4]) 筆依序附圖）：/.exec(text);
+  const header = mock.setHeader.exec(text);
   assert.ok(header);
   assert.equal(images.length, Number(header[1]));
   const [line, more, extra] = text.slice(header[0].length).split('\n');
@@ -68,7 +71,7 @@ function evidence(text, images, questions) {
   assert.ok(Array.isArray(members) && members.length >= images.length && members.length <= 40);
   if (more !== undefined) {
     assert.equal(members.length, 40);
-    assert.match(more, /^另有 [1-9]\d* 筆$/);
+    assert.match(more, mock.more);
   }
   assert.equal(new Set(members.map(member => member.path)).size, members.length);
   for (const { path, name, role, ...other } of members) {
@@ -163,7 +166,7 @@ export function mockCloud(origin, paths) {
     const fetch = globalThis.fetch;
     globalThis.fetch = (resource, options) => {
       const url = new URL(resource);
-      if (routes[url.origin] === undefined) throw new Error('未設定測試端點');
+      if (routes[url.origin] === undefined) throw new Error(${JSON.stringify(mock.missingRoute)});
       return fetch(${JSON.stringify(origin)} + routes[url.origin] + url.pathname + url.search, options);
     };
   `;
@@ -188,9 +191,9 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? '')) createSer
     for await (const chunk of request) chunks.push(chunk);
     const payload = JSON.parse(Buffer.concat(chunks).toString());
     const { common, path, category, subject, basis, ...members } = requestParts(payload, router);
-    assert.match(common, subject ? /^你要獨立判斷一組素材的主類別/ : /^你要獨立判斷單一素材的主類別/);
+    assert.match(common, subject ? mock.setPrompt : mock.assetPrompt);
     assert.equal(category.size, 47);
-    assert.match(category.get(BUILD_COMMAND), /^建築 › 功能建築 › 基地指揮與領地 — /);
+    assert.match(category.get(BUILD_COMMAND), mock.category);
     assert.ok(category.has('unclear'));
 
     const disabled = Boolean(route[1]);
@@ -227,7 +230,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? '')) createSer
     }
   } catch (error) {
     stats.invalid++;
-    console.error(`無效的 mock 請求：${error.code ?? error.name}`);
+    console.error(mock.invalid(error.code ?? error.name));
     json(response, 400, { error: { code: 400, message: 'invalid request' } });
   }
 }).listen(port, '127.0.0.1', () => console.log(`Decisions mock：http://127.0.0.1:${port}`));

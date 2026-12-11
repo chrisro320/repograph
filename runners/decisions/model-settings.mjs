@@ -3,6 +3,8 @@ import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
+import { text } from './i18n.mjs';
+const messages = () => text('settings');
 
 const KEY_DIR = '.config/repograph';
 export const DEFAULT_SETTINGS = join(homedir(), KEY_DIR, 'decisions.json');
@@ -12,8 +14,9 @@ const KINDS = {
   openai: { label: 'OpenAI', base: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY', barePrefix: 'sk-' },
   google: { label: 'Google AI Studio', base: 'https://generativelanguage.googleapis.com/v1beta/openai' },
   ollama: { label: 'Ollama', base: 'http://127.0.0.1:11434/v1' },
-  compatible: { label: 'OpenAI 相容' },
+  compatible: { label: 'OpenAI compatible' },
 };
+const kindLabel = kind => kind === 'compatible' ? text('compatible') : KINDS[kind].label;
 export const openaiPrices = new Map([
   ['gpt-4o-mini', [128000, 0.15, 0.60]], ['gpt-4o', [128000, 2.50, 10]],
   ['gpt-4.1-mini', [1047576, 0.40, 1.60]], ['gpt-4.1', [1047576, 2, 8]],
@@ -29,15 +32,15 @@ function apiKey(file, name, barePrefix) {
     const bare = text.trim();
     const key = bare.startsWith(barePrefix) && !/\s/.test(bare) ? bare : parseEnv(text)[name];
     return key?.trim() || process.env[name]?.trim();
-  } catch { throw new Error('無法讀取或解析供應商金鑰檔'); }
+  } catch { throw new Error(messages().keyFile); }
 }
 export function modelName(value) {
   return typeof value === 'string' && /^[\w./:+-]+$/.test(value);
 }
 export function httpUrl(value, label) {
   let url;
-  try { url = new URL(value); } catch { throw new Error(`${label} 必須是 HTTP(S) 網址`); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(`${label} 必須是無內嵌帳密的 HTTP(S) 網址`);
+  try { url = new URL(value); } catch { throw new Error(messages().url(label)); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(messages().urlCredentials(label));
   return url;
 }
 function endpoint(base, suffix, replace) {
@@ -53,7 +56,7 @@ function settingsPath(file, base) {
 
 function sourceBase(value) {
   if (typeof value !== 'string' || value.length > 512 || value.includes('#') || /[\x00-\x20\x7f]/.test(value)) throw new ToolError('invalid_request');
-  const url = httpUrl(value, '來源');
+  const url = httpUrl(value, messages().source);
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}${url.search}`;
 }
 
@@ -71,23 +74,23 @@ const idOf = ({ api, model }) => `${api}:${model}`;
 const unique = values => [...new Set(values)];
 const keyPath = id => join(homedir(), 'keys', `${id}.key`);
 const availableSource = (id, kind, base, extra = {}) => ({
-  id, kind, label: id === kind ? KINDS[kind].label : `${KINDS[kind].label} ${id.slice(kind.length + 1)}`,
+  id, kind, label: id === kind ? kindLabel(kind) : `${kindLabel(kind)} ${id.slice(kind.length + 1)}`,
   base, local: localBase(base), ...extra,
 });
 
 function provider(config, index, file) {
   const at = `providers[${index}]`;
-  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`${at} 必須是物件`);
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(messages().object(at));
   const { api, model, key_file, key_env, base, rpm, free, modalities, protocol } = config;
-  if (api !== 'openrouter' && api !== 'openai') throw new Error(`${at}.api 須為 openrouter 或 openai`);
-  if (!modelName(model)) throw new Error(`${at}.model 必須是有效的模型名稱`);
-  if (typeof key_file !== 'string' || !key_file.trim() || key_file.includes('\0')) throw new Error(`${at}.key_file 必須是檔案路徑`);
-  if (key_env !== undefined && (typeof key_env !== 'string' || !/^[a-zA-Z_][\w]*$/.test(key_env))) throw new Error(`${at}.key_env 必須是有效的環境變數名稱`);
-  if (base !== undefined && typeof base !== 'string') throw new Error(`${at}.base 必須是 HTTP(S) 網址`);
-  if (rpm !== undefined && (!Number.isSafeInteger(rpm) || rpm < 1)) throw new Error(`${at}.rpm 必須是正整數`);
-  if (free !== undefined && typeof free !== 'boolean') throw new Error(`${at}.free 必須是布林值`);
-  if (modalities !== undefined && (!Array.isArray(modalities) || !modalities.length || !modalities.every(m => ['text', 'image'].includes(m)))) throw new Error(`${at}.modalities 須為 text 或 image`);
-  if (protocol !== undefined && !['decisions', 'chat'].includes(protocol)) throw new Error(`${at}.protocol 須為 decisions 或 chat`);
+  if (api !== 'openrouter' && api !== 'openai') throw new Error(messages().api(at));
+  if (!modelName(model)) throw new Error(messages().model(at));
+  if (typeof key_file !== 'string' || !key_file.trim() || key_file.includes('\0')) throw new Error(messages().keyPath(at));
+  if (key_env !== undefined && (typeof key_env !== 'string' || !/^[a-zA-Z_][\w]*$/.test(key_env))) throw new Error(messages().keyEnv(at));
+  if (base !== undefined && typeof base !== 'string') throw new Error(messages().base(at));
+  if (rpm !== undefined && (!Number.isSafeInteger(rpm) || rpm < 1)) throw new Error(messages().rpm(at));
+  if (free !== undefined && typeof free !== 'boolean') throw new Error(messages().free(at));
+  if (modalities !== undefined && (!Array.isArray(modalities) || !modalities.length || !modalities.every(m => ['text', 'image'].includes(m)))) throw new Error(messages().modalities(at));
+  if (protocol !== undefined && !['decisions', 'chat'].includes(protocol)) throw new Error(messages().protocol(at));
   const spec = KINDS[api];
   const url = httpUrl(base ?? spec.base, `${at}.base`);
   const prefix = api === 'openrouter' ? '/api/alpha' : '/v1';
@@ -114,10 +117,10 @@ function validOrder(order) {
 function snapshot(file, text) {
   let doc;
   try { doc = text === null ? {} : JSON.parse(text); }
-  catch { throw new Error('複核設定檔不是有效的 JSON'); }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('複核設定檔須為 JSON 物件');
+  catch { throw new Error(messages().invalidJson); }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error(messages().invalidObject);
   const { providers = [], sources: explicit = [], removed_sources: removed = [], manual_models: manual = [] } = doc;
-  if (![providers, explicit, removed, manual].every(Array.isArray)) throw new Error('模型來源設定須為陣列');
+  if (![providers, explicit, removed, manual].every(Array.isArray)) throw new Error(messages().sourcesArray);
   const legacy = providers.map((row, i) => provider(row, i, file));
   const sources = new Map();
   for (const p of legacy) {
@@ -133,14 +136,14 @@ function snapshot(file, text) {
   const usedIds = new Set([...sources.keys(), ...removedIds]);
   for (const id of removedIds) sources.delete(id);
   const order = doc.model_order === undefined ? unique(legacy.filter(p => sources.has(p.kind)).map(p => p.id)) : doc.model_order;
-  if (!validOrder(order)) throw new Error('模型順序須為不重複的清單');
+  if (!validOrder(order)) throw new Error(messages().invalidOrder);
   const active = doc.model_order === undefined ? legacy.filter(p => sources.has(p.kind)) : order.flatMap(id => {
     const split = id.indexOf(':');
     const source = sources.get(id.slice(0, split)), model = id.slice(split + 1);
-    if (split < 0 || !source || !modelName(model)) throw new Error('模型順序包含未知的來源或模型');
+    if (split < 0 || !source || !modelName(model)) throw new Error(messages().unknownSourceOrModel);
     if (!source.legacy) return [{ ...source, id, name: source.id, model, at: source.label, protocol: source.kind === 'openrouter' ? undefined : 'chat' }];
     const matches = legacy.filter(p => p.id === id);
-    if (!matches.length) throw new Error('模型順序包含未知的模型');
+    if (!matches.length) throw new Error(messages().unknownModel);
     return matches;
   });
   return { file, text, doc, sources, usedIds, legacy, order, active, manual };
@@ -159,7 +162,7 @@ export function sourceKey(source) {
   if (!source?.keyFile) return undefined;
   if (source.legacy) return apiKey(source.keyFile, source.keyEnv, source.barePrefix);
   try { return optionalFile(source.keyFile) || undefined; }
-  catch { throw new Error('無法讀取模型來源金鑰'); }
+  catch { throw new Error(messages().sourceKey); }
 }
 
 export function needsKey(source) {
@@ -171,14 +174,14 @@ export const authorization = key => key ? { Authorization: `Bearer ${key}` } : {
 export const containsKey = (value, key) => Boolean(key && (typeof value === 'string' ? value.includes(key)
   : value && typeof value === 'object' && Object.values(value).some(item => containsKey(item, key))));
 
-const PRESETS = [['ollama', 'none'], ['google', 'required'], ['openrouter', 'required'], ['openai', 'required'], ['compatible', 'optional']]
-  .map(([kind, key]) => ({ kind, label: KINDS[kind].label, base: KINDS[kind].base ?? '', key }));
+const presets = () => [['ollama', 'none'], ['google', 'required'], ['openrouter', 'required'], ['openai', 'required'], ['compatible', 'optional']]
+  .map(([kind, key]) => ({ kind, label: kindLabel(kind), base: KINDS[kind].base ?? '', key }));
 export function publicConfig({ order, active: [primary], sources }) {
   return { model_order: order, key_status: sourceKey(primary) ? 'configured' : 'missing',
     sources: [...sources.values()].map(source => {
       const { id, kind, label, base, local } = source;
       return { id, kind, label, base, key_status: sourceKey(source) ? 'configured' : needsKey(source) ? 'missing' : 'not_needed', local };
-    }), source_presets: PRESETS };
+    }), source_presets: presets() };
 }
 
 export const publicCatalogUrl = endpoint(KINDS.openrouter.base, '/models');

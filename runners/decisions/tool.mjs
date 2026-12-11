@@ -2,8 +2,9 @@ import { readFileSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { DEFAULT_SETTINGS, ToolError, publicConfig, readSettings, saveConfig, sourceId } from './model-settings.mjs';
 import { discoverModels } from './work-models.mjs';
+import { setLocale, text } from './i18n.mjs';
 
-const description = { name: '素材與文件判讀', version: '1.4', capabilities: ['settings', 'model_sources', 'list_models', 'test_connection', 'rehome', 'estimate', 'classify', 'draft_taxonomy', 'rerank'], settings_schema: { model_order: 'ordered_model_ids' } };
+const description = () => ({ name: text('description'), version: '1.4', capabilities: ['settings', 'model_sources', 'list_models', 'test_connection', 'rehome', 'estimate', 'classify', 'draft_taxonomy', 'rerank'], settings_schema: { model_order: 'ordered_model_ids' } });
 async function inputObject() {
   if (process.stdin.isTTY) return {};
   let bytes = 0;
@@ -39,18 +40,19 @@ export async function toolCommand(command, args, testConnection) {
     try {
       ({ values } = parseArgs({ args, options: { settings: { type: 'string', default: DEFAULT_SETTINGS }, ...(command === 'test' && { image: { type: 'string' } }) } }));
     } catch { throw new ToolError('invalid_request'); }
-    const input = await inputObject();
+    const { locale, ...input } = await inputObject();
+    setLocale(locale);
     const oneSource = command === 'models' && Object.keys(input).length === 1 && sourceId(input.source);
     if (verb !== 'set' && Object.keys(input).length && !oneSource) throw new ToolError('invalid_request');
     let result;
-    if (command === 'describe') result = description;
+    if (command === 'describe') result = description();
     else {
       const settings = readSettings(values.settings);
       if (command === 'models' && oneSource) {
         const discovery = await discoverModels(settings, undefined, input.source);
         const status = discovery.source_status?.[input.source] === 'complete' ? 'complete' : 'failed';
         result = { status, models: discovery.models.map(({ id, ...model }) => ({ ...model, id: id.slice(input.source.length + 1) })),
-          ...(status === 'failed' && { error: '無法取得模型清單。' }) };
+          ...(status === 'failed' && { error: text('modelListFailed') }) };
       }
       else if (command === 'models') result = await discoverModels(settings);
       else if (command === 'config' && verb === 'get') result = publicConfig(settings);

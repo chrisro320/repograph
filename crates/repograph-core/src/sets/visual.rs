@@ -1,9 +1,9 @@
-use super::candidates::Cluster;
+use super::candidates::{Clue, Cluster};
 use crate::{scan::FileEntry, thumbs::fingerprints::{Fingerprint, FingerprintIndex}};
 use std::collections::HashMap;
 
 const MAX_GROUP: usize = 8;
-const CLUE: &str = "圖像相近：主體與中央細節的指紋距離皆不超過 3";
+const CLUE: &str = "sets.clue_visual";
 
 pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &mut Vec<Cluster<'_>>) {
     let photos: Vec<_> = files.iter().enumerate().filter_map(|(i, f)| {
@@ -74,7 +74,7 @@ pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &m
             &mut groups[g]
         } else {
             groups.push(Cluster {
-                key: format!("圖像：{}", files[file].path),
+                key: crate::tr!("sets.visual_key", path = files[file].path),
                 paths: Vec::with_capacity(added),
                 clues: Vec::new(),
                 folder: None,
@@ -91,8 +91,8 @@ pub(super) fn extend(files: &[&FileEntry], prints: &FingerprintIndex, groups: &m
         if added > 0 {
             group.paths.sort_unstable();
         }
-        if !group.clues.iter().any(|s| s == CLUE) {
-            group.clues.push(CLUE.into());
+        if !group.clues.iter().any(|clue| clue.key == CLUE) {
+            group.clues.push(Clue::new(CLUE, &[]));
         }
     }
 }

@@ -310,7 +310,7 @@ async function fakePi() {
 
 async function fixture(t, { missing = false, silence = 600, textOnly = false, conversation, extensions = '', openError = false,
   provider = 'test-provider', modelProvider = provider, remote = '', source = null, sourceModel = 'selected/model',
-  thinking, fallbackModel = 'test-model', fallbackThinking = 'low', direct = false } = {}) {
+  thinking, fallbackModel = 'test-model', fallbackThinking = 'low', direct = false, locale } = {}) {
   const temp = await mkdtemp(join(tmpdir(), 'repograph-pi-assistant-test-'));
   const root = join(temp, 'project');
   const session = join(temp, 'session');
@@ -354,7 +354,7 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
     if (line.done) assert.fail(`Unexpected runner exit: ${await exited}`);
     return JSON.parse(line.value);
   };
-  const request = (id, method, params = {}) => child.stdin.write(JSON.stringify({ id, method, params }) + '\n');
+  const request = (id, method, params = {}, requestLocale = locale) => child.stdin.write(JSON.stringify({ id, method, params, ...(requestLocale && { locale: requestLocale }) }) + '\n');
   request(1, 'handshake', { protocol_version: 1, required_capabilities: ['worktree_file'], optional_capabilities: ['stage_write', 'future'] });
   assert.deepEqual(await read(), { id: 1, ok: true, result: { protocol_version: 1,
     capabilities: ['worktree_file', 'stage_write'], ignored_optional_capabilities: ['future'] } });
@@ -367,12 +367,12 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
     spawns: async () => (await readFile(join(temp, 'spawns.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)),
     launches: async () => (await readFile(join(temp, 'launches.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)),
     diagnostics: () => diagnostics,
-    async turn(text, params = {}) {
+    async turn(text, params = {}, requestLocale) {
       const turnId = ++id;
       const stage = join(temp, `stage-${turnId}`);
       await mkdir(stage);
       if (text === 'paths') await symlink(outside, join(stage, 'stage-link'));
-      request(turnId, 'send_message', { text, context, stage_dir: stage, ...params });
+      request(turnId, 'send_message', { text, context, stage_dir: stage, ...params }, requestLocale);
       return { id: turnId, stage };
     },
     async collect(turnId) {
@@ -412,6 +412,23 @@ async function tool(io, args, input = {}) {
 }
 
 const options = { timeout: 5_000 };
+
+test('the assistant keeps its session locale in prompts and status messages', options, async t => {
+  for (const [locale, directive, thinking] of [
+    ['en', /notes, reasons, newly drafted category names, and replies in English/, 'Thinking.'],
+    ['zh-CN', /简体中文及大陆用语/, '正在思考。'],
+  ]) {
+    const io = await fixture(t, { locale });
+    const [launch] = await io.launches();
+    assert.match(launch.args[launch.args.indexOf('--system-prompt') + 1], directive);
+    assert.equal((await tool(io, ['describe'], { locale })).result.name, locale === 'en' ? 'Pi project assistant' : 'Pi 项目助手');
+    const config = (await tool(io, ['config', 'get'], { locale })).result;
+    assert.equal(config.source_presets.find(preset => preset.kind === 'compatible').label, locale === 'en' ? 'OpenAI compatible' : 'OpenAI 兼容');
+    const { events } = await io.collect((await io.turn('reconcile', {}, locale === 'en' ? 'zh-CN' : 'en')).id);
+    assert.ok(events.some(event => event.event === 'status' && event.data.text === thinking));
+    await io.close();
+  }
+});
 
 test('registers the selected source without exposing its key', options, async t => {
   const source = { id: 'local-2', kind: 'compatible', base: 'http://127.0.0.1:12345/v1', key: 'fake-test-api-key' };

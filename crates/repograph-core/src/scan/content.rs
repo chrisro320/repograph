@@ -59,7 +59,7 @@ fn read(
         || same.is_none_or(|f| f.verify_pem) && super::private_file(&disk)?
     {
         if snapshot { return Ok(None); }
-        return Err(crate::error::missing("私鑰檔案不提供內容指紋。"));
+        return Err(crate::error::missing(crate::tr!("scan.private_hash")));
     }
     let mut digest = Sha256::new();
     let mut buf = [0; 64 * 1024];

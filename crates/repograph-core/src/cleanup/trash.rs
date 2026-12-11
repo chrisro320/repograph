@@ -178,7 +178,7 @@ pub fn restore(
 pub fn purge(root: &Path, catalog: &CatalogStore, input: PurgeInput) -> Result<String> {
     store::check_id(&input.batch_id)?;
     if input.batch_id != input.confirm {
-        return Err(invalid("永久清除需要輸入相同的批次編號"));
+        return Err(invalid(crate::tr!("cleanup.confirm_batch")));
     }
     store::write(root, catalog, |trash, _, audit| {
         let batch = store::read_batch(trash, &input.batch_id)?;

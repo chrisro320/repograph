@@ -1,8 +1,8 @@
 [pack]
 name = "frontend-design-system"
 pack_version = 2
-label = "前端應用與設計系統"
-description = "解析 TypeScript 路徑別名與公開靜態資源，識別設計權杖、Storybook 故事與建置快取。"
+label = { en = "Frontend applications and design systems", zh-CN = "前端应用与设计系统", zh-TW = "前端應用與設計系統" }
+description = { en = "Resolve TypeScript path aliases and public static assets; identify design tokens, Storybook stories, and build caches.", zh-CN = "解析 TypeScript 路径别名与公开静态资源，识别设计令牌、Storybook 故事与构建缓存。", zh-TW = "解析 TypeScript 路徑別名與公開靜態資源，識別設計權杖、Storybook 故事與建置快取。" }
 detect = ["**/.storybook/main.{ts,js,mts,mjs,cts,cjs}", "**/tokens/design-tokens.json", "*.stories.{tsx,jsx,ts,js}"]
 recommended_plugins = ["web-stage-workbench", "design-tokens-suite", "sarif-hygiene-bridge", "code-symbols"]
 
@@ -35,5 +35,5 @@ code_markers = ["tsconfig.json", "package.json"]
 
 [[families]]
 id = "component_bundle"
-label = "前端元件共置家族"
+label = { en = "Colocated frontend component family", zh-CN = "前端组件共置家族", zh-TW = "前端元件共置家族" }
 pattern = '''^(.+?)(?:\.stories|\.test|\.module)?\.(?:tsx|jsx|css)$'''

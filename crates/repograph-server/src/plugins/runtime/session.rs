@@ -20,10 +20,10 @@ const SWEEP: Duration = Duration::from_secs(15);
 const WATCH: Duration = Duration::from_millis(250);
 
 fn copy(f: &Fault) -> Fault { Fault(f.0, f.1, f.2.clone()) }
-fn crashed() -> Fault { Fault(StatusCode::BAD_GATEWAY, "crashed", "助理程式意外結束；再問一次會重新啟動，這個主題的對話記憶仍在。".into()) }
-fn closed() -> Fault { Fault(StatusCode::GONE, "closed", "這段對話已結束，請再問一次。".into()) }
-fn revoked() -> Fault { Fault(StatusCode::CONFLICT, "stopped", "助理外掛已停用或換版，對話已停止。".into()) }
-fn unresponsive() -> Fault { Fault(StatusCode::GATEWAY_TIMEOUT, "crashed", "助理沒有回應停止要求，已結束這次執行；再問一次會重新啟動，這個主題的對話記憶仍在。".into()) }
+fn crashed() -> Fault { Fault(StatusCode::BAD_GATEWAY, "crashed", repograph_core::tr!("server.message_157").into()) }
+fn closed() -> Fault { Fault(StatusCode::GONE, "closed", repograph_core::tr!("server.message_076").into()) }
+fn revoked() -> Fault { Fault(StatusCode::CONFLICT, "stopped", repograph_core::tr!("server.message_158").into()) }
+fn unresponsive() -> Fault { Fault(StatusCode::GATEWAY_TIMEOUT, "crashed", repograph_core::tr!("server.message_159").into()) }
 
 fn private_dir(dir: &Path) -> std::io::Result<()> {
     let mut builder = fs::DirBuilder::new();
@@ -92,6 +92,7 @@ pub struct Session {
     pub plugin: String,
     pub label: String,
     pub topic: String,
+    locale: repograph_core::i18n::Locale,
     root: PathBuf,
     program: Program,
     state: PathBuf,
@@ -129,6 +130,7 @@ impl Session {
     pub fn alive(&self) -> bool { !self.dead.is_cancelled() }
     pub fn busy(&self) -> bool { self.busy.load(SeqCst) }
     pub fn state(&self) -> &Path { &self.state }
+    pub(crate) fn locale(&self) -> repograph_core::i18n::Locale { self.locale }
     pub fn grant(&self) -> Result<Grant> { Ok(Grant::new(self.root.clone(), Registry::for_project(&self.root)?, self.program.clone())) }
     pub fn cancel(&self) {
         if let Some(turn) = self.turn.lock().expect("assistant turn").as_ref() { turn.cancel(); }
@@ -150,9 +152,9 @@ impl Session {
         if self.dead.is_cancelled() { return Err(self.fault().into()); }
         let mut writer = self.writer.lock().await;
         let id = self.next.fetch_add(1, SeqCst) + 1;
-        let mut bytes = serde_json::to_vec(&json!({"id": id, "method": method, "params": params}))?;
+        let mut bytes = serde_json::to_vec(&json!({"id": id, "method": method, "params": params, "locale": self.locale.tag()}))?;
         bytes.push(b'\n');
-        if bytes.len() as u64 > LINE { return Err(invalid("這次送給助理的內容太大，請減少選取的檔案或縮短訊息。").into()); }
+        if bytes.len() as u64 > LINE { return Err(invalid(repograph_core::tr!("server.message_160")).into()); }
         let (tx, rx) = mpsc::unbounded_channel();
         self.routes.lock().expect("assistant routes").insert(id, tx);
         if writer.write_all(&bytes).await.is_err() || writer.flush().await.is_err() {
@@ -177,7 +179,7 @@ impl Session {
         }
     }
     pub async fn send(&self, text: &str, context: Value, images: Vec<TurnImage>, events: mpsc::Sender<TurnEvent>) -> Result<Outcome> {
-        if self.busy.swap(true, SeqCst) { return Err(Fault(StatusCode::CONFLICT, "conflict", "上一個問題還在回答，請等它結束或先按停止。".into()).into()); }
+        if self.busy.swap(true, SeqCst) { return Err(Fault(StatusCode::CONFLICT, "conflict", repograph_core::tr!("server.message_083").into()).into()); }
         let _busy = Busy(self);
         let cancel = CancellationToken::new();
         *self.turn.lock().expect("assistant turn") = Some(cancel.clone());
@@ -366,12 +368,13 @@ impl Sessions {
         });
     }
     pub async fn open(self: &Arc<Self>, plugin: &str, revision: &str, read_only: bool, topic: &str, work: PathBuf) -> Result<Arc<Session>> {
+        let locale = repograph_core::i18n::current();
         self.sweep_later();
         let _opening = self.opening.lock().await;
         let (registry, root, id, revision) = (self.registry.clone(), self.root.clone(), plugin.to_owned(), revision.to_owned());
         let (info, resolved, state) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let info = registry.assistants()?.into_iter().find(|a| a.plugin == id).ok_or_else(|| invalid("這個助理尚未在本專案啟用，請到設定開啟。"))?;
-            if info.revision != revision { return Err(Fault(StatusCode::CONFLICT, "conflict", "助理已更新，請重新整理頁面後再開始對話。".into()).into()); }
+            let info = registry.assistants()?.into_iter().find(|a| a.plugin == id).ok_or_else(|| invalid(repograph_core::tr!("server.message_077")))?;
+            if info.revision != revision { return Err(Fault(StatusCode::CONFLICT, "conflict", repograph_core::tr!("server.message_161").into()).into()); }
             let resolved = registry.resolve_point(&id, Point::Assistant, &capabilities()).map_err(grant_error)?;
             #[cfg(not(target_os = "linux"))]
             crate::plugins::process::require_bundle(&resolved.program)?;
@@ -389,7 +392,7 @@ impl Sessions {
             list.retain(|s| s.alive());
             if list.len() < LIVE { None } else {
                 let idle = list.iter().enumerate().filter(|(_, s)| !s.busy()).min_by_key(|(_, s)| *s.used.lock().expect("assistant clock")).map(|(at, _)| at);
-                let Some(at) = idle else { return Err(Fault(StatusCode::TOO_MANY_REQUESTS, "busy", "已有兩段對話正在回答，請等其中一段結束再試。".into()).into()) };
+                let Some(at) = idle else { return Err(Fault(StatusCode::TOO_MANY_REQUESTS, "busy", repograph_core::tr!("server.message_162").into()).into()) };
                 Some(list.remove(at))
             }
         };
@@ -399,11 +402,11 @@ impl Sessions {
         let dir = tempfile::Builder::new().prefix("session-").tempdir_in(&state).map_err(|_| storage())?;
         let stage = dir.path().join("stage");
         private_dir(&stage).map_err(|_| storage())?;
-        let (process, project) = sandbox::session(&self.root, &resolved, &stage, &work, CancellationToken::new()).inspect_err(|_| { let _ = breaker::update(&state, Event::Failure); })?;
+        let (process, project) = sandbox::session(&self.root, &resolved, &stage, &work, CancellationToken::new(), locale).inspect_err(|_| { let _ = breaker::update(&state, Event::Failure); })?;
         let (stdin, stdout, reaper) = process.into_parts();
         let session = Arc::new(Session {
             id: dir.path().file_name().and_then(|n| n.to_str()).expect("session name").to_owned(),
-            plugin: info.plugin, label: info.label, topic: topic.to_owned(), root: self.root.clone(), program: resolved.program.clone(), state, stage,
+            plugin: info.plugin, label: info.label, topic: topic.to_owned(), locale, root: self.root.clone(), program: resolved.program.clone(), state, stage,
             _dir: dir, limit: Duration::from_millis(resolved.program.timeout_ms), idle: Duration::from_secs(info.idle_timeout_sec.into()),
             writer: AsyncMutex::new(stdin), next: AtomicU64::new(0), turns: AtomicU64::new(0), routes: Mutex::default(), busy: AtomicBool::new(false),
             used: Mutex::new(Instant::now()), turn: Mutex::new(None), dead: CancellationToken::new(), reason: Mutex::new(None),
@@ -413,7 +416,7 @@ impl Sessions {
             let (required, optional) = resolved.manifest.as_deref().map(|m| (m.required_capabilities.clone(), m.optional_capabilities.clone())).unwrap_or_default();
             let hello = session.call("handshake", json!({"protocol_version": 1, "required_capabilities": required, "optional_capabilities": optional})).await?;
             let hello: Hello = serde_json::from_value(hello).map_err(|_| malformed())?;
-            if hello.protocol_version != 1 || !required.is_subset(&hello.capabilities) { return Err(invalid("外掛不支援助理需要的協定或能力，請更新外掛。").into()); }
+            if hello.protocol_version != 1 || !required.is_subset(&hello.capabilities) { return Err(invalid(repograph_core::tr!("server.message_163")).into()); }
             session.call("session_open", json!({"project_root": project, "session_dir": work, "read_only": read_only, "conversation": topic})).await?;
             anyhow::Ok(())
         }.await;

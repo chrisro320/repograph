@@ -31,12 +31,12 @@ pub(super) enum Action {
     },
 }
 
-fn source(source: PackSource) -> &'static str {
+fn source(source: PackSource) -> String {
     match source {
-        PackSource::Config => "config",
-        PackSource::Project => "project",
-        PackSource::User => "user",
-        PackSource::Bundled => "bundled",
+        PackSource::Config => repograph_core::tr!("cli.source_config"),
+        PackSource::Project => repograph_core::tr!("cli.source_project"),
+        PackSource::User => repograph_core::tr!("cli.source_user"),
+        PackSource::Bundled => repograph_core::tr!("cli.source_bundled"),
     }
 }
 
@@ -57,7 +57,7 @@ pub(super) fn run(action: Action, config: Option<&Path>, catalog: Option<&Path>,
                 writeln!(out)?;
             } else {
                 for p in &packs {
-                    let state = if enabled.contains(&p.info.name) { "on" } else { "off" };
+                    let state = if enabled.contains(&p.info.name) { repograph_core::tr!("cli.enabled") } else { repograph_core::tr!("cli.disabled") };
                     writeln!(out, "{}\t{}\t{}\t{}", p.info.name, state, source(p.info.source), p.info.path.display())?;
                 }
             }

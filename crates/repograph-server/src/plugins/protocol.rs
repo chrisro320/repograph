@@ -4,35 +4,35 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) type Result<T, E = Fault> = std::result::Result<T, E>;
 
-fn fault(status: StatusCode, code: &'static str, message: &'static str) -> Fault {
+fn fault(status: StatusCode, code: &'static str, message: impl Into<String>) -> Fault {
     Fault(status, code, message.into())
 }
 pub(crate) fn invalid_order() -> Fault {
     fault(
         StatusCode::BAD_REQUEST,
         "bad_request",
-        "請選擇不重複的模型。",
+        repograph_core::tr!("server.message_105"),
     )
 }
 pub(crate) fn malformed() -> Fault {
     fault(
         StatusCode::BAD_GATEWAY,
         "plugin_protocol",
-        "工具回應格式不符，請檢查工具版本。",
+        repograph_core::tr!("server.message_106"),
     )
 }
 pub(crate) fn storage() -> Fault {
     fault(
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
-        "無法讀寫本機工具設定或暫存檔，請檢查檔案權限。",
+        repograph_core::tr!("server.message_107"),
     )
 }
 pub(super) fn timed_out() -> Fault {
     fault(
         StatusCode::GATEWAY_TIMEOUT,
         "plugin_timeout",
-        "外掛未在時限內回應，請檢查連線後重試。",
+        repograph_core::tr!("server.message_108"),
     )
 }
 
@@ -43,16 +43,16 @@ pub(super) fn tool_failure(bytes: &[u8]) -> Fault {
     }
     let failure = serde_json::from_slice::<Failure>(bytes).ok();
     let message = match failure.map(|f| f.error) {
-        Some("missing_key") => "主要模型尚未設定金鑰，請先在本機設定後再測試。",
-        Some("unauthorized") => "供應商拒絕授權，請檢查主要模型的金鑰與使用權限。",
-        Some("billing") => "供應商的額度不足，請檢查帳戶額度。",
-        Some("model_unavailable") => "供應商找不到主要模型或判讀端點。",
-        Some("rate_limited") => "供應商暫時限制請求，請稍後再試。",
-        Some("unreachable") => "無法連線至供應商，請檢查網路與工具設定的服務網址。",
-        Some("provider_error") => "供應商暫時無法完成判讀，請稍後再試。",
-        Some("invalid_result") => "供應商未回傳有效的判讀結果，請檢查模型是否支援圖片判讀。",
-        Some("invalid_image") => "工具無法讀取測試圖片。",
-        Some("invalid_config") => "無法解析工具的本機模型設定，請檢查工具設定檔。",
+        Some("missing_key") => repograph_core::tr!("server.message_109"),
+        Some("unauthorized") => repograph_core::tr!("server.message_110"),
+        Some("billing") => repograph_core::tr!("server.message_111"),
+        Some("model_unavailable") => repograph_core::tr!("server.message_112"),
+        Some("rate_limited") => repograph_core::tr!("server.message_113"),
+        Some("unreachable") => repograph_core::tr!("server.message_114"),
+        Some("provider_error") => repograph_core::tr!("server.message_115"),
+        Some("invalid_result") => repograph_core::tr!("server.message_116"),
+        Some("invalid_image") => repograph_core::tr!("server.message_117"),
+        Some("invalid_config") => repograph_core::tr!("server.message_118"),
         Some("invalid_order" | "invalid_request") => return invalid_order(),
         Some("storage") => return storage(),
         Some("timeout") => return timed_out(),
@@ -60,10 +60,10 @@ pub(super) fn tool_failure(bytes: &[u8]) -> Fault {
             return fault(
                 StatusCode::CONFLICT,
                 "conflict",
-                "模型順序已在其他地方變更，請重新讀取。",
+                repograph_core::tr!("server.message_119"),
             );
         }
-        _ => return fault(StatusCode::BAD_GATEWAY, "plugin_protocol", "工具執行失敗，請確認已安裝支援此協定的版本。"),
+        _ => return fault(StatusCode::BAD_GATEWAY, "plugin_protocol", repograph_core::tr!("server.message_120")),
     };
     fault(StatusCode::BAD_GATEWAY, "internal", message)
 }

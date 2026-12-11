@@ -4,6 +4,7 @@ mod sandbox;
 mod session;
 
 pub use action::{ActionResult, Grant, Staged, undo, valid_path};
+pub(crate) use action::render_label;
 pub use session::{Link, Outcome, Proposal, Session, Sessions, TurnEvent, TurnImage};
 pub use tokio_util::sync::CancellationToken;
 use crate::{error::{Fault, classify}, plugins::{Process, malformed, stopped, storage, timed_out}};
@@ -56,8 +57,8 @@ pub fn entries(point: Point, mut result: Value) -> Result<Vec<Value>> {
     Ok(std::mem::take(rows))
 }
 
-fn denied(message: &str) -> Fault { Fault(StatusCode::FORBIDDEN, "not_authorized", message.into()) }
-fn invalid(message: &str) -> Fault { Fault(StatusCode::BAD_REQUEST, "bad_request", message.into()) }
+fn denied(message: impl Into<String>) -> Fault { Fault(StatusCode::FORBIDDEN, "not_authorized", message.into()) }
+fn invalid(message: impl Into<String>) -> Fault { Fault(StatusCode::BAD_REQUEST, "bad_request", message.into()) }
 fn grant_error(e: anyhow::Error) -> Fault {
     if matches!(e.downcast_ref::<DomainError>(), Some(DomainError::WriteConflict(_) | DomainError::Conflict(_))) { denied(&e.to_string()) } else { classify(e) }
 }
@@ -71,7 +72,7 @@ pub fn exit_code(e: &anyhow::Error) -> u8 {
     }
 }
 
-pub struct Prepared { root: PathBuf, registry: Registry, resolved: PointProgram, state: PathBuf, source: Option<PathBuf> }
+pub struct Prepared { root: PathBuf, registry: Registry, resolved: PointProgram, state: PathBuf, source: Option<PathBuf>, locale: repograph_core::i18n::Locale }
 
 pub struct Output<T> { pub results: Vec<T>, pub ignored_optional_capabilities: CapabilitySet, pub stage: TempDir }
 
@@ -84,11 +85,11 @@ struct WorkerError { code: String, #[serde(default)] message: Option<String> }
 
 fn worker_fault(e: WorkerError) -> Fault {
     let (status, code, fallback) = match e.code.as_str() {
-        "tool_missing" => (StatusCode::UNPROCESSABLE_ENTITY, "tool_missing", "外掛需要的本機程式不存在，請到設定頁檢查外掛使用的程式。"),
-        "invalid_source" => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_source", "外掛無法讀取這個來源，請換一個資料夾。"),
-        "quota_exceeded" => (StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", "這次的檔案太多或太大，請縮小範圍。"),
-        "upstream_unavailable" => (StatusCode::BAD_GATEWAY, "upstream_unavailable", "外掛暫時連不上它使用的外部服務，請稍後再試。"),
-        "unsupported_input" => (StatusCode::UNPROCESSABLE_ENTITY, "unsupported_input", "這個助理無法處理這次附上的內容，請移除後再問。"),
+        "tool_missing" => (StatusCode::UNPROCESSABLE_ENTITY, "tool_missing", repograph_core::tr!("server.message_166")),
+        "invalid_source" => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_source", repograph_core::tr!("server.message_167")),
+        "quota_exceeded" => (StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", repograph_core::tr!("server.message_168")),
+        "upstream_unavailable" => (StatusCode::BAD_GATEWAY, "upstream_unavailable", repograph_core::tr!("server.message_169")),
+        "unsupported_input" => (StatusCode::UNPROCESSABLE_ENTITY, "unsupported_input", repograph_core::tr!("server.message_170")),
         _ => return malformed(),
     };
     let message = e.message.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty() && m.chars().count() <= 200 && !m.chars().any(char::is_control));
@@ -102,7 +103,7 @@ async fn exchange(p: &mut Process, id: u64, method: &str, params: Value, limit: 
     if reply.id != id { return Err(malformed().into()); }
     match (reply.ok, reply.result, reply.error) {
         (true, Some(result), None) if result.is_object() => Ok(result),
-        (false, None, Some(e)) if id == 1 && e.code == "unsupported_capability" => Err(invalid("外掛不支援握手所需的能力，請更新外掛或改用相容版本。").into()),
+        (false, None, Some(e)) if id == 1 && e.code == "unsupported_capability" => Err(invalid(repograph_core::tr!("server.message_171")).into()),
         (false, None, Some(e)) if id > 1 => Err(worker_fault(e).into()),
         _ => Err(malformed().into()),
     }
@@ -110,22 +111,24 @@ async fn exchange(p: &mut Process, id: u64, method: &str, params: Value, limit: 
 
 impl Prepared {
     pub fn resolve(root: &Path, id: &str, point: Point, host: &CapabilitySet) -> Result<Self> {
+        let locale = repograph_core::i18n::current();
         point.ensure_runnable()?;
-        if point.lifecycle() == Lifecycle::WarmSession { return Err(invalid("常駐工作階段的功能請從對話介面開啟。").into()); }
+        if point.lifecycle() == Lifecycle::WarmSession { return Err(invalid(repograph_core::tr!("server.message_172")).into()); }
         let root = root.canonicalize()?;
         let registry = Registry::for_project(&root)?;
         let resolved = registry.resolve_point(id, point, host).map_err(grant_error)?;
         #[cfg(not(target_os = "linux"))]
         super::process::require_bundle(&resolved.program)?;
         #[cfg(target_os = "linux")]
-        resolved.program.package.as_ref().ok_or_else(|| invalid("本機登記的判讀工具請使用既有的判讀命令。"))?;
+        resolved.program.package.as_ref().ok_or_else(|| invalid(repograph_core::tr!("server.message_173")))?;
         let state = registry.runtime_dir(id);
         ensure_outside(&root, &state).map_err(|_| storage())?;
-        Ok(Self { root, registry, resolved, state, source: None })
+        Ok(Self { root, registry, resolved, state, source: None, locale })
     }
+    pub(crate) fn with_locale(mut self, locale: repograph_core::i18n::Locale) -> Self { self.locale = locale; self }
     pub fn into_grant(self) -> Grant { Grant::new(self.root, self.registry, self.resolved.program) }
     pub fn with_source(mut self, source: PathBuf) -> Result<Self> {
-        ensure_outside(&self.root, &source).map_err(|_| invalid("請選擇專案以外的資料夾。"))?;
+        ensure_outside(&self.root, &source).map_err(|_| invalid(repograph_core::tr!("server.message_174")))?;
         self.source = Some(source);
         Ok(self)
     }
@@ -134,10 +137,10 @@ impl Prepared {
     pub fn point(&self) -> Point { self.resolved.point }
     pub fn missing_exec(&self) -> &[String] { &self.resolved.missing_exec }
     pub fn reset_breaker(&self) -> Result<()> { Ok(breaker::update(&self.state, Event::Reset)?) }
-    fn permits(&self, kind: PermissionKind, target: &str) -> bool { self.manifest().permissions.iter().any(|p| p.kind == kind && p.target == target) }
+    fn permits(&self, kind: PermissionKind, target: &str) -> bool { self.manifest().permissions.iter().any(|p| p.kind == kind && p.technical_target() == Some(target)) }
     fn stage_write(&self) -> bool { self.permits(PermissionKind::StageWrite, "staged_patches") }
     pub fn require_project_read(&self) -> Result<()> {
-        if !self.permits(PermissionKind::Read, "project_readonly") { return Err(denied("外掛未宣告讀取專案的權限，請選擇已授權的外掛。").into()); }
+        if !self.permits(PermissionKind::Read, "project_readonly") { return Err(denied(repograph_core::tr!("server.message_165")).into()); }
         Ok(())
     }
     fn grant(&self) -> Result<()> {
@@ -150,25 +153,25 @@ impl Prepared {
         let methods: &[&str] = match point {
             Point::Judge => &["describe", "rehome"], Point::Extractor => &["extract_batch"], Point::Previewer => &["render_preview"], Point::Panel => &["inspect_target"], Point::Check => &["run_checks"], Point::FileAction => &["plan_action"], Point::Importer => &["stage_import"], Point::Workbench | Point::Assistant => unreachable!(),
         };
-        if !methods.contains(&method) || requests.is_empty() || (lifecycle == Lifecycle::OneShot && requests.len() != 1) { return Err(invalid("請使用擴充點支援的方法與批次數。").into()); }
-        if matches!(point, Point::FileAction | Point::Importer) && !self.stage_write() { return Err(denied("外掛未宣告暫存寫入權限，請重新檢查外掛授權。").into()); }
+        if !methods.contains(&method) || requests.is_empty() || (lifecycle == Lifecycle::OneShot && requests.len() != 1) { return Err(invalid(repograph_core::tr!("server.message_175")).into()); }
+        if matches!(point, Point::FileAction | Point::Importer) && !self.stage_write() { return Err(denied(repograph_core::tr!("server.message_176")).into()); }
         self.grant()?;
         breaker::update(&self.state, Event::Admit)?;
         let stage = tempfile::Builder::new().prefix("stage-").tempdir_in(&self.state).map_err(|_| storage())?;
         let limit = match point { Point::Judge | Point::Panel => 1, Point::Previewer | Point::FileAction => 2, _ => 4 } * 1024 * 1024;
         let work = async {
-            let mut child = sandbox::start(self, stage.path(), cancel.clone())?;
+            let mut child = sandbox::start(self, stage.path(), cancel.clone())?.with_locale(self.locale);
             let m = self.manifest();
             let hello = exchange(&mut child, 1, "handshake", json!({"protocol_version":1,"required_capabilities":m.required_capabilities,"optional_capabilities":m.optional_capabilities}), limit).await?;
             let hello: Hello = serde_json::from_value(hello).map_err(|_| malformed())?;
             if hello.protocol_version != 1 || !hello.ignored_optional_capabilities.is_subset(&m.optional_capabilities) || !hello.ignored_optional_capabilities.is_disjoint(&m.required_capabilities) { return Err(malformed().into()); }
-            if let Some(missing) = m.required_capabilities.difference(&hello.capabilities).next() { return Err(invalid(&format!("外掛未提供必要能力 {missing:?}，請更新外掛或改用相容版本。")).into()); }
+            if let Some(missing) = m.required_capabilities.difference(&hello.capabilities).next() { return Err(invalid(&repograph_core::tr!("server.message_177", missing = format!("{missing:?}"))).into()); }
             let mut ignored = self.resolved.capabilities.ignored_optional.clone();
             ignored.extend(m.optional_capabilities.difference(&hello.capabilities).cloned());
             ignored.extend(hello.ignored_optional_capabilities);
             let mut results = Vec::with_capacity(requests.len());
             for (index, mut params) in requests.into_iter().enumerate() {
-                let obj = params.as_object_mut().ok_or_else(|| invalid("外掛參數必須是物件。"))?;
+                let obj = params.as_object_mut().ok_or_else(|| invalid(repograph_core::tr!("server.message_178")))?;
                 obj.insert("source".into(), json!(FileSource::WorktreeFile));
                 obj.remove("stage_dir");
                 if self.stage_write() { obj.insert("stage_dir".into(), json!(stage.path())); }
@@ -182,7 +185,7 @@ impl Prepared {
         let watch = async { loop { tokio::time::sleep(Duration::from_millis(250)).await; self.grant()?; } };
         let result: Result<_> = tokio::select! {
             biased;
-            _ = cancel.cancelled() => Err(denied("工作已取消。").into()),
+            _ = cancel.cancelled() => Err(denied(repograph_core::tr!("server.message_149")).into()),
             r = watch => r,
             r = tokio::time::timeout(Duration::from_millis(self.resolved.program.timeout_ms), work) => r.unwrap_or_else(|_| Err(timed_out().into())),
         };

@@ -58,7 +58,8 @@ if job['question'] == 'Wait?':
 if job['question'] == 'No model?':
     print(json.dumps({'decision':'unavailable','code':'no_model','message':'none','cost_usd':0}))
     sys.exit(0)
-assert set(job) == {'question','candidates'}
+assert set(job) == {'question','candidates','locale'}
+assert job['locale'] == 'zh-TW'
 assert [row['key'] for row in job['candidates']] == ['first','second']
 ranked = [{'key':row['key'], 'reason':row['text']} for row in reversed(job['candidates'])]
 print(json.dumps({'model':'free/judge','order':[{'key':'unknown','reason':'not a candidate'},*ranked,ranked[0]]}))

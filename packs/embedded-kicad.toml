@@ -1,8 +1,8 @@
 [pack]
 name = "embedded-kicad"
 pack_version = 2
-label = "嵌入式韌體與 KiCad 硬體倉庫"
-description = "解析 KiCad 專案、電路圖與 BOM 料表的規格書參照，配對 .kicad_prl 附屬檔並排除 Gerber 輸出與快取。"
+label = { en = "Embedded firmware and KiCad hardware repository", zh-CN = "嵌入式固件与 KiCad 硬件仓库", zh-TW = "嵌入式韌體與 KiCad 硬體倉庫" }
+description = { en = "Resolve datasheet references in KiCad projects, schematics, and BOMs; pair .kicad_prl sidecars and exclude Gerber output and caches.", zh-CN = "解析 KiCad 项目、电路图和 BOM 物料表中的规格书引用，配对 .kicad_prl 附属文件并排除 Gerber 输出和缓存。", zh-TW = "解析 KiCad 專案、電路圖與 BOM 料表的規格書參照，配對 .kicad_prl 附屬檔並排除 Gerber 輸出與快取。" }
 detect = ["*.kicad_pro", "*.kicad_pcb"]
 recommended_plugins = ["kicad-hw-workbench", "docs-office-suite", "workspace-arch-suite", "sarif-hygiene-bridge"]
 
@@ -18,21 +18,21 @@ extensions = ["kicad_pro", "kicad_sch", "csv"]
 
 [[references.patterns]]
 id = "kicad_board_file"
-label = "KiCad PCB 檔案參照"
+label = { en = "KiCad PCB file reference", zh-CN = "KiCad PCB 文件引用", zh-TW = "KiCad PCB 檔案參照" }
 extensions = ["kicad_pro"]
 regex = '''"file"\s*:\s*"([^"\r\n]+\.kicad_pcb)"'''
 try = ["{path}", "/{path}"]
 
 [[references.patterns]]
 id = "kicad_sch_datasheet"
-label = "KiCad 電路圖規格書"
+label = { en = "KiCad schematic datasheet", zh-CN = "KiCad 电路图规格书", zh-TW = "KiCad 電路圖規格書" }
 extensions = ["kicad_sch"]
 regex = '''"Datasheet"\s+"([^"\r\n]+\.pdf)"'''
 try = ["{path}", "/{path}"]
 
 [[references.patterns]]
 id = "bom_datasheet"
-label = "BOM 規格書參照"
+label = { en = "BOM datasheet reference", zh-CN = "BOM 规格书引用", zh-TW = "BOM 規格書參照" }
 extensions = ["csv"]
 regex = '''([A-Za-z0-9_./-]+\.pdf)(?:[,\r\n]|$)'''
 try = ["{path}", "/{path}"]
@@ -49,5 +49,5 @@ code_markers = ["Cargo.toml", "Makefile"]
 
 [[families]]
 id = "kicad_board_set"
-label = "KiCad 電路板檔案家族"
+label = { en = "KiCad board file family", zh-CN = "KiCad 电路板文件家族", zh-TW = "KiCad 電路板檔案家族" }
 pattern = '''^(.+)\.(?:kicad_pro|kicad_sch|kicad_pcb)$'''

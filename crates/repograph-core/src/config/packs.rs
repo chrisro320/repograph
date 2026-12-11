@@ -23,9 +23,9 @@ pub(super) struct Header {
 fn first_version() -> u32 { 1 }
 impl Header {
     pub fn validate(&self) -> Result<()> {
-        ensure!(matches!(self.pack_version, 1 | 2), "不支援資料包版本 {}，請使用 pack_version = 1 或 2。", self.pack_version);
-        ensure!(self.info.recommended_plugins.iter().all(|p| crate::plugins::valid_id(p)), "資料包只能推薦外掛識別碼，不能填入路徑或命令。");
-        ensure!(self.extends.iter().all(|s| slug(s)), "extends 只能列出資料包識別碼。");
+        ensure!(matches!(self.pack_version, 1 | 2), crate::tr!("config.packs.unsupported_version", version = self.pack_version));
+        ensure!(self.info.recommended_plugins.iter().all(|p| crate::plugins::valid_id(p)), crate::tr!("config.packs.plugin_ids"));
+        ensure!(self.extends.iter().all(|s| slug(s)), crate::tr!("config.packs.extends_ids"));
         Ok(())
     }
 }
@@ -52,7 +52,7 @@ pub(super) struct Located {
 }
 
 pub(super) fn locate(files: &Files, id: &str) -> Result<Option<Located>> {
-    ensure!(slug(id), "use: invalid pack name {id:?}");
+    ensure!(slug(id), crate::tr!("config.packs.invalid_use", id = format_args!("{id:?}")));
     let filename = format!("{id}.toml");
     for (parent, source) in files.pack_dirs().into_iter().zip([PackSource::Config, PackSource::Project]) {
         let path = parent.join(&filename);
@@ -73,7 +73,7 @@ pub(super) fn locate(files: &Files, id: &str) -> Result<Option<Located>> {
     Ok(None)
 }
 pub(super) fn open(files: &Files, id: &str) -> Result<Located> {
-    locate(files, id)?.ok_or_else(|| anyhow!("use: unknown pack {id:?}"))
+    locate(files, id)?.ok_or_else(|| anyhow!(crate::tr!("config.packs.unknown_use", id = format_args!("{id:?}"))))
 }
 
 fn toml_stem(name: &std::ffi::OsStr) -> Option<String> {
@@ -124,7 +124,7 @@ pub fn pack_catalog(repo: &Repo) -> Result<Vec<PackCandidate>> {
         let mut h = toml::from_str::<File>(&found.text)
             .with_context(|| found.path.display().to_string())?
             .pack;
-        ensure!(h.info.name == n, "{}: pack.name must be {n}", found.path.display());
+        ensure!(h.info.name == n, crate::tr!("config.packs.catalog_name", path = found.path.display(), name = n));
         h.validate().with_context(|| found.path.display().to_string())?;
         h.info.source = found.source;
         h.info.path = found.path;
@@ -150,14 +150,14 @@ pub struct UserPacks {
 }
 impl UserPacks {
     pub fn open() -> Result<Self> {
-        let dir = user_pack_dir().ok_or_else(|| invalid("找不到本機的個人資料夾，無法管理規則包。"))?;
+        let dir = user_pack_dir().ok_or_else(|| invalid(crate::tr!("config.packs.no_data_dir")))?;
         Ok(Self { dir })
     }
     pub fn dir(&self) -> &Path {
         &self.dir
     }
     fn path(&self, name: &str) -> Result<PathBuf> {
-        ensure!(slug(name), invalid(format!("「{name}」不是有效的規則包識別碼。")));
+        ensure!(slug(name), invalid(crate::tr!("config.packs.invalid_id", name = name)));
         Ok(self.dir.join(format!("{name}.toml")))
     }
     pub fn read(&self, name: &str) -> Result<Option<String>> {
@@ -168,12 +168,12 @@ impl UserPacks {
         }
     }
     pub fn install(&self, text: &str, replace: bool) -> Result<Installed> {
-        let (header, _) = layers::check_pack(text, Path::new("規則包"), None).map_err(|e| invalid(format!("這不是可用的規則包：{e:#}")))?;
+        let (header, _) = layers::check_pack(text, Path::new(&crate::tr!("config.packs.input")), None).map_err(|e| invalid(crate::tr!("config.packs.invalid_pack", e = format_args!("{e:#}"))))?;
         let mut info = header.info;
         let path = self.path(&info.name)?;
         let previous = self.read(&info.name)?;
         if previous.as_deref().is_some_and(|old| old != text) && !replace {
-            return Err(conflict(format!("你的規則包裡已經有「{}」（{}），要取代嗎？", info.label, info.name)));
+            return Err(conflict(crate::tr!("config.packs.replace", label = info.label, name = info.name)));
         }
         fs::create_dir_all(&self.dir)?;
         let mut tmp = tempfile::NamedTempFile::new_in(&self.dir)?;
@@ -186,7 +186,7 @@ impl UserPacks {
     }
     pub fn remove(&self, name: &str) -> Result<String> {
         let path = self.path(name)?;
-        let text = self.read(name)?.ok_or_else(|| missing(format!("你的規則包裡沒有「{name}」；附帶或專案內的規則包只能關閉，不能從這裡刪除。")))?;
+        let text = self.read(name)?.ok_or_else(|| missing(crate::tr!("config.packs.not_user_pack", name = name)))?;
         fs::remove_file(path)?;
         Ok(text)
     }

@@ -417,7 +417,7 @@ impl Index {
         let indices: HashMap<_, _> = nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
         let mut shelves = DocShelves {
             categories: nodes.iter().map(|n| ShelfCategory {
-                id: &n.id, label: &n.label, direct: MaturityCounts::default(), latest: None,
+                id: &n.id, label: n.label.get(), direct: MaturityCounts::default(), latest: None,
             }).collect(),
             ..Default::default()
         };

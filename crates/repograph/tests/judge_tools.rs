@@ -19,6 +19,8 @@ impl Server {
     fn start(home: &Path, repo: &Path, read_only: bool) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_repograph"));
         command
+            .env("REPOGRAPH_LANG", "zh-TW")
+            .env_remove("LC_ALL").env_remove("LC_MESSAGES").env_remove("LANG")
             .args(["serve", "--no-open", "--port", "0"])
             .arg(repo);
         if read_only {
@@ -167,9 +169,11 @@ esac
             .await["model_order"],
         update["model_order"]
     );
+    let mut expected_request = update.clone();
+    expected_request["locale"] = json!("zh-TW");
     assert_eq!(
         serde_json::from_slice::<Value>(&fs::read(config_dir.join("input")).unwrap()).unwrap(),
-        update
+        expected_request
     );
     let test = "/api/tools/local/test";
     server

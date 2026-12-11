@@ -11,6 +11,15 @@ mod prepare;
 mod wal;
 #[cfg(test)] mod tests;
 
+fn label_in(label: &str, locale: crate::i18n::Locale) -> String {
+    let key = "server.drift.rewrite_label";
+    if label == key || label == crate::i18n::text_in(crate::i18n::Locale::ZhTw, key, &[]) {
+        crate::i18n::text_in(locale, key, &[])
+    } else {
+        label.to_owned()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TxKind { Replace, Create, DeleteToTrash }
@@ -46,14 +55,14 @@ impl<'a> TxEngine<'a> {
     pub fn new(root: &'a Path, read_only: bool) -> Self { Self { root, read_only } }
 
     fn writable(&self) -> Result<()> {
-        if self.read_only { return Err(invalid("目前為唯讀模式，請以可寫模式開啟專案再操作。")); }
+        if self.read_only { return Err(invalid(crate::tr!("cleanup.read_only"))); }
         Ok(())
     }
 
     pub fn fingerprint(&self, path: &str, settings: &Settings) -> Result<String> {
         let root = directory(self.root)?;
         let file = target_file(&root, path, settings)?
-            .ok_or_else(|| crate::error::missing(format!("找不到「{path}」，請重新選擇檔案。")))?;
+            .ok_or_else(|| crate::error::missing(crate::tr!("cleanup.file_missing", path = path)))?;
         digest(&file, &mut vec![0; 64 * 1024])
     }
 
@@ -131,12 +140,12 @@ impl<'a> TxEngine<'a> {
             Ok(())
         };
         if let Err(e) = apply() {
-            journal.reverse(&root, &batch, &id, &mut buf).with_context(|| format!("交易中斷（{e}），請重新開啟專案以復原。"))?;
+            journal.reverse(&root, &batch, &id, &mut buf).with_context(|| crate::tr!("cleanup.interrupted", error = e))?;
             wal::finish(&tx)?;
             return Err(e);
         }
         journal.state = State::Applied;
-        journal.save(&batch).context("無法確認交易紀錄是否已儲存，請重新開啟專案。")?;
+        journal.save(&batch).context(crate::tr!("cleanup.journal_save"))?;
         #[cfg(test)] tests::checkpoint("applied");
         wal::finish(&tx)?;
         Ok(id)
@@ -150,7 +159,8 @@ impl<'a> TxEngine<'a> {
             .filter_map(|(id, j)| {
                 let changed = j.operations.iter().filter(|r| r.from_sha != r.to_sha);
                 let to_sha = changed.clone().find(|r| r.target_path == path)?.to_sha.clone();
-                Some((TxBatch { id, label: j.label?, created: j.created?, files: changed.count() }, to_sha))
+                let label = label_in(&j.label?, crate::i18n::current());
+                Some((TxBatch { id, label, created: j.created?, files: changed.count() }, to_sha))
             })
             .max_by_key(|(batch, _)| batch.created);
         let Some((batch, to_sha)) = latest else { return Ok(None) };
@@ -159,13 +169,13 @@ impl<'a> TxEngine<'a> {
 
     pub fn undo(&self, batch_id: &str) -> Result<()> {
         self.writable()?;
-        if !wal::valid_id(batch_id) { return Err(invalid("請提供有效的交易批次編號。")); }
+        if !wal::valid_id(batch_id) { return Err(invalid(crate::tr!("cleanup.transaction_id"))); }
         let root = directory(self.root)?;
         let (_lock, meta) = lock(&root)?;
         let tx = meta.child("tx", false)?;
-        let batch = tx.child(batch_id, false).context("找不到交易批次，請確認編號。")?;
+        let batch = tx.child(batch_id, false).context(crate::tr!("cleanup.transaction_missing"))?;
         let mut j = Journal::load(&batch)?;
-        if j.state != State::Applied { return Err(invalid("只有已套用且尚未復原的交易可以復原。")); }
+        if j.state != State::Applied { return Err(invalid(crate::tr!("cleanup.transaction_undo_state"))); }
         let mut buf = vec![0; 64 * 1024];
         j.verify(&root, false, &mut buf)?;
         j.check_scratch(&root, batch_id)?;
@@ -177,5 +187,21 @@ impl<'a> TxEngine<'a> {
         #[cfg(test)] tests::checkpoint("undoing");
         j.reverse(&root, &batch, batch_id, &mut buf)?;
         wal::finish(&tx)
+    }
+}
+
+#[cfg(test)]
+mod locale_tests {
+    use super::*;
+
+    #[test]
+    fn transaction_labels_render_codes_and_legacy_text() {
+        let key = "server.drift.rewrite_label";
+        let old = crate::i18n::text_in(crate::i18n::Locale::ZhTw, key, &[]);
+        let en = crate::i18n::text_in(crate::i18n::Locale::En, key, &[]);
+        assert_eq!(label_in(key, crate::i18n::Locale::En), en);
+        assert_eq!(label_in(&old, crate::i18n::Locale::En), en);
+        assert_eq!(label_in(&old, crate::i18n::Locale::ZhTw), old);
+        assert_eq!(label_in("Custom label", crate::i18n::Locale::En), "Custom label");
     }
 }

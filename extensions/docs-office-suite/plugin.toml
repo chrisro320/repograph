@@ -1,6 +1,6 @@
 id = "docs-office-suite"
-name = "PDF、簡報與報表文件解析套件"
-description = "擷取 PDF、試算表、簡報與 Excalidraw 圖表的全文與大綱，提供分頁預覽、文件摘要面板、批次匯入與斷鏈健檢。"
+name = { en = "PDF, presentation, and spreadsheet document suite", zh-CN = "PDF、演示文稿与报表文档解析套件", zh-TW = "PDF、簡報與報表文件解析套件" }
+description = { en = "Extract text and outlines from PDFs, spreadsheets, presentations, and Excalidraw diagrams; provide paged previews, document summaries, batch import, and broken link checks.", zh-CN = "提取 PDF、电子表格、演示文稿与 Excalidraw 图表的全文和大纲，提供分页预览、文档摘要面板、批量导入与失效链接检查。", zh-TW = "擷取 PDF、試算表、簡報與 Excalidraw 圖表的全文與大綱，提供分頁預覽、文件摘要面板、批次匯入與斷鏈健檢。" }
 author = "Repograph Extensions"
 source_url = "https://github.com/repograph-extensions/docs-office-suite"
 version = "1.0.0"
@@ -31,37 +31,37 @@ version = 1
 [[permissions]]
 kind = "read"
 target = "project_readonly"
-purpose = "唯讀讀取 PDF、Office 文件、Excalidraw 與 Markdown 進行全文索引與分頁渲染"
+purpose = { en = "Read PDF, Office, Excalidraw, and Markdown documents for full-text indexing and paged rendering", zh-CN = "只读读取 PDF、Office 文档、Excalidraw 与 Markdown，进行全文索引与分页渲染", zh-TW = "唯讀讀取 PDF、Office 文件、Excalidraw 與 Markdown 進行全文索引與分頁渲染" }
 
 [[permissions]]
 kind = "stage_write"
 target = "staged_patches"
-purpose = "在暫存區產生預覽與待匯入文件"
+purpose = { en = "Create previews and documents for import in the staging area", zh-CN = "在暂存区生成预览与待导入文档", zh-TW = "在暫存區產生預覽與待匯入文件" }
 
 [[permissions]]
 kind = "exec"
 target = "python3"
-purpose = "在沙箱中執行文件解析程式"
+purpose = { en = "Run the document parser in a sandbox", zh-CN = "在沙箱中运行文档解析程序", zh-TW = "在沙箱中執行文件解析程式" }
 
 [[permissions]]
 kind = "exec"
 target = "pdfinfo"
-purpose = "離線讀取 PDF 的頁數、標題、加密狀態與連結"
+purpose = { en = "Read PDF page counts, titles, encryption status, and links offline", zh-CN = "离线读取 PDF 的页数、标题、加密状态与链接", zh-TW = "離線讀取 PDF 的頁數、標題、加密狀態與連結" }
 
 [[permissions]]
 kind = "exec"
 target = "pdftotext"
-purpose = "離線擷取 PDF 的可搜尋文字"
+purpose = { en = "Extract searchable PDF text offline", zh-CN = "离线提取 PDF 的可搜索文本", zh-TW = "離線擷取 PDF 的可搜尋文字" }
 
 [[permissions]]
 kind = "exec"
 target = "pdftohtml"
-purpose = "離線擷取 PDF 書籤大綱與跨文件連結"
+purpose = { en = "Extract PDF bookmark outlines and cross-document links offline", zh-CN = "离线提取 PDF 书签大纲与跨文档链接", zh-TW = "離線擷取 PDF 書籤大綱與跨文件連結" }
 
 [[permissions]]
 kind = "exec"
 target = "pdftoppm"
-purpose = "離線將 PDF 頁面轉成點陣圖提供安全分頁預覽"
+purpose = { en = "Render PDF pages as raster images offline for safe paged previews", zh-CN = "离线将 PDF 页面转换为位图以提供安全分页预览", zh-TW = "離線將 PDF 頁面轉成點陣圖提供安全分頁預覽" }
 
 [extractor]
 extensions = ["pdf", "xlsx", "pptx", "docx", "excalidraw", "csv"]
@@ -75,16 +75,16 @@ supports_poster = true
 
 [panel]
 mount_points = ["file_detail", "review_drawer"]
-title = "文件頁數、大綱與資料表摘要"
+title = { en = "Document pages, outline, and table summary", zh-CN = "文档页数、大纲与数据表摘要", zh-TW = "文件頁數、大綱與資料表摘要" }
 icon = "book-open"
 match_extensions = ["pdf", "xlsx", "pptx", "excalidraw", "docx", "csv"]
 
 [importer]
-label = "匯入外部報告與文件套件"
+label = { en = "Import external reports and document packages", zh-CN = "导入外部报告与文档套件", zh-TW = "匯入外部報告與文件套件" }
 source_kinds = ["local_dir"]
 records_lineage = true
 
 [check]
-suite_label = "文件連結與規格完整性檢查"
+suite_label = { en = "Document link and specification checks", zh-CN = "文档链接与规格完整性检查", zh-TW = "文件連結與規格完整性檢查" }
 categories = ["contracts", "data_quality"]
 sarif_compatible = true

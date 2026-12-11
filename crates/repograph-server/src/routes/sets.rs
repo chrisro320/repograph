@@ -139,7 +139,7 @@ pub(crate) async fn create(State(app): State<App>, Query(q): Query<Params>, h: H
                 && (c.dismissed_folder_sets.contains(key)
                     || c.sets.values().any(|s| s.members.iter().any(|p| paths.contains(p.as_str()))))
             {
-                return Err(conflict("這組素材已略過，或有檔案已加入素材組，請重新查看候選。"));
+                return Err(conflict(repograph_core::tr!("server.message_070")));
             }
             sets::create(&i.repo, c, &input).map(|edit| edit.map(Some))
         })

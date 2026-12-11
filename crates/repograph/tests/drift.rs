@@ -6,7 +6,7 @@ fn doc_filter_reports_only_the_requested_document_with_evidence() {
     fs::write(root.join("one.md"),"[missing](first.rs)\n").unwrap();
     fs::write(root.join("two.md"),"# Second\n[lost](second.rs)\n").unwrap();
     let run = |opts: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_repograph")).current_dir(root).args(["drift","--repo",".","--doc","two.md"]).args(opts).output().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_repograph")).env("REPOGRAPH_LANG", "zh-TW").env_remove("LC_ALL").env_remove("LC_MESSAGES").env_remove("LANG").current_dir(root).args(["drift","--repo",".","--doc","two.md"]).args(opts).output().unwrap();
         assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr)); String::from_utf8(output.stdout).unwrap()
     };
     let r: Value = serde_json::from_str(&run(&["--json"])).unwrap();

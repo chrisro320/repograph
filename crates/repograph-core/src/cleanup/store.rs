@@ -28,7 +28,7 @@ pub(super) fn id_ok(id: &str) -> bool {
 }
 pub(super) fn check_id(id: &str) -> Result<()> {
     if !id_ok(id) {
-        return Err(invalid("無效的回收批次編號"));
+        return Err(invalid(crate::tr!("cleanup.invalid_batch")));
     }
     Ok(())
 }

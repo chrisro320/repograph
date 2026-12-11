@@ -10,10 +10,7 @@ pub fn serve(
     catalog: Option<&Path>,
 ) -> Result<()> {
     if args.host != "localhost" && args.host != "127.0.0.1" {
-        eprintln!(
-            "repograph: ignoring --host {}; binding to 127.0.0.1 only",
-            args.host
-        );
+        eprintln!("{}", repograph_core::tr!("cli.output_001", arg0 = args.host));
     }
     let root = repograph_core::scan::root(&args.path)?;
     tokio::runtime::Builder::new_multi_thread()
@@ -54,7 +51,7 @@ pub fn serve(
             if !args.no_open
                 && let Err(e) = open_url(&url)
             {
-                eprintln!("repograph: open browser: {e}");
+                eprintln!("{}", repograph_core::tr!("cli.output_004", e = e));
             }
             let termination = termination()?;
             tokio::select! {

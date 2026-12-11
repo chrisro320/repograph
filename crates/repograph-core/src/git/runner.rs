@@ -3,15 +3,13 @@ use anyhow::{Context, Result, bail};
 use std::{io::ErrorKind, path::Path, process::Command};
 pub(super) fn git_cmd(root: &Path, args: &[&str]) -> Result<Command> {
     let Some((&subcommand, _)) = args.split_first() else {
-        return Err(invalid("missing Git subcommand"));
+        return Err(invalid(crate::tr!("git.missing_command")));
     };
     if !matches!(
         subcommand,
         "status" | "log" | "show" | "diff" | "diff-tree" | "rev-parse" | "ls-files" | "cat-file"
     ) {
-        return Err(invalid(format!(
-            "Git subcommand {subcommand:?} is not read-only allowlisted"
-        )));
+        return Err(invalid(crate::tr!("git.command_not_allowed", command = format!("{subcommand:?}"))));
     }
     let mut cmd = crate::platform::git_command(root).map_err(|e| {
         if e.kind() == ErrorKind::NotFound { anyhow::Error::from(DomainError::NoGit) } else { e.into() }
@@ -74,7 +72,7 @@ pub fn commit_id(root: &Path, rev: &str) -> Result<String> {
     if rev != "HEAD"
         && (!(4..=40).contains(&rev.len()) || !rev.bytes().all(|b| b.is_ascii_hexdigit()))
     {
-        return Err(invalid("提交編號要填 HEAD 或 4 到 40 位十六進位編號。"));
+        return Err(invalid(crate::tr!("git.invalid_revision")));
     }
     require(root)?;
     let r = git_cmd(
@@ -91,7 +89,7 @@ pub fn commit_id(root: &Path, rev: &str) -> Result<String> {
     if r.status.success() {
         Ok(String::from_utf8(r.stdout)?.trim_end().into())
     } else {
-        Err(missing(format!("找不到提交 {rev}。")))
+        Err(missing(crate::tr!("git.commit_missing", rev = rev)))
     }
 }
 pub(crate) fn head_exists(root: &Path) -> Result<bool> {

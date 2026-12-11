@@ -7,12 +7,15 @@ use std::{
 use serde_json::Value;
 use tempfile::tempdir;
 
+fn command(cwd: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_repograph"));
+    command.env("REPOGRAPH_LANG", "zh-TW")
+        .env_remove("LC_ALL").env_remove("LC_MESSAGES").env_remove("LANG")
+        .current_dir(cwd);
+    command
+}
 fn run(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_repograph"))
-        .current_dir(cwd)
-        .args(args)
-        .output()
-        .unwrap()
+    command(cwd).args(args).output().unwrap()
 }
 fn success(out: Output) -> String {
     assert!(
@@ -24,6 +27,20 @@ fn success(out: Output) -> String {
 }
 fn json(out: Output) -> Value {
     serde_json::from_str(&success(out)).unwrap()
+}
+
+#[test]
+fn english_environment_uses_singular_and_plural_counts() {
+    let repo = tempdir().unwrap();
+    let root = repo.path();
+    fs::write(root.join("one.txt"), "one").unwrap();
+    let output = success(command(root).env("REPOGRAPH_LANG", "en").args(["tree"]).output().unwrap());
+    assert!(output.contains("1 file"), "{output}");
+    assert!(!output.contains("1 files"), "{output}");
+    fs::write(root.join("two.txt"), "two").unwrap();
+    fs::write(root.join("three.txt"), "three").unwrap();
+    let output = success(command(root).env("REPOGRAPH_LANG", "en").args(["tree"]).output().unwrap());
+    assert!(output.contains("3 files"), "{output}");
 }
 
 #[test]

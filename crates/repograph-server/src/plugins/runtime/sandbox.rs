@@ -9,7 +9,7 @@ use {super::denied, crate::plugins::{network::Broker, process::{bind, isolated, 
 #[cfg(target_os = "linux")]
 fn packaged(cmd: &mut Command, point: &PointProgram, root: &Path, read_project: bool) -> Result<PathBuf> {
     let p = &point.program;
-    let package = p.package.as_deref().ok_or_else(|| denied("本機登記的工具請使用既有的判讀命令。"))?;
+    let package = p.package.as_deref().ok_or_else(|| denied(repograph_core::tr!("server.message_164")))?;
     ensure_outside(root, package).map_err(|_| launch_error())?;
     let program = Path::new("/plugin").join(p.path.strip_prefix(package).map_err(|_| launch_error())?);
     package_base(cmd);
@@ -42,13 +42,13 @@ pub(super) fn start(run: &Prepared, stage: &Path, cancel: CancellationToken) -> 
     cmd.args(["--chdir", "/repo"]);
     let limit = Duration::from_millis(run.resolved.program.timeout_ms);
     let broker = broker(&run.resolved, limit)?;
-    runner(&mut cmd, &run.resolved.program, program, &run.root, broker.as_ref(), crate::plugins::process::locale())?;
+    runner(&mut cmd, &run.resolved.program, program, &run.root, broker.as_ref(), Some(run.locale.tag()))?;
     cmd.arg("/repo");
     Process::spawn(cmd, limit, cancel, broker, true)
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Path, cancel: CancellationToken) -> Result<(Process, PathBuf)> {
+pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Path, cancel: CancellationToken, locale: repograph_core::i18n::Locale) -> Result<(Process, PathBuf)> {
     for dir in [stage, work] { ensure_outside(root, dir).map_err(|_| launch_error())?; }
     let p = &point.program;
     let mut cmd = isolated();
@@ -72,7 +72,7 @@ pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Pa
     cmd.arg("--chdir").arg(&project);
     let limit = Duration::from_millis(p.timeout_ms);
     let broker = if p.package.is_some() { broker(point, limit)? } else { None };
-    runner(&mut cmd, p, program, root, broker.as_ref(), crate::plugins::process::locale())?;
+    runner(&mut cmd, p, program, root, broker.as_ref(), Some(locale.tag()))?;
     cmd.arg(&project);
     Ok((Process::spawn(cmd, limit, cancel, broker, true)?, project))
 }
@@ -81,17 +81,17 @@ pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Pa
 pub(super) fn start(run: &Prepared, stage: &Path, cancel: CancellationToken) -> Result<Process> {
     let p = &run.resolved.program;
     crate::plugins::process::require_bundle(p)?;
-    if !run.permits(PermissionKind::Read, "project_readonly") { return Err(super::denied("外掛未宣告讀取專案的權限，請選擇已授權的外掛。")); }
+    if !run.permits(PermissionKind::Read, "project_readonly") { return Err(super::denied(repograph_core::tr!("server.message_165"))); }
     Process::direct(p, vec![run.root.as_os_str().to_owned()], &run.root, Some(stage),
-        Duration::from_millis(p.timeout_ms), cancel, true)
+        Duration::from_millis(p.timeout_ms), cancel, true, run.locale)
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Path, cancel: CancellationToken) -> Result<(Process, PathBuf)> {
+pub(super) fn session(root: &Path, point: &PointProgram, stage: &Path, work: &Path, cancel: CancellationToken, locale: repograph_core::i18n::Locale) -> Result<(Process, PathBuf)> {
     let p = &point.program;
     crate::plugins::process::require_bundle(p)?;
     for dir in [stage, work] { ensure_outside(root, dir).map_err(|_| launch_error())?; }
     let process = Process::direct(p, vec![root.as_os_str().to_owned()], root, Some(&work.join("tmp")),
-        Duration::from_millis(p.timeout_ms), cancel, true)?;
+        Duration::from_millis(p.timeout_ms), cancel, true, locale)?;
     Ok((process, root.to_owned()))
 }

@@ -246,16 +246,16 @@ impl App {
     }
     pub(crate) fn create_config(&self, i: &Index, in_repo: bool) -> Result<PathBuf> {
         if !self.catalog_writable() {
-            return Err(Fault(StatusCode::FORBIDDEN, "read_only", "需要可寫入的清冊".into()).into());
+            return Err(Fault(StatusCode::FORBIDDEN, "read_only", repograph_core::tr!("server.message_005").into()).into());
         }
         if i.repo.settings.path.is_some() {
-            return Err(repograph_core::error::conflict("這個專案已經有設定檔。"));
+            return Err(repograph_core::error::conflict(repograph_core::tr!("server.message_006")));
         }
         let path = if in_repo {
             self.0.root.join("repograph.toml")
         } else {
             self.config_home()
-                .ok_or_else(|| invalid("清冊放在專案資料夾內，設定檔只能建在專案根目錄。"))?
+                .ok_or_else(|| invalid(repograph_core::tr!("server.message_007")))?
         };
         if !in_repo {
             cache::ensure_outside(&self.0.root, &path)?;
@@ -264,7 +264,7 @@ impl App {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file.sync_all()?,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Err(repograph_core::error::conflict(format!("{} 已經存在，請重新整理後再試。", path.display())));
+                return Err(repograph_core::error::conflict(repograph_core::tr!("server.message_008", arg0 = path.display())));
             }
             Err(e) => return Err(e.into()),
         }
@@ -303,14 +303,14 @@ impl App {
     }
     pub(crate) fn choose_pack(&self, name: &str, choice: Option<bool>) -> Result<()> {
         let store = PackChoiceStore::for_project(&self.0.root)?
-            .ok_or_else(|| invalid("找不到本機的個人資料夾，無法記住規則包開關。"))?;
+            .ok_or_else(|| invalid(repograph_core::tr!("server.message_009")))?;
         let mut choices = store.read()?;
         match choice {
             Some(on) => choices.insert(name.to_owned(), on),
             None => choices.remove(name),
         };
         Settings::load_choosing(&self.0.root, self.external().as_deref(), choices)
-            .map_err(|e| invalid(format!("這個規則包無法與目前的專案設定一起使用：{e:#}")))?;
+            .map_err(|e| invalid(repograph_core::tr!("server.message_010", e = format!("{e:#}"))))?;
         store.set(name, choice)
     }
     pub(crate) fn install_pack(&self, text: &str, replace: bool) -> Result<repograph_core::config::Installed> {
@@ -321,7 +321,7 @@ impl App {
                 Some(previous) => drop(packs.install(previous, true)?),
                 None => drop(packs.remove(&installed.info.name)?),
             }
-            return Err(invalid(format!("這個規則包無法與目前的專案設定一起使用：{e:#}")));
+            return Err(invalid(repograph_core::tr!("server.message_010", e = format!("{e:#}"))));
         }
         Ok(installed)
     }
@@ -330,7 +330,7 @@ impl App {
         let text = packs.remove(name)?;
         if let Err(e) = Settings::load(&self.0.root, self.external().as_deref()) {
             packs.install(&text, true)?;
-            return Err(invalid(format!("這個專案的設定需要「{name}」，移除後無法載入設定：{e:#}")));
+            return Err(invalid(repograph_core::tr!("server.message_011", name = name, e = format!("{e:#}"))));
         }
         Ok(text)
     }
@@ -475,7 +475,7 @@ impl App {
                             let scanning = generation.clone();
                             tokio::task::spawn_blocking(move || {
                                 if let Err(e) = scanning.extracts.poll(&extractor, &scanning.repo) {
-                                    eprintln!("repograph: 無法啟動擷取外掛：{e:#}");
+                                    eprintln!("{}", repograph_core::tr!("server.message_012", e = format!("{e:#}")));
                                 }
                             });
                             retired = p.index.replace(generation);
@@ -519,7 +519,7 @@ impl App {
                 }
                 checked = tokio::task::spawn_blocking(move || {
                     if let Err(e) = App(inner).refresh_folder_proposals(&mut checked) {
-                        eprintln!("repograph: 無法更新主體資料夾提案：{e:#}");
+                        eprintln!("{}", repograph_core::tr!("server.message_013", e = format!("{e:#}")));
                     }
                     checked
                 }).await.expect("folder proposal worker");

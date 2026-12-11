@@ -17,7 +17,7 @@ pub(crate) struct PanelCard { id: String, title: String, icon: String, state: St
 
 pub(crate) fn available(app: &App) -> Result<Vec<PanelPlugin>> {
     Ok(app.0.plugins.registry.sections(Point::Panel, |m| m.panel.as_ref())?.into_iter().map(|(id, revision, s)| PanelPlugin {
-        id, revision, title: s.title, icon: s.icon, mounts: s.mount_points, extensions: s.match_extensions,
+        id, revision, title: s.title.get().to_owned(), icon: s.icon, mounts: s.mount_points, extensions: s.match_extensions,
     }).collect())
 }
 
@@ -59,18 +59,19 @@ fn reply(value: Value) -> Result<Reply> {
 enum Slot { Ready(PanelCard), Running(tokio::task::JoinHandle<PanelCard>) }
 
 pub(crate) async fn inspect(app: App, path: String, mount: MountPoint) -> Result<Vec<PanelCard>> {
+    let locale = repograph_core::i18n::current();
     let generation = app.index().await?;
     let mount_name = serde_json::to_value(mount)?.as_str().unwrap_or_default().to_owned();
     let found = {
         let (app, path, mount_name) = (app.clone(), path.clone(), mount_name.clone());
         tokio::task::spawn_blocking(move || -> Result<Vec<Found>> {
-            let file = generation.repo.file(&path).ok_or_else(|| missing("找不到這個檔案。"))?;
+            let file = generation.repo.file(&path).ok_or_else(|| missing(repograph_core::tr!("server.message_000")))?;
             let ext = extension(&path);
             let sha = generation.repo.hash(file).map(|hash| hash.to_string());
             Ok(available(&app)?.into_iter()
                 .filter(|p| p.mounts.contains(&mount) && (p.extensions.is_empty() || p.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext))))
                 .map(|p| {
-                    let cache = sha.as_ref().map(|sha| app.0.cache_dir.join("derived").join(&p.id).join(&p.revision).join(format!("panel-{mount_name}-{sha}.json")));
+                    let cache = sha.as_ref().map(|sha| app.0.cache_dir.join("derived").join(&p.id).join(&p.revision).join(format!("panel-{}-{mount_name}-{sha}.json", locale.tag())));
                     let cached = cache.as_ref().and_then(|f| fs::read(f).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok()).and_then(|v| reply(v).ok());
                     (p, cache, cached)
                 }).collect())
@@ -87,7 +88,7 @@ pub(crate) async fn inspect(app: App, path: String, mount: MountPoint) -> Result
                     let prepared = tokio::task::spawn_blocking({
                         let id = plugin.id.clone();
                         move || -> Result<Prepared> {
-                            let prepared = Prepared::resolve(&root, &id, Point::Panel, &runtime::capabilities())?;
+                            let prepared = Prepared::resolve(&root, &id, Point::Panel, &runtime::capabilities())?.with_locale(locale);
                             prepared.require_project_read()?;
                             Ok(prepared)
                         }

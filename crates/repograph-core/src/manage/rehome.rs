@@ -51,14 +51,14 @@ pub fn order(
         .collect();
     let target = *nodes
         .get(input.target.as_str())
-        .ok_or_else(|| invalid("找不到目標類別，請重新整理後再選一次。"))?;
+        .ok_or_else(|| invalid(crate::tr!("manage.target_category_missing")))?;
     if input.sources.is_empty()
         || input
             .sources
             .iter()
             .any(|s| s != "_none" && !nodes.contains_key(s.as_str()))
     {
-        return Err(invalid("請選擇要重新歸位的來源類別。"));
+        return Err(invalid(crate::tr!("manage.source_category_required")));
     }
     let owners = sets::ownership(c);
     let items = index
@@ -85,7 +85,7 @@ pub fn order(
                         sha256: index.repo.live_hash(&f.path)?,
                         current: id.map(|id| Current {
                             id: id.into(),
-                            label: nodes.get(id).map_or(id, |n| n.label.as_str()).into(),
+                            label: nodes.get(id).map_or(id, |n| n.label.get()).into(),
                         }),
                     })
                 })

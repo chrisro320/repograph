@@ -13,7 +13,7 @@ use rust_embed::RustEmbed;
 struct Studio;
 pub(crate) async fn frontend(OriginalUri(uri): OriginalUri, method: Method) -> Response {
     if uri.path() == "/api" || uri.path().starts_with("/api/") {
-        return classify(missing("unknown API endpoint")).into_response();
+        return classify(missing(repograph_core::tr!("server.unknown_endpoint"))).into_response();
     }
     if method != Method::GET && method != Method::HEAD {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();

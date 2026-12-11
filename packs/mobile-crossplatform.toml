@@ -1,8 +1,8 @@
 [pack]
 name = "mobile-crossplatform"
 pack_version = 2
-label = "跨平台行動應用倉庫"
-description = "解析 pubspec 資產宣告與 iOS xcassets 圖示組參照，辨認多語系 ARB 與多倍率圖像變體。"
+label = { en = "Cross-platform mobile application repository", zh-CN = "跨平台移动应用仓库", zh-TW = "跨平台行動應用倉庫" }
+description = { en = "Resolve pubspec asset declarations and iOS xcassets icon references; identify localized ARB files and image density variants.", zh-CN = "解析 pubspec 资产声明与 iOS xcassets 图标组引用，识别多语言 ARB 和多倍率图像变体。", zh-TW = "解析 pubspec 資產宣告與 iOS xcassets 圖示組參照，辨認多語系 ARB 與多倍率圖像變體。" }
 detect = ["pubspec.yaml", "**/*.xcassets/**/Contents.json", "AndroidManifest.xml", "expo-module.config.json", "eas.json", "**/android/java/**/*.java"]
 recommended_plugins = ["mobile-assets-suite", "design-tokens-suite", "code-symbols"]
 
@@ -17,13 +17,13 @@ extensions = ["yaml", "yml", "json", "dart"]
 
 [[references.patterns]]
 id = "pubspec_asset"
-label = "行動端資產清單"
+label = { en = "Mobile asset list", zh-CN = "移动端资产清单", zh-TW = "行動端資產清單" }
 extensions = ["yaml", "yml"]
 regex = '''-\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)'''
 
 [[references.patterns]]
 id = "xcassets_filename"
-label = "xcassets 圖檔參照"
+label = { en = "xcassets image reference", zh-CN = "xcassets 图像文件引用", zh-TW = "xcassets 圖檔參照" }
 extensions = ["json"]
 regex = '''"filename"\s*:\s*"([^"\r\n]+)"'''
 
@@ -35,5 +35,5 @@ code_markers = ["pubspec.yaml"]
 
 [[families]]
 id = "density_icon_family"
-label = "多倍率圖示家族"
+label = { en = "Icon density family", zh-CN = "多倍率图标家族", zh-TW = "多倍率圖示家族" }
 pattern = '''^(.+?)(?:@[123]x)?\.png$'''

@@ -15,13 +15,175 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from itertools import islice
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
-PANEL_TITLE = "文件頁數、大綱與資料表摘要"
+LOCALE = ContextVar("locale", default="zh-TW")
+MESSAGES = {'zh-TW': {'panel_title': '文件頁數、大綱與資料表摘要',
+           'missing': '無法讀取文件。',
+           'corrupt': '文件已毀損或格式不正確。',
+           'encrypted': '文件已加密，未讀取內容。',
+           'file_too_large': '文件超過 {limit} MiB 上限。',
+           'legacy_office': '文件已加密或屬於舊版 Office 格式，未讀取內容。',
+           'expanded_too_large': '文件解壓後超過 {limit} MiB 上限。',
+           'column': '第 {index} 欄',
+           'pdf_timeout': 'PDF 處理逾時。',
+           'missing_pdf_tools': '找不到 pdfinfo 與 pdftotext，無法讀取 PDF。',
+           'data_rows': '資料列',
+           'unsupported_document': '不支援這種文件格式。',
+           'format': '格式',
+           'title': '標題',
+           'reason': '未讀取原因',
+           'page_count': '頁數',
+           'slide_count': '投影片數',
+           'sheet_count': '工作表數',
+           'row_count': '列數',
+           'column_count': '欄數',
+           'text_layer': '可檢索文字層',
+           'element_count': '元素數',
+           'version': '版本',
+           'yes': '是',
+           'no': '否',
+           'properties': '基本屬性',
+           'outline': '大綱與標題',
+           'sheets': '工作表',
+           'name': '名稱',
+           'property': '屬性',
+           'value': '值',
+           'slide': '投影片',
+           'text': '文字',
+           'element': '元素',
+           'invalid_stage': '請提供專案之外的主程式暫存目錄。',
+           'unsupported_preview': '不支援預覽這種文件格式。',
+           'invalid_page': '請選擇有效頁碼。',
+           'invalid_size': '預覽寬高必須介於 64 到 4096 像素。',
+           'no_image': '未產生圖片',
+           'missing_pdftoppm': '找不到 pdftoppm，請安裝 Poppler。',
+           'preview_failed': '無法產生這一頁的預覽。',
+           'import_limit': '來源資料夾超過 2000 個檔案或 512 MiB，請分批匯入。',
+           'import_filename': '來源資料夾包含無法匯入的檔名。',
+           'import_empty': '來源資料夾沒有可匯入的檔案',
+           'import_destination': '匯入目的地須為專案內的相對路徑。',
+           'import_source': '請選擇可讀取且不包含暫存目錄的來源資料夾。',
+           'import_list_limit': '匯入清單過大，請分批匯入。',
+           'import_read': '無法讀取來源資料夾或暫存匯入檔案。',
+           'broken_link': '找不到相對連結所指向的檔案：{target}。',
+           'check_limit': '健檢結果過多，請分批檢查。',
+           'capability': '不支援握手要求的能力。',
+           'method': '不支援這個外掛方法。'},
+ 'zh-CN': {'panel_title': '文档页数、大纲与数据表摘要',
+           'missing': '无法读取文档。',
+           'corrupt': '文档已损坏或格式不正确。',
+           'encrypted': '文档已加密，未读取内容。',
+           'file_too_large': '文档超过 {limit} MiB 上限。',
+           'legacy_office': '文档已加密或属于旧版 Office 格式，未读取内容。',
+           'expanded_too_large': '文档解压后超过 {limit} MiB 上限。',
+           'column': '第 {index} 列',
+           'pdf_timeout': 'PDF 处理超时。',
+           'missing_pdf_tools': '找不到 pdfinfo 与 pdftotext，无法读取 PDF。',
+           'data_rows': '数据行',
+           'unsupported_document': '不支持这种文档格式。',
+           'format': '格式',
+           'title': '标题',
+           'reason': '未读取原因',
+           'page_count': '页数',
+           'slide_count': '幻灯片数',
+           'sheet_count': '工作表数',
+           'row_count': '行数',
+           'column_count': '列数',
+           'text_layer': '可检索文本层',
+           'element_count': '元素数',
+           'version': '版本',
+           'yes': '是',
+           'no': '否',
+           'properties': '基本属性',
+           'outline': '大纲与标题',
+           'sheets': '工作表',
+           'name': '名称',
+           'property': '属性',
+           'value': '值',
+           'slide': '幻灯片',
+           'text': '文本',
+           'element': '元素',
+           'invalid_stage': '请提供项目之外的主程序暂存目录。',
+           'unsupported_preview': '不支持预览这种文档格式。',
+           'invalid_page': '请选择有效页码。',
+           'invalid_size': '预览宽高必须介于 64 到 4096 像素。',
+           'no_image': '未生成图像',
+           'missing_pdftoppm': '找不到 pdftoppm，请安装 Poppler。',
+           'preview_failed': '无法生成这一页的预览。',
+           'import_limit': '来源文件夹超过 2000 个文件或 512 MiB，请分批导入。',
+           'import_filename': '来源文件夹包含无法导入的文件名。',
+           'import_empty': '来源文件夹没有可导入的文件',
+           'import_destination': '导入目标必须是项目内的相对路径。',
+           'import_source': '请选择可读取且不包含暂存目录的来源文件夹。',
+           'import_list_limit': '导入清单过大，请分批导入。',
+           'import_read': '无法读取来源文件夹或暂存导入文件。',
+           'broken_link': '找不到相对链接指向的文件：{target}。',
+           'check_limit': '体检结果过多，请分批检查。',
+           'capability': '不支持握手请求的能力。',
+           'method': '不支持这个插件方法。'},
+ 'en': {'panel_title': 'Document pages, outline, and table summary',
+        'missing': 'Unable to read document.',
+        'corrupt': 'Document is damaged or has an invalid format.',
+        'encrypted': 'Document is encrypted; content was not read.',
+        'file_too_large': 'Document exceeds the {limit} MiB limit.',
+        'legacy_office': 'Document is encrypted or uses a legacy Office format; content was not read.',
+        'expanded_too_large': 'Document exceeds the {limit} MiB limit after decompression.',
+        'column': 'Column {index}',
+        'pdf_timeout': 'PDF processing timed out.',
+        'missing_pdf_tools': 'Cannot read PDF: pdfinfo and pdftotext were not found.',
+        'data_rows': 'Data rows',
+        'unsupported_document': 'This document format is not supported.',
+        'format': 'Format',
+        'title': 'Title',
+        'reason': 'Reason not read',
+        'page_count': 'Pages',
+        'slide_count': 'Slides',
+        'sheet_count': 'Sheets',
+        'row_count': 'Rows',
+        'column_count': 'Columns',
+        'text_layer': 'Searchable text layer',
+        'element_count': 'Elements',
+        'version': 'Version',
+        'yes': 'Yes',
+        'no': 'No',
+        'properties': 'Properties',
+        'outline': 'Outline and headings',
+        'sheets': 'Sheets',
+        'name': 'Name',
+        'property': 'Property',
+        'value': 'Value',
+        'slide': 'Slide',
+        'text': 'Text',
+        'element': 'Element',
+        'invalid_stage': 'Provide a host staging directory outside the project.',
+        'unsupported_preview': 'Preview is not supported for this document format.',
+        'invalid_page': 'Select a valid page number.',
+        'invalid_size': 'Preview width and height must be between 64 and 4096 pixels.',
+        'no_image': 'No image generated',
+        'missing_pdftoppm': 'pdftoppm not found. Install Poppler.',
+        'preview_failed': 'Unable to generate a preview of this page.',
+        'import_limit': 'Source folder exceeds 2000 files or 512 MiB. Import in batches.',
+        'import_filename': 'Source folder contains a file name that cannot be imported.',
+        'import_empty': 'Source folder has no files to import',
+        'import_destination': 'Import destination must be a project-relative path.',
+        'import_source': 'Select a readable source folder that does not contain the staging directory.',
+        'import_list_limit': 'Import list is too large. Import in batches.',
+        'import_read': 'Unable to read the source folder or stage imported files.',
+        'broken_link': 'File not found for relative link: {target}.',
+        'check_limit': 'Too many check results. Check in batches.',
+        'capability': 'A required handshake capability is not supported.',
+        'method': 'This extension method is not supported.'}}
+
+
+def tr(key, **values):
+    return MESSAGES.get(LOCALE.get(), MESSAGES["zh-TW"])[key].format(**values)
+
 RULE_ID = "docs/broken-relative-link"
 OFFICE = {"xlsx", "pptx", "docx"}
 ROOT_PART = {"xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml", "docx": "word/document.xml"}
@@ -37,11 +199,18 @@ EXCERPT_SIZE = 65536
 SUMMARY_ITEMS = 24
 TABLE_ROWS = 5
 TABLE_COLUMNS = 12
-MISSING = "無法讀取文件。"
-CORRUPT = "文件已毀損或格式不正確。"
-ENCRYPTED = "文件已加密，未讀取內容。"
-TOO_LARGE = f"文件超過 {MAX_FILE_MB} MiB 上限。"
 FILE_ERRORS = (OSError, ValueError, ET.ParseError, csv.Error, zipfile.BadZipFile, zlib.error, NotImplementedError)
+REASON_KEYS = {
+    "missing", "corrupt", "encrypted", "file_too_large", "legacy_office",
+    "expanded_too_large", "pdf_timeout", "missing_pdf_tools", "unsupported_document",
+    "preview_failed",
+}
+
+
+def reason_text(reason):
+    if isinstance(reason, str) and reason in REASON_KEYS:
+        return tr(reason, limit=MAX_FILE_MB)
+    return str(reason)
 
 
 class DocumentError(Exception):
@@ -82,9 +251,9 @@ def inside(root, name):
 def checked_file(root, name):
     path = inside(root, name)
     if path is None or not path.is_file():
-        raise DocumentError(MISSING)
+        raise DocumentError("missing")
     if path.stat().st_size > MAX_FILE_BYTES:
-        raise DocumentError(TOO_LARGE)
+        raise DocumentError("file_too_large")
     return path
 
 
@@ -166,15 +335,15 @@ def xml_records(archive, part, name):
 def open_office(path):
     with path.open("rb") as data:
         if data.read(8) == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-            raise DocumentError("文件已加密或屬於舊版 Office 格式，未讀取內容。")
+            raise DocumentError("legacy_office")
     archive = zipfile.ZipFile(path)
     entries = archive.infolist()
     if any(entry.flag_bits & 1 for entry in entries):
         archive.close()
-        raise DocumentError(ENCRYPTED)
+        raise DocumentError("encrypted")
     if sum(entry.file_size for entry in entries) > MAX_FILE_BYTES:
         archive.close()
-        raise DocumentError(f"文件解壓後超過 {MAX_FILE_MB} MiB 上限。")
+        raise DocumentError("expanded_too_large")
     return archive
 
 
@@ -282,7 +451,7 @@ def spreadsheet_column(cell, fallback):
 
 
 def panel_columns(count):
-    return [f"第 {index} 欄" for index in range(1, count + 1)]
+    return [tr("column", index=index) for index in range(1, count + 1)]
 
 
 def xlsx(archive, doc, inspect):
@@ -337,9 +506,9 @@ def pdf_tool(name, path, *options, suffix=()):
         run = subprocess.run([tool, *options, path, *suffix], capture_output=True, timeout=5,
                              env={**os.environ, "LC_ALL": "C"})
     except subprocess.TimeoutExpired as error:
-        raise DocumentError("PDF 處理逾時。") from error
+        raise DocumentError("pdf_timeout") from error
     if run.returncode:
-        raise DocumentError(ENCRYPTED if b"password" in run.stderr.lower() else CORRUPT)
+        raise DocumentError("encrypted" if b"password" in run.stderr.lower() else "corrupt")
     return run.stdout
 
 
@@ -349,7 +518,7 @@ def pdf_facts(path, doc):
         return
     fields = dict(line.split(":", 1) for line in metadata.decode("utf-8", "replace").splitlines() if ":" in line)
     if fields.get("Encrypted", "").strip().startswith("yes"):
-        raise DocumentError(ENCRYPTED)
+        raise DocumentError("encrypted")
     doc.facets["page_count"] = int(fields["Pages"].strip())
     if title := fields.get("Title", "").strip():
         doc.facets["title"] = title[:160]
@@ -389,7 +558,7 @@ def pdf(path, doc, inspect):
         doc.add_text(text.decode("utf-8", "replace"))
         doc.facets["has_text_layer"] = bool(doc.excerpt)
     elif not doc.facets.get("page_count"):
-        doc.facets["reason"] = "找不到 pdfinfo 與 pdftotext，無法讀取 PDF。"
+        doc.facets["reason"] = "missing_pdf_tools"
     if inspect:
         pdf_outline(path, doc)
 
@@ -410,7 +579,7 @@ def read_csv(path, doc, inspect):
                 rows.append([value[:160] for value in row[:TABLE_COLUMNS]])
     doc.facets.update(row_count=count, column_count=width)
     if rows:
-        doc.tables.append(("資料列", rows))
+        doc.tables.append((tr("data_rows"), rows))
 
 
 def excalidraw(path, doc, inspect):
@@ -484,11 +653,11 @@ def read_document(root, name, *, inspect=False):
             if not inspect:
                 refs = extract_refs(root, name, links)
         else:
-            raise DocumentError("不支援這種文件格式。")
+            raise DocumentError("unsupported_document")
     except DocumentError as error:
         return Document({"format": fmt, "reason": str(error)}), []
     except (*FILE_ERRORS, KeyError):
-        return Document({"format": fmt, "reason": CORRUPT}), []
+        return Document({"format": fmt, "reason": "corrupt"}), []
     return doc, refs
 
 
@@ -523,25 +692,26 @@ def panel_table(label, rows):
 
 def inspect_target(root, params):
     doc, _ = read_document(root, params["path"], inspect=True)
-    labels = {"format": "格式", "title": "標題", "reason": "未讀取原因", "page_count": "頁數",
-              "slide_count": "投影片數", "sheet_count": "工作表數", "row_count": "列數",
-              "column_count": "欄數", "has_text_layer": "可檢索文字層", "element_count": "元素數", "version": "版本"}
-    entries = [[label, "是" if value is True else "否" if value is False else str(value)]
+    labels = {"format": tr("format"), "title": tr("title"), "reason": tr("reason"), "page_count": tr("page_count"),
+              "slide_count": tr("slide_count"), "sheet_count": tr("sheet_count"), "row_count": tr("row_count"),
+              "column_count": tr("column_count"), "has_text_layer": tr("text_layer"), "element_count": tr("element_count"), "version": tr("version")}
+    entries = [[label, tr("yes") if value is True else tr("no") if value is False
+                else reason_text(value) if key == "reason" else str(value)]
                for key, label in labels.items() if (value := doc.facets.get(key)) is not None]
-    blocks = [{"kind": "kv", "label": "基本屬性", "entries": entries}]
+    blocks = [{"kind": "kv", "label": tr("properties"), "entries": entries}]
     if doc.outline:
-        blocks.append({"kind": "tree", "label": "大綱與標題", "entries": doc.outline})
+        blocks.append({"kind": "tree", "label": tr("outline"), "entries": doc.outline})
     if sheets := doc.facets.get("sheets"):
-        blocks.append({"kind": "table", "label": "工作表", "columns": ["名稱", "列數"],
+        blocks.append({"kind": "table", "label": tr("sheets"), "columns": [tr("name"), tr("row_count")],
                        "rows": [[sheet["name"], sheet["row_count"]] for sheet in sheets]})
     blocks.extend(panel_table(label, rows) for label, rows in doc.tables)
-    return {"title": PANEL_TITLE, "blocks": blocks}
+    return {"title": tr("panel_title"), "blocks": blocks}
 
 
 def staging_root(root, params):
     stage = Path(params["stage_dir"]).resolve()
     if not stage.is_dir() or stage.is_relative_to(root):
-        raise RequestError("invalid_stage", "請提供專案之外的主程式暫存目錄。")
+        raise RequestError("invalid_stage", tr("invalid_stage"))
     return stage
 
 
@@ -551,15 +721,15 @@ def render_preview(root, params):
     mode = params["mode"]
     result = {"path": name, "mode": mode}
     if fmt not in {"pdf", "pptx", "excalidraw"}:
-        raise RequestError("unsupported_format", "不支援預覽這種文件格式。")
+        raise RequestError("unsupported_format", tr("unsupported_preview"))
     if fmt != "pdf" or mode == "table_grid":
         doc, _ = read_document(root, name, inspect=True)
-        columns = {"pptx": ["投影片", "標題", "文字"], "excalidraw": ["元素", "文字"]}
-        data = {"columns": columns.get(fmt, ["屬性", "值"]), "rows": doc.rows}
+        columns = {"pptx": [tr("slide"), tr("title"), tr("text")], "excalidraw": [tr("element"), tr("text")]}
+        data = {"columns": columns.get(fmt, [tr("property"), tr("value")]), "rows": doc.rows}
         if fmt == "pdf" or "reason" in doc.facets:
-            data = {"columns": ["屬性", "值"], "rows": [["頁數", doc.facets["page_count"]]] if "page_count" in doc.facets else []}
+            data = {"columns": [tr("property"), tr("value")], "rows": [[tr("page_count"), doc.facets["page_count"]]] if "page_count" in doc.facets else []}
             if reason := doc.facets.get("reason"):
-                data["rows"].append(["未讀取原因", reason])
+                data["rows"].append([tr("reason"), reason_text(reason)])
         result.update(data, mode="table_grid")
         if count := doc.facets.get("slide_count") or doc.facets.get("page_count"):
             result["page_count"] = count
@@ -571,12 +741,12 @@ def render_preview(root, params):
         count = doc.facets.get("page_count")
         page = params.get("page", 1)
         if type(page) is not int or page < 1 or count is not None and page > count:
-            raise RequestError("invalid_page", "請選擇有效頁碼。")
+            raise RequestError("invalid_page", tr("invalid_page"))
         width, height = params.get("width", 1024), params.get("height")
         if any(type(side) is not int or not 64 <= side <= 4096 for side in (width, height) if side is not None):
-            raise RequestError("invalid_size", "預覽寬高必須介於 64 到 4096 像素。")
+            raise RequestError("invalid_size", tr("invalid_size"))
         if not (TOOL_DIR / "pdftoppm").is_file():
-            result.update(mode="table_grid", columns=["屬性", "值"], rows=[["未產生圖片", "找不到 pdftoppm，請安裝 Poppler。"]])
+            result.update(mode="table_grid", columns=[tr("property"), tr("value")], rows=[[tr("no_image"), tr("missing_pdftoppm")]])
         else:
             stage = staging_root(root, params)
             with tempfile.NamedTemporaryFile(dir=stage, prefix=f"page-{page}-", suffix=".png", delete=False) as data:
@@ -587,7 +757,7 @@ def render_preview(root, params):
                 with frame.open("rb") as data:
                     header = data.read(24)
                 if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n":
-                    raise DocumentError("無法產生這一頁的預覽。")
+                    raise DocumentError("preview_failed")
                 width, height = struct.unpack(">II", header[16:24])
             except (DocumentError, OSError):
                 frame.unlink()
@@ -596,9 +766,9 @@ def render_preview(root, params):
         if count:
             result["page_count"] = count
     except DocumentError as error:
-        result.update(mode="table_grid", columns=["屬性", "值"], rows=[["未讀取原因", str(error)]])
+        result.update(mode="table_grid", columns=[tr("property"), tr("value")], rows=[[tr("reason"), reason_text(str(error))]])
     except (*FILE_ERRORS, KeyError):
-        result.update(mode="table_grid", columns=["屬性", "值"], rows=[["未讀取原因", CORRUPT]])
+        result.update(mode="table_grid", columns=[tr("property"), tr("value")], rows=[[tr("reason"), tr("corrupt")]])
     return result
 
 
@@ -619,13 +789,13 @@ def import_files(source):
                 continue
             size += info.st_size
             if len(files) == MAX_IMPORT_FILES or size > MAX_IMPORT_BYTES:
-                raise RequestError("quota_exceeded", "來源資料夾超過 2000 個檔案或 512 MiB，請分批匯入。")
+                raise RequestError("quota_exceeded", tr("import_limit"))
             relative = path.relative_to(source).as_posix()
             if not normal_relative(relative):
-                raise RequestError("invalid_source", "來源資料夾包含無法匯入的檔名。")
+                raise RequestError("invalid_source", tr("import_filename"))
             files.append((relative, path))
     if not files:
-        raise RequestError("invalid_source", "來源資料夾沒有可匯入的檔案")
+        raise RequestError("invalid_source", tr("import_empty"))
     files.sort()
     return files
 
@@ -635,9 +805,9 @@ def stage_import(root, params):
     source = Path(params["source_ref"]).resolve()
     prefix = params["dest_prefix"]
     if not normal_relative(prefix):
-        raise RequestError("invalid_source", "匯入目的地須為專案內的相對路徑。")
+        raise RequestError("invalid_source", tr("import_destination"))
     if not source.is_dir() or stage.is_relative_to(source) or source.is_relative_to(stage):
-        raise RequestError("invalid_source", "請選擇可讀取且不包含暫存目錄的來源資料夾。")
+        raise RequestError("invalid_source", tr("import_source"))
 
     items = []
     seen = set()
@@ -656,7 +826,7 @@ def stage_import(root, params):
                         "derived_from": relative}
                 reply_size += wire_size(item) + 1
                 if reply_size > MAX_REPLY:
-                    raise RequestError("quota_exceeded", "匯入清單過大，請分批匯入。")
+                    raise RequestError("quota_exceeded", tr("import_list_limit"))
                 staged.parent.mkdir()
                 data.seek(0)
                 with staged.open("xb") as out:
@@ -668,7 +838,7 @@ def stage_import(root, params):
             shutil.rmtree(session)
         if isinstance(error, RequestError):
             raise
-        raise RequestError("invalid_source", "無法讀取來源資料夾或暫存匯入檔案。") from error
+        raise RequestError("invalid_source", tr("import_read")) from error
     return {"staged_items": items, "dedup_skipped": len(files) - len(items)}
 
 
@@ -725,7 +895,7 @@ def run_checks(root, params):
                 continue
             found.add((target, line))
             finding = {"rule_id": RULE_ID, "severity": "error", "path": name,
-                       "message": f"找不到相對連結所指向的檔案：{target}。"}
+                       "message": tr("broken_link", target=target)}
             if line is not None:
                 finding["line"] = line
             yield finding
@@ -748,19 +918,19 @@ def run_checks(root, params):
             continue
         size += sum(wire_size(finding) + 1 for finding in scoped)
         if size > MAX_REPLY:
-            raise RequestError("quota_exceeded", "健檢結果過多，請分批檢查。")
+            raise RequestError("quota_exceeded", tr("check_limit"))
         findings.extend(scoped)
     return {"findings": findings}
 
 
-def handle_request(root, request):
+def _handle_request(root, request):
     method = request["method"]
     params = request["params"]
     reply = {"id": request["id"]}
     try:
         if method == "handshake":
             if params["protocol_version"] != 1 or set(params.get("required_capabilities", ())) - CAPABILITIES:
-                raise RequestError("unsupported_capability", "不支援握手要求的能力。")
+                raise RequestError("unsupported_capability", tr("capability"))
             result = {"protocol_version": 1, "capabilities": sorted(CAPABILITIES),
                       "ignored_optional_capabilities": sorted(set(params.get("optional_capabilities", ())) - CAPABILITIES)}
         elif method == "extract_batch":
@@ -774,11 +944,20 @@ def handle_request(root, request):
         elif method == "run_checks":
             result = run_checks(root, params)
         else:
-            raise RequestError("unknown_method", "不支援這個外掛方法。")
+            raise RequestError("unknown_method", tr("method"))
     except RequestError as error:
         code, message = error.args
         return {**reply, "ok": False, "error": {"code": code, "message": message}}
     return {**reply, "ok": True, "result": result}
+
+
+def handle_request(root, request):
+    locale = request.get("locale", "zh-TW")
+    token = LOCALE.set(locale if isinstance(locale, str) else "zh-TW")
+    try:
+        return _handle_request(root, request)
+    finally:
+        LOCALE.reset(token)
 
 
 def main():

@@ -10,7 +10,7 @@ pub(in crate::plugins) fn is_first_party(id: &str, entry: &Path) -> bool {
 }
 
 pub(in crate::plugins) fn sandbox_unavailable() -> Fault {
-    Fault(StatusCode::FORBIDDEN, "sandbox_unavailable", "Third-party extensions require the Linux sandbox. Only bundled Repograph extensions can run on macOS and Windows.".into())
+    Fault(StatusCode::FORBIDDEN, "sandbox_unavailable", repograph_core::tr!("server.sandbox_unavailable"))
 }
 
 pub(in crate::plugins) fn require_bundle(p: &Program) -> Result<&Path> {
@@ -55,7 +55,7 @@ fn spec(p: &Program, args: Vec<OsString>, temp: Option<&Path>, host: HostEnv<'_>
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) fn command(p: &Program, args: Vec<OsString>, temp: Option<&Path>, root: &Path) -> Result<CommandSpec> {
+pub(super) fn command(p: &Program, args: Vec<OsString>, temp: Option<&Path>, root: &Path, locale: repograph_core::i18n::Locale) -> Result<CommandSpec> {
     use repograph_core::thumbs::cache::ensure_outside;
     let entry = require_bundle(p)?;
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -71,7 +71,7 @@ pub(super) fn command(p: &Program, args: Vec<OsString>, temp: Option<&Path>, roo
         })
     } else { None };
     let search_path = std::env::join_paths(dirs).map_err(|_| launch_error())?;
-    spec(p, args, temp, HostEnv { node, search_path: &search_path, lang: super::locale().unwrap_or("en"), system_root: std::env::var_os("SystemRoot"), windows: cfg!(windows) })
+    spec(p, args, temp, HostEnv { node, search_path: &search_path, lang: locale.tag(), system_root: std::env::var_os("SystemRoot"), windows: cfg!(windows) })
 }
 
 #[cfg(not(target_os = "linux"))]

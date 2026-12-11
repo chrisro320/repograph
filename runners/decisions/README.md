@@ -1,30 +1,32 @@
-# 素材與文件判讀
+# Asset and document classification
 
-外部決策模型外掛，獨立複核 Repograph 的待確認素材建議、素材組提案與候選組。需 Node.js 22+ 或 Bun，無外部 npm 相依；完整命令旗標與 JSONL 結構以 [judge.mjs](judge.mjs) 與 [tool.mjs](tool.mjs) 為準。
+This external decision-model extension independently reviews Repograph asset suggestions, asset set proposals, and candidate sets. It requires Node.js 22+ or Bun and has no external npm dependencies. See [judge.mjs](judge.mjs) and [tool.mjs](tool.mjs) for all command flags and JSONL formats.
 
-## 安全與隱私邊界
+## Security and privacy
 
-- **外送資料範圍**：`run` / `run-sets` / `run-candidates` 只將**縮圖（寬度 640px，依實際 MIME 編碼）、相對路徑、檔名與分類指引**送到設定的供應商，**不送原建議**；`apply*` 與 `recover.mjs` 完全離線，僅透過 `repograph` 寫入清冊、不更動素材原檔。
-- **安裝與網路隔離**：資料夾安裝版從個人外掛設定目錄讀設定與金鑰；透過主程式代理只能連宣告的網域與使用者在設定頁加入的來源（確切主機與埠，含本機與區網）。需支援 `NODE_USE_ENV_PROXY` 的 Node 22.21+ 或 24.5+。本機登記於 `~/.config/repograph/tools.toml` 者沿用既有設定。
-- **金鑰檔安全**：金鑰由此外掛獨立保存，介面只接受寫入；設定回應、模型清單與日誌均不包含金鑰。舊 `key_file` 仍支援純文字環境變數與單行裸金鑰，不執行金鑰檔。
-- **寫入與備份**：`apply` / `apply-sets` / `apply-candidates` 預設乾跑預覽，須加 `--yes` 才先寫備份（`<catalog>.before-judge-*.json`）再於清冊鎖下驗證版本並寫入，同時留存 `judge-*-applied-*.jsonl`。整份備份還原會覆蓋備份後的所有變更，不等同介面 `Ctrl+Z`。
+- **Sent data:** `run`, `run-sets`, and `run-candidates` send only **thumbnails (640 px wide, encoded using the actual MIME type), relative paths, file names, and classification guidance** to the configured provider. They **do not send the original suggestion**. `apply*` and `recover.mjs` work offline, write only to the catalog through `repograph`, and do not change original assets.
+- **Installation and network isolation:** Folder installations read settings and keys from the personal extension settings directory. The main app's proxy permits connections only to declared domains and sources added by the user in Settings (exact host and port, including local and LAN addresses). This requires Node 22.21+ or 24.5+ with `NODE_USE_ENV_PROXY` support. Local registrations in `~/.config/repograph/tools.toml` retain their existing settings.
+- **Key security:** The extension stores its keys separately, and the UI accepts keys only for writing. Settings responses, model lists, and logs do not include keys. Legacy `key_file` still supports plain-text environment variables and a single bare key; the file is not executed.
+- **Writes and backups:** `apply`, `apply-sets`, and `apply-candidates` preview without writing by default. With `--yes`, they first write a backup (`<catalog>.before-judge-*.json`), then verify the version and write under the catalog lock, retaining `judge-*-applied-*.jsonl`. Restoring a complete backup overwrites all changes made since that backup and is not equivalent to `Ctrl+Z` in the UI.
 
-## 模型備援、重試與快取門檻
+## Model fallback, retries, and caching
 
-- 設定檔預設 `~/.config/repograph/decisions.json`（可用 `--settings FILE` 覆寫）；無設定時僅啟用內建免費模型，付費模型須自行加入。
-- **草稿與整批分類**：規劃時只查模型清單與價格，不傳樣本。啟動後才依種類提供縮圖或文件摘錄、相對路徑、分類指引及類別。這兩項功能需要能輸出文字的模型；先試適用的免費模型，第二方避開第一方的模型。只有確認金額足夠才嘗試付費備援；沒有可靠價格時不扣款。上限按最高價位、限定的輸出、圖片張數及兩倍的請求大小（不超過模型可接受的輸入）計算；規劃時主程式提供每種類最大一件請求的字數，沒有時才以模型可接受的輸入估算。未知是否完成的付費請求按這一件的上限計入。
-- **問題排序**：只在要求排序時傳送問題與候選片段，只使用可處理文字的免費模型。
-- **模型測試**：只測已儲存的主要模型。圖片模型收到內建測試圖，純文字模型只收到文字測試題。重新歸位會跳過純文字模型，不會把縮圖傳給它。
-- 來源的模型清單直接由來源取得；可手動加入尚未列出的識別碼。讀不到可靠價格或上下文的遠端模型會顯示「查不到價格」，不會執行計費工作。
-- 模型順序每次變更即儲存並可復原；舊自訂端點仍依原本設定的輸入種類及協定執行。
-- **本機 Ollama**：走原生 `/api/chat`，依輸入估算設定 `num_ctx`（8K 起跳、以模型訓練長度為上限）並要求 JSON 回覆；輸出額度依剩餘空間縮減，裝不下的請求直接跳過，不讓 Ollama 靜默截斷。
-- **推理型模型**：OpenRouter 清單標示支援 `reasoning` 的模型改送低推理強度並隱藏推理內容，另加推理額度（分類 2,048、草稿 8,192、排序 1,024 token），費用上限一併計入。模型回覆類別名稱或完整路徑時，只對應一個類別才換成其識別碼。
-- **時限**：每次呼叫依工作設上限（分類 45 秒、草稿 110 秒、排序 16 秒），同一件共用整體預算，不超過主程式給外掛的時限。
-- **備援規則**：依 `model_order`（或 `providers` 順序）嘗試；僅在請求失敗、拒答或回答格式無效時切下一個，`unclear`、意見不一致與低信心皆屬有效回答，不觸發備援。OpenRouter 回 `401/402/403/404` 時本次停用該模型；`429` 與 `5xx` 採 1 / 2 / 4 / 8 秒指數退避最多重試 4 次（依 `Retry-After` 上限 60 秒）。
-- **免費優先**：`run-candidates` 預設僅用免費模型（`:free` 或 `"free": true`），不可用時記錄待重試並以退出碼 `2` 結束，不靜默切付費（須顯式加 `--allow-paid`）。
-- **Prompt 快取與計費**：OpenAI Decisions 共用指引置於快取界線前，須達至少 **1,024 個共用輸入 token** 才會重用快取。費用優先取 `usage.cost`；OpenAI 未提供時以 `usage.input_tokens × 0.10 / 1,000,000` 估算（不扣快取折扣）。
+- The default settings file is `~/.config/repograph/decisions.json` (override with `--settings FILE`). Without settings, only the built-in free model is enabled; add paid models yourself.
+- **Drafting and batch classification:** Planning checks only model lists and prices; it sends no samples. Once started, requests include thumbnails or document excerpts as appropriate, relative paths, classification guidance, and categories. These features need text-output models. Eligible free models are tried first; the second opinion avoids the first model. Paid fallback is attempted only when enough budget is confirmed; models without reliable prices cannot incur charges. The ceiling uses the highest price tier, output limit, image count, and twice the request size (bounded by the model's input capacity). During planning the app provides the largest request size for each kind; otherwise the model's input capacity is used. A paid request with an unknown outcome is charged at its per-request ceiling.
+- **Question ranking:** Questions and candidate excerpts are sent only when ranking is requested. Only free text-capable models are used.
+- **Model testing:** Only the saved primary model is tested. Image-capable models receive the built-in test image; text-only models receive a text question. Rehoming skips text-only models and does not send thumbnails to them.
+- Model lists come directly from the source; unlisted identifiers can be added manually. Remote models without reliable pricing or context display “Price unavailable” and do not run billable work.
+- Model order is saved after each change and can be undone. Legacy custom endpoints continue using their configured input types and protocol.
+- **Local Ollama:** Uses native `/api/chat`, sets `num_ctx` based on estimated input (starting at 8K, capped at the model's training context), and requests JSON. Output is reduced to fit remaining context; requests that cannot fit are skipped rather than silently truncated.
+- **Reasoning models:** OpenRouter models marked as supporting `reasoning` receive a low reasoning effort with reasoning hidden, plus a separate reasoning allowance (2,048 tokens for classification, 8,192 for drafting, and 1,024 for ranking), included in the cost ceiling. A returned category name or full path is converted to an ID only when it uniquely identifies a category.
+- **Timeouts:** Each call has a work-specific limit: 45 seconds for classification, 110 for drafting, and 16 for ranking. Attempts for one item share an overall budget within the app's extension timeout.
+- **Fallback:** Models are tried in `model_order` (or `providers` order). Fallback happens only on request failure, refusal, or invalid answer format; `unclear`, disagreement, and low confidence are valid answers. OpenRouter `401/402/403/404` disables that model for the run; `429` and `5xx` use exponential backoff of 1 / 2 / 4 / 8 seconds for up to 4 retries (`Retry-After` is capped at 60 seconds).
+- **Free first:** `run-candidates` uses only free models by default (`:free` or `"free": true`). If unavailable, it records items for retry and exits with code `2` rather than silently using paid models; use `--allow-paid` to opt in.
+- **Prompt caching and billing:** OpenAI Decisions places shared guidance before the cache boundary. At least **1,024 shared input tokens** are required for cache reuse. Costs use `usage.cost` when available; otherwise OpenAI cost is estimated as `usage.input_tokens × 0.10 / 1,000,000` without a cache discount.
 
-## 常用指令
+## Common commands
+
+Standalone `run*`, `apply*`, and `recover.mjs` commands accept `--lang en`, `--lang zh-CN`, or `--lang zh-TW`. `REPOGRAPH_LANG` sets the default; otherwise they use `zh-TW`. Plugin requests receive the locale from Repograph.
 
 ```sh
 node runners/decisions/judge.mjs run --server http://127.0.0.1:7911 --out results.jsonl --guide presets/<project>/GUIDE.md
@@ -37,8 +39,8 @@ node runners/decisions/recover.mjs --repo "$repo" --catalog "$work/catalog.json"
 node --test runners/decisions/*.test.mjs
 ```
 
-## 規格來源
+## References
 
-- [OpenRouter Decisions 指南](https://openrouter.ai/docs/guides/features/decisions)
-- [OpenAI Decisions 指南](https://developers.openai.com/api/docs/guides/decisions)與[API 參考](https://developers.openai.com/api/reference/resources/decisions/methods/create)
-- [Repograph 契約](../../contract/API.md)
+- [OpenRouter Decisions guide](https://openrouter.ai/docs/guides/features/decisions)
+- [OpenAI Decisions guide](https://developers.openai.com/api/docs/guides/decisions) and [API reference](https://developers.openai.com/api/reference/resources/decisions/methods/create)
+- [Repograph contract](../../contract/API.md)

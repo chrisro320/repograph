@@ -16,7 +16,7 @@ fn detail(app: &App, info: PluginInfo) -> Detail {
 }
 fn read(app: &App, i: &Generation, id: &str) -> anyhow::Result<Detail> {
     let (installed, _) = app.0.plugins.registry.list(&i.repo.settings.config.project.recommended_plugins)?;
-    Ok(detail(app, installed.into_iter().find(|p| p.id == id).ok_or_else(|| missing("這台電腦沒有安裝這個外掛。"))?))
+    Ok(detail(app, installed.into_iter().find(|p| p.id == id).ok_or_else(|| missing(repograph_core::tr!("server.message_088")))?))
 }
 fn pack_states(i: &Generation) -> anyhow::Result<Vec<serde_json::Value>> {
     let s = &i.repo.settings;
@@ -55,8 +55,8 @@ pub async fn set_suggestion(State(app): State<App>, Path(name): Path<String>, b:
     #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Input { dismissed: bool }
     run(app, move |app, i| {
         let Input { dismissed } = body(&b)?;
-        i.impacts.catalog(&i.repo)?.iter().find(|p| p.info.name == name).ok_or_else(|| missing("找不到這個規則包。"))?;
-        PackChoiceStore::dismissals(&i.repo.root)?.ok_or_else(|| invalid("找不到個人資料夾，無法記住規則包建議。"))?.set(&name, dismissed.then_some(true))?;
+        i.impacts.catalog(&i.repo)?.iter().find(|p| p.info.name == name).ok_or_else(|| missing(repograph_core::tr!("server.message_089")))?;
+        PackChoiceStore::dismissals(&i.repo.root)?.ok_or_else(|| invalid(repograph_core::tr!("server.message_090")))?.set(&name, dismissed.then_some(true))?;
         if !dismissed { Impacts::start(app.clone(), app.current_index()); }
         Ok(ok(&json!({"dismissed": dismissed})))
     }).await
@@ -82,7 +82,7 @@ pub async fn choose_pack(State(app): State<App>, Path(name): Path<String>, b: By
     #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Input { choice: Option<bool> }
     let saved = run(app.clone(), move |app, i| {
         let input: Input = body(&b)?;
-        i.impacts.catalog(&i.repo)?.iter().find(|p| p.info.name == name).ok_or_else(|| missing("找不到這個規則包。"))?;
+        i.impacts.catalog(&i.repo)?.iter().find(|p| p.info.name == name).ok_or_else(|| missing(repograph_core::tr!("server.message_089")))?;
         let choice = input.choice.filter(|on| *on != i.repo.settings.pack_defaults.contains(&name));
         app.choose_pack(&name, choice)?;
         Ok(ok(&json!({})))
@@ -121,9 +121,9 @@ pub async fn remove_pack(State(app): State<App>, Path(name): Path<String>) -> Re
 pub async fn copy_pack(State(app): State<App>, Path(name): Path<String>) -> Response {
     pack_change(app, move |app, i| {
         let catalog = i.impacts.catalog(&i.repo)?;
-        let pack = catalog.iter().find(|p| p.info.name == name).ok_or_else(|| missing("找不到這個規則包。"))?;
+        let pack = catalog.iter().find(|p| p.info.name == name).ok_or_else(|| missing(repograph_core::tr!("server.message_089")))?;
         if pack.info.source == repograph_core::api::PackSource::User {
-            return Err(invalid(format!("「{}」已經在你的規則包裡，可以直接修改 {}。", pack.info.label, pack.info.path.display())));
+            return Err(invalid(repograph_core::tr!("server.message_091", arg0 = pack.info.label, arg1 = pack.info.path.display())));
         }
         let text = std::fs::read_to_string(&pack.info.path)?;
         let installed = app.install_pack(&text, false)?;

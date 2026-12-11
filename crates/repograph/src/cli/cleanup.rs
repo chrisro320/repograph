@@ -66,13 +66,7 @@ fn settings(
     Ok((settings, store))
 }
 fn print_plan(out: &mut impl Write, plan: &CleanupPlan) -> Result<()> {
-    writeln!(
-        out,
-        "清理籃 · {} 項 · 可移入回收區 {} · 受保護 {} 項",
-        plan.items.len(),
-        crate::outline::bytes(plan.bytes),
-        plan.protected
-    )?;
+    writeln!(out, "{}", repograph_core::tr!("cli.message_220", arg0 = plan.items.len(), arg1 = crate::outline::bytes(plan.bytes), arg2 = plan.protected, plural_arg0 = crate::outline::plural(plan.items.len(), "", "s")))?;
     for i in &plan.items {
         writeln!(
             out,
@@ -132,18 +126,12 @@ pub(super) fn run(
                 json(out, &r)?
             } else {
                 if let Some(b) = r.batch {
-                    writeln!(
-                        out,
-                        "已移入 {}：{} 項，{}",
-                        b.id,
-                        b.items.len(),
-                        crate::outline::bytes(b.bytes)
-                    )?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.message_221", arg0 = b.id, arg1 = b.items.len(), arg2 = crate::outline::bytes(b.bytes), plural_arg1 = crate::outline::plural(b.items.len(), "", "s")))?;
                 } else {
-                    writeln!(out, "沒有檔案移入回收區。")?
+                    writeln!(out, "{}", repograph_core::tr!("cli.message_222"))?
                 }
                 for p in r.skipped {
-                    writeln!(out, "略過 {}：{}", p.path, p.reason)?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.message_223", arg0 = p.path, arg1 = p.reason))?;
                 }
             }
             Ok(ExitCode::SUCCESS)
@@ -151,11 +139,11 @@ pub(super) fn run(
     }
 }
 fn location(args: &[String]) -> Result<(PathBuf, &str, &[String])> {
-    let (first, rest) = args.split_first().context("需要批次編號")?;
+    let (first, rest) = args.split_first().context(repograph_core::tr!("cli.message_224"))?;
     if first.starts_with("tr-") {
         Ok((scan::root(Path::new("."))?, first, rest))
     } else {
-        let (id, paths) = rest.split_first().context("需要批次編號")?;
+        let (id, paths) = rest.split_first().context(repograph_core::tr!("cli.message_224"))?;
         Ok((scan::root(Path::new(first))?, id, paths))
     }
 }
@@ -174,12 +162,7 @@ pub(super) fn trash(
             if as_json {
                 json(out, &list)?
             } else {
-                writeln!(
-                    out,
-                    "回收區 · {} 批 · {}",
-                    list.batches.len(),
-                    crate::outline::bytes(list.bytes)
-                )?;
+                writeln!(out, "{}", repograph_core::tr!("cli.message_225", arg0 = list.batches.len(), arg1 = crate::outline::bytes(list.bytes), plural_arg0 = crate::outline::plural(list.batches.len(), "", "es")))?;
                 for b in &list.batches {
                     writeln!(
                         out,
@@ -215,10 +198,10 @@ pub(super) fn trash(
                 json(out, &r)?
             } else {
                 for p in r.restored {
-                    writeln!(out, "已還原 {p}")?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.message_226", p = p))?;
                 }
                 for p in r.skipped {
-                    writeln!(out, "略過 {}：{}", p.path, p.reason)?;
+                    writeln!(out, "{}", repograph_core::tr!("cli.message_223", arg0 = p.path, arg1 = p.reason))?;
                 }
             }
         }
@@ -228,7 +211,7 @@ pub(super) fn trash(
             json: as_json,
         } => {
             let (root, id, extra) = location(&args)?;
-            anyhow::ensure!(extra.is_empty(), "purge expects one batch ID");
+            anyhow::ensure!(extra.is_empty(), repograph_core::tr!("cli.output_057"));
             let (_, store) = settings(&root, cfg, catalog)?;
             let id = cleanup::purge(
                 &root,
@@ -241,7 +224,7 @@ pub(super) fn trash(
             if as_json {
                 json(out, &serde_json::json!({"purged":id}))?
             } else {
-                writeln!(out, "已永久清除 {id}")?
+                writeln!(out, "{}", repograph_core::tr!("cli.message_227", id = id))?
             }
         }
     }

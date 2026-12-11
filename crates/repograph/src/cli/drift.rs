@@ -33,23 +33,23 @@ pub(super) fn run(args:Args, config:Option<&Path>, catalog:Option<&Path>, out:&m
     let (_,catalog) = store.read()?;
     if args.json { return super::json(out,&report.visible(&catalog,doc.as_deref())); }
     let scanned = index.repo.files.iter().filter(|f| f.kind == repograph_core::api::FileKind::Doc && repograph_core::refs::deps::managed(&index.repo,f) && doc.as_deref().is_none_or(|p| p == f.path.as_ref())).count();
-    writeln!(out,"已檢查 {scanned} 份文件。")?;
-    if !report.complete { writeln!(out,"部分資料未能檢查。")?; }
+    writeln!(out, "{}", repograph_core::tr!("cli.message_228", scanned = scanned, plural_scanned = crate::outline::plural(scanned, "", "s")))?;
+    if !report.complete { writeln!(out,"{}",repograph_core::tr!("cli.message_229"))?; }
     let mut count = 0;
     for d in &report.docs {
         if catalog.docs.get(&d.path).and_then(|m| m.drift_ack.as_ref()) == Some(&d.basis) {continue;}
         count += 1;
         writeln!(out,"{} · {}", d.title,d.path)?;
         for f in &d.findings {
-            write!(out,"  第 {} 行 · ", f.line())?;
+            write!(out, "{}", repograph_core::tr!("cli.message_230", arg0 = f.line()))?;
             match f {
-                DriftFinding::Renamed {old_path,new_path,commit,..} => writeln!(out,"路徑已改名：{old_path} → {new_path} {}",commit.as_ref().map_or("",|c| c.short.as_str()))?,
-                DriftFinding::Gone {old_path,commit,..} => writeln!(out,"路徑不存在：{old_path} {}",commit.as_ref().map_or("",|c| c.short.as_str()))?,
-                DriftFinding::RemovedName {name,evidence,..} => writeln!(out,"名稱已移除：{name} · {} · {} · {}",evidence.path,evidence.commit.as_ref().map_or("尚未提交",|c| c.short.as_str()),evidence.text)?,
-                DriftFinding::ChangedAfter {target,commits,lines,last,..} => writeln!(out,"引用內容可能已變更：{target} · {commits} 次提交，增刪 {lines} 行 · {}",last.short)?,
+                DriftFinding::Renamed {old_path,new_path,commit,..} => writeln!(out, "{}", repograph_core::tr!("cli.message_231", old_path = old_path, new_path = new_path, arg0 = commit.as_ref().map_or("",|c| c.short.as_str())))?,
+                DriftFinding::Gone {old_path,commit,..} => writeln!(out, "{}", repograph_core::tr!("cli.message_232", old_path = old_path, arg0 = commit.as_ref().map_or("",|c| c.short.as_str())))?,
+                DriftFinding::RemovedName {name,evidence,..} => writeln!(out, "{}", repograph_core::tr!("cli.message_233", name = name, arg0 = evidence.path, arg1 = evidence.commit.as_ref().map_or_else(|| repograph_core::tr!("cli.message_234"), |c| c.short.clone()), arg2 = evidence.text))?,
+                DriftFinding::ChangedAfter {target,commits,lines,last,..} => writeln!(out, "{}", repograph_core::tr!("cli.message_235", target = target, commits = commits, lines = lines, arg0 = last.short, plural_commits = crate::outline::plural(*commits, "", "s"), plural_lines = crate::outline::plural(*lines, "", "s")))?,
             }
         }
     }
-    if count == 0 { writeln!(out,"沒有待處理的文件提醒。")?; }
+    if count == 0 { writeln!(out,"{}",repograph_core::tr!("cli.message_236"))?; }
     Ok(())
 }

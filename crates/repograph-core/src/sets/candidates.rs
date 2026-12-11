@@ -181,10 +181,27 @@ struct Bucket<'a> {
     strength: u8,
     untitled_evidence: Option<(usize, usize, usize)>,
 }
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub(super) struct Clue {
+    pub key: String,
+    pub args: Vec<(String, String)>,
+}
+
+impl Clue {
+    pub fn new(key: &str, args: &[(&str, String)]) -> Self {
+        Self { key: key.into(), args: args.iter().map(|(name, value)| ((*name).into(), value.clone())).collect() }
+    }
+
+    pub fn render_in(&self, locale: crate::i18n::Locale) -> String {
+        let args: Vec<_> = self.args.iter().map(|(name, value)| (name.as_str(), value.clone())).collect();
+        crate::i18n::text_in(locale, &self.key, &args)
+    }
+}
+
 pub(super) struct Cluster<'a> {
     pub key: String,
     pub paths: Vec<usize>,
-    pub clues: Vec<String>,
+    pub clues: Vec<Clue>,
     pub folder: Option<&'a str>,
 }
 
@@ -382,7 +399,7 @@ fn group<'a>(policy: &SetRules, files: &[&'a FileEntry], repo_children: &HashSet
             .nth(1)
             .is_some()
         {
-            clues.push(format!("相同主檔名：{key}"));
+            clues.push(Clue::new("sets.clue_same_stem", &[("key", key.clone())]));
         }
         let mut folder = None;
         for d in b.folders {
@@ -393,31 +410,27 @@ fn group<'a>(policy: &SetRules, files: &[&'a FileEntry], repo_children: &HashSet
                 .is_some()
             {
                 folder.get_or_insert(d);
-                clues.push(format!("主體資料夾：{d}"));
+                clues.push(Clue::new("sets.clue_subject_folder", &[("folder", d.to_owned())]));
             }
         }
         if let Some((untitled, dated_count, total)) = b.untitled_evidence {
             if dated_count > 0 {
-                clues.push(format!(
-                    "資料夾內多為未命名或工具預設檔（{untitled}/{total}，另含 {dated_count} 筆日期匯出檔輔助線索）"
-                ));
+                clues.push(Clue::new("sets.clue_untitled_dated", &[("untitled", untitled.to_string()), ("total", total.to_string()), ("dated_count", dated_count.to_string())]));
             } else {
-                clues.push(format!(
-                    "資料夾內多為未命名或工具預設檔（{untitled}/{total}）"
-                ));
+                clues.push(Clue::new("sets.clue_untitled", &[("untitled", untitled.to_string()), ("total", total.to_string())]));
             }
         }
         if b.paths.iter().any(|&i| files[i].kind == FileKind::Model)
             && b.paths.iter().any(|&i| files[i].kind == FileKind::Image)
         {
-            clues.push(format!("模型與同主體的圖像：{key}"));
+            clues.push(Clue::new("sets.clue_model_image", &[("key", key.clone())]));
         }
         if clues.is_empty()
             || b.paths
                 .iter()
                 .any(|&i| parent(&files[i].path) != parent(&files[b.paths[0]].path))
         {
-            clues.push(format!("檔名或資料夾的共同字詞：{key}"));
+            clues.push(Clue::new("sets.clue_common_words", &[("key", key.clone())]));
         }
         for &i in &b.paths {
             used[i] = true;
@@ -476,7 +489,7 @@ pub fn candidates<'a>(
         .map(|g| SetCandidate {
             key: g.key,
             paths: g.paths.into_iter().map(|i| files[i].path.as_ref()).collect(),
-            clues: g.clues,
+            clues: g.clues.iter().map(|clue| clue.render_in(crate::i18n::current())).collect(),
         })
         .collect();
     SetCandidateBatch {

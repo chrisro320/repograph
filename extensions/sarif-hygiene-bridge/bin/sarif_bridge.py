@@ -10,6 +10,36 @@ from urllib.parse import unquote, urlsplit
 
 TOOL_DIR = Path("/usr/bin")
 SEVERITY = {"error": "error", "warning": "warning", "note": "info", "none": "info"}
+MESSAGES = {
+    "zh-TW": {
+        "invalid_sarif": "{tool} 未輸出 SARIF 2.1.0",
+        "invalid_path": "不是有效的專案相對路徑：{name}",
+        "no_fixes": "這些檔案沒有 ruff 能自動修正的地方",
+        "fixed": "ruff 修正了 {fixed} 個檔案",
+        "fixed_some": "ruff 修正了 {fixed} 個檔案，其餘 {unchanged} 個沒有需要修正的地方",
+        "tool_missing": "找不到 ruff，無法自動修正。",
+    },
+    "zh-CN": {
+        "invalid_sarif": "{tool} 未输出 SARIF 2.1.0",
+        "invalid_path": "不是有效的项目相对路径：{name}",
+        "no_fixes": "这些文件没有 ruff 能自动修复的地方",
+        "fixed": "ruff 修复了 {fixed} 个文件",
+        "fixed_some": "ruff 修复了 {fixed} 个文件，其余 {unchanged} 个没有需要修复的地方",
+        "tool_missing": "找不到 ruff，无法自动修复。",
+    },
+    "en": {
+        "invalid_sarif": "{tool} did not output SARIF 2.1.0",
+        "invalid_path": "Invalid project-relative path: {name}",
+        "no_fixes": "ruff found no automatic fixes for these files",
+        "fixed": "ruff fixed {fixed} {fixed_files}",
+        "fixed_some": "ruff fixed {fixed} {fixed_files}; {unchanged} {unchanged_files} needed no fixes",
+        "tool_missing": "ruff not found. Cannot apply automatic fixes.",
+    },
+}
+
+
+def tr(locale, key, **values):
+    return MESSAGES.get(locale, MESSAGES["zh-TW"])[key].format(**values)
 
 
 def relative_path(root, filename):
@@ -31,9 +61,9 @@ def artifact_path(root, tool, uri):
     return relative_path(root, unquote(parts.path))
 
 
-def findings_from_sarif(report, root, tool):
+def findings_from_sarif(report, root, tool, locale="zh-TW"):
     if report.get("version") != "2.1.0":
-        raise ValueError(f"{tool} 未輸出 SARIF 2.1.0")
+        raise ValueError(tr(locale, "invalid_sarif", tool=tool))
     for run in report["runs"]:
         for result in run.get("results", ()):
             locations = result.get("locations")
@@ -68,7 +98,7 @@ def is_dockerfile(path):
                for base in ("dockerfile", "containerfile"))
 
 
-def run_checks(root, scope_paths):
+def run_checks(root, scope_paths, locale="zh-TW"):
     paths = [root / path for name in scope_paths if (path := relative_path(root, name))]
     findings = []
     for tool, args, matches in (
@@ -85,11 +115,11 @@ def run_checks(root, scope_paths):
             [executable, *args, "--", *files], cwd=root, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, check=False,
         )
-        findings.extend(findings_from_sarif(json.loads(process.stdout), root, tool))
+        findings.extend(findings_from_sarif(json.loads(process.stdout), root, tool, locale))
     return findings
 
 
-def plan_action(root, executable, stage_dir, targets):
+def plan_action(root, executable, stage_dir, targets, locale="zh-TW"):
     stage = Path(stage_dir).resolve(strict=True)
     operations = []
     for target in targets:
@@ -100,7 +130,7 @@ def plan_action(root, executable, stage_dir, targets):
         source = root / name
         original_path = source.resolve(strict=True)
         if relative_path(root, name) != name or not original_path.is_relative_to(root):
-            raise ValueError(f"不是有效的專案相對路徑：{name}")
+            raise ValueError(tr(locale, "invalid_path", name=name))
         original = original_path.read_bytes()
         process = subprocess.run(
             [executable, "check", "--fix", "--no-cache", "--exit-zero", "--no-unsafe-fixes",
@@ -122,17 +152,19 @@ def plan_action(root, executable, stage_dir, targets):
         })
     fixed = len(operations)
     unchanged = len(targets) - fixed
-    summary = (
-        "這些檔案沒有 ruff 能自動修正的地方" if not fixed
-        else f"ruff 修正了 {fixed} 個檔案" if not unchanged
-        else f"ruff 修正了 {fixed} 個檔案，其餘 {unchanged} 個沒有需要修正的地方"
-    )
+    key = "no_fixes" if not fixed else "fixed" if not unchanged else "fixed_some"
+    summary = tr(locale, key, fixed=fixed, unchanged=unchanged,
+                 fixed_files="file" if fixed == 1 else "files",
+                 unchanged_files="file" if unchanged == 1 else "files")
     return {"summary": summary, "operations": operations}
 
 
 def handle_request(root, request):
     method = request["method"]
     params = request["params"]
+    locale = request.get("locale", "zh-TW")
+    if not isinstance(locale, str):
+        locale = "zh-TW"
     response = {"id": request["id"], "ok": False}
     if method == "handshake":
         if params["protocol_version"] != 1 or params["required_capabilities"]:
@@ -140,12 +172,12 @@ def handle_request(root, request):
         result = {"protocol_version": 1, "capabilities": [],
                   "ignored_optional_capabilities": params["optional_capabilities"]}
     elif method == "run_checks":
-        result = {"findings": run_checks(root, params["scope_paths"])}
+        result = {"findings": run_checks(root, params["scope_paths"], locale)}
     elif method == "plan_action" and params["action_id"] == "ruff_fix":
         executable = TOOL_DIR / "ruff"
         if not executable.is_file():
-            return {**response, "error": {"code": "tool_missing", "message": "找不到 ruff，無法自動修正。"}}
-        result = plan_action(root, executable, params["stage_dir"], params["targets"])
+            return {**response, "error": {"code": "tool_missing", "message": tr(locale, "tool_missing")}}
+        result = plan_action(root, executable, params["stage_dir"], params["targets"], locale)
     else:
         return {**response, "error": {"code": "unknown_method"}}
     return {**response, "ok": True, "result": result}

@@ -1,6 +1,6 @@
 id = "pi-assistant"
-name = "Pi Project Assistant"
-description = "Ask questions about the project and review proposed file changes before applying them. Requires a separate Pi installation."
+name = { en = "Pi Project Assistant", zh-CN = "Pi 项目助手", zh-TW = "Pi Project Assistant" }
+description = { en = "Ask questions about the project and review proposed file changes before applying them. Requires a separate Pi installation.", zh-CN = "询问项目问题，并在应用前审阅建议的文件更改。需要单独安装 Pi。", zh-TW = "Ask questions about the project and review proposed file changes before applying them. Requires a separate Pi installation." }
 author = "Repograph contributors"
 version = "1.0.0"
 api_version = 1
@@ -12,22 +12,22 @@ optional_capabilities = ["worktree_file", "stage_write"]
 [[permissions]]
 kind = "read"
 target = "project_readonly"
-purpose = "Read project files to answer questions and prepare changes."
+purpose = { en = "Read project files to answer questions and prepare changes.", zh-CN = "读取项目文件以回答问题并准备更改。", zh-TW = "Read project files to answer questions and prepare changes." }
 
 [[permissions]]
 kind = "stage_write"
 target = "staged_patches"
-purpose = "Prepare patches for review without writing to the project."
+purpose = { en = "Prepare patches for review without writing to the project.", zh-CN = "准备补丁供审阅，不写入项目。", zh-TW = "Prepare patches for review without writing to the project." }
 
 [[permissions]]
 kind = "network"
 target = "model_sources"
-purpose = "Send selected project context and requests to the configured model."
+purpose = { en = "Send selected project context and requests to the configured model.", zh-CN = "将所选项目上下文与请求发送给配置的模型。", zh-TW = "Send selected project context and requests to the configured model." }
 
 [[permissions]]
 kind = "exec"
 target = "pi"
-purpose = "Run the separately installed Pi coding agent."
+purpose = { en = "Run the separately installed Pi coding agent.", zh-CN = "运行单独安装的 Pi 编码助手。", zh-TW = "Run the separately installed Pi coding agent." }
 
 [assistant]
-label = "Pi Assistant"
+label = { en = "Pi Assistant", zh-CN = "Pi 助手", zh-TW = "Pi Assistant" }

@@ -43,7 +43,7 @@ pub(crate) struct Judge {
 }
 impl Judge {
     pub fn new(selected: Option<&str>) -> Result<Self> {
-        ensure!(selected.is_none_or(valid_id), "--judge 只接受本機外掛的識別碼，不接受路徑或命令。");
+        ensure!(selected.is_none_or(valid_id), repograph_core::tr!("server.message_019"));
         Ok(Self {
             selected: selected.map(str::to_owned),
             rerank: Default::default(),
@@ -59,7 +59,7 @@ impl Judge {
             let Some(entry) = m.extensions.iter().find(|e| e.point == repograph_core::plugins::Point::Judge) else {return};
             for (slot, command) in selected.iter_mut().zip(commands) {
                 if slot.as_ref().is_none_or(|(id, _)| &m.id < id) && entry.commands.iter().any(|c|c == command) {
-                    *slot = Some((m.id.clone(), m.name.clone()));
+                    *slot = Some((m.id.clone(), m.name.get().to_owned()));
                 }
             }
         })?;
@@ -88,17 +88,19 @@ impl Judge {
         self.candidates(registry).is_ok_and(|ids| !ids.is_empty())
     }
     pub fn current(&self) -> Job {
-        self.job.lock().expect("judge job").clone()
+        let mut job = self.job.lock().expect("judge job").clone();
+        job.error = job.error.as_deref().map(|error| crate::messages::render_message(error, repograph_core::i18n::current()));
+        job
     }
     pub fn start(
         &self,
         app: &App, i: &Index, input: &RehomeInput,
     ) -> Result<Job> {
         let candidates = self.candidates(&app.0.plugins.registry)?;
-        if candidates.is_empty() { return Err(Fault(StatusCode::NOT_IMPLEMENTED, "bad_request", "請先在設定啟用本專案要用的判讀外掛。".into()).into()); }
+        if candidates.is_empty() { return Err(Fault(StatusCode::NOT_IMPLEMENTED, "bad_request", repograph_core::tr!("server.message_020").into()).into()); }
         let mut job = self.job.lock().expect("judge job");
         if job.state == State::Running {
-            return Err(conflict("已有重新歸位工作正在執行"));
+            return Err(conflict(repograph_core::tr!("server.message_021")));
         }
         let (_, catalog) = app.catalog(i)?.read()?;
         let order = rehome::order(i, &catalog, input)?;
@@ -114,12 +116,13 @@ impl Judge {
         let handle = Arc::downgrade(&app.0);
         let host = app.0.plugins.clone();
         let current = self.job.clone();
+        let locale = repograph_core::i18n::current();
         *self.monitor.lock().expect("judge monitor") = Some(tokio::spawn(async move {
-            let result = work(handle, host, candidates, order, &current).await;
+            let result = work(handle, host, candidates, order, &current, locale).await;
             let mut job = current.lock().expect("judge job");
             match result {
                 Ok(written) => { job.state = State::Done; job.progress.suggested = written; }
-                Err(e) => { job.state = State::Error; job.error = Some(e.2); }
+                Err(e) => { job.state = State::Error; job.error = Some(crate::messages::store_message(&e.2)); }
             }
         }));
         Ok(job.clone())
@@ -136,20 +139,21 @@ impl Drop for Judge {
 fn project(handle: &Weak<Inner>) -> plugins::Result<App> {
     handle.upgrade().map(App).ok_or_else(plugins::stopped)
 }
-async fn work(handle: Weak<Inner>, host: Arc<Host>, candidates: Vec<String>, order: RehomeOrder, job: &Mutex<Job>) -> plugins::Result<usize> {
+async fn work(handle: Weak<Inner>, host: Arc<Host>, candidates: Vec<String>, order: RehomeOrder, job: &Mutex<Job>, locale: repograph_core::i18n::Locale) -> plugins::Result<usize> {
     if order.items.is_empty() { return Ok(0); }
     let mut issue = None;
     for id in candidates {
-        let lease = match host.lease(id).await { Ok(l) => l, Err(e) => { issue = Some(e); continue; } };
+        let mut lease = match host.lease(id).await { Ok(l) => l, Err(e) => { issue = Some(e); continue; } };
+        lease.locale = locale;
         match lease.call::<Description>(Action::Describe, b"{}", |_| true).await {
             Ok(d) if d.capabilities.iter().any(|c| matches!(c, Capability::Rehome)) => {
                 let result = judge_items(handle, &lease, order, job).await;
-                lease.record("重新歸位", &result);
+                lease.record("server.message_022", &result);
                 return result;
             }
             Ok(_) => {
-                let e = Fault(StatusCode::BAD_REQUEST, "bad_request", "這個外掛沒有提供重新歸位，請改用支援此功能的版本。".into());
-                lease.record("重新歸位", &Err::<(), _>(Fault(e.0, e.1, e.2.clone())));
+                let e = Fault(StatusCode::BAD_REQUEST, "bad_request", repograph_core::tr!("server.message_023").into());
+                lease.record("server.message_022", &Err::<(), _>(Fault(e.0, e.1, e.2.clone())));
                 issue = Some(e);
             }
             Err(e) => issue = Some(e),
@@ -162,7 +166,7 @@ async fn work(handle: Weak<Inner>, host: Arc<Host>, candidates: Vec<String>, ord
 enum Answer { Keep, Suggest { confidence: f64, reason: String } }
 
 fn preview(app: &App, path: &str, dest: &Path) -> plugins::Result<()> {
-    let problem = || Fault(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", "無法產生這張素材的縮圖，請檢查圖片後重試。".into());
+    let problem = || Fault(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", repograph_core::tr!("server.message_024").into());
     let i = app.current_index();
     match app.0.thumbs.get(&i.repo, &app.0.cache_dir, path, 640).map_err(|_| problem())? {
         Thumbnail::Cached(p) => {
@@ -174,7 +178,7 @@ fn preview(app: &App, path: &str, dest: &Path) -> plugins::Result<()> {
     }
 }
 async fn judge_items(handle: Weak<Inner>, lease: &Lease, order: RehomeOrder, job: &Mutex<Job>) -> plugins::Result<usize> {
-    if !lease.program.reads_items { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", "外掛沒有說明讀取素材的用途，請安裝列明用途的版本。".into())); }
+    if !lease.program.reads_items { return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", repograph_core::tr!("server.message_025").into())); }
     let cache = project(&handle)?.0.cache_dir.clone();
     fs::create_dir_all(&cache).map_err(|_| plugins::storage())?;
     let input = Arc::new(tempfile::tempdir_in(cache).map_err(|_| plugins::storage())?);

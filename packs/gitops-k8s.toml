@@ -1,8 +1,8 @@
 [pack]
 name = "gitops-k8s"
 pack_version = 2
-label = "GitOps 與 Kubernetes 部署"
-description = "解析 Kustomize 資源與補丁參照、識別 Helm Chart、SOPS 規則、公開憑證與拓撲圖表，排除快取目錄。"
+label = { en = "GitOps and Kubernetes deployment", zh-CN = "GitOps 与 Kubernetes 部署", zh-TW = "GitOps 與 Kubernetes 部署" }
+description = { en = "Resolve Kustomize resource and patch references, identify Helm charts, SOPS rules, public certificates, and topology diagrams, and exclude caches.", zh-CN = "解析 Kustomize 资源与补丁引用，识别 Helm Chart、SOPS 规则、公开证书与拓扑图，排除缓存目录。", zh-TW = "解析 Kustomize 資源與補丁參照、識別 Helm Chart、SOPS 規則、公開憑證與拓撲圖表，排除快取目錄。" }
 detect = ["kustomization.yaml", ".sops.yaml", "Chart.yaml"]
 recommended_plugins = ["gitops-k8s-suite", "sarif-hygiene-bridge"]
 
@@ -16,13 +16,13 @@ extensions = ["yaml", "yml"]
 
 [[references.patterns]]
 id = "kustomize_resource"
-label = "Kustomize 資源參照"
+label = { en = "Kustomize resource reference", zh-CN = "Kustomize 资源引用", zh-TW = "Kustomize 資源參照" }
 extensions = ["yaml", "yml"]
 regex = '''(?m)^\s*-\s+([A-Za-z0-9_./-]+\.ya?ml)\s*$'''
 
 [[references.patterns]]
 id = "kustomize_patch_path"
-label = "Kustomize 補丁路徑"
+label = { en = "Kustomize patch path", zh-CN = "Kustomize 补丁路径", zh-TW = "Kustomize 補丁路徑" }
 extensions = ["yaml", "yml"]
 regex = '''path:\s*([A-Za-z0-9_./-]+\.ya?ml)'''
 

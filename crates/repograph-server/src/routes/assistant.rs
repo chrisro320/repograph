@@ -19,7 +19,7 @@ fn reply(result: Result<Response>) -> Response {
     result.unwrap_or_else(|e| classify(e).into_response())
 }
 
-fn gone() -> anyhow::Error { Fault(StatusCode::GONE, "closed", "這段對話已結束，請再問一次。".into()).into() }
+fn gone() -> anyhow::Error { Fault(StatusCode::GONE, "closed", repograph_core::tr!("server.message_076").into()).into() }
 
 async fn store<T: Send + 'static>(app: &App, work: impl FnOnce(&Topics) -> Result<T> + Send + 'static) -> Result<T> {
     let app = app.clone();
@@ -40,7 +40,7 @@ pub(crate) async fn create_topic(State(app): State<App>, b: Bytes) -> Response {
         let input: Input = body(&b)?;
         let plugins = app.0.plugins.clone();
         let known = tokio::task::spawn_blocking(move || plugins.registry.assistants()).await??.into_iter().any(|a| a.plugin == input.plugin);
-        if !known { return Err(Fault(StatusCode::UNPROCESSABLE_ENTITY, "invalid", "這個助理尚未在本專案啟用，請到設定開啟。".into()).into()); }
+        if !known { return Err(Fault(StatusCode::UNPROCESSABLE_ENTITY, "invalid", repograph_core::tr!("server.message_077").into()).into()); }
         Ok(ok(&store(&app, move |topics| topics.create(&input.plugin)).await?))
     }.await)
 }
@@ -81,8 +81,8 @@ pub(crate) async fn upload_image(State(app): State<App>, Path(id): Path<String>,
     struct Input { data: String }
     reply(async {
         let input: Input = body(&b)?;
-        if input.data.len() > IMAGE_BYTES.div_ceil(3) * 4 { return Err(Fault(StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", "圖片太大，請附上 10 MB 以內的圖片。".into()).into()); }
-        let bytes = base64::engine::general_purpose::STANDARD.decode(input.data.as_bytes()).map_err(|_| bad("圖片資料格式不正確。"))?;
+        if input.data.len() > IMAGE_BYTES.div_ceil(3) * 4 { return Err(Fault(StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded", repograph_core::tr!("server.message_030").into()).into()); }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(input.data.as_bytes()).map_err(|_| bad(repograph_core::tr!("server.message_078")))?;
         let name = store(&app, move |topics| topics.save_image(&id, &bytes)).await?;
         Ok(ok(&json!({"name": name})))
     }.await)
@@ -104,7 +104,7 @@ pub(crate) async fn open(State(app): State<App>, Path(plugin): Path<String>, b: 
         let input: Input = body(&b)?;
         let id = input.topic.clone();
         let (topic, work) = store(&app, move |topics| Ok((topics.get(&id)?, topics.work(&id)?))).await?;
-        if topic.plugin != plugin { return Err(Fault(StatusCode::CONFLICT, "conflict", "這個主題屬於另一個助理，請切換助理或開新主題。".into()).into()); }
+        if topic.plugin != plugin { return Err(Fault(StatusCode::CONFLICT, "conflict", repograph_core::tr!("server.message_079").into()).into()); }
         let session = app.0.sessions.open(&plugin, &input.revision, app.0.read_only, &topic.id, work).await?;
         Ok(ok(&json!({"session_id": session.id, "label": session.label})))
     }.await)
@@ -130,18 +130,18 @@ pub(crate) async fn turn(State(app): State<App>, Path(id): Path<String>, b: Byte
     struct Input { text: String, #[serde(default)] paths: Vec<String>, #[serde(default)] images: Vec<String>, #[serde(default)] focus: Vec<Focus> }
     let ready = async {
         let input: Input = body(&b)?;
-        if input.text.trim().is_empty() || input.text.chars().count() > TEXT { return Err(bad(format!("請輸入要問助理的內容，最多 {TEXT} 字。"))); }
-        if input.images.len() > IMAGES { return Err(bad(format!("每次最多附上 {IMAGES} 張圖片。"))); }
-        if input.focus.len() > MAX_FOCUS { return Err(bad(format!("每次最多附上 {MAX_FOCUS} 個要助理看的範圍。"))); }
+        if input.text.trim().is_empty() || input.text.chars().count() > TEXT { return Err(bad(repograph_core::tr!("server.message_080", TEXT = TEXT))); }
+        if input.images.len() > IMAGES { return Err(bad(repograph_core::tr!("server.message_081", IMAGES = IMAGES))); }
+        if input.focus.len() > MAX_FOCUS { return Err(bad(repograph_core::tr!("server.message_082", MAX_FOCUS = MAX_FOCUS))); }
         let session = app.0.sessions.get(&id).ok_or_else(gone)?;
-        if session.busy() { return Err(Fault(StatusCode::CONFLICT, "conflict", "上一個問題還在回答，請等它結束或先按停止。".into()).into()); }
+        if session.busy() { return Err(Fault(StatusCode::CONFLICT, "conflict", repograph_core::tr!("server.message_083").into()).into()); }
         let (topic, names) = (session.topic.clone(), input.images.clone());
         let images = store(&app, move |topics| {
             names.iter().enumerate().map(|(n, name)| {
                 let (path, _) = topics.image(&topic, name)?;
                 let bytes = std::fs::read(path)?;
-                let (ext, mime) = image_kind(&bytes).ok_or_else(|| bad("圖片資料格式不正確。"))?;
-                Ok(TurnImage { bytes, ext, mime, label: format!("使用者貼上的圖片 {}", n + 1) })
+                let (ext, mime) = image_kind(&bytes).ok_or_else(|| bad(repograph_core::tr!("server.message_078")))?;
+                Ok(TurnImage { bytes, ext, mime, label: repograph_core::tr!("server.message_084", arg0 = n + 1) })
             }).collect::<Result<Vec<_>>>()
         }).await?;
         let generation = app.index().await?;
@@ -222,7 +222,7 @@ fn previews(app: &App, generation: &Generation, paths: &[String]) -> Vec<TurnIma
         let repograph_core::thumbs::Thumbnail::Cached(file) = app.0.thumbs.get(&generation.repo, &app.0.cache_dir, path, PREVIEW_WIDTH).ok()? else { return None };
         let bytes = std::fs::read(file).ok()?;
         let (ext, mime) = image_kind(&bytes)?;
-        Some(TurnImage { bytes, ext, mime, label: format!("專案檔案 {path} 的預覽") })
+        Some(TurnImage { bytes, ext, mime, label: repograph_core::tr!("server.message_085", path = path) })
     }).collect()
 }
 
@@ -230,7 +230,7 @@ async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, tu
     let mut reply = Reply::default();
     let Turn { text, context, mut images, previews: paths } = turn;
     if !paths.is_empty() {
-        let _ = emit(&mut out, "status", &json!({"text": "正在準備圖片預覽。"})).await;
+        let _ = emit(&mut out, "status", &json!({"text": repograph_core::tr!("server.message_086")})).await;
         let (shown, generation) = (app.clone(), generation.clone());
         images.extend(tokio::task::spawn_blocking(move || previews(&shown, &generation, &paths)).await.unwrap_or_default());
     }
@@ -238,7 +238,7 @@ async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, tu
     let end = match outcome {
         Ok(Outcome::Done { proposal, incomplete }) => {
             if let Some(proposal) = proposal {
-                let (label, state, repo) = (format!("{}的修改", session.label), session.state().to_owned(), generation.repo.clone());
+                let (label, state, repo) = (repograph_core::tr!("server.message_087", arg0 = session.label), session.state().to_owned(), generation.repo.clone());
                 let owner = session.clone();
                 let adopted = tokio::task::spawn_blocking(move || -> Result<_> {
                     let grant = owner.grant()?;

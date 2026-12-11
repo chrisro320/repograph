@@ -1,5 +1,7 @@
 use super::*;
 use repograph_core::{api::{CatalogSource, SecondOpinion, Suggestion}, catalog::Edit};
+use crate::messages::{render_message, store_message};
+
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all="lowercase")]
@@ -15,7 +17,8 @@ impl Progress {
     pub(super) fn active(&self) -> bool { matches!(self.state, Phase::Organizing | Phase::Running | Phase::Paused | Phase::Applying | Phase::Cancelling) }
 }
 #[derive(Serialize, Deserialize)]
-struct Order { max_usd_per_call: f64, plugin: String, revision: String, free: Vec<String>, items: Vec<Item>, #[serde(default)] bootstrap: Vec<Scope>, #[serde(default)] draft_per_call: f64 }
+struct Order { max_usd_per_call: f64, plugin: String, revision: String, free: Vec<String>, items: Vec<Item>, #[serde(default)] bootstrap: Vec<Scope>, #[serde(default)] draft_per_call: f64, #[serde(default = "default_locale")] locale: String }
+fn default_locale() -> String { "zh-TW".into() }
 #[derive(Serialize, Deserialize)]
 struct Row { item: Item, sha: ContentHash, first: Answer, second: Option<Answer> }
 impl Row {
@@ -64,19 +67,20 @@ fn spawn(app: App, jobs: &mut JobsInner, id: String, owner: std::sync::Arc<fs::F
             let reserved = app.0.judging.lock().reserved;
             if update(&app.0.judging, |p| {
                 p.cost_usd += reserved;
-                p.state = Phase::Error; p.finished = Some(now()); p.error = Some(classify(e).2);
+                p.state = Phase::Error; p.finished = Some(now()); p.error = Some(store_message(&classify(e).2));
             }).is_ok() { let _ = fs::remove_dir_all(app.0.judging.dir.join(&id)); }
         }
     }).abort_handle());
 }
 pub(crate) async fn start_batch(State(app): State<App>, b: Bytes) -> Response {
+    let locale = repograph_core::i18n::current().tag().to_owned();
     super::super::run(app, move |app,i| {
         let start: Start = body(&b)?;
         let (plan, items) = consume(app, i, &start)?;
         let mut jobs = app.0.judging.lock();
-        if jobs.batch.as_ref().is_some_and(Progress::active) { return Err(conflict("已有判讀工作，請先完成或取消。")); }
+        if jobs.batch.as_ref().is_some_and(Progress::active) { return Err(conflict(repograph_core::tr!("server.message_182"))); }
         let owner = app.0.judging.claim(&mut jobs)?;
-        if restore(&app.0.judging.dir)?.is_some() { return Err(conflict("請先完成或取消暫停的判讀。")); }
+        if restore(&app.0.judging.dir)?.is_some() { return Err(conflict(repograph_core::tr!("server.message_183"))); }
         jobs.take_token(&start.token)?;
         let id = id();
         let dir = app.0.judging.dir.join(&id);
@@ -84,7 +88,7 @@ pub(crate) async fn start_batch(State(app): State<App>, b: Bytes) -> Response {
         let max_usd_per_call = plan.estimate.paid.as_ref().map_or(0.0,|p|p.max_usd_per_call);
         let p = Progress {id:id.clone(),state:if plan.bootstrap.is_empty() {Phase::Running} else {Phase::Organizing},kinds:plan.request.kinds,total:items.len(),done:0,agreed:0,disputed:0,failed:0,skipped:0,placed:0,
             cost_usd:0.0,max_usd:plan.estimate.paid.filter(|_|start.allow_paid).map(|p|p.max_usd),undoable:false,started:now(),finished:None,error:None,cancelling:false,current:None};
-        save(&dir.join("order.json"), &Order {max_usd_per_call,plugin:plan.plugin,revision:plan.revision,free:plan.estimate.free_models,items,bootstrap:plan.bootstrap,draft_per_call:plan.draft_per_call})?;
+        save(&dir.join("order.json"), &Order {max_usd_per_call,plugin:plan.plugin,revision:plan.revision,free:plan.estimate.free_models,items,bootstrap:plan.bootstrap,draft_per_call:plan.draft_per_call,locale})?;
         persist(&app.0.judging.dir, &p, 0.0)?;
         let out = json_response(StatusCode::ACCEPTED, &p);
         jobs.batch = Some(p);
@@ -96,7 +100,11 @@ pub(crate) async fn batch(State(app): State<App>) -> Response {
     super::super::run(app, |app,i| {
         let p = app.0.judging.lock().batch.clone();
         let store = app.catalog(i)?;
-        Ok(ok(&p.map(|mut p| { p.undoable = store.latest_undo_is(&p.id); p })))
+        Ok(ok(&p.map(|mut p| {
+            p.undoable = store.latest_undo_is(&p.id);
+            p.error = p.error.as_deref().map(|message| render_message(message, repograph_core::i18n::current()));
+            p
+        })))
     }).await
 }
 async fn control(app: App, id: String, cancel: bool) -> Response {
@@ -106,9 +114,9 @@ async fn control(app: App, id: String, cancel: bool) -> Response {
         let owner = app.0.judging.claim(&mut jobs)?;
         if jobs.batch.as_ref().is_some_and(|p| p.state == Phase::Paused) { jobs.batch = restore(&app.0.judging.dir)?; }
         let reserved = jobs.reserved;
-        let p = jobs.batch.as_mut().filter(|p| p.id == id).ok_or_else(|| crate::error::missing("找不到這批判讀。"))?;
+        let p = jobs.batch.as_mut().filter(|p| p.id == id).ok_or_else(|| crate::error::missing(repograph_core::tr!("server.message_184")))?;
         let paused = p.state == Phase::Paused;
-        if !(paused || cancel && matches!(p.state,Phase::Organizing | Phase::Running | Phase::Cancelling)) { return Err(conflict("這批判讀的狀態已改變。")); }
+        if !(paused || cancel && matches!(p.state,Phase::Organizing | Phase::Running | Phase::Cancelling)) { return Err(conflict(repograph_core::tr!("server.message_185"))); }
         p.cancelling |= cancel;
         p.state = if p.cancelling { Phase::Cancelling } else { Phase::Running };
         persist(&app.0.judging.dir, p, reserved)?;
@@ -124,7 +132,7 @@ pub(super) fn categories(i: &Generation, kind: Scope) -> Vec<Value> {
     let ns = i.repo.settings.config.taxonomy.nodes(kind);
     let mut paths = HashMap::with_capacity(ns.len());
     ns.iter().map(|n| {
-        let path = n.id.rsplit_once('/').and_then(|(p,_)| paths.get(p)).map_or_else(|| n.label.clone(), |base: &String| format!("{base} / {}",n.label));
+        let path = n.id.rsplit_once('/').and_then(|(p,_)| paths.get(p)).map_or_else(|| n.label.get().to_owned(), |base: &String| format!("{base} / {}",n.label));
         let value = json!({"id":n.id,"label":n.label,"note":n.note,"path":path});
         paths.insert(n.id.as_str(), path); value
     }).collect()
@@ -160,7 +168,7 @@ fn answer(v: &Value, cats: &[Value], avoid: Option<&str>) -> Option<Answer> {
     let model = v["model"].as_str()?;
     let confidence = v["confidence"].as_f64()?;
     let reason = v["reason"].as_str()?;
-    if avoid == Some(model) || model.trim().is_empty() || !(0.0..=1.0).contains(&confidence) || reason.trim().is_empty() || reason.len() > 4096 { return None; }
+    if avoid == Some(model) || model.trim().is_empty() || !(0.0..=1.0).contains(&confidence) || (category.is_some() && reason.trim().is_empty()) || reason.len() > 4096 { return None; }
     Some(Answer { category,confidence,model:model.into(),reason:reason.into() })
 }
 trait Classifier {
@@ -229,7 +237,8 @@ fn jobs_cancelling(app: &App) -> bool { app.0.judging.lock().batch.as_ref().is_s
 async fn work(app: &App, id: &str, owner: &std::sync::Arc<fs::File>) -> Result<()> {
     let dir = app.0.judging.dir.join(id);
     let order: Order = load(&dir.join("order.json"))?;
-    let lease = lease(app,&order.plugin,&order.revision).await?;
+    let mut lease = lease(app,&order.plugin,&order.revision).await?;
+    lease.locale = repograph_core::i18n::Locale::parse(&order.locale).unwrap_or(repograph_core::i18n::Locale::ZhTw);
     if !jobs_cancelling(app) { organize(app, id, &order, &lease).await?; }
     let i = app.index().await?;
     fs::create_dir_all(&app.0.cache_dir)?;
@@ -318,12 +327,12 @@ async fn restart_after_paid_answer_buys_it_once() {
             self.bought += 1;
             self.spend += 0.0625;
             if q.item["invalid"] == true { return Ok(Some(json!({"decision":"category","category":"unknown","model":"paid","cost_usd":0.0625}))); }
-            Ok(Some(json!({"decision":"category", "category":"one", "confidence":if q.item["unsure"] == true {0.6} else {0.9}, "reason":"符合類別", "model":"paid", "cost_usd":0.0625})))
+            Ok(Some(json!({"decision":"category", "category":"one", "confidence":if q.item["unsure"] == true {0.6} else {0.9}, "reason":"Matches category", "model":"paid", "cost_usd":0.0625})))
         }
     }
     let tmp = tempfile::tempdir().unwrap();
     let open = |batch| Jobs { dir: tmp.path().to_owned(), inner: Mutex::new(JobsInner {batch, ..Default::default()}) };
-    let order = Order { max_usd_per_call:0.125, plugin:"judge".into(), revision:"1".into(), free:vec![], items:vec![Item {kind:Scope::Docs, path:"one.md".into()}], bootstrap:vec![], draft_per_call:0.0 };
+    let order = Order { max_usd_per_call:0.125, plugin:"judge".into(), revision:"1".into(), free:vec![], items:vec![Item {kind:Scope::Docs, path:"one.md".into()}], bootstrap:vec![], draft_per_call:0.0, locale:default_locale() };
     let p = Progress { id:id(), state:Phase::Running, kinds:vec![Scope::Docs], total:1, done:0, agreed:0, disputed:0, failed:0, skipped:0, placed:0, cost_usd:0.0, max_usd:Some(0.25), undoable:false, started:now(), finished:None, error:None, cancelling:false, current:None };
     let cats = [json!({"id":"one"})];
     let ev = Evidence {sha:serde_json::from_value(json!("11".repeat(32))).unwrap(), payload:json!({"kind":"docs","path":"one.md"})};
@@ -366,7 +375,7 @@ fn apply_five_hundred_is_one_undoable_patch_and_skips_live_changes() {
     let i = Index::build(root.to_owned(),Settings::load(root,None).unwrap()).unwrap();
     let c = CatalogFile::default();
     let rows:Vec<_> = i.judge_population(&c).map(|(f,kind,_)| {
-        let a = Answer {category:Some("one".into()),confidence:0.9,reason:"對應樣本".into(),model:"first".into()};
+        let a = Answer {category:Some("one".into()),confidence:0.9,reason:"Matches sample".into(),model:"first".into()};
         Row {item:Item {kind,path:f.path.to_string()},sha:i.repo.hash(f).unwrap(),second:None,first:a}
     }).collect();
     assert_eq!(rows.len(),500);
@@ -378,4 +387,31 @@ fn apply_five_hundred_is_one_undoable_patch_and_skips_live_changes() {
     store.undo(None, |_|Ok(())).unwrap();assert_eq!(store.read().unwrap().0,"empty");
     fs::write(root.join("doc0.md"),"# Edited by human").unwrap();fs::rename(root.join("doc1.md"),root.join("moved.md")).unwrap();
     let (_,stats) = store.patch(None,|c|apply(&i,c,"second","fixture",&rows)).unwrap();assert_eq!(stats,(498,2));
+}
+
+#[cfg(test)]
+mod localized_error_tests {
+    use crate::messages::{render_message, store_message, TEXT_CODE};
+    use repograph_core::i18n::{Locale, text_in};
+
+    #[test]
+    fn persisted_and_legacy_errors_render_in_the_requested_locale() {
+        let key = "server.message_185";
+        let legacy = text_in(Locale::ZhTw, key, &[]);
+        let stored = store_message(&legacy);
+        assert!(stored.starts_with(TEXT_CODE));
+        assert_eq!(render_message(&stored, Locale::En), text_in(Locale::En, key, &[]));
+        assert_eq!(render_message(&legacy, Locale::ZhCn), text_in(Locale::ZhCn, key, &[]));
+        assert_eq!(render_message("unrecognized diagnostic", Locale::En), "unrecognized diagnostic");
+    }
+
+    #[test]
+    fn no_category_accepts_an_empty_reason() {
+        let categories = [serde_json::json!({"id": "one"})];
+        let mut value = serde_json::json!({"decision": "none", "confidence": 0.5, "reason": "", "model": "model"});
+        assert!(super::answer(&value, &categories, None).is_some());
+        value["decision"] = serde_json::json!("category");
+        value["category"] = serde_json::json!("one");
+        assert!(super::answer(&value, &categories, None).is_none());
+    }
 }

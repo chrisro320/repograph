@@ -9,6 +9,11 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+
+static DEFAULT_LOCALE: std::sync::LazyLock<repograph_core::i18n::Locale> = std::sync::LazyLock::new(repograph_core::i18n::current);
+pub(crate) fn capture_default_locale() {
+    std::sync::LazyLock::force(&DEFAULT_LOCALE);
+}
 pub(crate) fn request_locale(req: &Request) -> Option<repograph_core::i18n::Locale> {
     req.headers()
         .get_all(header::COOKIE)
@@ -20,6 +25,8 @@ pub(crate) fn request_locale(req: &Request) -> Option<repograph_core::i18n::Loca
         .and_then(|(_, value)| repograph_core::i18n::Locale::parse(value))
 }
 pub(crate) fn check(port: u16, read_only: bool, req: &Request) -> Result<(), Fault> {
+    let default = *DEFAULT_LOCALE;
+    repograph_core::i18n::set(request_locale(req).unwrap_or(default));
     let host = req
         .headers()
         .get(header::HOST)
@@ -29,11 +36,8 @@ pub(crate) fn check(port: u16, read_only: bool, req: &Request) -> Result<(), Fau
         return Err(Fault(
             StatusCode::FORBIDDEN,
             "bad_request",
-            "untrusted Host".into(),
+            repograph_core::tr!("server.untrusted_host"),
         ));
-    }
-    if let Some(locale) = request_locale(req) {
-        repograph_core::i18n::set(locale);
     }
     read_only::check(read_only, req, host)
 }

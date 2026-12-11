@@ -45,7 +45,7 @@ pub(super) fn private_object(root: &Path, oid: &str) -> Result<bool> {
     if !eof { let _ = child.kill(); }
     let status = child.wait()?;
     let key = key?;
-    ensure!(!eof || status.success(), "無法讀取此版本的檔頭，請重新整理後再試。");
+    ensure!(!eof || status.success(), crate::tr!("git.header_failed"));
     Ok(key)
 }
 
@@ -53,7 +53,7 @@ pub fn blob(root: &Path, rev: &str, p: &str) -> Result<(File, String)> {
     let commit = commit_id(root, rev)?;
     let oid = object(root, &commit, p)?.ok_or_else(|| missing(p))?;
     if private_object(root, &oid)? {
-        return Err(missing("這個版本是私鑰，不提供預覽。"));
+        return Err(missing(crate::tr!("git.private_preview")));
     }
     let mut file = tempfile::tempfile()?;
     let out = git_cmd(root, &["cat-file", "blob", &oid])?

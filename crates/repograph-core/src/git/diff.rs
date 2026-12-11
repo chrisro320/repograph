@@ -42,7 +42,7 @@ struct Compared<'a> {
 impl Compared<'_> {
     fn additional_redaction(&self, root: &Path, rules: &ScanRules, args: &[&str]) -> Result<Option<(String, bool, bool)>> {
         for bytes in changed_paths(root, args)?.split(|&b| b == 0).filter(|p| !p.is_empty()) {
-            let path = std::str::from_utf8(bytes).context("無法檢查檔名，已停止提供差異預覽。")?;
+            let path = std::str::from_utf8(bytes).context(crate::tr!("git.filename_failed"))?;
             let historical = |rev: &str| -> Result<bool> {
                 match object(root, rev, path)? {
                     Some(oid) => private_object(root, &oid),
@@ -140,9 +140,9 @@ fn new_file(file: &std::fs::File, p: &str) -> Result<(String, bool, bool)> {
 }
 fn redacted(before: bool, after: bool) -> Option<(String, bool, bool)> {
     let message = match (before, after) {
-        (true, true) => "前後兩個版本的私鑰內容已隱藏。",
-        (true, false) => "變更前的私鑰內容已隱藏。",
-        (false, true) => "變更後的私鑰內容已隱藏。",
+        (true, true) => crate::tr!("git.redacted_both"),
+        (true, false) => crate::tr!("git.redacted_before"),
+        (false, true) => crate::tr!("git.redacted_after"),
         (false, false) => return None,
     };
     Some((message.into(), false, false))

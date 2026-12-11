@@ -23,6 +23,8 @@ pub(crate) struct PluginCheck {
     #[serde(skip)]
     revision: String,
     #[serde(skip)]
+    locale: repograph_core::i18n::Locale,
+    #[serde(skip)]
     cancel: CancellationToken,
 }
 
@@ -38,10 +40,11 @@ impl Checks {
     pub(crate) fn cancel(&self) { self.cancel.cancel(); }
     pub(crate) fn running(&self) -> bool { self.runs.lock().expect("plugin checks").values().any(|r| r.state == State::Running) }
     pub(crate) fn poll(self: &Arc<Self>, host: &Host, generation: &Generation) -> Result<Vec<PluginCheck>> {
+        let locale = repograph_core::i18n::current();
         let plugins = enabled(&host.registry, Point::Check)?;
         let mut runs = self.runs.lock().expect("plugin checks");
         runs.retain(|id, run| {
-            let current = plugins.iter().any(|p| &p.id == id && p.revision == run.revision);
+            let current = run.locale == locale && plugins.iter().any(|p| &p.id == id && p.revision == run.revision);
             if !current { run.cancel.cancel(); }
             current
         });
@@ -54,17 +57,17 @@ impl Checks {
             let cancel = self.cancel.child_token();
             runs.insert(plugin.id.clone(), PluginCheck {
                 id: plugin.id.clone(), name: plugin.name, state: State::Running, findings: Arc::from([]), error: None,
-                missing_tools: Arc::from([]), revision: plugin.revision.clone(), cancel: cancel.clone(),
+                missing_tools: Arc::from([]), revision: plugin.revision.clone(), locale, cancel: cancel.clone(),
             });
-            tokio::spawn(self.clone().execute(host.root.clone(), plugin.id, plugin.revision, paths, cancel));
+            tokio::spawn(self.clone().execute(host.root.clone(), plugin.id, plugin.revision, paths, cancel, locale));
         }
         Ok(runs.values().cloned().collect())
     }
-    async fn execute(self: Arc<Self>, root: PathBuf, id: String, revision: String, paths: Arc<[String]>, cancel: CancellationToken) {
-        let result = check(root, id.clone(), paths, cancel.clone()).await;
+    async fn execute(self: Arc<Self>, root: PathBuf, id: String, revision: String, paths: Arc<[String]>, cancel: CancellationToken, locale: repograph_core::i18n::Locale) {
+        let result = check(root, id.clone(), paths, cancel.clone(), locale).await;
         if cancel.is_cancelled() { return; }
         let mut runs = self.runs.lock().expect("plugin checks");
-        let Some(entry) = runs.get_mut(&id).filter(|r| r.revision == revision) else { return };
+        let Some(entry) = runs.get_mut(&id).filter(|r| r.revision == revision && r.locale == locale) else { return };
         match result {
             Ok((findings, missing)) => {
                 entry.state = State::Ready;
@@ -80,9 +83,9 @@ impl Checks {
     }
 }
 
-async fn check(root: PathBuf, id: String, paths: Arc<[String]>, cancel: CancellationToken) -> Result<(Vec<Value>, Vec<String>)> {
+async fn check(root: PathBuf, id: String, paths: Arc<[String]>, cancel: CancellationToken, locale: repograph_core::i18n::Locale) -> Result<(Vec<Value>, Vec<String>)> {
     let prepared = tokio::task::spawn_blocking(move || -> Result<Prepared> {
-        let prepared = Prepared::resolve(&root, &id, Point::Check, &runtime::capabilities())?;
+        let prepared = Prepared::resolve(&root, &id, Point::Check, &runtime::capabilities())?.with_locale(locale);
         prepared.require_project_read()?;
         Ok(prepared)
     }).await??;
