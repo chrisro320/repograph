@@ -76,11 +76,19 @@ pub fn current() -> Locale {
     Locale::from_index(CURRENT.load(Ordering::Relaxed))
 }
 
-const SOURCES: [(Locale, &str); 3] = [
-    (Locale::En, include_str!("../locales/en.toml")),
-    (Locale::ZhCn, include_str!("../locales/zh-CN.toml")),
-    (Locale::ZhTw, include_str!("../locales/zh-TW.toml")),
-];
+macro_rules! namespaces {
+    ($($name:literal),+ $(,)?) => {
+        const SOURCES: &[(Locale, &str, &str)] = &[
+            $(
+                (Locale::En, $name, include_str!(concat!("../locales/en/", $name, ".toml"))),
+                (Locale::ZhCn, $name, include_str!(concat!("../locales/zh-CN/", $name, ".toml"))),
+                (Locale::ZhTw, $name, include_str!(concat!("../locales/zh-TW/", $name, ".toml"))),
+            )+
+        ];
+    };
+}
+
+namespaces!("core", "config", "server", "cli");
 
 type Catalog = HashMap<String, String>;
 
@@ -89,7 +97,7 @@ fn flatten(prefix: &str, table: &toml::Table, out: &mut Catalog) {
         let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
         match value {
             toml::Value::String(text) => {
-                out.insert(path, text.clone());
+                assert!(out.insert(path.clone(), text.clone()).is_none(), "duplicate locale key {path}");
             }
             toml::Value::Table(inner) => flatten(&path, inner, out),
             other => panic!("locale entry {path} must be a string, found {}", other.type_str()),
@@ -100,16 +108,13 @@ fn flatten(prefix: &str, table: &toml::Table, out: &mut Catalog) {
 pub fn catalog(locale: Locale) -> &'static Catalog {
     static CATALOGS: OnceLock<HashMap<Locale, Catalog>> = OnceLock::new();
     &CATALOGS.get_or_init(|| {
-        SOURCES
-            .iter()
-            .map(|(locale, source)| {
-                let table: toml::Table = toml::from_str(source)
-                    .unwrap_or_else(|e| panic!("invalid {} locale catalog: {e}", locale.tag()));
-                let mut out = Catalog::new();
-                flatten("", &table, &mut out);
-                (*locale, out)
-            })
-            .collect()
+        let mut catalogs: HashMap<Locale, Catalog> = LOCALES.iter().map(|l| (*l, Catalog::new())).collect();
+        for (locale, name, source) in SOURCES {
+            let table: toml::Table = toml::from_str(source)
+                .unwrap_or_else(|e| panic!("invalid {}/{name}.toml locale catalog: {e}", locale.tag()));
+            flatten("", &table, catalogs.get_mut(locale).expect("known locale"));
+        }
+        catalogs
     })[&locale]
 }
 
