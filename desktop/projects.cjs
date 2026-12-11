@@ -1,8 +1,9 @@
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { parseArgs } = require('node:util');
+const { platformDirs } = require('./platform.cjs');
+const { t } = require('./i18n.cjs');
 
 function stat(file) {
   try { return fs.statSync(file); } catch { return null; }
@@ -13,7 +14,7 @@ function normalizeTarget({ root, config, catalog, read_only = false, judge_plugi
     const full = path.resolve(cwd, file);
     try { return fs.realpathSync(full); } catch { return full; }
   }
-  if (typeof root !== 'string' || !root.trim()) throw new Error('請先選擇專案資料夾。');
+  if (typeof root !== 'string' || !root.trim()) throw new Error(t('chooseProjectFolder'));
   return {
     root: absolute(root), config: config ? absolute(config) : undefined,
     catalog: catalog ? absolute(catalog) : undefined, read_only, judge_plugin,
@@ -28,24 +29,24 @@ function parseCommand(args, cwd) {
   if (values.launcher) return { launcher: true };
   const read_only = Boolean(values['read-only']);
   const { config, catalog, judge } = values;
-  if (judge !== undefined && !/^[a-zA-Z0-9_-]{1,64}$/.test(judge)) throw new Error('--judge 只能填已啟用的判讀外掛識別碼，不能填入命令或路徑。');
+  if (judge !== undefined && !/^[a-zA-Z0-9_-]{1,64}$/.test(judge)) throw new Error(t('judgeInvalid'));
   if (positionals.length) return { target: normalizeTarget({ root: positionals[0], config, catalog, read_only, judge_plugin: judge }, cwd) };
-  if (config !== undefined || catalog !== undefined) throw new Error('指定 --config 或 --catalog 時必須一併提供專案資料夾路徑。');
+  if (config !== undefined || catalog !== undefined) throw new Error(t('configNeedsRoot'));
   return { read_only, judge_plugin: judge };
 }
 
 function availability({ root, config, catalog, catalog_existed }) {
   const issues = [];
-  if (!stat(root)?.isDirectory()) issues.push({ label: '專案資料夾', path: root, detail: '找不到此專案資料夾，可能是磁碟尚未掛載或路徑已變更。',
-    message: `找不到專案資料夾 ${root}，可能是磁碟尚未掛載或路徑已變更。` });
-  if (config && !stat(config)?.isFile()) issues.push({ label: '外部設定檔', path: config, detail: '找不到指定的外部 repograph.toml 設定檔。',
-    message: `找不到外部設定檔 ${config}。` });
+  if (!stat(root)?.isDirectory()) issues.push({ label: t('rootLabel'), path: root, detail: t('rootDetail'),
+    message: t('rootMissing', { path: root }) });
+  if (config && !stat(config)?.isFile()) issues.push({ label: t('configLabel'), path: config, detail: t('configDetail'),
+    message: t('configMissing', { path: config }) });
   if (catalog && !stat(path.dirname(catalog))?.isDirectory()) {
-    issues.push({ label: '外部清冊目錄', path: catalog, detail: '清冊所在的目錄無法存取，可能是外接或網路磁碟離線。',
-      message: `清冊所在的資料夾 ${path.dirname(catalog)} 無法存取，可能是外接或網路磁碟離線。` });
+    issues.push({ label: t('catalogDirLabel'), path: catalog, detail: t('catalogDirDetail'),
+      message: t('catalogDirMissing', { path: path.dirname(catalog) }) });
   } else if (catalog && catalog_existed && !stat(catalog)?.isFile()) {
-    issues.push({ label: '外部清冊檔案', path: catalog, detail: '上次使用的清冊已不存在；為避免誤開空白清冊，請重新指定位置或確認磁碟已掛載。',
-      message: `上次使用的清冊 ${catalog} 已不存在；為避免開成空白清冊，請先確認磁碟已掛載。` });
+    issues.push({ label: t('catalogFileLabel'), path: catalog, detail: t('catalogFileDetail'),
+      message: t('catalogFileMissing', { path: catalog }) });
   }
   return issues;
 }
@@ -90,8 +91,7 @@ function touchViews(views, root, list) {
 }
 
 function dataDir() {
-  const base = process.env.XDG_DATA_HOME;
-  return path.join(base && path.isAbsolute(base) ? base : path.join(os.homedir(), '.local/share'), 'repograph');
+  return platformDirs().data;
 }
 
 function slug(root) {
@@ -139,7 +139,7 @@ class ProjectStore {
       const state = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       return Array.isArray(state.recent) && state.prefs && typeof state.prefs === 'object' ? state : null;
     } catch (err) {
-      if (err.code !== 'ENOENT') console.error('repograph-desktop: 無法讀取桌面設定：', err.message);
+      if (err.code !== 'ENOENT') console.error('repograph-desktop:', t('settingsRead'), err.message);
       return null;
     }
   }
@@ -163,10 +163,10 @@ class ProjectStore {
         clearTimeout(timer);
         timer = setTimeout(() => this.refresh(), 120);
       });
-      watcher.on('error', err => console.error('repograph-desktop: 無法監看桌面設定：', err.message));
+      watcher.on('error', err => console.error('repograph-desktop:', t('settingsWatch'), err.message));
       return () => { clearTimeout(timer); watcher.close(); };
     } catch (err) {
-      console.error('repograph-desktop: 無法監看桌面設定：', err.message);
+      console.error('repograph-desktop:', t('settingsWatch'), err.message);
       return () => {};
     }
   }
@@ -180,7 +180,7 @@ class ProjectStore {
       return true;
     } catch (err) {
       fs.rmSync(tmp, { force: true });
-      console.error('repograph-desktop: 無法儲存桌面設定：', err.message);
+      console.error('repograph-desktop:', t('settingsSave'), err.message);
       return false;
     }
   }
@@ -260,7 +260,7 @@ class ProjectStore {
 
   mutateViews(root, op) {
     if (typeof root !== 'string' || !root.trim() || !plainObject(op)) {
-      return { ok: false, error: '篩選條件操作格式無效。' };
+      return { ok: false, error: t('viewInvalidOp') };
     }
     const key = path.resolve(root);
     this.refresh();
@@ -269,21 +269,21 @@ class ProjectStore {
     let removed;
     if (op.kind === 'save') {
       const candidate = sanitizeViews([op.view]);
-      if (!candidate?.length) return { ok: false, error: '篩選條件內容格式無效。' };
-      if (current.some(item => item.id === candidate[0].id)) return { ok: false, error: '篩選條件識別碼重複。' };
-      if (current.length >= 30) return { ok: false, error: '最多可儲存 30 組篩選條件。' };
+      if (!candidate?.length) return { ok: false, error: t('viewInvalidContent') };
+      if (current.some(item => item.id === candidate[0].id)) return { ok: false, error: t('viewDuplicate') };
+      if (current.length >= 30) return { ok: false, error: t('viewLimit') };
       next = [...current, candidate[0]];
     } else if (op.kind === 'rename') {
       if (!boundedText(op.id, 128) || typeof op.name !== 'string' || /\p{Cc}/u.test(op.name) || !boundedText(op.name.trim(), 80)) {
-        return { ok: false, error: '清單名稱格式無效。' };
+        return { ok: false, error: t('viewNameInvalid') };
       }
       const idx = current.findIndex(item => item.id === op.id);
-      if (idx === -1) return { ok: false, error: '找不到這組篩選條件。' };
+      if (idx === -1) return { ok: false, error: t('viewNotFound') };
       const name = op.name.trim();
       if (current[idx].name === name) return { ok: true, views: current };
       next = current.map((item, i) => i === idx ? { ...item, name } : item);
     } else if (op.kind === 'delete') {
-      if (!boundedText(op.id, 128)) return { ok: false, error: '篩選條件識別碼無效。' };
+      if (!boundedText(op.id, 128)) return { ok: false, error: t('viewIdInvalid') };
       const index = current.findIndex(item => item.id === op.id);
       if (index === -1) return { ok: true, views: current, removed: null };
       removed = { view: current[index], index };
@@ -291,19 +291,19 @@ class ProjectStore {
     } else if (op.kind === 'restore') {
       const candidate = sanitizeViews([op.view]);
       if (!candidate?.length || !Number.isInteger(op.index) || op.index < 0) {
-        return { ok: false, error: '無法復原這組篩選條件。' };
+        return { ok: false, error: t('viewRestoreFailed') };
       }
       if (current.some(item => item.id === candidate[0].id)) return { ok: true, views: current };
-      if (current.length >= 30) return { ok: false, error: '最多可儲存 30 組篩選條件。' };
+      if (current.length >= 30) return { ok: false, error: t('viewLimit') };
       next = [...current];
       next.splice(Math.min(op.index, next.length), 0, candidate[0]);
     } else {
-      return { ok: false, error: '不支援的篩選條件操作。' };
+      return { ok: false, error: t('viewUnsupported') };
     }
     const clean = sanitizeViews(next);
-    if (!clean) return { ok: false, error: '篩選條件儲存空間已滿或格式無效。' };
+    if (!clean) return { ok: false, error: t('viewFull') };
     if (!this.setViews(key, clean)) {
-      return { ok: false, error: '無法將篩選條件寫入本機設定檔，請檢查磁碟與權限。' };
+      return { ok: false, error: t('viewWriteFailed') };
     }
     return { ok: true, views: clean, ...(removed !== undefined ? { removed } : {}) };
   }

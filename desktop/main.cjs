@@ -5,6 +5,8 @@ const { pathToFileURL } = require('node:url');
 const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash, defaultCatalog } = require('./projects.cjs');
 const { stopAllServers } = require('./server.cjs');
 const { switchProject } = require('./switch.cjs');
+const { platformDirs, windowOptions, menuTemplate, isShortcutInput, serverBinary } = require('./platform.cjs');
+const { resolveLocale, setLocale, getLocale, messagesFor, t } = require('./i18n.cjs');
 
 function isProject(server, url) {
   if (!server?.alive || !URL.canParse(url)) return false;
@@ -15,17 +17,17 @@ function from(event, view) {
   return view && event.sender === view.webContents && event.senderFrame === event.sender.mainFrame;
 }
 const pickers = {
-  plugin: { title: '選擇外掛資料夾', properties: ['openDirectory'] },
-  folder: { title: '選擇要匯入的資料夾', properties: ['openDirectory'] },
-  program: { title: '選擇程式', properties: ['openFile'] },
+  plugin: { title: 'choosePlugin', properties: ['openDirectory'] },
+  folder: { title: 'chooseImport', properties: ['openDirectory'] },
+  program: { title: 'chooseProgram', properties: ['openFile'] },
 };
 async function choosePath(event, current, win, kind) {
   const options = typeof kind === 'string' && Object.hasOwn(pickers, kind) ? pickers[kind] : null;
-  if (!options) throw new Error('不支援這種選擇方式。');
+  if (!options) throw new Error(t('unsupportedPicker'));
   const page = current();
   const allowed = () => page && current() === page && !page.profile.read_only && from(event, page.page.view) && isProject(page.server, event.senderFrame?.url);
-  if (!allowed()) throw new Error('只有目前可寫入的專案頁能選擇檔案或資料夾。');
-  const { canceled, filePaths } = await dialog.showOpenDialog(win, options);
+  if (!allowed()) throw new Error(t('pickerPermission'));
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { ...options, title: t(options.title) });
   return !canceled && allowed() ? filePaths[0] ?? null : null;
 }
 module.exports = { choosePath };
@@ -44,23 +46,30 @@ if (!app.requestSingleInstanceLock(invocation)) {
 
 function run() {
   const launcher = pathToFileURL(path.join(__dirname, 'launcher/index.html')).href;
-  const binary = app.isPackaged ? path.join(process.resourcesPath, 'repograph') : path.join(__dirname, '../target/release/repograph');
+  const binary = serverBinary(process.resourcesPath, path.join(__dirname, '../target/release'), app.isPackaged);
   const bundledExtensions = app.isPackaged ? path.join(process.resourcesPath, 'extensions') : undefined;
-  const store = new ProjectStore(path.join(app.getPath('appData'), 'repograph/desktop-state.json'));
-  let win, active, picker, openingPage, opening, offline, launcherError;
+  let store, win, active, picker, openingPage, opening, offline, launcherError;
   let quitting = false, drained = false;
   const removedProjects = new Map();
 
+  function refreshLocale() {
+    setLocale(resolveLocale(store.state.prefs['repograph.locale'], app.getPreferredSystemLanguages()));
+  }
+
   let navigation = app.whenReady().then(async () => {
     if (quitting) return;
+    setLocale(resolveLocale(undefined, app.getPreferredSystemLanguages()));
+    store = new ProjectStore(path.join(platformDirs().config, 'desktop-state.json'));
+    refreshLocale();
     const theme = store.state.prefs['repograph.theme'];
     const dark = theme === 'stone' || (theme !== 'paper' && nativeTheme.shouldUseDarkColors);
     win = new BaseWindow({
-      width: 1400, height: 900, minWidth: 960, minHeight: 640, frame: false,
+      width: 1400, height: 900, minWidth: 960, minHeight: 640, ...windowOptions(),
       show: false, backgroundColor: dark ? '#15171a' : '#f3eee4',
-      title: 'Repograph — 開啟專案', icon: path.join(__dirname, 'icons/icon.png'),
+      title: t('launcherWindowTitle'), icon: path.join(__dirname, 'icons/icon.png'),
     });
-    Menu.setApplicationMenu(null);
+    const menu = menuTemplate();
+    Menu.setApplicationMenu(menu ? Menu.buildFromTemplate(menu) : null);
     win.on('resize', () => {
       for (const view of [picker, active?.page.view, openingPage?.view]) if (view) fit(view);
     });
@@ -92,9 +101,9 @@ function run() {
       return;
     }
     dialog.showMessageBox(win, {
-      type: 'error', title: '無法開啟專案',
-      message: '未切換專案，原本的工作已保留。',
-      detail: error.message, buttons: ['確定'],
+      type: 'error', title: t('openingErrorTitle'),
+      message: t('openingErrorMessage'),
+      detail: error.message, buttons: [t('ok')],
     }).catch(report);
   }
 
@@ -153,7 +162,7 @@ function run() {
     view.webContents.close();
   }
   function windowState() {
-    return { maximized: win.isMaximized() };
+    return { maximized: win.isMaximized(), platform: process.platform };
   }
   function broadcastWindowState() {
     const state = windowState();
@@ -168,7 +177,7 @@ function run() {
       KeyQ: () => app.quit(),
     };
     wc.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
+      if (!isShortcutInput(input)) return;
       const action = shortcuts[`${input.shift ? 'Shift+' : ''}${input.code}`];
       if (!action) return;
       event.preventDefault();
@@ -182,7 +191,8 @@ function run() {
   function installIPC() {
     ipcMain.on('desktop:bootstrap', event => {
       const page = from(event, openingPage?.view) ? openingPage : from(event, active?.page.view) ? active : null;
-      event.returnValue = fromLauncher(event) ? { launcher: true, theme: store.state.prefs['repograph.theme'], window: windowState() } :
+      event.returnValue = fromLauncher(event) ? { launcher: true, theme: store.state.prefs['repograph.theme'],
+        locale: getLocale(), messages: messagesFor(), window: windowState() } :
         page && isProject(page.server, event.senderFrame.url) ? {
           prefs: { ...store.state.prefs, ...store.getProjectPrefs(page.profile.root) }, views: store.getViews(page.profile.root),
           version: app.getVersion(), window: windowState(),
@@ -200,44 +210,50 @@ function run() {
     ipcMain.on('project:pref', (event, key, value) => {
       if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) return;
       if (typeof key === 'string' && key.startsWith('repograph.project.')) store.setProjectPref(active.profile.root, key, value);
-      else store.setPref(key, value);
+      else {
+        store.setPref(key, value);
+        if (key === 'repograph.locale') {
+          refreshLocale();
+          if (active) win.setTitle(projectTitle(active.profile));
+        }
+      }
     });
     ipcMain.handle('project:pick-path', (event, kind) => choosePath(event, () => picker ? null : active, win, kind));
     ipcMain.handle('project:views:read', event => {
       const page = from(event, active?.page.view) ? active : from(event, openingPage?.view) ? openingPage : null;
-      if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error('無權讀取此專案的篩選條件。');
+      if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error(t('viewsReadDenied'));
       return store.getViews(page.profile.root);
     });
     ipcMain.handle('project:views:mutate', (event, op) => {
       if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) {
-        return { ok: false, error: '目前視窗非作用中專案，無法儲存篩選條件。' };
+        return { ok: false, error: t('viewsWriteDenied') };
       }
       return store.mutateViews(active.profile.root, op);
     });
     function bridge(channel, fn) {
       ipcMain.handle(`project:${channel}`, (event, ...args) => {
-        if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) throw new Error('只有目前開啟的專案頁可以切換專案。');
+        if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) throw new Error(t('projectSwitchDenied'));
         return fn(...args);
       });
     }
     bridge('list', () => listing());
     bridge('open', id => enqueue(() => openProfile(recent(id))).then(() => undefined));
     bridge('remove', id => {
-      if (id === active?.profile.id) throw new Error('目前開啟中的專案不能從清單移除，請先切換到其他專案。');
+      if (id === active?.profile.id) throw new Error(t('removeActive'));
       const removed = store.remove(id);
-      if (!removed) throw new Error('找不到這筆專案紀錄，可能已從清單移除。');
+      if (!removed) throw new Error(t('missingEntry'));
       removedProjects.set(id, removed);
       return listing();
     });
     bridge('restore', id => {
       const removed = removedProjects.get(id);
-      if (!removed) throw new Error('這筆專案紀錄已無法復原。');
+      if (!removed) throw new Error(t('restoreEntry'));
       store.restore(removed.entry, removed.index);
       removedProjects.delete(id);
       return listing();
     });
     bridge('add-folder', async () => {
-      const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: '選擇要加入的專案資料夾', properties: ['openDirectory'] });
+      const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: t('chooseProjectAdd'), properties: ['openDirectory'] });
       if (canceled || !filePaths[0]) return;
       await enqueue(() => openFolder(filePaths[0]));
     });
@@ -250,7 +266,7 @@ function run() {
     bridge('open-browser', () => { if (active?.server.alive) external(activeURL()); });
     function handle(channel, fn) {
       ipcMain.handle(`launcher:${channel}`, (event, ...args) => {
-        if (!fromLauncher(event)) throw new Error('此操作僅允許從 Repograph 啟動器呼叫。');
+        if (!fromLauncher(event)) throw new Error(t('launcherOnly'));
         return fn(...args);
       });
     }
@@ -258,11 +274,11 @@ function run() {
       active_profile_id: active?.profile.id, active_project_name: active?.profile.name }));
     handle('pick', async (kind, initial) => {
       const options = {
-        root: { title: '選擇 Repograph 專案資料夾', properties: ['openDirectory'] },
-        config: { title: '選擇外部設定檔（repograph.toml）', filters: [{ name: 'TOML 設定檔', extensions: ['toml'] }] },
-        catalog: { title: '選擇外部清冊檔（catalog.json）', filters: [{ name: 'JSON 清冊檔', extensions: ['json'] }] },
+        root: { title: t('pickRootTitle'), properties: ['openDirectory'] },
+        config: { title: t('pickConfigTitle'), filters: [{ name: t('tomlFile'), extensions: ['toml'] }] },
+        catalog: { title: t('pickCatalogTitle'), filters: [{ name: t('jsonFile'), extensions: ['json'] }] },
       };
-      if (!Object.hasOwn(options, kind)) throw new Error('未知的檔案類型。');
+      if (!Object.hasOwn(options, kind)) throw new Error(t('unknownFile'));
       const { filePaths } = await dialog.showOpenDialog(win, { defaultPath: initial || undefined, ...options[kind] });
       return filePaths[0] ?? null;
     });
@@ -279,11 +295,11 @@ function run() {
 
   function recent(id) {
     const p = store.find(id);
-    if (!p) throw new Error('找不到指定的最近專案記錄。');
+    if (!p) throw new Error(t('missingRecent'));
     return p;
   }
   function activeURL() { return `${active.server.origin}/${active.profile.last_hash}`; }
-  function projectTitle(profile) { return `${profile.name}${profile.read_only ? '（唯讀）' : ' '}— Repograph`; }
+  function projectTitle(profile) { return `${profile.name}${profile.read_only ? t('readOnlyTitle') : ' '}— Repograph`; }
   function dismissLauncher() {
     disposeView(picker);
     picker = null;
@@ -295,7 +311,7 @@ function run() {
     }
   }
   async function showLauncher() {
-    win.setTitle(active ? `切換專案（目前：${active.profile.name}）— Repograph` : 'Repograph — 開啟專案');
+    win.setTitle(active ? t('switchWindowTitle', { name: active.profile.name }) : t('launcherWindowTitle'));
     if (!picker) {
       picker = createView(url => url === launcher);
       win.contentView.addChildView(picker);

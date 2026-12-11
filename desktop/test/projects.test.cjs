@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash, defaultCatalog } = require('../projects.cjs');
+require('../i18n.cjs').setLocale('zh-TW');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'repograph-desktop-test-'));

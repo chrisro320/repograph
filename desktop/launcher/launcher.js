@@ -1,4 +1,11 @@
 const desktop = window.repographLauncher;
+const messages = desktop.messages;
+const t = (key, params = {}) => (messages[key] ?? key).replace(/\{(\w+)\}/g,
+  (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match);
+for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
+for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
+for (const el of document.querySelectorAll('[data-i18n-aria-label]')) el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel));
 
 const els = {
   returnActiveBtn: document.getElementById('return-active-btn'),
@@ -35,16 +42,16 @@ let relocatingProfileId = null;
 let busy = false;
 
 const routeLabels = {
-  '/overview': '專案總覽',
-  '/tree': '專案結構',
-  '/assets': '資產畫廊',
-  '/docs': '文件閱覽',
-  '/git': 'Git 變更',
-  '/hygiene': '健檢雷達',
-  '/cleanup': '清理與回收',
-  '/units': '專案單元',
-  '/inbox': '待處理收件匣',
-  '/settings': '設定',
+  '/overview': t('routeOverview'),
+  '/tree': t('routeTree'),
+  '/assets': t('routeAssets'),
+  '/docs': t('routeDocs'),
+  '/git': t('routeGit'),
+  '/hygiene': t('routeHygiene'),
+  '/cleanup': t('routeCleanup'),
+  '/units': t('routeUnits'),
+  '/inbox': t('routeInbox'),
+  '/settings': t('routeSettings'),
 };
 
 function routeLabel(hash) {
@@ -56,7 +63,7 @@ function routeLabel(hash) {
 function applyTheme(theme) {
   const resolved = theme === 'stone' ? 'stone' : 'paper';
   document.documentElement.dataset.theme = resolved;
-  els.themeToggleBtn.textContent = resolved === 'stone' ? '深石' : '暖紙';
+  els.themeToggleBtn.textContent = t(resolved === 'stone' ? 'stone' : 'paper');
 }
 
 function setBusy(nextBusy, message = '') {
@@ -84,10 +91,10 @@ function showError(message) {
 
 function enterRelocateMode(profile) {
   relocatingProfileId = profile.id;
-  els.openHeading.textContent = `重新指定「${profile.name}」的位置`;
+  els.openHeading.textContent = t('relocateHeading', { name: profile.name });
   els.relocateBadge.classList.remove('hidden');
   els.cancelRelocateBtn.classList.remove('hidden');
-  els.submitOpenBtn.textContent = '更新位置並開啟';
+  els.submitOpenBtn.textContent = t('relocateOpen');
   els.rootInput.value = profile.root || '';
   els.configInput.value = profile.config || '';
   els.catalogInput.value = profile.catalog || '';
@@ -100,10 +107,10 @@ function enterRelocateMode(profile) {
 
 function exitRelocateMode() {
   relocatingProfileId = null;
-  els.openHeading.textContent = '選擇專案資料夾';
+  els.openHeading.textContent = t('chooseFolderHeading');
   els.relocateBadge.classList.add('hidden');
   els.cancelRelocateBtn.classList.add('hidden');
-  els.submitOpenBtn.textContent = '開啟專案';
+  els.submitOpenBtn.textContent = t('openProject');
 }
 
 function renderOffline(offline) {
@@ -112,8 +119,8 @@ function renderOffline(offline) {
     return;
   }
   const profile = offline.profile;
-  els.offlineTitle.textContent = `無法開啟「${profile.name}」`;
-  els.offlineSummary.textContent = '以下原路徑目前無法存取（可能是外接或網路磁碟尚未掛載，或檔案已移動）：';
+  els.offlineTitle.textContent = t('offlineTitle', { name: profile.name });
+  els.offlineSummary.textContent = t('offlineSummary');
   els.offlineIssues.replaceChildren();
   for (const issue of offline.issues) {
     const li = document.createElement('li');
@@ -157,21 +164,21 @@ function renderRecent(state) {
 
     const rw = document.createElement('span');
     rw.className = `badge ${profile.read_only ? 'readonly' : 'writable'}`;
-    rw.textContent = profile.read_only ? '唯讀' : '可寫入';
+    rw.textContent = t(profile.read_only ? 'readOnly' : 'writable');
     top.append(rw);
 
     const view = routeLabel(profile.last_hash);
     if (view) {
       const viewBadge = document.createElement('span');
       viewBadge.className = 'badge';
-      viewBadge.textContent = `上次：${view}`;
+      viewBadge.textContent = t('lastView', { view });
       top.append(viewBadge);
     }
 
     if (profile.id === activeId) {
       const activeBadge = document.createElement('span');
       activeBadge.className = 'badge';
-      activeBadge.textContent = '目前開啟';
+      activeBadge.textContent = t('active');
       top.append(activeBadge);
     }
 
@@ -186,12 +193,12 @@ function renderRecent(state) {
       meta.className = 'recent-meta';
       if (profile.config) {
         const cfg = document.createElement('span');
-        cfg.textContent = `設定檔：${profile.config}`;
+        cfg.textContent = t('configPath', { path: profile.config });
         meta.append(cfg);
       }
       if (profile.catalog) {
         const cat = document.createElement('span');
-        cat.textContent = `清冊檔：${profile.catalog}`;
+        cat.textContent = t('catalogPath', { path: profile.catalog });
         meta.append(cat);
       }
       mainBtn.append(meta);
@@ -200,8 +207,8 @@ function renderRecent(state) {
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'recent-remove';
-    removeBtn.title = `從最近開啟移除「${profile.name}」`;
-    removeBtn.setAttribute('aria-label', `從最近開啟移除「${profile.name}」`);
+    removeBtn.title = t('removeRecent', { name: profile.name });
+    removeBtn.setAttribute('aria-label', t('removeRecent', { name: profile.name }));
     removeBtn.textContent = '×';
     removeBtn.addEventListener('click', async (event) => {
       event.stopPropagation();
@@ -222,7 +229,7 @@ function renderState(state) {
   applyTheme(preferredTheme);
 
   if (state.active_project_name) {
-    els.returnActiveBtn.textContent = `返回「${state.active_project_name}」`;
+    els.returnActiveBtn.textContent = t('returnActive', { name: state.active_project_name });
     els.returnActiveBtn.classList.remove('hidden');
   } else {
     els.returnActiveBtn.classList.add('hidden');
@@ -240,7 +247,7 @@ async function refreshState() {
 async function openRecentProfile(id) {
   if (busy) return;
   showError('');
-  setBusy(true, '正在開啟專案並啟動本機服務…');
+  setBusy(true, t('openingRecent'));
   try {
     const result = await desktop.openRecent(id);
     if (result && result.status === 'offline') {
@@ -258,7 +265,7 @@ els.openForm.addEventListener('submit', async (event) => {
   if (busy) return;
   const root = els.rootInput.value.trim();
   if (!root) {
-    showError('請先選擇專案資料夾。');
+    showError(t('chooseProjectFolder'));
     return;
   }
   const config = els.configInput.value.trim() || null;
@@ -266,7 +273,7 @@ els.openForm.addEventListener('submit', async (event) => {
   const readOnly = Boolean(els.readonlyInput.checked);
 
   showError('');
-  setBusy(true, '正在啟動專案服務，完成後會自動切換畫面…');
+  setBusy(true, t('openingServer'));
   try {
     await desktop.openProject({ root, config, catalog, read_only: readOnly }, relocatingProfileId);
   } catch (err) {
@@ -337,7 +344,7 @@ els.themeToggleBtn.addEventListener('click', async () => {
 const desktopWindow = window.repographWindow;
 function paintWindow(state) {
   document.documentElement.toggleAttribute('data-maximized', state.maximized);
-  document.querySelector('[data-window="maximize"]').setAttribute('aria-label', state.maximized ? '還原' : '最大化');
+  document.querySelector('[data-window="maximize"]').setAttribute('aria-label', t(state.maximized ? 'restore' : 'maximize'));
 }
 paintWindow(desktopWindow.state);
 desktopWindow.onState(paintWindow);

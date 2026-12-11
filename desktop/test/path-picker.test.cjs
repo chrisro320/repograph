@@ -3,6 +3,7 @@ const { readFileSync } = require('node:fs');
 const { createRequire } = require('node:module');
 const { runInNewContext } = require('node:vm');
 const test = require('node:test');
+require('../i18n.cjs').setLocale('zh-TW');
 
 function electronModule(file, electron, process) {
   const path = require.resolve(file), load = createRequire(path), module = { exports: {} };

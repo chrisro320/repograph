@@ -6,6 +6,7 @@ const path = require('node:path');
 const { ProjectStore, normalizeTarget } = require('../projects.cjs');
 const { switchProject } = require('../switch.cjs');
 const { stopAllServers } = require('../server.cjs');
+require('../i18n.cjs').setLocale('zh-TW');
 
 test('a broken catalog or a cancelled candidate never replaces the working page, server or recent project', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repograph-switch-'));

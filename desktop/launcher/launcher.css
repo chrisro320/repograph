@@ -88,6 +88,10 @@ input, textarea {
   app-region: no-drag;
 }
 
+:root[data-platform='darwin'] .window-controls {
+  display: none;
+}
+
 .window-control {
   display: grid;
   place-items: center;

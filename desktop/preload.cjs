@@ -14,6 +14,8 @@ if (process.isMainFrame) {
     exposeWindow(bootstrap.window);
     contextBridge.exposeInMainWorld('repographLauncher', {
       theme: bootstrap.theme,
+      locale: bootstrap.locale,
+      messages: bootstrap.messages,
       getState: () => ipcRenderer.invoke('launcher:state'),
       pickPath: (kind, initial) => ipcRenderer.invoke('launcher:pick', kind, initial),
       openProject: (target, relocateId) => ipcRenderer.invoke('launcher:open', target, relocateId),
