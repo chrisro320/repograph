@@ -17,7 +17,9 @@
   --elevation-3: 0 2px 6px #00000059, 0 24px 56px #0000006b;
 }
 :root[data-skin='satin'] { --card-shadow: var(--bevel), var(--elevation-1); --float-shadow: var(--bevel), var(--elevation-3); }
-:root[data-skin='satin'] :is(.atlas-directory, .panel, .atlas-card, .settings-card, .button:not(.quiet), .context-menu, .header-popover, .taxonomy-picker-popup, .manage-undo-bar) { background-image: var(--sheen); }
+:root[data-skin='satin'] :is(.atlas-directory, .panel, .atlas-card, .settings-card, .button:not(.quiet), .context-menu, .header-popover, .taxonomy-picker-popup, .manage-undo-bar,
+  .gallery-feature :is(.gallery-filters, .gallery-display), .doc-filter-menu, .unit-move-menu, .settings-menu, .radar-display-menu, .tree-display-menu, .tree-row-menu,
+  .cleanup-row-menu, .work-list-actions, .notification-drawer) { background-image: var(--sheen); }
 :root[data-skin='satin'] :is(.context-menu, .header-popover) { box-shadow: var(--float-shadow); }
 :root[data-skin='satin'] .button:not(.quiet, .primary) { background-color: var(--raised); box-shadow: var(--card-shadow); }
 :root[data-skin='satin'] .button:not(.quiet, .primary):hover:not(:disabled) { background-color: var(--wash); }
@@ -177,8 +179,9 @@
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
-:root[data-translucent] :is(.dialog:not(:has(.review-workbench)), .context-menu, .header-popover, .gallery-feature .gallery-filters, .doc-filter-menu, .unit-move-menu,
+:root[data-translucent] :is(.dialog:not(:has(.review-workbench)), .context-menu, .header-popover, .gallery-feature :is(.gallery-filters, .gallery-display), .doc-filter-menu, .unit-move-menu,
   .saved-view-picker-sheet, .settings-menu, .taxonomy-picker-popup, .category-preview-popover, .anchor-tooltip, .manage-undo-bar, .workspace-notice,
+  .radar-display-menu, .tree-display-menu, .tree-row-menu, .cleanup-row-menu, .work-list-actions, .notification-drawer,
   .assistant-drawer, .assistant-bubble, .inbox-detail .asset-aside) {
   background: var(--glass-float);
   -webkit-backdrop-filter: var(--glass-blur);

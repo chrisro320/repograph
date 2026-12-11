@@ -1,0 +1,29 @@
+.notification-trigger { anchor-name: --notification-trigger; }
+:root:has(.notification-drawer:popover-open) .notification-trigger { color: var(--ink); }
+.notification-drawer {
+  position: fixed; position-anchor: --notification-trigger; inset: auto auto anchor(bottom) calc(var(--sidebar) + var(--space-2)); margin: 0;
+  inline-size: min(400px, calc(100vw - var(--sidebar) - 24px)); max-block-size: min(72dvh, 640px); overflow: auto; overscroll-behavior: contain;
+  padding: 0; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--float-shadow);
+}
+.notification-head {
+  position: sticky; inset-block-start: 0; z-index: var(--z-sticky); display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-2); background: inherit; border-block-end: 1px solid var(--line);
+}
+.notification-head h2 { margin: 0; font: 600 var(--body)/1.4 var(--font-ui); }
+.notification-head small { color: var(--muted); font-size: var(--xs); }
+.notification-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.notification-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.notification-item + .notification-item { border-block-start: 1px solid var(--line); }
+.notification-item > svg { margin-block-start: 2px; color: var(--muted); }
+.notification-body { display: grid; gap: var(--space-1); min-inline-size: 0; font-size: var(--sm); }
+.notification-body > p { margin: 0; }
+.notification-detail { color: var(--muted); }
+.notification-body details { color: var(--muted); }
+.notification-body summary { inline-size: fit-content; color: var(--muted); cursor: pointer; font-size: var(--xs); }
+.notification-body details > p, .notification-body dl { margin: var(--space-2) 0 0; font-size: var(--xs); }
+.notification-body dl div { display: flex; gap: var(--space-2); }
+.notification-body dt { flex: none; min-inline-size: 6em; color: var(--ink); }
+.notification-body dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; font-family: var(--font-code); }
+.notification-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-1); }
+.notification-actions small { color: var(--muted); font-size: var(--xs); }
+.notification-empty { margin: 0; padding: var(--space-5) var(--space-4); color: var(--muted); font-size: var(--sm); text-align: center; }

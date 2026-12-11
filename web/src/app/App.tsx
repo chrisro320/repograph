@@ -19,6 +19,7 @@ import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation, scopeNavigation } from './navigationHistory';
 import { Sidebar, useNarrow } from './Sidebar';
+import { NotificationDrawer, NotificationTrigger, useNotifications } from './Notifications';
 import { useRoute } from './useRoute';
 import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
@@ -64,6 +65,7 @@ export function App() {
   const [assistantSpot, setAssistantSpot] = useState<AssistantSpot | null>(null);
   const hasAssistant = !!meta?.assistants.length;
   const [search, setSearch] = useState(false);
+  const notifications = useNotifications(meta);
   const [shortcutMap, setShortcutMap] = useState<{ open: boolean; groups: readonly ShortcutGroup[] }>({ open: false, groups: [] });
   const notice = usePresenceMotion<HTMLDivElement>();
   const [directoryOpen, setDirectoryOpen] = useState(initialDirectoryOpen);
@@ -176,7 +178,9 @@ export function App() {
     <Sidebar groups={groups} activeKey={requestedEntry?.key} requestedHash={requestedHash} view={destination.view} inboxCount={counts?.total ?? 0}
       repo={repo} projectStatus={projectStatus} meta={meta} settled={navigationSettled} rail={rail} narrow={narrow} onRail={toggleRail}
       theme={theme} onTheme={toggle} onSearch={() => setSearch(true)} searchShortcut={searchShortcut}
-      switcher={<ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />} />
+      switcher={<ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />}
+      notifications={<NotificationTrigger count={notifications.packs.length} tip={rail ? '通知' : undefined} />} />
+    <NotificationDrawer state={notifications} />
     <main id="main-content" className="workspace" tabIndex={-1}>
       <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={requestedLabel}>
         {meta && (Object.entries(slots) as [View, { hash: string; screen: ComponentType<ScreenProps> }][]).map(([kept, slot]) => <DirectoryToggle key={kept}

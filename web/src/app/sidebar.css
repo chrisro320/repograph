@@ -10,7 +10,10 @@ body { padding-inline-start: var(--sidebar); }
 }
 .app-sidebar > .sidebar-resize { inset-inline-end: 0; inline-size: 8px; }
 .app-sidebar > .sidebar-resize::before { inset-inline-start: auto; inset-inline-end: 0; }
+.sidebar-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: 32px; }
 .app-sidebar .wordmark { display: flex; align-items: center; min-block-size: 32px; padding-inline: var(--space-2); color: var(--ink); font: 400 22px/1 var(--font-display); }
+.sidebar-rail-toggle { flex: none; inline-size: 32px; block-size: 32px; padding: 0; border: 0; background: transparent; color: var(--subtle); }
+.sidebar-rail-toggle:hover { color: var(--ink); background: var(--wash); }
 .wordmark-mark { display: none; }
 
 .project-trigger {
@@ -63,7 +66,9 @@ body { padding-inline-start: var(--sidebar); }
 .sidebar-foot { display: grid; gap: 2px; margin-block-start: auto; padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
 
 :root[data-rail] .app-sidebar { padding-inline: 10px; }
+:root[data-rail] .sidebar-top { justify-content: center; }
 :root[data-rail] .app-sidebar .wordmark { justify-content: center; padding: 0; }
+:root[data-rail] .sidebar-top:has(.sidebar-rail-toggle) .wordmark { display: none; }
 :root[data-rail] .wordmark-full { display: none; }
 :root[data-rail] .wordmark-mark { display: inline; }
 :root[data-rail] .project-trigger { grid-template-columns: 32px; justify-content: center; padding: 4px; border-color: transparent; background: transparent; }

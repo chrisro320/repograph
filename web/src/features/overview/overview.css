@@ -180,21 +180,6 @@
 .health-inline strong { font-family: var(--font-code); }
 .health-inline > svg { margin-inline-start: auto; }
 .health-inline:hover { color: var(--ink); }
-.pack-suggestions { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); }
-.pack-suggestion { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); }
-.pack-suggestion > svg { flex: none; margin-block-start: 2px; color: var(--muted); }
-.pack-suggestion-body { flex: 1 1 auto; min-inline-size: 0; font-size: var(--sm); }
-.pack-suggestion-body > p { display: flex; flex-wrap: wrap; gap: 2px var(--space-2); margin: 0; }
-.pack-suggestion-body > p span { color: var(--muted); }
-.pack-suggestion details { margin-block-start: var(--space-1); color: var(--muted); }
-.pack-suggestion summary { inline-size: fit-content; color: var(--muted); cursor: pointer; font-size: var(--xs); }
-.pack-suggestion details > p, .pack-suggestion dl { margin: var(--space-2) 0 0; font-size: var(--xs); }
-.pack-suggestion dl div { display: flex; gap: var(--space-2); }
-.pack-suggestion dt { flex: none; min-inline-size: 6em; color: var(--ink); }
-.pack-suggestion dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; font-family: var(--font-code); }
-.pack-suggestion-actions { display: flex; flex: none; align-items: center; gap: var(--space-2); }
-.pack-suggestion-actions small { color: var(--muted); font-size: var(--xs); }
-@media (max-width: 720px) { .pack-suggestion { flex-wrap: wrap; } .pack-suggestion-actions { inline-size: 100%; justify-content: flex-end; } }
 .overview-next { margin-block-end: var(--space-5); }
 .overview-next-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--space-4); }
 .overview-next-grid > div { min-inline-size: 0; padding: var(--space-3) var(--space-4) var(--space-2); background: var(--surface); border-radius: var(--radius-md); }

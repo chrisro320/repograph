@@ -19,10 +19,10 @@ const subscribeNarrow = (listener: () => void) => {
 };
 export const useNarrow = () => useSyncExternalStore(subscribeNarrow, () => narrowQuery.matches);
 
-export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, repo, projectStatus, meta, settled, rail, narrow, onRail, theme, onTheme, onSearch, searchShortcut, switcher }: {
+export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, repo, projectStatus, meta, settled, rail, narrow, onRail, theme, onTheme, onSearch, searchShortcut, switcher, notifications }: {
   groups: NavGroup[]; activeKey: string | undefined; requestedHash: string | null; view: View; inboxCount: number;
   repo: string; projectStatus: string; meta: Meta | null; settled: boolean; rail: boolean; narrow: boolean; onRail: () => void;
-  theme: Theme; onTheme: () => void; onSearch: () => void; searchShortcut: string; switcher: ReactNode;
+  theme: Theme; onTheme: () => void; onSearch: () => void; searchShortcut: string; switcher: ReactNode; notifications: ReactNode;
 }) {
   const ThemeIcon = theme === 'paper' ? Sun : Moon;
   const otherTheme = themeNames[theme === 'paper' ? 'stone' : 'paper'];
@@ -30,9 +30,15 @@ export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, re
   return <aside className="app-sidebar" aria-label="側欄">
     {!rail && <ResizeHandle className="sidebar-resize" scope="root" property="--sidebar-user" storageKey="repograph.sidebar-width"
       min={200} max={360} reserve={720} label="調整側欄寬度" />}
-    <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽" title={tip('Repograph')}>
-      <span className="wordmark-full" aria-hidden="true">Repograph</span><span className="wordmark-mark" aria-hidden="true">R</span>
-    </a>
+    <div className="sidebar-top">
+      <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽" title={tip('Repograph')}>
+        <span className="wordmark-full" aria-hidden="true">Repograph</span><span className="wordmark-mark" aria-hidden="true">R</span>
+      </a>
+      {!narrow && <button type="button" className="icon-button sidebar-rail-toggle" onClick={onRail} aria-expanded={!rail}
+        aria-label={rail ? '展開側欄' : '收合側欄'} title={rail ? '展開側欄' : '收合側欄'}>
+        {rail ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
+      </button>}
+    </div>
     <button type="button" className="project-trigger" popoverTarget="project-info" aria-label={`專案資訊：${repo}`} aria-description={projectStatus} title={repo}>
       <span className="project-mark" aria-hidden="true">{Array.from(repo)[0]}<i className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} /></span>
       <span className="project-name"><strong>{repo}</strong><span className="project-status" role="status">{projectStatus}</span></span>
@@ -51,15 +57,13 @@ export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, re
       </div>)}
     </SlidingSelection>
     <div className="sidebar-foot">
+      {notifications}
       <a className="sidebar-link select-row" href={rememberedHref(href('settings'))} aria-current={view === 'settings' ? 'page' : undefined} title={tip('設定')}>
         <Settings size={16} aria-hidden="true" /><span>設定</span>
       </a>
       <button type="button" className="sidebar-link select-row" onClick={onTheme} aria-label={`切換為${otherTheme}主題`} title={tip(`切換為${otherTheme}主題`)}>
         <ThemeIcon size={16} aria-hidden="true" /><span>{themeNames[theme]}</span>
       </button>
-      {!narrow && <button type="button" className="sidebar-link select-row" onClick={onRail} aria-expanded={!rail} title={tip('展開側欄')}>
-        {rail ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}<span>{rail ? '展開側欄' : '收合側欄'}</span>
-      </button>}
     </div>
   </aside>;
 }

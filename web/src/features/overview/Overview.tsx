@@ -29,7 +29,6 @@ import { categoryHref, OverviewSearch } from './OverviewSearch';
 import { compositionSegments, layoutTreemap, lensParam, planOverviewSpace, spaceLens, spaceLenses, zoneHref } from './treemap';
 import type { OverviewSpace, SpaceLens, SpaceTile } from './treemap';
 import { useJudgeOverview } from './judgeOverview';
-import { PackSuggestions } from './PackSuggestions';
 import { prepareWorkLists, WorkLists } from './WorkLists';
 import {
   isCustomCardOrder, loadCardOrder, moveCardInOrder, resetCardOrder,
@@ -294,7 +293,6 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       </div>}
     </div>
 
-    <PackSuggestions meta={meta} />
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
     <CoreJumpStrip data={data} taxonomy={tax} />
     <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={tax ? { state: 'ready', data: tax } : taxonomy.resource} plannedCount={data.catalog.planned} hideWhenEmpty />
