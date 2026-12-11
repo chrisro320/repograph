@@ -93,10 +93,10 @@ impl HygieneJob {
                     })
                     .unwrap_or_default();
                 let mut guard = s.report.write().unwrap();
-                guard.by_path = Arc::new(lookup);
-                let r = &mut guard.report;
+                let HygieneView { report: r, by_path, .. } = &mut *guard;
                 match (hashes, formats) {
                     (Ok(groups), Ok(formats)) => {
+                        *by_path = Arc::new(lookup);
                         r.format_mismatches = Arc::new(formats);
                         r.duplicate_wasted_bytes = groups.iter().map(|g| g.wasted).sum();
                         r.duplicates = Arc::new(groups);
@@ -268,28 +268,34 @@ mod tests {
 #[cfg(test)]
 mod view_tests {
     use super::*;
+    use crate::{api::CatalogFile, assets::{AssetQuery, PageCache}, index::Index};
     #[test]
     fn duplicate_lookup_is_published_with_its_report() {
         let d = tempfile::tempdir().unwrap();
-        for p in ["a", "b"] {
+        for p in ["a.glb", "b.glb"] {
             std::fs::write(d.path().join(p), "identical").unwrap();
         }
-        let repo = Arc::new(
-            Repo::scan(
-                d.path().into(),
-                crate::config::Settings::inferred(d.path()).unwrap(),
-            )
-            .unwrap(),
-        );
-        let job =
-            HygieneJob::start(repo.clone(), Arc::new(RefIndex::scan(&repo).unwrap())).unwrap();
+        let i = Index::build(
+            d.path().into(),
+            crate::config::Settings::inferred(d.path()).unwrap(),
+        ).unwrap();
+        let cache = PageCache::default();
+        let c = CatalogFile::default();
+        let q = AssetQuery { reference: Some("duplicate"), ..Default::default() };
+        let pending = HygieneView::default();
+        assert_eq!(cache.page(&i, &pending, &c, "empty", &q).unwrap().total, 0);
+        let job = HygieneJob::start(i.repo.clone(), i.refs.clone()).unwrap();
         let HygieneJob { shared, worker } = job;
         worker.join().unwrap();
         let view = shared.report.read().unwrap();
         assert!(std::ptr::eq(
-            view.duplicate("a").unwrap(),
+            view.duplicate("a.glb").unwrap(),
             &view.report().duplicates[0]
         ));
         assert!(view.duplicate("absent").is_none());
+        let page = cache.page(&i, &view, &c, "empty", &q).unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(page.items[0].dup_group, page.items[1].dup_group);
+        assert!(page.items[0].dup_group.is_some());
     }
 }

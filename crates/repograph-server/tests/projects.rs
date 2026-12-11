@@ -20,6 +20,8 @@ async fn switching_projects_shares_the_desktop_list_without_losing_the_current_p
     let shelf = tempfile::tempdir().unwrap();
     fs::write(first.path().join("a.md"), "# a").unwrap();
     fs::write(second.path().join("b.md"), "# b").unwrap();
+    fs::write(first.path().join("a.png"), "a").unwrap();
+    fs::write(second.path().join("b.png"), "b").unwrap();
     let fresh = shelf.path().join("Fresh Notes");
     fs::create_dir_all(fresh.join("docs")).unwrap();
     fs::write(fresh.join("docs/readme.md"), "# fresh").unwrap();
@@ -57,6 +59,7 @@ async fn switching_projects_shares_the_desktop_list_without_losing_the_current_p
     let original = get("/api/meta".into()).await;
     assert_eq!(original["switchable"], true);
     let old_session = original["project_session"].as_str().unwrap().to_owned();
+    assert_eq!(get("/api/assets".into()).await["items"][0]["path"], "a.png");
 
     let refused = call("POST", "/api/projects/switch", r#"{"id":"gone"}"#.into()).await;
     assert_eq!(refused.status, 409);
@@ -68,6 +71,7 @@ async fn switching_projects_shares_the_desktop_list_without_losing_the_current_p
     assert_eq!(switched.json()["hash"], "#/tree");
     let meta = get("/api/meta".into()).await;
     assert_eq!(meta["repo_root"], json!(b));
+    assert_eq!(get("/api/assets".into()).await["items"][0]["path"], "b.png");
     let session = meta["project_session"].as_str().unwrap().to_owned();
     assert_ne!(session, old_session);
     let state = saved(&file);

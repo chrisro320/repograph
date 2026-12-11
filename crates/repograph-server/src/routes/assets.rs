@@ -41,15 +41,17 @@ pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Res
             offset: q.number("offset", defaults.offset)?,
             limit: q.number("limit", defaults.limit)?,
         };
-        let c = app.catalog(i)?.read()?.1;
-        Ok(ok(&assets::page(i, &i.hygiene.view(), &c, &query)?))
+        let (revision, c) = app.read_catalog(i)?;
+        Ok(ok(
+            &app.0.asset_pages.page(i, &i.hygiene.view(), &c, &revision, &query)?,
+        ))
     })
     .await
 }
 pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
         let p = q.path(&i.repo)?;
-        let c = app.catalog(i)?.read()?.1;
+        let (_, c) = app.read_catalog(i)?;
         Ok(ok(&assets::detail(
             i,
             &i.hygiene.view(),

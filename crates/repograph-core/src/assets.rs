@@ -1,3 +1,7 @@
+mod cache;
+mod order;
+pub use cache::PageCache;
+
 use crate::{
     api::*,
     error::{invalid, missing},
@@ -8,7 +12,7 @@ use crate::{
 };
 use anyhow::Result;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OrphanClass {
     Silent,
     Indirect,
@@ -80,7 +84,6 @@ struct Row<'a> {
     indirect: bool,
     inbound: usize,
     group: Option<&'a DuplicateGroup>,
-    set: Option<&'a AssetSet>,
 }
 impl<'a> Row<'a> {
     fn new(
@@ -96,7 +99,6 @@ impl<'a> Row<'a> {
         Self {
             file: f,
             meta,
-            set,
             classification: i.classification(c, f, Scope::Assets, set),
             zone: i.repo.zone(f.zone).map(|(id, _)| id),
             status: meta.map_or("unreviewed", |m| {
@@ -159,12 +161,26 @@ fn matching_row<'a>(
     set: Option<&'a AssetSet>,
     q: &AssetQuery<'_>,
     needle: Option<&str>,
+    reusable: &mut bool,
 ) -> Option<Row<'a>> {
     if !f.kind.media()
         || f.noise && (!q.include_noise || q.suggestion.is_some())
         || !matches(q.kind, Some(f.kind.as_str()))
     {
         return None;
+    }
+    let filters_suggestion = (q.suggested || q.suggestion.is_some()) && !(q.collapse && set.is_some());
+    if *reusable
+        && (q.status.is_some() || filters_suggestion)
+        && !f.private_key
+        && f.sha256.get().is_none()
+        && let Some(meta) = c.assets.get(f.path.as_ref())
+        && (q.status.is_some()
+            && meta.status == EffectiveStatus::Status(AssetStatus::Approved)
+            && meta.status_sha256.is_some()
+            || filters_suggestion && meta.suggestion.as_ref().is_some_and(|s| s.sha256.is_some()))
+    {
+        *reusable = i.repo.hash(f).is_some();
     }
     let r = Row::new(i, h, c, f, set);
     if !matches(q.zone, Some(r.zone.unwrap_or("_unzoned")))
@@ -223,153 +239,8 @@ pub fn page<'a>(
     c: &'a CatalogFile,
     q: &AssetQuery<'_>,
 ) -> Result<AssetPage<'a>> {
-    let sort = q.sort.unwrap_or("path");
-    let desc = sort.starts_with('-');
-    let key = sort.strip_prefix('-').unwrap_or(sort);
-    if !matches!(key, "path" | "size" | "mtime" | "inbound") {
-        return Err(invalid("invalid asset sort"));
-    }
-    let needle = q.text.filter(|s| !s.is_empty()).map(str::to_lowercase);
-    let filtered = q.kind.is_some()
-        || q.zone.is_some()
-        || q.status.is_some()
-        || q.category.is_some()
-        || q.suggested
-        || q.suggestion.is_some()
-        || q.tag.is_some()
-        || q.reference.is_some()
-        || q.cleanup.is_some()
-        || needle.is_some()
-        || !q.include_noise
-        || q.orphan_class.is_some();
-    let mut rows = Vec::new();
-    let mut seen_sets = std::collections::HashSet::new();
-    let mut matching_members = std::collections::HashMap::<&str, std::collections::HashSet<&str>>::new();
-    let owners = crate::sets::ownership(c);
-    for f in &i.repo.files {
-        let set = owners.get(f.path.as_ref()).copied();
-        if q.collapse && !filtered && set.is_some_and(|s| seen_sets.contains(s.info.id.as_str())) {
-            continue;
-        }
-        let Some(r) = matching_row(i, h, c, f, set, q, needle.as_deref()) else {
-            continue;
-        };
-        if q.orphan_class.is_some_and(|class| !r.matches_orphan(class)) {
-            continue;
-        }
-        if q.collapse && let Some(s) = set {
-            if filtered {
-                matching_members.entry(s.info.id.as_str()).or_default().insert(f.path.as_ref());
-            }
-            if !seen_sets.insert(s.info.id.as_str()) {
-                continue;
-            }
-        }
-        rows.push(r);
-    }
-    let mut views = std::collections::HashMap::new();
-    if q.collapse {
-        for r in &mut rows {
-            if let Some(s) = r.set {
-                let view = if filtered {
-                    crate::sets::Presentation::matching(
-                        &i.repo,
-                        s,
-                        matching_members.get(s.info.id.as_str()).expect("matching set members"),
-                    )
-                } else {
-                    crate::sets::Presentation::new(&i.repo, s)
-                };
-                if view.cover != r.file.path.as_ref() {
-                    *r = Row::new(
-                        i,
-                        h,
-                        c,
-                        i.repo.file(view.cover).expect("indexed set cover"),
-                        Some(s),
-                    );
-                }
-                views.insert(s.info.id.as_str(), view);
-            }
-        }
-    }
-    if key == "path" {
-        if q.collapse && !views.is_empty() {
-            rows.sort_unstable_by(|a, b| a.file.path.cmp(&b.file.path));
-        }
-        if desc {
-            rows.reverse();
-        }
-    } else {
-        rows.sort_unstable_by(|a, b| {
-            let ord = match key {
-                "size" => a.file.size.cmp(&b.file.size),
-                "mtime" => a.file.mtime.cmp(&b.file.mtime),
-                _ => a.inbound.cmp(&b.inbound),
-            };
-            let ord = if desc { ord.reverse() } else { ord };
-            ord.then_with(|| a.file.path.cmp(&b.file.path))
-        });
-    }
-    let total = rows.len();
-    let position = q.set_at.map_or_else(
-        || {
-            q.path_at
-                .and_then(|path| rows.iter().position(|r| r.file.path.as_ref() == path))
-        },
-        |id| {
-            rows.iter()
-                .position(|r| r.set.is_some_and(|s| s.info.id == id))
-        },
-    );
-    let next_set = position
-        .filter(|_| q.set_at.is_some() && q.collapse)
-        .and_then(|at| {
-            rows[at + 1..]
-                .iter()
-                .position(|r| r.set.is_some())
-                .map(|next| at + 1 + next)
-        });
-    let layout = q.layout.then(|| {
-        rows.iter()
-            .map(|r| match (r.file.width, r.file.height) {
-                (Some(w), Some(h)) if w != 0 && h != 0 => {
-                    (h as f64 / w as f64 * 1000.0).round().max(1.0) as u32
-                }
-                _ => 0,
-            })
-            .collect()
-    });
-    let layout_width = q.layout.then(|| {
-        rows.iter()
-            .map(|r| match (r.file.width, r.file.height) {
-                (Some(w), Some(h)) if w != 0 && h != 0 => u32::try_from(w).unwrap_or(u32::MAX),
-                _ => 0,
-            })
-            .collect()
-    });
-    Ok(AssetPage {
-        total,
-        offset: q.offset,
-        layout,
-        layout_width,
-        position,
-        next_set,
-        items: rows
-            .into_iter()
-            .skip(q.offset)
-            .take(q.limit.min(500))
-            .map(|r| {
-                let reference = r.set.map(|s| {
-                    views
-                        .entry(s.info.id.as_str())
-                        .or_insert_with(|| crate::sets::Presentation::new(&i.repo, s))
-                        .reference(r.file)
-                });
-                r.item(i, reference)
-            })
-            .collect(),
-    })
+    let ordered = order::build(i, h, c, q, false)?;
+    Ok(ordered.project(i, h, c, q))
 }
 pub(crate) fn item<'a>(
     i: &'a Index,

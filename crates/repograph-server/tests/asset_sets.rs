@@ -85,6 +85,9 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
                     .status,
                 400
             );
+            let gallery = "/api/assets?sets=collapse";
+            let initial = send(addr, "GET", gallery, "", "").await.json();
+            assert_eq!(initial["items"][0]["path"], "c-concept.png");
             let patch = json!({"roles":{"b.png":"wireframe"},"cover":"b.png"}).to_string();
             let changed = send(addr, "PATCH", &u, "", &patch).await.json();
             assert_eq!(changed["item"]["cover_path"], "b.png");
@@ -99,7 +102,7 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
             assert_eq!(explicit["position"], 0);
             assert_eq!(explicit["items"][0]["path"], "a.glb");
             assert_eq!(explicit["items"][0]["set"]["matching_members"], json!(["a.glb"]));
-            let unfiltered = send(addr, "GET", "/api/assets?sets=collapse", "", "").await.json();
+            let unfiltered = send(addr, "GET", gallery, "", "").await.json();
             assert_eq!(unfiltered["items"][0]["path"], "b.png");
             assert!(unfiltered["items"][0]["set"].get("matching_size").is_none());
             assert!(unfiltered["items"][0]["set"].get("matching_members").is_none());
