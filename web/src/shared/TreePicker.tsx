@@ -27,7 +27,7 @@ interface Props {
   disabled?: boolean;
   clearable?: boolean;
   clearLabel?: string;
-  filter?: { none: number };
+  filter?: { none?: number };
   placeholder?: string;
   inlineSearch?: boolean;
   onCreate?: (label: string, parent: string | null) => Promise<string>;
@@ -82,7 +82,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
   const needle = trimmed.toLocaleLowerCase();
   const branch = open ? categoryRows(nodes, needle, expanded, searchExpansion, filter ? filterLevel : destinationLevel) : [];
   const shortcuts: CategoryRow[] = [
-    ...(filter ? [{ id: UNCATEGORIZED, label: '未分類', count: filter.none, depth: 0, parent: null }] : []),
+    ...(filter?.none !== undefined ? [{ id: UNCATEGORIZED, label: '未分類', count: filter.none, depth: 0, parent: null }] : []),
     ...(onCreate ? [{ id: NEW_CATEGORY, label: '新增類別…', depth: 0, parent: null }] : []),
   ];
   const name = creating ? creating.name.trim() : trimmed;
@@ -214,10 +214,11 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       const margin = 10;
       const width = Math.min(Math.max(rect.width, 300), window.innerWidth - 2 * margin);
       const above = rect.top - margin, below = window.innerHeight - rect.bottom - margin;
-      const flip = below < 360 && above > below;
+      const gap = inlineSearch ? 0 : 5;
+      const flip = below < (inlineSearch ? 88 : 360) && above > below;
       Object.assign(popup.style, { width: `${width}px`, left: `${Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))}px`,
-        height: `${Math.min(360, Math.max(88, (flip ? above : below) - 5))}px`, top: flip ? 'auto' : `${rect.bottom + 5}px`,
-        bottom: flip ? `${window.innerHeight - rect.top + 5}px` : 'auto' });
+        height: `${Math.min(360, Math.max(88, (flip ? above : below) - gap))}px`, top: flip ? 'auto' : `${rect.bottom + gap}px`,
+        bottom: flip ? `${window.innerHeight - rect.top + gap}px` : 'auto' });
     };
     place();
     popup.showPopover();
@@ -234,7 +235,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [open, anchor, onDismiss]);
+  }, [open, anchor, inlineSearch, onDismiss]);
   useLayoutEffect(() => {
     if (!open || !reveal) return;
     const path = index.get(reveal);
@@ -347,6 +348,8 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
       if (creating) { setCreating({ ...creating, name: event.target.value }); setError(''); return; }
       setTerm(event.target.value); setSearchExpansion(new Map()); setActive('@search'); setError('');
     }} />;
+  const clearSearch = inlineSearch && open && !creating && term !== '';
+  const clearButtonLabel = clearSearch ? '清除搜尋' : `清除${label}`;
   return <div className="taxonomy-picker" ref={root} onBlur={event => {
     if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) close(false);
   }}>
@@ -362,8 +365,13 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
             if (clearable && value !== null && ['Backspace', 'Delete'].includes(event.key)) { event.preventDefault(); select(all); }
             else if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); show(); }
           }}><span>{selection}</span>{shortcut && <kbd className="taxonomy-picker-kbd">{shortcut}</kbd>}<ChevronDown size={14} aria-hidden="true" /></button>}
-      {clearable && value !== null && <button type="button" disabled={disabled} className="taxonomy-picker-clear" aria-label={`清除${label}`} title={`清除${label}`}
-        onClick={() => select(all)}><X size={16} aria-hidden="true" /></button>}
+      {clearSearch || clearable && value !== null ? <button type="button" disabled={disabled} className="taxonomy-picker-clear" aria-label={clearButtonLabel} title={clearButtonLabel}
+        onClick={() => {
+          if (clearSearch) {
+            show();
+            input.current?.focus({ preventScroll: true });
+          } else select(all);
+        }}><X size={16} aria-hidden="true" /></button> : null}
     </div>}
     {open && <div className="taxonomy-picker-popup" ref={popoverExit} popover="manual">
       {!inlineSearch && <label className="taxonomy-picker-search">{creating ? <Plus size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}

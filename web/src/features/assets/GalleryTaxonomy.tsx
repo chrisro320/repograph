@@ -2,10 +2,11 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { ArrowUpToLine, ChevronRight, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowUpToLine, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
-import { AtlasDirectory } from '../../shared/AtlasDirectory';
+import { AtlasDirectory, AtlasDirectoryCount, AtlasDirectoryDisclosure, AtlasDirectorySearch } from '../../shared/AtlasDirectory';
 import { CategoryCounts, TreePicker } from '../../shared/TreePicker';
+import { number } from '../../shared/format';
 import { categoryRows, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { ContextMenu } from '../../shared/ContextMenu';
@@ -204,7 +205,7 @@ export function GalleryCategoryRail({
             current.trigger.focus({ preventScroll: true });
             return;
           }
-          railRef.current?.querySelector<HTMLElement>(`[data-category-id="${CSS.escape(current.node.id)}"] .category-rail-name`)?.focus({ preventScroll: true });
+          railRef.current?.querySelector<HTMLElement>(`[data-category-id="${CSS.escape(current.node.id)}"] [data-row-primary]`)?.focus({ preventScroll: true });
         });
       }
       return null;
@@ -215,7 +216,7 @@ export function GalleryCategoryRail({
     event.preventDefault();
     const el = event.currentTarget;
     const rect = el.getBoundingClientRect();
-    setContextMenu({ node, depth, x: rect.left + Math.min(rect.width * 0.5, 110), y: rect.bottom + 2, trigger: el });
+    setContextMenu({ node, depth, x: rect.left, y: rect.bottom, trigger: el });
   }
   function clearExpandTimer() {
     if (expandTimer.current) {
@@ -257,13 +258,13 @@ export function GalleryCategoryRail({
   const createInPicker = editable ? (label: string, parent: string | null) => onCreateCategory(parent, label) : undefined;
 
   const option = (id: string | null, label: string, count: number, dropLabel?: string) => <a
-    className="category-rail-choice select-row"
+    className="atlas-directory-shortcut select-row"
     href={categoryUrl(params, id)}
-    aria-current={value === id ? 'true' : undefined}
+    aria-current={value === id ? 'location' : undefined}
     data-pointer-drop={dropLabel && id !== null ? id : undefined}
   >
-    <span className="category-rail-label" title={label}>{label}</span>
-    <span className="category-rail-confirmed" data-zero-count={count === 0 || undefined}><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span>
+    <span className="atlas-directory-label" title={label}>{label}</span>
+    <AtlasDirectoryCount count={count} />
     {dropLabel && <span className="category-drop-label" data-pointer-feedback>{dropLabel}</span>}
   </a>;
 
@@ -277,9 +278,9 @@ export function GalleryCategoryRail({
           新增類別
         </button>
       )}>
-    <nav ref={railRef} className="category-rail" aria-label="資產類別" data-editable={editable || undefined} data-pointer-zone="">
-    <div className="gallery-category-picker"><TreePicker label="資產類別" nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
-      inlineSearch value={value} filter={{ none: counts.none }} onCreate={createInPicker} onChange={id => { window.location.hash = categoryUrl(params, id); }} /></div>
+    <nav ref={railRef} className="atlas-directory-content category-rail" aria-label="資產類別" data-pointer-zone="">
+    <AtlasDirectorySearch label="資產類別" nodes={taxonomy.assets} maxLeaf={taxonomy.max_leaf}
+      value={value} filter={{ none: counts.none }} clearLabel="全部素材" onCreate={createInPicker} onChange={id => { window.location.hash = categoryUrl(params, id); }} />
     {editable && editor?.kind === 'create' && editor.parent === null && (
       <InlineCategoryForm
         heading="新增頂層大類"
@@ -297,7 +298,7 @@ export function GalleryCategoryRail({
         <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{resolveCategoryDropParent(drag.id, null) === undefined ? '維持原位' : pointerDropLabel({ action: 'top' })}</span></div> :
         drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> : null}
     </div>
-    <SlidingSelection className="category-rail-tree" data-pointer-scroll="" options=".select-row" reflow=":scope > *">
+    <SlidingSelection className="atlas-directory-scroll" data-pointer-scroll="" options=".select-row" reflow=":scope > *">
       {option(null, '全部素材', counts.total)}
       {rows.map(row => {
         const node = row.node!;
@@ -314,8 +315,8 @@ export function GalleryCategoryRail({
 
         return <Fragment key={row.id}>
           <div
-            className="category-rail-row select-row"
-            style={{ '--category-depth': row.depth } as CSSProperties}
+            className="atlas-directory-row select-row"
+            style={{ '--atlas-depth': row.depth } as CSSProperties}
             data-category-id={row.id}
             data-dragging={isDraggingSelf || undefined}
             data-pointer-drop={dropLabel ? row.id : undefined}
@@ -338,7 +339,7 @@ export function GalleryCategoryRail({
             onContextMenu={editable && !editingHere ? event => {
               if (shouldUseNativeContextMenu(event.target)) return;
               event.preventDefault();
-              const focusTarget = event.currentTarget.querySelector<HTMLElement>('.category-rail-name') ?? event.currentTarget;
+              const focusTarget = event.currentTarget.querySelector<HTMLElement>('[data-row-primary]') ?? event.currentTarget;
               setContextMenu({ node, depth: row.depth, x: event.clientX, y: event.clientY, trigger: focusTarget });
             } : undefined}
           >
@@ -347,9 +348,8 @@ export function GalleryCategoryRail({
                 <GripVertical size={14} />
               </span>
             )}
-            {row.expandable && <button type="button" className="category-rail-chevron" aria-label={`${row.expanded ? '收合' : '展開'} ${row.label}`} aria-expanded={row.expanded}
-              onClick={() => toggleRow(row.id)}><ChevronRight size={14} aria-hidden="true" className="disclosure" data-open={row.expanded || undefined} /></button>}
-            <a className="category-rail-name" data-row-primary draggable={false} href={categoryUrl(params, row.id)}
+            {row.expandable && <AtlasDirectoryDisclosure label={row.label} expanded={row.expanded ?? false} onToggle={() => toggleRow(row.id)} />}
+            <a className="atlas-directory-link" data-row-primary draggable={false} href={categoryUrl(params, row.id)}
               onClick={event => {
                 preview.dismiss();
                 if (!row.expandable || event.currentTarget.hash !== window.location.hash || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -357,9 +357,9 @@ export function GalleryCategoryRail({
                 toggleRow(row.id);
               }}
               onKeyDown={editable && !editingHere ? event => handleNodeContextKey(event, node, row.depth) : undefined}
-              aria-current={value === row.id ? 'true' : undefined} title={visuals ? undefined : node.note ? `${row.label} — ${node.note}` : row.label}>
+              aria-current={value === row.id ? 'location' : undefined} title={visuals ? undefined : node.note ? `${row.label} — ${node.note}` : row.label}>
               <span className="category-rail-label">
-                <span className="category-rail-text">{row.label}</span>
+                <span className="atlas-directory-label">{row.label}</span>
                 {activeJob && (
                   <span className="category-rail-job" title="模型正在背景重新歸位">
                     <LoaderCircle size={14} className="spinning" aria-hidden="true" />
@@ -367,12 +367,12 @@ export function GalleryCategoryRail({
                   </span>
                 )}
               </span>
-              <span data-zero-count={node.count === 0 || undefined}><CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} /></span>
+              <AtlasDirectoryCount count={node.count} title={node.oversized && taxonomy.max_leaf !== null ? `這一類超過 ${number.format(taxonomy.max_leaf)} 件，建議再細分` : undefined} />
             </a>
             {editable && (
               <button
                 type="button"
-                className="category-rail-more"
+                className="atlas-directory-action"
                 aria-label={`${row.label} 類別操作`}
                 aria-haspopup="menu"
                 aria-expanded={isMenuOpen}

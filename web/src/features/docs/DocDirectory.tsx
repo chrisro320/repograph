@@ -1,37 +1,53 @@
-import { useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import type { CSSProperties } from 'react';
+import type { TaxNode } from '@contract';
 import { href } from '../../routes';
 import type { MaturityKey } from '../../shared/documentMaturity';
-import { number } from '../../shared/format';
+import { AtlasDirectoryCount, AtlasDirectoryDisclosure, AtlasDirectorySearch } from '../../shared/AtlasDirectory';
 import { shelfCount, shelfKey } from './groups';
 import type { DocSection } from './groups';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 
 interface Scope { maturity: MaturityKey | null; shelf: string }
 
-function Branch({ group, parent, maturity, shelf }: Scope & { group: DocSection; parent: string }) {
+function searchNodes(sections: DocSection[], parent: string, maturity: MaturityKey | null): TaxNode[] {
+  return sections.map(group => {
+    const id = shelfKey(parent, group.id);
+    return { id, label: group.label, count: shelfCount(group.counts, maturity), children: searchNodes(group.children, id, maturity),
+      note: '', suggested: 0, oversized: false, cover: null, previews: [] };
+  });
+}
+
+function Branch({ group, parent, depth, maturity, shelf }: Scope & { group: DocSection; parent: string; depth: number }) {
   const key = shelfKey(parent, group.id);
   const selected = shelf === key;
   const inBranch = selected || shelf.startsWith(`${key}/`);
   const [expanded, setExpanded] = useState(inBranch);
   useEffect(() => { if (inBranch) setExpanded(true); }, [inBranch, shelf]);
-  return <li><div className="doc-directory-row select-row">
-    {group.children.length > 0 && <button type="button" aria-expanded={expanded} aria-label={`${expanded ? '收合' : '展開'}${group.label}`} onClick={() => setExpanded(open => !open)}>
-      <ChevronRight size={14} className="disclosure" data-open={expanded || undefined} /></button>}
-    <a data-row-primary href={href('docs', { maturity, shelf: key })} aria-current={selected ? 'location' : undefined} title={group.label}
+  return <li><div className="atlas-directory-row select-row" style={{ '--atlas-depth': depth } as CSSProperties}>
+    {group.children.length > 0 && <AtlasDirectoryDisclosure label={group.label} expanded={expanded} onToggle={() => setExpanded(open => !open)} />}
+    <a className="atlas-directory-link" data-row-primary href={href('docs', { maturity, shelf: key })} aria-current={selected ? 'location' : undefined} title={group.label}
       onClick={event => {
         if (!group.children.length || event.currentTarget.hash !== window.location.hash || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         setExpanded(open => !open);
       }}>
-      <span>{group.label}</span><small>{number.format(shelfCount(group.counts, maturity))}</small></a>
-  </div>{expanded && group.children.length > 0 && <ul>{group.children.map(child => <Branch key={child.id} group={child} parent={key} maturity={maturity} shelf={shelf} />)}</ul>}</li>;
+      <span className="atlas-directory-label">{group.label}</span><AtlasDirectoryCount count={shelfCount(group.counts, maturity)} /></a>
+  </div>{expanded && group.children.length > 0 && <ul className="atlas-directory-list">{group.children.map(child => <Branch key={child.id} group={child} parent={key} depth={depth + 1} maturity={maturity} shelf={shelf} />)}</ul>}</li>;
 }
 
 export function DocDirectory({ sections, total, maturity, shelf, home }: Scope & { sections: DocSection[]; total: number; home: boolean }) {
-  return <SlidingSelection as="nav" className="doc-directory" aria-label="文件分類" options=".select-row" reflow=".select-row">
-    <a className="doc-directory-all select-row" href={href('docs')} aria-current={home ? 'location' : undefined}>文件書架</a>
-    <a className="doc-directory-all select-row" href={href('docs', { all: 1, maturity })} aria-current={!home && !shelf ? 'location' : undefined}>全部文件<small>{number.format(total)}</small></a>
-    <ul>{sections.map(group => <Branch key={group.id} group={group} parent="" maturity={maturity} shelf={shelf} />)}</ul>
-  </SlidingSelection>;
+  const nodes = useMemo(() => searchNodes(sections, '', maturity), [sections, maturity]);
+  const allDocs = href('docs', { all: 1, maturity });
+  return <nav className="atlas-directory-content" aria-label="文件分類">
+    <AtlasDirectorySearch label="文件類別" nodes={nodes} maxLeaf={null} value={shelf || null} filter={{}} clearLabel="全部文件"
+      onChange={id => { window.location.hash = id ? href('docs', { maturity, shelf: id }) : allDocs; }} />
+    <SlidingSelection className="atlas-directory-scroll" options=".select-row" reflow=".select-row">
+      <a className="atlas-directory-shortcut select-row" href={allDocs} aria-current={!home && !shelf ? 'location' : undefined}>
+        <span className="atlas-directory-label">全部文件</span><AtlasDirectoryCount count={total} />
+      </a>
+      <a className="atlas-directory-shortcut select-row" href={href('docs')} aria-current={home ? 'location' : undefined}><span className="atlas-directory-label">文件書架</span></a>
+      <ul className="atlas-directory-list">{sections.map(group => <Branch key={group.id} group={group} parent="" depth={0} maturity={maturity} shelf={shelf} />)}</ul>
+    </SlidingSelection>
+  </nav>;
 }

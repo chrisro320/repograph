@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpRight, ChevronRight, Ellipsis, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderInput, FolderOpen, Package, Wand2 } from 'lucide-react';
 import type { ChangeBatch, FileActionPlugin, Meta, Overview, Ref, TextFile, TreeNode, TreeResponse } from '@contract';
 import { api, fileUrl, loadRead } from '../../api';
@@ -39,6 +39,7 @@ import { TreeMediaPreview, useTreeMediaPreview } from './TreeMediaPreview';
 import type { TreeMediaRead } from './TreeMediaPreview';
 import { firstOpenFolders, folderTrail, isTreeText, isUnder, nodeAnnotation, parentPath, readOpenFolders, readTreeLocation, saveOpenFolders, visibleTreeNode, zoneAnnotations } from './treeState';
 import type { ZoneAnnotations } from './treeState';
+import '../../shared/atlas.css';
 import './tree.css';
 
 const iconForKind = { image: FileImage, video: FileVideo, audio: FileAudio, model: Package, doc: FileText, code: FileCode, data: FileCode, other: File };
@@ -186,7 +187,7 @@ function ProjectTree({ params, meta, root, overview }: {
         </nav>}
       </div>}
       {zoneMeta?.files === 0 ? <Empty title="空分區"><ArrowLink to={href('overview', { zones: 'all' })}>查看其他分區</ArrowLink></Empty> :
-        <SlidingSelection className="tree-frame" options=".tree-row" reflow=".tree-row"><ul ref={tree} className="tree-list" role="tree" aria-label="專案目錄" aria-describedby="tree-keys" onKeyDown={moveInTree} onFocus={event => {
+        <SlidingSelection className="tree-frame atlas-directory-surface atlas-directory-scroll" options=".tree-row" reflow=".tree-row"><ul ref={tree} className="atlas-directory-list" role="tree" aria-label="專案目錄" aria-describedby="tree-keys" onKeyDown={moveInTree} onFocus={event => {
           if (event.target instanceof HTMLElement && event.target.matches('[role="treeitem"]')) setFocusPath(event.target.dataset.path ?? '');
         }}>
           <TreeItem {...branch} name={meta.repo_name} path="" level={1} folder expandable>
@@ -253,7 +254,7 @@ function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
       break;
     }
     case 'Enter':
-      (item.querySelector<HTMLAnchorElement>(':scope > .tree-row > .tree-folder-link') ?? row)?.click();
+      (item.querySelector<HTMLAnchorElement>(':scope > .tree-row .tree-folder-link') ?? row)?.click();
       break;
     case ' ':
       row?.click();
@@ -275,7 +276,7 @@ function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
 function TreeBranch({ path, parentZone, level, ...props }: BranchProps & { path: string; parentZone: string | null; level: number }) {
   const { resource, retry } = useRead('tree', [path, true]);
   if (resource.state === 'ready') return <TreeChildren {...props} nodes={resource.data.children} level={level} parentZone={parentZone} />;
-  return <ul className="tree-list tree-group" role="group"><li role="none">
+  return <ul className="atlas-directory-list tree-group" role="group"><li role="none">
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="tree" count={3} label="讀取資料夾…" />}
   </li></ul>;
 }
@@ -284,11 +285,13 @@ function TreeChildren({ nodes, level, parentZone, unzoned, ...props }: BranchPro
   nodes: TreeNode[]; level: number; parentZone: string | null; unzoned?: boolean;
 }) {
   const children = nodes.filter(node => visibleTreeNode(node, props, unzoned));
-  return <ul className="tree-list tree-group" role="group">
+  return <ul className="atlas-directory-list tree-group" role="group">
     {children.length ? children.map(node => <TreeItem key={node.path} {...props} path={node.path} name={node.name} level={level}
       folder={node.type === 'dir'} expandable={node.has_children} kind={node.kind} noise={node.noise} zone={node.zone}
       annotation={nodeAnnotation(node, parentZone, props.annotations)} />) :
-      <li role="none" className="tree-empty">{nodes.length ? '沒有符合目前顯示條件的項目。' : '此資料夾沒有檔案。'}</li>}
+      <li role="none" className="atlas-directory-row" style={{ '--atlas-depth': level - 1 } as CSSProperties}>
+        <span className="atlas-directory-link tree-empty">{nodes.length ? '沒有符合目前顯示條件的項目。' : '此資料夾沒有檔案。'}</span>
+      </li>}
   </ul>;
 }
 
@@ -305,13 +308,15 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
     if (current) item.current?.firstElementChild?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [current]);
   const content = <>
-    <span className="tree-chevron" aria-hidden="true">{expandable && <ChevronRight size={16} className="disclosure" data-open={open || undefined} />}</span>
-    <Icon size={16} aria-hidden="true" className="tree-icon" />
-    {folder && path ? <a className="tree-name tree-folder-link" href={props.link(path)} tabIndex={-1} title={`檢視 ${path} 的影響範圍`}
-      onClick={event => event.stopPropagation()}>{name}</a> : <span className="tree-name" title={path || name}>{name}</span>}
-    {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
+    <span className="atlas-directory-disclosure" aria-hidden="true">{expandable && <ChevronRight size={14} className="disclosure" data-open={open || undefined} />}</span>
+    <span className="atlas-directory-link tree-row-content">
+      <Icon size={16} aria-hidden="true" className="tree-icon" />
+      {folder && path ? <a className="atlas-directory-label tree-name tree-folder-link" href={props.link(path)} tabIndex={-1} title={`檢視 ${path} 的影響範圍`}
+        onClick={event => event.stopPropagation()}>{name}</a> : <span className="atlas-directory-label tree-name" title={path || name}>{name}</span>}
+      {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
+    </span>
     {folder && path && props.importTo && <>
-      <button type="button" className="tree-row-action" tabIndex={props.focusPath === path ? 0 : -1} title="資料夾操作" aria-label={`「${name}」的操作`}
+      <button type="button" className="atlas-directory-action" tabIndex={props.focusPath === path ? 0 : -1} title="資料夾操作" aria-label={`「${name}」的操作`}
         popoverTarget={actionId} onClick={event => event.stopPropagation()}><Ellipsis size={16} aria-hidden="true" /></button>
       <div id={actionId} className="tree-row-menu" popover="auto" aria-label={`${name}的操作`} onClick={event => event.stopPropagation()}>
         <Button className="quiet tree-import-action" onClick={event => {
@@ -322,14 +327,15 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
       </div>
     </>}
   </>;
+  const style = { '--atlas-depth': level - 1 } as CSSProperties;
   return <li ref={item} className="tree-item select-row-host" role="treeitem" data-path={path} data-directory={folder || undefined}
     aria-label={`${name}${annotation ? `，${annotation.text}` : ''}${noise ? '（雜訊）' : ''}`} aria-level={level}
     aria-expanded={expandable ? open : undefined} aria-current={current ? 'location' : undefined} tabIndex={props.focusPath === path ? 0 : -1}>
-    {folder ? <div className="tree-row select-row" onClick={() => {
+    {folder ? <div className="tree-row atlas-directory-row select-row" style={style} onClick={() => {
       item.current?.focus({ preventScroll: true });
       if (expandable) props.toggle(path);
     }}>{content}</div> :
-      <a className="tree-row select-row" href={props.link(path)} tabIndex={-1} onClick={() => { item.current?.focus({ preventScroll: true }); }}>{content}</a>}
+      <a className="tree-row atlas-directory-row select-row" style={style} href={props.link(path)} tabIndex={-1} onClick={() => { item.current?.focus({ preventScroll: true }); }}>{content}</a>}
     {open && (children ?? <TreeBranch {...props} path={path} level={level + 1} parentZone={zone ?? null} />)}
   </li>;
 }

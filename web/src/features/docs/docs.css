@@ -5,17 +5,6 @@
 .docs-page .heading-tools .judge-entry-btn { background: transparent; border-color: transparent; color: var(--muted); }
 .docs-page .heading-tools .judge-entry-btn:hover { background: var(--wash); color: var(--ink); }
 .docs-page .heading-tools .judge-entry-btn > :is(svg, b) { color: var(--muted); }
-.doc-directory { min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; }
-.doc-directory ul { list-style: none; padding: 0; margin: 0; }
-.doc-directory ul ul { padding-inline-start: 9px; margin-inline-start: 8px; border-inline-start: 1px solid var(--line); }
-.doc-directory-all, .doc-directory-row { border-radius: var(--radius); color: var(--muted); }
-.doc-directory-all, .doc-directory-row a { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-block-size: 34px; padding: 5px 7px; font-size: var(--sm); }
-.doc-directory-all { margin-block-end: 4px; }
-.doc-directory-row { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; }
-.doc-directory-row a { grid-column: 2; padding-inline-start: 2px; }
-.doc-directory-row a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.doc-directory small { font: var(--xs)/1 var(--font-code); }
-.doc-directory-row button { display: grid; place-items: center; min-block-size: 30px; border: 0; padding: 0; background: transparent; color: inherit; }
 .docs-page, .docs-panel .doc-panel-start, .docs-page .doc-branch-heading button, .docs-page .doc-reader [id] {
   scroll-margin-block-start: calc(var(--header-height) + var(--space-4));
 }

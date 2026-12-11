@@ -3,9 +3,9 @@
 .atlas-directory {
   position: sticky; inset-block-start: var(--header-height); flex: 0 0 min(var(--atlas-width, 264px), calc(100% - 560px));
   display: flex; flex-direction: column; min-inline-size: 180px; block-size: calc(100dvh - var(--header-height));
-  padding: var(--space-4) var(--space-3); background: var(--side); border-inline-end: 1px solid var(--line); container-type: inline-size; container-name: directory;
+  padding: var(--space-4) var(--space-3); border-inline-end: 1px solid var(--line); container-type: inline-size; container-name: directory;
 }
-.atlas-directory:where(#assets-directory) { background: var(--paper); }
+.atlas-directory, .atlas-directory-surface { background: var(--side); }
 .atlas-directory { transition: translate var(--motion-smooth), display var(--motion-smooth) allow-discrete; }
 .atlas-directory[hidden] { display: none; translate: calc(-100% - 8px) 0; transition: translate var(--motion-snappy), display var(--motion-snappy) allow-discrete; }
 @media (min-width: 961px) {
@@ -18,4 +18,57 @@
   .atlas-directory { position: relative; inset: auto; block-size: min(36dvh, 290px); min-block-size: 156px; border-inline-end: 0; border-block-end: 1px solid var(--line-strong); padding-block: var(--space-2); }
   .atlas-directory > .resize-handle { display: none; }
   .atlas-directory-heading { margin-block-end: var(--space-1); }
+}
+
+.atlas-directory-content { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
+.atlas-directory-search { flex: none; margin-block-end: var(--space-3); }
+.atlas-directory-search .taxonomy-picker-inline { color: var(--muted); }
+.atlas-directory-search .taxonomy-picker-inline:focus-within { color: var(--accent); }
+.atlas-directory-search .taxonomy-picker-controls > .taxonomy-picker-clear:hover:not(:disabled) { color: var(--ink); background: var(--selection-hover); }
+.atlas-directory-search .taxonomy-picker-popup { transform-origin: left top; }
+.atlas-directory-scroll {
+  --atlas-row-size: 30px; --atlas-disclosure-size: 18px; --atlas-grip-space: 18px; --atlas-action-space: 28px; --atlas-indent-step: 14px;
+  flex: 1; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable;
+  padding-inline-end: var(--space-1);
+}
+.atlas-directory-list { list-style: none; padding: 0; margin: 0; }
+.atlas-directory-row {
+  --atlas-indent: calc(min(var(--atlas-depth, 0), 7) * var(--atlas-indent-step));
+  position: relative; display: grid; grid-template-columns: var(--atlas-disclosure-size) minmax(0, 1fr);
+  align-items: center; min-block-size: var(--atlas-row-size); padding-inline: var(--atlas-grip-space) var(--atlas-action-space);
+  font-size: var(--sm);
+}
+.atlas-directory-row::before {
+  content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--atlas-grip-space) + var(--atlas-disclosure-size) / 2);
+  inline-size: var(--atlas-indent); pointer-events: none;
+  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px var(--atlas-indent-step));
+}
+.atlas-directory-row:is(:has(> [aria-current]), [data-pointer-over])::before,
+.select-row-host[aria-current='location'] > .atlas-directory-row::before { content: none; }
+.atlas-directory-link, .atlas-directory-shortcut { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: var(--space-2); }
+.atlas-directory-link { grid-column: 2; grid-row: 1; min-block-size: var(--atlas-row-size); padding-inline-start: var(--atlas-indent); }
+.atlas-directory-shortcut { position: relative; min-block-size: var(--atlas-row-size); padding-inline: 6px var(--atlas-action-space); font-size: var(--sm); }
+.atlas-directory-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atlas-directory-count { justify-self: end; color: var(--muted); font: var(--xs)/1.3 var(--font-code); font-variant-numeric: tabular-nums; }
+.atlas-directory-count[data-zero-count] { color: var(--subtle); }
+.atlas-directory-disclosure {
+  grid-column: 1; grid-row: 1; position: relative; inset-inline-start: var(--atlas-indent);
+  display: grid; place-items: center; inline-size: var(--atlas-disclosure-size); block-size: var(--atlas-row-size);
+  border: 0; padding: 0; border-radius: var(--radius); background: transparent; color: var(--muted);
+}
+.atlas-directory-disclosure:hover { color: var(--ink); }
+.atlas-directory-disclosure:focus-visible { outline-offset: -3px; }
+.atlas-directory-action {
+  position: absolute; inset-inline-end: 2px; display: grid; place-items: center;
+  inline-size: var(--atlas-action-size, 24px); block-size: var(--atlas-action-size, 24px);
+  border: 0; padding: 0; border-radius: var(--radius); background: transparent; color: var(--muted);
+}
+.atlas-directory-action:is(:hover, [aria-expanded='true'], :has(+ :popover-open)) { color: var(--ink); }
+@media (hover: hover) {
+  .atlas-directory-action { opacity: 0; pointer-events: none; transition: opacity var(--motion-snappy); }
+  .atlas-directory-row:not([data-pointer-over]):is(:hover, :focus-within, [data-menu-open], :has(> :popover-open)) > .atlas-directory-action,
+  .select-row-host:focus > .atlas-directory-row > .atlas-directory-action { opacity: 1; pointer-events: auto; }
+}
+@media (pointer: coarse) {
+  .atlas-directory-scroll { --atlas-row-size: 44px; --atlas-disclosure-size: 44px; --atlas-action-space: 46px; --atlas-action-size: 44px; }
 }

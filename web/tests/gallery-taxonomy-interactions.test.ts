@@ -8,6 +8,9 @@ import type { createRoot as createRootFunction, Root } from 'react-dom/client';
 import type { ReactElement } from 'react';
 import type { TaxNode, Taxonomy } from '@contract';
 import type { GalleryCategoryRail as GalleryCategoryRailComponent } from '../src/features/assets/GalleryTaxonomy';
+import type { DocDirectory as DocDirectoryComponent } from '../src/features/docs/DocDirectory';
+import { shelfKey } from '../src/features/docs/groups';
+import { href } from '../src/routes';
 import type { RehomePopover as RehomePopoverComponent } from '../src/features/assets/RehomePopover';
 import type { usePointerDrag as usePointerDragHook } from '../src/shared/pointerDrag';
 import type { DragPayload } from '../src/features/assets/taxonomyManage';
@@ -20,6 +23,7 @@ const win = new Window({ url: 'http://127.0.0.1/' });
 const doc = win.document;
 let createRoot: typeof createRootFunction;
 let GalleryCategoryRail: typeof GalleryCategoryRailComponent;
+let DocDirectory: typeof DocDirectoryComponent;
 let RehomePopover: typeof RehomePopoverComponent;
 let usePointerDrag: typeof usePointerDragHook;
 let Inbox: typeof InboxComponent;
@@ -69,6 +73,7 @@ before(async () => {
   after(() => { hooks.deregister(); return win.close(); });
   createRoot = (await import('react-dom/client')).createRoot;
   GalleryCategoryRail = (await import('../src/features/assets/GalleryTaxonomy')).GalleryCategoryRail;
+  DocDirectory = (await import('../src/features/docs/DocDirectory')).DocDirectory;
   RehomePopover = (await import('../src/features/assets/RehomePopover')).RehomePopover;
   usePointerDrag = (await import('../src/shared/pointerDrag')).usePointerDrag;
   Inbox = (await import('../src/features/assets/Inbox')).default;
@@ -106,6 +111,43 @@ async function setInput(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new win.Event('input', { bubbles: true }));
   });
 }
+
+test('docs directory searches collapsed shelves and keeps the selected maturity when following a result', async () => {
+  const counts = { discussing: 0, settled: 4, archived: 2, none: 0 };
+  const methods = { id: 'category:methods', label: '方法', counts, children: [
+    { id: 'category:methods/field', label: '田野', counts, children: [] },
+  ] };
+  const sections = [methods, { id: 'uncategorized', label: '未分類', counts: { ...counts, settled: 0 }, children: [] }];
+  const maturity = 'settled';
+  const all = href('docs', { all: 1, maturity });
+  const shelf = shelfKey(shelfKey('', methods.id), methods.children[0].id);
+  const result = href('docs', { maturity, shelf });
+  win.location.hash = all;
+  await render(createElement(DocDirectory, { sections, total: 4, maturity, shelf: '', home: false }));
+  const input = mount.querySelector('input[aria-label="搜尋文件類別"]') as unknown as HTMLInputElement;
+  assert.equal(input.placeholder, '搜尋類別…');
+  assert.equal(mount.querySelector('a[aria-current="location"]')?.getAttribute('href'), all);
+  assert.equal(mount.querySelector('.atlas-directory-row [data-zero-count]')?.textContent, '0');
+  assert.equal(mount.querySelector(`a[href="${result}"]`), null);
+  await setInput(input, '田野');
+  const branch = mount.querySelector('.taxonomy-picker-branch')!;
+  assert.match(branch.textContent!, /方法 › 田野4/);
+  assert.doesNotMatch(branch.textContent!, /未分類/);
+  const clear = mount.querySelector('button[aria-label="清除搜尋"]') as unknown as HTMLButtonElement;
+  await act(async () => { clear.click(); });
+  assert.equal(input.value, '');
+  assert.equal(doc.activeElement, input);
+  assert.equal(branch.textContent?.match(/未分類/g)?.length, 1);
+  assert.equal(win.location.hash, all);
+  await setInput(input, '田野');
+  const press = (key: string, target: Element) => act(async () => {
+    target.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  await press('ArrowDown', input);
+  assert.match(doc.activeElement?.textContent ?? '', /田野/);
+  await press('Enter', doc.activeElement!);
+  assert.equal(win.location.hash, result);
+});
 
 test('category drag accepts original positions and reports descendants without sending a move', async () => {
   win.sessionStorage.setItem('repograph.gallery.expanded', JSON.stringify(['building', 'building/tower', 'root']));
