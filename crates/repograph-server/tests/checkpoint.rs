@@ -47,7 +47,12 @@ fn actual_loopback_server_enforces_access_and_exposes_directory_evidence() {
             let meta: serde_json::Value = serde_json::from_str(&b).unwrap();
             assert_eq!(meta["read_only"], true);
             assert_eq!(meta["project_name"], "Art book");
-            for path in ["..%2Fother", "%2Fetc%2Fpasswd", "escape%2Ffile"] {
+            for path in [
+                "..%2Fother",
+                "%2Fetc%2Fpasswd",
+                #[cfg(unix)]
+                "escape%2Ffile",
+            ] {
                 assert_eq!(
                     request(addr, "GET", &format!("/api/refs?path={path}"), &host)
                         .await

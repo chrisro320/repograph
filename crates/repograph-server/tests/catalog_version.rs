@@ -1,7 +1,7 @@
 mod common;
 
 use common::send;
-use std::{fs, process::Command};
+use std::fs;
 
 #[tokio::test]
 async fn external_replacement_and_http_write_publish_distinct_catalog_versions_without_a_scan() {
@@ -23,7 +23,7 @@ async fn external_replacement_and_http_write_publish_distinct_catalog_versions_w
     let temp = catalog.with_extension("tmp");
     let replace_externally = || {
         fs::write(&temp, r#"{"version":3,"planned":[],"assets":{},"docs":{},"sets":{}}"#).unwrap();
-        assert!(Command::new("mv").arg(&temp).arg(&catalog).status().unwrap().success());
+        fs::rename(&temp, &catalog).unwrap();
     };
     replace_externally();
     let external = get("/api/meta").await;
