@@ -51,7 +51,9 @@ export function hasOpenDialog(target: EventTarget | null): boolean {
 }
 
 export function shortcutLabel(key: string, userAgent = globalThis.navigator?.userAgent ?? ''): string {
-  return /Mac|iPad|iPhone/.test(userAgent) ? `⌘${key}` : `Ctrl+${key}`;
+  if (!/Mac|iPad|iPhone/.test(userAgent)) return `Ctrl+${key}`;
+  const shift = key.startsWith('Shift+');
+  return `${shift ? '⇧' : ''}⌘${shift ? key.slice('Shift+'.length) : key}`;
 }
 
 export function isUndoShortcut(event: ShortcutEventLike): boolean {

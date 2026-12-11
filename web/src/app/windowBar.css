@@ -3,6 +3,8 @@
 :root[data-window-bar] .app-sidebar { padding-block-start: 4px; }
 :root[data-window-bar] .sidebar-top { app-region: drag; }
 :root[data-window-bar] .sidebar-top > * { app-region: no-drag; }
+:root[data-native-controls]:not([data-rail]) .sidebar-top { padding-inline-start: 64px; }
+:root[data-native-controls][data-rail] .sidebar-top { margin-block-start: 26px; }
 :root[data-window-bar] :is(dialog[open], :popover-open, .assistant-drawer, .assistant-bubble) { app-region: no-drag; }
 :root[data-window-bar] dialog::backdrop { inset-block-start: var(--header-height); }
 :root[data-window-bar] { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 24%, transparent) transparent; }

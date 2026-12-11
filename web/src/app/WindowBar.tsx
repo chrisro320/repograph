@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import './windowBar.css';
 
 type WindowAction = 'minimize' | 'maximize' | 'close';
-interface WindowState { maximized: boolean }
+interface WindowState { maximized: boolean; platform?: string }
 interface DesktopWindow { readonly state: WindowState; control(action: WindowAction): void; onState(listener: (state: WindowState) => void): void }
 interface HistoryNavigation extends EventTarget { readonly canGoBack: boolean; readonly canGoForward: boolean }
 
@@ -15,8 +15,11 @@ const navigationApi = (window as Window & { navigation?: HistoryNavigation }).na
 let windowState: WindowState = desktopWindow?.state ?? { maximized: false };
 const windowListeners = new Set<() => void>();
 
+const nativeControls = desktopWindow?.state.platform === 'darwin';
+
 if (desktopWindow) {
   document.documentElement.toggleAttribute('data-window-bar', true);
+  document.documentElement.toggleAttribute('data-native-controls', nativeControls);
   desktopWindow.onState(next => {
     windowState = next;
     windowListeners.forEach(listener => listener());
@@ -44,14 +47,14 @@ function Bar({ control }: { control: DesktopWindow['control'] }) {
       <button type="button" className="icon-button" onClick={() => window.history.forward()} disabled={!(steps & 2)} aria-label={t.common.next} title={t.common.next}>
         <ArrowRight size={16} aria-hidden="true" /></button>
     </div>
-    <div className="window-controls">
+    {!nativeControls && <div className="window-controls">
       <button type="button" className="icon-button" onClick={() => control('minimize')} aria-label={t.app.window.minimize} title={t.app.window.minimize}>
         <Minus size={16} aria-hidden="true" /></button>
       <button type="button" className="icon-button" onClick={() => control('maximize')} aria-label={maximized ? t.app.window.restore : t.app.window.maximize} title={maximized ? t.app.window.restore : t.app.window.maximize}>
         <Resize size={16} aria-hidden="true" /></button>
       <button type="button" className="icon-button window-close" onClick={() => control('close')} aria-label={t.common.close} title={t.common.close}>
         <X size={16} aria-hidden="true" /></button>
-    </div>
+    </div>}
   </div>;
 }
 

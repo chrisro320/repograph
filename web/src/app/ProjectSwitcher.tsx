@@ -9,6 +9,7 @@ import { t } from '../i18n';
 import { ScanIndicator, WatchDetails } from './Scan';
 import { projectHost } from '../shared/projectHost';
 import type { ProjectHost } from '../shared/projectHost';
+import { shortcutLabel } from '../shared/shortcuts';
 
 interface Busy { key: string; abort: AbortController }
 
@@ -124,7 +125,7 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
             <FolderPlus size={16} aria-hidden="true" />{t.app.switcher.addFolder}</button>}
           {host.pickFolder && <button type="button" className="button" disabled={!!busy} onClick={() => void run('folder', () => host.pickFolder!())}>
             {busy?.key === 'folder' ? <LoaderCircle size={16} className="spinning" aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}{t.app.switcher.addFolder}</button>}
-          {host.openLauncher && <button type="button" className="button quiet" onClick={() => void host.openLauncher!()}>{t.app.switcher.launcher}<kbd>Ctrl+Shift+O</kbd></button>}
+          {host.openLauncher && <button type="button" className="button quiet" onClick={() => void host.openLauncher!()}>{t.app.switcher.launcher}<kbd>{shortcutLabel('Shift+O')}</kbd></button>}
         </div>
       </section>}
       {meta && <small className="project-version">Repograph {meta.version}</small>}
