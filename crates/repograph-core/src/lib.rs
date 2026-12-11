@@ -12,6 +12,7 @@ pub mod error;
 pub mod git;
 pub mod graph;
 pub mod hygiene;
+pub mod i18n;
 mod identity;
 pub mod impact;
 pub mod index;

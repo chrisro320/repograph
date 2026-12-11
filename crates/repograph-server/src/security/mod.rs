@@ -9,6 +9,16 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+pub(crate) fn request_locale(req: &Request) -> Option<repograph_core::i18n::Locale> {
+    req.headers()
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, _)| *name == "repograph-locale")
+        .and_then(|(_, value)| repograph_core::i18n::Locale::parse(value))
+}
 pub(crate) fn check(port: u16, read_only: bool, req: &Request) -> Result<(), Fault> {
     let host = req
         .headers()
@@ -21,6 +31,9 @@ pub(crate) fn check(port: u16, read_only: bool, req: &Request) -> Result<(), Fau
             "bad_request",
             "untrusted Host".into(),
         ));
+    }
+    if let Some(locale) = request_locale(req) {
+        repograph_core::i18n::set(locale);
     }
     read_only::check(read_only, req, host)
 }

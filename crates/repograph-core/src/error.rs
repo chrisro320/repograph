@@ -23,14 +23,8 @@ impl std::fmt::Display for DomainError {
             Self::Undecodable(reason) => write!(f, "cannot decode media: {reason}"),
             Self::Binary => f.write_str("binary file has no text preview"),
             Self::Protected(reasons) => {
-                f.write_str("受保護資產：")?;
-                for (n, r) in reasons.iter().enumerate() {
-                    if n > 0 {
-                        f.write_str(", ")?;
-                    }
-                    write!(f, "{r}")?;
-                }
-                Ok(())
+                let reasons = reasons.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+                f.write_str(&crate::tr!("error.protected", reasons = reasons))
             }
             Self::NoGit => f.write_str("the served directory is not a Git worktree root"),
         }

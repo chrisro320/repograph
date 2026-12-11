@@ -12,8 +12,13 @@ pub(super) struct Cli {
     pub(super) config: Option<PathBuf>,
     #[arg(long, global = true, value_name = "FILE")]
     pub(super) catalog: Option<PathBuf>,
+    #[arg(long, global = true, value_name = "LOCALE", value_parser = parse_locale, help = "Message language: en, zh-CN or zh-TW (default: REPOGRAPH_LANG, then LANG)")]
+    pub(super) lang: Option<repograph_core::i18n::Locale>,
     #[command(subcommand)]
     pub(super) command: Command,
+}
+fn parse_locale(tag: &str) -> Result<repograph_core::i18n::Locale, String> {
+    repograph_core::i18n::Locale::parse(tag).ok_or_else(|| format!("unsupported language {tag:?}; use en, zh-CN or zh-TW"))
 }
 #[derive(clap::Args)]
 pub(crate) struct ServeArgs {

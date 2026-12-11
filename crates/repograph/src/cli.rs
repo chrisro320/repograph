@@ -109,8 +109,10 @@ pub fn run() -> Result<ExitCode> {
     let Cli {
         config,
         catalog,
+        lang,
         command,
     } = Cli::parse();
+    repograph_core::i18n::set(lang.unwrap_or_else(repograph_core::i18n::Locale::from_env));
     if let Command::Serve(args) = &command {
         crate::startup::serve(args, config.as_deref(), catalog.as_deref())?;
         return Ok(ExitCode::SUCCESS);
