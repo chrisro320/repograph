@@ -2,15 +2,18 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const assistant = fileURLToPath(new URL('./assistant.mjs', import.meta.url));
 const sha = text => createHash('sha256').update(text).digest('hex');
+const windows = process.platform === 'win32';
+const extensionRoot = join(sep, 'opt', 'pi');
 const context = {
   version: 1,
   project: { name: 'fixture', description: '', key_docs: ['README.md'], files: 4,
@@ -35,7 +38,7 @@ async function fakePi() {
   const { default: assert } = await import('node:assert/strict');
   const { createInterface } = await import('node:readline');
   const { appendFileSync, existsSync, readFileSync, writeFileSync } = await import('node:fs');
-  const { join } = await import('node:path');
+  const { basename, join } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
   const args = process.argv.slice(2);
   const root = process.env.REPOGRAPH_ASSISTANT_PROJECT_ROOT;
@@ -51,12 +54,12 @@ async function fakePi() {
     assert.equal(args[args.indexOf('--session-id') + 1], conversation);
   }
   const extensions = args.flatMap((arg, i) => arg === '-e' ? [args[i + 1]] : []);
-  assert.match(extensions[0], /\/staged-tools\.mjs$/);
+  assert.equal(basename(extensions[0]), 'staged-tools.mjs');
   const sourceFile = process.env.REPOGRAPH_PI_MODEL_FILE;
   const source = sourceFile ? JSON.parse(readFileSync(sourceFile, 'utf8')) : null;
   const own = source ? 1 : 0;
   if (source) {
-    assert.match(extensions[1], /\/model-provider\.mjs$/);
+    assert.equal(basename(extensions[1]), 'model-provider.mjs');
     assert.equal(Object.hasOwn(source, 'key'), false);
     assert.ok(process.env.REPOGRAPH_ASSISTANT_KEY);
     assert.ok(!args.some(arg => arg.includes(process.env.REPOGRAPH_ASSISTANT_KEY)));
@@ -173,7 +176,8 @@ async function fakePi() {
         const listed = (await call('list_directory', {})).content[0].text;
         assert.match(listed, /README\.md/);
         assert.doesNotMatch(listed, /escape|\.git|\.repograph/);
-        const read = await call('read_file', { path: join(root, 'README.md'), start_line: 2, end_line: 2 });
+        const readPath = process.platform === 'win32' ? 'README.md' : join(root, 'README.md');
+        const read = await call('read_file', { path: readPath, start_line: 2, end_line: 2 });
         assert.match(read.content[0].text, /2: Teh line/);
         assert.doesNotMatch(read.content[0].text, /Header/);
         const search = await call('search_text', { query: 'needle' });
@@ -194,7 +198,7 @@ async function fakePi() {
         agentEnd('已準備\u2028提案。[[cited.txt:1]] 完成[見 [[README.md]]');
       } else if (scenario === 'paths') {
         await call('read_file', { path: 'ok/../README.md' }, /traversal/);
-        await call('read_file', { path: process.env.OUTSIDE_FILE }, /outside/);
+        await call('read_file', { path: process.env.OUTSIDE_FILE }, /outside|regular Windows project path/);
         await call('read_file', { path: 'escape/secret.txt' }, /ENOTDIR|ELOOP|real project directory/);
         await call('read_file', { path: 'link.txt' }, /ELOOP|regular project file/);
         await call('list_directory', { path: '.git' }, /outside/);
@@ -284,7 +288,7 @@ async function fakePi() {
         await call('view_image', { path: 'old.txt' }, /Only PNG, JPEG, WebP and GIF/);
         await call('view_image', { path: 'private.txt' }, /Private-key/);
         await call('view_image', { path: '../outside' }, /traversal/);
-        await call('view_image', { path: 'link.txt' }, /ELOOP/);
+        await call('view_image', { path: 'link.txt' }, /ELOOP|regular project file/);
         agentEnd('Viewed.');
       } else if (scenario === 'text-only') {
         assert.equal(prompts, 1);
@@ -311,47 +315,56 @@ async function fakePi() {
 async function fixture(t, { missing = false, silence = 600, textOnly = false, conversation, extensions = '', openError = false,
   provider = 'test-provider', modelProvider = provider, remote = '', source = null, sourceModel = 'selected/model',
   thinking, fallbackModel = 'test-model', fallbackThinking = 'low', direct = false, locale } = {}) {
-  const temp = await mkdtemp(join(tmpdir(), 'repograph-pi-assistant-test-'));
+  const temp = realpathSync.native(await mkdtemp(join(tmpdir(), 'repograph-pi-assistant-test-')));
   const root = join(temp, 'project');
   const session = join(temp, 'session');
   const outside = join(temp, 'outside');
-  const fake = join(temp, 'pi.mjs');
-  t.after(() => rm(temp, { recursive: true, force: true }));
+  const nodePackage = join(temp, 'node_modules', '@earendil-works', 'pi-coding-agent');
+  const fake = windows ? join(nodePackage, 'dist', 'cli.js') : join(temp, 'pi.mjs');
+  let child, exited;
+  t.after(async () => {
+    if (child?.exitCode === null && child?.signalCode === null) child.kill();
+    await exited;
+    await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
   await Promise.all([root, session, outside].map(path => mkdir(path)));
+  if (windows) {
+    await mkdir(join(nodePackage, 'dist'), { recursive: true });
+    await writeFile(join(nodePackage, 'package.json'), '{"type":"module"}');
+  }
   await Promise.all([
     mkdir(join(root, '.git')), mkdir(join(root, '.repograph')),
-    writeFile(fake, `#!/usr/bin/env node\nawait (${fakePi.toString()})();\n`, { mode: 0o700 }),
+    ...missing ? [] : [writeFile(fake, `#!/usr/bin/env node\nawait (${fakePi.toString()})();\n`, { mode: 0o700 })],
     writeFile(join(root, 'README.md'), 'Header\nTeh line\n'), writeFile(join(root, 'old.txt'), 'needle\n'),
     writeFile(join(root, 'private.txt'), 'Private needle\n'), writeFile(join(root, 'cited.txt'), 'cited\n'),
     writeFile(join(root, 'key.pem'), '-----BEGIN PRIVATE KEY-----\nnot-a-real-key\n-----END PRIVATE KEY-----\n'),
     writeFile(join(root, 'first.bin'), Buffer.from('ffd8ffe0', 'hex')), writeFile(join(root, 'second.bin'), Buffer.from('89504e470d0a1a0a', 'hex')),
     writeFile(join(root, 'third.bin'), 'GIF89a'), writeFile(join(root, 'fourth.bin'), 'RIFF1234WEBP'),
     writeFile(join(outside, 'secret.txt'), 'secret needle\n'),
-    symlink(outside, join(root, 'escape')), symlink(join(outside, 'secret.txt'), join(root, 'link.txt')),
+    symlink(outside, join(root, 'escape'), windows ? 'junction' : 'dir'), symlink(join(outside, 'secret.txt'), join(root, 'link.txt'), 'file'),
     writeFile(join(temp, 'pi-settings.json'), JSON.stringify({ sources: source ? [source] : [], removed_sources: [],
       model: source ? { source: source.id, id: sourceModel } : null, thinking: thinking ?? null }), { mode: 0o600 }),
   ]);
-  if (direct && !missing) await symlink(fake, join(temp, 'pi'));
+  if (direct && !windows && !missing) await symlink(fake, join(temp, 'pi'));
   const runnerEnv = { ...process.env, PI_CODING_AGENT_DIR: join(temp, 'agent'), PI_ASSISTANT_PI: missing ? join(temp, 'missing') : fake,
-    ...(direct ? { PATH: temp, REPOGRAPH_PI_DIRECT: '1' } : {}),
+    ...(direct || windows && !missing ? { PATH: temp, REPOGRAPH_PI_DIRECT: '1' } : {}),
     PI_ASSISTANT_SILENCE_SEC: String(silence), TEXT_ONLY: textOnly ? 'yes' : 'no',
     FIXTURE_CONVERSATION: conversation ?? '', PI_ASSISTANT_EXTENSIONS: extensions, PI_ASSISTANT_REMOTE_COMPACTION: remote,
     FIXTURE_MODEL_PROVIDER: modelProvider, FIXTURE_SPAWNS: join(temp, 'spawns.log'), FIXTURE_LAUNCHES: join(temp, 'launches.log'),
     PI_ASSISTANT_MODEL: fallbackModel, PI_ASSISTANT_PROVIDER: provider, PI_ASSISTANT_THINKING: fallbackThinking,
     PI_ASSISTANT_SETTINGS: join(temp, 'pi-settings.json'),
-    REPOGRAPH_ASSISTANT_KEY: undefined, OUTSIDE_FILE: join(outside, 'secret.txt') };
-  const child = spawn(process.execPath, [assistant, root], {
+    REPOGRAPH_ASSISTANT_KEY: undefined, OUTSIDE_FILE: join(outside, 'secret.txt').split(sep).join('/') };
+  child = spawn(process.execPath, [assistant, root], {
     env: runnerEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let diagnostics = '';
   child.stderr.setEncoding('utf8').on('data', text => { diagnostics += text; });
-  const exited = once(child, 'close');
-  t.after(() => child.kill());
+  exited = once(child, 'close');
   const replies = jsonLines(child.stdout);
   const read = async () => {
     const line = await replies.next();
-    if (line.done) assert.fail(`Unexpected runner exit: ${await exited}`);
+    if (line.done) assert.fail(`Unexpected runner exit: ${await exited}\n${diagnostics}`);
     return JSON.parse(line.value);
   };
   const request = (id, method, params = {}, requestLocale = locale) => child.stdin.write(JSON.stringify({ id, method, params, ...(requestLocale && { locale: requestLocale }) }) + '\n');
@@ -371,7 +384,7 @@ async function fixture(t, { missing = false, silence = 600, textOnly = false, co
       const turnId = ++id;
       const stage = join(temp, `stage-${turnId}`);
       await mkdir(stage);
-      if (text === 'paths') await symlink(outside, join(stage, 'stage-link'));
+      if (text === 'paths') await symlink(outside, join(stage, 'stage-link'), windows ? 'junction' : 'dir');
       request(turnId, 'send_message', { text, context, stage_dir: stage, ...params }, requestLocale);
       return { id: turnId, stage };
     },
@@ -535,7 +548,7 @@ test('manages private assistant sources and discovers models through the tool pr
   const added = await tool(io, ['config', 'set'], { add_source: { kind: 'compatible', base, key: 'fake-test-api-key' } });
   assert.equal(added.code, 0);
   assert.equal(added.result.sources[0].key_status, 'configured');
-  assert.equal((await stat(io.runnerEnv.PI_ASSISTANT_SETTINGS)).mode & 0o777, 0o600);
+  if (!windows) assert.equal((await stat(io.runnerEnv.PI_ASSISTANT_SETTINGS)).mode & 0o777, 0o600);
   const catalog = await tool(io, ['models'], { source: 'compatible' });
   assert.equal(catalog.result.status, 'complete');
   assert.equal(requestPath, '/v1/models');
@@ -579,6 +592,7 @@ test('streams the Pi turn and stages only the final proposals for each project p
   const io = await fixture(t);
   const { id, stage } = await io.turn('edit');
   const { final, events } = await io.collect(id);
+  assert.equal(final.ok, true, io.diagnostics());
   assert.equal(events.filter(event => event.event === 'text_delta').map(event => event.data.text).join(''), '已準備\u2028提案。cited.txt:1 完成[見 README.md');
   assert.ok(events.filter(event => event.event === 'text_delta').every(event => !event.data.text.includes('[[')));
   const statuses = events.filter(event => event.event === 'status').map(event => event.data.text);
@@ -588,7 +602,6 @@ test('streams the Pi turn and stages only the final proposals for each project p
   assert.deepEqual(events.filter(event => event.event === 'evidence_links').flatMap(event => event.data.links), [
     { path: 'README.md', line: 2 }, { path: 'old.txt', line: 1 }, { path: 'cited.txt', line: 1 }, { path: 'README.md' },
   ]);
-  assert.equal(final.ok, true);
   assert.equal(final.result.summary, undefined);
   const op = (op, path, expected_from_sha, staged_file) => ({ op, target_path: path, expected_from_sha, staged_file, sidecars: [], derived_from: null });
   assert.deepEqual(final.result.operations, [
@@ -680,7 +693,7 @@ test('direct Pi reports setup when missing and can use the runner Node without s
   assert.deepEqual(await readdir(io.outside), ['secret.txt']);
   const proposal = await io.turn('edit');
   const result = (await io.collect(proposal.id)).final;
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, io.diagnostics());
   assert.equal(result.result.operations.length, 3);
   assert.equal(await readFile(join(proposal.stage, 'created/note.txt'), 'utf8'), 'new note\n');
   await io.close();
@@ -742,7 +755,7 @@ for (const reason of ['error', 'length']) {
 }
 
 test('loads remote compaction only for ChatGPT sign-in models', options, async t => {
-  const remote = '/opt/pi/codex-compact';
+  const remote = join(extensionRoot, 'codex-compact');
   for (const [config, expected] of [
     [{ provider: '', modelProvider: 'openai-codex', remote }, [false, true]],
     [{ provider: 'openai-codex', remote }, [true]],
@@ -761,7 +774,7 @@ test('loads remote compaction only for ChatGPT sign-in models', options, async t
 
 for (const [scenario, ok] of [['remote-fold', false], ['remote-fold-late', true]]) {
   test(`a cancelled remote compaction switches the conversation to Pi's own compaction (${scenario})`, options, async t => {
-    const io = await fixture(t, { provider: '', modelProvider: 'openai-codex', remote: '/opt/pi/codex-compact', conversation: 'topic_7' });
+    const io = await fixture(t, { provider: '', modelProvider: 'openai-codex', remote: join(extensionRoot, 'codex-compact'), conversation: 'topic_7' });
     const { final } = await exchange(io, scenario);
     if (ok) assert.equal(final.ok, true);
     else assert.deepEqual(final.error, { code: 'upstream_unavailable', message: '遠端整理對話記憶失敗，已改用一般整理方式。這次回答沒有完成，請再問一次。' });
@@ -802,7 +815,7 @@ for (const scenario of ['hang', 'hang-ignore']) {
 }
 
 test('reopens the saved conversation by file, preserves extension order, and reports only the crash stderr tail', options, async t => {
-  const io = await fixture(t, { conversation: 'topic_42', extensions: '/opt/pi/b:/opt/pi/a' });
+  const io = await fixture(t, { conversation: 'topic_42', extensions: ['b', 'a'].map(name => join(extensionRoot, name)).join(':') });
   const { final } = await exchange(io, 'crash');
   assert.deepEqual(final.error, { code: 'upstream_unavailable', message: '模型程式意外結束，這次回答沒有完成。再問一次會接續原本的對話。' });
   assert.equal(replyText((await exchange(io, 'retry')).events), 'Recovered.');
@@ -811,7 +824,7 @@ test('reopens the saved conversation by file, preserves extension order, and rep
 });
 
 test('rejects invalid conversation IDs and relative extension paths before starting Pi', options, async t => {
-  for (const config of [{ conversation: '../wrong' }, { extensions: '/opt/pi/a:relative' }]) {
+  for (const config of [{ conversation: '../wrong' }, { extensions: `${join(extensionRoot, 'a')}:relative` }]) {
     const io = await fixture(t, { ...config, openError: true });
     assert.equal(io.opened.error.code, 'upstream_unavailable');
     assert.match(io.opened.error.message, config.conversation ? /對話識別碼/ : /絕對路徑/);

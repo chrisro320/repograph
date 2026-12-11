@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { chatProvider, mockCloud, modelSourceProvider } from './mock.mjs';
+import { chatProvider, enableBundledJudge, judgeSettingsDir, linux, mockCloud, modelSourceProvider, serverEnvironment } from './mock.mjs';
 
 const runner = fileURLToPath(new URL('./judge.mjs', import.meta.url));
 const key = 'sk-or-local-redaction-canary';
@@ -19,7 +19,7 @@ function fixture(t) {
   const dir = join(home, '.config/repograph'); mkdirSync(dir, { recursive: true });
   const file = join(dir, 'decisions.json');
   async function run(args, input = {}, status = 0, nodeArgs = []) {
-    const child = spawn(process.execPath, [...nodeArgs, runner, ...args], { env: { HOME: home, PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [...nodeArgs, runner, ...args], { env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = ''; child.stdout.on('data', c => { out += c; }); child.stderr.on('data', c => { err += c; });
     child.stdin.end(JSON.stringify(input));
     const [code] = await once(child, 'close');
@@ -89,7 +89,7 @@ test('新增、移除與復原來源，金鑰不出現在回應或設定', async
   const google = { id: 'google', kind: 'google', label: 'Google AI Studio', base, key_status: 'configured', local: false };
   assert.deepEqual(added, { key_status: 'missing', model_order: [], sources: [google] });
   const secretFile = join(home, 'keys/google.key');
-  assert.equal(statSync(secretFile).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(statSync(secretFile).mode & 0o777, 0o600);
   assert.ok(readFileSync(secretFile, 'utf8') === key);
   assert.ok(!readFileSync(file, 'utf8').includes(key));
   const id = 'google:gemini-mock';
@@ -112,7 +112,7 @@ test('新增、移除與復原來源，金鑰不出現在回應或設定', async
   const changed = await config({ update_source: { id: 'google', base, key: replacement } });
   assert.equal(changed.sources.find(source => source.id === 'google').key_status, 'configured');
   assert.equal(readFileSync(secretFile, 'utf8'), replacement);
-  assert.equal(statSync(secretFile).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(statSync(secretFile).mode & 0o777, 0o600);
   assert.ok(!readFileSync(file, 'utf8').includes(replacement));
   assert.ok(!readFileSync(`${file}.before-settings`, 'utf8').includes(key));
 });
@@ -206,7 +206,8 @@ test('live catalog, persisted primary/fallback, one-model connection test, key r
   assert.deepEqual(await call(['config', 'set'], { model_order: order, expected_order: saved.model_order }), { ...saved, model_order: order });
   const disk = JSON.parse(readFileSync(file)); assert.equal(disk.retained, original.retained);
   assert.equal(disk.providers[1].key_env, 'CUSTOM_KEY'); assert.equal(disk.providers[1].rpm, 900); assert.equal(disk.providers[1].base, base);
-  assert.deepEqual(JSON.parse(readFileSync(`${file}.before-settings`)), original); assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(readFileSync(`${file}.before-settings`)), original);
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(await call(['config', 'set'], { model_order: saved.model_order, expected_order: saved.model_order }, 1), { error: 'conflict' });
   assert.deepEqual(await call(['config', 'set'], { model_order: [key] }, 1), { error: 'invalid_order' });
   const image = join(home, 'test.png'); writeFileSync(image, png);
@@ -274,10 +275,13 @@ test('rehome localizes model instructions and the returned reason', async t => {
   assert.match(calls.at(-1)[0].content, /简体中文及大陆用语/);
 });
 
-test('registered executable: HTTP save, primary probe, reload and undo use the same tool-owned file', { timeout: 10_000 }, async t => {
-  const { home, dir, file } = fixture(t);
+test('runner settings: HTTP save, primary probe, reload and undo use the same tool-owned file', { timeout: 10_000 }, async t => {
+  const { home, dir: legacyDir } = fixture(t);
+  const id = linux ? 'local' : 'decisions';
+  const dir = linux ? legacyDir : judgeSettingsDir(home);
+  mkdirSync(dir, { recursive: true });
   const repo = join(home, 'repo'); mkdirSync(repo);
-  writeFileSync(join(dir, 'tools.toml'), `[tools.local]\npath=${JSON.stringify(runner)}\n`);
+  if (linux) writeFileSync(join(dir, 'tools.toml'), `[tools.local]\npath=${JSON.stringify(runner)}\n`);
   const used = [];
   const provider = createServer(async (req, res) => {
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'a' }, { id: 'b' }] }));
@@ -290,34 +294,35 @@ test('registered executable: HTTP save, primary probe, reload and undo use the s
   });
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
   const base = `http://127.0.0.1:${provider.address().port}`;
-  writeFileSync(file, JSON.stringify({ providers: ['a', 'b'].map(model => ({ api: 'openai', model, key_file: '~/.config/repograph/probe.env', base })),
+  writeFileSync(join(dir, 'decisions.json'), JSON.stringify({ providers: ['a', 'b'].map(model => ({ api: 'openai', model, key_file: '~/.config/repograph/probe.env', base })),
     model_order: ['openai:a', 'openai:b'] }));
   writeFileSync(join(dir, 'probe.env'), `OPENAI_API_KEY=${key}\n`);
   const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
-  const data = join(home, 'data');
-  const child = spawn(bin, ['serve', repo, '--no-open', '--port', '0'], { env: { HOME: home, PATH: process.env.PATH, REPOGRAPH_LANG: 'zh-TW', XDG_CACHE_HOME: join(home, 'cache'), XDG_DATA_HOME: data }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(bin, ['serve', repo, '--no-open', '--port', '0'], { env: serverEnvironment(home), stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stderr.on('data', chunk => { log += chunk; });
   try {
     const [server] = await once(createInterface({ input: child.stdout }), 'line', { signal: t.signal });
+    if (!linux) await enableBundledJudge(server, t.signal);
     const request = async (path, method = 'GET', body) => {
       const reply = await fetch(`${server}/api/tools${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
       const text = await reply.text();
       assert.ok(!text.includes(key), 'response exposed a credential'); assert.equal(reply.status, 200, text); return JSON.parse(text);
     };
-    assert.deepEqual((await request('')).tools, ['local']); assert.equal((await request('/local')).name, '素材與文件判讀');
-    const models = (await request('/local/models')).models; assert.equal(models.find(m => m.id === 'openai:b').is_free, false);
-    const config = '/local/config', test = '/local/test';
+    assert.deepEqual((await request('')).tools, [id]); assert.equal((await request(`/${id}`)).name, '素材與文件判讀');
+    const models = (await request(`/${id}/models`)).models; assert.equal(models.find(m => m.id === 'openai:b').is_free, false);
+    const config = `/${id}/config`, test = `/${id}/test`;
     const initial = await request(config), order = [...initial.model_order].reverse();
     const saved = await request(config, 'PUT', { model_order: order, expected_order: initial.model_order });
     assert.deepEqual(await request(config), saved); assert.equal(saved.key_status, 'configured');
     assert.deepEqual(await request(test, 'POST', {}), { ok: true });
     assert.deepEqual(await request(config, 'PUT', { model_order: initial.model_order, expected_order: order }), initial);
     await request(test, 'POST', {}); assert.deepEqual(used, ['b', 'a']);
-    const legacyPackage = join(home, 'legacy-package'); mkdirSync(legacyPackage);
-    for (const module of ['judge.mjs', 'tool.mjs', 'model-settings.mjs', 'work.mjs', 'work-models.mjs', 'i18n.mjs', 'cli-messages.mjs']) {
-      copyFileSync(fileURLToPath(new URL(module, import.meta.url)), join(legacyPackage, module));
-    }
-    writeFileSync(join(legacyPackage, 'plugin.toml'), `id = "decisions"
+    if (linux) {
+      const legacyPackage = join(home, 'legacy-package'); mkdirSync(legacyPackage);
+      for (const module of ['judge.mjs', 'tool.mjs', 'model-settings.mjs', 'work.mjs', 'work-models.mjs', 'i18n.mjs', 'cli-messages.mjs', 'server-paths.mjs']) {
+        copyFileSync(fileURLToPath(new URL(module, import.meta.url)), join(legacyPackage, module));
+      }
+      writeFileSync(join(legacyPackage, 'plugin.toml'), `id = "decisions"
 name = "素材與文件判讀"
 description = "建議素材類別"
 author = "Repograph contributors"
@@ -327,26 +332,27 @@ extensions = [{ point = "judge", version = 1, commands = ["rehome"] }]
 program = "judge.mjs"
 permissions = [{ kind = "read", target = "模型設定", purpose = "取得模型順序" }, { kind = "network", target = "localhost", purpose = "測試連線" }]
 `);
-    const installed = await fetch(`${server}/api/plugins`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: legacyPackage }),
-    });
-    const detail = await installed.json();
-    assert.equal(installed.status, 201, JSON.stringify(detail));
-    assert.equal(detail.enabled, false);
-    const enabled = await fetch(`${server}/api/plugins/${detail.id}/enabled`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, revision: detail.revision }),
-    });
-    assert.equal(enabled.status, 200, await enabled.text());
-    assert.ok((await request(`/${detail.id}`)).capabilities.includes('rehome'));
-    const pluginDir = join(data, 'repograph/plugins/settings', detail.id, '.config/repograph');
-    mkdirSync(pluginDir, { recursive: true });
-    writeFileSync(join(pluginDir, 'decisions.json'), JSON.stringify({
-      providers: [{ api: 'openai', model: 'sandbox', key_file: '~/.config/repograph/probe.env' }],
-    }));
-    const separate = await request(`/${detail.id}/config`);
-    assert.equal(separate.key_status, 'missing');
-    assert.deepEqual(separate.model_order, ['openai:sandbox']);
-    assert.deepEqual(await request(config), initial);
+      const installed = await fetch(`${server}/api/plugins`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: legacyPackage }),
+      });
+      const detail = await installed.json();
+      assert.equal(installed.status, 201, JSON.stringify(detail));
+      assert.equal(detail.enabled, false);
+      const enabled = await fetch(`${server}/api/plugins/${detail.id}/enabled`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, revision: detail.revision }),
+      });
+      assert.equal(enabled.status, 200, await enabled.text());
+      assert.ok((await request(`/${detail.id}`)).capabilities.includes('rehome'));
+      const pluginDir = judgeSettingsDir(home);
+      mkdirSync(pluginDir, { recursive: true });
+      writeFileSync(join(pluginDir, 'decisions.json'), JSON.stringify({
+        providers: [{ api: 'openai', model: 'sandbox', key_file: '~/.config/repograph/probe.env' }],
+      }));
+      const separate = await request(`/${detail.id}/config`);
+      assert.equal(separate.key_status, 'missing');
+      assert.deepEqual(separate.model_order, ['openai:sandbox']);
+      assert.deepEqual(await request(config), initial);
+    }
   } finally {
     if (child.exitCode === null && child.signalCode === null) { const closed = once(child, 'close'); child.kill(); await closed; }
     await new Promise(resolve => provider.close(resolve));

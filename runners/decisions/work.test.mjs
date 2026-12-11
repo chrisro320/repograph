@@ -51,7 +51,7 @@ async function sourceSetup(t, provider, origins = {}) {
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
   t.after(() => new Promise(resolve => provider.close(() => { rmSync(home, { recursive: true, force: true }); resolve(); })));
   const base = `http://127.0.0.1:${provider.address().port}`;
-  const env = { HOME: home, PATH: process.env.PATH };
+  const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH };
   const nodeArgs = mockCloud(base, { ...origins, [base]: '' });
   const key = 'test-model-source-private';
   async function run(...args) {

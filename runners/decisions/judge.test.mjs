@@ -10,11 +10,31 @@ import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { enableBundledJudge, judgeSettingsDir, linux, serverEnvironment } from './mock.mjs';
+import { canonicalDir, sameCanonicalPath } from './server-paths.mjs';
 
 const red = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
 const blue = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC', 'base64');
 const runner = fileURLToPath(new URL('judge.mjs', import.meta.url));
-const isolated = home => ({ ...process.env, REPOGRAPH_LANG: 'zh-TW', HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, 'data'), XDG_CACHE_HOME: join(home, 'cache') });
+const isolated = serverEnvironment;
+
+test('Windows server paths match native drive and UNC paths without accepting other projects', () => {
+  const server = String.raw`\\?\C:\Users\Runner Admin\Repo`;
+  const long = String.raw`C:\Users\Runner Admin\Repo`;
+  const short = String.raw`C:\Users\RUNNER~1\Repo`;
+  const unc = String.raw`\\host\share\repo`;
+  const realpath = input => {
+    assert.ok([long, short, unc].includes(input), `Unexpected native path: ${input}`);
+    return input === short ? long : input;
+  };
+  assert.equal(canonicalDir(server, 'win32', realpath), long);
+  assert.equal(canonicalDir(short, 'win32', realpath), long);
+  assert.equal(canonicalDir(String.raw`\\?\UNC\host\share\repo`, 'win32', realpath), unc);
+  const sameFile = () => ({ dev: 1n, ino: 2n });
+  assert.ok(sameCanonicalPath(long, long.toLowerCase(), 'win32', sameFile));
+  assert.ok(!sameCanonicalPath(long, `${long}-other`, 'win32', sameFile));
+  assert.ok(!sameCanonicalPath('/Project', '/project', 'darwin', path => ({ dev: 1n, ino: path === '/Project' ? 2n : 3n })));
+});
 
 test('blind second judgements keep the original proposal and make agreement reviewable outside the queue', async t => {
   const tmp = mkdtempSync(join(tmpdir(), 'repograph-second-'));
@@ -83,10 +103,10 @@ test('a gallery judgment is not attached to a replaced image; the next suggestio
   const tmp = mkdtempSync(join(tmpdir(), 'repograph-rehome-'));
   const repo = join(tmp, 'repo');
   const catalog = join(tmp, 'catalog.json');
-  const local = join(tmp, '.config/repograph');
+  const local = linux ? join(tmp, '.config/repograph') : judgeSettingsDir(tmp);
   mkdirSync(local, { recursive: true });
   const settings = join(local, 'decisions.json');
-  writeFileSync(join(local, 'tools.toml'), `[tools.decisions]\npath=${JSON.stringify(runner)}\n`);
+  if (linux) writeFileSync(join(local, 'tools.toml'), `[tools.decisions]\npath=${JSON.stringify(runner)}\n`);
   const seen = [];
   const model = createServer(async (req, res) => {
     try {
@@ -124,6 +144,7 @@ test('a gallery judgment is not attached to a replaced image; the next suggestio
     env: isolated(tmp), stdio: ['ignore', 'pipe', 'inherit'],
   });
   const [url] = await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal });
+  if (!linux) await enableBundledJudge(url, t.signal);
   const start = await fetch(`${url}/api/judge/rehome`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: 'art', sources: ['_none'] }) });
   assert.equal(start.status, 202, await start.text());
   let job;
@@ -144,7 +165,7 @@ test('a gallery judgment is not attached to a replaced image; the next suggestio
   assert.equal(existsSync(catalog), false);
 });
 
-test('an installed judge is isolated and disabling it discards an unfinished batch', { timeout: 12_000 }, async t => {
+test('installed judges are sandboxed on Linux and unbundled judges are refused elsewhere', { timeout: 12_000 }, async t => {
   const bin = process.env.REPOGRAPH_BIN ?? fileURLToPath(new URL('../../target/debug/repograph', import.meta.url));
   const home = mkdtempSync(join(tmpdir(), 'repograph-package-'));
   const repo = join(home, 'project');
@@ -205,6 +226,14 @@ if (process.argv[2] === 'describe') {
   });
   const address = async app => (await once(createInterface({ input: app.stdout }), 'line', { signal: t.signal }))[0];
   const url = await address(apps[0]);
+  if (!linux) {
+    const response = await fetch(`${url}/api/plugins`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: pkg }), signal: t.signal,
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error.code, 'sandbox_unavailable');
+    return;
+  }
   const api = async (path, method = 'GET', body, base = url) => {
     const response = await fetch(`${base}/api/${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: t.signal });
     const result = await response.json();

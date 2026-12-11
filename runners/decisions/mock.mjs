@@ -1,10 +1,49 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { catalog } from './cli-messages.mjs';
 
 const mock = catalog['zh-TW'].mock;
+
+export const linux = process.platform === 'linux';
+
+export function serverEnvironment(home) {
+  return {
+    ...process.env,
+    REPOGRAPH_LANG: 'zh-TW',
+    REPOGRAPH_BUNDLED_EXTENSIONS: fileURLToPath(new URL('..', import.meta.url)),
+    REPOGRAPH_NODE: process.execPath,
+    HOME: home,
+    USERPROFILE: home,
+    APPDATA: join(home, 'roaming'),
+    LOCALAPPDATA: join(home, 'local'),
+    XDG_CONFIG_HOME: join(home, '.config'),
+    XDG_DATA_HOME: join(home, 'data'),
+    XDG_CACHE_HOME: join(home, 'cache'),
+  };
+}
+
+export function judgeSettingsDir(home) {
+  const data = linux ? join(home, 'data') : process.platform === 'win32' ? join(home, 'roaming') : join(home, 'Library', 'Application Support');
+  return join(data, 'repograph', 'plugins', 'settings', 'decisions', '.config', 'repograph');
+}
+
+export async function enableBundledJudge(origin, signal) {
+  const plugins = await fetch(`${origin}/api/plugins`, { signal });
+  assert.equal(plugins.status, 200);
+  const bundle = (await plugins.json()).bundled.find(plugin => plugin.id === 'decisions');
+  assert.ok(bundle, 'Decisions runner was not discovered in the bundled extension directory');
+  const installed = await fetch(`${origin}/api/plugins`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: bundle.path }), signal,
+  });
+  const detail = await installed.json();
+  assert.equal(installed.status, 201, JSON.stringify(detail));
+  const enabled = await fetch(`${origin}/api/plugins/decisions/enabled`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true, revision: detail.revision }), signal,
+  });
+  assert.equal(enabled.status, 200, await enabled.text());
+}
 
 const OVERVIEW = 'design/studies/overview.jpg';
 const PREVIEWS = 'design/studies/previews/';

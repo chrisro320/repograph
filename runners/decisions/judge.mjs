@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, constants, copyFileSync, createReadStream, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, constants, copyFileSync, createReadStream, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,6 +13,7 @@ import { workCommand } from './work.mjs';
 import { routingProfiles } from './work-models.mjs';
 import { currentLocale, directive, reasonCode, reasonText, setLocale, text as localized } from './i18n.mjs';
 import { catalog as cliCatalog } from './cli-messages.mjs';
+import { canonicalDir, sameCanonicalPath } from './server-paths.mjs';
 
 const j = () => cliCatalog[currentLocale()];
 
@@ -946,10 +947,6 @@ function candidateProposalReason(row, category) {
   return j().candidateReason(scope, inspected, percent(row.same_subject?.confidence), catNote);
 }
 
-function canonicalDir(path) {
-  try { return realpathSync(path); } catch { return resolve(path); }
-}
-
 function effectiveLocalConfig(repoRoot, configOpt) {
   if (configOpt) return canonicalDir(configOpt);
   const localConfig = join(repoRoot, 'repograph.toml');
@@ -967,12 +964,12 @@ async function verifyServerRepo(server, repo, signal, configOpt) {
   }
   const serverRoot = canonicalDir(meta.repo_root);
   const localRoot = canonicalDir(repo);
-  if (serverRoot !== localRoot) {
+  if (!sameCanonicalPath(serverRoot, localRoot)) {
     throw new Error(j().rootMismatch(meta.repo_root, repo));
   }
   const serverConfig = typeof meta.config_path === 'string' && meta.config_path ? canonicalDir(meta.config_path) : null;
   const localConfig = effectiveLocalConfig(localRoot, configOpt);
-  if (serverConfig !== localConfig) {
+  if (!sameCanonicalPath(serverConfig, localConfig)) {
     throw new Error(j().configMismatch(meta.config_path ?? j().inferred, localConfig ?? j().inferred));
   }
   return { repo: localRoot, config: configOpt ? localConfig : null };
