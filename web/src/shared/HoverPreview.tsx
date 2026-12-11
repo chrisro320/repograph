@@ -95,20 +95,28 @@ export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = t
 }
 
 function position(node: HTMLDivElement, anchor: HTMLElement, expanded: boolean) {
-  const gutter = 12, gap = 8;
+  const gutter = 12, gap = 8, narrowest = 240;
   const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
   const clamp = (value: number, lo: number, hi: number) => Math.max(lo, Math.min(value, hi));
   const box = anchor.getBoundingClientRect();
+  const frame = anchor.closest('dialog[open]')?.getBoundingClientRect() ?? box;
   node.style.setProperty('--hover-anchor-height', `${box.height}px`);
   node.style.setProperty('--hover-anchor-width', `${box.width}px`);
-  const { offsetWidth: width, offsetHeight: height } = node;
+  node.style.removeProperty('--hover-room');
+  let { offsetWidth: width, offsetHeight: height } = node;
   let x = box.left + (box.width - width) / 2, y = box.top + (box.height - height) / 2;
   if (!expanded) {
-    if (box.right + gap + width <= vw - gutter) x = box.right + gap;
-    else if (box.left - gap - width >= gutter) x = box.left - gap - width;
+    const roomRight = vw - gutter - frame.right - gap, roomLeft = frame.left - gap - gutter;
+    const side = roomRight >= width || roomRight >= roomLeft ? 'right' : 'left';
+    const room = side === 'right' ? roomRight : roomLeft;
+    if (room < width && room >= narrowest) {
+      node.style.setProperty('--hover-room', `${Math.floor(room)}px`);
+      ({ offsetWidth: width, offsetHeight: height } = node);
+    }
+    if (room >= width) [x, y] = [side === 'right' ? frame.right + gap : frame.left - gap - width, box.top];
     else if (box.bottom + gap + height <= vh - gutter) y = box.bottom + gap;
     else if (box.top - gap - height >= gutter) y = box.top - gap - height;
-    else x = vw - box.right >= box.left ? box.right + gap : box.left - gap - width;
+    else [x, y] = [side === 'right' ? frame.right + gap : frame.left - gap - width, box.top];
   }
   x = clamp(x, gutter, vw - width - gutter);
   y = clamp(y, gutter, vh - height - gutter);

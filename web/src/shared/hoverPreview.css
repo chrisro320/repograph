@@ -8,7 +8,7 @@
 }
 .hover-preview[data-expanded] { inline-size: min(max(560px, var(--hover-anchor-width, 0px)), calc(100vw - 24px)); max-block-size: min(520px, calc(100dvh - 24px)); min-block-size: min(var(--hover-anchor-height, 0px), 520px, calc(100dvh - 24px)); }
 .hover-preview[data-expanded]:popover-open { pointer-events: auto; }
-.hover-preview-media { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; inline-size: min(460px, 65vw, calc(100vw - 26px)); block-size: min(350px, 58vh); background: var(--wash); }
+.hover-preview-media { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; inline-size: min(460px, 65vw, calc(100vw - 26px), calc(var(--hover-room, 100vw) - 2px)); block-size: min(350px, 58vh, calc((var(--hover-room, 100vw) - 2px) * .76)); background: var(--wash); }
 .hover-preview-media > img, .hover-preview-media .model-thumbnail img { display: block; inline-size: 100%; block-size: 100%; min-block-size: 0; object-fit: contain; }
 .hover-preview-fallback { display: grid; justify-items: center; gap: var(--space-2); max-inline-size: 100%; padding: var(--space-3); color: var(--muted); font-size: var(--sm); overflow-wrap: anywhere; }
 .hover-preview[data-instant], .hover-preview[data-instant] > .hover-preview-media { transition: none; }
