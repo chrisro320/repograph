@@ -7,7 +7,7 @@ import { api, fileUrl } from '../api';
 import { errorMessage, useMeta, useRead } from '../api/hooks';
 import { Button, Dialog } from '../design/ui';
 import { ContextMenu } from './ContextMenu';
-import { copyRelativePaths } from './contextMenu';
+import { copyRelativePaths, downloadFile } from './contextMenu';
 import { number } from './format';
 import { categoryCreatedNotice } from './manageNotice';
 import type { ManageNotice } from './manageNotice';
@@ -182,9 +182,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     add('dissolve', '解散素材組', Ungroup, () => void run(async () => ({ ...await api.deleteSet(membership!.id, token!), message: `已解散${title}` }), 'dissolve', true), readOnly, false, membership?.state === 'proposed' ? 'X' : undefined);
   } else {
     if (asset && onReview) add('review', '審閱台', Expand, onReview, undefined, true, 'Space');
-    if (asset) add('download', '下載原檔', Download, () => {
-      const a = document.createElement('a'); a.href = fileUrl(asset.path, asset.mtime); a.download = asset.name; a.click();
-    });
+    if (asset) add('download', '下載原檔', Download, () => downloadFile(fileUrl(asset.path, asset.mtime), asset.name));
     add('copy', '複製相對路徑', Copy, () => { void copyRelativePaths(paths()).then(ok => onNotice({ message: ok ? '已複製相對路徑' : '無法複製路徑', undoable: false, tone: ok ? 'default' : 'error' })); }, !count ? '請先選取素材。' : undefined);
   }
   const latest = useRef(actions);

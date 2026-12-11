@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { ArrowDownToLine, ArrowRight, Check, ChevronLeft, ChevronRight, Film, Grid2X2, Sparkles, Undo2, ZoomIn } from 'lucide-react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Copy, Download, Film, Grid2X2, Image as ImageIcon, Scan, Sparkles, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetDetail } from '@contract';
 import { fileUrl } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
@@ -24,6 +25,12 @@ import { useVisit } from '../../shared/recentVisits';
 import { SelectionOutcome } from '../../shared/SelectionOutcome';
 import { ObjectActions } from '../../shared/ObjectActions';
 import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, snapshotStageImage, takeSharedMediaOrigin } from '../../shared/sharedMediaTransition';
+import { ContextMenu } from '../../shared/ContextMenu';
+import type { ContextMenuItem } from '../../shared/ContextMenu';
+import { canCopyImage, copyImage, copyRelativePaths, downloadFile, shouldUseNativeContextMenu } from '../../shared/contextMenu';
+import { clampStage, closeUpZoom, fittedStage, panStage, zoomStage } from './stageZoom';
+import type { StageGeometry, StageView } from './stageZoom';
+import { DownloadOriginal } from './ReviewMedia';
 import type { SharedMediaOrigin, SharedReviewSource } from '../../shared/sharedMediaTransition';
 import './workbench.css';
 
@@ -43,7 +50,10 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   inspector, actionRail, opinionRail, onManageAction, onOpenSet, onDetach, notice, undoing, writable, onUndo, showSet, setId, setPanel: SetPanel, memberUrl }: Props) {
   const [ground, setGround] = useState<Ground>('dark');
   const inspectorRail = useRailSlot(inspector), decisionRail = useRailSlot(actionRail), opinionsRail = useRailSlot(opinionRail);
-  const [zoom, setZoom] = useState(false);
+  const [stage, setStage] = useState<{ path: string; view: StageView; eased: boolean } | null>(null);
+  const [panning, setPanning] = useState(false);
+  const press = useRef<{ id: number; startX: number; startY: number; x: number; y: number; moved: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const [error, setError] = useState('');
@@ -120,7 +130,6 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const contactExit = usePresenceMotion<HTMLDivElement>();
   const locked = pending || busy || undoing || transitioning;
   const askable = !!meta?.assistants.length;
-  const actual = zoom && originalSize;
   const src = asset && fileUrl(asset.path, asset.mtime);
   const decisionId = groupId ?? asset?.path;
   const round = inbox?.round;
@@ -128,12 +137,107 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const currentImage = comparison.find(image => image.id === asset?.path);
   const compareFirst = currentImage ?? comparison[0];
   const compareSecond = comparison.find(image => image.id !== compareFirst?.id);
+  const zoomable = asset?.kind === 'image' && !!original && !!originalSize && !showContact && !roundComplete;
+  const staged = zoomable && stage?.path === displayedPath ? stage : null;
+  const view = staged?.view ?? fittedStage;
+  const zoomed = view.zoom > 1;
+  function stageImage() {
+    return imageArea.current?.querySelector<HTMLImageElement>(':scope > .bench-original > img') ?? null;
+  }
+  function stageGeometry(): StageGeometry | null {
+    const area = imageArea.current, image = stageImage();
+    if (!area || !image?.offsetWidth || !image.offsetHeight || !image.naturalWidth) return null;
+    return { pane: { width: area.clientWidth, height: area.clientHeight }, base: { width: image.offsetWidth, height: image.offsetHeight },
+      natural: { width: image.naturalWidth, height: image.naturalHeight } };
+  }
+  function stageOffset(x?: number, y?: number): [number, number] {
+    const box = imageArea.current?.getBoundingClientRect();
+    return box && x !== undefined && y !== undefined ? [x - box.left - box.width / 2, y - box.top - box.height / 2] : [0, 0];
+  }
+  function changeView(update: (current: StageView, geometry: StageGeometry) => StageView, eased: boolean) {
+    const geometry = stageGeometry();
+    if (!zoomable || !geometry || !displayedPath) return;
+    const smooth = eased || !!stageImage()?.getAnimations().length;
+    setStage(old => {
+      const current = old?.path === displayedPath ? old.view : fittedStage;
+      const next = update(current, geometry);
+      return old?.path === displayedPath && next.zoom === current.zoom && next.x === current.x && next.y === current.y ? old
+        : { path: displayedPath, view: next, eased: smooth };
+    });
+  }
+  function zoomAround(factor: number, eased: boolean, x?: number, y?: number) {
+    const [dx, dy] = stageOffset(x, y);
+    changeView((current, geometry) => zoomStage(current, geometry, current.zoom * factor, dx, dy), eased);
+  }
+  function fitStage() { changeView(() => fittedStage, true); }
+  function pressStart(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!zoomable || !event.isPrimary || event.button !== 0 || !zoomed && !(event.target instanceof HTMLImageElement)) return;
+    if (zoomed) event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    press.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false };
+  }
+  function pressMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = press.current;
+    if (start?.id !== event.pointerId || !start.moved && Math.hypot(event.clientX - start.startX, event.clientY - start.startY) < 4) return;
+    start.moved = true;
+    if (!zoomed) return;
+    const dx = event.clientX - start.x, dy = event.clientY - start.y;
+    start.x = event.clientX; start.y = event.clientY;
+    setPanning(true);
+    changeView((current, geometry) => panStage(current, geometry, dx, dy), false);
+  }
+  function pressEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = press.current;
+    if (start?.id !== event.pointerId) return;
+    pressCancel();
+    if (start.moved) return;
+    if (zoomed) { fitStage(); return; }
+    const [dx, dy] = stageOffset(event.clientX, event.clientY);
+    changeView((current, geometry) => zoomStage(current, geometry, closeUpZoom(geometry), dx, dy), true);
+  }
+  function pressCancel() {
+    press.current = null;
+    setPanning(false);
+  }
+  function openMenu(event: ReactMouseEvent<HTMLDivElement>) {
+    const target = event.target instanceof Element ? event.target : null;
+    const area = imageArea.current;
+    if (!asset || !area || !target || showContact || shouldUseNativeContextMenu(target) || target.closest('video, audio, .model-preview')) return;
+    const keyboard = target === root.current;
+    if (!keyboard && !area.contains(target)) return;
+    event.preventDefault();
+    const box = area.getBoundingClientRect();
+    setMenu(keyboard ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { x: event.clientX, y: event.clientY });
+  }
+  useEffect(() => {
+    const area = imageArea.current;
+    if (!area || !zoomable) return;
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const scroll = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? area.clientHeight : 1);
+      if (scroll) zoomAround(Math.exp(-scroll / 400), false, event.clientX, event.clientY);
+    };
+    area.addEventListener('wheel', wheel, { passive: false });
+    return () => area.removeEventListener('wheel', wheel);
+  });
   useLayoutEffect(() => {
-    stageSnapshot.current = { path: displayedPath ?? '', area: imageArea.current, visible: !showContact && !actual && !roundComplete };
+    const area = imageArea.current;
+    if (!area || !zoomed) return;
+    const observer = new ResizeObserver(() => changeView(clampStage, false));
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [zoomed, displayedPath]);
+  useLayoutEffect(() => {
+    setStage(null);
+    press.current = null;
+    setPanning(false);
+  }, [displayedPath, showContact]);
+  useLayoutEffect(() => {
+    stageSnapshot.current = { path: displayedPath ?? '', area: imageArea.current, visible: !showContact && !zoomed && !roundComplete };
   });
   useLayoutEffect(() => {
     const dialog = root.current?.closest('dialog');
-    if (!dialog || launchedOpen.current || !asset || actual || showContact) return;
+    if (!dialog || launchedOpen.current || !asset || zoomed || showContact) return;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         const area = imageArea.current;
@@ -151,7 +255,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [openPath, asset, original, actual, showContact, quickLook]);
+  }, [openPath, asset, original, zoomed, showContact, quickLook]);
   useLayoutEffect(() => {
     const dialog = root.current?.closest('dialog');
     const hint = window.setTimeout(() => { dialog?.setAttribute('data-review-ready', ''); }, 350);
@@ -164,11 +268,11 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     }
   }, [openPath]);
   useLayoutEffect(() => {
-    if (actual || showContact) {
+    if (zoomed || showContact) {
       openFlightPath.current = null;
       cancelSharedMediaFlight();
     }
-  }, [actual, showContact]);
+  }, [zoomed, showContact]);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
@@ -239,14 +343,24 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
       event.preventDefault(); if (!locked && writable && !event.repeat && (notice?.undoable || !round && !notice?.basket)) beforeWrite(onUndo); return;
     }
+    if (zoomable && !event.altKey && !event.ctrlKey && !event.metaKey && ['+', '=', '-', '0'].includes(key)) {
+      event.preventDefault();
+      if (key === '0') fitStage(); else zoomAround(key === '-' ? .8 : 1.25, true);
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (zoomed && key === 'escape') {
+      event.preventDefault();
+      fitStage();
+      return;
+    }
     if (event.repeat) {
       if (key === 'enter' || key === ' ') event.preventDefault();
       return;
     }
     if (key === ' ' && !event.target.closest('button, a, summary, [role="button"]')) {
       event.preventDefault();
-      requestClose();
+      if (zoomed) fitStage(); else requestClose();
       return;
     }
     if (roundComplete) return;
@@ -277,29 +391,46 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
       ...inbox && !roundComplete ? [{ keys: ['↑', '↓'], label: '上一筆或下一筆待辦' }] : [],
       ...decision ? [{ keys: ['Enter'], label: decision[0] }, { keys: ['X'], label: decision[1] }] : [],
       ...writable ? [{ keys: [shortcutLabel('Z')], label: '復原上一步' }] : [],
-      { keys: ['Space', 'Esc'], label: showContact ? '返回單張' : round ? '返回收件匣' : quickLook ? '返回畫廊' : '返回檔案頁' },
+      ...zoomable ? [{ keys: ['+', '−'], label: '放大或縮小' }, { keys: ['0'], label: '適合畫面' }] : [],
+      { keys: ['Space', 'Esc'], label: showContact ? '返回單張' : zoomed ? '適合畫面' : round ? '返回收件匣' : quickLook ? '返回畫廊' : '返回檔案頁' },
     ],
   }, sectionLevel.overlay, root);
   const heading = set?.title ?? membership?.title ?? (inbox?.kind === 'review' ? '決定是否通過' : inbox?.kind === 'suggestion' ? '核對分類建議' : '素材檔案');
   const receipt = error || notice?.message;
+  const menuItems: ContextMenuItem[] = !asset || !menu ? [] : [
+    ...zoomable ? [
+      { id: 'zoom-in', label: '放大', icon: <ZoomIn size={16} aria-hidden="true" />, shortcut: '+', onSelect: () => zoomAround(1.25, true, menu.x, menu.y) },
+      { id: 'zoom-out', label: '縮小', icon: <ZoomOut size={16} aria-hidden="true" />, shortcut: '-', disabled: !zoomed, onSelect: () => zoomAround(.8, true, menu.x, menu.y) },
+      { id: 'zoom-fit', label: '適合畫面', icon: <Scan size={16} aria-hidden="true" />, shortcut: '0', disabled: !zoomed, onSelect: fitStage },
+    ] : [],
+    ...asset.kind === 'image' && original && canCopyImage() ? [{ id: 'copy-image', label: '複製圖片', icon: <ImageIcon size={16} aria-hidden="true" />, onSelect: () => {
+      void copyImage(original).then(ok => onManageAction({ message: ok ? '已複製圖片' : '無法複製圖片', undoable: false, tone: ok ? 'default' : 'error' }));
+    } }] : [],
+    { id: 'copy-path', label: '複製相對路徑', icon: <Copy size={16} aria-hidden="true" />, onSelect: () => {
+      void copyRelativePaths([asset.path]).then(ok => onManageAction({ message: ok ? '已複製相對路徑' : '無法複製路徑', undoable: false, tone: ok ? 'default' : 'error' }));
+    } },
+    { id: 'download', label: '下載原檔', icon: <Download size={16} aria-hidden="true" />, onSelect: () => downloadFile(fileUrl(asset.path, asset.mtime), asset.name) },
+  ].map((item, index, items) => ({ ...item, separated: index > 0 && !item.id.startsWith('zoom') && items[index - 1].id.startsWith('zoom') }));
   return <Dialog title="審閱臺" open onClose={requestClose}>
-    <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1}>
+    <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1} onContextMenu={openMenu}>
       <div className="bench-main">
         <header className="bench-tools"><div className="bench-file"><strong title={asset?.path}>{asset?.name ?? '素材預覽'}</strong>
           <small>{asset && <>{kinds[asset.kind]} · {asset.ext.toUpperCase()} · {bytes(asset.size)}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</>}</small></div>
           <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label="預覽底色">
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
               <i data-swatch={key} />{grounds[key]}</button>)}</SlidingSelection>
-            <Button className="bench-zoom" disabled={!originalSize || showContact} aria-pressed={!!actual} title="切換適合視窗或 100% 原圖" onClick={() => setZoom(!zoom)}><ZoomIn size={16} />100%</Button>
-            {asset && <a className="button bench-download" href={src} download={asset.name}><ArrowDownToLine size={16} aria-hidden="true" />下載原檔</a>}
             {askable && asset && <Button className="bench-ask" disabled={locked} title="帶著這個檔案去問助理"
               onClick={() => onClose(() => openAssistant([asset.path]))}><Sparkles size={16} />問助理</Button>}
           </div></header>
         <div className="bench-canvas" data-ground={ground}>
-          <div className="bench-image-area" ref={imageArea} data-actual={actual || undefined} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}>
+          <div className="bench-image-area" ref={imageArea} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}
+            data-zoomable={zoomable || undefined} data-zoomed={zoomed || undefined} data-panning={zoomed && panning || undefined} data-zoom-ease={staged?.eased || undefined}
+            style={zoomed ? { '--zoom': view.zoom, '--zoom-x': view.zoom * view.x, '--zoom-y': view.zoom * view.y } as CSSProperties : undefined}
+            onPointerDown={pressStart} onPointerMove={pressMove} onPointerUp={pressEnd} onPointerCancel={pressCancel} onLostPointerCapture={pressCancel}
+            onDragStart={event => { if (zoomed) event.preventDefault(); }}>
             {!asset ? !path && (group.resource.state === 'error' || set && !set.items.length) ? <Empty title="組內沒有可預覽的素材" /> : fallback
-              : failed === src || (asset.kind === 'image' && original === null) ? <Empty title="無法載入原檔預覽">可下載原檔檢視。</Empty>
-              : asset.kind === 'model' && asset.ext !== 'glb' ? <Empty title="此模型格式不支援預覽">可下載原檔，在製作工具中檢視。</Empty>
+              : failed === src || (asset.kind === 'image' && original === null) ? <Empty title="無法載入原檔預覽">可下載原檔檢視。<br /><DownloadOriginal asset={asset} /></Empty>
+              : asset.kind === 'model' && asset.ext !== 'glb' ? <Empty title="此模型格式不支援預覽">可下載原檔，在製作工具中檢視。<br /><DownloadOriginal asset={asset} /></Empty>
                 : asset.kind === 'image' && original ? <OriginalImage image={original} name={asset.name} />
                   : <MediaPreview path={asset.path} kind={asset.kind} mtime={asset.mtime} w={1024}
                     modelPoster={asset.kind === 'model' && original ? <OriginalImage image={original} name={asset.name} /> : undefined} />}
@@ -388,9 +519,11 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? '前往審閱'}<ArrowRight size={14} /></a>}
             {notice?.basket && <SelectionOutcome outcome={notice.basket} />}
           </div>
-          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {round ? '返回收件匣' : quickLook ? '返回畫廊' : '返回檔案頁'}</span><span><kbd>?</kbd> 所有快捷鍵</span></p>
+          <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> 換一筆</span>}<span><kbd>Esc</kbd> {zoomed ? '適合畫面' : round ? '返回收件匣' : quickLook ? '返回畫廊' : '返回檔案頁'}</span><span><kbd>?</kbd> 所有快捷鍵</span></p>
         </footer>
       </aside>
+      {menu && createPortal(<ContextMenu label="圖片" x={menu.x} y={menu.y} testId="stage" items={menuItems}
+        onClose={restore => { setMenu(null); if (restore) root.current?.focus({ preventScroll: true }); }} />, root.current?.closest('dialog') ?? document.body)}
     </div>
   </Dialog>;
 }
@@ -412,5 +545,6 @@ function OriginalImage({ image, name }: { image: HTMLImageElement; name: string 
     image.alt = name;
     node.replaceChildren(image);
   }, [image, name]);
-  return <div className="bench-original" ref={attach} />;
+  const ratio = image.naturalWidth && image.naturalHeight ? image.naturalWidth / image.naturalHeight : undefined;
+  return <div className="bench-original" ref={attach} style={ratio ? { '--bench-ratio': ratio } as CSSProperties : undefined} />;
 }

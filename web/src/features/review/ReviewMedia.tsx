@@ -17,9 +17,7 @@ export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDeta
     if (expanded) stage.current?.querySelector<HTMLMediaElement>('video, audio')?.pause();
   }, [asset.path, expanded]);
   const supported = asset.kind !== 'model' || asset.ext === 'glb';
-  const download = <a className="arrow-link" href={fileUrl(asset.path, asset.mtime)} download={asset.name}>
-    下載原檔<ArrowDownToLine size={16} aria-hidden="true" />
-  </a>;
+  const download = <DownloadOriginal asset={asset} />;
   const player = <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={640} />;
   return <figure className="review-plate" data-review="preview">
     <div ref={stage} className={`review-stage review-stage-${asset.kind}`} data-shared-media={asset.path} data-shared-role="drawer" onErrorCapture={event => {
@@ -37,4 +35,10 @@ export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDeta
       {supported && !mediaError && <span className="review-preview-download">{download}</span>}
     </figcaption>
   </figure>;
+}
+
+export function DownloadOriginal({ asset }: { asset: Pick<AssetDetail, 'path' | 'mtime' | 'name'> }) {
+  return <a className="arrow-link" href={fileUrl(asset.path, asset.mtime)} download={asset.name}>
+    下載原檔<ArrowDownToLine size={16} aria-hidden="true" />
+  </a>;
 }

@@ -101,3 +101,32 @@ export async function copyRelativePaths(paths: readonly string[]): Promise<boole
   }
   return ok;
 }
+
+export function downloadFile(href: string, name: string) {
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = name;
+  link.click();
+}
+
+export function canCopyImage() {
+  return typeof window !== 'undefined' && window.isSecureContext && typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write;
+}
+
+export async function copyImage(image: HTMLImageElement): Promise<boolean> {
+  const png = new Promise<Blob>((resolve, reject) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    if (!context) { reject(new Error('canvas')); return; }
+    context.drawImage(image, 0, 0);
+    canvas.toBlob(blob => { if (blob) resolve(blob); else reject(new Error('blob')); }, 'image/png');
+  });
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
